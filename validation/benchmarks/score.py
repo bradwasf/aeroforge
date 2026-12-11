@@ -177,6 +177,10 @@ def score_polar(adapter_id: str, case: dict, ds: dict, run: Callable) -> list[di
         settings["xtr_lower"] = tr["x_over_c_lower"]
     view, _ = airfoil_spec(case["geometry"]["definition"]["naca"])
     out = run(adapter_id, view, settings)
+    # NeuralFoil reports a per-point analysis_confidence; XFOIL does not (None). XFOIL leaves
+    # non-converged angles as NaN, which point() counts as failures.
+    conf = np.asarray(out["analysis_confidence"], float) if _has(out, "analysis_confidence") \
+        else None
     cl_meas = np.array([r[cols["cl"]] for r in rows], float)
     a_clmax = alpha[int(np.nanargmax(cl_meas))]
     pts = []
@@ -190,7 +194,7 @@ def score_polar(adapter_id: str, case: dict, ds: dict, run: Callable) -> list[di
                 continue
             pts.append(point(case, ds, q, m, float(out[key][i]), tags, unc.get(q),
                              {"alpha_deg": float(alpha[i]), "reynolds": cond["reynolds"],
-                              "analysis_confidence": float(out["analysis_confidence"][i])}))
+                              "analysis_confidence": None if conf is None else float(conf[i])}))
     return pts
 
 
@@ -204,6 +208,12 @@ def section_characteristics(adapter_id: str, view: dict, re: float, mach: float,
     o = run(adapter_id, view, {"alpha": np.radians(a), "reynolds": re, "mach": mach,
                                "n_crit": N_CRIT_FREE})
     cl, cd, cm = np.asarray(o["cl"]), np.asarray(o["cd"]), np.asarray(o["cm"])
+    bad = ~(np.isfinite(cl) & np.isfinite(cd) & np.isfinite(cm))
+    if bad.any():  # e.g. XFOIL angles that did not converge: no definition chosen for gaps
+        raise ValueError(f"{adapter_id} did not converge at {int(bad.sum())} of {a.size} sweep "
+                         f"angles ({', '.join(f'{x:g}' for x in a[bad][:6])}"
+                         f"{', ...' if bad.sum() > 6 else ''} deg); the section characteristics "
+                         "are defined on a complete sweep")
     a0 = zero_crossing(a, cl)
     win = (a >= a0 - 2.0) & (a <= a0 + 8.0)
     slope, _ = linear_fit(a[win], cl[win])
@@ -586,6 +596,12 @@ def main(argv: list[str] | None = None) -> int:
                     per_solver[sid] += sc
                     per_solver_ref[sid] += rf
                     per_solver_uns[sid] += un
+                elif case["category"] == "wing_3d" and "aero_coefficients" in types:
+                    # a 3-D adapter the wing scorer cannot drive: recorded, not silently dropped
+                    run_meta["skipped"].append({"solver": sid, "case": case["id"], "reason": (
+                        "not scored: the wing scorer builds an AeroSandbox Airplane "
+                        "(wing_airplane); this adapter needs the canonical aeroforge.model "
+                        "Aircraft (follow-up)")})
                 else:
                     continue  # adapter does not model this category: not a skip, not applicable
             except Exception as e:  # recorded, never hidden
@@ -596,6 +612,9 @@ def main(argv: list[str] | None = None) -> int:
             diagnostics[sid]["mach_sensitivity"] = mach_sensitivity(pts)
     a.out.mkdir(parents=True, exist_ok=True)
     solvers = sorted(set(per_solver) | set(per_solver_ref))
+    # versions of the solvers this run scored (one result file each); a registered adapter that
+    # scored nothing (e.g. AVL: no wing builder yet) is in ``skipped`` with its reason instead
+    run_meta["solver_versions"] = {sid: avail[sid].version for sid in solvers}
     for sid in solvers:
         doc = {"solver": sid, "solver_version": avail[sid].version, "run": run_meta,
                "statistics": aggregate(per_solver[sid]),

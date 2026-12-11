@@ -164,6 +164,21 @@ def _jsonable(x: Any) -> Any:
     return repr(x)
 
 
+def solver_identity_version(version: str, executable_sha256: str | None) -> str:
+    """``SolverIdentity.version`` of a resolved solver: the detected version banner, plus
+    ``+sha256:<digest>`` of the executable for external solvers (AVL, XFOIL; verification
+    finding K1 of PR #34). Two builds that print the same banner, e.g. AVL 3.52 compiled with
+    other flags or patches, then give different node cache keys. In-process solvers have no
+    executable and keep the bare banner."""
+    return f"{version}+sha256:{executable_sha256}" if executable_sha256 else version
+
+
+def display_solver_version(version: str) -> str:
+    """Short form for human-readable output: the executable digest trimmed to 12 hex digits."""
+    head, sep, digest = version.partition("+sha256:")
+    return f"{head}+sha256:{digest[:12]}…" if sep and len(digest) > 12 else version
+
+
 class _CatalogResolver:
     def __init__(self, catalog: AdapterRegistryCatalog) -> None:
         self._c = catalog
@@ -182,18 +197,20 @@ class AdapterRegistryCatalog:
     def __init__(self, registry: Any) -> None:
         self.registry = registry
 
-    def _availability(self, adapter_id: str) -> tuple[bool, str | None, str]:
+    def _availability(self, adapter_id: str) -> tuple[bool, str | None, str, str | None]:
+        """(available, version banner, reason, SHA-256 of the executable or None)."""
         try:
             av = self.registry.get(adapter_id).detect()
-            return bool(av.available), av.version, str(getattr(av, "reason", "") or "")
+            return (bool(av.available), av.version, str(getattr(av, "reason", "") or ""),
+                    getattr(av, "executable_sha256", None) or None)
         except Exception as e:  # adapter construction/detection must not break listing
-            return False, None, f"detection failed: {type(e).__name__}: {e}"
+            return False, None, f"detection failed: {type(e).__name__}: {e}", None
 
     def list(self) -> list[SolverInfo]:
         out = []
         for i in self.registry.ids():
             m = self.registry.manifest(i)
-            ok, version, reason = self._availability(i)
+            ok, version, reason, _ = self._availability(i)
             out.append(
                 SolverInfo(
                     id=i,
@@ -221,9 +238,10 @@ class AdapterRegistryCatalog:
             candidates = [preferred]
         reasons = []
         for i in candidates:
-            ok, version, reason = self._availability(i)
+            ok, version, reason, digest = self._availability(i)
             if ok and version is not None:
-                return ResolvedSolver(SolverIdentity(i, version), self.registry.get(i))
+                return ResolvedSolver(SolverIdentity(i, solver_identity_version(version, digest)),
+                                      self.registry.get(i))
             reasons.append(f"{i}: {reason or 'unavailable'}")
         raise SolverUnavailableError(
             f"no available solver for {capability!r}" + (f" ({'; '.join(reasons)})" if reasons else "")

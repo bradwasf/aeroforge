@@ -26,6 +26,8 @@ by POSIX semantics on Linux):
   terminated on every exit path, after a ``CTRL_BREAK_EVENT`` grace period on timeout or
   cancellation; ``cpu_seconds``, ``address_space_bytes`` and the ``ps``-based
   RSS watchdog are POSIX-only and reported in ``limit_notes`` when requested.
+* Executables are found with their ``PATHEXT`` suffix first on Windows (``avl.exe``), see
+  :func:`find_executable`.
 
 In-process adapters cannot be pre-empted safely; they must call
 :meth:`CancelToken.raise_if_cancelled` between solver invocations (e.g. between sweep points)
@@ -34,7 +36,9 @@ and check :meth:`ExecutionContext.check_deadline`.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -137,22 +141,111 @@ def tools_dir() -> Path | None:
     return root / ".tools" if root is not None else None
 
 
+_IS_WINDOWS = sys.platform == "win32"
+
+
+def _exe_names(name: str) -> list[str]:
+    """``name`` plus, on Windows, ``name`` with each ``PATHEXT`` suffix (``avl.exe``).
+
+    On Windows the suffixed names come first and the bare name last (round-2 note W2): an
+    extensionless file next to ``avl.exe`` (e.g. a POSIX build or a shell wrapper copied into
+    ``.tools/bin``) cannot be started by ``CreateProcess``. ``PATHEXT`` is ``;``-separated on
+    Windows whatever ``os.pathsep`` is in the calling process.
+    """
+    if not _IS_WINDOWS or Path(name).suffix:
+        return [name]
+    exts = os.environ.get("PATHEXT", ".EXE;.BAT;.CMD").split(";")
+    return [name + e.strip().lower() for e in exts if e.strip()] + [name]
+
+
 def find_executable(name: str, *, extra_dirs: Sequence[Path] = ()) -> Path | None:
     """Find an external solver executable.
 
     Search order: ``extra_dirs``; ``<tools>/bin``; ``<tools>/<name>/bin``; ``<tools>/<name>``;
-    then ``PATH``. Only regular executable files are returned.
+    then ``PATH``. Only regular executable files are returned. On Windows the ``PATHEXT``
+    suffixes (``avl.exe``) are tried before the bare name in each directory.
     """
     candidates: list[Path] = list(extra_dirs)
     td = tools_dir()
     if td is not None:
         candidates += [td / "bin", td / name / "bin", td / name]
     for d in candidates:
-        p = d / name
-        if p.is_file() and os.access(p, os.X_OK):
-            return p.resolve()
+        for nm in _exe_names(name):
+            p = d / nm
+            if p.is_file() and os.access(p, os.X_OK):
+                return p.resolve()
     found = shutil.which(name)
     return Path(found).resolve() if found else None
+
+
+#: Per-process cache of executable digests, keyed by everything ``stat`` says about the file
+#: (path, inode, device, size, mtime_ns, ctime_ns): replacing, rebuilding or touching the
+#: binary changes the key, so a stale digest is never returned (same rule as the model-graph
+#: solver identity).
+_SHA_CACHE: dict[tuple[str, int, int, int, int, int], str] = {}
+_SHA_LOCK = threading.Lock()
+
+
+def executable_sha256(path: Path | str) -> str:
+    """SHA-256 (hex) of the file that would be executed at ``path`` (symlinks followed).
+
+    Cached per process by ``(path, st_ino, st_dev, st_size, st_mtime_ns, st_ctime_ns)``; the
+    file is hashed once per distinct key (AVL 3.52, 0.76 MB: 0.5 ms; a cache hit: 7 µs).
+    """
+    p = str(path)
+    st = os.stat(p)
+    key = (p, st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    with _SHA_LOCK:
+        hit = _SHA_CACHE.get(key)
+    if hit is not None:
+        return hit
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    digest = h.hexdigest()
+    with _SHA_LOCK:
+        _SHA_CACHE[key] = digest
+    return digest
+
+
+#: Absolute paths named in a script (quoted or not), for :func:`script_targets`.
+_ABS_PATH = re.compile(r"""(?<![\w$.~-])(/[^\s"'`;|&<>()$]+)""")
+
+
+def script_targets(path: Path | str, limit: int = 16) -> list[tuple[str, str]]:
+    """Programs a wrapper *script* at ``path`` runs, with their SHA-256 (round-4 nit K1-n).
+
+    A file starting with ``#!`` is read (first 64 KiB); every absolute path in it that names an
+    existing executable regular file, other than the ``#!`` interpreter, is returned as
+    (path, :func:`executable_sha256`), in order of appearance, at most ``limit``. A binary
+    returns ``[]``. This is a textual heuristic: a script that builds its target's path at run
+    time is identified by its own digest only (which still changes when the script does).
+    """
+    p = Path(path)
+    try:
+        with open(p, "rb") as f:
+            head = f.read(65536)
+    except OSError:
+        return []
+    if not head.startswith(b"#!"):
+        return []
+    text = head.decode("utf-8", errors="replace")
+    first, _, rest = text.partition("\n")
+    interp = first[2:].strip().split()[0] if first[2:].strip() else ""
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for m in _ABS_PATH.finditer(rest):
+        cand = m.group(1)
+        if cand in seen or cand == interp:
+            continue
+        seen.add(cand)
+        q = Path(cand)
+        if q.is_file() and os.access(q, os.X_OK):
+            out.append((cand, executable_sha256(q)))
+            if len(out) >= limit:
+                break
+    return out
 
 
 def make_run_dir(project_dir: Path | str, adapter_id: str, run_id: str | None = None) -> Path:
@@ -216,11 +309,22 @@ def _make_preexec(cpu_seconds: int | None, address_space_bytes: int | None, note
 
 def _rss_bytes(pid: int) -> int | None:
     try:
+        if _IS_WINDOWS:
+            # Parser kept for a Windows RSS watchdog (#34 round-2 note W1); the Windows runner
+            # below does not poll RSS yet and says so in ``limit_notes``.
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            # "avl.exe","1234","Console","1","12,345 K". The group separator is the locale's:
+            # ",", ".", a space, a no-break space (U+00A0, e.g. fr-FR) or a narrow no-break
+            # space (U+202F) (round-2 note W1); keep the ASCII digits only.
+            field_ = out.splitlines()[0].rsplit('","', 1)[-1]
+            digits = re.sub(r"[^0-9]", "", field_)
+            return int(digits) * 1024 if digits else None
         out = subprocess.run(
             ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=2
         ).stdout.strip()
         return int(out) * 1024 if out else None  # ps reports KiB on macOS and Linux
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return None
 
 

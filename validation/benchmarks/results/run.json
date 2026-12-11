@@ -1,13 +1,14 @@
 {
- "date_utc": "2026-12-11T07:53:40Z",
- "git_sha": "c4f16151f8f4bd53760840180480c3627f0c92e3",
- "python": "3.13.18",
+ "date_utc": "2026-12-11T13:02:11Z",
+ "git_sha": "7fce2c5b87a84b5d276a30377c5b45eebe8642fa",
+ "python": "3.13.7",
  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
  "solver_versions": {
   "asb.aerobuildup": "4.2.10",
   "asb.liftingline": "4.2.10",
   "asb.vlm": "4.2.10",
-  "neuralfoil": "0.3.3"
+  "neuralfoil": "0.3.3",
+  "xfoil": "6.99"
  },
  "scorer_choices": {
   "neuralfoil_n_crit_free": 9.0,
@@ -20,12 +21,59 @@
  },
  "skipped": [
   {
-   "solver": "avl",
-   "reason": "adapter not on this branch (arrives on feat/avl-xfoil)"
+   "solver": "xfoil",
+   "case": "jacobs1937.naca0012.vdt",
+   "reason": "error: ValueError: xfoil did not converge at 4 of 137 sweep angles (-9, -8.75, 8.75, 9 deg); the section characteristics are defined on a complete sweep"
   },
   {
    "solver": "xfoil",
-   "reason": "adapter not on this branch (arrives on feat/avl-xfoil)"
+   "case": "jacobs1937.naca23012.vdt",
+   "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (-0.5 deg); the section characteristics are defined on a complete sweep"
+  },
+  {
+   "solver": "xfoil",
+   "case": "jacobs1937.naca2412.vdt",
+   "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (6.25, 6.5 deg); the section characteristics are defined on a complete sweep"
+  },
+  {
+   "solver": "xfoil",
+   "case": "jacobs1937.naca4412.vdt",
+   "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-3.75, 2.5 deg); the section characteristics are defined on a complete sweep"
+  },
+  {
+   "solver": "avl",
+   "case": "neely1947.wing-2.5-10-44.20",
+   "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
+  },
+  {
+   "solver": "avl",
+   "case": "neely1947.wing-2.5-12-44.24",
+   "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
+  },
+  {
+   "solver": "avl",
+   "case": "neely1947.wing-2.5-8-44.16",
+   "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
+  },
+  {
+   "solver": "avl",
+   "case": "neely1947.wing-2.5-8-44.24",
+   "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
+  },
+  {
+   "solver": "avl",
+   "case": "neely1947.wing-3.5-10-44.18.4",
+   "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
+  },
+  {
+   "solver": "avl",
+   "case": "neely1947.wing-3.5-12-44.22.1",
+   "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
+  },
+  {
+   "solver": "avl",
+   "case": "neely1947.wing-3.5-8-44.14.7",
+   "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
   },
   {
    "case": "suit1972.navion.flight-derivatives",

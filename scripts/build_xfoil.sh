@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Build XFOIL 6.99 (M. Drela, H. Youngren; GPL-2.0-or-later) headless into <repo>/.tools/.
+#
+# * Downloads the official source tarball from the author's MIT page over HTTPS and verifies
+#   its SHA-256 (hash recorded below after checking the archive on 2026-12-10).
+# * Replaces the Xplot11 X11 screen driver with patches/plotlib/Xnull.c (no libX11, no display
+#   needed; AeroForge runs XFOIL from command files). PostScript hardcopy code is untouched.
+# * Links the upstream dummy FRPLOT (src/frplot0.f, the alternative the upstream Makefile
+#   offers) instead of the Orr-Sommerfeld map: that map is read only by the BL
+#   amplification-rate *plot* (blplot.f -> FRPLOT -> NTCALC -> OSMAP) and would otherwise need
+#   the hard-coded data path '/var/local/codes/orrs/osmap.dat' in osrc/osmap.f. The e^N
+#   transition model used by the solver (xblsys.f DAMPL/DAMPL2) does not use it.
+# * Applies patches/xfoil/*.patch (if any) with `patch -p1` in the source root.
+# * Builds plotlib and XFOIL (double precision, upstream Makefile_gfortran) with `make -j8`;
+#   installs the binary as <tools>/bin/xfoil. plotlib's FFLAGS/CFLAGS are given on the make
+#   command line without the x86-only -m64 except on x86_64 (aarch64 Linux, note W4).
+#
+# XFOIL is used by AeroForge strictly as a separate program driven through files and pipes
+# (aggregation); it is never linked into AeroForge, and AeroForge does not redistribute the
+# binary. See licenses/policy.toml and docs/licensing-compliance.md.
+#
+# Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
+# macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
+#
+# Windows (D-018; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
+# "MINGW64" shell after `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`
+# (or the mingw-w64-x86_64-* equivalents). The build is the same; the binary is installed as
+# <tools>/bin/xfoil.exe, which the adapter finds through PATHEXT. On Windows LDFLAGS_EXTRA
+# defaults to -static (passed on the link line) so the .exe does not need the MinGW runtime
+# DLLs on PATH when Python starts it.
+set -euo pipefail
+
+VERSION="6.99"
+URL="https://web.mit.edu/drela/Public/web/xfoil/xfoil${VERSION}.tgz"
+SHA256="5c0250643f52ce0e75d7338ae2504ce7907f2d49a30f921826717b8ac12ebe40"
+TOPDIR="Xfoil"   # top-level directory inside the tarball
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TOOLS="${AEROFORGE_TOOLS_DIR:-$ROOT/.tools}"
+FC="${FC:-gfortran}"
+CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
+JOBS="${JOBS:-8}"
+EXE=""
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+
+dl="$TOOLS/dl/xfoil"
+tgz="$dl/xfoil${VERSION}.tgz"
+mkdir -p "$dl" "$TOOLS/bin" "$TOOLS/build"
+if [[ ! -f "$tgz" ]]; then
+  echo "downloading $URL"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$tgz.part" "$URL"
+  mv "$tgz.part" "$tgz"
+fi
+got="$(sha256 "$tgz")"
+if [[ "$got" != "$SHA256" ]]; then
+  echo "SHA-256 mismatch for $tgz: got $got, expected $SHA256" >&2
+  exit 1
+fi
+
+build="$TOOLS/build/xfoil"
+rm -rf "$build"
+mkdir -p "$build"
+tar -xzf "$tgz" -C "$build"
+src="$build/$TOPDIR"
+[[ -d "$src" ]] || { echo "unexpected tarball layout (no $TOPDIR)" >&2; exit 1; }
+
+# Prebuilt libraries shipped in the tarball are not trusted or used.
+rm -f "$src"/plotlib/*.lib "$src"/plotlib/*.a
+
+# Headless screen driver.
+cp "$ROOT/patches/plotlib/Xnull.c" "$src/plotlib/Xwin2.c"
+shopt -s nullglob
+for p in "$ROOT"/patches/xfoil/*.patch; do
+  echo "applying $(basename "$p")"
+  patch -d "$src" -p1 --forward --batch < "$p"
+done
+shopt -u nullglob
+
+t0=$(date +%s)
+# 1) plotlib (double precision config), no X11 link. Upstream config.make.gfortranDP sets
+#    FFLAGS = -m64 -O2 -fdefault-real-8 and CFLAGS = -m64 -O2 -DUNDERSCORE -I/usr/X11/include.
+#    -m64 is an x86 option: GCC on aarch64 Linux rejects it (round-2 note W4), and on x86_64
+#    and Apple arm64 it only restates the default 64-bit ABI. The flags are therefore passed
+#    on the make command line (overriding the config, which is not edited) with -m64 kept on
+#    x86_64 only. Optimisation level and -fdefault-real-8 are identical on every platform.
+case "$(uname -m)" in x86_64|amd64|AMD64) MARCH="-m64";; *) MARCH="";; esac
+PLT_FFLAGS="${MARCH:+$MARCH }-O2 -fdefault-real-8"
+PLT_CFLAGS="${MARCH:+$MARCH }-O2 -DUNDERSCORE -I/usr/X11/include"
+( cd "$src/plotlib"
+  cp config.make.gfortranDP config.make
+  grep -q '^FFLAGS  = -m64 -O2 \$(DP)$' config.make \
+    || { echo "plotlib config.make.gfortranDP FFLAGS changed upstream; review" >&2; exit 1; }
+  make -j"$JOBS" FC="$FC" CC="$CC" LINKLIB= FFLAGS="$PLT_FFLAGS" CFLAGS="$PLT_CFLAGS" )
+# 2) XFOIL. gfortran >= 10 rejects the legacy argument-type mismatches without
+#    -fallow-argument-mismatch (passed through the Makefile's CHK hook).
+( cd "$src/bin"
+  make -j"$JOBS" -f Makefile_gfortran xfoil FC="$FC" CC="$CC" PLTLIB="$LDFLAGS_EXTRA" \
+       OSOBJ=frplot0.o CHK=-fallow-argument-mismatch INSTALLCMD=true )
+t1=$(date +%s)
+
+install -m 0755 "$src/bin/xfoil$EXE" "$TOOLS/bin/xfoil$EXE"
+echo "XFOIL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/xfoil$EXE"
+
+# Smoke test: start, print the banner, quit (no display server needed).
+banner="$(printf 'quit\n' | "$TOOLS/bin/xfoil$EXE" 2>&1 || true)"
+grep -i "XFOIL.*Version" <<<"$banner" | head -n1

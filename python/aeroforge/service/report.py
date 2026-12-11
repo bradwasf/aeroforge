@@ -48,6 +48,7 @@ from aeroforge.project import Actor
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service.errors import NotFoundError
 from aeroforge.service.paths import repo_root, validate_id
+from aeroforge.service.plugins import display_solver_version
 from aeroforge.service.runs import JobCancelled
 
 if TYPE_CHECKING:
@@ -503,7 +504,8 @@ def _markdown(ev: dict[str, Any]) -> str:
         if a["state"] == "fresh":
             L.append(f"- Provenance: `{a['provenance']}`, fidelity `{a['fidelity']}`, "
                      f"node version {a['node_version']}")
-            L.append(f"- Solver: {solver['id'] + ' ' + solver['version'] if solver else 'none (in-process analysis)'}")
+            L.append("- Solver: " + (solver["id"] + " " + display_solver_version(solver["version"])
+                                     if solver else "none (in-process analysis)"))
             L.append(f"- Inputs hash: `{a['input_hash']}`; cache key `{a['key']}`"
                      + (f"; seed {a['seed']}" if a.get("seed") is not None else ""))
             for w in a.get("warnings") or []:

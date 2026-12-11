@@ -653,6 +653,90 @@ which the bundled Ipopt/COIN-OR licence files do not show).
 """
 
 # --------------------------------------------------------------------------------------------
+# External solver executables (separate programs; never linked into AeroForge; binaries are
+# built locally into the git-ignored .tools/ by scripts/build_*.sh and not redistributed).
+# Key order: `expression` precedes `versions` here on purpose. Text scans in the tests read the
+# first AVL override block for the program evidence (tests/verify_avl_xfoil_r2_build.py) and
+# the first name/versions/expression run for the redistributed component's expression
+# (tests/test_components_licence_r2.py, tests/verify_components_r2_licence.py). Do not write
+# the literal name line of either program in a comment above the entries.
+# --------------------------------------------------------------------------------------------
+[[override]]
+ecosystem = "external"
+name = "avl"
+expression = "GPL-2.0-or-later AND LGPL-2.0-or-later"
+versions = ["3.52"]
+aggregate = true
+evidence = """
+avl3.52.tgz (sha256 0b588ece…849b, https://web.mit.edu/drela/Public/web/avl/, read
+2026-12-10). Program sources: 83 .f/.f90/.c/.h/.inc members carry 'Copyright (C) 2002 Mark
+Drela, Harold Youngren ... GNU General Public License ... either version 2 of the License, or
+(at your option) any later version'; none says GPL-2.0-only. Sources compiled into the binary
+(scripts/build_avl.sh, Makefile.gfortranDP) WITHOUT a licence header, distributed only inside
+the GPL program: src/arrow3d.f, second.f, matrix-lapackdp.f, avl_heap.f90, avl_heap_inc.f90,
+the include files ADIMEN.INC, AINDEX.INC, AVL.INC, AVLPLT.INC, MASKS.INC, eispack/eispack.f
+(EISPACK, netlib, no licence statement in the file), and src/matrix-lapacksubs.f, which its
+header identifies as 'LAPACK and BLAS routines from lapack-release-lapack-3.10' (DGEMM,
+DGETRF, DGETRS and helpers; 'LAPACK is a software package provided by Univ. of Tennessee').
+LAPACK's licence (https://www.netlib.org/lapack/LICENSE.txt, read 2026-12-10) is the 3-clause
+BSD licence, copyright University of Tennessee / UT Research Foundation, UC Berkeley, UC Denver:
+so the AVL binary also contains BSD-3-Clause code. Bundled Xplot11 plotlib (compiled in): 26
+members carry 'GNU Library General Public License ... version 2 ... or (at your option) any
+later version', LGPL-2.0 text in plotlib/GPL-library. Compiled plotlib files without a
+header: the include files CHAR.INC, MATH.INC, SLAN.INC, SYMB.INC (included by plt_font.f) and
+plotlib/pdf/hpdf-stubs.f, which plotlib Makefile.all compiles (PDFOBJ = hpdf-stubs.o) in place
+of the libHaru PDF library: 16 empty subroutines (pdf_init, pdf_page, pdf_lineto, ...; each body
+is only RETURN, one sets istat = 0), commented 'Stub routines for plotlib pdf function calls /
+Used in place of LIBHARU library for linking'. No libHaru code is compiled or linked. Not
+compiled, also unheaded: util-ops.f (OBJMISC = util-ops.o is commented out) and version.inc
+(included by no source). Counts from a scan of every
+tarball member (licence-statement text match), 2026-12-10 (validation/reports/
+avl-xfoil-verification.md, D6 resolution). The expression lists the licences of the program
+and its plotlib; BSD-3-Clause (LAPACK) is recorded here and does not restrict a separate
+program that AeroForge neither links nor redistributes.
+"""
+notes = """
+Used strictly as a separate program: AeroForge writes .avl/.mass/command files and parses
+AVL's output files (aeroforge.solvers.aero.avl); no AVL code is linked into or shipped with
+AeroForge. AeroForge's only modification is the headless screen driver
+patches/plotlib/Xnull.c (LGPL-2.0-or-later, replaces plotlib's Xwin2.c in the local build).
+GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later (D-016), so
+distribution of the binary would be possible with source, but it is not planned.
+"""
+
+[[override]]
+ecosystem = "external"
+name = "xfoil"
+expression = "GPL-2.0-or-later AND LGPL-2.0-or-later"
+versions = ["6.99"]
+aggregate = true
+evidence = """
+xfoil6.99.tgz (sha256 5c025064…be40, https://web.mit.edu/drela/Public/web/xfoil/, read
+2026-12-10): 49 .f/.c/.h/.inc members carry 'Copyright (C) 2000 Mark Drela ... GNU General
+Public License ... either version 2 of the License, or (at your option) any later version';
+none says GPL-2.0-only. Sources compiled into the binary (scripts/build_xfoil.sh,
+Makefile_gfortran) WITHOUT a licence header, distributed only inside the GPL program:
+src/aread.f, blplot.f, frplot0.f, gui.f, pntops.f, sort.f, xutils.f and the include files
+BLPAR.INC, CIRCLE.INC, PINDEX.INC, PPLOT.INC, PXPLOT.INC, XBL.INC, XDES.INC, XFOIL.INC. No
+third-party library sources are compiled in (no LAPACK/EISPACK in XFOIL). Bundled plotlib: 25
+members carry 'GNU Library General Public License ... version 2 ... or (at your option) any
+later version', LGPL-2.0 text in plotlib/GPL-library; its include files and util-ops.f carry
+no header. The orrs/ and osrc/ trees (unheaded) are not built. Counts from a scan of every
+tarball member, 2026-12-10 (validation/reports/avl-xfoil-verification.md, D6 resolution).
+"""
+notes = """
+Separate program driven through stdin command files and polar/coordinate files
+(aeroforge.solvers.aero.xfoil); not linked, not redistributed. Local modifications:
+patches/xfoil/0001-polar-append-backspace-after-eof.patch (GPL-2.0-or-later, as the file it
+patches) and the plotlib headless driver patches/plotlib/Xnull.c. Build-configuration
+change (no source edited): scripts/build_xfoil.sh passes plotlib's FFLAGS/CFLAGS on the make
+command line instead of using config.make.gfortranDP's, dropping the x86-only -m64 except on
+x86_64 (GCC on aarch64 Linux rejects it). Optimisation and precision flags are unchanged
+(plotlib -O2 -fdefault-real-8; XFOIL -O -fdefault-real-8); on macOS arm64 the objects and the
+binary are byte-identical to the upstream-config build.
+"""
+
+# --------------------------------------------------------------------------------------------
 # Redistributed component binaries (T23, design docs/design/component-manager.md §7, D-039).
 # ecosystem "component" = an artifact AeroForge itself distributes through the component index
 # (redistribution, unlike ecosystem "external", which covers running a separately obtained

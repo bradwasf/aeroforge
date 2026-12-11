@@ -8,6 +8,13 @@ This layer is the only place where use-cases are implemented. HTTP, CLI and MCP 
 adapters over `AeroForgeService`. Node types, graph templates and solvers are discovered
 through registries (`plugins.discover()`), never hard-coded.
 
+A solver resolved from the adapter registry (`AdapterRegistryCatalog`) has the identity
+`SolverIdentity(id, version)`. `version` is the detected version banner. For external
+executables whose `Availability` carries `executable_sha256` (AVL, XFOIL) it is
+`<banner>+sha256:<digest>`, so two builds that print the same banner get different node cache
+keys (PR #34, verification finding K1). Reports trim the digest to 12 hex digits for display;
+the result records and CSV export keep it whole.
+
 ## Public API
 | Entry point | Purpose |
 |---|---|

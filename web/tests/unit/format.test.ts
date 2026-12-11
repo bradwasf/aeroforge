@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatNumber, formatPercent, formatQuantity, prettyUnit, relDelta, revisionCountLabel } from '../../src/lib/format';
+import { displaySolverVersion, formatNumber, formatPercent, formatQuantity, prettyUnit, relDelta, revisionCountLabel } from '../../src/lib/format';
 
 describe('formatNumber', () => {
   it('uses 6 significant digits and trims zeros', () => {
@@ -68,5 +68,14 @@ describe('revisionCountLabel (D10)', () => {
     expect(revisionCountLabel(0)).toBe('0 rev');
     expect(revisionCountLabel(null)).toBe('—');
     expect(revisionCountLabel(undefined)).toBe('—');
+  });
+});
+
+describe('displaySolverVersion', () => {
+  it('trims an executable digest to 12 hex digits (K1 identity) and leaves other versions alone', () => {
+    const d = 'ab'.repeat(32);
+    expect(displaySolverVersion(`3.52+sha256:${d}`)).toBe(`3.52+sha256:${d.slice(0, 12)}…`);
+    expect(displaySolverVersion('4.2.10')).toBe('4.2.10');
+    expect(displaySolverVersion('3.52+sha256:abc')).toBe('3.52+sha256:abc');
   });
 });

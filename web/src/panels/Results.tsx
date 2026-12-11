@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react';
 import { useResults } from '../api/hooks';
 import type { Quantity, ResultEntry } from '../api/types';
 import { ErrorBanner, Loading, Provenance, QuantityText, StateTag, UnitPicker } from '../components/bits';
-import { formatDuration, formatNumber, prettyUnit, shortHash } from '../lib/format';
+import { displaySolverVersion, formatDuration, formatNumber, prettyUnit, shortHash } from '../lib/format';
 import { useApp } from '../state/app';
 
 function ArrayValue({ q }: { q: Quantity & { value: number[] } }) {
@@ -107,7 +107,9 @@ function NodeResult({ r }: { r: ResultEntry }) {
               <Provenance value={r.provenance} long />
             </dd>
             <dt>solver</dt>
-            <dd className="mono">{r.solver ? `${r.solver.id} ${r.solver.version}` : 'none (analytical)'}</dd>
+            <dd className="mono" title={r.solver?.version}>
+              {r.solver ? `${r.solver.id} ${displaySolverVersion(r.solver.version)}` : 'none (analytical)'}
+            </dd>
             <dt>fidelity</dt>
             <dd>{r.fidelity ?? '—'}</dd>
             <dt>node type</dt>

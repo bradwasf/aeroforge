@@ -564,6 +564,9 @@ _FINGERPRINT_EXCLUDE = frozenset({
     ("aeroforge.solvers.aero._asb", "_dist_path_cache"),
     ("aeroforge.solvers.aero.asb3d", "_LEAN_VLM_CLASS"),
     ("aeroforge.solvers.registry", "_DEFAULT"),
+    # #34: executable digests keyed by stat; filled by ``executable_sha256``, which is hashed
+    ("aeroforge.solvers.execution", "_SHA_CACHE"),
+    ("aeroforge.solvers.aero.avl", "_DETECT_CACHE"),  # #34: AVL/XFOIL ``detect`` results
 })
 
 

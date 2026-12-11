@@ -105,9 +105,13 @@ def test_t7_stored_statistics_equal_independent_recomputation():
         doc = json.loads(f.read_text(encoding="utf-8"))
         for skey, pkey in (("statistics", "points"), ("reference_statistics", "reference_points")):
             for q, ent in doc.get(skey, {}).items():
-                got = _st([p["predicted"] - p["measured"] for p in doc[pkey]
-                           if p["quantity"] == q])
+                errs = [p["predicted"] - p["measured"] for p in doc[pkey] if p["quantity"] == q]
+                # documented definition (summary.md): n counts finite predictions; non-finite
+                # ones (solver failures, e.g. XFOIL non-convergence since #34) are n_non_finite
+                finite = [e for e in errs if math.isfinite(e)]
+                got = _st(finite)
                 s = ent["all"]
+                assert s.get("n_non_finite", 0) == len(errs) - len(finite)
                 assert s["n"] == got[0]
                 assert abs(s["bias"] - got[1]) <= 1e-9 and abs(s["rms"] - got[2]) <= 1e-9
                 assert abs(s["max_abs"] - got[3]) <= 1e-9

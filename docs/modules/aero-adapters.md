@@ -12,7 +12,9 @@ numbers: [validation/reports/aero-adapters.md](../../validation/reports/aero-ada
 | `asb.liftingline` | `asb.LiftingLine` | potential flow + viscous sections | coefficients, α/β derivatives (no rate derivatives) |
 
 Builders: `translate.aircraft_to_asb` (canonical model → AeroSandbox) and
-`database.build_aero_table` (→ `aeroforge.aero_table/1`).
+`database.build_aero_table` (→ `aeroforge.aero_table/1`). The subprocess adapters `avl` (AVL
+3.52) and `xfoil` (XFOIL 6.99) live in the same package and are documented in
+[avl-xfoil.md](avl-xfoil.md); `avl` is also an aero-table source (below).
 
 ## Sources consulted
 Everything below about AeroSandbox and NeuralFoil was read from the installed package source
@@ -270,6 +272,14 @@ Arrays are flat, row-major, last axis fastest. Base CL/CD are stability-axis (eq
 axis at β = 0); the consumer reconstructs body forces with `F_b = qS·C_sbᵀ[−CD, CY, −CL]`.
 LiftingLine tables have no damping entries (notes say why); VLM tables cannot have control
 entries (VLM ignores deflections).
+
+**AVL as the source** (`build_aero_table("avl", aircraft, …)`, canonical `Aircraft` only):
+base coefficients and control increments come from AVL runs (one process for the whole grid,
+conditions ordered by Mach so AVL refactors its influence matrix once per Mach number); the
+damping entries are AVL's analytic body-axis rate derivatives (SB matrix, per p̂, q̂, r̂), not
+finite differences. NACA 5-digit sections are passed to AVL as XFOIL-generated ordinates.
+All surfaces of a role are driven together (AVL control variable per surface, gain ±1 so the
+AVL variable equals the AeroForge deflection in degrees). The notes record these choices.
 
 ## Valid domains (declared in manifests; out-of-domain → warning on the result)
 | Adapter | α | β | Mach | Reynolds (c̄) | Basis |
