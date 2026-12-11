@@ -25,6 +25,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | pyarrow | `io` extra | Parquet export |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
 | cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
+| jsonschema (MIT) | dev | validates the draft contract schemas in `docs/contracts/schemas/` (tests only) |
 | control (python-control) | oracle | independent cross-check of control results |
 | aerosandbox | oracle | independent cross-check of VLM/LLT/atmosphere results |
 | jupyterlab, matplotlib, nbconvert | notebooks | executable examples |
