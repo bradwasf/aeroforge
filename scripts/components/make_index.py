@@ -17,6 +17,10 @@ Refusals:
 * fragments with a non-installable licence verdict (unless ``--allow-blocked``, which keeps them
   as display-only entries: the client refuses to install them);
 * fragments built against a test policy (unless ``--test``);
+* fragments whose recorded licence the current ``licenses/policy.toml`` would decide differently
+  (``licence_recheck.fragment_drift``: verdict, expression or reasons; the recorded
+  ``policy_sha256`` is provenance only). ``--licence-policy`` substitutes another policy file and
+  requires ``--test``;
 * a source artifact name that two fragments describe with different hashes;
 * GPL-family binaries without a source artifact (by ``Manifest.parse``).
 
@@ -33,7 +37,9 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import BUILT, PACKAGING, WORK, load_definition
+import licence_recheck
+from _common import BUILT, PACKAGING, POLICY, WORK, load_definition
+
 from aeroforge.components import distribution
 from aeroforge.components.archive import file_sha256
 from aeroforge.components.model import Manifest
@@ -104,7 +110,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", help="comma list of component ids")
     ap.add_argument("--allow-blocked", action="store_true", help="keep non-installable entries (display only)")
     ap.add_argument("--test", action="store_true", help="accept fragments built against a test policy")
+    ap.add_argument("--licence-policy", type=Path, default=POLICY,
+                    help="policy the fragments' licences are re-judged under (default: %(default)s); "
+                         "a different file requires --test")
     args = ap.parse_args(argv)
+    if args.licence_policy.resolve() != POLICY.resolve() and not args.test:
+        raise SystemExit("--licence-policy: only a --test index may be made against another policy file")
     urls = args.urls or ("relative" if args.test else "github")
     source = args.source or ("aeroforge" if args.test else distribution.OFFICIAL_SOURCE_ID)
 
@@ -130,6 +141,9 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if not (PACKAGING / f"{cid}.json").exists():
             raise SystemExit(f"fragment for unknown component {cid}")
+        drift = [p for f in frags for p in licence_recheck.fragment_drift(f, policy_path=args.licence_policy)]
+        if drift:
+            raise SystemExit(f"{cid}: the current licence policy decides differently:\n  " + "\n  ".join(drift))
         verdict = frags[0]["licence"]["verdict"]
         if verdict not in ("pass", "accepted") and not args.allow_blocked:
             print(f"skip {cid}: licence verdict {verdict} (strict semantics; --allow-blocked keeps it display-only)")

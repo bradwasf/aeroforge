@@ -514,6 +514,21 @@ Archives are untrusted until verified, and verified archives are still extracted
   - binaries and datasets: an `[[override]]` with ecosystem `component` and its evidence.
   The verdict, reasons and the SHA-256 of `policy.toml` go into the manifest, which the
   maintainer signs.
+- **Re-judged, not pinned** (`scripts/components/licence_recheck.py`). The policy SHA-256 is
+  provenance only. Each fragment records its licence inputs: the definition's `[[override]]`
+  key, or per wheel what the detector reads from its dist-info (`License-Expression`,
+  `License`, classifiers, primary licence-file texts). The fragment gate
+  (`test_fragments_match_the_sources_they_record`), `make_index.py` and `check_release.py`
+  re-judge them under the current policy, and refuse any difference in verdict, expression or
+  reasons with "rebuild the fragment". `check_release.py` re-reads the inputs from the shipped
+  wheels themselves. An unrelated policy edit needs no rebuild. Rewording a component's own
+  override evidence does, because the release shows it among the reasons. Test-policy builds
+  record their accepted names and are re-judged under the current policy with those names
+  accepted.
+- **`bundling = "needs-review"`** (accepted for pip installation, not cleared for
+  redistribution in a bundle): a wheel set is redistribution by AeroForge (the wheels are
+  release assets), so such a wheel stays `needs-review` in the component, as under
+  `license_audit.py --strict`.
 - **Strict semantics**, because component distribution *is* redistribution: only `pass` and
   `accepted` are installable. `needs-review` and `violation` are refused at build time (the
   component is left out of the index unless `--allow-blocked` produces a non-installable entry
@@ -551,12 +566,11 @@ Archives are untrusted until verified, and verified archives are still extracted
   - It records the upstream wheel's PyPI SHA-256, the list of removed files with their hashes,
     and the filtered wheel's SHA-256.
   - A filtered wheel is labelled `modified: true` in provenance.
-- **Policy state as found on main (2026-12-10; D-042 as amended keeps it)**: the `casadi` 3.8.2
-  and `matplotlib` 3.11.2 overrides are `needs-review`, and NeuralFoil stays blocked. D-016 holds the casadi evidence. D-021 accepts matplotlib, and
-  the policy change for it is on `feat/service`. Under strict semantics, a wheel set that contains
-  either one is **blocked** until its override is resolved in `licenses/policy.toml`. The
-  manager does not change those overrides. It reports the block and its reasons, and the
-  maintainer decides.
+- **Policy state on main (2026-12-10; D-042 as amended)**: the `casadi` 3.8.2 override is
+  `needs-review` (D-016 holds the evidence). `matplotlib` 3.11.2 is accepted for pip installation
+  (D-021), with `bundling = "needs-review"`, so it stays `needs-review` in a wheel set. NeuralFoil
+  therefore stays **blocked** until both are resolved in `licenses/policy.toml`. The manager does
+  not change those overrides. It reports the block and its reasons, and the maintainer decides.
 - **GPL binaries ship with corresponding source**: every `solver-binary` artifact with a
   GPL/LGPL/AGPL licence must name a `role: source` artifact in the same manifest. That artifact
   holds the verified upstream tarball, the patches, the build script and the recipe. Index

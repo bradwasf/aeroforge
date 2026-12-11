@@ -13,6 +13,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -26,6 +27,7 @@ import _common  # noqa: E402
 import binscan  # noqa: E402
 import build_solver  # noqa: E402
 import build_wheelset  # noqa: E402
+import licence_recheck  # noqa: E402
 import make_index  # noqa: E402
 import sign_test  # noqa: E402
 
@@ -360,7 +362,7 @@ def _lock_packages() -> dict[str, list[str]]:
 @pytest.mark.parametrize("frag", sorted(p.name for p in (PACKAGING / "built").glob("*.json")))
 def test_fragments_match_the_sources_they_record(frag: str) -> None:
     """A fragment records the SHA-256 of every build script and definition it was built with,
-    the licence policy's SHA-256 and, for a wheel set, the uv.lock wheels and runtime versions.
+    its licence inputs and verdict and, for a wheel set, the uv.lock wheels and runtime versions.
     A source edited after the build (even a comment) makes the payload and source artifacts of
     a rebuild differ from the fragment, so the fragment must be rebuilt (round 4: a comment edit
     to binscan.py after the build went unnoticed)."""
@@ -372,9 +374,12 @@ def test_fragments_match_the_sources_they_record(frag: str) -> None:
     for f in ours:
         assert hashlib.sha256((ROOT / f["path"]).read_bytes()).hexdigest() == f["sha256"], (
             f"{frag}: {f['path']} changed since the build; rebuild the fragment")
-    if not d.get("test_policy"):
-        assert d["licence"]["policy_sha256"] == _common.policy_sha256(), (
-            f"{frag}: licenses/policy.toml changed since the build; rebuild the fragment")
+    # The policy's SHA-256 is provenance only: a policy edit invalidates the fragment only if the
+    # current policy decides its licence differently (verdict, expression or reasons), re-judged
+    # from the licence inputs the build recorded (licence_recheck.py).
+    assert re.fullmatch(r"[0-9a-f]{64}", d["licence"]["policy_sha256"]), frag
+    drift = licence_recheck.fragment_drift(d)
+    assert not drift, f"{frag}: " + "\n".join(drift)
     if "inputs" in d["provenance"]:  # wheel set: its wheels and the runtime it targets are locked
         pkgs = _lock_packages()
         for w in d["provenance"]["inputs"]:

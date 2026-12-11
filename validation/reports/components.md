@@ -1098,3 +1098,38 @@ The only xfail is R5-L1 (strict). Every round-4 marker is gone, and its tests pa
 - There is no blocking defect under the round-5 bar (a–d). R5-L1 is a Low robustness gap behind
   an unusual quoted link argument, and it is pinned.
 - **Merge-ready: yes.** F1–F5 and R5-L1's fix belong in a follow-up PR.
+
+## 16. Post-merge fix: licence re-judgement instead of a pinned policy hash
+
+After main was merged (`6617050`), the fragment gate failed on all 7 fragments:
+`licenses/policy.toml` had changed (D-021 matplotlib acceptance, new allowed ids, `bundling`). An
+exact policy SHA-256 makes every unrelated policy edit force a rebuild.
+
+- **Rule.** `policy_sha256` stays as provenance. `scripts/components/licence_recheck.py` re-judges
+  each fragment's recorded licence inputs under the current policy, and the gate, `make_index.py`
+  and `check_release.py` refuse any change in verdict, expression or reasons ("rebuild the
+  fragment"). `check_release.py` re-reads wheel inputs from the shipped wheels, and override
+  inputs from the definition the release recorded. `--licence-policy` (test only) substitutes a
+  policy file.
+- **Verdicts under the merged policy.**
+  - XFOIL, AVL (both platforms) and benchmarks: unchanged (no rebuild).
+  - NeuralFoil: matplotlib's override now names the DejaVu fonts (`Bitstream-Vera`,
+    `LicenseRef-Arev-Fonts`, `LicenseRef-Public-Domain`) and is accepted for pip installation.
+    Its `bundling = "needs-review"` keeps it `needs-review` in the component, which AeroForge
+    redistributes.
+  - The component verdict stays `needs-review` (casadi too), but the expression and the
+    matplotlib reasons changed, so both NeuralFoil fragments were rebuilt. They now record their
+    wheels' licence inputs, and the test-policy build records `test_accept`.
+  - All 18 wheels are byte-identical. Only `wheelset.json` (matplotlib's per-wheel expression)
+    and so the `.wheelset.tar` hashes changed. The test-policy verdict stays `accepted`.
+- **Tests.** `tests/test_components_licence_recheck.py` (28):
+  - an unrelated edit (a new allowed id, an unrelated override, `bundling` on scipy) passes
+    every fragment, `make_index` and `check_release`;
+  - removing an allowed id a fragment relies on fails the gate helper (each fragment),
+    `make_index` and `check_release` (a wheel set and an override dataset);
+  - clearing matplotlib's bundling review fails the NeuralFoil fragment;
+  - a changed definition fails `check_release`.
+  - Six hand mutations, one per rule: all killed.
+- **Imports.** `check_release.py`, `make_index.py`, `sign_test.py` and `build_wheelset.py` are
+  sorted. The I001 ignore now names only `_common.py`, `build_dataset.py` and
+  `build_solver.py`, which the solver and dataset fragments record.

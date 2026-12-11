@@ -12,7 +12,12 @@ present in the payload. Each ``wheelset.tar`` payload is installed with the clie
 installer and scanned too: CPU and OS-floor problems always fail; relocation findings in the
 upstream wheels (distributed verbatim) fail unless the component definition declares them in
 ``build.binscan_exceptions`` (``{pattern, reason}``), and every accepted finding is counted in
-the output. Unless ``--test``, the index must be the official source and every hosted artifact's
+the output. Every manifest's licence (verdict, expression, reasons) must be what the current
+``licenses/policy.toml`` decides from the release's licence inputs (``licence_recheck.py``): a
+wheel set is re-judged from the dist-info of the wheels it ships, any other component from the
+``[[override]]`` its definition names (the definition must be the one the release recorded);
+``--licence-policy`` substitutes another policy file and requires ``--test``. Unless ``--test``,
+the index must be the official source and every hosted artifact's
 URL the GitHub release-asset URL of its component release, with its signature next to it
 (D-050). ``--keyset`` is the trust root to check
 against; unless ``--test`` it must pass the release checks (no throwaway test keys, no
@@ -30,6 +35,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _common  # sets sys.path; PACKAGING
 import binscan
+import licence_recheck
+
 from aeroforge.components import distribution
 from aeroforge.components.archive import extract_tar, file_sha256
 from aeroforge.components.errors import ComponentError
@@ -49,13 +56,16 @@ def _exceptions(cid: str) -> list[dict[str, str]]:
     return list(exc)
 
 
-def _scan_wheelset(f: Path, a: object, policy: dict, cid: str) -> str:
-    """Install the wheel set as the client does and scan it; returns a summary of accepted findings."""
+def _scan_wheelset(f: Path, a: object, policy: dict, cid: str, infos: list[object]) -> str:
+    """Install the wheel set as the client does and scan it; returns a summary of accepted findings.
+
+    Appends the dist-info facts of every shipped wheel to ``infos`` (licence re-judgement)."""
     with tempfile.TemporaryDirectory() as xd:
         stage, tree = Path(xd) / "stage", Path(xd) / "tree"
         stage.mkdir()
         tree.mkdir()
         extract_tar(f, stage, max_bytes=a.size + 1024 * 1024)  # type: ignore[attr-defined]
+        infos += [licence_recheck.wheel_dist_info(w) for w in sorted((stage / "wheels").glob("*.whl"))]
         install_wheelset(stage, tree, max_bytes=a.installed_size)  # type: ignore[attr-defined]
         scan = binscan.scan(tree, a.platform, policy=policy)  # type: ignore[attr-defined]
     left, used = binscan.apply_exceptions(scan.problems, _exceptions(cid))
@@ -84,9 +94,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--platform-policy", type=Path, default=binscan.POLICY_FILE,
                     help="maximum declared OS floor per platform (default: %(default)s); "
                          "a different file requires --test")
+    ap.add_argument("--licence-policy", type=Path, default=_common.POLICY,
+                    help="licence policy the manifests' verdicts are re-judged under "
+                         "(default: %(default)s); a different file requires --test")
     ap.add_argument("dir", type=Path)
     args = ap.parse_args(argv)
     d: Path = args.dir
+    if args.licence_policy.resolve() != _common.POLICY.resolve() and not args.test:
+        print("FAIL licence policy: only a --test release may be checked against another policy file")
+        return 1
+    try:
+        licence_policy = licence_recheck.load_policy(args.licence_policy)
+    except (OSError, ValueError) as e:
+        print(f"FAIL licence policy: {e}")
+        return 1
     if args.platform_policy.resolve() != binscan.POLICY_FILE.resolve() and not args.test:
         print("FAIL platform policy: only a --test release may be checked against another policy file")
         return 1
@@ -120,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.test and index.source != distribution.OFFICIAL_SOURCE_ID:
             problems.append(f"index source {index.source!r} is not {distribution.OFFICIAL_SOURCE_ID!r} (D-050)")
         for man in index.components:
+            wheelsets: dict[str, list[object]] = {}
             for a in man.artifacts:
                 if a.upstream:
                     print(f"  {man.label} {a.name}: upstream-only (not hosted here)")
@@ -143,11 +165,23 @@ def main(argv: list[str] | None = None) -> int:
                         if scan.problems:
                             raise ComponentError("; ".join(scan.problems))
                     elif a.role == "payload" and a.format == "wheelset.tar":
-                        note = _scan_wheelset(f, a, policy, man.id)
+                        note = _scan_wheelset(f, a, policy, man.id, wheelsets.setdefault(a.name, []))
                 except (ComponentError, OSError, ValueError) as e:
                     problems.append(f"{a.name}: {e}")
                     continue
                 print(f"  {man.label} {a.name}: ok ({a.size} B, {a.role}, {a.platform_tag}{note})")
+            wheelsets = {k: v for k, v in wheelsets.items() if v}
+            if any(a.format == "wheelset.tar" and not a.upstream for a in man.artifacts) and not wheelsets:
+                problems.append(f"{man.label}: licence not re-judged: no wheel set payload could be read")
+                continue
+            try:
+                drift = licence_recheck.manifest_drift(man, wheelsets, policy=licence_policy,
+                                                     packaging=_common.PACKAGING)
+            except (OSError, ValueError, KeyError) as e:
+                drift = [f"{man.label}: licence re-judgement failed: {e}"]
+            problems += [f"{p}; {licence_recheck.REBUILD}" for p in drift]
+            if not drift:
+                print(f"  {man.label}: licence {man.licence['verdict']} re-judged under the current policy: same")
     for p in problems:
         print(f"FAIL {p}")
     return 1 if problems else 0

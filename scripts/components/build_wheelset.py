@@ -10,8 +10,12 @@
   path that is not found fails the build, so upstream layout changes are noticed. Removed files
   and both hashes are recorded; the filtered wheel is marked ``modified``.
 * Every wheel is judged by ``scripts/license_audit.py`` exactly like the environment audit, with
-  ``distributed = True``. The component verdict is the worst wheel verdict. Strict semantics: only
-  ``pass``/``accepted`` builds unless ``--allow-blocked`` (display-only entry).
+  ``distributed = True`` (``licence_recheck.wheel_outcome``: an override with ``bundling =
+  "needs-review"`` keeps the wheel at needs-review, since AeroForge redistributes it). The
+  component verdict is the worst wheel verdict. Strict semantics: only ``pass``/``accepted``
+  builds unless ``--allow-blocked`` (display-only entry). Each wheel's licence inputs (what the
+  detector reads from its dist-info) are recorded so that ``licence_recheck.py`` can re-judge the
+  set under a later policy without the wheels.
 * ``--policy`` evaluates against another policy file. Fragments built that way are marked
   ``test_policy`` and ``make_index.py`` refuses them unless ``--test``.
 * The set is installed into a scratch tree with the production installer and the definition's
@@ -25,7 +29,6 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
-import email.parser
 import hashlib
 import io
 import os
@@ -52,12 +55,20 @@ from _common import (
     runtime_python,
     write_fragment,
 )
-from aeroforge.components.archive import file_sha256
-from aeroforge.components.publish import make_wheelset_tar
-from aeroforge.components.wheels import install_wheelset
+from licence_recheck import (
+    licence_inputs,
+    test_policy_text,
+    wheel_dist_info,
+    wheel_outcome,
+    wheelset_outcome,
+)
 from packaging.markers import Marker
 from packaging.tags import sys_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
+
+from aeroforge.components.archive import file_sha256
+from aeroforge.components.publish import make_wheelset_tar
+from aeroforge.components.wheels import install_wheelset
 
 RELEASE = WORK / "release"
 RANK = {la.PASS: 0, la.ACCEPTED: 1, la.NEEDS_REVIEW: 2, la.VIOLATION: 3}
@@ -151,23 +162,6 @@ def filter_wheel(src: Path, dest: Path, excludes: list[dict[str, str]]) -> list[
     return removed
 
 
-def wheel_dist_info(path: Path) -> la.DistInfo:
-    with zipfile.ZipFile(path) as z:
-        names = z.namelist()
-        di = next(n.split("/", 1)[0] for n in names if n.split("/", 1)[0].endswith(".dist-info"))
-        md = email.parser.Parser().parsestr(z.read(f"{di}/METADATA").decode("utf-8", "replace"))
-        files = {}
-        for n in names:
-            if not n.startswith(di + "/") or n.endswith("/"):
-                continue
-            rel = n[len(di) + 1:]
-            if rel.split("/", 1)[0] == "licenses" or la._LICENSE_FILE_RE.match(rel.rsplit("/", 1)[-1]):
-                files[rel] = z.read(n).decode("utf-8", "replace")
-    return la.DistInfo(name=md["Name"], version=md["Version"], license_expression=md.get("License-Expression"),
-                       license_field=md.get("License"), classifiers=list(md.get_all("Classifier") or []),
-                       license_files=files)
-
-
 def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     cid, b = defn["id"], defn["build"]
     host_py = f"{sys.version_info.major}.{sys.version_info.minor}"
@@ -211,23 +205,21 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         else:
             out_whl.write_bytes(up.read_bytes())
         info = wheel_dist_info(out_whl)
-        det = la.detect(info, policy)
-        v = la.judge("python", info.name, info.version, det, policy, True)
-        verdicts.append({"name": info.name, "version": info.version, "verdict": v.status,
-                         "expression": v.expression, "reasons": v.reasons})
+        v = wheel_outcome(info, policy)
+        verdicts.append({**v, "licence_inputs": licence_inputs(info)})
         entries.append({
             "file": w["file"], "name": p["name"], "version": p["version"],
             "sha256": file_sha256(out_whl), "size": out_whl.stat().st_size,
             "upstream": {"url": w["url"], "sha256": w["hash"].split(":", 1)[1], "size": w["size"]},
             "modified": bool(removed), "removed": removed,
-            "licence": {"verdict": v.status, "expression": v.expression},
+            "licence": {"verdict": v["verdict"], "expression": v["expression"]},
         })
-    worst = max(verdicts, key=lambda x: RANK[x["verdict"]])["verdict"]
+    overall = wheelset_outcome(verdicts)
+    worst = overall["verdict"]
     blocked = [f"{x['name']} {x['version']}: {x['verdict']}" for x in verdicts if RANK[x["verdict"]] >= 2]
     if blocked and not args.allow_blocked:
         raise SystemExit("licence verdicts block this wheel set (strict semantics, design §7):\n  "
                          + "\n  ".join(blocked) + "\nuse --allow-blocked for a display-only entry")
-    exprs = sorted({x["expression"] or "NOASSERTION" for x in verdicts})
 
     python = {"implementation": "cpython", "version": b["python"]}
     stem = f"{cid}-{defn['version']}-r{defn['revision']}-{plat_tag}-cp{b['python'].replace('.', '')}"
@@ -265,15 +257,15 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         "built_at": now_iso(), "test_policy": (f"licenses/policy.toml from {args.test_policy_ref or 'the working tree'} with "
                          f"{args.test_accept} accepted (TEST ONLY)"
                         if args.test_accept else str(policy_path) if args.policy else None),
-        "licence": {"verdict": worst, "expression": " AND ".join(f"({e})" if " " in e else e for e in exprs),
-                    "reasons": [f"{x['name']} {x['version']}: {x['verdict']} ({x['expression']})" for x in verdicts],
-                    "policy_sha256": file_sha256(policy_path), "wheels": verdicts},
+        "licence": {**overall, "policy_sha256": file_sha256(policy_path), "wheels": verdicts,
+                    **({"test_accept": args.test_accept.split(",")} if args.test_accept else {})},
         "requires": {"python": {**python, "abi": f"cp{b['python'].replace('.', '')}", "runtime_provides": provides}},
         "provenance": {
             "recipe": {"source_ref": "uv.lock", "description": f"closure of {b['roots']} in uv.lock minus the runtime",
                        "files": [{"path": "uv.lock", "sha256": file_sha256(ROOT / "uv.lock")},
                                  *({"path": p, "sha256": file_sha256(ROOT / p)} for p in (
                                      "scripts/components/build_wheelset.py", "scripts/components/_common.py",
+                                     "scripts/components/licence_recheck.py",
                                      f"packaging/components/{cid}.json"))]},
             "builder": builder_facts({"python": sys.version.split()[0], "installer": _ver("installer")}),
             "facts": {"wheels": len(entries), "wheels_compressed_bytes": sum(e["size"] for e in entries),
@@ -310,21 +302,16 @@ def _removal_summary(removed: list[dict[str, Any]], excludes: list[dict[str, str
 
 def _test_policy(names: list[str], ref: str | None) -> Path:
     """A copy of licenses/policy.toml (from the working tree or git ``ref``) in the build work
-    dir with ``names``' needs-review overrides marked accepted. Local end-to-end tests only."""
+    dir with ``names``' overrides accepted (``licence_recheck.test_policy_text``). Local
+    end-to-end tests only."""
     import subprocess as sp
 
     text = (sp.run(["git", "-C", str(ROOT), "show", f"{ref}:licenses/policy.toml"], check=True,
                    capture_output=True, text=True).stdout if ref else POLICY.read_text())
-    for n in names:
-        if f'name = "{n}"\nversions' in text and "accepted = true" in text[text.index(f'name = "{n}"'):][:400]:
-            continue
-        head = f'[[override]]\necosystem = "python"\nname = "{n}"\n'
-        i = text.index(head)
-        j = text.index('status = "needs-review"', i)
-        nxt = text.find("[[override]]", i + 1)
-        if nxt != -1 and nxt < j:
-            raise SystemExit(f"override for {n} is not needs-review")
-        text = text[:j] + "accepted = true" + text[j + len('status = "needs-review"'):]
+    try:
+        text = test_policy_text(text, names)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     out_p = WORK / "test-policy.toml"
     WORK.mkdir(parents=True, exist_ok=True)
     out_p.write_text(text)
