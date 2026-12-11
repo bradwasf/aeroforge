@@ -224,6 +224,7 @@ def test_n2_trim_holds_without_input(slice_run: dict[str, Any]) -> None:
                                                                 "altitude": d["altitude"]}},
                            "inputs": {}, "dt": 0.01, "duration": 20.0})
     h, v = np.asarray(tel["altitude"]), np.asarray(tel["airspeed"])
+    print(f"N2: max |dh| = {np.max(np.abs(h - h[0])):.3e} m, max |dV| = {np.max(np.abs(v - v[0])):.3e} m/s")
     assert np.max(np.abs(h - h[0])) <= 0.05
     assert np.max(np.abs(v - v[0])) <= 1e-3
     assert fd.CONTROL_ROLES == ("elevator", "aileron", "rudder")
@@ -399,6 +400,8 @@ def test_n1_modes_equal_an_independent_numpy_model(slice_run: dict[str, Any]) ->
         node = [complex(r, i) for r, i in zip(dy[f"{key}_eigenvalues_re"],
                                               dy[f"{key}_eigenvalues_im"], strict=True)]
         assert len(ev) == len(node) == 4
+        worst = max(abs(a - b) / abs(b) for a, b in zip(ev, node, strict=True))
+        print(f"N1 {key}: max relative eigenvalue difference {worst:.3e}")
         for a, b in zip(ev, node, strict=True):
             assert abs(a - b) <= 1e-4 * abs(b), (key, a, b)
 

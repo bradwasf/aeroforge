@@ -152,3 +152,166 @@ therefore move it by much more, and the band is the stability class plus a facto
 ## Part 2: results
 
 (Appended after the runs; Part 1 above is not edited.)
+
+### Run
+
+- `uv run python examples/navion_slice.py --out <dir>` on `feat/m2-slice`, 2026-12-11, AVL
+  3.52 (`.tools/bin/avl`), lattice 16 × 32 per surface (`templates.AVL_LATTICE`).
+- Wall time was 16.1 s: run-all 7.8 s, incremental re-run 7.6 s, report 0.5 s.
+- The table is the script's `validation.md`, unedited. The slice's lateral derivatives come out
+  of AVL in body axes. They are rotated to stability axes at the slice's α_trim = −0.465°, using
+  the rotation in `examples/navion_slice.py`. Reference δa signs are negated (Part 1).
+
+| Quantity | Slice | TEPER | SUIT | Band | Status |
+|---|---|---|---|---|---|
+| CL_α | 4.923 | 4.44 | 4.33 | 1.11 | agree |
+| Cm_α | -0.9903 | -0.683 | — | 0.1708 | disagree |
+| Cm_q | -12.88 | -9.96 | -18.1 | 8.14 | agree |
+| CL_δe | 0.632 | 0.355 | 0.511 | 0.156 | disagree |
+| Cm_δe | -1.642 | -0.8697 | -1.42 | 0.5503 | disagree |
+| CY_β | -0.1857 | -0.564 | -0.6 | 0.141 | disagree |
+| Cl_β | -0.08648 | -0.074 | -0.07 | 0.0185 | agree |
+| Cn_β | 0.06621 | 0.0701 | 0.073 | 0.01752 | agree |
+| Cl_p | -0.4268 | -0.41 | -0.49 | 0.1025 | agree |
+| Cn_p | -0.02438 | -0.0575 | -0.04 | 0.0175 | disagree |
+| Cl_r | 0.125 | 0.107 | 0.11 | 0.02675 | agree |
+| Cn_r | -0.08796 | -0.125 | -0.09 | 0.035 | disagree |
+| Cl_δa | -0.1872 | -0.1342 | -0.154 | 0.03355 | disagree |
+| Cn_δa | 0.01266 | 0.00346 | 0.004 | 0.000865 | disagree |
+| CY_δr | 0.1255 | 0.157 | 0.33 | 0.173 | agree |
+| Cl_δr | 0.01204 | 0.0118 | 0.026 | 0.0142 | agree |
+| Cn_δr | -0.06555 | -0.0717 | -0.063 | 0.01792 | agree |
+| Cm_α̇ | 0 | -4.36 | — | — | not comparable |
+| short-period ωn | 4.228 | 3.608 | — | 0.9021 | agree |
+| short-period ζ | 0.582 | 0.6957 | — | 0.1 | disagree |
+| phugoid ωn | 0.2199 | 0.2137 | — | 0.05343 | agree |
+| phugoid ζ | 0.04562 | 0.0801 | — | 0.05 | agree |
+| Dutch-roll ωn | 2.22 | 2.385 | — | 0.5962 | agree |
+| Dutch-roll ζ | 0.1252 | 0.204 | — | 0.1 | agree |
+| roll 1/T | 8.796 | 8.435 | — | 2.109 | agree |
+| spiral 1/T (−root) | -0.003707 | 0.00876 | — | — | disagree |
+| α_trim (rad) | -0.008089 | 0.01047 | — | 0.01745 | disagree |
+| CL_trim = W/(q̄S) identity | 0.4056 | — | — | 1e-06 | check passed |
+
+**Counts:** 15 agree, 11 disagree, 1 not comparable, and the trim identity check passed. As
+fixed in Part 1, no tolerance was changed and no input was tuned after the first run. The one
+choice made after a run, the AVL lattice, was made on convergence alone; see "Lattice" below.
+
+### Disagreements
+
+Each cause below is labelled:
+- **pre-registered**: Part 1 predicted it before the run;
+- **verified**: the cause was checked by a computation reported here;
+- **hypothesis**: a plausible cause that was not checked.
+
+1. **Cm_α = −0.990 vs −0.683 (band 0.171). Pre-registered (fuselage); not verified.** AVL
+   models lifting surfaces only: the adapter warns "bodies … not modelled" for the Navion's
+   fuselage (`solvers/aero/avl.py`). A fuselage is destabilising in pitch, so a lattice
+   without one should give a more negative Cm_α. The direction matches. The size of the
+   fuselage term was not computed: no sourced fuselage-moment method is implemented in the
+   repository. Cm_α/CL_α gives an AVL static margin of 0.20 c̄, against 0.15 c̄ from Teper's
+   derivatives.
+2. **CY_β = −0.186 vs −0.564 (band 0.141). Hypothesis (fuselage side force); not
+   pre-registered.** Without a body, AVL's side force comes from the fin and the wing alone.
+   Teper's and Suit's values agree with each other (−0.564 and −0.600), so the gap is the
+   slice's. CY_β enters the Dutch roll only weakly: Dutch-roll ωn and ζ both agree.
+3. **CL_δe = 0.632 vs 0.355 (band 0.156) and Cm_δe = −1.642 vs −0.870 (band 0.550).
+   Hypothesis.**
+   - AVL deflects the elevator as an inviscid hinged camber line, with no gap and no
+     boundary-layer loss, which tends to over-predict flap effectiveness.
+   - The elevator chord fraction and span are drawing-scaled assumptions
+     (`docs/slice/navion-model.md`).
+   - Suit's flight-extracted values (0.511 and −1.42) lie between the two. Teper's handbook
+     values are the lowest.
+   - Not separated further.
+4. **Cl_δa = −0.187 vs −0.134 (band 0.034) and Cn_δa = 0.0127 vs 0.0035 (band 0.00087).
+   Hypothesis**, the same mechanism as item 3:
+   - The aileron chord and span are drawing-scaled assumptions.
+   - The yaw sign agrees with both references. The magnitude is 3.7 × Teper's.
+   - Cause not established.
+5. **Cn_p = −0.0244 vs −0.0575 (band 0.0175) and Cn_r = −0.0880 vs −0.125 (band 0.035, missed
+   by 0.002). Hypothesis.**
+   - The quasi-steady inviscid lattice has no profile-drag contribution and no fuselage.
+   - Cn_r is within 0.002 of Suit's flight value (−0.09). It misses only because the band is
+     anchored on Teper.
+6. **Short-period ζ = 0.582 vs 0.696 (absolute 0.10). Pre-registered and verified to first
+   order.** The slice has Cm_α̇ = 0, as Part 1 named.
+   - Teper's Cm_α̇ = −4.36 gives M_α̇ = Cm_α̇·q̄Sc̄²/(2U·I_y) = −0.909 1/s, with q̄ = 36.81 lbf/ft²
+     (ISA sea level, 176 ft/s) and S, c̄, I_y as in Part 1. This equals Teper's Table X-D
+     Mẇ·U₀ = −0.909.
+   - In the short-period approximation, adding it raises 2ζωn by 0.909. That is +0.107 in ζ
+     at the slice's ωn = 4.228, giving ζ ≈ 0.689, inside the band.
+   - This is a diagnostic estimate only. The slice still uses Cm_α̇ = 0 and reports the
+     disagreement.
+7. **Spiral mode: the slice is unstable (root +0.0037 1/s, time to double 187 s); Teper's is
+   stable (0.00876). Verified with a sign criterion derived here.** The derivation uses the
+   lateral state matrix in states [v, p, r, φ], at level trim (θ → 0) with I_xz = 0.
+   - Expanding det A along the φ column gives det A = g(L_v N_r − L_r N_v).
+   - With L_v = q̄Sb·Cl_β/(U·I_x), N_r = q̄Sb²·Cn_r/(2U·I_z), L_r = q̄Sb²·Cl_r/(2U·I_x) and
+     N_v = q̄Sb·Cn_β/(U·I_z), this becomes det A = g(q̄S)²b³/(2U²I_xI_z)·(Cl_β·Cn_r − Cl_r·Cn_β).
+   - det A is the product of the four eigenvalues. The roll root is negative and the Dutch roll
+     is a complex pair. So the spiral root is negative (stable) exactly when
+     Cl_β·Cn_r > Cl_r·Cn_β.
+   - The slice trims at θ = −0.46°, where the neglected tan θ terms are small.
+
+   Applied to each derivative set (stability axes):
+
+   | Set | Cl_β·Cn_r | Cl_r·Cn_β | Criterion |
+   |---|---|---|---|
+   | slice | 0.00761 | 0.00828 | unstable |
+   | TEPER | 0.00925 | 0.00750 | stable |
+   | SUIT (flight-extracted) | 0.00630 | 0.00803 | unstable |
+
+   - The sign follows from the slice's less negative Cn_r and larger Cl_r (items 5 and the table).
+   - Suit's flight-extracted lateral derivatives give the same unstable sign under the same
+     criterion. The spiral sign is therefore within the spread of the published data, though
+     outside the pre-registered rule, which is anchored on Teper.
+   - Part 1 already noted that this root is a small difference of products.
+8. **α_trim = −0.463° vs 0.6° (band 1.0°, missed by 0.06°). Partly pre-registered (datum).**
+   - The slice measures α from the structural x axis, the drawing's thrust line.
+   - Teper's datum is not stated, and wing incidence is known only to ±0.5° (Part 1).
+   - CL_α and CL₀ come from AVL without the fuselage (item 1).
+
+**Not comparable:** Cm_α̇, as named in Part 1.
+
+### Lattice
+
+AVL reports its lattice as "not converged" at every lattice tried (12 × 24, 16 × 32, 20 × 40
+per surface). Its own Richardson indicator shows some lateral quantities oscillating rather
+than converging:
+- The slice uses 16 × 32. It had the fewest unconverged quantities: 27 against 35 at 12 × 24.
+- Between lattices the compared derivatives move by 1–3 %, small against every band above.
+- The `aero.derivatives` node reports `lattice_converged = false` and attaches AVL's
+  per-quantity error indicator to each result as `numerical_error`. The result is not
+  presented as converged.
+
+### Pipeline numerical checks (N1–N4)
+
+| Check | Tolerance (Part 1) | Measured | Status |
+|---|---|---|---|
+| N1 longitudinal eigenvalues vs independent NumPy model | 1e-4 relative | 3.0e-11 | pass |
+| N1 lateral eigenvalues vs independent NumPy model | 1e-4 relative | 1.4e-10 | pass |
+| N2 20 s free flight from trim, altitude drift | ≤ 0.05 m | 1.3e-14 m | pass |
+| N2 20 s free flight from trim, airspeed drift | ≤ 1e-3 m/s | 0 | pass |
+| N3 htail-chord edit: only dependants re-run | `mass`, `propulsion` cached; the other 9 nodes re-run | exactly that | pass |
+| N4 report `content_sha256` regenerated from the same inputs | identical | identical | pass |
+| N4 two clean runs of the example | identical numeric results | `summary.json` byte-identical | pass |
+
+Notes:
+- N1's independent model is linearised by complex step (`tests/test_m2_navion_slice.py`).
+- N4 covers the numeric summary only. Revision ids contain creation times, so they are written
+  separately to `provenance.json` and differ between runs, as they should.
+- N3 saves little wall time on this edit: the tail chord feeds the AVL derivatives, and AVL
+  dominates the run time (7.6 s re-run against 7.8 s for the whole graph).
+
+### Status
+
+- **Implemented.** The slice runs end to end through the four surfaces, and its numerical
+  checks N1–N4 pass.
+- **Not benchmark validated.** Against the published Navion data, 15 of 26 comparable
+  quantities are inside the pre-registered bands. Most of the 11 disagreements trace to two
+  known model limits:
+  - no fuselage in the lattice;
+  - inviscid control effectiveness.
+
+  Making both visible is the slice's job; fixing them is not.

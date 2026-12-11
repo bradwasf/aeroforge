@@ -90,7 +90,9 @@ plumbing on the TEST-ONLY fixture. Steps 3–8 stop at plugin level or are block
    `aero_sweep` contract) and `aero.derivatives` (AVL/AeroSandbox stability and control
    derivatives). The physics stays in the adapters.
 3. **Dynamics nodes over the existing Rust core**: `stability.dynamic` (trim, linearise,
-   modes) and `simulation.6dof` (`aeroforge.dynamics.simulate`).
+   modes) and `simulation.6dof` (`aeroforge.dynamics.simulate`). The node was registered as
+   `simulation.six_dof`, because the type_id grammar requires each segment to start with a
+   letter.
 4. **Registration**: `aeroforge.analyses.nodes.register(plugins)` adds the analyses nodes, the
    geometry nodes and a `fixed_wing` graph template. The template is picked by `"auto"`, which
    fixes C22.
@@ -99,6 +101,34 @@ plumbing on the TEST-ONLY fixture. Steps 3–8 stop at plugin level or are block
 6. Reports, incremental recompute and revision diff need no framework change: they work as soon
    as real nodes exist.
 
-## Step table: after
+## Step table: after (feat/m2-slice)
 
-Filled in at the end of the work (see below).
+All 12 steps run end to end on the Navion (`data/reference/navion/navion.aircraft.json`),
+created with `template="auto"`.
+
+| # | Step | Python API | HTTP | MCP | Web IDE | Evidence |
+|---|---|---|---|---|---|---|
+| 1 | Mission requirements | `get_requirements`; the mission node checks REQ-RANGE, `check_constraints` checks REQ-HQ | `GET …/requirements` | `get_requirements`, `check_constraints` | Requirements panel | `test_twelve_steps_through_the_python_api` |
+| 2 | Parametric configuration | Navion model + `fixed_wing` template via `auto` | `POST /api/projects` (`template: auto`) | `list_templates`, `create_project` | New-project dialog → full graph | `test_fixed_wing_template_*`; e2e `navion_slice.spec.ts`, C22 |
+| 3 | Geometry + 3-D view | `get_mesh`; `geometry.mesh` node | **new** `GET …/mesh` | `geometry` node results (`get_results`); no mesh tool | viewport: "10 components · N triangles" | HTTP test; e2e `navion_slice.spec.ts` |
+| 4 | Aerodynamics | **new** `aero.sweep` (AeroBuildup), `aero.derivatives` (AVL) | runs, results | `run_analyses`, `get_results` | graph + Results panel | Python/HTTP/MCP tests; e2e |
+| 5 | Mass + propulsion | `mass.buildup`, `propulsion.table` in the template | same | same | same | same |
+| 6 | Performance | `performance.drag_polar` fed by `aero.sweep`; envelope, mission | same | same + `check_constraints` | same | same |
+| 7 | Stability | `stability.static`; **new** `stability.dynamic` (trim, modes) | same | same | same | N1 (eigenvalues vs independent NumPy model) |
+| 8 | 6-DOF simulation | **new** `simulation.six_dof` | same | same | same | N2; `flagged_samples = 0` |
+| 9 | Parameter change | `propose_change` "4.3 ft" → 1.31064 m | `POST …/changes` | `impact_preview`, `propose_change` (draft; head unmoved) | Parameters panel, impact preview | N3; e2e |
+| 10 | Incremental recompute | 9 nodes re-run, `mass` and `propulsion` cached | `POST …/runs` | `run_analyses` on the draft revision | stale badges; mass/propulsion stay fresh | N3 in all four surfaces |
+| 11 | Revision comparison | `compare_revisions`: 1 model change, 9 invalidated, result deltas | `GET …/compare` | `compare_revisions` | Compare panel | N3 tests; e2e |
+| 12 | Report with provenance | `generate_report` with solver ids/versions, `public_reference`, content hash | `POST …/reports` | `generate_report` | Report panel | N4; `test_report_carries_provenance`; e2e |
+
+**After: 12 of 12 steps** through the Python API, HTTP and the web IDE. Through MCP, 11 of 12
+have a tool: step 3 gives the geometry node's results, with no mesh tool.
+
+Reproduction: `uv run python examples/navion_slice.py --out <dir>` (16 s wall time on this
+host).
+
+Framework changes:
+- `AeroForgeService.get_mesh` and the `GET /api/projects/{project}/mesh` route;
+- `register()` in `aeroforge.analyses.nodes`, which registers the geometry nodes and the
+  template;
+- `data-testid="q-value"` on the Results panel's value cell.
