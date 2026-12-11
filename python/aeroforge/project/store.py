@@ -950,7 +950,7 @@ class Project:
         if pending != st.announced[: len(pending)] or len(pending) > len(st.announced):
             raise LogIntegrityError(f"{damage}. {RECOVERY_HINT}")
         for i, e in enumerate(st.entries[k:]):
-            why = self._adoptable(e, first=k + i == 0)
+            why = _not_canonical(e, st.hashes[k + i]) or self._adoptable(e, first=k + i == 0)
             if why:
                 raise LogIntegrityError(f"log.jsonl: {why}; not adopted. {RECOVERY_HINT}")
         if st.torn:
@@ -969,7 +969,7 @@ class Project:
                         "log.jsonl: unterminated last line was not announced in log.head. "
                         f"{RECOVERY_HINT}"
                     )
-                why = self._adoptable(obj, first=not st.hashes)
+                why = _not_canonical(obj, nxt) or self._adoptable(obj, first=not st.hashes)
                 if why:
                     raise LogIntegrityError(f"log.jsonl: {why}; not adopted. {RECOVERY_HINT}")
                 actions.append("complete_unterminated_line")
@@ -1437,6 +1437,24 @@ class Project:
 
 def _sha(line: str) -> str:
     return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+def _not_canonical(e: Any, line_hash: str) -> str | None:
+    """#59 F2: why ``e`` (a parsed pending line whose raw text hashes to ``line_hash``) cannot
+    be a line the store wrote, or None. The store writes every line as
+    :func:`canonical_json` of a dict whose ``event`` and ``ts`` are ``str``, so a line is
+    adopted only if it is byte-equal to its own canonical serialisation: a duplicate key,
+    other spacing or key order, a lone surrogate, a trailing ``\\r`` or a non-string
+    ``event``/``ts`` is refused (NaN never parses, RW12)."""
+    if not isinstance(e, dict):
+        return "not a log record"
+    if type(e.get("event")) is not str or type(e.get("ts")) is not str:
+        return "event or ts is not a string"
+    try:
+        same = _sha(canonical_json(e)) == line_hash
+    except (ValueError, TypeError, UnicodeEncodeError):
+        same = False
+    return None if same else "the line is not in the canonical form the store writes"
 
 
 def _land(write: Callable[[Path, bytes], object], path: Path, data: bytes) -> None:
