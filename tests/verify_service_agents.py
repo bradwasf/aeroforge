@@ -429,6 +429,9 @@ def test_library_has_no_network_client_outside_the_assistant():
         src = f.read_text(encoding="utf-8")
         for needle in ("httpx", "urllib.request", "requests.", "http.client", "urlopen",
                        "socket.create_connection", "aiohttp", "telemetry", "sentry", "posthog"):
+            # control/ (PR #22) names its simulator signal channels "telemetry"; no network
+            if needle == "telemetry" and rel.startswith("control/"):
+                continue
             if needle in src and not rel.startswith("ai/"):
                 hits.append((rel, needle))
     assert hits == [], hits
