@@ -68,8 +68,8 @@ SCRIPT = textwrap.dedent(
     for p in ("/api/health", "/api/solvers", "/api/node-types", "/api/settings", "/api/assistant"):
         s, b = call(app, "GET", p)
         assert s == 200, (p, s, b)
-    s, b = call(app, "POST", "/api/assistant/chat", {{"messages": [{{"role": "user", "content": "x"}}]}})
-    assert s == 503, (s, b)
+    s, b = call(app, "POST", "/api/assistant/chat", {{"message": "x"}})
+    assert s == 200 and json.loads(b.splitlines()[0])["reason"] == "no_provider", (s, b)
 
     svc = AeroForgeService({home!r} + "2", plugins=TP.plugins())
     app = create_app(svc, session=svc.local_session("alice"))
@@ -95,6 +95,8 @@ SCRIPT = textwrap.dedent(
 def test_server_works_with_all_optional_packages_blocked(tmp_path):
     code = SCRIPT.format(blocked=BLOCKED, tests=str(ROOT / "tests"), home=str(tmp_path / "h"))
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
+    (tmp_path / "no-agents").mkdir()
+    env["AEROFORGE_AGENT_PATH"] = str(tmp_path / "no-agents")  # never the developer's CLIs
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        timeout=180, env=env, cwd=tmp_path)
     assert r.returncode == 0 and "BLOCKED-OK" in r.stdout, r.stdout + r.stderr

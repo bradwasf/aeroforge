@@ -48,6 +48,16 @@ export class QueryCache {
     for (const fn of [...(this.subs.get(key) ?? [])]) fn();
   }
 
+  /** Store data the caller already has (e.g. a mutation's response); drops in-flight fetches. */
+  set<T>(key: string, data: T): void {
+    const e = this.entry(key);
+    e.gen++;
+    e.promise = undefined;
+    e.state = { status: 'success', data };
+    e.stale = false;
+    this.notify(key);
+  }
+
   /** Fetch if stale (or forced); concurrent calls share one request. Stale responses are dropped. */
   fetch<T>(key: string, fetcher: () => Promise<T>, force = false): Promise<void> {
     const e = this.entry(key);

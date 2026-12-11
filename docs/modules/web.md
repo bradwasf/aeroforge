@@ -82,7 +82,10 @@ web/src
   `human_approved`, and model-level `unreviewed`. The UI never infers or upgrades a class.
 - **Approval is human-only.** Revision approval goes from the Explorer to
   `POST …/revisions/{r}/approve`. The HTTP layer mints the human capability from the local session.
-  The Assistant panel cannot call approve, change graphs or commit edits.
+  The Assistant panel cannot call approve, change graphs or commit edits itself; in Agent mode
+  the *agent* changes projects through the service's agent tools, and those revisions are
+  labelled `agent_applied` (shown as "agent-applied · unreviewed" in the Explorer and the
+  location bar) until a human approves them there.
 
 ### Frame mapping (one place: `src/lib/frames.ts`)
 
@@ -346,8 +349,15 @@ missing capability instead of showing an empty or fake widget. Current cases:
   without a UI change once the service adds the route.
 - **Analysis graph.** The graph is empty when the project has no graph definition. The graph editor
   states when the service has **no analysis node types installed**.
-- **Assistant.** It shows "not configured" with the service's configuration hints unless
-  `GET /api/assistant` reports `enabled`.
+- **Assistant.** Always present. With no agent CLI found it shows one calm line ("No AI agent
+  found. Install Codex, Claude Code, Antigravity or OpenCode, or set a custom endpoint.") and a
+  Re-scan button — no modal, toast, banner or badge. Opening the panel re-scans (cached
+  probes); a provider that is not signed in shows its own login command for the user to run.
+  Provider, model and effort pickers save a preference; the **Agent mode** toggle (on by
+  default) is per chat. The chat streams live activity (tool calls, revisions with the
+  `agent-applied · unreviewed` label, runs, failures) with links, a Stop button, "Undo this
+  agent session" and, after undo, a confirmed deletion of projects the agent created
+  ([design/ai-agents.md](../design/ai-agents.md)).
 - **Results, plots and requirements.** These show "no results for this revision" until a run
   completes.
 

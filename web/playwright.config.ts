@@ -30,6 +30,7 @@ const apiOrigin = `http://127.0.0.1:${apiPort}`;
 const stateDir = process.env.AEROFORGE_E2E_STATE ?? path.join(webDir, '.cache', 'e2e-state');
 const apiLog = process.env.AEROFORGE_E2E_API_LOG ?? path.join(webDir, '.cache', 'e2e-api.log');
 const dist = path.join(webDir, 'dist');
+const agents = process.env.AEROFORGE_E2E_AGENTS ?? path.join(webDir, '.cache', 'e2e-agents');
 
 export default defineConfig({
   testDir: './e2e',
@@ -61,7 +62,14 @@ export default defineConfig({
         `--ui-origin ${uiOrigin} --ui-origin http://localhost:${uiPort} > "${apiLog}" 2>&1`,
       cwd: repoRoot,
       url: `http://127.0.0.1:${apiPort}/api/health`,
-      env: { AEROFORGE_HOME: home, AEROFORGE_STATE_DIR: stateDir },
+      env: {
+        AEROFORGE_HOME: home,
+        AEROFORGE_STATE_DIR: stateDir,
+        // fake agent CLIs only (scripts/e2e.mjs); the assistant spec scripts them
+        AEROFORGE_AGENT_PATH: [path.join(agents, 'bin'), '/usr/bin', '/bin'].join(path.delimiter),
+        FAKE_AGENT_SCRIPT: path.join(agents, 'script.json'),
+        FAKE_AGENT_LOG: path.join(agents, 'log.jsonl'),
+      },
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'pipe',

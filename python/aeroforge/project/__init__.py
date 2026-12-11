@@ -14,6 +14,7 @@ from aeroforge.project.diff import Change, diff_documents, diff_models
 from aeroforge.project.results import CorruptResultError, ResultStore
 from aeroforge.project.store import (
     Actor,
+    AgentApplied,
     Approval,
     HeadConflictError,
     LogIntegrityError,
@@ -28,6 +29,7 @@ from aeroforge.project.store import (
 __all__ = [
     "AGENT_CONTEXT_ENV",
     "Actor",
+    "AgentApplied",
     "Approval",
     "Change",
     "CorruptResultError",

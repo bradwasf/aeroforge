@@ -262,6 +262,17 @@ and how it was verified. Format:
   — Used for: G7/K15 abscissae XGK and weights WGK, WG in `aeroforge_core::quadrature`.
   — Verified: 16-digit DATA values transcribed. A test independently checks exactness of K15
   to degree 22 and of G7 to degree 13 (worst relative error 6.4e-16).
+- [T3CODE] T3 Tools Inc., *T3 Code* (MIT License, Copyright (c) 2026 T3 Tools Inc.), commit
+  90840d7f8a87320b970bbf509746fe414beb8dd5 (2026-12-10). https://github.com/pingdotgg/t3code
+  — Used for: how the AI assistant finds and drives locally installed agent CLIs. Ported into
+  `python/aeroforge/ai/` (shellenv.py, probe.py, providers/claude.py, codex.py, opencode.py,
+  acp.py, models.json): login-shell PATH capture, fingerprint-cached version probes, each CLI's
+  headless invocation and sign-in check, and the model list. Unofficial; not affiliated with or
+  endorsed by T3 Tools Inc.; plain-text attribution only. Full licence text:
+  THIRD_PARTY_NOTICES.md Part D (`licenses/ported-sources.toml`).
+  — Verified: fake-CLI tests for every provider (tests/test_ai_agents.py); the CLI flags were
+  read from the T3 source at that commit, not from vendor documentation. Live runs against
+  the real CLIs are listed in docs/design/ai-agents.md.
 
 ## Independent software oracles
 - [AMBIANCE] A. Dettmann, *ambiance* 1.3.1 (PyPI, Apache-2.0), ICAO Standard Atmosphere 1993.

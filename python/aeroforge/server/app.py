@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Iterable
+import json
+import threading
+from collections.abc import AsyncIterator, Iterable, Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from aeroforge.project.fsutil import ProjectWriteError
 from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
@@ -157,6 +159,52 @@ class _UiFiles:
 Rev = Annotated[str | None, Query(description="Revision id or unique prefix (default: head)")]
 
 
+
+_END = object()
+#: While the agent is silent, a heartbeat line every this many seconds (AI-D8).
+CHAT_HEARTBEAT_S = 1.0
+
+
+async def _chat_lines(assistant: Any, first: dict[str, Any],
+                      events: Iterator[dict[str, Any]]) -> AsyncIterator[bytes]:
+    """Stream a chat turn's events. The sync event iterator is pumped by a thread, so this
+    never blocks the event loop and notices a closed connection while the agent is silent
+    (Starlette cancels it on disconnect, and a heartbeat write fails on a dead socket); the
+    turn is then cancelled (AI-D8)."""
+    loop = asyncio.get_running_loop()
+    q: asyncio.Queue[Any] = asyncio.Queue()
+    finished = False
+
+    def pump() -> None:
+        try:
+            for ev in events:
+                loop.call_soon_threadsafe(q.put_nowait, ev)
+        except Exception as e:  # never leave the stream hanging
+            loop.call_soon_threadsafe(q.put_nowait, {
+                "type": "error", "reason": "internal", "message": type(e).__name__})
+        finally:
+            with contextlib.suppress(RuntimeError):  # loop closed: nobody is listening
+                loop.call_soon_threadsafe(q.put_nowait, _END)
+
+    yield (json.dumps(first, default=str) + "\n").encode()
+    threading.Thread(target=pump, name="aeroforge-chat-stream", daemon=True).start()
+    try:
+        while True:
+            try:
+                ev = await asyncio.wait_for(q.get(), timeout=CHAT_HEARTBEAT_S)
+            except TimeoutError:
+                yield b'{"type":"heartbeat"}\n'
+                continue
+            if ev is _END:
+                finished = True
+                return
+            yield (json.dumps(ev, default=str) + "\n").encode()
+    finally:
+        sid = first.get("session") if isinstance(first, dict) else None
+        if not finished and sid:
+            with contextlib.suppress(Exception):
+                assistant.cancel(sid)
+
 def create_app(
     service: AeroForgeService | None = None,
     *,
@@ -170,8 +218,8 @@ def create_app(
     launch_codes: LaunchCodes | None = None,
 ) -> FastAPI:
     """Build the app. ``session`` defaults to the OS user of this process;
-    ``assistant`` defaults to one configured from ``<home>/config.json`` (disabled unless
-    enabled there). ``token`` is the API token every non-public request must present
+    ``assistant`` defaults to an :class:`~aeroforge.ai.Assistant` that detects agent CLIs on
+    first use (the server CLI passes one that detects at start-up). ``token`` is the API token every non-public request must present
     (default: a fresh random one, kept in ``app.state.api_token`` for in-process callers);
     ``port`` fixes the accepted ``Host`` headers; ``max_body_bytes`` caps request bodies.
 
@@ -206,9 +254,9 @@ def create_app(
     svc = service or AeroForgeService()
     me = session or svc.local_session()
     if assistant is None:
-        from aeroforge.ai import Assistant, load_ai_config
+        from aeroforge.ai import Assistant
 
-        assistant = Assistant(svc, load_ai_config(svc.home))
+        assistant = Assistant(svc, detect_on_start=False)
 
     app = FastAPI(
         # No Swagger UI / ReDoc pages: FastAPI's defaults pull unpinned JavaScript from a CDN
@@ -223,6 +271,9 @@ def create_app(
         "a provenance class, error bars (null = unquantified) and a validity flag.",
     )
     app.state.service = svc
+    app.state.assistant = assistant
+    if hasattr(assistant, "close"):  # cancel running agent turns, stop the tool bridge
+        app.router.on_shutdown.append(assistant.close)
     app.state.api_token = token = token or new_token()
     codes = launch_codes or LaunchCodes(token)
     app.state.ui_origins = list(origins)
@@ -559,14 +610,81 @@ def create_app(
     # --- assistant -----------------------------------------------------------------------------
     @app.get("/api/assistant", response_model=S.AssistantStatus, tags=["assistant"])
     def assistant_status() -> Any:
+        """Agent providers found on this machine and the one new chats use. Re-probes when the
+        last scan is older than a few seconds (cached ``--version``; local only)."""
         return assistant.status()
 
-    @app.post("/api/assistant/chat", response_model=S.AssistantReply, responses=ERR,
+    @app.post("/api/assistant/providers/refresh", response_model=S.AssistantStatus,
               tags=["assistant"])
-    def assistant_chat(body: S.AssistantRequest) -> Any:
-        """Chat with the configured model. It acts through the agent tool gateway (drafts
-        only, no approval); its text is labelled ``ai_hypothesis``."""
-        return assistant.chat([m.model_dump() for m in body.messages], project=body.project)
+    def assistant_refresh() -> Any:
+        """Re-scan: re-read the login-shell PATH and re-run each CLI's sign-in check."""
+        return assistant.refresh(force=True)
+
+    @app.put("/api/assistant/settings", response_model=S.AssistantStatus, responses=ERR,
+             tags=["assistant"])
+    def assistant_settings(body: S.AssistantSettings) -> Any:
+        """Save panel preferences (provider, default mode, model/effort, enable, binary path,
+        custom endpoint, limits). Secrets are refused."""
+        return assistant.update_settings(body.model_dump(exclude_unset=True))
+
+    @app.post("/api/assistant/providers/{provider}/consent", response_model=S.AssistantStatus,
+              responses=ERR, tags=["assistant"])
+    def assistant_consent(provider: str, body: S.ProviderConsent) -> Any:
+        """One-time consent to a partially restricted provider (Antigravity), for the
+        installed binary the panel showed (``install_id``); a changed binary asks again."""
+        return assistant.grant_consent(provider, body.install_id)
+
+    @app.delete("/api/assistant/providers/{provider}/consent", response_model=S.AssistantStatus,
+                responses=ERR, tags=["assistant"])
+    def assistant_consent_withdraw(provider: str) -> Any:
+        """Withdraw a provider consent."""
+        return assistant.withdraw_consent(provider)
+
+    @app.post("/api/assistant/chat", responses={**ERR, 200: {
+        "content": {"application/x-ndjson": {}},
+        "description": "One JSON event per line: session, text, agent_tool, tool_call, "
+        "revision, project, head, run, limit, status, error, done; heartbeat (ignore) every "
+        "second while the agent is silent"}}, tags=["assistant"],
+        response_class=StreamingResponse)
+    def assistant_chat(body: S.AssistantChat) -> StreamingResponse:
+        """Run one agent turn and stream its events (NDJSON). The agent acts only through
+        AeroForge's tools at the chat's mode (agent: autonomous, revisions labelled
+        ``agent_applied``; propose: drafts only); its text is labelled ``ai_hypothesis``.
+        Closing the stream (tab closed, fetch aborted) cancels the turn, even while the agent
+        is silent: a ``heartbeat`` line is sent every second so a closed connection is seen."""
+        events = assistant.chat(body.message, session_id=body.session, project=body.project,
+                                mode=body.mode, provider=body.provider, model=body.model,
+                                effort=body.effort)
+        first = next(events)  # validation errors surface as normal HTTP errors
+        return StreamingResponse(_chat_lines(assistant, first, events),
+                                 media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-store",
+                                          "X-Content-Type-Options": "nosniff"})
+
+    @app.get("/api/assistant/sessions/{session}", response_model=S.SessionSummary,
+             responses=ERR, tags=["assistant"])
+    def assistant_session(session: str) -> Any:
+        """A chat's activity, revisions, runs and limits (in memory until restart)."""
+        return assistant.session(session).summary()
+
+    @app.post("/api/assistant/sessions/{session}/cancel", responses=ERR, tags=["assistant"])
+    def assistant_cancel(session: str) -> Any:
+        """Stop the agent (its process tree is killed) and the chat's running jobs."""
+        return assistant.cancel(session)
+
+    @app.post("/api/assistant/sessions/{session}/undo", response_model=S.UndoResult,
+              responses=ERR, tags=["assistant"])
+    def assistant_undo(session: str) -> Any:
+        """Undo this agent session: every project it changed gets its head and analysis graph
+        from before the chat back (a human head move; history is kept). Projects it created
+        are listed in ``created`` for a separate, confirmed deletion."""
+        return assistant.undo(session, by=me)
+
+    @app.post("/api/assistant/sessions/{session}/delete-created", responses=ERR,
+              tags=["assistant"])
+    def assistant_delete_created(session: str, body: S.DeleteCreated) -> Any:
+        """Move projects this chat created to the trash folder (confirmed by the UI)."""
+        return assistant.delete_created(session, body.projects, by=me)
 
     # --- events -------------------------------------------------------------------------------
     @app.websocket("/api/events")

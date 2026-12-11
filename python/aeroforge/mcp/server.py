@@ -2,9 +2,19 @@
 
 Tools come from :func:`aeroforge.service.tools.tool_catalog`, filtered by the agent's
 permission tier; each has a typed JSON input schema. Every call runs through an
-:class:`~aeroforge.service.tools.AgentGateway` acting as an ``ai_agent`` principal, so
-proposals are always drafts and no approval capability is reachable. Results are returned
-both as JSON text and as ``structured_content``.
+:class:`~aeroforge.service.tools.AgentGateway` acting as an ``ai_agent`` principal, so no
+approval capability is reachable. Results are returned both as JSON text and as
+``structured_content``.
+
+Two modes:
+
+* **standalone** (external MCP clients): the process opens the AeroForge home itself; the tier
+  comes from ``config.json`` section ``"agent"`` (default ``propose``) or ``--tier``;
+* **bridge** (``--bridge FILE``, used by the built-in assistant for the agent CLIs it starts):
+  the process holds no service; tool listing and calls are forwarded to the running service's
+  loopback :class:`~aeroforge.ai.bridge.ToolBridge`, bound to one chat's gateway (its tier,
+  limits and session accounting). ``FILE`` is a private 0600 JSON file ``{"url", "token"}``;
+  the token never appears on a command line.
 """
 
 from __future__ import annotations
@@ -106,11 +116,23 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--allow-run", action="append", default=None, metavar="PATTERN",
                     help="node name/type pattern run_analyses may execute (repeatable)")
     ap.add_argument("--agent-name", default="mcp-agent", help="author name recorded on drafts")
+    ap.add_argument("--bridge", metavar="FILE",
+                    help="forward to a running AeroForge service (built-in assistant only)")
     args = ap.parse_args(argv)
     # This process hosts AI agents: from now on no human session or approval capability can
     # be minted here (or in child processes, via the inherited environment variable).
     enter_agent_context()
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)  # stdout carries the protocol
+    from aeroforge.textsafe import PrintableLogFilter
+
+    for h in logging.getLogger().handlers:  # tool failures log project/agent text (RW21)
+        h.addFilter(PrintableLogFilter())
+    if args.bridge:
+        from aeroforge.ai.bridge import BridgeGateway, read_bridge_file
+
+        url, token = read_bridge_file(args.bridge)
+        _serve(build_server(BridgeGateway(url, token)))  # type: ignore[arg-type]
+        return
     svc = AeroForgeService(args.home)
     perms = load_agent_permissions(svc.home)
     update: dict[str, Any] = {}
@@ -119,8 +141,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.allow_run is not None:
         update["run_allowlist"] = args.allow_run
     perms = AgentPermissions.model_validate({**perms.model_dump(), **update})
-    server = build_server(AgentGateway(svc, svc.agent(args.agent_name), perms))
+    _serve(build_server(AgentGateway(svc, svc.agent(args.agent_name), perms)))
 
+
+def _serve(server: Server[Any]) -> None:
     async def run() -> None:
         from mcp.server.stdio import stdio_server
 

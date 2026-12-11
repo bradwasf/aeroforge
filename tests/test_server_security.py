@@ -491,6 +491,7 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
         "propose_change": {"project": pid, "message": "m", "edits": [
             {"op": "replace", "path": "/mass/items/pilot/mass", "value": "83 kg"}]},
         "generate_report": {"project": pid},
+        "get_model_schema": {}, "list_templates": {}, "get_graph": {"project": pid},
         "run_analyses": {"project": pid, "wait_s": 60},
     }
     assert set(calls) | {"get_run"} == {t.name for t in g.tools()}

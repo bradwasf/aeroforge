@@ -1,13 +1,33 @@
-"""Model-agnostic AI assistant over any OpenAI-compatible chat-completions endpoint.
+"""The built-in AI assistant: locally installed agent CLIs driven over AeroForge's MCP tools.
 
-Disabled by default, no default endpoint, no keys in files: configuration lives in
-``<AEROFORGE_HOME>/config.json`` section ``"assistant"``; the API key is read from the
-environment variable *named* by ``api_key_env``. The model sees exactly the agent tools the
-MCP server exposes (same gateway, same permission tiers, no approval), and everything it
-writes is labelled ``ai_hypothesis``. Numbers come only from tool results.
+Detection, automatic provider choice and agent turns are in :mod:`aeroforge.ai.assistant`;
+per-provider drivers in :mod:`aeroforge.ai.providers`; settings in :mod:`aeroforge.ai.config`
+(no secrets, no enable switch: the assistant is always present); agent-session limits and
+undo in :mod:`aeroforge.ai.session`. See docs/design/ai-agents.md.
 """
 
-from aeroforge.ai.client import Assistant
-from aeroforge.ai.config import AIConfig, load_ai_config
+import logging
 
-__all__ = ["AIConfig", "Assistant", "load_ai_config"]
+from aeroforge.textsafe import PrintableLogFilter
+
+# Every module here logs through "aeroforge.ai" (detection, bridge, turns). Its records can
+# carry agent output, shell errors and config text, so they are escaped at the logger,
+# whatever handler the host installs (RW21). Runs before any submodule is imported.
+_log = logging.getLogger("aeroforge.ai")
+if not any(isinstance(f, PrintableLogFilter) for f in _log.filters):
+    _log.addFilter(PrintableLogFilter())
+
+from aeroforge.ai.assistant import NOT_CONNECTED, Assistant  # noqa: E402
+from aeroforge.ai.config import AssistantConfig, load_config, migrate, save_config  # noqa: E402
+from aeroforge.ai.session import AgentSession, LimitReachedError  # noqa: E402
+
+__all__ = [
+    "NOT_CONNECTED",
+    "AgentSession",
+    "Assistant",
+    "AssistantConfig",
+    "LimitReachedError",
+    "load_config",
+    "migrate",
+    "save_config",
+]

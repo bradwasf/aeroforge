@@ -153,7 +153,14 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | POST | `…/reports` | generate a report `{revision?, compare_to?}` → 202 job; `result` = `{id, files, content_sha256, …}` |
 | GET | `…/reports`, `…/reports/{id}/{file}` | list reports (a report is built aside and swapped in whole, so a regeneration cut short leaves the previous version; `complete: false` and `missing: [files]` flag a report damaged afterwards, whose missing files answer 404: generate it again); fetch an allow-listed file (served with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`). `report.html` also embeds `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`, so the exported file runs no script and loads nothing when opened from disk. The inline styles are the page's own `<style>` and matplotlib's SVG attributes. |
 | POST | `/api/auth/launch-code`, `/api/auth/exchange` | web UI sign-in (see [Web UI token bootstrap](#web-ui-token-bootstrap-launch-codes)) |
-| GET | `/api/assistant`; POST `/api/assistant/chat` | assistant status; chat (503 unless enabled) |
+| GET | `/api/assistant` | agent providers found on this machine (local probes, cached), the one in use, limits; `available: false` + a one-line `message` when none |
+| POST | `/api/assistant/providers/refresh` | re-scan (login-shell PATH, sign-in checks) |
+| PUT | `/api/assistant/settings` | panel preferences: provider, default mode, per-provider model/effort/enable/binary path, custom endpoint, limits (secrets refused, 422) |
+| POST | `/api/assistant/chat` | one agent turn, streamed as NDJSON events (`session`, `text`, `agent_tool`, `tool_call`, `revision`, `project`, `head`, `run`, `limit`, `status`, `error`, `done`); body `{message, session?, project?, mode?: agent\|propose, provider?, model?, effort?}` |
+| GET | `/api/assistant/sessions/{id}` | a chat's activity, revisions, runs, limits (in memory until restart) |
+| POST | `/api/assistant/sessions/{id}/cancel` | stop the agent (process tree killed) and the chat's runs |
+| POST | `/api/assistant/sessions/{id}/undo` | restore every project the chat changed (head and graph; history kept) |
+| POST | `/api/assistant/sessions/{id}/delete-created` | move projects the chat created to `<home>/trash/` (body `{projects}`) |
 | WS | `/api/events?project&since` | event stream |
 
 (`…` = `/api/projects/{p}`.)
