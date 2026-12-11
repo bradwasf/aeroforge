@@ -577,3 +577,145 @@ pytest gave **1652 passed, 5 skipped, 25 xfailed** in 375 s:
   the 13 round-2 strict xfails, VB-1 to VB-7;
 - the skips are opt-in network tests;
 - the XFOIL-oracle tests ran.
+
+# Round 3: re-verification of fix round 2 (e5d8629)
+
+Verifier: a third independent review sub-agent (neither the round-1 nor the round-2 verifier).
+Branch `verify/airfoil-import-r3`, created at feat/airfoil-import e5d8629 (fix round 2,
+VB-1…VB-7, on top of the round-2 merge 66abfe2). Read: rounds 1 and 2 above, the implementer's
+"Fix round 2" section of `validation/reports/airfoil-import.md`, the PR #41 "Fix round 2"
+description with the proposed final D-044 text, `validation/cross_checks/airfoil_backwards_rates.py`,
+`AGENTS.md` and D-044 in `DECISIONS.md` (main checkout, read only).
+
+Orchestrator decision taken in round 2 and checked here: the backwards heuristic **refuses
+only unambiguous cases and otherwise accepts with a warning**.
+
+## R3 Part 1 — Expectations and pass/fail criteria (pre-registered)
+
+Committed **before** this verifier ran any PR code or any measurement. Done before this
+commit: reading code, docs, reports and the PR; starting this worktree's own `uv sync
+--all-extras --all-groups` (queued on a CPU slot). Oracles are the verifier's own:
+exact rationals (`fractions.Fraction`) for the interpolation constants; own section
+generators (analytic curves, own CST, own Joukowski/conformal maps, own plates); index-based
+identity of the true TE and LE points (no use of the importer's normaliser as the reference
+for orientation); XFOIL 6.99 (SHA-256 252d783a…32ae, scratch copy) for TGAP; `uv run --with`
+for any observation-only extra package. Every CPU-heavy run goes through
+`.local-tools/cpu-slot.sh`. New tests go in `tests/verify_airfoil_import_r3.py`; study
+scripts in `validation/scripts/airfoil_import_r3_study.py` (distinct basename). Each defect is
+a strict xfail with a minimal reproducer (reason starts `VC-n`).
+
+### R3.1 VB-6: rotation invariance (own section set)
+Sections (none of the implementer's 12; built by this verifier): NACA 0008, 0015, 0021, 0004
+(thin), 1410, 2418, 4421, 6412, 8406 (thin, high camber); a reflexed section (NACA 0010
+thickness on an own cubic reflexed mean line, zero moment type); a high-lift section (own CST,
+strong aft loading and camber ≈ 7 %); thick (NACA 0030-type CST); open-TE versions with
+gaps 0.5 %, 1 % and 2 % c (linear thickness added); Joukowski (own map); plates: flat
+round-nosed, circular-arc cambered round-nosed, and a double-wedge (sharp both ends).
+Stations 25–150 per surface, cosine and uniform.
+Files: TE-start Selig (counter-clockwise and clockwise), LE-start loops (both directions),
+each under: rotation by angles drawn uniformly in [0°, 360°) (seeded with `zlib.crc32`, not
+whole degrees) plus angles within 0.5° of every boundary the code implies (steepness
+thresholds 0.5/0.7, the x-based order rule's 0.1E/0.02E bands); scale 1e-3…1e3 and offsets
+to 1e4; Gaussian noise σ = 1e-6 and 1e-5 c; rounding to 5 and 6 decimals; duplicated points
+(a repeated interior point, a repeated LE point, the LE listed at both ends, a repeated TE
+point).
+
+Oracle: the file's true TE points and LE sample are known by index. A file is a
+**misread** if it imports with no error-severity diagnostic and either (i) the imported
+`raw_coordinates` are not the input points in TE → upper → LE → lower → TE order (up to the
+duplicates the importer reports removing), or (ii) the normalised coordinates differ from the
+import of the same unrotated, un-offset point set by more than 1e-9 c (exact data) or
+1e-9 c + 10·σ (noisy data). A misread that carries `backwards_suspected` is counted
+separately as *warned misread*.
+
+| ID | Pass criterion |
+|---|---|
+| R3.1a | **0 misreads** (silent) over all files |
+| R3.1b | warned misreads: only on sections that are ambiguous by geometry (plates, double wedge); any on a round-nosed section is a FAIL (the decision requires refusal where unambiguous) |
+| R3.1c | refusal rate by angle and by file kind, reported (informational; "unhelpful" is called out if > 50 % of rotations within ±45° of the intended orientation are refused) |
+
+### R3.2 VB-4: backwards heuristic
+Own families, forward and backward (mirror in x; rotation 180° ± arbitrary angles up to 25°;
+LE-start versions): those of R3.1 plus NACA 5-digit-type own mean line, and plates with
+bevels on either or both ends.
+* Counts per family: forward refused (any code, and `backwards_section` separately),
+  forward warned, backward refused, backward warned, backward silently accepted.
+* Every silently accepted backward file is compared with the forward import of the same
+  section: max distance between the two normalised contours (dense spline, both directions).
+
+| ID | Pass criterion |
+|---|---|
+| R3.2a | 0 forward files of real airfoil shapes refused as `backwards_section` |
+| R3.2b | every silently accepted backward file reproduces the forward shape to ≤ 1e-6 c (fore-aft symmetric shapes, where the reading does not matter). One that does not is a FAIL of the decision ("otherwise accepts with a warning") |
+| R3.2c | rerun of `airfoil_backwards_rates.py` with families sections from a throwaway local merge of origin/main (never pushed; the implementer's 99-section file is not committed, so the families set is rebuilt to the doc's description: NACA 6/6A 42, modified 4-digit and 16-series 33, CST/PARSEC 24): non-families counts identical to the doc's table; families rows 0 forward refusals and 0 silent non-symmetric backward accepts |
+| R3.2d | margins reproduced: forward non-plate max ratio ≤ 0.887 and backward (not rule A) min ≥ 1.183 on the implementer's sample (to 3 digits on the non-families part); on the verifier's families the margins are reported, and a forward ratio ≥ 1.6 on a real section is a FAIL |
+| R3.2e | the 132 silent backward accepts of the doc: each identified, and each is fore-aft symmetric (R3.2b criterion). Pre-registered prediction: the 120 sharp-nosed **bevelled** plates are not fore-aft symmetric (a bevel at one end only), so their backward reading is a different shape |
+
+### R3.3 VB-5: `set_te_gap(0)`
+NACA 2412, 4415, 9412 (100 intervals, open TE), plus own open-TE sections (tilted TE base,
+high camber, gap 0.05 c flatback); blends 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005; targets 0
+and 1e-7 c.
+| ID | Pass criterion |
+|---|---|
+| R3.3a | no crossing: the signed gap along the original gap direction is ≥ 0 and the contour has no self-intersection (own segment test) |
+| R3.3b | \|gap\| equals XFOIL's miss ½\|Δg\|[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] to 1e-9 relative (formula re-derived from xgdes.f TGAP) and lies on the open side |
+| R3.3c | the result re-imports with no error |
+| R3.3d | XFOIL 6.99 on the `test_v5_tgap_matches_xfoil_gdes[9412]` input (gap 0, blend 0.01): XFOIL's signed gap is −(1.59 ± 0.05)e-6 c; then the three conditions (all points within 1e-6 c of XFOIL; no crossing; \|gap\| = miss) are incompatible iff the miss exceeds 1e-6 c. Verdict on the strict xfail and on the replacement test (its tolerances must not be looser than the original's where the original's premise holds) |
+
+### R3.4 VB-1: the constant
+Exact: interpolate \|t\|³ at nodes t_i = i − σ (i = −3…3) by the degree-6 polynomial in
+Fractions; G(σ) = p''(0) is a polynomial in σ on [0, 1); find its maximum on [0, ½] exactly
+(derivative roots by exact sign changes/bisection). **Pass:** max = 20791/11520 at σ = ½;
+G > 0 on [0, ½] (the "always an underestimate" claim). Non-uniform stencils: own search
+(random restarts plus local refinement, ≥ 20 000 stencils, longest gap = 1, LE within half
+the adjacent gap of node j) evaluated in exact rationals at the best candidates. **Pass:** no
+stencil above 20791/11520. Kink bound: own E_s(h/r = 0.2) (circle, worst σ); **pass** if
+1.8048·0.45·0.0211 + 2E_s ≤ 0.02 and 1.8048·0.45·0.0211 + E_s ≤ 0.0186.
+
+### R3.5 VB-2 / VB-3
+* h: own computation of the longest of the six stencil panels on random point sets equals
+  `_le_h_over_r × r` to round-off.
+* \|b/a\| guard: own synthetic noses y = a√x + b·x + c·x² (symmetric, exact b/a from 0 to 2,
+  and cambered NACA 4-digit) at 40–300 intervals; resolved ⇒ preservation ≤ 2 % and accuracy
+  ≤ 1.86 % against the closed-form radius r = a²/2. **Pass:** 0 violations, including near
+  the guard edge (true \|b/a\| 0.40–0.60, where an underestimate would claim outside the
+  derivation's domain).
+* The 3 kept VB xfails: for each reproducer, own computation of h/r, h/√(2r) and the true
+  \|b/a\| shows the case is outside the derived domain. **Pass:** each falls outside on a
+  true condition (not only on the estimate), and the code reports it unresolved with that
+  reason. The verdict also says whether keeping them as strict xfails is the right form.
+
+### R3.6 Coverage floors
+Re-measure: `test_r2_preservation_claim_naca_families` sample (expected 287 resolved of 720)
+and `test_le_radius_claim_holds_in_the_derived_domain` (expected 84 of 192). Diff the
+replacement test body against the original. **Legitimate** if: the domain change that lowered
+the counts was mandated and derived before the measurement; the tolerance assertions are
+unchanged; the floor still makes the test non-vacuous; the change is disclosed. Also measured:
+what the preservation claim covers in practice (fraction of resolved cases for typical file
+resolutions, 40–160 points per surface, NACA 0006–0024 and cambered).
+
+### R3.7 N-R2-2: NACA 6-series
+Rebuild the 324-case sample from the families code (throwaway merge): 63-012, 64-212,
+65-410, 66-015, 64-021, 65-021, 63-018, 64-006, 65-006 × 6 input resolutions (40–300) × 3
+output counts × 2 spacings. **Pass:** every case with \|Δr/r\| > 2 % is unresolved; resolved
+count and worst resolved change consistent with 35 and 0.46 % (the sample's exact resolutions
+and counts are not recorded, so ±20 % on the count); each `unresolved_reason` names a
+condition that really fails.
+
+### R3.8 VB-7
+Own scan (AST plus regex over strings passed to `AirfoilImportError`, `EditRejectedError`,
+`Diagnostic(..., "error")`, including codes held in variables or tables) of
+`python/aeroforge/airfoil/`. **Pass:** every code a user can receive is listed in the doc's
+"Diagnostics" section; the implementer's AST test fails if one code is removed from the doc
+(mutation check).
+
+### R3.9 D-044 final text
+Each factual clause checked against R3.1–R3.8. **Pass:** no false or overstated claim.
+
+### R3.10 Regression
+* Diff a3de64a (round-2 tests) → e5d8629: only the disclosed changes (9 strict-xfail
+  markers removed; two strict xfails added; the listed round-1 implementer test edits). No
+  tolerance loosened beyond the two disclosed floors.
+* `bash .local-tools/cpu-slot.sh bash scripts/check.sh` passes with this round's tests.
+* With `AEROFORGE_XFOIL` set: the oracle tests give the claimed 21 passed, 5 xfailed (plus
+  this round's oracle tests).
