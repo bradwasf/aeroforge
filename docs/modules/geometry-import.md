@@ -78,7 +78,7 @@ Legend: ✔ mapped exactly · ≈ approximated (reported; where the entry states
 | Component placement | ✔ XForm (T·Rx·Ry·Rz·Scale), parent attach (translation and rotation); ✗ UV attach, rotation origin | ✔ SCALE, TRANSLATE | ✔ Position, Tilt | ✔ transformations, parentUID (translation), absGlobal/absLocal |
 | Airfoils | ✔ FourSeries, FiveDigit, FileAirfoil; ≈ SharpTE closure, CST (sampled at 161 points), single-precision files; ✗ other types (NACA 00tt substitute) | ✔ NACA 4/5, AIRFOIL, AFILE; A no keyword → NACA 00xx; ✗ x/c ranges | ✔ `.dat` foils by name; A NACA name fallback | ✔ point lists; ✗ cst2D, standardProfile (error) |
 | Inverted sections (surface "up" opposite to canonical) | ✔ inverted copy | ✔ inverted copy | ✔ inverted copy (fins) | ✔ inverted copy |
-| Control surfaces | ✔ SS_Control (u → η, chord fraction); A kind (from role), mirror, limits; ✗ LE controls | ✔ CONTROL (η, hinge, SgnDup → mirror, gain sign); A limits; ≈ varying hinge/gain; ✗ LE controls | ✗ not stored in the plane file (reported) | ✔ trailingEdgeDevices (η, xsi, hingeLineRotation limits with sign); ≈ component-segment η (spanwise border offset reported as a bound, checked against TiGL); A mirror |
+| Control surfaces | ✔ SS_Control (u → η, chord fraction); A kind (from role), mirror, limits; ✗ LE controls | ✔ CONTROL (η, hinge, SgnDup → mirror, gain sign); A limits; ≈ varying hinge/gain; ✗ LE controls | ✗ not stored in the plane file (reported) | ✔ trailingEdgeDevices (η, xsi, hingeLineRotation limits with sign); ✔ component-segment η (converted exactly; borders agree with TiGL to 1.5e-16); A mirror |
 | Bodies | ✔ Fuselage, Stack stations (ellipse, superellipse, rounded rectangle, point); ≈ spline skinning → linear | ≈ BFILE/BSEC → circular/elliptic stations; ✗ body without them | ≈ frames → ellipses | ✔ fuselages (bounding-box ellipses, deviation reported) |
 | Reference values | ✔ VSPAERO Sref/bref/cref/Xcg | ✔ Sref, Cref, Bref, Xref | — | ✔ area, length, point; ≈ span from the main wing |
 | Mass | — | ✔ `.mass` items (Lunit, Munit, multiplier/adder lines); A category | ✔ point masses; ≈ Volume_Mass → one item | — (not imported) |
@@ -162,7 +162,7 @@ All inputs are untrusted:
 - `parentUID` adds the parent's translation only.
 - Section LE = profile point farthest from the TE midpoint. The profile is normalised in its own plane; points out of plane are reported.
 - Trailing-edge devices: chord fraction 1 − xsiLE. Limits are `hingeLineRotation` at the first and last steps, with the sign converted through the hinge direction.
-- Component-segment η is the relative 3-D arc length along the segments' mid-chord lines (xsi = 0.5) [CPACS], matching TiGL's `wingComponentSegmentPointGetSegmentEtaXsi` to 1.5e-16. The canonical control keeps the LE-arc η, and the report states the resulting spanwise border offset as a bound (≈).
+- Component-segment η is the relative 3-D arc length along the segments' mid-chord lines (xsi = 0.5) [CPACS]. It is converted exactly to the canonical LE-arc η through the segment η (linear along the segment LE), matching TiGL's `wingComponentSegmentPointGetSegmentEtaXsi` to 1.5e-16.
 
 **Reference properties.**
 - Area is Σ½|(b−a)×(c−a)|. Volume is the divergence-theorem sum of signed tetrahedra.
@@ -259,7 +259,6 @@ implementation would:
   - only `version="1.0"` files are accepted.
 - **CPACS** coverage:
   - only 3.x point-list profiles are imported, and only the first aircraft model;
-  - control-surface η keeps the LE-arc parametrisation; the offset from the component-segment definition is reported as a bound;
   - the verifier checked sections, profiles and control borders against TiGL 3.5.0; the fixture values in this branch's own tests are derived by hand.
 - **Reference geometry:**
   - inertia assumes uniform density;

@@ -793,8 +793,8 @@ def _map_teds(
         def eta_of(
             border: ET.Element | None, key: str, cuid: str = cuid, i0: int = i0, i1: int = i1
         ) -> tuple[float, float] | None:
-            """(canonical η used, CPACS η) of a border; they differ only for a
-            component-segment reference spanning several segments."""
+            """(canonical η, CPACS η) of a border, both exact: segment η maps linearly,
+            component-segment η through :func:`_cs_eta_exact`."""
             if border is None:
                 return None
             e = border.find(f"{key}/eta")
@@ -807,9 +807,9 @@ def _map_teds(
                 k = seg_index[refuid]
                 x = float(eta_nodes[k] + v * (eta_nodes[k + 1] - eta_nodes[k]))
                 return x, x
-            # component-segment η, taken along the LE y–z arc length of the component segment
-            approx = float(eta_nodes[i0] + v * (eta_nodes[i1] - eta_nodes[i0]))
-            return approx, _cs_eta_exact(w["_mid"], eta_nodes, i0, i1, v)
+            # component-segment η (mid-chord-line arc length) → canonical η, exactly
+            x = _cs_eta_exact(w["_mid"], eta_nodes, i0, i1, v)
+            return x, x
 
         for ted in cs_el.findall("controlSurfaces/trailingEdgeDevices/trailingEdgeDevice"):
             tuid = ted.get("uID") or "ted"
@@ -847,8 +847,9 @@ def _map_teds(
                 rep.mapped(
                     f"{item} span",
                     loc,
-                    msg="component-segment η equals the leading-edge η (single segment, or "
-                    "borders where the two coincide)",
+                    msg="border η converted exactly to the canonical leading-edge η (segment η is "
+                    "linear along the segment LE; component-segment η is the relative 3-D arc "
+                    "length along the segments' mid-chord lines [CPACS])",
                 )
             kind = control_kind_from_name(tname, opts.control_kinds) or control_kind_from_name(
                 tuid, opts.control_kinds

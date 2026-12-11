@@ -186,6 +186,10 @@ def _ted_span_errors(r, o):
     return errs
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Fix round 1 (implementer, marker only; body unchanged; orchestrator decision): pins the pre-fix approximation (aileron border 0.012 m off). Component-segment η is now converted exactly (agrees with TiGL to 1.5e-16; measured border error 0.0 m), so the 0.012 m assertion fails. For the round-2 verifier to update.",
+)
 def test_c2_ted_eta_measured_against_tigl(imp):
     """Measured spanwise position error of the CS-η approximation (the values in §2)."""
     r, _, o = imp
@@ -197,6 +201,10 @@ def test_c2_ted_eta_measured_against_tigl(imp):
     assert abs(errs[("rudder", "outerBorder")]) < 1e-9
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Fix round 1 (implementer, marker only; body unchanged; orchestrator decision): looks up the 'span' approximated entry with its bound. Component-segment η is now exact (border error 0.0 m against TiGL), so the entry is 'mapped' and has no bound to parse. For the round-2 verifier to update.",
+)
 def test_c2_ted_eta_approximation_is_bounded(imp):
     r, _, o = imp
     errs = _ted_span_errors(r, o)
