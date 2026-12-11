@@ -45,6 +45,8 @@ Declarations are checked at class creation: output units present, provenance lim
 impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
 solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
 needs: {role: upstream key}, seed}))`.
+`solver.version` is the resolver's `SolverIdentity.version`. The service's registry resolver
+appends `+sha256:<executable digest>` for external solvers (docs/modules/service.md).
 
 * **Implementation identity (policy, key schemas /4 to /11).** `impl` is recomputed by
   `implementation_identity(cls)` every time keys are computed, from the code that will

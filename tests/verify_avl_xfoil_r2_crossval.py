@@ -8,6 +8,7 @@ lattice-independent limit, D3).
 
 from __future__ import annotations
 
+import functools
 import math
 
 import pytest
@@ -91,6 +92,9 @@ def gap(ac, level=4):
 # R2-6  attribution of the wing + tail CL_α difference
 # ---------------------------------------------------------------------------------------------
 @pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="premise superseded: #20's final VLM (merged f9d9337) closes the "
+                          "camber-driven gap; replaced by test_r8_*")
 def test_wing_camber_accounts_for_at_least_half_of_the_cl_alpha_gap():
     # R2-6: replacing the wing's NACA 2412 by NACA 0012 (nothing else) changes the level-4
     # gap by ≥ 50 % of the original gap.
@@ -122,10 +126,42 @@ def test_tail_height_and_fin_do_not_explain_the_gap(variant, kw):
 
 
 @pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="premise superseded: #20's final VLM (merged f9d9337) closes the "
+                          "camber-driven gap; replaced by test_r8_*")
 def test_isolated_wing_already_carries_the_gap():
     # The wing alone (no tail) differs by more than the full configuration's 2 % tolerance
     # at level 4: the difference is not an interaction (downwash / wake) effect.
     assert gap(doc(tail=False, fin=False)) > 0.02
+
+
+
+# ---------------------------------------------------------------------------------------------
+# R8 (orchestrator ruling at the merge of main, 2026-12-11): with #20's final AeroSandbox VLM
+# (merged f9d9337) the level-4 CL_α gaps measured on the merge were 1.14 % (cambered wing + tail:
+# AVL 5.1312, ASB 5.1897), 1.10 % (NACA 0012 wing + tail: 5.1377, 5.1940) and 1.00 % (isolated
+# cambered wing: 4.6326, 4.6791). Camber no longer drives the gap.
+# ---------------------------------------------------------------------------------------------
+_R8_CONFIGS = {"cambered_wing_tail": {}, "flat_wing_tail": {"wing_af": "n0012"},
+               "isolated_cambered_wing": {"tail": False, "fin": False}}
+
+
+@functools.cache
+def _r8_gap(name: str) -> float:
+    return gap(doc(**_R8_CONFIGS[name]))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(_R8_CONFIGS))
+def test_r8_cl_alpha_gap_after_20_merge_is_below_2_percent(name):
+    g = _r8_gap(name)
+    assert abs(g) < 0.02, (name, g)
+
+
+@pytest.mark.slow
+def test_r8_cl_alpha_gap_after_20_merge_camber_is_not_the_driver():
+    g_camb, g_flat = _r8_gap("cambered_wing_tail"), _r8_gap("flat_wing_tail")
+    assert abs(g_camb - g_flat) < 0.0025, (g_camb, g_flat)  # < 0.25 percentage points
 
 
 _D12 = ("defect D12 (AeroSandbox VLM oracle, feat/adapters-aero domain): on a cambered "

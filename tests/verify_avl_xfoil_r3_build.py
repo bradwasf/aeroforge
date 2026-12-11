@@ -167,6 +167,10 @@ def _one_wing():
     return rectangular_wing()
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="premise superseded: #31 added a resolver (service/plugins.py "
+                          "AdapterRegistryCatalog); K1 is fixed there, see "
+                          "test_r8_k1_same_banner_different_executables_get_different_keys")
 def test_k1_no_graph_or_store_consumer_keys_avl_or_xfoil_yet():
     # Basis of K1's "latent" severity (R3-8): on this branch nothing caches AVL/XFOIL results;
     # the aero table records inputs_hash as provenance only.
@@ -179,3 +183,87 @@ def test_k1_no_graph_or_store_consumer_keys_avl_or_xfoil_yet():
                  if re.search(r"def resolve\(self, capability", t) and p.name != "node.py"]
     assert not resolvers, resolvers
     assert not readers, readers
+
+
+# ---------------------------------------------------------------------------------------------
+# R8 (orchestrator ruling at the merge of main, 2026-12-11): since #31 the service's registry
+# resolver serves AVL/XFOIL to graph nodes, so K1 is live. The resolver now puts the executable's
+# SHA-256 into SolverIdentity.version. Two executables that print the same banner must give
+# different identities, and so different node cache keys.
+# ---------------------------------------------------------------------------------------------
+def _wrapper(tmp_path: Path, tag: str, target: str) -> Path:
+    d = tmp_path / tag / "bin"
+    d.mkdir(parents=True)
+    w = d / "avl"
+    w.write_text(f'#!/bin/sh\n# build {tag}\nexec "{target}" "$@"\n')
+    w.chmod(0o755)
+    return w
+
+
+def test_r8_k1_same_banner_different_executables_get_different_keys(monkeypatch, tmp_path):
+    from typing import Annotated
+
+    from pydantic import BaseModel
+
+    from aeroforge.graph import AnalysisGraph, AnalysisNode, Engine, NodeSpec
+    from aeroforge.model import Aircraft
+    from aeroforge.model.quantity import Q
+    from aeroforge.service.plugins import AdapterRegistryCatalog
+    from aeroforge.solvers import default_registry
+    from aeroforge.testing import example_aircraft_dict
+
+    real = AvlAdapter().detect()
+    if not real.available:
+        pytest.skip("AVL binary not built")
+
+    class Out(BaseModel):
+        cl: Annotated[float, Q("1")]
+
+    class AvlUser(AnalysisNode):
+        type_id = "test.r8_k1_avl_user"
+        version = "1"
+        produces = Out
+        solver = "aero_coefficients"
+
+        def run(self, ctx):  # never executed: only keys are computed
+            raise AssertionError("not run")
+
+    resolver = AdapterRegistryCatalog(default_registry()).resolver()
+    graph = AnalysisGraph([NodeSpec("n", AvlUser, solver="avl")])
+    model = Aircraft.model_validate(example_aircraft_dict())
+    ident, keys = {}, {}
+    for tag in ("a", "b"):  # same program and banner; the files differ in one comment
+        w = _wrapper(tmp_path, tag, str(real.location))
+        monkeypatch.setenv("AEROFORGE_TOOLS_DIR", str(tmp_path / tag))
+        av = AvlAdapter().detect()
+        assert av.location == str(w) and av.version == real.version  # same banner
+        r = resolver.resolve("aero_coefficients", "avl")
+        ident[tag] = r.identity
+        keys[tag] = Engine(graph, solvers=resolver).compute_inputs(model)[0]["n"].key
+        digest = hashlib.sha256(w.read_bytes()).hexdigest()
+        assert r.identity == type(r.identity)("avl", f"{real.version}+sha256:{digest}")
+    assert ident["a"].version != ident["b"].version
+    assert keys["a"] != keys["b"]
+    # stable for one executable: resolving the same build again gives the same key
+    monkeypatch.setenv("AEROFORGE_TOOLS_DIR", str(tmp_path / "a"))
+    assert Engine(graph, solvers=resolver).compute_inputs(model)[0]["n"].key == keys["a"]
+
+
+def test_r8_k1_in_process_solvers_keep_the_bare_banner():
+    from aeroforge.service.plugins import (
+        AdapterRegistryCatalog,
+        display_solver_version,
+        solver_identity_version,
+    )
+    from aeroforge.solvers import default_registry
+
+    cat = AdapterRegistryCatalog(default_registry())
+    if not cat.registry.get("asb.vlm").detect().available:
+        pytest.skip("aero extra not installed")
+    r = cat.resolve("aero_coefficients", "asb.vlm")
+    assert "+sha256:" not in r.identity.version
+    assert r.identity.version == cat.registry.get("asb.vlm").detect().version
+    v = solver_identity_version("3.52", "0123456789abcdef" * 4)
+    assert v == "3.52+sha256:" + "0123456789abcdef" * 4
+    assert display_solver_version(v) == "3.52+sha256:0123456789ab…"
+    assert display_solver_version("4.2.10") == "4.2.10"
