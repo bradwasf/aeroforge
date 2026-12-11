@@ -28,7 +28,30 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
 | jsonschema (MIT) | dev | validates the draft contract schemas in `docs/contracts/schemas/` (tests only) |
 | aerosandbox | oracle | independent cross-check of VLM/LLT/atmosphere results |
+| aerosandbox 4.2.10, neuralfoil 0.3.3 | `aero` extra | solver adapters (`aeroforge.solvers.aero`) |
 | jupyterlab, matplotlib, nbconvert | notebooks | executable examples |
+
+### `aero` extra — licences and installed size (verified 2026-12-10)
+Licences read from each installed package's `METADATA` (`License`/`License-Expression`, or the
+trove classifier where the field is free text). Sizes are `du -sk` of the installed package
+directories in `.venv` (macOS arm64, CPython 3.13).
+
+| Package (version) | Pulled in by | Licence (from metadata) | Installed size |
+|---|---|---|---|
+| aerosandbox 4.2.10 | aero | MIT | 19.6 MiB |
+| neuralfoil 0.3.3 | aero, aerosandbox | MIT | 7.3 MiB |
+| casadi 3.8.2 | aerosandbox | **LGPL-3.0-or-later** | 171.7 MiB |
+| pandas 3.1.2 | aerosandbox | BSD-3-Clause | 52.9 MiB |
+| matplotlib 3.11.2 | aerosandbox | PSF-style matplotlib licence | 27.7 MiB |
+| fonttools 4.69.1, pillow 13.0.0, contourpy 1.4.0, kiwisolver 1.5.1, cycler 0.12.1, pyparsing 3.3.3 | matplotlib | MIT, MIT-CMU, BSD-3-Clause, BSD, BSD, MIT | 31.2 MiB together |
+| seaborn 0.13.2 | aerosandbox | BSD | 1.1 MiB |
+| dill 0.4.1, sortedcontainers 2.4.0, tqdm 4.70.1 | aerosandbox | BSD-3-Clause, Apache-2.0, MPL-2.0 AND MIT | 1.2 MiB together |
+| python-dateutil 4.0.0, tzdata 2026.6 | pandas | BSD-3-Clause, Apache-2.0 | 3.2 MiB together |
+
+Total for the extra's closure beyond numpy/scipy: ≈ 314 MiB (casadi alone 172 MiB); the whole
+dev `.venv` with `--extra aero --group oracle` is 564 MiB. casadi is LGPL-3.0+: AeroForge only
+imports it (unmodified, dynamically loaded through AeroSandbox), which needs to be considered in
+the licensing decision (D-008/D-011).
 
 ## JavaScript (web/)
 Recorded when the UI is scaffolded.

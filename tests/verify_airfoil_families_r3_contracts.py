@@ -280,6 +280,10 @@ JSON_WRITERS = {
     "python/aeroforge/model/schema.py",  # JSON schema export
     "python/aeroforge/project/__main__.py",  # CLI output
     "python/aeroforge/project/store.py",  # project files, revisions, log
+    # Added when PR #20 (aero adapters) merged (found ahead by V-AVL r7, P34-M).
+    "python/aeroforge/solvers/aero/_asb.py",  # AeroSandbox adapter result tables
+    "python/aeroforge/solvers/aero/database.py",  # aero database files
+    "python/aeroforge/solvers/registry.py",  # solver registry listing
 }
 
 
