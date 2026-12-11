@@ -17,13 +17,21 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-server = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]
+server = ["fastapi>=0.166", "uvicorn>=0.32", "websockets>=13", "pydantic>=2.9"]
+ai = ["httpx>=0.28"]
+mcp = ["mcp>=2.3"]
+report = ["matplotlib>=3.9"]
 io = ["pyarrow>=18"]
 # Aerodynamic solver adapters (aeroforge.solvers.aero: AeroSandbox VLM/AeroBuildup/LiftingLine, NeuralFoil).
 aero = ["aerosandbox>=4.2", "neuralfoil>=0.3"]
 # python-control hard-requires matplotlib (~58 MB with its deps) and imports pyplot on import;
 # optional so the base install stays lean (DECISIONS D-021).
 control = ["control>=0.10.1"]
+
+[project.scripts]
+aeroforge = "aeroforge.cli:main"
+aeroforge-server = "aeroforge.server.cli:main"
+aeroforge-mcp = "aeroforge.mcp.server:main"
 
 [dependency-groups]
 dev = [

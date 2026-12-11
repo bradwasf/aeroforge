@@ -21,7 +21,10 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | Package | Group | Purpose |
 |---|---|---|
 | numpy, scipy | runtime | arrays; ARE solvers, signal processing, optimisation, statistics |
-| fastapi, uvicorn, pydantic | `server` extra | local API for the web UI |
+| fastapi (≥ 0.166, the tested floor), uvicorn, websockets, pydantic | `server` extra | local API for the web UI |
+| matplotlib | `report` extra | report plots (SVG); licence accepted with evidence, `licenses/policy.toml` |
+| httpx | `ai` extra | optional assistant endpoint client |
+| mcp | `mcp` extra | MCP server for AI agents |
 | pyarrow | `io` extra | Parquet export |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
 | control (python-control) | `control` extra | LTI tooling (margins, LQR, discretisation, interconnection) for aeroforge.control (D-009) |

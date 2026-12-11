@@ -1,0 +1,48 @@
+{
+ "tactical_vanloan_dt0.01": {
+  "min_margin": 114301.37402453311,
+  "median_margin": 209709.03224522207,
+  "gate_opened": 0,
+  "count": 200,
+  "decisions_first_50": {
+   "within_atol": 50
+  }
+ },
+ "vrw_only_vanloan_dt1": {
+  "min_margin": 916803.8936030893,
+  "median_margin": 220649911.03522295,
+  "gate_opened": 0,
+  "count": 200,
+  "decisions_first_50": {
+   "within_atol": 50
+  }
+ },
+ "tactical_firstorder_dt0.01": {
+  "min_margin": 0.03127311604177111,
+  "median_margin": 0.03127311604177111,
+  "gate_opened": 200,
+  "count": 200,
+  "decisions_first_50": {
+   "within_atol": 50
+  }
+ },
+ "vrw_only_firstorder_dt1": {
+  "min_margin": 0.031271576041390296,
+  "median_margin": 0.031271576041390296,
+  "gate_opened": 200,
+  "count": 200,
+  "decisions_first_50": {
+   "within_atol": 50
+  }
+ },
+ "vrw_only_firstorder_dt0.01": {
+  "min_margin": 0.0312715760413903,
+  "median_margin": 0.0312715760413903,
+  "gate_opened": 200,
+  "count": 200,
+  "decisions_first_50": {
+   "within_atol": 50
+  }
+ },
+ "runtime_s": 0.33723783399909735
+}
