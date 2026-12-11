@@ -278,8 +278,9 @@ def main(argv: list[str] | None = None) -> None:
         for pid, problem in service.log_problems():  # project text: control chars escaped (O15)
             print(f"WARNING: project '{printable(pid)}': event log integrity check failed: "
                   f"{printable(problem)}", file=sys.stderr, flush=True)
+        # The built-in assistant detects agent CLIs when its panel first asks, locally.
         app = create_app(
-            service,  # the assistant detects agent CLIs when its panel first asks (local only)
+            service,
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
             ui_origins=ui_origins, ui_dir=pinned, launch_codes=codes,
         )
