@@ -46,6 +46,8 @@ dev = [
   "maturin>=1.9,<2",
   "pytest>=8.3",
   "pytest-cov>=6",
+  # parallel gate (scripts/check.sh runs pytest -n 4). MIT, as is its dependency execnet.
+  "pytest-xdist>=3.8",
   "hypothesis>=6.120",
   "ruff>=0.8",
   "mypy>=1.13",
@@ -85,6 +87,7 @@ markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
   "network: fetches third-party data at test time; skipped unless AEROFORGE_NETWORK_TESTS=1",
+  "serial: observes repo- or machine-wide state; scripts/check.sh runs it alone after the parallel phase",
 ]
 filterwarnings = [
   # python-control 0.10.2 sets ndarray.shape for empty systems (deprecated in NumPy 2.5).
