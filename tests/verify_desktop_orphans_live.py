@@ -170,6 +170,14 @@ def test_o7_back_to_back_app_cycles_leave_nothing(L, prepared, tmp_path):
 # ---------------------------------------------------------------------------------------------
 # O-8: two app instances
 # ---------------------------------------------------------------------------------------------
+DV31 = (
+    "defect DV-31 (Medium, round 4: the DV-20 home lock): a second instance is no longer "
+    "refused as 'already in use'; started together, its shell adopts the first instance's "
+    "service (report §5.2; tests/verify_desktop_r4_live.py)"
+)
+
+
+@pytest.mark.xfail(strict=True, reason=DV31)
 def test_o8a_second_instance_neither_adopts_nor_disturbs_the_first(L, prepared, tmp_path):
     env = L.Env(tmp_path, "two", prepared["n"], prepared["ca"])
     a = b = None
@@ -200,6 +208,7 @@ def test_o8a_second_instance_neither_adopts_nor_disturbs_the_first(L, prepared, 
         _end(L, env, [x for x in (a, b) if x is not None])
 
 
+@pytest.mark.xfail(strict=True, reason=DV31)
 def test_o8b_two_instances_started_together_leave_one_service_owned_by_a_ready_shell(L, prepared, tmp_path):
     env = L.Env(tmp_path, "race", prepared["n"], prepared["ca"])
     procs: list[subprocess.Popen] = []

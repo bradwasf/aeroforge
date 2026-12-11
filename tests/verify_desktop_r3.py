@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -729,21 +730,76 @@ DV23 = (
 )
 
 
+#: Round 4 (report §5): fix round 4 replaced DV-18's one-line rule by `spawn_offenders`. The
+#: round-3 helper below re-applied the OLD rule (so its DV-23 xfail could never pass). It now
+#: transliterates the NEW Rust rule, pinned to the Rust source text (re-check on any change).
+#: The real Rust test was also run on mutated sources (report §5.2, DV-23 mutation table).
+SPAWN_RULE_SHA256 = {
+    "spawn_offenders": "1bb1847b4d4bfa7b27f69a8b9fea91603a41b9c00cea684d73befc724790c0f9",
+    "every_child_process_starts_without_a_console_window":
+        "6ed25874e2dec69b5f9f7f445d8eae5ef5f4267cff68b53a3c94fb7f7e1ef9a2",
+}
+_ALLOWED = (
+    "use std::process::{Child, Command, Stdio};",
+    "pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {",
+    "let mut c = Command::new(program);",
+    "fn python_cmd(&self) -> Command {",
+)
+_DENIED = ("Command as", "process as", "process::*", "process::{self", "tokio::process",
+           "async_process", "duct::")
+
+
+def _rust_fn(src: str, name: str) -> str:
+    i = src.index(f"    fn {name}(")
+    return src[i:src.index("\n    }\n", i) + len("\n    }\n")]
+
+
+def spawn_offenders(file: str, code: str) -> list[str]:
+    """Python transliteration of `service::tests::spawn_offenders` (round 4)."""
+    import hashlib
+
+    rs = (REPO / "desktop" / "src-tauri" / "src" / "service.rs").read_text()
+    for name, digest in SPAWN_RULE_SHA256.items():
+        got = hashlib.sha256(_rust_fn(rs, name).encode()).hexdigest()
+        assert got == digest, f"the DV-18/DV-23 guard `{name}` changed: re-check the transliteration"
+
+    def ident(c: str) -> bool:
+        return c.isalnum() or c == "_"
+
+    out = []
+    for i, raw in enumerate(code.splitlines()):
+        line = raw.split("//")[0].strip()
+        names_command = any(
+            not (k > 0 and ident(line[k - 1])) and not (k + 7 < len(line) and ident(line[k + 7]))
+            for k in (m.start() for m in re.finditer("Command", line)))
+        spawns = "Command::new(" in line or "process::Command::new" in line
+        allowed = file == "service.rs" and line in _ALLOWED
+        if ((names_command or spawns) and not allowed) or any(d in line for d in _DENIED):
+            out.append(f"{file}:{i + 1}: {line}")
+    return out
+
+
+def guard_offenders(files: dict[str, str]) -> list[str]:
+    """The Rust test's walk: every `src/*.rs` (not recursive), the text before the first
+    `#[cfg(test)]\nmod tests`."""
+    out = []
+    for file, text in files.items():
+        if "/" in file:
+            continue
+        out += spawn_offenders(file, text.split("#[cfg(test)]\nmod tests")[0])
+    return out
+
+
 def _dv18_guard_offenders(code: str) -> list[str]:
-    """The guard's own rule, read from service.rs so this test follows any change to it."""
-    src = (REPO / "desktop" / "src-tauri" / "src" / "service.rs").read_text()
-    rule = 'line.contains("Command::new(") || line.contains("process::Command::new")'
-    assert rule in src, "the DV-18 guard changed: re-check DV-23"
-    return [
-        ln for ln in code.splitlines() if "Command::new(" in ln or "process::Command::new" in ln
-    ]
+    return guard_offenders({"lib.rs": code})
 
 
 def test_r3_18_control_a_direct_spawn_is_flagged():
     assert _dv18_guard_offenders('pub fn f() { let _ = std::process::Command::new("cmd"); }')
 
 
-@pytest.mark.xfail(strict=True, reason=DV23)
+# DV-23 fixed in f3a3245 (`spawn_offenders`); marker removed in round 4 after retargeting the
+# helper to the new rule (report §5.2)
 def test_dv23_an_aliased_spawn_is_flagged_by_the_dv18_guard():
     code = 'pub fn f() {\n    use std::process::Command as Proc;\n    let _ = Proc::new("cmd");\n}'
     assert _dv18_guard_offenders(code)
