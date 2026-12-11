@@ -45,6 +45,7 @@ ids = [
 # MPL-2.0 §3.3 permits combination with GPL ("Secondary Licenses") unless the file carries
 # Exhibit B ("Incompatible With Secondary Licenses") — check that when reviewing MPL deps.
 ids = [
+  "LGPL-2.0-or-later",    # "or later" reaches LGPL-2.1, whose §3 permits GPL v2-or-later → GPLv3
   "LGPL-2.1-only",
   "LGPL-2.1-or-later",
   "LGPL-3.0-only",
@@ -62,7 +63,9 @@ ids = [
 
 # SPDX licence exceptions allowed after `WITH` (all only *add* permissions).
 [allowed.exceptions]
-ids = ["LLVM-exception", "GCC-exception-3.1", "Classpath-exception-2.0"]
+# OCCT-exception-1.0 (Open CASCADE Exception 1.0): additional permissions to LGPL-2.1 on the
+# condition of a prominent notice that the software uses Open CASCADE Technology.
+ids = ["LLVM-exception", "GCC-exception-3.1", "Classpath-exception-2.0", "OCCT-exception-1.0"]
 
 # --------------------------------------------------------------------------------------------
 # Review list: usable only after a per-package [[override]] with `accepted = true` and evidence.
@@ -75,10 +78,15 @@ ids = [
   "CC-BY-4.0",            # GPLv3-compatible per FSF, but usually data/docs: track in data-and-models.md
   "CC-BY-SA-4.0",         # one-way compatible with GPLv3 (CC compatibility list); data/docs
   "EPL-2.0",              # GPL-compatible only if a Secondary License is designated
+  "FTL",                  # FreeType Licence: GPLv3-compatible, GPLv2-incompatible (FSF; upstream
+                          # FreeType LICENSE.TXT). Credit clause in documentation.
   "HPND",
+  "IJG",                  # libjpeg: GPL-compatible (FSF); credit "based in part on the work of the IJG"
   "LicenseRef-Public-Domain",
   "OFL-1.1",              # fonts; fine as separate files, check bundling
   "Python-2.0",           # PSF stack incl. CNRI/BeOpen terms; GPL-compatible per FSF, review wording
+  "libpng-2.0",           # permissive (notice); GPL-compatible
+  "libtiff",              # HPND-style permissive notice; GPL-compatible (FSF: HPND)
   # Component licences bundled in matplotlib (D-021); each needs a per-package acceptance.
   "LicenseRef-Matplotlib",   # PSF-style matplotlib licence (no SPDX id)
   "LicenseRef-BaKoMa-Fonts", # Computer Modern Type 1 fonts; permits redistribution/embedding
@@ -213,6 +221,7 @@ preference = [
   "LGPL-3.0-only",
   "LGPL-2.1-or-later",
   "LGPL-2.1-only",
+  "LGPL-2.0-or-later",
   "GPL-3.0-or-later",
   "GPL-3.0-only",
   "GPL-2.0-or-later",
@@ -243,6 +252,18 @@ release_targets = [
 #   status      "resolved" (default) | "needs-review"
 #   accepted    true to accept a licence on the review list after review
 #   aggregate   true when a linking_only-denied component is used only as a separate program
+#   pinned      true: the review covers only `versions`; other overrides for the package are policy
+#               errors, other installed versions are needs-review
+#   conditions  non-blank obligations (status = "accepted-with-conditions" only)
+#   wheels      platform pin, list of { tag, sha256, record } (requires pinned): the review covers
+#               only these wheels; another installed wheel tag is needs-review (unacknowledged).
+#               sha256 must be the uv.lock hash of the wheel file with that tag (policy error
+#               otherwise); record is the digest of the wheel's own RECORD
+#               (`python scripts/license_audit.py --wheel-record FILE`), and the audit requires
+#               the installed files to match it (sha256 and size of every file, no extra files)
+# A pinned package has exactly one [[override]] (list several reviewed versions in `versions`);
+# `versions` is always a TOML list of exact strings. Violations are policy errors, and every
+# version of the package concerned is then needs-review (unacknowledged).
 #   bundling    "needs-review" when the package is accepted for pip installation but its
 #               redistribution inside a desktop/installer bundle is not cleared
 #               (`license_audit.py --strict`, used for release builds, then fails)
@@ -467,6 +488,145 @@ the DejaVu fonts, and 41 Adobe AFM files in mpl-data say "All Rights Reserved" w
 permission text in the wheel. Before bundling: locate the upstream licence texts for the bundled
 fonts and AFM metrics, or strip those files with evidence that the shipped code paths do not use
 them.
+Also reachable through the optional `cad` extra (cadquery-ocp → vtk → matplotlib, vtk
+`Requires-Dist: matplotlib>=2.0.0`; PR #27). matplotlib is installed but NOT loaded by the
+STEP export path (measured with _dyld_get_image_name; geometry verification §4).
+"""
+
+[[override]]
+ecosystem = "python"
+name = "cadquery-ocp"
+versions = ["8.0.1.1.0"]
+pinned = true
+status = "accepted-with-conditions"
+expression = "Apache-2.0"
+bundled = """
+LGPL-2.1-only WITH OCCT-exception-1.0
+AND (GPL-2.0-or-later OR GPL-3.0-or-later OR FreeImage)
+AND (LGPL-2.1-only OR CDDL-1.0)
+AND (FTL OR GPL-2.0-or-later)
+AND IJG AND libtiff AND libpng-2.0 AND Zlib
+AND BSD-3-Clause AND (BSD-3-Clause OR GPL-2.0-only) AND BSD-2-Clause AND 0BSD
+AND Apache-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception
+"""
+evidence = """
+cadquery_ocp-8.0.1.1.0 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: Apache-2.0',
+classifier 'Apache Software License'; the only licence file is cadquery_ocp/LICENSE (Apache
+License 2.0 text), which covers the OCP bindings. OCP/.dylibs bundles 78 shared libraries with
+no licence or notice files in the wheel. Independent verification (validation/reports/
+geometry-verification.md §4, 2026-12-10; otool -L, strings for versions, upstream licence texts
+[FT-LICENSE] [OCCT-EXC], conda-forge recipes [CF-RECIPES], GPL compatibility per
+[FSF-LICENSES]): OpenCASCADE 8.0.1 libTK* (57 libs) LGPL-2.1-only + Open CASCADE exception 1.0;
+FreeImage 3.18.0 GPL-2.0-or-later OR GPL-3.0-or-later OR FreeImage Public License; LibRaw
+LGPL-2.1 OR CDDL-1.0; FreeType FTL OR GPL-2.0-or-later ('any later version can be used also');
+libjpeg-turbo 3.2.0 IJG AND BSD-3-Clause AND Zlib; libtiff (HPND-style); libpng 1.6.59
+libpng-2.0; zlib 1.3.2 Zlib; OpenEXR 3.4/Imath/Iex/IlmThread, libwebp/sharpyuv/webpmux
+BSD-3-Clause; zstd 1.5.7 BSD-3-Clause (GPL-2.0 dual); OpenJPEG 2.5.4, OpenJPH 0.31, jxrlib
+BSD-2-Clause; xz/liblzma 0BSD; Lerc 4 Apache-2.0; lcms2, libdeflate, fmt 12.2 MIT; libc++
+Apache-2.0 WITH LLVM-exception. Loaded into the AeroForge process by write_step: all 78 OCP
+libraries and 57 vtk libraries (OCP links vtk). No GPL-incompatible or non-free component when
+the elections below are made. Caveat recorded by the verifier: libraries were identified from
+upstream sources and recipes at feedstock main (versions matched from strings), not from
+per-version licence files.
+Platforms (implementer, 2026-12-10; wheels downloaded from the uv.lock URLs into an empty temp
+directory, sha256 checked against uv.lock, read as zip archives only, never installed or run;
+WHEEL 'Tag:' lines and the zip directory's name, size and CRC-32 per native file): the
+macOS arm64 cp312 and cp314 wheels hold 79 native files each, 78 byte-identical (size and CRC-32)
+to the reviewed cp313 wheel; only the OCP extension module differs. The macOS x86_64 cp312,
+cp313 and cp314 wheels bundle libraries with the same file names (which carry the library
+versions, e.g. libfreeimage-3.18.0, libpng16.16) as the reviewed wheel (78 of 79 byte-identical between the three x86_64 wheels). The only licence
+file in every wheel is cadquery_ocp/LICENSE. NOT covered (no `wheels` entry, so the audit reports
+them needs-review): manylinux_2_28 x86_64/aarch64 (78 native files; adds libgomp, jasper,
+fontconfig, libuuid, bzip2, FreeImage 3.17.0, OpenEXR 2.2 Half/Iex/IexMath/IlmImf/IlmThread/
+Imath, fmt 6.2.1, LibRaw 0.19.2 and older jpeg/png/tiff/webp builds; lacks libc++, zstd,
+libdeflate, Lerc, OpenJPH) and win_amd64 (73 native files; adds the Microsoft Visual C++
+runtime msvcp140.dll and vcomp140.dll; library names carry no versions). Those wheels need
+their own review before acceptance.
+"""
+wheels = [
+  # Reviewed wheel (verifier, 2026-12-10):
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "244d5a60b79a3df5104e898b73ce0e9624844c6c73ebef037fe1b514926e4754", record = "092412f4942a221f49dfc7b89a02a36b981adcade0376af9a829c23b59501f3b" },
+  # Same bundled third-party set, see `platforms` in the evidence (implementer, 2026-12-10):
+  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "e2ba6c29cc4a67736f5fe5386cc3b82891ad84a668386a22409ff8990689617b", record = "980d582b5a7b513767f00ca08ec068d48461a3a53b9b3708fe44d9cc365d989a" },
+  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "706a57dd2f6504189b0c25b388aa213b184ea1793b2d33301a7d999480e42465", record = "63c3cca4935efd9a434574e883390dc05694a5ba081b87f139f3573f377e701a" },
+  { tag = "cp312-cp312-macosx_11_0_x86_64", sha256 = "24d2beabb3ad0fa9366a3532a08beecf210280c5f39fe1ef80a9e0f4f3e5b800", record = "06e477166f1ef9b34440e56f6559bfce56f55dab8d3cfc6a02285bcaf163cf6f" },
+  { tag = "cp313-cp313-macosx_11_0_x86_64", sha256 = "a77284e442c34cc7e25292e481b42d9aa0c348376d67a9b18c5bc07db47a2168", record = "4867e26548550f54e5e6b868d4116e287b39c0c5a8e833892577930e2a0d5ccb" },
+  { tag = "cp314-cp314-macosx_11_0_x86_64", sha256 = "df78b55097f7b757466e060e2d5cb9363887b738b4391c4c2bacbd754477ca58", record = "98cd5bc2cd134f1c0a942655720212dbbfcc6c653abe2a6fcb956ee3abdac01b" },
+]
+conditions = [
+  "Keep `cad` an optional extra that users install from PyPI themselves (uv sync --extra cad); AeroForge artefacts do not redistribute these binaries, and GPL/LGPL obligations attach only to distribution.",
+  "Before any AeroForge bundle (installer, container, frozen app) contains the extra: ship licence and notice texts for all 78 bundled libraries (docs/licensing-compliance.md §9).",
+  "Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1 (not CDDL-1.0); FreeType under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
+  "Provide the corresponding source, or a written offer, for the LGPL/GPL parts: OCCT 8.0.1, LibRaw, FreeImage 3.18.0, FreeType.",
+  "Include the Open CASCADE exception notice: the software makes use of Open CASCADE Technology.",
+  "Review pinned to cadquery-ocp 8.0.1.1.0 and to the wheels listed in `wheels` (macOS arm64/x86_64): any other version or wheel is needs-review in the licence audit until re-reviewed.",
+]
+notes = """
+Optional `cad` extra only (aeroforge.geometry.cad, STEP export); not a runtime dependency.
+Verifier recommendation: allow-with-conditions (validation/reports/geometry-verification.md §4).
+"""
+
+[[override]]
+ecosystem = "python"
+name = "vtk"
+versions = ["9.6.2"]
+pinned = true
+status = "accepted-with-conditions"
+expression = "BSD-3-Clause"
+bundled = """
+(FTL OR GPL-2.0-or-later) AND IJG AND libtiff AND libpng-2.0 AND Zlib
+AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND 0BSD AND Unlicense
+AND LicenseRef-Public-Domain
+AND (LGPL-2.0-or-later OR GL2PS)
+"""
+evidence = """
+vtk-9.6.2 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: BSD', classifier 'BSD
+License'; the only licence file is licenses/LICENSE, the VTK Copyright.txt three-clause BSD text
+('Neither name of Ken Martin, Will Schroeder, or Bill Lorensen nor the names of any contributors
+may be used to endorse or promote ...') = BSD-3-Clause. vtkmodules/.dylibs also bundles VTK's
+third-party libraries with no notices in the wheel. Independent verification
+(validation/reports/geometry-verification.md §4, VTK v9.6.2 ThirdParty/ files, gl2ps headers):
+loaded by the STEP export path (57 libs, via OCP) — expat, fmt, pugixml, x11 shim MIT; kissfft,
+kwsys, token, verdict, DICOMParser BSD-3-Clause; lz4 BSD-2-Clause; metaio, scn Apache-2.0; glad
+MIT/Apache-2.0-style generated code; loguru public domain/Unlicense; lzma 0BSD/public domain;
+vtkfreetype FTL OR GPL-2.0-or-later; vtkjpeg IJG; vtktiff libtiff; vtkpng libpng-2.0; vtkzlib
+Zlib. Shipped but not loaded: gl2ps LGPL-2.0-or-later OR GL2PS License (verified in gl2ps.c);
+hdf5, libharu, libproj, libxml2, netcdf, ogg/theora, sqlite, cgns, exodusII, ioss, xdmf2, h5hut,
+jsoncpp, vpic, viskores BSD/MIT/Zlib/public domain. Caveat: the loaded third-party libraries
+were identified from upstream knowledge, without per-file notices in the wheel.
+Platforms (implementer, 2026-12-10; same method as for cadquery-ocp): the macOS arm64 cp312/cp314
+and macOS x86_64 cp312/cp313/cp314 wheels, and the cp313 manylinux2014/manylinux_2_17 x86_64 and
+manylinux_2_28 aarch64 wheels, bundle the same library set (same names, ignoring the platform
+suffix and the Python ABI in VTK's own Python modules) as the reviewed wheel; the third-party
+code is VTK's vendored ThirdParty tree of the same 9.6.2 release; the Linux wheels hold every
+native file under vtkmodules/ (no auditwheel-grafted system libraries). Between macOS wheels of
+the same architecture the third-party libraries are byte-identical except libvtknetcdf and
+libvtkioss (same names). The only licence file in every wheel is licenses/LICENSE. NOT covered
+(needs-review): win_amd64 (adds the Microsoft Visual C++ runtime msvcp140.dll and
+openxr_loader.dll) and Linux wheels for other interpreters (not inspected).
+"""
+wheels = [
+  # Reviewed wheel (verifier, 2026-12-10):
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "f7055447d36914ed8b39c5738defe467566ef2d7a75ca92a3023aefc269e1f06", record = "a86618a89fc5f3afc4230baedca5ea5096ce8c1c5a0911f3e1617f0879710e7f" },
+  # Same bundled third-party set, see `platforms` in the evidence (implementer, 2026-12-10):
+  { tag = "cp312-cp312-macosx_11_0_arm64", sha256 = "d1eb5368039dd6a88e8102bee1db50e6f1e5a12945887ea1025069a99fb8088e", record = "b37ba59cc8062c333ccc4d4b82a3444d2c8bbd6034220461e9182c8341eb9bba" },
+  { tag = "cp314-cp314-macosx_11_0_arm64", sha256 = "da01ec70cdfef3fddf659fd35a0258e820065d5331b3c43d5f7e3548351118ea", record = "a8deb6fa053973097c55846d974c9dedf03efe58e7397b06d488faa23bafa857" },
+  { tag = "cp312-cp312-macosx_10_10_x86_64", sha256 = "2adcaed1cc4d3411a6b19834d6ed7d480f9ad9252e56546ea9930e66beae84e8", record = "1d839603e1dd3811164177225c27cc3ef67c2d55f05eb2611a0c4b7664a9dc44" },
+  { tag = "cp313-cp313-macosx_10_10_x86_64", sha256 = "155a09485a9efcbb0afb0214159bb920cf437fe4d897a6f945f6d66a533d863c", record = "77648408403b44da3326cfe80d00dcc68ba4b165c7e799caa286f9c82d66361d" },
+  { tag = "cp314-cp314-macosx_10_10_x86_64", sha256 = "8a3edd56b63d1ab4ff022e70dac50dd54a66019462c37734e288c9e222809624", record = "4d7ef5d2224f1bbe30ef6f1e0bd1892d85332f197824dac4aa88256a3092b8c5" },
+  { tag = "cp313-cp313-manylinux_2_17_x86_64", sha256 = "fb85c7fbad59209a08e428479defbdf96f974a9f39d4212960fb1a24a919613c", record = "864f2e4a8932163cfb94353fc4534c00bfd988dfa40a3f871103b8357f275730" },
+  { tag = "cp313-cp313-manylinux_2_28_aarch64", sha256 = "35e1e9ffb6457f16c37d0e025f7db8619961dffc3e9a85a8e5d358d5099c277c", record = "769f3ff9f25c387425f0251099cc5803ed4315c22f8cefe84180710a5b382184" },
+]
+conditions = [
+  "Keep vtk reachable only through the optional `cad` extra installed by the user from PyPI; AeroForge artefacts do not redistribute it.",
+  "Before any AeroForge bundle contains it: ship licence and notice texts for the ~35 bundled VTK third-party libraries (the wheel carries only the VTK BSD-3-Clause text; docs/licensing-compliance.md §9).",
+  "Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); FreeType (vtkfreetype) under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
+  "Provide the corresponding source, or a written offer, for gl2ps and FreeType when bundled.",
+  "Review pinned to vtk 9.6.2 and to the wheels listed in `wheels` (macOS arm64/x86_64, Linux cp313): any other version or wheel is needs-review in the licence audit until re-reviewed.",
+]
+notes = """
+Hard dependency of cadquery-ocp (the OCP extension module links vtk). The metadata 'BSD' alone
+hides the bundled third-party code, hence this override.
 """
 
 [[override]]

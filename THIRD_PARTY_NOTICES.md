@@ -10,7 +10,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 ## Contents
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (60 crates)
-- [Part B — Python runtime dependencies](#part-b) (57 packages)
+- [Part B — Python runtime dependencies](#part-b) (60 packages)
 - [Appendix — licence texts](#appendix)
 
 <a id="part-a"></a>
@@ -571,17 +571,19 @@ must include the full-text bundle produced by
 | annotated-types | 0.8.0 | runtime | `MIT` |  | pass |
 | anyio | 4.16.0 | extra:ai, extra:mcp, extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | attrs | 26.1.0 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
+| cadquery-ocp | 8.0.1.1.0 | extra:cad | `Apache-2.0` | `Apache-2.0 AND LGPL-2.1-only WITH OCCT-exception-1.0 AND GPL-3.0-or-later AND LGPL-2.1-only AND GPL-2.0-or-later AND IJG AND libtiff AND libpng-2.0 AND Zlib AND BSD-3-Clause AND BSD-3-Clause AND BSD-2-Clause AND 0BSD AND Apache-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception` | accepted-with-conditions |
+| cadquery-ocp-proxy | 8.0.1.1.0 | extra:cad | `Apache-2.0` |  | pass |
 | casadi | 3.8.2 | extra:aero, group:oracle | `LGPL-3.0-or-later` |  | needs-review |
 | certifi | 2026.11.20 | extra:ai, group:dev, group:notebooks | `MPL-2.0` |  | pass |
 | cffi | 2.1.1 | group:notebooks, runtime | `MIT-0` |  | pass |
 | click | 8.5.1 | extra:mcp, extra:server | `BSD-3-Clause` |  | pass |
-| contourpy | 1.4.0 | extra:aero, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
+| contourpy | 1.4.0 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
 | control | 0.10.2 | extra:control | `BSD-3-Clause` |  | pass |
 | cryptography | 51.0.1 | runtime | `Apache-2.0 OR BSD-3-Clause` | `BSD-3-Clause` | pass |
-| cycler | 0.12.1 | extra:aero, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
+| cycler | 0.12.1 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
 | dill | 0.4.1 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
 | fastapi | 0.166.0 | extra:server | `MIT` |  | pass |
-| fonttools | 4.69.1 | extra:aero, extra:control, extra:report, group:notebooks, group:oracle | `MIT` |  | pass |
+| fonttools | 4.69.1 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `MIT` |  | pass |
 | h11 | 0.16.0 | extra:ai, extra:mcp, extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | httpcore | 1.0.9 | extra:ai, group:dev, group:notebooks | `BSD-3-Clause` |  | pass |
 | httpcore2 | 2.18.1 | extra:mcp | `BSD-3-Clause` |  | pass |
@@ -591,23 +593,23 @@ must include the full-text bundle produced by
 | installer | 1.1.0 | runtime | `MIT` |  | pass |
 | jsonschema | 4.26.0 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | jsonschema-specifications | 2025.9.1 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
-| kiwisolver | 1.5.1 | extra:aero, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
-| matplotlib | 3.11.2 | extra:aero, extra:control, extra:report, group:notebooks, group:oracle | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | accepted (pip install only; bundling needs-review, D-042) |
+| kiwisolver | 1.5.1 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
+| matplotlib | 3.11.2 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | accepted (pip install only; bundling needs-review, D-042) |
 | mcp | 2.3.0 | extra:mcp | `MIT` |  | pass |
 | mcp-types | 2.3.0 | extra:mcp | `MIT` |  | pass |
 | NeuralFoil | 0.3.3 | extra:aero, group:oracle | `MIT` |  | pass |
 | numpy | 2.5.5 | group:notebooks, group:oracle, runtime | `BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0` |  | pass |
 | opentelemetry-api | 1.46.1 | extra:mcp, extra:server | `Apache-2.0` |  | pass |
-| packaging | 26.4 | extra:aero, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `Apache-2.0 OR BSD-2-Clause` | `BSD-2-Clause` | pass |
+| packaging | 26.4 | extra:aero, extra:cad, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `Apache-2.0 OR BSD-2-Clause` | `BSD-2-Clause` | pass |
 | pandas | 3.1.2 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
-| pillow | 13.0.0 | extra:aero, extra:control, extra:report, group:notebooks, group:oracle | `MIT-CMU` |  | pass |
+| pillow | 13.0.0 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oracle | `MIT-CMU` |  | pass |
 | pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
 | pycparser | 3.12 | group:notebooks, runtime | `BSD-3-Clause` |  | pass |
 | pydantic | 2.14.4 | runtime | `MIT` |  | pass |
 | pydantic_core | 2.50.5 | runtime | `MIT` |  | pass |
 | PyJWT | 2.15.1 | extra:mcp | `MIT` |  | pass |
-| pyparsing | 3.3.3 | extra:aero, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `MIT` |  | pass |
-| python-dateutil | 4.0.0 | extra:aero, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
+| pyparsing | 3.3.3 | extra:aero, extra:cad, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `MIT` |  | pass |
+| python-dateutil | 4.0.0 | extra:aero, extra:cad, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
 | python-multipart | 0.0.34 | extra:mcp | `Apache-2.0` |  | pass |
 | referencing | 0.37.0 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | rpds-py | 2026.9.1 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
@@ -620,12 +622,19 @@ must include the full-text bundle produced by
 | truststore | 0.10.5 | extra:mcp | `MIT` |  | pass |
 | typing_extensions | 4.16.0 | group:dev, group:notebooks, runtime | `PSF-2.0` |  | pass |
 | typing-inspection | 0.4.5 | runtime | `MIT` |  | pass |
-| tzdata | 2026.6 | extra:aero, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `Apache-2.0` |  | pass |
+| tzdata | 2026.6 | extra:aero, extra:cad, extra:control, extra:report, group:dev, group:notebooks, group:oracle | `Apache-2.0` |  | pass |
 | uvicorn | 0.56.0 | extra:mcp, extra:server | `BSD-3-Clause` |  | pass |
+| vtk | 9.6.2 | extra:cad | `BSD-3-Clause` | `BSD-3-Clause AND GPL-2.0-or-later AND IJG AND libtiff AND libpng-2.0 AND Zlib AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND 0BSD AND Unlicense AND LicenseRef-Public-Domain AND LGPL-2.0-or-later` | accepted-with-conditions |
 | websockets | 17.4 | extra:server | `BSD-3-Clause` |  | pass |
 | colorama | (lock) | extra:aero, group:dev, group:notebooks, group:oracle | not installed on the generating platform | | not audited here |
 | httpx2-jsfetch | (lock) | extra:mcp | not installed on the generating platform | | not audited here |
 | pywin32 | (lock) | extra:mcp | not installed on the generating platform | | not audited here |
+
+Status `accepted-with-conditions`: the wheel bundles third-party libraries whose
+licences its metadata does not declare (Elected column: declared AND bundled
+licences after elections). Reviewed for the pinned versions only. Before an
+AeroForge bundle contains cadquery-ocp 8.0.1.1.0, vtk 9.6.2, meet the conditions in licenses/policy.toml (docs/licensing-compliance.md §9);
+the `--python-full-texts` output lists them per package.
 
 <a id="appendix"></a>
 

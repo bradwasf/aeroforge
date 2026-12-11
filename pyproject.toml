@@ -25,6 +25,8 @@ ai = ["httpx>=0.28"]
 mcp = ["mcp>=2.3"]
 report = ["matplotlib>=3.9"]
 io = ["pyarrow>=18"]
+# Optional B-rep/STEP export (aeroforge.geometry.cad). Heavy: ~0.9 GB installed (OCP + vtk).
+cad = ["cadquery-ocp>=7.9.3.1,<9"]
 # Aerodynamic solver adapters (aeroforge.solvers.aero: AeroSandbox VLM/AeroBuildup/LiftingLine, NeuralFoil).
 aero = ["aerosandbox>=4.2", "neuralfoil>=0.3"]
 # python-control hard-requires matplotlib (~58 MB with its deps) and imports pyplot on import;

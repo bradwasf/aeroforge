@@ -280,6 +280,8 @@ JSON_WRITERS = {
     "python/aeroforge/model/schema.py",  # JSON schema export
     "python/aeroforge/project/__main__.py",  # CLI output
     "python/aeroforge/project/store.py",  # project files, revisions, log
+    # Added when PR #27 (geometry) merged.
+    "python/aeroforge/geometry/export.py",  # glTF JSON chunk / mesh metadata
     # Added when PR #38 merged; none names an airfoil contract id (second assertion).
     "python/aeroforge/components/bundle.py",
     "python/aeroforge/components/cli.py",

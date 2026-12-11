@@ -55,6 +55,63 @@ and how it was verified. Format:
   1997 (3rd ed.) + 2000 amendment, not "3rd ed., 2000".
 - [NIST-SP811] A. Thompson, B. N. Taylor, *Guide for the Use of the International System of Units*,
   NIST SP 811, 2008. — Used for: exact conversion factors in `aeroforge_core::units`.
+- [NACA-R460] E. N. Jacobs, K. E. Ward, R. M. Pinkerton, *The Characteristics of 78 Related
+  Airfoil Sections from Tests in the Variable-Density Wind Tunnel*, NACA Report 460, 1933
+  (reprint). NTRS 19930091108. — Used for: NACA thickness polynomial and its defining
+  conditions (report p. 4), four-digit mean line, LE radius 1.10 t² and the
+  perpendicular-to-mean-line combination (p. 5) in `aeroforge.geometry.airfoil`.
+  — Verified: equations transcribed from the scanned pages (rendered and read 2026-12-10);
+  tests evaluate an independent transcription. — Erratum R-1 (Fig. 1, x = 0.05: table
+  5.925 %, equation 5.92447 %): see the [NACA-R824] entry.
+- [NACA-R537] E. N. Jacobs, R. M. Pinkerton, *Tests in the Variable-Density Wind Tunnel of
+  Related Airfoils Having the Maximum Camber Unusually Far Forward*, NACA Report 537, 1935.
+  NTRS 19930091610. — Used for: five-digit simple mean-line equations (p. 521) and Table I
+  values of m and k₁ for the 210–250 lines (p. 522). — Verified: transcribed from the scan;
+  the reflexed-line constants (Table I, 221–251) were read but are not used.
+- [NACA-R824] I. H. Abbott, A. E. von Doenhoff, L. S. Stivers Jr., *Summary of Airfoil Data*,
+  NACA Report 824, 1945. NTRS 19930090976. — Used for: five-digit numbering (design lift
+  coefficient = 3/2 × first digit, in tenths) and linear scaling of mean lines ("NACA 430 …
+  multiplying the data for the NACA 230 mean line by the ratio 4:2", p. 5); combination
+  equations (1)–(4), p. 4. — Verified: read from the scanned pages 2026-12-10.
+  — Independently re-verified (geometry verifier, 2026-12-10): R460 p. 4 coefficients,
+  conditions and Fig. 1 table (20 % basic ordinates), p. 5 mean line, LE radius and Fig. 2
+  NACA 6321 worked example; R537 p. 521 equations and Table I (all ten rows); R824 p. 4
+  eqs. (1)–(4), p. 5 numbering and the 4:2 / 6:2 scaling sentence, and Supplementary data III
+  (report pp. 98–99 = PDF pp. 103–104) NACA 2412 and NACA 23012 ordinates. Reference
+  findings (source errata, not code defects; the defining equations are the reference):
+  **R-1** — R460 Fig. 1 prints 5.925 % at x = 0.05 where its own equation gives 5.92447 %
+  (a last-digit error in the 1933 table); **R-2** — the R824 supplementary ordinate tables
+  deviate from the defining equations by up to 1.84e-4 c (2412, lower surface, x = 0.60) and
+  2.99e-4 c (23012, lower surface, x = 0.0125). Use the equations, not the tables, as
+  reference (validation/reports/geometry-verification.md; docs/modules/geometry.md).
+- [GLTF2] Khronos Group, *glTF 2.0 Specification*, version 2.0.1, 2021.
+  https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html — Used for: coordinate system and
+  units (§3.4: right-handed, +Y up, +Z forward, −X right, metres), GLB container (§4.4: magic
+  0x46546C67, version 2, JSON chunk 0x4E4F534A padded with spaces, BIN chunk 0x004E4942 padded
+  with zeros, 4-byte alignment), accessor alignment and POSITION min/max requirements (§3.6,
+  §3.7.2.1), node matrix column-major, primitive modes 3 = LINE_STRIP, 4 = TRIANGLES, target
+  codes 34962/34963. — Verified: text of the published HTML read 2026-12-10.
+- [GLTF-VALIDATOR] Khronos Group, *glTF-Validator* 2.0.0-dev.3.10 (npm package
+  `gltf-validator`, Apache-2.0). — Used for: independent validation of the `.glb` writer (run
+  outside the repository, 2026-12-10). — Verified: 0 errors, 0 warnings, 0 infos, 0 hints on
+  the fixture-aircraft export.
+- [FSF-LICENSES] Free Software Foundation, *Various Licenses and Comments about Them*,
+  https://www.gnu.org/licenses/license-list.html (read 2026-12-10). — Used for: GPL-3.0
+  compatibility of FTL ("compatible with GPLv3 … incompatible with GPLv2"), IJG, LGPL-2.1,
+  Apache-2.0, Expat, Modified BSD, Python licence, OFL-1.1 in the `cad` extra licence review.
+- [FT-LICENSE] The FreeType Project, `LICENSE.TXT` as vendored in VTK v9.6.2
+  (ThirdParty/freetype/vtkfreetype/LICENSE.TXT, read 2026-12-10). — Used for: dual licence FTL
+  or GPLv2 "(any later version can be used also)".
+- [OCCT-EXC] Open CASCADE SAS, `OCCT_LGPL_EXCEPTION.txt` (Open CASCADE exception v1.0 to
+  LGPL-2.1), github.com/Open-Cascade-SAS/OCCT (read 2026-12-10). — Used for: notice condition
+  of the exception ("prominent notice … that it makes use of … Open CASCADE Technology").
+- [CF-RECIPES] conda-forge feedstock recipes (`recipe/meta.yaml` / `recipe.yaml`, `license:`
+  field) for occt, freeimage, libraw, freetype, libjpeg-turbo, libtiff, libpng, zlib, xz, zstd,
+  openjpeg, openjph, libwebp, lerc, openexr, imath, libdeflate, fmt, lcms2, jxrlib, libcxx
+  (read 2026-12-10). — Used for: licences of the libraries bundled in the cadquery-ocp wheel
+  (which carries no notices for them; the wheel's dylibs were built by conda-forge
+  rattler-build per embedded build paths).
+
 - [NBS-C564] J. Hilsenrath et al., *Tables of Thermal Properties of Gases*, NBS Circular 564, 1955.
   https://nvlpubs.nist.gov/nistpubs/Legacy/circ/nbscircular564.pdf
   — Used for: the sourced lower temperature bound recommended for ISA+ΔT (re-check of atmos fixes,
