@@ -6,6 +6,7 @@ members = [
   "crates/aeroforge-dynamics",
   "crates/aeroforge-sim",
   "crates/aeroforge-py",
+  "benchmarks/rust",
 ]
 
 [workspace.package]

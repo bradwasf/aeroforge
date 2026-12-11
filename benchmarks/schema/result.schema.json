@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aeroforge.invalid/benchmarks/result.schema.json",
+  "title": "AeroForge benchmark run",
+  "description": "One harness run on one machine. Validated by benchmarks/aeroforge_bench/schema.py (stdlib subset of JSON Schema: type, required, properties, additionalProperties, enum, items, minimum, minItems, maxItems, $ref to #/$defs).",
+  "type": "object",
+  "required": ["schema_version", "run_id", "timestamp_utc", "machine", "software", "load", "workloads"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "enum": [1]},
+    "run_id": {"type": "string"},
+    "timestamp_utc": {"type": "string"},
+    "label": {"type": ["string", "null"]},
+    "machine": {"$ref": "#/$defs/machine"},
+    "software": {"$ref": "#/$defs/software"},
+    "load": {"$ref": "#/$defs/load"},
+    "workloads": {"type": "array", "items": {"$ref": "#/$defs/workload"}}
+  },
+  "$defs": {
+    "machine": {
+      "type": "object",
+      "required": ["machine_id", "os", "os_release", "arch", "cpu_model", "physical_cores", "logical_cores", "ram_bytes", "container"],
+      "properties": {
+        "machine_id": {"type": "string"},
+        "os": {"type": "string"},
+        "os_release": {"type": "string"},
+        "os_version": {"type": "string"},
+        "arch": {"type": "string"},
+        "cpu_model": {"type": "string"},
+        "physical_cores": {"type": "integer", "minimum": 1},
+        "logical_cores": {"type": "integer", "minimum": 1},
+        "ram_bytes": {"type": "integer", "minimum": 1},
+        "container": {
+          "type": ["object", "null"],
+          "required": ["runtime", "tier", "cpu_limit", "memory_limit_bytes"],
+          "properties": {
+            "runtime": {"type": "string"},
+            "tier": {"type": ["string", "null"]},
+            "cpu_limit": {"type": ["number", "null"]},
+            "memory_limit_bytes": {"type": ["integer", "null"]},
+            "host": {"type": ["object", "null"]}
+          }
+        }
+      }
+    },
+    "software": {
+      "type": "object",
+      "required": ["python", "rustc", "aeroforge_git_commit", "git_dirty"],
+      "properties": {
+        "python": {"type": "string"},
+        "python_implementation": {"type": "string"},
+        "rustc": {"type": ["string", "null"]},
+        "cargo": {"type": ["string", "null"]},
+        "uv": {"type": ["string", "null"]},
+        "numpy": {"type": ["string", "null"]},
+        "scipy": {"type": ["string", "null"]},
+        "aeroforge_git_commit": {"type": ["string", "null"]},
+        "git_dirty": {"type": ["boolean", "null"]}
+      }
+    },
+    "load": {
+      "type": "object",
+      "required": ["threshold_cores", "threshold_1min", "before", "after", "max_1min_sampled", "host_loaded", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "threshold_cores": {"type": "integer", "minimum": 1},
+        "threshold_1min": {"type": "number", "minimum": 0},
+        "before": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "after": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "max_1min_sampled": {"type": "number", "minimum": 0},
+        "host_loaded": {"type": "boolean"},
+        "source": {"type": "string", "enum": ["local", "host-orchestrator"]},
+        "note": {"type": ["string", "null"]}
+      }
+    },
+    "stat": {
+      "type": "object",
+      "required": ["median", "q1", "q3", "iqr", "min", "max", "n"],
+      "properties": {
+        "median": {"type": "number"},
+        "q1": {"type": "number"},
+        "q3": {"type": "number"},
+        "iqr": {"type": "number", "minimum": 0},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "n": {"type": "integer", "minimum": 1}
+      }
+    },
+    "sample": {
+      "type": "object",
+      "required": ["wall_s", "cpu_s", "cpu_time_method", "peak_rss_bytes", "exit_code", "status", "metrics"],
+      "properties": {
+        "wall_s": {"type": "number", "minimum": 0},
+        "cpu_s": {"type": ["number", "null"], "minimum": 0},
+        "cpu_time_method": {"type": "string"},
+        "peak_rss_bytes": {"type": "integer", "minimum": 0},
+        "peak_rss_sampled_bytes": {"type": "integer", "minimum": 0},
+        "disk_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "exit_code": {"type": ["integer", "null"]},
+        "status": {"type": "string", "enum": ["ok", "failed", "timeout", "oom"]},
+        "metrics": {"type": "object"},
+        "load_1min_max": {"type": "number", "minimum": 0},
+        "error": {"type": ["string", "null"]}
+      }
+    },
+    "workload": {
+      "type": "object",
+      "required": ["name", "category", "description", "params", "size_param", "size", "repetitions", "status", "samples", "summary", "host_loaded"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "category": {"type": "string"},
+        "description": {"type": "string"},
+        "params": {"type": "object"},
+        "size_param": {"type": ["string", "null"]},
+        "size": {"type": ["number", "null"]},
+        "size_unit": {"type": ["string", "null"]},
+        "repetitions": {"type": "integer", "minimum": 1},
+        "status": {"type": "string", "enum": ["ok", "failed", "timeout", "oom", "partial"]},
+        "samples": {"type": "array", "items": {"$ref": "#/$defs/sample"}, "minItems": 1},
+        "summary": {"type": "object"},
+        "host_loaded": {"type": "boolean"},
+        "notes": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

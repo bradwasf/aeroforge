@@ -368,6 +368,7 @@ and how it was verified. Format:
   attribution only. Estimators and covariances are checked by exact recovery and seeded
   confidence-interval coverage (tests/test_control_sysid.py).
 
+
 ## Software (consulted as source code / package data)
 - [ASB-4.2.10] P. D. Sharpe, *AeroSandbox* 4.2.10 (MIT), PyPI wheel as locked in uv.lock.
   — Used for: semantics of `VortexLatticeMethod`, `AeroBuildup`, `LiftingLine`, `OperatingPoint`,
@@ -400,6 +401,7 @@ The AVL/XFOIL tests and cross-validation (T13) additionally use, without a consu
 Richardson extrapolation (observed order and fine-grid error from three refinement levels) and
 the Joukowski-section lift-slope estimate 2π(1 + 0.77 t/c), the latter only as the upper end of
 a ±5 % band in tests/test_solvers_xfoil.py.
+
 
 ## Papers
 - [SEILER2020] P. Seiler, A. Packard, P. Gahinet, "An Introduction to Disk Margins", *IEEE Control
@@ -781,6 +783,113 @@ Downloaded files were treated as untrusted data.
   `f v/vt/vn` forms, 1-based indices, negative indices relative to the element's position in
   the file, backslash line continuation, counter-clockwise front faces; no length unit. —
   Verified: pages read 2026-12-10 (both partially: first ~40 000 characters).
+
+## Experimental benchmark sources (T17 benchmarks worker, accessed 2026-12-10)
+Licence evidence for every entry: NTRS API `copyright.determinationType = GOV_PUBLIC_USE_PERMITTED`,
+`distribution = PUBLIC` (US Government work). PDFs were retrieved from the NTRS API and are not
+committed; their SHA-256 is recorded in each case file under `validation/benchmarks/cases/`.
+- [LADSON-TM4074] C. L. Ladson, *Effects of Independent Variation of Mach and Reynolds Numbers on
+  the Low-Speed Aerodynamic Characteristics of the NACA 0012 Airfoil Section*, NASA TM-4074, 1988.
+  https://ntrs.nasa.gov/citations/19880019495 — Used for: tabulated c_d, c_l, c_m, l/d vs α,
+  Tables I (M 0.15, free transition, 6 Reynolds numbers) and IX (M 0.15, No. 80 grit at 0.05c).
+  — Verified: every cell read from page images, cross-checked against tesseract OCR and the printed
+  l/d column; 30 % blind second read (validation/reports/benchmarks.md).
+- [JACOBS-SHERMAN-R586] E. N. Jacobs, A. Sherman, *Airfoil Section Characteristics as Affected by
+  Variations of the Reynolds Number*, NACA Report 586, 1937. https://ntrs.nasa.gov/citations/19930091662
+  — Used for: Table I (printed p.39) section characteristics of NACA 0012, 2412, 23012, 4412 at
+  effective Reynolds numbers 0.11-8.45 million; method text pp.2, 4, 20. — Verified: page images,
+  30 % blind second read.
+- [JACOBS-WARD-PINKERTON-R460] E. N. Jacobs, K. E. Ward, R. M. Pinkerton, *The Characteristics of 78
+  Related Airfoil Sections from Tests in the Variable-Density Wind Tunnel*, NACA Report 460, 1933.
+  https://ntrs.nasa.gov/citations/19930091108 (NTRS 19930091108; PDF sha256 ed7f7a0c…7d41, 61 pages,
+  recorded in full as `related_sources` of the four `jacobs1937.*.vdt` cases). Licence: US Government
+  work; NTRS API copyright.determinationType GOV_PUBLIC_USE_PERMITTED, distribution PUBLIC,
+  containsThirdPartyMaterial false (checked 2026-12-10). It is the reference 2 to which Report 586
+  p.4 refers the accuracy of its highest-Reynolds-number data. — Used for: the PRECISION section
+  only: accidental-error limits α ±0.15°, C_m,c/4 ±0.003 (printed p.45, PDF p.47) and
+  support-interference limits α ±0.05°, C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly
+  into the `stated` uncertainties of the scored Report 586 α_L0 (±0.20°) and c_m,ac (±0.004).
+  — Verified: read from 200–250 dpi page renders and the text layer by the re-checker, the
+  orchestrator and the implementer (benchmarks-verification.md, re-check R4c and the implementer
+  resolution). No other values used.
+- [ABBOTT-R824] I. H. Abbott, A. E. von Doenhoff, L. S. Stivers, *Summary of Airfoil Data*, NACA
+  Report 824, 1945. https://ntrs.nasa.gov/citations/19930090976 — Consulted: its tables are Table I
+  (thickness forms/mean lines) and Table II (maximum lift of 3-D models, 19-ft pressure tunnel); the
+  section characteristics are presented only as plots, which were NOT digitised. No values used.
+- [LOFTIN-SMITH-TN1945] L. K. Loftin, H. A. Smith, *Aerodynamic Characteristics of 15 NACA Airfoil
+  Sections at Seven Reynolds Numbers from 0.7 x 10^6 to 9.0 x 10^6*, NACA TN 1945, 1949.
+  https://ntrs.nasa.gov/citations/19930082618 — Consulted: tables are ordinates only; aerodynamic
+  data are plots. No values used.
+- [NEELY-TN1270] R. H. Neely, T. V. Bollech, G. C. Westrick, R. R. Graham, *Experimental and Calculated
+  Characteristics of Several NACA 44-Series Wings with Aspect Ratios of 8, 10, and 12 and Taper Ratios
+  of 2.5 and 3.5*, NACA TN 1270, 1947. https://ntrs.nasa.gov/citations/19930081871 — Used for: Table I
+  (wing geometry) and the experimental columns of Table II (smooth leading edge) for 7 wings; Fig. 1
+  (planform, twist reference, tips); methods text pp.4-5. — Verified: page images; 30 % blind second
+  read. Twist distribution and spanwise thickness variation are not stated in the report.
+
+## Analyses sources (T08, accessed 2026-12-10)
+- [HEPPERLE-2012] M. Hepperle, *Electric Flight – Potential and Limitations*, NATO
+  STO-MP-AVT-209, paper 9, 2012. https://elib.dlr.de/78726/1/MP-AVT-209-09.pdf
+  — Used for: battery-electric range and endurance, eqs. (1)–(8), p. 9-14
+  (`analyses/propulsion/electric.py`). — Verified: equations read in the PDF; the implementation
+  matches eq. 8 against independent mission integration (validation/reports/analyses.md §1).
+- [SUAVE] SUAVE, `trunk/SUAVE/Components/Energy/Converters/Internal_Combustion_Engine.py`
+  (LGPL-2.1), https://github.com/suavecode/SUAVE (master branch).
+  — Used for: the Gagg–Ferrar lapse `P = P_SL(σ − 0.117)/0.883`, cited there as "S. Gudmundsson,
+  2014 - eq. 7-16". — Verified: read in source; it is identical to [RCAIDE].
+- [RCAIDE] RCAIDE (LEADS), `RCAIDE/Library/Methods/Powertrain/Converters/Engine/compute_power_from_throttle.py`
+  (AGPL-3.0), https://github.com/leadsgroup/RCAIDE_LEADS (master branch).
+  — Used for: the second independent transcription of the Gagg–Ferrar lapse. — Verified: read in
+  source. Only the published correlation is used; no code was copied.
+- [GUDMUNDSSON-2014] S. Gudmundsson, *General Aviation Aircraft Design: Applied Methods and
+  Procedures*, Butterworth-Heinemann, 2014, eq. 7-16. — Cited by [SUAVE]/[RCAIDE] as the origin of
+  the Gagg–Ferrar lapse. — Verified: **not read**. The correlation's data range is therefore
+  unverified.
+- [ASB-4.2.10] (see Software above) is also used by the analyses for:
+  `library/weights/raymer_general_aviation_weights.py` (Raymer GA component weights, transcribed);
+  `library/field_lengths.py` `field_length_analysis_torenbeek` (airborne segments and landing roll,
+  transcribed); `library/propulsion_propeller.py` `propeller_shaft_power_from_thrust` (oracle and
+  the default loss factor 0.8); `Atmosphere(method="isa")` (oracle for the ISA stand-in);
+  `Atmosphere.dynamic_viscosity` (Sutherland constants β = 1.458e-6 kg/(m·s·K^½), S = 110.4 K,
+  read in the source, used by `_atmosphere.dynamic_viscosity` for Reynolds-number domain checks,
+  and its oracle). — Verified: oracle tests against each function (validation/reports/analyses.md §4, §6, §7).
+  Note: AeroSandbox defines slug = 14.59390 kg, so its psf and psi are about 2e-7 low; the tests
+  account for this.
+- [RAYMER-2012] D. P. Raymer, *Aircraft Design: A Conceptual Approach*, 5th ed., AIAA, 2012,
+  §15.3.3. — Cited by [ASB-4.2.10] for the GA weights. — Verified: **not read**. The equations come
+  only from AeroSandbox, and their statistical scatter is not available (outputs are
+  "unquantified"). Exception: the vertical-tail exponent comes from [RAYMER-VT-PUBLIC].
+- [RAYMER-VT-PUBLIC] Public reproductions of Raymer eq. 15.48 (GA vertical-tail weight):
+  (a) CODE Lab, *Aircraft Design* online text, "Weights" page,
+  https://computationaldesignlab.github.io/aircraft-design/weight_and_balance/weight.html
+  (accessed 2026-12-10). Its Python code has `Svt**0.873` and the page attributes its tail
+  weights to "Raymer equation 15.47 and 15.48". — Verified: read by the implementer.
+  (b) A CEST-2018 conference paper hosted at books.aijr.org, found by the analyses verifier
+  (validation/reports/analyses-verification.md, D1), with S_vt^0.873. — Verified: the
+  implementer's fetch was refused (HTTP 403); only a search-result excerpt showing 0.873 was
+  seen. — Used for: `S_vt^0.873` in `mass_ga.vertical_tail` instead of AeroSandbox's 0.876.
+- [LEISHMAN-2006] J. G. Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed., Cambridge
+  University Press, 2006, ch. 2 (momentum theory, hover and axial flight) and ch. 3 (blade-element analysis).
+  — Cited for: the momentum-theory climb relations and the figure-of-merit definition behind
+  `rotorcraft.momentum.axial_climb_power`. — Verified: **not read** in these tasks. The function's
+  derivation is self-contained algebra from FM = P_ideal/P (hover) and the stated
+  constant-profile-power assumption.
+- [TORENBEEK-1976] E. Torenbeek, *Synthesis of Subsonic Airplane Design*, Delft University Press,
+  1976, §5.4.5–5.4.6. — Cited by [ASB-4.2.10] for field lengths. — Verified: **not read**.
+- [JSBSIM-AEROMATIC] JSBSim aeromatic++, `utils/aeromatic++/Aircraft.cpp` and the class files
+  (e.g. `AeroLightGA.cpp`) (LGPL-2.1-or-later), https://github.com/JSBSim-Team/jsbsim (master
+  branch). — Used for: radius-of-gyration inertia constants, "use Roskam's formulae"
+  (`analyses/mass_properties.py`). — Verified: read in source. The original Roskam tables were not
+  read. Against Navion flight data the method overpredicts Ixx by 44–66 %
+  (validation/reports/analyses.md §8).
+- [US1976] *U.S. Standard Atmosphere, 1976*, NOAA-S/T 76-1562. — Used for: the layer structure and
+  constants of the 0–32 km stand-in (`analyses/_atmosphere.py`). — Verified: the document was
+  **not opened in this task**. Values are checked against AeroSandbox's ISA to 1e-10 relative and
+  against the defining sea-level and tropopause values. To be cross-checked against the T03
+  atmosphere reference.
+- Navion values ([SUIT-TND6643], [TEPER-CR96008]) are used only through
+  data/reference/navion/source-data.json. The analyses do not use the aileron sign.
+
 
 ## Component manager sources (T23, accessed 2026-12-10)
 - [MINISIGN-FORMAT] F. Denis, *Minisign* (signature and public-key file formats), 2024.
