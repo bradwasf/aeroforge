@@ -784,12 +784,49 @@ def _same_file(a: str, b: str) -> bool:
         return False
 
 
+#: ``image name as the loader reports it -> its real path`` (:func:`_module_image`).
+_image_realpaths: dict[str, str] = {}
+
+
+def _image_realpath(name: str) -> str:
+    real = _image_realpaths.get(name)
+    if real is None:
+        real = _image_realpaths[name] = os.path.realpath(name)
+    return real
+
+
+def _module_image(mod: types.ModuleType, path: str, what: str) -> tuple[str, int] | None:
+    """``(real path, image base)`` of the loaded image extension module ``mod`` was created
+    from: the image holding its ``PyModuleDef``. cffi allocates the ``PyModuleDef`` of its
+    modules on the heap, in no image; then the one loaded image whose real path is that of
+    ``path`` (its ``__file__``). None only where images cannot be read at all (not CPython,
+    no loader interface); if they can but none or several match, the image that runs is not
+    known and :class:`UnattributableCodeError` is raised: its loaded-image check (R6-5) and
+    the libraries it links (R7-4) would otherwise be skipped silently."""
+    md = _native.module_def_address(mod)
+    info = _native.address_info(md) if md else None
+    if info is not None:
+        return info
+    images = _native.loaded_images()
+    if images is None:
+        return None
+    real = os.path.realpath(path)
+    bases = sorted({b for n, b in images if n and _image_realpath(n) == real})
+    if len(bases) != 1:
+        raise UnattributableCodeError(
+            f"{what}: extension module {getattr(mod, '__name__', '?')!r} has no module "
+            f"definition in a loaded image (cffi), and {len(bases)} loaded images are its "
+            f"file {path}, so the binary that runs cannot be checked against the file that "
+            "is keyed; the node is uncacheable (graph.md, 'Compiled code')"
+        )
+    return real, bases[0]
+
+
 def _check_loaded_module(mod: types.ModuleType, path: str, what: str) -> int | None:
     """Check that extension module ``mod`` was loaded from ``path`` and that the loaded image
     is the version of ``path`` that was hashed last (:func:`_check_image`); returns the
     image base (None if it cannot be told)."""
-    md = _native.module_def_address(mod)
-    info = _native.address_info(md) if md else None
+    info = _module_image(mod, path, what)
     if info is None:
         return None  # cannot tell (not CPython, no dladdr): graph.md, 'Still not covered'
     loaded, base = info
@@ -1158,8 +1195,7 @@ def _check_module_image(mod: types.ModuleType, path: str, base: int, what: str) 
     loaded as a second image of the same path, while functions of the first image are still
     referenced: they must not be keyed by the module now registered for that path, whose
     file is the rebuilt one."""
-    md = _native.module_def_address(mod)
-    info = _native.address_info(md) if md else None
+    info = _module_image(mod, path, what)
     if info is not None and info[1] != base:
         raise UnattributableCodeError(
             f"{what}: its code lies in an image of {path} loaded at {base:#x}, but the module "
@@ -1845,8 +1881,7 @@ def _listed_in(path: str, records: frozenset[str]) -> bool:
 
 def _module_links(mod: types.ModuleType, path: str, what: str, covered: frozenset[str]) -> Any:
     """:func:`_linked_identities` of the loaded image of extension module ``mod``."""
-    md = _native.module_def_address(mod)
-    info = _native.address_info(md) if md else None
+    info = _module_image(mod, path, what)
     if info is None:
         return []
     return _linked_identities(path, info[1], _hashed_signature(path), what, covered)
@@ -2211,11 +2246,18 @@ def _canon_cffi_lib(v: Any, stack: tuple[int, ...], w: _Walk) -> dict[str, Any]:
     name = name if isinstance(name, str) else "?"
     mod = _registered_module(name.rpartition(".")[0])
     g = _module_dict(mod) if mod is not None else {}
-    if g.get("lib") is not v or not _is_extension_file(g.get("__file__")):
+    if g.get("lib") is not v:
         raise UnattributableCodeError(
             f"the cffi library {name!r} is not the ``lib`` of a loaded extension module (an "
             "``ffi.dlopen()`` library?): the compiled code it calls cannot be attributed to a "
             "binary, so the node is uncacheable (graph.md, 'Compiled code')"
+        )
+    if not _is_extension_file(g.get("__file__")):
+        raise UnattributableCodeError(
+            f"the cffi library {name!r} is held by the module {g.get('__name__')!r}, which "
+            "has no extension binary of its own (a submodule another extension creates): "
+            "the compiled code it calls cannot be attributed to a binary, so the node is "
+            "uncacheable (graph.md, 'Compiled code')"
         )
     return {"cffi_lib": name, **_compiled(v, lambda: _module_code_identity(mod, name), stack, w)}
 

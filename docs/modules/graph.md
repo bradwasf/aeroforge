@@ -234,15 +234,25 @@ needs: {role: upstream key}, seed}))`.
       in a process that imported argon2), or keyed it by its instance `__dict__`, which went
       stale when a class attribute changed. Each is keyed as the object it is. A cffi `Lib`
       (as a global, `lib.f(...)`, or as the `self` of a bound `h = lib.f`) is keyed by the
-      extension module that holds it as `lib`, whose binary holds every C function, constant
-      and variable of the `Lib` (API mode): its installed distribution, or for project code
-      the digest of the binary, reached like any project extension. A rebuild changes the key.
-      A project cffi module's namespace also holds its `ffi` (a `_cffi_backend.FFI`), which has
-      no canonical form, so such a node is uncacheable until `ffi` is declared in
-      `runtime_state`; that is sound, because the binary that is keyed also defines `ffi`'s
-      types. A `Lib` that no extension module holds (`ffi.dlopen()`) calls a library the key
-      does not cover: the node is uncacheable. Any other masquerading object is canonicalised
-      like any object (a plain instance has no canonical form).
+      extension module that holds it as `lib`. That module's binary holds the code of every
+      C function of the `Lib` and the initial values of its constants (API mode). For an
+      installed module the key is its distribution; for project code it is the digest of the
+      binary, reached like any project extension. Either way it includes the libraries the
+      binary links (R7-4), and the loaded image must be the file on disk (R6-5). cffi
+      allocates its module's `PyModuleDef` on the heap, so the image is found by the real
+      path of `__file__` instead; if no loaded image or several loaded images have that path,
+      the node is uncacheable. A rebuild of the module or of a project library it links
+      changes the key. **Not keyed:** the values of C variables set at run time (`lib.gain =
+      3` in a helper at import). They are process-global state, like values copied into C
+      statics ("Still not covered"). A project cffi module's namespace also holds its `ffi`
+      (a `_cffi_backend.FFI`), which has no canonical form, so such a node is uncacheable
+      until `ffi` is declared in `runtime_state`. That is sound, because the binary that is
+      keyed also defines `ffi`'s types. A `Lib` that no extension module holds (`ffi.dlopen()`)
+      calls a library the key does not cover, and the node is uncacheable. So is a `Lib` held
+      by a module without an extension binary of its own: cryptography's `_openssl.lib`
+      lives in a submodule its Rust extension creates. Its own functions (`ed25519` signing)
+      are keyed by the `cryptography` distribution as usual. Any other masquerading object is
+      canonicalised like any object (a plain instance has no canonical form).
     * **what compiled code of a project extension reads and calls** (R8-1, R9-1 to R9-3,
       R10-2 to R10-4). A Cython module that does `from helper import h` or `from consts
       import GAIN` keeps `h` and `GAIN` in its module namespace, where its compiled code
@@ -607,6 +617,9 @@ needs: {role: upstream key}, seed}))`.
     reaches it, or it exports a capsule); a value one extension copies into *another*
     extension's C static at start-up is not seen at all when the copying extension is
     unreached (R11-1). Bump `version` when such values change;
+  * **C variables of a cffi `Lib` set at run time** (`lib.gain = 3`, in a helper module at
+    import): the value lives in C memory, and only the binary is keyed. Bump `version` when
+    such a value changes;
   * **process-global library state set at import** (O-R11-c): `np.seterr`, the `decimal`
     context, the locale, the floating-point rounding mode. None of it is keyed; bump
     `version` when it changes;

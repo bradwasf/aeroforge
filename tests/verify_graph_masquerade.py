@@ -253,19 +253,7 @@ def test_project_cffi_rebuild_with_changed_c_body_changes_every_key(tmp_path: Pa
     assert [r["ViaConst"]["value"] for r in runs] == [7.0, 7.0, 8.0]
 
 
-#: Blocking findings of this re-check, kept as strict xfails so the gate stays meaningful;
-#: the fix round must make them pass and remove the marker (strict: an XPASS fails).
-BLOCKING_CFFI_IMAGE = pytest.mark.xfail(
-    strict=True,
-    reason="BLOCKING (PR #52 re-check): cffi allocates its module's PyModuleDef on the heap, "
-    "so module_def_address() -> address_info() is None for a cffi extension; "
-    "_module_links() then returns [] and _check_loaded_module() 'cannot tell', silently. "
-    "Same key, different result.",
-)
-
-
 @needs_cc
-@BLOCKING_CFFI_IMAGE
 def test_project_cffi_wrapping_a_project_library_rebuilt_alone(tmp_path: Path):
     """The cffi module links a project shared library; only the library is rebuilt.
     A plain C extension linking the same library is keyed with ``links`` (R7-4)."""
@@ -314,7 +302,6 @@ print(json.dumps({"impl": N.implementation_identity(ViaLib), "value": ViaLib().r
 
 
 @needs_cc
-@BLOCKING_CFFI_IMAGE
 def test_project_cffi_rebuilt_after_import_is_not_stored_under_the_new_key(tmp_path: Path):
     """R6-5 for a cffi module: imported (v1), rebuilt on disk (v2), then keyed. A plain C
     extension is refused here ('the loaded binary ... is not the file on disk'); the cffi
