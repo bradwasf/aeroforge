@@ -57,7 +57,7 @@ _F1_012 = [((0.0, 0.0, 0.0), 1.699007), ((0.615166, 1.119094, 0.019454), 1.55091
 _F1_013 = [((0.0, 0.0, 0.0), 0.40303), ((-0.139064, 5.235223, 0.153322), 0.30521),
            ((-0.051614, 2.748098, 0.139457), 0.165397)]
 # Fresh hairpin missed by both rules (d 0.123 C, W 0.163 C²), AVL-broken only by B4/B5 (CL steps
-# 1.6 % / 7.7 %); the lattice study warns, so the miss is not silent (§24.1 definition).
+# 1.7 % / 8.4 %); the lattice study warns, so the miss is not silent (§24.1 definition).
 _F1_049 = [((0.0, 0.0, 0.0), 2.087833), ((0.470469, 2.784401, 0.451884), 1.132025),
            ((0.719921, 4.260742, 0.691481), 0.625237), ((0.815389, 1.400792, 0.72326), 0.422997)]
 
@@ -258,3 +258,35 @@ def test_msg_x_text_names_separate_components_and_the_core():
     (f,) = [x for x in g.flags if x.code == avl.FLAG_NEAR_COINCIDENT]
     assert "one AVL COMPONENT" not in f.message
     assert "separate AVL COMPONENTs" in f.message and "vortex core" in f.message
+
+
+# ============================================================================ R7-4 merged gate
+# origin/main (53f0205) has the airfoil-families M5 check: every ``json.dumps`` writer in
+# python/aeroforge must be listed in its JSON_WRITERS. #34 carries three writers from #20 that are
+# not listed, so the merged gate fails (§24.2 R7-4: 1 failed, 4579 passed). Main's list as of
+# 53f0205 is copied here; when that test module is present (after merging main), its own list
+# is used, so this XPASSes (strict) once the merge extends the inventory: remove the marker then.
+_MAIN_JSON_WRITERS_53F0205 = {
+    "python/aeroforge/dynamics.py",
+    "python/aeroforge/graph/node.py",
+    "python/aeroforge/model/canonical.py",
+    "python/aeroforge/model/schema.py",
+    "python/aeroforge/project/__main__.py",
+    "python/aeroforge/project/store.py",
+}
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="P34-M (merge-blocking, §24.4): solvers/aero/_asb.py, "
+                          "solvers/aero/database.py and solvers/registry.py (from #20) write "
+                          "JSON and are not in main's M5 JSON_WRITERS inventory")
+def test_p34m_json_writers_are_in_mains_m5_inventory():
+    try:
+        import verify_airfoil_families_r3_contracts as m5
+        known = set(m5.JSON_WRITERS)
+    except ImportError:
+        known = _MAIN_JSON_WRITERS_53F0205
+    pkg = ROOT / "python" / "aeroforge"
+    writers = {str(p.relative_to(ROOT)) for p in pkg.rglob("*.py")
+               if re.search(r"json\.dumps?\(", p.read_text())}
+    assert writers - known == set()

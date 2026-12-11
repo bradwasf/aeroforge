@@ -4729,3 +4729,195 @@ O4-w2: §19.4 reads ≈ 2e13; Q9-c2: deleting `avl.IN_PLANE_TOL_REL` makes only 
 it fail, not collection. Pass: all.
 
 **R7-7 — Regression.** `scripts/check.sh` on this branch with my tests: exit 0.
+
+### 24.2 Results
+Scripts: `tests/r7_fuzz.py` (fresh cases and AVL truth) and `tests/r7_prefilter.py`. Gate tests:
+`tests/verify_avl_xfoil_r7.py` (18 tests, pinning the cases named below). Every number here was
+read from the scripts' output.
+
+**R7-1 — fresh folds and legitimate shapes** (seed 20261213; F2/F4 topped up from seed 20261214
+with 70 more cases each; written here as F2b-/F4b-, the script numbers them F2-/F4- again, see §24.3). A case is *NA* when no lattice set can place its sections
+(mostly F2/F4 connectors shorter than a strip at 192 strips).
+
+| family | cases | NA | broken / converged | flagged | **silent misses** | warned misses | false positives (old rule / near area only) |
+|---|---|---|---|---|---|---|---|
+| F1 hairpin | 50 | 4 | 31 / 15 | 33 | **0** | 3 | 6 (3 / 3) |
+| F2 C-fold | 120 | 35 | 10 / 75 | 32 | **0** | 0 | 22 (17 / 5) |
+| F3 Z-fold | 25 | 1 | 18 / 6 | 18 | **0** | 0 | 2 (0 / 2) |
+| F4 rounded hairpin | 120 | 78 | 0 / 42 | 8 | **0** | 0 | 8 (8 / 0) |
+| joined, one surface | 6 | 0 | 1 / 5 | 4 | **0** | 1 | 4 (2 / 2) |
+| joined, two surfaces | 6 | 0 | 3 / 3 | 1 | **0** | 2 | 0 |
+| box, winglet, C-wing, gull, tandem, canard | 36 | 0 | 0 / 36 | 0 | **0** | 0 | 0 |
+
+- **No silent miss on any fresh case.** Every miss is reported `avl.lattice_unconverged` by
+  the default study:
+  - F1-004, F1-026, F1-049 (d 0.12–0.25 C, W 0.16–0.21 C², below 0.23): B4 (F1-049 also B5),
+    CL steps ≤ 8.4 %;
+  - L-032 (one-surface joined wing, d 0.112 C): B4, CL steps 4.1 % and 2.4 %;
+  - L-017 and L-025 (two-surface joined wings, d 0.117–0.123 C): the two-surface rule is
+    unchanged since round 5, so these are pre-existing. L-017 is the worst. Its CD is 0.193 at
+    the default 12 × 24, against 0.012 and 0.019 at 6 × 12 and 24 × 48. The warning lists CD
+    with "last change 0.181", status `unconverged` (`test_fresh_joined_wing_miss_…`).
+- Three further broken, unflagged cases have no strictly overlapping near-parallel pair (F1-003,
+  F3-011, F3-013: B4 only). They are outside overlap detection, and the study warns on all of
+  them.
+- **The near-area term earns its place on fresh data.** 16 broken folds are flagged by W
+  alone (d ≥ 0.1 C), so the round-5 rule would have missed them. 4 of these are gross: F1-012
+  has CL −6.11 and −1.10 at 6 × 12 and 12 × 24; F1-013 has CD −0.332 and −0.039; F2-000 and
+  F2b-007 (second batch) have CD −0.0125 and −0.0049 at 6 × 12. Pinned: `test_fresh_hairpin_beyond_the_band_is_flagged_…` and
+  `…_is_avl_broken`.
+- **False positives.** 42 in total, all conservative. A flagged surface over itself is rejected
+  at run time with a message that names `allow_uncored_overlap`.
+  - 30 come from the old d rule.
+  - 12 come from the near area alone: 10 folds, plus 2 one-surface joined wings beyond 0.1 C
+    (L-008: d 0.289 C, W 0.254 C²; L-016: d 0.200 C, W 0.337 C²). Both converge (CL steps
+    ≤ 2.0 %) and ran unflagged on `2d09d08`.
+  - §23.3 lists near-area false positives on converged folds, but not on joined wings beyond
+    0.1 C. The docs describe the joined-wing flag as "within 0.1 c" only. See follow-up F-1.
+- F4 produced no AVL-broken case, so it tests false positives only.
+- Ground-truth lattices used: 6 × 12 … 24 × 48 for 142 cases, 6 × 24 … 24 × 96 for 53, and
+  6 × 48 … 24 × 192 for 50 (all half models); 245 assessable cases in total (197 folds, 48
+  legitimate shapes).
+
+**R7-2 — FP-J: pass.**
+- A joined wing at H 0.2 c, one surface and two surfaces, is rejected by default with a
+  `SolverInputError` naming `allow_uncored_overlap`.
+- With that option set, it runs and keeps `avl.near_coincident_surfaces` and
+  `avl.uncored_overlap_unverified`.
+- `docs/modules/avl-xfoil.md` documents the joined-wing flag ("FP-J kept").
+- At H 0.5 c the two-surface case is not flagged and runs.
+
+**R7-3 — L1: pass.**
+- (a) Results with default settings:
+
+  | shape | result | nspan raised to |
+  |---|---|---|
+  | my 6-section wing | runs | not raised (quarter level 6 places it) |
+  | C-wing | runs, `avl.lattice_adjusted` | 28 |
+  | box wing | runs, `avl.lattice_adjusted` | 28 |
+  | 2-section wing with flap + aileron (6 AVL sections), tail with elevator, fin with rudder | runs, `avl.lattice_adjusted` | wing 32 |
+
+  - A brute-force search with `avl_lattice()` gives the same smallest multiple of 4 at or above
+    the default.
+  - AVL itself, with the pre-check bypassed, agrees on the C-wing and the box. It stops at 6
+    strips (and at 12 for the box) and runs at 7, 14 and 28.
+  - Placeability is not monotone in nspan: the C-wing places at 4 but not at 6. The adapter
+    searches upward only, which is the documented intent.
+- (b) With the study off, an unplaceable nspan (box at 4, 8 and 12; 6-section wing at 4) is
+  refused before AVL runs. The message names the surface and `nspan_by_surface`. The suggested
+  n runs, and n − 1 is refused.
+  - Observation: with several unplaceable surfaces, the refusal names only the first (the
+    flap/aileron model at nspan 4 names `w`, then `fin`). Follow-up F-3.
+- (c) When the raised lattice exceeds NVMAX, the array-limit `SolverInputError` is raised (seen
+  on the F4 smoke case: 8 832 vortices), not an AVL crash. Its text says "Reduce nchord/nspan"
+  without mentioning that the study raised nspan. Follow-up F-3.
+- (d) The 3-wing model with controls goes through `zip(wids, geom.surfaces, strict=True)`;
+  `aircraft_to_avl` appends exactly one AVL surface per wing.
+
+**R7-4 — P18: pass; merged gate: fail (new defect P34-M).** #18 merged into `origin/main`
+during this round (`53f0205`, containing #18's head `fc4dd40`), so per the brief the throwaway
+merge used `origin/main` alone (§24.7).
+- P18 itself is resolved: no AVL test fails in the merged tree.
+- The merged gate fails on one test outside AVL:
+  `verify_airfoil_families_r3_contracts.py::test_M5_json_writers_are_known_and_none_serialises_airfoil_contracts`.
+  - On main, that check requires every `json.dumps` writer in `python/aeroforge` to be listed
+    in its `JSON_WRITERS`.
+  - #34 carries three unlisted writers, all from #20 (`feat/adapters-aero`):
+    `solvers/aero/_asb.py`, `solvers/aero/database.py` and `solvers/registry.py`.
+- The test's second assertion (no module outside `airfoil/` names an airfoil contract) holds in
+  the merged tree. Adding the three paths to `JSON_WRITERS` makes the module pass (24 passed,
+  probe in the throwaway tree, reverted).
+- This is the same merge-integration step #18 needed (`fc4dd40`). With the recorded order
+  #18 → #20 → #34, it belongs in #20's merge; if #34 merges first, in #34's.
+- Reproducer: `test_p34m_json_writers_are_in_mains_m5_inventory` (strict xfail). On this branch
+  it compares against main's list as of `53f0205`. Once main's test module is present, it uses
+  that module's own list.
+  - In the merged tree it xfails as is.
+  - With the inventory extended, it XPASSes (strict, so it reports failed): remove the marker
+    then.
+
+**R7-5 — Vectorised prefilter: pass.** 60 random panel sets were compared with `2d09d08`'s
+module, loaded from git. They had 0 to 513 panels (across the 256-row block), degenerate
+panels, normals at 30° ± 1e-9 and bounding-box gaps at the limit ± 1e-12 c, with `same` on
+and off.
+- The candidate pair lists are identical, in the same order (34 995 pairs in total).
+- The total area and the attaining pair are identical.
+- d differs in 29 sets by at most 1.4e-16 m (1.3e-12 relative). Round 6 evaluates the
+  separation through an affine form (`_pair_geometry`); this is round-off, not the prefilter
+  (§24.3).
+- Gate test `test_prefilter_equals_the_pre_round_6_loop` ×3.
+
+**R7-6 — Nits: pass.**
+- MSG-X: the X planform at 5e-4 c has 2 COMPONENTs. The message says "separate AVL
+  COMPONENTs" and "vortex core", and never "one AVL COMPONENT".
+- O4-w2: §19.4 reads "κ ≈ 2e13".
+- Q9-c2: deleting `IN_PLANE_TOL_REL` and `FLAG_IN_PLANE_MIRROR` (a pytest plugin simulating a
+  rename by #20) leaves collection intact: 18 tests fail and 4 pass, with no abort.
+
+**R7-7 — Regression: pass** (§24.7).
+
+### 24.3 Expectations that were wrong or incomplete (tolerances not changed)
+- **R7-5, d:** I expected identical d ("the same float operations decide"). The separation is
+  now evaluated from an affine form, so d differs by round-off (≤ 1.4e-16 m). The candidate
+  lists, areas and attaining pairs are identical, as expected. The decisions use thresholds of
+  1e-13 C and above, so they are unaffected.
+- **Counts:** F2 and F4 fell short of the 40 assessable cases fixed in §24.1, because many
+  connectors are too short for any strip count. A second batch of the same generator (seed
+  20261214, F2/F4 only, 70 each) was added after seeing this, and it changed no conclusion.
+  Final counts: F2 85, F4 42.
+- **L1 brute force:** my first brute force searched from m = 1. For the C-wing it found 16,
+  below the default, because placeability is not monotone. The adapter only raises nspan.
+  Against the intended "smallest multiple of 4 ≥ the default", the result matches.
+- **Process:** in the throwaway merge, one `uv sync` (extension build) ran outside
+  `cpu-slot.sh` by mistake. Every other CPU-heavy command used the semaphore.
+
+### 24.4 Defects and follow-ups (round 7)
+**Blocking defect: P34-M, a broken merged gate (owner category c).** The fix is a merge-step
+inventory change, not code.
+
+| ID | severity | where | summary | reproducer (strict xfail) |
+|---|---|---|---|---|
+| P34-M | low, **merge-blocking** | main's M5 `JSON_WRITERS` (`tests/verify_airfoil_families_r3_contracts.py`) vs #20's writers carried by #34 | The merged gate fails: 1 failed, 4579 passed. Fix: add `python/aeroforge/solvers/aero/_asb.py`, `…/aero/database.py` and `…/solvers/registry.py` to `JSON_WRITERS` in the merge commit (#20's merge, or #34's if it goes first), as `fc4dd40` did for #18. | `test_p34m_json_writers_are_in_mains_m5_inventory` |
+
+Otherwise:
+- there is no silent miss among 245 assessable fresh cases;
+- no regression was found in L1, P18, the prefilter or the nits;
+- the branch gate exits 0.
+
+Follow-ups (not blocking):
+
+| ID | kind | summary |
+|---|---|---|
+| F-1 | conservative over-flagging (new, near area) | One-surface joined wings **beyond** 0.1 C at the joint are now rejected by default when W ≥ 0.23 C² (fresh L-008, L-016: 2 of 5 converged one-surface joined wings). Opt-out exists. Doc fix: say "within 0.1 c, or with a near area ≥ 0.23 c²" and suggest entering joined wings as two surfaces. Also, the run-time message says "its leading-edge trace folds back", which is odd for a joined wing. |
+| F-2 | pre-existing, warned | Two-surface joined wings at d ≈ 0.12 C can give a grossly wrong near-field CD at the default lattice (L-017: 0.193 against ≈ 0.015). It is not flagged as an overlap, only `avl.lattice_unconverged`. Worth a doc note (prefer the Trefftz values; those changed by < 0.003 here). |
+| F-3 | UX | The L1 refusal names one surface at a time. The NVMAX error after a study raise says "Reduce nchord/nspan" without mentioning the raise. The study could fall back to "not assessed" on the requested lattice instead. |
+| F-4 | coverage | 113 of 240 F2/F4 cases are not assessable by AVL at any strip count; rounded hairpins (F4) never broke AVL here. |
+| F-5 | nit (pre-existing) | `_Panel` emits a NumPy `RuntimeWarning` (invalid divide) for a degenerate zero-width panel. |
+| — | carried | FP-J ×2 strict xfails remain (by design, §23.3); O(n²) overlap cost (documented). |
+
+### 24.5 Pass/fail summary (round 7)
+
+| item | result |
+|---|---|
+| R7-1 fresh folds: no silent miss | **pass** (0 of 197 assessable folds; 3 warned misses) |
+| R7-1 fresh legitimate shapes: no silent miss | **pass** (0 of 48; 3 warned misses, F-2) |
+| R7-1 false positives | 42, all conservative with an opt-out; 12 from the near area (F-1) |
+| R7-2 FP-J conservative, documented, can be accepted | **pass** |
+| R7-3 L1 adjust, refusal, NVMAX, multi-wing | **pass** (F-3 UX) |
+| R7-4 P18 | **pass** (no AVL failure after the merge) |
+| R7-4 merged gate, `origin/main` (contains #18) | **fail: P34-M** (1 failed: M5 JSON-writer inventory) |
+| R7-5 prefilter identical to `2d09d08` | **pass** (d round-off only) |
+| R7-6 MSG-X, O4-w2, Q9-c2 | **pass** |
+| R7-7 branch gate | **pass** |
+
+### 24.6 Merge recommendation for PR #34
+**Merge-ready: yes once P34-M is applied in the merge commit** (three lines in main's
+`JSON_WRITERS`); otherwise no, because the merged gate fails.
+- No silent wrong result was found on the fresh realistic or fold cases.
+- No regression was found.
+- The branch gate passes.
+- Nothing in #34's own code needs to change.
+
+F-1 … F-5 can be tracked as follow-ups. F-1 is the one to do first, because it is a one-line
+docs correction plus a message tweak. Status: *numerically verified*, as §22.6, with N1h and L1
+closed and FP-J and F-1 documented as conservative limitations.
