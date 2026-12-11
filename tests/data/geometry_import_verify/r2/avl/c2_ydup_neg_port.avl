@@ -1,0 +1,23 @@
+C2: YDUPLICATE -0.4 on a surface defined toward -y, cambered NACA 4412
+0.0
+0 0 0.0
+8.0 1.0 9.0
+0.25 0.0 0.0
+0.0
+SURFACE
+PortWing
+8 1.0 12 1.0
+YDUPLICATE
+-0.4
+SECTION
+0.0 -0.4 0.0 1.0 2.0
+NACA
+4412
+CONTROL
+aileron 1.0 0.72 0. 0. 0. -1.0
+SECTION
+0.2 -4.4 0.2 0.6 0.0
+NACA
+4412
+CONTROL
+aileron 1.0 0.72 0. 0. 0. -1.0

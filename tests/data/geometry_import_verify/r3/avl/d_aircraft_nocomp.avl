@@ -1,0 +1,68 @@
+R3-A1(d): whole aircraft, no COMPONENT keyword anywhere. Fin FIRST (ISURF 1), then wing YDUP (2,3), abutting outer wing YDUP (4,5), htail YDUP (6,7)
+0.0
+0 0 0.0
+6.0 0.8 8.0
+0.2 0.0 0.0
+0.0
+SURFACE
+Fin
+6 1.0 8 1.0
+SECTION
+3.3 0.0 0.3 0.7 0.0
+NACA
+0010
+CONTROL
+rudder 1.0 0.65 0. 0. 1. 1.0
+SECTION
+3.7 0.0 1.4 0.4 0.0
+NACA
+0010
+CONTROL
+rudder 1.0 0.65 0. 0. 1. 1.0
+SURFACE
+WingIn
+8 1.0 8 1.0
+YDUPLICATE
+0.0
+SECTION
+0.0 0.0 0.0 1.0 1.0
+NACA
+2412
+SECTION
+0.15 2.0 0.1 0.75 0.0
+NACA
+2412
+SURFACE
+WingOut
+8 1.0 8 1.0
+YDUPLICATE
+0.0
+SECTION
+0.15 2.0 0.1 0.75 0.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
+SECTION
+0.4 4.0 0.3 0.4 -2.0
+NACA
+2412
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
+SURFACE
+Htail
+6 1.0 8 1.0
+YDUPLICATE
+0.0
+SECTION
+3.4 0.0 0.3 0.6 0.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.6 0. 1. 0. 1.0
+SECTION
+3.6 1.4 0.3 0.4 0.0
+NACA
+0012
+CONTROL
+elevator 1.0 0.6 0. 1. 0. 1.0
