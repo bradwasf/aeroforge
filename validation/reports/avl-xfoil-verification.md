@@ -4921,3 +4921,28 @@ Follow-ups (not blocking):
 F-1 … F-5 can be tracked as follow-ups. F-1 is the one to do first, because it is a one-line
 docs correction plus a message tweak. Status: *numerically verified*, as §22.6, with N1h and L1
 closed and FP-J and F-1 documented as conservative limitations.
+
+### 24.7 Gate
+**This branch, `26ee607`.** `bash scripts/check.sh` under `cpu-slot.sh`: **exit 0**.
+- Every step is clean: cargo fmt, clippy and test, ruff, cargo deny, licences, notices and
+  pip-audit.
+- pytest: **1177 passed, 1 skipped, 22 xfailed** (§23.6: 1159 / 1 / 21).
+  - +18 passing: `verify_avl_xfoil_r7.py`.
+  - +1 strict xfail: P34-M. With `--runxfail` it fails on its intended assertion, naming the
+    three writers.
+- An earlier run on `04d2e03` (without P34-M) also exited 0: 1177 / 1 / 21.
+
+**Throwaway merge** of `04d2e03` with `origin/main` = `53f0205` (#18 merged).
+- Set-up: a nested worktree with its own `.venv` and its own AVL/XFOIL builds.
+- Conflicts:
+  - `SOURCES.md`: both sides kept;
+  - `pyproject.toml`: both extras kept (`aero`, `control`), and main's pytest comment;
+  - `uv.lock`: re-locked;
+  - `THIRD_PARTY_NOTICES.md`: regenerated.
+- Gate: **exit 1**. Every step before pytest passed, and pytest reported **1 failed, 4579
+  passed, 46 skipped, 69 xfailed**. The one failure is P34-M; no AVL or XFOIL test fails.
+- With the three writers added to `JSON_WRITERS`, the M5 module passes (24 passed). The full
+  gate was not re-run with that probe.
+- The merge was never pushed. Its worktree was removed afterwards.
+
+Only this §24.7 was written after the final gate.
