@@ -102,7 +102,8 @@ base.MUTATIONS[:] = [
      [("            probs.append(f\"{NOTICES_FILE}: program_licence (the program's own licence) is not named\")",
        "            pass")],
      [f"{OWN_L}::test_spdx_field_carries_the_ids_and_program_licence_is_required"]),
-    ("R3-L2 program licence only", BS, [("            prog_leaves = spdx_leaves(prog_tree)",
+    # retargeted in fix round 4 (program_licence is one leaf now)
+    ("R3-L2 program licence only", BS, [("            prog_leaves = {prog_tree[1]}",
                                           "            prog_leaves = spdx_leaves(tree_)")],
      [f"{OWN_L}::test_coverage_compares_parsed_licence_ids"]),
     # R3-W1: the round-2 pattern back

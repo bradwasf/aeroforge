@@ -57,7 +57,7 @@ def test_ccwrap_and_linkcheck_classify_every_call_alike(tmp_path: Path) -> None:
     # every map ccwrap created has its own random name
     maps = sorted(tmp_path.glob("log.map.*"))
     assert len(maps) == len({m.name for m in maps}) > 100
-    assert not any(re.search(rf"\.{os.getpid()}\.map$", m.name) for m in maps)
+    assert all(re.fullmatch(r"log\.map\.[A-Za-z0-9]{10}", m.name) for m in maps)  # mktemp, not $$
 
 
 @pytest.mark.parametrize("args", [
