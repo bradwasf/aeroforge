@@ -573,3 +573,93 @@ sent anywhere).
 
 **Gate.** `bash scripts/check.sh` exit 0 on verify/desktop-r3 with every new defect a strict xfail
 or `#[ignore = "defect …"]`.
+
+### 4.2 Results
+
+Host: macOS 27.2 (Darwin 27.2.0) arm64, load average 40–57 from other workers throughout. Fresh
+`uv sync --all-extras --all-groups`, `npm ci` (web, desktop), desktop `target/` and app builds in
+this worktree; every CPU-heavy command under `cpu-slot.sh`. Throwaway keys and certificates only,
+in the scratch work directory, deleted at the end. No GitHub endpoint was contacted by the app,
+no workflow ran, nothing was published; the only container (`af-recheck-desktop3-*`, `--rm`,
+`--network none`) is gone.
+
+#### Evidence
+
+| Source | Result |
+|---|---|
+| Lifecycle build + prepare (fresh N = 0.0.1, N+1 = 0.0.2, throwaway keys, `sign_release.py`) | rc 0, 3 min 34 s |
+| Lifecycle run L0–L14 on those builds | **28/28 PASS**. L13a/b/c: service gone after 0.28 / 0.42 / 0.42 s, `parent_pid_stated: true`, no file left; L14: N and N+1 251 files each, highest macOS 26.0, `LSMinimumSystemVersion` 26.0 |
+| L13a repeated (`--only l13a --repeat 25`) | **25/25 PASS**, app exit 0 every time, no file left, every command line with `--parent-pid`. 21 runs 0.23–0.45 s; **4 runs 10.30–10.36 s** (an IDE connection still open: the bounded path, ended at `SHUTDOWN_GRACE_S` with the cleanup done); none near `STOP_GRACE` |
+| `tests/verify_desktop_r3.py` (new, 63 tests) | 48 passed, 15 strict xfails (DV-19 ×4, DV-20, DV-21 ×2, DV-22 ×7, DV-23), in the gate run below |
+| rustc-oracle fuzz of the lexer (`scratchpad/fuzz/fuzz_lexer.py`, seeds 11–14) | 8000 token streams, 6384 accepted by rustc 1.100.1 (edition 2024), **3 misses**, all minimising to `'r"…"` or `r#r"…"` (DV-21) |
+| Live tests on my builds (`AEROFORGE_VERIFY_DESKTOP_WORK`): round-1 `verify_desktop_live.py`, round-2 `verify_desktop_r2_live.py`, `verify_desktop_orphans_live.py` | 39 passed; 1 **XPASS(strict)**: the round-2 live DV-15 test still carried its xfail marker (T-r3-2; marker removed here) |
+| Trial merge 4ad6e88 + origin/feat/web `66559df` (scratch worktree, own venv, never committed or pushed, removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, `DECISIONS.md` (modify/delete). Port note applied: 803 passed, 14 xfailed, **2 failed** (feat/web's `verify_web_r4_unit.py::test_e5_…` pins the CLI argument set; round-2 `test_o5b` race, T-r3-3). Desktop `stop_grace_matches_the_server_contract` passes on the merged `cli.py` |
+| Offline Linux shell build (image `aeroforge-desktop-linux-test:22.04`, aarch64, `--network none`, host crate cache copied in read-only) | debug profile (the release profile refuses to build without the production updater key, by design): highest need **GLIBC_2.34** (`__libc_start_main`, `pthread_*`, `dlopen`), no GLIBCXX |
+| `gcc:14` image (offline): a Fortran program with `-static-libgfortran -static-libgcc -static-libquadmath` | needs **GLIBC_2.38** (`__isoc23_strtol`, `fmod`); build host Debian glibc 2.41 |
+| `bash scripts/check.sh` (full, under `cpu-slot.sh`; live tests not enabled) | **PASS** (exit 0): pytest 1477 passed, 40 skipped, 15 xfailed (exactly the new strict xfails); vitest 214/214; desktop Rust incl. `verify_policy` 7/7 and `verify_r2` 5/5; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
+
+#### Mutation checks (fix reverted locally, never committed; restored with `git checkout`)
+
+| Fix | Mutation | Guarding test(s) |
+|---|---|---|
+| DV-15 | drop `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` | **FAIL** (4 tests: round-2 `test_o6`, `test_o9`, my `r3_15b` held-request cases) |
+| DV-14 | unconditional unlink (round-2 behaviour) | **FAIL** (4 tests: round-2 `test_o8`, implementer cleanup tests) |
+| DV-17 | `TAG_RE` back to `\d` | **FAIL** (2: round-2 tag test, my R3-17) |
+| DV-13 | probe ignores `--parent-pid` and the ppid = 1 rule, watch armed late (at attach) | **FAIL** (13 tests: round-2 `test_o5b`; 8 of my 14 R3-13 sweep cases (with `--parent-pid`: 0, 0.05, 0.15, 0.4 s; without: 0, 0.05, 0.15, 0.8 s) and the wrong-PID case; implementer `test_the_probe_with_a_stated_parent_pid`, `…reparented_to_pid_1…`, `…killed_during_startup_is_noticed_through_the_stated_pid`). The other sweep cases pass under the mutation: there the late watch still sees the PID change |
+| DV-16 | round-2 `check_no_telemetry.py` (before the lexer) | **FAIL** (7 tests: round-2 `test_dv16` ×3, implementer `byte-raw-hash` and `nested-comment` forms, my `br"\"` and `cr#"\"#` forms) |
+| DV-18 | a direct `std::process::Command::new` in `lib.rs` | **FAIL** (`every_child_process_starts_without_a_console_window`) |
+| DV-18 | an aliased spawn (`use std::process::Command as Proc; Proc::new`) | **passes**: weak guard, DV-23 (Nit) |
+| DV-18 | drop `creation_flags(CREATE_NO_WINDOW)` | not checkable here: `cfg(windows)` code is not compiled on macOS; the Windows test is written, never run |
+| DV-11 | streamed manifest cap → `if false` | **FAIL** (`the_manifest_reader_refuses_a_body_over_the_cap`) |
+| DV-11 | drop the received-bytes artifact cap | **FAIL** (`the_size_caps_are_one_mib_and_one_gib_and_hold_at_the_boundary`) |
+
+#### Pass/fail per expectation (§4.1)
+
+| ID | Result | Evidence / note |
+|---|---|---|
+| R3-15a | **PASS** | L13a ×25 above |
+| R3-15b | **PASS** (with T-r3-1) | held request, idle keep-alive, open event WebSocket × SIGTERM / pipe EOF: all gone within `SHUTDOWN_GRACE_S` + 1 s (held request: test 11.7 s including start-up; keep-alive and WebSocket tests < 1 s in total), no file left. SIGTERM exits with −15 (uvicorn re-raises the captured signal after a complete shutdown, documented in `cli._server_class`): my "exit 0" criterion was wrong for that path, see T-r3-1 |
+| R3-15c | **FAIL → DV-20** | orphan with a running analysis node: port closed and files removed within the bound, but the process stays alive until the job ends (> `T_orphan`; exits < 5 s after the node is released) |
+| R3-13 | **PASS** | parent killed 0, 0.05, 0.15, 0.4, 0.8, 1.5, 3 s after spawn, pipe held by a grandchild, with and without `--parent-pid`: 14/14 gone, no file; wrong (live sibling) PID fails safe in 0.6 s; `--parent-pid` alone → exit 2; L13 command lines carry `--parent-pid <app pid>` |
+| R3-14 | **PASS** | populated state dir (other port, `.bak`, unrelated names, a symlink) inode- and byte-identical after start/stop; same-text replacement of `ui-origin` survives; own files removed after the token file was deleted first |
+| R3-18 | **PASS by reading**, guard **weak (DV-23)** | non-test spawns: `Sidecar::python_cmd` (migration, service, component import), `kill` in `stop()`, and `open`/`explorer`/`xdg-open` for the release page, all via `service::command()`. tauri-plugin-updater 2.14.1 on Windows starts the installer with `ShellExecuteW(SW_SHOW)` (a GUI installer, window intended); tauri 2.13.0 `restart` starts the GUI app itself; neither is a console program. Python service: no `creationflags`/`CREATE_NEW_CONSOLE`; solvers inherit the hidden console. Windows behaviour itself: **not tested** |
+| R3-16 | **FAIL → DV-19, DV-21** | lexer inside test modules: 6384 valid cases, 3 misses (DV-21). Module head found by a raw-text regex: marker in a comment/string hides later code (DV-19). Round-2 DV-16 forms and the implementer's 16 forms pass |
+| R3-17 | **PASS** | none of 670 non-ASCII `Nd` digits accepted in any position. Observation: `v01.2.3`, `v1.2.3-.`, `v1.2.3-a..b`, `v1.2.3-01` match (not SemVer; the client refuses such a version, fails closed) |
+| R3-11 | **PASS** | both cap unit tests in the gate; both mutations fail them |
+| M-1 | **PASS** | 222 Mach-O files (229 slices) in my N bundle: `otool` and `os_floor.py` agree on every file. Floors: shell 26.0 (= `minimumSystemVersion`, set by config), numpy/scipy 14.0, pyarrow 12.0, everything else 11.0 (fontTools' universal2 x86_64 slices 10.13); wheel tags and `.a` members ≤ 14.0. **No solver is bundled** (`tools/` has only `SOLVERS.json`), so nothing in this branch's own build measures above 14.0; the 26.0 floor comes from the solver payloads (#38, `build_solvers.py`) |
+| M-2 | **PASS, with a doc error** | host Homebrew GCC 16.2.0: `libgfortran.a` 903/903 members minos 26.0, `libquadmath.a` 114/114 26.0, but **`libgcc.a` 414/414 at 11.0** (and `libgcc_eh.a` 11/11 at 11.0). The PR and design doc §3.15 say all three are 26.0 (DV-25, Nit). The 26.0 floor stands (libgfortran/libquadmath) |
+| M-3 | **PARTIAL** | shell on 22.04 aarch64: GLIBC_2.34 (PR: 2.34) ✓; the 2.38 floor from `gcc:14` static libgfortran reproduced ✓. Runtime, wheels, deb and AppImage **not measured** (they need network downloads: python-build-standalone, manylinux wheels, npm) |
+| M-4 | **FAIL → DV-22** | 16 single-statement drifts: json ×3, `tauri.conf.json`, notes' Windows line, workflow runner ×3 and Dockerfile caught; one release-notes line (macOS or glibc), the design-doc minimum row and runner table, `process.md`, `testing.md`, `code-signing.md` **not caught** (7/16) |
+| M-5 | **PASS** | GitHub's changelog of 2026-02-26 lists `macos-26` (arm64) and `macos-26-intel` (x64) as GA standard runners ([changelog](https://github.blog/changelog/2026-02-26-macos-26-is-now-generally-available-for-github-hosted-runners/)); Linux `ubuntu-22.04`/`-arm` (2.35 ≤ 2.38); workflow, design §3.15, process.md, testing.md and the notes agree today |
+| M-6 | **Stale note, as expected** | `b6d7b39` (origin/feat/component-manager) `platform-policy.json` `max_floor` = macOS 26.0 / glibc 2.38 = `desktop/platform-minimums.json`. The PR's "Port note for #38" ("still says macOS 15.0 / glibc 2.35 … should be raised") is stale: nothing to raise; only the equality test and the single-source follow-up remain |
+| C lifecycle | **PASS** | 28/28; L13 `parent_pid_stated`; L14 26.0 |
+| D port note | **FAIL → DV-24 (Low, note incomplete)** | steps 1–3 produce a working server (parent-watch, server, security, activity, web-fix suites, my orphan tests, the desktop contract test). Missing: (a) feat/web's `tests/verify_web_r4_unit.py::test_e5_owner_seam_is_unreachable_from_config_env_or_cli` pins the CLI argument set and fails with `--exit-with-parent-pipe`/`--parent-pid`: it must be updated in the merge; (b) step 4 ("keep feat/web's text") would drop this branch's three `/api/activity` rows: the only `docs/api.md` conflict hunk is those rows (the Supervised-mode bullet merges cleanly); (c) step 3's snippet elides the two `add_argument` help texts (`help=...`): take them from this branch's `cli.py` |
+| E privacy | **PASS** | measured exactly: manifest GET `{accept: application/json, user-agent: tauri-plugin-updater/2.14.1, host}`, artifact GET `{accept: application/octet-stream, user-agent: …, host}`; no cookie, query, content-length or body. L10a: zero requests with auto-check off; L10b one manifest GET; round-1 E2.1/E2.5 (loopback-only start-up, allow-listed sidecar env) pass. `--parent-pid` is a local PID passed to a local child, never sent anywhere |
+
+#### Defects (round 3)
+
+| ID | Severity | New / pre-existing | Finding | Reproducer |
+|---|---|---|---|---|
+| DV-20 | **Medium** | pre-existing mechanism, newly found | An orphaned service with an analysis job running does not exit within the bound. After the parent watch fires, uvicorn shuts down, the port closes and the cleanup runs, but graph nodes run on a `ThreadPoolExecutor` (`graph/engine.py`), whose non-daemon workers Python joins at interpreter exit, and nothing cancels active runs at shutdown. The process (and any solver it started) lives until the job ends: up to the run's own timeout. Meanwhile the next app start launches a second service on the same home. D-022's "the service never outlives the shell" is false while a job runs. Fix: in supervised mode, cancel active runs at shutdown (each job has `cancel`) and kill their solver children, or `os._exit` after the cleanup; and/or a home lock so a second service refuses a home in use | `verify_desktop_r3.py::test_dv20_…` (strict xfail), plus the observation test pinning what holds |
+| DV-24 | Low | new (port note) | #28 port note incomplete: (a) feat/web's argument-set test must be updated; (b) step 4 would drop the `/api/activity` docs; (c) help texts elided | trial merge (report only; not reproducible on this branch) |
+| DV-19 | Low | residual of DV-7a/DV-16 | Telemetry guard: the test-module head is found by a regex on the raw text, so `#[cfg(test)] mod x {` in a comment, string or raw string of non-test code hides the code after it | `verify_desktop_r3.py::test_dv19_…` ×4 |
+| DV-21 | Low | residual of DV-16 | Lexer: `'r` (lifetime) or `r#r` (raw identifier) followed by a string literal is lexed as a raw string; the module's closing brace is lost and all later code is hidden. Found by the rustc-oracle fuzz | `verify_desktop_r3.py::test_dv21_…` ×2 |
+| DV-22 | Low | new (D-045) | D-045 equality test: notes and design doc only by substring presence; `process.md`, `testing.md`, `code-signing.md` not at all; 7/16 drifts pass | `verify_desktop_r3.py::test_dv22_…` ×7 |
+| DV-23 | Nit | new (DV-18 guard) | The spawn guard is textual; an aliased `Command` import passes. No such spawn exists today | `verify_desktop_r3.py::test_dv23_…` |
+| DV-25 | Nit | new (docs) | PR text and design doc §3.15 say Homebrew GCC's `libgcc.a` members are 26.0; measured 11.0 (414/414). The floor is unchanged | report only |
+
+Round-2 defects DV-11 (gate guard), DV-13, DV-14, DV-15, DV-16 (its three forms), DV-17 and DV-18 (as code; Windows untested) are **fixed**. Every guarding test except DV-18's Windows half fails when its fix is reverted (table above).
+
+#### Test-harness notes
+
+- T-r3-1: §4.1 R3-15b said "exit 0" for every trigger. On SIGTERM the server exits with −15 after a complete shutdown (uvicorn re-raises the captured signal; documented in `cli._server_class`, and the shell does not depend on the code). My test asserts −SIGTERM for that path and 0 for pipe EOF. The timing and cleanup criteria are unchanged.
+- T-r3-1b: my first `wrong --parent-pid` test passed the test process's own PID, which *is* the parent. It now uses a live sibling.
+- T-r3-2: `verify_desktop_orphans_live.py::test_dv15_sigterm_with_an_open_request…` still had its strict xfail (fix round 3 removed the other DV-15 markers, but missed this one in the opt-in module). It XPASSed on my builds. Marker removed here.
+- T-r3-3: round-2 `test_o5b` waits for the server to come up after the parent was already killed. Since DV-13's fix, the server may stop before it is ever "up". On the trial merge 4 of 5 runs failed waiting 90 s, although the server was gone with no file left (my R3-13 sweep). The test now waits for "up or gone"; then 5/5 pass. Its assertions (gone within the bound, no file left) are unchanged.
+- The D-045 drift and the #28 trial merge ran in scratch copies, because the full lifecycle (L14) and other live runs read the worktree at the same time.
+
+#### Status and merge recommendation
+
+- Status: **implemented** (unchanged). Fix round 3 holds on every measured path (L13a ×25, held connections, start-up deaths, cleanup ownership, caps), mutation-checked. Still: DV-20 is open, Windows has never run (DV-18's runtime half is untested), x86_64 macOS and the Linux bundle floors were not measured here, and the release workflow has never run.
+- D-022: accept as amended, adding that a running analysis keeps an orphaned service alive until DV-20 is fixed. D-045 as implemented: accept; tighten the equality test (DV-22) and fix the `libgcc.a` wording (DV-25).
+- Merge: **merge after #28**, in the stated order (#18 → #31 → #28 → #36). Amend the port note first (DV-24: update feat/web's argument-set test; keep the `/api/activity` rows; take the help texts from this branch). Fix DV-20 before the first public release; DV-19/21/22/23/25 at leisure.

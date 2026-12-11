@@ -237,12 +237,8 @@ def test_o8b_two_instances_started_together_leave_one_service_owned_by_a_ready_s
         _end(L, env, procs)
 
 
-@pytest.mark.xfail(strict=True, reason="defect DV-15 in the real app (see tests/verify_desktop_orphans.py): "
-                   "with a request open at SIGTERM, the service's shutdown never completes (uvicorn awaits "
-                   "Server.wait_closed() after force_exit; no timeout_graceful_shutdown on this branch), "
-                   "so the shell kills it at STOP_GRACE and its token, launch-url and ui-origin files are "
-                   "left. Also seen without any extra client: 1 of 5 SIGTERMs right after service_ready, "
-                   "the IDE page's own connection held it (app exit 15.15 s, files left)")
+# DV-15 fixed in 4ad6e88 (timeout_graceful_shutdown); marker removed in round 3 after an
+# XPASS(strict) on the real app (report §4.2 T-r3-2)
 def test_dv15_sigterm_with_an_open_request_still_cleans_up_before_the_kill(L, prepared, tmp_path):
     import socket
 

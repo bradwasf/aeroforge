@@ -251,7 +251,14 @@ def test_o5b_parent_killed_during_startup_with_the_pipe_held_elsewhere(tmp_path)
     try:
         middle.kill()  # immediately: the server is still importing
         middle.wait(10)
-        _wait_up(state, port)  # it comes up without a parent
+        # Since DV-13's fix the server may stop before it is ever "up" (the watch is armed
+        # first and a dead parent stops it at attach): wait for up OR gone (report §4.2 T-r3-3)
+        end = time.monotonic() + 90
+        while time.monotonic() < end and _alive(server_pid):
+            tok = _token(state, port)
+            if tok and f"launch-url-{port}" in _files(state) and not _port_free(port):
+                break
+            time.sleep(0.05)
         gone = _wait_gone(server_pid, 1.0 + T_ORPHAN)
         assert gone is not None, "server started after its parent died and never noticed"
         assert _files(state) == []
