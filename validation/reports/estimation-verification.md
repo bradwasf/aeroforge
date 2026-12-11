@@ -2038,3 +2038,119 @@ Nothing is claimed above "implemented" until an independent re-check.
 * The 6 xfails are the by-design strict xfails.
 
 After the gate, only this paragraph was added.
+
+## 19. Round-5 re-check (independent re-check 5 of `00c3f86`)
+
+Scope: the round-4 fixes in `00c3f86` (R4-D1 … R4-D4, the restored N2 test, the adapted verifier
+test, the corrected round-3 test value, the cost claims). Worktree `.worktrees/recheck-est5`,
+branch `verify/estimation-r5`, from `feat/estimation` at `00c3f86`. Fresh `.venv` built in this
+worktree (`uv sync --all-extras --all-groups`). The implementation is not changed. New tests:
+`tests/verify_estimation_r5_*.py`; scripts `validation/scripts/r5_*.py`. Every defect gets a
+strict xfail naming its ID (`R5-Dk`).
+
+### 19.1 Expectations and pass/fail criteria (written and committed before any check was run)
+
+Before writing this I only **read** the code (`_linalg.py`, `discretize.py`, `ins.py`), the diffs
+of `00c3f86`, §17–§18 and the scripts; nothing was executed. Oracles: exact rationals
+(`fractions.Fraction`, and integers in units of η = 2⁻¹⁰⁷⁴) for every decision; exact rational
+LDLᵀ for PSD tests; `uv run --with mpmath` only for observation scripts.
+
+**1. R4-D1/D2, power-of-two rescaling.**
+* 1a *Proof.* I re-derive §18.2. Expected: correct. `2ᵏx = m·2^{q+k}` is representable iff
+  `q + k ≥ −1074` and `|2ᵏx| < 2¹⁰²⁴`; `k ≥ k_lo` gives the first, and `k > 0 ⇒ k = k_t ⇒
+  2ᵏx_max < 1` gives the second. The verdict is `asym ∨ pair ∨ ∃v ∈ V(M): slack(v) < 0`, each
+  term exact and homogeneous in `2ᵏ`, with `V(M)` computed from the unscaled `M`. So it is
+  independent of `k`, provided every float screen (asymmetry, pair, quadratic) is sound in
+  sign. I will re-check the new pair-screen margins (`2u`, `4u`) by hand. My worry: products
+  `lhs·(1 + 4u)` and `rhs·(1 − 4u)` are rounded too. Expected: sound, with O(u²) to spare.
+* 1b *Attacks on `_pow2_exponent`* (property test, ≥ 20,000 arrays). Entries drawn with random
+  exponents over the full range, mixing subnormals (down to η) and near-overflow values (up to
+  the largest double) in one matrix; `atol` at η, at the largest double, all zero; zeros,
+  `−0.0`. Pass: `k` is even; `ldexp(·, k)` is exact (checked against `Fraction·2ᵏ`) and finite;
+  `k = 0` iff the largest entry is in `[2⁻²⁵⁶, 2²⁵⁶)`; `np.log2` of the lowest set bit is exact
+  for all 53 powers. NaN/±inf in `M` raise `CovarianceError`, and in `atol` they raise
+  `ValueError`. A matrix with `−0.0` entries gets the verdict of the same matrix with `+0.0`.
+  Expected: all pass.
+* 1c *Completeness, 0 false rejections.* I use my own exactly feasible families (`P` an integer
+  Gram matrix, `M` = `P` plus perturbations bounded by `atol`, all checked exactly). They are:
+  (i) mixed range in one matrix: `D P D` with `D` spanning 2⁻⁵³⁰ … 2⁺⁵⁰⁰, so entries run from
+  subnormal to ≈ 2¹⁰⁰⁰ and `k` is pinned by `k_lo`; (ii) boundary-tight, `atol = |M − P|`
+  exactly with singular `P`; (iii) `atol` at the largest double (`P = 0` is feasible);
+  (iv) off-diagonal-dominated `P`; (v) `n` = 9–15. Pass: **0** rejections in ≥ 10,000.
+* 1d *Monotone over the whole range.* For each `M`, I sweep `atol = t·A` over a geometric grid
+  of `t` from η-scale to the largest double, crossing the window edges `2^±256` where `k` jumps,
+  plus random entrywise increases. Pass: **0** accepted→rejected transitions.
+* 1e *Prediction (finding, not a verdict defect).* Some float operations run outside
+  `np.errstate`: `x / d_all` in `_test_vectors`, `d·(1 + 2u)` in `_certificate`, and
+  `s + θ·diag(atol)` in `_declared_candidate`. When `k` is pinned to 0, a matrix with both
+  subnormal and near-overflow entries emits `RuntimeWarning`s. Under
+  `np.errstate(all="raise")` it raises `FloatingPointError` instead of a verdict. I will
+  measure this; it is a defect only if it also happens with NumPy's default error state.
+
+**2. R4-D4, the new certificates.**
+* 2a *Chosen from `M` alone.* By reading: `_test_vectors` takes only `M`, and the pair test is an
+  exact sub-problem decision. By test: random entrywise `atol` increases (1d) never flip a
+  rejection to an acceptance in the wrong direction.
+* 2b *Exact 2×2 test vs my own exact decision.* My oracle: the pair is feasible iff `Uᵢ, Uⱼ ≥ 0`
+  and the two sign-quadrant quadratic forms are copositive. That is, `(Mᵢⱼ + aᵢⱼ) < 0` implies
+  `(Mᵢⱼ + aᵢⱼ)² ≤ UᵢUⱼ`, `(Mᵢⱼ − aᵢⱼ) > 0` implies `(Mᵢⱼ − aᵢⱼ)² ≤ UᵢUⱼ`, and `I ≠ ∅` in the
+  asymmetric case. I derived this from the rank-one dual, not from the docstring's `δ`. Families:
+  ulp-tight `δ² ≈ UᵢUⱼ` (within ±8 ulps) with full 53-bit mantissas, rounding in `Uᵢ`, at
+  scales 2⁻¹⁰⁷⁴ … 2¹⁰²³, including across the `[2⁻¹⁰⁰⁰, 2¹⁰⁰⁰]` screen edges; asymmetric;
+  `−0.0`; `atol = 0`. Pass: **0** disagreements in ≥ 20,000 pairs. For `n = 2` the whole
+  library verdict must equal my oracle (the pair test is then exact feasibility).
+* 2c *Slip rates.* I reproduce 4/587, 6/217 and 5/139 by re-running `r4_fix_slip_rate.py`. I
+  also classify the same matrices with **my own** classifier: Dykstra between the PSD cone and
+  the symmetric box, then a primal Gram witness or the separating `Z = (k* − b*)₊`, both checked
+  exactly. Expected: the same slips ±2 per family (the classifiers differ near the boundary).
+  New families (observation, rates reported):
+  - F1 off-diagonal-dominated: every 2×2 pair feasible but the matrix infeasible, e.g. unit
+    variances with correlations ≈ −1/(n − 1);
+  - F2 `n` = 9–15, where the restricted-support vectors are absent;
+  - F3 clustered negative eigenvalues (2–4 equal or within 1e-12), where computed eigenvectors
+    are arbitrary within the eigenspace.
+  Predicted: slip rates above theirs, 5–40 %, highest on F1.
+* 2d *"λ_min(S) < −n·a ⇒ rejected".* Prediction: **false in a thin band** next to the
+  threshold. The test vector is a *computed* eigenvector. Its Rayleigh quotient on the exact `S`
+  exceeds `λ_min` by `O(u‖S‖)²/gap`, and the claim needs `‖v‖₁² = n‖v‖²` (a flat vector) to be
+  tight. Family: `n` = 3–8, flat min-eigenvector (Hadamard / ±1 patterns), `‖S‖/a` from 10⁴ to
+  10¹², `a` set by exact bisection over the binary64 grid to the largest double with
+  `S + n·a·I` not PSD (exact LDLᵀ). Pass criterion as documented: **0** acceptances with
+  `λ_min(S) < −n·a` exactly. If any are found, that is a defect against the documented claim
+  (low severity: a scoping fix).
+* 2e *0 false rejections* on every certified-feasible matrix in 2c and in my families. Pass: 0.
+
+**3. R4-D3, Δt validation** on `van_loan`, `first_order`, `van_loan_bounded` and
+`first_order_bounded`. NaN, ±inf, 0, −0.0 and negatives (including −η) must raise `ValueError`,
+for Python and NumPy scalars. The subnormal Δt = η must be accepted, with a finite result, and
+the `first_order_bounded` rigorous bound must hold exactly. Huge Δt (1e300, the largest double)
+must give either a finite valid result or `ValueError`/`CovarianceError`, never a non-finite
+`Q_d`/`atol`. **Predicted defect:** a Python `int` too large for a float (`10**400`) raises
+`OverflowError` from `float()`, not the documented `ValueError` (`_check_dt` catches only
+`TypeError`/`ValueError`). Observations: `True` and the string `"0.01"` are accepted as Δt.
+
+**4. The adapted test** `test_r4_d4_the_s_eigenvector_certifies_every_slip`. Expected: justified.
+It strengthens the assertion (the certificate on *every* far matrix, plus `n_far ≥ 100`,
+`slips == 0`). No tolerance changed. It now overlaps `test_spectral_distance_beyond_n_atol_is_rejected`.
+
+**5. Round-3 test value.** I compute `U₂ = Fraction(fl(1 − 1e-6)) + Fraction(fl(1e-6))` exactly.
+Expected `1 − U₂ ≈ 2.9e-17 > 0`, so `[[1, 1], [1, 1 − 1e-6]]` with `atol₂₂ = 1e-6` (others
+1e-20) is exactly infeasible (needs `U₁U₂ ≥ δ²` with `U₁ = 1 + 1e-20`, `δ = 1 − 1e-20`).
+
+**6. N2.** `test_huge_finite_densities_fail_cleanly_at_propagate` passes. Mutants applied in a
+scratch copy (never committed): (a) `check_noise_covariance` on `Q_d` skipped in `_step`; (b) the
+`InsNoise` √max check removed. Expected: (a) killed by the restored test; (b) killed by the
+round-3/4 `InsNoise` tests.
+
+**7. Cost.** My own harness: interleaved A/B, min of 9 per variant per round, ≥ 6 rounds, ratios
+only. Round 3 is `_linalg.py` from `4087c60`. Expected within the measured spread of the claims:
+decision on tactical `Q_d` 1.3–1.7× (claimed 1.47×), VRW-only 1.4–1.9× (1.63×), ESKF step
+1.05–1.35× (1.20×), +0.03–0.12 ms.
+
+**8. Status.** `first_order_bounded` → **numerically verified** if 3 passes (an `OverflowError`
+on an absurd input is a nit, not a blocker). The declared-error check → **numerically verified**
+if 1a–1d, 2a, 2b, 2e pass. A thin-band failure of 2d is a documentation defect that does not
+block it, provided the claim is scoped.
+
+**9. Regression / gate.** `bash scripts/check.sh` (full) passes. pytest = 976 + my new passing
+tests; xfails = 6 by-design + my new strict xfails. No existing test or tolerance is modified.
