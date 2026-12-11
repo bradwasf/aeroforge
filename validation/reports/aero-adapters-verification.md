@@ -1668,3 +1668,112 @@ E8. **Regression.**
   resolution's list.
 * Every defect found here becomes a strict xfail with a minimal reproducer in
   `tests/verify_aero_r5_recheck.py`.
+
+### Results (round-5 re-check)
+
+Data: validation/reports/aero-r5-recheck.json. It holds 187 of my geometries × 5 runs, the
+reference convergence set, 12 reruns of implementer rows, Q6, and follow-ups. It was produced by
+`validation/scripts/verify_aero_r5_recheck_study.py` and analysed by
+`validation/scripts/verify_aero_r5_analyse.py`. Tests: `tests/verify_aero_r5_recheck.py`, with
+8 passing checks and 8 strict xfails.
+
+Two notes on what I committed beforehand:
+* The script named in the expectations was renamed from `verify_aero_r5_recheck.py` to
+  `…_study.py`, because the test module shares its module name.
+* The "E7" in the common definitions means E4.
+
+Exclusions, each stated before its numbers:
+* **Fuselage (FUS).** VLM ignores bodies (documented, with a warning). AeroBuildup and
+  LiftingLine both add the same Jorgensen side force of the body, −0.01813 (measured: model
+  minus fin alone). It is subtracted, so FUS judges the fin.
+* **Twin fins rooted inboard on a tailplane (JTW).** The VLM reference does not converge there
+  (R5-6 below), so AeroBuildup and LiftingLine cannot be judged on that layout.
+
+| # | Check | Result |
+|---|---|---|
+| E1(a) | F-R5-1 coverage | **pass**. 0 uncovered misses, and 0 misses of the specific flag on free unswept surfaces. On the 19 free unswept fins, wings and twin-boom fins above 27 %, the flag fires on all 19. It fires on none at AR ≥ 3.3 |
+| E1(b) | Driver "aspect ratio only, ±2 pp" | **fail** (documentation; conservative, R5-5). Flat wings lie 3.4–3.8 pp below fins at AR ≥ 1.25, and 7–16 pp below at AR ≤ 0.6. The implementer's own JSON spreads 3.2–6.0 pp. The table takes the maximum (fins), so this only over-flags |
+| E1(c) | Boundaries | Free-surface crossing of fins: 2.58 (λ 0.3) and 2.68 (λ 0.7) against 80 × 20, about 2.7 against the extrapolated reference: **pass**. Flat wings: 2.31, **fail** (conservative: over-flagged between 2.31 and 2.77). Root on tailplane: crossing 1.41 / 1.17 / 1.13 at q 0.4 / 1 / 2.5, **pass**. T-tail: LiftingLine ≤ +20.1 % for every AR ≥ 1 fin, **pass** |
+| E1(d) | Estimate within 5 pp (free unswept) | Fins AR 0.6 … 2.6 (both tapers): **pass**, within −0.4 … +3.4 pp. AR 0.3 / 0.4: **fail**, the estimate is clamped at +79 % against +97 … +100 % measured (−20.6 pp). Flat wings: +4 … +8 pp (conservative). Outside the measured domain it is wrong (R5-4): 40°-swept fins +48 % against +2.6 %; deltas +54 % against −57 % |
+| E2(a) | F-R5-2 coverage (CY) | In the claimed region (mirrored, joined, unswept), 0 misses for all three solvers: **pass**. Outside it, **fail**: the same V entered tip to tip is unflagged in LiftingLine (+67 / +44 / +27 %, R5-3). AeroBuildup on a 25°-swept V (AR 23, Γ 11°) gives +27.7 % unflagged; this is marginal and outside the measured domain (note) |
+| E2(b) | Off-grid table check | **pass**, 150 of 150 points (Γ 1.5 … 35°, AR 3 … 45, three solvers). Below the table (Γ 0.5°), AeroBuildup and LiftingLine grow without bound, as the message says. VLM at AR 5.7, Γ 0.5° gives +23.1 %, unflagged, against a clamped cell of +7 … +12 % (note) |
+| E2(c) | The finding's V | **pass**. AeroBuildup −25.3 % (reproduced exactly), flagged, estimate −24 % (cell −42 … −18 %). LiftingLine +14.4 % and VLM +2.1 % are not flagged |
+| E2(d) | Mildly dihedral main wing | Quantities: lateral only (CY, Cl, Cn); CL, CD and Cm are not flagged. Correct: AeroBuildup CL is +8 %. The CY estimates are accurate (Γ 3°: −95 % against −97.6 % measured). **But the region misses Cl and Cn (R5-2).** AeroBuildup's Cl and Cn errors depend on aspect ratio, not on Γ: Cl +65 / +43 / +25 / +12 / +6 % and Cn +100 / +71 / +39 / +18 / +8 % at AR 3 / 5.7 / 11 / 23 / 45, for every Γ ≥ 0.5°. Unflagged at Γ 5°: AR 8 … 12 main wings give Cl +23 … +44 % and Cn +36 … +76 %; AR 10 gives Cl +36.8 %, Cn +62.3 %. Aspect ratio 23 at λ 1 gives Cn +28 % at Γ 6.5° and 11°. So the message "flagged on CY" is right about CY, but the flag is absent where the Cl_β and Cn_β errors persist. **fail** |
+| E3(a) | F-R5-3 coverage | **fail** (region incomplete, R5-7): H-tail tailplane CL −28.4 % unflagged (fins 4 high through the tips of a 1.5-semispan tailplane). The tip estimate borrows the T-tail fin table (≈ −11 %); with smaller plates it is flagged but under-estimated (−27 % against −49 %). No large errors, as follows: cruciform tail +3 / +7 % (no flag needed); canard–wing CL +10 … +16 %; fin on a fuselage +4 … +9 %; twin booms flagged or ≤ 26 %. Winglets are flagged, but with the wrong sign at 60° cant (R5-4) |
+| E3(b) | End-plate mechanism | **pass**. Root and T-tail: CY negative and growing with q at every AR (e.g. root AR 0.8: −31 / −41 / −45 %). Estimates within 5 pp wherever flagged at AR ≥ 1 (plate chord 0.6 and 1.5, tapered and swept fin: −30.5 / −34.6 / −35.4 % against −34 %) |
+| E3(c) | `conventional()` −31 % vs −35 % | **pass**. The fin's own error (fin + tailplane, no wing) is −31.1 %, estimate −31 %. Aircraft: Γ 0° CY −35.3 %, Cn −32.1 %; Γ 3° (conventional()'s default) CY −31.0 %, Cn −35.3 %. The "CY −35 %, Cn −32 %" quoted for "conventional()" is the Γ 0° aircraft (wording nit) |
+| E4 | Reference | **pass**, with a caveat. Reproduced: 40 → 80 +1.457 %, 80 → 160 −0.698 % (AR-0.5 fin). Spanwise convergence is first order (p 1.01 … 1.16 from 80 / 160 / 320). 80 × 20 is +1.40 % (AR 0.5), +1.18 % (AR 1.25), +0.98 % (AR 2.9) and +0.80 % (V) from the extrapolated value. So "within 0.7 % of 160 × 20" is true but understates the error, which is about 2 × 0.7 % against the converged value. Junction and aircraft cases: 80 vs 160 within 0.04 % (root), 0.22 % (T-tail) and 0.15 % (`conventional()`); their 320-strip lattices are flagged ill-conditioned, as intended. Chordwise 20 → 40: ≤ 0.37 %. No flag decision outside the 23–27 % band changes. Two exceptions found here: R5-1 (VLM erratic on an AR-0.3 fin at 160 × 20) and R5-6 (JTW) |
+| E5 | Changed tests | **legitimate** (verdicts below) |
+| E6 | Tables vs JSON | **pass**. `LL_LOW_AR_ERRORS`, `LL_LOW_AR_MAX` (2.771 unrounded), all 16 `JUNCTION_ERRORS` rows and all 288 `VTAIL_CY_ERRORS` cells are equal to my independent derivation. The 12 rerun rows (60 runs) reproduce to 1e-6 |
+| E7 | Q6 | Cosine sequence reproduced to 7 digits (0.4611210 / 0.4610418 / 0.4610429 / 0.4610483 / 0.4610559; 320: 0.4610618). It stays below 0.461072: **pass**. Uniform spacing (cosine replaced by uniform in `_panel_fractions` only): 0.4612811 / 0.4610611 / 0.4610674 / 0.4610731 / 0.4610729 / 0.4610721 at 64 … 320. The limit agrees exactly, but the sequence is **not monotone** (+2.6e-5 relative from 128 to 200). My twisted rectangle (unmirrored, NACA 2412, −2°) converges monotonically, so it shows no undershoot. The docs' two supporting claims do not reproduce with my substitution (R5-8, documentation; the amplitude ≤ 3e-5 is negligible, and the ruling's substance stands) |
+| E8 | Regression | Gate below. Verifier-test changes since ec42776: only the documented marker removals (Q1–Q6), T1 retargets and the three E5 changes. No assertion loosened |
+
+#### Defects (round-5 re-check)
+
+| # | Severity | Location | Defect | Test (strict xfail) |
+|---|---|---|---|---|
+| R5-1 | medium (VLM, pre-existing) | `asb3d` lattice / `check_physical` | Untwisted, uncambered low-AR surface at fine spanwise resolution: erratic and unflagged. Fin AR 0.3, λ 0.3: CL 2e-4 (128 × 10), `SolverError` (144 × 10), **CL 1.119 and CY +26 % at 160 × 20 with no flag** (below the 4π × area / S bound of 1.59). The Q6 strip/offset floor and ratio flag cannot see it, because the collocation offset is zero (ratio ∞). A flat AR-1.25 wing is flagged by κ at 280 and raises at 320. Default resolution is unaffected | `test_r5_1_*` |
+| R5-2 | **medium** | `vtail_cy_flag` region | AeroBuildup's Cl and Cn on any dihedral surface are wrong by an AR-dependent amount (Cl +25 % at AR 11, +44 % at AR 8 λ 1; Cn up to +76 %). The flag's region comes from the CY table, so mildly dihedral main wings at Γ ≈ 5–13° and AR 8–16 are unflagged. These are Cl_β and Cn_β, the lateral-stability derivatives. 8 of my results are uncovered | `test_r5_2_*` |
+| R5-3 | minor | `vtail_cy_flag` (`w.symmetric`) | The same V entered tip to tip (`symmetric=false`) gives identical LiftingLine results (+67 % CY) but no flag. AeroBuildup is flagged, since it re-represents the wing as mirrored | `test_r5_3_*` (+ passing precondition) |
+| R5-4 | minor (messages) | `low_aspect_ratio_flag`, `junction_flag` | Estimates applied outside their measured domain are stated as numbers: delta AR 1, +54 % against −57 %; 60°-canted winglet, ≤ −48 % against +65 % (aircraft CY); 40°-swept fin, +48 % against +2.6 %; AR 0.3 fin, +79 % against +100 % (clamped). The flags still fire (coverage holds); the estimates mislead | `test_r5_4_*` ×2 |
+| R5-5 | documentation | docs / report / flag message | "Fins, flat wings, 45° surfaces and twin fins agree within 2 pp": the spread is 3.2–6 pp in the study and up to 16 pp at AR ≤ 0.6; flat wings cross 25 % at AR 2.3, not 2.77 | `test_r5_5_*` |
+| R5-6 | **major (VLM, pre-existing)** | VLM lattice for a surface rooted on another surface away from its stations | Twin fins rooted at y ±1.2 on a 2-semispan tailplane: CL 0.76 … 1.21, Cl −0.53 … +0.70, Cn changing sign across spanwise 10 … 120. This includes the **default** 10 × 10 (CL 1.159 against 0.990 at 20), with no flag at any resolution. Fins rooted on the tailplane's y = 0 joint, on its tips, or on `conventional()` are regular. VLM is the D-015 cross-check reference, so it cannot serve as one on such layouts either | `test_r5_6_*` |
+| R5-7 | minor | `junction_flag` region | An H-tail tailplane end-plated by fins through its tips: AeroBuildup CL −28.4 %, unflagged. It is −49 % with a smaller plate, flagged at −27 %. The "tip" table is the T-tail fin's, reused for a tailplane | `test_r5_7_*` |
+| R5-8 | documentation | docs "Round-5 fixes", Q6 | "Uniform spacing converges monotonically" and "a plain twisted rectangle shows the same undershoot" do not reproduce with a direct uniform substitution or with my rectangle. The amplitude is ≤ 3e-5 relative, so the ruling's substance (no singular mechanism; a resolution-independent value to 3e-5) stands. Reword | inspection |
+
+Miss and over-flag counts per flag on my data (over-flag: every error < 23 %; JTW excluded):
+
+| Flag | Needed and carried | Uncovered misses | Covered misses | Over-flags (of which outside the measured domain) |
+|---|---|---|---|---|
+| `asb.liftingline_low_aspect_ratio` | 44 | 0 | 2 (end-plated fins' Cn / Cl, both under the N4 sweep flag) | 9 (swept fins ×3, canard aircraft-level ×2, T-tail AR 0.8, plate chord 0.6, flat wing AR 2.6, swept junction fin) |
+| `asb.aerobuildup_surface_junction` | 25 | 1 (H-tail CL, R5-7) | 0 | 0 |
+| `asb.aerobuildup_vtail_cy` | 47 | 1 marginal (swept V +27.7 %) + 8 Cl/Cn (R5-2) | 0 | 8 (conservative cell corners) |
+| `asb.liftingline_vtail_cy` | 46 | 3 (tip-to-tip V, R5-3) | 1 (swept V, N4 flag) | 4 (2: `conventional()` aircraft-level) |
+| `asb.vlm_vtail_cy` | 1 | 0 | 0 | 1 |
+
+#### Verdict on the three changed tests (E5)
+
+* `verify_aero_r3_flags.py::test_r1_in_plane_fin_is_unmirrored_with_warning_flag`:
+  **legitimate**.
+  * The fin (AR 1.76) has a measured LiftingLine CY error of +34.1 % (α 2°, β 2°) against
+    VLM 80 × 20, so the flag is warranted.
+  * The R1 intent is unchanged: equality with symmetric=False, one warning-status R1 flag, and
+    no other unvalidated flag.
+  * The exclusion list now has two named codes. An exact-set assertion would be stricter, but
+    nothing is loosened beyond the new, correct flag.
+* `test_solvers_recheck_fixes.py::test_centre_line_fin_same_with_symmetric_true_or_false`:
+  **legitimate**.
+  * It is an exact set equality. The fin's measured error is +37.6 % (CFO), so the flag is
+    warranted.
+  * The 1e-12 equivalence assertions are untouched.
+* `test_solvers_control_channels.py::test_vlm_and_undeflected_runs_carry_no_flags`:
+  **legitimate**.
+  * It is an exact set {junction, AeroBuildup shallow-V}, with quantities (CY, Cl, Cn), and VLM
+    is still flag-free.
+  * Both flags are warranted: the fin's own CY is −31.1 % and the 3° wing's own CY is −97.6 %.
+  * The original intent, "no control-channel flag without a deflection", is still proven.
+
+#### Recommended status (after the round-5 re-check)
+
+| Component | Recommendation |
+|---|---|
+| Translation | unchanged from round 4: numerically verified (Q5 resolved in round 5; Q9 open with #34) |
+| `asb.vlm` | **numerically verified** for canonical models at default and moderate resolution, **except** surfaces rooted on another surface away from its stations (R5-6: erratic even at default; do not use it there, nor as a reference there). Refinement studies are unsafe on untwisted low-AR surfaces beyond about 120 strips (R5-1). The V-tail flag (AR < 4, Γ < 2°) is verified |
+| `asb.aerobuildup` | **implemented**. F-R5-2 is verified for CY in its region; F-R5-3 is verified for root, T-tail and conventional fins. Open: R5-2 (Cl/Cn on dihedral wings), R5-7, R5-4 messages |
+| `asb.liftingline` | **implemented**. F-R5-1 is verified (conservative, no misses on free surfaces). Open: R5-3, R5-4 messages |
+| Aero-table builder | as round 5 (Q1/Q3 fixed) |
+
+#### Merge recommendation for PR #20 (merges after #18)
+
+* **No regression.** 7c57970 adds flags and manifest text only (the lattice and solve code are
+  untouched), and every changed test is legitimate. The tables equal the data, and the
+  claimed regions hold where they were measured.
+* **What is open.** R5-1 and R5-6 are pre-existing VLM lattice defects, newly found, and R5-6
+  also affects the default resolution. R5-2 is a gap in the new F-R5-2 region; R5-3, R5-4 and
+  R5-7 are smaller gaps.
+* **Recommendation: merge after #18**, with issues for R5-1 … R5-8. Before VLM is trusted on
+  layouts where a fin or pylon is rooted inboard on another surface (twin tails on a tailplane,
+  wing-mounted fins), fix or flag R5-6. Before AeroBuildup lateral-directional derivatives
+  (Cl_β, Cn_β) are used for a dihedral wing outside the shallow-V flag region, fix or flag
+  R5-2. Neither blocks the merge of this round's work, which adds no wrong results and
+  narrows the unflagged ones.
