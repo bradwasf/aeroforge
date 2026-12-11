@@ -612,6 +612,9 @@ def main(argv: list[str] | None = None) -> int:
             diagnostics[sid]["mach_sensitivity"] = mach_sensitivity(pts)
     a.out.mkdir(parents=True, exist_ok=True)
     solvers = sorted(set(per_solver) | set(per_solver_ref))
+    # versions of the solvers this run scored (one result file each); a registered adapter that
+    # scored nothing (e.g. AVL: no wing builder yet) is in ``skipped`` with its reason instead
+    run_meta["solver_versions"] = {sid: avail[sid].version for sid in solvers}
     for sid in solvers:
         doc = {"solver": sid, "solver_version": avail[sid].version, "run": run_meta,
                "statistics": aggregate(per_solver[sid]),
