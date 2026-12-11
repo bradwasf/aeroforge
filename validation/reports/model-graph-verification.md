@@ -3555,3 +3555,199 @@ Orchestrator decisions, taken as given:
 * `test_graph_fix3.py`'s new assertion is checked against the full reason string. It must still fail if the reason changed type or holder. Mutation check: a reason with another type, or with no annotation, must fail it.
 
 **H: gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh`, exit 0.
+
+### Results
+
+**Environment.**
+* macOS 27.2 arm64 (APFS), Apple clang.
+* Interpreters:
+  * This worktree's fresh `.venv` (`uv sync --all-extras --all-groups`): uv-managed CPython 3.13.18, where `math` is built in.
+  * pyenv CPython 3.13.7 (`math` is `lib-dynload/math…so`), run on the same site-packages through `PYTHONPATH`.
+* Old code (`34215de`) ran from a `git archive` copy on `PYTHONPATH`, with the same `_core.abi3.so` (MD5 equal), never from another worktree.
+* Every CPU-heavy command ran through `.local-tools/cpu-slot.sh`. Load average 9–11 during timing.
+* No Docker was needed this round.
+
+**Suite.** `tests/verify_model_r10_keys.py`, helpers `tests/_verify_model_r10_helpers.py`.
+* 3.13.18: **25 passed, 1 skipped, 14 xfailed**. The skip is the control parameter that the R10-1 reproducer replaces.
+* 3.13.7: the same.
+* Every xfail is `strict=True, raises=AssertionError` and names its defect.
+* Probe scripts behind the observations, which are not in the suite (scratch, quoted below): cost, scaling, the hidden `__dict__` and the hash-seed probes.
+
+#### A: R9-1/R9-2, key-by-value of extension and compiled-class namespaces
+
+A1 is the stale-result hunt. A C extension `r10x` keeps the global `X` of the project module `r10helper` in its namespace, as Cython's `from r10helper import X` does, and reads or calls it from C. The helper is then edited (value 1.0 → 2.0) and the node is run in a fresh process.
+
+| Shape of `X` | Result | Test |
+|---|---|---|
+| plain function; function calling a global `g` (control) | re-run (**pass**) | `test_a1_namespace_value_edited_reruns[plain_function, transitive_global]` |
+| callable instance whose `__getstate__`/`__reduce__` return nothing (state set outside the class code) | re-run (**pass**): `_instance_state` reads `__dict__`/`__slots__`, never pickling hooks | `[getstate_and_reduce_hide_state]` |
+| `__slots__` callable | re-run (**pass**) | `[slots_callable]` |
+| enum member, member value edited | re-run (**pass**); same with a `float` mixin enum (probe) | `[enum_member_value_edited]` |
+| dict of floats, edited in the file; the same dict mutated in process between two runs | re-run (**pass**); in process `executed 1.0, executed 2.0, cached 2.0` | `[dict_of_floats_edited]`, `test_a1_mutable_namespace_value_changed_in_process_reruns` |
+| bound method `Holder().run`, `self.fn = h`, `h` calls `g`, `g` edited | re-run (**pass**): `Holder.__init__` reads `h` as a global, so `h` is reached as a member | `[bound_method_state_holding_h]` |
+| `functools.singledispatch` with an edited registered implementation | uncacheable (`WeakKeyDictionary` in the dispatch closure; **safe**) | `[singledispatch_registered_impl]` |
+| `weakref.proxy` | uncacheable (**safe**) | `[weakref_proxy]` |
+| bound method of a C-type instance with hidden C state (`r10box.Box(v).get`) | uncacheable (**safe**) | `[bound_method_of_compiled_instance_with_c_state]` |
+| `property`/descriptor in a compiled class whose getter calls an edited global | covered by `_compiled_class_members` (`member=True`); re-run in the round-9 A2 tests, which pass in the gate | `verify_model_r9_keys.py::test_a2_*` |
+| a function `h` held **inside a container**: dict `{"a": h}`, tuple `(h,)`, dataclass field, `partial(apply, h)` argument, enum member value `(h,)`; `h` calls `g`, `g` edited | **fail → R10-3**: `cached 1.0` (same at `34215de`) | `test_a1_function_inside_a_namespace_container_callee_edited_reruns[*]` (5) |
+| class whose `__dict__` attribute is a property returning `{}`, state set with `object.__setattr__` | `cached 1.0`: **observation O-R10-c** (code that lies about its own state; adversarial) | probe |
+
+R10-3 on the pure-Python route: the node's own global `X = {"a": h}`, `r10helper.X["a"]()`, a closure over `X`, a class attribute holding `X`, and also plain `from r10helper import h` all give `cached 1.0`, at `fc24039` and at `34215de` alike. That route is the documented rule "for functions of another module, the code is hashed" (graph.md, implementation identity; round 4, Q2). It is not new. On the extension route, however, graph.md now says that namespace functions are keyed "as members (their code, defaults, closures and the globals their code references, transitively)". That holds for a function held directly, and not for one held in data, so R10-3 is a defect there. "Still not covered" names only the attribute-chain form (`helpers.f()`). The bare imported global `from helper import h`, which is more common, is described only in the main text (O-R10-d).
+
+A2 is the over-keying hunt. A value sits in the namespace of a project extension, either one the node reaches (`r10u.g()`) or an **unrelated** loaded one (the node reaches `r8cb`). Two fresh processes are run, each running the engine twice, with nothing edited.
+
+| Value | `fc24039` | `34215de` |
+|---|---|---|
+| `typing` (`Any`, `Optional`, `Callable[[float], float]`), `dataclass`, `numpy`, `np.float64`, `np.arange`, `math.pi`, set and frozenset of `str`, `namedtuple` class and instance, `Enum` and `ABC` classes, the `warnings`/`functools`/`os`/`sys` modules | cacheable, stable across processes and hash seeds (**pass**) | cacheable |
+| `HERE = Path('/tmp')`, `PAT = re.compile('a+')`, `_MISSING = object()` | **uncacheable, `CacheWarning`** in both the reached and the unrelated position: **R10-2** | cacheable |
+| `log = logging.getLogger(...)`, `threading.Lock()`, `np.random.default_rng()`, a `singledispatch` function, `from os import environ` | uncacheable, `CacheWarning`; the reason names the extension and the global and suggests `runtime_state` | cacheable |
+| a memo `dict` | keyed by value: re-runs within a process once it fills (as for any Python global) | — |
+| `D = dict.fromkeys({five strings})` | a different key under each `PYTHONHASHSEED` (insertion order is keyed, and it follows string hashing), so a re-run in every new process (O-R10-e) | cacheable |
+| `START = time.time()` | a different key per process (by design: data keyed by value) | cacheable |
+
+A3: real Cython. `test_graph_fix9.py::test_r9_real_cython_shapes_rerun` passes on both interpreters. It covers the control, an `lru_cache` helper, a data global, a C static from a Python module kept in the namespace, and a `cimport` callee rebuilt (all `executed 2.0`). R10-3 was not rebuilt in Cython. The C reproducer has exactly Cython's shape (`from helper import X` keeps `X` in the module dict).
+
+#### B: R9-3, every loaded project extension keyed
+
+| Check | Result | Test |
+|---|---|---|
+| B1 capsule callee (`r9capb`) rebuilt | re-run (**pass**); also the real-Cython `cimport` (A3) | `test_b1_*`, `verify_model_r9_keys.py::test_a4_*` |
+| B2 three project extensions; the node reaches `r10ca`. Steps against one store:<br>• `{a,b,c}`: executed<br>• `{c,b,a}`: cached<br>• `{a}`: executed (one re-run)<br>• `{a,b,c}`: cached<br>• aliases in `sys.modules`: cached<br>• `cb` rebuilt, `{a,b}`: executed<br>• `cb` rebuilt, `{a,b,c}`: executed<br>• `{a}`: cached (nothing it loads changed)<br>• `ca` rebuilt, `{a,b,c}`: `executed 2.0`<br>• `ca` rebuilt, `{a}`: `executed 2.0` | order-independent; a subset only re-runs; never stale (**pass**) | `test_b2_*` |
+| B3 capsule callee whose module object's class is a `ModuleType` subclass; callee removed from `sys.modules` after import | **fail → R10-4**: `cached 1.0` in both. `_loaded_extension_modules` lists only `type(m) is ModuleType` objects still registered | `test_b3_*[module_subclass, removed_from_sys_modules]` |
+| B4 the list is cached per `compute_inputs` | **pass, by reading.** Keys are computed in `compute_inputs`, before any node runs, so an extension that a node's run imports is absent from every key of that run, and equally absent at key time in the next fresh process. A capsule callee is imported when its caller initialises (Cython `cimport`), so it is loaded whenever its caller is. Only a callee imported lazily at call time could escape, and that is the documented "import executed inside a compiled function at call time". The cache is thread-local and restored on exit, and nested passes save and restore it. In-process consequence: after a run imports a new project extension, `status()` and the next `run()` re-run every node reaching a project extension once (accepted re-run) | — |
+| B5 `executor="process"` node reaching a project extension; parent loaded only what the node needs | runs (**pass**) | `test_b5_process_executor_runs[*]` |
+| B5 the same, the parent also loaded another project extension (`amod`) | **fail → R10-1**: `failed`, `RuntimeError: N: the implementation loaded in the node process differs from the one the cache key was computed for`. The child's `project_extensions` holds fewer modules than the parent's. `executed 1.0` at `34215de` | `test_b5_process_executor_node_runs_when_the_parent_loaded_another_project_extension` |
+
+#### C: R9-4
+
+| Check | Result | Test |
+|---|---|---|
+| node class `M1` → meta-metaclass `M2` method edited; third level `M3` method edited | identity changes, stable for equal code (**pass**; `_canon_class(mm)` recurses up the chain) | `test_c_node_meta_metaclass_chain_edited_changes_the_identity[2,3]` |
+| round-9 reproducer `test_b3_meta_metaclass_of_the_node_class_itself` | passes (gate) | — |
+
+A metaclass's base metaclass needs no separate check: Python requires `type(M1)` to derive from the metaclass of each base, so `_canon_class(type(M1))` covers it across its MRO.
+
+#### D: R9-5, both interpreters
+
+The files `test_graph_fix3.py`, `test_graph_fix8.py`, `test_graph_fix9.py`, `verify_model_r9_keys.py` and `verify_model_r10_keys.py` were run on both interpreters.
+
+| Interpreter | Result |
+|---|---|
+| uv CPython 3.13.18 (`math` built in) | the R9-5 marker xfails (it pins that fact); the rewritten O-R8-d test and the real-Cython test pass (gate) |
+| pyenv CPython 3.13.7 (`math` a `.so`) | **93 passed, 1 skipped, 14 xfailed**: the R9-5 marker's condition is false, so that test runs and passes; the O-R8-d and real-Cython tests pass; the 14 xfails are this round's |
+
+#### E: O-R9-a, the reason text and the warning
+
+| Check | Result | Test |
+|---|---|---|
+| holder named in the reason: an extension namespace ("the project extension module 'r10u'"), a helper's global read through an extension ("a global of 'r8helper' read by h"), the Python-only route ("a global of 'r10py' read by h"), a class attribute, a module, a compiled class | exact text `cannot canonicalise a logging.Logger (held by … as 'log'; if it does not affect results, add 'log' to the node's runtime_state)`; only the innermost place is added | `test_e_*` |
+| `CacheWarning` over 2 engines × 3 `compute_inputs` + 2 runs | **exactly 1** on the compiled-code routes; **0** on the Python-only route (by design) and **0** for a cacheable node | `test_e_reason_names_holder_and_name_warns_once_and_shows_no_values[*]` |
+| secrets: a `str` token held next to the logger (and read by `h`) | the token appears nowhere in the reason, the stored `ResultRecord.uncacheable` or the warning (**pass**) | same |
+| by reading: every `UncacheableNodeError` message | carries type qualnames, holder and global names, and file paths of binaries. Values never appear. The only interpolated exception is pydantic's `model_json_schema` error for `produces`/`settings_model`, which describes classes and is unchanged since round 4 | — |
+
+One caveat (O-R10-f). `runtime_state` matches **by name everywhere in the walk**. When an unrelated extension's global (`log`, `PAT`, `HERE`) has to be named in every node class to restore caching, that name also stops a global of the same name being keyed in any module the node reaches. The advice is right for loggers and locks, and wrong for a `Path` or a regex, which affect results and need a canonical form instead (R10-2).
+
+#### F: cost (interleaved fresh processes, order alternated, min of 50 `compute_inputs`, 12 pairs per graph, load 9–11)
+
+| Graph (32 nodes) | r9/r8 median | range | r8-first / r9-first medians | best r8 / best r9 | first key (class creation) r9 − r8, median (range) |
+|---|---|---|---|---|---|
+| project (`r8cb.f`, `r8cb.K`; `amod` also loaded) | **1.093** | 1.008–1.132 | 1.089 / 1.093 | 9.31 / 10.17 ms | **+10.1 ms** (+5.4 to +19.9) |
+| compiled (`np.add`, `np.multiply`, `math.sin`, `len`) | 0.997 | 0.975–1.014 | 0.997 / 1.002 | 8.77 / 8.71 ms | −0.3 ms |
+| control | 0.999 | 0.974–1.026 | 0.996 / 1.003 | 7.63 / 7.56 ms | −0.1 ms |
+
+The claim holds within noise: 1.12–1.21× and +11 to 14 ms against my 1.09× and +10 ms, both inside the pass window set beforehand. Graphs that reach no project extension are unchanged.
+
+**Scaling (O-R10-b).** The cost grows with the number of loaded project extensions, because each node walks every loaded extension's whole namespace on every key computation, and nothing is shared between nodes. Same project graph, plus *k* unrelated project extensions of 61 globals each (30 functions, 31 data), 3 rounds, min of 30:
+
+| *k* | r9 steady | r8 steady | r9 first key |
+|---|---|---|---|
+| 0 | 10.3–10.5 ms | 9.4–9.5 ms | 24–33 ms |
+| 5 | 38–40 ms | 9.3–9.8 ms | 59–212 ms |
+| 10 | 66 ms (**7.0×**) | 9.3–9.6 ms | 87–127 ms |
+
+That is about 0.17 ms per node per loaded extension of this size, linear in nodes × extensions. A project with 20 Cython modules and 200 nodes would spend roughly 0.7 s per `compute_inputs`, which also runs for `status()` and `explain`. This is acceptable for batch runs of analysis nodes that take seconds, and noticeable for an interactive UI that polls `status()`. graph.md quotes only the two-extension figure. Sharing each extension's namespace digest across the nodes of a pass would remove the factor, keyed by the subset of `runtime_state` names the namespace actually holds.
+
+#### G: regression and test integrity
+
+* The 3 old xfail marker blocks (`verify_model_r5_keys.py`, `verify_model_r6_keys.py`, `verify_recheck2_keys.py`) are byte-identical to `587729b` (AST source segments compared).
+* `verify_model_r9_keys.py`: 32 deleted lines and no additions. Those are the R9-1 to R9-4 markers (4 decorators and the `_missed_params` marks). The R9-5 marker is identical.
+* `KEY_SCHEMA == "aeroforge.graph.key/10"`, and `/5`–`/9` records are never served (`test_graph_fix4d.py::test_key_schema_is_v10_…[/5…/9]`, in the gate).
+* The `/9` → `/10` literal edits are as listed, and nothing else changed in those bodies: `test_graph_key3`, `test_graph_fix4::test_v3_…`, `verify_model_r5_outputs`, `verify_model_r6_keys`, `verify_model_r8_keys::test_f2` (its `links`/`uncacheable` assertions and 3-seed equality are untouched), and `verify_recheck2_keys`.
+* `test_graph_fix8.py`, AST diff:
+  * the R8-1 test reads `project_extensions` instead of `calls`, and still asserts the binary unchanged and the globals changed after the helper edit;
+  * "carry no `calls`" became "`w.reached` stays empty" for numpy, `math` and `len` (the same property in the new structure);
+  * the O-R8-d test claims a compiled `amod` in a subprocess (R9-5), with the same 300 types, the same "0 alive" assertion and the same "cache sizes back to baseline" assertion.
+
+  Nothing is weakened.
+* `test_graph_fix3.py`: the exact match `== "cannot canonicalise a _thread.lock"` became a `startswith("cannot canonicalise a _thread.lock (held by the class ")` plus an `endswith("as 'lock'; … add 'lock' to the node's runtime_state)")`.
+  * The new assertion pins the type, the holder kind, the name and the remedy.
+  * Checked against mutants: another type, a missing annotation, another name and another holder kind each fail it.
+  * Only the class qualname between the two parts is free. This is not a weakening: the old string can no longer occur.
+
+### Defects
+
+R10-1 and R10-2 come from fix round 9's new code: both reproducers pass at `34215de`. R10-3 is a pre-existing gap: `34215de` is stale in the same shapes, because it skipped data globals entirely. R10-4 is a residue of R9-3: at `34215de` no capsule callee was keyed at all.
+
+| ID | Severity | Kind | Location | Defect | Recommended fix | Reproducer (strict xfail) |
+|---|---|---|---|---|---|---|
+| R10-1 | **major** (any graph whose parent process loaded a project extension the process node does not import: a second node's extension, the driver script; it fails every run) | **failure** (not stale) | `engine._child_main` with `node._identity_doc` → `project_extensions` (R9-3) | A spawned child recomputes `implementation_identity` and refuses to run when it differs from the parent's `impl_code`. Since R9-3 the identity lists every project extension loaded *in that process*. The child imports only the node's module, so it lists fewer, and the node fails with "the implementation loaded in the node process differs …". It ran at `34215de`. | Carry the parent's list of loaded project extension module names in `_Payload`, and import them in the child before the check. Or compare an identity computed in the child over the parent's list. Keep the check itself. | `verify_model_r10_keys.py::test_b5_process_executor_node_runs_when_the_parent_loaded_another_project_extension` |
+| R10-2 | **major** (over-keying; `re.compile`, `Path(...)` and `object()` sentinels at module level are very ordinary in Cython modules, and one such global anywhere disables caching for every node reaching any project extension) | over-keying (uncacheable; safe, with a warning) | `_extension_namespace` keying every global by value, through `_project_extensions` (every loaded project extension); `_canon_object` has no form for these types | Since fix round 9 a project extension's whole namespace is keyed by value, for every loaded project extension, including ones the node never touches. A module-level `pathlib.Path`, a compiled `re.Pattern` or a bare `object()` sentinel then makes every node reaching a project extension uncacheable. All three were cacheable at `34215de`. A logger, lock, RNG, `singledispatch` function or `os.environ` does the same. For those, the `runtime_state` advice works, but it must be repeated in every node class and it masks that name everywhere (O-R10-f). | Give value-like stdlib objects canonical forms: `PurePath` → its class and `str`; `re.Pattern` → `pattern` and `flags`; a bare `object()` → an identity-only tag (it has no state); a `logging.Logger` → its name (configuration is run-time state). Optionally key extensions that the walk did not reach by their binary only, plus a namespace digest that tolerates uncanonicalisable values. Whether that is sound for a capsule callee's own globals is the implementer's call. | `::test_a2_value_like_global_in_a_project_extension_keeps_caching[{pathlib_path,compiled_regex,sentinel_object}-{unrelated,reached}]` (6) |
+| R10-3 | minor (needs a helper held in data, in the namespace, that calls a second helper which is then edited; the same shape on the Python route is the documented "functions of another module: code only") | stale result | `_canon`: lists, tuples, dicts, set members, dataclass and object state, `partial` arguments and enum values are canonicalised without `member` | A function held inside a container in a project extension's namespace is hashed by its code, defaults and closure, not by the globals it reads. `{"a": h}`, `(h,)`, a dataclass field, a `partial` argument and an enum value with `h` calling `g`: editing `g` serves the old result. graph.md says that namespace functions are keyed with the globals they read, transitively. | Propagate `member` into containers below a member walk (one keyword in the container branches of `_canon`), or state the limit in graph.md (the orchestrator prefers code). | `::test_a1_function_inside_a_namespace_container_callee_edited_reruns[*]` (5) |
+| R10-4 | minor (rare layouts: a module object whose class is changed, or `del sys.modules[...]` / plugin unloading) | stale result | `_loaded_extension_modules` (`type(m) is ModuleType`, still in `sys.modules`), used by `_loaded_project_extensions` | A capsule callee whose module object is a `ModuleType` subclass, or that was removed from `sys.modules` after its caller imported the capsule, is not in `project_extensions`. Rebuilding it serves the old result. | List loaded project extension *images* (the loaded-image machinery already enumerates them) rather than `sys.modules` entries, or remember every project extension module seen. Accept `ModuleType` subclasses other than `importlib.util._LazyModule`. | `::test_b3_capsule_callee_outside_the_list_rebuilt_reruns[module_subclass, removed_from_sys_modules]` |
+
+Observations (not defects):
+* **O-R10-a (cost claim).** Two extensions loaded: r9/r8 is 1.09× (claim 1.12–1.21×) and the first key costs +10 ms (claim +11 to 14 ms). Both are confirmed within noise. Control and compiled graphs are unchanged.
+* **O-R10-b (cost scaling).** The steady cost is linear in nodes × loaded project extensions × namespace size: 7× round 8 with 10 small extensions. graph.md quotes only the two-extension figure. Suggest stating the scaling, and sharing each extension's namespace digest across the nodes of a pass.
+* **O-R10-c (adversarial).** A class whose `__dict__` attribute is a property hiding the real instance dict is served stale. That is code that lies about its own state, and `__getstate__`/`__reduce__` are rightly not consulted.
+* **O-R10-d (docs).** "Still not covered" names only the attribute-chain form (`helpers.f()`) of "a function of another module is hashed by its code only". The bare imported global (`from helper import h`, with `h` calling an edited `g`) is served stale too, and is described only in the main text. It is the more common form and should be listed.
+* **O-R10-e (over-keying, by design).** A `dict` built from a set of strings has a different insertion order under each hash seed. In a project extension's namespace (reached or not), it therefore gives a new key in every process. A timestamp global does the same.
+* **O-R10-f.** `runtime_state` matches names everywhere in the walk. Using it to silence an unrelated extension's global also unkeys any same-named global the node reaches.
+
+### Docs: graph.md claims
+
+| Claim | Verdict |
+|---|---|
+| R9-1/R9-2: whole namespace by value; "helpers however wrapped …, data imported from Python, and compiled functions of another project extension all enter the key"; functions "as members (… the globals their code references, transitively)" | True for values and for functions held directly (A1, real Cython); **not** for functions held inside data (R10-3) |
+| R9-3: every loaded project extension, binary and namespace; a different import set "re-runs once" | True for import order, subsets and aliases (B2). **False** for process-executor nodes, which fail instead (R10-1). Modules outside `sys.modules` or of a `ModuleType` subclass are missed (R10-4) |
+| O-R9-a: the reason names the object, where it is held and the name; a one-time `CacheWarning` | True (E): exactly once, none when cacheable, no values in the text |
+| R9-4: the node's metaclass with its own metaclass | True, to any depth (C) |
+| Cost: 1.12–1.21×, +11 to 14 ms | True for two loaded extensions; scaling unstated (O-R10-b) |
+| "Still not covered" complete | No for R10-3/R10-4 (if not fixed), and the bare-import form (O-R10-d) |
+
+### Recommendation
+
+**Statuses.** `model` and `project`: unchanged. `graph`: stays **implemented**.
+
+**PR #18: not merge-ready as it stands.** Fix round 9 closes R9-1 to R9-5 as claimed:
+* 12 reproducers now pass;
+* real Cython re-runs in all five shapes on both interpreters;
+* B2 shows that the import-dependence only ever re-runs;
+* the meta-metaclass chain is keyed at any depth;
+* the reason text and the one-time warning behave as described;
+* the cost claim holds;
+* the test edits are exactly as stated, and none weakens anything.
+
+R9-3 and R9-1's whole-namespace keying, however, brought two **major** regressions, neither present at `34215de`:
+1. **R10-1 (failure):** process-executor nodes reaching a project extension fail whenever the parent loaded another project extension. Fix: about 10 lines (payload carries the extension names; the child imports them before the identity check).
+2. **R10-2 (over-keying):** a module-level `Path`, regex or `object()` sentinel in **any** loaded project extension makes every project-extension node uncacheable. Fix: canonical forms for those types (about 15–25 lines). A logger gets a by-name form or keeps the `runtime_state` advice.
+
+R10-3 and R10-4 are minor stale routes. Each closes in a few lines: propagate `member` into containers, and list loaded project extension images. They could follow the merge, or be listed in "Still not covered".
+
+Both majors only affect user projects that build their own compiled extensions. AeroForge itself ships none besides `_core`, which is keyed by origin. If the owner wants #18 merged now to unblock the chain, the risk is confined to such projects, and caching for them fails safe: uncacheable or a failed run, never a stale result from R10-1/R10-2. Under this report's rule, though, #18 should first get a short fix round for R10-1 and R10-2. The dependent PRs need no API change either way.
+
+### Gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch at `7c10a7f` (all round-10 tests; the next commit changes only this report). macOS arm64, uv-managed CPython 3.13.18: **exit code 0**, "All checks passed." Copied from the output:
+* cargo fmt and clippy: clean.
+* cargo test: 92 passed, 0 failed, 8 ignored.
+* ruff: "All checks passed!".
+* pytest: "1017 passed, 1 skipped, 18 xfailed in 145.85s". The 18 xfails are:
+  * the 3 kept before;
+  * R9-5's interpreter marker (true on 3.13.18);
+  * this round's 14 strict xfails (R10-1 ×1, R10-2 ×6, R10-3 ×5, R10-4 ×2).
+
+  The skip is the R10-1 control parameter. Every earlier verifier suite passes unchanged.
+* cargo deny: "advisories ok, bans ok, licenses ok, sources ok".
+* Licence audit: 153 packages (149 pass, 2 needs-review, 2 not-installed).
+* Notices: "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages)."
+* pip-audit: "No known vulnerabilities found".
