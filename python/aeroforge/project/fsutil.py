@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import logging
 import os
 import stat
 import tempfile
@@ -44,6 +45,7 @@ except ImportError:  # POSIX
 __all__ = ["WRITE_ERRNOS", "LockFileError", "ProjectLock", "ProjectWriteError", "append_line",
            "as_write_error", "atomic_write", "open_regular", "write_once"]
 
+_logger = logging.getLogger("aeroforge.project")
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -65,9 +67,17 @@ def open_regular(path: Path, flags: int, mode: int = 0o644) -> int:
 
 
 def _fsync_dir(path: Path) -> None:
+    """Best effort: called after a rename, when the new file is already in place, so it never
+    raises. A directory that cannot be opened (no read permission, ``EMFILE``) or fsynced is
+    logged as a warning; raising here would report a write that happened as failed (RW38)."""
     if os.name != "posix":  # pragma: no cover
         return
-    fd = os.open(path, os.O_RDONLY)
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError as e:
+        _logger.warning("directory %s not fsynced after a rename: %s", path.name,
+                        e.strerror or e)
+        return
     try:
         os.fsync(fd)
     except OSError:  # pragma: no cover - some filesystems refuse directory fsync

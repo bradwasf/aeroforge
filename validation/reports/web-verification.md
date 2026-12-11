@@ -2714,3 +2714,52 @@ No live test met a port collision. e2e is not part of the gate; it ran twice (F7
   - this report (§20);
   - `tests/verify_web_r9.py` (new).
 - The implementation is unchanged.
+
+## 21. Implementer resolution of round 9 (RW38–RW45)
+
+- Implementer, not the verifier. Branch `feat/web` at a5f15e8 plus `verify/web-r9` (048523d,
+  fast-forward). New tests: `tests/test_web_r10_fixes.py` (11, in-process).
+- Verifier tests: 10 of the 11 strict-xfail markers in `tests/verify_web_r9.py` were removed;
+  their bodies are unchanged and each passes. No verifier assertion was changed.
+- **One marker is kept**, on `test_f1_rw38_a_commit_into_a_write_only_revisions_dir_is_logged_or_not_made`.
+  - The fix that was specified (and that §20 suggests) makes the directory fsync best-effort.
+    With it, a commit into a `0o300` `revisions/` succeeds and logs `revision_created`. The
+    test's final assertion (`not new or "revision_created" in logged`) holds.
+  - However, its `with pytest.raises(ProjectWriteError):` requires the commit to be refused,
+    which contradicts the specified fix.
+  - The strict xfail therefore still fails, now on `DID NOT RAISE`.
+  - A comment above the marker points here, and its replacement is
+    `test_rw38_commit_into_a_write_only_revisions_dir_is_made_and_logged`.
+  - **The verifier should retarget the `pytest.raises`**, for example to accept either a typed
+    refusal or a logged success, as its sibling `test_f1_rw38_put_head_…` already does.
+- **One of my own assertions changed (RW40).** `test_o13_a_stop_between_the_two_renames_hides_the_report_until_regenerated`
+  (`tests/test_server_web_r6_fixes.py`, round 6) pinned the old behaviour: the previous report
+  hidden as `.old-*` until regenerated. That contradicts `test_f1_rw40_…`. It is renamed
+  `…_restores_the_previous_report` and now asserts that the previous, complete report is listed
+  and that no `.old-*` or `.build-*` is left.
+- **Found by this round's first gate run and fixed.** With `_write_landed`, moving the head to
+  itself in a read-only project rewrote identical bytes. The failed write looked landed, the
+  undo then failed, and an unlogged change that never happened was reported. Through the
+  module-level registry this also failed 27 `test_f1_rw32_…` cases later in the same run.
+  `_write_landed` now writes nothing when the file already holds the bytes, and the undo is
+  then a no-op. Regression test:
+  `test_rw38_a_no_op_head_move_in_a_read_only_project_is_never_an_unlogged_change`.
+- `test_e8_rw25_listings_racing_regenerations_never_miss_the_report` passed 5 of 5 runs in a
+  row after RW43 (each run is 8 s of listings racing two regenerators).
+
+| ID | Fix | Verifier test | Own tests |
+|---|---|---|---|
+| RW38 (Medium) | `fsutil._fsync_dir` is best-effort. If the directory cannot be opened (no read permission, `EMFILE`) it logs a warning and returns, so `atomic_write` never raises once the rename is done. Writes also decide on the state on disk: `store._write_landed` (used for `project.json`, approvals, `write_logged` files and `create`) and `commit`'s `write_once` treat an error raised while the new bytes are in place as a write that happened, so the change is logged rather than left unlogged. `_append` checks `log.head` after a failed head update; if it already names the new record, the record is committed and is never cut. The RW32 cut-back applies only when the head was not replaced. | `test_f1_rw38_put_head_…`, `test_f1_rw38_a_head_update_…` pass; `test_f1_rw38_a_commit_…` see above | commit into a `0o300` `revisions/` made and logged; an error after the rename of `project.json`/`log.head`, an approval and a revision; a head update that never landed is still cut |
+| RW43 (Low) | `list_reports` re-checks a `None` row (directory seen, `evidence.json` not) under the lock, as it does a vanished or incomplete one. | `test_f6_rw43_…` passes; `test_e8_rw25_…` 5/5 | a stray directory without evidence is re-checked and still not listed |
+| RW39 (Low/Info) | `create_project` removes the directory if `Project.create` fails. `define_experiment` removes the directory it created (`experiments/` itself for the first one) if the definition is refused. | `test_f1_rw39_…` ×2 pass | — |
+| RW40 (Low) | If the swap's second rename fails, the previous report is renamed back from `.old-*` before the error is raised. | `test_f1_rw40_…` passes | — |
+| RW41 (Low) | `Project.model` raises `RevisionUnreadableError` for a model that does not validate. The new `Project.check_revision` (read, verify, validate the model once per id, cached by content hash) is used by `_open`'s head check and by `set_head`. | `test_f3_rw41_…` passes | validated once per id; an explicit read of an invalid model is unreadable |
+| RW45 (Low) | `create_project` and `define_experiment` turn a write errno raised outside the lock into `ProjectWriteError` (409 `project_unwritable`). | `test_f4_rw45_…` passes | — |
+| RW44 (Info) | Job errors go through `from_store_error`, after a write errno is made a `ProjectWriteError`, so they name no path. | `test_f4_rw44_…` passes | the message for `PermissionError` with a path; other errors unchanged |
+| RW42 (Info) | `_open`'s 422 uses an `OSError`'s `strerror` only, so it names no path. | `test_f4_rw42_…` passes | — |
+
+Not in this round: the write-ahead intent marker for the kill window (§20 F2), which the orchestrator is filing as an issue.
+
+Docs: docs/modules/service.md.
+
+Gate: `bash scripts/check.sh` (full, under `cpu-slot.sh`) passed on the final tree. pytest: 2135 passed, 2 skipped (opt-in), 2 xfailed (I1 and the kept RW38 commit marker above). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. All other steps pass. e2e, two runs on the final tree: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22), 1 skipped, each. The first gate run on an earlier tree failed 28 tests; both causes are described above.

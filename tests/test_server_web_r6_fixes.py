@@ -352,8 +352,10 @@ def _svc_with_report(tmp: Path):
     return svc, me, svc.generate_report("demo", by=me)
 
 
-def test_o13_a_stop_between_the_two_renames_hides_the_report_until_regenerated(tmp_path,
-                                                                                monkeypatch):
+def test_o13_a_stop_between_the_two_renames_restores_the_previous_report(tmp_path,
+                                                                          monkeypatch):
+    """Round 10 (RW40) changed this contract: a stop between the two renames used to hide the
+    report (kept aside as .old-*) until regenerated; now the previous report is put back."""
     from aeroforge.service import report as report_mod
 
     svc, me, r = _svc_with_report(tmp_path)
@@ -371,10 +373,9 @@ def test_o13_a_stop_between_the_two_renames_hides_the_report_until_regenerated(t
     with pytest.raises(KeyboardInterrupt):
         svc.generate_report("demo", by=me)
     monkeypatch.undo()
-    assert svc.list_reports("demo") == []  # never a partial or mixed report
-    (old,) = [x for x in reports.iterdir() if x.name.startswith(".old-")]
-    assert (old / "report.html").is_file()  # the previous version is kept aside
-    assert not [x for x in reports.iterdir() if x.name.startswith(".build-")]
+    (prev,) = svc.list_reports("demo")  # never a partial or mixed report: the previous one
+    assert prev["complete"] is True and prev["id"] == r["id"]
+    assert [x.name for x in reports.iterdir()] == [r["id"]]  # no .old-* or .build-* left
     svc.generate_report("demo", by=me)
     (s,) = svc.list_reports("demo")
     assert s["complete"] is True

@@ -344,10 +344,6 @@ def test_f1_rw32_readers_during_undone_writes_never_get_a_500(tmp_path, monkeypa
 
 # --- RW38: atomic_write can raise after its rename -----------------------------------------
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW38 (Medium; this half pre-existing): atomic_write raises after its rename when "
-                   "_fsync_dir cannot open the directory (no read permission, EMFILE): the head "
-                   "move stands with no event and no undo, while the API answers 409 'cannot be "
-                   "written'")
 def test_f1_rw38_put_head_in_a_write_only_project_dir_is_logged_or_not_made(tmp_path):
     svc, _me, first, _ = _svc(tmp_path, second=True)
     root, c = _root(svc), _client(svc)
@@ -364,9 +360,6 @@ def test_f1_rw38_put_head_in_a_write_only_project_dir_is_logged_or_not_made(tmp_
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW38 (Medium, new in a5f15e8): when log.head's atomic_write "
-                   "raises after its rename, _append cuts the record log.head already names, so "
-                   "the log is broken for good, while the API says 'nothing was changed'")
 def test_f1_rw38_a_head_update_failing_after_its_rename_never_breaks_the_log(tmp_path):
     svc, _me, _first, _ = _svc(tmp_path, second=True)
     root, c = _root(svc), _client(svc)
@@ -383,6 +376,9 @@ def test_f1_rw38_a_head_update_failing_after_its_rename_never_breaks_the_log(tmp
 
 
 @posix_only
+# Round 10 (implementer, §21): kept. RW38's specified fix (best-effort directory fsync)
+# makes this commit succeed and log revision_created, which the final assertion accepts,
+# but `pytest.raises(ProjectWriteError)` requires a refusal. See §21 for the retarget request.
 @pytest.mark.xfail(strict=True, reason="RW38 (Medium; this half pre-existing): a revision written into a revisions/ whose "
                    "fsync open fails stays, with no revision_created event and no undo")
 def test_f1_rw38_a_commit_into_a_write_only_revisions_dir_is_logged_or_not_made(tmp_path):
@@ -404,9 +400,6 @@ def test_f1_rw38_a_commit_into_a_write_only_revisions_dir_is_logged_or_not_made(
 
 
 # --- RW39: a refused create / experiment definition leaves what it made -----------------------
-@pytest.mark.xfail(strict=True, reason="RW39 (Low): a create whose event cannot be logged "
-                   "removes project.json only; the directory stays, unlisted, and the name "
-                   "answers 'already exists' for ever")
 def test_f1_rw39_a_refused_create_leaves_no_directory_and_the_name_free(tmp_path, monkeypatch):
     svc = AeroForgeService(tmp_path / "home")
     me = svc.local_session("alice")
@@ -421,8 +414,6 @@ def test_f1_rw39_a_refused_create_leaves_no_directory_and_the_name_free(tmp_path
     svc.create_project("Neu", by=me)  # the name is still free
 
 
-@pytest.mark.xfail(strict=True, reason="RW39 (Info): a refused experiment definition leaves "
-                   "the experiments/<id>/ directory it made outside the lock (empty, not listed)")
 def test_f1_rw39_a_refused_experiment_definition_leaves_no_directory(tmp_path, monkeypatch):
     svc, me, _first, _ = _svc(tmp_path, plugins=True)
     before = _state(_root(svc))
@@ -436,9 +427,6 @@ def test_f1_rw39_a_refused_experiment_definition_leaves_no_directory(tmp_path, m
 
 
 # --- RW40: the report swap's second rename ----------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="RW40 (Low): if the swap's second rename (build -> report) "
-                   "fails, the previous report is left only as a hidden .old-* (deleted by the "
-                   "next generation), unlisted and unlogged")
 def test_f1_rw40_a_failed_swap_keeps_the_previous_report(tmp_path, monkeypatch):
     svc, me, _first, rep = _svc(tmp_path, report=True)
     root = _root(svc)
@@ -583,9 +571,6 @@ def _hash_valid_bad_model(root: Path, good: bytes) -> str:
     return rid
 
 
-@pytest.mark.xfail(strict=True, reason="RW41 (Low): a revision that hashes to its id with valid "
-                   "metadata but a model that does not validate passes _open and PUT .../head; "
-                   "/model, /results, /compliance and /graph/status answer 500")
 def test_f3_rw41_a_hash_valid_revision_with_an_invalid_model_is_never_a_500(tmp_path):
     svc, _me, first, _ = _svc(tmp_path)
     root, c = _root(svc), _client(svc)
@@ -598,8 +583,6 @@ def test_f3_rw41_a_hash_valid_revision_with_an_invalid_model_is_never_a_500(tmp_
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW42 (Info, pre-existing): an unreadable project.json "
-                   "gives a 422 (and a listing error) carrying its absolute path")
 def test_f4_rw42_an_unreadable_project_json_is_reported_without_a_path(tmp_path):
     svc, _me, _first, _ = _svc(tmp_path)
     c = _client(svc)
@@ -668,9 +651,6 @@ def test_f4_rw31_enolck_refuses_every_write_route_typed_without_a_path(tmp_path,
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW45 (Low, pre-existing): writes that fail outside the "
-                   "project lock stay 500: POST /projects in a read-only projects directory, and "
-                   "POST .../experiments (its mkdir) in a read-only project")
 def test_f4_rw45_a_read_only_tree_refuses_every_write_route_typed(tmp_path):
     svc, me, _first, _ = _svc(tmp_path, plugins=True)
     c = _client(svc)
@@ -687,9 +667,6 @@ def test_f4_rw45_a_read_only_tree_refuses_every_write_route_typed(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW44 (Info): job errors bypass from_store_error: an "
-                   "analysis or experiment run in a read-only project fails with "
-                   "'PermissionError: ... <absolute path>'")
 def test_f4_rw44_a_run_job_in_a_read_only_project_names_no_path(tmp_path):
     svc, me, _first, _ = _svc(tmp_path, plugins=True)
     exp = _exp(svc, me)
@@ -768,11 +745,6 @@ def test_f5_rw33_http_mcp_and_cli_answer_the_same_code_and_message(tmp_path, sta
 # =========================================================================================
 # F6: RW36 and the RW25 listing (lock-free None rows)
 # =========================================================================================
-@pytest.mark.xfail(strict=True, reason="RW43 (Low, pre-existing): a lock-free listing that sees "
-                   "the report directory but not its evidence.json (a swap and the old copy's "
-                   "rmtree between the two lookups) gets None from _report_row, which is never "
-                   "re-checked under the lock: the report is dropped (3/72,275 listings at "
-                   "a5f15e8, 7/72,663 at cd76d18; it makes test_e8_rw25 flaky)")
 def test_f6_rw43_a_report_whose_evidence_is_momentarily_unseen_is_still_listed(tmp_path,
                                                                              monkeypatch):
     svc, _me, _rid, rep = _svc(tmp_path, report=True)
