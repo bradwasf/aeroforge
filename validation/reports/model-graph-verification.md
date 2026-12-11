@@ -3049,3 +3049,236 @@ test then fails, or the failing test simulates a restart that the clear models.
 remain, with markers identical to `9f66a64`.
 
 **H: gate.** `bash scripts/check.sh` (through the CPU semaphore), exit 0.
+
+### Results
+
+Environment: macOS 27.2 arm64 (APFS), CPython 3.13.18 (uv-managed), fresh `.venv` built in this
+worktree (`uv sync --all-extras --all-groups`), Apple clang. Linux: the existing Docker `gcc:14`
+image (linux/arm64, Debian CPython 3.13.5, GCC 14), `--network none`, `--rm`, container
+`af-r9-soname` (removed by `--rm`, checked); no other container or image touched. Cython 3.3.2
+was used only in a throw-away `uv run --with cython --with setuptools` overlay (nothing installed
+in the project venv or globally). Old code (`0fc58e0`) was run from a `git archive` copy on
+`PYTHONPATH` with the same `_core` binary (MD5 equal), never from another worktree. Every
+CPU-heavy command ran through `.local-tools/cpu-slot.sh`. Load average 25–60.
+
+Suite (copied from `uv run pytest -q`): `tests/verify_model_r9_keys.py` **29 passed, 13
+xfailed**. Every xfail is `strict=True, raises=AssertionError` and names its defect; each was
+also run with `--runxfail` and fails with exactly `['executed 1.0', 'cached 1.0']` (R9-5's: the `_is_c_type` assertion). Evidence
+scripts: `tests/_verify_model_r9_cython.py` (real Cython), `tests/_verify_model_r9_meta_census.py`,
+`tests/_verify_model_r9_linux_probe.py` (+ `.sh`, run in Docker with `_native.py` and `node.py`
+mounted read-only).
+
+#### A: R8-1, Python code reached from compiled code
+
+| Check | Expected | Result | Test (`verify_model_r9_keys.py`) |
+|---|---|---|---|
+| A1/A2 `r8cb.f()` (namespace) and `r8cb.K.h()` (compiled class) with `h` a plain function, calling a global `g`, `partial(g, 0)`, a `functools.wraps` decorator, a factory closure, a default argument holding a class, a class attribute added at run time; helper edited | re-run | **pass** (7 × 2); all 14 `cached 1.0` at `0fc58e0`, so the fix is real | `test_a1_module_namespace_helper_form_*`, `test_a2_compiled_class_helper_form_*` |
+| A1/A2 `h` = `@functools.lru_cache` function, callable instance of a project class, `partial(S().run)`, `partial(C)` (a project class) | re-run | **fail → R9-1** (4 × 2): `cached 1.0` | `test_a1_module_namespace_wrapped_*`, `test_a2_compiled_class_wrapped_*` |
+| A1(m) a project module held by the extension, `h` served by its `__getattr__` from a third module; that module edited | re-run | **pass** (module walked as a value; the hook's target is a global) | `test_a1m_*` |
+| A1(n) lazy `import` inside `h` | documented ("imports inside function bodies") | `cached 1.0`: **documented route** | `test_a1n_*` |
+| A1(o) cycle between two helper modules held by the extension | terminates, re-run | **pass** | `test_a1o_*` |
+| A3 `from r9consts import GAIN` kept in the extension's namespace, returned by C; `r9consts.py` edited | re-run | **fail → R9-2**: `cached 1.0` | `test_a3_data_global_*` |
+| A3 `from amod import f as h` (a C function of *another* project extension) in the namespace; `amod` rebuilt | re-run | **fail → R9-2**: `cached 1.0` | `test_a3_compiled_function_of_another_*` |
+| A3 control: the same C function as a `staticmethod` of the compiled class `K` | re-run | **pass** (`_type_code` resolves it) | `test_a3_control_*` |
+| A4 `r9capa.f()` calls a function pointer from the capsule `r9capb._C_API` (Cython `cimport`); `r9capb` rebuilt | re-run | **fail → R9-3**: `cached 1.0` | `test_a4_capsule_*` |
+| A5(i) numpy / `math` / `len` graph | no `calls`, cacheable | **pass** | cost graph, `test_graph_fix8` |
+| A5(ii) a helper module (held by the extension, or the helper's globals) holding a `logging.Logger` | — | cacheable at `0fc58e0`, **uncacheable now**, silently (`UncacheableNodeError`, no `CacheWarning`); `runtime_state = {"log"}` restores caching (O-R9-a) | probe |
+| A5(iii) an unrelated function in the extension's namespace edited | re-run (by design) | re-run | — |
+
+**Real Cython 3.3.2** (`_verify_model_r9_cython.py`, `.pyx` modules compiled with the project
+interpreter's headers, nodes run by the project interpreter):
+
+| Shape | Result |
+|---|---|
+| control: `from r9cyh import h` (plain function), helper edited | `executed 1.0`, `executed 2.0` (**pass**) |
+| `from r9cyh import h`, `h` decorated with `@functools.lru_cache` | `executed 1.0`, `cached 1.0` (**R9-1**) |
+| `from r9cyc import GAIN`; `def f(): return GAIN` | `executed 1.0`, `cached 1.0` (**R9-2**) |
+| `import r9cyc`; `cdef double G = r9cyc.GAIN` | `executed 2.0` (the module object is in the namespace and walked) |
+| `from r9cyb cimport val` (`cdef double val()` in another project module), callee rebuilt | `executed 1.0`, `cached 1.0` (**R9-3**) |
+
+All of R9-1 to R9-3 fail identically at `0fc58e0` (pre-existing gaps; R9-1 and R9-2 are the
+parts of R8-1 that fix round 8 left out, R9-3 is a sibling route not reported before).
+
+#### B: R8-2, metaclasses
+
+| Check | Expected | Result | Test |
+|---|---|---|---|
+| B1 project Python metaclass `__call__` edited, class reached as a class attribute (`self.C()`) | re-run | **pass** | `test_b1_*` |
+| B2 chain `PM2(PM)`, `PM.__call__` edited | re-run | **pass** | `test_b2_*` |
+| B3 meta-metaclass `MM` of a *reached* class's metaclass, `type(X).mtag()` | re-run | **pass** (`_canon_class(meta)` recurses) | `test_b3_meta_metaclass_of_a_reached_class` |
+| B3 meta-metaclass of the *node class's own* metaclass, `type(type(self)).mtag()` | re-run | **fail → R9-4**: `cached 1.0` (same at `0fc58e0`) | `test_b3_meta_metaclass_of_the_node_class_itself` |
+| B4 `__prepare__` edited (injects `K`) | re-run | **pass** | `test_b4_*` |
+| B5(a) project base and subclass with the same project metaclass | still keyed | **pass** | `test_b5a_*` |
+| B5(b) project `Z(r8meta.Y)`: `M` skipped at `Z`, keyed by `Y`; `r8meta` rebuilt | re-run | **pass** | `test_b5b_*` |
+| B6 `__instancecheck__` edited | re-run | **pass** | `test_b6_*` |
+| R8 reproducers (C metaclass rebuilt, Python metaclass edited) | re-run | **pass** (gate) | `verify_model_r8_keys.py::test_a3_*` |
+
+**B5(c) "keyed once" census** (`_verify_model_r9_meta_census.py`; numpy, scipy, pandas,
+pyarrow, pydantic, matplotlib, casadi, AeroSandbox, NeuralFoil, dill, AeroForge and stdlib ABC/
+enum modules imported): 810 classes with a metaclass other than `type`; 947 decisions: 660
+keyed, **287 skipped, every one justified**: 199 by origin (the metaclass's own file is listed
+with a matching hash in the `RECORD` of the class's distribution, read independently with
+`importlib.metadata`, or both stdlib) and 88 by a base chain whose canonical form contains the
+metaclass's or whose origin covers it. No unsound skip. A "different source" cannot pass the
+check: `type(b) is meta` is an identity test, an editable or hand-edited metaclass module has
+no origin (so it is never skipped by origin), and project bases never justify a skip.
+
+#### C: R8-3, SONAME candidates (Docker `gcc:14`)
+
+Each mode with and without `-Wl,--build-id` (the image's GCC omits it by default).
+
+| Mode | Result |
+|---|---|
+| standard layout `libx.so.1 -> libx.so.1.2` (symlink), only the extension loaded | keyed by `libx.so.1.2` with the bound file's digest (**pass**) |
+| same, `libx.so.1.2` and the symlinked name also loaded by ctypes | one image, keyed correctly (**pass**) |
+| hard link `libs2/libx.so.1` → same inode as `libs/libx.so.1.2` (with `DT_SONAME`) | glibc reuses the image; keyed correctly (**pass**) |
+| hard link without `DT_SONAME` | glibc reuses the image by device/inode, so it is named `libx.so.1.2` and no candidate matches the name: "matches no loaded image" → **uncacheable** (false alarm, safe; O-R9-c) |
+| two different files (file-name and `DT_SONAME` candidates) | **uncacheable** ("several loaded images") (**pass**) |
+| C4: two different files loaded, then one path replaced by a hard link to the other (4 orders) | bound first then the other relinked: keyed by the bound file's digest; bound path relinked: "not the file on disk" → uncacheable. **Never stale** (glibc binds to the first loaded match, which is also the first image the dedup keeps) |
+| bind mounts: one host directory at `/b1` and `/b2` | `stat` device equal (50/50) on both, glibc loads once; without build-id **uncacheable** (O-R8-b, documented false alarm), with build-id keyed correctly. Never stale |
+| portable unit check (macOS): symlink → one candidate, hard link → one, two files → `UnattributableCodeError` | **pass** (`test_c5_*`) |
+
+#### D: O-R8-d, cache memory and `id()` reuse
+
+| Check | `0fc58e0` | `34215de` |
+|---|---|---|
+| 500 run-time classes claiming `amod` (C staticmethod), keyed then dropped: alive / `_identity_cache` / `_type_code_cache` entries left | 500 / 500 / 500 | **0 / 0 / 0** |
+| same with a Python function in the namespace; claiming the project extension `r8cb` | 500 / 1000 / 1000; 500 / 1500 / 1500 | **0 / 0 / 0** |
+| 5000 of each kind | — | **0 / 0 / 0** |
+| `id()` reuse: class claiming `amod` keyed, dropped; class claiming `r8cb` allocated at the same address (40 trials) | — | address reused 40/40, identity names `r8cb` and equals a computation with every cache cleared 40/40 (**pass**) |
+| same with the weak-reference callback disabled (the dead entry left in the cache) | — | guard `hit[0]() is obj` rejects it; served = fresh (**pass**) |
+
+`test_d1_*`, `test_d2_*[callback|no_callback]`. `_definer_cache` and `_project_ext_cache` did not
+grow in these runs. By reading: `_project_ext_cache` holds a strong reference to each module
+object it has seen (keyed by name and `id`), so a module deleted from `sys.modules` and
+re-imported stays alive; bounded by imports (not measured further).
+
+#### E: cost (interleaved fresh processes, order alternated, min of 50 calls, 12 pairs per graph, load 25–28)
+
+| Graph (32 nodes) | r8/r7 median | range | r7-first / r8-first medians | best r7 / best r8 | first key r8 − r7 (median) |
+|---|---|---|---|---|---|
+| compiled (`np.add`, `np.multiply`, `math.sin`, `len`) | **1.073** | 1.010–1.206 | 1.073 / 1.070 | 10.78 / 11.01 ms (1.021) | +1.4 ms |
+| control (no compiled references) | 1.038 | 0.883–1.108 | 0.992 / 1.052 | 7.97 / 8.35 ms (1.047) | −0.8 ms |
+| project extension (`r8cb.f`, `r8cb.K`; new per-call namespace walk) | 1.265 | 1.202–1.333 | 1.247 / 1.277 | 8.23 / 10.44 ms (1.268) | +9.6 ms |
+
+The claim (round 8 adds about 0–4 %, median 1.034) holds **net of the control** (1.073 vs 1.038,
+best runs 1.021) but the raw median is above both the claim and my 1.06 threshold: slightly
+optimistic (O-R9-b). Nodes that reach a project extension pay about +27 % per call for the
+namespace walk, which graph.md does not quantify (O-R9-b).
+
+#### F: schema `/9` and test integrity
+
+* `KEY_SCHEMA == "aeroforge.graph.key/9"`; `/5` to `/8` records never served
+  (`test_graph_fix4d.py::test_key_schema_is_v9_…[/5…/8]`, in the gate).
+* AST diff `9f66a64` → `34215de` of every changed test file: exactly the five removed strict
+  xfail markers of `verify_model_r8_keys.py` (bodies unchanged), the `/8` → `/9` literals
+  (`test_graph_key3.py`, `verify_model_r5_outputs.py`, `verify_model_r6_keys.py`,
+  `verify_recheck2_keys.py`, `test_graph_fix4.py::test_v3_…`), the renamed
+  `test_graph_fix4d.py` schema test with `/8` added to its parameters, the two cache clears in
+  `test_graph_fix4.py::_clear_origin_caches`, and the new `test_graph_fix8.py`.
+* `test_f2`: only the schema literal (plus a comment) changed; the `links`/`uncacheable`
+  assertions and the 3-process, 3-seed equality are untouched.
+* Cache clears: both removed in a scratch edit (restored with `git checkout`), and
+  `test_graph_fix4.py` still passes 28/28: they hide nothing (hygiene for the simulated
+  restart).
+
+#### G: regression
+
+The 3 old xfails (`verify_model_r5_keys.py`, `verify_model_r6_keys.py`,
+`verify_recheck2_keys.py`) have marker blocks byte-identical to `9f66a64`. Every earlier
+verifier suite runs unchanged in the gate below.
+
+### Defects
+
+R9-1 to R9-4 are stale results, and all four fail identically at `0fc58e0`, so none comes from
+fix round 8's new code. R9-5 is a portability defect in fix round 8's own test. R9-1 and R9-2 are the parts of R8-1 that the fix left out.
+
+| ID | Severity | Kind | Location | Defect | Recommended fix | Reproducer (strict xfail) |
+|---|---|---|---|---|---|---|
+| R9-1 | **major** (ordinary Cython/C layouts: an `lru_cache`d helper, a callable object, `partial(Class)`; silent) | stale result | `graph/node.py` `_is_python_code` (used by `_extension_namespace` and `_canon_class_body`'s `python`) | A namespace global is followed only if it is a `FunctionType` after **one** unwrap (`staticmethod`/`classmethod`/method/`partial`/`property`). An `@lru_cache` function (a C wrapper object), a callable instance of a project class, `partial` around a bound method or a class, `staticmethod(partial(...))` and similar all run Python code but are skipped. Editing that code serves the old result, through the module namespace and through a compiled class alike. Confirmed with real Cython (`lru_cache`). | Invert the filter: canonicalise every non-dunder global with `_canon(member=True)` (it already maps `lru_cache`, `partial`, bound methods and callable objects), skipping only compiled objects whose code identity is this extension's own binary. In a compiled class's namespace, do the same for every value that is not a descriptor bound to the type. | `verify_model_r9_keys.py::test_a1_module_namespace_wrapped_python_code_edited_reruns[ns-*]` (4), `::test_a2_compiled_class_wrapped_python_code_edited_reruns[class-*]` (4) |
+| R9-2 | **major** (`from consts import GAIN` / `from other_ext import fast_fn` in a `.pyx` is ordinary; silent) | stale result | `_extension_namespace` ("data and other compiled objects are left out: the binary computes them") and the same sentence in graph.md | The premise is false for globals the extension *imports*: data imported from a project Python module is computed by that module, and a C function or type imported from **another** project extension is code of that other binary. Editing the constant, or rebuilding the other extension, serves the old result. Confirmed with real Cython (data). | Same change as R9-1: key every global by value (the round-8 recommendation, "as `_canon_module` already does"), excluding only this binary's own compiled objects. List in "Still not covered" what stays out: values computed at initialisation and kept in C statics (`cdef double G = consts.GAIN`; here the module is still walked if it stays in the namespace, but, by reading, `from consts import GAIN as _G; cdef double G = _G; del _G` would not be). | `::test_a3_data_global_imported_from_project_module_edited_reruns`, `::test_a3_compiled_function_of_another_project_extension_rebuilt_reruns` |
+| R9-3 | **major until listed** (Cython `cimport` of `cdef` functions across project modules; silent) | stale result | compiled-code identity (`_compiled`, `_module_code_identity`): only the extension's own binary and the libraries it links | Compiled code that calls another project extension's compiled code through a capsule (`PyCapsule_Import`, which is how Cython `cimport` reaches `cdef` functions of another module) does not hold that module in its namespace and does not link it, so the callee's binary never enters the key. Rebuilding the callee serves the old result. Confirmed with real Cython. Not reported before; not listed. | Either list "compiled code calling another extension through a capsule (Cython `cimport`)" in "Still not covered" (bump `version`), or, coarser and safe, key every loaded *project* extension's binary into the identity of project compiled code (project extensions are few; over-keying only within the project). | `::test_a4_capsule_callee_extension_rebuilt_reruns` |
+| R9-4 | minor (needs the node class's metaclass to have its own metaclass and a method of it reached dynamically) | stale result | `graph/node.py` `_identity_doc` | The node class's own metaclass is keyed by `_class_attrs(meta)` only. Reached classes now go through `_canon_class`, which keys a metaclass's metaclass (B3 passes for them); the node's own does not. A meta-metaclass method reached as `type(type(self)).m()` and edited serves the old result. | In `_identity_doc`, add `type(meta)` when it is not `type` (as `_canon_class` does), or key a project metaclass with `_canon_class(meta)`. | `::test_b3_meta_metaclass_of_the_node_class_itself` |
+| R9-5 | minor (test portability; blocks the gate on the uv-managed interpreter) | test defect (no key effect) | `tests/test_graph_fix8.py::_claimed_types` (used by `test_o_r8_d_keyed_heap_types_are_collected_and_their_entries_dropped`) | The test makes classes claiming `math` and asserts `_is_c_type`. That holds only where `math` is an extension file: true for the implementer's pyenv CPython 3.13.7 (`lib-dynload/math…so`), false for the uv-managed CPython 3.13.18 used by this worktree and round 8 (`math` is built in, no `__file__`). The gate therefore fails here with exactly this test. The behaviour it pins holds (D1, with a real extension file). | Claim a real extension file (compile one as `verify_model_r9_keys.py::test_d1_*` does, or pick a module whose `__file__` is an extension), or skip when `math.__file__` is missing. | `verify_model_r9_keys.py::test_r9_5_a_class_claiming_math_is_compiled_on_this_interpreter` (strict xfail where `math` is built in) |
+
+Observations (not defects):
+* **O-R9-a (over-keying, safe).** Since R8-1, helpers that compiled code reaches are walked like
+  any reached Python code, so a `logging.Logger`, a lock or another object without a
+  canonical form among them makes the node **uncacheable**. It was cacheable at `0fc58e0`. This
+  is consistent with Python-reached helpers, and `runtime_state` restores caching (checked), but
+  it is silent: `UncacheableNodeError` gives no `CacheWarning`. Suggest one line in graph.md's
+  R8-1 bullet, and a one-time warning for an uncacheable node.
+* **O-R9-b (cost).** Steady `compute_inputs` of the round-8 compiled graph: r8/r7 median 1.073
+  (control 1.038), best runs 1.021. The "0–4 %" claim is right net of the control, and slightly
+  optimistic raw. Nodes reaching a project extension pay about +27 % per call (8.2 → 10.4 ms for
+  32 nodes) and +10 ms on the first key, because the namespace is walked on every call;
+  graph.md does not state this.
+* **O-R9-c (false alarm, safe).** Linux: two names of one inode *without* `DT_SONAME` (a hard
+  link loaded first under the other name; glibc reuses the image by device and inode) make the
+  node uncacheable ("matches no loaded image"). Comparing the `DT_NEEDED` search result's
+  `_file_key` with the images would keep it cacheable.
+* **O-R8-b re-confirmed**: Docker Desktop bind mounts give the same `stat` device to two mounts
+  of one directory (so glibc loads once). Without a build-id every library there is
+  uncacheable (documented); with one it is keyed correctly. Never stale.
+
+### Docs: graph.md claims
+
+| Claim | Verdict |
+|---|---|
+| R8-1: "every global … that is Python code (a function, or a method, `staticmethod`, `classmethod`, `property` or `partial` around one) … is followed" | True as written, but too narrow (R9-1) |
+| "Data and other compiled objects in the namespace are left out (the binary computes them …)" | **False** for imported data and for compiled objects of other project extensions (R9-2) |
+| R8-2: every reached class carries its metaclass, keyed once | True (B1–B6, census of 287 skips); the node class's own metaclass misses its metaclass (R9-4) |
+| R8-3: file-name and `DT_SONAME` candidates told apart by device and inode; two files → uncacheable | True (Docker C1–C4, unit C5) |
+| O-R8-b: bind mounts give a false alarm, never a stale result | True |
+| O-R8-d: entries dropped when their object is collected; nothing keeps a type alive | True (500/5000, id reuse) |
+| Cost: round 8 adds about 0–4 % | About right net of noise; raw median about 7 %; project extensions about +27 % (O-R9-b) |
+| "Still not covered" complete | **No**: R9-3 (capsules/`cimport`) and C statics computed at initialisation are missing |
+
+### Recommendation
+
+**Statuses.** `model` and `project`: unchanged. `graph`: stays **implemented**.
+
+**PR #18: not merge-ready as it stands. Three major defects are open (R9-1, R9-2, R9-3), all
+stale results. A short fix round closes them.** Fix round 8 is real, and none of the defects
+comes from its new code (all four fail identically at `0fc58e0`):
+* the namespace and compiled-class routes now cover plain functions, transitive globals,
+  `partial`, `wraps` decorators, closures, defaults, run-time class attributes, module
+  `__getattr__` hooks and cycles (14 cases, all stale at `0fc58e0`);
+* the metaclass rule is sound in every case tried and in a census of 287 "keyed once" skips;
+* SONAME/file-name candidates behave correctly under symlinks, hard links, relinking after load
+  and bind mounts;
+* the identity cache no longer keeps types alive and survives a real `id()` reuse attack;
+* the test edits are exactly as stated and legitimate.
+
+What remains is that R8-1's filter is too narrow (R9-1, R9-2) and a sibling route (R9-3).
+1. **R9-1 + R9-2 (one change, about 10–20 lines):** in `_extension_namespace` (and a compiled
+   class's namespace), canonicalise every non-dunder global by value with `_canon(member=True)`,
+   skipping only this extension's own compiled objects. Delete the "the binary computes them"
+   sentence and list C statics computed at initialisation.
+2. **R9-3:** list capsule/`cimport` calls in "Still not covered" (doc only), or key every loaded
+   project extension's binary.
+3. **R9-5 (test only):** make `test_graph_fix8.py`'s O-R8-d test claim a real extension file;
+   until then the gate fails on the uv-managed interpreter.
+4. R9-4 (about 3 lines) and O-R9-a/b/c (doc lines, optional warning) may follow the merge.
+
+If the owner prefers to merge now, listing R9-1 to R9-3 in "Still not covered" (documentation
+only) would make them documented routes under this report's rule, and #18 would then have no
+open major defect. Either way the PRs that depend on #18 need no API change.
+
+**Gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch at `042f3ae`
+(all round-9 tests; the next commit changes only this report), macOS arm64, uv-managed CPython
+3.13.18: **exit code 1**, failing at the pytest step on exactly one test, R9-5's
+`tests/test_graph_fix8.py::test_o_r8_d_keyed_heap_types_are_collected_and_their_entries_dropped`
+(it fails alone too, and fails identically in a first gate run at `e6d86ae`). Copied from the
+output:
+* cargo fmt and clippy clean; ruff "All checks passed!"; cargo test 92 passed, 0 failed, 8 ignored;
+* pytest "1 failed, 973 passed, 16 xfailed in 148.81s": the 16 xfails are the 3 kept before
+  plus the 13 new strict xfails (R9-1 ×8, R9-2 ×2, R9-3, R9-4, R9-5). Every earlier verifier
+  suite passes unchanged.
+
+`check.sh` stops at the first failing step, so the remaining steps were run by hand on the same
+tree: cargo deny "advisories ok, bans ok, licenses ok, sources ok"; licence audit 153 packages
+(149 pass, 2 needs-review, 2 not-installed, as before); notices "THIRD_PARTY_NOTICES.md is up to
+date (69 crates, 17 Python packages)."; pip-audit "No known vulnerabilities found". With R9-5
+fixed (or on an interpreter where `math` is an extension file, as the implementer's pyenv
+3.13.7) the gate is expected to pass.
