@@ -160,16 +160,8 @@ def test_s3_tilted_u_turn_flagged_iff_the_exact_oracle_finds_a_crossing(theta):
         assert e.method == "richardson"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R5-G1 (major by the brief's rule: an invalid shell reports a volume and "
-    "an estimate; pre-existing, R4-G1's check does not see it): a symmetric wing whose two "
-    "halves overlap across the mirror plane y = 0 (here root leading edge at y = 0.02 m, "
-    "dihedral 30°, NACA 0012: the tilted root section reaches y < 0). Every crossing pair is "
-    "a triangle and its own mirror image; they meet only on y = 0, where each edge crossing "
-    "lies on the other triangle's boundary edge, so the strict-interior edge test never "
-    "fires (exact oracle: 74 crossing pairs at 40/4, 142 at 80/8; check: 0)",
-)
+# R5-G1 fixed (implementer, §16): a starboard vertex below y = −ε (ε = 64 u·scale, the
+# derived round-off bound) marks the halves as overlapping: self_intersecting, open shell.
 def test_r5_g1_halves_overlapping_across_the_mirror_plane_get_no_estimate():
     secs = V._secs_panels([(30, 3.0)], foil="0012", root=(0.0, 0.02, 0.0))
     ac = V._model(secs, True)
@@ -378,14 +370,8 @@ def test_s4_refined_level_self_intersection_makes_the_estimate_unquantified():
     assert props.outputs["numerical_error_method"].startswith("unquantified: w: refined mesh")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R5-G2 (minor, reporting; §15.1 S4 rule fixed before the run): when only "
-    "a finer level shows the surface intersecting itself, geometry.properties still reports "
-    "the base volume, watertight = true and counts the wing in total_wetted_area, with no "
-    "node warning (the only trace is the row's numerical_error_method). Invalid-shell "
-    "reporting (R4-G3) reads only the base mesh's tags",
-)
+# R5-G2 fixed (implementer, §16): geometry.properties warns when the refined or coarse mesh
+# is an invalid shell and the base mesh is not (estimate unquantified, base values kept).
 def test_r5_g2_self_intersection_on_another_level_is_warned():
     secs, sym = O.uturn_tilt_wing(THETA_S4)
     ac = V._model(secs, sym)
@@ -421,16 +407,8 @@ def _cad_plane_area(shape, o, n) -> float:
     return total
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R5-G3 (minor; §15.1 K2 rule: CAD and mesh step faces differ by far more "
-    "than the reported area error): cad.build_solids lofts the section rings with "
-    "ThruSections(ruled), so at a trimmed joint the STEP solid still has the over-covering "
-    "ruled strip C1 -> C2 that R4-G2 removed from the mesh. A4 at 40/4: CAD step faces "
-    "0.3447 m², mesh 0.2806 m² (the exact exposed area 0.28083), difference 0.064 m² = 41x "
-    "the reported area error; at 160/16 650x. The CAD area is not reported anywhere and "
-    "BRepCheck finds the solid valid, so severity minor",
-)
+# R5-G3 fixed (implementer, §16): the B-rep step face is D₁ △ D₂ (panels lofted as open
+# shells, joint faces cut in their plane, sewn into one solid).
 def test_r5_g3_cad_step_face_is_the_mesh_step_face_within_the_reported_error():
     pytest.importorskip("OCP")
     from aeroforge.geometry.cad import build_solids
@@ -448,13 +426,8 @@ def test_r5_g3_cad_step_face_is_the_mesh_step_face_within_the_reported_error():
     assert abs(cad_step - mesh_step) <= e.wetted_area, (cad_step, mesh_step, e.wetted_area)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R5-G4 (minor; §15.1 K2): cad.build_solids / write_step ignore the mesh's "
-    "validity: a self_intersecting wing (the U-turn, 484 crossing pairs) is exported as a "
-    "solid that BRepCheck_Analyzer calls valid, with no warning and no error, although "
-    "geometry.mesh reports it as an invalid open shell",
-)
+# R5-G4 fixed (implementer, §16): build_solids / write_step raise InvalidShellError unless
+# allow_invalid=True (then InvalidShellExportWarning).
 def test_r5_g4_cad_export_of_an_invalid_wing_is_refused_or_warned():
     pytest.importorskip("OCP")
     import warnings

@@ -246,7 +246,10 @@ What the wheel pin checks (geometry-verification.md §11–§12, R3-L1 to R3-L3)
   every file it lists must exist with the recorded size and sha256, and the package's own
   top-level directories may hold no file that `RECORD` does not list. The walk follows
   symbolic links to directories (each real directory once, so a link cycle ends) and reports
-  every symlinked directory as well as the unlisted files behind it. Under `__pycache__` only
+  every symlinked directory (a top-level package directory that is itself a link included)
+  as well as the unlisted files behind it. A directory the walk cannot list (for example
+  mode 0300: traversable, not listable, so a loader can still open a file in it by path) is
+  reported as a problem, never skipped. Under `__pycache__` only
   bytecode of a listed, verified source is accepted: a `<module>.<cache tag>[.opt-N].pyc`
   whose source is listed in `RECORD` with matching content, with this interpreter's magic
   number, and whose code object equals that source compiled now (file names are not

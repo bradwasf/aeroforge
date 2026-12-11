@@ -49,12 +49,12 @@
   (``mitre_step_fallback``, R4-G2) on any level; lifting surfaces and
   blades outside the asymptotic range or whose counts cannot be halved; and everything when
   ``numerical_error = "off"``. Shell validity is a precondition of every estimate.
-  Cost (round 4; macOS arm64, 18 cores, host load average 38–45, minimum of 9 interleaved
-  runs, so absolute times are inflated by the load): example aircraft at default settings
-  (5 678 triangles) base 36 ms, extra 122 ms; at 80/8 and body 64/2 (18 070) base 103 ms,
-  extra 392 ms. The whole-wing self-intersection check (R4-G1), run on every level, is most
-  of that: 20.6 ms of the 30.4 ms ``build_mesh`` at default settings, 63.7 of 82.7 ms at
-  18 070 triangles. Before R4 (load 8–15, median of 15): base 11 / 28 ms, extra 32 / 92 ms.
+  Cost (round 5; ratios, interleaved minimum of 9 / 5 runs): the whole-wing
+  self-intersection check is 69–80 % of ``build_mesh`` for the example aircraft (40/4 to 80/8)
+  and 61–70 % of a whole graph evaluation (base, refined and coarse meshes); its verdict is
+  memoised by content, so the base mesh is checked once per evaluation. Another level being
+  an invalid shell while the base mesh is valid (verification R5-G2): the estimate is
+  unquantified and ``geometry.properties`` warns; the base values stay.
 """
 
 from __future__ import annotations
@@ -296,6 +296,11 @@ def invalid_shell_reason(comp: Component) -> str | None:
             "panel length, non-converged crossing or folded surface; see the mesh warnings)"
         )
     if tags.get("self_intersecting"):
+        if tags.get("mirror_plane_overlap"):
+            return (
+                "the surface intersects itself (the two halves overlap across the mirror plane "
+                f"y = 0, by up to {tags['mirror_plane_overlap']:.3g} m; see the mesh warnings)"
+            )
         return (
             f"the surface intersects itself ({tags['self_intersecting']} crossing triangle "
             "pairs between non-adjacent faces; see the mesh warnings)"

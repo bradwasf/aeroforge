@@ -138,8 +138,8 @@ Richardson estimate relies on. Properties of the construction:
   given, and the wing is tagged `mitre_step_fallback` with an `unquantified` area error (never
   seen on 1 018 + 4 246-joint random sweeps, §14). Control-surface labels: a step triangle
   belongs to a control surface when all three of its points do (ring points carry the labels
-  of their two quads). The CAD export lofts the section rings, so its step face is still the
-  ruled strip (same volume; its area is not used).
+  of their two quads). The CAD export builds the same exposed face (verification R5-G3; see
+  STEP below).
 - **Whole-wing validity** (verification R4-G1). The joint checks below see only adjacent
   panels, so after lofting every wing is checked for transversal intersections between
   triangles that share no vertex (`mesh.self_intersections`: uniform grid of cells twice the
@@ -151,6 +151,29 @@ Richardson estimate relies on. Properties of the construction:
   area. Measured against the verifier's brute-force edge–triangle test on 1 402 high-camber
   wings with valid joints (NACA 6–9 % camber, kinks to ±170°): 19 self-intersecting wings,
   all flagged, no false positive.
+- **Mirror plane** (verification R5-G1). The port half of a symmetric wing is the exact
+  mirror image (y → −y) of the starboard half S, so a triangle that dips below y = 0 and its
+  own mirror image meet only on y = 0, edge on edge: the triangle test cannot see that the
+  halves overlap. The criterion is exact instead: if S lies in y ≥ 0, S ∩ mirror(S) lies in
+  y = 0 (contact, not a crossing); if a point of S has y < 0, the starboard solid reaches into
+  the port one and they overlap with positive volume. Since y is linear on each triangle, its
+  minimum over S is attained at a vertex (the ring points and the step-face points; no edge or
+  face can dip lower), so the test is `min y < −ε` over those vertices, with
+  ε = 64 u · scale (u = 2⁻⁵³, scale ≥ 1 m the largest ring coordinate) the bound on the
+  round-off of a computed vertex `y` derived in `loft.mirror_tolerance` (≤ 10 rounded
+  operations on magnitudes ≤ 3 × scale, factor 2). The root ring of a surface rooted on y = 0
+  is set to y = 0 exactly. Such a wing is tagged `self_intersecting` and
+  `mirror_plane_overlap` (the depth, m) and treated as above. The verifier's symmetric family:
+  76 wings judged, 12 overlapping, all 12 flagged, no false flag (`tests/test_geometry_round5.py`).
+- **No prefilter.** Skipping the triangle test when no two non-adjacent panels have
+  overlapping boxes is not sound: a single panel whose twist changes by about 70° or more
+  within one spanwise slab intersects itself (the exact oracle confirms every pair, e.g. 545
+  pairs for 9405 → 6440 with −137.5° over one slab); no cheap certificate that a panel is
+  embedded was found, so every wing is checked in full. The check's verdict is memoised by
+  the SHA-256 of the triangles' vertex ids and coordinates (`mesh.checked_self_intersections`,
+  64 entries), so `geometry.properties` reuses the verdict on the base mesh that
+  `geometry.mesh` already checked; a verdict cannot go stale because any change of geometry,
+  settings or triangulation changes the key.
 - The LE, TE and hinge lines carry, at a joint, the mitre section `M` (the section's own
   definition). Its TE and hinge points are within (sweep × trim length) of the mesh's cut
   points; the LE point is exact.
@@ -316,18 +339,23 @@ only on the model slices and the settings (on one platform's floating-point libr
   `self_intersecting`, `mitre_fold_risk`, `mitre_cs_limit` or `mitre_step_fallback` on any of
   the three levels; lifting surfaces and
   blades outside the asymptotic range or whose counts cannot be halved (above).
-  **Cost** (round 4; macOS arm64, 18 cores, host load average 38–45 during the run, so
-  absolute times are inflated; minimum of 9 interleaved runs of `build_mesh` +
-  `component_properties` + `richardson_errors`): example aircraft at default settings (40/4,
-  body 32/1, blades 2, disk 48: 5 678 triangles) base 36 ms, extra 122 ms; at 80/8, body
-  64/2 (18 070 triangles) base 103 ms, extra 392 ms. Inside one `build_mesh` call the
-  whole-wing self-intersection check takes 20.6 of 30.4 ms (5 678 triangles) and 63.7 of
-  82.7 ms (18 070 triangles); it runs on all three levels. The step face costs nothing on the
-  example aircraft (its joints need no trim) and 8.0 ms (A4, 40/4) to 74 ms (A4, 160/16,
-  21 828 triangles, where the check takes 216 ms). The RC8 figures (load 8–15, median of 15,
-  before R4: base 11 / 28 ms, extra 32 / 92 ms) are kept for comparison. The earlier
-  "54 594-triangle mesh, +207 ms" figure did not state its settings and could not be
-  reproduced; it is withdrawn. `numerical_error = "off"` skips the extra passes.
+  **Another level invalid** (verification R5-G2): when the base mesh is a valid shell but the
+  refined (or coarse) one is not (a self-intersection the base resolution does not resolve),
+  the row keeps the base mesh's area, volume and `watertight` (as `geometry.mesh` reports
+  them, so the two nodes agree) and stays in `total_wetted_area`; its error is unquantified
+  with the reason, and `geometry.properties` warns that the true surface may not be a valid
+  shell. Only an invalid base mesh excludes a wing from the total (R4-G3).
+  **Cost** (round 5; macOS arm64, 18 cores, host load average 7–9; 4 interleaved rounds, each
+  figure the minimum of 9 `build_mesh` calls or 5 graph evaluations; ratios only, ranges over
+  the rounds): the whole-wing self-intersection check is 69–72 % of `build_mesh` for the
+  example aircraft at default settings (3.2–3.5 × the time without it), 79–80 % at 80/8 and
+  body 64/2 (4.8–5.0 ×) and 64–68 % for A4 at 160/16 (2.8–3.1 ×). A graph evaluation
+  (`geometry.mesh` + `geometry.properties`: base mesh, base again, refined, coarse) costs
+  2.6–2.7 ×, 3.0–3.3 × and 2.6–2.7 × the time without the check; the verdict cache (above)
+  saves 9–17 % of it by not re-checking the base mesh. The check stays on (the estimates
+  depend on a valid shell) and no sound prefilter was found (above). The step face costs
+  nothing on the example aircraft (no trimmed joint) and 8 ms (A4, 40/4) to 74 ms (A4,
+  160/16; round 4). `numerical_error = "off"` skips the extra levels.
 
 ## Export
 | Format | Content | Frame / units |
@@ -356,15 +384,27 @@ are reviewed. Evidence and obligations for any bundled distribution are in
 mesh loft rings (`Mesh.sections`) become section wires — airfoils: one interpolating B-spline
 from upper TE through LE to lower TE plus a straight TE-base edge; smooth bodies: periodic
 interpolating B-splines; rectangles: polygons; zero-size end stations: vertices — joined
-with `BRepOffsetAPI_ThruSections` (solid, ruled) and written as AP214 in metres. Disks are
-not exported. Without OCP, `cad_available()` is False and `write_step` raises
+with `BRepOffsetAPI_ThruSections` (solid, ruled) and written as AP214 in metres. At a trimmed
+wing joint (`SectionSet.steps`) the step face is the exposed area D₁ △ D₂, as in the mesh
+(verification R5-G3): the runs of rings between joints are lofted as open shells, the two end
+rings get planar caps, the planar faces bounded by C₁ and C₂ are cut against each other in
+the joint plane, and all faces are sewn (tolerance 1e-6 m) into one closed shell, which must
+have no free edges and pass `BRepCheck_Analyzer`; otherwise a `CadStepFaceWarning` is given
+and the ruled strip is used. Measured (adaptive `BRepGProp`): CAD step faces 0.2808308,
+0.1011013, 0.0417370 m² on A4, A3, A9, against the exact exposed areas 0.2808305,
+0.1011012, 0.0417371 m² (ruled strip before: 0.3447, 0.1166, 0.0461 m²); volumes equal the
+strip solid's to 1e-10 relative; 30–40 ms per wing. **Invalid shells** (`self_intersecting`,
+`mitre_invalid`; R5-G4) are not exported: `build_solids`, `write_step` and
+`export_geometry(..., fmt="step")` raise `InvalidShellError` (a `CadError`) naming each shell
+and why; with `allow_invalid=True` they export it and emit `InvalidShellExportWarning`.
+Disks are not exported. Without OCP, `cad_available()` is False and `write_step` raises
 `CadUnavailableError`; the STEP tests are skipped.
 
 ## Graph nodes
 | Type | Reads | Needs | Produces |
 |---|---|---|---|
-| `geometry.mesh` v5 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `status` (`ok` / `no_lofted_geometry`), `mesh_sha256`, `payload_sha256`, counts, bounds (m; null without vertices), per-component kind/parent/representation/triangle count/watertight/degenerate/`assumptions`, marker count, echoed `MeshSettings` |
-| `geometry.properties` v5 (setting `numerical_error`: `richardson` default / `off`) | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic, `numerical_error_method`, `wetted_area_numerical_error` (m²), `volume_numerical_error` (m³), Richardson-extrapolated area and volume; planform checks; total wetted area (lofted components with a valid shell; invalid ones listed in `total_wetted_area_excluded`) and its error (sum of component errors); result-level `numerical_error_method` = the weakest component's |
+| `geometry.mesh` v6 | `/geometry/wings`, `/geometry/bodies`, `/geometry/rotors`, `/geometry/landing_gear`, `/airfoils` | — | `status` (`ok` / `no_lofted_geometry`), `mesh_sha256`, `payload_sha256`, counts, bounds (m; null without vertices), per-component kind/parent/representation/triangle count/watertight/degenerate/`assumptions`, marker count, echoed `MeshSettings` |
+| `geometry.properties` v6 (setting `numerical_error`: `richardson` default / `off`) | same | `mesh` | per-component wetted area (m²), volume (m³ or null), analytic body volume, watertightness, Euler characteristic, `numerical_error_method`, `wetted_area_numerical_error` (m²), `volume_numerical_error` (m³), Richardson-extrapolated area and volume; planform checks; total wetted area (lofted components with a valid shell; invalid ones listed in `total_wetted_area_excluded`) and its error (sum of component errors); result-level `numerical_error_method` = the weakest component's |
 
 A valid model with no lofted geometry (empty geometry, only degenerate bodies, only rotor
 disks) gives `status = "no_lofted_geometry"` and a node warning instead of an error;
@@ -374,7 +414,9 @@ the mitre trim at joints, the per-segment degeneracy test and the `mitre_fold_ri
 unquantified case (re-check RC2–RC4), and to 4 with the station remap of trimmed panels,
 invalid joints left open and the asymptotic-range check (R3-G1, R3-G2), and to 5 with the
 exposed step face, the whole-wing self-intersection check and the consistent reporting of
-invalid shells (R4-G1–G3), so cached results of older versions are not reused. An invalid
+invalid shells (R4-G1–G3), and to 6 with the mirror-plane overlap of symmetric wings and the
+warning for an invalid finer level (R5-G1, R5-G2), so cached results of older versions are
+not reused. An invalid
 wing (an untrimmed joint or a self-intersecting surface) has `watertight = false` in both
 nodes' rows, no volume, no error, and is left out of `total_wetted_area`.
 

@@ -347,4 +347,7 @@ def test_e14_node_versions_bumped():
     # Implementer, R4 fix (§14): exposed step faces (D₁ △ D₂ instead of the ruled strip), the
     # whole-wing self-intersection check and the consistent invalid-shell reporting changed the
     # outputs again: both bumped from "4" to "5".
-    assert GeometryMeshNode.version == "5" and GeometryPropertiesNode.version == "5"
+    # Implementer, R5 fix (§16): symmetric wings whose halves overlap across y = 0 become
+    # invalid shells (mesh rows, tags) and geometry.properties warns when another level is an
+    # invalid shell: both bumped from "5" to "6".
+    assert GeometryMeshNode.version == "6" and GeometryPropertiesNode.version == "6"

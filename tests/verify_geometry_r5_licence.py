@@ -101,7 +101,9 @@ def test_l1_top_level_directory_replaced_by_a_symlink_to_a_copy_with_an_extra_fi
     (copy / "lib" / "libevil.dylib").write_bytes(b"evil")
     p = _problems(di)
     assert any("libevil.dylib: not in RECORD" in x for x in p), p
-    assert not any("some_pkg: symlinked directory" in x for x in p), p  # observed behaviour
+    # Implementer, round 5 (§16): the nit is fixed as the orchestrator asked, so the pinned
+    # observation is inverted: the top-level link itself must now be named
+    assert any("some_pkg: symlinked directory" in x for x in p), p
 
 
 # ------------------------------------------------------------------------- L2 bytecode
@@ -188,14 +190,7 @@ def test_l3_fifo_and_broken_symlink_are_reported(site):
     assert any("pipe: not in RECORD" in x for x in p) and any("dangling" in x for x in p), p
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R5-L1 (minor, licence evidence; pre-existing, the rglob walk had it too): "
-    "check_installed_record walks with os.walk, which silently ignores a directory it cannot "
-    "list. A directory with mode 0300 (traversable, not listable) inside the package holds an "
-    "unlisted library that a loader can still open by path, and nothing is reported. Fix: "
-    "os.walk(..., onerror=...) that reports the directory as a problem",
-)
+# R5-L1 fixed (implementer, §16): os.walk(onerror=...) reports a directory it cannot list.
 def test_r5_l1_unlistable_directory_inside_the_package_is_reported(site):
     s, di, _ = site
     hidden = s / "some_pkg/lib/hidden"

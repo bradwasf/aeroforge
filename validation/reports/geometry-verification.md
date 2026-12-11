@@ -1505,3 +1505,90 @@ checks passed."**
 - **Also passing:** cargo fmt, clippy, cargo test, ruff, cargo deny (advisories, bans,
   licences, sources ok), the Python licence audit (L5), the notices check, and pip-audit (no
   known vulnerabilities).
+
+## 16. Implementer resolution of §15 (2026-12-10)
+
+Base: `7df7b82` (the round-5 verifier's branch `verify/geometry-r5`, merged into
+`feat/geometry` as a fast-forward). Decision text for this round is here and in the PR #27
+description (the local-only project files are not edited on the branch).
+
+### 16.1 Changes to tests (disclosed)
+
+- **Strict xfail markers removed, tests unchanged** (each replaced by a
+  `# R5-… fixed (implementer, §16)` comment): `test_r5_g1_…`, `test_r5_g2_…`, `test_r5_g3_…`,
+  `test_r5_g4_…` (`verify_geometry_r5_numerics.py`), `test_r5_l1_…`
+  (`verify_geometry_r5_licence.py`).
+- `verify_geometry_r5_licence.py::test_l1_top_level_directory_replaced_by_a_symlink_…`: its
+  last assertion pinned the observed nit ("the link itself is not named"). The orchestrator
+  asked for that nit to be fixed, so the assertion is inverted (the link must now be named);
+  the test's other assertion is unchanged. This makes the test stricter.
+- `verify_geometry_recheck_numerics.py::test_e14_node_versions_bumped`: "5" → "6", with a
+  comment (16.4).
+- New: `tests/test_geometry_round5.py` (36 tests, 1 slow).
+
+### 16.2 Resolution per finding
+
+| ID | Fix | Evidence | Test |
+|---|---|---|---|
+| R5-G1 (major) | For a symmetric wing, after the triangle test: if any vertex of the starboard half (its rings and step-face points) has `y < −ε`, the wing is tagged `self_intersecting` (count + those vertices) and `mirror_plane_overlap` (depth, m), warned ("the two halves overlap across the mirror plane y = 0"), and built open (no volume, no error, out of the total). **Soundness:** the port half is the exact binary64 mirror (y → −y) of the starboard half S. If S ⊂ {y ≥ 0}, then S ∩ mirror(S) ⊂ {y = 0}: contact, never a crossing. If a point of S has y < 0, the starboard solid contains points on both sides of y = 0, so its interior meets the plane in an open set that lies in both solids: the halves overlap with positive volume. **Vertices suffice:** y is linear on every triangle, so its minimum over a triangle (edges and interior included) is attained at a vertex; there is no edge or face of the piecewise-linear mesh that dips below its vertices. The surfaces of the loft between vertices are exactly these triangles (the B-rep is a different object, 16.2 R5-G3). **ε:** `loft.mirror_tolerance(scale) = 64 u · scale` (u = 2⁻⁵³, scale ≥ 1 m the largest ring coordinate): a vertex `y = le_y + c (X ĉ_y + Y û_y)` takes at most 10 rounded operations on magnitudes of at most 3 × scale (`sin`/`cos` within one ulp), so its round-off is ≤ 30 u · scale; factor 2 for the first-order bound. A computed `y < −ε` therefore means the exact vertex is below the plane; within ±ε it is contact. The root ring of a wing rooted on y = 0 is set to y = 0 exactly (unchanged), so it never triggers | Verifier's reproducer (root LE y = 0.02 m, 30°, 0012): flagged, depth 0.0100 m (= 0.06 × sin 30° − 0.02). Verifier's symmetric family (seeds 710000–710199, 40/4): **76 judged, 12 overlapping, 12 flagged, 0 false flags**, each against the verifier's exact oracle. Lowest vertex placed at −2ε: flagged; −ε/2, 0, +ε/2, +2ε: not flagged (placement exact to 5 % of ε). All symmetric r3 cases and the example aircraft: not flagged | the verifier's R5-G1 test (marker removed); `test_mirror_plane_overlap_at_plus_minus_epsilon` (5), `test_minimal_reproducer_…`, `test_vertex_minimum_is_the_surface_minimum`, `test_symmetric_validation_cases_are_not_flagged`, `test_example_aircraft_has_no_mirror_overlap`, `test_verifier_symmetric_family_flagged_iff_the_exact_oracle_finds_a_crossing` (slow) |
+| R5-G2 (minor) | Semantics kept from R4-G3 and stated: exclusion from the total, `watertight = false` and a missing volume follow the **base** mesh, which is what both nodes report (the mesh node cannot see the other levels, and its `watertight` must equal the properties node's). When the refined or coarse mesh is an invalid shell and the base mesh is not, the row's error is unquantified with the reason (as before), the total's error is None, the result-level method is unquantified, and `geometry.properties` now **warns**: "the refined mesh is an invalid shell (… the surface intersects itself …), the base mesh is not; the true surface may not be a valid shell (resolution limit …). The base mesh's area and volume are reported, without a numerical error" (coarse level: "the error estimate cannot be checked on that level") | Tilted U-turn at θ = 11.566234° and 80/8: base embedded (oracle 0 pairs), refined not; both nodes `watertight = true`, total includes the wing, errors None, warning present | the verifier's R5-G2 test (marker removed); `test_finer_level_invalidity_is_warned_and_the_estimate_unquantified` |
+| R5-G3 (minor) | **Fixed in the B-rep, not only reported.** `SectionSet.steps` records the ring pairs (C₁, C₂) whose step face the mesh builds as D₁ △ D₂. For such a shell `cad._stepped_solid` lofts each run of rings between joints as an open ruled shell, caps the two end rings, cuts the planar faces bounded by C₁ and C₂ against each other in the joint plane (D₁ minus D₂, D₂ minus D₁), and sews everything (tolerance 1e-6 m) into one closed shell; it must be one shell, without free edges, valid by `BRepCheck_Analyzer`, else `CadStepFaceWarning` and the old ruled strip. (A first version fused the panel solids with `BRepAlgoAPI_Fuse`: same faces, 0.9–21 s per joint; the sewn version takes 30–40 ms per wing) | CAD step faces (adaptive `BRepGProp`): A4 **0.2808308**, A3 0.1011013, A9 0.0417370 m², against the exact exposed areas 0.2808305, 0.1011012, 0.0417371 m² (strip before: 0.3447, 0.1166, 0.0461). Volume equal to the strip solid's to 1e-10 relative (the step face adds no volume); whole-surface area drops by the strip's over-cover; all solids valid | the verifier's R5-G3 test (marker removed); `test_cad_step_face_is_the_exposed_area` (A3/A4/A9), `test_cad_step_faces_of_a_symmetric_wing_rooted_on_the_plane`, `test_cad_step_face_failure_falls_back_to_the_strip_with_a_warning` |
+| R5-G4 (minor) | `build_solids`, `write_step` and `export_geometry(..., fmt="step")` raise `InvalidShellError` (a `CadError`) naming each invalid shell and why (`properties.invalid_shell_reason`), unless `allow_invalid=True`, which exports and emits `InvalidShellExportWarning`. No file is written on refusal | U-turn (`self_intersecting`), the R5-G1 reproducer (mirror overlap), a `mitre_invalid` wing: refused; with the opt-in, exported with the warning; the example aircraft: no warning | the verifier's R5-G4 test (marker removed); `test_cad_refuses_invalid_shells_unless_allowed` (3), `test_cad_exports_valid_aircraft_without_warning` |
+| R5-L1 (minor) | `os.walk(..., onerror=…)` records every directory it cannot list as a problem ("directory cannot be listed (…); its files are not verified"); a top-level package directory that is itself a symlink is named (nit) | Mode-0300 directory with an unlisted library: reported; real environment unchanged (gate) | the verifier's R5-L1 test (marker removed) and its top-level-link test (inverted assertion, 16.1) |
+| Cost: prefilter (option 1) | **Not implemented, because it is not sound.** A single panel (no joints, so no non-adjacent panel pairs, and no mirror) intersects itself when its twist changes by about 70° or more within one spanwise slab: 9405 → 6440 with −137.5° over one slab gives 545 crossing pairs, 9430 → 0006 with −85.9° gives 41, and the verifier's exact oracle confirms every pair; with the same airfoil at both ends the first crossing appears at 69.3° (2412) and 69.4° (0012) per slab. A prefilter that skips the triangle test when no non-adjacent panel boxes overlap would report these wings as valid. It would be sound only with a certificate that each panel is embedded, and I found none that is both cheap and rigorous (the ruled strip between two twisted, differently shaped sections has no simple bound). So every wing keeps the full check | 112 of 300 random single-panel wings (twist difference up to ±179°, one or four slabs) were flagged; the two cases above are tests | `test_single_panel_crossings_are_found` (2) |
+| Cost: duplicate base check | `mesh.checked_self_intersections`: the verdict is memoised by the SHA-256 of the triangles' vertex ids and binary64 coordinates (the check depends on nothing else); least recently used beyond 64 entries; thread-safe. `geometry.properties` rebuilds the base mesh bit-identically (it already checks the mesh hash), so it reuses `geometry.mesh`'s verdict. It cannot go stale: any change of geometry, settings or triangulation changes the key | Example aircraft through the graph: 9 checks (3 wings × base, refined, coarse) instead of 12 | `test_properties_node_reuses_the_base_mesh_verdict`, `test_cached_verdict_cannot_go_stale` |
+
+### 16.3 Cost (interleaved, minimum of N, ratios only)
+
+Method (as the verifier's §15.4 and the timing memo): one process, 4 interleaved rounds (variant
+order reversed every other round), each figure the minimum of 9 `build_mesh` calls or 5 graph
+evaluations; the verdict cache is cleared before every timed call, so only reuse inside one
+evaluation counts. Variants of the check inside the loft: **off** (returns 0), **uncached**
+(round-4 behaviour), **cached** (this round). A graph evaluation is what `geometry.mesh` and
+`geometry.properties` do: base mesh; base mesh again, refined, coarse, properties,
+Richardson. Host load average 7–9 (other agents); only ratios are reported (range over the
+4 rounds). Script: `scratchpad bench_r5.py` (not committed; the verifier's
+`validation/scripts/verify_geometry_r5_timing.py` measures the same `build_mesh` ratio).
+
+| Case | Check's share of `build_mesh` | `build_mesh` with / without the check | Evaluation, uncached / without | Evaluation, cached / without | Cached / uncached | Check's share of an evaluation (cached) |
+|---|---|---|---|---|---|---|
+| Example aircraft, 40/4, body 32/1 | 69–72 % | 3.2–3.5 × | 2.9–3.0 × | 2.6–2.7 × | 0.88–0.91 | 61–63 % |
+| Example aircraft, 80/8, body 64/2 | 79–80 % | 4.8–5.0 × | 3.6–3.7 × | 3.0–3.3 × | 0.83–0.89 | 66–70 % |
+| A4, 160/16 | 64–68 % | 2.8–3.1 × | 2.9–3.0 × | 2.6–2.7 × | 0.89–0.91 | 61–63 % |
+
+The verifier's §15.4 `build_mesh` ratios (3.3–3.7 ×, 4.8–5.3 ×, 2.7–3.1 ×) are reproduced. The
+cache removes the duplicate base-level check: a graph evaluation costs 9–17 % less. The check
+is still 61–70 % of an evaluation, because the prefilter that would remove most of it is not
+sound (16.2) and the check stays on (the brief). The mirror-plane test (R5-G1) is one `min`
+over the starboard vertices: included in "off", not measurable against the rest.
+
+### 16.4 Effect on outputs and node versions
+
+Both node versions bumped from "5" to "6": symmetric wings whose halves overlap across y = 0
+become invalid shells (`geometry.mesh` rows: `watertight` false; tags; the properties rows
+lose their volume and error and leave the total), and `geometry.properties` warns when only
+another level is invalid. Unchanged: every other wing, body and rotor: mesh hashes, areas, volumes and
+tags of the example aircraft and of all 33 r3 cases at 40/4 and 80/8 (68 meshes) are identical
+to `1d19e5a`'s (its geometry modules swapped into a scratch copy of the package). CAD: STEP files of wings with
+trimmed joints change (step face D₁ △ D₂; same volume); invalid shells are refused by
+default.
+
+### 16.5 Remaining limitations
+
+- The whole-wing check stays the dominant cost of `build_mesh` (16.3); no sound prefilter was
+  found (16.2). A faster exact implementation (compiled) would be the remaining lever.
+- R5-G2: a self-intersection that only a finer level resolves leaves the base values in the
+  total (by design, with a warning). A finer base mesh shows it.
+- The B-rep step face falls back to the ruled strip (with `CadStepFaceWarning`) if sewing does
+  not give one valid closed shell; not observed on the cases above.
+
+### 16.6 Gate
+
+`bash scripts/check.sh` (full gate, including slow tests), run through `cpu-slot.sh` on this
+commit's tree (this line is the only later change) and waited to completion: **exit 0, "All
+checks passed."** cargo fmt, clippy (-D warnings) and test ok; ruff clean; pytest **1 299
+passed, 7 xfailed** in 32 min 16 s (xfails: the three airfoil reference findings R-1, R-2 ×2
+and the four RC1 E6 tests, left for #20; no round-5 xfail remains); cargo deny (advisories,
+bans, licences, sources ok); licence audit unchanged (156 packages: 150 pass, 2
+accepted-with-conditions, 2 needs-review (acknowledged), 2 not installed); notices up to date;
+pip-audit: no known vulnerabilities.

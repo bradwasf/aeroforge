@@ -128,7 +128,7 @@ class GeometryMeshNode(AnalysisNode):
     """Loft the canonical geometry into a triangle mesh (hashes, counts, topology)."""
 
     type_id = "geometry.mesh"
-    version = "5"
+    version = "6"
     reads = _READS
     produces = MeshOut
     settings_model = MeshSettings
@@ -258,7 +258,7 @@ class GeometryPropertiesNode(AnalysisNode):
     """Wetted areas, volumes and planform cross-checks of the lofted geometry."""
 
     type_id = "geometry.properties"
-    version = "5"
+    version = "6"
     reads = _READS
     needs = ("mesh",)
     produces = PropertiesOut
@@ -302,6 +302,26 @@ class GeometryPropertiesNode(AnalysisNode):
                 f"{name}: invalid shell ({r}); its wetted area is excluded from "
                 "total_wetted_area and it has no volume and no numerical error"
             )
+        if opts.numerical_error == "richardson":
+            # a finer (or coarser) level that is an invalid shell while the base mesh is valid
+            # (verification R5-G2): the base row reports the base mesh, as geometry.mesh does,
+            # and stays in the total; its estimate is already unquantified with the reason
+            # (richardson_errors); say so here too, never silently
+            for level, other in (("refined", fine), ("coarse", coarse)):
+                for c in other.top_level():
+                    if c.name in invalid or not (r := invalid_shell_reason(c)):
+                        continue
+                    why = (
+                        "the true surface may not be a valid shell (resolution limit: a finer "
+                        "base mesh may show the defect)"
+                        if level == "refined"
+                        else "the error estimate cannot be checked on that level"
+                    )
+                    ctx.warn(
+                        f"{c.name}: the {level} mesh is an invalid shell ({r}), the base mesh is "
+                        f"not; {why}. The base mesh's area and volume are reported, without a "
+                        "numerical error"
+                    )
         rows = []
         for c in comps:
             e = errs.get(c.name)
@@ -373,8 +393,11 @@ def export_geometry(
     *,
     fmt: str | None = None,
     settings: MeshSettings | None = None,
+    allow_invalid: bool = False,
 ) -> ExportRecord:
-    """Loft ``aircraft`` and write it to ``path`` (stl, obj, glb, json, or step via ``cad``)."""
+    """Loft ``aircraft`` and write it to ``path`` (stl, obj, glb, json, or step via ``cad``).
+
+    STEP: invalid shells are refused unless ``allow_invalid`` (:func:`cad.build_solids`)."""
     p = Path(path)
     f = (fmt or p.suffix.lstrip(".")).lower()
     settings = settings or MeshSettings()
@@ -382,7 +405,7 @@ def export_geometry(
     if f in ("step", "stp"):
         from aeroforge.geometry import cad
 
-        cad.write_step(ac, p, settings)
+        cad.write_step(ac, p, settings, allow_invalid=allow_invalid)
         mesh_hash = None
     else:
         mesh = build_mesh(ac, settings)

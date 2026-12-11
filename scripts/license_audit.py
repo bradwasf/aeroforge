@@ -1491,7 +1491,8 @@ def check_installed_record(dist_info: Path, max_problems: int = 5) -> RecordChec
     Paths are resolved relative to the directory holding the ``.dist-info`` (site-packages).
     Also walks the distribution's own top-level directories (first path component of its
     ``RECORD`` entries), following symbolic links to directories (each real directory once,
-    so a link cycle ends) and reporting every symlinked directory, and lists each file that
+    so a link cycle ends) and reporting every symlinked directory (the top-level one
+    included) and every directory it cannot list, and lists each file that
     ``RECORD`` omits, so an added shared library is noticed. Files under ``__pycache__`` must
     be bytecode of a listed, verified source (:func:`_pyc_problem`). Files elsewhere are not
     examined.
@@ -1522,11 +1523,27 @@ def check_installed_record(dist_info: Path, max_problems: int = 5) -> RecordChec
             problems.append(f"{path}: content differs from RECORD")
             bad.add(f)
     seen: set[str] = set()
+
+    def unlistable(err: OSError) -> None:
+        # a directory the walk cannot list (e.g. mode 0300: traversable, not listable) may
+        # still hold files a loader opens by path: never skip it silently (R5-L1)
+        p = Path(err.filename) if err.filename else None
+        try:
+            rel = p.relative_to(site).as_posix() if p is not None else "?"
+        except ValueError:
+            rel = str(p)
+        problems.append(
+            f"{rel}: directory cannot be listed ({err.strerror or err}); its files are not "
+            "verified"
+        )
+
     for top in sorted(tops):
         d = site / top
         if not d.is_dir():
             continue
-        for root, dirs, files in os.walk(d, followlinks=True):
+        if d.is_symlink():
+            problems.append(f"{top}: symlinked directory (-> {os.path.realpath(d)})")
+        for root, dirs, files in os.walk(d, onerror=unlistable, followlinks=True):
             real = os.path.realpath(root)
             if real in seen:  # a link cycle, or a directory reached twice
                 dirs[:] = []

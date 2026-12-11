@@ -104,7 +104,7 @@ from aeroforge.geometry.mesh import (
     MeshBuilder,
     Polyline,
     SectionSet,
-    self_intersections,
+    checked_self_intersections,
 )
 from aeroforge.geometry.step_face import StepFace, StepFaceError, orient_like_strip, step_face
 from aeroforge.model import (
@@ -132,6 +132,21 @@ __all__ = [
 
 _Count = Annotated[int, Field(json_schema_extra={"unit": "1"})]
 _WELD = 1e-9  # m; vertices closer than this (per axis, after rounding) are merged
+
+
+def mirror_tolerance(scale: float) -> float:
+    """Round-off bound ``ε`` (m) on the ``y`` of a computed wing vertex (verification R5-G1).
+
+    A vertex is ``y = le_y + c·(X·ĉ_y + Y·û_y)`` evaluated in binary64 (:meth:`_PanelGeometry.points`;
+    a step-face point is a convex combination of two such vertices): at most 10 rounded
+    operations (the interpolations of LE, chord, twist and ordinates, two products, the sums,
+    and ``sin``/``cos`` within one ulp), each on magnitudes of at most 3 × ``scale`` (LE, chord
+    offset and the result are ring points or differences of two; ``scale`` ≥ 1 m is the
+    largest ring coordinate). Hence ``|ŷ − y| ≤ 10 · 3 · u · scale ≤ 32 u · scale`` with
+    ``u = 2⁻⁵³``; ``ε = 64 u · scale`` (factor 2 for the first-order bound). A computed ``y``
+    below ``−ε`` is a vertex whose exact value is negative.
+    """
+    return 64.0 * 2.0**-53 * scale
 
 
 #: Structured record of the rotor-blade pitch-axis assumption (the canonical model stores no
@@ -1182,9 +1197,10 @@ def loft_wing(
         at: Callable[[int], int] = lambda j: j,
         mirrored: bool = False,
     ) -> None:
-        mb.sections.append(SectionSet(wid, "airfoil", rings_.copy()))
         off = sh.add_v(rings_.reshape(-1, 3))
-        keep = strip_rows(len(rings_), add_steps(sh, off, at, mirrored, False))
+        rows = add_steps(sh, off, at, mirrored, False)
+        mb.sections.append(SectionSet(wid, "airfoil", rings_.copy(), steps=tuple(sorted(rows))))
+        keep = strip_rows(len(rings_), rows)
         sh.add_t((_ring_quads(len(rings_), R, flip) + off)[keep], (labels + nlab)[keep])
         if caps[0]:
             sh.add_t(_cap_triangles(n, True) + off, 0, cap=True)
@@ -1203,12 +1219,12 @@ def loft_wing(
         nl = len(cs_list) + 1
         port_lab = np.where(lab[::-1] == 0, 0, lab[::-1] + nl - 1)  # port labels after starboard
         labs = np.concatenate([port_lab, lab]).reshape(-1)
-        mb.sections.append(SectionSet(wid, "airfoil", allr.copy()))
         sh = _Shell()
         off = sh.add_v(allr.reshape(-1, 3))
         port_rows = np.arange(len(allr) - 1) < len(port) - 1
         drop = add_steps(sh, off, lambda j: S - 1 + j, False, False)
         drop += add_steps(sh, off, lambda j: S - 1 - j, True, True)
+        mb.sections.append(SectionSet(wid, "airfoil", allr.copy(), steps=tuple(sorted(drop))))
         keep = strip_rows(len(allr), drop)
         sh.add_t((_ring_quads(len(allr), R, port_rows) + off)[keep], np.repeat(labs, 2)[keep])
         sh.add_t(_cap_triangles(n, True) + off, 0, cap=True)
@@ -1235,16 +1251,42 @@ def loft_wing(
     # a panel that passes through a non-adjacent one is found here, on the built triangles
     if not invalid:
         v_all, t_wing = mb.triangles_since(mark)
-        hits = self_intersections(v_all, t_wing)
-        if hits:
-            c = mb.components[wcomp]
-            mb.components[wcomp] = dataclasses.replace(
-                c, closed=False, tags={**c.tags, "self_intersecting": hits}
+        hits = checked_self_intersections(v_all, t_wing)
+        # mirror plane (verification R5-G1): the port half is the exact mirror image (y → −y)
+        # of the starboard one. If the starboard half S lies in y ≥ 0, S ∩ mirror(S) ⊂ {y = 0}
+        # (contact, never a crossing); if a point of S has y < 0, the starboard solid reaches
+        # into the port one and the two overlap with positive volume. S is piecewise linear,
+        # so min y over S is attained at a vertex: its ring points and the step-face points
+        # (the root ring of a surface rooted on y = 0 is set to y = 0 exactly). Mirror-image
+        # pairs meet only on y = 0, edge on edge, so the triangle test above cannot see them.
+        below, depth = 0, 0.0
+        if wing.symmetric:
+            ys = np.concatenate(
+                [rings[..., 1].ravel()]
+                + [sf.points[:, 1] for sf, _ in steps.values() if len(sf.points)]
             )
+            neg = ys < -mirror_tolerance(scale)
+            below, depth = int(np.sum(neg)), float(-ys.min()) if np.any(neg) else 0.0
+        if hits or below:
+            c = mb.components[wcomp]
+            extra = {"mirror_plane_overlap": depth} if below else {}
+            mb.components[wcomp] = dataclasses.replace(
+                c, closed=False, tags={**c.tags, "self_intersecting": hits + below} | extra
+            )
+            what = []
+            if hits:
+                what.append(
+                    f"{hits} crossing pairs of non-adjacent triangles; e.g. a panel passing "
+                    "through another"
+                )
+            if below:
+                what.append(
+                    f"the two halves overlap across the mirror plane y = 0: {below} vertices of "
+                    f"the starboard half lie up to {depth:.3g} m on the port side"
+                )
             mb.warnings.append(
-                f"{wid}: the surface intersects itself ({hits} crossing pairs of non-adjacent "
-                "triangles; e.g. a panel passing through another): the wing is reported as an "
-                "invalid (open) shell, with no volume and no numerical error"
+                f"{wid}: the surface intersects itself ({'; '.join(what)}): the wing is "
+                "reported as an invalid (open) shell, with no volume and no numerical error"
             )
 
 

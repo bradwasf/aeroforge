@@ -8,6 +8,8 @@ counter-clockwise seen from outside (outward normals) for closed components.
 from __future__ import annotations
 
 import hashlib
+import threading
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -84,13 +86,17 @@ class SectionSet:
     ``"airfoil"`` (Selig-ordered rings: upper TE → LE → lower TE; the TE base closes the
     ring) or ``"body"`` (periodic rings; zero-size rings are apex points). ``smooth`` says
     whether a smooth curve through the ring points represents the section (False for
-    rectangles, whose corners are sharp).
+    rectangles, whose corners are sharp). ``steps``: indices ``j`` such that rings ``j`` and
+    ``j + 1`` are the two crossings C₁, C₂ of a trimmed wing joint, whose step face the mesh
+    builds as the exposed area D₁ △ D₂ (verification R4-G2); the B-rep does the same
+    (R5-G3).
     """
 
     component: str
     kind: Literal["airfoil", "body"]
     rings: np.ndarray
     smooth: bool = True
+    steps: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -415,6 +421,40 @@ def self_intersections(vertices: np.ndarray, triangles: np.ndarray, rel_eps: flo
             e0, e1 = p[first, k], p[first, (k + 1) % 3]
             hit |= _edge_crosses(e0, e1, p[second, 0], p[second, 1], p[second, 2], eps)
     return int(np.sum(hit))
+
+
+_SI_CACHE: OrderedDict[bytes, int] = OrderedDict()
+_SI_CACHE_MAX = 64
+_SI_LOCK = threading.Lock()
+
+
+def checked_self_intersections(vertices: np.ndarray, triangles: np.ndarray) -> int:
+    """:func:`self_intersections`, memoised by the exact content of its input.
+
+    The result depends only on the triangles' vertex ids (adjacency) and their coordinates,
+    so the key is the SHA-256 of both (binary64 coordinates, int64 ids): an identical rebuild
+    (``geometry.properties`` rebuilds the base mesh ``geometry.mesh`` already checked) reuses
+    the verdict, and any change of geometry or settings that moves a vertex or changes the
+    triangulation is a different key, so a verdict cannot go stale. Least recently used
+    entries beyond :data:`_SI_CACHE_MAX` are dropped; thread-safe.
+    """
+    tri = np.ascontiguousarray(np.asarray(triangles, np.int64).reshape(-1, 3), dtype="<i8")
+    pts = np.ascontiguousarray(np.asarray(vertices, float)[tri], dtype="<f8")
+    h = hashlib.sha256(b"self_intersections/1\0")
+    h.update(np.int64(len(tri)).tobytes())
+    h.update(tri.tobytes())
+    h.update(pts.tobytes())
+    key = h.digest()
+    with _SI_LOCK:
+        if key in _SI_CACHE:
+            _SI_CACHE.move_to_end(key)
+            return _SI_CACHE[key]
+    hits = self_intersections(vertices, tri)
+    with _SI_LOCK:
+        _SI_CACHE[key] = hits
+        while len(_SI_CACHE) > _SI_CACHE_MAX:
+            _SI_CACHE.popitem(last=False)
+    return hits
 
 
 class MeshBuilder:
