@@ -36,13 +36,13 @@
    "seconds": 0.04,
    "ref": "3.52.0+1",
    "artifact": "avl-3.52.0-r1-macos-aarch64.tar.xz",
-   "download_bytes": 408532,
+   "download_bytes": 408796,
    "installed_bytes": 1231559,
    "installed_files": 9
   },
   {
    "step": "install neuralfoil",
-   "seconds": 2.71,
+   "seconds": 2.68,
    "ref": "0.3.3+1",
    "artifact": "neuralfoil-0.3.3-r1-macos-aarch64-cp313-testpolicy.wheelset.tar",
    "download_bytes": 97771520,
@@ -54,7 +54,7 @@
    "seconds": 0.04,
    "ref": "6.99.0+1",
    "artifact": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
-   "download_bytes": 403536,
+   "download_bytes": 403424,
    "installed_bytes": 1207571,
    "installed_files": 8
   },
@@ -85,7 +85,7 @@
   {
    "step": "run xfoil",
    "ok": true,
-   "exe": "objects/sha256/d319f5549b1761ef957940c62c1311401fa3df353275da5a9847312548b52b86/bin/xfoil",
+   "exe": "objects/sha256/6a783dd1167dc47065ec7fb182a415901cd720365cd166618b047b74273e1772/bin/xfoil",
    "seconds": 0.02,
    "result": "a =  4.000      CL =  0.7146",
    "iterations": 6,
@@ -96,7 +96,7 @@
   {
    "step": "run avl",
    "ok": true,
-   "exe": "objects/sha256/1fb8d8de8a7f8a4200c321c40895a3e5fa36dce931161b3648a2138c3a99b4f6/bin/avl",
+   "exe": "objects/sha256/b2ba16284e79ce08e74219e064bdedbaa507aa1cb9019f57a46081a8f134b72f/bin/avl",
    "seconds": 0.01,
    "result": "CLtot =   0.33720",
    "cltot_lines": 1,
@@ -125,7 +125,7 @@
   },
   {
    "step": "import-bundle offline",
-   "seconds": 3.04,
+   "seconds": 3.21,
    "installed": [
     "aeroforge-benchmarks",
     "avl",
@@ -171,12 +171,12 @@
  ],
  "ok": true,
  "downloaded_requests": 14,
- "store_bytes_after_install": 395069264,
+ "store_bytes_after_install": 395076084,
  "objects": {
   "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3": 586222,
-  "1fb8d8de8a7f8a4200c321c40895a3e5fa36dce931161b3648a2138c3a99b4f6": 1231559,
-  "d319f5549b1761ef957940c62c1311401fa3df353275da5a9847312548b52b86": 1207571,
+  "6a783dd1167dc47065ec7fb182a415901cd720365cd166618b047b74273e1772": 1207571,
+  "b2ba16284e79ce08e74219e064bdedbaa507aa1cb9019f57a46081a8f134b72f": 1231559,
   "580c173bbc78d2bcf6597de7265311fe74f1c6dfbc53e8f0fbc383399cf14858": 286988502
  },
- "artifact_cache_bytes": 104944046
+ "artifact_cache_bytes": 104949946
 }

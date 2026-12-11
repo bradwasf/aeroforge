@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "e14365fe5ed03068ea207702395dbb9832dee14e95b01fae4f17b8bc4ddc8eda",
-   "size": 478368,
-   "tree_sha256": "05cf2ccddde0bf6408e8dea9533de3482360b662abb4c8eec4f8c6facc134e7f"
+   "sha256": "c15362449eee3c949112203855cf0a1230694979d021aa57d9e6e2be759aff3d",
+   "size": 478328,
+   "tree_sha256": "18595f3fbe11d44d567cdd759a93eae412305495e07c3248167eff80eedd3330"
   },
   {
    "files": 11,
    "format": "tar.xz",
-   "installed_size": 4651960,
+   "installed_size": 4662275,
    "name": "xfoil-6.99.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "816095c6c3c51812f8ba56d6a51917b27344d8ad28a4c788fb82b70f22d7c076",
-   "size": 4523584,
-   "tree_sha256": "29610eb831906afb5ec26674b38c7a265a209f7553530ffe9889fb37b653f414"
+   "sha256": "2f3e73853bbf5c60e2555112bd0e8ccdc64f44a4634204b11ad629c75b418933",
+   "size": 4526752,
+   "tree_sha256": "a020ff8c49d2a7416fbc5ccd8d27369efaa21240cdb4271cd2ff43830421d121"
   },
   {
    "format": "file",
@@ -41,7 +41,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-11T01:48:22Z",
+ "built_at": "2026-12-11T03:27:23Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -69,13 +69,13 @@
   "facts": {
    "binary_sha256": "ab131ca77b9c7c58afb075fa066b8f210c8af71e73772a0d1d40ccd8c93f5f0b",
    "binary_size": 1292280,
-   "build_seconds": 4.6,
+   "build_seconds": 3.8,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffff86a7c000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff86990000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff867d0000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffff86a40000)"
+    "linux-vdso.so.1 (0x0000ffff92ecd000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff92dd0000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff92c10000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffff92e80000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -122,7 +122,7 @@
    }
   },
   "recipe": {
-   "description": "git archive 2d09d083ead3049d859d3d668d520cb151721419 scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
+   "description": "git archive e649fd1d9a608d879274c9e4d69fbdd44fd49c02 scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
    "files": [
     {
      "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
@@ -141,7 +141,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "0a6c455c0965b35ef694cf87c3d73199659bf5ede70bdf8739bd990e68ef4516"
+     "sha256": "5d9f110149a7d4240c80b81f64f7c317e7928ef2fe0f92d3050abbc4e3257128"
     },
     {
      "path": "scripts/components/_common.py",
@@ -149,18 +149,22 @@
     },
     {
      "path": "scripts/components/ccwrap",
-     "sha256": "960b96ec69dc14d7c2b04649d1cfed63fac1b9cb6892884fd04dfffc1b3bb609"
+     "sha256": "322d859ef2b05608703c708746c6f5605af67008e2ceaf292031b395a8ea7daf"
     },
     {
      "path": "scripts/components/binscan.py",
-     "sha256": "3cc37e4d7eb1a49125ab4a96f3d6243d163590a784e2087d3d20e99547b00f72"
+     "sha256": "b6daa2612cdafd477760a713fc19ae5d2ca205ee271e0f27ceff3917008721ba"
     },
     {
      "path": "scripts/components/linkcheck.py",
-     "sha256": "9d421ed60733b8a6d2e28519457b47c021e0914f8e2fe54d1a83276008b2f8fd"
+     "sha256": "62552d43657d4370dadde61f8878e48c34b866dcbb57759c72e7e062186741e9"
+    },
+    {
+     "path": "packaging/components/xfoil.json",
+     "sha256": "b66081bb3a5810f6d510153433ccdcd3599563a04aaa7c1573ab52edfb7258a0"
     }
    ],
-   "git_commit": "2d09d083ead3049d859d3d668d520cb151721419",
+   "git_commit": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
    "source_ref": "origin/feat/avl-xfoil"
   }
  },
