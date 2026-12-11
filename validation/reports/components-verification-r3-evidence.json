@@ -1,0 +1,187 @@
+{
+ "macos-ld64": [
+  {
+   "variant": "control",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "refused"
+  },
+  {
+   "variant": "rsp_l",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "rsp_a",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "archive_dot_o",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "lm_after",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "library_path",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "xlinker_l",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "refused"
+  },
+  {
+   "variant": "dylib_is_archive",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "filelist",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "force_load",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "refused"
+  },
+  {
+   "variant": "wl_rsp",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  }
+ ],
+ "linux-gcc14-gnu-ld": [
+  {
+   "variant": "control",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "refused"
+  },
+  {
+   "variant": "rsp_l",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "rsp_a",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "archive_dot_o",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "lm_after",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "library_path",
+   "link_exit": 1,
+   "archive_symbol_in_binary": false,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "xlinker_l",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "refused"
+  },
+  {
+   "variant": "so_is_archive",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "gnu_library",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "xlinker_library",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "ldscript",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  },
+  {
+   "variant": "wl_rsp",
+   "link_exit": 0,
+   "archive_symbol_in_binary": true,
+   "check_static_links": "accepted undeclared"
+  }
+ ],
+ "dyld_environment": [
+  {
+   "value": "DYLD_LIBRARY_PATH=@loader_path/../lib",
+   "exit_in_planted_cwd": 0,
+   "exit_elsewhere": 0,
+   "binscan_dyld_problems": []
+  },
+  {
+   "value": "DYLD_LIBRARY_PATH=@executable_path/../lib",
+   "exit_in_planted_cwd": 0,
+   "exit_elsewhere": 0,
+   "binscan_dyld_problems": []
+  },
+  {
+   "value": "DYLD_LIBRARY_PATH=@loader_path",
+   "exit_in_planted_cwd": 0,
+   "exit_elsewhere": 0,
+   "binscan_dyld_problems": []
+  },
+  {
+   "value": "DYLD_LIBRARY_PATH=@loader_pathX",
+   "exit_in_planted_cwd": 0,
+   "exit_elsewhere": 0,
+   "binscan_dyld_problems": []
+  },
+  {
+   "value": "DYLD_LIBRARY_PATH=@executable_pathX",
+   "exit_in_planted_cwd": 0,
+   "exit_elsewhere": 0,
+   "binscan_dyld_problems": []
+  },
+  {
+   "value": "DYLD_FALLBACK_LIBRARY_PATH=@loader_path/../lib",
+   "exit_in_planted_cwd": 0,
+   "exit_elsewhere": 0,
+   "binscan_dyld_problems": []
+  }
+ ],
+ "global_pax_rss_mib": {
+  "control_1_member": 33.8,
+  "16_members_x8x1MiB": 226.3,
+  "64_members_x8x1MiB_105KB_xz": 701.0
+ }
+}

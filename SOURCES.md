@@ -594,6 +594,47 @@ against the atmosphere module/reference of T03.
   dust.polimi.it; docs.px4.io; ardupilot.org/dev/docs; pdas.com/panair.html;
   software.nasa.gov/software/ARC-14275-1 and ARC-15819-1.
 
+## Component manager sources (T23, accessed 2026-12-10)
+- [MINISIGN-FORMAT] F. Denis, *Minisign* (signature and public-key file formats), 2024.
+  https://jedisct1.github.io/minisign/ — Used for: `aeroforge.components.signing` (Ed25519 over
+  BLAKE2b-512 "ED" signatures, key id, trusted comment and global signature). — Verified:
+  interoperability tests in both directions against rsign2 0.7 (`cargo install rsign2 --locked
+  --root .tools/oracles`), `tests/test_components_signing.py`.
+- [RSIGN2] F. Denis, *rsign2* 0.7 (Rust implementation of minisign), crates.io. — Used for: an
+  independent oracle for signatures and keys only (never shipped). — Verified: as above.
+- [PYTHON-TUF] The Update Framework, *python-tuf* 7.0.1, PyPI. https://theupdateframework.io/ —
+  Used for: the evaluation in design §4.6 (not adopted). — Verified: experiment E1 (expired
+  timestamp refused with no override; installed sizes measured).
+- [PYPA-INSTALLER] PyPA, *installer* 1.1.0 (MIT), PyPI. https://installer.pypa.io/ — Used for:
+  installing wheel sets with RECORD validation and no bytecode (`aeroforge.components.wheels`).
+  — Verified: `tests/test_components_python.py` (RECORD tamper refused), the NeuralFoil set.
+- [PYCA-CRYPTOGRAPHY] PyCA, *cryptography* 51.0.1 (Apache-2.0 OR BSD-3-Clause), PyPI. — Used for:
+  Ed25519 and the test CA. — Verified: licence audit passes; signing tests.
+- [TAURI-PATHS] Tauri 2, `PathResolver::app_local_data_dir`, as used by T21's design
+  (`docs/design/desktop-updater.md` on `feat/desktop`, app identifier `org.aeroforge.desktop`). —
+  Used for: the default store location (design §5.1). — Verified: per-OS paths implemented in
+  `store.default_root` and tested with simulated platforms; to be confirmed against the desktop
+  app when T21 integrates (§13).
+- [SEMVER] T. Preston-Werner, *Semantic Versioning 2.0.0*. https://semver.org/ — Used for:
+  version parsing and precedence (`aeroforge.components.semver`). — Verified: precedence tests
+  from the specification's examples.
+- [GPL-2.0-TEXT] Free Software Foundation, *GNU General Public License, version 2*.
+  https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt (SHA-256 edaef632…33f6) — Used for: the
+  COPYING file shipped with the XFOIL and AVL binaries (upstream tarballs carry no GPL text). —
+  Verified: hash pinned in `packaging/components/{xfoil,avl}.json`.
+- [GCC-RELEASES] GNU Project, GCC 16.2.0 and 14.4.0 release tarballs and detached signatures,
+  https://ftp.gnu.org/gnu/gcc/, with https://ftp.gnu.org/gnu/gnu-keyring.gpg. — Used for: the
+  toolchain source artifacts of the statically linked GCC runtime. — Verified: gpg VALIDSIG
+  (design §12 E3); the 16.2.0 hash also equals the Homebrew bottle's `sbom.spdx.json`.
+- [GCC-RLE] Free Software Foundation, *GCC Runtime Library Exception*, version 3.1, 31 March
+  2009, as `COPYING.RUNTIME` in gcc-16.2.0.tar.xz (SHA-256 9d6b43ce…0f74, identical in the
+  Homebrew GCC 16.2.0 prefix). — Used for: the licence of the statically linked libgfortran/libgcc
+  in the solver binaries (`GPL-3.0-or-later WITH GCC-exception-3.1`). — Verified: the definitions
+  of Target Code and Eligible Compilation Process and the §1 grant read in that file.
+- [DOCKER-GCC] Docker Official Image `gcc:14` (GCC 14.4.0 built from the GNU release on Debian),
+  image id sha256:ae5dd864…9779. — Used for: the linux-aarch64 solver builds. — Verified: id and
+  compiler version recorded in the build fragments.
+
 ## Airfoil workspace design (T22, accessed 2026-12-10)
 Sources consulted for `docs/design/airfoil-workspace.md`. NACA-R460, NACA-R537 and NACA-R824 are
 registered on feat/geometry, and LADSON-TM4074 and JACOBS-SHERMAN-R586 on feat/benchmarks. The
