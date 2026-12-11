@@ -87,7 +87,8 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         "provenance": {
             "recipe": {"source_ref": ref, "git_commit": commit, "files": [
                 *files, *({"path": p, "sha256": file_sha256(ROOT / p)} for p in (
-                    "scripts/components/build_dataset.py", "scripts/components/_common.py"))],
+                    "scripts/components/build_dataset.py", "scripts/components/_common.py",
+                    f"packaging/components/{cid}.json"))],
                 "description": f"git archive {commit} {' '.join(b['include'])}"},
             "builder": builder_facts({}),
             "facts": {"cases": len(evidence), "files": facts["files"]},

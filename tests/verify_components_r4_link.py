@@ -161,7 +161,6 @@ def test_unreadable_map_is_refused(tmp_path: Path) -> None:
 # =============================================================================================
 # R4-L1: links classified as compiles
 # =============================================================================================
-@pytest.mark.xfail(strict=True, reason=R4_L1)
 @pytest.mark.parametrize(
     "args",
     [
@@ -192,7 +191,6 @@ def test_compiles_and_queries_are_still_not_links() -> None:  # control for R4-L
 
 
 @needs_ld64
-@pytest.mark.xfail(strict=True, reason=R4_L1)
 def test_ld64_link_with_xlinker_s_is_checked(tmp_path: Path) -> None:
     _prep(tmp_path)
     log = _wrapped_link(tmp_path, "cc", "main.o libfoo.a -Xlinker -S -o app")
@@ -200,7 +198,6 @@ def test_ld64_link_with_xlinker_s_is_checked(tmp_path: Path) -> None:
 
 
 @needs_gcc_ld64
-@pytest.mark.xfail(strict=True, reason=R4_L1)
 def test_ld64_link_with_dumpdir_is_checked(tmp_path: Path) -> None:
     _prep(tmp_path, cc=GCC)  # type: ignore[arg-type]
     (tmp_path / "aux").mkdir()
@@ -237,20 +234,17 @@ LD64_PAREN_MAP = """# Path: app
 """
 
 
-@pytest.mark.xfail(strict=True, reason=R4_L2)
 @pytest.mark.parametrize("text", [GNU_PAREN_MAP, LD64_PAREN_MAP], ids=["gnu", "ld64"])
 def test_member_names_with_parentheses_keep_their_archive(text: str) -> None:
     assert [Path(a).name for a in linkcheck.map_archives(text)] == ["libfoo.a"]
 
 
-@pytest.mark.xfail(strict=True, reason=R4_L2)
 def test_gnu_archive_path_with_a_parenthesis_is_kept() -> None:
     text = GNU_PAREN_MAP.replace("/tmp/w/libfoo.a(x(1).o)", "/tmp/build(1)/libfoo.a(foo.o)")
     assert [Path(a).name for a in linkcheck.map_archives(text)] == ["libfoo.a"]
 
 
 @needs_ld64
-@pytest.mark.xfail(strict=True, reason=R4_L2)
 def test_ld64_real_link_member_with_parentheses_through_a_config_file(tmp_path: Path) -> None:
     _prep(tmp_path, member="x(1).o")
     (tmp_path / "x.cfg").write_text(f"{tmp_path}/libfoo.a\n")
@@ -265,7 +259,6 @@ def test_ld64_real_link_member_with_parentheses_through_a_config_file(tmp_path: 
 # =============================================================================================
 # R4-L3: map completeness and identity
 # =============================================================================================
-@pytest.mark.xfail(strict=True, reason=R4_L3)
 def test_truncated_ld64_map_is_refused(tmp_path: Path) -> None:
     """The real ld64 map of `cc main.o libbar.a libfoo.a`, cut after `main.o` (as a crash or a
     concurrent overwrite would leave it); the arguments name no archive (as with --config)."""
@@ -277,7 +270,6 @@ def test_truncated_ld64_map_is_refused(tmp_path: Path) -> None:
         check_static_links(log, [], linker="ld64", require_maps=True)
 
 
-@pytest.mark.xfail(strict=True, reason=R4_L3)
 def test_two_links_cannot_share_one_map(tmp_path: Path) -> None:
     (tmp_path / "p.map").write_text(
         "# Object files:\n[  0] linker synthesized\n[  1] b.o\n# Sections:\n"
@@ -303,7 +295,6 @@ R4_L4 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=R4_L4)
 @pytest.mark.parametrize(
     "src,text",
     [("other.c", "int main(void){return 0;}\n"), ("prog.f90", "program p\nend program p\n")],

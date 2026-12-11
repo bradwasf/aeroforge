@@ -164,17 +164,23 @@ REASON_R3_L2 = (
     "never checks BSD-3-Clause")
 
 
-def _notice_problems(expr: str, entries: list[tuple[str, str]]) -> list[str]:
+def _notice_problems(expr: str, entries: list[tuple[str, str]],
+                     program: str | None = "GPL-2.0-or-later") -> list[str]:
+    """Coverage problems, and any program_licence refusal (fix round 4: kept visible). The
+    program's licence is named, as every build writes it (round 3); None leaves it out."""
     d = Path(tempfile.mkdtemp())
     try:
         (d / "COPYING").write_text("x")
         (d / "L").write_text("x")
-        (d / "NOTICES.json").write_text(json.dumps({
+        doc = {
             "format": "aeroforge-notices/1", "licence": expr, "licence_files": ["COPYING"],
             "static_libraries": [{"name": n, "licence": lic, "licence_files": ["L"]} for n, lic in entries],
-            "bundled_libraries": []}))
+            "bundled_libraries": []}
+        if program is not None:
+            doc["program_licence"] = program
+        (d / "NOTICES.json").write_text(json.dumps(doc))
         return [p for p in binscan.check_notices(d, {"COPYING", "L", "NOTICES.json"}, [])
-                if "has no notice entry" in p]
+                if "has no notice entry" in p or "program_licence" in p]
     finally:
         shutil.rmtree(d)
 
@@ -187,18 +193,23 @@ def test_coverage_rule_requires_an_entry_for_a_third_party_licence() -> None:
 @pytest.mark.parametrize("expr,entries,uncovered", [
     ("GPL-2.0-or-later AND BSD-3-Clause", [("x", "not BSD-3-Clause; vendor terms")], "BSD-3-Clause"),
     ("GPL-2.0-or-later AND GPL-3.0-or-later", [("y", "LGPL-3.0-or-later")], "GPL-3.0-or-later"),
-    pytest.param("BSD-3-Clause AND GPL-2.0-or-later", [("prog", "GPL-2.0-or-later")], "BSD-3-Clause",
-                 marks=pytest.mark.xfail(strict=True, reason=(
-                     "fix round 3: the program's licence is now named explicitly (NOTICES.json "
-                     "program_licence, written by every build); a manifest without it, like this "
-                     "one, is refused with 'program_licence ... is not named', and its first term "
-                     "only stands in for the coverage messages. Kept as the R3-L2 reproducer: "
-                     "the same case with program_licence named is reported exactly "
-                     "(test_components_licence_r2.py::test_coverage_compares_parsed_licence_ids). "
-                     "Original reason: " + REASON_R3_L2))),
+    # fix round 4: rewritten to the program_licence rule (the round-3 strict xfail is gone; with
+    # only an expression and entries this case and the mirror image above cannot both hold,
+    # round-4 report B4.4). With the program's licence named, BSD is reported ...
+    ("BSD-3-Clause AND GPL-2.0-or-later", [("prog", "GPL-2.0-or-later")], "BSD-3-Clause"),
 ], ids=["text-contains-id", "lgpl-covers-gpl", "order"])
 def test_coverage_rule_matches_licence_ids_exactly(expr: str, entries: list, uncovered: str) -> None:
     assert any(f"licence {uncovered} " in p for p in _notice_problems(expr, entries))
+
+
+def test_order_case_without_program_licence_is_refused() -> None:
+    """... and without it the manifest is refused, whichever term comes first (REASON_R3_L2:
+    no term is skipped by position any more)."""
+    for expr in ("BSD-3-Clause AND GPL-2.0-or-later", "GPL-2.0-or-later AND BSD-3-Clause"):
+        probs = _notice_problems(expr, [("prog", "GPL-2.0-or-later")], program=None)
+        assert any("program_licence (the program's own licence) is not named" in p for p in probs), probs
+    probs = _notice_problems("BSD-3-Clause AND GPL-2.0-or-later", [("prog", "GPL-2.0-or-later")], program=None)
+    assert any("licence BSD-3-Clause " in p for p in probs), probs
 
 
 # =============================================================================================

@@ -122,7 +122,6 @@ R4_L5 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=R4_L5)
 @pytest.mark.parametrize(
     "program",
     [f"{GPL} AND {BSD}", f"{BSD} AND {GPL}", f"{GPL} OR {BSD}"],

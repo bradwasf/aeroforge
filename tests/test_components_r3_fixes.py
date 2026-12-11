@@ -55,6 +55,8 @@ LD64_MAP = """# Path: avl
 [  4] /Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk/usr/lib/libSystem.tbd
 # Sections:
 # Address\tSize\tSegment\tSection
+# Symbols:
+# Address\tSize\tFile  Name
 """
 # excerpts of real GNU ld 2.44 maps (gcc:14, aarch64)
 GNU_MAP = """Archive member included to satisfy reference by file (symbol)

@@ -210,14 +210,9 @@ def test_digest_covers_every_step_field_it_claims(tmp_path: Path, ca: ThrowawayC
     assert plan_digest(steps) == base
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "fix round 3 bound components_update to its confirmed plan (orchestrator: 'Bind the update "
-    "action to a confirmed plan, the same way install is'), so the prompt now shows the plan and "
-    "its digest; this pin of the round-3 observation fails by design. Test body unchanged; the "
-    "fixed behaviour is tested in tests/test_components_r3_fixes.py"))
-def test_update_confirmation_displays_no_plan(tmp_path: Path, ca: ThrowawayCA) -> None:
-    """Observation (not a claimed property): components_update is confirmed without any plan or
-    version in the prompt, so it is not plan-bound; it installs whatever is newest then."""
+def test_update_confirmation_displays_the_plan_and_its_digest(tmp_path: Path, ca: ThrowawayCA) -> None:
+    """Round-3 observation, rewritten in fix round 4 to the behaviour asked for then: the update
+    prompt shows the plan it binds (steps and plan_digest), as install's does (R2-F1)."""
     pub = Publisher(tmp_path)
     pub.add_solver("fakesolver", "1.2.0")
     pub.publish(1)
@@ -228,4 +223,13 @@ def test_update_confirmation_displays_no_plan(tmp_path: Path, ca: ThrowawayCA) -
         c = _client(m, ConfirmationBroker(lambda s: shown.append(s) or True))
         r = c.post("/api/components/confirm", json={"action": "update", "arguments": {}})
         assert r.status_code == 200
-        assert "plan" not in shown[-1] and "plan_digest" not in shown[-1]
+        # nothing installed: an empty plan is shown, with its digest
+        assert shown[-1]["plan"] == [] and shown[-1]["plan_digest"] == plan_digest([])
+        m.install("fakesolver")
+        pub.add_solver("fakesolver", "1.3.0")
+        pub.publish(2)
+        m.refresh()
+        r = c.post("/api/components/confirm", json={"action": "update", "arguments": {}})
+        assert r.status_code == 200
+        assert [(p["id"], p["version"]) for p in shown[-1]["plan"]] == [("fakesolver", "1.3.0")]
+        assert shown[-1]["plan_digest"] == plan_digest(s for _, st in m.plan_update() for s in st)

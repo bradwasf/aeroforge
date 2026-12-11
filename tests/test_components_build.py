@@ -341,3 +341,43 @@ def test_committed_floor_measurement_agrees_with_the_policy() -> None:
     doc = json.loads((ROOT / "validation" / "reports" / "components-platform-floors.json").read_text())
     policy = binscan.load_policy(binscan.POLICY_FILE)["max_floor"]
     assert {k: v["max"] for k, v in doc["summary"].items()} == policy
+
+
+# ---------------------------------------------------------------------------------------
+# Committed fragments match the sources they were built from (round-4 verification, O1)
+# ---------------------------------------------------------------------------------------
+_FRAGMENT_SOURCES = ("scripts/components/", "packaging/components/")
+
+
+def _lock_packages() -> dict[str, list[str]]:
+    import tomllib
+
+    lock = tomllib.loads((ROOT / "uv.lock").read_text())
+    return {p["name"]: [p["version"], json.dumps(p)] for p in lock["package"]}
+
+
+@pytest.mark.parametrize("frag", sorted(p.name for p in (PACKAGING / "built").glob("*.json")))
+def test_fragments_match_the_sources_they_record(frag: str) -> None:
+    """A fragment records the SHA-256 of every build script and definition it was built with,
+    the licence policy's SHA-256 and, for a wheel set, the uv.lock wheels and runtime versions.
+    A source edited after the build (even a comment) makes the payload and source artifacts of
+    a rebuild differ from the fragment, so the fragment must be rebuilt (round 4: a comment edit
+    to binscan.py after the build went unnoticed)."""
+    d = json.loads((PACKAGING / "built" / frag).read_text())
+    files = d["provenance"]["recipe"]["files"]
+    ours = [f for f in files if f["path"].startswith(_FRAGMENT_SOURCES)]
+    assert ours, frag  # every fragment records its build script and definition
+    assert any(f["path"].startswith("packaging/components/") for f in ours), frag
+    for f in ours:
+        assert hashlib.sha256((ROOT / f["path"]).read_bytes()).hexdigest() == f["sha256"], (
+            f"{frag}: {f['path']} changed since the build; rebuild the fragment")
+    if not d.get("test_policy"):
+        assert d["licence"]["policy_sha256"] == _common.policy_sha256(), (
+            f"{frag}: licenses/policy.toml changed since the build; rebuild the fragment")
+    if "inputs" in d["provenance"]:  # wheel set: its wheels and the runtime it targets are locked
+        pkgs = _lock_packages()
+        for w in d["provenance"]["inputs"]:
+            name = w["file"].split("-")[0].lower().replace("_", "-")
+            assert name in pkgs and w["upstream"]["sha256"] in pkgs[name][1], (frag, w["file"])
+        for name, version in d["requires"]["python"]["runtime_provides"].items():
+            assert pkgs[name][0] == version, (frag, name, version)

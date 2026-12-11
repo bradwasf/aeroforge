@@ -886,16 +886,21 @@ def check_notices(tree: Path, present: set[str], bins: list[Binary]) -> list[str
     prog = doc.get("program_licence")
     prog_tree = parse_spdx(prog) if isinstance(prog, str) else None
     if tree_ is not None:
+        # The program's own licence is the only one without a notice entry. It must be one
+        # licence id (an optional WITH exception included) and a top-level operand of the
+        # expression, so it cannot name, AND in or OR in a third-party licence (R4-L5); nothing
+        # is decided by position (R3-L2), so without it every licence needs an entry.
+        top = tree_[1] if tree_[0] == "and" else [tree_]
+        prog_leaves: set[str] = set()
         if prog is None:
             probs.append(f"{NOTICES_FILE}: program_licence (the program's own licence) is not named")
-            # legacy manifests: the first term stands in, so the coverage messages still help
-            first = tree_[1][0] if tree_[0] == "and" else tree_
-            prog_leaves = spdx_leaves(first)
-        elif prog_tree is None or not spdx_leaves(prog_tree) <= spdx_leaves(tree_):
-            probs.append(f"{NOTICES_FILE}: program_licence {prog!r} is not part of {expr!r}")
-            prog_leaves = set()
+        elif prog_tree is None or prog_tree[0] != "leaf":
+            probs.append(f"{NOTICES_FILE}: program_licence {prog!r} is not a single licence id "
+                         "(with an optional WITH exception)")
+        elif prog_tree not in top:
+            probs.append(f"{NOTICES_FILE}: program_licence {prog!r} is not a top-level operand of {expr!r}")
         else:
-            prog_leaves = spdx_leaves(prog_tree)
+            prog_leaves = {prog_tree[1]}
         for miss in _uncovered(tree_, carried | prog_leaves):
             probs.append(f"{NOTICES_FILE}: licence {miss} of {expr!r} has no notice entry with its licence files")
     return probs

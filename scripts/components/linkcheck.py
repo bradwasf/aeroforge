@@ -38,8 +38,24 @@ OS_SHARED_LIBS = {"c", "m", "dl", "pthread", "rt", "util", "System"}
 # since Xcode 4; GNU ld without -Bstatic). The first directory holding any candidate wins.
 LINKER_SUFFIXES = {"ld64": (".tbd", ".dylib", ".so", ".a"), "gnu": (".so", ".a")}
 _ARCHIVE_MAGIC = (b"!<arch>\n", b"!<thin>\n")
+# Link classification (R4-L1), the same rule as ``ccwrap``. Option values are skipped, so
+# ``-Xlinker -S`` or ``-dumpdir DIR`` does not read as a compile-only flag; only the words below
+# stop a call before the link; and anything that can name an input (a non-option, ``-l``,
+# ``-Wl,``, a ``-X*`` value, ``@file``, ``--config``, ``-specs``) makes the call a link, so a call
+# that cannot be classified is checked as one (fail closed).
 _COMPILE_ONLY = {"-c", "-E", "-S", "-M", "-MM", "-fsyntax-only"}
-_QUERY_PREFIX = ("-print-", "-dump", "--version", "--help", "-###")
+_QUERIES = {"-dumpversion", "-dumpmachine", "-dumpspecs", "-dumpfullversion", "--version", "--help",
+            "--target-help", "-###"}
+_QUERY_PREFIX = ("-print-", "--print-", "--help=")
+# Options whose next argument is a value that is never an input ...
+_CLASSIFY_VALUE = {"-o", "-MF", "-MT", "-MQ", "-dumpdir", "-dumpbase", "-dumpbase-ext", "-x", "-arch",
+                   "-isysroot", "--sysroot", "-include", "-imacros", "-I", "-isystem", "-iquote",
+                   "-idirafter", "-iprefix", "-iwithprefix", "-iwithprefixbefore", "-imultilib", "-u",
+                   "-target", "--target", "-mllvm", "-aux-info", "-J", "-L", "-B", "-F", "-e", "-z",
+                   "-D", "-U", "-A", "-Xassembler", "-Xpreprocessor", "-Xclang"}
+# ... and options whose value is, or may add, a linker input.
+_CLASSIFY_INPUT_VALUE = {"-l", "-T", "-Xlinker", "-specs", "--specs", "--config", "-framework"}
+_INPUT_PREFIX = ("-l", "-Wl,", "@", "-specs=", "--specs=", "--config=")
 _MAX_EXPANSION = 16  # nested response files / linker scripts
 # Linker options that take the next argument(s) as a value (not an input file).
 _LD_VALUE_OPTS = {
@@ -67,23 +83,55 @@ _DRIVER_VALUE_OPTS = {"-o", "-x", "-arch", "-isysroot", "-MF", "-MT", "-MQ", "-i
                       "-mllvm", "-Xassembler", "-Xpreprocessor", "-Xclang", "-aux-info", "-J"}
 
 
+# Inputs the compiler driver compiles itself (GCC's suffix table; clang adds a few), so the
+# linker never sees them: a link line may name sources (compile and link in one call, R4-L4).
+# With ``-x LANG`` in effect, every later file is compiled as LANG until ``-x none``.
+_SOURCE_SUFFIXES = frozenset(
+    ".c .i .ii .m .mi .mm .M .mii .h .H .hh .hp .hxx .hpp .HPP .h++ .tcc .cc .cp .cxx .cpp .CPP .c++ .C "
+    ".f .for .ftn .F .FOR .fpp .FPP .FTN .f77 .F77 .f90 .f95 .f03 .f08 .F90 .F95 .F03 .F08 "
+    ".s .S .sx .go .d .di .dd .ads .adb .m2 .cl .cu .hip .cppm .ixx".split())
+
+
+def is_source(name: str) -> bool:
+    """Whether the compiler driver compiles ``name`` (by suffix) rather than passing it on."""
+    base = posixpath.basename(name)
+    dot = base.rfind(".")
+    return dot > 0 and base[dot:] in _SOURCE_SUFFIXES
+
+
 def is_link(argv: list[str]) -> bool:
-    """The same rule as ``ccwrap``: no compile-only or query flag, at least one non-option."""
-    args = argv[1:]
-    if any(a in _COMPILE_ONLY or a.startswith(_QUERY_PREFIX) for a in args):
-        return False
-    return any(not a.startswith("-") for a in args)
+    """The same rule as ``ccwrap`` (R4-L1): no compile-only or query word outside an option's
+    value, and at least one argument that names or may add an input."""
+    inputs = False
+    i, args = 0, argv[1:]
+    while i < len(args):
+        a = args[i]
+        value_input = None
+        if a in _COMPILE_ONLY or a in _QUERIES or a.startswith(_QUERY_PREFIX):
+            return False
+        if a in _CLASSIFY_VALUE:
+            value_input = False
+        elif a in _CLASSIFY_INPUT_VALUE or (a.startswith("-X") and "=" not in a):
+            value_input = True  # -Xlinker, -Xarch_*, any other -X option: value skipped
+        elif a == "-" or not a.startswith("-") or a.startswith(_INPUT_PREFIX):
+            inputs = True
+        if value_input is not None:
+            i += 1
+            if value_input and i < len(args) and not args[i].startswith("-"):
+                inputs = True
+        i += 1
+    return inputs
 
 
-def parse_log(arglog: Path) -> list[tuple[str | None, list[str], dict[str, str]]]:
-    """``(cwd, argv, fields)`` for every recorded link call."""
+def parse_log(arglog: Path, *, every_call: bool = False) -> list[tuple[str | None, list[str], dict[str, str]]]:
+    """``(cwd, argv, fields)`` for every recorded link call (with ``every_call``: every call)."""
     links = []
     for ln in arglog.read_text().splitlines():
         parts = ln.split("\t")
         cwd, cmd, extra = (parts[0], parts[1], parts[2:]) if len(parts) > 1 else (None, ln, [])
         argv = cmd.split()
         fields = dict(f.split("=", 1) for f in extra if "=" in f)
-        if argv and is_link(argv):
+        if argv and (every_call or is_link(argv)):
             links.append((cwd, argv, fields))
     return links
 
@@ -153,9 +201,35 @@ def script_inputs(text: str) -> list[str] | str:
     return out
 
 
+def _archive_of(entry: str) -> str | None:
+    """``ARCHIVE`` of a map entry ``ARCHIVE(MEMBER)``: the ``(`` that balances the entry's final
+    ``)`` opens the member, so parentheses inside a member name (``x(1).o``) or a directory
+    (``build(1)/``) keep their archive (R4-L2). ``None`` for an entry that is not of this form;
+    ``""`` for one that cannot be split unambiguously (unbalanced, or a ``(`` or ``)`` left in the
+    archive's file name), which makes the whole map "not understood" (fail closed)."""
+    if not entry.endswith(")"):
+        return None
+    depth = 0
+    for i in range(len(entry) - 1, -1, -1):
+        if entry[i] == ")":
+            depth += 1
+        elif entry[i] == "(":
+            depth -= 1
+            if depth == 0:
+                arch = re.sub(r"\[\d+\]$", "", entry[:i])  # ld64: libfoo.a[2](foo.o)
+                base = posixpath.basename(arch)
+                return arch if base and "(" not in base and ")" not in base else ""
+    return ""
+
+
+_GNU_SECTIONS = ("Discarded input sections", "Memory Configuration", "Allocating common",
+                 "As-needed library", "Linker script and memory map", "Merging program properties")
+
+
 def map_archives(text: str) -> list[str] | None:
-    """Archives the linker loaded members from, per its map; ``None`` if not a map we know."""
-    if "# Object files:" in text:  # ld64
+    """Archives the linker loaded members from, per its map; ``None`` if not a map we know (or
+    an entry in it cannot be read exactly)."""
+    if "# Object files:" in text:  # ld64: "[  n] PATH" or "[  n] ARCHIVE(MEMBER)"
         sec = text.split("# Object files:", 1)[1]
         out = []
         for ln in sec.splitlines()[1:]:
@@ -163,9 +237,11 @@ def map_archives(text: str) -> list[str] | None:
                 break
             m = re.match(r"\[\s*\d+\]\s+(.*\S)\s*$", ln)
             if m:
-                a = re.match(r"(.*?)(?:\[\d+\])?\(([^()]+)\)$", m.group(1))
-                if a:
-                    out.append(a.group(1))
+                a = _archive_of(m.group(1))
+                if a == "":
+                    return None
+                if a is not None:
+                    out.append(a)
         return out
     if "Memory Configuration" in text or "Linker script and memory map" in text:  # GNU ld
         if "Archive member included" not in text:
@@ -173,14 +249,36 @@ def map_archives(text: str) -> list[str] | None:
         sec = text.split("Archive member included", 1)[1].splitlines()[1:]
         out = []
         for ln in sec:
-            if ln.startswith(("Discarded input sections", "Memory Configuration", "Allocating common",
-                              "As-needed library", "Linker script and memory map",
-                              "Merging program properties")):
+            if not ln.strip() or ln[0].isspace():
+                continue  # blank, or the "referenced by FILE (SYMBOL)" continuation line
+            if ln.startswith(_GNU_SECTIONS):
                 break
-            m = re.match(r"([^\s(][^(]*?)\(([^()]+)\)(\s|$)", ln)
-            if m:
-                out.append(m.group(1))
+            # GNU ld prints ARCHIVE(MEMBER), pads to column 30 and prints FILE (SYMBOL) on the
+            # same line when the entry is shorter than 29 characters, else on the next line
+            short = len(ln) > 30 and ln[29] == " " and ln[30] != " "
+            a = _archive_of(ln[:30].rstrip() if short else ln.rstrip())
+            if not a:
+                return None  # an unknown line or an entry that cannot be split exactly
+            out.append(a)
         return out
+    return None
+
+
+def map_problem(text: str) -> str | None:
+    """Why a map is not complete (R4-L3), or ``None``. ld64 writes ``# Object files:`` first, so a
+    map cut inside the object list would hide every archive after the cut: the ``# Sections:``
+    and ``# Symbols:`` sections must follow it. GNU ld writes the archive list before
+    ``Memory Configuration``, which must follow it."""
+    if "# Object files:" in text:
+        i = text.index("# Object files:")
+        j = text.find("\n# Sections:", i)
+        k = text.find("\n# Symbols:", j) if j >= 0 else -1
+        if j < 0 or k < 0 or not text.endswith("\n"):
+            return "ld64 map is incomplete (no '# Sections:' and '# Symbols:' after the object list)"
+        return None
+    i = text.find("Archive member included")
+    if text.find("Memory Configuration", max(i, 0)) < 0:
+        return "GNU ld map is incomplete (no 'Memory Configuration' after the archive list)"
     return None
 
 
@@ -196,6 +294,8 @@ class _Link:
         self.items: list[tuple[str, str, bool]] = []  # (kind, value, static_mode)
         self.flags: list[str] = []
         self.static = False
+        self.lang: str | None = None  # driver -x LANG in effect
+        self.compiled: list[str] = []  # sources on the link line, compiled by the driver
         self.problems: list[str] = []
         self.archives: list[tuple[str, str]] = []  # (as written, resolved path)
 
@@ -231,6 +331,16 @@ class _Link:
         except ValueError:
             self.problems.append(f"response file {ref} cannot be parsed")
             return []
+
+    def expand_driver_files(self, args: list[str], depth: int = 0) -> list[str]:
+        """``args`` with driver response files (``@file``) replaced by their contents."""
+        out: list[str] = []
+        for a in args:
+            if a.startswith("@") and len(a) > 1:
+                out += self.expand_driver_files(self._rsp(a[1:], depth + 1), depth + 1)
+            else:
+                out.append(a)
+        return out
 
     # -- driver level ---------------------------------------------------------------------
     def driver(self, args: list[str], depth: int = 0) -> list[str]:
@@ -270,10 +380,17 @@ class _Link:
             elif a in ("-T",) and nxt is not None:
                 ld += [a, nxt]
                 i += 1
+            elif a == "-x" and nxt is not None:
+                self.lang = None if nxt == "none" else nxt
+                i += 1
+            elif a.startswith("-x") and len(a) > 2:
+                self.lang = None if a[2:] == "none" else a[2:]
             elif a in _DRIVER_VALUE_OPTS and nxt is not None:
                 i += 1
             elif a.startswith("-"):
                 pass
+            elif self.lang is not None or is_source(a):
+                self.compiled.append(a)  # compiled by the driver; its object is in the map
             else:
                 ld.append(a)
             i += 1
@@ -417,15 +534,36 @@ class _Link:
                         break
 
 
+def _calls_to_check(calls: list[tuple[str | None, list[str], dict[str, str]]], linker: str,
+                    path_map: dict[str, Path] | None) -> list[tuple[str | None, list[str], dict[str, str]]]:
+    """The link calls: ``is_link`` on the logged arguments, after expanding driver response files
+    (a call whose ``@file`` holds ``-c`` is a compile; ``ccwrap`` cannot see inside it and asks
+    for a map anyway). A response file that cannot be read keeps the call a link (fail closed)."""
+    out = []
+    for cwd, argv, fields in calls:
+        if not is_link(argv):
+            continue
+        if any(a.startswith("@") and len(a) > 1 for a in argv[1:]):
+            probe = _Link(linker, cwd, path_map, None)
+            expanded = probe.expand_driver_files(argv[1:])
+            if not probe.problems and not is_link([argv[0], *expanded]):
+                continue
+        out.append((cwd, argv, fields))
+    return out
+
+
 def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: str | None = None,
-                       path_map: dict[str, Path] | None = None, require_maps: bool = False) -> dict[str, Any]:
+                       path_map: dict[str, Path] | None = None, require_maps: bool = False,
+                       delete_maps: bool = False) -> dict[str, Any]:
     """Every static library that reaches a link must be declared by the definition (D8).
 
     Each ``-static``/``-static-lib*``/``-Bstatic`` flag must match a declared ``flag``; each
     archive (by content) the arguments name, and each archive the linker's map says it loaded,
     must match a declared ``archive`` pattern. ``path_map`` maps container paths (``/w``) to the
-    host. ``require_maps`` (builds): every link must have a readable linker map. Returns the
-    number of link lines, the declared entries used and the archives the maps list.
+    host. ``require_maps`` (builds): every link must have a readable, complete linker map of its
+    own (R4-L3: no two links may name one map). ``delete_maps`` (builds): every map file the
+    log names is deleted once read. Returns the number of link lines, the declared entries used
+    and the archives the maps list.
     """
     import sys
 
@@ -434,9 +572,11 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
         raise SystemExit(f"unknown linker {linker}")
     if not arglog.is_file():
         raise SystemExit("no compiler calls were recorded (ccwrap was bypassed)")
-    links = parse_log(arglog)
+    calls = parse_log(arglog, every_call=True)
+    links = _calls_to_check(calls, linker, path_map)
     if not links:
         raise SystemExit("no link step was recorded")
+    seen_maps: set[str] = set()
 
     used: set[str] = set()
     undeclared: list[str] = []
@@ -468,6 +608,11 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
                 undeclared.append(f"link with no linker map ({' '.join(argv[:3])} ...)")
             continue
         hp = lk.host(mp)
+        key = posixpath.normpath(str(hp) if hp is not None else mp)
+        if key in seen_maps:
+            undeclared.append(f"linker map {mp} is named by more than one link")
+            continue
+        seen_maps.add(key)
         try:
             text = hp.read_text(errors="replace") if hp is not None else None
         except OSError:
@@ -477,6 +622,10 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
             if require_maps or text is not None:
                 undeclared.append(f"linker map {mp} missing or not understood")
             continue
+        incomplete = map_problem(text) if text is not None else None
+        if incomplete is not None:
+            undeclared.append(f"linker map {mp}: {incomplete}")
+            continue
         for a in archives:
             norm = posixpath.normpath(a)
             mapped.add(norm)
@@ -485,6 +634,12 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
                 undeclared.append(f"{norm} (loaded by the linker, per its map)")
             else:
                 used.add(hit["name"])
+    if delete_maps:
+        for cwd, _, fields in calls:
+            mp = fields.get("map")
+            hp = _Link(linker, cwd, path_map, None).host(mp) if mp else None
+            if hp is not None:
+                hp.unlink(missing_ok=True)
     if undeclared:
         raise SystemExit("static libraries on the link line are not declared in build.static_libraries "
                          f"(declare them with their licences): {sorted(set(undeclared))}")

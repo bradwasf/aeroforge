@@ -226,7 +226,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     facts["libquadmath_symbols_present"] = bool(quad)
     facts["static_link_check"] = static_check = check_static_links(
         arglog, declared, linker="gnu" if linux else "ld64", path_map={"/w": work} if linux else None,
-        require_maps=True)
+        require_maps=True, delete_maps=True)
     static_check["used"] = sorted({*static_check["used"],
                                    *check_compiled_sources(declared, tgz, arglog, nm_text)})
     facts["binary_size"] = exe.stat().st_size
@@ -304,7 +304,9 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     pay_name = f"{stem}-{plat_tag}.tar.xz"
     pay_facts = make_tar_xz(tree, RELEASE / pay_name)
 
-    script_files = [{"path": rel, "sha256": file_sha256(ROOT / rel)} for rel in BUILD_SCRIPTS]
+    # the build scripts and the definition, so a stale fragment is noticed (round 4, O1)
+    script_files = [{"path": rel, "sha256": file_sha256(ROOT / rel)}
+                    for rel in (*BUILD_SCRIPTS, f"packaging/components/{cid}.json")]
     frag = {
         "component": cid,
         "version": defn["version"],

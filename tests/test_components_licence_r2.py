@@ -183,7 +183,7 @@ def test_spdx_field_carries_the_ids_and_program_licence_is_required(tmp_path: Pa
     assert any("is not an SPDX expression" in p for p in _notices(tmp_path, "GPL-2.0-or-later", [bad]))
     assert any("program_licence (the program's own licence) is not named" in p
                for p in _notices(tmp_path, "GPL-2.0-or-later", [], program=None))
-    assert any("program_licence 'MIT' is not part of" in p
+    assert any("program_licence 'MIT' is not a top-level operand" in p
                for p in _notices(tmp_path, "GPL-2.0-or-later", [], program="MIT"))
     assert any("is not an SPDX expression" in p for p in _notices(tmp_path, "GPL-2.0-or-later AND", []))
 
@@ -199,8 +199,13 @@ def test_every_licence_in_each_solver_expression_is_declared_with_shipped_text(c
     b = d["build"]
     shipped = {*b["licence_texts"], *b["gcc_licence_texts"], "NOTICE.txt"}
     assert "COPYING" in shipped
-    leaves = binscan.spdx_leaves(binscan.parse_spdx(m.group(1)))
+    tree = binscan.parse_spdx(m.group(1))
+    leaves = binscan.spdx_leaves(tree)
     assert binscan.spdx_leaves(binscan.parse_spdx(b["program_licence"])) <= leaves
+    # one licence id, and a top-level operand of the policy expression (R4-L5)
+    prog = binscan.parse_spdx(b["program_licence"])
+    assert prog is not None and prog[0] == "leaf"
+    assert prog in (tree[1] if tree[0] == "and" else [tree]), (cid, b["program_licence"], m.group(1))
     for lic in leaves - binscan.spdx_leaves(binscan.parse_spdx(b["program_licence"])):
         hits = [s for s in b["static_libraries"]
                 if lic in binscan.spdx_leaves(binscan.parse_spdx(s.get("spdx", s["licence"])))]

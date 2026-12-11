@@ -430,16 +430,35 @@ Archives are untrusted until verified, and verified archives are still extracted
     list (ld64 `# Object files:`, `[ n] path(member)`; GNU ld "Archive member included to
     satisfy reference"), and each archive named there must match a declared `archive`
     pattern. Builds call it with `require_maps=True`: a link without a readable, understood
-    map fails. This is what found `libemutls_w.a` (macOS) and `libgcc_eh.a` (Linux), parts of
+    and complete map fails. An entry `ARCHIVE(MEMBER)` is split at the parenthesis that
+    balances its last one, so a member `x(1).o` or a directory `build(1)/` keeps its archive;
+    an entry that cannot be split exactly makes the map "not understood" (R4-L2). An ld64 map
+    must carry its `# Sections:` and `# Symbols:` sections after the object list, and a GNU
+    map its `Memory Configuration` after the archive list, so a cut map is refused (R4-L3).
+    Each map has a random name (`mktemp`), no two links may name one map, and builds delete
+    the maps once read (R4-L3). This is what found `libemutls_w.a` (macOS) and `libgcc_eh.a` (Linux), parts of
     the GCC runtime that `-static-libgcc` pulls in and the argument list never names; the
     libgcc entries now declare them;
+  - **which calls are links (R4-L1).** `ccwrap` and `linkcheck.is_link` apply one rule (a test
+    compares them on 1 200 argument lists). Option values are skipped (`-o`, `-MF`, `-MT`,
+    `-MQ`, `-dumpdir`, `-dumpbase`, `-dumpbase-ext`, `-Xlinker`, `-Xassembler`, any other `-X*`
+    option, `-specs`, `--config`, …), so `-Xlinker -S` is not `-S`. Only `-c`, `-E`, `-S`,
+    `-M`, `-MM`, `-fsyntax-only` and the queries (`-dumpversion`, `-dumpmachine`,
+    `-dumpspecs`, `-dumpfullversion`, `-print-*`, `--version`, `--help`, `-###`) stop a call
+    before the link. Anything that names or may add an input (a non-option, `-l`, `-Wl,`, an
+    `-X*` value, `@file`, `--config`, `-specs`) makes the call a link, so a call that cannot be
+    classified is checked as one; `linkcheck` reads a driver response file and leaves out a
+    call whose file holds a compile flag, and an unreadable one keeps the call a link;
   - **the argument list, judged by content.** The driver level expands `@file` response files,
     `-Wl,`, `-Xlinker` and `-B`/`LIBRARY_PATH` directories; the linker level expands linker
     `@file`s, `-filelist`, `--library`/`-l`, `-l:name`, ld64's `-force_load`/`-load_hidden`/
     `-needed-l`/`-reexport-l`/… forms, and GNU linker scripts (`INPUT`, `GROUP`, `AS_NEEDED`;
     any other script command is refused). Every input file is judged by its bytes
     (`!<arch>`, `!<thin>`, or a universal file with an archive slice), not its name: an
-    archive called `vendor.o` or `libfoo.dylib` is an archive. `-lfoo` is resolved as the
+    archive called `vendor.o` or `libfoo.dylib` is an archive. Inputs the driver compiles
+    itself (by suffix: `.c`, `.f90`, `.F`, `.cpp`, `.s`, …, or every file after `-x LANG` until
+    `-x none`) are not linker inputs, so a recipe may compile and link in one call; their
+    objects appear in the map like any other (R4-L4). `-lfoo` is resolved as the
     linker does (R2-L2) after all `-L` options are read: the `-L` directories in order, then
     `LIBRARY_PATH`, the first holding `libfoo` with one of the linker's suffixes wins, a shared
     library before the archive in that directory (ld64: `.tbd`, `.dylib`, `.so`, `.a`; GNU ld:
@@ -451,7 +470,11 @@ Archives are untrusted until verified, and verified archives are still extracted
   checks all three (R2-L1: AVL's LAPACK 3.10 routines in `src/matrix-lapacksubs.f`,
   BSD-3-Clause, with the LAPACK `LICENSE` in `licences/lapack/`). `NOTICES.json` must cover
   every licence of the component's expression except the program's own, which the definition
-  names in `build.program_licence` and the build writes as `program_licence`. Coverage compares
+  names in `build.program_licence` and the build writes as `program_licence`. It must be a
+  single licence id (with an optional `WITH` exception) that is a top-level operand of the
+  expression (the expression itself or an operand of its top-level `AND`), so it can never
+  name, `AND` in or `OR` in a third-party licence (R4-L5); nothing is decided by a term's
+  position. Coverage compares
   SPDX licence ids exactly, never text (R3-L2): the expression is parsed (`AND` binds tighter
   than `OR`; `WITH` exceptions stay part of their id), each entry carries its ids in an `spdx`
   field when its `licence` text is prose, every `AND` operand needs an entry and one `OR`
