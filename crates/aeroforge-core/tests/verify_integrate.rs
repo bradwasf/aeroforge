@@ -248,7 +248,6 @@ fn v_int_nan_rhs_at_t1_fails_fast() {
 }
 
 #[test]
-#[ignore = "defect D5: NaN RHS at t0 = 0 with h_min = 0 never underflows (h → 0) and burns the whole max_steps budget (see validation/reports/core-verification.md)"]
 fn v_int_nan_rhs_at_t0_zero_fails_fast() {
     // Same as above with t0 = 0 (the common case). h_min = max(0, 10ε·0) = 0, so the step
     // shrinks to exactly 0 and is retried until max_steps. Spec: Err within 5 000 RHS evals.
@@ -325,7 +324,6 @@ fn v_int_fixed_step_rk4_order_on_nonautonomous_problem() {
 }
 
 #[test]
-#[ignore = "defect D6: integrate_fixed with span/h_max beyond usize saturates the step count and loops ~1.8e19 times instead of erroring (see validation/reports/core-verification.md)"]
 fn v_int_integrate_fixed_absurd_step_count_errors() {
     // t ∈ [0, 1] with h_max = 1e-300 requests 1e300 steps; `as usize` saturates to
     // usize::MAX, so the documented "steps no longer than h_max" cannot hold and the call

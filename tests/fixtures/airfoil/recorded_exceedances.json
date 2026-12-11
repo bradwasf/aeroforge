@@ -1,0 +1,531 @@
+{
+ "note": "Stations where a published table is missed by more than its section 7.1 tolerance (docs/design/airfoil-workspace.md), with the measured |deviation| (chord units, or slope). Recorded, not tolerated: test_published_table requires exactly these stations and values. Analysis: validation/reports/airfoil-families.md.",
+ "generated_by": "uv run python tests/test_airfoil_naca6.py --record",
+ "checks": {
+  "R824 NACA 63_3-018": [
+   {
+    "x": 0.0125,
+    "deviation": 0.0001273,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.025,
+    "deviation": 0.000154,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R824 NACA 63_4-021": [
+   {
+    "x": 0.0075,
+    "deviation": 6.23e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.0125,
+    "deviation": 0.000151,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.025,
+    "deviation": 0.0002402,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.35,
+    "deviation": 7.22e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.4,
+    "deviation": 5.79e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.45,
+    "deviation": 8.62e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.5,
+    "deviation": 0.0001248,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.55,
+    "deviation": 0.0001121,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.6,
+    "deviation": 6.58e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.65,
+    "deviation": 6.11e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.7,
+    "deviation": 5.8e-05,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R824 NACA 64_2-015": [
+   {
+    "x": 0.1,
+    "deviation": 5.66e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.3,
+    "deviation": 8.17e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.4,
+    "deviation": 0.0001183,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.5,
+    "deviation": 6.46e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.55,
+    "deviation": 6.45e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.6,
+    "deviation": 6.74e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.65,
+    "deviation": 6.23e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.7,
+    "deviation": 5.95e-05,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R824 NACA 65-008": [
+   {
+    "x": 0.005,
+    "deviation": 6.55e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.0075,
+    "deviation": 8.3e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.0125,
+    "deviation": 9.52e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.95,
+    "deviation": 5.69e-05,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R824 NACA 65-010": [
+   {
+    "x": 0.0125,
+    "deviation": 7.49e-05,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R824 NACA 66-010": [
+   {
+    "x": 0.65,
+    "deviation": 9.97e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.7,
+    "deviation": 5.74e-05,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R824 NACA 66_1-012": [
+   {
+    "x": 0.65,
+    "deviation": 9.59e-05,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R824 a=0.5 slope": [
+   {
+    "x": 0.005,
+    "deviation": 2.56e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.0075,
+    "deviation": 1.79e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.0125,
+    "deviation": 1.44e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.05,
+    "deviation": 1.68e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.1,
+    "deviation": 1.5e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.2,
+    "deviation": 1.97e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.3,
+    "deviation": 1.84e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.45,
+    "deviation": 1.74e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.7,
+    "deviation": 1.12e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.75,
+    "deviation": 1.8e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.8,
+    "deviation": 2.07e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.85,
+    "deviation": 1.78e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.9,
+    "deviation": 1.21e-05,
+    "tolerance": 1e-05
+   }
+  ],
+  "R824 a=0.5 y": [
+   {
+    "x": 0.0075,
+    "deviation": 1.11e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.0125,
+    "deviation": 3.27e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.025,
+    "deviation": 4.66e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.05,
+    "deviation": 1.58e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.075,
+    "deviation": 2.21e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.1,
+    "deviation": 1.71e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.25,
+    "deviation": 3.55e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.3,
+    "deviation": 2.3e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.4,
+    "deviation": 4.39e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.5,
+    "deviation": 4.52e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.55,
+    "deviation": 1.38e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.6,
+    "deviation": 3.12e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.65,
+    "deviation": 3.76e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.75,
+    "deviation": 2.07e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.8,
+    "deviation": 1.09e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.85,
+    "deviation": 2.27e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.9,
+    "deviation": 1.48e-05,
+    "tolerance": 1e-05
+   }
+  ],
+  "R824 a=1.0 slope": [
+   {
+    "x": 0.005,
+    "deviation": 2.78e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.0075,
+    "deviation": 1.17e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.025,
+    "deviation": 1.3e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.05,
+    "deviation": 1.1e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.075,
+    "deviation": 2.71e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.15,
+    "deviation": 1.48e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.2,
+    "deviation": 1.78e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.25,
+    "deviation": 2.52e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.3,
+    "deviation": 2.42e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.35,
+    "deviation": 1.16e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.4,
+    "deviation": 1.59e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.45,
+    "deviation": 1.89e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.55,
+    "deviation": 1.89e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.6,
+    "deviation": 1.59e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.65,
+    "deviation": 1.16e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.7,
+    "deviation": 2.42e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.75,
+    "deviation": 2.52e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.8,
+    "deviation": 1.78e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.85,
+    "deviation": 1.48e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.95,
+    "deviation": 1.1e-05,
+    "tolerance": 1e-05
+   }
+  ],
+  "R824 a=1.0 y": [
+   {
+    "x": 0.0075,
+    "deviation": 1.48e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.1,
+    "deviation": 1.93e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.15,
+    "deviation": 1.19e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.2,
+    "deviation": 2.08e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.3,
+    "deviation": 1.1e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.35,
+    "deviation": 2.22e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.45,
+    "deviation": 1.03e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.55,
+    "deviation": 1.03e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.65,
+    "deviation": 2.22e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.7,
+    "deviation": 1.1e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.8,
+    "deviation": 2.08e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.85,
+    "deviation": 1.19e-05,
+    "tolerance": 1e-05
+   },
+   {
+    "x": 0.9,
+    "deviation": 1.93e-05,
+    "tolerance": 1e-05
+   }
+  ],
+  "R903 NACA 63A010": [
+   {
+    "x": 0.05,
+    "deviation": 6.69e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.075,
+    "deviation": 6.19e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 0.65,
+    "deviation": 5.61e-05,
+    "tolerance": 5.5e-05
+   },
+   {
+    "x": 1.0,
+    "deviation": 0.00021,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R903 NACA 64A010": [
+   {
+    "x": 1.0,
+    "deviation": 0.00021,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R903 NACA 64A210 lower": [
+   {
+    "x": 1.0,
+    "deviation": 0.00021,
+    "tolerance": 5.5e-05
+   }
+  ],
+  "R903 NACA 64A210 upper": [
+   {
+    "x": 1.0,
+    "deviation": 0.00021,
+    "tolerance": 5.5e-05
+   }
+  ]
+ }
+}
