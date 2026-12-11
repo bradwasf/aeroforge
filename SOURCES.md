@@ -358,6 +358,7 @@ and how it was verified. Format:
   attribution only. Estimators and covariances are checked by exact recovery and seeded
   confidence-interval coverage (tests/test_control_sysid.py).
 
+
 ## Software (consulted as source code / package data)
 - [ASB-4.2.10] P. D. Sharpe, *AeroSandbox* 4.2.10 (MIT), PyPI wheel as locked in uv.lock.
   — Used for: semantics of `VortexLatticeMethod`, `AeroBuildup`, `LiftingLine`, `OperatingPoint`,
@@ -777,6 +778,70 @@ committed; their SHA-256 is recorded in each case file under `validation/benchma
   (wing geometry) and the experimental columns of Table II (smooth leading edge) for 7 wings; Fig. 1
   (planform, twist reference, tips); methods text pp.4-5. — Verified: page images; 30 % blind second
   read. Twist distribution and spanwise thickness variation are not stated in the report.
+
+## Analyses sources (T08, accessed 2026-12-10)
+- [HEPPERLE-2012] M. Hepperle, *Electric Flight – Potential and Limitations*, NATO
+  STO-MP-AVT-209, paper 9, 2012. https://elib.dlr.de/78726/1/MP-AVT-209-09.pdf
+  — Used for: battery-electric range and endurance, eqs. (1)–(8), p. 9-14
+  (`analyses/propulsion/electric.py`). — Verified: equations read in the PDF; the implementation
+  matches eq. 8 against independent mission integration (validation/reports/analyses.md §1).
+- [SUAVE] SUAVE, `trunk/SUAVE/Components/Energy/Converters/Internal_Combustion_Engine.py`
+  (LGPL-2.1), https://github.com/suavecode/SUAVE (master branch).
+  — Used for: the Gagg–Ferrar lapse `P = P_SL(σ − 0.117)/0.883`, cited there as "S. Gudmundsson,
+  2014 - eq. 7-16". — Verified: read in source; it is identical to [RCAIDE].
+- [RCAIDE] RCAIDE (LEADS), `RCAIDE/Library/Methods/Powertrain/Converters/Engine/compute_power_from_throttle.py`
+  (AGPL-3.0), https://github.com/leadsgroup/RCAIDE_LEADS (master branch).
+  — Used for: the second independent transcription of the Gagg–Ferrar lapse. — Verified: read in
+  source. Only the published correlation is used; no code was copied.
+- [GUDMUNDSSON-2014] S. Gudmundsson, *General Aviation Aircraft Design: Applied Methods and
+  Procedures*, Butterworth-Heinemann, 2014, eq. 7-16. — Cited by [SUAVE]/[RCAIDE] as the origin of
+  the Gagg–Ferrar lapse. — Verified: **not read**. The correlation's data range is therefore
+  unverified.
+- [ASB-4.2.10] (see Software above) is also used by the analyses for:
+  `library/weights/raymer_general_aviation_weights.py` (Raymer GA component weights, transcribed);
+  `library/field_lengths.py` `field_length_analysis_torenbeek` (airborne segments and landing roll,
+  transcribed); `library/propulsion_propeller.py` `propeller_shaft_power_from_thrust` (oracle and
+  the default loss factor 0.8); `Atmosphere(method="isa")` (oracle for the ISA stand-in);
+  `Atmosphere.dynamic_viscosity` (Sutherland constants β = 1.458e-6 kg/(m·s·K^½), S = 110.4 K,
+  read in the source, used by `_atmosphere.dynamic_viscosity` for Reynolds-number domain checks,
+  and its oracle). — Verified: oracle tests against each function (validation/reports/analyses.md §4, §6, §7).
+  Note: AeroSandbox defines slug = 14.59390 kg, so its psf and psi are about 2e-7 low; the tests
+  account for this.
+- [RAYMER-2012] D. P. Raymer, *Aircraft Design: A Conceptual Approach*, 5th ed., AIAA, 2012,
+  §15.3.3. — Cited by [ASB-4.2.10] for the GA weights. — Verified: **not read**. The equations come
+  only from AeroSandbox, and their statistical scatter is not available (outputs are
+  "unquantified"). Exception: the vertical-tail exponent comes from [RAYMER-VT-PUBLIC].
+- [RAYMER-VT-PUBLIC] Public reproductions of Raymer eq. 15.48 (GA vertical-tail weight):
+  (a) CODE Lab, *Aircraft Design* online text, "Weights" page,
+  https://computationaldesignlab.github.io/aircraft-design/weight_and_balance/weight.html
+  (accessed 2026-12-10). Its Python code has `Svt**0.873` and the page attributes its tail
+  weights to "Raymer equation 15.47 and 15.48". — Verified: read by the implementer.
+  (b) A CEST-2018 conference paper hosted at books.aijr.org, found by the analyses verifier
+  (validation/reports/analyses-verification.md, D1), with S_vt^0.873. — Verified: the
+  implementer's fetch was refused (HTTP 403); only a search-result excerpt showing 0.873 was
+  seen. — Used for: `S_vt^0.873` in `mass_ga.vertical_tail` instead of AeroSandbox's 0.876.
+- [LEISHMAN-2006] J. G. Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed., Cambridge
+  University Press, 2006, ch. 2 (momentum theory, hover and axial flight) and ch. 3 (blade-element analysis).
+  — Cited for: the momentum-theory climb relations and the figure-of-merit definition behind
+  `rotorcraft.momentum.axial_climb_power`. — Verified: **not read** in these tasks. The function's
+  derivation is self-contained algebra from FM = P_ideal/P (hover) and the stated
+  constant-profile-power assumption.
+- [TORENBEEK-1976] E. Torenbeek, *Synthesis of Subsonic Airplane Design*, Delft University Press,
+  1976, §5.4.5–5.4.6. — Cited by [ASB-4.2.10] for field lengths. — Verified: **not read**.
+- [JSBSIM-AEROMATIC] JSBSim aeromatic++, `utils/aeromatic++/Aircraft.cpp` and the class files
+  (e.g. `AeroLightGA.cpp`) (LGPL-2.1-or-later), https://github.com/JSBSim-Team/jsbsim (master
+  branch). — Used for: radius-of-gyration inertia constants, "use Roskam's formulae"
+  (`analyses/mass_properties.py`). — Verified: read in source. The original Roskam tables were not
+  read. Against Navion flight data the method overpredicts Ixx by 44–66 %
+  (validation/reports/analyses.md §8).
+- [US1976] *U.S. Standard Atmosphere, 1976*, NOAA-S/T 76-1562. — Used for: the layer structure and
+  constants of the 0–32 km stand-in (`analyses/_atmosphere.py`). — Verified: the document was
+  **not opened in this task**. Values are checked against AeroSandbox's ISA to 1e-10 relative and
+  against the defining sea-level and tropopause values. To be cross-checked against the T03
+  atmosphere reference.
+- Navion values ([SUIT-TND6643], [TEPER-CR96008]) are used only through
+  data/reference/navion/source-data.json. The analyses do not use the aileron sign.
+
 
 ## Component manager sources (T23, accessed 2026-12-10)
 - [MINISIGN-FORMAT] F. Denis, *Minisign* (signature and public-key file formats), 2024.
