@@ -1,0 +1,163 @@
+{
+ "id": "avl",
+ "version": "3.52.0",
+ "revision": 1,
+ "kind": "solver-binary",
+ "name": "AVL",
+ "summary": "Athena Vortex Lattice: vortex-lattice aerodynamics and flight dynamics, headless build",
+ "homepage": "https://web.mit.edu/drela/Public/web/avl/",
+ "validation_status": "implemented",
+ "validation_evidence": "validation/reports/components.md",
+ "licence": {
+  "override": {
+   "ecosystem": "component",
+   "name": "avl",
+   "version": "3.52"
+  },
+  "redistribution": "redistributable",
+  "requires_acceptance": false,
+  "evidence": "licenses/policy.toml [[override]] ecosystem=component name=avl; source artifact ships upstream tarball, patches and recipe",
+  "notice_files": [
+   "COPYING",
+   "COPYING.LIB",
+   "NOTICE.txt",
+   "licences/lapack/LICENSE"
+  ]
+ },
+ "upstream": {
+  "name": "AVL",
+  "version": "3.52",
+  "homepage": "https://web.mit.edu/drela/Public/web/avl/",
+  "url": "https://web.mit.edu/drela/Public/web/avl/avl3.52.tgz",
+  "sha256": "0b588ecea9222f5b625d0af0c87ae31daf3cdba1532cf0bbb36f93d6e854849b"
+ },
+ "entry_points": {
+  "executables": {
+   "avl": "bin/avl"
+  }
+ },
+ "detect": {
+  "executable": "avl",
+  "stdin": "quit\n",
+  "version_regex": "Athena Vortex Lattice\\s+Program\\s+Version\\s+([0-9.]+)",
+  "expected_version": "3.52",
+  "timeout_s": 20
+ },
+ "build": {
+  "recipe_ref": "origin/feat/avl-xfoil",
+  "recipe_paths": [
+   "scripts/build_avl.sh",
+   "patches/plotlib"
+  ],
+  "script": "scripts/build_avl.sh",
+  "binary": "bin/avl",
+  "upstream_dl_dir": "dl/avl",
+  "licence_texts": {
+   "COPYING": {
+    "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
+    "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+   },
+   "COPYING.LIB": {
+    "upstream_member": "AVL3.52rel09032025/plotlib/GPL-library",
+    "sha256": "94b03f1a60a7fd5007149530626a895a6ef5a8b9342abfd56860c5f3956f5d23"
+   },
+   "licences/lapack/LICENSE": {
+    "url": "https://raw.githubusercontent.com/Reference-LAPACK/lapack/v3.10.0/LICENSE",
+    "sha256": "66246b7d3e6736aea46e63fd5e087659474d07edfe2f9b051d085d9b42aaac61"
+   }
+  },
+  "program_licence": "GPL-2.0-or-later",
+  "static_libraries": [
+   {
+    "name": "Xplot11 plot library (built from the upstream plotlib directory)",
+    "archive": "libPlt\\w*\\.a$",
+    "licence": "LGPL-2.0-or-later (distributed under LGPL-2.1-or-later)",
+    "licence_files": [
+     "COPYING.LIB"
+    ],
+    "spdx": "LGPL-2.1-or-later"
+   },
+   {
+    "name": "EISPACK (netlib routines in AVL's eispack directory, part of the AVL distribution)",
+    "archive": "libeispack\\.a$",
+    "licence": "GPL-2.0-or-later: shipped by AVL's authors inside AVL and distributed under AVL's published licence (owner decision D-046)",
+    "licence_files": [
+     "COPYING"
+    ],
+    "spdx": "GPL-2.0-or-later"
+   },
+   {
+    "name": "LAPACK 3.10 and reference BLAS routines (upstream src/matrix-lapacksubs.f, compiled into the program)",
+    "compiled_source": {
+     "upstream_member": "AVL3.52rel09032025/src/matrix-lapacksubs.f",
+     "sha256": "3137b3e864c83ad1965ce9988b01611aefa7818f7171c331211520c18fc17564",
+     "symbols": [
+      "dgetrf_",
+      "dgetrs_"
+     ]
+    },
+    "licence": "BSD-3-Clause",
+    "copyright": "Copyright (c) 1992-2021 The University of Tennessee and The University of Tennessee Research Foundation; Copyright (c) 2000-2021 The University of California Berkeley; Copyright (c) 2006-2021 The University of Colorado Denver. All rights reserved.",
+    "licence_files": [
+     "licences/lapack/LICENSE"
+    ]
+   },
+   {
+    "name": "libgfortran",
+    "flag": "-static-libgfortran",
+    "archive": "(^|/)libgfortran\\.a$",
+    "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "licence_files": [
+     "licences/gcc/COPYING3",
+     "licences/gcc/COPYING.RUNTIME"
+    ]
+   },
+   {
+    "name": "libgcc",
+    "flag": "-static-libgcc",
+    "archive": "(^|/)lib(gcc|gcc_eh|emutls_w)\\.a$",
+    "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "licence_files": [
+     "licences/gcc/COPYING3",
+     "licences/gcc/COPYING.RUNTIME"
+    ]
+   },
+   {
+    "name": "libquadmath",
+    "flag": "-static-libquadmath",
+    "archive": "(^|/)libquadmath\\.a$",
+    "when": "if-available",
+    "licence": "LGPL-2.1-or-later",
+    "licence_files": [
+     "licences/gcc/libquadmath-COPYING.LIB"
+    ]
+   }
+  ],
+  "gcc_licence_texts": {
+   "licences/gcc/COPYING3": {
+    "member": "COPYING3",
+    "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+   },
+   "licences/gcc/COPYING.RUNTIME": {
+    "member": "COPYING.RUNTIME",
+    "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+   },
+   "licences/gcc/libquadmath-COPYING.LIB": {
+    "member": "libquadmath/COPYING.LIB",
+    "sha256": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b"
+   }
+  }
+ },
+ "guidance": {
+  "windows": [
+   "No prebuilt AVL for Windows in this release yet.",
+   "Build it from the corresponding source: `aeroforge-components source avl` downloads and verifies avl-3.52.0-r1-source.tar.xz; follow BUILD.txt inside it in an MSYS2 UCRT64 shell (pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran).",
+   "Then register the binary: `aeroforge-components register-external avl PATH\\TO\\avl.exe`."
+  ],
+  "default": [
+   "No prebuilt AVL matches this computer (see `aeroforge-components info avl` for the platforms and the C library or macOS version each binary needs).",
+   "Build it from the corresponding source: `aeroforge-components source avl` downloads and verifies the source artifact; follow BUILD.txt inside it (needs gfortran, make and patch).",
+   "Then register the binary: `aeroforge-components register-external avl /path/to/avl`."
+  ]
+ }
+}

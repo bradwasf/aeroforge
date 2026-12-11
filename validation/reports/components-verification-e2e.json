@@ -1,0 +1,429 @@
+{
+ "release": ".tools/components-build/rel-verify",
+ "steps": [
+  {
+   "step": "update check (opt-out default)",
+   "ok": true,
+   "reason": ""
+  },
+  {
+   "step": "install xfoil",
+   "ok": true,
+   "seconds": 0.05,
+   "artifact": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+   "sha256": "14c18398e1b15efc145358ce84e436d9b2d7a7c93b85c2f92f8c0f60652d7e4c",
+   "files": 4,
+   "bytes": 1141253,
+   "trust_root": "override"
+  },
+  {
+   "step": "install avl",
+   "ok": true,
+   "seconds": 0.04,
+   "artifact": "avl-3.52.0-r1-macos-aarch64.tar.xz",
+   "sha256": "7913c724667c9fae47062c2489e8097bf17deb575f63f18545534723cb7929b9",
+   "files": 4,
+   "bytes": 1177930,
+   "trust_root": "override"
+  },
+  {
+   "step": "install aeroforge-benchmarks",
+   "ok": true,
+   "seconds": 0.02,
+   "artifact": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
+   "sha256": "80f0014953bd79abddf25d8878e2c2ee795e5a79830a0ab67d31c66e990673b3",
+   "files": 22,
+   "bytes": 586222,
+   "trust_root": "override"
+  },
+  {
+   "step": "verify aeroforge-benchmarks",
+   "ok": true,
+   "details": []
+  },
+  {
+   "step": "verify avl",
+   "ok": true,
+   "details": [
+    "detected version 3.52"
+   ]
+  },
+  {
+   "step": "verify xfoil",
+   "ok": true,
+   "details": [
+    "detected version 6.99"
+   ]
+  },
+  {
+   "step": "run xfoil",
+   "ok": true,
+   "exe": "objects/sha256/14c18398e1b15efc145358ce84e436d9b2d7a7c93b85c2f92f8c0f60652d7e4c/bin/xfoil",
+   "first": "a =  4.000      CL =  0.7606",
+   "last": "a =  4.000      CL =  0.7146",
+   "n_result_lines": 6
+  },
+  {
+   "step": "run avl",
+   "ok": true,
+   "exe": "objects/sha256/7913c724667c9fae47062c2489e8097bf17deb575f63f18545534723cb7929b9/bin/avl",
+   "first": "CLtot =   0.33720",
+   "last": "CLtot =   0.33720",
+   "n_result_lines": 1
+  },
+  {
+   "step": "XFOIL viscous solution converged",
+   "ok": true,
+   "iterations": 6,
+   "final_rms": 1.564e-06,
+   "cl_per_iteration": [
+    "0.7606",
+    "0.7339",
+    "0.7142",
+    "0.7144",
+    "0.7146",
+    "0.7146"
+   ]
+  },
+  {
+   "step": "XFOIL: implementer's 0.7606 is the converged CL",
+   "ok": false,
+   "converged_cl": "0.7146",
+   "first_iteration_cl": "0.7606"
+  },
+  {
+   "step": "AVL CLtot equals the implementer's 0.33720",
+   "ok": true,
+   "measured": [
+    "0.33720"
+   ]
+  },
+  {
+   "step": "export-bundle",
+   "ok": true,
+   "seconds": 0.57,
+   "bytes": 114370560,
+   "artifacts": [
+    "aeroforge-benchmarks-0.1.0-r1.tar.xz",
+    "avl-3.52.0-r1-macos-aarch64.tar.xz",
+    "avl-3.52.0-r1-source.tar.xz",
+    "gcc-16.2.0.tar.xz",
+    "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+    "xfoil-6.99.0-r1-source.tar.xz"
+   ]
+  },
+  {
+   "step": "offline import (sandbox-exec deny network*)",
+   "ok": true,
+   "installed": [
+    "aeroforge-benchmarks 0.1.0 (rev 1)",
+    "avl 3.52.0 (rev 1)",
+    "xfoil 6.99.0 (rev 1)"
+   ],
+   "skipped": []
+  },
+  {
+   "step": "offline verify",
+   "ok": true,
+   "statuses": {
+    "aeroforge-benchmarks": "ok",
+    "avl": "ok",
+    "xfoil": "ok"
+   }
+  },
+  {
+   "step": "offline XFOIL run gives the online converged CL",
+   "ok": true,
+   "result": "a =  4.000      CL =  0.7146"
+  },
+  {
+   "step": "no socket activity during offline import except the deliberate probe",
+   "ok": true,
+   "events": [
+    [
+     "socket.getaddrinfo",
+     "('127.0.0.1', 64141, 0, 1, 0)"
+    ],
+    [
+     "socket.connect",
+     "(<socket.socket fd=3, family=2, type=1, proto=6, laddr=('0.0.0.0', 0)>, ('127.0.0.1', 64141))"
+    ]
+   ]
+  },
+  {
+   "step": "sandbox refuses the deliberate connection",
+   "ok": true,
+   "probe": "refused: PermissionError: [Errno 1] Operation not permitted"
+  },
+  {
+   "step": "remove all, no residue",
+   "ok": true,
+   "leftovers": []
+  },
+  {
+   "step": "every connection went to 127.0.0.1",
+   "ok": true,
+   "destinations": [
+    "('127.0.0.1', 64141)"
+   ]
+  }
+ ],
+ "ok": false,
+ "xfoil_converged_cl": "0.7146",
+ "requests": [
+  {
+   "path": "/index.json",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/index.json.minisig",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/xfoil-6.99.0-r1-macos-aarch64.tar.xz.minisig",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/xfoil-6.99.0-r1-source.tar.xz",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/xfoil-6.99.0-r1-source.tar.xz.minisig",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/avl-3.52.0-r1-macos-aarch64.tar.xz",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/avl-3.52.0-r1-macos-aarch64.tar.xz.minisig",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/avl-3.52.0-r1-source.tar.xz",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/avl-3.52.0-r1-source.tar.xz.minisig",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/aeroforge-benchmarks-0.1.0-r1.tar.xz",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/aeroforge-benchmarks-0.1.0-r1.tar.xz.minisig",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/gcc-16.2.0.tar.xz",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  },
+  {
+   "path": "/gcc-16.2.0.tar.xz.minisig",
+   "headers": {
+    "Accept-Encoding": "identity",
+    "Host": "127.0.0.1:64141",
+    "User-Agent": "aeroforge-components/1",
+    "Accept": "*/*",
+    "Connection": "close"
+   }
+  }
+ ],
+ "connections_online_phase": [
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.getaddrinfo",
+   "('127.0.0.1', 64141)"
+  ],
+  [
+   "socket.connect",
+   "('127.0.0.1', 64141)"
+  ]
+ ]
+}

@@ -1,0 +1,92 @@
+{
+ "d12v n2412 16": {
+  "CL": 0.3251195641739969,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.011369395146293284,
+  "min_leg_dist_over_width": 0.5009073823169915,
+  "n_panels": 1024
+ },
+ "d12v n2412 26": {
+  "CL": 0.32802003415335906,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.0038982470378325527,
+  "min_leg_dist_over_width": 0.501827176021019,
+  "n_panels": 2704
+ },
+ "d12v n2412 28": {
+  "CL": 0.32836388796964355,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.003268037182788718,
+  "min_leg_dist_over_width": 0.5019478187371011,
+  "n_panels": 3136
+ },
+ "d12v n2412 30": {
+  "CL": 0.3286715772493165,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.0027577121146736437,
+  "min_leg_dist_over_width": 0.5017108512479094,
+  "n_panels": 3600
+ },
+ "d12v n2412 32": {
+  "CL": 0.3289412068008698,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.002339717485414958,
+  "min_leg_dist_over_width": 0.5013388809480623,
+  "n_panels": 4096
+ },
+ "d12v n0012 16": {
+  "CL": 0.160051604345846,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.012025680525193132,
+  "min_leg_dist_over_width": 0.49999999999999994,
+  "n_panels": 1024
+ },
+ "d12v n0012 26": {
+  "CL": 0.15938870429603308,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.004563207405873424,
+  "min_leg_dist_over_width": 0.4999999999999999,
+  "n_panels": 2704
+ },
+ "d12v n0012 28": {
+  "CL": 0.15931177251408976,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.003935261956465845,
+  "min_leg_dist_over_width": 0.4999999999999438,
+  "n_panels": 3136
+ },
+ "d12v n0012 30": {
+  "CL": 0.15924491134155047,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.003428514054183437,
+  "min_leg_dist_over_width": 0.4999999999999354,
+  "n_panels": 3600
+ },
+ "d12v n0012 32": {
+  "CL": 0.15918626686658685,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.0030136759680520807,
+  "min_leg_dist_over_width": 0.4999999999999998,
+  "n_panels": 4096
+ }
+}

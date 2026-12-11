@@ -185,7 +185,7 @@ All inputs are untrusted:
 
 ## Integration notes (ready to apply; not merged)
 
-**Service layer (feat/service, PR #31).** Add to `AeroForgeService`:
+**Service layer (PR #31; not yet done, issue #57).** Add to `AeroForgeService`:
 
 ```python
 def import_geometry(self, project_id: str, path: str, *, by: Principal, message: str | None = None,
@@ -220,9 +220,8 @@ def import_geometry(self, project_id: str, path: str, *, by: Principal, message:
 - Description: "Import an OpenVSP/AVL/XFLR5/CPACS file as a draft revision, or attach STEP/IGES/STL/OBJ/glTF as reference geometry; returns the import report. Never approves; the head does not move."
 - The gateway must restrict `path` to directories the user configured (`AgentPermissions`). The agent can then not make the server read arbitrary local files.
 
-**CLI** (`aeroforge.cli`, feat/service): mount the sub-command with
-`from aeroforge.io.cli import add_import_parser; add_import_parser(sub)`.
-On merge, keep feat/service's `aeroforge = "aeroforge.cli:main"` script entry instead of this branch's `aeroforge.io.cli:main`. That one pyproject line conflicts.
+**CLI** (`aeroforge.cli`): done. `aeroforge.cli:main` mounts the sub-command with
+`add_import_parser(sub)`. The service, HTTP and MCP items above are not yet wired (issue #57).
 
 ## Web IDE (#28): what the UI needs
 

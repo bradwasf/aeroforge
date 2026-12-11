@@ -1,0 +1,152 @@
+{
+ "mutations": [
+  {
+   "mutation": "R3-L1 map layer",
+   "file": "scripts/components/linkcheck.py",
+   "guards": [
+    "tests/verify_components_r4_link.py::test_archive_only_a_config_file_names_is_refused_by_the_map",
+    "tests/test_components_r3_fixes.py::test_an_archive_only_the_map_shows_is_refused"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-L1 map required",
+   "file": "scripts/components/linkcheck.py",
+   "guards": [
+    "tests/test_components_r3_fixes.py::test_builds_require_a_readable_map_for_every_link"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-L1 content not name",
+   "file": "scripts/components/linkcheck.py",
+   "guards": [
+    "tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[named_dot_o-ld64]",
+    "tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[named_dot_o-gnu]"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-B1 audit tags",
+   "file": "scripts/components/binscan.py",
+   "guards": [
+    "tests/verify_components_r3_binscan.py::test_elf_audit_module_is_checked_like_a_needed_entry"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-S1 global headers read here",
+   "file": "python/aeroforge/components/archive.py",
+   "guards": [
+    "tests/test_components_r3_fixes.py::test_a_global_header_that_changes_members_is_refused"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-S1 global headers and pruning",
+   "file": "python/aeroforge/components/archive.py",
+   "guards": [
+    "tests/verify_components_r3_store.py::test_global_pax_headers_do_not_accumulate"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-S2 install_id",
+   "file": "python/aeroforge/components/manager.py",
+   "guards": [
+    "tests/verify_components_r3_store.py::test_verify_does_not_report_failed_after_a_concurrent_remove_and_reinstall"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-L2 exact ids",
+   "file": "scripts/components/binscan.py",
+   "guards": [
+    "tests/verify_components_r3_licence.py::test_coverage_rule_matches_licence_ids_exactly"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-L2 program_licence part of expression",
+   "file": "scripts/components/binscan.py",
+   "guards": [
+    "tests/test_components_licence_r2.py::test_spdx_field_carries_the_ids_and_program_licence_is_required"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "R3-W1 pairing",
+   "file": "packaging/components/neuralfoil.json",
+   "guards": [
+    "tests/verify_components_r3_licence.py::test_casadi_plugin_exception_does_not_cover_bundled_solvers",
+    "tests/verify_components_r4_licence.py::test_cross_pairs_and_near_misses_are_not_excepted"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "update plan binding (manager)",
+   "file": "python/aeroforge/components/manager.py",
+   "guards": [
+    "tests/test_components_r3_fixes.py::test_update_with_an_expected_plan"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "update plan binding (service)",
+   "file": "python/aeroforge/components/service_api.py",
+   "guards": [
+    "tests/test_components_r3_fixes.py::test_update_is_bound_to_the_confirmed_plan"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  },
+  {
+   "mutation": "D-050 release-asset URL",
+   "file": "scripts/components/check_release.py",
+   "guards": [
+    "tests/test_components_r3_fixes.py::test_check_release_refuses_other_hosting"
+   ],
+   "guards_fail_when_mutated": true,
+   "guards_pass_when_restored": true,
+   "file_restored": true,
+   "real_guard": true
+  }
+ ],
+ "real": 13,
+ "total": 13
+}

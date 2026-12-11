@@ -8,7 +8,11 @@ needed and not used (it additionally pulls numba, casadi and trame).
 
 Method: the same loft rings that build the triangle mesh (:class:`~aeroforge.geometry.mesh.SectionSet`)
 are turned into section wires and joined with ``BRepOffsetAPI_ThruSections`` (ruled, i.e.
-linear between consecutive rings, solid). Airfoil rings become one interpolating B-spline
+linear between consecutive rings, solid). At a trimmed wing joint the step face is the
+exposed area D₁ △ D₂, as in the mesh (verification R5-G3): the panels on either side are
+lofted as open shells, the planar faces bounded by the two crossings C₁ and C₂ are cut
+against each other in the joint plane, and all faces are sewn into one solid
+(:class:`CadStepFaceWarning` and the ruled strip if that fails). Airfoil rings become one interpolating B-spline
 from the upper TE through the LE to the lower TE plus a straight TE-base edge (omitted when
 the TE is closed); smooth body rings become periodic interpolating B-splines; rectangle
 bodies use polygon wires; zero-size body rings become apex vertices. Rotor disks (flagged
@@ -17,11 +21,21 @@ structural frame.
 
 When OCP is not installed, :func:`cad_available` is False and :func:`write_step` raises
 :class:`CadUnavailableError`.
+
+Invalid shells (verification R5-G4): a wing the mesh reports as an invalid shell
+(``self_intersecting`` or ``mitre_invalid``; :func:`~aeroforge.geometry.properties.invalid_shell_reason`)
+is not exported by default: :func:`build_solids` and :func:`write_step` raise
+:class:`InvalidShellError`. With ``allow_invalid=True`` they export it and emit an
+:class:`InvalidShellExportWarning` naming each such shell and why it is invalid. OpenCASCADE
+may call such a solid valid (``BRepCheck_Analyzer`` does not look for a surface that passes
+through itself or two halves that overlap).
 """
 
 from __future__ import annotations
 
 import importlib.util
+import itertools
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -31,11 +45,33 @@ from aeroforge.geometry.loft import MeshSettings, build_mesh
 from aeroforge.geometry.mesh import SectionSet
 from aeroforge.model import Aircraft
 
-__all__ = ["CadError", "CadUnavailableError", "build_solids", "cad_available", "write_step"]
+__all__ = [
+    "CadError",
+    "CadStepFaceWarning",
+    "CadUnavailableError",
+    "InvalidShellError",
+    "InvalidShellExportWarning",
+    "build_solids",
+    "cad_available",
+    "write_step",
+]
 
 
 class CadError(RuntimeError):
     """B-rep construction failed."""
+
+
+class InvalidShellError(CadError):
+    """A lofted shell is invalid (self-intersecting or an invalid mitre): not exported unless
+    ``allow_invalid=True``."""
+
+
+class InvalidShellExportWarning(UserWarning):
+    """An invalid shell was exported because ``allow_invalid=True`` was passed."""
+
+
+class CadStepFaceWarning(UserWarning):
+    """A wing's exposed step face could not be built in the B-rep; the ruled strip was used."""
 
 
 class CadUnavailableError(CadError):
@@ -118,9 +154,95 @@ def _body_wire(ring: np.ndarray, smooth: bool) -> Any:
     return poly.Wire()
 
 
+_SEW_TOL = 1e-6  # m: the ThruSections tolerance; edges of one curve meet within round-off
+
+
+def _stepped_solid(ss: SectionSet, tol: float) -> Any:
+    """Solid of an airfoil shell with step faces (verification R5-G3): each run of rings
+    between two joints is lofted (ruled) as an open shell; the two end rings get planar caps;
+    at each joint the planar faces bounded by C₁ and C₂ are cut against each other in their
+    plane (D₁ minus D₂ and D₂ minus D₁, the exposed area the mesh triangulates); everything is sewn
+    into one closed shell. Raises :class:`CadError` unless the result is one shell without free
+    edges and ``BRepCheck_Analyzer`` finds the solid valid."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCP.BRepBuilderAPI import (
+        BRepBuilderAPI_MakeFace,
+        BRepBuilderAPI_MakeSolid,
+        BRepBuilderAPI_Sewing,
+    )
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    from OCP.ShapeFix import ShapeFix_Solid
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    def face(w: Any) -> Any:
+        mf = BRepBuilderAPI_MakeFace(w, True)
+        if not mf.IsDone():
+            raise CadError("a planar section face could not be built")
+        return mf.Face()
+
+    wires = [_airfoil_wire(r, tol) for r in ss.rings]
+    sew = BRepBuilderAPI_Sewing(_SEW_TOL)
+    cuts = [0, *(j + 1 for j in ss.steps), len(ss.rings)]
+    for a, b in itertools.pairwise(cuts):
+        if b - a < 2:
+            raise CadError("a run of fewer than two rings between step faces")
+        gen = BRepOffsetAPI_ThruSections(False, True, 1e-6)
+        gen.CheckCompatibility(False)
+        for w in wires[a:b]:
+            gen.AddWire(w)
+        gen.Build()
+        if not gen.IsDone():
+            raise CadError("panel loft failed")
+        sew.Add(gen.Shape())
+    sew.Add(face(wires[0]))
+    sew.Add(face(wires[-1]))
+    for j in ss.steps:
+        f1, f2 = face(wires[j]), face(wires[j + 1])
+        for x, y in ((f1, f2), (f2, f1)):
+            cut = BRepAlgoAPI_Cut(x, y)
+            if not cut.IsDone():
+                raise CadError(f"step face at rings {j}, {j + 1}: planar cut failed")
+            sew.Add(cut.Shape())
+    sew.Perform()
+    shells = []
+    ex = TopExp_Explorer(sew.SewedShape(), TopAbs_SHELL)
+    while ex.More():
+        shells.append(TopoDS.Shell(ex.Current()))
+        ex.Next()
+    if len(shells) != 1 or sew.NbFreeEdges():
+        raise CadError(
+            f"sewing gave {len(shells)} shells and {sew.NbFreeEdges()} free edges (expected one "
+            "closed shell)"
+        )
+    ms = BRepBuilderAPI_MakeSolid(shells[0])
+    if not ms.IsDone():
+        raise CadError("solid construction failed")
+    fix = ShapeFix_Solid(ms.Solid())
+    fix.Perform()
+    solid = fix.Solid()
+    if not BRepCheck_Analyzer(solid).IsValid():
+        raise CadError("the sewn solid is not valid (BRepCheck_Analyzer)")
+    return solid
+
+
 def _solid(ss: SectionSet, tol: float) -> Any:
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+
+    if ss.kind == "airfoil" and ss.steps:
+        try:
+            return _stepped_solid(ss, tol)
+        except CadError as exc:
+            warnings.warn(
+                f"{ss.component}: the exposed step face(s) could not be built in the B-rep "
+                f"({exc}); lofted as the ruled strip instead, so the STEP surface area exceeds "
+                "the mesh's at those joints (the volume is the same)",
+                CadStepFaceWarning,
+                stacklevel=3,
+            )
 
     gen = BRepOffsetAPI_ThruSections(True, True, 1e-6)
     gen.CheckCompatibility(False)
@@ -142,19 +264,48 @@ def _solid(ss: SectionSet, tol: float) -> Any:
 
 
 def build_solids(
-    aircraft: Aircraft | dict[str, Any], settings: MeshSettings | None = None
+    aircraft: Aircraft | dict[str, Any],
+    settings: MeshSettings | None = None,
+    *,
+    allow_invalid: bool = False,
 ) -> list[tuple[str, Any]]:
-    """``[(component name, TopoDS_Shape)]`` for every lofted shell (disks excluded)."""
+    """``[(component name, TopoDS_Shape)]`` for every lofted shell (disks excluded).
+
+    Raises :class:`InvalidShellError` if a shell is invalid, unless ``allow_invalid`` (then an
+    :class:`InvalidShellExportWarning` is emitted and the shell is exported).
+    """
     _require()
+    from aeroforge.geometry.properties import invalid_shell_reason
+
     mesh = build_mesh(aircraft, settings)
+    bad = {c.name: r for c in mesh.top_level() if (r := invalid_shell_reason(c))}
+    if bad:
+        what = "; ".join(f"{n}: {r}" for n, r in sorted(bad.items()))
+        if not allow_invalid:
+            raise InvalidShellError(
+                f"invalid shell(s) not exported: {what}. Pass allow_invalid=True to export "
+                "them anyway"
+            )
+        warnings.warn(
+            f"exporting invalid shell(s) (allow_invalid=True): {what}",
+            InvalidShellExportWarning,
+            stacklevel=2,
+        )
     tol = 1e-9
     return [(ss.component, _solid(ss, tol)) for ss in mesh.sections]
 
 
 def write_step(
-    aircraft: Aircraft | dict[str, Any], path: str | Path, settings: MeshSettings | None = None
+    aircraft: Aircraft | dict[str, Any],
+    path: str | Path,
+    settings: MeshSettings | None = None,
+    *,
+    allow_invalid: bool = False,
 ) -> Path:
-    """Write all lofted solids to a STEP AP214 file (metres, structural frame)."""
+    """Write all lofted solids to a STEP AP214 file (metres, structural frame).
+
+    Invalid shells: as :func:`build_solids` (raises :class:`InvalidShellError` unless
+    ``allow_invalid``)."""
     _require()
     from OCP.BRep import BRep_Builder
     from OCP.IFSelect import IFSelect_RetDone
@@ -162,7 +313,7 @@ def write_step(
     from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
     from OCP.TopoDS import TopoDS_Compound
 
-    solids = build_solids(aircraft, settings)
+    solids = build_solids(aircraft, settings, allow_invalid=allow_invalid)
     comp = TopoDS_Compound()
     bb = BRep_Builder()
     bb.MakeCompound(comp)

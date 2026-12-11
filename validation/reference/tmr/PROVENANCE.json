@@ -1,0 +1,18 @@
+{
+  "files": [
+    {
+      "path": "n0012_113-33.p2dfmt.gz",
+      "content": "NASA Turbulence Modeling Resource 2-D NACA 0012 validation grid, family level 113x33 (coarsest), formatted 2-D Plot3D, single block, C-grid with the wake cut along j = 1; stored gzip-compressed (gzip -9 -n)",
+      "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012_grids/n0012_113-33.p2dfmt",
+      "repository": "https://github.com/TMBWG/turbmodels",
+      "repository_commit": "20a39f549dbff988a6accc421ac84dafc4487695",
+      "file_last_changed_in_commit": "01ed85d08264b237c3ff4dc7831c34f854e89c9b",
+      "sha256_uncompressed": "669fff259b59ac4df557ad3bfef6be0794ac5eacc0f45ec1ce9715f75dfd1654",
+      "licence": "CC0-1.0",
+      "licence_evidence": "LICENSE at the repository root (CC0 1.0 Universal), read 2026-12-10; GitHub reports spdx_id CC0-1.0",
+      "boundary_map": "n0012_113-33.nmf in the same directory: viscous wall i = 25..89 (1-based) on j = 1; one-to-one wake cut i = 1..25 <-> 113..89; far field elsewhere",
+      "retrieved": "2026-12-10",
+      "used_by": "tests/test_cfd_builds.py (SU2 smoke run); validation/reports/airfoil-cfd-builds.md"
+    }
+  ]
+}

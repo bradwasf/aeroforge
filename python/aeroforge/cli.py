@@ -1,0 +1,295 @@
+"""``aeroforge`` command line: project init, status, estimate, run, report, diff, export,
+approve, settings, ui.
+
+The CLI is a human-facing client: it acts in-process as a verified session for the OS user
+running it (no HTTP, so it needs no API token). ``aeroforge ui`` reads the running server's
+token file to open the web IDE.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any, NoReturn
+
+__all__ = ["main"]
+
+
+def _print(obj: Any, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(obj, indent=2, sort_keys=True, default=str))
+
+
+def _fmt_q(q: dict[str, Any]) -> str:
+    v = q["value"]
+    val = f"array[{len(v)}]" if isinstance(v, list) else f"{v:.6g}"
+    unc = q.get("total_uncertainty")
+    pm = f" ± {unc:.3g}" if unc is not None else " ± unquantified"
+    return f"{val}{pm} {q['unit']}  [{q['provenance']}, {q['validity']}]"
+
+
+def _fmt_e(q: dict[str, Any]) -> str:
+    return f"{q['value']:.3g} {q['unit']}"
+
+
+_SUFFIX = {"": 1, "B": 1, "KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 1024**4}
+
+
+def _bytes(text: str) -> int | None:
+    """Parse ``8GiB``, ``512 MiB``, ``1024`` or ``none``; exit 2 with a message otherwise."""
+    t = text.strip().upper().replace(" ", "")
+    if t in ("NONE", "NULL", ""):
+        return None
+    num = t.rstrip("KMGTIB")
+    unit = t[len(num):]
+    if unit not in _SUFFIX:
+        _usage(f"unknown size unit {unit!r} in --memory-budget (use B, KiB, MiB, GiB, TiB)")
+    try:
+        value = float(num)
+    except ValueError:
+        _usage(f"invalid --memory-budget {text!r} (examples: 8GiB, 512MiB, none)")
+    if not math.isfinite(value) or value < 0:
+        _usage(f"invalid --memory-budget {text!r}: must be a finite, non-negative size")
+    return int(value * _SUFFIX[unit])
+
+
+def _usage(message: str) -> NoReturn:
+    print(f"aeroforge: error: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _open_ui(port: int, state_dir: Path | None) -> int:
+    """Open the web IDE with the running server's token, without exposing it on a command
+    line: the browser is pointed at an owner-only local redirect file (like Jupyter), not at
+    the launch URL itself (other users can read process arguments)."""
+    import os
+    import webbrowser
+
+    from aeroforge.server.app import ALLOWED_ORIGINS
+    from aeroforge.server.security import launch_url, read_token, token_file
+
+    try:
+        token = read_token(port, state_dir)
+    except FileNotFoundError:
+        print(f"aeroforge: no server token for port {port} ({token_file(port, state_dir)}); "
+              "is aeroforge-server running?", file=sys.stderr)
+        return 2
+    except PermissionError as e:
+        print(f"aeroforge: {e}", file=sys.stderr)
+        return 2
+    url = launch_url(ALLOWED_ORIGINS[0], token)
+    page = token_file(port, state_dir).with_name(f"open-ui-{port}.html")
+    page.unlink(missing_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(page, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>"
+                 f"<script>location.replace({json.dumps(url)})</script>")
+    if not webbrowser.open(page.as_uri()):
+        print(f"aeroforge: could not start a browser; open {page} yourself", file=sys.stderr)
+        return 1
+    print(f"opened the web IDE ({ALLOWED_ORIGINS[0]}) via {page}", file=sys.stderr)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    from aeroforge.service import AeroForgeService, ServiceError
+
+    ap = argparse.ArgumentParser(prog="aeroforge", description="AeroForge engineering CLI")
+    ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
+    ap.add_argument("--json", action="store_true", help="print JSON")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("init", help="create a project")
+    p.add_argument("name")
+    p.add_argument("--id", help="project id (default: slug of name)")
+    p.add_argument("--model", type=Path, help="aircraft JSON file for the initial revision")
+    p.add_argument("--template", help="graph template name, or 'auto'")
+
+    sub.add_parser("list", help="list projects")
+
+    for name, hlp in (("status", "analysis graph status"), ("results", "fresh results"),
+                      ("check", "constraint and requirement compliance")):
+        p = sub.add_parser(name, help=hlp)
+        p.add_argument("project")
+        p.add_argument("--revision")
+
+    p = sub.add_parser("run", help="bring analyses up to date")
+    p.add_argument("project")
+    p.add_argument("--revision")
+    p.add_argument("--targets", nargs="+")
+    p.add_argument("--timeout", type=float, default=None)
+    p.add_argument("--override-budget", action="store_true",
+                   help="start even if the estimate exceeds the memory budget")
+
+    p = sub.add_parser("estimate", help="pre-run resource estimate and budget check")
+    p.add_argument("project")
+    p.add_argument("--revision")
+    p.add_argument("--targets", nargs="+")
+
+    p = sub.add_parser("settings", help="show or change execution settings")
+    p.add_argument("--max-workers", type=int)
+    p.add_argument("--memory-budget", help="bytes, or with suffix KiB/MiB/GiB; 'none' clears")
+
+    p = sub.add_parser("report", help="generate the engineering report")
+    p.add_argument("project")
+    p.add_argument("--revision")
+    p.add_argument("--compare-to")
+
+    p = sub.add_parser("diff", help="compare two revisions")
+    p.add_argument("project")
+    p.add_argument("a")
+    p.add_argument("b")
+
+    p = sub.add_parser("export", help="export model or results")
+    p.add_argument("project")
+    p.add_argument("what", choices=["model", "results"])
+    p.add_argument("--revision")
+    p.add_argument("--format", choices=["json", "csv", "parquet"], default="json")
+    p.add_argument("-o", "--output", type=Path, help="output file (default: stdout / name)")
+
+    p = sub.add_parser("approve", help="approve a revision (human only)")
+    p.add_argument("project")
+    p.add_argument("revision")
+    p.add_argument("--note", default="")
+    p.add_argument("--no-head", action="store_true", help="do not move the head to it")
+
+    p = sub.add_parser("ui", help="open the web IDE signed in to the running aeroforge-server")
+    p.add_argument("--port", type=int, default=47610, help="API port (default 47610)")
+    p.add_argument("--state-dir", type=Path, default=None,
+                   help="state directory of the server (default: $AEROFORGE_STATE_DIR or "
+                   "the per-user platform directory)")
+
+    from aeroforge.io.cli import add_import_parser
+
+    add_import_parser(sub)
+
+    a = ap.parse_args(argv)
+    if a.cmd == "ui":
+        return _open_ui(a.port, a.state_dir)
+    if a.cmd == "import":  # takes a project directory (--project), not a service project id
+        return int(a.func(a))
+    svc = AeroForgeService(a.home)
+    me = svc.local_session()
+    try:
+        if a.cmd == "init":
+            model = json.loads(a.model.read_text(encoding="utf-8")) if a.model else None
+            out = svc.create_project(a.name, project_id=a.id, model=model, template=a.template, by=me)
+            _print(out, a.json) if a.json else print(f"created {out['id']} at {svc.projects_dir / out['id']}")
+        elif a.cmd == "list":
+            out = svc.list_projects()
+            if a.json:
+                _print(out, True)
+            for pr in [] if a.json else out:
+                print(f"{pr['id']:24} {pr.get('name', '')!s:30} head={str(pr.get('head'))[:12]} ({pr.get('head_status')})")
+        elif a.cmd == "status":
+            out = svc.graph_status(a.project, a.revision)
+            if a.json:
+                _print(out, True)
+            else:
+                for n in out["nodes"]:
+                    why = "; ".join(r["kind"] + (":" + ",".join(r["paths"]) if r["paths"] else "") for r in n["reasons"])
+                    print(f"{n['node']:24} {n['state']:12} {n['detail'] or why}")
+        elif a.cmd == "results":
+            out = svc.get_results(a.project, a.revision)
+            if a.json:
+                _print(out, True)
+            else:
+                for r in out["results"]:
+                    print(f"{r['node']} ({r['node_type']}): {r['state']}")
+                    for q in r["quantities"]:
+                        print(f"    {q['path']:30} {_fmt_q(q)}")
+        elif a.cmd == "check":
+            out = svc.check_constraints(a.project, a.revision)
+            if a.json:
+                _print(out, True)
+            else:
+                for r in out["requirements"]:
+                    print(f"{r['id']:16} {r['status']:14} {r.get('basis') or ''} {r['validity']}")
+                for c in out["constraints"]:
+                    print(f"  {c['id']:14} {c['status']:14} {c.get('reason', '')}")
+        elif a.cmd == "estimate":
+            out = svc.estimate_run(a.project, a.revision, targets=a.targets)
+            if a.json:
+                _print(out, True)
+            else:
+                for n in out["nodes"]:
+                    e = n["estimate"]
+                    if not n["will_run"] or e is None:
+                        print(f"{n['node']:24} {n['reason']}")
+                    else:
+                        parts = [f"{k}={_fmt_e(e[k])}" for k in
+                                 ("cpu_seconds", "peak_memory_bytes", "disk_bytes") if e[k]]
+                        print(f"{n['node']:24} {' '.join(parts)}  ({e['source']})")
+                t = out["totals"]
+                print(f"budget: {t['budget_status']}; without estimate: "
+                      f"{', '.join(t['nodes_without_estimate']) or 'none'}")
+        elif a.cmd == "settings":
+            changes: dict[str, Any] = {}
+            if a.max_workers is not None:
+                changes["max_workers"] = a.max_workers
+            if a.memory_budget is not None:
+                changes["memory_budget_bytes"] = _bytes(a.memory_budget)
+            out = svc.update_settings(changes, by=me) if changes else svc.get_settings()
+            _print(out, a.json) if a.json else print(json.dumps(out, indent=2))
+        elif a.cmd == "run":
+            job = svc.run_analyses(
+                a.project, a.revision, targets=a.targets, by=me, override_budget=a.override_budget
+            )
+            print(f"run {job['id']} started (Ctrl-C cancels)", file=sys.stderr)
+            try:
+                job = svc.wait_run(job["id"], a.timeout)
+            except KeyboardInterrupt:
+                svc.cancel_run(job["id"])
+                job = svc.wait_run(job["id"], 30)
+            if job["state"] == "running":
+                svc.cancel_run(job["id"])
+                job = svc.wait_run(job["id"], 30)
+            if a.json:
+                _print(job, True)
+            else:
+                for n, o in (job.get("result") or {}).get("outcomes", {}).items():
+                    print(f"{n:24} {o}")
+                print(f"run {job['state']}" + (f": {job['error']}" if job["error"] else ""))
+            return 0 if job["state"] == "completed" and (job["result"] or {}).get("ok") else 1
+        elif a.cmd == "report":
+            out = svc.generate_report(a.project, a.revision, compare_to=a.compare_to, by=me)
+            _print(out, a.json) if a.json else print(f"report {out['id']}: {out['path']}/report.html")
+        elif a.cmd == "diff":
+            out = svc.compare_revisions(a.project, a.a, a.b)
+            if a.json:
+                _print(out, True)
+            else:
+                for c in out["changes"]:
+                    print(f"{c['kind']:8} {c['path']}: {c['old']} -> {c['new']} {c['unit'] or ''}")
+                for n, rs in out["invalidated"].items():
+                    print(f"invalidates {n}: {', '.join(r['kind'] for r in rs)}")
+        elif a.cmd == "export":
+            if a.what == "model":
+                data, _, name = svc.export_model(a.project, a.revision)
+            else:
+                data, _, name = svc.export_results(a.project, a.revision, a.format)
+            if a.output:
+                a.output.write_bytes(data)
+                print(f"wrote {a.output}", file=sys.stderr)
+            elif a.format == "parquet":
+                Path(name).write_bytes(data)
+                print(f"wrote {name}", file=sys.stderr)
+            else:
+                sys.stdout.write(data.decode("utf-8"))
+        elif a.cmd == "approve":
+            out = svc.approve_revision(a.project, a.revision, by=me, note=a.note, set_head=not a.no_head)
+            _print(out, a.json) if a.json else print(f"approved {out['id']} (head: {out['is_head']})")
+    except ServiceError as e:
+        print(f"aeroforge: {e.code}: {e.message}", file=sys.stderr)
+        if e.details:
+            print(json.dumps(e.details, indent=2, default=str), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
