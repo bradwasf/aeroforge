@@ -37,6 +37,18 @@ from aeroforge.estimation._linalg import (
 )
 
 
+def _check_dt(dt: float) -> float:
+    """``Δt`` as a float, finite and ``> 0``, else ``ValueError`` (every public discretisation
+    validates it: the error bounds are proven only for finite ``Δt > 0``)."""
+    try:
+        x = float(dt)
+    except (TypeError, ValueError):
+        raise ValueError(f"dt must be a positive finite number, got {dt!r}") from None
+    if not (x > 0.0 and math.isfinite(x)):
+        raise ValueError(f"dt must be positive and finite, got {dt}")
+    return x
+
+
 def van_loan(
     f: ArrayLike, qc: ArrayLike, dt: float, g: ArrayLike | None = None
 ) -> tuple[FloatArray, FloatArray]:
@@ -61,8 +73,7 @@ def van_loan(
     qd : (n, n) ndarray
         Discrete process-noise covariance (symmetric).
     """
-    if not (dt > 0.0 and np.isfinite(dt)):
-        raise ValueError(f"dt must be positive and finite, got {dt}")
+    dt = _check_dt(dt)
     f = np.asarray(f, dtype=np.float64)
     n = f.shape[0]
     f = as_square(f, n, "F")
@@ -89,8 +100,10 @@ def first_order(
     """First-order approximation ``Φ ≈ I + F Δt``, ``Q_d ≈ G Qc Gᵀ Δt``.
 
     Local truncation error is O(Δt²) in ``Φ`` and O(Δt²) in ``Q_d``; provided for speed
-    when ``‖F‖ Δt ≪ 1``. Use :func:`van_loan` when in doubt.
+    when ``‖F‖ Δt ≪ 1``. Use :func:`van_loan` when in doubt. ``Δt`` must be finite and
+    ``> 0`` (``ValueError`` otherwise).
     """
+    dt = _check_dt(dt)
     f = np.asarray(f, dtype=np.float64)
     n = f.shape[0]
     f = as_square(f, n, "F")
@@ -253,8 +266,7 @@ def van_loan_bounded(
     """
     if expm_conditioning not in _EXPM_CONDITIONING:
         raise ValueError(f"expm_conditioning must be one of {_EXPM_CONDITIONING}")
-    if not (dt > 0.0 and np.isfinite(dt)):
-        raise ValueError(f"dt must be positive and finite, got {dt}")
+    dt = _check_dt(dt)
     f = np.asarray(f, dtype=np.float64)
     n = f.shape[0]
     f = as_square(f, n, "F")
@@ -323,7 +335,10 @@ def first_order_bounded(
     Example: ``Qc = [[3η]]``, ``Δt = 0.5`` gives ``Q̂_d = 2η`` against ``1.5η`` exactly, inside
     ``atol = 4η``. It bounds the rounding only (``atol_estimated`` is zero, ``is_rigorous`` is
     true); the O(Δt²) truncation error of the first-order model is not included (``excludes``).
+    The proof needs ``Δt`` finite and ``> 0``; anything else raises ``ValueError`` (a negative
+    or NaN ``Δt`` would otherwise give a negative or NaN "rigorous" ``atol``, R4-D3).
     """
+    dt = _check_dt(dt)
     f = np.asarray(f, dtype=np.float64)
     n = f.shape[0]
     f = as_square(f, n, "F")

@@ -1832,3 +1832,209 @@ test, ruff, pytest, cargo deny, licences, notices, pip-audit).
 - 935 = 846 + 1 (R3-D5 retargeted, now passing) + 88 new passing tests.
 - 11 = the 6 by-design strict xfails + 5 new strict xfails: R4-D1 ×2, R4-D2, R4-D3, R4-D4.
 - After the gate, only this paragraph was added.
+
+## 18. Implementer resolution of §17 (round 4)
+
+The verifier's branch `verify/estimation-r4` (`336c6a6`) was merged unchanged into
+`feat/estimation` as a fast-forward. It brought §17, `tests/verify_estimation_r4_*.py` (5 strict
+xfails) and `validation/scripts/r4_*.py`.
+
+* Each strict xfail that a fix makes pass lost only its marker.
+* One diagnosis test needed adapting (§18.3).
+* Per the owner's new rule, the project-state files (`DECISIONS.md` and the others) are
+  local-only: this round does not edit them. The D-035 round-4 addendum is in §18.5, for the
+  orchestrator to port.
+
+### 18.1 Defect → fix → test
+
+| ID | Fix | Test(s) (all pass) |
+|---|---|---|
+| R4-D1 | `M` and `atol` are rescaled by an exact power of two before deciding (`_pow2_exponent`; proof in §18.2). Every non-certificate failure path is removed: a candidate that cannot be formed is skipped, and the diagonal clip `diag(max(Mᵢᵢ, 0))` always exists. "no PSD candidate could be formed" and the pre-certificate overflow rejection in `_candidate_search` no longer occur. `NoiseCovarianceInfo.min_eig` is NaN when its scaled form overflows | `verify_estimation_r4_noise_cov.py::test_overflowing_scaled_form_is_not_rejected_without_certificate` and `::test_subnormal_scale_feasible_matrices` (xfails removed: `[[1e-200, 1e200], [1e200, 1e-200]]` → `within_atol`; subnormal family 0/1,500 rejected, was 257); `test_estimation_noise_cov_declared.py::test_feasible_matrices_accepted_across_the_double_range`, `::test_pow2_exponent_is_exact_and_in_range`, `::test_verdict_is_invariant_under_exact_power_of_two_scaling` |
+| R4-D2 | Same rescaling, and nothing in the verdict can overflow into a rejection | `::test_monotone_at_overflow_edge` (xfail removed: `diag(1e308, 1)` is `within_atol` at `atol` = 1, 1e300, 1.7e308 and the largest double) |
+| R4-D3 | `_check_dt`: `van_loan`, `first_order`, `van_loan_bounded` and `first_order_bounded` raise `ValueError` unless `Δt` is a finite number > 0 | `verify_estimation_r4_discretize.py::test_first_order_bounded_rejects_invalid_dt` (xfail removed); `test_estimation_noise_cov_declared.py::test_every_discretisation_rejects_invalid_dt` (4 functions × 7 values, including −0.0, ±inf and a string) |
+| R4-D4 | Certificates (§18.3): the eigenvectors of `S` with negative eigenvalues are always used. New: the correlation form over **all** components (`D = diag(√\|Sᵢᵢ\|)`), restricted-support vectors for n ≤ 8, and an **exact 2×2 test** (a necessary condition of feasibility, decided exactly). The measured residual slip rate is documented | `::test_spectral_distance_beyond_n_atol_is_rejected` (xfail removed: 0 far slips, was 8/392); `::test_r4_d4_the_s_eigenvector_certifies_every_slip` (adapted, §18.3); `test_estimation_noise_cov_declared.py::test_pair_certificate_matches_exact_2x2_decision` (4,000 integer cases at three scales, including boundary-tight pairs, against brute force in rationals) |
+| N2 coverage | The propagate-side check that the round-3 adaptation dropped is restored in my own tests, with each path's outcome asserted exactly | `test_estimation_robustness.py::test_huge_finite_densities_fail_cleanly_at_propagate` (√max densities: Van Loan at Δt = 0.01 raises `ValueError`, Δt = 10 raises `CovarianceError`; first order at Δt = 10 raises `CovarianceError`, all with nothing changed; first order at Δt = 0.01 commits finite, validated values) |
+
+### 18.2 Exact rescaling (R4-D1, R4-D2)
+
+**Exponent.** `_pow2_exponent(M, atol)` returns `k = 0` when the largest `|entry|` lies in
+`[2⁻²⁵⁶, 2²⁵⁶)`, so normal-range results are bit-identical to round 3. Otherwise it returns the
+even `k = max(k_t, k_lo)`, where:
+* `k_t` brings the largest entry into `[¼, 1)`;
+* `k_lo = −1074 − q_min`, rounded up to even, and `q_min` is the smallest exponent of a lowest
+  set bit over the non-zero entries.
+
+**Exactness.** Every non-zero binary64 is `x = m·2^q` with `m` odd and `q ≥ −1074`. So `2ᵏx` is
+representable iff `q + k ≥ −1074` and `|2ᵏx| < 2¹⁰²⁴`.
+* The first condition holds by `k ≥ k_lo`.
+* The second holds because `k ≤ 0` shrinks `|x|`, and `k > 0` occurs only as `k = k_t`, which
+  leaves every entry below 1.
+* `np.ldexp` is exact whenever the result is representable. So the scaled arrays are exact, and
+  scaling back by `2⁻ᵏ` recovers `M` and `atol` bit for bit.
+
+**The verdict does not depend on `k`.**
+* Feasibility is invariant under `P ↦ 2ᵏP`.
+* The asymmetry gap, the 2×2 condition and every slack `vᵀMv + |v|ᵀatol|v|` scale by `2ᵏ > 0`
+  (or by `2²ᵏ` for the 2×2 products), so their signs are unchanged.
+* The test vectors are computed from the unscaled `M`, after an `M`-only normalisation.
+* Every sign is decided exactly.
+
+So the boolean is a function of `(M, atol)`. Monotonicity and completeness therefore hold over
+the whole range, and `k`, which depends on `atol`, cannot break them.
+
+**Tests.**
+* `test_verdict_is_invariant_under_exact_power_of_two_scaling`: 400 near-boundary matrices × 7
+  exact scalings from 2⁻¹⁰⁶⁰ to 2¹⁰⁰⁰, with identical verdicts.
+* `test_feasible_matrices_accepted_across_the_double_range`: more than 300 cases in each of
+  three families (subnormal, near-overflow, and `D M D` with `D` up to 2^±500), with no
+  rejection.
+
+**Effect.** The verdict is the same with and without rescaling, as proven. Measured with
+`_pow2_exponent` forced to 0 for the comparison (a scratch measurement):
+* On 1,500 matrices of the verifier's subnormal construction (seed 405, scales
+  2⁻¹⁰⁷⁴…2⁻¹⁰³⁵), rescaling cuts the exact rational evaluations of quadratic forms from 543 to
+  170. The decisions are identical: 248 `within_atol` and 1,252 `not_excluded` either way.
+* At near-overflow scale (2¹⁰⁰⁰…2¹⁰⁰⁷), the evaluations go from 188 to 170.
+* On the verifier's own subnormal family (seed 404), 252 are returned as `within_atol` and
+  1,248 as `not_excluded`; without rescaling, 248 and 1,252.
+* At subnormal scale, the scaled-back Gram candidates are often rounded out of PSD, so most of
+  these exactly feasible matrices are labelled `not_excluded`. The returned matrix cannot be
+  more exact than M's units allow. This is documented in the docstring and the module doc.
+
+### 18.3 Certificates (R4-D4) and the slip rate
+
+**Vectors.** These are functions of `M` only, computed on `fl(2ʲM)` with `2ʲ·max|M| ∈ [½, 1)`:
+1. `eᵢ` for every `Mᵢᵢ < 0`;
+2. the eigenvectors of `S` with negative eigenvalues (always; R4-D4);
+3. the same for the correlation form over all components, `D = diag(√|Sᵢᵢ|)` (with 1 where
+   `Sᵢᵢ = 0`), mapped back by `D⁻¹`. This form is unit-invariant: under `M → DMD` and
+   `atol → D·atol·D` the vectors map to `D⁻¹v`. Round 3 used the positive-variance components
+   only, so a negative variance was invisible to it;
+4. round 3's positive-variance correlation form;
+5. for `n ≤ 8`, restricted-support vectors: the min-eigenvectors of principal submatrices of
+   form 3 on the k largest components of each vector of 3. The cap is a cost limit; on the
+   15-state ESKF it would mean up to 13 eigen-decompositions per negative eigenvector.
+
+**Exact 2×2 test** (`_pair_certificate`). Let `Uᵢ = Mᵢᵢ + atolᵢᵢ`, let `I` be the
+intersection of the two admissible intervals of the symmetric covariance, and `δ = dist(0, I)`.
+* The submatrix is within `atol` of a PSD 2×2 matrix iff `Uᵢ, Uⱼ ≥ 0`, `I ≠ ∅` and
+  `δ² ≤ UᵢUⱼ` (largest variances, smallest `|covariance|`).
+* A failure is a proof, because principal submatrices of a PSD matrix are PSD.
+* It is the exact feasibility of a sub-problem, so it is monotone in `atol` although the
+  2-sparse vector it implies depends on `atol`.
+* The screen skips a pair only when it is certainly feasible, rejects only when certainly
+  infeasible, and evaluates every other pair in exact rationals. Signs of `fl(x ± y)` are exact;
+  a `4u` margin applies when the products lie in `[2⁻¹⁰⁰⁰, 2¹⁰⁰⁰]`.
+* In my first draft of the screen, I treated an underflowed `fl(UᵢUⱼ) = 0` as an exact zero and
+  took the emptiness of `I` from a rounded comparison. Both were fixed before any measurement.
+
+**Slip rate.** `validation/scripts/r4_fix_slip_rate.py` classifies every matrix exactly and
+independently of the library, using the verifier's searches. It runs the round-3 library (its
+`_linalg.py` loaded from git at `4087c60`) and the working tree on the same matrices.
+
+| family | certified infeasible | slips, round 3 | slips, round 4 | certified feasible rejected (both rounds) |
+|---|---|---|---|---|
+| the verifier's §17.3 (4c) family, same seed and draws (563/587 have a negative variance) | 587 | 59 (10.1 %) | **4 (0.7 %)** | 0 / 98 |
+| same construction, only `Mᵢᵢ > atolᵢᵢ` for all `i` (no single-variance certificate possible) | 217 | 39 (18.0 %) | **6 (2.8 %)** | 0 / 141 |
+| the verifier's spectral family (4d), gray zone `−n·a ≤ λ_min(S) < −a` | 139 | 30 (21.6 %) | **5 (3.6 %)** | 0 / 139 |
+
+* Every slip is labelled `not_excluded` with ratio > 1; none is labelled `within_atol`.
+* By set, on the verifier's family (scratch measurement before item 5 existed, exact slack of
+  each vector):
+  - Round-3 vectors plus `S`'s eigenvectors: 58.
+  - Adding the all-component correlation form: 29.
+  - Adding 2-sparse correlation vectors: 12.
+  - Exact 2×2 test instead of those 2-sparse vectors: 4.
+* Truncated eigenvectors and restricted supports caught none of the 4 remaining verifier
+  slips. Restricted supports caught 1 of 7 positive-diagonal and 3 of 8 gray-zone slips, so
+  they were adopted for `n ≤ 8`.
+
+**Not adopted.** Vectors that depend on `atol` were not adopted: the eigenvectors of
+`sym(M) ± diag(atol)`, and the dual of an alternating projection between the PSD cone and the
+`atol` box.
+* A certificate found at `atol′ > atol` is also a certificate at `atol`, but only if it is
+  tested there. With `atol`-dependent vectors it might not be, so the verdict could be rejected
+  at `atol′` and accepted at `atol`.
+* Monotonicity would then no longer follow from the construction. Accuracy of the claim was put
+  first.
+
+**Adapted tests.**
+* `verify_estimation_r4_noise_cov.py::test_r4_d4_the_s_eigenvector_certifies_every_slip`
+  asserted `slips >= 1` as a diagnosis of the defect. With the fix there are no slips, so it now
+  asserts the `S` certificate on every far matrix, with `n_far ≥ 100` and `slips == 0`
+  (documented in its docstring).
+* My own round-3 test `test_not_excluded_acceptance_is_flagged` rested on a false premise.
+  - It used `M = [[1, 1], [1, 1 − 1e-6]]`, `atol₂₂ = 1e-6`, and claimed that `M` is exactly
+    within `atol` of `[[1, 1], [1, 1]]`.
+  - In binary64, `|fl(1 − 1e-6) − 1|` exceeds `fl(1e-6)` by 2.9e-17, so it is not; the exact
+    2×2 test now proves it infeasible.
+  - The test now uses dyadic values (`2⁻²⁰`), for which the premise holds exactly, and asserts
+    the proof on the old example.
+  - The verifier's `test_declared_verdict_is_monotone_in_atol` uses the same matrix at ≥ 1.25×,
+    where it is feasible; it passes unchanged.
+
+### 18.4 Cost
+
+`validation/scripts/r4_fix_cost.py` compares the round-3 `_declared_decide` (loaded from git)
+with round 4, interleaved, min of 9, over 6 rounds, at load 31–34. Both accept every `Q_d`.
+
+| case | round 3 (ms, min) | round 4 (ms, min) | ratio (median, range) | added (ms, median) |
+|---|---|---|---|---|
+| decision, tactical `Q_d`, Δt = 0.01 | 0.139 | 0.201 | 1.47 (1.31–1.50) | +0.066 |
+| decision, VRW-only `Q_d`, Δt = 1 | 0.129 | 0.210 | 1.63 (1.48–1.68) | +0.095 |
+| full ESKF step (tactical, Δt = 0.01) | 0.365 | 0.423 | 1.20 (1.09–1.32) | +0.073 |
+
+The added work per 15-state `Q_d`:
+* two 15 × 15 eigen-decompositions (`S` and the all-component correlation form), about 40 µs
+  under load;
+* the vectorised 2×2 screen, about 33 µs.
+
+The round-3 cost claim (1.80×) was measured by the verifier as 1.66×, +0.05 ms. The module doc
+now quotes the verifier's figure.
+
+### 18.5 D-035 addendum, round 4 (text for the orchestrator to port to the local `DECISIONS.md`)
+
+> **Addendum (2026-12-10, round 4; resolving report §17).**
+> - **Whole double range (R4-D1, R4-D2).**
+>   - The declared rule rescales `M` and `atol` by an exact power of two `2ᵏ` before deciding.
+>   - `k` is chosen so that no bit is lost and nothing overflows (`_pow2_exponent`; proof in
+>     the docstring and report §18.2).
+>   - Feasibility, the certificate signs and the `M`-only test vectors are unchanged by such a
+>     scaling, so the verdict does not depend on `k`.
+>   - Every non-certificate rejection path is removed: unformable candidates are skipped, and
+>     the diagonal clip always exists.
+>   - "Complete" and "monotone in `atol`" now hold from subnormal to near-overflow entries.
+> - **More certificates (R4-D4).**
+>   - The eigenvectors of `sym(M)` are always used, as is the correlation form over all
+>     components (`√|Sᵢᵢ|`; unit-invariant, sees negative variances).
+>   - For `n ≤ 8`, restricted-support vectors are added.
+>   - An exact 2×2 test is added: a principal 2×2 submatrix not within `atol` of any PSD 2×2
+>     matrix, decided exactly. It is monotone because it decides a sub-problem exactly.
+>   - Vectors that depend on `atol` are not used, because they would break monotonicity.
+>   - Measured residual slip rate (certified-infeasible matrices accepted as `not_excluded`):
+>     4/587 (0.7 %) on the round-4 verifier's family (round 3: 10.1 %), 6/217 (2.8 %) with
+>     every `Mᵢᵢ > atolᵢᵢ` (18.0 %), and 5/139 (3.6 %) in the spectral gray zone (21.6 %).
+>   - No certified-feasible matrix was rejected.
+>   - With scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected.
+> - **Δt validation (R4-D3).** Every public discretisation raises `ValueError` unless `Δt` is
+>   finite and > 0.
+> - **Cost.** Round 4 makes the decision 1.47× as costly as round 3 on ESKF `Q_d` (+0.07 ms) and
+>   a full ESKF step 1.20× (+0.07 ms). Measured interleaved, min of 9, on a loaded host.
+
+### 18.6 Status after round 4
+
+| Component | Status claimed |
+|---|---|
+| `van_loan_bounded`, ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | **numerically verified** (§17.5, unchanged) |
+| `first_order_bounded` | **implemented**, with `Δt` validated (R4-D3). §17.5 recommends **numerically verified** once that fix applies; awaiting the re-check |
+| declared-error check | **implemented**. It is complete and monotone over the whole binary64 range (proof, §18.2), rejections are exact proofs, and the measured slip rate is 0.7–3.6 %. §17.5 recommends **numerically verified** once R4-D1/R4-D2 are fixed; awaiting the re-check |
+
+Nothing is claimed above "implemented" until an independent re-check.
+
+**Gate** (`bash scripts/check.sh`, full, on this tree before commit): all checks passed. pytest:
+**976 passed, 6 xfailed** (1,516 s).
+* 976 = the verifier's 935 + 5 former strict xfails now passing (R4-D1 ×2, R4-D2, R4-D3, R4-D4)
+  + 36 new tests.
+* The 6 xfails are the by-design strict xfails.
+
+After the gate, only this paragraph was added.

@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002, RUF003
+# ruff: noqa: RUF002, RUF003
 """Round-4 re-check of 4087c60: the redesigned declared verdict (R3-D4), the R3-D5
 disposition, N1 and N3 (report §17, items 4–6).
 
@@ -167,14 +167,6 @@ def test_boundary_tight_vector_itself_is_not_a_certificate():
             assert la._exact_quadratic_slack(m, atol, v[:, k]) >= 0 or not np.all(np.isfinite(v))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-D1: a matrix exactly within atol of a PSD matrix is rejected without a "
-    "certificate when D_a⁻¹ S D_a⁻¹ overflows in _candidate_search (CovarianceError 'not positive "
-    "semi-definite: a scaled entry ... overflows'), contradicting 'rejected only on an exact "
-    "certificate' / 'complete'",
-)
 def test_overflowing_scaled_form_is_not_rejected_without_certificate():
     m = np.array([[1e-200, 1e200], [1e200, 1e-200]])
     atol = np.array([[0.0, 1e200], [1e200, 0.0]])
@@ -182,27 +174,12 @@ def test_overflowing_scaled_form_is_not_rejected_without_certificate():
     assert _accepts(m, atol)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-D2: the verdict is not monotone in atol at the overflow edge, and rejects a PSD "
-    "matrix without a certificate: diag(1e308, 1) is accepted with atol = 1 and rejected with "
-    "atol = 1.7e308 ('|variance| + atol overflows')",
-)
 def test_monotone_at_overflow_edge():
     m = np.diag([1e308, 1.0])
     assert _accepts(m, 1.0)
     assert _accepts(m, 1.7e308)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-D1 (subnormal edge): exactly feasible integer matrices scaled into the subnormal "
-    "range are rejected without a certificate, 257 of 1,500: every Gram candidate underflows and "
-    "fails the strict rule, and _declared_decide raises 'no certificate excludes it, but no PSD "
-    "candidate could be formed (overflow)' (nothing overflows)",
-)
 def test_subnormal_scale_feasible_matrices():
     """4a (iv): integer families scaled into the subnormal range (exact: integers < 2⁵² times
     η·2ᵏ). Pre-registered: an uncertified rejection here is a defect (R4-D1)."""
@@ -298,14 +275,6 @@ def test_spectral_distance_within_atol_is_accepted():
     assert n_near >= 100
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-D4: matrices with λ_min(sym M) < −n·atol (scalar atol; exactly decided) are "
-    "accepted as not_excluded (8 of 392, up to 9.2× atol at n = 5) although the min-eigenvector "
-    "v of sym(M) is an exact certificate (vᵀMv + a‖v‖₁² ≤ (λ_min + n·a)‖v‖² < 0): "
-    "_test_vectors uses S's own eigenvectors only when a zero-variance component is coupled",
-)
 def test_spectral_distance_beyond_n_atol_is_rejected():
     """4d (pre-registered: 0 failures): λ_min(S) < −n·a ⇒ the min-eigenvector of S certifies."""
     n_far, bad = 0, []
@@ -319,17 +288,24 @@ def test_spectral_distance_beyond_n_atol_is_rejected():
 
 
 def test_r4_d4_the_s_eigenvector_certifies_every_slip():
-    """Diagnosis of R4-D4: for every far matrix the library accepts, the exact slack of S's
-    min-eigenvector (scaled to max |vᵢ| = 1) is negative, so adding S's eigenvectors (which
-    depend on M only, keeping the verdict monotone) would reject them."""
-    slips = 0
+    """Diagnosis of R4-D4: for every far matrix, the exact slack of S's min-eigenvector
+    (scaled to max |vᵢ| = 1) is negative, so adding S's eigenvectors (which depend on M only,
+    keeping the verdict monotone) rejects them.
+
+    Adapted by the implementer in round 4 (report §18.3): before the fix this asserted the
+    certificate on the accepted far matrices and ``slips >= 1`` (8 slips). With S's
+    eigenvectors added, no far matrix slips, so it now asserts the certificate on every far
+    matrix and that none is accepted."""
+    n_far, slips = 0, 0
     for m, a, n, near, far in _spectral_cases():
-        if far and not near and _accepts(m, a):
-            slips += 1
+        if far and not near:
+            n_far += 1
+            slips += _accepts(m, a)
             _w, v = np.linalg.eigh(0.5 * (m + m.T))
             x = v[:, 0] / np.max(np.abs(v[:, 0]))
             assert la._exact_quadratic_slack(m, np.full((n, n), a), x) < 0
-    assert slips >= 1
+    assert n_far >= 100
+    assert slips == 0
 
 
 # --- 4c/4e: flags ------------------------------------------------------------------------------

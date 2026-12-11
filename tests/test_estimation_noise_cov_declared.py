@@ -34,6 +34,7 @@ from aeroforge.estimation import (
     van_loan,
     van_loan_bounded,
 )
+from aeroforge.estimation import _linalg as la
 from aeroforge.estimation._linalg import gamma
 from aeroforge.estimation.ins import error_dynamics
 from aeroforge.estimation.quaternion import quat_from_euler
@@ -480,16 +481,190 @@ def test_declared_verdict_is_complete_and_monotone():
 
 
 def test_not_excluded_acceptance_is_flagged():
-    """The verifier's 2×2 example is exactly within atol of [[1, 1], [1, 1]] but no candidate is
-    within atol: it is accepted as "not_excluded", the returned matrix passes the strict rule,
-    and the flag says its change may exceed atol. A real violation is proven and rejected."""
-    m = np.array([[1.0, 1.0], [1.0, 1.0 - 1e-6]])
-    atol = np.array([[1e-20, 1e-20], [1e-20, 1e-6]])
+    """A matrix exactly within atol of [[1, 1], [1, 1]] (dyadic, so exact) is accepted at every
+    multiple of atol; where no candidate is within atol it is flagged "not_excluded" with
+    max_change_ratio > 1, and the returned matrix passes the strict rule. A real violation is
+    proven and rejected.
+
+    Corrected in round 4 (report §18.3): the round-3 version used ``1 − 1e-6`` and ``atol = 1e-6``,
+    claiming exact feasibility. In binary64 ``|fl(1 − 1e-6) − 1|`` exceeds ``fl(1e-6)`` by
+    2.9e-17, so that matrix is *not* within atol; the exact 2×2 test of round 4 proves it."""
+    m = np.array([[1.0, 1.0], [1.0, 1.0 - 2.0**-20]])
+    atol = np.array([[2.0**-66, 2.0**-66], [2.0**-66, 2.0**-20]])
+    decisions = []
     for k in (1.0, 1.5, 2.0, 10.0, 1e3):
         out, info = check_noise_covariance(m, 2, "M", atol=k * atol)
-        assert info.decision in ("within_atol", "not_excluded")
+        decisions.append(info.decision)
+        if info.decision == "within_atol":
+            assert info.max_change_ratio <= 1.0
+        else:
+            assert info.decision == "not_excluded" and info.max_change_ratio > 1.0
         as_noise_covariance(out, 2, "out")
-    out, info = check_noise_covariance(m, 2, "M", atol=atol)
-    assert info.decision == "not_excluded" and info.max_change_ratio > 1.0
+    assert "not_excluded" in decisions  # measured: within_atol at 1×, not_excluded at 1.5×–1e3×
     with pytest.raises(CovarianceError, match=r"\(proven\)"):
-        as_noise_covariance(m, 2, "M", atol=np.array([[1e-20, 1e-20], [1e-20, 1e-7]]))
+        as_noise_covariance(m, 2, "M", atol=np.array([[2.0**-66, 2.0**-66], [2.0**-66, 2.0**-21]]))
+    # the round-3 example, which is not within atol in binary64, is now proven infeasible
+    with pytest.raises(CovarianceError, match=r"2x2 submatrix"):
+        as_noise_covariance(
+            np.array([[1.0, 1.0], [1.0, 1.0 - 1e-6]]),
+            2,
+            "M",
+            atol=np.array([[1e-20, 1e-20], [1e-20, 1e-6]]),
+        )
+
+
+# --- round 4: whole double range (R4-D1, R4-D2), 2×2 test and S vectors (R4-D4), Δt (R4-D3) ---
+
+
+def _decision(m, atol):
+    try:
+        return check_noise_covariance(m, m.shape[0], "M", atol=atol)[1].decision
+    except CovarianceError:
+        return "rejected"
+
+
+def _odd_mantissas(rng, shape):
+    """Floats with full 53-bit odd mantissas (the hardest case for exact rescaling)."""
+    return (rng.integers(2**52, 2**53, shape) | 1).astype(float) * rng.choice([-1.0, 1.0], shape)
+
+
+def test_pow2_exponent_is_exact_and_in_range():
+    """R4-D1/D2: the rescaling exponent never costs a rounding (round trip bit-identical, no
+    overflow), is even, is 0 in the normal window, and reaches the target when exactness
+    allows."""
+    rng = np.random.default_rng(2026_51)
+    hit_target = 0
+    for t in range(3000):
+        n = int(rng.integers(1, 6))
+        base = _odd_mantissas(rng, (n, n)) * 2.0**-53  # |x| ∈ [½, 1)
+        expo = rng.integers(-1074 + 53, 970, (n, n)) if t % 3 == 0 else rng.integers(-1, 2, (n, n))
+        shift = int(rng.choice([-1000, -600, 0, 300, 900])) if t % 3 else 0
+        e = np.clip(expo + shift, -1074 + 53, 970)
+        a = np.ldexp(base, e)
+        atol = np.abs(np.ldexp(base.T, e.T))
+        k = la._pow2_exponent(a, atol)
+        assert k % 2 == 0
+        with np.errstate(over="ignore", under="ignore"):
+            a_s, t_s = np.ldexp(a, k), np.ldexp(atol, k)
+        assert np.all(np.isfinite(a_s)) and np.all(np.isfinite(t_s))
+        assert np.array_equal(np.ldexp(a_s, -k), a) and np.array_equal(np.ldexp(t_s, -k), atol)
+        top = max(float(np.max(np.abs(a))), float(np.max(atol)))
+        if 2.0**-256 <= top < 2.0**256:
+            assert k == 0
+        elif max(float(np.max(np.abs(a_s))), float(np.max(t_s))) < 1.0:
+            hit_target += 1
+    assert hit_target > 500
+
+
+def test_verdict_is_invariant_under_exact_power_of_two_scaling():
+    """The verdict is a function of (M, atol), not of the scale: for every exact 2ᵏ scaling,
+    (2ᵏM, 2ᵏatol) gets the same verdict, over the whole double range (indefinite matrices
+    near the boundary, scalar and entrywise atol)."""
+    rng = np.random.default_rng(2026_52)
+    mixed, bad = 0, []
+    for _ in range(400):
+        n = int(rng.integers(2, 6))
+        q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+        lam = 10.0 ** rng.uniform(-3, 1, n)
+        a0 = 10.0 ** rng.uniform(-3, -1)
+        lam[0] = -a0 * rng.uniform(0.2, 2.0 * n)
+        m = (q * lam) @ q.T
+        atol = a0 * (np.abs(rng.standard_normal((n, n))) if rng.random() < 0.5 else np.ones((n, n)))
+        ref = _decision(m, atol) == "rejected"
+        for k in (-1060, -900, -500, -100, 100, 500, 1000):
+            with np.errstate(over="ignore", under="ignore"):
+                ms, ts = np.ldexp(m, k), np.ldexp(atol, k)
+            if not (np.array_equal(np.ldexp(ms, -k), m) and np.array_equal(np.ldexp(ts, -k), atol)):
+                continue  # this scaling is not exact for this matrix
+            if (_decision(ms, ts) == "rejected") != ref:
+                bad.append((k, m.tolist()))
+        mixed += ref
+    assert bad == []
+    assert 50 < mixed < 350
+
+
+def test_feasible_matrices_accepted_across_the_double_range():
+    """R4-D1: exactly feasible integer families scaled by 2ᵏ for k from the subnormal range
+    (k = −1074 + …) to near overflow are all accepted, and the returned matrix passes the strict
+    rule. Includes the verifier's two reproducers."""
+    rng = np.random.default_rng(2026_53)
+    counts = {"subnormal": 0, "huge": 0, "wide": 0}
+    for t in range(3000):
+        m, atol = _exactly_feasible(rng)
+        top = max(float(np.max(np.abs(m))), float(np.max(atol)))
+        if top == 0.0:
+            continue
+        e = int(np.frexp(top)[1])
+        m, atol = np.ldexp(m, -e), np.ldexp(atol, -e)  # exact (normal range): max in [½, 1)
+        if t % 3 == 0:
+            k, tag = int(rng.integers(-1074, -1074 + 40)), "subnormal"
+        elif t % 3 == 1:
+            k, tag = int(rng.integers(980, 1008)), "huge"
+        else:  # wide dynamic range: D M D with D = diag(2^±k)
+            d = 2.0 ** rng.integers(-500, 500, m.shape[0]).astype(float)
+            m2, a2 = m * d[:, None] * d[None, :], atol * d[:, None] * d[None, :]
+            if np.array_equal(m2 / d[:, None] / d[None, :], m) and np.all(np.isfinite(m2)):
+                counts["wide"] += 1
+                assert _decision(m2, a2) != "rejected", (m.tolist(), atol.tolist(), d.tolist())
+            continue
+        ms, ts = np.ldexp(m, k), np.ldexp(atol, k)
+        if not (np.array_equal(np.ldexp(ms, -k), m) and np.array_equal(np.ldexp(ts, -k), atol)):
+            continue
+        counts[tag] += 1
+        out, info = check_noise_covariance(ms, m.shape[0], "M", atol=ts)
+        assert info.decision in ("within_atol", "not_excluded")
+        as_noise_covariance(out, m.shape[0], "out")
+    assert min(counts.values()) > 300, counts
+    assert _decision(np.array([[1e-200, 1e200], [1e200, 1e-200]]), np.array([[0, 1e200], [1e200, 0.0]])) == "within_atol"
+    for t in (1.0, 1e300, 1.7e308, np.finfo(float).max):
+        assert _decision(np.diag([1e308, 1.0]), t) == "within_atol"
+
+
+def _exact_pair_infeasible(m, atol, i, j):
+    f = Fraction
+    ui, uj = f(m[i, i]) + f(atol[i, i]), f(m[j, j]) + f(atol[j, j])
+    lo = max(f(m[i, j]) - f(atol[i, j]), f(m[j, i]) - f(atol[j, i]))
+    hi = min(f(m[i, j]) + f(atol[i, j]), f(m[j, i]) + f(atol[j, i]))
+    if ui < 0 or uj < 0 or lo > hi:
+        return True
+    d = lo if lo > 0 else (-hi if hi < 0 else f(0))
+    return d * d > ui * uj
+
+
+def test_pair_certificate_matches_exact_2x2_decision():
+    """R4-D4: the 2×2 test fires iff some principal 2×2 submatrix is exactly infeasible
+    (brute force in rationals), including boundary-tight pairs (δ² = UᵢUⱼ exactly, which must
+    not fire) and the scaled extremes."""
+    rng = np.random.default_rng(2026_54)
+    tight = fired = 0
+    for t in range(4000):
+        n = int(rng.integers(2, 5))
+        m = rng.integers(-6, 7, (n, n)).astype(float)
+        atol = rng.integers(0, 4, (n, n)).astype(float)
+        if t % 2:  # make pair (0, 1) boundary-tight: U₀U₁ = δ² exactly
+            u0, u1 = int(rng.integers(0, 5)), int(rng.integers(0, 5))
+            m[0, 0], m[1, 1] = u0 - atol[0, 0], u1 - atol[1, 1]
+            r = int(np.sqrt(u0 * u1))
+            if r * r == u0 * u1:
+                tight += 1
+                m[0, 1] = r + atol[0, 1] * (1 if rng.random() < 0.5 else 0)
+                m[1, 0] = m[0, 1] - atol[0, 1] + atol[1, 0] if atol[1, 0] >= atol[0, 1] else m[0, 1]
+        k = int(rng.choice([0, -1070 + 4, 1000]))
+        ms, ts = np.ldexp(m, k), np.ldexp(atol, k)
+        if not (np.array_equal(np.ldexp(ms, -k), m) and np.array_equal(np.ldexp(ts, -k), atol)):
+            continue
+        want = any(_exact_pair_infeasible(ms, ts, i, j) for i, j in itertools.combinations(range(n), 2))
+        got = la._pair_certificate(ms, ts) is not None
+        assert got == want, (m.tolist(), atol.tolist(), k)
+        fired += got
+    assert tight > 300 and 300 < fired < 3700
+
+
+@pytest.mark.parametrize("fn", [van_loan, first_order, van_loan_bounded, first_order_bounded])
+@pytest.mark.parametrize("dt", [-1.0, 0.0, -0.0, float("nan"), float("inf"), -float("inf"), "x"])
+def test_every_discretisation_rejects_invalid_dt(fn, dt):
+    """R4-D3: Δt must be finite and > 0 for every public discretisation (the bounds are proven
+    only there); otherwise ValueError, never a negative or NaN "rigorous" atol."""
+    with pytest.raises(ValueError, match="dt must be"):
+        fn([[0.0, 1.0], [0.0, 0.0]], [[1.0, 0.3], [0.2, 1.0]], dt, g=[[1.0, 0.1], [0.7, 1 / 3]])
+

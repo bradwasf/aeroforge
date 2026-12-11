@@ -33,7 +33,13 @@ from aeroforge.estimation import (
 )
 from aeroforge.estimation.gnss_ins import AidingEvent, run_gnss_ins
 from aeroforge.estimation.ins import DEFAULT_GATE_PROBABILITY
-from aeroforge.estimation.quaternion import quat_exp, quat_mul, quat_normalize, quat_to_dcm
+from aeroforge.estimation.quaternion import (
+    quat_exp,
+    quat_from_euler,
+    quat_mul,
+    quat_normalize,
+    quat_to_dcm,
+)
 from aeroforge.estimation.sensors import ImuOutput
 from aeroforge.estimation.trajectory import coordinated_turn
 
@@ -494,3 +500,54 @@ def test_ins_noise_accepts_valid_bias_models():
         InsNoise.from_sensor_params(
             InertialSensorParams(1e-3), InertialSensorParams(1e-3, 1e-3, gm_sigma=1e-3, gm_tau=9)
         )
+
+
+_SQRT_MAX = 1.3407807929942596e154  # largest binary64 whose square is finite
+
+
+@pytest.mark.parametrize(
+    ("disc", "dt", "outcome"),
+    [
+        ("van_loan", 0.01, ValueError),  # the expm error estimate overflows
+        ("van_loan", 10.0, CovarianceError),  # the congruence bound overflows
+        ("first_order", 0.01, None),  # Q_d ≈ 1.8e306: finite, validated and committed
+        ("first_order", 10.0, CovarianceError),  # the congruence bound overflows
+    ],
+)
+def test_huge_finite_densities_fail_cleanly_at_propagate(disc, dt, outcome):
+    """N2, propagate side (restored in round 4; the round-3 adaptation of the verifier's test
+    moved the check to ``InsNoise`` and dropped this path). Densities just below √max pass
+    ``InsNoise``; ``propagate`` then either raises the measured library error with nothing
+    changed, or commits only finite, validated values. The outcomes were measured once and
+    are asserted exactly, so a change of path is noticed."""
+    gy, ac = np.array([0.01, 0.02, 0.1]), np.array([0.1, 0.0, -9.8])
+    s0 = NavState(np.zeros(3), np.array([50.0, 0.0, 0.0]), quat_from_euler(0.1, 0.05, 1.0))
+    lim = _SQRT_MAX
+    f = GnssInsEskf(s0, np.eye(15) * 1e-2, InsNoise(lim, lim, lim, lim), discretization=disc)
+    before = (
+        [np.copy(getattr(f.state, k)) for k in ("p", "v", "q", "bg", "ba")],
+        f.P.copy(),
+        f.t,
+        len(f._epochs),
+        f.last_process_noise,
+    )
+    with np.errstate(all="ignore"):
+        if outcome is None:
+            f.propagate(gy, ac, gy, ac, dt)
+            assert np.all(np.isfinite(f.P))
+            assert np.all(np.isfinite(f.last_process_noise[0].qd))
+            assert f.last_process_noise[1].decision in ("within_atol", "not_excluded")
+            return
+        with pytest.raises(outcome):
+            f.propagate(gy, ac, gy, ac, dt)
+    after = (
+        [getattr(f.state, k) for k in ("p", "v", "q", "bg", "ba")],
+        f.P,
+        f.t,
+        len(f._epochs),
+        f.last_process_noise,
+    )
+    assert all(np.array_equal(x, y) for x, y in zip(before[0], after[0], strict=True))
+    assert np.array_equal(before[1], after[1])
+    assert before[2:4] == after[2:4]
+    assert after[4] is before[4]

@@ -295,13 +295,6 @@ def test_first_order_verifier_example_and_boundary():
     assert first_order_violations(np.array([[ETA, ETA], [0.0, ETA]]), 0.75) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R4-D3: first_order_bounded (and first_order) do not validate Δt; with Δt < 0 and an "
-    "asymmetric Qc or a G the returned 'rigorous' atol is negative, and with Δt = NaN it is "
-    "NaN, while is_rigorous is True (van_loan_bounded raises ValueError for both)",
-)
 def test_first_order_bounded_rejects_invalid_dt():
     for dt in (-1.0, float("nan"), float("inf")):
         try:

@@ -73,28 +73,62 @@ and reject the other (verification §13.2, T2 vs T3). The caller declares the er
 `as_noise_covariance(M, n, name, atol=e)` (`e` a scalar or an `(n, n)` array in M's units)
 asserts that some symmetric PSD `P` has `|M − P| ≤ e` entrywise.
 
-*Verdict (round 3, D-035 addendum).* `M` is rejected **only on an exact certificate** that the
+*Verdict (rounds 3–4, D-035 addenda).* `M` is rejected **only on an exact certificate** that the
 assertion is false:
-* **asymmetry:** `|Mᵢⱼ − Mⱼᵢ| > eᵢⱼ + eⱼᵢ`; or
+* **asymmetry:** `|Mᵢⱼ − Mⱼᵢ| > eᵢⱼ + eⱼᵢ`;
+* **2×2:** a principal 2×2 submatrix that is not within `e` of any PSD 2×2 matrix (round 4).
+  This is decided exactly: with `Uᵢ = Mᵢᵢ + eᵢᵢ` and `δ` the distance from 0 to the admissible
+  symmetric covariances, the pair is feasible iff `Uᵢ, Uⱼ ≥ 0` and `δ² ≤ UᵢUⱼ`; or
 * **quadratic form:** a vector `v` with `vᵀMv + |v|ᵀ e |v| < 0`. For PSD `P`,
   `vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ e |v|`.
 
-Both are evaluated in floating point with a rigorous error margin, and in exact rational
+All are evaluated in floating point with a rigorous error margin, and in exact rational
 arithmetic when the margin cannot decide. A rejection is therefore a proof, and its message
-states the certificate. The vectors are chosen from `M` alone, never from `e`: `eᵢ` for each
-negative diagonal entry, and the eigenvectors with negative eigenvalues of the correlation form
-(and of `S` itself, when a zero-variance component is coupled). Hence:
+states the certificate. The vectors are chosen from `M` alone, never from `e`:
+* `eᵢ` for each negative diagonal entry;
+* the eigenvectors with negative eigenvalues of `S` (always since round 4, R4-D4);
+* those of the correlation form over all components (`D = diag(√|Sᵢᵢ|)`; it is unit-invariant
+  and sees negative variances) and over the positive-variance components;
+* for `n ≤ 8`, the min-eigenvectors of that correlation form restricted to the largest
+  components of each of those vectors.
+
+Before deciding, `M` and `e` are rescaled by an exact power of two `2ᵏ` (round 4, R4-D1/D2).
+`k` is chosen so that nothing overflows and no bit is lost. Feasibility, the certificate signs
+and the vectors are unchanged by an exact power-of-two scaling, so the verdict does not depend
+on `k` (proof in `_declared_decide`). A candidate that cannot be formed is skipped, never
+turned into a rejection.
+
+Hence, over the whole binary64 range, from subnormal to near-overflow entries:
 * **complete:** every `M` within `e` of a PSD matrix is accepted. With a scalar `e`, this
   includes every `M` whose Frobenius or spectral distance to the PSD cone is ≤ `e`.
-* **monotone:** acceptance at `e` implies acceptance at every `e′ ≥ e`, since both conditions
-  weaken as `e` grows.
-* **not exact:** an infeasible `M` is rejected only if a test vector certifies it. Exact
-  entrywise feasibility is a semidefinite programme.
+* **monotone:** acceptance at `e` implies acceptance at every `e′ ≥ e`, since every condition
+  weakens as `e` grows. The 2×2 condition is the exact feasibility of a sub-problem, itself
+  monotone.
+* **not exact:** an infeasible `M` is rejected only if a certificate exists. Exact entrywise
+  feasibility is a semidefinite programme.
+  * With scalar `e = a`, every `M` with `λ_min(S) < −n·a` is rejected.
+  * The measured slip rate (certified infeasible, but accepted) is in the table below.
+  * Every slip is flagged `decision = "not_excluded"`, so `not_excluded` covers both
+    feasible-but-unproven and infeasible-but-uncertified matrices.
+
+Slip rate, from `validation/scripts/r4_fix_slip_rate.py` (report §18). Each matrix was classified
+exactly, independently of the library.
+
+| family | round 3 | round 4 |
+|---|---|---|
+| round-4 verifier's family (93 % with a negative variance) | 59/587 (10.1 %) | 4/587 (0.7 %) |
+| same construction, every `Mᵢᵢ > eᵢᵢ` | 39/217 (18.0 %) | 6/217 (2.8 %) |
+| spectral gray zone `−n·a ≤ λ_min(S) < −a` (scalar `a`) | 30/139 (21.6 %) | 5/139 (3.6 %) |
+
+No certified-feasible matrix was rejected (378 in these families).
 
 *Returned matrix.* The candidates are, in order: `S` itself, then the eigenvalue-clip
 projections `fl(G Gᵀ)` of `S′ = S + θ·diag(e)` in the scalings `(θ, A) = (0, I)`,
 `(0, diag(√eᵢᵢ))`, `(¼, diag(√|S′ᵢᵢ|))` and `(0, diag(√(|Sᵢᵢ| + eᵢᵢ)))` (§14.1 of the report
-shows why).
+shows why), and finally the diagonal clip `diag(max(Mᵢᵢ, 0))`, which always exists (round 4).
+They are formed on the rescaled copy and scaled back exactly. At subnormal scale, the scaled-back
+Gram candidates are often rounded out of PSD, so most such matrices are returned as
+`not_excluded` (report §18).
 * The first candidate that passes the strict rule and satisfies `fl(|candidate − M|) ≤ e` is
   returned, with `decision = "within_atol"`.
 * If none qualifies but no certificate exists, the strict-passing candidate with the smallest
@@ -107,12 +141,14 @@ was projected, the tested λ_min, `change = returned − M`, its maximum, its ma
 
 *No slack factor.* The round-2 rule accepted only when a candidate was within `e`. It was
 sufficient but not necessary, and not monotone in `e` (R3-D4, report §15), so it came with a
-recommendation to declare 2 × `e`. That recommendation is **withdrawn**. Measured with the
-round-3 rule (`validation/scripts/noise_cov_candidates.py`, report §16):
-* every matrix of the families constructed within `e` is accepted at 1×: 11,500 matrices,
-  including the verifier's 10,000-matrix family, where the round-2 rule rejected 930;
-* all 600 matrices certified to be farther than `e` from every PSD matrix are rejected;
-* the verdict is monotone over 1×–4× in every family.
+recommendation to declare 2 × `e`. That recommendation is **withdrawn**.
+* Measured with the round-3 rule (`validation/scripts/noise_cov_candidates.py`, report §16),
+  every matrix of the families constructed within `e` is accepted at 1×: 11,500 matrices.
+  That includes the verifier's 10,000-matrix family, where the round-2 rule rejected 930.
+* The round-4 verifier found 0 false rejections in a further 21,500 exactly feasible matrices
+  in the normal range (report §17).
+* Round 4 adds the edges of the range: subnormal, near-overflow and wide-dynamic-range families
+  (`tests/test_estimation_noise_cov_declared.py`).
 
 A caller who inflates `e` by k accepts matrices up to k·`e` from PSD.
 
@@ -148,7 +184,10 @@ form and adaptive quadrature (`scipy.integrate.quad_vec`).
 `van_loan_bounded` and `first_order_bounded` return a `BoundedDiscretization`: the same `(Φ, Q_d)`
 plus an entrywise error declaration `atol = atol_rigorous + atol_estimated`, labelled in the
 result metadata (`estimate` says what is estimated and how, `is_rigorous` is false whenever
-there is an estimated part, `excludes` names error sources not covered at all).
+there is an estimated part, `excludes` names error sources not covered at all). The bounds are
+proven for finite `Δt > 0` only, so every public discretisation (`van_loan`, `first_order` and
+both bounded forms) raises `ValueError` for any other `Δt` (round 4, R4-D3). Before round 4,
+`first_order_bounded` returned a negative or NaN "rigorous" `atol` for `Δt < 0` or NaN.
 
 For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) the error is `(1 + 4γ₃)Δt·e_W + 2u|Q_d| + 4η`:
 the rigorous congruence bound `e_W`, scaled and widened for the product with Δt, plus an
@@ -548,9 +587,10 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   costs 2.6× first-update RMSE there (§1.4). The caller must choose α and check NEES.
 * Noise covariances formed by arithmetic with cancellation are rejected unless their round-off
   is declared with `atol` (§1, D-035).
-  * With `atol`, the verdict is complete and monotone: a rejection is an exact proof.
-  * It is not exact: an infeasible matrix that no test vector certifies is accepted, flagged
-    `decision = "not_excluded"`.
+  * With `atol`, the verdict is complete and monotone over the whole double range: a
+    rejection is an exact proof.
+  * It is not exact: an infeasible matrix that no certificate excludes is accepted, flagged
+    `decision = "not_excluded"`. The measured slip rate is 0.7–3.6 % of certified-infeasible matrices on three families (report §18).
   * `van_loan_bounded`'s expm term is an estimate, not a bound, and is labelled so in its
     result. The ESKF's Q_d therefore rests partly on that estimate.
 * GNSS/INS innovation gate at 99.99 % by default (§3.3): ≈ 1e-4 false rejections per update;
@@ -563,10 +603,12 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
 * Performance: about 0.24 ms per IMU step in CPython (Van Loan with a 30×30 `expm`), measured
   in round 2 and by the round-3 verifier. Of this, about 0.14 ms is the declared-error
   validation of Q_d.
-  * The round-3 certificate stage makes the decision rule about 1.8× as costly: roughly
-    +0.06 ms per step.
-  * This was measured interleaved on a shared host (`validation/scripts/eskf_qd_declared.py`),
-    so absolute times there are inflated.
+  * The round-3 certificate stage made the decision rule about 1.7× as costly as round 2. The
+    round-4 verifier measured 1.66×, +0.05 ms per step (`validation/scripts/r4_cost.py`).
+  * Round 4 (2×2 test, more vectors, rescaling) makes the decision 1.47× as costly as round 3
+    on tactical Q_d (+0.07 ms), and a full ESKF step 1.20× (+0.07 ms median)
+    (`validation/scripts/r4_fix_cost.py`).
+  * Both were measured interleaved (min of 9) on a shared host, so absolute times are inflated.
   * Fine for studies, not a real-time implementation.
 
 ## References

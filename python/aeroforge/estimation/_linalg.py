@@ -100,7 +100,9 @@ class NoiseCovarianceInfo:
     min_eig : float
         Smallest eigenvalue of the scaled form that was tested (the correlation form for the
         strict rule; ``Dₐ⁻¹ S Dₐ⁻¹`` with ``Dₐ = diag(√(|Sᵢᵢ| + atolᵢᵢ))`` with ``atol``), before
-        any projection. ``0.0`` if there is no component with positive scale.
+        any projection. ``0.0`` if there is no component with positive scale; NaN if that
+        scaled form overflows (a correlation far outside ``[−1, 1]``; round 4 no longer rejects
+        such a matrix without a certificate).
     change : ndarray
         ``returned − M`` entrywise (in M's units): the projection size.
     max_change : float
@@ -125,7 +127,8 @@ class NoiseCovarianceInfo:
 
 def _sym_safe(a: FloatArray) -> FloatArray:
     """``(A + Aᵀ)/2`` without overflow (exact for a symmetric ``A``)."""
-    s = 0.5 * (a + a.T)
+    with np.errstate(over="ignore"):
+        s = 0.5 * (a + a.T)
     if not np.all(np.isfinite(s)):
         s = 0.5 * a + 0.5 * a.T  # entries ≳ 9e307: halve first (exact there, no underflow)
     return s
@@ -349,14 +352,47 @@ def _declared(a: FloatArray, atol: FloatArray, name: str) -> tuple[FloatArray, b
 # --- exact certificates of infeasibility (round 3, R3-D4) ---------------------------------------
 
 
+#: Largest dimension for which :func:`_test_vectors` adds the restricted-support vectors (item
+#: 5). A cost limit, not tuned on the measured families: the ESKF's 15-state ``Q_d`` stays on
+#: items 1–4.
+_RESTRICTED_MAX_N = 8
+
+
+def _neg_eigvecs(c: FloatArray) -> list[FloatArray]:
+    """Eigenvectors of a finite symmetric ``c`` with a negative computed eigenvalue."""
+    if not np.all(np.isfinite(c)):
+        return []
+    try:
+        w, v = np.linalg.eigh(c)
+    except np.linalg.LinAlgError:  # pragma: no cover - eigh on a finite symmetric matrix
+        return []
+    return [v[:, k] for k in np.nonzero(w < 0.0)[0]]
+
+
 def _test_vectors(a: FloatArray) -> list[FloatArray]:
     """Certificate candidates, chosen from ``M`` alone (never from ``atol``, which keeps the
-    verdict monotone in ``atol``): ``eᵢ`` for every ``Mᵢᵢ < 0``; the eigenvectors with a
-    negative computed eigenvalue of the correlation form ``D⁻¹ S D⁻¹`` of ``S = sym(M)``
-    (``D = diag(√Sᵢᵢ)`` on ``Sᵢᵢ > 0``), mapped back by ``D⁻¹``; and, only when a component
-    with ``Sᵢᵢ ≤ 0`` has a non-zero entry in its row (which the correlation form cannot see) or
-    no ``Sᵢᵢ > 0`` exists, those of ``S`` itself. Each is scaled to ``max |vᵢ| = 1``. Any vector is a valid certificate candidate: correctness does not depend
-    on how accurate these eigenvectors are, only how often a certificate is found."""
+    verdict monotone in ``atol``). With ``S = sym(M)``:
+
+    1. ``eᵢ`` for every ``Mᵢᵢ < 0``;
+    2. the eigenvectors with a negative computed eigenvalue of ``S`` itself (always since round
+       4, R4-D4: for a scalar ``atol = a``, the min-eigenvector certifies every ``M`` with
+       ``λ_min(S) < −n·a``, because ``vᵀMv + a‖v‖₁² ≤ (λ_min + n·a)‖v‖₂²``);
+    3. those of the correlation form ``D⁻¹ S D⁻¹`` over **all** components,
+       ``D = diag(√|Sᵢᵢ|)`` (``Dᵢᵢ = 1`` where ``Sᵢᵢ = 0``), mapped back by ``D⁻¹`` (round 4:
+       unit-invariant, and it sees components with a negative variance);
+    4. those of the round-3 correlation form over the components with ``Sᵢᵢ > 0`` only;
+    5. for ``n ≤ 8`` only (:data:`_RESTRICTED_MAX_N`; a cost limit, since this needs up to
+       ``n − 2`` small eigen-decompositions per vector of 3), for each vector ``x`` of 3 in
+       correlation coordinates and each ``k = 2 … n−1``: the min-eigenvector of the principal
+       submatrix of that correlation form on the ``k`` largest ``|xᵢ|`` (if its eigenvalue is
+       negative). Sparser vectors pay a smaller ``|v|ᵀ atol |v|``.
+
+    The arithmetic runs on ``fl(2ʲM)`` with ``2ʲ·max|Mᵢⱼ| ∈ [½, 1)``, so nothing overflows; ``j``
+    depends on ``M`` alone, and the eigenvectors are scale-free, so the vectors are a function
+    of ``M`` only. Each is scaled to ``max |vᵢ| = 1``. Any vector is a valid certificate
+    candidate: correctness does not depend on how accurate these eigenvectors are, only how
+    often a certificate is found. (The exact 2×2 test of :func:`_pair_certificate` complements
+    them.)"""
     n = a.shape[0]
     out: list[FloatArray] = []
     diag = np.diag(a)
@@ -364,37 +400,130 @@ def _test_vectors(a: FloatArray) -> list[FloatArray]:
         e = np.zeros(n)
         e[i] = 1.0
         out.append(e)
-    s = _sym_safe(a)
-    if not np.all(np.isfinite(s)):
+    amax = float(np.max(np.abs(a))) if a.size else 0.0
+    if amax == 0.0:
         return out
-    pos = np.diag(s) > 0.0
-    # The correlation form cannot see a component with Sᵢᵢ ≤ 0 that is coupled to others; only
-    # then is the (scale-dependent) eigen-decomposition of S itself added.
-    if (np.any(s[~pos, :]) and np.any(pos)) or not np.any(pos):
-        try:
-            w, v = np.linalg.eigh(s)
-            out.extend(v[:, k] for k in np.nonzero(w < 0.0)[0])
-        except np.linalg.LinAlgError:  # pragma: no cover - eigh on a finite symmetric matrix
-            pass
-    if np.any(pos):
-        d = np.sqrt(np.diag(s)[pos])
+    an = np.ldexp(a, -int(np.frexp(amax)[1]))  # max |entry| in [½, 1): no overflow below
+    s = 0.5 * (an + an.T)
+    sd = np.diag(s)
+    out.extend(_neg_eigvecs(s))
+    d_all = np.sqrt(np.abs(sd))
+    d_all[d_all == 0.0] = 1.0
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        c_all = (s / d_all[:, None]) / d_all[None, :]
+    neg_c = _neg_eigvecs(c_all)
+    out.extend(x / d_all for x in neg_c)
+    if 3 <= n <= _RESTRICTED_MAX_N and np.all(np.isfinite(c_all)):
+        for x in neg_c:  # 5: restricted supports (sparser vectors pay less |v|ᵀatol|v|)
+            order = np.argsort(-np.abs(x), kind="stable")
+            for k in range(2, n):
+                t = np.sort(order[:k])
+                for y in _neg_eigvecs(c_all[np.ix_(t, t)])[:1]:
+                    z = np.zeros(n)
+                    z[t] = y / d_all[t]
+                    out.append(z)
+    pos = sd > 0.0
+    if np.any(pos) and not np.all(pos):  # identical to the form above when every Sᵢᵢ > 0
+        d = np.sqrt(sd[pos])
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
             c = (s[np.ix_(pos, pos)] / d[:, None]) / d[None, :]
-        if np.all(np.isfinite(c)):
-            try:
-                w, v = np.linalg.eigh(c)
-                for k in np.nonzero(w < 0.0)[0]:
-                    x = np.zeros(n)
-                    x[pos] = v[:, k] / d
-                    out.append(x)
-            except np.linalg.LinAlgError:  # pragma: no cover
-                pass
+        for y in _neg_eigvecs(c):
+            x = np.zeros(n)
+            x[pos] = y / d
+            out.append(x)
     scaled = []
     for x in out:
         m = float(np.max(np.abs(x)))
         if np.isfinite(m) and m > 0.0:
             scaled.append(x / m)
     return scaled
+
+
+def _pair_certificate(a: FloatArray, atol: FloatArray) -> str | None:
+    """Exact 2×2 test (round 4): a proof that some principal 2×2 submatrix of ``M`` is not
+    within ``atol`` of any PSD 2×2 matrix, or None.
+
+    For ``i < j`` let ``Uᵢ = Mᵢᵢ + atolᵢᵢ`` (the largest admissible variance) and
+    ``I = [Mᵢⱼ − atolᵢⱼ, Mᵢⱼ + atolᵢⱼ] ∩ [Mⱼᵢ − atolⱼᵢ, Mⱼᵢ + atolⱼᵢ]`` (the admissible
+    symmetric covariances), with ``δ = dist(0, I)``. A symmetric 2×2 ``P`` is PSD iff
+    ``Pᵢᵢ ≥ 0``, ``Pⱼⱼ ≥ 0`` and ``Pᵢⱼ² ≤ PᵢᵢPⱼⱼ``; that is easiest to meet with the largest
+    variances and the smallest ``|Pᵢⱼ|``, so the submatrix is within ``atol`` of a PSD matrix
+    **iff** ``Uᵢ ≥ 0``, ``Uⱼ ≥ 0``, ``I ≠ ∅`` and ``δ² ≤ UᵢUⱼ``. Every principal submatrix of a
+    PSD ``P`` is PSD, so a failure is a proof for ``M``. (``Uᵢ < 0`` and ``I = ∅`` are the
+    ``eᵢ`` and asymmetry certificates; this function tests ``δ² > UᵢUⱼ ≥ 0``.)
+
+    The condition is the exact feasibility of a sub-problem, a monotone property of ``atol``,
+    so adding it keeps the verdict monotone even though the 2-sparse vector that it implies
+    depends on ``atol`` — provided each pair is decided exactly, which it is: a pair is
+    skipped only if it is *certainly* feasible, rejected only if *certainly* infeasible, and
+    every other pair is evaluated in exact rationals. Screen: the signs of ``Uᵢ``, ``lo``, ``hi``
+    are exact in floating point (``fl(x ± y)`` is zero or has the sign of ``x ± y``, with
+    gradual underflow); ``lo`` and ``hi`` carry one relative rounding, ``δ²`` and ``UᵢUⱼ`` at most
+    three, so margins of ``2u`` and ``4u`` decide when ``δ²`` and ``UᵢUⱼ`` lie in
+    ``[2⁻¹⁰⁰⁰, 2¹⁰⁰⁰]`` (no underflow or overflow).
+    """
+    n = a.shape[0]
+    if n < 2:
+        return None
+    u = UNIT_ROUNDOFF
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        ud = np.diag(a) + np.diag(atol)
+        lo = a - atol
+        lo = np.maximum(lo, lo.T)
+        hi = a + atol
+        hi = np.minimum(hi, hi.T)
+        # δ: at most one of lo > 0, hi < 0 holds when I ≠ ∅ (if both hold, I = ∅ and the pair
+        # is infeasible anyway, so any positive δ leads to a correct verdict)
+        dist = np.maximum(lo, 0.0) + np.maximum(-hi, 0.0)
+        lhs = dist * dist
+        rhs = np.outer(ud, ud)
+        i_ok = ((lo <= 0.0) & (hi >= 0.0)) | (
+            (lo > 0.0) & (lo * (1 + 2 * u) <= hi * (1 - 2 * u))
+        ) | ((hi < 0.0) & (-hi * (1 + 2 * u) <= -lo * (1 - 2 * u)))
+        finite = np.isfinite(lhs) & np.isfinite(rhs) & np.isfinite(lo) & np.isfinite(hi)
+        lim_lo, lim_hi = 2.0**-1000, 2.0**1000
+        normal = finite & (lhs >= lim_lo) & (lhs <= lim_hi) & (rhs >= lim_lo) & (rhs <= lim_hi)
+        udn = ud >= 0.0
+        nonneg = np.outer(udn, udn) & finite
+        # certainly feasible: δ = 0 (signs exact) with Uᵢ, Uⱼ ≥ 0, or δ² < UᵢUⱼ with margin
+        sure_ok = nonneg & i_ok & ((dist == 0.0) | (normal & (lhs * (1 + 4 * u) < rhs * (1 - 4 * u))))
+        # certainly infeasible: δ > 0 with a zero Uᵢ (exact), or δ² > UᵢUⱼ with margin
+        udz = ud == 0.0
+        sure_bad = (
+            nonneg
+            & (dist > 0.0)
+            & ((udz[:, None] | udz[None, :]) | (normal & (lhs * (1 - 4 * u) > rhs * (1 + 4 * u))))
+        )
+    upper = np.triu(np.ones((n, n), dtype=bool), 1)
+    sure_ok |= ~upper
+    sure_bad &= upper
+    if np.all(sure_ok) and not np.any(sure_bad):
+        return None
+    iu, ju = np.nonzero(upper)
+    sure_ok, sure_bad = sure_ok[iu, ju], sure_bad[iu, ju]
+    dist, ui, uj = dist[iu, ju], ud[iu], ud[ju]
+    for k in np.nonzero(sure_bad)[0]:
+        i, j = int(iu[k]), int(ju[k])
+        return (
+            f"the principal 2x2 submatrix [{i},{j}] is not within atol of any PSD matrix "
+            f"(|covariance| >= {dist[k]:.3e}, variances <= {ui[k]:.3e}, {uj[k]:.3e})"
+        )
+    fa = Fraction
+    for k in np.nonzero(~sure_ok)[0]:  # everything not certainly feasible: exact rationals
+        i, j = int(iu[k]), int(ju[k])
+        uii = fa(float(a[i, i])) + fa(float(atol[i, i]))
+        ujj = fa(float(a[j, j])) + fa(float(atol[j, j]))
+        aij, aji = fa(float(a[i, j])), fa(float(a[j, i]))
+        tij, tji = fa(float(atol[i, j])), fa(float(atol[j, i]))
+        lo_e, hi_e = max(aij - tij, aji - tji), min(aij + tij, aji + tji)
+        de = lo_e if lo_e > 0 else (-hi_e if hi_e < 0 else fa(0))
+        if uii < 0 or ujj < 0 or lo_e > hi_e or de * de > uii * ujj:
+            return (
+                f"the principal 2x2 submatrix [{i},{j}] is not within atol of any PSD matrix "
+                f"(exact: variances <= {float(uii):.3e}, {float(ujj):.3e}; "
+                f"|covariance| >= {float(de):.3e})"
+            )
+    return None
 
 
 def _exact_quadratic_slack(a: FloatArray, atol: FloatArray, v: FloatArray) -> Fraction:
@@ -409,7 +538,9 @@ def _exact_quadratic_slack(a: FloatArray, atol: FloatArray, v: FloatArray) -> Fr
     return total
 
 
-def _certificate(a: FloatArray, atol: FloatArray) -> str | None:
+def _certificate(
+    a: FloatArray, atol: FloatArray, vectors: list[FloatArray] | None = None
+) -> str | None:
     """A proof that no symmetric PSD ``P`` satisfies ``|M − P| ≤ atol`` entrywise, or None.
 
     Two kinds, each decided exactly (a floating-point screen with a rigorous error margin,
@@ -420,8 +551,11 @@ def _certificate(a: FloatArray, atol: FloatArray) -> str | None:
     * **quadratic form**: a vector ``v`` with ``vᵀ M v + |v|ᵀ atol |v| < 0``. For PSD ``P``,
       ``vᵀ M v = vᵀ P v + vᵀ (M − P) v ≥ 0 − |v|ᵀ |M − P| |v| ≥ −|v|ᵀ atol |v|``.
 
-    The vectors come from :func:`_test_vectors` (independent of ``atol``). Both conditions
-    weaken as ``atol`` grows, so the set of rejected matrices shrinks: the verdict is monotone.
+    The vectors come from :func:`_test_vectors` of ``M`` (independent of ``atol``), or are
+    passed in (:func:`_declared_decide` passes those of the unscaled ``M`` when it evaluates
+    on an exactly rescaled copy). Both conditions weaken as ``atol`` grows, so the set of
+    rejected matrices shrinks: the verdict is monotone. Overflow or underflow in the screen
+    only sends a case to the exact evaluation.
     """
     n = a.shape[0]
     u = UNIT_ROUNDOFF
@@ -449,12 +583,15 @@ def _certificate(a: FloatArray, atol: FloatArray) -> str | None:
                 f"|M[{i},{j}] - M[{j},{i}]| = {d[i, j]:.3e} > atol[{i},{j}] + atol[{j},{i}] = "
                 f"{b[i, j]:.3e} (no symmetric matrix is within atol)"
             )
+    pair = _pair_certificate(a, atol)
+    if pair is not None:
+        return pair
     # quadratic forms: |fl(vᵀ M v + |v|ᵀ atol |v|) − exact| ≤ γ_{2n+1}(|v|ᵀ|M||v| + |v|ᵀatol|v|)
     # + an underflow term (n² products of |v| ≤ 1, each ≤ η/2 absolute); doubled for the rounding
     # of the margin itself
     gam = gamma(2 * n + 1)
     absa = np.abs(a)
-    for v in _test_vectors(a):
+    for v in _test_vectors(a) if vectors is None else vectors:
         av = np.abs(v)
         with np.errstate(over="ignore", invalid="ignore"):
             q = float(v @ (a @ v))
@@ -473,30 +610,147 @@ def _certificate(a: FloatArray, atol: FloatArray) -> str | None:
     return None
 
 
+#: Exponent window of the declared rule: if the largest ``|entry|`` of ``M`` and ``atol`` lies
+#: in ``[2^-256, 2^256)``, nothing is rescaled (so normal-range results are bit-identical to
+#: round 3); otherwise both are rescaled by an exact power of two (:func:`_pow2_exponent`).
+_SCALE_WINDOW = 256
+
+
+def _pow2_exponent(a: FloatArray, atol: FloatArray) -> int:
+    """An even ``k`` such that ``2ᵏM`` and ``2ᵏ·atol`` are **exact** and in range (R4-D1/D2).
+
+    Let ``x_max`` be the largest ``|entry|`` of ``M`` and ``atol`` with ``x_max = f·2ᵉ``,
+    ``f ∈ [½, 1)``. If ``e − 1 ∈ [−256, 256)`` the result is 0. Otherwise the target is
+    ``k_t = −e`` rounded down to even (``2^{k_t}·x_max ∈ [¼, 1)``), and
+
+    ``k = max(k_t, k_lo)``, with ``k_lo = −1074 − q_min`` rounded up to even,
+
+    where ``q_min`` is the smallest exponent of a lowest set bit over the non-zero entries
+    (every binary64 ``x ≠ 0`` is ``x = m·2^q`` with ``m`` an odd integer, ``|m| < 2⁵³`` and
+    ``q ≥ −1074``; ``q_min ≥ −1074`` so ``k_lo ≤ 0``).
+
+    *Exactness.* ``2ᵏx = m·2^{q+k}`` is a binary64 number iff ``q + k ≥ −1074`` and
+    ``|2ᵏx| < 2¹⁰²⁴``. The first holds since ``k ≥ k_lo ≥ −1074 − q``. For the second: if
+    ``k ≤ 0``, ``|2ᵏx| ≤ |x|``; if ``k > 0`` then ``k = k_t`` and ``|2ᵏx| ≤ 2^{k_t}x_max < 1``.
+    ``np.ldexp`` returns ``2ᵏx`` exactly when it is representable (IEEE ``scaleB``), so the
+    scaled arrays are exact, and scaling back by ``2⁻ᵏ`` recovers ``M`` and ``atol`` bit for bit.
+    When ``k_lo > k_t`` (dynamic range too wide to reach the target exactly) the scaling goes
+    only as far as exactness allows; ``k`` is never chosen at the price of a rounding.
+    """
+    vals = np.concatenate([np.abs(a).ravel(), atol.ravel()])
+    nz = vals[vals != 0.0]
+    if nz.size == 0:
+        return 0
+    _, e = np.frexp(np.max(nz))
+    e = int(e)
+    if -_SCALE_WINDOW <= e - 1 < _SCALE_WINDOW:
+        return 0
+    k_t = -e - ((-e) % 2)
+    mant, ex = np.frexp(nz)  # nz = mant·2^ex, mant ∈ [½, 1): 53-bit integer m = mant·2⁵³
+    m_int = (mant * 2.0**53).astype(np.int64)
+    low = (m_int & -m_int).astype(np.float64)  # lowest set bit of m, a power of two (exact)
+    q_min = int(np.min(ex - 53 + np.log2(low).astype(np.int64)))
+    k_lo = -1074 - q_min
+    k_lo += k_lo % 2  # round up to even (k_lo ≤ 0 stays ≤ 0)
+    return max(k_t, k_lo)
+
+
+def _min_scaled_eig(s: FloatArray, atol: FloatArray, name: str) -> float:
+    """λ_min of ``Dₐ⁻¹ S Dₐ⁻¹``, ``Dₐ = diag(√(|Sᵢᵢ| + atolᵢᵢ))`` (``NoiseCovarianceInfo.min_eig``),
+    or NaN if that form overflows (a correlation far outside ``[−1, 1]``)."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        da = np.sqrt(np.abs(np.diag(s)) + np.diag(atol))
+    pos = da > 0.0
+    if not np.any(pos):
+        return 0.0
+    try:
+        c = _scaled_form(s[np.ix_(pos, pos)], da[pos], name)
+        return float(_eigh_checked(c, name)[0][0])
+    except (CovarianceError, np.linalg.LinAlgError):
+        return float("nan")
+
+
+def _returned_candidates(s: FloatArray, atol: FloatArray, name: str):
+    """The PSD candidates of the declared rule for ``S = sym(M)`` (in the units of the arrays
+    passed), lazily and in order: ``S`` itself as the strict rule returns it, the four
+    projections of :data:`_DECLARED_CANDIDATES`, then the diagonal clip ``diag(max(Sᵢᵢ, 0))``
+    (always formable, exactly PSD, and passes the strict rule). A candidate that cannot be
+    formed (overflow, eigensolver failure) is skipped, never turned into a rejection."""
+    try:
+        yield _strict(s, name)[:2], False
+    except (CovarianceError, np.linalg.LinAlgError):
+        pass
+    for theta, scaling in _DECLARED_CANDIDATES:
+        try:
+            cand = _declared_candidate(s, atol, theta, scaling, name)
+        except (CovarianceError, np.linalg.LinAlgError):
+            continue
+        yield (cand, True), True
+    yield (np.diag(np.maximum(np.diag(s), 0.0)), True), False
+
+
 def _declared_decide(
     a: FloatArray, atol: FloatArray, name: str
 ) -> tuple[FloatArray, bool, float, str]:
-    """The ``atol`` rule (round 3): reject iff an exact certificate shows that no PSD matrix
+    """The ``atol`` rule (round 4): reject iff an exact certificate shows that no PSD matrix
     lies within ``atol``; otherwise accept and return a PSD matrix.
 
     Returns ``(matrix, projected, min_eig, decision)`` with ``decision`` ``"within_atol"`` (a
     candidate within ``atol`` was found and is returned) or ``"not_excluded"`` (no certificate,
     no candidate within ``atol``: the strict-passing candidate with the smallest worst ratio to
-    ``atol`` is returned and may differ from ``M`` by more than ``atol``)."""
-    found, best, min_eig = _candidate_search(a, atol, name)
-    cert = _certificate(a, atol)
+    ``atol`` is returned and may differ from ``M`` by more than ``atol``).
+
+    *Whole double range (R4-D1, R4-D2).* ``M`` and ``atol`` are first rescaled by the exact
+    power of two ``2ᵏ`` of :func:`_pow2_exponent` (``k = 0`` in the normal range). The verdict
+    does not depend on ``k``:
+
+    * *Feasibility is scale-invariant:* ``P ↦ 2ᵏP`` maps PSD matrices onto PSD matrices and
+      ``|2ᵏM − 2ᵏP| ≤ 2ᵏatol ⇔ |M − P| ≤ atol``.
+    * *So are the certificates:* the asymmetry gap ``|Mᵢⱼ − Mⱼᵢ| − atolᵢⱼ − atolⱼᵢ`` and the
+      slack ``vᵀMv + |v|ᵀatol|v|`` are both multiplied by ``2ᵏ > 0`` (exactly, as the scaled
+      arrays are exact), so their signs are unchanged. The vectors are those of the
+      **unscaled** ``M`` (:func:`_test_vectors`, which depends on ``M`` alone), and each sign is
+      decided exactly (:func:`_certificate`). The boolean computed on the scaled copy is
+      therefore the one defined on ``(M, atol)``.
+    * *Hence* monotonicity in ``atol`` (``k`` depends on ``atol``, the verdict does not) and
+      completeness hold across the whole range, not just the normal range.
+    * *No other rejection path:* a candidate that cannot be formed is skipped, and the
+      diagonal clip ``diag(max(Mᵢᵢ, 0))`` always exists, so "no PSD candidate" cannot occur.
+
+    The candidates are formed in the scaled units, where nothing overflows. They are scaled
+    back by ``2⁻ᵏ`` and judged in M's units: the strict rule (re-checked whenever ``k ≠ 0``,
+    since scaling back can round subnormals) and ``fl(|candidate − M|) ≤ atol``.
+    """
+    k = _pow2_exponent(a, atol)
+    a_s, at_s = (np.ldexp(a, k), np.ldexp(atol, k)) if k else (a, atol)
+    cert = _certificate(a_s, at_s, _test_vectors(a))
     if cert is not None:
         raise CovarianceError(
             f"{name} is not within the declared error of a PSD matrix (proven): {cert}"
         )
-    if found is not None:
-        return found[0], found[1], min_eig, "within_atol"
-    if best is None:
-        raise CovarianceError(
-            f"{name}: no certificate excludes it, but no PSD candidate could be formed "
-            "(overflow); rejected rather than returned unvalidated"
-        )
-    return best[4], True, min_eig, "not_excluded"
+    s_s = _sym_safe(a_s)
+    min_eig = _min_scaled_eig(s_s, at_s, name)
+    best: tuple[float, FloatArray, bool] | None = None
+    for (cand_s, projected), needs_check in _returned_candidates(s_s, at_s, name):
+        cand = np.ldexp(cand_s, -k) if k else cand_s
+        if needs_check or k:
+            try:
+                _strict(cand, name)  # post-condition: every returned matrix passes the strict rule
+            except (CovarianceError, np.linalg.LinAlgError):
+                continue
+        with np.errstate(over="ignore", invalid="ignore"):
+            change = np.abs(cand - a)
+        if not np.all(np.isfinite(change)):
+            continue
+        if np.all(change <= atol):
+            return cand, projected, min_eig, "within_atol"
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            worst = float(np.max(np.where(change > atol, change / atol, 0.0)))
+        if best is None or worst < best[0]:
+            best = (worst, cand, projected)
+    if best is None:  # pragma: no cover - the diagonal clip passes the strict rule (see above)
+        raise AssertionError(f"{name}: the diagonal-clip candidate failed the strict rule")
+    return best[1], best[2], min_eig, "not_excluded"
 
 
 def check_noise_covariance(
@@ -531,24 +785,39 @@ def check_noise_covariance(
     *Verdict.* ``M`` is rejected **iff an exact certificate proves the assertion false**:
 
     * ``|Mᵢⱼ − Mⱼᵢ| > atolᵢⱼ + atolⱼᵢ`` for some ``i, j`` (no symmetric ``P`` is within
-      ``atol``), or
+      ``atol``);
+    * a principal 2×2 submatrix that is not within ``atol`` of any PSD 2×2 matrix (decided
+      exactly, :func:`_pair_certificate`; round 4); or
     * ``vᵀ M v + |v|ᵀ atol |v| < 0`` for a vector ``v`` (for PSD ``P``,
       ``vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ|M − P||v| ≥ −|v|ᵀ atol |v|``).
 
     Each condition is evaluated in floating point with a rigorous error margin and, where the
     margin cannot decide, in exact rational arithmetic, so a rejection is a proof. The vectors
-    ``v`` are chosen from ``M`` alone (``eᵢ`` for negative diagonal entries and eigenvectors
-    with negative eigenvalues; :func:`_test_vectors`), never from ``atol``. Consequences:
+    ``v`` are chosen from ``M`` alone (``eᵢ`` for negative diagonal entries; eigenvectors with
+    negative eigenvalues of ``S``, of its correlation form over all components and over the
+    positive-variance components; for ``n ≤ 8`` also restricted-support vectors;
+    :func:`_test_vectors`), never from ``atol``. ``M`` and ``atol`` are first rescaled by an
+    exact power of two (:func:`_pow2_exponent`), which provably leaves the verdict unchanged
+    (:func:`_declared_decide`). Consequences, over the **whole binary64 range** (subnormal to
+    near-overflow entries; round 4, R4-D1/R4-D2):
 
     * **complete**: every ``M`` that is within ``atol`` of a PSD matrix is accepted (no
-      certificate can exist for it). With a scalar ``atol = a``, this includes every ``M``
-      whose Frobenius or spectral-norm distance to the PSD cone is ≤ ``a``, since both norms
-      bound every entry;
+      certificate can exist for it, and no other path rejects). With a scalar ``atol = a``,
+      this includes every ``M`` whose Frobenius or spectral-norm distance to the PSD cone is
+      ≤ ``a``, since both norms bound every entry;
     * **monotone**: if ``M`` is accepted with ``atol`` it is accepted with any ``atol′ ≥ atol``
-      (entrywise), because both certificate conditions only weaken as ``atol`` grows;
-    * **not exact**: an ``M`` farther than ``atol`` from every PSD matrix is rejected only if
-      one of the test vectors certifies it. Exact feasibility is a semidefinite programme;
-      measured, every certified-infeasible matrix of report §16 was rejected.
+      (entrywise), because every certificate condition only weakens as ``atol`` grows (the 2×2
+      condition is the exact feasibility of a sub-problem, itself monotone);
+    * **not exact**: an ``M`` farther than ``atol`` from every PSD matrix is rejected only if a
+      certificate above exists. Exact feasibility is a semidefinite programme. With scalar
+      ``atol = a``, every ``M`` with ``λ_min(S) < −n·a`` is rejected (the min-eigenvector of
+      ``S`` certifies it). Measured slip rate (certified-infeasible matrices accepted as
+      ``not_excluded``), ``validation/scripts/r4_fix_slip_rate.py``: 4 of 587 (0.7 %) on the
+      round-4 verifier's family (round 3: 59, 10.1 %), 6 of 217 (2.8 %) on a family without
+      negative variances (round 3: 18.0 %) and 5 of 139 (3.6 %) in the spectral gray zone
+      ``−n·a ≤ λ_min(S) < −a`` (round 3: 21.6 %); no certified-feasible matrix rejected. Every slip is
+      flagged ``not_excluded`` with ``max_change_ratio > 1``; ``not_excluded`` therefore covers
+      both feasible-but-unproven and infeasible-but-uncertified matrices.
 
     *Returned matrix.* The candidates below are tried in order; the first that passes the
     strict rule and satisfies ``fl(|candidate − M|) ≤ atol`` everywhere is returned
@@ -562,16 +831,19 @@ def check_noise_covariance(
        from the eigen-decomposition ``A⁻¹ S′ A⁻¹ = V Λ Vᵀ`` with eigenvalues ≤ 0 dropped (the
        Frobenius-nearest PSD matrix in that scaling; derivation in the module doc), for
        ``(θ, A) = (0, I)``, ``(0, diag(√atolᵢᵢ))``, ``(¼, diag(√|S′ᵢᵢ|))`` and
-       ``(0, diag(√(|Sᵢᵢ| + atolᵢᵢ)))``; components with ``Aᵢᵢ = 0`` are set to zero.
+       ``(0, diag(√(|Sᵢᵢ| + atolᵢᵢ)))``; components with ``Aᵢᵢ = 0`` are set to zero;
+    5. the diagonal clip ``diag(max(Mᵢᵢ, 0))`` (round 4: always formable, so an accepted
+       ``M`` always has a returned matrix).
+
+    The candidates are formed on the rescaled copy and scaled back exactly; a candidate that
+    cannot be formed (overflow) is skipped. At subnormal scale the scaled-back Gram
+    candidates are often rounded out of PSD and fail the strict rule, so most such matrices
+    are returned as ``not_excluded`` (measured in report §18).
 
     No slack factor is needed: the round-2 rule accepted only when a candidate was within
     ``atol`` (sufficient, not necessary, and not monotone in ``atol``; R3-D4, report §15), and
-    its recommendation to declare 2 × ``atol`` is withdrawn. Measured with the round-3 rule
-    (``validation/scripts/noise_cov_candidates.py``, report §16): every matrix of the families
-    constructed within ``atol`` is accepted at 1× (including the 10,000-matrix family where
-    the round-2 rule rejected 930), and all 600 matrices certified to be farther than ``atol``
-    from every PSD matrix are rejected. A caller who inflates ``atol`` by ``k`` accepts
-    matrices up to ``k·atol`` from PSD.
+    its recommendation to declare 2 × ``atol`` is withdrawn. A caller who inflates ``atol`` by
+    ``k`` accepts matrices up to ``k·atol`` from PSD.
 
     Exact symmetry is not required: the asymmetric part counts against ``atol``.
 
@@ -623,11 +895,12 @@ def check_noise_covariance(
         out, projected, min_eig = _strict(a, name)
     else:
         out, projected, min_eig, decision = _declared_decide(a, atol_arr, name)
-    change = out - a
+    with np.errstate(over="ignore"):
+        change = out - a
     max_change = float(np.max(np.abs(change))) if change.size else 0.0
     ratio = 0.0
     if atol_arr is not None and change.size:
-        with np.errstate(divide="ignore", invalid="ignore"):
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             r = np.where(change == 0.0, 0.0, np.abs(change) / atol_arr)
         ratio = float(np.max(r))
     return out, NoiseCovarianceInfo(
