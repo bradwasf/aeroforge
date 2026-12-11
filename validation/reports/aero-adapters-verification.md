@@ -1777,3 +1777,15 @@ Miss and over-flag counts per flag on my data (over-flag: every error < 23 %; JT
   (Cl_β, Cn_β) are used for a dihedral wing outside the shallow-V flag region, fix or flag
   R5-2. Neither blocks the merge of this round's work, which adds no wrong results and
   narrows the unflagged ones.
+
+#### Regression runs (round-5 re-check)
+
+* Gate `bash scripts/check.sh` on 487a169 (7902aa1 + this re-check), run through the CPU-slot
+  wrapper: **All checks passed**.
+  * Steps: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; licences; notices;
+    pip-audit.
+  * pytest: **744 passed, 37 skipped, 11 xfailed** in 203 s. The 11 xfails are the 3 earlier
+    translate xfails (upstream model) and the 8 R5 strict xfails. No XPASS. Skips as before:
+    36 `verify_aero_r3_orientation` cases and 1 cross-module check, which need #27.
+* Nothing loosened. The only test edits are the new file `tests/verify_aero_r5_recheck.py`; no
+  existing test was touched.
