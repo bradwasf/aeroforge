@@ -51,6 +51,7 @@ __all__ = [
     "Fidelity",
     "NodeCancelledError",
     "NodeContext",
+    "NodeLimits",
     "NodeSpec",
     "ProvenanceClass",
     "ResolvedSolver",
@@ -3285,6 +3286,53 @@ class AnalysisNode:
 
 
 @dataclass(frozen=True)
+class NodeLimits:
+    """Run-time resource limits of one node execution (D-018, ARCHITECTURE §8).
+
+    A node with any limit runs in its own spawned process (as ``executor = "process"``),
+    whatever its ``executor``, so the limit can be enforced and the node killed; the
+    engine samples the process tree with psutil and also sets ``RLIMIT_CPU`` (POSIX) or a
+    Job Object time limit (Windows) as a backstop. Exceeding a limit fails the node with
+    :class:`~aeroforge.portable.limits.ResourceLimitExceeded` (a typed failure record);
+    outputs are never truncated and nothing is retried at lower fidelity. Limits are not part
+    of the cache key: they decide whether a result is produced, never what it is.
+
+    Parameters
+    ----------
+    cpu_seconds
+        CPU time (user + system) of the node's process tree after the node process has
+        started, i.e. excluding interpreter start-up and imports [s].
+    memory_bytes
+        Resident set of the node's process tree, including the node process's interpreter
+        (≈ 50–150 MB with NumPy loaded) [bytes]. Sampled every ``Engine.limit_poll_s``: a
+        node can overshoot between samples.
+    """
+
+    cpu_seconds: float | None = None
+    memory_bytes: int | None = None
+
+    def __post_init__(self) -> None:
+        c, m = self.cpu_seconds, self.memory_bytes
+        if c is not None and not (isinstance(c, int | float) and math.isfinite(c) and c > 0):
+            raise ValueError(f"cpu_seconds must be finite and > 0, got {c!r}")
+        if m is not None and not (isinstance(m, int) and not isinstance(m, bool) and m > 0):
+            raise ValueError(f"memory_bytes must be an int > 0, got {m!r}")
+
+    @property
+    def empty(self) -> bool:
+        return self.cpu_seconds is None and self.memory_bytes is None
+
+    def over(self, default: NodeLimits | None) -> NodeLimits:
+        """These limits, with each unset field taken from ``default``."""
+        if default is None:
+            return self
+        return NodeLimits(
+            self.cpu_seconds if self.cpu_seconds is not None else default.cpu_seconds,
+            self.memory_bytes if self.memory_bytes is not None else default.memory_bytes,
+        )
+
+
+@dataclass(frozen=True)
 class NodeSpec:
     """A node instance in a graph."""
 
@@ -3297,6 +3345,13 @@ class NodeSpec:
     """Preferred solver id for the node's capability."""
     timeout_s: float | None = None
     """Overrides ``node.timeout_s``."""
+    limits: NodeLimits | None = None
+    """Per-node CPU-time / memory limits (fields left ``None`` fall back to the engine's
+    ``default_limits``)."""
+    remote: bool = False
+    """Run on the engine's remote worker (``Engine(remote=...)``, :mod:`aeroforge.worker`;
+    experimental). The result is verified (content id, MAC, spec, key) and its outputs
+    validated before it is stored like a local one."""
 
     def upstream(self) -> dict[str, str]:
         return {role: self.inputs.get(role, role) for role in self.node.needs}
@@ -3322,6 +3377,7 @@ class NodeContext:
         cancel_event: threading.Event | None = None,
         deadline: float | None = None,
         workdir_factory: Any = None,
+        checkpoint: Any = None,
     ) -> None:
         self.name = name
         # private deep copies: a node mutating what it reads (or its settings) cannot alter
@@ -3336,6 +3392,9 @@ class NodeContext:
         """``time.monotonic()`` deadline or None; adapters should honour it."""
         self._workdir_factory = workdir_factory
         self._workdir: Path | None = None
+        self.checkpoint = checkpoint
+        """:class:`~aeroforge.graph.checkpoint.Checkpoint` of this execution, or ``None``
+        (uncacheable node, or no engine); see :mod:`aeroforge.graph.checkpoint`."""
         self.warnings: list[str] = []
         self.validity: list[ValidityFlag] = []
         self.accuracy: dict[str, Accuracy] = {}

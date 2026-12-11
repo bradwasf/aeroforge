@@ -5,7 +5,8 @@ Document::
     {"format": "aeroforge-graph", "format_version": 1, "base_seed": 0,
      "template": "<name>" | null,
      "nodes": [{"name": "planform", "type": "aero.planform", "settings": {...},
-                "inputs": {"role": "node"}, "solver": null, "timeout_s": null}, ...]}
+                "inputs": {"role": "node"}, "solver": null, "timeout_s": null,
+                "limits": {"cpu_seconds": null, "memory_bytes": null}}, ...]}
 
 Node types are looked up in the :class:`~aeroforge.service.plugins.NodeTypeRegistry`.
 Nodes whose type is not installed are excluded from the executable graph and reported as
@@ -18,13 +19,23 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from aeroforge.graph import AnalysisGraph, GraphError, NodeSpec
+from aeroforge.graph import AnalysisGraph, GraphError, NodeLimits, NodeSpec
 from aeroforge.service.errors import InvalidRequestError
 from aeroforge.service.plugins import NodeTypeRegistry
 
-__all__ = ["BuiltGraph", "GraphDefinition", "NodeDefinition", "build_graph"]
+__all__ = ["BuiltGraph", "GraphDefinition", "NodeDefinition", "NodeLimitsDefinition",
+           "build_graph"]
 
 FORMAT = "aeroforge-graph"
+
+
+class NodeLimitsDefinition(BaseModel):
+    """Per-node run-time limits (:class:`aeroforge.graph.NodeLimits`); unset fields fall back
+    to the execution settings' ``node_cpu_seconds`` / ``node_memory_bytes``."""
+
+    model_config = ConfigDict(extra="forbid")
+    cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    memory_bytes: int | None = Field(default=None, gt=0)
 
 
 class NodeDefinition(BaseModel):
@@ -36,6 +47,7 @@ class NodeDefinition(BaseModel):
     solver: str | None = None
     """Preferred solver adapter id for the node's capability."""
     timeout_s: float | None = Field(default=None, gt=0)
+    limits: NodeLimitsDefinition | None = None
 
 
 class GraphDefinition(BaseModel):
@@ -119,6 +131,8 @@ def build_graph(definition: GraphDefinition, registry: NodeTypeRegistry) -> Buil
                 inputs=n.inputs,
                 solver=n.solver,
                 timeout_s=n.timeout_s,
+                limits=None if n.limits is None else NodeLimits(
+                    n.limits.cpu_seconds, n.limits.memory_bytes),
             )
         )
     try:

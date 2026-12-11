@@ -16,6 +16,11 @@ resident set        psutil process-tree sampling   psutil process-tree sampling 
                     (kill when the sum exceeds)    (kill when the sum exceeds)      sampling (working sets)
 ==================  =============================  ===============================  ==========================
 
+``RLIMIT_CPU`` on macOS counts **user time only** (measured on macOS 27.2 / arm64: a loop
+spending 0.90 s user + 3.1 s system time survived a 2 s limit, a user-time loop was killed by
+``SIGXCPU`` at 2 s); Linux counts user + system. The psutil sampler counts user + system on
+every platform, so it is the primary CPU-time enforcement and the OS limit a backstop.
+
 When psutil cannot be imported, resident-set sampling falls back to the direct child only
 (``ps``/``tasklist``, :func:`aeroforge.solvers.execution._rss_bytes`), and that is reported.
 Sampling is periodic: a process can overshoot a resident-set limit between two samples,

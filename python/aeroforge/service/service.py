@@ -21,7 +21,7 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from aeroforge import project as P
-from aeroforge.graph import Engine, GraphEvent, ResultRecord
+from aeroforge.graph import Engine, GraphEvent, NodeLimits, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.project import Actor, Project
@@ -986,6 +986,7 @@ class AeroForgeService:
             max_workers=self.max_workers,
             graph_id=graph_id,
             on_event=on_event,
+            default_limits=self._default_limits(),
         )
 
     # =====================================================================================
@@ -1217,9 +1218,13 @@ class AeroForgeService:
                 nodes.append({"node": name, "state": st, "will_run": False, "estimate": None,
                               "reason": "fresh result in the store: will not run"})
                 continue
-            est, reason = node_estimate(built.graph.specs[name], aircraft, self.plugins.solvers)
+            spec = built.graph.specs[name]
+            est, reason = node_estimate(spec, aircraft, self.plugins.solvers)
+            lim = (spec.limits or NodeLimits()).over(self._default_limits())
             nodes.append({"node": name, "state": st, "will_run": True, "estimate": est,
-                          "reason": reason})
+                          "reason": reason,
+                          "limits": {"cpu_seconds": lim.cpu_seconds,
+                                     "memory_bytes": lim.memory_bytes}})
         s = self._settings
         totals = budget_check(
             [n for n in nodes if n["will_run"]], s.max_workers, s.memory_budget_bytes
@@ -1236,14 +1241,27 @@ class AeroForgeService:
         rid = self._resolve(p, revision)
         return self._estimate(p, rid, self._graph(p), targets)
 
+    def _default_limits(self) -> NodeLimits:
+        s = self._settings
+        return NodeLimits(s.node_cpu_seconds, s.node_memory_bytes)
+
     def _check_budget(self, estimate: dict[str, Any], override: bool) -> dict[str, Any]:
         budget = estimate["totals"]
         if budget["budget_status"] == "exceeds" and not override:
+            why = []
+            known = budget["known_peak_memory_bound_bytes"]
+            mb = budget["memory_budget_bytes"]
+            if mb is not None and known is not None and known["value"] > mb["value"]:
+                why.append("the estimated peak memory exceeds the memory budget "
+                           f"({known['value']:.0f} B > {mb['value']} B); raise the budget "
+                           "or lower max_workers")
+            for o in budget.get("nodes_over_limit", []):
+                what = "CPU time" if o["kind"] == "cpu_time" else "peak memory"
+                why.append(f"node {o['node']!r}: estimated {what} {o['estimate']:.6g} "
+                           f"{o['unit']} exceeds its limit {o['limit']:.6g} {o['unit']}; "
+                           "raise the node limit")
             raise OverBudgetError(
-                "the estimated peak memory exceeds the memory budget "
-                f"({budget['known_peak_memory_bound_bytes']['value']:.0f} B > "
-                f"{budget['memory_budget_bytes']['value']} B); raise the budget, lower "
-                "max_workers, or override",
+                "; ".join(why) + " (or override: limits stay enforced while it runs)",
                 details={"estimate": estimate},
             )
         return {

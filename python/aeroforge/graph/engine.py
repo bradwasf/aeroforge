@@ -10,6 +10,7 @@ import multiprocessing
 import os
 import secrets
 import shutil
+import signal
 import sys
 import tempfile
 import threading
@@ -26,6 +27,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 from pydantic_core import SchemaValidator, core_schema
 
+from aeroforge.graph.checkpoint import Checkpoint, CheckpointError, ref_name, verify_doc
 from aeroforge.graph.node import (
     _NAME,
     Accuracy,
@@ -33,6 +35,7 @@ from aeroforge.graph.node import (
     ErrorInfo,
     NodeCancelledError,
     NodeContext,
+    NodeLimits,
     NodeSpec,
     ResolvedSolver,
     ResultRecord,
@@ -48,6 +51,7 @@ from aeroforge.graph.store import GraphStore, MemoryStore
 from aeroforge.model import pointer as jp
 from aeroforge.model.canonical import exact_json, normalize, sha256_hex
 from aeroforge.model.migrations import load_aircraft
+from aeroforge.portable.limits import ResourceLimitExceeded, TreeMonitor, apply_rlimits, kill_tree
 from aeroforge.project.diff import diff_documents
 from aeroforge.project.results import CorruptResultError
 
@@ -477,6 +481,12 @@ class _Payload:
     orphans: list[str] = field(default_factory=list)
     """Project extension binaries loaded in the engine's process whose module left
     ``sys.modules`` and that the node reaches: a child cannot load them (R11-2, R11-4)."""
+    key: str | None = None
+    """Cache key, for checkpoints; ``None`` for an uncacheable node (no checkpoint)."""
+    resume: tuple[int, Any] | None = None
+    """Verified checkpoint ``(seq, state)`` to resume from."""
+    limits: NodeLimits | None = None
+    """Run-time limits (``None``: none); a node with limits runs in a process."""
 
 
 @dataclass
@@ -484,6 +494,15 @@ class _Running:
     name: str
     payload: _Payload
     timeout: float | None
+    executor: str = "thread"
+    on_checkpoint: Callable[[dict[str, Any]], None] | None = None
+    notes: list[str] = field(default_factory=list)
+    """Warnings the engine adds to the node's record (checkpoint resumed or ignored, ...)."""
+    limit_poll_s: float = 0.05
+    remote: Any = None
+    """:class:`aeroforge.worker.client.WorkerClient` for ``executor == "remote"``."""
+    job: tuple[str, dict[str, Any]] | None = None
+    """``(spec_id, spec)`` sent to the remote worker."""
     cancel: threading.Event = field(default_factory=threading.Event)
     future: Future[Any] | None = None
     started_mono: float | None = None
@@ -713,7 +732,10 @@ _Outcome = tuple[dict[str, Any], list[str], list[dict[str, Any]], dict[str, dict
 
 
 def _execute_payload(
-    p: _Payload, cancel: threading.Event | None, deadline: float | None
+    p: _Payload,
+    cancel: threading.Event | None,
+    deadline: float | None,
+    sink: Callable[[dict[str, Any]], None] | None = None,
 ) -> _Outcome:
     ctx = NodeContext(
         name=p.name,
@@ -726,6 +748,8 @@ def _execute_payload(
         deadline=deadline,
         workdir_factory=p.workdir,
     )
+    if p.key is not None and sink is not None:
+        ctx.checkpoint = Checkpoint(p.key, p.resume, sink, ctx.check_cancelled)
     result = p.node().run(ctx)
     out = _validate_outputs(p.node, result)
     if ctx._workdir is not None:  # success: scratch space is no longer needed
@@ -756,7 +780,15 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # prag
                     "differs from the one the cache key was computed for: "
                     + _identity_mismatch_cause(p.extensions, now)
                 )
-        conn.send(("ok", *_execute_payload(p, None, deadline)))
+        if p.limits is not None and p.limits.cpu_seconds is not None and os.name == "posix":
+            # OS backstop for the parent's sampling: RLIMIT_CPU counts this process's CPU
+            # time since it started, so the node's budget is added to what start-up used
+            for note in apply_rlimits(time.process_time() + p.limits.cpu_seconds, None,
+                                      cpu_grace_s=1.0):
+                conn.send(("note", note))
+        conn.send(("start", time.process_time()))
+        conn.send(("ok", *_execute_payload(p, None, deadline,
+                                           lambda doc: conn.send(("ckpt", doc)))))
     except BaseException as e:
         conn.send(("err", type(e).__name__, str(e), traceback.format_exc()))
     finally:
@@ -811,31 +843,86 @@ def _run_in_process(r: _Running) -> _Outcome:
     )
     proc.start()
     send.close()
+    lim = r.payload.limits
+    monitor = TreeMonitor(proc.pid) if lim is not None and proc.pid is not None else None
+    baseline: float | None = None  # node process CPU time when the node started [s]
+    last_cpu: float | None = None
+    subject = f"node {r.name!r}"
     msg: Any = None
+    next_sample = 0.0
+
+    def take(m: Any) -> bool:
+        """Handle one message; True if it is the final one."""
+        nonlocal baseline
+        if m[0] == "start":
+            baseline = float(m[1])
+            return False
+        if m[0] == "ckpt":
+            if r.on_checkpoint is not None:
+                r.on_checkpoint(m[1])
+            return False
+        if m[0] == "note":
+            r.notes.append(str(m[1]))
+            return False
+        return True
+
+    def died() -> BaseException:
+        """The error for a node process that ended without a final message."""
+        proc.join()
+        sigxcpu = getattr(signal, "SIGXCPU", None)
+        if (lim is not None and lim.cpu_seconds is not None and sigxcpu is not None
+                and proc.exitcode == -sigxcpu):
+            return ResourceLimitExceeded("cpu_time", lim.cpu_seconds, last_cpu,
+                                         "RLIMIT_CPU (SIGXCPU)", subject)
+        return RuntimeError(f"node process exited with code {proc.exitcode}")
+
     try:
         while True:
             if recv.poll(0.02):  # also true at EOF (child died without sending)
                 try:
-                    msg = recv.recv()
+                    m = recv.recv()
                 except EOFError:
-                    msg = None
-                break
+                    raise died() from None
+                if take(m):
+                    msg = m
+                    break
+                continue
             if r.cancel.is_set():
                 raise NodeCancelledError(r.name)
+            if monitor is not None and lim is not None and time.monotonic() >= next_sample:
+                next_sample = time.monotonic() + r.limit_poll_s
+                smp = monitor.sample()
+                if lim.memory_bytes is not None and smp.rss_bytes > lim.memory_bytes:
+                    raise ResourceLimitExceeded("memory", lim.memory_bytes, smp.rss_bytes,
+                                                "psutil process-tree sampling", subject)
+                if baseline is not None:
+                    last_cpu = smp.cpu_seconds - baseline
+                    if lim.cpu_seconds is not None and last_cpu > lim.cpu_seconds:
+                        raise ResourceLimitExceeded("cpu_time", lim.cpu_seconds, last_cpu,
+                                                    "psutil process-tree sampling", subject)
             if not proc.is_alive():
-                if recv.poll(0):
+                final = False
+                while recv.poll(0):
                     try:
-                        msg = recv.recv()
+                        m = recv.recv()
                     except EOFError:
-                        msg = None
+                        break
+                    if take(m):
+                        msg, final = m, True
+                        break
+                if final:
                     break
-                raise RuntimeError(f"node process exited with code {proc.exitcode}")
+                raise died()
     finally:
         if proc.is_alive():
-            proc.terminate()
+            # the node process and everything it started (solver subprocesses run in their
+            # own sessions, so killing the node process alone would orphan them)
+            kill_tree(proc.pid, known=monitor.descendants() if monitor is not None else None)
             proc.join(2.0)
             if proc.is_alive():  # pragma: no cover
                 proc.kill()
+        elif monitor is not None:
+            kill_tree(proc.pid, known=monitor.descendants(), include_root=False)
         proc.join()
         recv.close()
     if msg is None:
@@ -845,14 +932,33 @@ def _run_in_process(r: _Running) -> _Outcome:
     raise NodeExecutionError(msg[1], msg[2], msg[3])
 
 
+def _run_remote(r: _Running) -> _Outcome:
+    if r.remote is None:
+        raise RuntimeError(f"node {r.name!r} is marked remote but the engine has no remote "
+                           "worker (Engine(remote=...))")
+    if r.job is None:
+        raise RuntimeError(f"node {r.name!r} is uncacheable: a worker cannot verify which "
+                           "code to run, so it runs only locally")
+    resp = r.remote.submit(*r.job, cancel=r.cancel)
+    res = resp["result"]
+    if res["status"] != "ok":
+        err = res.get("error") or {}
+        raise NodeExecutionError(str(err.get("type")), str(err.get("message")),
+                                 f"remote worker result {resp['result_id']}")
+    note = f"computed by a remote worker: result {resp['result_id']}"
+    return res["outputs"], [note, *res["warnings"]], res["validity"], res["accuracy"]
+
+
 def _worker(r: _Running, executor: str) -> _Outcome:
     r.started_at = datetime.now(UTC).isoformat(timespec="microseconds")
     r.started_mono = time.monotonic()
     if r.timeout is not None:
         r.deadline = r.started_mono + r.timeout
+    if executor == "remote":
+        return _run_remote(r)
     if executor == "process":
         return _run_in_process(r)
-    return _execute_payload(r.payload, r.cancel, r.deadline)
+    return _execute_payload(r.payload, r.cancel, r.deadline, r.on_checkpoint)
 
 
 # =========================================================================================
@@ -882,6 +988,15 @@ class Engine:
     model_loader
         Validates mapping inputs (default :func:`aeroforge.model.load_aircraft`); ``None``
         accepts mappings as already-canonical documents.
+    default_limits
+        Per-node CPU-time / memory limits applied where a node's :attr:`NodeSpec.limits`
+        leaves a field unset (:class:`~aeroforge.graph.node.NodeLimits`). A node with any
+        limit runs in its own process.
+    limit_poll_s
+        Sampling interval of the per-node limit watchdog [s].
+    remote
+        Remote worker client (:class:`aeroforge.worker.client.WorkerClient`) for nodes whose
+        :attr:`NodeSpec.remote` is set (experimental).
     """
 
     def __init__(
@@ -897,9 +1012,17 @@ class Engine:
         on_event: Callable[[GraphEvent], None] | None = None,
         poll_interval: float = 0.005,
         model_loader: Callable[[dict[str, Any]], BaseModel] | None = load_aircraft,
+        default_limits: NodeLimits | None = None,
+        limit_poll_s: float = 0.05,
+        remote: Any = None,
     ) -> None:
         if max_workers < 1:
             raise ValueError("max_workers must be >= 1")
+        if not limit_poll_s > 0:
+            raise ValueError("limit_poll_s must be > 0")
+        self.default_limits = default_limits
+        self.limit_poll_s = limit_poll_s
+        self.remote = remote
         self.graph = graph
         self.store: GraphStore = store if store is not None else MemoryStore()
         self.solvers = solvers
@@ -1215,7 +1338,12 @@ class Engine:
                     assert r.future is not None
                     if r.started_mono is not None and not r.started_emitted:
                         r.started_emitted = True
-                        self._emit("started", name, inputs[name].key)
+                        detail: dict[str, Any] = {"executor": r.executor}
+                        if r.payload.resume is not None:
+                            detail["resumed_from_checkpoint"] = r.payload.resume[0]
+                        if r.payload.limits is not None:
+                            detail["limits"] = dataclasses.asdict(r.payload.limits)
+                        self._emit("started", name, inputs[name].key, **detail)
                     if r.future.done():
                         del running[name]
                         self._finish(name, r, inputs[name], outputs, report, new_heads, now)
@@ -1231,6 +1359,15 @@ class Engine:
         self, pool: ThreadPoolExecutor, name: str, ni: NodeInputs, outputs: dict[str, BaseModel]
     ) -> _Running:
         spec = self.graph.specs[name]
+        lim = (spec.limits or NodeLimits()).over(self.default_limits)
+        isolate = not spec.remote and (spec.node.executor == "process" or not lim.empty)
+        notes: list[str] = []
+        if isolate and spec.node.executor != "process":
+            notes.append("run in its own process to enforce its resource limits "
+                         f"(cpu_seconds={lim.cpu_seconds}, memory_bytes={lim.memory_bytes})")
+        key = None if _uncacheable(ni) else ni.key
+        resume = (self._load_checkpoint(key, notes)
+                  if key is not None and not spec.remote else None)  # a worker keeps its own
         payload = _Payload(
             node=spec.node,
             name=name,
@@ -1241,19 +1378,65 @@ class Engine:
             solver=ni.solver,
             workdir=_WorkdirFactory(self.workdir, name),
             impl_code=ni.doc["impl"].get("code"),
-            extensions=(
-                loaded_project_extension_files() if spec.node.executor == "process" else []
-            ),
+            extensions=loaded_project_extension_files() if isolate else [],
             orphans=list(ni.doc["impl"].get("orphan_images") or []),
+            key=key,
+            resume=resume,
+            limits=None if lim.empty else lim,
         )
         r = _Running(
             name=name,
             payload=payload,
             timeout=spec.effective_timeout(),
             input_hash=sha256_hex(ni.doc["reads"]),
+            executor="remote" if spec.remote else "process" if isolate else "thread",
+            on_checkpoint=None if key is None else functools.partial(self._save_checkpoint, key),
+            notes=notes,
+            limit_poll_s=self.limit_poll_s,
+            remote=self.remote,
         )
-        r.future = pool.submit(_worker, r, spec.node.executor)
+        if spec.remote and key is not None:
+            from aeroforge.worker.client import build_job_spec
+
+            r.job = build_job_spec(key, ni.doc, {
+                role: {"node_type": self.graph.specs[u].node.type_id,
+                       "key": ni.doc["needs"][role],
+                       "outputs": outputs[u].model_dump(mode="json")}
+                for role, u in self.graph.upstream[name].items()
+            }, node=name, solver_preference=spec.solver)
+            if not lim.empty:
+                notes.append("resource limits are not applied on the remote worker")
+        r.future = pool.submit(_worker, r, r.executor)
         return r
+
+    # --- checkpoints (aeroforge.graph.checkpoint) ----------------------------------
+    def _load_checkpoint(self, key: str, notes: list[str]) -> tuple[int, Any] | None:
+        try:
+            doc = self.store.get_ref(ref_name(key))
+        except ValueError as e:  # unreadable JSON
+            notes.append(f"checkpoint ignored, started from the beginning: {e}")
+            return None
+        if doc is None or doc == {}:
+            return None
+        try:
+            seq, state = verify_doc(doc, key)
+        except CheckpointError as e:
+            notes.append(f"checkpoint ignored, started from the beginning: {e}")
+            return None
+        notes.append(f"resumed from checkpoint {seq}")
+        return seq, state
+
+    def _save_checkpoint(self, key: str, doc: dict[str, Any]) -> None:
+        if not (isinstance(doc, dict) and doc.get("key") == key):
+            raise CheckpointError("a node sent a checkpoint for another key")
+        self.store.set_ref(ref_name(key), doc)
+
+    def _drop_checkpoint(self, key: str) -> None:
+        delete = getattr(self.store, "delete_ref", None)
+        if delete is not None:
+            delete(ref_name(key))
+        elif self.store.get_ref(ref_name(key)) is not None:
+            self.store.set_ref(ref_name(key), {})  # stores without delete: an empty tombstone
 
     def _base_record(self, name: str, r: _Running, ni: NodeInputs, now: float) -> dict[str, Any]:
         node = self.graph.specs[name].node
@@ -1297,11 +1480,13 @@ class Engine:
             **self._base_record(name, r, ni, now),
             status="ok",
             outputs=out,
-            warnings=warnings,
+            warnings=[*r.notes, *warnings],
             validity=[ValidityFlag.model_validate(v) for v in validity],
             accuracy={k: Accuracy.model_validate(a) for k, a in accuracy.items()},
         )
         self.store.put(ni.key, record.model_dump(mode="json"))
+        if r.payload.key is not None:
+            self._drop_checkpoint(r.payload.key)
         report.records[name] = record
         report.outcomes[name] = "executed"
         # validated once by the node boundary; rebuild without re-running validators
@@ -1331,10 +1516,15 @@ class Engine:
         record = ResultRecord(
             **self._base_record(name, r, ni, now),
             status="failed",
+            warnings=list(r.notes),
             error=ErrorInfo(type=type_name, message=str(exc), traceback=tb),
         )
         self.store.put_failure(ni.key, record.model_dump(mode="json"))
         report.records[name] = record
         report.outcomes[name] = "failed"
         new_heads[name] = ni.key
-        self._emit("failed", name, ni.key, error_type=type_name, message=str(exc))
+        detail: dict[str, Any] = {"error_type": type_name, "message": str(exc)}
+        if isinstance(exc, ResourceLimitExceeded):
+            detail["limit"] = {"kind": exc.kind, "limit": exc.limit, "measured": exc.measured,
+                               "unit": exc.unit, "mechanism": exc.mechanism}
+        self._emit("failed", name, ni.key, **detail)
