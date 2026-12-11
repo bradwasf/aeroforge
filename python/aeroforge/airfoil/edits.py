@@ -239,7 +239,17 @@ def _te_gap(p: np.ndarray, gap: float, blend: float) -> np.ndarray:
     else:
         tf = np.exp(-np.minimum((1.0 - xoc) * (1.0 / doc - 1.0), 15.0))
     sgn = np.where(sp.s <= find_leading_edge(p, sp).s, 1.0, -1.0)
-    q += (0.5 * (gap - g) * xoc * tf * sgn)[:, None] * u[None, :]
+    w = xoc * tf * sgn
+    dg = gap - g
+    # The end points sit at x̄ = 1 ± δ, so they move by ½Δg·W with W = w₀ − w_N ≠ 2 (the TGAP
+    # miss, docs). Closing to a gap smaller than the miss would carry them past each other
+    # (VB-5: a crossed TE that the importer refuses). Then shorten the step so they stop the
+    # same distance short instead: the gap reached keeps the miss's size, on the open side.
+    big_w = float(w[0] - w[-1])
+    s = g + 0.5 * dg * big_w
+    if s < 0.0 and big_w > 0.0:
+        dg = 2.0 * (-s - g) / big_w
+    q += (0.5 * dg * w)[:, None] * u[None, :]
     return q
 
 

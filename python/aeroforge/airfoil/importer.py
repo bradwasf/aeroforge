@@ -908,6 +908,53 @@ def _join_surfaces(up: np.ndarray, lo: np.ndarray, lines_up: Sequence[int],
     return pts, [*reversed(lines_up), *lines_lo]
 
 
+#: LE-start loop split (VB-6): a segment at the far end is the open-TE gap when its steepness
+#: relative to the chord, |Δ·ĉ|/|Δ|, is below LE_LOOP_GAP_STEEP and below LE_LOOP_GAP_REL times
+#: the other segment's; the far point is a closed TE when both segments are at least
+#: LE_LOOP_SURFACE_STEEP (within 45.6° of the chord). Anything between is refused as
+#: ``ambiguous_order``. All three are ratios in the chord frame, so the split is invariant
+#: under rotation, scaling and translation.
+LE_LOOP_GAP_STEEP = 0.5
+LE_LOOP_GAP_REL = 0.5
+LE_LOOP_SURFACE_STEEP = 0.7
+
+
+def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnostic]
+                         ) -> tuple[np.ndarray, np.ndarray, list[int], list[int]]:
+    """Split an LE → TE → LE loop at the trailing edge, in the chord frame.
+
+    The far point k is the point farthest from the midpoint of the two end (LE) points, and
+    ĉ points from that midpoint to it. Returns the two runs (LE → TE, TE → LE) and their lines.
+    """
+    le = 0.5 * (pts[0] + pts[-1])
+    d = np.hypot(*(pts - le).T)
+    k = int(np.argmax(d))
+    if not 0 < k < len(pts) - 1 or not d[k] > 0:
+        raise AirfoilImportError("ambiguous_order", "cannot split the LE-start loop at the "
+                                 "trailing edge", diagnostics=diags)
+    c_hat = (pts[k] - le) / d[k]
+
+    def steep(i: int, j: int) -> float:  # |Δ·ĉ|/|Δ| of segment i→j (0: across the TE)
+        seg = pts[j] - pts[i]
+        n = float(np.hypot(*seg))
+        return abs(float(seg @ c_hat)) / n if n > 0 else 0.0
+
+    g_prev, g_next = steep(k - 1, k), steep(k, k + 1)
+    lo_g, hi_g = min(g_prev, g_next), max(g_prev, g_next)
+    if lo_g < LE_LOOP_GAP_STEEP and lo_g < LE_LOOP_GAP_REL * hi_g:  # open TE: gap segment
+        c = k + 1 if g_next <= g_prev else k
+        return pts[:c], pts[c:], lines[:c], lines[c:]
+    if lo_g >= LE_LOOP_SURFACE_STEEP:  # closed TE: the TE point ends one run, starts the other
+        return pts[: k + 1], pts[k:], lines[: k + 1], lines[k:]
+    raise AirfoilImportError(
+        "ambiguous_order", f"the data start at the leading edge, but the trailing edge cannot be "
+        f"told apart: the two segments at the far point (line {lines[k]}) make "
+        f"{math.degrees(math.acos(min(g_prev, 1.0))):.0f}° and "
+        f"{math.degrees(math.acos(min(g_next, 1.0))):.0f}° with the chord, neither clearly a "
+        "trailing-edge gap nor a surface. Reorder the file to start at the trailing edge",
+        diagnostics=diags)
+
+
 def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
               ) -> tuple[np.ndarray, list[int]]:
     if pf.split_surfaces:
@@ -966,19 +1013,7 @@ def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
                                      "end points at the trailing edge", diagnostics=diags)
         return pts, lines
     if surface_order == "auto" and is_le_loop():
-        k = imax
-
-        def steep(i: int, j: int) -> float:  # |dx|/length of segment i→j (0: across the TE)
-            seg = pts[j] - pts[i]
-            n = float(np.hypot(*seg))
-            return abs(float(seg[0])) / n if n > 0 else 0.0
-
-        g_prev, g_next = steep(k - 1, k), steep(k, k + 1)
-        if min(g_prev, g_next) < 0.2:  # open TE: the near-vertical segment is the gap
-            c = k + 1 if g_next <= g_prev else k
-            a, b, la, lb = pts[:c], pts[c:], lines[:c], lines[c:]
-        else:  # closed TE: the TE point starts and ends the loop
-            a, b, la, lb = pts[: k + 1], pts[k:], lines[: k + 1], lines[k:]
+        a, b, la, lb = _split_le_start_loop(pts, lines, diags)
         if len(a) < 2 or len(b) < 2:
             raise AirfoilImportError("ambiguous_order", "cannot split the LE-start loop at the "
                                      "trailing edge", diagnostics=diags)
@@ -1360,9 +1395,10 @@ def import_airfoil(
             bad = [k for k, v in pres.items() if not v["ok"]]
             note = ""
             if not pres["le_radius"]["resolved"]:
-                note = (f"; LE radius change not claimed: the nose is not resolved (h/r = "
-                        f"{max(rp.le_h_over_r):.2g}; needs h/r ≤ 0.2 and h ≤ 0.0338·√(2r) "
-                        "for input and output): use more points")
+                note = ("; LE radius change not claimed: the nose is not resolved ("
+                        f"{pres['le_radius']['unresolved_reason']}; the claim needs, for input "
+                        "and output, h/r ≤ 0.2, h ≤ 0.0211·√(2r) with h the longest panel of "
+                        "the 7-node LE stencil, and a NACA-type nose |b/a| ≤ 0.45)")
             diags.append(Diagnostic(
                 "repaneled", "info" if not bad else "warning",
                 f"repanelled to {rp.n_points} points ({spacing})" + (

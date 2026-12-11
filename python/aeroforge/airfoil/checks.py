@@ -64,14 +64,19 @@ class CheckSettings:
     such a "gap" is far more often a misread file (a numeric name line taken as the first
     point) than a real base. ``None`` disables the check for very blunt sections."""
     max_end_wedge_ratio: float | None = 1.6
-    """Refuse (``backwards_section``) when the wedge angle at the trailing-edge end exceeds this
-    multiple of the wedge angle at the leading-edge end (:func:`end_wedges`). Measured
-    (fix round 1 of PR #41): ratio ≤ 0.42 for 146 forward sections (NACA 4/5-digit 6–30 %,
-    open/closed TE, 12–120 stations, flatbacks to gap 0.2 c), ≥ 2.43 for the same sections
-    mirrored in x or rotated 165–195°, and 1.0 for fore-aft symmetric shapes (diamond,
-    biconvex), where geometry cannot tell the ends apart and the x-based order rule stands.
-    1.6 is the geometric mean of 1 and 2.43, rounded down. ``None`` disables the check (a
-    section whose trailing edge really is blunter than its nose)."""
+    """Backwards-section *heuristic* (:func:`backwards_verdict`; VA-3, VB-4). Rule B refuses
+    (``backwards_section``) when the end-wedge ratio w_TE/w_far (:func:`end_wedges`) is at or
+    above this value and the section is not a constant-thickness plate. Measured (fix round 2
+    of PR #41, ``validation/cross_checks/airfoil_backwards_rates.py``, 1 707 forward files of
+    NACA 4/5-digit, NACA 6/6A, modified 4-digit, 16-series, CST, PARSEC, Kármán–Trefftz,
+    flatback and plate sections): forward non-plate sections give ≤ 0.887 (fore-aft symmetric
+    shapes 1.0); backward ones not caught by rule A give ≥ 1.18.
+    ``None`` disables the whole heuristic (both rules and the ``backwards_suspected``
+    warning), e.g. for a section whose trailing edge really is blunter than its nose."""
+    warn_end_wedge_ratio: float = 1.1
+    """Ambiguous band of the heuristic: a ratio above this (and below the refusal rules) gives
+    the warning ``backwards_suspected`` instead of a refusal (forward non-plate maximum
+    0.887, symmetric shapes 1.0, backward minimum 1.18)."""
 
 
 @dataclass(frozen=True)
@@ -365,9 +370,11 @@ def le_radius_fit(coords: np.ndarray, le: LeadingEdge) -> float | None:
     x(y) = y²/a² − (2b/a⁴)|y|³ + …, whose third derivative jumps at the LE. Every smooth
     interpolant is biased by that kink at first order in the node spacing h; the arc-length
     spline's bias is larger and of either sign (VA-11). For this stencil the bias is
-    G·|b/a|·h/a with G = 1.2 (the interpolant's second derivative at 0 for |y|³ at unit
-    spacing), i.e. 0.509·h/√(2r) for the NACA 4/5-digit nose (b/a = −0.126/0.2969), always an
-    underestimate of the radius; the smooth-nose (circle) error is ≤ 1.4e-3 for h/r ≤ 0.2.
+    G·|b/a|·h/a, G the interpolant's second derivative at the kink for |y|³ with the largest
+    gap of the stencil as unit: 6/5 with the LE on the centre node, up to 20791/11520 = 1.8048
+    with the LE half-way between nodes (the supremum over all 7-node stencils, VB-1), i.e.
+    ≤ 0.766·h/√(2r) for the NACA 4/5-digit nose (b/a = −0.126/0.2969), always an underestimate
+    of the radius; the smooth-nose (circle) error is ≤ 1.42e-3 for h/r ≤ 0.2.
     Derivation and measurements: ``docs/modules/airfoil-import.md`` (LE radius).
 
     Returns ``None`` (caller falls back to the spline) when the stencil does not fit in the
@@ -400,6 +407,39 @@ def le_radius_fit(coords: np.ndarray, le: LeadingEdge) -> float | None:
     return r if math.isfinite(r) and r > 0 else None
 
 
+
+def le_kink_ratio(coords: np.ndarray, le: LeadingEdge, radius: float) -> float | None:
+    """Estimate of the nose ratio |b/a| (nose y = a√x + b·x + …) from the 7-node stencil of
+    :func:`le_radius_fit`: the |y|³ coefficient β of the interpolant in the basis
+    1, y, …, y⁵, |y|³ (chord frame, origin at the spline LE) gives |b/a| = |β|·a³/2 with
+    a = √(2·radius). Measured against the exact value (round 2 of PR #41): 0.38–0.423 on
+    NACA 00xx noses (exact 0.4244), 0.79–2.2 on modified-4-digit-type noses (exact 0.8–2.2),
+    < 0.002 on ellipses (0). On cambered noses the camber's odd terms enter β, so there it is
+    a plausibility check only (0–0.54 on NACA 2412–23021). ``None`` when the stencil does not
+    fit or is ill-conditioned."""
+    p = np.asarray(coords, dtype=float)
+    j = le.index
+    if j < 3 or j + 3 >= len(p) or not radius > 0 or not math.isfinite(radius):
+        return None
+    o = np.asarray(le.point, dtype=float)
+    u = 0.5 * (p[0] + p[-1]) - o
+    nu = float(np.hypot(*u))
+    if not nu > 0:
+        return None
+    u = u / nu
+    q = p[j - 3 : j + 4] - o
+    x = q @ u
+    y = q @ np.array([-u[1], u[0]])
+    sc = float(np.max(np.abs(y)))
+    if not sc > 0:
+        return None
+    t = y / sc
+    a = np.column_stack([np.vander(t, 6, increasing=True), np.abs(t) ** 3])
+    if not np.linalg.cond(a) < 1e10:
+        return None
+    beta = float(np.linalg.solve(a, x)[6]) / sc**3
+    return abs(beta) * (2.0 * radius) ** 1.5 / 2.0
+
 #: Arc length (fraction of the half perimeter) of the end-wedge secants (:func:`end_wedges`).
 END_WEDGE_ARC = 0.03
 
@@ -424,19 +464,10 @@ def _wedge(a: np.ndarray, b: np.ndarray, length: float) -> float:
                       _point_at_arc(b, 2 * length) - _point_at_arc(b, length))
 
 
-def end_wedges(coords: np.ndarray) -> tuple[float, float]:
-    """Wedge angles (degrees) of a Selig loop at its trailing-edge end (the loop's two end
-    points) and at its far end (the point farthest from the trailing-edge midpoint).
-
-    Each is the angle between the two surfaces' secants over arc length L…2L from that end,
-    L = :data:`END_WEDGE_ARC` × half perimeter. At the trailing edge each surface is measured
-    from its own end point, so the gap does not count; at the far end, an adjacent segment
-    that runs across the chord direction (steepness |Δ·ĉ|/|Δ| < 0.5 and less than half of the
-    other side's) is taken as a gap in the same way. A trailing edge is a wedge or a cut and
-    the leading edge is round, so for an airfoil the first angle is the smaller (VA-3)."""
-    p = np.asarray(coords, dtype=float)
-    length = END_WEDGE_ARC * 0.5 * float(np.sum(np.hypot(*np.diff(p, axis=0).T)))
-    w_te = _wedge(p, p[::-1], length)
+def _far_branches(p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The two branches leaving the far end (the point farthest from the end-point midpoint);
+    an adjacent segment that runs across the chord direction (steepness |Δ·ĉ|/|Δ| < 0.5 and
+    less than half of the other side's) is a gap and is skipped."""
     mid = 0.5 * (p[0] + p[-1])
     f = int(np.argmax(np.hypot(*(p - mid).T)))
     c = p[f] - mid
@@ -452,7 +483,106 @@ def end_wedges(coords: np.ndarray) -> tuple[float, float]:
         gp, gn = steep(f - 1, f), steep(f, f + 1)
         if min(gp, gn) < 0.5 and min(gp, gn) < 0.5 * max(gp, gn):
             a, b = (p[f::-1], p[f + 1:]) if gn <= gp else (p[f - 1::-1], p[f:])
+    return a, b
+
+
+def end_wedges(coords: np.ndarray) -> tuple[float, float]:
+    """Wedge angles (degrees) of a Selig loop at its trailing-edge end (the loop's two end
+    points) and at its far end (the point farthest from the trailing-edge midpoint).
+
+    Each is the angle between the two surfaces' secants over arc length L…2L from that end,
+    L = :data:`END_WEDGE_ARC` × half perimeter. At the trailing edge each surface is measured
+    from its own end point, so the gap does not count; at the far end, an adjacent segment
+    that runs across the chord direction (steepness |Δ·ĉ|/|Δ| < 0.5 and less than half of the
+    other side's) is taken as a gap in the same way. A trailing edge is a wedge or a cut and
+    the leading edge is round, so for most airfoils the first angle is the smaller (VA-3); a
+    heuristic, see :func:`backwards_verdict`."""
+    p = np.asarray(coords, dtype=float)
+    length = END_WEDGE_ARC * 0.5 * float(np.sum(np.hypot(*np.diff(p, axis=0).T)))
+    w_te = _wedge(p, p[::-1], length)
+    a, b = _far_branches(p)
     return w_te, _wedge(a, b, length)
+
+
+#: Arc length (fraction of the half perimeter) of the local end angles (:func:`end_angles`).
+END_LOCAL_ARC = 0.002
+#: Rule A of the backwards heuristic: the loop's ends are *round* (local angle between the two
+#: surfaces leaving the end ≥ ROUND_END_DEG) while the far end is a *wedge* (≤ WEDGE_END_DEG).
+#: Measured: forward trailing edges ≤ 58° (sharp-nosed plate, 5 % bevel; 6A-series 56°), so
+#: 90° leaves a 32° margin; backward far ends (real trailing edges) ≤ 58°.
+ROUND_END_DEG = 90.0
+WEDGE_END_DEG = 60.0
+#: Warning when the loop's end is locally blunter than the far end by this much (forward
+#: non-plate sections: ≤ 0°, fore-aft symmetric ones 0°).
+END_ANGLE_WARN_DEG = 15.0
+#: A section whose thickness varies by ≤ PLATE_VARIATION of its maximum over x/c in
+#: PLATE_SPAN is treated as a plate: its end bevels are arbitrary, so rule B does not apply.
+PLATE_SPAN = (0.35, 0.65)
+PLATE_VARIATION = 0.1
+
+
+def end_angles(coords: np.ndarray) -> tuple[float, float]:
+    """Local angles (degrees) between the two surfaces leaving the loop's end (its first and
+    last points) and leaving its far end (gap-aware, as in :func:`end_wedges`), each from
+    secants over arc :data:`END_LOCAL_ARC` × half perimeter. A wedge or cut trailing edge gives
+    its wedge angle; a round end, split in the middle, gives ≈ 180° minus the turn over the
+    arc."""
+    p = np.asarray(coords, dtype=float)
+    ell = END_LOCAL_ARC * 0.5 * float(np.sum(np.hypot(*np.diff(p, axis=0).T)))
+
+    def ang(a: np.ndarray, b: np.ndarray) -> float:
+        return _angle_deg(_point_at_arc(a, ell) - a[0], _point_at_arc(b, ell) - b[0])
+
+    a, b = _far_branches(p)
+    return ang(p, p[::-1]), ang(a, b)
+
+
+def _plate_variation(p: np.ndarray, j: int) -> float:
+    """Relative thickness variation (max − min)/max over x/c in :data:`PLATE_SPAN`."""
+    xs = np.linspace(PLATE_SPAN[0], PLATE_SPAN[1], 31)
+    t = _poly_y(p[j::-1], xs) - _poly_y(p[j:], xs)
+    tmax = float(np.max(t))
+    return float((tmax - float(np.min(t))) / tmax) if tmax > 0 else math.inf
+
+
+def backwards_verdict(coords: np.ndarray, le_index: int, settings: CheckSettings | None = None
+                      ) -> tuple[str, dict[str, Any]]:
+    """Heuristic: is the leading edge at the loop's ends (a backwards section)?
+
+    Returns ``("refuse" | "warn" | "accept", data)``. A trailing edge is a wedge or a cut and a
+    leading edge is round, but geometry alone cannot always tell (a plate with a sharp nose,
+    a fore-aft symmetric shape), so this is a heuristic with a measured margin, not a proof:
+
+    * rule A: the loop's ends are round (:func:`end_angles` ≥ :data:`ROUND_END_DEG`) and the
+      far end is a wedge (≤ :data:`WEDGE_END_DEG`) → refuse;
+    * rule B: not a plate (:data:`PLATE_VARIATION`) and the end-wedge ratio w_TE/w_far
+      (:func:`end_wedges`) ≥ ``max_end_wedge_ratio`` → refuse;
+    * otherwise, unless the far end is round and the loop's end a wedge (clearly forward),
+      a ratio above ``warn_end_wedge_ratio`` or a loop end blunter than the far end by
+      :data:`END_ANGLE_WARN_DEG` → warn;
+    * else accept.
+
+    Rates measured on 1 707 forward and 3 414 backward files: docs/modules/airfoil-import.md
+    ("Backwards-section heuristic")."""
+    cs = settings or CheckSettings()
+    p = np.asarray(coords, dtype=float)
+    w_te, w_far = end_wedges(p)
+    th_te, th_far = end_angles(p)
+    var = _plate_variation(p, le_index)
+    ratio = w_te / w_far if w_far > 0 else (math.inf if w_te > 0 else 1.0)
+    data: dict[str, Any] = {"te_wedge_deg": w_te, "le_wedge_deg": w_far, "ratio": ratio,
+                            "te_end_angle_deg": th_te, "far_end_angle_deg": th_far,
+                            "plate": var <= PLATE_VARIATION}
+    if th_te >= ROUND_END_DEG and th_far <= WEDGE_END_DEG:
+        return "refuse", {**data, "rule": "A"}
+    if (cs.max_end_wedge_ratio is not None and not data["plate"]
+            and ratio >= cs.max_end_wedge_ratio):
+        return "refuse", {**data, "rule": "B"}
+    clearly_forward = th_far >= ROUND_END_DEG and th_te <= WEDGE_END_DEG
+    if not clearly_forward and (ratio > cs.warn_end_wedge_ratio
+                                or th_te - th_far >= END_ANGLE_WARN_DEG):
+        return "warn", data
+    return "accept", data
 
 
 def geometry_properties(
@@ -556,17 +686,29 @@ def check_geometry(
             data={"gap": gap, "first_point": p[0].tolist(), "last_point": p[-1].tolist()},
         ))
     if cs.max_end_wedge_ratio is not None:
-        w_te, w_le = end_wedges(p)
-        if w_te > cs.max_end_wedge_ratio * w_le:
+        verdict, bw = backwards_verdict(p, j, cs)
+        ends = (f"wedge {bw['te_wedge_deg']:.3g}° at the trailing-edge end vs "
+                f"{bw['le_wedge_deg']:.3g}° at the far end; local angles "
+                f"{bw['te_end_angle_deg']:.3g}° vs {bw['far_end_angle_deg']:.3g}°")
+        if verdict == "refuse":
+            why = ("the trailing-edge end is round and the far end is a wedge" if bw["rule"] == "A"
+                   else "the trailing-edge end is much blunter than the far end")
             out.append(Diagnostic(
                 "backwards_section", "error",
-                f"the trailing-edge end is blunter than the leading-edge end (wedge "
-                f"{w_te:.3g}° vs {w_le:.3g}°): the leading edge is probably at +x (section "
-                "mirrored in x, or rotated ≈ 180°). Mirroring and rotating back give different "
-                "airfoils (opposite camber), so the points cannot say which is meant: refused. "
-                "Fix the source, or set CheckSettings.max_end_wedge_ratio=None for a section "
-                "whose trailing edge really is blunter than its nose",
-                data={"te_wedge_deg": w_te, "le_wedge_deg": w_le},
+                f"{why} ({ends}): the leading edge is probably at +x (section mirrored in x, or "
+                "rotated ≈ 180°). Mirroring and rotating back give different airfoils "
+                "(opposite camber), so the points cannot say which is meant: refused "
+                "(a heuristic; docs: 'Backwards-section heuristic'). Fix the source, or set "
+                "CheckSettings.max_end_wedge_ratio=None for a section whose trailing edge "
+                "really is blunter than its nose", data=bw,
+            ))
+        elif verdict == "warn":
+            out.append(Diagnostic(
+                "backwards_suspected", "warning",
+                f"the section may be backwards ({ends}; ratio {bw['ratio']:.3g} in the "
+                "heuristic's ambiguous band): if the leading edge is at +x, mirror or rotate "
+                "the source; if the section is right, CheckSettings.max_end_wedge_ratio=None "
+                "silences this", data=bw,
             ))
     for nm, s in (("upper", p[j::-1]), ("lower", p[j:])):
         dx = np.diff(s[:, 0])

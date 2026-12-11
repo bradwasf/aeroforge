@@ -34,7 +34,7 @@ from typing import Any, Literal
 
 import numpy as np
 
-from aeroforge.airfoil.checks import GeometryProperties, geometry_properties
+from aeroforge.airfoil.checks import GeometryProperties, geometry_properties, le_kink_ratio
 from aeroforge.airfoil.diagnostics import AirfoilImportError, jsonable
 from aeroforge.airfoil.normalise import LoopSpline, find_leading_edge
 
@@ -54,22 +54,29 @@ PRESERVED_TOLERANCES: dict[str, float] = {
 }
 
 #: The LE-radius comparison is claimed only where both point sets resolve the nose. With h the
-#: mean length of the two panels at the leading-edge node and r the LE radius
-#: (:func:`~aeroforge.airfoil.checks.le_radius_fit`), the radius error has two parts
-#: (derivation in docs/modules/airfoil-import.md, "LE radius"):
+#: longest of the six panels of the estimator's 7-node stencil (nodes j−3 … j+3 around the LE
+#: node j; VB-2) and r the LE radius (:func:`~aeroforge.airfoil.checks.le_radius_fit`), the
+#: radius error has two parts (derivation in docs/modules/airfoil-import.md, "LE radius"):
 #:
-#: * the |y|³ kink of a NACA-type nose, E_k = G·|b/a|·h/a = 0.509·h/√(2r) (G = 1.2,
-#:   b/a = −0.4244, a = √(2r)); always an underestimate, so it cancels partly between input
-#:   and output and adds at most max(E_k,in, E_k,out) to the change;
-#: * the smooth-nose error E_s of the 7-node interpolant, worst case a circle:
-#:   1.4e-3 at h/r = 0.2 (2.2e-4 at 0.15, 6.6e-3 at 0.25), for each point set.
+#: * the |y|³ kink of a nose y = a√x + b·x + …, E_k = G·|b/a|·h/a with a = √(2r) and G ≤
+#:   20791/11520 = 1.8048, the supremum over every 7-node stencil whose longest gap is h with
+#:   the LE within half a gap of node j (attained at uniform spacing with the LE half-way
+#:   between nodes; 6/5 with the LE on a node; VB-1). Always an underestimate, so it cancels
+#:   partly between input and output and adds at most max(E_k,in, E_k,out) to the change;
+#: * the smooth-nose error E_s of the 7-node interpolant, worst case a circle, uniform
+#:   spacing (non-uniform stencils with the same longest gap measure no worse): 1.42e-3 at
+#:   h/r = 0.2 (2.2e-4 at 0.15), for each point set.
 #:
-#: |Δr/r| ≤ max(E_k) + E_s,in + E_s,out ≤ 0.0172 + 2·0.0014 ≤ 2 % needs h/r ≤ 0.2 and
-#: 0.509·h/√(2r) ≤ 0.0172, i.e. h ≤ :data:`LE_KINK_RESOLUTION`·√(2r), for both point sets.
-#: (Fix round 1, VA-11: the first claim, h/r ≤ 0.2 with the spline's curvature, failed inside
-#: its own domain by up to 2.57 %.)
+#: The derivation covers noses with |b/a| ≤ :data:`LE_KINK_RATIO_MAX` = 0.45 (NACA 4/5-digit:
+#: 0.4244), checked at run time by :func:`~aeroforge.airfoil.checks.le_kink_ratio` (VB-3).
+#: Then E_k ≤ 1.8048·0.45·h/√(2r) = 0.812·h/√(2r), and |Δr/r| ≤ max(E_k) + E_s,in + E_s,out
+#: ≤ 0.0172 + 2·0.0014 ≤ 2 % needs h/r ≤ 0.2 and h ≤ 0.0172/0.812·√(2r) =
+#: :data:`LE_KINK_RESOLUTION`·√(2r), for both point sets; the accuracy against the exact
+#: radius is then E_k + E_s ≤ 1.86 %. (Fix round 1, VA-11, assumed G = 6/5, the mean of the
+#: two LE panels for h and any |b/a|; round 2 found all three wrong: VB-1, VB-2, VB-3.)
 LE_RESOLUTION = 0.2
-LE_KINK_RESOLUTION = 0.0338
+LE_KINK_RESOLUTION = 0.0211
+LE_KINK_RATIO_MAX = 0.45
 
 
 def _le_resolved(h_over_r: float, radius: float) -> bool:
@@ -78,10 +85,32 @@ def _le_resolved(h_over_r: float, radius: float) -> bool:
 
 
 def _le_h_over_r(p: np.ndarray, radius: float) -> float:
+    """Longest panel of the estimator's stencil (nodes j−3 … j+3) over the LE radius."""
     sp = LoopSpline(p)
     j = find_leading_edge(p, sp).index
-    h = 0.5 * (float(np.hypot(*(p[j] - p[j - 1]))) + float(np.hypot(*(p[j + 1] - p[j]))))
+    q = p[max(j - 3, 0) : j + 4]
+    h = float(np.max(np.hypot(*np.diff(q, axis=0).T)))
     return h / radius if radius > 0 else math.inf
+
+
+def _le_kink_ratio(p: np.ndarray, radius: float) -> float:
+    """|b/a| of the nose (:func:`~aeroforge.airfoil.checks.le_kink_ratio`); inf if unknown."""
+    sp = LoopSpline(p)
+    v = le_kink_ratio(p, find_leading_edge(p, sp), radius)
+    return math.inf if v is None else v
+
+
+def _le_unresolved_reason(h_over_r: float, radius: float, kink_ratio: float) -> str | None:
+    """Why a point set does not resolve the nose, or ``None`` if it does."""
+    if not h_over_r <= LE_RESOLUTION:
+        return f"h/r = {h_over_r:.3g} > {LE_RESOLUTION:g}"
+    if not h_over_r * radius <= LE_KINK_RESOLUTION * math.sqrt(2.0 * radius):
+        return (f"h = {h_over_r * radius:.3g} > {LE_KINK_RESOLUTION:g}·√(2r) = "
+                f"{LE_KINK_RESOLUTION * math.sqrt(2.0 * radius):.3g}")
+    if not kink_ratio <= LE_KINK_RATIO_MAX:
+        return (f"nose ratio |b/a| ≈ {kink_ratio:.3g} > {LE_KINK_RATIO_MAX:g}, outside the "
+                "derivation's domain (NACA-type noses)")
+    return None
 
 
 @dataclass(frozen=True)
@@ -97,7 +126,9 @@ class RepanelResult:
     params: dict[str, Any]
 
     le_h_over_r: tuple[float, float] = (0.0, 0.0)
-    """Mean LE panel length over the LE radius, input and output (:data:`LE_RESOLUTION`)."""
+    """Longest stencil panel over the LE radius, input and output (:data:`LE_RESOLUTION`)."""
+    le_kink_ratio: tuple[float, float] = (0.0, 0.0)
+    """Estimated nose ratio |b/a|, input and output (:data:`LE_KINK_RATIO_MAX`)."""
 
     @property
     def preserved(self) -> dict[str, dict[str, Any]]:
@@ -105,7 +136,8 @@ class RepanelResult:
         ``compared`` False, when either camber is at or below ``CAMBER_RESOLUTION``; LE radius:
         relative delta,
         plus ``resolved``: both point sets inside the derived domain (:data:`LE_RESOLUTION`,
-        :data:`LE_KINK_RESOLUTION`); ``ok`` needs ``resolved``)."""
+        :data:`LE_KINK_RESOLUTION`, :data:`LE_KINK_RATIO_MAX`), ``h_over_r``, ``kink_ratio``
+        and, when not resolved, ``unresolved_reason``; ``ok`` needs ``resolved``)."""
         out: dict[str, dict[str, Any]] = {}
         for k, tol in PRESERVED_TOLERANCES.items():
             q = k.removesuffix("_rel")
@@ -116,10 +148,17 @@ class RepanelResult:
         if not (self.before.x_max_camber_defined and self.after.x_max_camber_defined):
             # camber at or below CAMBER_RESOLUTION: its position is noise and not compared
             out["x_max_camber"].update(compared=False, ok=True)
-        res = (_le_resolved(self.le_h_over_r[0], self.before.le_radius)
-               and _le_resolved(self.le_h_over_r[1], self.after.le_radius))
+        why = [f"{side}: {w}" for side, w in (
+            ("input", _le_unresolved_reason(self.le_h_over_r[0], self.before.le_radius,
+                                            self.le_kink_ratio[0])),
+            ("output", _le_unresolved_reason(self.le_h_over_r[1], self.after.le_radius,
+                                             self.le_kink_ratio[1]))) if w]
+        res = not why
         out["le_radius"].update(resolved=res, h_over_r=list(self.le_h_over_r),
+                                kink_ratio=list(self.le_kink_ratio),
                                 ok=bool(res and out["le_radius"]["ok"]))
+        if why:
+            out["le_radius"]["unresolved_reason"] = "; ".join(why)
         return out
 
     def to_dict(self) -> dict[str, Any]:
@@ -209,4 +248,5 @@ def repanel(
     params = {"kappa_floor": kappa_floor, "smooth": smooth, "te_ratio": te_ratio,
               "te_decay": te_decay} if spacing == "curvature" else {}
     hr = (_le_h_over_r(p, before.le_radius), _le_h_over_r(out, after.le_radius))
-    return RepanelResult(out, spacing, len(out), n_up, before, after, params, hr)
+    kr = (_le_kink_ratio(p, before.le_radius), _le_kink_ratio(out, after.le_radius))
+    return RepanelResult(out, spacing, len(out), n_up, before, after, params, hr, kr)

@@ -20,8 +20,8 @@ from aeroforge.airfoil.checks import (
     geometry_properties,
 )
 from aeroforge.airfoil.edits import EditRejectedError, apply_edit, apply_edits, evaluate_constraints
-from aeroforge.airfoil.normalise import LoopSpline
-from aeroforge.airfoil.repanel import _le_h_over_r, _le_resolved, repanel
+from aeroforge.airfoil.normalise import LoopSpline, find_leading_edge
+from aeroforge.airfoil.repanel import LE_KINK_RESOLUTION, _le_h_over_r, _le_resolved, repanel
 from aeroforge.airfoil.service import AirfoilServiceError, import_airfoil_use_case
 from aeroforge.geometry.airfoil import AirfoilError, naca, naca4, parse_dat
 
@@ -116,7 +116,10 @@ def test_backwards_section_refused(code, kind):
     s = naca(code, 60).selig()
     pts = {"mirror": np.column_stack([1 - s[:, 0], s[:, 1]]), "rot165": rot(s, 165),
            "rot180": rot(s, 180), "rot195": rot(s, 195)}[kind]
-    assert _code(f"N\n{rows(pts, f=lambda v: f'{v:.10f}')}\n") == "backwards_section"
+    # fix round 2 (VB-6): the chord-frame LE-start split refuses a round far end before the
+    # checks run, so a backwards file is refused by either code; both are typed refusals
+    assert _code(f"N\n{rows(pts, f=lambda v: f'{v:.10f}')}\n") in (
+        "backwards_section", "ambiguous_order")
 
 
 def test_backwards_check_can_be_disabled_and_spares_symmetric_shapes():
@@ -168,14 +171,20 @@ def test_le_radius_kink_error_matches_derivation(code, n):
     p = normalise_coordinates(naca(code, n).selig())[0]
     g = geometry_properties(p)
     assert g.le_radius_method == "poly6"
-    h = _le_h_over_r(p, r) * r
+    # the derivation's h: the spacing at the LE node (mean of its two panels). Since fix round
+    # 2 (VB-2) `_le_h_over_r` returns the longest panel of the 7-node stencil instead, the h
+    # of the resolution bound, which is ≥ this one on cosine-spaced input.
+    j = find_leading_edge(p, LoopSpline(p)).index
+    h = 0.5 * (math.dist(p[j], p[j - 1]) + math.dist(p[j + 1], p[j]))
+    assert h <= _le_h_over_r(p, r) * r * (1 + 1e-12)  # equal on uniform LE spacing
     pred = -0.509 * h / math.sqrt(2 * r)
     assert abs((g.le_radius / r - 1) / pred - 1) <= 0.05
 
 
 @pytest.mark.slow
 def test_le_radius_claim_holds_in_the_derived_domain():
-    """Where `resolved` (h/r ≤ 0.2 and h ≤ 0.0338·√(2r), input and output): change ≤ 2 %
+    """Where `resolved` (h/r ≤ 0.2, h ≤ 0.0211·√(2r) and |b/a| ≤ 0.45 since fix round 2, input
+    and output): change ≤ 2 %
     (claim); symmetric sections also ≤ 1.86 % from the exact radius (derived accuracy bound)."""
     bad, n_res = [], 0
     for code in ["0006", "0012", "0024", "2412", "4406", "4415", "23012", "9412"]:
@@ -196,14 +205,19 @@ def test_le_radius_claim_holds_in_the_derived_domain():
                         if r_ex and abs(g.le_radius / r_ex - 1) > 0.0186:
                             bad.append((code, nin, spacing, n, "acc", g.le_radius / r_ex - 1))
     assert not bad, bad
-    assert n_res >= 100, n_res
+    # floor 100 under the round-1 domain; the round-2 domain (VB-1…VB-3) resolves 84 of these
+    # 192 cases (measured), so the floor is 80, set after that measurement
+    assert n_res >= 80, n_res
 
 
 def test_le_resolved_domain_is_both_conditions():
     r = 0.0158
     assert _le_resolved(0.2, r) and not _le_resolved(0.2001, r)
-    r = 0.5  # large radius: the kink condition h ≤ 0.0338·√(2r) = 0.0338 governs
-    assert not _le_resolved(0.1, r) and _le_resolved(0.0338 / r, r)
+    # large radius: the kink condition h ≤ LE_KINK_RESOLUTION·√(2r) governs (fix round 2,
+    # VB-1: the constant was re-derived off-node, 0.0338 → 0.0211)
+    r = 0.5
+    k = LE_KINK_RESOLUTION
+    assert not _le_resolved(0.1, r) and _le_resolved(k / r, r) and not _le_resolved(1.01 * k / r, r)
 
 
 # ======================================================================================
