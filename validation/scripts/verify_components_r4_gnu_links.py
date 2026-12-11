@@ -67,6 +67,8 @@ CASES = [
     ("xlinker_S", {}, "main.o libfoo.a -Xlinker -S -o app"),
     ("xlinker_E", {}, "main.o libfoo.a -Xlinker -E -o app"),
     ("dumpdir", {}, "main.o libfoo.a -dumpdir aux/ -o app"),
+    ("xlinker_M", {}, "main.o libfoo.a -Xlinker -M -o app"),
+    ("dumpbase", {}, "main.o libfoo.a -dumpbase app -o app"),
     ("paren_member_specs", {"member": "x(1).o"}, "-specs=evil.specs main.o -o app"),
     ("paren_member_cmdline", {"member": "x(1).o"}, "main.o libfoo.a -o app"),
     ("source_on_link_line", {}, "other.c -o app"),  # no archive at all: a source file on the line

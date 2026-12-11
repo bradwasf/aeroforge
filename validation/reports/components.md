@@ -633,3 +633,176 @@ Linux e2e in `python:3.13-slim --network none`.
 
 **A4.11 Regression.** Expect every earlier suite to pass unloosened and the gate to pass with
 the two implementer xfails plus my new strict reproducers.
+
+### Part B4: results (measured after Part A4 was committed in `559adbd`)
+
+Host: macOS 27.2 arm64, Apple clang (ld64) and Homebrew GCC 16.2.0; Linux checks offline in the
+existing `gcc:14` image (GNU ld 2.44, glibc 2.41) and `python:3.13-slim`, `--network none`,
+containers named `af-r4-*` and removed by `--rm`. lld 22.1.8 came from the `ziglang` 0.17.1
+wheel unpacked in a scratch directory and mounted read-only (nothing installed); gold is not in
+`gcc:14`'s binutils 2.44 and mold is not on the host, so neither was run. Tests:
+`tests/verify_components_r4_{link,licence,store_service}.py`. Scripts:
+`validation/scripts/verify_components_r4_{gnu_links.py,elf_audit.sh,lld.sh,mutations.py}`.
+Mutation results: `validation/reports/components-verification-r4-mutations.json`. Throwaway
+keys only: the test helpers' (pytest temp directories) and `sign_test.py`'s (generated in
+memory; only the public trust root is written, into `.tools/`, which is ignored).
+
+#### B4.1 Pass/fail by area
+
+| Area (brief item) | Result | Evidence |
+|---|---|---|
+| R3-L1 `-force_load`, `-all_load`, `--whole-archive` | **PASS** | real links (ld64; GNU ld in `gcc:14`): undeclared `libfoo.a` linked (main exits 7), refused "loaded by the linker, per its map" |
+| R3-L1 LTO | **PASS** | `clang -flto` bitcode archive (ld64) and `gcc -flto` + `gcc-ar` (GNU): the map lists `libfoo.a(foo.o)`; refused |
+| R3-L1 nested `@file` | **PASS** | driver `@outer.rsp` holding `@inner.rsp`: refused by both layers, both linkers |
+| R3-L1 `-map`/`-Map` overrides | **PASS (fail-closed)** | an earlier `-Wl,-map,/dev/null` / `-Wl,-Map=/dev/null`: both linkers honour the last option, which is `ccwrap`'s, so the map is checked; a GCC spec appending `-Map=/dev/null` after it: no map at `ccwrap`'s path, refused "missing or not understood" |
+| R3-L1 other linkers | **PASS (fail-closed)** | real lld 22.1.8 (`gcc -fuse-ld=lld` through `ccwrap`): its map (`VMA LMA Size Align Out In Symbol`) is "not understood" and refused, also when the arguments name no archive. gold, mold: not available (above) |
+| R3-L1 unreadable / truncated map | **GNU PASS; ld64 FAIL — R4-L3 (Low)** | empty, directory, binary garbage and lld maps refused; a GNU map cut anywhere before "Memory Configuration" refused. A real ld64 map cut inside `# Object files:` is accepted with the archives after the cut unseen; two link records naming one map file are accepted |
+| R3-L1 archive named like an object | **PASS** | `main.o vendor.o` (an `ar` archive): map line `vendor.o(foo.o)` refused, both linkers |
+| R3-L1 link classification | **FAIL — R4-L1 (Medium)** | real links with `-Xlinker -S` (ld64 and GNU), `-Xlinker -E`, `-Xlinker -M` and `-dumpbase app` (GNU), `-dumpdir aux/` (Homebrew GCC on ld64; GNU): undeclared code in the program (exit 7, `nm` shows `foo`), check **accepted** with `link_lines: 1` (the clean link only) |
+| R3-L1 map parsing | **FAIL — R4-L2 (Low)** | archive member `x(1).o` brought in by `clang --config` (ld64) or a GCC `-specs` file (GNU): the linker lists `libfoo.a(x(1).o)`, the parser drops it, check **accepted** with the code linked. The same route with an ordinary member name is refused by the map (the map layer works) |
+| R3-L1 GNU argument layer | **FAIL — R4-L4 (Low, false refusal)** | `gcc other.c -o app` (compile and link in one call, no archive) refused: "other.c: linker script text 'int' outside INPUT/GROUP". Fail-closed, but a recipe that links sources directly cannot pass on Linux |
+| `libemutls_w.a` / `libgcc_eh.a` | **PASS** | my rebuilds' maps: macOS `libPlt_gDP.a`, (AVL `libeispack.a`), `libemutls_w.a`, `libgcc.a`, `libgfortran.a`, `libquadmath.a`; Linux `libPlt_gDP.a`, (AVL `libeispack.a`), `libgcc.a`, `libgcc_eh.a`, `libgfortran.a`, as reported. In the shipped GCC 16.2.0 and 14.4.0 source tarballs, `libemutls_w.a` is built from `emutls.c` (`libgcc/config/t-darwin`) and `libgcc_eh.a` from `LIB2ADDEH` (`unwind-dw2.c`, `unwind-dw2-fde-dip.c`, `unwind-sjlj.c`, `unwind-c.c`, `emutls.c`; `libgcc/Makefile.in`); every one of those files carries the GPL-3.0-or-later header with the GCC Runtime Library Exception. The payloads' libgcc entry (`lib(gcc\|gcc_eh\|emutls_w)\.a`, `COPYING3`, `COPYING.RUNTIME`, both shipped) covers them |
+| R3-B1 `DT_AUDIT`/`DT_DEPAUDIT` | **PASS** | real ld.so (glibc 2.41): `$ORIGIN/libaud.so`, `${ORIGIN}/…` and `::$ORIGIN/libaud.so:` load the bundled module (exit 98; the planted `./$ORIGIN/libaud.so` is not used), so the A4.2 hypothesis holds and no cwd-relative load is hidden; a relative `bin/libaud.so` loads from the cwd (exit 97) and binscan reports it; a bare name with a `$ORIGIN` run path loads the bundled module and binscan accepts it. binscan is stricter than needed: it reports the `$ORIGIN/…` forms "by path" and an all-empty list `:` (glibc loads nothing) as "needs :" (both false positives, harmless) |
+| R3-S1 thousands of global headers | **PASS** | 2 048 members, each after 8 × 1 MiB global headers with new keys (16 GiB of headers, 3.4 MB `.tar.xz`): extracted in 22 s, peak RSS 61 MiB (control 36 MiB) |
+| R3-S1 fields | **PASS** | global `path`/`size`/`linkpath`/`uid`/`mtime`/`GNU.sparse.size` refused (implementer's test; `gid`, `uname`, `gname` are in the same `tarfile.PAX_FIELDS` set). `hdrcharset` in a global header is discarded; tarfile is then never told of it, so the checks and the extraction both see the same `TarInfo` and nothing can differ between them. Member-level pruning runs after `tarfile` applied the fields |
+| R3-S2 `install_id` | **PASS** | verifier stress test at 30 s (8 processes): passes; a modified tree whose record's `install_id` is rewritten after every check: re-checked exactly 3 times, `modified` reported; a legacy record without `install_id`: `modified` reported |
+| R3-L2 SPDX | **PASS**, one gap **R4-L5 (Low)** | `A OR B AND C` → `A OR (B AND C)`; parentheses, `WITH`, `LicenseRef`/`DocumentRef` parsed; `MIT WITH`, `WITH MIT`, double `WITH`, unbalanced parentheses, trailing `AND`, lower-case `and` → not an expression (refused); an id differing in case and a `WITH` dropped → reported (fail closed). **But** `program_licence` = the whole expression, `BSD AND GPL`, or `GPL OR BSD` exempts BSD: no problem with no LAPACK-style entry |
+| R3-L2 kept `order` xfail | **argument correct; rewrite** | see B4.4 |
+| R3-W1 CasADi pairing | **PASS** | binscan on the real casadi plugins (casadi 3.8.2 in this `.venv`; plugin files `*.3.7.dylib`): 26 findings, all excepted, each vendor plugin paired with exactly its library (MOSEK `libmosek64`, Xpress `libxprs`, MA27 `libhsl`, CCOPT and MadNLP `libMad`, CONOPT `libconopt.4`, KNITRO `libknitro`, SNOPT `libsnopt7`; MATLAB bridge four libraries); IPOPT, OSQP, cross-pairs (KNITRO→`libipopt`, MOSEK→`libxprs`, CCOPT→`libknitro`), other version suffixes, sub-directories and absolute paths not excepted |
+| Update bound to the plan | **PASS**; observation | republished index after `update()` compared the plan but before `install()` takes the lock → `ConflictError`, nothing installed; the update installed meanwhile by another manager → `ConflictError`. Observation: with two updates confirmed together, a change affecting only the second gives 409 after the first was installed |
+| Update observation xfail | **rewrite** | see B4.4 |
+| D-050 URL forms, plan, hosting check | **PASS** | official layout from my rebuilds (`make_index --version 3 --keyset-version 2`): source `aeroforge-official`, every hosted artifact `https://github.com/bradwasf/aeroforge/releases/download/components-<id>-<version>-r<rev>/<name>`, signature resolving to `<url>.minisig`; `release-plan.json`: 5 releases, each component release lists every hosted artifact and its `.minisig` once, `components-index` (replaced) and `components-index-v3` (kept) hold `index.json`, `.minisig`, `keyset-2.json` and its `.minisig`. `check_release` without `--test` (only the production-keyset check bypassed to reach it): official layout exit 0; the `--test` layout refused per artifact "is not the release-asset URL … (D-050)" |
+| D-050 trust unchanged | **PASS** | `fetch.py`, `keysets.py`, `signing.py`, `model.py`, `publish.py` unchanged in round 3; an install whose artifacts are served at `/releases/download/<tag>/<name>` with signatures only next to them succeeds, and a substituted asset there is refused; the client reads the keyset from the packaged file or `--trust-root` only; no token, `Authorization` header or secret key is read by `aeroforge.components` |
+| D-050 nothing published | **PASS** | `gh release list`: none; `git ls-remote --tags origin`: no tags; workflow runs only CI, Security, Dependabot and Dependency Graph; repository private |
+| D-050 rollback | **PASS**; residual by design | rollback state is keyed by the signed `source`, so a mirror under another source id serving the signed v1 (what `components-index-v1` holds) is refused "older"; removing both sources and re-adding the official id pointed at the old copy: still refused, stored index stays v2. A new store accepts an unexpired older index (B4.5) |
+| Rebuild reproducibility | **PASS** | XFOIL and AVL, macOS host and `gcc:14 --network none`: `binary_sha256` identical to round 2 (`0a0f8eb`) and round 3 for all four (`ac5bcd19…`, `8b60a41a…`, `ab131ca7…`, `2161af01…`). Payload and source artifact hashes differ from the committed fragments (B4.5, O1) |
+| e2e | **PASS** | macOS over HTTPS (`components_e2e.py` on my test release): XFOIL CL **0.7146** (6 iterations, rms 1.564e-06), AVL CLtot **0.33720**, offline bundle import and verify, removal without residue. Linux in `python:3.13-slim` (glibc 2.41) `--network none`, its four wheels downloaded beforehand and checked against `uv.lock`: same numbers, all steps ok. NeuralFoil was not rebuilt (its wheel set needs downloads; its code and fragments are unchanged since round 3) |
+| Privacy | **PASS** | `git grep` over HEAD: the account name appears nowhere; `/Users/` only in upstream CI paths quoted as evidence (`/Users/runner/…` in Pillow and debugpy) and test fixtures; the six rebuilt payload and source artifacts, decompressed, contain neither |
+| Regression | **PASS** | mutation check 13/13 real (B4.6); full gate green (B4.8) |
+
+#### B4.2 Defects (each a strict xfail, checked with `--runxfail` to fail for its stated reason)
+
+| ID | Severity | Defect | Reproducer | New / pre-existing |
+|---|---|---|---|---|
+| R4-L1 | Medium | `ccwrap` and `linkcheck.is_link` decide "not a link" when `-c`, `-E`, `-S`, `-M`, `-MM` or any `-dump*`/`-print-*` word appears anywhere in the argument list, without parsing option values. `-Xlinker -S` (ld64 and GNU: strip debug info), `-Xlinker -E` and `-Xlinker -M` (GNU), `-dumpdir DIR` and `-dumpbase NAME` (GCC options that do link) therefore turn a real link into a "compile": `ccwrap` asks for no map and the argument layer skips the line. With any other link recorded, an undeclared archive passes; with `require_maps=True` too | `verify_components_r4_link.py::test_a_link_with_these_options_is_still_a_link` (5), `…::test_ld64_link_with_xlinker_s_is_checked`, `…::test_ld64_link_with_dumpdir_is_checked` (real links); GNU: `verify_components_r4_gnu_links.py` cases `xlinker_S`, `xlinker_E`, `xlinker_M`, `dumpdir`, `dumpbase` | pre-existing classification (round 2's check had it), now also bypasses the round-3 map layer |
+| R4-L2 | Low | `map_archives` requires the member name (both linkers) and the GNU archive path to contain no parenthesis (`\(([^()]+)\)$`, `[^(]*?`). A member named `x(1).o` (legal in `ar`) or a directory `build(1)` drops the archive from the parsed list; with an archive the argument layer cannot see (clang `--config`, GCC `-specs`), undeclared code links and both layers pass | `…r4_link.py::test_member_names_with_parentheses_keep_their_archive` (2, real map text), `…::test_gnu_archive_path_with_a_parenthesis_is_kept`, `…::test_ld64_real_link_member_with_parentheses_through_a_config_file`; GNU: `…gnu_links.py` `paren_member_specs` | new (round-3 map parser) |
+| R4-L3 | Low | Map integrity is not checked: an ld64 map cut inside `# Object files:` (the header comes first) is accepted with the archives after the cut unseen; and two link records may name the same map file, while `ccwrap` names maps `$AEROFORGE_ARGLOG.$$.map` by PID, which the OS reuses in a long build, so a later link's map silently stands in for an earlier one's | `…r4_link.py::test_truncated_ld64_map_is_refused`, `…::test_two_links_cannot_share_one_map` | new |
+| R4-L4 | Low | On GNU ld the argument layer reads every text input as an implicit linker script, so a source file on a link line (`gcc other.c -o app`, `gfortran prog.f90 -o prog`) is refused although no archive is involved. Fail-closed (no wrong acceptance), but it blocks any Linux recipe that compiles and links in one call | `…r4_link.py::test_gnu_link_line_with_a_source_file_is_accepted` (C, Fortran); GNU real link: `…gnu_links.py` `source_on_link_line` | new |
+| R4-L5 | Low | `program_licence` need only have its ids inside the expression, so it may be the whole expression, an `AND` with a third-party licence or an `OR` naming one; every licence it names then needs no notice entry, and the R2-L1 rule (AVL's LAPACK BSD-3-Clause) passes with no LAPACK entry. Nothing ties it to the definition's own licence either | `verify_components_r4_licence.py::test_program_licence_cannot_exempt_third_party_licences` (3) | new |
+
+#### B4.3 Hypotheses refuted or confirmed by measurement
+- glibc does expand `$ORIGIN` in `DT_AUDIT` lists (A4.2): confirmed; no cwd-relative load hides
+  behind binscan's handling (binscan refuses those forms outright).
+- ld64 LTO archives appear in the map like any member (A4.1, least certain): confirmed.
+- Both linkers honour the last `-map`/`-Map` (A4.1): confirmed; `ccwrap`'s comes last.
+- The R4-L1, R4-L2 and R4-L3 gaps predicted in A4.1: confirmed. R4-L4 and R4-L5's `OR` form
+  were not foreseen.
+
+#### B4.4 The two xfails the implementer kept or added
+- **R3-L2 `order` (kept strict xfail).** The implementer's argument is **correct**. The
+  round-3 non-xfail test requires `GPL AND BSD` with a BSD entry to give no coverage problem,
+  and `order` requires `BSD AND GPL` with a GPL entry to report BSD. The two inputs are mirror
+  images, so with only an expression and entries, no rule can satisfy both unless it knows
+  which licence is the program's own. But the xfail should **not be kept**. The defect it pinned
+  (a first term never checked) is fixed. A manifest without `program_licence` is now refused
+  outright, and with it named BSD is reported
+  (`verify_components_r4_licence.py::test_order_case_under_the_program_licence_rule` passes both
+  halves). A strict xfail that no correct fix can turn into a pass reads as an open defect in
+  every gate count. **Recommendation:** rewrite the `order` case to the new rule (pass
+  `program_licence` to `_notice_problems`, or assert the "is not named" refusal) and drop the
+  marker. Make `_notice_problems` keep that refusal visible too: today it filters to "has no
+  notice entry" messages, which is why the mirror-image test still passes without
+  `program_licence`.
+- **`test_update_confirmation_displays_no_plan` (new strict xfail).** It fails by design now
+  that update is plan-bound, so the marker is honest. But it pins superseded behaviour
+  inverted: it would only "pass" (and fail the gate as XPASS) if someone removed the binding,
+  and the implementer's `test_update_is_bound_to_the_confirmed_plan` already guards that
+  directly (mutation-checked real here). **Recommendation:** rewrite it to assert the new
+  behaviour (the prompt shows the plan and its digest), as round 2 did for tests that asserted a
+  defect, and drop the marker.
+
+#### B4.5 Observations (not defects)
+- **O1 Stale fragments.** Commit `7923654` changed a comment in `scripts/components/binscan.py`
+  after the fragments were built in `2e63fa4`. Every committed solver fragment therefore records
+  binscan.py `3cc37e4d…`, while HEAD's is `75fa7610…`. Rebuilding at HEAD gives the same binaries
+  but different payload and source artifacts (they carry the build scripts), so a release built
+  from HEAD does not match the committed fragments. Regenerate them before release. A test that
+  compares each fragment's recorded build-script hashes with HEAD would catch this.
+- **O2 Partial update.** A multi-component update confirmed as one plan can be partly applied
+  before a 409 (measured: the first component installed, the second refused). Each installed
+  step was in the confirmed plan, so nothing unconfirmed runs; the 409 response does not say
+  what was already done.
+- **O3 Rollback residuals (by design).** A store with no index state accepts any unexpired
+  signed index, including an old `components-index-v<N>` snapshot (default expiry 180 days).
+  The snapshots give an attacker nothing new, since any old index can be kept by anyone. The
+  rolling release replaces `index.json` and `index.json.minisig` as two separate assets, and
+  `release-plan.json` does not order them. A client that refreshes mid-publication can
+  therefore see a mismatched pair: a signature failure, which is silent in the update check and
+  an error in `sources refresh`. Upload the new `.minisig` together with the index, or document
+  the window.
+- **O4 Pax CPU.** Metadata bytes are not counted against `max_bytes`. Global headers made of
+  minimal records cost 0.06 s per MiB here (`x` headers, parsed by `tarfile` itself: 0.09 s per
+  MiB), i.e. 0.46 s per member at 8 × 1 MiB, from about 1.6 KB of `.tar.xz` per member. Bounded
+  only by `max_files` (200 000): about 25 h of CPU from a ~320 MB bundle, or 31 min from 6.6 MB.
+  This is a pre-existing class, and the round-3 code is the cheaper path. Counting metadata
+  bytes into the archive budget would bound it.
+- **O5 binscan audit nits.** `$ORIGIN/…` audit modules are refused although ld.so resolves them
+  inside the payload, and an all-empty list `:` is reported as "needs :". Both are fail-closed.
+- **O6 Binary-to-link tie (code reading, as expected in A4.1).** `build_solver` checks the
+  links in the log; it does not check that the shipped program is the `-o` output of a
+  recorded, mapped link. A recipe that links the program with a hard-coded compiler (not
+  `$FC`/`$CC`) bypasses `ccwrap`, and only "no link step was recorded" (zero links) is caught.
+  The current recipes use `$FC`/`$CC`. Recording each link's `-o` and requiring the shipped
+  binary to be one of them would close this.
+- **O7 Environment.** `uv sync` here picked a uv-managed CPython 3.13.18 that lives in another
+  worktree's cache (`.worktrees/desktop/desktop/.cache/python/…`). It worked, but the venv
+  depends on that directory.
+
+#### B4.6 Mutation check (independent of the implementer's script)
+`validation/scripts/verify_components_r4_mutations.py` →
+`validation/reports/components-verification-r4-mutations.json`. 13 mutations, each reverting
+one round-3 fix: the map layer, the map requirement, archive-by-content (argument layer), the
+audit tags, the global-header handling (alone, and with pruning), `install_id`, exact SPDX ids,
+`program_licence` ⊆ expression, the W1 pattern (the round-2 pattern restored), update binding
+in the manager and in the service, and the release-asset URL check. **13 of 13 real guards**;
+every file was restored byte for byte. My first archive-by-content mutation looked weak. The
+guard I had named tests the opposite case (an ELF named `.a`). The real-link tests could not see
+it either, because the map layer refuses `vendor.o` on its own. Aimed at the argument-layer-only
+guard (`test_argument_forms_without_a_map[named_dot_o-*]`), it is real.
+
+#### B4.7 Status and merge recommendation
+- **Status:** the component manager stays **implemented**, not validated. The round-3 fixes
+  hold (B4.1, 13/13 mutations real), the binaries rebuild bit-identically and the e2e passes on
+  both platforms. But the static-link check, the control the licence enforcement rests on, can
+  still be bypassed on real links (R4-L1, R4-L2).
+- **Merge: changes requested (small).** Fix **R4-L1** before merge. Classify links by parsing
+  option values: skip the argument after `-Xlinker`, `-Xassembler`, `-Xpreprocessor`, `-o`,
+  `-MF`, `-MT`, `-MQ`, `-dumpdir` and `-dumpbase`. Treat only `-dumpversion`, `-dumpmachine`,
+  `-dumpspecs`, `-dumpfullversion` and `-print-*` as queries. Then turn the R4-L1 xfails into
+  plain tests. R4-L2 (allow balanced parentheses in member names and paths, or take the
+  member from the last `(`… `)` pair that closes the line) and R4-L3 (require the ld64 map's
+  `# Symbols:` section; key maps by a unique name, e.g. `mktemp`, not by `$$`) are a few lines
+  each and best fixed together. R4-L4 and R4-L5 may follow. For R4-L5, require
+  `program_licence` to be a single licence id, or the definition's own licence. Before release:
+  rewrite the two xfails in B4.4 to the new rules, and regenerate the fragments (O1).
+- **Dependencies:** #38 depends on no other PR. The web and desktop integration notes in its
+  description are follow-up work, not prerequisites.
+
+#### B4.8 Gate
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on `a91220f` plus this report and a
+two-case addition to `verify_components_r4_gnu_links.py` (not part of the pytest run): **rc 0,
+"All checks passed."**
+
+| Step | Result |
+|---|---|
+| cargo fmt, clippy | clean |
+| cargo test | 185 passed, 0 failed, 2 ignored (26 suites) |
+| ruff | All checks passed |
+| pytest | **714 passed, 3 skipped, 20 xfailed**, 1 warning, 158.8 s |
+| cargo deny | advisories, bans, licenses, sources ok |
+| Python licences, notices | ok, up to date |
+| pip-audit | no known vulnerabilities |
+
+The 20 xfails are the implementer's 2 (B4.4) and my 18 (R4-L1 to R4-L5: 15 in
+`verify_components_r4_link.py`, 3 in `verify_components_r4_licence.py`). Each is strict, so a
+fix shows up as XPASS and fails the gate until its marker is removed.
