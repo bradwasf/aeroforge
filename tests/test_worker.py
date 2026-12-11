@@ -179,6 +179,16 @@ def test_tampered_specs_are_refused(tmp_path):
     s["key_doc"]["node_type"] = "os.system"
     s["key"] = sha256_hex(s["key_doc"])
     assert _refused(w, content_id(s), s) == "unknown_node_type"
+    # 7. a key built under another key schema
+    s = copy.deepcopy(spec)
+    s["key_doc"]["schema"] = "aeroforge.graph.key/0"
+    s["key"] = sha256_hex(s["key_doc"])
+    assert _refused(w, content_id(s), s) == "key_schema_mismatch"
+    # 8. a key naming a solver this node does not use
+    s = copy.deepcopy(spec)
+    s["key_doc"]["solver"] = {"id": "avl", "version": "3.52"}
+    s["key"] = sha256_hex(s["key_doc"])
+    assert _refused(w, content_id(s), s) == "solver_mismatch"
     assert not (tmp_path / "w" / "results").exists()  # nothing ran
     # the untouched spec runs
     r = w.handle({"op": "run", "spec_id": spec_id, "spec": spec})
