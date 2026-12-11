@@ -1,0 +1,275 @@
+{
+ "per_family": 400,
+ "F1_offdiag": {
+  "by_class": {
+   "feasible": {
+    "rejected": 0,
+    "within_atol": 143,
+    "not_excluded": 98
+   },
+   "infeasible": {
+    "rejected": 157,
+    "within_atol": 0,
+    "not_excluded": 1
+   },
+   "undecided": {
+    "rejected": 0,
+    "within_atol": 0,
+    "not_excluded": 1
+   }
+  },
+  "certified_infeasible": 158,
+  "slips": 1,
+  "slip_rate": 0.006329113924050633,
+  "slips_labelled_within_atol": 0,
+  "certified_feasible": 241,
+  "feasible_rejected": 0,
+  "undecided": 1,
+  "gray_zone_infeasible": 27,
+  "gray_zone_slips": 1
+ },
+ "F2_large_n": {
+  "by_class": {
+   "infeasible": {
+    "rejected": 259,
+    "within_atol": 0,
+    "not_excluded": 17
+   },
+   "feasible": {
+    "rejected": 0,
+    "within_atol": 33,
+    "not_excluded": 90
+   },
+   "undecided": {
+    "rejected": 0,
+    "within_atol": 0,
+    "not_excluded": 1
+   }
+  },
+  "certified_infeasible": 276,
+  "slips": 17,
+  "slip_rate": 0.06159420289855073,
+  "slips_labelled_within_atol": 0,
+  "certified_feasible": 123,
+  "feasible_rejected": 0,
+  "undecided": 1,
+  "gray_zone_infeasible": 122,
+  "gray_zone_slips": 17
+ },
+ "F3_cluster": {
+  "by_class": {
+   "feasible": {
+    "rejected": 0,
+    "within_atol": 10,
+    "not_excluded": 49
+   },
+   "infeasible": {
+    "rejected": 323,
+    "within_atol": 0,
+    "not_excluded": 14
+   },
+   "undecided": {
+    "rejected": 0,
+    "within_atol": 0,
+    "not_excluded": 4
+   }
+  },
+  "certified_infeasible": 337,
+  "slips": 14,
+  "slip_rate": 0.04154302670623145,
+  "slips_labelled_within_atol": 0,
+  "certified_feasible": 59,
+  "feasible_rejected": 0,
+  "undecided": 4,
+  "gray_zone_infeasible": 202,
+  "gray_zone_slips": 14
+ },
+ "implementer_families": {
+  "verifier": {
+   "mine": {
+    "by_class": {
+     "feasible": {
+      "rejected": 0,
+      "within_atol": 130,
+      "not_excluded": 48
+     },
+     "infeasible": {
+      "rejected": 616,
+      "within_atol": 0,
+      "not_excluded": 6
+     }
+    },
+    "certified_infeasible": 622,
+    "slips": 6,
+    "slip_rate": 0.00964630225080386,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 178,
+    "feasible_rejected": 0,
+    "undecided": 0,
+    "gray_zone_infeasible": 622,
+    "gray_zone_slips": 6
+   },
+   "their_classes": {
+    "by_class": {
+     "feasible": {
+      "rejected": 0,
+      "within_atol": 88,
+      "not_excluded": 10
+     },
+     "infeasible": {
+      "rejected": 583,
+      "within_atol": 0,
+      "not_excluded": 4
+     },
+     "undecided": {
+      "rejected": 33,
+      "within_atol": 42,
+      "not_excluded": 40
+     }
+    },
+    "certified_infeasible": 587,
+    "slips": 4,
+    "slip_rate": 0.0068143100511073255,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 98,
+    "feasible_rejected": 0,
+    "undecided": 115,
+    "gray_zone_infeasible": 587,
+    "gray_zone_slips": 4
+   },
+   "agreement": {
+    "same": 685,
+    "n_differ": 115,
+    "differ_counts": {
+     "undecided/feasible/within_atol": 42,
+     "undecided/feasible/not_excluded": 38,
+     "undecided/infeasible/rejected": 33,
+     "undecided/infeasible/not_excluded": 2
+    }
+   }
+  },
+  "positive_diagonal": {
+   "mine": {
+    "by_class": {
+     "feasible": {
+      "rejected": 0,
+      "within_atol": 238,
+      "not_excluded": 143
+     },
+     "infeasible": {
+      "rejected": 213,
+      "within_atol": 0,
+      "not_excluded": 6
+     }
+    },
+    "certified_infeasible": 219,
+    "slips": 6,
+    "slip_rate": 0.0273972602739726,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 381,
+    "feasible_rejected": 0,
+    "undecided": 0,
+    "gray_zone_infeasible": 219,
+    "gray_zone_slips": 6
+   },
+   "their_classes": {
+    "by_class": {
+     "feasible": {
+      "rejected": 0,
+      "within_atol": 100,
+      "not_excluded": 41
+     },
+     "undecided": {
+      "rejected": 2,
+      "within_atol": 138,
+      "not_excluded": 102
+     },
+     "infeasible": {
+      "rejected": 211,
+      "within_atol": 0,
+      "not_excluded": 6
+     }
+    },
+    "certified_infeasible": 217,
+    "slips": 6,
+    "slip_rate": 0.027649769585253458,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 141,
+    "feasible_rejected": 0,
+    "undecided": 242,
+    "gray_zone_infeasible": 217,
+    "gray_zone_slips": 6
+   },
+   "agreement": {
+    "same": 358,
+    "n_differ": 242,
+    "differ_counts": {
+     "undecided/feasible/within_atol": 138,
+     "undecided/feasible/not_excluded": 102,
+     "undecided/infeasible/rejected": 2
+    }
+   }
+  },
+  "spectral_gray": {
+   "mine": {
+    "by_class": {
+     "feasible": {
+      "rejected": 0,
+      "within_atol": 67,
+      "not_excluded": 95
+     },
+     "infeasible": {
+      "rejected": 134,
+      "within_atol": 0,
+      "not_excluded": 5
+     }
+    },
+    "certified_infeasible": 139,
+    "slips": 5,
+    "slip_rate": 0.03597122302158273,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 162,
+    "feasible_rejected": 0,
+    "undecided": 0,
+    "gray_zone_infeasible": 139,
+    "gray_zone_slips": 5
+   },
+   "their_classes": {
+    "by_class": {
+     "undecided": {
+      "rejected": 0,
+      "within_atol": 0,
+      "not_excluded": 23
+     },
+     "feasible": {
+      "rejected": 0,
+      "within_atol": 67,
+      "not_excluded": 72
+     },
+     "infeasible": {
+      "rejected": 134,
+      "within_atol": 0,
+      "not_excluded": 5
+     }
+    },
+    "certified_infeasible": 139,
+    "slips": 5,
+    "slip_rate": 0.03597122302158273,
+    "slips_labelled_within_atol": 0,
+    "certified_feasible": 139,
+    "feasible_rejected": 0,
+    "undecided": 23,
+    "gray_zone_infeasible": 139,
+    "gray_zone_slips": 5
+   },
+   "agreement": {
+    "same": 278,
+    "n_differ": 23,
+    "differ_counts": {
+     "undecided/feasible/not_excluded": 23
+    }
+   }
+  }
+ },
+ "runtime_s": 282.1666233750293
+}
