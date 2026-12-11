@@ -413,10 +413,9 @@ class AgentGateway:
         return out
 
     def _edit_graph(self, project: str, edit: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-        doc = self._svc.get_graph_definition(project)["definition"]
-        edit(doc)
-        return self._svc.agent_set_graph_definition(project, doc, by=self.principal,
-                                                    session=self.session)
+        # read, edit and write under the project lock (AI-D6)
+        return self._svc.agent_edit_graph(project, edit, by=self.principal,
+                                          session=self.session)
 
     def _add_node(self, a: AddNodeArgs) -> dict[str, Any]:
         def edit(doc: dict[str, Any]) -> None:

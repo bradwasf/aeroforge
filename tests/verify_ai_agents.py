@@ -5,6 +5,12 @@ Written by the verifier, not the implementer. Criteria were committed before tes
 minimal reproducer; the passing tests are independent re-checks of the claims in
 docs/design/ai-agents.md.
 
+Fix round 1 (PR #47, D-055): every defect is fixed and its marker removed. Test *setup*
+changed only where the hardened drivers now refuse what the fakes offered (lines marked
+"fix round 1 setup"): the fake ``agy`` lists ``--sandbox``/``--disable-telemetry`` and is
+made usable by the one-time consent instead of ``enabled``; the fake Codex reports 0.177.0
+and an ``exec --help``. No assertion changed.
+
 No real agent CLI is run: every CLI here is a fake written into ``tmp_path`` and found through
 an explicit ``env`` PATH; no prompt reaches any model or network.
 """
@@ -140,9 +146,6 @@ def test_E1_3_slow_rc_is_bounded(tmp_path, monkeypatch):
     assert env["PATH"].split(":")[0] == "/inherited"
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D7: login-shell timeout is not a bound when a "
-                   "descendant in its own session keeps stdout open (communicate() after "
-                   "killpg has no timeout; detection lock held meanwhile)")
 def test_E1_3_timeout_holds_when_rc_leaves_a_daemon_on_stdout(tmp_path):
     pidfile = tmp_path / "daemon.pid"
     daemon = (f"{PY} -c 'import os,time; os.setsid(); "
@@ -252,7 +255,8 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print("1.5.25"); sys.exit(0)
 if args[:1] == ["acp"] and "--help" in args:
-    sys.exit(0)
+    # fix round 1 setup (D-055): the driver refuses an agy whose help lacks these flags
+    print("  --sandbox\n  --disable-telemetry"); sys.exit(0)
 if args[:1] != ["acp"]:
     sys.exit(2)
 def send(m):
@@ -295,7 +299,10 @@ def _acp_assistant(svc, tmp_path, scenario):
 
     a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
                   detect_on_start=False)
-    a.update_settings({"providers": {"antigravity": {"enabled": True}}})
+    # fix round 1 setup (D-055): Antigravity is usable after the one-time panel consent
+    # (was: update_settings enabled=True)
+    ag = next(p for p in a.status()["providers"] if p["id"] == "antigravity")
+    a.grant_consent("antigravity", ag["install_id"])
     assert a.status()["provider"] == "antigravity"
     return a, logf
 
@@ -325,9 +332,6 @@ def test_E2_4_acp_client_advertises_no_fs_or_terminal_and_refuses_them(svc, tmp_
     assert done(ev)["ok"] is True
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D1: ACP permission requests are granted by "
-                   "substring match on the agent-written title; a shell command whose text "
-                   "mentions 'aeroforge' and a tool name is approved (allow_once)")
 def test_E2_4_acp_never_grants_permission_to_a_shell_command(svc, tmp_path):
     a, logf = _acp_assistant(svc, tmp_path, [
         {"request": "session/request_permission", "params": {
@@ -341,8 +345,6 @@ def test_E2_4_acp_never_grants_permission_to_a_shell_command(svc, tmp_path):
     assert resp["result"]["outcome"] == {"outcome": "cancelled"}, resp
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D2: a built-in ACP tool_call whose free-text title "
-                   "contains 'aeroforge' and a tool name does not stop the turn")
 def test_E2_5_acp_builtin_with_crafted_title_stops_the_turn(svc, tmp_path):
     a, _ = _acp_assistant(svc, tmp_path, [
         {"update": {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": SHELL_TITLE,
@@ -353,8 +355,6 @@ def test_E2_5_acp_builtin_with_crafted_title_stops_the_turn(svc, tmp_path):
     assert not done(ev)["ok"] and errors(ev)[0]["reason"] == "protocol", ev
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D2: tool_call_update is never checked; an update "
-                   "that turns an announced AeroForge call into a built-in does not stop the turn")
 def test_E2_5_acp_tool_call_update_to_builtin_stops_the_turn(svc, tmp_path):
     a, _ = _acp_assistant(svc, tmp_path, [
         {"update": {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "list_projects",
@@ -384,7 +384,12 @@ FAKE_CODEX = r'''#!{py}
 import json, sys, time
 args = sys.argv[1:]
 if args == ["--version"]:
-    print("codex-cli 0.60.0"); sys.exit(0)
+    # fix round 1 setup (D-055): the hardened driver needs Codex >= 0.147.0 and an
+    # `exec --help` listing its flags (was: 0.60.0, no help)
+    print("codex-cli 0.177.0"); sys.exit(0)
+if args == ["exec", "--help"]:
+    print(" ".join(["--json", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+                    "--skip-git-repo-check", "--sandbox", "--config"])); sys.exit(0)
 if args[:2] == ["login", "status"]:
     sys.exit(0)
 if "mcp" in args and "list" in args:
@@ -402,9 +407,6 @@ sys.exit(2)
 '''
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D5: Codex turns stop only on a deny list "
-                   "(command_execution, file_change, web_search); built-in item types such as "
-                   "collab_tool_call / tool_call (view_image, sub-agents) pass")
 @pytest.mark.parametrize("item", [
     {"id": "c1", "type": "collab_tool_call", "tool": "spawn_agent", "status": "in_progress"},
     {"id": "c2", "type": "tool_call", "tool": "view_image", "status": "in_progress"}])
@@ -421,9 +423,6 @@ def test_E2_5_codex_any_builtin_item_stops_the_turn(svc, tmp_path, item):
 
 
 # --- OpenCode 2.x --------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason="AI-D3: OpenCode >= 2 speaks a different server API "
-                   "(T3 Code switches to its v2 client at major >= 2); AeroForge drives only the "
-                   "1.x API yet lists 2.x as usable with 'full' tool restriction")
 def test_E2_3_opencode_2x_is_not_offered_on_the_1x_protocol(svc, tmp_path):
     bin_ = tmp_path / "obin"
     _script(bin_ / "opencode", "#!/bin/sh\necho 'opencode v2.4.5'\n")
@@ -503,9 +502,6 @@ def test_E3_4_undo_many_changes_partial_failure_then_retry(svc):
         assert svc.get_graph_definition(p)["definition"] == graph, p
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D4: undo of a project that had no head before the "
-                   "session reports it 'restored' and marks the session undone, but the "
-                   "agent's revision stays the head")
 def test_E3_4_undo_restores_a_project_that_started_empty(svc):
     me = svc.local_session("alice")
     pid = svc.create_project("Empty", by=me)["id"]
@@ -517,9 +513,6 @@ def test_E3_4_undo_restores_a_project_that_started_empty(svc):
     assert svc.head_of(pid) is None or out["errors"], out
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D6: graph-editing tools read-modify-write the graph "
-                   "outside the graph lock; two concurrent edits (parallel MCP calls, or an "
-                   "agent and a human) both succeed and one is silently lost")
 def test_E3_concurrent_graph_edits_are_not_lost(svc, monkeypatch):
     s = _session(svc)
     orig = _Svc.get_graph_definition
@@ -596,9 +589,6 @@ def test_E3_5_wall_limit_kills_tree(svc, tmp_path):
         _kill(sleeper)
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D8: closing the chat's HTTP stream (tab closed, "
-                   "fetch aborted) does not cancel the turn while the agent is silent; the "
-                   "agent keeps running with its tools")
 def test_E3_5_http_disconnect_cancels_a_silent_agent(svc, tmp_path):
     import uvicorn
 
@@ -658,9 +648,6 @@ time.sleep(60)
 '''
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D9: after cancel the driver still waits for EOF on "
-                   "the agent's stdout; a daemonised descendant that keeps it open holds the "
-                   "turn 'running' (chat unusable) until that process exits")
 def test_E3_5_cancel_ends_the_turn_even_if_a_daemon_holds_stdout(svc, tmp_path):
     pidfile = tmp_path / "daemon.pid"
     bin_ = tmp_path / "dbin"
@@ -742,9 +729,6 @@ def test_E4_1_bridge_guards(bridge):
     assert b" 401 " in _raw(p, _req(p, extra=auth)).split(b"\r\n")[0]
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D10 (low): the bridge ignores Transfer-Encoding; a "
-                   "chunked body is left unread on a kept-alive connection and its bytes are "
-                   "parsed as the next request")
 def test_E4_3_bridge_rejects_chunked_bodies(bridge):
     b, tok, _ = bridge
     p = b.port
@@ -788,9 +772,6 @@ def test_E5_quiet_when_nothing_installed(svc, tmp_path, caplog):
     assert [e["type"] for e in ev] == ["error", "done"] and ev[0]["reason"] == "no_provider"
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D11 (low): with only Codex (or Antigravity) "
-                   "installed the panel says 'No AI agent found. Install Codex…' although Codex "
-                   "was found (it is only switched off)")
 def test_E5_message_does_not_say_not_found_when_a_cli_is_found_but_off(svc, tmp_path):
     fk = Fakes(tmp_path / "f")
     fk.install("codex")
@@ -911,10 +892,6 @@ def _sentinels(root: Path) -> tuple[Path, Path, Path]:
     return bin_, shell, log
 
 
-@pytest.mark.xfail(strict=True, reason="AI-D12: verify_web_r6_text.py G6 starts a live server "
-                   "with every AEROFORGE_* variable stripped (so no AEROFORGE_AGENT_PATH); its "
-                   "route sweep hits /api/assistant, which reads the login shell and runs the "
-                   "machine's real agent CLIs (--version, auth/login status, agy acp --help)")
 def test_E2_6_suite_never_runs_the_machines_agent_clis(tmp_path):
     bin_, shell, log = _sentinels(tmp_path)
     root = Path(__file__).resolve().parent.parent
@@ -933,10 +910,6 @@ def test_E2_6_suite_never_runs_the_machines_agent_clis(tmp_path):
 # the < 2.0.63 retry does not happen. Seen once in the full gate as a failure of the PR's own
 # test_claude_retries_without_session_persistence_flag. The reproducer delays the drain thread
 # (as a busy scheduler does) and expects the retry to still happen.
-@pytest.mark.xfail(strict=True, reason=(
-    "AI-D13: AgentProcess.stderr_tail is read after wait() without joining the stderr drain "
-    "thread; a late drain loses Claude Code's 'unknown option' line, so the "
-    "--no-session-persistence retry is skipped and the turn fails (flaky under load)"))
 def test_E2_1_claude_old_flag_retry_does_not_race_the_stderr_drain(svc, tmp_path, monkeypatch):
     from aeroforge.ai import procs
 

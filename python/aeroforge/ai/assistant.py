@@ -59,12 +59,13 @@ if TYPE_CHECKING:
     from aeroforge.service.identity import HumanSession
     from aeroforge.service.service import AeroForgeService
 
-__all__ = ["NOT_CONNECTED", "SYSTEM_PROMPT", "Assistant", "system_prompt"]
+__all__ = ["NOT_CONNECTED", "SYSTEM_PROMPT", "Assistant", "not_ready_message", "system_prompt"]
 
 log = logging.getLogger("aeroforge.ai")
 
 NOT_CONNECTED = ("No AI agent found. Install Codex, Claude Code, Antigravity or OpenCode, or "
                  "set a custom endpoint.")
+NOT_READY = "No AI agent is ready. "
 #: How long a detection result is reused before a panel open re-probes (cached probes).
 STATUS_TTL_S = 15.0
 #: If set, agent CLIs are searched only on this PATH (no login-shell probe, no vendor folders).
@@ -179,8 +180,15 @@ class Assistant:
             if k == "providers" and isinstance(v, dict):
                 provs = dict(current.get("providers") or {})
                 for pid, ps in v.items():
+                    if isinstance(ps, dict) and "consent" in ps:
+                        raise InvalidRequestError(
+                            "consent is given in the assistant panel "
+                            f"(POST /api/assistant/providers/{pid}/consent), not in settings")
                     if ps is None:
+                        kept = (provs.get(pid) or {}).get("consent")
                         provs.pop(pid, None)
+                        if kept:  # resetting preferences does not withdraw a consent
+                            provs[pid] = {"consent": kept}
                     elif isinstance(ps, dict):
                         provs[pid] = {**(provs.get(pid) or {}), **ps}
                     else:
@@ -254,12 +262,53 @@ class Assistant:
         st.model = ps.model or st.model or default_model
         m = next((m for m in models if m.id == st.model), None)
         st.effort = ps.effort or (m.default_effort if m else None)
+        if st.consent_required:
+            st.consented = bool(st.install_id) and ps.consent == st.install_id
         st.usable = (st.found and st.enabled and st.turns_supported
-                     and st.auth in ("signed_in", "unknown", "not_required"))
+                     and st.auth in ("signed_in", "unknown", "not_required")
+                     and (st.consented or not st.consent_required))
         if st.found and not st.turns_supported and not st.message:
             st.message = st.unsupported_reason or "Not supported."
         elif st.found and not st.enabled and not st.message:
-            st.message = "Off. " + st.restriction_note
+            st.message = "Found, but switched off in the assistant panel."
+        elif st.found and st.consent_required and not st.consented and not st.message:
+            st.message = (f"Found. {st.name} needs your one-time consent in the assistant "
+                          "panel before it can be used"
+                          + (" (asked again: the installed binary changed)."
+                             if ps.consent else "."))
+
+    def grant_consent(self, provider: str, install_id: str) -> dict[str, Any]:
+        """Record the user's consent to a partially restricted provider (D-055), for the
+        installed binary they saw (``install_id`` from the status)."""
+        d = self.drivers.get(provider)
+        if d is None:
+            raise NotFoundError(f"unknown provider {provider!r}")
+        st = self.refresh()  # the current binary, not a cached one
+        cur = next((p for p in st["providers"] if p["id"] == provider), None)
+        if cur is None or not cur["consent_required"]:
+            raise InvalidRequestError(f"{d.name} needs no consent")
+        if not cur["found"] or not cur["install_id"]:
+            raise InvalidRequestError(f"{d.name} was not found")
+        if install_id != cur["install_id"]:
+            raise InvalidRequestError(
+                f"{d.name} changed since the panel was shown; read the notice again",
+                details={"install_id": cur["install_id"]})
+        return self._set_consent(provider, install_id)
+
+    def withdraw_consent(self, provider: str) -> dict[str, Any]:
+        if provider not in self.drivers:
+            raise NotFoundError(f"unknown provider {provider!r}")
+        return self._set_consent(provider, None)
+
+    def _set_consent(self, provider: str, install_id: str | None) -> dict[str, Any]:
+        data = self.config.model_dump(mode="json")
+        provs = dict(data.get("providers") or {})
+        provs[provider] = {**(provs.get(provider) or {}), "consent": install_id}
+        data["providers"] = provs
+        cfg = AssistantConfig.model_validate(data)
+        save_config(self.home, cfg)
+        self.config = cfg
+        return self.refresh()
 
     def statuses(self, *, rescan: bool = True) -> dict[str, ProviderStatus]:
         if rescan and time.monotonic() - self._detected_at > STATUS_TTL_S:
@@ -285,7 +334,7 @@ class Assistant:
             "automatic": self.config.provider is None or sel != self.config.provider,
             "preference_order": list(PREFERENCE_ORDER),
             "default_mode": self.config.tier,
-            "message": "" if sel is not None else NOT_CONNECTED,
+            "message": "" if sel is not None else not_ready_message(st),
             "providers": [st[p].to_dict() for p in self.drivers if p in st],
             "custom": None if self.config.custom is None
             else self.config.custom.model_dump(mode="json"),
@@ -325,7 +374,8 @@ class Assistant:
         st = statuses.get(pid) if pid else None
         if pid is None or st is None or not st.usable:
             yield {"type": "error", "reason": "no_provider",
-                   "message": NOT_CONNECTED if pid is None else _unusable(st, pid)}
+                   "message": not_ready_message(statuses) if pid is None
+                   else _unusable(st, pid)}
             yield {"type": "done", "ok": False}
             return
         if sess is None:
@@ -459,6 +509,14 @@ class Assistant:
         self.bridge.close()
 
 
+def not_ready_message(statuses: Mapping[str, ProviderStatus]) -> str:
+    """Why no provider can be used: "not found" only when nothing was found (AI-D11)."""
+    found = [s for s in statuses.values() if s.found]
+    if not found:
+        return NOT_CONNECTED
+    return NOT_READY + " ".join(f"{s.name}: {_unusable(s, s.id)}" for s in found)
+
+
 def _unusable(st: ProviderStatus | None, pid: str) -> str:
     if st is None:
         raise NotFoundError(f"unknown provider {pid!r}")
@@ -467,7 +525,9 @@ def _unusable(st: ProviderStatus | None, pid: str) -> str:
     if not st.turns_supported:
         return st.unsupported_reason or f"{st.name} is not supported."
     if not st.enabled:
-        return f"{st.name} is off. {st.restriction_note}"
+        return f"{st.name} is switched off in the assistant panel."
+    if st.consent_required and not st.consented:
+        return st.message or f"{st.name} needs your one-time consent in the assistant panel."
     if st.auth == "signed_out":
         return (f"{st.name} is not signed in. Run `{st.login_command}` in a terminal."
                 if st.login_command else f"{st.name} is not signed in.")

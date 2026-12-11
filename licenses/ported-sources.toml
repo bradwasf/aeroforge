@@ -30,17 +30,17 @@ what = "headless Claude Code invocation, managed-mcp.json check, host-session va
 [[project.port]]
 file = "python/aeroforge/ai/providers/codex.py"
 from = ["apps/server/src/textGeneration/CodexTextGeneration.ts", "apps/server/src/provider/codexLaunchArgs.ts"]
-what = "codex exec invocation, user MCP servers switched off, plugin/app/hook switches, sign-in status"
+what = "codex exec invocation, plugin/app/hook switches, sign-in status (fix round 1: user config ignored, built-in tools off, item allow-list)"
 
 [[project.port]]
 file = "python/aeroforge/ai/providers/opencode.py"
-from = ["packages/provider-opencode/src/server/OpenCodeRuntime.ts", "packages/provider-opencode/src/server/textGeneration.ts", "packages/provider-opencode/src/server/versionProbe.ts"]
-what = "opencode serve per turn, in-memory password and config, session permissions, events"
+from = ["packages/provider-opencode/src/server/OpenCodeRuntime.ts", "packages/provider-opencode/src/server/textGeneration.ts", "packages/provider-opencode/src/server/versionProbe.ts", "packages/provider-opencode/src/server/v2/OpenCode2Server.ts", "packages/provider-opencode/src/server/v2/OpenCode2Client.ts", "packages/provider-opencode/src/server/v2/textGeneration.ts", "packages/provider-opencode/src/server/v2/adapter.ts"]
+what = "opencode serve per turn, in-memory password and config, session permissions, events; the 2.x server API driver (MCP registration, session rules, prompt, permission reply, cleanup)"
 
 [[project.port]]
 file = "python/aeroforge/ai/providers/acp.py"
 from = ["apps/server/src/provider/AntigravityInstallation.ts", "apps/server/src/provider/antigravityAuthSupport.ts", "apps/server/src/textGeneration/AntigravityTextGeneration.ts", "packages/shared/src/editor.ts"]
-what = "Antigravity CLI detection and ACP launch, refusing tool/permission/fs/terminal requests"
+what = "Antigravity CLI detection and ACP launch, cancelling every permission request, refusing fs/terminal requests"
 
 [[project.port]]
 file = "python/aeroforge/ai/models.json"

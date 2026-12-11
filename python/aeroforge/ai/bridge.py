@@ -14,6 +14,8 @@ Security:
   in constant time); a token maps to exactly one gateway and is revoked when the turn ends;
 * the ``Host`` header must be ``127.0.0.1:<port>`` and requests with an ``Origin`` header are
   refused (no browser can drive it), bodies are capped at 4 MiB;
+* bodies are read by ``Content-Length`` only (at most ``MAX_BODY``); any ``Transfer-Encoding``
+  is refused with 400 and the connection closed;
 * the token reaches the MCP server through a 0600 file in a private temporary folder whose
   *path* is the only thing on any command line.
 """
@@ -74,6 +76,13 @@ class _Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         if host != f"127.0.0.1:{bridge.port}" or self.headers.get("Origin") is not None:
             self._send(403, {"error": {"code": "forbidden", "message": "bad host or origin"}})
+            return
+        if self.headers.get("Transfer-Encoding") is not None:
+            # Only Content-Length bodies are read; a chunked body would be left on the
+            # connection (AI-D10). The 400 closes it.
+            self._send(400, {"error": {"code": "unsupported_transfer_encoding",
+                                       "message": "Transfer-Encoding is not accepted; send "
+                                       "Content-Length"}})
             return
         auth = self.headers.get("Authorization", "")
         gateway = bridge._lookup(auth.removeprefix("Bearer ") if auth.startswith("Bearer ")

@@ -653,6 +653,15 @@ class ProviderInfo(_M):
     message: str
     notes: list[str]
     checked_at: float
+    #: partial restriction: usable only after the user's one-time consent (per installation)
+    consent_required: bool = False
+    #: what the user consents to (shown verbatim in the panel)
+    consent_text: str | None = None
+    consented: bool = False
+    #: short id of the installed binary; consent is tied to it (a changed binary asks again)
+    install_id: str | None = None
+    #: the provider wire protocol AeroForge speaks to this version (OpenCode: "1" or "2")
+    api: str | None = None
 
 
 class AssistantStatus(_M):
@@ -718,6 +727,12 @@ class UndoResult(_M):
     errors: list[dict[str, Any]]
     #: projects this chat created: delete them separately (confirmed) if unwanted
     created: list[str]
+
+
+class ProviderConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    install_id: str = Field(pattern=r"^[0-9a-f]{16}$",
+                            description="The install_id shown with the consent text")
 
 
 class DeleteCreated(BaseModel):

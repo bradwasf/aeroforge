@@ -9,7 +9,8 @@ Everything here is an optional *preference*, normally written by the web panel::
         "providers": {
             "claude":   {"model": "claude-opus-5-5", "effort": "high"},
             "codex":    {"enabled": true, "binary_path": "/opt/codex/bin/codex"},
-            "opencode": {"enabled": false}
+            "opencode": {"enabled": false},
+            "antigravity": {"consent": "3f9a0c1e5b7d2a46"}   # consent route only
         },
         "custom": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model",
                    "api_key_env": "MY_KEY_VAR"},
@@ -83,6 +84,9 @@ class ProviderSettings(BaseModel):
     """Use this executable instead of searching PATH (absolute path)."""
     model: str | None = Field(default=None, max_length=200)
     effort: str | None = Field(default=None, max_length=40)
+    consent: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+    """Install id of the binary the user consented to (partial-restriction providers, D-055);
+    written only by the consent route, never by the settings route."""
 
     @field_validator("binary_path")
     @classmethod

@@ -59,6 +59,14 @@ export function Assistant() {
     }
   };
 
+  const consent = async (id: string, installId: string | null) => {
+    try {
+      queryCache.set('assistant', installId === null ? await api.assistantWithdrawConsent(id) : await api.assistantConsent(id, installId));
+    } catch (e) {
+      setError(e);
+    }
+  };
+
   if (q.status === 'loading' && !s) return <Loading what="assistant" />;
   if (q.error && !s) {
     if (q.error instanceof ApiError && q.error.status === 404) return <div className="empty">This service has no assistant.</div>;
@@ -164,7 +172,12 @@ export function Assistant() {
           </p>
         )}
         {s.settings_error && <p className="dim">Assistant settings ignored: {s.settings_error}</p>}
-        <Providers s={s} onEnable={(id, enabled) => void save({ providers: { [id]: { enabled } } })} open={!s.available} />
+        <Providers
+          s={s}
+          onEnable={(id, enabled) => void save({ providers: { [id]: { enabled } } })}
+          onConsent={(id, installId) => void consent(id, installId)}
+          open={!s.available}
+        />
         {s.available && turns.length === 0 && (
           <div className="empty">
             {agentMode
@@ -300,29 +313,66 @@ function ModelPicker({ p, disabled, onPick }: { p: ProviderInfo; disabled: boole
   );
 }
 
-function Providers({ s, onEnable, open }: { s: AssistantStatus; onEnable: (id: string, enabled: boolean) => void; open: boolean }) {
+function Providers({
+  s,
+  onEnable,
+  onConsent,
+  open,
+}: {
+  s: AssistantStatus;
+  onEnable: (id: string, enabled: boolean) => void;
+  onConsent: (id: string, installId: string | null) => void;
+  open: boolean;
+}) {
   return (
     <details open={open} style={{ marginBottom: 8 }}>
       <summary className="dim">Agents on this machine</summary>
       <ul className="list" data-testid="assistant-providers">
         {s.providers.map((p) => {
           const line = providerLine(p);
+          const partial = p.found && p.turns_supported && p.tools_restricted !== 'full';
           return (
             <li key={p.id} className="stack" style={{ gap: 2, padding: '4px 0' }} data-testid={`provider-${p.id}`} data-state={line.state}>
               <div className="hstack">
                 <span className="grow">
                   {p.name}
                   {p.id === s.provider && <span className="tag"> in use</span>}
+                  {p.found && p.turns_supported && (
+                    <span className="faint" title={p.restriction_note}>
+                      {' '}
+                      · {p.tools_restricted === 'full' ? 'AeroForge tools only' : 'keeps its own tools'}
+                    </span>
+                  )}
                 </span>
-                {p.found && p.turns_supported && p.tools_restricted !== 'full' && (
-                  <label className="hstack faint" title={p.restriction_note}>
-                    <input type="checkbox" checked={p.enabled} onChange={(e) => onEnable(p.id, e.target.checked)} />
+                {p.found && p.turns_supported && (
+                  <label className="hstack faint" title="Use this agent for chats">
+                    <input type="checkbox" data-testid={`provider-use-${p.id}`} checked={p.enabled} onChange={(e) => onEnable(p.id, e.target.checked)} />
                     use
                   </label>
                 )}
               </div>
               <span className={line.state === 'ready' ? 'dim' : 'faint'}>{line.text}</span>
-              {p.found && p.tools_restricted !== 'full' && p.turns_supported && <span className="faint">{p.restriction_note}</span>}
+              {partial && <span className="faint">{p.restriction_note}</span>}
+              {partial && p.consent_required && p.enabled && !p.consented && p.consent_text && p.install_id && (
+                <div className="stack" style={{ gap: 4, padding: 6, border: '1px solid var(--border, #8884)', borderRadius: 4 }}>
+                  <p style={{ margin: 0 }} data-testid={`consent-text-${p.id}`}>
+                    {p.consent_text}
+                  </p>
+                  <div className="hstack">
+                    <button className="btn" data-testid={`consent-${p.id}`} onClick={() => onConsent(p.id, p.install_id ?? null)}>
+                      I understand — use {p.name}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {partial && p.consent_required && p.consented && (
+                <span className="faint hstack">
+                  You consented for this installation.
+                  <button className="btn" data-testid={`consent-withdraw-${p.id}`} onClick={() => onConsent(p.id, null)}>
+                    Withdraw
+                  </button>
+                </span>
+              )}
               {p.notes.map((n, i) => (
                 <span key={i} className="faint">
                   {n}

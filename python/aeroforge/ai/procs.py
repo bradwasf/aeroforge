@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import queue
 import signal
 import subprocess
 import threading
@@ -47,7 +48,21 @@ def descendants(pid: int) -> list[int]:
 
 class AgentProcess:
     """A started agent CLI. ``stdout`` is read by the driver; stderr is kept (last 16 KiB)
-    for error messages only and never logged."""
+    for error messages only and never logged.
+
+    Both pipes are read by threads, so nothing here ever blocks on EOF: a background process
+    the agent left behind (a daemon holding stdout/stderr open) cannot keep a turn alive after
+    the agent exited or was killed (AI-D9), and stderr is fully read before it is used to
+    decide anything (AI-D13).
+    """
+
+    #: After the agent was killed / exited on its own, how long :meth:`lines` waits for more
+    #: output before it stops (a descendant may hold stdout open forever). The exit grace is
+    #: longer so a busy machine still delivers the agent's last lines.
+    KILLED_GRACE_S = 0.5
+    EXIT_GRACE_S = 2.0
+    #: How long the stderr text waits for its reader once the agent has exited.
+    STDERR_SETTLE_S = 5.0
 
     def __init__(self, argv: list[str], *, env: Mapping[str, str], cwd: str,
                  stdin: bool = True) -> None:
@@ -66,7 +81,21 @@ class AgentProcess:
         self._stderr = bytearray()
         self._killed = False
         self._lock = threading.Lock()
-        threading.Thread(target=self._drain_stderr, daemon=True).start()
+        self._stderr_settled = False
+        self._out: queue.Queue[bytes | None] = queue.Queue()
+        self._stderr_thread = threading.Thread(target=self._drain_stderr, daemon=True)
+        self._stderr_thread.start()
+        threading.Thread(target=self._read_stdout, daemon=True).start()
+
+    def _read_stdout(self) -> None:
+        assert self.proc.stdout is not None
+        try:
+            for line in iter(self.proc.stdout.readline, b""):
+                self._out.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._out.put(None)
 
     def _drain_stderr(self) -> None:
         assert self.proc.stderr is not None
@@ -75,8 +104,16 @@ class AgentProcess:
                 self._stderr += chunk
                 del self._stderr[:-16384]
 
+    def _settle_stderr(self) -> None:
+        """Once the agent has exited, wait (bounded) until its stderr has been read."""
+        if self._stderr_settled or self.proc.poll() is None:
+            return
+        self._stderr_thread.join(self.STDERR_SETTLE_S)
+        self._stderr_settled = True
+
     @property
     def stderr_tail(self) -> str:
+        self._settle_stderr()
         with self._lock:
             return self._stderr.decode("utf-8", "replace")
 
@@ -93,15 +130,34 @@ class AgentProcess:
                 self.stdin.close()
 
     def lines(self) -> Iterator[bytes]:
-        """stdout lines until EOF (a killed process ends the iteration)."""
-        assert self.proc.stdout is not None
-        yield from iter(self.proc.stdout.readline, b"")
+        """stdout lines until EOF, or until the agent has exited / been killed and no more
+        output arrived for a short grace period (whichever comes first)."""
+        quiet_since: float | None = None
+        while True:
+            try:
+                item = self._out.get(timeout=0.05)
+            except queue.Empty:
+                if self._killed or self.proc.poll() is not None:
+                    now = time.monotonic()
+                    if quiet_since is None:
+                        quiet_since = now
+                    elif now - quiet_since >= (self.KILLED_GRACE_S if self._killed
+                                               else self.EXIT_GRACE_S):
+                        return
+                continue
+            if item is None:
+                self._out.put(None)  # later readers end too
+                return
+            quiet_since = None
+            yield item
 
     def wait(self, timeout: float | None = None) -> int | None:
         try:
-            return self.proc.wait(timeout)
+            code = self.proc.wait(timeout)
         except subprocess.TimeoutExpired:
             return None
+        self._settle_stderr()
+        return code
 
     @property
     def killed(self) -> bool:

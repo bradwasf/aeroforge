@@ -240,6 +240,11 @@ export const api = {
   /** Re-scan: login-shell PATH and each CLI's sign-in check (local only). */
   assistantRefresh: () => call(http.POST('/api/assistant/providers/refresh')),
   assistantSettings: (body: AssistantSettings) => call(http.PUT('/api/assistant/settings', { body })),
+  /** One-time consent to a partially restricted provider, for the binary the panel showed. */
+  assistantConsent: (provider: string, installId: string) =>
+    call(http.POST('/api/assistant/providers/{provider}/consent', { params: { path: { provider } }, body: { install_id: installId } })),
+  assistantWithdrawConsent: (provider: string) =>
+    call(http.DELETE('/api/assistant/providers/{provider}/consent', { params: { path: { provider } } })),
   /** One agent turn; events stream to `onEvent` until `done`. */
   assistantChat: (body: AssistantChatRequest, onEvent: (e: ChatEvent) => void, signal?: AbortSignal) =>
     streamNdjson('/api/assistant/chat', body, onEvent, signal),

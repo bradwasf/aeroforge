@@ -25,7 +25,27 @@ __all__ = [
     "TurnAborted",
     "TurnContext",
     "TurnResult",
+    "version_at_least",
 ]
+
+
+def _vtuple(v: str) -> tuple[int, int, int, int]:
+    """``1.2.3`` → (1, 2, 3, 1); a pre-release (``1.2.3-rc.1``) sorts before its release."""
+    core, _, pre = v.partition("-")
+    parts = [int(x) for x in core.split(".")[:3]]
+    while len(parts) < 3:
+        parts.append(0)
+    return parts[0], parts[1], parts[2], 0 if pre else 1
+
+
+def version_at_least(version: str | None, minimum: str) -> bool:
+    """Whether a parsed ``x.y.z`` version is ≥ ``minimum`` (``False`` if unknown)."""
+    if not version:
+        return False
+    try:
+        return _vtuple(version) >= _vtuple(minimum)
+    except ValueError:
+        return False
 
 Auth = Literal["signed_in", "signed_out", "unknown", "not_required"]
 
@@ -64,9 +84,22 @@ class ProviderStatus:
     message: str = ""
     notes: list[str] = field(default_factory=list)
     checked_at: float = 0.0
+    consent_required: bool = False
+    """Partial restriction: usable only after the user's one-time consent (per install)."""
+    consent_text: str | None = None
+    consented: bool = False
+    install_id: str | None = None
+    """Short id of the installed binary (path, size, mtime, inode); consent is tied to it."""
+    help_flags: str | None = None
+    """Long flags the CLI's ``--help`` lists (hardening checks; internal)."""
+    api: str | None = None
+    """Which of the provider's wire protocols the driver speaks to this version (OpenCode:
+    ``"1"`` or ``"2"``)."""
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d.pop("help_flags", None)  # internal
+        return d
 
 
 @dataclass
@@ -226,11 +259,16 @@ class Driver:
     restriction_note: str = ""
     turns_supported: bool = True
     unsupported_reason: str | None = None
+    consent_text: str | None = None
+    """Set by providers with partial restriction that become usable after a one-time consent
+    in the assistant panel (D-055: Antigravity)."""
 
     @property
     def enabled_by_default(self) -> bool:
-        """Providers whose CLI cannot turn all of its own built-in tools off start disabled."""
-        return self.tools_restricted == "full" and self.turns_supported
+        """On by default when the CLI's own built-in tools are all switched off, or when the
+        provider is gated by a one-time consent instead."""
+        return (self.tools_restricted == "full" or self.consent_text is not None) \
+            and self.turns_supported
 
     def base_status(self) -> ProviderStatus:
         return ProviderStatus(
@@ -238,7 +276,8 @@ class Driver:
             enabled_by_default=self.enabled_by_default, tools_restricted=self.tools_restricted,
             restriction_note=self.restriction_note, turns_supported=self.turns_supported,
             unsupported_reason=self.unsupported_reason, models=self.models(),
-            checked_at=time.time())
+            checked_at=time.time(), consent_required=self.consent_text is not None,
+            consent_text=self.consent_text)
 
     def models(self) -> list[ModelInfo]:
         return []
@@ -248,7 +287,3 @@ class Driver:
 
     def run_turn(self, turn: TurnContext, status: ProviderStatus) -> TurnResult:
         raise NotImplementedError
-
-    def tool_matches(self, reported: str, tool_names: list[str]) -> bool:
-        """Whether a tool name the agent reports is one of AeroForge's (MCP-prefixed)."""
-        return any(reported.endswith(n) for n in tool_names) and "aeroforge" in reported

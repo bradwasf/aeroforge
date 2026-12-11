@@ -19,7 +19,7 @@ from aeroforge.ai import Assistant
 
 FAKE = Path(__file__).parent / "fake_agents"
 CLI_NAMES = {"claude": "claude", "codex": "codex", "opencode": "opencode",
-             "antigravity": "agy"}
+             "antigravity": "agy", "gemini": "gemini"}
 
 
 class Fakes:
@@ -80,6 +80,12 @@ class Fakes:
 
 def make_assistant(svc: Any, fakes: Fakes, **kw: Any) -> Assistant:
     return Assistant(svc, env=fakes.env, detect_on_start=False, **kw)
+
+
+def consent(a: Assistant, provider: str) -> dict[str, Any]:
+    """Give the one-time consent a partially restricted provider needs (as the panel does)."""
+    st = next(p for p in a.status()["providers"] if p["id"] == provider)
+    return a.grant_consent(provider, st["install_id"])
 
 
 def run_chat(a: Assistant, message: str = "hi", **kw: Any) -> list[dict[str, Any]]:

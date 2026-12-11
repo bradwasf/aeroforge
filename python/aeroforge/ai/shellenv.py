@@ -131,24 +131,50 @@ def extract_env_values(output: str, names: Sequence[str]) -> dict[str, str]:
 
 
 def _read_login_shell(shell: str, names: Sequence[str], timeout: float) -> dict[str, str]:
-    """Run ``shell -ilc <capture>`` detached (no controlling TTY), stdout only."""
+    """Run ``shell -ilc <capture>`` detached (no controlling TTY), stdout only.
+
+    ``timeout`` is a hard bound (AI-D7): stdout is read by a thread and this never waits for
+    EOF, so a background process the user's profile starts (in its own session, holding
+    stdout open) cannot stall detection. On timeout the shell's process group is killed and
+    :class:`subprocess.TimeoutExpired` raised."""
     proc = subprocess.Popen(
         [shell, "-ilc", build_env_capture_command(shell, names)],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    chunks: list[bytes] = []
+    eof = threading.Event()
+
+    def read() -> None:
+        assert proc.stdout is not None
+        try:
+            for chunk in iter(lambda: proc.stdout.read1(65536), b""):  # type: ignore[union-attr]
+                chunks.append(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            eof.set()
+
+    threading.Thread(target=read, name="aeroforge-login-shell-read", daemon=True).start()
     try:
-        out, _ = proc.communicate(timeout=timeout)
+        code = proc.wait(timeout)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except (OSError, AttributeError):
             pass
-        proc.communicate()
+        try:
+            proc.wait(1.0)
+        except subprocess.TimeoutExpired:
+            pass
         raise
-    if proc.returncode != 0:
+    finally:
+        # The shell wrote everything before it exited; a descendant may keep the pipe open,
+        # so wait only briefly for the reader (it is a daemon thread and is left behind).
+        eof.wait(2.0)
+    if code != 0:
         return {}
-    return extract_env_values(out.decode("utf-8", "replace"), names)
+    return extract_env_values(b"".join(chunks).decode("utf-8", "replace"), names)
 
 
 def _read_launchctl_path() -> str | None:

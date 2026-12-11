@@ -335,8 +335,12 @@ class AgentSession:
                 if before.get("graph") is not None and \
                         self.svc.get_graph_definition(pid)["definition"] != before["graph"]:
                     self.svc.set_graph_definition(pid, before["graph"], by=by)
-                if before.get("head") and self.svc.head_of(pid) != before["head"]:
+                head_now = self.svc.head_of(pid)
+                if before.get("head") and head_now != before["head"]:
                     self.svc.set_head(pid, before["head"], by=by)
+                elif before.get("head") is None and head_now is not None:
+                    # the project had no model before the chat (AI-D4)
+                    self.svc.clear_head(pid, by=by)
                 restored.append({"project": pid, "head": before.get("head")})
             except (ServiceError, LockFileError, RevisionNotFoundError) as e:
                 err = e if isinstance(e, ServiceError) else typed_tool_error(e)

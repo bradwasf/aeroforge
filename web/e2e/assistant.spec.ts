@@ -4,7 +4,7 @@
  * from a real tool call through AeroForge's MCP server and gateway, the agent-applied label,
  * one-click undo, confirmed deletion of a created project, and propose-only mode refusing.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from './fixtures';
 
@@ -79,4 +79,47 @@ test('propose-only toggle: agent tools are refused', async ({ page, request }) =
   await expect(page.getByTestId('assistant-turn').last()).toContainText('tried');
   await expect(page.getByTestId('assistant-activity').locator('[data-kind="tool"]')).toHaveAttribute('data-ok', 'false');
   expect((await headOf(request, 'e2e-agent-base'))!.head).toBe(before.head);
+});
+
+test('antigravity: listed, usable only after the one-time consent, asked again when it changes', async ({ page, request }) => {
+  if (!AGENTS) throw new Error('AEROFORGE_E2E_AGENTS not set — run through `npm run e2e`');
+  const claude = path.join(AGENTS, 'bin', 'claude');
+  const agy = path.join(AGENTS, 'bin', 'agy');
+  // a fake agy next to the fake claude (same launcher, other CLI); removed in finally
+  writeFileSync(agy, readFileSync(claude, 'utf8').replace("main('claude')", "main('agy')"));
+  chmodSync(agy, 0o755);
+  try {
+    await openAssistant(page);
+    await page.getByTestId('assistant-rescan').click();
+    const row = page.getByTestId('provider-antigravity');
+    await expect(row).toHaveAttribute('data-state', 'consent');
+    const text = page.getByTestId('consent-text-antigravity');
+    await expect(text).toContainText('can read and write files in its working folder');
+    await expect(text).toContainText('can run commands that your own Antigravity settings already allow');
+    await expect(text).toContainText("reading AeroForge's own access token");
+    let st = await (await request.get('/api/assistant')).json();
+    expect(st.provider).toBe('claude'); // not usable yet: the automatic choice stays on Claude
+    // the list is folded while another agent is usable (quiet panel): open it as a user would
+    await page.getByText('Agents on this machine').click();
+    await expect(text).toBeVisible();
+    await page.getByTestId('consent-antigravity').click();
+    await expect(row).toHaveAttribute('data-state', 'ready');
+    await expect(page.getByTestId('consent-text-antigravity')).toHaveCount(0);
+    st = await (await request.get('/api/assistant')).json();
+    const ag = st.providers.find((p: { id: string }) => p.id === 'antigravity');
+    expect(ag.consented && ag.usable).toBe(true);
+    // a changed binary asks again
+    writeFileSync(agy, readFileSync(agy, 'utf8') + '\n# updated\n');
+    await page.getByTestId('assistant-rescan').click();
+    await expect(row).toHaveAttribute('data-state', 'consent');
+    await expect(row).toContainText('asked again');
+    await page.getByTestId('consent-antigravity').click();
+    await expect(row).toHaveAttribute('data-state', 'ready');
+    await page.getByTestId('consent-withdraw-antigravity').click();
+    await expect(row).toHaveAttribute('data-state', 'consent');
+  } finally {
+    if (existsSync(agy)) rmSync(agy);
+  }
+  await page.getByTestId('assistant-rescan').click();
+  await expect(page.getByTestId('provider-antigravity')).toHaveAttribute('data-state', 'not_found');
 });

@@ -39,6 +39,8 @@ export interface paths {
          * @description Run one agent turn and stream its events (NDJSON). The agent acts only through
          *     AeroForge's tools at the chat's mode (agent: autonomous, revisions labelled
          *     ``agent_applied``; propose: drafts only); its text is labelled ``ai_hypothesis``.
+         *     Closing the stream (tab closed, fetch aborted) cancels the turn, even while the agent
+         *     is silent: a ``heartbeat`` line is sent every second so a closed connection is seen.
          */
         post: operations["assistant_chat_api_assistant_chat_post"];
         delete?: never;
@@ -62,6 +64,31 @@ export interface paths {
          */
         post: operations["assistant_refresh_api_assistant_providers_refresh_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/providers/{provider}/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assistant Consent
+         * @description One-time consent to a partially restricted provider (Antigravity), for the
+         *     installed binary the panel showed (``install_id``); a changed binary asks again.
+         */
+        post: operations["assistant_consent_api_assistant_providers__provider__consent_post"];
+        /**
+         * Assistant Consent Withdraw
+         * @description Withdraw a provider consent.
+         */
+        delete: operations["assistant_consent_withdraw_api_assistant_providers__provider__consent_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1778,11 +1805,21 @@ export interface components {
             /** Move Head */
             move_head?: boolean | null;
         };
+        /** ProviderConsent */
+        ProviderConsent: {
+            /**
+             * Install Id
+             * @description The install_id shown with the consent text
+             */
+            install_id: string;
+        };
         /**
          * ProviderInfo
          * @description One agent provider as detected on this machine (local probes only).
          */
         ProviderInfo: {
+            /** Api */
+            api?: string | null;
             /**
              * Auth
              * @enum {string}
@@ -1790,6 +1827,18 @@ export interface components {
             auth: "signed_in" | "signed_out" | "unknown" | "not_required";
             /** Checked At */
             checked_at: number;
+            /**
+             * Consent Required
+             * @default false
+             */
+            consent_required: boolean;
+            /** Consent Text */
+            consent_text?: string | null;
+            /**
+             * Consented
+             * @default false
+             */
+            consented: boolean;
             /** Effort */
             effort: string | null;
             /** Enabled */
@@ -1800,6 +1849,8 @@ export interface components {
             found: boolean;
             /** Id */
             id: string;
+            /** Install Id */
+            install_id?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -2339,7 +2390,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description One JSON event per line: session, text, agent_tool, tool_call, revision, project, head, run, limit, status, error, done */
+            /** @description One JSON event per line: session, text, agent_tool, tool_call, revision, project, head, run, limit, status, error, done; heartbeat (ignore) every second while the agent is silent */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2438,6 +2489,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantStatus"];
+                };
+            };
+        };
+    };
+    assistant_consent_api_assistant_providers__provider__consent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderConsent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_consent_withdraw_api_assistant_providers__provider__consent_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

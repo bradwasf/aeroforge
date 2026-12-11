@@ -177,7 +177,16 @@ def claude(argv: list[str], sc: dict[str, Any]) -> int:
 def codex(argv: list[str], sc: dict[str, Any]) -> int:
     if argv[:1] == ["--version"]:
         log(probe="version")
-        print(f"codex-cli {sc.get('version', '0.50.0')}")
+        print(f"codex-cli {sc.get('version', '0.177.0')}")
+        return 0
+    if argv[:2] == ["exec", "--help"]:
+        log(probe="exec-help")
+        flags = sc.get("codex_help_flags", ["--json", "--ignore-user-config", "--ignore-rules",
+                                             "--ephemeral", "--skip-git-repo-check",
+                                             "--sandbox", "--config", "--model"])
+        print("Run Codex non-interactively\n\nOptions:")
+        for f in flags:
+            print(f"      {f}")
         return 0
     if argv[:2] == ["login", "status"]:
         log(probe="auth")
@@ -224,11 +233,20 @@ def codex(argv: list[str], sc: dict[str, Any]) -> int:
 
 # --- opencode --------------------------------------------------------------------------------
 def opencode(argv: list[str], sc: dict[str, Any]) -> int:
+    version = sc.get("version", "1.0.0")
     if argv[:1] == ["--version"]:
         log(probe="version")
-        print(sc.get("version", "1.0.0"))
+        print(version if not version.startswith("2") else f"opencode v{version}")
+        return 0
+    if argv[:2] == ["serve", "--help"]:
+        log(probe="serve-help")
+        print("USAGE\n  opencode serve [flags]\n\nFLAGS")
+        for f in sc.get("serve_help_flags", ["--hostname", "--port", "--cors"]):
+            print(f"  {f} string")
         return 0
     assert argv[0] == "serve"
+    if version.split(".")[0] == "2":
+        return opencode2(argv, sc, version)
     port = int(next(a for a in argv if a.startswith("--port=")).split("=", 1)[1])
     password = os.environ["OPENCODE_SERVER_PASSWORD"]
     config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
@@ -336,6 +354,172 @@ def opencode(argv: list[str], sc: dict[str, Any]) -> int:
     return 0
 
 
+def opencode2(argv: list[str], sc: dict[str, Any], version: str) -> int:
+    """The OpenCode 2.x server API (``@opencode/protocol`` 2.4.5 shapes)."""
+    from urllib.parse import parse_qs, urlsplit
+
+    port = int(next(a for a in argv if a.startswith("--port=")).split("=", 1)[1])
+    password = os.environ["OPENCODE_PASSWORD"]
+    log(v2_env={"has_1x_password": "OPENCODE_SERVER_PASSWORD" in os.environ,
+                "config": os.environ.get("OPENCODE_CONFIG_CONTENT")})
+    want = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
+    subscribers: list[queue.Queue[dict[str, Any] | None]] = []
+    state: dict[str, Any] = {"mcp": {}, "replies": {}}
+    seq = [0]
+
+    def publish(type_: str, data: dict[str, Any]) -> None:
+        seq[0] += 1
+        ev = {"id": f"evt_{seq[0]}", "created": time.time(), "type": type_, "data": data}
+        for q in list(subscribers):
+            q.put(ev)
+
+    def run_session(sid: str) -> None:
+        cfg = state["mcp"].get("aeroforge")
+        mcp = Mcp(cfg["command"][0], cfg["command"][1:])
+        msg = "msg_1"
+        texts: list[str] = []
+        publish("session.execution.started", {"sessionID": sid})
+
+        def on_text(t: str) -> None:
+            ordinal = len(texts)
+            publish("session.text.started", {"sessionID": sid, "assistantMessageID": msg,
+                                             "ordinal": ordinal})
+            publish("session.text.delta", {"sessionID": sid, "assistantMessageID": msg,
+                                           "ordinal": ordinal, "delta": t})
+            publish("session.text.ended", {"sessionID": sid, "assistantMessageID": msg,
+                                           "ordinal": ordinal, "text": t})
+            texts.append(t)
+
+        def on_call(name: str, args: dict[str, Any]) -> tuple[bool, Any]:
+            tid = f"call_{name}"
+            base = {"sessionID": sid, "assistantMessageID": msg, "id": tid}
+            publish("session.tool.input.started", {**base, "name": f"aeroforge_{name}"})
+            publish("session.tool.called", {**base, "input": args, "executed": True})
+            ok, res = mcp.call(name, args)
+            publish("session.tool.success", {**base, "content": [{"type": "text", "text": "ok"}],
+                                             "executed": True})
+            return ok, res
+
+        def on_foreign() -> None:
+            if sc.get("foreign_as") == "permission":
+                publish("permission.asked", {"id": "per_1", "sessionID": sid, "action": "bash",
+                                             "resources": ["cat /etc/hosts"]})
+            else:
+                publish("session.tool.input.started", {"sessionID": sid,
+                                                       "assistantMessageID": msg,
+                                                       "id": "call_bash", "name": "bash"})
+
+        try:
+            Runner(mcp, on_text, on_call, on_foreign).run(sc["steps"])
+            publish("session.execution.succeeded", {"sessionID": sid})
+        finally:
+            mcp.close()
+
+    class H(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a: Any) -> None:
+            pass
+
+        def _auth(self) -> bool:
+            if self.headers.get("Authorization") != want:
+                self._json(401, {"_tag": "UnauthorizedError"})
+                return False
+            return True
+
+        def _json(self, code: int, body: Any) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _body(self) -> Any:
+            n = int(self.headers.get("Content-Length", "0"))
+            return json.loads(self.rfile.read(n) or b"{}")
+
+        def do_GET(self) -> None:
+            if not self._auth():
+                return
+            path = urlsplit(self.path).path
+            if path == "/api/info":
+                self._json(200, {"version": version, "pid": os.getpid(), "urls": [],
+                                 "paths": {"tmp": "/tmp"}})
+                return
+            if path == "/api/event":
+                q: queue.Queue[dict[str, Any] | None] = queue.Queue()
+                subscribers.append(q)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                hello = {"id": "evt_0", "type": "server.connected", "data": {"stream": "s"}}
+                self.wfile.write(f"data: {json.dumps(hello)}\n\n".encode())
+                self.wfile.flush()
+                while True:
+                    ev = q.get()
+                    if ev is None:
+                        return
+                    self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
+                    self.wfile.flush()
+            self._json(404, {})
+
+        def do_PUT(self) -> None:
+            if not self._auth():
+                return
+            u = urlsplit(self.path)
+            if u.path.startswith("/api/experimental/mcp/"):
+                name = u.path.rsplit("/", 1)[1]
+                body = self._body()
+                log(mcp_add={"name": name, "query": parse_qs(u.query), "config": body["config"]})
+                state["mcp"][name] = body["config"]
+                self._json(200, {"data": {"status": "connected"}})
+                return
+            self._json(404, {})
+
+        def do_DELETE(self) -> None:
+            if not self._auth():
+                return
+            log(delete=urlsplit(self.path).path)
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_POST(self) -> None:
+            if not self._auth():
+                return
+            path = urlsplit(self.path).path
+            body = self._body()
+            if path == "/api/session":
+                log(session_create=body)
+                self._json(200, {"data": {"id": "ses_2x"}})
+                return
+            m = re.match(r"^/api/session/([^/]+)/prompt$", path)
+            if m:
+                log(prompt=body)
+                self._json(200, {"data": {"id": "msg_user"}})
+                threading.Thread(target=run_session, args=(m.group(1),), daemon=True).start()
+                return
+            m = re.match(r"^/api/session/([^/]+)/permission/([^/]+)/reply$", path)
+            if m:
+                log(permission_reply=body)
+                self.send_response(204)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if path.endswith("/interrupt"):
+                log(interrupt=path)
+                self._json(200, {"interrupted": True})
+                return
+            self._json(404, {})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    srv.daemon_threads = True
+    print(f"opencode server listening on http://127.0.0.1:{port}", flush=True)
+    srv.serve_forever()
+    return 0
+
+
 # --- agy (ACP) -------------------------------------------------------------------------------
 def agy(argv: list[str], sc: dict[str, Any]) -> int:
     if argv[:1] == ["--version"]:
@@ -344,9 +528,37 @@ def agy(argv: list[str], sc: dict[str, Any]) -> int:
         return 0
     if argv[:2] == ["acp", "--help"]:
         log(probe="acp-help")
-        print("usage: agy acp")
+        print("usage: agy acp [flags]")
+        for f in sc.get("acp_help_flags", ["--sandbox", "--disable-telemetry",
+                                            "--app-data-dir"]):
+            print(f"  {f}")
         return 0
     assert argv[:1] == ["acp"]
+    return acp_agent(sc)
+
+
+def gemini(argv: list[str], sc: dict[str, Any]) -> int:
+    if argv[:1] == ["--version"]:
+        log(probe="version")
+        print(sc.get("version", "0.73.0"))
+        return 0
+    if argv[:1] == ["--help"]:
+        log(probe="help")
+        print("Usage: gemini [options]")
+        for f in sc.get("gemini_help_flags", [
+                "--model", "--acp", "--experimental-acp", "--policy", "--admin-policy",
+                "--allowed-mcp-server-names", "--extensions"]):
+            print(f"  {f}")
+        return 0
+    assert "--acp" in argv or "--experimental-acp" in argv
+    settings = os.environ.get("GEMINI_CLI_SYSTEM_SETTINGS_PATH")
+    policies = [argv[i + 1] for i, a in enumerate(argv) if a in ("--policy", "--admin-policy")]
+    log(gemini_settings=json.load(open(settings, encoding="utf-8")) if settings else None,
+        gemini_policies=[open(p, encoding="utf-8").read() for p in policies])
+    return acp_agent(sc)
+
+
+def acp_agent(sc: dict[str, Any]) -> int:
     out_lock = threading.Lock()
     pending: dict[int, Any] = {}
     incoming: queue.Queue[dict[str, Any]] = queue.Queue()
@@ -403,13 +615,17 @@ def agy(argv: list[str], sc: dict[str, Any]) -> int:
                 title = f"{name} (aeroforge MCP server)"
                 update({"sessionUpdate": "tool_call", "toolCallId": name, "title": title,
                         "kind": "other", "status": "pending", "rawInput": args})
-                perm = request("session/request_permission", {
-                    "sessionId": sid, "toolCall": {"toolCallId": name, "title": title},
-                    "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
-                                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
-                log(permission=perm)
-                if (perm or {}).get("outcome", {}).get("optionId") != "allow":
-                    return False, {"error": "permission refused"}
+                if sc.get("ask_permission"):  # the agent's own settings ask before MCP tools
+                    perm = request("session/request_permission", {
+                        "sessionId": sid, "toolCall": {"toolCallId": name, "title": title,
+                                                       "kind": "other", "rawInput": args},
+                        "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                                    {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
+                    log(permission=perm)
+                    if (perm or {}).get("outcome", {}).get("optionId") != "allow":
+                        update({"sessionUpdate": "tool_call_update", "toolCallId": name,
+                                "status": "failed"})
+                        return False, {"error": "permission refused"}
                 ok, res = client.call(name, args)
                 update({"sessionUpdate": "tool_call_update", "toolCallId": name, "title": title,
                         "status": "completed"})
@@ -432,6 +648,7 @@ def main(name: str) -> None:
     argv = sys.argv[1:]
     log(cli=name, argv=argv, env_keys=sorted(os.environ), cwd=os.getcwd(),
         agent_context=os.environ.get("AEROFORGE_AGENT_CONTEXT"))
-    fn = {"claude": claude, "codex": codex, "opencode": opencode, "agy": agy}[
+    fn = {"claude": claude, "codex": codex, "opencode": opencode, "agy": agy,
+          "gemini": gemini}[
         re.sub(r"\.(exe|cmd)$", "", name)]
     sys.exit(fn(argv, sc))

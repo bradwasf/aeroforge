@@ -199,3 +199,23 @@ def test_assistant_logs_are_escaped_at_the_logger():
     out = stream.getvalue()
     assert "\x1b" not in out and "\x9b" not in out and "\x07" not in out
     assert "detected: claude\\x0a" in out and "RuntimeError: agent said" in out
+
+
+def test_suite_guard_resolves_every_agent_name_to_a_sentinel(_real_agent_cli_guard):
+    """AI-D12: with the session guard, an agent name looked up on the inherited PATH or on
+    the login-shell PATH is a sentinel (which only logs and fails the session), never the
+    machine's real install. Nothing is executed here."""
+    import os
+    import sys
+
+    from conftest import AGENT_CLI_NAMES
+
+    from aeroforge.ai.probe import resolve_command
+    from aeroforge.ai.shellenv import _read_login_shell
+
+    guard_bin = str(_real_agent_cli_guard.parent / "bin")
+    for name in AGENT_CLI_NAMES:
+        found = resolve_command(name, dict(os.environ), sys.platform)
+        assert found is not None and os.path.dirname(found) == guard_bin, (name, found)
+    login = _read_login_shell(os.environ["SHELL"], ["PATH"], 5.0)
+    assert login["PATH"].split(os.pathsep)[0] == guard_bin

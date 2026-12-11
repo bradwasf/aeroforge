@@ -180,6 +180,9 @@ def test_g6_live_server_writes_no_raw_control_characters(tmp_path, crafted):
     port = _free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
+    # the route sweep reaches /api/assistant: never let it detect the machine's real agent
+    # CLIs (AI-D12); same isolation as tests/conftest.py
+    env["AEROFORGE_AGENT_PATH"] = os.environ["AEROFORGE_AGENT_PATH"]
     out_f = open(tmp_path / "stdout", "wb")
     err_f = open(tmp_path / "stderr", "wb")
     proc = subprocess.Popen([sys.executable, "-m", "aeroforge.server.cli", "--port", str(port),

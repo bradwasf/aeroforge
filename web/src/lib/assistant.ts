@@ -104,12 +104,15 @@ export function providerLine(p: {
   login_command: string | null;
   version: string | null;
   message: string;
-}): { state: 'ready' | 'not_found' | 'signed_out' | 'off' | 'unsupported' | 'unknown'; text: string } {
+  consent_required?: boolean;
+  consented?: boolean;
+}): { state: 'ready' | 'not_found' | 'signed_out' | 'off' | 'consent' | 'unsupported' | 'unknown'; text: string } {
   if (!p.found) return { state: 'not_found', text: 'not found' };
   if (!p.turns_supported) return { state: 'unsupported', text: p.message || 'not supported' };
   if (p.auth === 'signed_out')
     return { state: 'signed_out', text: p.login_command ? `not signed in — run \`${p.login_command}\` in a terminal` : 'not signed in' };
-  if (!p.enabled) return { state: 'off', text: 'off (keeps some built-in tools)' };
+  if (!p.enabled) return { state: 'off', text: 'found, switched off' };
+  if (p.consent_required && !p.consented) return { state: 'consent', text: p.message || 'found — needs your one-time consent below' };
   if (p.usable) return { state: 'ready', text: `found${p.version ? ` · ${p.version}` : ''}${p.auth === 'signed_in' ? ' · signed in' : ''}` };
   return { state: 'unknown', text: p.message || 'not available' };
 }

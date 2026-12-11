@@ -50,17 +50,61 @@ def test_status_refresh_and_settings(client, fakes, svc):
     st = client.post("/api/assistant/providers/refresh").json()
     assert st["provider"] == "claude" and st["default_mode"] == "agent"
     codex = {p["id"]: p for p in st["providers"]}["codex"]
-    assert codex["found"] and not codex["enabled"] and codex["tools_restricted"] == "partial"
-    r = client.put("/api/assistant/settings", json={
-        "providers": {"codex": {"enabled": True}}, "provider": "codex", "tier": "propose"})
+    assert codex["found"] and codex["enabled"] and codex["tools_restricted"] == "full"
+    r = client.put("/api/assistant/settings", json={"provider": "codex", "tier": "propose"})
     assert r.status_code == 200, r.text
     assert r.json()["provider"] == "codex" and r.json()["default_mode"] == "propose"
+    r = client.put("/api/assistant/settings", json={"providers": {"codex": {"enabled": False}}})
+    st = r.json()
+    assert st["provider"] == "claude" and st["chosen"] == "codex" and st["automatic"]
+    codex = {p["id"]: p for p in st["providers"]}["codex"]
+    assert codex["message"] == "Found, but switched off in the assistant panel."
     doc = json.loads((svc.home / "config.json").read_text())["assistant"]
     assert doc == {"provider": "codex", "tier": "propose",
-                   "providers": {"codex": {"enabled": True}}}
+                   "providers": {"codex": {"enabled": False}}}
     bad = client.put("/api/assistant/settings", json={"providers": {"claude": {"token": "x"}}})
     assert bad.status_code == 422
     assert client.put("/api/assistant/settings", json={"enabled": True}).status_code == 422
+
+
+def test_antigravity_consent_route(client, fakes, svc):
+    (agy,) = fakes.install("agy")
+    st = client.post("/api/assistant/providers/refresh").json()
+    ag = {p["id"]: p for p in st["providers"]}["antigravity"]
+    assert ag["found"] and ag["consent_required"] and not ag["consented"] and not ag["usable"]
+    assert not st["available"] and st["message"].startswith("No AI agent is ready.")
+    assert "consent" in st["message"] and "can run commands" in ag["consent_text"]
+    install = ag["install_id"]
+    # consent is never written through the settings route
+    r = client.put("/api/assistant/settings",
+                   json={"providers": {"antigravity": {"consent": install}}})
+    assert r.status_code == 422 and "consent" in r.text
+    # it must name the binary the panel showed
+    r = client.post("/api/assistant/providers/antigravity/consent", json={"install_id": "0" * 16})
+    assert r.status_code == 422 and r.json()["error"]["details"]["install_id"] == install
+    assert client.post("/api/assistant/providers/claude/consent",
+                       json={"install_id": install}).status_code == 422
+    r = client.post("/api/assistant/providers/antigravity/consent", json={"install_id": install})
+    assert r.status_code == 200, r.text
+    ag = {p["id"]: p for p in r.json()["providers"]}["antigravity"]
+    assert ag["consented"] and ag["usable"] and r.json()["provider"] == "antigravity"
+    doc = json.loads((svc.home / "config.json").read_text())["assistant"]
+    assert doc["providers"]["antigravity"] == {"consent": install}
+    # resetting the provider's preferences keeps the consent
+    client.put("/api/assistant/settings", json={"providers": {"antigravity": None}})
+    doc = json.loads((svc.home / "config.json").read_text())["assistant"]
+    assert doc["providers"]["antigravity"] == {"consent": install}
+    # a changed binary asks again
+    agy.write_text(agy.read_text() + "\n# updated\n", encoding="utf-8")
+    st = client.post("/api/assistant/providers/refresh").json()
+    ag = {p["id"]: p for p in st["providers"]}["antigravity"]
+    assert ag["install_id"] != install and not ag["consented"] and not ag["usable"]
+    assert "asked again" in ag["message"]
+    r = client.post("/api/assistant/providers/antigravity/consent",
+                    json={"install_id": ag["install_id"]})
+    assert {p["id"]: p for p in r.json()["providers"]}["antigravity"]["usable"]
+    r = client.delete("/api/assistant/providers/antigravity/consent")
+    assert not {p["id"]: p for p in r.json()["providers"]}["antigravity"]["consented"]
 
 
 def test_chat_streams_ndjson_and_session_undo(client, fakes, svc):

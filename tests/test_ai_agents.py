@@ -16,7 +16,7 @@ import time
 
 import pytest
 import service_toy_plugins as TP
-from ai_fakes import CLI_NAMES, Fakes, alive, done, errors, make_assistant, run_chat
+from ai_fakes import CLI_NAMES, Fakes, alive, consent, done, errors, make_assistant, run_chat
 
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ConflictError
@@ -45,8 +45,8 @@ def agent(svc, fakes, provider, steps, **script):
     fakes.install(CLI_NAMES[provider])
     fakes.script({"steps": steps, **script})
     a = make_assistant(svc, fakes)
-    if provider in ("codex", "antigravity"):
-        a.update_settings({"providers": {provider: {"enabled": True}}})
+    if provider == "antigravity":  # partial restriction: one-time consent (D-055)
+        consent(a, provider)
     assert a.status()["provider"] == provider
     return a
 
@@ -59,15 +59,21 @@ def test_detects_every_fake_cli_with_version_auth_and_defaults(svc, fakes):
     a = make_assistant(svc, fakes)
     st = {p["id"]: p for p in a.refresh()["providers"]}
     assert {k: (v["found"], v["version"]) for k, v in st.items() if v["found"]} == {
-        "claude": (True, "2.1.0"), "codex": (True, "0.50.0"), "opencode": (True, "1.0.0"),
+        "claude": (True, "2.1.0"), "codex": (True, "0.177.0"), "opencode": (True, "1.0.0"),
         "antigravity": (True, "1.2.3")}
     assert st["claude"]["path"] == str(fakes.bin / "claude")
     assert st["claude"]["auth"] == "signed_in" and st["codex"]["auth"] == "signed_in"
     assert st["opencode"]["auth"] == "unknown" and st["antigravity"]["auth"] == "unknown"
-    # fully restricted providers are on; partial ones are off until switched on
-    assert st["claude"]["enabled"] and st["opencode"]["enabled"]
-    assert not st["codex"]["enabled"] and not st["antigravity"]["enabled"]
-    assert st["codex"]["tools_restricted"] == "partial" and "shell" in st["codex"]["message"]
+    # fully restricted providers are on and usable (D-055: Codex hardened, so full)
+    for pid in ("claude", "opencode", "codex"):
+        assert st[pid]["enabled"] and st[pid]["usable"] and st[pid]["tools_restricted"] == "full"
+        assert not st[pid]["consent_required"]
+    assert st["opencode"]["api"] == "1"
+    # Antigravity stays partial: listed, but usable only after the one-time consent
+    ag = st["antigravity"]
+    assert ag["tools_restricted"] == "partial" and ag["consent_required"]
+    assert not ag["consented"] and not ag["usable"] and "consent" in ag["message"]
+    assert "read and write files" in ag["consent_text"] and "access token" in ag["consent_text"]
     assert st["cursor"]["turns_supported"] is False and st["cursor"]["found"] is False
     assert a.status()["provider"] == "claude" and a.status()["available"]
     # models come from the catalog with efforts
@@ -137,7 +143,7 @@ def test_detection_never_runs_a_turn_or_starts_mcp(svc, fakes):
     a.refresh(force=True)
     argvs = [r["argv"] for r in fakes.log() if "argv" in r]
     allowed = (["--version"], ["auth", "status", "--json"], ["login", "status"],
-               ["acp", "--help"])
+               ["acp", "--help"], ["exec", "--help"], ["serve", "--help"])
     assert argvs and all(v in allowed for v in argvs), argvs
 
 
@@ -164,7 +170,8 @@ def test_turn_streams_text_and_tool_calls_through_the_gateway(svc, fakes, provid
     assert json.dumps(pilot) in text and json.dumps(pilot) in end["text"]
     # the agent ran in an empty temporary folder that is gone, marked as agent context, with
     # AeroForge's own environment variables removed
-    probes = (["--version"], ["auth", "status", "--json"], ["login", "status"], ["acp", "--help"])
+    probes = (["--version"], ["auth", "status", "--json"], ["login", "status"], ["acp", "--help"],
+              ["exec", "--help"], ["serve", "--help"])
     start = next(r for r in fakes.log() if "argv" in r and r["argv"] not in probes
                  and "list" not in r["argv"])
     assert "aeroforge-agent-" in start["cwd"] and not os.path.exists(start["cwd"])
@@ -197,13 +204,43 @@ def test_claude_retries_without_session_persistence_flag(svc, fakes):
     assert done(ev)["ok"] and done(ev)["text"] == "old"
 
 
-def test_codex_turns_off_user_mcp_servers(svc, fakes):
+def test_codex_launch_is_hardened_and_ignores_user_config(svc, fakes):
+    from aeroforge.ai.providers.codex import HARDENING
+
     a = agent(svc, fakes, "codex", [{"text": "ok"}],
               user_servers=[{"name": "github", "enabled": True}])
     assert done(run_chat(a))["ok"]
-    conf = next(r["config"] for r in fakes.log() if "config" in r)
-    assert conf["mcp_servers.github.enabled"] == "false"
-    assert conf["features.connectors"] == "false" and conf["mcp_servers.aeroforge.enabled"] == "true"
+    rec = next(r for r in fakes.log() if "config" in r)
+    conf = rec["config"]
+    for kv in HARDENING:
+        k, _, v = kv.partition("=")
+        assert conf[k] == v, k
+    assert conf["features.shell_tool"] == "false" and conf["web_search"] == '"disabled"'
+    turn = next(r["argv"] for r in fakes.log() if r.get("argv", [None])[0] == "exec"
+                and "--json" in r["argv"])
+    for flag in ("--ignore-user-config", "--ignore-rules", "--ephemeral",
+                 "--skip-git-repo-check"):
+        assert flag in turn
+    assert turn[turn.index("--sandbox") + 1] == "read-only"
+    # the user's config (and so their MCP servers) is never loaded: no `mcp list` either
+    assert not [r for r in fakes.log() if "mcp" in (r.get("argv") or [])]
+
+
+@pytest.mark.parametrize("version,flags,why", [
+    ("0.146.9", None, "older than 0.147.0"),
+    ("0.177.0", ["--json", "--ephemeral", "--sandbox", "--config", "--skip-git-repo-check"],
+     "`--ignore-user-config`, `--ignore-rules`")])
+def test_codex_without_every_hardening_flag_is_refused(svc, fakes, version, flags, why):
+    fakes.install("codex")
+    fakes.script({"steps": [{"text": "x"}], "version": version,
+                  **({"codex_help_flags": flags} if flags is not None else {})})
+    a = make_assistant(svc, fakes)
+    st = next(p for p in a.refresh()["providers"] if p["id"] == "codex")
+    assert st["found"] and not st["turns_supported"] and not st["usable"]
+    assert why in st["unsupported_reason"], st["unsupported_reason"]
+    msg = a.status()["message"]
+    assert not a.status()["available"] and msg.startswith("No AI agent is ready. Codex: ")
+    assert not [r for r in fakes.log() if "--json" in (r.get("argv") or [])]
 
 
 def test_opencode_password_only_in_env_and_tools_wildcarded_off(svc, fakes):
@@ -212,20 +249,29 @@ def test_opencode_password_only_in_env_and_tools_wildcarded_off(svc, fakes):
     cfg = next(r["config"] for r in fakes.log() if "config" in r)
     assert cfg["tools"] == {"*": False, "aeroforge_*": True}
     assert cfg["permission"] == {"*": "deny", "aeroforge_*": "allow"}
-    serve = next(r for r in fakes.log() if r.get("argv", [None])[0] == "serve")
+    serve = next(r for r in fakes.log() if r.get("argv", [None])[0] == "serve"
+                 and "--help" not in r["argv"])
     assert "OPENCODE_SERVER_PASSWORD" in serve["env_keys"]
     assert not [x for x in serve["argv"] if "password" in x.lower()]
 
 
-def test_antigravity_offers_no_fs_or_terminal(svc, fakes):
-    a = agent(svc, fakes, "antigravity", [{"call": "list_projects", "args": {}}])
+def test_antigravity_offers_no_fs_or_terminal_and_never_grants(svc, fakes):
+    a = agent(svc, fakes, "antigravity", [{"call": "list_projects", "args": {}}],
+              ask_permission=True)
     assert done(run_chat(a))["ok"]
     caps = next(r["client_capabilities"] for r in fakes.log() if "client_capabilities" in r)
     assert caps == {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}
-    servers = next(r["mcp_servers"] for r in fakes.log() if "mcp_servers" in r)
-    assert [s["name"] for s in servers] == ["aeroforge"]
+    rec = next(r for r in fakes.log() if "mcp_servers" in r)
+    assert [s["name"] for s in rec["mcp_servers"]] == ["aeroforge"]
+    # even a request for an AeroForge tool is cancelled (D-055: as T3 Code, never grant)
     perm = next(r["permission"] for r in fakes.log() if "permission" in r)
-    assert perm["outcome"] == {"outcome": "selected", "optionId": "allow"}
+    assert perm["outcome"] == {"outcome": "cancelled"}
+    assert not [r for r in fakes.log() if r.get("tool") == "list_projects"]
+    launch = next(r for r in fakes.log() if r.get("argv", [None])[:1] == ["acp"]
+                  and "--help" not in r["argv"])
+    assert launch["argv"] == ["acp", "--sandbox", "--disable-telemetry"]
+    assert os.path.realpath(rec["cwd"]) == os.path.realpath(launch["cwd"])
+    assert "aeroforge-agent-" in launch["cwd"] and not os.path.exists(launch["cwd"])
 
 
 def test_antigravity_signed_out_is_reported_on_first_use(svc, fakes):
@@ -263,9 +309,8 @@ def test_propose_mode_refuses_agent_tools(svc, fakes, provider):
         ("create_project", False, "permission_denied"), ("apply_change", False, "permission_denied")]
     assert not svc.project_exists("sneaky") and svc.head_of("demo") == head
     shown = [(e["name"], e["ok"], e["error"]) for e in ev if e["type"] == "tool_call"]
-    if provider != "antigravity":  # ACP: the permission request itself is refused first
-        assert shown == [("create_project", False, "permission_denied"),
-                         ("apply_change", False, "permission_denied")]
+    assert shown == [("create_project", False, "permission_denied"),
+                     ("apply_change", False, "permission_denied")]
 
 
 @pytest.mark.parametrize("provider", ["claude", "antigravity"])

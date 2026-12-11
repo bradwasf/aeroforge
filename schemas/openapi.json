@@ -2739,10 +2739,37 @@
         "title": "ProposeChange",
         "type": "object"
       },
+      "ProviderConsent": {
+        "additionalProperties": false,
+        "properties": {
+          "install_id": {
+            "description": "The install_id shown with the consent text",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Install Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "install_id"
+        ],
+        "title": "ProviderConsent",
+        "type": "object"
+      },
       "ProviderInfo": {
         "additionalProperties": true,
         "description": "One agent provider as detected on this machine (local probes only).",
         "properties": {
+          "api": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api"
+          },
           "auth": {
             "enum": [
               "signed_in",
@@ -2756,6 +2783,27 @@
           "checked_at": {
             "title": "Checked At",
             "type": "number"
+          },
+          "consent_required": {
+            "default": false,
+            "title": "Consent Required",
+            "type": "boolean"
+          },
+          "consent_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Text"
+          },
+          "consented": {
+            "default": false,
+            "title": "Consented",
+            "type": "boolean"
           },
           "effort": {
             "anyOf": [
@@ -2783,6 +2831,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "install_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Id"
           },
           "kind": {
             "enum": [
@@ -4205,7 +4264,7 @@
     },
     "/api/assistant/chat": {
       "post": {
-        "description": "Run one agent turn and stream its events (NDJSON). The agent acts only through\nAeroForge's tools at the chat's mode (agent: autonomous, revisions labelled\n``agent_applied``; propose: drafts only); its text is labelled ``ai_hypothesis``.",
+        "description": "Run one agent turn and stream its events (NDJSON). The agent acts only through\nAeroForge's tools at the chat's mode (agent: autonomous, revisions labelled\n``agent_applied``; propose: drafts only); its text is labelled ``ai_hypothesis``.\nClosing the stream (tab closed, fetch aborted) cancels the turn, even while the agent\nis silent: a ``heartbeat`` line is sent every second so a closed connection is seen.",
         "operationId": "assistant_chat_api_assistant_chat_post",
         "requestBody": {
           "content": {
@@ -4222,7 +4281,7 @@
             "content": {
               "application/x-ndjson": {}
             },
-            "description": "One JSON event per line: session, text, agent_tool, tool_call, revision, project, head, run, limit, status, error, done"
+            "description": "One JSON event per line: session, text, agent_tool, tool_call, revision, project, head, run, limit, status, error, done; heartbeat (ignore) every second while the agent is silent"
           },
           "401": {
             "content": {
@@ -4328,6 +4387,240 @@
           }
         },
         "summary": "Assistant Refresh",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/providers/{provider}/consent": {
+      "delete": {
+        "description": "Withdraw a provider consent.",
+        "operationId": "assistant_consent_withdraw_api_assistant_providers__provider__consent_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Consent Withdraw",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "post": {
+        "description": "One-time consent to a partially restricted provider (Antigravity), for the\ninstalled binary the panel showed (``install_id``); a changed binary asks again.",
+        "operationId": "assistant_consent_api_assistant_providers__provider__consent_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderConsent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Assistant Consent",
         "tags": [
           "assistant"
         ]

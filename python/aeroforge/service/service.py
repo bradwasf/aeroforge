@@ -95,6 +95,11 @@ def model_provenance(rev: dict[str, Any]) -> str:
     return "ai_hypothesis" if rev["author_kind"] == "ai_agent" else "unreviewed"
 
 
+
+def _replace(doc: dict[str, Any], definition: dict[str, Any]) -> None:
+    doc.clear()
+    doc.update(definition)
+
 class AeroForgeService:
     """Service facade over projects, revisions, the analysis graph and reports.
 
@@ -561,6 +566,15 @@ class AeroForgeService:
         self.bus.publish("head.moved", project=project_id, data={"revision": rid})
         return _rev_info(p, p.revision(rid), p.head)
 
+    def clear_head(self, project_id: str, *, by: HumanSession) -> dict[str, Any]:
+        """Return a project to no head (as created without a model); revisions are kept.
+        Verified human sessions only (used by the assistant's undo, AI-D4)."""
+        self._authority.require_human(by, "move the project head")
+        p = self._open(project_id, need_head=False)
+        p.clear_head()
+        self.bus.publish("head.moved", project=project_id, data={"revision": None})
+        return {"project": project_id, "head": None}
+
     # =====================================================================================
     # autonomous agent tier (D-049): agent-applied revisions, graph edits, head moves
     # =====================================================================================
@@ -670,11 +684,23 @@ class AeroForgeService:
         session: str | None = None,
     ) -> dict[str, Any]:
         """Replace the analysis graph (agent tier). Logged with the agent's identity."""
+        return self.agent_edit_graph(project_id, lambda doc: _replace(doc, definition), by=by,
+                                     session=session)
+
+    def agent_edit_graph(
+        self, project_id: str, edit: Callable[[dict[str, Any]], None], *, by: AgentPrincipal,
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        """Edit the analysis graph in place (agent tier): read, ``edit(doc)`` and write happen
+        under the project lock and the graph lock, so concurrent edits (parallel MCP calls,
+        an agent and a human) are serialised and none is lost (AI-D6)."""
         agent = self._require_agent(by, "edit the analysis graph")
         p = self._open(project_id)
-        defn = parse_definition(definition)
-        build_graph(defn, self.plugins.node_types)
-        with self._graph_lock:
+        with p._lock(), self._graph_lock:
+            doc = self.get_graph_definition(project_id)["definition"]
+            edit(doc)
+            defn = parse_definition(doc)
+            build_graph(defn, self.plugins.node_types)
             self._write_graph(p, defn)
         p.log_event("graph_changed", actor=agent.name, actor_kind="ai_agent", session=session,
                     nodes=len(defn.nodes))
@@ -841,7 +867,7 @@ class AeroForgeService:
         p = self._open(project_id)
         defn = parse_definition(definition)
         build_graph(defn, self.plugins.node_types)
-        with self._graph_lock:
+        with p._lock(), self._graph_lock:  # same order as agent_edit_graph
             self._write_graph(p, defn)
         p.log_event("graph_changed", actor=actor.name, nodes=len(defn.nodes))
         self.bus.publish("graph.changed", project=project_id, data={"nodes": len(defn.nodes)})

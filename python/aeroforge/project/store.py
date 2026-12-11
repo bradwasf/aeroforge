@@ -366,7 +366,13 @@ class Project:
             self._revision_path(rev_id, must_exist=True)
             self._set_head(rev_id, expected=self.head if expected == "any" else expected)
 
-    def _set_head(self, rev_id: str, *, expected: str | None) -> None:
+    def clear_head(self, *, expected: str | Literal["any"] | None = "any") -> None:
+        """Back to no head, the state of a project created without a model (an undo of
+        everything since then). Revisions are kept."""
+        with self._lock():
+            self._set_head(None, expected=self.head if expected == "any" else expected)
+
+    def _set_head(self, rev_id: str | None, *, expected: str | None) -> None:
         doc = self._project_doc()
         if doc["head"] != expected:
             raise HeadConflictError(f"head is {doc['head']}, expected {expected}")
