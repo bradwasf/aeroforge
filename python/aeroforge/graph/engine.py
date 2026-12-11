@@ -1,0 +1,1292 @@
+"""Analysis graph and execution engine (ARCHITECTURE.md §3). Design notes: docs/modules/graph.md."""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+import hashlib
+import logging
+import multiprocessing
+import secrets
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from datetime import time as dtime
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+from pydantic_core import SchemaValidator, core_schema
+
+from aeroforge.graph.node import (
+    _NAME,
+    Accuracy,
+    AnalysisNode,
+    ErrorInfo,
+    NodeCancelledError,
+    NodeContext,
+    NodeSpec,
+    ResolvedSolver,
+    ResultRecord,
+    SolverResolver,
+    SolverUnavailableError,
+    ValidityFlag,
+    _identity_pass,
+    implementation_identity,
+    load_project_extensions,
+    loaded_project_extension_files,
+)
+from aeroforge.graph.store import GraphStore, MemoryStore
+from aeroforge.model import pointer as jp
+from aeroforge.model.canonical import exact_json, normalize, sha256_hex
+from aeroforge.model.migrations import load_aircraft
+from aeroforge.project.diff import diff_documents
+from aeroforge.project.results import CorruptResultError
+
+__all__ = [
+    "KEY_SCHEMA",
+    "AnalysisGraph",
+    "Engine",
+    "GraphCycleError",
+    "GraphError",
+    "GraphEvent",
+    "NodeExecutionError",
+    "NodeInputs",
+    "NodeState",
+    "OutputRoundTripError",
+    "RunReport",
+    "StaleReason",
+    "explain",
+    "restore_outputs",
+]
+
+log = logging.getLogger(__name__)
+
+KEY_SCHEMA = "aeroforge.graph.key/11"
+"""Version of the cache-key document layout; changing the layout invalidates all keys.
+
+History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
+(2026-12-10, re-check finding C1) recomputes ``impl`` when keys are computed, from the
+methods actually resolved across the MRO (code objects, defaults and closure values hashed
+canonically) plus the defining modules' source, and gives *uncacheable* nodes a one-off
+nonce. ``/2`` keys could be shared by factory-made classes with different closure values,
+by ``type()``-built classes differing only in ``run``, and by a class whose ``run`` was
+replaced after creation, so no ``/2`` result may be reused. ``/4`` (2026-12-10, round-4
+findings R4-1 to R4-3) changes what ``impl.code`` hashes: classes and modules reached from a
+node are hashed by content (project code) or by origin (stdlib: interpreter version;
+installed distributions: name, version and ``RECORD`` hash; AeroForge itself: a digest of
+its package tree) instead of by name; enum and pydantic classes include their methods,
+validators and core schema; values are tagged by exact type (subclasses of builtins and of
+``numpy.ndarray`` carry their class and state); dicts keep insertion order. ``/3`` keys could
+be shared by code that behaves differently, so no ``/3`` result may be reused. ``/5``
+(2026-12-10, finding O-R4-d) changes no key field but how outputs are produced: under ``/4``
+a returned ``produces`` instance was validated a second time before it was stored, and every
+stored output again when it was loaded, so a value-transforming validator could be applied
+two or three times. Outputs are now validated exactly once; ``/4`` records may hold values
+transformed twice, so no ``/4`` result may be reused. ``/6`` (2026-12-10, round-5 findings R5-1,
+R5-2, R5-5, R5-6) changes what ``impl.code`` hashes: a module counts as installed only when
+its file is listed in its distribution's ``RECORD`` with a matching hash (a stale
+``*.egg-info`` made project code look installed); C functions, numpy ufuncs and extension
+heap types are keyed by the digest of the extension binary that defines them (they were keyed
+by name); ``set``/``frozenset``, ``dict``/``mappingproxy`` and the sign of NaN get distinct
+tags; frozen pydantic models and ``PrivateAttr`` default factories no longer make a node
+uncacheable. ``/5`` keys could be shared by code that behaves differently, and ``/5`` records
+may hold dict outputs in sorted instead of produced key order and ``-0.0`` stored as ``0.0``
+(R5-3), so no ``/5`` result may be reused. ``/7`` (2026-12-10, round-6 findings R6-1 to
+R6-3) changes what ``impl.code`` hashes: compiled code is keyed by the binaries that hold its
+code, read from the object (its ``PyMethodDef``, slot and getset functions, or the address of
+a static type), never by the module it names (``/6`` keyed a type named ``builtins.X``, which
+is PyO3's default, by the interpreter version); every distribution whose ``RECORD`` lists a
+file enters the key; a NaN is keyed by its exact bit pattern. ``/6`` keys could be shared by
+code that behaves differently, so no ``/6`` result may be reused. ``/8`` (2026-12-10,
+round-7 findings R7-1 to R7-5) changes what ``impl.code`` hashes: a heap type is never keyed
+by the interpreter's generic code in it (``/7`` keyed every ``type()``-made class of an
+extension, hence every Cython-compiled Python class, by the Python version alone) but by the
+binaries holding its slots, methods and members, the modules of its Cython methods and the
+extension module that exposes it; a C type's bases enter its key; the non-system shared
+libraries an extension links enter its key; a complex number is keyed by the bits of its two
+parts. ``/7`` keys could be shared by code that behaves differently, so no ``/7`` result may
+be reused. ``/9`` (2026-12-10, round-8 findings R8-1 to R8-3) changes what ``impl.code``
+hashes: compiled code of a project extension module carries the Python code its module
+namespace holds (functions, classes, modules: Cython's ``from helper import h``), and a
+compiled class the Python functions in its own namespace; every class reached carries its
+metaclass (``/8`` keyed only the node class's own); a linked library matched both by file
+name and by ``DT_SONAME`` to two files is ambiguous. ``/8`` keys could be shared by code that
+behaves differently, so no ``/8`` result may be reused. ``/10`` (2026-12-10, round-9
+findings R9-1 to R9-4) changes what ``impl.code`` hashes: a project extension's namespace and
+a project compiled class's namespace are keyed by value (``/9`` kept only plain functions,
+classes and modules, so an ``lru_cache`` helper, a ``partial``, imported data or another
+extension's compiled function was left out); a node reaching compiled code of any project
+extension carries every loaded project extension (binary and namespace), because a Cython
+``cimport`` calls another module's code through a capsule that no namespace shows; the node
+class's metaclass carries its own metaclass. ``/9`` keys could be shared by code that behaves
+differently, so no ``/9`` result may be reused. ``/11`` (2026-12-10, round-10 findings
+R10-1 to R10-4) changes what ``project_extensions`` holds: a loaded project extension that
+the walk did not reach and that exports no capsule is keyed by its binary only (``/10`` read
+its namespace, so a ``Path`` or a logger there made unrelated nodes uncacheable); a project
+extension image whose module left ``sys.modules`` is keyed by its image id; ``ModuleType``
+subclasses are listed; below a project extension's namespace a function inside a container
+carries the globals it reads; paths, compiled patterns and bare ``object()`` sentinels have
+canonical forms. ``/10`` keys could be shared by code that behaves differently (R10-3,
+R10-4), so no ``/10`` result may be reused.
+"""
+
+Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
+_OK: frozenset[str] = frozenset({"cached", "executed"})
+
+
+class GraphError(ValueError):
+    """Invalid graph definition."""
+
+
+class GraphCycleError(GraphError):
+    def __init__(self, cycle: list[str]) -> None:
+        self.cycle = cycle
+        super().__init__("dependency cycle: " + " -> ".join(cycle))
+
+
+# =========================================================================================
+# graph definition
+# =========================================================================================
+class AnalysisGraph:
+    """A validated DAG of :class:`NodeSpec` with a deterministic topological order."""
+
+    def __init__(self, specs: Iterable[NodeSpec]) -> None:
+        self.specs: dict[str, NodeSpec] = {}
+        for s in specs:
+            if s.name in self.specs:
+                raise GraphError(f"duplicate node name {s.name!r}")
+            if not isinstance(s.node, type) or not issubclass(s.node, AnalysisNode):
+                raise GraphError(f"{s.name}: node must be an AnalysisNode subclass")
+            if getattr(s.node, "_duplicate_of", None):
+                raise GraphError(
+                    f"{s.name}: type_id {s.node.type_id!r} of {s.node._impl['class']} is already "
+                    f"declared by {s.node._duplicate_of}; type_ids must be unique"
+                )
+            self.specs[s.name] = s
+        self.settings: dict[str, dict[str, Any]] = {}
+        self.patterns: dict[str, tuple[str, ...]] = {}
+        self.upstream: dict[str, dict[str, str]] = {}
+        for name, s in self.specs.items():
+            if not _NAME.match(name):
+                raise GraphError(f"invalid node name {name!r}")
+            extra = set(s.inputs) - set(s.node.needs)
+            if extra:
+                raise GraphError(f"{name}: inputs bind unknown roles {sorted(extra)}")
+            try:
+                if s.node.settings_model is not None:
+                    settings = s.node.settings_model.model_validate(dict(s.settings)).model_dump(
+                        mode="json"
+                    )
+                else:
+                    settings = normalize(dict(s.settings))
+                self.patterns[name] = s.node.read_patterns(settings)
+            except (ValueError, TypeError) as e:
+                raise GraphError(f"{name}: invalid settings: {e}") from e
+            self.settings[name] = settings
+            ups = s.upstream()
+            for role, target in ups.items():
+                if target not in self.specs:
+                    raise GraphError(f"{name}: role {role!r} needs unknown node {target!r}")
+            self.upstream[name] = ups
+        self.order: list[str] = self._toposort()
+
+    def _toposort(self) -> list[str]:
+        color: dict[str, int] = {}
+        stack: list[str] = []
+
+        def visit(n: str) -> None:
+            color[n] = 1
+            stack.append(n)
+            for u in sorted(set(self.upstream[n].values())):
+                if color.get(u) == 1:
+                    raise GraphCycleError([*stack[stack.index(u) :], u])
+                if u not in color:
+                    visit(u)
+            stack.pop()
+            color[n] = 2
+
+        for n in sorted(self.specs):
+            if n not in color:
+                visit(n)
+        # Kahn with a sorted ready list -> deterministic order
+        indeg = {n: len(set(self.upstream[n].values())) for n in self.specs}
+        children: dict[str, set[str]] = {n: set() for n in self.specs}
+        for n, ups in self.upstream.items():
+            for u in set(ups.values()):
+                children[u].add(n)
+        ready = sorted(n for n, d in indeg.items() if d == 0)
+        order: list[str] = []
+        while ready:
+            n = ready.pop(0)
+            order.append(n)
+            for c in sorted(children[n]):
+                indeg[c] -= 1
+                if indeg[c] == 0:
+                    ready.append(c)
+            ready.sort()
+        return order
+
+    def ancestors(self, names: Iterable[str]) -> set[str]:
+        out: set[str] = set()
+        todo = list(names)
+        while todo:
+            n = todo.pop()
+            if n not in self.specs:
+                raise GraphError(f"unknown node {n!r}")
+            for u in self.upstream[n].values():
+                if u not in out:
+                    out.add(u)
+                    todo.append(u)
+        return out
+
+    def descendants(self, name: str) -> set[str]:
+        out: set[str] = set()
+        frontier = {name}
+        while frontier:
+            nxt = {n for n, ups in self.upstream.items() if set(ups.values()) & frontier}
+            frontier = nxt - out
+            out |= nxt
+        return out
+
+
+# =========================================================================================
+# keys and staleness
+# =========================================================================================
+@dataclass(frozen=True)
+class NodeInputs:
+    """Everything that determines a node's result; ``doc`` is the cache-key document."""
+
+    name: str
+    key: str
+    doc: dict[str, Any]
+    solver: ResolvedSolver | None
+    seed: int | None
+
+
+class StaleReason(BaseModel):
+    """Why a node must be (re)computed."""
+
+    model_config = ConfigDict(frozen=True)
+    kind: Literal[
+        "never_run",
+        "model_changed",
+        "upstream_changed",
+        "node_version",
+        "settings",
+        "solver",
+        "seed",
+        "implementation",
+        "uncacheable",
+        "other",
+    ]
+    detail: str = ""
+    paths: list[str] = []
+    """Changed model (or settings) JSON-pointer paths."""
+
+
+class NodeState(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    name: str
+    key: str | None
+    state: Literal["fresh", "stale", "failed", "unavailable", "blocked"]
+    """fresh: result stored for the current key; stale: must run; failed: the last attempt
+    for this exact key failed (it will be retried); unavailable: solver missing; blocked:
+    an upstream node is unavailable."""
+    reasons: list[StaleReason] = []
+    detail: str = ""
+
+
+def _derive_seed(base_seed: int, name: str) -> int:
+    """Per-node u64 seed from ``(base_seed, node name)`` — independent of scheduling."""
+    h = hashlib.sha256(f"aeroforge.seed/1:{base_seed}:{name}".encode()).digest()
+    return int.from_bytes(h[:8], "big")
+
+
+def _changed_paths(prev: Mapping[str, Any], cur: Mapping[str, Any]) -> list[str]:
+    paths: set[str] = set()
+    for pat in set(prev) | set(cur):
+        a, b = prev.get(pat, {}), cur.get(pat, {})
+        for ptr in set(a) | set(b):
+            if ptr not in a or ptr not in b:
+                paths.add(ptr)
+            else:
+                paths.update(ptr + c.path for c in diff_documents(a[ptr], b[ptr], with_units=False))
+    return sorted(paths)
+
+
+def explain(prev: Mapping[str, Any] | None, cur: Mapping[str, Any]) -> list[StaleReason]:
+    """Reasons why key document ``cur`` differs from ``prev`` (``None``: never run)."""
+    impl = cur.get("impl") or {}
+    if impl.get("uncacheable"):
+        return [StaleReason(kind="uncacheable", detail=str(impl["uncacheable"]))]
+    if prev is None:
+        return [StaleReason(kind="never_run")]
+    if sha256_hex(prev) == sha256_hex(cur):
+        return []
+    out: list[StaleReason] = []
+    if (prev.get("node_type"), prev.get("version")) != (cur["node_type"], cur["version"]):
+        out.append(
+            StaleReason(
+                kind="node_version",
+                detail=f"{prev.get('node_type')}@{prev.get('version')} -> "
+                f"{cur['node_type']}@{cur['version']}",
+            )
+        )
+    elif prev.get("impl") != cur.get("impl"):
+        out.append(
+            StaleReason(
+                kind="implementation",
+                detail=f"{(prev.get('impl') or {}).get('class')} code changed",
+            )
+        )
+    if prev.get("solver") != cur["solver"]:
+        out.append(StaleReason(kind="solver", detail=f"{prev.get('solver')} -> {cur['solver']}"))
+    if prev.get("settings") != cur["settings"]:
+        out.append(
+            StaleReason(
+                kind="settings",
+                paths=[
+                    c.path
+                    for c in diff_documents(prev.get("settings"), cur["settings"], with_units=False)
+                ],
+            )
+        )
+    if prev.get("seed") != cur["seed"]:
+        out.append(StaleReason(kind="seed"))
+    paths = _changed_paths(prev.get("reads", {}), cur["reads"])
+    if paths:
+        out.append(StaleReason(kind="model_changed", paths=paths))
+    pn, cn = prev.get("needs", {}), cur["needs"]
+    roles = sorted(r for r in set(pn) | set(cn) if pn.get(r) != cn.get(r))
+    if roles:
+        out.append(StaleReason(kind="upstream_changed", detail=", ".join(roles)))
+    if not out:
+        out.append(StaleReason(kind="other", detail="key document changed"))
+    return out
+
+
+def _uncacheable(ni: NodeInputs) -> bool:
+    return bool(ni.doc["impl"].get("uncacheable"))
+
+
+# =========================================================================================
+# events and reports
+# =========================================================================================
+@dataclass(frozen=True)
+class GraphEvent:
+    """Engine event for UI/WebSocket layers. Emitted from the thread that called
+    :meth:`Engine.run`, in a consistent per-node order (stale → started → finished|failed)."""
+
+    kind: Literal[
+        "stale", "cached", "started", "finished", "failed", "blocked", "cancelled", "unavailable"
+    ]
+    node: str
+    key: str | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class RunReport:
+    outcomes: dict[str, Outcome] = field(default_factory=dict)
+    records: dict[str, ResultRecord] = field(default_factory=dict)
+    blocked_by: dict[str, list[str]] = field(default_factory=dict)
+
+    def _with(self, o: str) -> list[str]:
+        return [n for n, v in self.outcomes.items() if v == o]
+
+    @property
+    def executed(self) -> list[str]:
+        return self._with("executed")
+
+    @property
+    def cached(self) -> list[str]:
+        return self._with("cached")
+
+    @property
+    def failed(self) -> list[str]:
+        return self._with("failed")
+
+    @property
+    def blocked(self) -> list[str]:
+        return self._with("blocked")
+
+    @property
+    def cancelled(self) -> list[str]:
+        return self._with("cancelled")
+
+    @property
+    def ok(self) -> bool:
+        return all(v in _OK for v in self.outcomes.values())
+
+
+# =========================================================================================
+# execution helpers
+# =========================================================================================
+class NodeExecutionError(RuntimeError):
+    """A node failed in a child process (original type, message and traceback preserved)."""
+
+    def __init__(self, type_name: str, message: str, tb: str) -> None:
+        super().__init__(message)
+        self.type_name, self.tb = type_name, tb
+
+
+@dataclass
+class _WorkdirFactory:
+    base: Path | None
+    prefix: str
+
+    def __call__(self) -> str:
+        if self.base is None:
+            raise RuntimeError("this engine was created without a workdir")
+        self.base.mkdir(parents=True, exist_ok=True)
+        return tempfile.mkdtemp(prefix=f"{self.prefix}-", dir=self.base)
+
+
+@dataclass
+class _Payload:
+    """Picklable description of one execution."""
+
+    node: type[AnalysisNode]
+    name: str
+    settings: dict[str, Any]
+    reads: dict[str, dict[str, Any]]
+    upstream: dict[str, BaseModel]
+    seed: int | None
+    solver: ResolvedSolver | None
+    workdir: _WorkdirFactory
+    impl_code: str | None = None
+    """Implementation digest the key was computed with (checked in spawned children)."""
+    extensions: list[tuple[str, str | None]] = field(default_factory=list)
+    """Project extension modules loaded in the engine's process, ``(name, file)``: a spawned
+    child loads them before checking the identity, which covers them (R10-1)."""
+
+
+@dataclass
+class _Running:
+    name: str
+    payload: _Payload
+    timeout: float | None
+    cancel: threading.Event = field(default_factory=threading.Event)
+    future: Future[Any] | None = None
+    started_mono: float | None = None
+    started_at: str = ""
+    deadline: float | None = None
+    started_emitted: bool = False
+    input_hash: str = ""
+
+
+# --- node outputs: validated exactly once ----------------------------------------------
+# A node's output is validated once, where it is produced: a returned mapping goes through
+# ``produces.model_validate``; a returned instance was validated when the node constructed
+# it and is not validated again. The record stores that instance's JSON dump. Every later
+# instance (the upstream value handed to consumers, a cache hit, a restart, a result read in
+# another process) is rebuilt from the stored JSON by ``restore_outputs``. It uses the
+# ``produces`` core schema with every user-written validator removed, so pydantic still
+# converts JSON forms back to Python types and enforces types, constraints, per-model config
+# and ``extra`` (a tampered record is validated), while value-transforming validators are not
+# applied a second time. The rebuilt instance must dump to exactly the stored JSON. At the
+# node boundary it must also equal the returned instance (same types and values, including
+# private attributes), or the node fails: the cache can then never hand a consumer an
+# instance that differs from the one the node produced.
+
+_WRAPPING_VALIDATORS = frozenset({"function-before", "function-after", "function-wrap"})
+_NO_RECURSE = frozenset({"metadata", "serialization", "function", "cls", "config"})
+_LIBRARY_TOPS = frozenset({"pydantic", "pydantic_core", *sys.stdlib_module_names})
+_restorers: dict[type[BaseModel], SchemaValidator] = {}
+_restorers_lock = threading.Lock()
+
+
+class OutputRoundTripError(ValueError):
+    """A ``produces`` instance cannot be rebuilt exactly from its own JSON dump without
+    re-running its validators (for example a plain validator, ``model_post_init`` or custom
+    ``__init__`` that changes values, or state that is not serialised)."""
+
+
+def _library_function(fn: Any) -> bool:
+    """True for pydantic, pydantic-core and standard-library callables (type conversions such
+    as ``Path`` or ``use_enum_values``); False for user-written validators. A wrong guess is
+    safe: a stripped type conversion or a re-run transform makes the rebuilt instance differ,
+    which the node-boundary check rejects."""
+    while isinstance(fn, functools.partial):
+        fn = fn.func
+    mod = getattr(fn, "__module__", None)
+    return isinstance(mod, str) and mod.partition(".")[0] in _LIBRARY_TOPS
+
+
+def _fields_as_typed_dict(fields: dict[str, Any], config: Any) -> core_schema.CoreSchema:
+    """A ``model-fields`` schema as a ``typed-dict`` one carrying the model's own config
+    (pydantic-core reuses a model class's prebuilt validator for ``model`` nodes, which would
+    run every validator again; a typed dict keeps the per-model config scope instead)."""
+    td_fields = {}
+    for name, f in fields["fields"].items():
+        td_fields[name] = core_schema.typed_dict_field(
+            f["schema"],
+            required=f["schema"].get("type") != "default",
+            validation_alias=f.get("validation_alias"),
+            serialization_alias=f.get("serialization_alias"),
+        )
+    return core_schema.typed_dict_schema(
+        td_fields,
+        extras_schema=fields.get("extras_schema"),
+        extra_behavior=fields.get("extra_behavior"),
+        strict=fields.get("strict"),
+        config=config,
+    )
+
+
+def _constructor(cls: type[BaseModel], root: bool) -> Callable[[Any], BaseModel]:
+    """Build a ``cls`` instance from already-validated values with ``model_construct`` (no
+    validators, no custom ``__init__``; ``model_post_init`` and private-attribute defaults
+    run as for any ``model_construct``)."""
+
+    def build(v: Any) -> BaseModel:
+        return cls.model_construct(v) if root else cls.model_construct(**v)
+
+    return build
+
+
+def _without_user_validators(s: Any) -> Any:
+    """Copy of a core schema without user-written before/after/wrap validators; ``model``
+    nodes become their field schema followed by ``model_construct``."""
+    if isinstance(s, list):
+        return [_without_user_validators(v) for v in s]
+    if not isinstance(s, dict):
+        return s
+    kind = s.get("type")
+    if not isinstance(kind, str):  # a mapping of names (e.g. a model field called "type")
+        return {k: _without_user_validators(v) for k, v in s.items()}
+    if kind in _WRAPPING_VALIDATORS:
+        fn = s.get("function", {}).get("function")
+        inner = s.get("schema")
+        if not _library_function(fn) and isinstance(inner, dict):
+            if "ref" not in s or "ref" not in inner:
+                out = _without_user_validators(inner)
+                return {**out, "ref": s["ref"]} if "ref" in s else out
+    if kind == "model":
+        root = bool(s.get("root_model"))
+        inner = _without_user_validators(s["schema"])
+        if not root and inner.get("type") == "model-fields":
+            inner = _fields_as_typed_dict(inner, s.get("config"))
+        out = core_schema.no_info_after_validator_function(_constructor(s["cls"], root), inner)
+        return {**out, "ref": s["ref"]} if "ref" in s else out
+    if kind == "dataclass" and "generic_origin" not in s:
+        # same reason (prebuilt validator); a ``__post_init__`` that changes values is caught
+        # by the round-trip checks
+        s = {**s, "generic_origin": s["cls"]}
+    return {k: (v if k in _NO_RECURSE else _without_user_validators(v)) for k, v in s.items()}
+
+
+def _restorer(cls: type[BaseModel]) -> SchemaValidator:
+    with _restorers_lock:
+        v = _restorers.get(cls)
+        if v is None:
+            if not cls.__pydantic_complete__:
+                cls.model_rebuild()
+            v = SchemaValidator(_without_user_validators(cls.__pydantic_core_schema__))
+            _restorers[cls] = v
+        return v
+
+
+def restore_outputs(cls: type[BaseModel], data: Mapping[str, Any]) -> BaseModel:
+    """Instance of ``cls`` from stored, already validated JSON outputs ``data``.
+
+    User-written validators are not run again. Types, constraints, per-model config and
+    ``extra`` are enforced by pydantic, and the instance must dump to exactly ``data``;
+    otherwise this raises pydantic's ``ValidationError`` or :class:`OutputRoundTripError`
+    (both ``ValueError``).
+
+    The comparison is exact (R5-3): object key order and float bit patterns (``-0.0``) must
+    match too, so a stored dict is served in the order it was produced."""
+    want = normalize(dict(data), keep_negative_zero=True)
+    inst = _restorer(cls).validate_python(want, by_alias=True, by_name=True)
+    if type(inst) is not cls:  # pragma: no cover - the top-level node always builds ``cls``
+        raise OutputRoundTripError(f"{cls.__name__}: restored a {type(inst).__name__}")
+    got = normalize(inst.model_dump(mode="json"), keep_negative_zero=True)
+    if exact_json(got) != exact_json(want):
+        paths = [c.path for c in diff_documents(want, got, with_units=False)][:5]
+        where = f"differs at {paths}" if paths else "differs in key order or the sign of zero"
+        raise OutputRoundTripError(
+            f"{cls.__name__}: the stored outputs do not reproduce themselves without "
+            f"re-running validators ({where})"
+        )
+    return inst
+
+
+def _same_tz(a: Any, b: Any) -> bool:
+    """Same time zone object: same type and equal (``ZoneInfo`` by key, fixed offsets by
+    offset). A ``ZoneInfo`` or ``datetime.timezone`` is not the pydantic ``TzInfo`` that JSON
+    restores, even at the same offset: other dates and ``tzname()`` can differ."""
+    if a is None or b is None:
+        return a is b
+    return type(a) is type(b) and (a is b or a == b)
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Deep equality that also requires identical types at every level, float bit patterns
+    (``-0.0`` is not ``0.0``), dict key order, and for datetimes and times the same wall
+    fields, ``fold`` and time-zone object (R5-3)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, float):
+        return a.hex() == b.hex()
+    if isinstance(a, datetime | dtime):
+        return (
+            a.replace(tzinfo=None) == b.replace(tzinfo=None)
+            and a.fold == b.fold
+            and _same_tz(a.tzinfo, b.tzinfo)
+        )
+    if isinstance(a, BaseModel):
+        return _same_model_state(a, b)
+    if isinstance(a, dict):
+        return list(a) == list(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list | tuple):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    if dataclasses.is_dataclass(a):
+        return all(_same(getattr(a, f.name), getattr(b, f.name)) for f in dataclasses.fields(a))
+    if getattr(a, "shape", None) != getattr(b, "shape", None):
+        return False
+    if getattr(a, "dtype", None) != getattr(b, "dtype", None):
+        return False
+    try:
+        eq = a == b
+        return eq if isinstance(eq, bool) else bool(eq.all())
+    except Exception:
+        return False
+
+
+def _same_model_state(a: BaseModel, b: BaseModel) -> bool:
+    return (
+        _same(a.__dict__, b.__dict__)
+        and _same(a.__pydantic_extra__, b.__pydantic_extra__)
+        and _same(a.__pydantic_private__, b.__pydantic_private__)
+    )
+
+
+def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
+    """Validate a node's return value once and return its JSON outputs."""
+    produces = node.produces
+    if isinstance(result, BaseModel):
+        if not isinstance(result, produces):
+            raise TypeError(
+                f"{node.__name__} returned {type(result).__name__}, expected {produces.__name__}"
+            )
+        inst = result  # validated when the node constructed it: not validated again
+    else:
+        inst = produces.model_validate(dict(result))
+    # exact form: key order and -0.0 kept (R5-3); rejects non-finite values
+    out = normalize(inst.model_dump(mode="json"), keep_negative_zero=True)
+    # the stored form must rebuild exactly this instance without re-running validators (this
+    # also type-checks an instance the node built with ``model_construct``); a failure here
+    # is the node's failure, never a bad record
+    rebuilt = restore_outputs(produces, out)
+    if not _same_model_state(inst, rebuilt):
+        raise OutputRoundTripError(
+            f"{node.__name__}: the {produces.__name__} instance rebuilt from the stored outputs "
+            "differs from the one the node returned (types, values or private attributes); "
+            "keep every value in serialised fields and compute derived state in "
+            "model_post_init or a computed_field; a datetime must carry the tzinfo JSON "
+            "restores (naive, or pydantic's TzInfo from parsing an ISO string), not a "
+            "ZoneInfo or datetime.timezone"
+        )
+    return out
+
+
+_Outcome = tuple[dict[str, Any], list[str], list[dict[str, Any]], dict[str, dict[str, Any]]]
+
+
+def _execute_payload(
+    p: _Payload, cancel: threading.Event | None, deadline: float | None
+) -> _Outcome:
+    ctx = NodeContext(
+        name=p.name,
+        settings=p.settings,
+        reads=p.reads,
+        upstream=p.upstream,
+        seed=p.seed,
+        solver=p.solver,
+        cancel_event=cancel,
+        deadline=deadline,
+        workdir_factory=p.workdir,
+    )
+    result = p.node().run(ctx)
+    out = _validate_outputs(p.node, result)
+    if ctx._workdir is not None:  # success: scratch space is no longer needed
+        shutil.rmtree(ctx._workdir, ignore_errors=True)
+    unknown = sorted(set(ctx.accuracy) - set(p.node._units))
+    if unknown:
+        raise ValueError(f"accuracy reported for unknown outputs {unknown}")
+    return (
+        out,
+        ctx.warnings,
+        [v.model_dump(mode="json") for v in ctx.validity],
+        {k: a.model_dump(mode="json") for k, a in ctx.accuracy.items()},
+    )
+
+
+def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # pragma: no cover
+    try:
+        # a spawned child re-imports the node class from disk: refuse to run code that
+        # differs from what the cache key describes (source edited after the parent imported)
+        if p.impl_code is not None:
+            # the key covers the project extensions loaded in the engine's process (R9-3):
+            # load the same ones here, or fail (never run under a key for other code; R10-1)
+            load_project_extensions(p.extensions)
+            now = implementation_identity(p.node).get("code")
+            if now != p.impl_code:
+                raise RuntimeError(
+                    f"{p.node.__qualname__}: the implementation loaded in the node process "
+                    "differs from the one the cache key was computed for (was the source "
+                    "edited after the engine imported it?)"
+                )
+        conn.send(("ok", *_execute_payload(p, None, deadline)))
+    except BaseException as e:
+        conn.send(("err", type(e).__name__, str(e), traceback.format_exc()))
+    finally:
+        conn.close()
+
+
+def _run_in_process(r: _Running) -> _Outcome:
+    mp = multiprocessing.get_context("spawn")
+    recv, send = mp.Pipe(duplex=False)
+    proc = mp.Process(
+        target=_child_main,
+        args=(send, r.payload, r.deadline),
+        daemon=True,
+        name=f"aeroforge-node-{r.name}",
+    )
+    proc.start()
+    send.close()
+    msg: Any = None
+    try:
+        while True:
+            if recv.poll(0.02):  # also true at EOF (child died without sending)
+                try:
+                    msg = recv.recv()
+                except EOFError:
+                    msg = None
+                break
+            if r.cancel.is_set():
+                raise NodeCancelledError(r.name)
+            if not proc.is_alive():
+                if recv.poll(0):
+                    try:
+                        msg = recv.recv()
+                    except EOFError:
+                        msg = None
+                    break
+                raise RuntimeError(f"node process exited with code {proc.exitcode}")
+    finally:
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(2.0)
+            if proc.is_alive():  # pragma: no cover
+                proc.kill()
+        proc.join()
+        recv.close()
+    if msg is None:
+        raise RuntimeError(f"node process exited with code {proc.exitcode}")
+    if msg[0] == "ok":
+        return msg[1], msg[2], msg[3], msg[4]
+    raise NodeExecutionError(msg[1], msg[2], msg[3])
+
+
+def _worker(r: _Running, executor: str) -> _Outcome:
+    r.started_at = datetime.now(UTC).isoformat(timespec="microseconds")
+    r.started_mono = time.monotonic()
+    if r.timeout is not None:
+        r.deadline = r.started_mono + r.timeout
+    if executor == "process":
+        return _run_in_process(r)
+    return _execute_payload(r.payload, r.cancel, r.deadline)
+
+
+# =========================================================================================
+# engine
+# =========================================================================================
+class Engine:
+    """Plans, explains and executes an :class:`AnalysisGraph` against a model.
+
+    Parameters
+    ----------
+    graph
+        The analysis graph.
+    store
+        Result store (default: in-memory). Use ``project.results`` for persistence.
+    solvers
+        Resolves solver capabilities to installed solvers (adapter registry).
+    base_seed
+        Root of the per-node deterministic seeds.
+    max_workers
+        Maximum number of concurrently running nodes.
+    workdir
+        Base directory for per-execution scratch directories (``ctx.workdir``).
+    graph_id
+        Name under which the last computed key per node is remembered (for explanations).
+    on_event
+        Callback receiving :class:`GraphEvent`; exceptions in it are logged and ignored.
+    model_loader
+        Validates mapping inputs (default :func:`aeroforge.model.load_aircraft`); ``None``
+        accepts mappings as already-canonical documents.
+    """
+
+    def __init__(
+        self,
+        graph: AnalysisGraph,
+        store: GraphStore | None = None,
+        *,
+        solvers: SolverResolver | None = None,
+        base_seed: int = 0,
+        max_workers: int = 4,
+        workdir: Path | None = None,
+        graph_id: str = "default",
+        on_event: Callable[[GraphEvent], None] | None = None,
+        poll_interval: float = 0.005,
+        model_loader: Callable[[dict[str, Any]], BaseModel] | None = load_aircraft,
+    ) -> None:
+        if max_workers < 1:
+            raise ValueError("max_workers must be >= 1")
+        self.graph = graph
+        self.store: GraphStore = store if store is not None else MemoryStore()
+        self.solvers = solvers
+        self.base_seed = int(base_seed)
+        self.max_workers = max_workers
+        self.workdir = Path(workdir) if workdir is not None else None
+        self.graph_id = graph_id
+        self.on_event = on_event
+        self.poll_interval = poll_interval
+        self.model_loader = model_loader
+
+    @classmethod
+    def for_project(cls, project: Any, graph: AnalysisGraph, **kw: Any) -> Engine:
+        """Engine persisting results in ``project.results`` with scratch under ``runs/``."""
+        kw.setdefault("workdir", Path(project.root) / "runs")
+        return cls(graph, project.results, **kw)
+
+    # --- planning ------------------------------------------------------------------
+    @property
+    def _heads_ref(self) -> str:
+        return f"graph.{self.graph_id}.heads"
+
+    def _model_dict(self, model: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
+        """Canonical SI document of ``model``.
+
+        When ``model_loader`` is set, a pydantic model is dumped and goes through the loader
+        like any mapping, so a model of any class (including an unvalidated instance from
+        ``model_construct``, ``model_copy(update=...)`` or attribute assignment, or a loose
+        or foreign pydantic model) is validated as the engine's model type (default
+        :class:`~aeroforge.model.Aircraft`) or rejected, and raw values such as ``"80 kg"``
+        never reach a node. The loader is the only validation on that path (O-R4-d); for an
+        already validated ``Aircraft`` it re-runs validators that are idempotent on its own
+        canonical dump (tested). With ``model_loader=None`` a pydantic model, which was
+        validated when it was built, is not validated again (a value-transforming validator
+        would be applied twice): its dump is checked against its own schema by
+        :func:`restore_outputs` (types, constraints, ``extra``; no user validators), which
+        rejects an unvalidated instance holding raw values. Mappings are then taken as
+        already canonical (generic documents, tests).
+        """
+        if isinstance(model, BaseModel):
+            data = model.model_dump(mode="json", warnings=False)
+            if self.model_loader is None:
+                return normalize(restore_outputs(type(model), data).model_dump(mode="json"))
+        elif isinstance(model, Mapping):
+            data = dict(model)
+            if self.model_loader is None:
+                return normalize(data)
+        else:
+            raise TypeError(f"expected a model or a mapping, got {type(model).__name__}")
+        return self.model_loader(data).model_dump(mode="json")
+
+    def compute_inputs(
+        self, model: BaseModel | Mapping[str, Any]
+    ) -> tuple[dict[str, NodeInputs], dict[str, str]]:
+        """Cache keys for every node, and ``{name: reason}`` for unavailable/blocked nodes."""
+        with _identity_pass():  # loaded project extensions listed once per pass (R9-3)
+            return self._compute_inputs(model)
+
+    def _compute_inputs(
+        self, model: BaseModel | Mapping[str, Any]
+    ) -> tuple[dict[str, NodeInputs], dict[str, str]]:
+        data = self._model_dict(model)
+        g = self.graph
+        out: dict[str, NodeInputs] = {}
+        unavailable: dict[str, str] = {}
+        for name in g.order:
+            spec = g.specs[name]
+            bad = sorted({u for u in g.upstream[name].values() if u in unavailable})
+            if bad:
+                unavailable[name] = "blocked by unavailable upstream " + ", ".join(bad)
+                continue
+            solver: ResolvedSolver | None = None
+            if spec.node.solver is not None:
+                try:
+                    if self.solvers is None:
+                        raise SolverUnavailableError("no solver resolver configured")
+                    solver = self.solvers.resolve(spec.node.solver, spec.solver)
+                except SolverUnavailableError as e:
+                    unavailable[name] = f"solver capability {spec.node.solver!r}: {e}"
+                    continue
+            seed = _derive_seed(self.base_seed, name) if spec.node.uses_seed else None
+            reads = {p: jp.match(data, p) for p in g.patterns[name]}
+            impl = implementation_identity(spec.node)
+            if impl.get("uncacheable"):
+                # never share a key: a one-off nonce makes this node (and so its
+                # descendants' keys) unique to this computation
+                impl["nonce"] = secrets.token_hex(16)
+            doc = {
+                "schema": KEY_SCHEMA,
+                "node_type": spec.node.type_id,
+                "version": spec.node.version,
+                "impl": impl,
+                "solver": None
+                if solver is None
+                else {"id": solver.identity.id, "version": solver.identity.version},
+                "settings": g.settings[name],
+                "reads": reads,
+                "needs": {role: out[u].key for role, u in sorted(g.upstream[name].items())},
+                "seed": seed,
+            }
+            doc = normalize(doc)
+            out[name] = NodeInputs(
+                name=name, key=sha256_hex(doc), doc=doc, solver=solver, seed=seed
+            )
+        return out, unavailable
+
+    def _previous_doc(self, name: str, heads: Mapping[str, str]) -> dict[str, Any] | None:
+        key = heads.get(name)
+        if key is None:
+            return None
+        rec = self.store.get(key) or self.store.get_failure(key)
+        return None if rec is None else rec.get("inputs")
+
+    def status(self, model: BaseModel | Mapping[str, Any]) -> dict[str, NodeState]:
+        """State of every node for ``model`` with reasons for staleness."""
+        inputs, unavailable = self.compute_inputs(model)
+        heads = (self.store.get_ref(self._heads_ref) or {}).get("heads", {})
+        out: dict[str, NodeState] = {}
+        for name in self.graph.order:
+            if name in unavailable:
+                st = "blocked" if unavailable[name].startswith("blocked") else "unavailable"
+                out[name] = NodeState(name=name, key=None, state=st, detail=unavailable[name])
+                continue
+            ni = inputs[name]
+            if not _uncacheable(ni) and self._stored(name, ni.key) is not None:
+                out[name] = NodeState(name=name, key=ni.key, state="fresh")
+                continue
+            reasons = explain(self._previous_doc(name, heads), ni.doc)
+            failed = self.store.get_failure(ni.key) is not None
+            out[name] = NodeState(
+                name=name, key=ni.key, state="failed" if failed else "stale", reasons=reasons
+            )
+        return out
+
+    def impact(
+        self, old: BaseModel | Mapping[str, Any], new: BaseModel | Mapping[str, Any]
+    ) -> dict[str, list[StaleReason]]:
+        """Nodes whose cache key changes from model ``old`` to ``new``, with reasons.
+        Pure: does not consult the store."""
+        a, _ = self.compute_inputs(old)
+        b, _ = self.compute_inputs(new)
+        return {
+            n: explain(a[n].doc if n in a else None, b[n].doc)
+            for n in self.graph.order
+            if n in b and (n not in a or a[n].key != b[n].key)
+        }
+
+    def result(self, model: BaseModel | Mapping[str, Any], name: str) -> ResultRecord | None:
+        """Stored result of ``name`` for exactly this model — never a stale one."""
+        inputs, _ = self.compute_inputs(model)
+        if name not in inputs or _uncacheable(inputs[name]):
+            return None
+        rec = self._stored(name, inputs[name].key)
+        if rec is None:
+            return None
+        record = ResultRecord.model_validate(rec)
+        self._restore(name, record, inputs[name].key)  # never serve outputs that do not validate
+        return record
+
+    def _stored(self, name: str, key: str) -> dict[str, Any] | None:
+        """The successful record stored for ``key``, which must be that key's record (R5-4:
+        checked here for every store, not only by ``ResultStore``)."""
+        rec = self.store.get(key)
+        if rec is not None and rec.get("key") != key:
+            raise CorruptResultError(
+                f"stored result for {name!r} under key {key} is the record of key {rec.get('key')}"
+            )
+        return rec
+
+    def _restore(self, name: str, record: ResultRecord, key: str) -> BaseModel:
+        """``produces`` instance of a stored successful record (validators not re-run). The
+        record must be the one stored for ``key`` (R5-4: any store, not only ``ResultStore``)."""
+        produces = self.graph.specs[name].node.produces
+        if record.key != key:
+            raise CorruptResultError(
+                f"stored result for {name!r} under key {key} is the record of key {record.key}"
+            )
+        if record.status != "ok" or record.outputs is None:
+            raise CorruptResultError(f"stored result of {name!r} is not a successful result")
+        try:
+            return restore_outputs(produces, record.outputs)
+        except ValueError as e:
+            raise CorruptResultError(
+                f"stored outputs of {name!r} ({record.key}) fail validation as "
+                f"{produces.__name__}: {e}"
+            ) from e
+
+    # --- execution -----------------------------------------------------------------
+    def _emit(self, kind: str, node: str, key: str | None = None, **detail: Any) -> None:
+        if self.on_event is None:
+            return
+        try:
+            self.on_event(GraphEvent(kind=kind, node=node, key=key, detail=detail))  # type: ignore[arg-type]
+        except Exception:  # pragma: no cover - UI callback bugs must not break a run
+            log.exception("graph event callback failed")
+
+    def run(
+        self,
+        model: BaseModel | Mapping[str, Any],
+        *,
+        targets: Iterable[str] | None = None,
+        cancel: threading.Event | None = None,
+    ) -> RunReport:
+        """Bring ``targets`` (default: all nodes) and their ancestors up to date.
+
+        Cached results are reused; stale nodes run in topological order, independent nodes in
+        parallel. A failure (exception, invalid output, timeout) is recorded and every
+        descendant is reported ``blocked`` — downstream nodes never run on stale inputs.
+        Setting ``cancel`` stops scheduling, signals running nodes (cooperatively for thread
+        nodes, by killing process nodes) and marks unfinished nodes ``cancelled``.
+        """
+        g = self.graph
+        inputs, unavailable = self.compute_inputs(model)
+        selected = set(g.order)
+        if targets is not None:
+            t = set(targets)
+            selected = t | g.ancestors(t)
+        order = [n for n in g.order if n in selected]
+        heads_doc = self.store.get_ref(self._heads_ref) or {}
+        heads: dict[str, str] = dict(heads_doc.get("heads", {}))
+        report = RunReport()
+        outputs: dict[str, BaseModel] = {}
+        new_heads: dict[str, str] = {}
+        pending: list[str] = []
+
+        for name in order:
+            if name in unavailable:
+                blocked = unavailable[name].startswith("blocked")
+                report.outcomes[name] = "blocked" if blocked else "unavailable"
+                if blocked:
+                    report.blocked_by[name] = sorted(
+                        u for u in g.upstream[name].values() if u in unavailable
+                    )
+                self._emit("blocked" if blocked else "unavailable", name, reason=unavailable[name])
+                continue
+            ni = inputs[name]
+            rec = None if _uncacheable(ni) else self._stored(name, ni.key)
+            if rec is not None:
+                record = ResultRecord.model_validate(rec)
+                outputs[name] = self._restore(name, record, ni.key)
+                report.records[name] = record
+                report.outcomes[name] = "cached"
+                new_heads[name] = ni.key
+                self._emit("cached", name, ni.key)
+            else:
+                pending.append(name)
+                reasons = explain(self._previous_doc(name, heads), ni.doc)
+                self._emit("stale", name, ni.key, reasons=[r.model_dump() for r in reasons])
+
+        self._schedule(pending, inputs, outputs, report, new_heads, cancel)
+
+        if new_heads:
+            update = getattr(self.store, "update_ref", None)
+            if update is not None:  # merge under the store's lock (other engines may write)
+                update(
+                    self._heads_ref,
+                    lambda doc: {"heads": {**(doc or {}).get("heads", {}), **new_heads}},
+                )
+            else:
+                heads.update(new_heads)
+                self.store.set_ref(self._heads_ref, {"heads": heads})
+        return report
+
+    def _schedule(
+        self,
+        pending: list[str],
+        inputs: dict[str, NodeInputs],
+        outputs: dict[str, BaseModel],
+        report: RunReport,
+        new_heads: dict[str, str],
+        cancel: threading.Event | None,
+    ) -> None:
+        g = self.graph
+        remaining = list(pending)  # topological order
+        running: dict[str, _Running] = {}
+        pool = ThreadPoolExecutor(max_workers=self.max_workers, thread_name_prefix="aeroforge-node")
+        try:
+            while remaining or running:
+                if cancel is not None and cancel.is_set():
+                    for name, r in running.items():
+                        r.cancel.set()
+                        report.outcomes[name] = "cancelled"
+                        self._emit("cancelled", name, inputs[name].key)
+                    for name in remaining:
+                        report.outcomes[name] = "cancelled"
+                        self._emit("cancelled", name, inputs[name].key)
+                    return
+                # propagate blocks
+                for name in list(remaining):
+                    ups = set(g.upstream[name].values())
+                    bad = sorted(u for u in ups if report.outcomes.get(u) not in (None, *_OK))
+                    if bad:
+                        remaining.remove(name)
+                        report.outcomes[name] = "blocked"
+                        report.blocked_by[name] = bad
+                        self._emit("blocked", name, inputs[name].key, blocked_by=bad)
+                # submit ready nodes
+                for name in list(remaining):
+                    if len(running) >= self.max_workers:
+                        break
+                    ups = set(g.upstream[name].values())
+                    if all(report.outcomes.get(u) in _OK for u in ups):
+                        remaining.remove(name)
+                        running[name] = self._start(pool, name, inputs[name], outputs)
+                if not running:
+                    if remaining:  # pragma: no cover - would indicate a scheduler bug
+                        raise RuntimeError(f"scheduler stalled with {remaining}")
+                    return
+                futures = [r.future for r in running.values() if r.future is not None]
+                wait(futures, timeout=self.poll_interval, return_when=FIRST_COMPLETED)
+                now = time.monotonic()
+                for name, r in list(running.items()):
+                    assert r.future is not None
+                    if r.started_mono is not None and not r.started_emitted:
+                        r.started_emitted = True
+                        self._emit("started", name, inputs[name].key)
+                    if r.future.done():
+                        del running[name]
+                        self._finish(name, r, inputs[name], outputs, report, new_heads, now)
+                    elif r.deadline is not None and now > r.deadline:
+                        del running[name]
+                        r.cancel.set()  # cooperative for threads; kills process nodes
+                        err = TimeoutError(f"node exceeded its timeout of {r.timeout} s")
+                        self._fail(name, r, inputs[name], report, new_heads, now, err, "")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+    def _start(
+        self, pool: ThreadPoolExecutor, name: str, ni: NodeInputs, outputs: dict[str, BaseModel]
+    ) -> _Running:
+        spec = self.graph.specs[name]
+        payload = _Payload(
+            node=spec.node,
+            name=name,
+            settings=self.graph.settings[name],
+            reads=ni.doc["reads"],
+            upstream={role: outputs[u] for role, u in self.graph.upstream[name].items()},
+            seed=ni.seed,
+            solver=ni.solver,
+            workdir=_WorkdirFactory(self.workdir, name),
+            impl_code=ni.doc["impl"].get("code"),
+            extensions=(
+                loaded_project_extension_files() if spec.node.executor == "process" else []
+            ),
+        )
+        r = _Running(
+            name=name,
+            payload=payload,
+            timeout=spec.effective_timeout(),
+            input_hash=sha256_hex(ni.doc["reads"]),
+        )
+        r.future = pool.submit(_worker, r, spec.node.executor)
+        return r
+
+    def _base_record(self, name: str, r: _Running, ni: NodeInputs, now: float) -> dict[str, Any]:
+        node = self.graph.specs[name].node
+        return {
+            "key": ni.key,
+            "node": name,
+            "node_type": node.type_id,
+            "node_version": node.version,
+            "units": dict(node._units),
+            "provenance": node.provenance,
+            "fidelity": node.fidelity,
+            "solver": None if ni.solver is None else ni.solver.identity,
+            "input_hash": r.input_hash or sha256_hex(ni.doc["reads"]),
+            "inputs": ni.doc,
+            "seed": ni.seed,
+            "started_at": r.started_at or datetime.now(UTC).isoformat(timespec="microseconds"),
+            "wall_time_s": max(0.0, now - (r.started_mono or now)),
+            "uncacheable": ni.doc["impl"].get("uncacheable"),
+        }
+
+    def _finish(
+        self,
+        name: str,
+        r: _Running,
+        ni: NodeInputs,
+        outputs: dict[str, BaseModel],
+        report: RunReport,
+        new_heads: dict[str, str],
+        now: float,
+    ) -> None:
+        assert r.future is not None
+        exc = r.future.exception()
+        if exc is not None:
+            tb = getattr(exc, "tb", None) or "".join(
+                traceback.format_exception(type(exc), exc, exc.__traceback__)
+            )
+            self._fail(name, r, ni, report, new_heads, now, exc, tb)
+            return
+        out, warnings, validity, accuracy = r.future.result()
+        record = ResultRecord(
+            **self._base_record(name, r, ni, now),
+            status="ok",
+            outputs=out,
+            warnings=warnings,
+            validity=[ValidityFlag.model_validate(v) for v in validity],
+            accuracy={k: Accuracy.model_validate(a) for k, a in accuracy.items()},
+        )
+        self.store.put(ni.key, record.model_dump(mode="json"))
+        report.records[name] = record
+        report.outcomes[name] = "executed"
+        # validated once by the node boundary; rebuild without re-running validators
+        outputs[name] = restore_outputs(self.graph.specs[name].node.produces, out)
+        new_heads[name] = ni.key
+        self._emit(
+            "finished",
+            name,
+            ni.key,
+            wall_time_s=record.wall_time_s,
+            warnings=len(warnings),
+            validity_flags=len(validity),
+        )
+
+    def _fail(
+        self,
+        name: str,
+        r: _Running,
+        ni: NodeInputs,
+        report: RunReport,
+        new_heads: dict[str, str],
+        now: float,
+        exc: BaseException,
+        tb: str,
+    ) -> None:
+        type_name = getattr(exc, "type_name", None) or type(exc).__name__
+        record = ResultRecord(
+            **self._base_record(name, r, ni, now),
+            status="failed",
+            error=ErrorInfo(type=type_name, message=str(exc), traceback=tb),
+        )
+        self.store.put_failure(ni.key, record.model_dump(mode="json"))
+        report.records[name] = record
+        report.outcomes[name] = "failed"
+        new_heads[name] = ni.key
+        self._emit("failed", name, ni.key, error_type=type_name, message=str(exc))

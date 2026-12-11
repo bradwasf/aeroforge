@@ -1,0 +1,182 @@
+[
+ {
+  "fix": "R2-B2 LC_DYLD_ENVIRONMENT parsed",
+  "file": "scripts/components/binscan.py",
+  "guards": [
+   "tests/verify_components_r2_binscan.py::test_dyld_environment_command_is_reported",
+   "tests/verify_components_r3_binscan.py::test_dyld_environment_outside_or_unsupported_is_reported"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.13s",
+  "control_exit": 0,
+  "control": "14 passed in 0.11s",
+  "verdict": "real guard",
+  "seconds": 0.7
+ },
+ {
+  "fix": "R2-B3 filtees read",
+  "file": "scripts/components/binscan.py",
+  "guards": [
+   "tests/verify_components_r2_binscan.py::test_elf_filtee_is_checked_like_a_needed_entry",
+   "tests/verify_components_r3_binscan.py::test_filtee_forms_are_reported"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.09s",
+  "control_exit": 0,
+  "control": "14 passed in 0.10s",
+  "verdict": "real guard",
+  "seconds": 0.6
+ },
+ {
+  "fix": "R2-B1 verneed total cap",
+  "file": "scripts/components/binscan.py",
+  "guards": [
+   "tests/verify_components_r2_binscan.py::test_verneed_product_is_bounded",
+   "tests/verify_components_r3_binscan.py::test_verneed_cap_is_on_the_total"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 5.14s",
+  "control_exit": 0,
+  "control": "5 passed in 3.64s",
+  "verdict": "real guard",
+  "seconds": 9.2
+ },
+ {
+  "fix": "R2-B4 no executable -> no @executable_path base",
+  "file": "scripts/components/binscan.py",
+  "guards": [
+   "tests/verify_components_r2_binscan.py::test_executable_path_without_an_executable_is_reported",
+   "tests/verify_components_r3_binscan.py::test_dyld_environment_executable_path_in_a_library_only_payload_is_reported"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.12s",
+  "control_exit": 0,
+  "control": "2 passed in 0.10s",
+  "verdict": "real guard",
+  "seconds": 0.7
+ },
+ {
+  "fix": "R2-P1 canonical PE paths",
+  "file": "scripts/components/binscan.py",
+  "guards": [
+   "tests/verify_components_r2_binscan.py::test_pe_system32_path_with_dotdot_is_reported",
+   "tests/verify_components_r3_binscan.py::test_pe_path_import_forms"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.14s",
+  "control_exit": 0,
+  "control": "20 passed in 0.13s",
+  "verdict": "real guard",
+  "seconds": 0.8
+ },
+ {
+  "fix": "R2-L1 expression coverage",
+  "file": "scripts/components/binscan.py",
+  "guards": [
+   "tests/test_components_licence_r2.py::test_every_licence_in_the_expression_needs_a_notice_entry",
+   "tests/verify_components_r3_licence.py::test_coverage_rule_requires_an_entry_for_a_third_party_licence"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.20s",
+  "control_exit": 0,
+  "control": "2 passed in 0.13s",
+  "verdict": "real guard",
+  "seconds": 0.8
+ },
+ {
+  "fix": "R2-L2 -l resolution",
+  "file": "scripts/components/build_solver.py",
+  "guards": [
+   "tests/verify_components_r2_licence.py::test_static_archive_found_through_dash_l_is_refused_unless_declared",
+   "tests/verify_components_r3_licence.py::test_control_dash_l_archive_is_refused"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.45s",
+  "control_exit": 0,
+  "control": "2 passed in 0.52s",
+  "verdict": "real guard",
+  "seconds": 1.4
+ },
+ {
+  "fix": "R2-S1 bounded tar metadata size",
+  "file": "python/aeroforge/components/archive.py",
+  "guards": [
+   "tests/verify_components_r2_store.py::test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck",
+   "tests/verify_components_r3_store.py::test_metadata_header_one_byte_over_is_refused"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.24s",
+  "control_exit": 0,
+  "control": "9 passed in 0.20s",
+  "verdict": "real guard",
+  "seconds": 0.9
+ },
+ {
+  "fix": "R2-S1 bounded tar metadata chain",
+  "file": "python/aeroforge/components/archive.py",
+  "guards": [
+   "tests/verify_components_r3_store.py::test_a_chain_of_nine_mixed_metadata_headers_is_refused"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.17s",
+  "control_exit": 0,
+  "control": "1 passed in 0.16s",
+  "verdict": "real guard",
+  "seconds": 0.8
+ },
+ {
+  "fix": "R2-S4 non-ok verify result confirmed under the lock",
+  "file": "python/aeroforge/components/manager.py",
+  "guards": [
+   "tests/verify_components_r2_store.py::test_verify_does_not_report_a_concurrently_removed_component_as_failed"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.74s",
+  "control_exit": 0,
+  "control": "1 passed in 0.71s",
+  "verdict": "real guard",
+  "seconds": 1.9
+ },
+ {
+  "fix": "R2-T1 verify each link before the next fetch",
+  "file": "python/aeroforge/components/manager.py",
+  "guards": [
+   "tests/verify_components_r2_trust.py::test_refresh_does_not_fetch_an_unbounded_transition_chain",
+   "tests/verify_components_r3_trust_service.py::test_garbage_after_valid_links_costs_one_request_pair"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed, 1 passed in 1.38s",
+  "control_exit": 0,
+  "control": "2 passed in 1.26s",
+  "verdict": "real guard",
+  "seconds": 3.1
+ },
+ {
+  "fix": "R2-F1 plan digest enforced",
+  "file": "python/aeroforge/components/manager.py",
+  "guards": [
+   "tests/verify_components_r2_service.py::test_install_executes_the_plan_the_prompt_displayed",
+   "tests/verify_components_r3_trust_service.py::test_a_changed_dependency_version_is_a_conflict"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed, 1 warning in 0.96s",
+  "control_exit": 0,
+  "control": "2 passed, 1 warning in 1.40s",
+  "verdict": "real guard",
+  "seconds": 2.9
+ },
+ {
+  "fix": "R2-S3 lock_component record chosen under the lock (faithful revert: read before the lock)",
+  "file": "python/aeroforge/components/lockfile.py",
+  "guards": [
+   "tests/verify_components_r2_store.py::test_lock_component_rechecks_the_record_under_the_lock",
+   "tests/verify_components_r3_store.py::test_concurrent_processes_raise_no_raw_errors_and_report_no_false_failures"
+  ],
+  "mutated_exit": 1,
+  "mutated": "1 failed in 0.78s",
+  "control_exit": 0,
+  "control": "2 passed in 13.18s",
+  "verdict": "real guard",
+  "seconds": 14.3
+ }
+]

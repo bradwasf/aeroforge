@@ -4,8 +4,9 @@ import math
 
 import numpy as np
 import pytest
-from aeroforge.resources.costmodels import CostModels, Fit, fit, load
 from scipy.stats import t as student_t
+
+from aeroforge.resources.costmodels import CostModels, Fit, fit, load
 
 
 def test_linear_recovers_exact_coefficients():
