@@ -120,16 +120,6 @@ CONTAINERS = {
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "R10-3: a function held inside a container in a project extension's namespace is "
-        "keyed by its code only (member=False below the container): editing a global it "
-        "calls serves the old result; graph.md says namespace functions are keyed with the "
-        "globals they read, transitively"
-    ),
-)
 @pytest.mark.parametrize("shape", list(CONTAINERS))
 def test_a1_function_inside_a_namespace_container_callee_edited_reruns(tmp_path, shape):
     got = _x_seq(tmp_path, CONTAINERS[shape])
@@ -193,15 +183,6 @@ def test_a2_ordinary_globals_keep_caching_control(tmp_path, reach_u):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "R10-2: since fix round 9 a module-level Path, compiled regex or object() sentinel in "
-        "the namespace of ANY loaded project extension (reached or not) makes every node "
-        "reaching a project extension uncacheable; all were cacheable at 34215de"
-    ),
-)
 @pytest.mark.parametrize("reach_u", [False, True], ids=["unrelated", "reached"])
 @pytest.mark.parametrize("shape", list(VALUE_LIKE))
 def test_a2_value_like_global_in_a_project_extension_keeps_caching(tmp_path, shape, reach_u):
@@ -260,16 +241,6 @@ def test_b2_import_order_and_subsets_only_cause_reruns(tmp_path):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "R10-4: the list of loaded project extensions (R9-3) takes only plain ModuleType "
-        "objects still registered in sys.modules: a capsule callee whose module object is a "
-        "ModuleType subclass, or that was removed from sys.modules, is not keyed; rebuilding "
-        "it serves the old result"
-    ),
-)
 @pytest.mark.parametrize("route", ["module_subclass", "removed_from_sys_modules"])
 def test_b3_capsule_callee_outside_the_list_rebuilt_reruns(tmp_path, route):
     ext, nodes = _dirs(tmp_path)
@@ -308,16 +279,6 @@ def test_b5_process_executor_runs(tmp_path, parent_extra, reaches):
 
 
 @needs_cc
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "R10-1: a process-executor node reaching a project extension fails when the parent "
-        "process has loaded another project extension: the spawned child loads fewer, so its "
-        "implementation identity (project_extensions, R9-3) differs from the parent's key and "
-        "_child_main refuses to run; it ran at 34215de"
-    ),
-)
 def test_b5_process_executor_node_runs_when_the_parent_loaded_another_project_extension(
     tmp_path,
 ):

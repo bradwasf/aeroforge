@@ -3751,3 +3751,141 @@ Both majors only affect user projects that build their own compiled extensions. 
 * Licence audit: 153 packages (149 pass, 2 needs-review, 2 not-installed).
 * Notices: "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages)."
 * pip-audit: "No known vulnerabilities found".
+
+## Implementer resolution of round 10 (fix round 10)
+
+Implementer: fix agent. Base: `verify/model-r10` at `3be4b56`, merged into `feat/model-graph`.
+R10-1 to R10-4 are all fixed in code; none was moved to "Still not covered". The key schema
+is now `aeroforge.graph.key/11`, because key documents change. The 14 strict xfails of
+`verify_model_r10_keys.py` now pass with only their 4 marker decorators removed; the test
+bodies are unchanged. New tests: `tests/test_graph_fix10.py` (6).
+
+Design choice: keying only the extensions a node reaches is not sound on its own. A capsule
+callee is reached through C statics, which no walk can see. The key therefore separates
+three cases:
+* extensions the walk reached, and extensions that **export capsules** (any compiled code
+  might call those), are keyed **in full**: binary plus namespace by value;
+* every other loaded project extension is keyed **by binary only**, and its namespace is not
+  read;
+* a loaded project extension image whose module left `sys.modules` is keyed **by image id**.
+
+The verifier's `test_b2_import_order_and_subsets_only_cause_reruns` still passes as written:
+every loaded project extension's binary is in the key.
+
+| Defect | Fix | Tests |
+|---|---|---|
+| R10-1 process child loads fewer extensions | `_Payload.extensions` carries `(name, file)` for every project extension loaded in the engine's process (`loaded_project_extension_files`), for process-executor nodes. Before the identity check, `_child_main` loads them (`load_project_extensions`), by name or else from the file. If one cannot be loaded, an `ImportError` names it and the node **fails**: it is never run under a key for other code. The identity check itself is unchanged. | `verify_model_r10_keys.py::test_b5_process_executor_node_runs_when_the_parent_loaded_another_project_extension`; `test_graph_fix10.py::test_r10_1_child_that_cannot_load_a_parent_extension_fails_cleanly` (an extension whose init refuses a second load: outcome `failed`, message names it) |
+| R10-2 one value-like global makes all nodes uncacheable | (a) Canonical forms: `pathlib` path classes → class name and text; `re.Pattern` → pattern (str or bytes) and flags; a bare `object()` → `{"sentinel": "object"}` (no state; behaviour is identity only). (b) `_project_extensions` keys in full only the extensions the walk reached (`_Walk.reached` now holds module ids, filled by `_compiled`, the C-type branch, `_canon_module` and project extension modules held in a namespace) plus capsule exporters (`_exports_capsules`: a capsule in the namespace, in a dict there, or in a class there, or a module `__getattr__`). Reaching continues to a fixpoint. All other extensions are keyed by binary only, so their namespaces are never read. Loggers, locks, RNGs, `os.environ` and `singledispatch` functions **stay uncacheable** where they are read; this is documented, and `runtime_state` is the remedy. The verifier's `test_e_*` relies on the logger case. | `::test_a2_value_like_global_in_a_project_extension_keeps_caching[*]` (6); `test_graph_fix10.py::test_r10_2_*` (3: canonical forms; an unreached extension holding a logger is keyed by binary, cacheable; an unreached capsule exporter is keyed in full, and a logger there is uncacheable, named) |
+| R10-3 functions in containers | `_Walk.deep` is raised while a namespace keyed in full (project extension, project compiled class) is canonicalised. Below it, every `_canon` call runs as `member`. Functions in dicts, tuples, sets, dataclass/object state, `partial` arguments and enum values therefore carry the globals they read, transitively. | `::test_a1_function_inside_a_namespace_container_callee_edited_reruns[*]` (5); `test_graph_fix10.py::test_r10_3_*` |
+| R10-4 capsule callee outside the list | (a) `_loaded_extension_modules` accepts `ModuleType` subclasses (but not `importlib.util._LazyModule`) and reads the namespace through `ModuleType.__dict__`, bypassing any attribute hook. (b) `_orphan_project_images`: loaded images with an interpreter-tagged extension suffix that back no module in `sys.modules`, and are not under site-packages, the stdlib or the interpreter, are keyed by their in-memory image id (`LC_UUID` or ELF build-id; content-derived, no file needed). If an id is unreadable, the node is uncacheable. The result is cached under a stamp: image count via a new `_native.image_count()`, `len(sys.modules)`, and the sum of the module ids. | `::test_b3_capsule_callee_outside_the_list_rebuilt_reruns[module_subclass, removed_from_sys_modules]`; `test_graph_fix10.py::test_r10_4_*` |
+
+**Observations.**
+* **O-R10-a/b (cost):** measured below. The steady cost no longer grows with the namespaces
+  of unreached extensions: their binary identities are cached per object, and only reached
+  or exporting namespaces are walked.
+* **O-R10-c** (a `__dict__` property that hides the state): not changed. This is code that
+  misrepresents its own state.
+* **O-R10-d (docs):** the bare imported global is now listed under "Still not covered"
+  next to the attribute-chain form (Python route).
+* **O-R10-e** (hash-seed-ordered dict, timestamp): not changed. It is over-keying by design
+  (a new key per process), never stale.
+* **O-R10-f** (`runtime_state` matches names everywhere): not changed. It is documented
+  behaviour. Because unrelated extensions' namespaces are no longer read, it is needed far
+  less.
+
+**Cost.**
+* Method: interleaved fresh processes, the variant order rotated per sample, min of 9 calls
+  per process and min of 9 processes per variant per round.
+* Variants: round 8 (`34215de`), round 9 (`fc24039`) and round 10 (this tree), all with
+  the same `_core` binary.
+* Setup: 32 nodes, load average 8.3–8.9.
+* The "+10" graph is the project graph with 10 more small project extensions loaded, each
+  given a Python helper and a 20-float list in its namespace (the verifier's O-R10-b shape).
+
+| graph / round | steady r8 | r9 | r10 | r10/r8 | r10/r9 | r9/r8 | first key r8 / r9 / r10 |
+|---|---|---|---|---|---|---|---|
+| +10 / 1 | 10.32 ms | 16.71 | 11.27 | 1.091 | 0.674 | 1.619 | 27.9 / 52.5 / 42.2 ms |
+| +10 / 2 | 10.33 | 16.68 | 11.43 | 1.106 | 0.685 | 1.614 | 28.0 / 52.5 / 44.4 |
+| +10 / 3 | 10.82 | 17.36 | 11.72 | 1.083 | 0.675 | 1.604 | 29.3 / 55.8 / 44.4 |
+| project / 1 | 10.68 | 12.00 | 10.93 | 1.024 | 0.911 | 1.124 | 30.2 / 38.7 / 38.4 |
+| project / 2 | 10.56 | 12.23 | 10.98 | 1.040 | 0.898 | 1.158 | 29.8 / 38.9 / 37.8 |
+| project / 3 | 10.45 | 12.07 | 11.06 | 1.058 | 0.916 | 1.155 | 28.2 / 38.8 / 37.4 |
+| compiled / 1 | 10.49 | 10.25 | 10.45 | 0.997 | 1.020 | 0.977 | 28.1 / 27.1 / 28.3 |
+| compiled / 2 | 10.27 | 10.23 | 10.36 | 1.009 | 1.013 | 0.996 | 27.4 / 27.6 / 27.4 |
+| control / 1 | 9.53 | 9.63 | 9.62 | 1.010 | 0.999 | 1.011 | 25.4 / 25.1 / 25.2 |
+| control / 2 | 9.62 | 9.58 | 9.57 | 0.994 | 0.999 | 0.996 | 25.2 / 25.3 / 24.6 |
+
+With 10 extra extensions loaded, round 9 was 1.60–1.62× round 8 here; round 10 is
+1.08–1.11×. With two extensions, round 10 is 1.02–1.06× (round 9: 1.12–1.16×). The steady
+cost no longer grows with the namespaces of unreached extensions.
+
+The first key with 10 extra extensions is still 13–16 ms above round 8. That is the binary
+identity of each loaded extension and the loaded-image listing. A first version listed the
+images at every class creation (88 ms first key). The orphan check is now cached under a
+stamp: the image count, the size of `sys.modules` and the sum of the module ids.
+
+**Test edits.**
+* Markers removed: the 4 strict-xfail decorators of `verify_model_r10_keys.py`, covering 14
+  cases. The bodies are unchanged.
+* Schema literal `/10` → `/11` in the same places as in rounds 4–9:
+  * `verify_model_r8_keys.py::test_f2_…`;
+  * `test_graph_key3.py`;
+  * `verify_model_r5_outputs.py:659`;
+  * `test_graph_fix4.py:478`;
+  * `verify_model_r6_keys.py:605`;
+  * `verify_recheck2_keys.py:690`.
+* `test_graph_fix4d.py`: the schema test is renamed `…_is_v11_…` and parametrised over `/5`
+  to `/10`.
+* A bare `object()` stood in for an uncanonicalisable value in two tests. R10-2 makes it
+  canonical, so in each the stand-in was swapped for a `threading.Lock()`. No assertion
+  changed.
+  * `test_graph_key3.py::test_uncacheable_default_value` (implementer's): the default is
+    now a lock. The new `test_bare_object_sentinel_default_is_cacheable` pins the sentinel
+    behaviour (`executed`, then `cached`).
+  * `verify_recheck2_keys.py::test_uncacheable_results_accumulate_in_a_persistent_store`
+    (verifier's): `lockish = object()` → `threading.Lock()`. The name shows the intent was
+    a lock-like value; the assertion (4 records) is unchanged. This is the one verifier
+    body edit beyond schema literals, flagged here for the verifier.
+* No assertion or tolerance was loosened.
+
+**Still not covered (added).**
+* A capsule export in a form the check does not recognise: nested deeper than a dict or a
+  class in the namespace, or made on demand by a function.
+* An orphaned extension binary with an untagged `.so` or `.pyd` suffix.
+* Both are then keyed by binary only, or not at all.
+* The bare imported-global form of "functions of another module: code only" (O-R10-d,
+  Python route).
+
+**Decision notes (for the orchestrator; local-only files not edited).**
+* Key schema `/11`: every `/10` record re-runs once.
+* Unreached, non-exporting project extensions are keyed by binary only. This is sound:
+  nothing the node reaches can call them except through a call-time import, which was
+  already documented as not covered.
+* Capsule exporters are keyed in full, conservatively. A logger in an *unreached* Cython
+  module that has `__pyx_capi__` or `__pyx_vtable__` therefore still makes nodes reaching
+  project compiled code uncacheable, with a named reason.
+* A process node in a parent holding an orphaned extension image fails rather than run:
+  the child cannot reproduce that image.
+
+**Both interpreters.**
+* On uv's CPython 3.13.18 (the verifier's interpreter), run with
+  `PYTHONPATH=python:.venv/lib/python3.13/site-packages`: `verify_model_r10_keys.py`,
+  `test_graph_fix10.py`, `test_graph_fix9.py` and `test_graph_fix8.py` gave 60 passed and
+  1 skipped. The skip is the verifier's by-design control skip.
+* The gate below ran on the worktree's pyenv CPython 3.13.7.
+
+**Gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh` ran on the committed tree;
+this report section was added afterwards. Platform: macOS arm64, worktree `.venv` (pyenv
+CPython 3.13.7). Result: **exit code 0**, "All checks passed."
+* cargo fmt and clippy: clean.
+* cargo test: 92 passed, 0 failed, 8 ignored.
+* ruff: "All checks passed!".
+* pytest: "1040 passed, 1 skipped, 3 xfailed". The 3 xfails are the ones kept before (the R9-5
+  marker's condition is false on 3.13.7); the skip is the verifier's by-design control.
+* cargo deny: "advisories ok, bans ok, licenses ok, sources ok".
+* Licence audit: 153 packages (149 pass, 2 needs-review, 2 not-installed).
+* Notices: up to date.
+* pip-audit: "No known vulnerabilities found".
+
+A first gate run failed exactly the two `object()` stand-in tests listed under test edits.
+The run quoted above is the second one.

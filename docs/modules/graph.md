@@ -41,12 +41,12 @@ Declarations are checked at class creation: output units present, provenance lim
 `human_approved` come from review actions, never from running code).
 
 ## Cache key
-`key = sha256(canonical_json({schema: "aeroforge.graph.key/10", node_type, version,
+`key = sha256(canonical_json({schema: "aeroforge.graph.key/11", node_type, version,
 impl: {class: module.qualname, code: sha256 | null[, uncacheable, nonce]},
 solver: {id, version} | null, settings, reads: {pattern: {concrete pointer: value}},
 needs: {role: upstream key}, seed}))`.
 
-* **Implementation identity (policy, key schemas /4 to /10).** `impl` is recomputed by
+* **Implementation identity (policy, key schemas /4 to /11).** `impl` is recomputed by
   `implementation_identity(cls)` every time keys are computed, from the code that will
   actually run, not frozen at class creation. `impl.code` hashes, each **by its current
   value**:
@@ -223,37 +223,62 @@ needs: {role: upstream key}, seed}))`.
       attributes are its whole behaviour;
     * a method bound to an object (`arr.sum`, `rng.random`) is hashed with that object and
       its type; a Cython function also with its default values;
-    * **what compiled code of a project extension reads and calls** (R8-1, R9-1 to R9-3).
-      A Cython module that does `from helper import h` or `from consts import GAIN` keeps
-      `h` and `GAIN` in its module namespace, where its compiled code looks them up at call
-      time; C and PyO3 code may do the same. And a Cython `cimport` of another project
-      module calls that module's `cdef` functions through a capsule
+    * **what compiled code of a project extension reads and calls** (R8-1, R9-1 to R9-3,
+      R10-2 to R10-4). A Cython module that does `from helper import h` or `from consts
+      import GAIN` keeps `h` and `GAIN` in its module namespace, where its compiled code
+      looks them up at call time; C and PyO3 code may do the same. And a Cython `cimport` of
+      another project module calls that module's `cdef` functions through a capsule
       (`PyCapsule_Import`): the function pointers sit in C statics, in no namespace, and the
-      callee is not a linked library, so which extension a compiled function reaches cannot
+      callee is not a linked library, so which extension a compiled function calls cannot
       be read. So a node whose walk reaches compiled code of *any* project extension module
-      carries, under `project_extensions`, **every project extension module loaded in the
-      process**, sorted by name, each with its binary (and the libraries it links) and its
-      whole namespace **by value**: every global except dunders, the module's own compiled
-      functions (its binary covers them) and capsules (the exporting module is itself in
-      the list), so helpers however wrapped (`lru_cache`, `partial` around a bound method or
-      a class, callable instances), data imported from Python, and compiled functions of
-      another project extension all enter the key. A project extension module held there
-      is named (`{"project_extension": name}`); it is in the list itself. Functions are
-      canonicalised as members (their code, defaults, closures and the globals their code
-      references, transitively); a bound method's `self` of a plain Python class by its
-      class and instance state. This is conservative: a node is re-run when any project
-      extension loaded in the process changes, not only one it calls, and the extensions
-      loaded depend on what the process imported (a node keyed in a process that imported
-      fewer project extensions gets a different key and re-runs once). A compiled class (a
-      Cython-compiled Python class, a `type()`-made class claiming an extension) carries
-      its own namespace too: every value when the class belongs to a project extension,
-      otherwise its Python code. An installed or AeroForge extension's Python code is
-      covered by its distribution's `RECORD` or the package tree, as before.
-      A value there that cannot be canonicalised (a logger, a lock held by a helper the
-      extension imports) makes the node uncacheable with a one-time `CacheWarning` naming
-      the object, where it is held and the name to add to `runtime_state` (O-R9-a), for
-      example: "cannot canonicalise a logging.Logger (held by a global of 'helper' read by
-      h as 'log'; if it does not affect results, add 'log' to the node's runtime_state)".
+      carries, under `project_extensions`, the project extension modules loaded in the
+      process (`ModuleType` subclasses included; a lazily loaded module is never forced),
+      sorted by name:
+      * **in full** — binary (with the libraries it links) and whole namespace **by
+        value** — every extension the walk reached (its compiled functions or types, or the
+        module object itself), and every extension that **exports capsules** (a capsule in
+        its namespace, in a dict there such as Cython's `__pyx_capi__`, or in a class there
+        such as Cython's `__pyx_vtable__`; or a module `__getattr__`), since compiled code
+        the node reaches may call it through one. What those namespaces reach is added in
+        turn, until nothing new is reached. A namespace is keyed except for dunders, the
+        module's own compiled functions (its binary covers them) and capsules: helpers
+        however wrapped (`lru_cache`, `partial` around a bound method or a class, callable
+        instances), data imported from Python, compiled functions of another project
+        extension. Everything reached from there is canonicalised as a member: functions
+        with the globals their code references, transitively, also when they sit inside a
+        container, an object's state, a `partial`'s arguments or an enum value (R10-3); a
+        bound method's `self` of a plain Python class by its class and instance state;
+      * **by binary only** — every other loaded project extension. No compiled code the
+        node reaches can call it (except through an `import` executed at call time, below),
+        so its namespace is not read: a value there without a canonical form (a logger, a
+        `Path`) does not make unrelated nodes uncacheable (R10-2);
+      * **by image id** — a project extension binary that is still loaded but whose module
+        is no longer in `sys.modules` (removed after another extension took a capsule of
+        it; R10-4): the id of the image in memory (Mach-O `LC_UUID`, ELF build-id), which
+        the linker derives from the content. One whose id cannot be read makes the node
+        uncacheable. Only images with an interpreter-tagged suffix
+        (`.cpython-313-darwin.so`, `.abi3.so`) are recognised as extension modules.
+
+      This is conservative: a node re-runs when any loaded project extension's binary
+      changes, and the extensions loaded depend on what the process imported (a node keyed
+      in a process that imported fewer project extensions gets a different key and re-runs
+      once). A spawned process node therefore first loads the project extensions the
+      engine's process had loaded (R10-1, below). A compiled class (a Cython-compiled Python
+      class, a `type()`-made class claiming an extension) carries its own namespace too:
+      every value when the class belongs to a project extension, otherwise its Python
+      code. An installed or AeroForge extension's Python code is covered by its
+      distribution's `RECORD` or the package tree, as before. A path (`pathlib` classes:
+      class and text), a compiled regular expression (pattern and flags) and a bare
+      `object()` sentinel (no state) have canonical forms (R10-2). A value that cannot be
+      canonicalised in a namespace keyed in full makes the node uncacheable, with a
+      one-time `CacheWarning` naming the object, where it is held and the name to add to
+      `runtime_state` (O-R9-a), for example: "cannot canonicalise a logging.Logger (held by
+      a global of 'helper' read by h as 'log'; if it does not affect results, add 'log' to
+      the node's runtime_state)". Loggers, locks, random generators (`random.Random`, numpy
+      `Generator`), `os.environ` and `functools.singledispatch` functions are deliberately
+      left in that class: they are run-time state or inputs from outside the model, which
+      the key does not describe, so they are not keyed silently; declare their names in
+      `runtime_state` when they do not affect results.
 
     **The loaded binary must be the file that was hashed (R6-5, R7-2, R7-6).** A binary's
     digest is read the first time a key computation reaches it, but its code was loaded at
@@ -396,6 +421,24 @@ needs: {role: upstream key}, seed}))`.
     project extensions is computed once per `compute_inputs`, but each node's namespace
     walk is not shared, because `runtime_state` differs per node.
 
+    That cost grew with nodes × loaded project extensions × namespace size: the verifier
+    measured round 9 at 7× round 8 with 10 small extensions loaded (O-R10-b). Since round
+    10 only the namespaces of reached and capsule-exporting extensions are walked; the others
+    cost one cached binary identity each. Measured the same way (interleaved fresh
+    processes, rotating order, min of 9; round 8 `34215de`, round 9 `fc24039`, round 10; same
+    `_core` binary; load average 8.3–8.9; 32 nodes):
+
+    | graph | steady r8 | r9 | r10 | r10 / r8 | r10 / r9 | first key r8 / r9 / r10 |
+    |---|---|---|---|---|---|---|
+    | 2 project extensions + 10 more loaded (each namespace: a helper, a 20-float list) | 10.32–10.82 ms | 16.68–17.36 | 11.27–11.72 | 1.08–1.11 | 0.67–0.69 | 28–29 / 53–56 / 42–44 ms |
+    | 2 project extensions | 10.45–10.68 | 12.00–12.23 | 10.93–11.06 | 1.02–1.06 | 0.90–0.92 | 28–30 / 39 / 37–38 |
+    | compiled references, no project extension | 10.27–10.49 | 10.23–10.25 | 10.36–10.45 | 1.00–1.01 | 1.01–1.02 | 27–28 / 27–28 / 27–28 |
+    | control | 9.53–9.62 | 9.58–9.63 | 9.57–9.62 | 0.99–1.01 | 1.00 | 25 / 25 / 25 |
+
+    The first key (class creation outside a pass) pays the loaded-image listing once per
+    change of the loaded images or `sys.modules` (the orphan check, R10-4, is cached under
+    that stamp).
+
     **Memory of the identity caches (O-R8-d).** An entry is dropped when its object is
     collected (a weak-reference callback), and no entry refers to its own object: a
     mutable heap type's namespace snapshot stands in for the descriptors bound to the type
@@ -463,12 +506,20 @@ needs: {role: upstream key}, seed}))`.
   bytecode versions). A spawned process node re-imports its class from disk; if that code's
   identity differs from the key's (the source was edited after the engine imported it, or a
   global was changed at run time in the parent), the child refuses to run and the node
-  fails.
+  fails. Before that check the child loads every project extension module the engine's
+  process had loaded (by name, or from its file), because the identity of a node reaching
+  project compiled code covers them (R10-1). One the child cannot load makes the node fail
+  with a message naming it ("the node process could not load the project extension module
+  …"); so does a parent whose identity includes an orphaned extension image (above), which
+  a child cannot reproduce. The node is never run under a key that describes other code.
 
   **Still not covered — bump `version`:**
   * globals read by *functions* defined in other project modules and reached through an
     attribute chain from a module global (`helpers.f()`: `f`'s code is hashed, its own
-    globals are not). The same module held as a value (closure, class attribute, bare
+    globals are not), or imported as a bare global (`from helpers import f`, with `f`
+    calling another function of `helpers` that is edited; O-R10-d). Below a project
+    extension's namespace this does not apply: functions there are keyed with their
+    globals, transitively. The same module held as a value (closure, class attribute, bare
     global) is hashed with all its globals;
   * imports inside function bodies (`import x` within `run`);
   * code reached only dynamically (`globals()[name]`, `eval`, `getattr` on an object the
@@ -511,6 +562,10 @@ needs: {role: upstream key}, seed}))`.
     Cython, `from consts import GAIN as _G`, `cdef double G = _G`, `del _G`. The value then
     lives only in C memory, which cannot be observed from Python. Keep such values as
     module globals (they are keyed by value), or bump `version` when they change;
+  * a project extension that exports a capsule in a form not recognised above (nested
+    deeper than a dict or a class in its namespace, or made by a function on demand), or
+    whose binary has an untagged suffix (`.so`, `.pyd`) and left `sys.modules`: it is keyed
+    by its binary only (or not at all), so its namespace is not read;
   * capsules of **installed** extensions (numpy's C API via `cimport numpy`) reached only
     from project compiled code: the installed module is keyed only when it is in a
     project extension's namespace or the node reaches it otherwise. Upgrading such a
@@ -580,16 +635,21 @@ needs: {role: upstream key}, seed}))`.
   holds, served the old result (R8-1); it keyed only the node class's own metaclass, not
   that of a class the node reaches (R8-2); and on Linux it keyed a library matched by file
   name although another file matched by `DT_SONAME` (R8-3). No `/8` result may be reused
-  Why `/9` → `/10` (fix round 9, R9-1 to R9-4): `/9` kept from a project extension's
+  Why `/10` → `/11` (fix round 10, R10-1 to R10-4): `/10` read the namespace of every
+  loaded project extension, so one value without a canonical form anywhere made every node
+  reaching a project extension uncacheable (R10-2); a function inside a container below a
+  namespace was keyed without the globals it reads (R10-3); and a capsule callee whose
+  module is a `ModuleType` subclass or left `sys.modules` was not keyed (R10-4). No `/10`
+  result may be reused. Why `/9` → `/10` (fix round 9, R9-1 to R9-4): `/9` kept from a project extension's
   namespace only plain Python functions, classes and modules, so editing a helper wrapped
   in `lru_cache` or `partial`, a callable instance, data imported from a Python module, or
   another project extension's compiled function served the old result (R9-1, R9-2); it
   keyed only the extensions a namespace names, not one called through a Cython `cimport`
   capsule (R9-3); and it left the node class's meta-metaclass out (R9-4). No `/9` result
   may be reused
-  (`test_graph_fix4d.py::test_key_schema_is_v10_and_older_records_are_never_served` runs a
-  `/5`, a `/6`, a `/7`, an `/8` and a `/9` engine against a persistent store and checks
-  that the `/10` engine executes every node again).
+  (`test_graph_fix4d.py::test_key_schema_is_v11_and_older_records_are_never_served` runs a
+  `/5` to a `/10` engine against a persistent store and checks that the `/11` engine
+  executes every node again).
 * **Unique type_ids.** The first class that declares a `type_id` owns it; a graph containing
   a *different* class that declares the same `type_id` is rejected with `GraphError`.
   Subclasses that inherit the `type_id` (e.g. a version bump) are allowed and keyed
@@ -709,10 +769,10 @@ validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason
 5. Topological order and seeds are deterministic and independent of `max_workers`.
 6. Independent nodes really run concurrently (barrier test).
 7. Distinct node implementations never share cached results (within the identity rules of
-   key schema /10; uncacheable nodes never share a key at all); nodes cannot corrupt their
+   key schema /11; uncacheable nodes never share a key at all); nodes cannot corrupt their
    recorded inputs or other nodes' upstream values (verify_* suites, `test_graph_key3.py`,
    `test_graph_fix4.py`, `test_graph_fix5.py`, `test_graph_fix6.py`, `test_graph_fix7.py`,
-   `test_graph_fix8.py`, `test_graph_fix9.py`).
+   `test_graph_fix8.py`, `test_graph_fix9.py`, `test_graph_fix10.py`).
 8. A node's output validators run exactly once, when the output is produced. This holds on
    the fresh-run (thread and process), cache-hit, restart and notebook paths. Consumers,
    cache hits and `result()` all see the instance the node produced, dict key order and

@@ -39,6 +39,8 @@ from aeroforge.graph.node import (
     ValidityFlag,
     _identity_pass,
     implementation_identity,
+    load_project_extensions,
+    loaded_project_extension_files,
 )
 from aeroforge.graph.store import GraphStore, MemoryStore
 from aeroforge.model import pointer as jp
@@ -66,7 +68,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/10"
+KEY_SCHEMA = "aeroforge.graph.key/11"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -124,7 +126,15 @@ extension's compiled function was left out); a node reaching compiled code of an
 extension carries every loaded project extension (binary and namespace), because a Cython
 ``cimport`` calls another module's code through a capsule that no namespace shows; the node
 class's metaclass carries its own metaclass. ``/9`` keys could be shared by code that behaves
-differently, so no ``/9`` result may be reused.
+differently, so no ``/9`` result may be reused. ``/11`` (2026-12-10, round-10 findings
+R10-1 to R10-4) changes what ``project_extensions`` holds: a loaded project extension that
+the walk did not reach and that exports no capsule is keyed by its binary only (``/10`` read
+its namespace, so a ``Path`` or a logger there made unrelated nodes uncacheable); a project
+extension image whose module left ``sys.modules`` is keyed by its image id; ``ModuleType``
+subclasses are listed; below a project extension's namespace a function inside a container
+carries the globals it reads; paths, compiled patterns and bare ``object()`` sentinels have
+canonical forms. ``/10`` keys could be shared by code that behaves differently (R10-3,
+R10-4), so no ``/10`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -453,6 +463,9 @@ class _Payload:
     workdir: _WorkdirFactory
     impl_code: str | None = None
     """Implementation digest the key was computed with (checked in spawned children)."""
+    extensions: list[tuple[str, str | None]] = field(default_factory=list)
+    """Project extension modules loaded in the engine's process, ``(name, file)``: a spawned
+    child loads them before checking the identity, which covers them (R10-1)."""
 
 
 @dataclass
@@ -711,6 +724,9 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # prag
         # a spawned child re-imports the node class from disk: refuse to run code that
         # differs from what the cache key describes (source edited after the parent imported)
         if p.impl_code is not None:
+            # the key covers the project extensions loaded in the engine's process (R9-3):
+            # load the same ones here, or fail (never run under a key for other code; R10-1)
+            load_project_extensions(p.extensions)
             now = implementation_identity(p.node).get("code")
             if now != p.impl_code:
                 raise RuntimeError(
@@ -1166,6 +1182,9 @@ class Engine:
             solver=ni.solver,
             workdir=_WorkdirFactory(self.workdir, name),
             impl_code=ni.doc["impl"].get("code"),
+            extensions=(
+                loaded_project_extension_files() if spec.node.executor == "process" else []
+            ),
         )
         r = _Running(
             name=name,

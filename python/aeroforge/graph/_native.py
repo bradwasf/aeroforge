@@ -792,6 +792,48 @@ def loaded_images() -> list[tuple[str, int]] | None:
         return None
 
 
+_count_fn: list[Any] = []
+
+
+def image_count() -> int | None:
+    """Number of images loaded in the process, cheaply (macOS: ``_dyld_image_count``;
+    Linux: a counting ``dl_iterate_phdr``), or None where it cannot be told. Used to tell
+    whether the loaded images changed since a result was cached."""
+    if not _CPYTHON or os.name == "nt":
+        return None
+    try:
+        if not _count_fn:
+            libc = ctypes.CDLL(None)
+            if sys.platform == "darwin":
+                fn = libc._dyld_image_count
+                fn.restype = ctypes.c_uint32
+                _count_fn.append(fn)
+            else:
+                cb_t = ctypes.CFUNCTYPE(
+                    ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p
+                )
+                it = libc.dl_iterate_phdr
+                it.argtypes = [cb_t, ctypes.c_void_p]
+                it.restype = ctypes.c_int
+                n = [0]
+
+                def visit(_info: Any, _size: int, _data: Any) -> int:
+                    n[0] += 1
+                    return 0
+
+                cb = cb_t(visit)
+
+                def count() -> int:
+                    n[0] = 0
+                    it(cb, None)
+                    return n[0]
+
+                _count_fn.append(count)
+        return int(_count_fn[0]())
+    except Exception:  # pragma: no cover - no usable loader interface
+        return None
+
+
 def _loaded_images_phdr(libc: Any) -> list[tuple[str, int]] | None:
     class _Info(ctypes.Structure):
         _fields_ = [

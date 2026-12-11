@@ -364,21 +364,23 @@ def test_validator_counter_counts_exactly_one_call_per_production():
         "aeroforge.graph.key/7",
         "aeroforge.graph.key/8",
         "aeroforge.graph.key/9",
+        "aeroforge.graph.key/10",
     ],
 )
-def test_key_schema_is_v10_and_older_records_are_never_served(tmp_path, monkeypatch, old_schema):
-    assert KEY_SCHEMA == "aeroforge.graph.key/10"
+def test_key_schema_is_v11_and_older_records_are_never_served(tmp_path, monkeypatch, old_schema):
+    assert KEY_SCHEMA == "aeroforge.graph.key/11"
     store = MemoryStore()
     eng = _engine(F.ReturnsInstance, store)
     ni = eng.compute_inputs({})[0]["up"]
     assert ni.doc["schema"] == KEY_SCHEMA
-    # a /4 to /9 key document differs from the /10 one, so it hashes to a different key
+    # a /4 to /10 key document differs from the /11 one, so it hashes to a different key
     olds = ("aeroforge.graph.key/4", "aeroforge.graph.key/5", "aeroforge.graph.key/6")
-    for old in (*olds, "aeroforge.graph.key/7", "aeroforge.graph.key/8", "aeroforge.graph.key/9"):
+    newer = ("aeroforge.graph.key/7", "aeroforge.graph.key/8", "aeroforge.graph.key/9")
+    for old in (*olds, *newer, "aeroforge.graph.key/10"):
         assert sha256_hex({**ni.doc, "schema": old}) != ni.key
     # persistent store: records written by a /5 engine (fix round 4), a /6 engine (fix round
-    # 5), a /7 engine (fix round 6), a /8 engine (fix round 7) or a /9 engine (fix round 8)
-    # are never served to the /10 engine, which executes the
+    # 5), a /7 engine (fix round 6), a /8 engine (fix round 7), a /9 engine (fix round 8) or
+    # a /10 engine (fix round 9) are never served to the /11 engine, which executes the
     # nodes again; status() explains them as stale
     st = ResultStore(tmp_path / "results")
     monkeypatch.setattr(engine_mod, "KEY_SCHEMA", old_schema)

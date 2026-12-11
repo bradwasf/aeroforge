@@ -568,7 +568,7 @@ def test_f2_key_is_stable_across_processes_and_hash_seeds(tmp_path):
             [sys.executable, "-c", STABLE], capture_output=True, text=True, env=env, check=True
         )
         schema, ident = json.loads(r.stdout.strip().splitlines()[-1])
-        assert schema == "aeroforge.graph.key/10"  # fix round 8: /9; round 9: /10
+        assert schema == "aeroforge.graph.key/11"  # fix round 8: /9; round 9: /10; round 10: /11
         assert "links" in ident and "uncacheable" not in ident, ident[:300]
         keys.add(ident)
     assert len(keys) == 1

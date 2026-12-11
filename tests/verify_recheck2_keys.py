@@ -33,6 +33,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 from typing import Any, ClassVar
@@ -687,7 +688,7 @@ def test_identity_and_keys_are_independent_of_hash_seed_and_process(tmp_path):
 # =========================================================================================
 def test_key_schema_enters_every_key(monkeypatch):
     ni = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]
-    assert ni.doc["schema"] == KEY_SCHEMA == "aeroforge.graph.key/10"  # O-R4-d: /5; fix round 5: /6; round 6: /7; round 7: /8; round 8: /9; round 9: /10
+    assert ni.doc["schema"] == KEY_SCHEMA == "aeroforge.graph.key/11"  # O-R4-d: /5; fix round 5: /6; round 6: /7; round 7: /8; round 8: /9; round 9: /10; round 10: /11
     assert ni.key == sha256_hex(ni.doc)
     monkeypatch.setattr(engine_mod, "KEY_SCHEMA", "aeroforge.graph.key/2")
     old = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]
@@ -742,7 +743,7 @@ def test_false_invalidation_values_that_make_a_node_uncacheable():
 def test_uncacheable_results_accumulate_in_a_persistent_store(tmp_path):
     """Observation O3: each run of an uncacheable node persists a record under a one-off key
     that nothing will read again (only the heads ref points at the newest)."""
-    lockish = object()
+    lockish = threading.Lock()  # fix round 10: a bare object() is now canonical (R10-2)
 
     class U(AnalysisNode):
         type_id, version, produces = "r2.uncacheable_growth", "1", V.Val

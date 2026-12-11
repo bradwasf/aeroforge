@@ -34,7 +34,7 @@ def _key(node: type[AnalysisNode]) -> str:
 
 
 def test_key_schema_is_v6():
-    assert KEY_SCHEMA == "aeroforge.graph.key/10"
+    assert KEY_SCHEMA == "aeroforge.graph.key/11"
     ni = Engine(AnalysisGraph([NodeSpec("n", V.Const)])).compute_inputs(CANON)[0]["n"]
     assert ni.doc["schema"] == KEY_SCHEMA
     assert set(ni.doc["impl"]) == {"class", "code"}
@@ -307,12 +307,30 @@ def test_uncacheable_default_value():
         version = "1"
         produces = V.Val
 
-        def run(self, ctx, _sentinel=object()):  # noqa: B008 - the point of the test
+        # a default without a canonical form (fix round 10 gave a bare ``object()`` one)
+        def run(self, ctx, _lock=threading.Lock()):  # noqa: B008 - the point of the test
             return V.Val(value=1.0)
 
     assert implementation_identity(U)["uncacheable"]
     eng = Engine(AnalysisGraph([NodeSpec("n", U)]))
     assert eng.run(CANON).outcomes["n"] == eng.run(CANON).outcomes["n"] == "executed"
+
+
+def test_bare_object_sentinel_default_is_cacheable():
+    """Fix round 10 (R10-2): a bare ``object()`` has no state and behaves by identity only,
+    so it is keyed as a sentinel; the node is cached."""
+
+    class S(AnalysisNode):
+        type_id = "key3.sentinel_default"
+        version = "1"
+        produces = V.Val
+
+        def run(self, ctx, _sentinel=object()):  # noqa: B008 - the point of the test
+            return V.Val(value=1.0)
+
+    assert implementation_identity(S)["code"] is not None
+    eng = Engine(AnalysisGraph([NodeSpec("n", S)]))
+    assert [eng.run(CANON).outcomes["n"] for _ in range(2)] == ["executed", "cached"]
 
 
 # --- M3 ------------------------------------------------------------------------------------
