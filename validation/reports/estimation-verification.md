@@ -2154,3 +2154,127 @@ block it, provided the claim is scoped.
 
 **9. Regression / gate.** `bash scripts/check.sh` (full) passes. pytest = 976 + my new passing
 tests; xfails = 6 by-design + my new strict xfails. No existing test or tolerance is modified.
+
+### 19.2 Proof review (items 1a, 2a, 2b screen)
+
+**Rescaling (§18.2).** Each step checks out.
+* `_pow2_exponent`. Every non-zero binary64 is `m·2^q` with `m` odd and `q ≥ −1074`; `frexp`
+  gives a 53-bit integer mantissa, `m & −m` its lowest set bit, and `log2` of a power of two
+  ≤ 2⁵² is exact (tested for all 53). So `q_min` is exact. `k ≥ k_lo` gives `q + k ≥ −1074`
+  for every entry of `M` **and** `atol`. A positive `k` occurs only as `k_t`, which leaves
+  every entry below 1. A non-positive `k` only shrinks. Hence `ldexp` is exact, and the
+  scaling back is too.
+* *Verdict independent of `k`.* The verdict is
+  `asym(M, A) ∨ pair(M, A) ∨ ∃v ∈ V(M): vᵀMv + |v|ᵀA|v| < 0`.
+  - The asymmetry gap and the slack are homogeneous of degree 1 in `2ᵏ`; the 2×2 condition
+    `δ² ≤ UᵢUⱼ` is homogeneous of degree 2.
+  - `V(M)` is computed from the unscaled `M` (`_declared_decide` passes `_test_vectors(a)`).
+  - Each sign is decided exactly, so the boolean is a function of `(M, atol)`.
+  - Every other path (candidates, `min_eig`) only chooses the returned matrix. A candidate
+    that cannot be formed is skipped; the diagonal clip always gives a finite change and
+    passes the strict rule. No `raise` remains on a non-certificate path (only the
+    `pragma: no cover` assertion, which I could not reach).
+  - **Verdict: correct.** One remark: when `k_lo` pins `k` (subnormal and near-overflow
+    entries in one matrix), nothing is rescaled into mid-range. Overflow in the screens then
+    only sends cases to the exact path, and RuntimeWarnings can appear (R5-N1). The claim
+    "nothing overflows" in the §18.2 header is true only for the target case, but the
+    verdict does not depend on it.
+* *Pair screen margins.* `lhs = fl(fl(δ)²)` and `rhs = fl(UᵢUⱼ)` each carry ≤ 3 relative
+  roundings (`x ≤ fl(x)(1 + u)`). In the normal range, `fl(lhs·(1 + 4u)) ≥ lhs(1 + 3u)` and
+  `fl(rhs·(1 − 4u)) ≤ rhs(1 − 3u)`, because `4u·x` is 2–4 ulps of `x` and is rounded by at
+  most ½ ulp. That gives `lhs_true ≤ A(1 + 3u² + …) < B(1 + 3u² − …) ≤ rhs_true` (the rhs
+  factor is the larger by `16u³`). Sound, with O(u²) to spare. My worry in §19.1 is resolved.
+  The sign screens (`fl(x ± y)` zero or of the right sign, subnormal sums exact) are correct.
+  `udz` with `δ > 0` is exact.
+
+### 19.3 Results
+
+Environment: fresh `.venv` (`uv sync --all-extras --all-groups`), host load 8–30. New tests:
+`tests/verify_estimation_r5_{noise_cov,discretize}.py`. Scripts (JSON next to them):
+`validation/scripts/r5_exact.py` (my oracles and classifier), `r5_slip_rates.py`, `r5_cost.py`.
+
+| # | Check (pre-registered in §19.1) | Result | Verdict |
+|---|---|---|---|
+| 1a | Rescaling proof, verdict independent of `k` | Correct (§19.2) | **pass** |
+| 1b | `_pow2_exponent` attacks | 20,000 arrays mixing subnormals, near-overflow values, η, the largest double, `±0.0` and the `2^±256` edges, in `M` and in `atol`. In every array, `k` is even and equals my re-derivation from exact 2-adic valuations; every `2ᵏx` is exact (`Fraction`) and finite; `2ᵏx_max ∈ [¼, 1)` whenever `k = k_t ≠ 0`; `k = 0` in the window. `log2` is exact for all 53 powers. NaN/±inf: `CovarianceError` in `M`, `ValueError` in `atol` (9/9); negative `atol` incl. −η: `ValueError`. `−0.0` vs `+0.0`: same verdict and decision in 600/600. The *returned matrix* differed in 2 of 600 (both `not_excluded`; eigenvectors of ±0 entries differ). Observation only: nothing claims bit-identical output | **pass** |
+| 1c | Completeness, exactly feasible families | **0 of 10,000 rejected**: mixed range `D` = 2⁻⁵³⁰ … 2⁵⁰⁰ (4,000; > ¼ with `k` pinned by `k_lo`), moderate (3,000), off-diagonal-dominated with every 2×2 minor of `M` negative (2,000), n = 9–15 (1,000). Half use a singular `P` with the perturbation boundary-tight against its null vector. Every case was asserted feasible in rationals. No RuntimeWarning in these families. `atol` = largest double (`P = 0` feasible): **0 of 1,200 rejected** | **pass** |
+| 1d | Monotone over the whole range | 160 full sweeps `atol = 2ᵗA` from all-underflowed to the largest double, with points at every `2^±256` window crossing (5,000+ calls, ≥ 100 matrices switch from rejected to accepted), plus 400 random entrywise increases, normal and mixed range: **0 accepted→rejected transitions** | **pass** |
+| 1e | RuntimeWarnings / error state (prediction) | Default NumPy state: verdict always returned. With `atol` near the largest double, 87 of 1,200 calls emit RuntimeWarning (lines 213, 259, 267, 567–568, 735). Under `-W error::RuntimeWarning` they raise instead of returning a verdict. Under `np.errstate(all="raise")`, mixed-range inputs raise `FloatingPointError` (underflow in `ldexp`). Not a verdict defect (pre-registered criterion): nit **R5-N1** | nit |
+| 2a | Vectors from `M` alone | By reading: `_test_vectors(a)` has no `atol` argument; the pair test is an exact sub-problem decision. By test: 1d | **pass** |
+| 2b | Exact 2×2 test vs my oracle (rank-one-dual derivation) | 20,000 ulp-tight pairs (δ² within ±8 ulps of `UᵢUⱼ`, full mantissas, rounding in `Uᵢ`, `Uᵢ = 0`, asymmetric, `−0.0`, scales from subnormal to near overflow, across the 2^±1000 screen edges): **0 disagreements**. Of the full `n = 2` verdicts against my exact feasibility, 0 of 4,000 disagree. Embedded in n = 3–6 matrices: 0 of 3,000 | **pass** |
+| 2c | Slip rates | Implementer's script re-run: **4/587, 6/217, 5/139 reproduced exactly**. My classifier (Dykstra/AP with exact witnesses) decides **all** of those matrices (theirs left 115 + 242 + 23 undecided). Where both decide, they agree in every case. With complete classification: 6/622 (0.96 %), 6/219 (2.7 %), 5/139 (3.6 %); the 2 extra slips in the first family were undecided by their searches. New families: see §19.4 | measured |
+| 2d | "λ_min(S) < −n·a ⇒ rejected" | **Broken** (as predicted). Family: 4×4 Hadamard construction (flat min-eigenvector, other eigenvalues 10⁴–10¹²), `a` = the largest double with `S + n·a·I` not PSD (exact bisection). **29 of 400 accepted** at that `a`, and slips persist up to **2,004 ulps** below it (relative depth 4.5e-13 at `‖S‖₂/a ≈ 1.6e12`). With random-`Q` / flat-vector families in n = 3–8, failures occur at the last double only: 61, 10 and 29 of 400 in three probes. Cause: the certificate is a *computed* eigenvector. Near the threshold, its slack is positive although the exact one is negative (60-digit mpmath eigenvectors certify where the library's do not). With a margin, `λ_min(S) + n·a ≤ −2n·u·‖S‖_F`, every case is rejected | **fail** (R5-D1, low) |
+| 2e | 0 false rejections | 0 among 1,144 certified-feasible matrices in 2c (all families); 0 of 11,200 in 1c | **pass** |
+| 3 | Δt validation | NaN (Python, NumPy), ±inf, 0, −0.0, `False`, negatives incl. −η and −max, `"x"`, `None`, `1j`, lists and sized arrays: `ValueError` for all four functions, with and without `G` (80 cases). Subnormal Δt (η, 2η, 2⁻¹⁰⁶⁰, 2⁻¹⁰²²) accepted with finite output, and the `first_order_bounded` bound holds exactly in rationals (18 cases). **Defects:** `10**400` raises `OverflowError` (R5-D2). For a finite but huge Δt, `van_loan` (≥ 1e200), `first_order` and `first_order_bounded` (Δt = largest double) return non-finite Φ / Q_d / atol with no error; `first_order_bounded` then reports `is_rigorous = True` with `atol = inf` (R5-D3). `van_loan_bounded` raises `ValueError`. The ESKF is not affected: up to the largest Δt, `propagate` commits finite values or raises with nothing changed (10/10). Observations: `True` and the string `"0.01"` are accepted as Δt | **pass** for R4-D3's scope; R5-D2, R5-D3 (low) |
+| 4 | Adapted test `test_r4_d4_the_s_eigenvector_certifies_every_slip` | Justified. It now asserts S's eigenvector certificate on every far matrix (stronger), `n_far ≥ 100` and `slips == 0`. No tolerance changed. It now duplicates `test_spectral_distance_beyond_n_atol_is_rejected` in its `slips == 0` part. Its family (`_spectral_cases`) is not near the threshold, so R5-D1 does not touch it | **pass** |
+| 5 | Round-3 value | `1 − (fl(1 − 1e-6) + fl(1e-6)) = 135795/2⁷² = 2.8756e-17` exactly, and `δ² − U₁U₂ = 2.8726e-17 > 0`: infeasible. The implementer is right, and both my oracle and the library reject | **pass** |
+| 6 | N2 restored test | Passes. Mutants (in place, reverted with `git checkout`, never committed): M1 (`t` advanced before `_step`), killed by it (3/4 cases). M4 (discretisation errors swallowed), killed by it (1/4). M2 (`InsNoise` square check removed) survives it but is killed by the round-4 N2 tests (5 failures). M3 (`Q_d` zeroed before validation) survives it: the success path asserts only finiteness and the decision. It is killed by other ESKF tests (3 failures) | **pass** |
+| 7 | Cost | My harness: random order per round, min of 9, 8 rounds, load 8–30. Decision on tactical `Q_d`: **1.38×** (1.34–1.49), +0.036 ms. VRW-only: **1.55×** (1.49–1.67), +0.051 ms. Full ESKF step: **1.19×** (1.12–1.21), +0.043 ms. Claimed: 1.47×, 1.63×, 1.20× (+0.07 ms). Each is inside the expected range, at or slightly below the claim | **pass** |
+
+**Pre-registered expectations that missed.**
+* 1e: the RuntimeWarnings appear mainly with `atol` near the largest double. Mixed-range
+  matrices alone emitted none.
+* 2c: F1 (off-diagonal-dominated) has the *lowest* slip rate, not the highest. The
+  correlation-form vectors catch the uniform-correlation pattern.
+* 2d: the band is not "one ulp"; it reaches 2,004 ulps on ill-conditioned flat cases. I had
+  added a test asserting rejection one ulp inside; it failed on 6 of 80. I replaced it with
+  the margin test, and the change is recorded here.
+* The classifier needed two harness corrections before any result was used:
+  - an early return skipped the dual check when the alternating projections converged;
+  - the search was then rescaled per component (powers of two), because a global scale
+    left boxes of very different widths unsolved.
+
+### 19.4 Slip rates on the new families (`r5_slip_rates.py`, 400 matrices each)
+
+`λ_min = −c·mean(atol)`, `c ~ U(0.8, 1.5n)`; "gray" means `c ≤ n`.
+
+| family | certified infeasible | slips | rate | gray-zone slips | certified feasible (rejected) | undecided |
+|---|---|---|---|---|---|---|
+| F1 off-diagonal-dominated, n = 3–12 | 158 | 1 | 0.6 % | 1/27 | 241 (0) | 1 |
+| F2 n = 9–15 (no restricted supports) | 276 | **30** | **10.9 %** | **30/122 (24.6 %)** | 123 (0) | 1 |
+| F3 clustered negative eigenvalues, n = 3–12 | 337 | 16 | 4.7 % | 16/202 (7.9 %) | 59 (0) | 4 |
+
+* No slip is labelled `within_atol`, and no certified-feasible matrix is rejected.
+* The documented rates (0.7–3.6 %) hold on the implementer's families. For n > 8 the
+  gray-zone rate is about 25 %.
+* The ESKF's 15-state `Q_d` is in the n > 8 regime. On ESKF inputs every decision measured so
+  far is `within_atol`, so this has no effect there.
+* The module doc should state that the measured rates are for n ≤ 8, and quote F2.
+
+### 19.5 Defects of this re-check
+
+| ID | Severity | Defect | Reproducer (strict xfail) | New / pre-existing | Suggested fix |
+|---|---|---|---|---|---|
+| R5-D1 | low (documentation; the verdict stays sound) | The claim "with scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected" (docstring, module doc, D-035 addendum §18.5) is false close to the threshold. The certificate is a computed eigenvector: 29/400 slips at the last double, up to 2,004 ulps (4.5e-13 relative) below it | `verify_estimation_r5_noise_cov.py::test_every_matrix_beyond_n_atol_is_rejected_at_the_threshold` | new (round-4 claim) | Scope the claim: "every `M` with `λ_min(S) < −n·a − 2n·u·‖S‖_F` (measured; an exact statement needs the exact eigenvector)". The margin is what `test_beyond_n_atol_rejected_with_a_rounding_margin` checks |
+| R5-D2 | low | `_check_dt` catches only `TypeError`/`ValueError`; `float(10**400)` raises `OverflowError`, not the documented `ValueError` (all four discretisations) | `verify_estimation_r5_discretize.py::test_huge_python_int_dt_raises_value_error` (×4) | new (round-4 code) | Add `OverflowError` to the caught exceptions |
+| R5-D3 | low | For a finite Δt > 0 large enough to overflow, `van_loan`, `first_order` and `first_order_bounded` return non-finite Φ / Q_d / atol without an error. `first_order_bounded` has `is_rigorous = True` and `atol = inf`; `van_loan_bounded` raises `ValueError`. The ESKF is not affected | `::test_huge_finite_dt_never_returns_non_finite_output` (×3) | pre-existing | Raise `ValueError` (or `CovarianceError`) when Φ, Q_d or atol is not finite, as `van_loan_bounded` does |
+| R5-N1 | nit | RuntimeWarnings from float operations outside `np.errstate` in the declared rule when `atol` is near the largest double. Under `-W error::RuntimeWarning` the call raises instead of returning a verdict | `::test_declared_verdict_emits_no_runtime_warning_at_extreme_atol` | new (round-4 paths) | Wrap the body of `_declared_decide` in `np.errstate(all="ignore")` (every overflow there is already handled) |
+
+### 19.6 Recommended status
+
+| Component | Recommended status |
+|---|---|
+| declared-error check | **numerically verified**. The rescaling proof is correct. The 2×2 screen margins are sound. There are 0 false rejections in 12,344 exactly feasible matrices, including mixed subnormal / near-overflow matrices and `atol` = the largest double, and 0 monotonicity violations over full-range sweeps. The 2×2 test agrees with an independent exact decision in 27,000 ulp-tight comparisons. The slip rates reproduce. R5-D1 is a wording fix that does not touch soundness, completeness or monotonicity. Fix the wording before porting the D-035 addendum, and add the n > 8 slip rate |
+| `first_order_bounded` | **numerically verified for finite Δt > 0 whose results do not overflow**. The bound holds exactly at subnormal Δt and on the round-4 families; Δt validation is correct for every invalid value except a huge `int` (R5-D2). R5-D3 (non-finite output at absurd Δt) should be fixed, or the label scoped to "results that do not overflow" |
+| `van_loan_bounded`, ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | unchanged: **numerically verified** |
+
+### 19.7 Merge recommendation for PR #21
+
+**Merge after small fixes** (each a few lines, none blocking on soundness):
+- R5-D1: scope the λ_min claim in the docstring, the module doc and the §18.5 addendum
+  before it is ported;
+- R5-D2: catch `OverflowError` in `_check_dt`;
+- R5-D3: reject non-finite outputs in the three discretisations;
+- R5-N1 (optional): `np.errstate` around the declared rule.
+
+None of the findings produces a false certificate, a `within_atol` label on an infeasible
+matrix, a rejection of a feasible matrix, a non-monotone verdict, or a non-finite ESKF state.
+
+**Gate** (`bash scripts/check.sh`, full, on `5227a1e`): all checks passed (cargo fmt, clippy,
+test, ruff, pytest, cargo deny, licences, notices, pip-audit).
+- pytest: **1,123 passed, 15 xfailed** (941 s).
+- 1,123 = 976 (round 4) + 147 new passing tests.
+- 15 = the 6 by-design strict xfails + 9 new strict xfails: R5-D1, R5-D2 ×4, R5-D3 ×3 and
+  R5-N1.
+- No existing test or tolerance was modified.
+- After the gate, only §19.2–§19.7 (report text) and this paragraph were added.
