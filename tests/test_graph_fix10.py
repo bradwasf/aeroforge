@@ -3,12 +3,13 @@ reproducers are in ``verify_model_r10_keys.py``).
 
 * R10-1: a spawned node process loads the project extensions the engine's process had
   loaded before it checks the identity; one it cannot load makes the node fail cleanly.
-* R10-2: a path, a compiled pattern and a bare ``object()`` have canonical forms; a loaded
-  project extension that the walk does not reach and that exports no capsule is keyed by
-  its binary only (its namespace is not read); a capsule exporter is keyed in full.
+* R10-2: a path, a compiled pattern and a bare ``object()`` have canonical forms; a capsule
+  exporter is keyed in full. (Round 10 keyed an unreached project extension by its binary
+  only; since R11-1 every loaded project extension is keyed in full.)
 * R10-3: below a project extension's namespace, a function held in a container is keyed with
   the globals it reads.
-* R10-4: a project extension image whose module left ``sys.modules`` is keyed by its image id.
+* R10-4: a project extension image whose module left ``sys.modules`` was keyed by its image
+  id; since R11-4 it makes the node uncacheable.
 """
 
 from __future__ import annotations
@@ -58,7 +59,8 @@ def test_r10_2_paths_patterns_and_sentinels_have_canonical_forms():
     assert _canon(re.compile("a+")) == _canon(re.compile("a+"))
     assert _canon(re.compile("a+")) != _canon(re.compile("a+", re.I))
     assert _canon(re.compile("a+")) != _canon(re.compile(b"a+"))
-    assert _canon(object()) == _canon(object()) == {"sentinel": "object"}
+    # R11-3: a sentinel is keyed by the order in which the walk met it (one walk each here)
+    assert _canon(object()) == _canon(object()) == {"sentinel": 0}
 
 
 # =========================================================================================
@@ -98,14 +100,18 @@ def _ext(tmp_path: Path) -> Path:
 
 
 @needs_cc
-def test_r10_2_unreached_extension_is_keyed_by_binary_and_its_namespace_is_not_read(tmp_path):
+def test_r10_2_unreached_extension_is_keyed_in_full_since_r11_1(tmp_path):
     _ext(tmp_path)
     H6.build_c(tmp_path, 1.0)  # amod: loaded, not reached, no capsule
-    # a logger in amod's namespace (no canonical form) must not matter: it is not read
-    got = _py(DOC.format(pre="import amod, logging; amod.log = logging.getLogger('x')"), [tmp_path])
+    got = _py(DOC.format(pre="import amod"), [tmp_path])
     assert got["impl"] is None
     assert got["exts"] == ["amod", "r8cb"]
-    assert got["full"] == ["r8cb"]
+    # R11-1 replaced round 10's "binary only" for unreached extensions (stale when one
+    # extension stores a callback or a value into another's C statics): namespace keyed too
+    assert got["full"] == ["amod", "r8cb"]
+    # so a logger there (no canonical form) makes the node uncacheable, named (fail-safe)
+    got = _py(DOC.format(pre="import amod, logging; amod.log = logging.getLogger('x')"), [tmp_path])
+    assert "logging.Logger" in got["impl"] and "'amod'" in got["impl"] and "'log'" in got["impl"]
 
 
 @needs_cc
@@ -123,12 +129,13 @@ def test_r10_2_capsule_exporter_is_keyed_in_full_even_if_not_reached(tmp_path):
 
 
 @needs_cc
-def test_r10_4_orphaned_project_extension_image_is_keyed_by_its_image_id(tmp_path):
+def test_r10_4_orphaned_project_extension_image_makes_the_node_uncacheable(tmp_path):
     _ext(tmp_path)
     H6.build_c(tmp_path, 1.0)
     got = _py(DOC.format(pre="import amod; del sys.modules['amod']"), [tmp_path])
-    assert got["impl"] is None
-    assert got["exts"] == ["r8cb", "orphans"] and got["orphans"] == 1
+    # R11-4: keyed by its image id in round 10, but its namespace, which its code reads,
+    # can no longer be keyed: uncacheable, naming the binary
+    assert "amod" in got["impl"] and "no module in sys.modules has it" in got["impl"]
 
 
 # =========================================================================================

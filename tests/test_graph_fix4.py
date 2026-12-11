@@ -475,7 +475,7 @@ def test_v3_records_are_explained_and_not_reused(tmp_path):
 
     canon = Aircraft.model_validate(example_aircraft_dict()).model_dump(mode="json")
     cur = eng.compute_inputs(canon)[0]["n"].doc
-    assert cur["schema"] == "aeroforge.graph.key/11"  # O-R4-d: /5; round 5: /6; round 6: /7; round 7: /8; round 8: /9; round 9: /10; round 10: /11
+    assert cur["schema"] == "aeroforge.graph.key/12"  # O-R4-d: /5; round 5: /6; round 6: /7; round 7: /8; round 8: /9; round 9: /10; round 10: /11
     # a /3 record: older schema and an implementation identity computed the /3 way
     prev = {**cur, "schema": "aeroforge.graph.key/3", "impl": {**cur["impl"], "code": "0" * 64}}
     assert "implementation" in [r.kind for r in explain(prev, cur)]
