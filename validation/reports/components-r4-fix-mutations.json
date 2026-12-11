@@ -1,0 +1,211 @@
+[
+ {
+  "id": "R4-L1 option values (linkcheck)",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r4_link.py::test_a_link_with_these_options_is_still_a_link",
+   "tests/test_components_r4_fixes.py::test_these_calls_are_links"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_these_calls_are_links[main.o -Xassembler -c -o app]\nFAILED tests/test_components_r4_fixes.py::test_these_calls_are_links[main.o -Xclang -E -o app]\n10 failed, 16 passed in 0.09s"
+ },
+ {
+  "id": "R4-L1 -dump* queries (linkcheck)",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r4_link.py::test_a_link_with_these_options_is_still_a_link[dumpdir]",
+   "tests/verify_components_r4_link.py::test_a_link_with_these_options_is_still_a_link[dumpbase]"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_r4_link.py::test_a_link_with_these_options_is_still_a_link[dumpdir]\nFAILED tests/verify_components_r4_link.py::test_a_link_with_these_options_is_still_a_link[dumpbase]\n2 failed in 0.07s"
+ },
+ {
+  "id": "R4-L1 inputs through options (linkcheck)",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_these_calls_are_links"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_these_calls_are_links[--config=x.cfg -o app]\nFAILED tests/test_components_r4_fixes.py::test_these_calls_are_links[-specs=x.specs -o app]\n4 failed, 17 passed in 0.08s"
+ },
+ {
+  "id": "R4-L1 option values (ccwrap)",
+  "file": "scripts/components/ccwrap",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_ccwrap_and_linkcheck_classify_every_call_alike",
+   "tests/verify_components_r4_link.py::test_ld64_link_with_xlinker_s_is_checked",
+   "tests/verify_components_r4_link.py::test_ld64_link_with_dumpdir_is_checked"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r4_fixes.py::test_ccwrap_and_linkcheck_classify_every_call_alike\n1 failed, 2 passed in 10.17s"
+ },
+ {
+  "id": "R4-L1 unreadable @file stays a link",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_a_response_file_holding_a_compile_flag_is_a_compile"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r4_fixes.py::test_a_response_file_holding_a_compile_flag_is_a_compile\n1 failed in 0.09s"
+ },
+ {
+  "id": "R4-L2 balanced split",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r4_link.py::test_member_names_with_parentheses_keep_their_archive",
+   "tests/verify_components_r4_link.py::test_ld64_real_link_member_with_parentheses_through_a_config_file",
+   "tests/test_components_r4_fixes.py::test_map_entries_are_split_exactly"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_map_entries_are_split_exactly[/b(1)/libfoo.a(x(1).o)-/b(1)/libfoo.a]\nFAILED tests/test_components_r4_fixes.py::test_map_entries_are_split_exactly[libfoo.a(x).o)-]\n6 failed, 9 passed in 0.27s"
+ },
+ {
+  "id": "R4-L2 ambiguous name refused",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_map_entries_are_split_exactly",
+   "tests/test_components_r4_fixes.py::test_unsplittable_entries_make_the_map_not_understood"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_map_entries_are_split_exactly[lib(1).a(foo.o)-]\nFAILED tests/test_components_r4_fixes.py::test_unsplittable_entries_make_the_map_not_understood\n3 failed, 10 passed in 0.08s"
+ },
+ {
+  "id": "R4-L2 GNU short entries",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_gnu_short_entries_with_parentheses"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r4_fixes.py::test_gnu_short_entries_with_parentheses\n1 failed in 0.07s"
+ },
+ {
+  "id": "R4-L3 complete maps",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r4_link.py::test_truncated_ld64_map_is_refused",
+   "tests/test_components_r4_fixes.py::test_incomplete_maps_are_refused"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_incomplete_maps_are_refused[ld64-no-symbols]\nFAILED tests/test_components_r4_fixes.py::test_incomplete_maps_are_refused[ld64-no-final-newline]\n4 failed, 1 passed in 0.08s"
+ },
+ {
+  "id": "R4-L3 one map per link",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r4_link.py::test_two_links_cannot_share_one_map",
+   "tests/test_components_r4_fixes.py::test_one_map_named_by_two_links_is_refused"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r4_fixes.py::test_one_map_named_by_two_links_is_refused\n1 failed, 1 passed in 0.08s"
+ },
+ {
+  "id": "R4-L3 random map names",
+  "file": "scripts/components/ccwrap",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_ccwrap_and_linkcheck_classify_every_call_alike"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r4_fixes.py::test_ccwrap_and_linkcheck_classify_every_call_alike\n1 failed in 9.39s"
+ },
+ {
+  "id": "R4-L3 maps deleted",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_complete_maps_pass_and_are_deleted_when_asked"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r4_fixes.py::test_complete_maps_pass_and_are_deleted_when_asked\n1 failed in 0.12s"
+ },
+ {
+  "id": "R4-L4 sources",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r4_link.py::test_gnu_link_line_with_a_source_file_is_accepted",
+   "tests/test_components_r4_fixes.py::test_sources_on_a_gnu_link_line_are_compiled_not_scripts"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_sources_on_a_gnu_link_line_are_compiled_not_scripts[-xc prog.txt -o app]\nFAILED tests/test_components_r4_fixes.py::test_sources_on_a_gnu_link_line_are_compiled_not_scripts[x.cc y.cpp z.s w.S -o app]\n6 failed in 0.12s"
+ },
+ {
+  "id": "R4-L4 -x none",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_after_x_none_a_text_input_is_a_linker_script_again"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r4_fixes.py::test_after_x_none_a_text_input_is_a_linker_script_again\n1 failed in 0.08s"
+ },
+ {
+  "id": "R4-L5 single id",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/test_components_r4_fixes.py::test_program_licence_forms_that_are_refused"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_program_licence_forms_that_are_refused[GPL-2.0-or-later AND BSD-3-Clause-(GPL-2.0-or-later AND BSD-3-Clause)-entries0-not a single licence id]\nFAILED tests/test_components_r4_fixes.py::test_program_licence_forms_that_are_refused[GPL-2.0-or-later AND BSD-3-Clause-GPL-2.0-or-later OR BSD-3-Clause-entries1-not a single licence id]\n2 failed, 4 passed in 0.08s"
+ },
+ {
+  "id": "R4-L5 top-level operand",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_r4_licence.py::test_program_licence_cannot_exempt_third_party_licences",
+   "tests/test_components_r4_fixes.py::test_program_licence_forms_that_are_refused"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_r4_fixes.py::test_program_licence_forms_that_are_refused[GPL-2.0-or-later AND (BSD-3-Clause AND MIT)-BSD-3-Clause-entries2-not a top-level operand]\nFAILED tests/test_components_r4_fixes.py::test_program_licence_forms_that_are_refused[GPL-2.0-or-later AND (BSD-3-Clause OR MIT)-BSD-3-Clause-entries3-not a top-level operand]\n7 failed, 2 passed in 0.10s"
+ },
+ {
+  "id": "R4-L5 no positional fallback",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_r3_licence.py::test_order_case_without_program_licence_is_refused"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r3_licence.py::test_order_case_without_program_licence_is_refused\n1 failed in 0.10s"
+ },
+ {
+  "id": "O1 stale fragments",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/test_components_build.py::test_fragments_match_the_sources_they_record"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_build.py::test_fragments_match_the_sources_they_record[xfoil-linux-aarch64.json]\nFAILED tests/test_components_build.py::test_fragments_match_the_sources_they_record[xfoil-macos-aarch64.json]\n4 failed, 3 passed in 0.20s"
+ }
+]

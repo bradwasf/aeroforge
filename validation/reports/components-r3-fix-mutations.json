@@ -9,7 +9,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/test_components_r3_fixes.py::test_an_archive_only_the_map_shows_is_refused\nFAILED tests/test_components_r3_fixes.py::test_ccwrap_records_the_map_of_a_real_link_and_the_libgcc_family_is_declared\n2 failed in 0.31s"
+  "tail": "FAILED tests/test_components_r3_fixes.py::test_an_archive_only_the_map_shows_is_refused\nFAILED tests/test_components_r3_fixes.py::test_ccwrap_records_the_map_of_a_real_link_and_the_libgcc_family_is_declared\n2 failed in 0.25s"
  },
  {
   "id": "R3-L1 require maps",
@@ -20,7 +20,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_builds_require_a_readable_map_for_every_link\n1 failed in 0.19s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_builds_require_a_readable_map_for_every_link\n1 failed in 0.15s"
  },
  {
   "id": "R3-L1 content",
@@ -36,7 +36,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[named_dot_o-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[named_dot_o-gnu]\n4 failed, 2 passed in 0.51s"
+  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[named_dot_o-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[named_dot_o-gnu]\n4 failed, 2 passed in 0.44s"
  },
  {
   "id": "R3-L1 driver @file",
@@ -49,7 +49,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[driver_rsp-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[driver_rsp-gnu]\n2 failed, 1 passed in 0.42s"
+  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[driver_rsp-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[driver_rsp-gnu]\n2 failed, 1 passed in 0.30s"
  },
  {
   "id": "R3-L1 linker @file",
@@ -62,7 +62,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[linker_rsp-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[linker_rsp-gnu]\n2 failed, 1 passed in 0.32s"
+  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[linker_rsp-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[linker_rsp-gnu]\n2 failed, 1 passed in 0.31s"
  },
  {
   "id": "R3-L1 -filelist",
@@ -75,7 +75,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[filelist-ld64]\n1 failed, 2 passed in 0.32s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[filelist-ld64]\n1 failed, 2 passed in 0.30s"
  },
  {
   "id": "R3-L1 LIBRARY_PATH",
@@ -88,7 +88,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[library_path-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[library_path-gnu]\n2 failed, 1 passed in 0.34s"
+  "tail": "FAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[library_path-ld64]\nFAILED tests/test_components_r3_fixes.py::test_argument_forms_without_a_map[library_path-gnu]\n2 failed, 1 passed in 0.30s"
  },
  {
   "id": "R3-L1 --library",
@@ -100,7 +100,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/verify_components_r3_licence.py::test_gnu_static_archive_variants_are_refused_unless_declared[wl_library_separate]\nFAILED tests/verify_components_r3_licence.py::test_gnu_static_archive_variants_are_refused_unless_declared[xlinker_library]\n2 failed in 0.12s"
+  "tail": "FAILED tests/verify_components_r3_licence.py::test_gnu_static_archive_variants_are_refused_unless_declared[wl_library_separate]\nFAILED tests/verify_components_r3_licence.py::test_gnu_static_archive_variants_are_refused_unless_declared[xlinker_library]\n2 failed in 0.11s"
  },
  {
   "id": "R3-L1 GNU linker script",
@@ -111,7 +111,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r3_licence.py::test_gnu_static_archive_variants_are_refused_unless_declared[linker_script_group]\n1 failed in 0.12s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r3_licence.py::test_gnu_static_archive_variants_are_refused_unless_declared[linker_script_group]\n1 failed in 0.10s"
  },
  {
   "id": "R3-B1",
@@ -146,7 +146,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_a_git_archive_comment_is_accepted_and_kept_nowhere\n1 failed, 1 passed in 1.42s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_a_git_archive_comment_is_accepted_and_kept_nowhere\n1 failed, 1 passed in 1.36s"
  },
  {
   "id": "R3-S1 global header",
@@ -158,7 +158,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/test_components_r3_fixes.py::test_a_global_header_that_changes_members_is_refused[mtime]\nFAILED tests/test_components_r3_fixes.py::test_a_global_header_that_changes_members_is_refused[GNU.sparse.size]\n6 failed, 1 passed in 0.20s"
+  "tail": "FAILED tests/test_components_r3_fixes.py::test_a_global_header_that_changes_members_is_refused[mtime]\nFAILED tests/test_components_r3_fixes.py::test_a_global_header_that_changes_members_is_refused[GNU.sparse.size]\n6 failed, 1 passed in 0.18s"
  },
  {
   "id": "R3-S2",
@@ -204,7 +204,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/test_components_licence_r2.py::test_coverage_compares_parsed_licence_ids[GPL-2.0-or-later AND (MIT OR Apache-2.0)-statics5-missing5]\nFAILED tests/test_components_licence_r2.py::test_coverage_compares_parsed_licence_ids[GPL-2.0-or-later AND LGPL-2.1-or-later-statics6-missing6]\n6 failed, 1 passed in 0.13s"
+  "tail": "FAILED tests/test_components_licence_r2.py::test_coverage_compares_parsed_licence_ids[GPL-2.0-or-later AND (MIT OR Apache-2.0)-statics5-missing5]\nFAILED tests/test_components_licence_r2.py::test_coverage_compares_parsed_licence_ids[GPL-2.0-or-later AND LGPL-2.1-or-later-statics6-missing6]\n6 failed, 1 passed in 0.12s"
  },
  {
   "id": "R3-W1",
@@ -215,7 +215,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "FAILED tests/verify_components_r3_licence.py::test_casadi_plugin_exception_does_not_cover_bundled_solvers[ipopt]\nFAILED tests/verify_components_r3_licence.py::test_casadi_plugin_exception_does_not_cover_bundled_solvers[osqp]\n2 failed in 0.10s"
+  "tail": "FAILED tests/verify_components_r3_licence.py::test_casadi_plugin_exception_does_not_cover_bundled_solvers[ipopt]\nFAILED tests/verify_components_r3_licence.py::test_casadi_plugin_exception_does_not_cover_bundled_solvers[osqp]\n2 failed in 0.09s"
  },
  {
   "id": "update binding (service)",
@@ -226,7 +226,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_update_is_bound_to_the_confirmed_plan\n1 failed, 1 warning in 0.86s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_update_is_bound_to_the_confirmed_plan\n1 failed, 1 warning in 0.85s"
  },
  {
   "id": "update binding (manager)",
@@ -237,7 +237,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_update_with_an_expected_plan\n1 failed in 0.70s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_update_with_an_expected_plan\n1 failed in 0.71s"
  },
  {
   "id": "D7 message",
@@ -249,7 +249,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_the_d7_abi_floor_message_is_never_excepted\n1 failed, 7 passed in 0.16s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_the_d7_abi_floor_message_is_never_excepted\n1 failed, 7 passed in 0.20s"
  },
  {
   "id": "D-050 make_index",
@@ -260,7 +260,7 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_make_index_writes_release_asset_urls_and_a_release_plan\n1 failed in 0.16s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_make_index_writes_release_asset_urls_and_a_release_plan\n1 failed in 0.15s"
  },
  {
   "id": "D-050 check_release",
@@ -271,6 +271,6 @@
   "baseline_pass": true,
   "pass_with_fix_reverted": false,
   "verdict": "real guard",
-  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_check_release_refuses_other_hosting\n1 failed in 0.16s"
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_check_release_refuses_other_hosting\n1 failed in 0.15s"
  }
 ]

@@ -43,12 +43,12 @@ removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see 
 
 | Artifact | Bytes | Installed bytes | Facts |
 |---|---|---|---|
-| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 536 | 1 207 571 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc (with `libemutls_w.a`), libquadmath (linker map, round 3); `NOTICES.json`, `licences/gcc/` |
-| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 368 | 1 403 940 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc (with `libgcc_eh.a`) |
-| `xfoil-6.99.0-r1-source.tar.xz` | 4 523 584 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`, `linkcheck.py`), BUILD.txt |
-| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 532 | 1 231 559 | as XFOIL; static also EISPACK (`libeispack.a`, AVL's licence per D-046); compiled-in LAPACK 3.10 routines with the LAPACK `LICENSE` in `licences/lapack/` (round 2, R2-L1) |
-| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 956 | 1 411 472 | as the macOS AVL payload |
-| `avl-3.52.0-r1-source.tar.xz` | 1 801 368 | — | as XFOIL |
+| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 424 | 1 207 571 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc (with `libemutls_w.a`), libquadmath (linker map, round 3); `NOTICES.json`, `licences/gcc/` |
+| `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 328 | 1 403 940 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc (with `libgcc_eh.a`) |
+| `xfoil-6.99.0-r1-source.tar.xz` | 4 526 752 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`, `linkcheck.py`), BUILD.txt |
+| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 796 | 1 231 559 | as XFOIL; static also EISPACK (`libeispack.a`, AVL's licence per D-046); compiled-in LAPACK 3.10 routines with the LAPACK `LICENSE` in `licences/lapack/` (round 2, R2-L1) |
+| `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 932 | 1 411 472 | as the macOS AVL payload |
+| `avl-3.52.0-r1-source.tar.xz` | 1 803 948 | — | as XFOIL |
 | `gcc-16.2.0.tar.xz` (toolchain source, macOS) | 107 200 820 | — | GNU signature good (VALIDSIG 7F74F97C…A641); equals Homebrew bottle SBOM hash |
 | `gcc-14.4.0.tar.xz` (toolchain source, Linux) | 91 586 872 | — | GNU signature good (VALIDSIG D3A93CAD…FA62) |
 | `neuralfoil-0.3.3-r1-macos-aarch64-cp313.wheelset.tar` | 97 771 520 | 286 988 650 (cap; tree 286 987 460) | 18 wheels, 96 935 850 B; AeroSandbox wheel: 2 189 files / 7 191 903 B removed; verdict **needs-review** (casadi, matplotlib) |
@@ -806,3 +806,68 @@ two-case addition to `verify_components_r4_gnu_links.py` (not part of the pytest
 The 20 xfails are the implementer's 2 (B4.4) and my 18 (R4-L1 to R4-L5: 15 in
 `verify_components_r4_link.py`, 3 in `verify_components_r4_licence.py`). Each is strict, so a
 fix shows up as XPASS and fails the gate until its marker is removed.
+
+## 14. Fix round 4 (resolution of §13)
+
+Merged `origin/verify/components-r4` (f86ad27). **All 18 strict xfails (R4-L1 to R4-L5) now
+pass and only their markers were removed** (15 in `verify_components_r4_link.py`, 3 in
+`verify_components_r4_licence.py`). The two xfails B4.4 discussed are rewritten to the new rules
+and carry no marker:
+- `order` (R3-L2) now names the program's licence, as every build writes it, and BSD is
+  reported. A new test, `test_order_case_without_program_licence_is_refused`, checks that the
+  same input without `program_licence` is refused whichever term comes first. The helper now
+  keeps `program_licence` refusals visible.
+- `test_update_confirmation_displays_no_plan` became `…_displays_the_plan_and_its_digest`. It
+  asserts an empty plan with its digest when nothing is installed, then `fakesolver 1.3.0` and
+  the digest of `plan_update()`.
+
+| Defect | Fix | Tests (guards) |
+|---|---|---|
+| R4-L1 (Medium): links taken for compiles (`-Xlinker -S/-E/-M`, `-dumpdir`, `-dumpbase`) | `ccwrap` and `linkcheck.is_link` share one rule. Option values are skipped (`-o`, `-MF`, `-MT`, `-MQ`, `-dumpdir`, `-dumpbase`, `-dumpbase-ext`, `-specs`, `--config`, `-Xlinker`, any other `-X*`, …). Only `-c/-E/-S/-M/-MM/-fsyntax-only` and the real queries (`-dumpversion`, `-dumpmachine`, `-dumpspecs`, `-dumpfullversion`, `-print-*`, `--version`, `--help`, `-###`) stop a link. Anything that names or may add an input (`-l`, `-Wl,`, an `-X*` value, `@file`, `--config`, `-specs`) makes the call a link, so a call that cannot be classified is checked. `linkcheck` reads driver response files and leaves out a call whose file holds a compile flag; an unreadable file keeps the call a link | verifier 7 (5 classification, 2 real ld64 links) and 5 real GNU ld cases (`verify_components_r4_gnu_links.py` in `gcc:14`: all refused); own: the shell and Python rules agree on 1 981 argument lists, plus 21 link and 19 non-link cases, response-file cases and a real ld64 `-Xlinker -S` link |
+| R4-L2: parentheses in member names and GNU paths | The `(` balancing the entry's last `)` opens the member. An entry that cannot be split exactly (unbalanced, or a parenthesis left in the archive's file name) makes the map "not understood" (fail closed). GNU short entries (padded to column 30) are parsed exactly | verifier 4 (2 map texts, GNU path, real ld64 link via `--config`); GNU `paren_member_specs` refused; own split table (12), unsplittable maps, short entries |
+| R4-L3: truncated ld64 map, maps keyed by PID | An ld64 map must carry `# Sections:` and `# Symbols:` after the object list and end with a newline; a GNU map must carry `Memory Configuration` after the archive list. `ccwrap` names maps with `mktemp` (10 random characters). A map named by two links is refused, and builds delete the maps after reading them (`delete_maps=True`) | verifier 2; own: 4 cut maps, shared map, unique names and deletion |
+| R4-L4: a source file on a GNU link line read as a linker script | Inputs the driver compiles are not linker inputs: by suffix (`.c`, `.f90`, `.F`, `.cpp`, `.s`, …), or every file after `-x LANG` until `-x none`. Their objects appear in the map like any other, so compile-and-link in one call is still fully checked | verifier 2 (C, Fortran); GNU `source_on_link_line` accepted; own: suffixes and `-x`, `-x none` restoring script reading, an archive with another name still judged by content, a real ld64 compile-and-link refused by the map when it pulls an undeclared archive |
+| R4-L5: `program_licence` exempting third-party licences | It must be one licence id (with an optional `WITH` exception) that is a top-level operand of the expression; only that id is exempt. There is no positional fallback any more: without it, every licence needs an entry. The definition-level test now requires the same for each solver's `build.program_licence` against the policy expression | verifier 3; own: 6 refused and 5 accepted forms |
+| Kept `order` xfail, update observation xfail | Rewritten to the new rules, markers dropped (above) | `verify_components_r3_licence.py`, `verify_components_r3_trust_service.py` |
+| O1: stale fragments | Solver and benchmarks fragments rebuilt at the round-4 sources. Solver and dataset fragments now also record their definition file. New gate test `test_fragments_match_the_sources_they_record` (7 fragments): every recorded `scripts/components/*` and `packaging/components/*` SHA-256 must equal the current file, `policy_sha256` must equal the policy (except test-policy builds), and each wheel set's wheels and `runtime_provides` versions must still be in `uv.lock`. The NeuralFoil fragments pass it unchanged (their build scripts and definition did not change) | `test_components_build.py`; the mutation "comment-only edit to binscan.py" (as in 7923654) makes it fail |
+
+**Rebuild.**
+- **The four solver binaries are bit-identical** to rounds 2 and 3 (`binary_sha256` `ac5bcd19…`,
+  `8b60a41a…`, `ab131ca7…`, `2161af01…`).
+- The first round-4 macOS builds recorded recipe commit 2d09d08 and the Linux builds e649fd1:
+  `origin/feat/avl-xfoil` moved while they ran, because another session fetched into the shared
+  object store. The recipe files are byte-identical; only BUILD.txt and NOTICE.txt name the
+  commit, so the shared source artifact differed. The macOS pair was rebuilt at e649fd1, and a
+  further macOS rebuild was byte-identical. A build that resolves `--recipe-ref` once to a
+  commit and passes that commit to every platform would avoid this. That is not done here.
+- `check_release.py --test` on a fresh release directory with the committed policy: every
+  artifact ok (NeuralFoil test-policy set: 307 native files, 45 upstream findings accepted by
+  4 declared exceptions).
+
+**End to end** (`components_e2e.py`):
+- macOS: XFOIL CL 0.7146 (6 iterations, rms 1.564e-06), AVL CLtot 0.33720, NeuralFoil CL 0.8086.
+- Linux, in `python:3.13-slim` with `--network none`: XFOIL CL 0.7146, AVL CLtot 0.33720. Its
+  wheels came from the host-downloaded directory checked against `uv.lock` in round 3.
+
+**Mutation checks** (all re-run on the round-4 code):
+- `components_r4_fix_mutations.py`: **18 of 18 real guards**. It reverts option-value
+  skipping, `-dump*` as a query, inputs through options, `ccwrap`'s value skipping, unreadable
+  `@file` handling, the balanced split, ambiguous names, GNU short entries, map completeness,
+  one map per link, random names, map deletion, source inputs, `-x none`, the single-id and
+  top-level rules, the positional fallback, and a comment edit (the fragment gate).
+- Round 3: **23 of 23**. One round-3 mutation was retargeted, because `program_licence` is now a
+  single leaf.
+- Round 2: **21 of 21**.
+
+**Observations of §13 not acted on in this round:**
+- O2: a partially applied multi-component update before a 409 runs only confirmed steps, but
+  the 409 does not list what was done.
+- O3: the rolling release's `index.json`/`.minisig` replacement is not atomic. Upload the new
+  `.minisig` with the index, or accept a refresh failing once during publication.
+- O4: pax metadata CPU is bounded only by `max_files`.
+- O5: binscan refuses `$ORIGIN/…` audit modules (fail-closed false positives).
+- O6: nothing ties the shipped binary to a recorded, mapped link. The current recipes use
+  `$FC`/`$CC`.
+- O7: the verifier's environment note.
+
+These are recorded for the owner; none is a defect in the verifier's classification.

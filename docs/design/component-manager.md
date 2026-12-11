@@ -440,7 +440,7 @@ Archives are untrusted until verified, and verified archives are still extracted
     the GCC runtime that `-static-libgcc` pulls in and the argument list never names; the
     libgcc entries now declare them;
   - **which calls are links (R4-L1).** `ccwrap` and `linkcheck.is_link` apply one rule (a test
-    compares them on 1 200 argument lists). Option values are skipped (`-o`, `-MF`, `-MT`,
+    compares them on 1 981 argument lists). Option values are skipped (`-o`, `-MF`, `-MT`,
     `-MQ`, `-dumpdir`, `-dumpbase`, `-dumpbase-ext`, `-Xlinker`, `-Xassembler`, any other `-X*`
     option, `-specs`, `--config`, …), so `-Xlinker -S` is not `-S`. Only `-c`, `-E`, `-S`,
     `-M`, `-MM`, `-fsyntax-only` and the queries (`-dumpversion`, `-dumpmachine`,

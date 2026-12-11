@@ -45,14 +45,14 @@ _WORDS = ["main.o", "-c", "-E", "-S", "-M", "-MM", "-o", "app", "-Xlinker", "-du
 
 
 def test_ccwrap_and_linkcheck_classify_every_call_alike(tmp_path: Path) -> None:
-    """The shell rule and the Python rule agree on 1 200 argument lists (all 1- and 2-word lists
-    of the words above, and a fixed sample of 3-word lists)."""
+    """The shell rule and the Python rule agree on every 1- and 2-word list of the words above
+    and on an evenly spaced sample of 300 3-word lists (1 981 argument lists)."""
     cases = [list(c) for n in (1, 2) for c in itertools.permutations(_WORDS, n)]
     three = list(itertools.permutations(_WORDS, 3))
-    cases += [list(three[i]) for i in range(0, len(three), max(1, len(three) // 300))]
+    cases += [list(three[i]) for i in range(0, len(three), len(three) // 300)][:300]
+    assert len(cases) == 1981
     log = tmp_path / "log"
-    mismatches = [c for c in cases[: 1200]
-                  if _ccwrap_maps(c, log) != linkcheck.is_link(["cc", *c])]
+    mismatches = [c for c in cases if _ccwrap_maps(c, log) != linkcheck.is_link(["cc", *c])]
     assert mismatches == []
     # every map ccwrap created has its own random name
     maps = sorted(tmp_path.glob("log.map.*"))
