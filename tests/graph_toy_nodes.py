@@ -20,6 +20,9 @@ from aeroforge.model.quantity import Q
 
 COUNTS: collections.Counter[str] = collections.Counter()
 _LOCK = threading.Lock()
+#: Test instrumentation that the nodes' code references (through ``bump``) but that never
+#: affects outputs: declared as ``runtime_state`` so it is not hashed into cache keys.
+RUNTIME_STATE = frozenset({"COUNTS", "_LOCK"})
 
 
 def bump(name: str) -> None:
@@ -36,6 +39,7 @@ class PlanformNode(AnalysisNode):
     """Planform of one wing, selected by the ``wing`` setting."""
 
     type_id = "test.planform"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/geometry/wings/{wing}",)
     produces = PlanformOut
@@ -53,6 +57,7 @@ class MassOut(BaseModel):
 
 class MassNode(AnalysisNode):
     type_id = "test.mass_sum"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/mass/items/*/mass",)
     produces = MassOut
@@ -68,6 +73,7 @@ class LoadingOut(BaseModel):
 
 class LoadingNode(AnalysisNode):
     type_id = "test.wing_loading"
+    runtime_state = RUNTIME_STATE
     version = "1"
     needs = ("planform", "mass")
     produces = LoadingOut
@@ -83,6 +89,7 @@ class PowerOut(BaseModel):
 
 class PowerNode(AnalysisNode):
     type_id = "test.power_sum"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/propulsion/engines",)
     produces = PowerOut
@@ -99,6 +106,7 @@ class ValueOut(BaseModel):
 
 class FailingNode(AnalysisNode):
     type_id = "test.failing"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/meta/name",)
     produces = ValueOut
@@ -110,6 +118,7 @@ class FailingNode(AnalysisNode):
 
 class DownstreamNode(AnalysisNode):
     type_id = "test.downstream"
+    runtime_state = RUNTIME_STATE
     version = "1"
     needs = ("source",)
     produces = ValueOut
@@ -125,6 +134,7 @@ class CooperativeSlowNode(AnalysisNode):
     type_id = "test.slow"
     version = "1"
     produces = ValueOut
+    runtime_state = RUNTIME_STATE | {"exited", "started"}
     exited = threading.Event()
     started = threading.Event()
 
@@ -144,6 +154,7 @@ class SleepyProcessNode(AnalysisNode):
     """Non-cooperative: sleeps far beyond any test timeout; must be killed."""
 
     type_id = "test.sleepy_process"
+    runtime_state = RUNTIME_STATE
     version = "1"
     produces = ValueOut
     executor = "process"
@@ -157,6 +168,7 @@ class SquareProcessNode(AnalysisNode):
     """Runs in a child process; squares the main-wing root chord."""
 
     type_id = "test.square_process"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/geometry/wings/main_wing/sections/0/chord",)
     produces = ValueOut
@@ -170,6 +182,7 @@ class SquareProcessNode(AnalysisNode):
 
 class SeededNode(AnalysisNode):
     type_id = "test.seeded"
+    runtime_state = RUNTIME_STATE
     version = "1"
     produces = ValueOut
     uses_seed = True
@@ -184,6 +197,7 @@ class SneakyNode(AnalysisNode):
     """Reads outside its declaration."""
 
     type_id = "test.sneaky"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/meta/name",)
     produces = ValueOut
@@ -197,6 +211,7 @@ class DomainNode(AnalysisNode):
     """Flags a cruise speed outside a declared validity domain."""
 
     type_id = "test.domain"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/operating_conditions/{condition}/true_airspeed",)
     produces = ValueOut
@@ -211,6 +226,7 @@ class BarrierNode(AnalysisNode):
     """Succeeds only if ``PARTIES`` instances run concurrently (barrier rendezvous)."""
 
     type_id = "test.barrier"
+    runtime_state = RUNTIME_STATE
     version = "1"
     produces = ValueOut
     barrier: threading.Barrier | None = None
@@ -227,6 +243,7 @@ class SolverOut(BaseModel):
 
 class SolverNode(AnalysisNode):
     type_id = "test.solver_backed"
+    runtime_state = RUNTIME_STATE
     version = "1"
     reads = ("/meta/name",)
     produces = SolverOut
@@ -242,6 +259,7 @@ class WorkdirNode(AnalysisNode):
     """Writes a scratch file; records the directory it used."""
 
     type_id = "test.workdir"
+    runtime_state = RUNTIME_STATE
     version = "1"
     produces = ValueOut
     used: ClassVar[list] = []

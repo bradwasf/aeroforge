@@ -126,6 +126,15 @@ images.
    crates must still be listed with their licence texts (Part A does this).
 6. **Network use.** GPLv3 has no network clause; serving AeroForge over HTTP does not trigger
    source obligations. An AGPL dependency would — this is why AGPL is on the review list.
+7. **Project-local CFD programs (SU2, Construct2D; T22-05).** Built from pinned source by
+   `scripts/build_su2.sh` / `scripts/build_construct2d.sh` (docs/modules/airfoil-cfd-builds.md)
+   and run as separate programs. Any distributed binary must travel with its
+   `.tools/dist/*-source.tar` (upstream archives, patches, recipe) and the licence texts in its
+   `share/licenses/`. Components excluded from those builds on licence grounds — SU2's bundled
+   ParMETIS (non-commercial/evaluation-only terms) and TecIO (Tecplot licence agreement), Open
+   MPI's TreeMatch (CeCILL-B) — must stay excluded; see `licenses/policy.toml`. AeroForge's own
+   SU2 patches (`patches/su2/`) modify LGPL-2.1-or-later code and are distributed in the source
+   tar under that licence.
 
 ## 6. Adding a dependency
 

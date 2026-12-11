@@ -7,15 +7,17 @@ Guarantees and limits
   either the old or the new file, never a partial one (POSIX rename semantics; on Windows
   ``os.replace`` is atomic for same-volume files but directory fsync is skipped).
 * ``ProjectLock`` serialises writers: a per-path ``threading.RLock`` (threads of one process)
-  plus an advisory ``fcntl.flock`` on ``<project>/.lock`` (separate processes on the same
-  host, POSIX only). Advisory locks do not protect against writers that ignore them, and
-  ``flock`` is unreliable on some network filesystems (NFS). On platforms without ``fcntl``
-  only the in-process lock applies.
+  plus a lock on ``<project>/.lock`` for separate processes on the same host: advisory
+  ``fcntl.flock`` on POSIX, ``msvcrt.locking`` (mandatory byte-range lock on byte 0) on
+  Windows. Advisory locks do not protect against writers that ignore them, and ``flock`` is
+  unreliable on some network filesystems (NFS). The Windows path is not exercised by the
+  test suite (no Windows runner).
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import tempfile
 import threading
@@ -26,11 +28,40 @@ try:  # POSIX
     import fcntl
 except ImportError:  # pragma: no cover - Windows
     fcntl = None  # type: ignore[assignment]
+try:  # Windows
+    import msvcrt
+except ImportError:
+    msvcrt = None  # type: ignore[assignment]
 
-__all__ = ["ProjectLock", "append_line", "atomic_write", "write_once"]
+
+def _lock_fd(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    elif msvcrt is not None:  # pragma: no cover - Windows
+        os.lseek(fd, 0, os.SEEK_SET)
+        while True:
+            try:
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                return
+            except OSError as e:  # LK_LOCK gives up after ~10 s; keep waiting
+                if e.errno not in (errno.EDEADLOCK, errno.EACCES):
+                    raise
 
 
-def _fsync_dir(path: Path) -> None:
+def _unlock_fd(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    elif msvcrt is not None:  # pragma: no cover - Windows
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+__all__ = ["ProjectLock", "append_line", "atomic_write", "fsync_dir", "truncate_file", "write_once"]
+
+
+def fsync_dir(path: Path) -> None:
+    """Persist directory entries (new or renamed files). POSIX only: Windows has no
+    directory handles for ``fsync`` and NTFS journals metadata itself."""
     if os.name != "posix":  # pragma: no cover
         return
     fd = os.open(path, os.O_RDONLY)
@@ -56,7 +87,7 @@ def atomic_write(path: Path, data: bytes) -> None:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
         raise
-    _fsync_dir(path.parent)
+    fsync_dir(path.parent)
 
 
 def write_once(path: Path, data: bytes) -> bool:
@@ -74,19 +105,35 @@ def write_once(path: Path, data: bytes) -> bool:
 
 
 def append_line(path: Path, line: str) -> None:
-    """Append one line (``\\n`` added) with a single ``write`` on an O_APPEND descriptor.
+    """Append one line (``\\n`` added) on an O_APPEND descriptor and ``fsync`` it.
 
-    Callers must hold the project lock; with it, lines are never interleaved.
+    Callers must hold the project lock; with it, lines are never interleaved. A crash can
+    leave a *torn* (partial, unterminated) last line; readers of hash-chained logs detect and
+    repair that (see ``Project.recover_log``). A newly created file's directory entry is
+    fsynced too. ``os.fsync`` maps to ``_commit`` on Windows, so this is portable.
     """
     if "\n" in line:
         raise ValueError("log line must not contain a newline")
     data = (line + "\n").encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    created = not path.exists()
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:  # os.write may write fewer bytes than asked
+            view = view[os.write(fd, view) :]
         os.fsync(fd)
     finally:
         os.close(fd)
+    if created:
+        fsync_dir(path.parent)
+
+
+def truncate_file(path: Path, size: int) -> None:
+    """Truncate ``path`` to ``size`` bytes and ``fsync`` it."""
+    with open(path, "r+b") as f:
+        f.truncate(size)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 _registry_lock = threading.Lock()
@@ -109,14 +156,20 @@ class ProjectLock:
             depths: dict[str, int] = _depth.__dict__.setdefault("d", {})
             depth = depths.get(self._key, 0)
             fd = None
-            if depth == 0 and fcntl is not None:
+            if depth == 0 and (fcntl is not None or msvcrt is not None):
                 fd = os.open(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                try:
+                    _lock_fd(fd)
+                except BaseException:
+                    os.close(fd)
+                    raise
             depths[self._key] = depth + 1
             try:
                 yield
             finally:
                 depths[self._key] = depth
                 if fd is not None:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-                    os.close(fd)
+                    try:
+                        _unlock_fd(fd)
+                    finally:
+                        os.close(fd)

@@ -13,13 +13,16 @@ from aeroforge.graph.engine import (
     NodeExecutionError,
     NodeInputs,
     NodeState,
+    OutputRoundTripError,
     RunReport,
     StaleReason,
     explain,
+    restore_outputs,
 )
 from aeroforge.graph.node import (
     RUN_PROVENANCE,
     AnalysisNode,
+    CacheWarning,
     ErrorInfo,
     Fidelity,
     NodeCancelledError,
@@ -33,6 +36,7 @@ from aeroforge.graph.node import (
     SolverUnavailableError,
     UndeclaredReadError,
     ValidityFlag,
+    implementation_identity,
     output_units,
 )
 from aeroforge.graph.store import GraphStore, MemoryStore
@@ -42,6 +46,7 @@ __all__ = [
     "RUN_PROVENANCE",
     "AnalysisGraph",
     "AnalysisNode",
+    "CacheWarning",
     "Engine",
     "ErrorInfo",
     "Fidelity",
@@ -56,6 +61,7 @@ __all__ = [
     "NodeInputs",
     "NodeSpec",
     "NodeState",
+    "OutputRoundTripError",
     "ProvenanceClass",
     "ResolvedSolver",
     "ResultRecord",
@@ -67,5 +73,7 @@ __all__ = [
     "UndeclaredReadError",
     "ValidityFlag",
     "explain",
+    "implementation_identity",
     "output_units",
+    "restore_outputs",
 ]

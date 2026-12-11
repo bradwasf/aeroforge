@@ -11,7 +11,9 @@ Group membership (runtime / extras / dependency groups) comes from ``uv export``
 
 Exit status: 0 when clean; 1 on policy violations or unreviewed unknowns; 2 on usage
 or environment errors. ``--strict`` additionally fails on acknowledged
-``needs-review`` items in distributed scopes (use for release builds).
+``needs-review`` items in distributed scopes, and on distributed packages whose override has
+``bundling = "needs-review"`` (accepted for pip installation, but not yet cleared for
+redistribution inside a desktop or installer bundle); use it for release builds.
 
 ``accepted-with-conditions`` packages (reviewed together with the third-party code bundled
 in their wheels, see the ``bundled`` override field) pass, and their ``conditions`` are
@@ -284,6 +286,10 @@ class Override:
     @property
     def wheel_tags(self) -> set[str]:
         return {w["tag"] for w in self.wheels}
+
+    #: "" or "needs-review": redistribution inside a desktop/installer bundle is not cleared
+    #: (``--strict`` fails); installation as a pip dependency is unaffected
+    bundling: str = ""
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
         # ``versions`` is a list of exact strings (type-checked at load): list membership is
@@ -1711,6 +1717,12 @@ def audit_environment(
                     *v.reasons,
                 ],
             )
+        bundle_review = ov is not None and ov.bundling == NEEDS_REVIEW
+        if bundle_review:
+            v.reasons.append(
+                "bundling = needs-review: accepted for pip installation only; redistribution "
+                "inside a desktop/installer bundle is not cleared (--strict fails)"
+            )
         packages.append(
             {
                 "name": info.name,
@@ -1726,6 +1738,7 @@ def audit_environment(
                 "aggregate": v.aggregate,
                 "bundled": v.bundled,
                 "conditions": v.conditions,
+                "bundle_review": bundle_review,
                 "license_files": sorted(info.license_files),
                 "wheel_tags": info.wheel_tags,
                 "record_digest": record.digest if record else None,
@@ -1772,6 +1785,8 @@ def failures(report: dict[str, Any], strict: bool) -> list[dict[str, Any]]:
             not p.get("acknowledged") or (strict and p["distributed"])
         ):
             out.append(p)
+        elif strict and p["distributed"] and p.get("bundle_review"):
+            out.append(p)  # release build: a bundle may not carry it (D-042 amendment)
     return out
 
 
@@ -1783,7 +1798,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument(
         "--strict",
         action="store_true",
-        help="fail on acknowledged needs-review items in distributed scopes",
+        help="fail on acknowledged needs-review items in distributed scopes and on "
+        "distributed packages with bundling = needs-review (release builds)",
     )
     ap.add_argument("-q", "--quiet", action="store_true")
     ap.add_argument(
@@ -1817,8 +1833,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"python licence audit: {s['packages']} packages; status {s['by_status']}")
         print(f"elected licences (distributed): {s['by_elected_licence_distributed']}")
         for p in report["packages"]:
-            if p["status"] in (NEEDS_REVIEW, VIOLATION, ACCEPTED_WITH_CONDITIONS) or p.get(
-                "aggregate"
+            if (
+                p["status"] in (NEEDS_REVIEW, VIOLATION, ACCEPTED_WITH_CONDITIONS)
+                or p.get("aggregate")
+                or p.get("bundle_review")
             ):
                 tag = "ack" if p.get("acknowledged") else "NEW"
                 print(

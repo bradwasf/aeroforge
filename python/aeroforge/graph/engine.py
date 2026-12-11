@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import hashlib
 import logging
 import multiprocessing
+import secrets
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -14,10 +18,12 @@ from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from datetime import time as dtime
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+from pydantic_core import SchemaValidator, core_schema
 
 from aeroforge.graph.node import (
     _NAME,
@@ -31,12 +37,17 @@ from aeroforge.graph.node import (
     SolverResolver,
     SolverUnavailableError,
     ValidityFlag,
+    _identity_pass,
+    implementation_identity,
+    load_project_extensions,
+    loaded_project_extension_files,
 )
 from aeroforge.graph.store import GraphStore, MemoryStore
 from aeroforge.model import pointer as jp
-from aeroforge.model.canonical import normalize, sha256_hex
+from aeroforge.model.canonical import exact_json, normalize, sha256_hex
 from aeroforge.model.migrations import load_aircraft
 from aeroforge.project.diff import diff_documents
+from aeroforge.project.results import CorruptResultError
 
 __all__ = [
     "KEY_SCHEMA",
@@ -48,15 +59,83 @@ __all__ = [
     "NodeExecutionError",
     "NodeInputs",
     "NodeState",
+    "OutputRoundTripError",
     "RunReport",
     "StaleReason",
     "explain",
+    "restore_outputs",
 ]
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/2"
-"""Version of the cache-key document layout; changing the layout invalidates all keys."""
+KEY_SCHEMA = "aeroforge.graph.key/11"
+"""Version of the cache-key document layout; changing the layout invalidates all keys.
+
+History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
+(2026-12-10, re-check finding C1) recomputes ``impl`` when keys are computed, from the
+methods actually resolved across the MRO (code objects, defaults and closure values hashed
+canonically) plus the defining modules' source, and gives *uncacheable* nodes a one-off
+nonce. ``/2`` keys could be shared by factory-made classes with different closure values,
+by ``type()``-built classes differing only in ``run``, and by a class whose ``run`` was
+replaced after creation, so no ``/2`` result may be reused. ``/4`` (2026-12-10, round-4
+findings R4-1 to R4-3) changes what ``impl.code`` hashes: classes and modules reached from a
+node are hashed by content (project code) or by origin (stdlib: interpreter version;
+installed distributions: name, version and ``RECORD`` hash; AeroForge itself: a digest of
+its package tree) instead of by name; enum and pydantic classes include their methods,
+validators and core schema; values are tagged by exact type (subclasses of builtins and of
+``numpy.ndarray`` carry their class and state); dicts keep insertion order. ``/3`` keys could
+be shared by code that behaves differently, so no ``/3`` result may be reused. ``/5``
+(2026-12-10, finding O-R4-d) changes no key field but how outputs are produced: under ``/4``
+a returned ``produces`` instance was validated a second time before it was stored, and every
+stored output again when it was loaded, so a value-transforming validator could be applied
+two or three times. Outputs are now validated exactly once; ``/4`` records may hold values
+transformed twice, so no ``/4`` result may be reused. ``/6`` (2026-12-10, round-5 findings R5-1,
+R5-2, R5-5, R5-6) changes what ``impl.code`` hashes: a module counts as installed only when
+its file is listed in its distribution's ``RECORD`` with a matching hash (a stale
+``*.egg-info`` made project code look installed); C functions, numpy ufuncs and extension
+heap types are keyed by the digest of the extension binary that defines them (they were keyed
+by name); ``set``/``frozenset``, ``dict``/``mappingproxy`` and the sign of NaN get distinct
+tags; frozen pydantic models and ``PrivateAttr`` default factories no longer make a node
+uncacheable. ``/5`` keys could be shared by code that behaves differently, and ``/5`` records
+may hold dict outputs in sorted instead of produced key order and ``-0.0`` stored as ``0.0``
+(R5-3), so no ``/5`` result may be reused. ``/7`` (2026-12-10, round-6 findings R6-1 to
+R6-3) changes what ``impl.code`` hashes: compiled code is keyed by the binaries that hold its
+code, read from the object (its ``PyMethodDef``, slot and getset functions, or the address of
+a static type), never by the module it names (``/6`` keyed a type named ``builtins.X``, which
+is PyO3's default, by the interpreter version); every distribution whose ``RECORD`` lists a
+file enters the key; a NaN is keyed by its exact bit pattern. ``/6`` keys could be shared by
+code that behaves differently, so no ``/6`` result may be reused. ``/8`` (2026-12-10,
+round-7 findings R7-1 to R7-5) changes what ``impl.code`` hashes: a heap type is never keyed
+by the interpreter's generic code in it (``/7`` keyed every ``type()``-made class of an
+extension, hence every Cython-compiled Python class, by the Python version alone) but by the
+binaries holding its slots, methods and members, the modules of its Cython methods and the
+extension module that exposes it; a C type's bases enter its key; the non-system shared
+libraries an extension links enter its key; a complex number is keyed by the bits of its two
+parts. ``/7`` keys could be shared by code that behaves differently, so no ``/7`` result may
+be reused. ``/9`` (2026-12-10, round-8 findings R8-1 to R8-3) changes what ``impl.code``
+hashes: compiled code of a project extension module carries the Python code its module
+namespace holds (functions, classes, modules: Cython's ``from helper import h``), and a
+compiled class the Python functions in its own namespace; every class reached carries its
+metaclass (``/8`` keyed only the node class's own); a linked library matched both by file
+name and by ``DT_SONAME`` to two files is ambiguous. ``/8`` keys could be shared by code that
+behaves differently, so no ``/8`` result may be reused. ``/10`` (2026-12-10, round-9
+findings R9-1 to R9-4) changes what ``impl.code`` hashes: a project extension's namespace and
+a project compiled class's namespace are keyed by value (``/9`` kept only plain functions,
+classes and modules, so an ``lru_cache`` helper, a ``partial``, imported data or another
+extension's compiled function was left out); a node reaching compiled code of any project
+extension carries every loaded project extension (binary and namespace), because a Cython
+``cimport`` calls another module's code through a capsule that no namespace shows; the node
+class's metaclass carries its own metaclass. ``/9`` keys could be shared by code that behaves
+differently, so no ``/9`` result may be reused. ``/11`` (2026-12-10, round-10 findings
+R10-1 to R10-4) changes what ``project_extensions`` holds: a loaded project extension that
+the walk did not reach and that exports no capsule is keyed by its binary only (``/10`` read
+its namespace, so a ``Path`` or a logger there made unrelated nodes uncacheable); a project
+extension image whose module left ``sys.modules`` is keyed by its image id; ``ModuleType``
+subclasses are listed; below a project extension's namespace a function inside a container
+carries the globals it reads; paths, compiled patterns and bare ``object()`` sentinels have
+canonical forms. ``/10`` keys could be shared by code that behaves differently (R10-3,
+R10-4), so no ``/10`` result may be reused.
+"""
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
 _OK: frozenset[str] = frozenset({"cached", "executed"})
@@ -203,6 +282,8 @@ class StaleReason(BaseModel):
         "settings",
         "solver",
         "seed",
+        "implementation",
+        "uncacheable",
         "other",
     ]
     detail: str = ""
@@ -242,6 +323,9 @@ def _changed_paths(prev: Mapping[str, Any], cur: Mapping[str, Any]) -> list[str]
 
 def explain(prev: Mapping[str, Any] | None, cur: Mapping[str, Any]) -> list[StaleReason]:
     """Reasons why key document ``cur`` differs from ``prev`` (``None``: never run)."""
+    impl = cur.get("impl") or {}
+    if impl.get("uncacheable"):
+        return [StaleReason(kind="uncacheable", detail=str(impl["uncacheable"]))]
     if prev is None:
         return [StaleReason(kind="never_run")]
     if sha256_hex(prev) == sha256_hex(cur):
@@ -253,6 +337,13 @@ def explain(prev: Mapping[str, Any] | None, cur: Mapping[str, Any]) -> list[Stal
                 kind="node_version",
                 detail=f"{prev.get('node_type')}@{prev.get('version')} -> "
                 f"{cur['node_type']}@{cur['version']}",
+            )
+        )
+    elif prev.get("impl") != cur.get("impl"):
+        out.append(
+            StaleReason(
+                kind="implementation",
+                detail=f"{(prev.get('impl') or {}).get('class')} code changed",
             )
         )
     if prev.get("solver") != cur["solver"]:
@@ -279,6 +370,10 @@ def explain(prev: Mapping[str, Any] | None, cur: Mapping[str, Any]) -> list[Stal
     if not out:
         out.append(StaleReason(kind="other", detail="key document changed"))
     return out
+
+
+def _uncacheable(ni: NodeInputs) -> bool:
+    return bool(ni.doc["impl"].get("uncacheable"))
 
 
 # =========================================================================================
@@ -366,6 +461,11 @@ class _Payload:
     seed: int | None
     solver: ResolvedSolver | None
     workdir: _WorkdirFactory
+    impl_code: str | None = None
+    """Implementation digest the key was computed with (checked in spawned children)."""
+    extensions: list[tuple[str, str | None]] = field(default_factory=list)
+    """Project extension modules loaded in the engine's process, ``(name, file)``: a spawned
+    child loads them before checking the identity, which covers them (R10-1)."""
 
 
 @dataclass
@@ -382,14 +482,220 @@ class _Running:
     input_hash: str = ""
 
 
-def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
-    if isinstance(result, BaseModel) and not isinstance(result, node.produces):
-        raise TypeError(
-            f"{node.__name__} returned {type(result).__name__}, expected {node.produces.__name__}"
+# --- node outputs: validated exactly once ----------------------------------------------
+# A node's output is validated once, where it is produced: a returned mapping goes through
+# ``produces.model_validate``; a returned instance was validated when the node constructed
+# it and is not validated again. The record stores that instance's JSON dump. Every later
+# instance (the upstream value handed to consumers, a cache hit, a restart, a result read in
+# another process) is rebuilt from the stored JSON by ``restore_outputs``. It uses the
+# ``produces`` core schema with every user-written validator removed, so pydantic still
+# converts JSON forms back to Python types and enforces types, constraints, per-model config
+# and ``extra`` (a tampered record is validated), while value-transforming validators are not
+# applied a second time. The rebuilt instance must dump to exactly the stored JSON. At the
+# node boundary it must also equal the returned instance (same types and values, including
+# private attributes), or the node fails: the cache can then never hand a consumer an
+# instance that differs from the one the node produced.
+
+_WRAPPING_VALIDATORS = frozenset({"function-before", "function-after", "function-wrap"})
+_NO_RECURSE = frozenset({"metadata", "serialization", "function", "cls", "config"})
+_LIBRARY_TOPS = frozenset({"pydantic", "pydantic_core", *sys.stdlib_module_names})
+_restorers: dict[type[BaseModel], SchemaValidator] = {}
+_restorers_lock = threading.Lock()
+
+
+class OutputRoundTripError(ValueError):
+    """A ``produces`` instance cannot be rebuilt exactly from its own JSON dump without
+    re-running its validators (for example a plain validator, ``model_post_init`` or custom
+    ``__init__`` that changes values, or state that is not serialised)."""
+
+
+def _library_function(fn: Any) -> bool:
+    """True for pydantic, pydantic-core and standard-library callables (type conversions such
+    as ``Path`` or ``use_enum_values``); False for user-written validators. A wrong guess is
+    safe: a stripped type conversion or a re-run transform makes the rebuilt instance differ,
+    which the node-boundary check rejects."""
+    while isinstance(fn, functools.partial):
+        fn = fn.func
+    mod = getattr(fn, "__module__", None)
+    return isinstance(mod, str) and mod.partition(".")[0] in _LIBRARY_TOPS
+
+
+def _fields_as_typed_dict(fields: dict[str, Any], config: Any) -> core_schema.CoreSchema:
+    """A ``model-fields`` schema as a ``typed-dict`` one carrying the model's own config
+    (pydantic-core reuses a model class's prebuilt validator for ``model`` nodes, which would
+    run every validator again; a typed dict keeps the per-model config scope instead)."""
+    td_fields = {}
+    for name, f in fields["fields"].items():
+        td_fields[name] = core_schema.typed_dict_field(
+            f["schema"],
+            required=f["schema"].get("type") != "default",
+            validation_alias=f.get("validation_alias"),
+            serialization_alias=f.get("serialization_alias"),
         )
-    data = result.model_dump(mode="json") if isinstance(result, BaseModel) else dict(result)
-    out = node.produces.model_validate(data).model_dump(mode="json")
-    return normalize(out)  # rejects non-finite values
+    return core_schema.typed_dict_schema(
+        td_fields,
+        extras_schema=fields.get("extras_schema"),
+        extra_behavior=fields.get("extra_behavior"),
+        strict=fields.get("strict"),
+        config=config,
+    )
+
+
+def _constructor(cls: type[BaseModel], root: bool) -> Callable[[Any], BaseModel]:
+    """Build a ``cls`` instance from already-validated values with ``model_construct`` (no
+    validators, no custom ``__init__``; ``model_post_init`` and private-attribute defaults
+    run as for any ``model_construct``)."""
+
+    def build(v: Any) -> BaseModel:
+        return cls.model_construct(v) if root else cls.model_construct(**v)
+
+    return build
+
+
+def _without_user_validators(s: Any) -> Any:
+    """Copy of a core schema without user-written before/after/wrap validators; ``model``
+    nodes become their field schema followed by ``model_construct``."""
+    if isinstance(s, list):
+        return [_without_user_validators(v) for v in s]
+    if not isinstance(s, dict):
+        return s
+    kind = s.get("type")
+    if not isinstance(kind, str):  # a mapping of names (e.g. a model field called "type")
+        return {k: _without_user_validators(v) for k, v in s.items()}
+    if kind in _WRAPPING_VALIDATORS:
+        fn = s.get("function", {}).get("function")
+        inner = s.get("schema")
+        if not _library_function(fn) and isinstance(inner, dict):
+            if "ref" not in s or "ref" not in inner:
+                out = _without_user_validators(inner)
+                return {**out, "ref": s["ref"]} if "ref" in s else out
+    if kind == "model":
+        root = bool(s.get("root_model"))
+        inner = _without_user_validators(s["schema"])
+        if not root and inner.get("type") == "model-fields":
+            inner = _fields_as_typed_dict(inner, s.get("config"))
+        out = core_schema.no_info_after_validator_function(_constructor(s["cls"], root), inner)
+        return {**out, "ref": s["ref"]} if "ref" in s else out
+    if kind == "dataclass" and "generic_origin" not in s:
+        # same reason (prebuilt validator); a ``__post_init__`` that changes values is caught
+        # by the round-trip checks
+        s = {**s, "generic_origin": s["cls"]}
+    return {k: (v if k in _NO_RECURSE else _without_user_validators(v)) for k, v in s.items()}
+
+
+def _restorer(cls: type[BaseModel]) -> SchemaValidator:
+    with _restorers_lock:
+        v = _restorers.get(cls)
+        if v is None:
+            if not cls.__pydantic_complete__:
+                cls.model_rebuild()
+            v = SchemaValidator(_without_user_validators(cls.__pydantic_core_schema__))
+            _restorers[cls] = v
+        return v
+
+
+def restore_outputs(cls: type[BaseModel], data: Mapping[str, Any]) -> BaseModel:
+    """Instance of ``cls`` from stored, already validated JSON outputs ``data``.
+
+    User-written validators are not run again. Types, constraints, per-model config and
+    ``extra`` are enforced by pydantic, and the instance must dump to exactly ``data``;
+    otherwise this raises pydantic's ``ValidationError`` or :class:`OutputRoundTripError`
+    (both ``ValueError``).
+
+    The comparison is exact (R5-3): object key order and float bit patterns (``-0.0``) must
+    match too, so a stored dict is served in the order it was produced."""
+    want = normalize(dict(data), keep_negative_zero=True)
+    inst = _restorer(cls).validate_python(want, by_alias=True, by_name=True)
+    if type(inst) is not cls:  # pragma: no cover - the top-level node always builds ``cls``
+        raise OutputRoundTripError(f"{cls.__name__}: restored a {type(inst).__name__}")
+    got = normalize(inst.model_dump(mode="json"), keep_negative_zero=True)
+    if exact_json(got) != exact_json(want):
+        paths = [c.path for c in diff_documents(want, got, with_units=False)][:5]
+        where = f"differs at {paths}" if paths else "differs in key order or the sign of zero"
+        raise OutputRoundTripError(
+            f"{cls.__name__}: the stored outputs do not reproduce themselves without "
+            f"re-running validators ({where})"
+        )
+    return inst
+
+
+def _same_tz(a: Any, b: Any) -> bool:
+    """Same time zone object: same type and equal (``ZoneInfo`` by key, fixed offsets by
+    offset). A ``ZoneInfo`` or ``datetime.timezone`` is not the pydantic ``TzInfo`` that JSON
+    restores, even at the same offset: other dates and ``tzname()`` can differ."""
+    if a is None or b is None:
+        return a is b
+    return type(a) is type(b) and (a is b or a == b)
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Deep equality that also requires identical types at every level, float bit patterns
+    (``-0.0`` is not ``0.0``), dict key order, and for datetimes and times the same wall
+    fields, ``fold`` and time-zone object (R5-3)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, float):
+        return a.hex() == b.hex()
+    if isinstance(a, datetime | dtime):
+        return (
+            a.replace(tzinfo=None) == b.replace(tzinfo=None)
+            and a.fold == b.fold
+            and _same_tz(a.tzinfo, b.tzinfo)
+        )
+    if isinstance(a, BaseModel):
+        return _same_model_state(a, b)
+    if isinstance(a, dict):
+        return list(a) == list(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list | tuple):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    if dataclasses.is_dataclass(a):
+        return all(_same(getattr(a, f.name), getattr(b, f.name)) for f in dataclasses.fields(a))
+    if getattr(a, "shape", None) != getattr(b, "shape", None):
+        return False
+    if getattr(a, "dtype", None) != getattr(b, "dtype", None):
+        return False
+    try:
+        eq = a == b
+        return eq if isinstance(eq, bool) else bool(eq.all())
+    except Exception:
+        return False
+
+
+def _same_model_state(a: BaseModel, b: BaseModel) -> bool:
+    return (
+        _same(a.__dict__, b.__dict__)
+        and _same(a.__pydantic_extra__, b.__pydantic_extra__)
+        and _same(a.__pydantic_private__, b.__pydantic_private__)
+    )
+
+
+def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
+    """Validate a node's return value once and return its JSON outputs."""
+    produces = node.produces
+    if isinstance(result, BaseModel):
+        if not isinstance(result, produces):
+            raise TypeError(
+                f"{node.__name__} returned {type(result).__name__}, expected {produces.__name__}"
+            )
+        inst = result  # validated when the node constructed it: not validated again
+    else:
+        inst = produces.model_validate(dict(result))
+    # exact form: key order and -0.0 kept (R5-3); rejects non-finite values
+    out = normalize(inst.model_dump(mode="json"), keep_negative_zero=True)
+    # the stored form must rebuild exactly this instance without re-running validators (this
+    # also type-checks an instance the node built with ``model_construct``); a failure here
+    # is the node's failure, never a bad record
+    rebuilt = restore_outputs(produces, out)
+    if not _same_model_state(inst, rebuilt):
+        raise OutputRoundTripError(
+            f"{node.__name__}: the {produces.__name__} instance rebuilt from the stored outputs "
+            "differs from the one the node returned (types, values or private attributes); "
+            "keep every value in serialised fields and compute derived state in "
+            "model_post_init or a computed_field; a datetime must carry the tzinfo JSON "
+            "restores (naive, or pydantic's TzInfo from parsing an ISO string), not a "
+            "ZoneInfo or datetime.timezone"
+        )
+    return out
 
 
 def _execute_payload(
@@ -415,6 +721,19 @@ def _execute_payload(
 
 def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # pragma: no cover
     try:
+        # a spawned child re-imports the node class from disk: refuse to run code that
+        # differs from what the cache key describes (source edited after the parent imported)
+        if p.impl_code is not None:
+            # the key covers the project extensions loaded in the engine's process (R9-3):
+            # load the same ones here, or fail (never run under a key for other code; R10-1)
+            load_project_extensions(p.extensions)
+            now = implementation_identity(p.node).get("code")
+            if now != p.impl_code:
+                raise RuntimeError(
+                    f"{p.node.__qualname__}: the implementation loaded in the node process "
+                    "differs from the one the cache key was computed for (was the source "
+                    "edited after the engine imported it?)"
+                )
         conn.send(("ok", *_execute_payload(p, None, deadline)))
     except BaseException as e:
         conn.send(("err", type(e).__name__, str(e), traceback.format_exc()))
@@ -547,23 +866,42 @@ class Engine:
     def _model_dict(self, model: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
         """Canonical SI document of ``model``.
 
-        Pydantic models are dumped; mappings are validated (and migrated) through
-        ``model_loader`` so that nodes only ever see canonical SI values. With
-        ``model_loader=None`` the caller asserts that mappings are already canonical
-        (generic documents, tests).
+        When ``model_loader`` is set, a pydantic model is dumped and goes through the loader
+        like any mapping, so a model of any class (including an unvalidated instance from
+        ``model_construct``, ``model_copy(update=...)`` or attribute assignment, or a loose
+        or foreign pydantic model) is validated as the engine's model type (default
+        :class:`~aeroforge.model.Aircraft`) or rejected, and raw values such as ``"80 kg"``
+        never reach a node. The loader is the only validation on that path (O-R4-d); for an
+        already validated ``Aircraft`` it re-runs validators that are idempotent on its own
+        canonical dump (tested). With ``model_loader=None`` a pydantic model, which was
+        validated when it was built, is not validated again (a value-transforming validator
+        would be applied twice): its dump is checked against its own schema by
+        :func:`restore_outputs` (types, constraints, ``extra``; no user validators), which
+        rejects an unvalidated instance holding raw values. Mappings are then taken as
+        already canonical (generic documents, tests).
         """
         if isinstance(model, BaseModel):
-            return model.model_dump(mode="json")
-        if not isinstance(model, Mapping):
+            data = model.model_dump(mode="json", warnings=False)
+            if self.model_loader is None:
+                return normalize(restore_outputs(type(model), data).model_dump(mode="json"))
+        elif isinstance(model, Mapping):
+            data = dict(model)
+            if self.model_loader is None:
+                return normalize(data)
+        else:
             raise TypeError(f"expected a model or a mapping, got {type(model).__name__}")
-        if self.model_loader is None:
-            return normalize(dict(model))
-        return self.model_loader(dict(model)).model_dump(mode="json")
+        return self.model_loader(data).model_dump(mode="json")
 
     def compute_inputs(
         self, model: BaseModel | Mapping[str, Any]
     ) -> tuple[dict[str, NodeInputs], dict[str, str]]:
         """Cache keys for every node, and ``{name: reason}`` for unavailable/blocked nodes."""
+        with _identity_pass():  # loaded project extensions listed once per pass (R9-3)
+            return self._compute_inputs(model)
+
+    def _compute_inputs(
+        self, model: BaseModel | Mapping[str, Any]
+    ) -> tuple[dict[str, NodeInputs], dict[str, str]]:
         data = self._model_dict(model)
         g = self.graph
         out: dict[str, NodeInputs] = {}
@@ -585,11 +923,16 @@ class Engine:
                     continue
             seed = _derive_seed(self.base_seed, name) if spec.node.uses_seed else None
             reads = {p: jp.match(data, p) for p in g.patterns[name]}
+            impl = implementation_identity(spec.node)
+            if impl.get("uncacheable"):
+                # never share a key: a one-off nonce makes this node (and so its
+                # descendants' keys) unique to this computation
+                impl["nonce"] = secrets.token_hex(16)
             doc = {
                 "schema": KEY_SCHEMA,
                 "node_type": spec.node.type_id,
                 "version": spec.node.version,
-                "impl": spec.node._impl,
+                "impl": impl,
                 "solver": None
                 if solver is None
                 else {"id": solver.identity.id, "version": solver.identity.version},
@@ -622,7 +965,7 @@ class Engine:
                 out[name] = NodeState(name=name, key=None, state=st, detail=unavailable[name])
                 continue
             ni = inputs[name]
-            if self.store.get(ni.key) is not None:
+            if not _uncacheable(ni) and self._stored(name, ni.key) is not None:
                 out[name] = NodeState(name=name, key=ni.key, state="fresh")
                 continue
             reasons = explain(self._previous_doc(name, heads), ni.doc)
@@ -648,10 +991,42 @@ class Engine:
     def result(self, model: BaseModel | Mapping[str, Any], name: str) -> ResultRecord | None:
         """Stored result of ``name`` for exactly this model — never a stale one."""
         inputs, _ = self.compute_inputs(model)
-        if name not in inputs:
+        if name not in inputs or _uncacheable(inputs[name]):
             return None
-        rec = self.store.get(inputs[name].key)
-        return None if rec is None else ResultRecord.model_validate(rec)
+        rec = self._stored(name, inputs[name].key)
+        if rec is None:
+            return None
+        record = ResultRecord.model_validate(rec)
+        self._restore(name, record, inputs[name].key)  # never serve outputs that do not validate
+        return record
+
+    def _stored(self, name: str, key: str) -> dict[str, Any] | None:
+        """The successful record stored for ``key``, which must be that key's record (R5-4:
+        checked here for every store, not only by ``ResultStore``)."""
+        rec = self.store.get(key)
+        if rec is not None and rec.get("key") != key:
+            raise CorruptResultError(
+                f"stored result for {name!r} under key {key} is the record of key {rec.get('key')}"
+            )
+        return rec
+
+    def _restore(self, name: str, record: ResultRecord, key: str) -> BaseModel:
+        """``produces`` instance of a stored successful record (validators not re-run). The
+        record must be the one stored for ``key`` (R5-4: any store, not only ``ResultStore``)."""
+        produces = self.graph.specs[name].node.produces
+        if record.key != key:
+            raise CorruptResultError(
+                f"stored result for {name!r} under key {key} is the record of key {record.key}"
+            )
+        if record.status != "ok" or record.outputs is None:
+            raise CorruptResultError(f"stored result of {name!r} is not a successful result")
+        try:
+            return restore_outputs(produces, record.outputs)
+        except ValueError as e:
+            raise CorruptResultError(
+                f"stored outputs of {name!r} ({record.key}) fail validation as "
+                f"{produces.__name__}: {e}"
+            ) from e
 
     # --- execution -----------------------------------------------------------------
     def _emit(self, kind: str, node: str, key: str | None = None, **detail: Any) -> None:
@@ -702,12 +1077,12 @@ class Engine:
                 self._emit("blocked" if blocked else "unavailable", name, reason=unavailable[name])
                 continue
             ni = inputs[name]
-            rec = self.store.get(ni.key)
+            rec = None if _uncacheable(ni) else self._stored(name, ni.key)
             if rec is not None:
                 record = ResultRecord.model_validate(rec)
+                outputs[name] = self._restore(name, record, ni.key)
                 report.records[name] = record
                 report.outcomes[name] = "cached"
-                outputs[name] = g.specs[name].node.produces.model_validate(record.outputs)
                 new_heads[name] = ni.key
                 self._emit("cached", name, ni.key)
             else:
@@ -806,6 +1181,10 @@ class Engine:
             seed=ni.seed,
             solver=ni.solver,
             workdir=_WorkdirFactory(self.workdir, name),
+            impl_code=ni.doc["impl"].get("code"),
+            extensions=(
+                loaded_project_extension_files() if spec.node.executor == "process" else []
+            ),
         )
         r = _Running(
             name=name,
@@ -832,6 +1211,7 @@ class Engine:
             "seed": ni.seed,
             "started_at": r.started_at or datetime.now(UTC).isoformat(timespec="microseconds"),
             "wall_time_s": max(0.0, now - (r.started_mono or now)),
+            "uncacheable": ni.doc["impl"].get("uncacheable"),
         }
 
     def _finish(
@@ -863,7 +1243,8 @@ class Engine:
         self.store.put(ni.key, record.model_dump(mode="json"))
         report.records[name] = record
         report.outcomes[name] = "executed"
-        outputs[name] = self.graph.specs[name].node.produces.model_validate(out)
+        # validated once by the node boundary; rebuild without re-running validators
+        outputs[name] = restore_outputs(self.graph.specs[name].node.produces, out)
         new_heads[name] = ni.key
         self._emit(
             "finished",
