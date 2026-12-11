@@ -29,6 +29,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
+
 from aeroforge.airfoil.families import naca_modified as nm
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

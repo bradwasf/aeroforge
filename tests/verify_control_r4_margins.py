@@ -35,6 +35,7 @@ import pytest
 ct = pytest.importorskip("control")
 
 import control_r4_oracle as O  # noqa: E402
+
 from aeroforge.control import exact as ex  # noqa: E402
 from aeroforge.control import frequency as fr  # noqa: E402
 from aeroforge.control import lti, robustness  # noqa: E402
@@ -122,10 +123,11 @@ def test_e1_phase_crossing_next_to_axis_zero_is_real_and_enclosed():
 
 
 def _heading_rudder_loop():
+    from control_models import lateral
+
     from aeroforge.control import autopilot
     from aeroforge.control.analysis import discrete_plant, loop_at_input, prune_free_integrators
     from aeroforge.control.contract import controller_statespace
-    from control_models import lateral
 
     d = autopilot.heading_hold(lateral(), ts=0.02)
     ctrl = controller_statespace(d.spec)
@@ -349,8 +351,9 @@ def test_e6_order_above_20_flagged_unverified(dt):
 def test_r4_d2_every_public_result_above_20_states_is_flagged():
     dm = _quiet(lti.disk_margin, _order21(None))
     assert any(f["code"] == "unverified" for f in getattr(dm, "flags", ()))
-    from aeroforge.control import autopilot
     from control_models import longitudinal
+
+    from aeroforge.control import autopilot
 
     nominal = longitudinal()
     res = robustness.monte_carlo(lambda p: nominal, autopilot.pitch_attitude_hold(nominal).spec,

@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 import scipy.signal as ssig
+
 from aeroforge.control import sysid
 
 # True system (stable: roots of z^2 - 1.5 z + 0.7 have |z| = sqrt(0.7) = 0.837).

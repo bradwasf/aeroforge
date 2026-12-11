@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from aeroforge.airfoil.families import bspline, cst, parsec
 from aeroforge.airfoil.families.naca_modified import (
     D1_TABLE,

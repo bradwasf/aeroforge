@@ -20,11 +20,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.families import bspline, cst, parsec
 from aeroforge.airfoil.families import naca_modified as nm
-from jsonschema import Draft202012Validator
-from referencing import Registry, Resource
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = ROOT / "docs" / "contracts" / "schemas"

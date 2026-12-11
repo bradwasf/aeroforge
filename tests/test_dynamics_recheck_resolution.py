@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from aeroforge import dynamics as dyn
 
 DATA = Path(__file__).resolve().parents[1] / "crates/aeroforge-dynamics/tests/data"

@@ -17,10 +17,11 @@ import numpy as np
 import pytest
 import verify_airfoil_families_contracts as vc
 import verify_airfoil_families_properties as vp
+from scipy.interpolate import CubicSpline
+
 from aeroforge.airfoil import _naca6_data as data
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.families import naca_modified as nm
-from scipy.interpolate import CubicSpline
 
 ROOT = Path(__file__).resolve().parents[1]
 

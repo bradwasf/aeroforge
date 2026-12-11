@@ -24,10 +24,11 @@ from fractions import Fraction
 import control as ct
 import numpy as np
 import pytest
+from control_r3_oracle import ExactLoop
+
 from aeroforge.control import exact as ex
 from aeroforge.control import frequency as fr
 from aeroforge.control import lti
-from control_r3_oracle import ExactLoop
 
 s = ct.tf("s")
 

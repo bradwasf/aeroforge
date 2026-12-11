@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+
 from aeroforge.airfoil.families import naca_modified as nm
 
 ROOT = Path(__file__).resolve().parents[2]

@@ -13,6 +13,7 @@ requires-python = ">=3.12"
 dependencies = [
   "numpy>=2.1",
   "scipy>=1.14",
+  "pydantic>=2.9",
 ]
 
 [project.optional-dependencies]
@@ -74,3 +75,8 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
 ignore = ["E501"]
+# engineering notation in docstrings (minus sign, en dash, multiplication sign)
+allowed-confusables = ["−", "–", "×", "σ"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["aeroforge"]

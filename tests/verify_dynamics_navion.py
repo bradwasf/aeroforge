@@ -40,6 +40,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+
 from aeroforge import dynamics as dyn
 
 ROOT = Path(__file__).resolve().parents[1]

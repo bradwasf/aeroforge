@@ -567,7 +567,7 @@ must include the full-text bundle produced by
 | Package | Version | Scope | Declared licence | Elected | Status |
 |---|---|---|---|---|---|
 | annotated-doc | 0.0.7 | extra:server | `MIT` |  | pass |
-| annotated-types | 0.8.0 | extra:server | `MIT` |  | pass |
+| annotated-types | 0.8.0 | runtime | `MIT` |  | pass |
 | anyio | 4.16.0 | extra:server, group:dev, group:notebooks | `MIT` |  | pass |
 | click | 8.5.1 | extra:server | `BSD-3-Clause` |  | pass |
 | contourpy | 1.4.0 | extra:control, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
@@ -584,14 +584,14 @@ must include the full-text bundle produced by
 | packaging | 26.4 | extra:control, group:dev, group:notebooks, group:oracle | `Apache-2.0 OR BSD-2-Clause` | `BSD-2-Clause` | pass |
 | pillow | 13.0.0 | extra:control, group:notebooks, group:oracle | `MIT-CMU` |  | pass |
 | pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
-| pydantic | 2.14.4 | extra:server | `MIT` |  | pass |
-| pydantic_core | 2.50.5 | extra:server | `MIT` |  | pass |
+| pydantic | 2.14.4 | runtime | `MIT` |  | pass |
+| pydantic_core | 2.50.5 | runtime | `MIT` |  | pass |
 | pyparsing | 3.3.3 | extra:control, group:dev, group:notebooks, group:oracle | `MIT` |  | pass |
 | python-dateutil | 4.0.0 | extra:control, group:dev, group:notebooks, group:oracle | `BSD-3-Clause` |  | pass |
 | scipy | 1.18.1 | group:oracle, runtime | `BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later` |  | pass |
 | starlette | 1.10.0 | extra:server | `BSD-3-Clause` |  | pass |
-| typing_extensions | 4.16.0 | extra:server, group:dev, group:notebooks | `PSF-2.0` |  | pass |
-| typing-inspection | 0.4.5 | extra:server | `MIT` |  | pass |
+| typing_extensions | 4.16.0 | group:dev, group:notebooks, runtime | `PSF-2.0` |  | pass |
+| typing-inspection | 0.4.5 | runtime | `MIT` |  | pass |
 | tzdata | 2026.6 | extra:control, group:dev, group:notebooks, group:oracle | `Apache-2.0` |  | pass |
 | uvicorn | 0.56.0 | extra:server | `BSD-3-Clause` |  | pass |
 

@@ -25,9 +25,10 @@ from __future__ import annotations
 import control as ct
 import numpy as np
 import pytest
-from aeroforge.control.lti import LinearModel, are_residual, lqi, lqr
 from control_models import lateral, longitudinal
 from control_recheck_oracle import riccati_reference, riccati_residual_exact
+
+from aeroforge.control.lti import LinearModel, are_residual, lqi, lqr
 
 TS = 0.02
 

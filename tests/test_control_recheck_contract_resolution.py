@@ -16,9 +16,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from verify_control_recheck_contract import SpecExecutor, _same, _telemetry, random_spec
+
 from aeroforge.control.contract import ControllerExecutor
 from aeroforge.control.pid import clamp
-from verify_control_recheck_contract import SpecExecutor, _same, _telemetry, random_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 

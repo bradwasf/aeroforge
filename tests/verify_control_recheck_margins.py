@@ -43,10 +43,11 @@ import warnings
 import control as ct
 import numpy as np
 import pytest
-from aeroforge.control import frequency as fr
-from aeroforge.control import lti
 from control_recheck_oracle import ExactLoop, classical, nyquist_unstable_count
 from scipy.linalg import block_diag
+
+from aeroforge.control import frequency as fr
+from aeroforge.control import lti
 
 s = ct.tf("s")
 REL_W = 1e-9

@@ -31,6 +31,7 @@ from pathlib import Path
 import naca456_oracle as oracle
 import numpy as np
 import pytest
+
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.naca6 import (
     FAMILIES,

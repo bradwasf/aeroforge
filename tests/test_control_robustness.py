@@ -4,9 +4,10 @@ import math
 
 import numpy as np
 import pytest
+from control_models import longitudinal
+
 from aeroforge.control import autopilot, robustness
 from aeroforge.control.lti import LinearModel
-from control_models import longitudinal
 
 NOMINAL = longitudinal()
 DESIGN = autopilot.pitch_attitude_hold(NOMINAL)

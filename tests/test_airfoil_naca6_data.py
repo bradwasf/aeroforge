@@ -15,8 +15,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from aeroforge.airfoil import _naca6_data as data
 from scipy.interpolate import CubicSpline
+
+from aeroforge.airfoil import _naca6_data as data
 
 FIX = Path(__file__).parent / "fixtures" / "airfoil"
 

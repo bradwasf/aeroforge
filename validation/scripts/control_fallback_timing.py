@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 
 import control_r5_families as F  # noqa: E402
+
 from aeroforge.control import exact as ex  # noqa: E402
 from aeroforge.control import frequency as fr  # noqa: E402
 from aeroforge.control import lti  # noqa: E402

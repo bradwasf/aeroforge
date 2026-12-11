@@ -9,6 +9,7 @@ flight with theta0 = alpha0 = 0:  theta' = q, phi' = p, psi' = r, h' = V0 (theta
 """
 
 import numpy as np
+
 from aeroforge.control.lti import LinearModel
 
 G0 = 9.80665  # m/s^2, standard gravity (exact by definition)

@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import verify_airfoil_families_contracts as vc
+
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.families import naca_modified as nm
 from aeroforge.airfoil.families import parsec
@@ -270,7 +271,16 @@ def test_R15_1_naca16_cl_i_schema_edges() -> None:
 # ------------------------------------------------------------------------------------------
 # M5 the R3_6 retarget: who writes JSON in python/aeroforge (addition, see D.B)
 # ------------------------------------------------------------------------------------------
-JSON_WRITERS = {"python/aeroforge/dynamics.py"}  # _to_json: dynamics model mapping -> Rust core
+JSON_WRITERS = {
+    "python/aeroforge/dynamics.py",  # _to_json: dynamics model mapping -> Rust core
+    # Added when PR #18 (model/project/graph) merged; none of them names an airfoil contract id
+    # (checked by the second assertion below).
+    "python/aeroforge/graph/node.py",  # cache-key canonical JSON
+    "python/aeroforge/model/canonical.py",  # canonical model serialisation
+    "python/aeroforge/model/schema.py",  # JSON schema export
+    "python/aeroforge/project/__main__.py",  # CLI output
+    "python/aeroforge/project/store.py",  # project files, revisions, log
+}
 
 
 def test_M5_json_writers_are_known_and_none_serialises_airfoil_contracts() -> None:

@@ -19,6 +19,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
+    { name = "pydantic" },
     { name = "scipy" },
 ]
 
@@ -64,6 +65,7 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "pyarrow", marker = "extra == 'io'", specifier = ">=18" },
+    { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic", marker = "extra == 'server'", specifier = ">=2.9" },
     { name = "scipy", specifier = ">=1.14" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },

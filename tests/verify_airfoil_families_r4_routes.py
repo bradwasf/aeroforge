@@ -14,6 +14,7 @@ import warnings
 from decimal import Decimal
 
 import numpy as np
+
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil import types as ty
 from aeroforge.airfoil.families import bspline as bs

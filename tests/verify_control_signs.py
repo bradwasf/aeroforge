@@ -39,10 +39,11 @@ import math
 
 import numpy as np
 import pytest
-from aeroforge.control import autopilot
-from aeroforge.control.lti import LinearModel
 from control_verify_oracle import zoh
 from verify_control_contract import RefExecutor
+
+from aeroforge.control import autopilot
+from aeroforge.control.lti import LinearModel
 
 G0 = 9.80665
 V0 = 35.0

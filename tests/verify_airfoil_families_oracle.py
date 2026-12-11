@@ -29,12 +29,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.integrate import quad
+from scipy.optimize import brentq, minimize_scalar
+
 from aeroforge.airfoil import _naca6_data as data
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.families import naca_modified as nm
 from aeroforge.airfoil.types import combine_normal
-from scipy.integrate import quad
-from scipy.optimize import brentq, minimize_scalar
 
 FIX = Path(__file__).parent / "fixtures" / "airfoil"
 V2 = json.loads((FIX / "verify_second_transcription.json").read_text())

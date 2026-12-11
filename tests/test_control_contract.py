@@ -6,6 +6,8 @@ import json
 import control as ct
 import numpy as np
 import pytest
+from control_models import lateral, longitudinal
+
 from aeroforge.control import autopilot
 from aeroforge.control.analysis import closed_loop, discrete_plant
 from aeroforge.control.contract import (
@@ -14,7 +16,6 @@ from aeroforge.control.contract import (
     controller_statespace,
     validate,
 )
-from control_models import lateral, longitudinal
 
 
 def _pid(bid="a", measured="q", output="elevator", **kw):

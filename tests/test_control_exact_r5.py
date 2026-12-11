@@ -23,6 +23,7 @@ from fractions import Fraction as Fr
 import control as ct
 import numpy as np
 import pytest
+
 from aeroforge.control import exact as ex
 from aeroforge.control import frequency as fr
 from aeroforge.control import lti, robustness
@@ -94,8 +95,9 @@ def test_f_down_differs_from_round_to_nearest_somewhere():
 # N6: monte_carlo keeps every sample's ``unverified`` flag (kills M7)
 # ------------------------------------------------------------------------------------------
 def test_monte_carlo_keeps_unverified_flags_of_every_sample(monkeypatch):
-    from aeroforge.control import autopilot
     from control_models import longitudinal
+
+    from aeroforge.control import autopilot
 
     monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.0)  # every margin falls back: unverified
     nominal = longitudinal()

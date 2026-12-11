@@ -27,10 +27,11 @@ import warnings
 import control as ct
 import numpy as np
 import pytest
-from aeroforge.control import frequency as fr
-from aeroforge.control.lti import crossovers, disk_gain_phase, disk_margin, loop_margins
 from control_recheck_oracle import ExactLoop, classical
 from control_verify_oracle import crossings, evaluate
+
+from aeroforge.control import frequency as fr
+from aeroforge.control.lti import crossovers, disk_gain_phase, disk_margin, loop_margins
 
 s = ct.tf("s")
 REL_W = 1e-9

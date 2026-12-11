@@ -19,10 +19,11 @@ import math
 import numpy as np
 import pytest
 import scipy.signal as ssig
+from control_models import lateral, longitudinal
+
 from aeroforge.control import autopilot
 from aeroforge.control.contract import ControllerExecutor, validate
 from aeroforge.control.pid import DiscretePID, PIDGains
-from control_models import lateral, longitudinal
 
 TS = 0.02
 
