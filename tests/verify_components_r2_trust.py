@@ -13,6 +13,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from components_helpers import HttpsServer, Publisher, ThrowawayCA
+
 from aeroforge.components.errors import (
     ExpiredIndexError,
     ManifestError,
@@ -25,7 +27,6 @@ from aeroforge.components.keysets import Keyset, verify_threshold
 from aeroforge.components.manager import IndexSource
 from aeroforge.components.publish import sign_detached
 from aeroforge.components.signing import PublicKey, generate_keypair, sign
-from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
 REPO = Path(__file__).resolve().parents[1]
 

@@ -34,6 +34,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import BUILT, PACKAGING, WORK, load_definition
+
 from aeroforge.components import distribution
 from aeroforge.components.archive import file_sha256
 from aeroforge.components.model import Manifest

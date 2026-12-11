@@ -23,7 +23,9 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
     "CL_q": [...], "Cm_q": [...], "CY_p": [...], "Cl_p": [...], "Cn_p": [...],
     "CY_r": [...], "Cl_r": [...], "Cn_r": [...], "CL_alphadot": [...], "Cm_alphadot": [...]
   },
-  "validity": { "alpha": [min, max], "beta": [min, max], "mach": [min, max] },
+  "validity": { "alpha": [min, max], "beta": [min, max], "mach": [min, max],
+                "nondim_rate_validated": 0.25,            // optional, default 0.25
+                "nondim_rate_max": 0.5 },                 // optional, default 0.5
   "provenance": { "solver": "...", "solver_version": "...", "inputs_hash": "...", "notes": "..." }
 }
 ```
@@ -33,6 +35,15 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
 - Total coefficient = base + Σ control increments + Σ damping·(nondimensional rate).
 - The consumer evaluates with multilinear interpolation. Outside `validity` it flags the sample
   (telemetry flag) and clamps; it never extrapolates silently.
+- Optional `validity.nondim_rate_validated` (default 0.25, > 0): the upper end of the validated
+  range of `|p̂|, |q̂|, |r̂|, |α̇̂|` for the damping terms. Beyond it the sample is flagged
+  `nondim_rate_unvalidated` (D-015 `unvalidated`), but the values are not changed. The default
+  is sourced from the forced-oscillation test envelopes in [BRANDON2004] Table 2 and
+  [HOE-FASER-FO] (rationale: docs/modules/dynamics.md §4).
+- Optional `validity.nondim_rate_max` (default 0.5): an unsourced numerical safeguard. Beyond it
+  the rate is clamped for the damping terms and the sample is flagged `nondim_rate_clamped`.
+- Producers should set both fields to the rate range of their data. Omitting them keeps older
+  tables valid.
 
 ## Propulsion table — `"schema": "aeroforge.propulsion_table/1"`
 ```jsonc

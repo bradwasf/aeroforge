@@ -16,10 +16,11 @@ import time
 from pathlib import Path
 
 import pytest
-from aeroforge.components.archive import MAX_META_BYTES, extract_tar
-from aeroforge.components.errors import UnsafeArchiveError
 from components_helpers import HttpsServer, Publisher, ThrowawayCA
 from verify_components_r2_store import _store_invariants
+
+from aeroforge.components.archive import MAX_META_BYTES, extract_tar
+from aeroforge.components.errors import UnsafeArchiveError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "validation" / "scripts"))

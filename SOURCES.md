@@ -15,6 +15,12 @@ and how it was verified. Format:
   (a, 1/f, ω, GM), Table 3.3 (e² = 6.69437999014e-3), Table 3.4 (γe, γp, k, m = 0.00344978650684), and the
   equations used by `aeroforge_atmos::gravity`: eq. 4-1 (Somigliana) and eq. 4-3 (second-order height
   expansion), p. 4-1/4-2. The values in `aeroforge_core::constants` match the document.
+  — Verified (research worker, 2026-12-10): copy of the 3rd ed. dated 4 July 1997 incl. Amendment 1
+  (3 Jan 2000), Internet Archive snapshot of
+  http://earth-info.nga.mil/GandG/publications/tr8350.2/wgs84fin.pdf (sha256 df2004…3309; NGA site
+  reset connections). a, 1/f, GM, ω match Table 3.1 (p.3-5); γe, γp, k match Table 3.4 (p.3-7);
+  derived b, e² match Table 3.3 to 4.5e-5 m and 1.3e-15. No value discrepancy. Note: edition date is
+  1997 (3rd ed.) + 2000 amendment, not "3rd ed., 2000".
 - [US76] NOAA, NASA, USAF, *U.S. Standard Atmosphere, 1976*, NASA-TM-X-74335 (NOAA-S/T 76-1562),
   1976. https://ntrs.nasa.gov/citations/19770009539 (scanned PDF, no usable text layer).
   — Used for: `aeroforge_atmos::isa` and `gravity::inverse_square`. Defining constants (Table 2:
@@ -76,9 +82,312 @@ and how it was verified. Format:
   — Verified (the verifier's fetch sub-agent read the pages): N2 Tboil 77.34 K and Ttriple 63.14 K;
   O2 Tboil 90.2 K and Ttriple 54.33 K.
 
+- [JOHNSON2004] W. Johnson, "Model for Vortex Ring State Influence on Rotorcraft Flight
+  Dynamics", presented at the AHS 4th Decennial Specialist's Conference on Aeromechanics,
+  San Francisco, California, January 21–23, 2004. Public PDF (NASA Ames Rotorcraft Division):
+  https://rotorcraft.arc.nasa.gov/Publications/files/Johnson%20AHS-SF2004.pdf (accessed
+  2026-12-10). — Used for: the classification of axial flow states (normal working, vortex ring,
+  turbulent wake, windmill brake; momentum theory valid only in the first and last), the remark
+  that the momentum solution still gives a reasonable power estimate at small descent rates, and
+  the "simpler baseline model" for the vortex-ring and turbulent-wake states,
+  `V_z + v = V_z(a V_z² − b + c V_x²)` (velocities scaled by v_h = √(T/2ρA)), with
+  `a = √5/6 = 0.373` and `b = (4√5 − 3)/6 = 0.991` obtained by matching axial-flow momentum theory
+  at V_z = −2 and −1 (p. 14, section "Vortex Ring State Model"; Johnson attributes this model to
+  his *Helicopter Theory*, Ref. 52, and to a widely used comprehensive analysis). Used in
+  `aeroforge_dynamics::rotor` (docs/modules/dynamics.md §6) for the axial case V_x = 0 only.
+  — Verified (dynamics fix worker, 2026-12-10): read the PDF text extracted with a local zlib
+  stream decoder (no PDF library was available). The extraction dropped minus signs and some
+  symbols, so the signs and the expressions √5/6 and (4√5 − 3)/6 were confirmed by re-deriving
+  a and b from the two matching conditions; the re-derived values reproduce the printed 0.373
+  and 0.991 (test `d1_baseline_curve_coefficients_and_continuity`). The c V_x² term (c = 0.598)
+  and Johnson's full VRS model were read but not used.
+  — Verified independently (dynamics re-check verifier, 2026-12-10): the same PDF (fetched
+  2026-12-10, SHA-256 ca821da6…b249) was text-extracted with pdfminer.six in a scratch
+  environment; minus signs and radicals are legible there. Read p. 2 (momentum branches
+  `v = −V_z/2 ± √((V_z/2)² ± v_h²)`, the windmill-brake root "for V_z < −2v_h", the four flow
+  states and "only in these regions is momentum theory valid"), p. 3 (κ = 1.10 to 1.15 in hover;
+  the T&θ inflow method "depends on the assumptions of no stall and constant lift-curve slope")
+  and p. 14 (baseline model `V_z + v = V_z(a V_z² − b + c V_x²)` "for (1.5V_x² + (2V_z + 3)²) < 1",
+  "a = √5/6 = 0.373 and b = (4√5–3)/6 = 0.991", and "the measured data suggest that it is
+  appropriate to use momentum theory down to V_z = –1.5"). Used for the verifier's own reference
+  (`tests/verify_ref/mod.rs::johnson_g`) and the Glauert forward-flight check (defect R2).
+  — Re-read by the implementer for the §10 resolution (2026-12-10). The same public PDF was
+  downloaded again and text-extracted per page with pdfminer.six `extract_text` in a throw-away
+  environment. Read:
+  - printed p. 3: Glauert's forward-flight momentum relation `v = v_h²/√(V_x² + (V_z + v)²)`,
+    with momentum theory valid only in the normal-working and windmill-brake states. The verifier
+    located the momentum branches on "p. 2"; in this copy the relation is on printed page 3.
+  - p. 14: the simpler baseline model with its edgewise term `c V_x²`, `c = 0.598`, obtained by
+    matching at V_x = 1, V_z = −1.5 (re-derived as 0.598020, test `rotor_edgewise::e1`), and the
+    remark that it gives "small jumps at transitions for V_x > 0".
+  - Table 3: the more elaborate baseline model (V_zA = −1.5, V_zB = −2.1, V_xC = 0.75). Read
+    but **not** used: it would change the twice-verified axial law.
+  - Table 4: V_xM = 0.95, used as the edgewise end of the vortex-ring flag.
+  These are now **used for edgewise flight** in `aeroforge_dynamics::rotor` (finding R2,
+  docs/modules/dynamics.md §6), together with the momentum-validity statement for the flags.
+
+- [MCCROSKEY1987] W. J. McCroskey, *A Critical Assessment of Wind Tunnel Results for the NACA 0012
+  Airfoil*, NASA TM-100019 (USAAVSCOM TM-87-A-5), 1987. Public: NTRS 19880002254,
+  https://ntrs.nasa.gov/api/citations/19880002254/downloads/19880002254.pdf (accessed
+  2026-12-10). — Used for: the bound 1.7 on the maximum lift coefficient of the NACA 0012
+  (test `verify_recheck_rotor.rs::rc_r8_blade_stall_region_is_flagged`, defect R1). — Verified
+  (dynamics re-check verifier): the PDF is a scan without a text layer; page images were
+  extracted and read. Fig. 13 (p. 1-11), "Maximum lift vs. Reynolds number; Groups 1-2, no trip;
+  M < 0.25": all data and both bounding curves lie at or below C_L,max ≈ 1.7 for Re = 2·10⁵ to
+  2·10⁷ (upper curve ≈ 1.7 at Re ≥ 10⁷). Read from the figure, not a printed number: used only
+  as an upper bound, with the model's mean c_l (1.81) clearly above it.
+  — Checked by the implementer (2026-12-10): page images extracted with pypdf, and Fig. 13 viewed
+  directly. The upper bounding curve is ≈ 1.72 at Re = 2·10⁷, and the highest data point
+  ≈ 1.69. Now **used for** the default `RotorSpec.cl_max = 1.7`
+  (`rotor::DEFAULT_CL_MAX`, finding R1). It is a NACA 0012, low-Mach, steady value, so it serves
+  as a generic flag threshold. Blades with other sections should set their own `cl_max`.
+  — Re-read by the implementer for R4-4 (2026-12-10): page index 11 rendered at 300 dpi with
+  PyMuPDF (PDF SHA-256
+  9d392eb460a927dff295dda3d11f2a3042eba3b5a85e6b518be6e231fd5f99ef), axes calibrated on the printed tick marks
+  (C_L 0–1.75, Re 2·10⁵–10⁷), and both bounding curves traced column by column where no data
+  symbol overlaps them. Upper / lower curve: 1.49 / 1.35 at Re = 2·10⁶, 1.55 / ≈ 1.41 at
+  2.5·10⁶, 1.63 / 1.50 at 4·10⁶, 1.66 / 1.53 at 5·10⁶, 1.69 / 1.56 at 7·10⁶, 1.71 / 1.58 at
+  10⁷; ≈ 1.28 / ≈ 1.16 at 10⁶ (partly hidden by symbols, ±0.03). The upper curve reaches
+  1.7/1.10 = 1.545 at Re ≈ 2.5·10⁶. **Used for** `rotor::CL_MAX_DEFAULT_MIN_RE` = 2.5·10⁶ (the
+  default 1.7 overestimates every curve value by more than 10 % below it; finding R4-4).
+
+- [SELIG1995] M. S. Selig, J. J. Guglielmo, A. P. Broeren, P. Giguère, *Summary of Low-Speed
+  Airfoil Data*, Vol. 1, SoarTech Publications, Virginia Beach, VA, 1995 (ISBN 0-9646747-1-8),
+  UIUC Low-Speed Airfoil Tests program. Public: book PDF
+  https://m-selig.ae.illinois.edu/uiuc_lsat/Low-Speed-Airfoil-Data-V1.pdf (SHA-256
+  da6e1b71723a20c66ef6450011e42f3af26fc99147203daf2b2233ce14089de8) and tabulated data
+  https://m-selig.ae.illinois.edu/pd/pub/lsat/volume01.zip (SHA-256
+  124b990a3d22163cadf6efb8e805860e89275f2f987d96e4fbe7a07bda8e03ab), accessed 2026-12-10.
+  — Used for: `rotor::LOW_RE_CL_MAX_NACA0009` = 0.84, the sourced low-Reynolds C_l,max offered
+  for small rotors, and the low-Re flag rationale (O-R3-1, docs/modules/dynamics.md §6).
+  — Verified (round-3 implementer and its research sub-agent, 2026-12-10): in
+  `volume01/LIFT01.TXT` (SHA-256 dd952c36845bb6ae454e5dab4169678501c42eb45a5ca048a51f39cefff6df51;
+  data version Q01.00D, 12-05-1997, a 1998 re-reduction of the 1995 tests that the zip's
+  README01.TXT says made "small changes to all quantities"), block "N0009.LFT", airfoil NACA 0009,
+  builder M. Nankivil, comment "clean": Re = 79 900 (run MS00281; the run id follows each block)
+  has C_l,max 0.838 at α = 10.79° on the rising sweep and 0.841 at 9.85° on the falling sweep
+  (isolated post-stall point 0.849 at 17.94° not used); Re = 40 600, 60 900, 100 700 give 0.852,
+  0.837 (falling 0.823), 0.836. The implementer read the 79 900 and 100 700 blocks directly. The
+  sub-agent read the plotted lift curve in the book, Fig. 4.64 (continued), printed p. 142, panel
+  Re = 80 000 (peak ≈ 0.83–0.86 at α ≈ 10°, consistent), and p. 3 (free-stream turbulence
+  "less than 0.1%"), p. 18 (lift uncertainty 1.5 %), pp. 40–41 (laminar-separation-bubble
+  "deadband" near 0°). Same file, other thin sections at Re ≈ 6·10⁴ / 10⁵: SD7003 1.032 / 1.086,
+  E387 (A) 1.247 / 1.202 (sub-agent reading). The lift slope 5.6–5.8 /rad near zero lift is the
+  sub-agent's straight-line fit to the tabulated −2° … 6° points, not a printed number.
+  README01.TXT asks users to cite the volume and the UIUC Low-Speed Airfoil Tests program; the
+  data files are distributed under the GNU GPL (GPL.TXT in the zip). Only the cited values are
+  used; no data file is copied into this repository.
+
+- [BRANDON2004] J. M. Brandon, J. V. Foster, G. H. Shah (NASA Langley), W. Gato, J. E. Wilborn
+  (Boeing), *Comparison of Rolling Moment Characteristics During Roll Oscillations for a Low and a
+  High Aspect Ratio Configuration*, AIAA paper. Public: NTRS 20040110349,
+  https://ntrs.nasa.gov/api/citations/20040110349/downloads/20040110349.pdf (accessed
+  2026-12-10). — Used for: the range of nondimensional roll rate at which forced-oscillation
+  damping data are measured (D3 rate-clamp recommendation). — Verified (re-check verifier, text
+  extracted with pdfminer.six): Table 2, "|p̂| maximums during oscillations": transport model
+  0.018 – 0.113, fighter model 0.005 – 0.238; p. 2: "Forced oscillation results for many
+  configurations often show large variation in the linear damping derivatives with oscillation
+  amplitude and frequency, especially near stall angles of attack."
+  Now also **used for** the default `validity.nondim_rate_validated = 0.25`
+  (`aero::DEFAULT_NONDIM_RATE_VALIDATED`): just above the largest tested |p̂| (0.238).
+
+- [HOE-FASER-FO] G. Hoe (Boeing), D. B. Owens (NASA Langley), C. Denham, *Forced Oscillation Wind
+  Tunnel Testing for FASER Flight Research Aircraft*, AIAA paper. Public: NTRS 20120014506,
+  https://ntrs.nasa.gov/api/citations/20120014506/downloads/20120014506.pdf (accessed
+  2026-12-10). — Used for: flight values of p̂ (D3 recommendation). — Verified (re-check
+  verifier, text extracted): "non-dimensional roll rates between p̂ = ±0.1 for most flights while
+  some flights pushed it to p̂ = ±0.22" (sub-scale UltraStick flight data); test ranges
+  |p̂| 0.01 → 0.098 and |r̂| 0.01 → 0.133, "dictated by balance load limits".
+  Now also **used for** `DEFAULT_NONDIM_RATE_VALIDATED` (supporting [BRANDON2004]).
+
+- [DENHAM-FASER-RB] C. Denham (Virginia Tech), D. B. Owens (NASA Langley), *Rotary Balance Wind
+  Tunnel Testing for the FASER Flight Research Aircraft*, AIAA paper. Public: NTRS 20160010112,
+  https://ntrs.nasa.gov/api/citations/20160010112/downloads/20160010112.pdf (accessed
+  2026-12-10). — Used for: the nonlinearity of rotary data at high α (D3 recommendation). —
+  Verified (re-check verifier, text extracted): "non-dimensional spin rates from -0.5 to 0.5";
+  "For zero degrees angle of attack the data are linear, as expected. At high angles of attack,
+  for small angular rates, there is little functional dependence, while for higher rates there
+  is some degree of functional dependence"; "the aerodynamic data is too nonlinear for
+  extrapolation".
+
+- [NACA-R755] R. R. Gilruth, *Requirements for Satisfactory Flying Qualities of Airplanes*, NACA
+  Report No. 755. Public: NTRS 19930091834,
+  https://ntrs.nasa.gov/api/citations/19930091834/downloads/19930091834.pdf (accessed
+  2026-12-10). — Used for: the classical roll-performance level pb/2V = 0.07 (D3 recommendation).
+  — Verified (re-check verifier, OCR text layer extracted): "pilots judged the adequacy of their
+  lateral control on the basis of the helix angle generated by the wing tip of the airplane.
+  Airplanes giving values of pb/2V less than 0.07 were always considered unsatisfactory."
+
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
   Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md).
+- [ASTROM-MURRAY2021] K. J. Åström, R. M. Murray, *Feedback Systems: An Introduction for Scientists
+  and Engineers*, 2nd ed., Princeton University Press, 2021. — Used for: attribution of the PID
+  anti-windup structures (back-calculation, conditional integration) in `aeroforge.control.pid`.
+  — Verified: not re-read during this work; no numerical values are taken from it. The PID
+  recursion is derived in docs/modules/control.md and checked by hand-computed steps and its
+  closed-form transfer function in tests/test_control_pid.py.
+- [LJUNG1999] L. Ljung, *System Identification: Theory for the User*, 2nd ed., Prentice Hall, 1999.
+  — Used for: ARX/output-error prediction-error formulation, asymptotic covariance and residual
+  analysis in `aeroforge.control.sysid`. — Verified: not re-read during this work; method
+  attribution only. Estimators and covariances are checked by exact recovery and seeded
+  confidence-interval coverage (tests/test_control_sysid.py).
+
+## Papers
+- [SEILER2020] P. Seiler, A. Packard, P. Gahinet, "An Introduction to Disk Margins", *IEEE Control
+  Systems Magazine* 40(5), 78–95, 2020. — Used for: disk-margin definition (skew σ,
+  α = 1/‖S + (σ−1)/2‖∞, balanced-disk gain/phase ranges). — Verified: definition and conversion
+  as implemented in python-control 0.10.2 `disk_margins` (source read); the k/s case (α = 2,
+  ±90°) and an independent grid evaluation are checked in tests/test_control_lti.py. The
+  gain/phase conversion is now AeroForge's own `lti.disk_gain_phase`, checked against the
+  closed form for σ = 0 and against a brute-force sampled disk for σ ≠ 0
+  (tests/test_control_margins_robust.py).
+- [BBK1989] S. Boyd, V. Balakrishnan, P. Kabamba, "A bisection method for computing the H∞ norm
+  of a transfer matrix and related problems", *Mathematics of Control, Signals, and Systems*
+  2(3), 207–219, 1989, doi:10.1007/BF02551385. — Used for: the connection between the singular
+  values of a transfer matrix on the imaginary axis and the imaginary eigenvalues of a related
+  Hamiltonian matrix, i.e. `|G(jw)| = γ` as imaginary-axis eigenvalues. In
+  `aeroforge.control.frequency` this is the SISO pencil of `1 − G(−s)G(s)/γ²` behind the
+  gain-crossover seeds and the level-set test of `hinf_norm`. **Not** used for the phase-crossing
+  pencil `G(s) − G(−s)`, which is a direct construction derived in the module docstring.
+  — Verified: title, authors, journal, volume, issue, pages, year and DOI against the Crossref
+  record and the author's publication page (stanford.edu/~boyd/papers/bisection_hinfty.html,
+  whose abstract states that connection) on 2026-12-10; paper body not re-read. The SISO pencil
+  form is derived in the module docstring, and its use is checked against the exact rational
+  oracle (tests/control_recheck_oracle.py) and analytic loops.
+- [BRUINSMA-STEINBUCH1990] N. A. Bruinsma, M. Steinbuch, "A fast algorithm to compute the
+  H∞-norm of a transfer function matrix", *Systems & Control Letters* 14(4), 287–293, 1990,
+  doi:10.1016/0167-6911(90)90049-Z. — Used for: the idea of the level-set (midpoint) iteration
+  in `frequency.hinf_norm` (Ms, Mt, disk margin). The implemented variant differs (it also
+  evaluates the level-set frequencies themselves and the interval `[0, ν₁]`, and maps discrete
+  systems by the Cayley transform), and **no convergence-rate property of the paper is claimed
+  for it**. — Verified: authors, journal, volume, issue, pages, year and DOI against the Crossref
+  record on 2026-12-10 (the record has no abstract, so the paper's convergence claims were not
+  checked); paper not re-read. The results do not rest on the paper's analysis. For loops of at
+  most 20 states (D-041) the iteration is carried out in exact arithmetic (`exact.exact_peak`),
+  and `value <= peak <= upper` is proven by that computation itself, not by the paper. Above 20
+  states it runs in floating point, and neither bound is proven (results flagged `unverified`).
+  Both paths are checked against the exact peaks of the round-3 rational oracle.
+- [KLEINMAN1968] D. L. Kleinman, "On an iterative technique for Riccati equation computations",
+  *IEEE Trans. Automatic Control* 13(1), 114–115, 1968, doi:10.1109/TAC.1968.1098829. — Used
+  for: Newton iteration on the CARE (refinement in `lti.lqr`). — Verified: title, author,
+  journal, volume, issue, pages, year and DOI against the Crossref record on 2026-12-10; paper
+  not re-read. The Newton step is derived in docs/modules/control.md (Fréchet derivative of the
+  Riccati map), and its effect is measured against an exact Newton reference in
+  tests/verify_control_recheck_riccati.py.
+- [HEWER1971] G. A. Hewer, "An iterative technique for the computation of the steady state gains
+  for the discrete optimal regulator", *IEEE Trans. Automatic Control* 16(4), 382–384, 1971,
+  doi:10.1109/TAC.1971.1099755. — Used for: Newton iteration on the DARE. — Verified:
+  bibliographic data against the Crossref record on 2026-12-10; paper not re-read. Effect
+  measured against an exact Newton reference in tests/verify_control_recheck_riccati.py.
+- [HIGHAM2002] N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., SIAM,
+  2002, doi:10.1137/1.9780898718027. — Used for: the rounding-error model behind
+  `frequency.evaluate_with_error`: backward stability of LU with partial pivoting
+  (`(A + ΔA) x̂ = b`, `|ΔA| ≤ γ₃ₙ |L̂||Û|`, Thm 9.4) and first-order componentwise perturbation
+  of a linear system (ch. 7), applied to `C (pI − A)⁻¹ B` through an adjoint solve. These are
+  standard textbook results. — Verified: bibliographic data against the Crossref record on
+  2026-12-10; the theorem number is cited from the implementer's knowledge of the book and was
+  not re-read. The model is a first-order estimate, not a bound: the round-3 re-check measured
+  actual/estimate ratios up to 26.7 (companion form) and 1.1e14 (all-pass) (R3-D4). Since D-041
+  it is used only for loops of more than 20 states, whose results are flagged `unverified`.
+  Below that, `evaluate_with_error` returns the actual error against an exact evaluation.
+- [BERKOWITZ1984] S. J. Berkowitz, "On computing the determinant in small parallel time using a
+  small number of processors", *Information Processing Letters* 18(3), 147–150, 1984,
+  doi:10.1016/0020-0190(84)90018-8. — Used for: the division-free characteristic-polynomial
+  algorithm in `exact.charpoly` (integer arithmetic). — Verified: title, author, journal, volume,
+  issue, pages, year and DOI against the Crossref record on 2026-12-10; paper not re-read (the
+  algorithm was implemented from its standard textbook form). Its output is checked against
+  NumPy on small integer matrices, where NumPy is exact after rounding
+  (tests/test_control_exact_margins.py), and end to end against two independent exact oracles.
+- [COLLINS-AKRITAS1976] G. E. Collins, A. G. Akritas, "Polynomial real root isolation using
+  Descarte's rule of signs", *Proc. 3rd ACM Symposium on Symbolic and Algebraic Computation
+  (SYMSAC '76)*, 272–275, 1976, doi:10.1145/800205.806346. — Used for: real-root isolation by
+  Descartes' rule of signs with interval bisection in `exact.isolate_positive`. — Verified:
+  title, authors, proceedings, pages, year and DOI against the Crossref record on 2026-12-10;
+  paper not re-read. Completeness does not rest on the paper: each interval with one sign
+  variation holds exactly one root by Descartes' rule, an interval with none holds no root, and
+  the bisection covers `(0, B)` with `B` a Cauchy root bound.
+- [YUN1976] D. Y. Y. Yun, "On square-free decomposition algorithms", *Proc. 3rd ACM Symposium
+  on Symbolic and Algebraic Computation (SYMSAC '76)*, 26–35, 1976, doi:10.1145/800205.806320.
+  — Used for: square-free decomposition (multiplicity parity of crossing roots) in `exact._sqf`.
+  — Verified: title, author, proceedings, pages, year and DOI against the Crossref record on
+  2026-12-10; paper not re-read; checked on a constructed polynomial with known multiplicities.
+- [MAHLER1964] K. Mahler, "An inequality for the discriminant of a polynomial", *Michigan
+  Mathematical Journal* 11(3), 257–262, 1964, doi:10.1307/mmj/1028999140. — Used for: the
+  root-separation bound that caps bisection loops in `exact._sep_bits` (R4-D3). It is a stopping
+  rule only: exhausting the cap triggers the flagged floating-point fallback, never a result.
+  — Verified: title, author, journal, volume, issue, pages, year and DOI against the Crossref
+  record on 2026-12-10. Theorem 2 was read in the paper by the round-5 verifier
+  (validation/reports/control-verification.md §18.3, F3c):
+  `Δ(f) > sqrt(3) m^-(m+2)/2 |D|^(1/2) M(f)^-(m-1)` (`m >= 2`). For a square-free integer `f`,
+  `|D| >= 1` and `M(f) <= ||f||_2`, which gives the bound used here
+  (`sep > sqrt(3) d^-(d+2)/2 ||f||_2^-(d-1)`); the verifier found `_sep_bits` conservative
+  against it.
+- [HURWITZ1895] A. Hurwitz, "Ueber die Bedingungen, unter welchen eine Gleichung nur Wurzeln mit
+  negativen reellen Theilen besitzt", *Mathematische Annalen* 46(2), 273–284, 1895,
+  doi:10.1007/BF01446812. — Used for: the stability criterion behind the exact Routh-array test
+  `exact._hurwitz` (closed-loop stability; discrete loops after the bilinear map). The Routh
+  array is the standard equivalent form of Hurwitz's determinant conditions. — Verified: title,
+  author, journal, volume, issue, pages, year and DOI against the Crossref record on 2026-12-10;
+  paper not re-read. The implementation is checked against NumPy roots on 300 random integer
+  polynomials whose roots are far from the boundary (tests/test_control_exact_margins.py).
+- [BOX-PIERCE1970] G. E. P. Box, D. A. Pierce, "Distribution of Residual Autocorrelations in
+  Autoregressive-Integrated Moving Average Time Series Models", *J. American Statistical
+  Association* 65(332), 1509–1526, 1970. — Used for: portmanteau whiteness statistic.
+  — Verified: not re-read; attribution only. Test size/power measured over seeded trials.
+- [WELCH1967] P. D. Welch, "The use of fast Fourier transform for the estimation of power spectra:
+  A method based on time averaging over short, modified periodograms", *IEEE Trans. Audio and
+  Electroacoustics* 15(2), 70–73, 1967. — Used for: averaged-periodogram spectra behind the H1
+  FRF estimate (implemented by SciPy `welch`/`csd`). — Verified: attribution only; exactness for
+  periodic excitation checked in tests/test_control_sysid.py.
+- [VANLOAN1978] C. F. Van Loan, "Computing integrals involving the matrix exponential", *IEEE
+  Trans. Automatic Control* 23(3), 395–404, 1978. — Used for: block-exponential ZOH reference in
+  tests. — Verified: the identity expm([[A,B],[0,0]]t) = [[e^{At}, ∫e^{Aτ}dτ B],[0,I]] is derived
+  from the block-triangular ODE; cross-checked against quadrature in tests/test_control_lti.py.
+
+## Software
+- [PYCONTROL] python-control 0.10.2 (BSD-3-Clause), https://python-control.org; S. Fuller et al.,
+  "The Python Control Systems Library (python-control)", IEEE CDC 2021. — Used for: LTI
+  tooling in `aeroforge.control` (D-009). — Verified: functions used and their conventions
+  checked by the tests listed in validation/reports/control.md; `stability_margins`
+  (method 'best') found to return spurious crossovers on one discrete loop. This is
+  KNOWN-FAULTY: the reproducer is in docs/modules/control.md, and AeroForge never uses the
+  function for a reported margin.
+
+  Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md); flat-Earth
+  6-DOF equations, stability→body force transform and inertia-tensor convention in
+  `aeroforge-dynamics` (docs/modules/dynamics.md §3–4). — Not re-opened during T07: the equations
+  are standard and are checked by the analytic tests in validation/reports/dynamics.md §1–2.
+- [NELSON1998] R. C. Nelson, *Flight Stability and Automatic Control*, 2nd ed., McGraw-Hill, 1998,
+  ch. 4. — Used for: short-period approximation and Lanchester phugoid formulas, used only for the
+  approximation check (docs/modules/dynamics.md §8.4). — Not opened during T07: the formulas were
+  written from standard knowledge, the reduced-order phugoid (§8.3) was derived in the module doc,
+  and none of these sets a validation reference value. To be checked against the text by the
+  research worker.
+- [LEISHMAN2006] J. G. Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed., Cambridge
+  University Press, 2006, ch. 2–3. — Used for: axial momentum theory and the combined
+  blade-element/momentum hover-climb inflow equation (docs/modules/dynamics.md §6). — Not opened
+  during T07: the inflow equation is derived step by step in the module doc and verified by tests
+  (ideal hover P = T^1.5/√(2ρA), climb inflow); chapter attribution to be checked by the research
+  worker. Leishman's empirical vortex-ring induced-velocity polynomial (ch. 2) is **not** used:
+  its coefficients could not be checked against a text that was actually read (dynamics fix,
+  2026-12-10); [JOHNSON2004]'s baseline curve is used instead.
+
+## Software (source code consulted)
+- [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
+  BSD-3-Clause, main branch as fetched 2026-12-10.
+  https://raw.githubusercontent.com/scipy/scipy/main/scipy/integrate/_ivp/rk.py
+  — Used for: Dormand–Prince 5(4) coefficients C, A, B, E and the quartic dense-output matrix P
+  (the file cites Dormand & Prince 1980 and Shampine 1986) in `aeroforge_core::integrate`;
+  step-ratio bounds 0.2 / 10 and safety factor 0.9.
+  — Verified: rational values transcribed into `DP_*` constants. A test independently checks
+  all order conditions up to order 5 for b, order 4 for b̂, and the continuous order-4
+  conditions for P.
+- [QUADPACK-QK15] R. Piessens, E. de Doncker, QUADPACK `qk15.f` (15-point Gauss–Kronrod rule),
+  netlib. https://www.netlib.org/quadpack/qk15.f
+  — Used for: G7/K15 abscissae XGK and weights WGK, WG in `aeroforge_core::quadrature`.
+  — Verified: 16-digit DATA values transcribed. A test independently checks exactness of K15
+  to degree 22 and of G7 to degree 13 (worst relative error 6.4e-16).
 
 ## Independent software oracles
 - [AMBIANCE] A. Dettmann, *ambiance* 1.3.1 (PyPI, Apache-2.0), ICAO Standard Atmosphere 1993.
@@ -121,7 +430,9 @@ and how it was verified. Format:
   1969. https://ntrs.nasa.gov/citations/19690022405 — Used for: Navion nominal condition, estimated
   nondimensional/dimensional derivatives, transfer-function/mode factors (Section X, Tables X-A…X-H);
   control-sign definitions (App. A p.A-4). — Verified: image + text layer; three OCR errors found and
-  resolved from the image (Iz, Mach, CYδr).
+  resolved from the image (Iz, Mach, CYδr). Also used by T07 (`crates/aeroforge-dynamics/tests/navion.rs`):
+  estimated derivatives and mode characteristics read from source-data.json for the linear-mode
+  comparison in validation/reports/dynamics.md §5 (the PDF was not re-read by T07).
 - [SHIVERS-TND5857] J. P. Shivers, M. P. Fink, G. M. Ware, *Full-Scale Wind-Tunnel Investigation of
   the Static Longitudinal and Lateral Characteristics of a Light Single-Engine Low-Wing Airplane*,
   NASA TN D-5857, 1970. https://ntrs.nasa.gov/citations/19700022370 — Used for: tunnel-airplane
@@ -226,3 +537,259 @@ and how it was verified. Format:
 - [DOCKER-GCC] Docker Official Image `gcc:14` (GCC 14.4.0 built from the GNU release on Debian),
   image id sha256:ae5dd864…9779. — Used for: the linux-aarch64 solver builds. — Verified: id and
   compiler version recorded in the build fragments.
+
+## Airfoil workspace design (T22, accessed 2026-12-10)
+Sources consulted for `docs/design/airfoil-workspace.md`. NACA-R460, NACA-R537 and NACA-R824 are
+registered on feat/geometry, and LADSON-TM4074 and JACOBS-SHERMAN-R586 on feat/benchmarks. The
+design cites them under those keys and they are not repeated here. NTRS reports were downloaded as
+full-text PDFs (records marked `GOV_PUBLIC_USE_PERMITTED`) and read from rendered page images
+because the OCR text is poor.
+
+### Airfoil geometry
+- [NASA-TM4741] Ladson, Brooks, Hill, Sproles, *Computer Program To Obtain Ordinates for NACA
+  Airfoils*, NASA TM-4741 (L-17509), Dec 1996. NTRS 19970008124,
+  https://ntrs.nasa.gov/citations/19970008124. — Used for: family definitions, 16-series ≡
+  4-digit-modified (I = 4, m = 0.5), 6-series procedure (pp. 4–6) and a-series mean-line equation
+  (p. 8). — Verified: all 27 pages read. Errata found: p. 8 prints log₂ where the natural log is
+  correct; the a = 1 mean line is misprinted; the reflexed 5-digit k₂/k₁ formula is misprinted.
+  Each was checked against R537, R824 tables or the program listings. T22-01/T22-03 (PDF SHA-256
+  e54cefc611505a3821898b49e941b3631f24f605f5b0359e08b972599d8e585a): pp. 3–5, 8 and 11 re-read;
+  p. 11 limits the "generally within 5×10⁻⁵ chord" statement to about 25 cases with t/c 0.06–0.15;
+  the errata are now tests (tests/test_airfoil_naca6.py, tests/test_airfoil_families.py).
+- [NASA-TMX3069] Ladson, Brooks, *Development of a Computer Program To Obtain Ordinates for NACA
+  6- and 6A-Series Airfoils*, NASA TM X-3069 (L-9558), Sept 1974. NTRS 19740025318. — Used for:
+  6/6A conformal-mapping algorithm, ψ/ε data, and the stated accuracy (5×10⁻⁵ c; 3.5×10⁻⁴ c near
+  the LE for 6A). — Verified: listing appendix from printed p. 11 spot-read (pp. 16–18, 40).
+  T22-01 (PDF SHA-256 5ee636169bd4b9ec9acb1d39240bb18278048f929a44577c76d4c885e2ff6378): PHEP63
+  (PDF pp. 37–39) transcribed in full and PHEP63A (p. 40) for I = 1–87, as test fixtures.
+- [NASA-TMX3284] Ladson, Brooks, *Development of a Computer Program To Obtain Ordinates for NACA
+  4-Digit, 4-Digit Modified, 5-Digit, and 16-Series Airfoils*, NASA TM X-3284 (L-10375), Nov 1975.
+  NTRS 19760003945. — Used for: closed forms of the 4-digit-modified constants (listing lines
+  A790–A910), the 6A a = 0.8 (modified) mean line (A3270–A3420), and the reflexed-camber
+  denominator (A2360). — Verified: listing PDF pp. 18–26 read; constants checked numerically. The
+  report text on p. 9 drops the cube that the code keeps. T22-01 (PDF SHA-256
+  8bf499be968bb79ce6ec9baf7cc0e3f25f59d438a922e2e2ab86589b0808ffe6): 16-series line at listing
+  label 320 (A2910–A2970) and the 6A line (A3300–A3420) re-read. The 4-digit-modified constants are
+  not transcribed from the listing in AeroForge; they are solved from the TM-4741 p. 3–4 conditions.
+- [NACA-R492] Stack, von Doenhoff, *Tests of 16 Related Airfoils at High Speed*, NACA Report 492
+  (NTRS record date 1935). NTRS 19930091566. — Used for: 4-digit-modified equations 1–2, LE-index table, d₁(m)
+  table. — Verified: printed pp. 341–342 read; p. 340 re-read in T22-03 (LE index 0/3/6/9 meanings;
+  PDF SHA-256 3c9d57e4b62e7be111a0492d70c46401264aae45e1c24941a2e03ab457c51f65).
+- [NACA-R411] Theodorsen, *Theory of Wing Sections of Arbitrary Shape*, NACA Report 411 (NTRS
+  record date 1933). NTRS 19930091485. — Used for: conformal-mapping basis (eqs. I–IV). — Verified: printed
+  pp. 230–231 read.
+- [NACA-R452] Theodorsen, Garrick, *General Potential Theory of Arbitrary Wing Sections*, NACA
+  Report 452 (NTRS record date 1934). NTRS 19930091527. — Used for: eqs. 13–14 (ε–ψ conjugate integrals). —
+  Verified: printed pp. 8–9 and the errata page read.
+- [NACA-R903] L. K. Loftin Jr., *Theoretical and Experimental Data for a Number of NACA
+  6A-Series Airfoil Sections*, NACA Report 903, 1948. NTRS 19930091970. — Used for: confirming that the report gives tables only for the modified mean
+  line. — Verified: tables located; equations come from [NASA-TMX3284]. T22-01 (PDF SHA-256
+  8eef8bfdd701edad45b61a715ba99a552d13fe648156258edde029a11569df7f): Tables I, III, IV (63A010,
+  64A010, 64A210; printed p. 9) transcribed as test fixtures.
+- [NACA-TN1546] W. F. Lindsey, D. B. Stevenson, B. N. Daley, *Aerodynamic Characteristics of 24
+  NACA 16-Series Airfoils at Mach Numbers Between 0.3 and 0.8*, NACA TN 1546, 1948. NTRS
+  19930082349 (title and authors from the NTRS record). — Used for: a further printed check of the
+  16-series (Table II, PDF p. 18, printed p. 16: NACA 16-009 ordinates, a = 1 mean-line ordinates
+  and slopes, including the finite end slope ±0.62234·c_li), and as the published basis of the
+  not-adopted TE "treatment C" (docs/modules/airfoil-geometry.md §3.1). — Verified: by the
+  round-3 verifier (PR #35 verification report, Part D.B; PDF SHA-256
+  7c8439ab42d4ccaa4e744b1bb23dc80a6a539c796dda02b7bc67374493f5ee55), Table II transcribed from the
+  page image into tests/verify_airfoil_families_r3_contracts.py; 11 entries differ from the formulas by
+  more than half a printed unit (0.5–3.1 units) and are pinned as source discrepancies (S-5). Not re-read by the implementer.
+- [PDAS-NACA456] R. Carmichael, *naca456* (Public Domain Aeronautical Software, 2001; AIAA
+  2001-5235), https://www.pdas.com/naca456.html. — Used for: project-local test oracle (D-031),
+  built by scripts/build_naca456.sh from https://www.pdas.com/packages/naca456.zip (SHA-256
+  327f9dae5552803990d0b683dd0e1d6c777562e4e3695b50d8cee80eb412f2c9; version 1.1, 7 Nov 2010), and
+  as the carrier of the 1995 NASA 201-point ψ/ε arrays (epspsi.f90), cross-checked against
+  [NASA-TMX3069]. Its outputs are recorded in tests/fixtures/airfoil/naca456_oracle.json. —
+  Verified: built and run (T22-01); zip listing and readme read as text. Readme: "All of the source
+  code is public domain and open source". pdas.com/legal.html: individual programs are
+  "specifically NOT copyrighted and are public domain".
+- [KULFAN-2008] B. M. Kulfan, *Universal Parametric Geometry Representation Method*, J. Aircraft
+  45(1):142–158, 2008, doi:10.2514/1.29958. Author's posted copy via
+  https://www.brendakulfan.com/research. — Used for: CST eqs. 1, 4–9. — Verified: read. The paper
+  is © Boeing/AIAA, so it is cited and linked, not redistributed. Eq. 2 typesets ξ_T for ζ_T.
+- [KULFAN-2006] B. M. Kulfan, J. E. Bussoletti, *"Fundamental" Parametric Geometry
+  Representations for Aircraft Component Shapes*, AIAA 2006-6948. Author's posted copy via
+  https://www.brendakulfan.com/research. — Used for: background citation only. — Verified: title
+  checked only.
+- [GREY-CONSTANTINE-2017] Z. J. Grey, P. G. Constantine, *Active Subspaces of Airfoil Shape
+  Parameterizations*, arXiv:1702.02909. — Used for: PARSEC form (eq. 8, Table 1, App. A), as a
+  secondary source because Sobieczky 1999 (doi:10.1007/978-3-322-89952-1_4) is paywalled and was
+  not read. — Verified: read. T22-03 re-read v1 (PDF SHA-256
+  ca3f6c961ba913b4f3ffb941e18c13a41876f23cd94c2629ef5c46f5ba7074e5): eq. 8 and Table 1 (p. 8),
+  eq. 10 (p. 9), Appendix A constraints and the a₁ = ±√(2ε) proof (pp. 33–34). The paper does not
+  state how the TE offset, TE half-thickness and the two TE angles enter s(1) and s′(1), so
+  AeroForge implements only the per-surface constraint form.
+- [SAMAREH-1999] J. A. Samareh, *A Survey of Shape Parameterization Techniques*,
+  CEAS/AIAA/ICASE/NASA Langley Int. Forum on Aeroelasticity and Structural Dynamics, June 1999.
+  NTRS 19990050940. — Used for: B-spline/NURBS forms (eqs. 5–6, p. 337). — Verified: read.
+- [LI-PADULA-2003] W. Li, S. Padula, *Robust Airfoil Optimization in High Resolution Design
+  Space*, 5th WCSMO, 2003. NTRS 20030066156. — Used for: applied B-spline example. — Verified:
+  read.
+- [UIUC-ADS] M. Selig, UIUC Applied Aerodynamics Group, *UIUC Airfoil Data Site* and *Coordinates
+  Database*, https://m-selig.ae.illinois.edu/ads.html, …/ads/coord_database.html,
+  …/ads_faq.html. — Used for: Selig/Lednicer formats; licence verdict (no licence found for the
+  coordinates). — Verified: pages read as text. Zip listing only (1 673 `.dat` entries); no file
+  was used as data.
+- [UIUC-LSAT] UIUC Low-Speed Airfoil Tests data terms, https://m-selig.ae.illinois.edu/pd.html and
+  https://m-selig.ae.illinois.edu/pd/pub/lsat/GPL.TXT. — Used for: licence verdict (GPL v2 text
+  plus credit and manifest conditions, no "or later"). — Verified: read.
+
+### Solvers, meshers and validation
+- [XFOIL-DOC] M. Drela, H. Youngren, `xfoil_doc.txt` (6.9 User Primer) and `version_notes.txt`,
+  https://web.mit.edu/drela/Public/web/xfoil/. Source files from [XFOIL-6.99]: `src/xfoil.f`
+  (COMSET, CPCALC, GETPAN), `src/xoper.f` (DUMP, VPAR), `src/xmdes.f`, `src/xgeom.f`. — Used for:
+  polar types, DUMP columns, failure messages, Kármán–Tsien and Cp*, Tu–Ncrit, paneling
+  parameters. — Verified: read as text from the hash-verified tarball. Behaviour cross-checked by
+  probes (design App. A.2).
+- [MSES-3.05] M. Drela, *A User's Guide to MSES 3.05*, July 2007,
+  https://web.mit.edu/drela/Public/web/mses/mses.pdf. — Used for: capability comparison and licence
+  status ("licensed for commercial use by the MIT Technology Licensing Office"). — Verified: read.
+- [XFLR5-GUIDE] A. Deperrois, *XFLR5 v6.02 Guidelines* (copy hosted by a third party:
+  https://amslaurea.unibo.it/id/eprint/29062/3/ALLEGATO_1-TESI-GIACOMO-_PIERINI-Guidelines_XFLR5.pdf),
+  http://www.flow5.tech/xflr5/xflr5.html, https://flow5.tech/xflr5/ReleaseNotes.htm,
+  https://github.com/techwinder/flow5. — Used for: capability comparison; project status (closed
+  2026-06-30, succeeded by flow5); licence. — Verified: read. The guide copy is not from the author.
+- [NF-PAPER] P. Sharpe, R. J. Hansman, *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using
+  Physics-Informed Machine Learning*, arXiv:2503.16323v1, 20 Mar 2025, with
+  the README and `training/training_data/generate_xfoil_data.py` at
+  https://github.com/peterdsharpe/NeuralFoil. — Used for: training domain, `analysis_confidence`
+  semantics, accuracy table. — Verified: read. Complements [NF-0.3.3] (feat/adapters-aero).
+- [SU2-8.6.0] SU2 v8.6.0 source, https://github.com/su2code/SU2 (`LICENSE.md`, `meson.build`,
+  `meson_options.txt`, `preconfigure.py`, `SU2_CFD/src/SU2_CFD.cpp`), TestCases repository commit
+  4d2b372 (`rans/naca0012/n0012_*.su2`), Tutorials (Langtry–Menter transitional airfoil). — Used
+  for: capabilities, licence (LGPL-2.1-or-later), build and run probes. — Verified: built and run
+  project-locally (design App. A.4). Grid hashes are recorded there.
+- [CONSTRUCT2D-2.1.4] D. Prosser, *Construct2D* 2.1.4,
+  https://sourceforge.net/projects/construct2d/. — Used for: grid-generation capability, licence
+  (GPL-3.0-or-later headers). — Verified: source zip (sha256 9926dd6c…3159) built from `src/`, one
+  grid generated (design App. A.4).
+- [TMR] NASA Turbulence Modeling Resource, now at https://tmbwg.github.io/turbmodels/
+  (`naca0012_val.html`, `naca0012numerics_val.html`); repository
+  https://github.com/TMBWG/turbmodels (CC0-1.0); relocation notice
+  https://www.nasa.gov/nasa-turbulence-modeling-resource/. — Used for: NACA 0012 SA reference values
+  (CFL3D, FUN3D), code-to-code agreement statement, grid family, licence. — Verified: pages read.
+  The old turbmodels.larc.nasa.gov host failed TLS on 2026-12-10.
+- [MCGHEE-TM4062] McGhee, Walker, Millard, *Experimental Results for the Eppler 387 Airfoil at Low
+  Reynolds Numbers in the Langley Low-Turbulence Pressure Tunnel*, NASA TM-4062, 1988. NTRS
+  19890001471. — Used for: candidate low-Re validation set. — Verified: NTRS record (copyright
+  field) only. Tables not yet read.
+- [SOMERS-TP1861] D. M. Somers, *Design and Experimental Results for a Natural-Laminar-Flow
+  Airfoil for General Aviation Applications*, NASA TP-1861, 1981. NTRS 19810015487. — Used for:
+  candidate NLF validation set. — Verified: NTRS record only.
+- [NTRS-TERMS] NASA STI, *Disclaimers*, https://sti.nasa.gov/disclaimers/, and the NTRS citation API
+  (`https://ntrs.nasa.gov/api/citations/<id>`). — Used for: copyright status of NASA/NACA reports.
+  — Verified: read; per-record `copyright` fields checked for the records cited in the design.
+
+### Survey and licence evidence (capability inventory, §3.4 of the design)
+- [AIRFOILTOOLS] Airfoil Tools, http://airfoiltools.com/ (footer: "No content or images on this
+  web site should be reproduced without permission"). — Used for: capability comparison and
+  licence verdict (not usable as a data source).
+- [JAVAFOIL] M. Hepperle, JavaFoil, https://www.mh-aerotools.de/airfoils/javafoil.htm and
+  …/jf_about.htm. — Used for: capability comparison. No software licence found.
+- [MFOIL] K. Fidkowski, mfoil, https://websites.umich.edu/~kfid/codes.html (Wayback capture
+  2025-03-18: "distributed under the open-source MIT license"). — Used for: F2′ cross-check
+  candidate and licence.
+- [XOPTFOIL2] jxjo (GitHub author), Xoptfoil2, https://github.com/jxjo/Xoptfoil2 (MIT `LICENSE`; bundled
+  XFOIL-derived files GPL-3.0-or-later); montagdude/Xoptfoil (GPL-3.0). — Used for: optimiser
+  survey.
+- [QBLADE-LIC] QBlade licence page, https://qblade.org/qblade-license-information/. — Used for:
+  licence verdict (CE: non-commercial).
+- [OPENFOAM-LIC] https://openfoam.org/licence/,
+  https://github.com/OpenFOAM/OpenFOAM-dev/blob/master/COPYING,
+  https://www.openfoam.com/documentation/licencing. — Used for: licence (GPL-3.0-or-later).
+- [GMSH-LIC] https://gmsh.info/ and https://gmsh.info/LICENSE.txt (read via Wayback captures
+  2026-12-09 and 2026-07-12). — Used for: licence (GPL-2.0-or-later with linking exception).
+- [OPT-LIBS-LIC] `LICENSE` files read through the GitHub API on 2026-12-10: mdolab/pyhyp
+  (Apache-2.0), mdolab/pyoptsparse (LGPL-3.0), OpenMDAO/OpenMDAO (Apache-2.0),
+  the-dual-space/pymoo (Apache-2.0), CMA-ES/pycma (BSD-3-Clause), facebookresearch/nevergrad (MIT),
+  stevengj/nlopt (LGPL-2.1-or-later by default; MIT without luksan), scipy/scipy (BSD-3-Clause),
+  scikit-optimize/scikit-optimize (BSD-3-Clause), meta-pytorch/botorch (MIT), mdolab/dafoam
+  (GPL-3.0). — Used for: design §3.4.
+- [NLR-DISCLAIMER] National Laboratory of the Rockies (formerly NREL) disclaimer,
+  https://www.nlr.gov/disclaimer, and OSTI record 437668 (Somers, S809, NREL/SR-440-6918). — Used
+  for: S809 data-terms question (design §3.2).
+- [CDPA-163] UK Copyright, Designs and Patents Act 1988 s.163,
+  https://www.legislation.gov.uk/ukpga/1988/48/section/163. — Used for: Crown-copyright duration
+  question for R&M 3726 (unresolved).
+
+## Project-local CFD builds (T22-05, accessed 2026-12-10)
+- [SU2-8.6.0-SRC] SU2 v8.6.0 release source, https://github.com/su2code/SU2/archive/refs/tags/v8.6.0.tar.gz
+  (sha256 75c06a95…45c1; `git get-tar-commit-id` 7048fd3 = tag object target per the GitHub API).
+  — Used for: `scripts/build_su2.sh`; licence scan of every compiled file (licenses/policy.toml
+  `su2`); `meson.build`/`meson_options.txt` (options, METIS/ParMETIS block, TecIO);
+  `Common/src/geometry/CPhysicalGeometry.cpp` (`HAVE_PARMETIS` guards; `SetColorGrid_Parallel`
+  is the only place point colours change, the basis of patches/su2/mpi/0002) and the mesh
+  readers (`numberOfLocalPoints = pointPartitioner.GetSizeOnRank(rank)`: linear block load);
+  `.github/workflows/release-management.yml` (upstream cross-builds win64-omp/win64-mpi with
+  MinGW cross files; macos64 with `-Dcpu-arch=`). — Verified: read in the extracted tarball;
+  built and run (validation/reports/airfoil-cfd-builds.md).
+- [SU2-SUBMODULES] SU2 v8.6.0 submodule gitlinks and licence files at those commits via the
+  GitHub contents API (CoDiPack, MeDiPack, OpDiLib, MEL, FADO, meson, ninja, Mutation++, CoolProp,
+  Cantera, MLPCpp) and the Eigen archive from gitlab.com at d71c30c. — Used for: licence records.
+  — Verified: LICENSE/COPYING files read; Eigen and MEL file headers read in the archives.
+- [SU2-WIN-DOC] SU2 documentation "Build SU2 on Windows" (`_docs_v7/Build-SU2-Windows.md`,
+  su2code.github.io repository commit 67d0f94): MinGW-w64 + Microsoft MPI build route. — Used for:
+  the documented Windows route. — Verified: page source read.
+- [PARMETIS-LIC] KarypisLab/ParMETIS `LICENSE` (GitHub, main branch) and KarypisLab/METIS
+  `LICENSE` (master). — Used for: ParMETIS non-commercial/evaluation-only terms (excluded under
+  D-011); METIS Apache-2.0. — Verified: files read 2026-12-10.
+- [OPENMPI-5.0.11] Open MPI 5.0.11, https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.11.tar.bz2;
+  checksums from https://www.open-mpi.org/software/ompi/v5.0/ (SHA256 e668a3c4…8003). — Used
+  for: project-local MPI of the SU2 MPI variant; `LICENSE`, `3rd-party/` licences. — Verified:
+  hash matched the published value; built from source.
+- [CONSTRUCT2D-2.1.4-SF] SourceForge file listing for Construct2D (published SHA-256 of
+  Construct2D_2.1.4.zip 9926dd6c…3159), https://sourceforge.net/projects/construct2d/files/. —
+  Used for: the pinned hash. — Verified: equals the hash of the downloaded zip and of the T22
+  probe's copy.
+- [TMR-GRID-113] TMBWG/turbmodels commit 20a39f5, `NACA0012_grids/n0012_113-33.p2dfmt` and
+  `.nmf` (CC0-1.0). — Used for: the SU2 smoke case (validation/reference/tmr/). — Verified:
+  converted grid is point-for-point identical to SU2 TestCases `n0012_113-33.su2` used by the
+  probe (max coordinate difference 0.0, 3 704 points, 3 584 cells).
+- [TMR-SA-VAL-897] TMR SA validation page for the 2-D NACA 0012
+  (https://tmbwg.github.io/turbmodels/naca0012_val_sa.html) and the CFL3D data file
+  `n0012clcd_cfl3d_sa.dat`. At M 0.15, Re 6×10⁶, α 10° on the 897×257 grid: CFL3D cl 1.0909146672,
+  cd 0.012310544747; FUN3D cl 1.0983, cd 0.01242; seven SA codes agree within "1 % lift, 4 %
+  drag". — Used for: the external SU2 comparison (validation/reports/airfoil-cfd-builds.md §3.5;
+  verification report B4a), and for the finding that TMR tabulates no SA result on 113×33. —
+  Verified: by the independent verifier (airfoil-cfd-verification.md B4/A8); values copied from
+  that report.
+- [SU2-TESTCASES-897] SU2 TestCases commit 4d2b372, `rans/naca0012/n0012_897-257.su2` (sha256
+  2588fe11…337e, the design's record). — Used for: the 897×257 force-converged run (report
+  §3.5). — Verified: hash of the copy used equals the record.
+- [HDF5-LBNL-1.12.1] HDFGroup/hdf5 `COPYING_LBNL_HDF5` at tag hdf5-1_12_1 (lightweight tag ->
+  commit 820695a78e3a277daea1bdcbb8ad54b8ee6650a5), via raw.githubusercontent.com at that commit,
+  sha256 d4137959…15d9. — Used for: the LBNL licence text that SU2's bundled HDF5 1.12.1 COPYING
+  refers to but does not contain (verification D12). — Verified: `git ls-remote`; downloaded by
+  tag and by commit with identical hashes; text read (BSD-3-Clause-LBNL terms).
+- [GCC-LIBQUADMATH-LIC] gcc-mirror/gcc `libquadmath/COPYING.LIB` at the releases/gcc-16.2.0
+  commit 78d4ac73dd391005b895a6148cd9831e28e1208b (identical at releases/gcc-13.3.0, b71f1de),
+  sha256 32434afc…2f2b. — Used for: the LGPL-2.1 text shipped with Construct2D binaries that
+  statically link libquadmath (verification D8). — Verified: `git ls-remote` for both tags; both
+  files hashed.
+- [GCC-RUNTIME-EXCEPTION] gcc-mirror/gcc `COPYING.RUNTIME` (GCC Runtime Library Exception 3.1)
+  at the releases/gcc-16.2.0 commit 78d4ac73dd391005b895a6148cd9831e28e1208b, sha256
+  9d6b43ce…0f74. The file at releases/gcc-13.3.0 has the same hash. — Used for: the exception
+  text installed with the Linux SU2 builds that bundle libstdc++/libgcc_s/libgomp (D-045). —
+  Verified: both files downloaded and hashed (2026-12-10).
+- [CONSTRUCT2D-SRC-DEFAULTS] Construct2D 2.1.4 sources in the pinned zip: `src/menu.f90`
+  defaults (radi 15, ypls 0.9, recd 1e6, cfrc 0.5, nsrf 250, jmax 100); `src/surface_util.f90`
+  `wall_distance`; `src/hyperbolic_surface_grid.f90` (`lenscale = 1.2`); `doc/user_manual.pdf`
+  (RADI: "for the hyperbolic grid generator, the location of the outer boundary can only be
+  approximately specified"). — Used for: the Construct2D smoke-test references (verification
+  D10). — Verified: read in the extracted archive (manual text extracted with pypdf).
+- [UBUNTU-SNAPSHOT] snapshot.ubuntu.com, checked 2026-12-10: `ubuntu/20261201T000000Z/dists/
+  noble/InRelease` HTTP 200; `ubuntu-ports/…` HTTP 401. — Used for: the reason the arm64 apt
+  toolchain cannot be snapshot-pinned (verification D13). — Verified: HTTP status codes.
+
+### Verification notes, T22-01 / T22-03 (keys registered on feat/geometry)
+- [NACA-R824] (NTRS 19930090976, PDF SHA-256
+  9f27283b704821192fc9dba4ed625f62002903b5127bc869cd04ac0a5cc54efd): eqs. 1–4 and 7–13 (printed
+  pp. 4, 8) read; 10 basic thickness forms (printed pp. 77–88) and the a = 0, 0.4, 0.5, 1.0 mean-line
+  tables (printed pp. 93–97) transcribed as test fixtures. The a = 1.0 table prints 5.515 % c at
+  x = 50 % (formula 5.5159 %; the table is printed in steps of 0.005 % c).
+- [NACA-R537] (NTRS 19930091610, PDF SHA-256
+  7c2cf31a0923bcca36527eecdcb5a29928a1a3eb93399c0418b04b287396c1df): reflexed mean-line equations
+  and Table I (printed p. 522) read and transcribed.
+- [NACA-R460]: 4-digit thickness coefficients used through [NASA-TM4741] p. 3 (as printed there).

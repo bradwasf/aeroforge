@@ -11,6 +11,15 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from components_helpers import (
+    HOST_PLATFORM,
+    OTHER_PLATFORM,
+    HttpsServer,
+    Publisher,
+    ThrowawayCA,
+    snapshot,
+)
+
 from aeroforge.components import find_executable
 from aeroforge.components.errors import (
     BlockedError,
@@ -25,14 +34,6 @@ from aeroforge.components.errors import (
 )
 from aeroforge.components.manager import RuntimeInfo
 from aeroforge.components.signing import generate_keypair
-from components_helpers import (
-    HOST_PLATFORM,
-    OTHER_PLATFORM,
-    HttpsServer,
-    Publisher,
-    ThrowawayCA,
-    snapshot,
-)
 
 
 @pytest.fixture(scope="module")
@@ -208,8 +209,9 @@ def test_licence_acceptance_required_and_recorded(pub: Publisher, ca: ThrowawayC
 
 def test_upstream_only_needs_explicit_request_and_upstream_hash(pub: Publisher, ca: ThrowawayCA,
                                                                 tmp_path: Path) -> None:
-    from aeroforge.components.publish import artifact_entry
     from components_helpers import base_manifest
+
+    from aeroforge.components.publish import artifact_entry
 
     upstream_dir = tmp_path / "upstream"
     upstream_dir.mkdir()

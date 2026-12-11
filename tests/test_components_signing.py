@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from components_helpers import Publisher
+
 from aeroforge.components.errors import (
     ExpiredIndexError,
     ManifestError,
@@ -27,7 +29,6 @@ from aeroforge.components.signing import (
     sign,
     verify,
 )
-from components_helpers import Publisher
 
 REPO = Path(__file__).resolve().parent.parent
 

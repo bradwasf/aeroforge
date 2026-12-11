@@ -14,15 +14,16 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
+from components_helpers import HttpsServer, Publisher, ThrowawayCA
+from verify_components_r2_binscan import LINUX, _problems, elf
+from verify_components_r2_service import _client
+from verify_components_r2_store import _hdr, _pad, _pax_record
+
 from aeroforge.components import distribution
 from aeroforge.components.archive import _BoundedTarInfo, extract_tar
 from aeroforge.components.errors import ConflictError, UnsafeArchiveError
 from aeroforge.components.manager import plan_digest
 from aeroforge.components.service_api import ConfirmationBroker
-from components_helpers import HttpsServer, Publisher, ThrowawayCA
-from verify_components_r2_binscan import LINUX, _problems, elf
-from verify_components_r2_service import _client
-from verify_components_r2_store import _hdr, _pad, _pax_record
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))

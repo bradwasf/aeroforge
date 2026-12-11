@@ -12,10 +12,11 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from components_helpers import OTHER_PLATFORM, HttpsServer, Publisher, ThrowawayCA
+
 from aeroforge.components.bundle import export_bundle, import_bundle
 from aeroforge.components.errors import LicenceBlockedError, PlatformError
 from aeroforge.components.store import Store
-from components_helpers import OTHER_PLATFORM, HttpsServer, Publisher, ThrowawayCA
 
 
 @pytest.fixture(scope="module")

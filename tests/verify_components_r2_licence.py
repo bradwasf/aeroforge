@@ -18,6 +18,8 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from components_helpers import OTHER_PLATFORM, HttpsServer, Publisher, ThrowawayCA
+
 from aeroforge.components.bundle import import_bundle
 from aeroforge.components.cli import main as cli_main
 from aeroforge.components.errors import (
@@ -28,7 +30,6 @@ from aeroforge.components.errors import (
     PlatformError,
     UsageError,
 )
-from components_helpers import OTHER_PLATFORM, HttpsServer, Publisher, ThrowawayCA
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))

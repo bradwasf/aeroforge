@@ -10,11 +10,12 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from components_helpers import HttpsServer, Publisher, ThrowawayCA
+
 from aeroforge.components import activate_python, component_provenance, find_executable, resolve
 from aeroforge.components.errors import ConflictError, NotFoundError, VerificationError
 from aeroforge.components.lockfile import lock_component, read_lock
 from aeroforge.components.runtime import _ACTIVE, _ACTIVE_COMPONENTS
-from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
 
 @pytest.fixture(scope="module")
@@ -76,8 +77,9 @@ def test_activation_refuses_runtime_version_clash(tmp_path: Path, ca: ThrowawayC
 
 def test_wheel_record_tamper_detected(tmp_path: Path, ca: ThrowawayCA) -> None:
     """A wheel whose RECORD does not match its contents is refused (signed set or not)."""
-    from aeroforge.components.wheels import install_wheelset
     from components_helpers import make_wheel
+
+    from aeroforge.components.wheels import install_wheelset
 
     stage = tmp_path / "stage"
     (stage / "wheels").mkdir(parents=True)

@@ -10,6 +10,8 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from components_helpers import HttpsServer, Publisher, ThrowawayCA, read_json
+
 from aeroforge.components import find_executable
 from aeroforge.components.bundle import export_bundle, import_bundle
 from aeroforge.components.errors import (
@@ -19,7 +21,6 @@ from aeroforge.components.errors import (
     UnsafeArchiveError,
     VerificationError,
 )
-from components_helpers import HttpsServer, Publisher, ThrowawayCA, read_json
 
 
 @pytest.fixture(scope="module")
@@ -179,8 +180,9 @@ def test_expired_bundle_needs_explicit_override(tmp_path: Path, ca: ThrowawayCA)
 
 
 def test_upstream_only_never_exported(tmp_path: Path, ca: ThrowawayCA) -> None:
-    from aeroforge.components.publish import artifact_entry
     from components_helpers import base_manifest
+
+    from aeroforge.components.publish import artifact_entry
 
     up = tmp_path / "upstream"
     up.mkdir()
