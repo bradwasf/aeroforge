@@ -21,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from aeroforge.resources.costmodels import CostModels, Fit, fit
-
 from aeroforge_bench.machine import REPO_ROOT
 from aeroforge_bench.schema import validate
 from aeroforge_bench.workloads import ALL, FitSpec

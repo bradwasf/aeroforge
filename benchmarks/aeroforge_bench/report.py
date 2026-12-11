@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from aeroforge.resources.costmodels import POOR_FIT_R2
-
 from aeroforge_bench.analysis import SUMMARY_PATH
 from aeroforge_bench.machine import REPO_ROOT
 from aeroforge_bench.tiers import TIERS
