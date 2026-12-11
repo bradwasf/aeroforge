@@ -91,38 +91,8 @@ _COLLISION = (
 )
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        "c_abut_three_nocomp",
-        pytest.param(
-            "d_aircraft_nocomp",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=_COLLISION
-                + (
-                    "d_aircraft (no hints): the fin is written first, with no COMPONENT (index 1); "
-                    "WingIn/WingOut get 'COMPONENT 1 inferred'. So AVL merges the fin into the wing: "
-                    "CYtot −0.977 %, Cntot −1.18 %, Cnb −1.05 % against the same file with the fin "
-                    "in its own component."
-                ),
-            ),
-        ),
-        pytest.param(
-            "e_ydup_gap",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=_COLLISION
-                + (
-                    "e_ydup_gap (no hints): Wing is written first, with no COMPONENT; the Boomtail "
-                    "mirror pair gets 'COMPONENT 1 inferred'. So the wing joins the tails: Cltot "
-                    "−8.76 %, CYtot −7.0 %, Cmtot −1.22 %, Cma −0.85 % against the wing in its own "
-                    "component."
-                ),
-            ),
-        ),
-    ],
-)
+# GI-R3-A1 fixed: every surface carries an explicit COMPONENT (markers removed).
+@pytest.mark.parametrize("config", ["c_abut_three_nocomp", "d_aircraft_nocomp", "e_ydup_gap"])
 def test_r3_a2_inferred_groups_are_what_the_loss_lines_say(config):
     """Without hints: every surface that shares an inferred COMPONENT number is named in that
     group's loss line (no surface joins a group by number collision)."""
@@ -135,17 +105,6 @@ def test_r3_a2_inferred_groups_are_what_the_loss_lines_say(config):
 _XFLR5 = HERE / "data" / "geometry_import_verify"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=_COLLISION
-    + (
-        "Cross-format path (export_avl(model) with no hints): every XFLR5 plane with a double "
-        "fin or a symmetric (cruciform) fin in the verifier fixtures (8 files) writes Main_Wing "
-        "first with no COMPONENT, and the fin pair as 'COMPONENT 1 inferred'. AVL 3.52, alpha 3°, "
-        "β 2°: double_fin3 Cma +26.4 % (0.0375 vs 0.02967), Cmtot −1.06 %, CDind +0.63 %; "
-        "sym_fin Clb +4.2 %, Cntot +1.0 %, against the main wing in its own component."
-    ),
-)
 @pytest.mark.parametrize("rel", ["r2/xflr5/double_fin3.xml", "xflr5/sym_fin.xml"])
 def test_r3_a2_cross_format_export_fin_pair_does_not_capture_the_wing(rel):
     r = import_geometry(_XFLR5 / rel, units="m")
@@ -153,15 +112,6 @@ def test_r3_a2_cross_format_export_fin_pair_does_not_capture_the_wing(rel):
     assert stray_members(ex.avl_text, ex.losses) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=_COLLISION
-    + (
-        "Mixed model: a_mixed_collide imported with hints (Wing has COMPONENT 1), plus a new wing "
-        "with no hint that comes first in the model. It is written with no COMPONENT, so it gets "
-        "index 1 and AVL merges it with Wing. No loss line."
-    ),
-)
 def test_r3_a2_unhinted_wing_in_hinted_model_keeps_its_own_component():
     r = import_geometry(R3 / "a_mixed_collide.avl", units="m")
     g = r.model.geometry
@@ -179,17 +129,6 @@ def test_r3_a2_unhinted_wing_in_hinted_model_keeps_its_own_component():
 
 @pytest.mark.oracle
 @needs_avl
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "GI-R3-A2 (minor, E2 rule 'without hints: within 2 units or a loss naming the structural "
-        "difference'): with no component hints, export_avl writes the surfaces it does not group "
-        "with AVL's default indices and says nothing. A source whose grouping was not the default "
-        "(a_mixed_collide: Fin merged with Htail by number) changes silently: 41 printed values "
-        "outside 2 units, CYtot −25 % (−0.01291 → −0.00966). Inherent without the hint; a single loss line "
-        "('no COMPONENT hints: AVL default components') would satisfy the rule."
-    ),
-)
 def test_r3_a2_nohints_default_components_are_stated():
     r = _rt("a_mixed_collide")["nohints"]
     assert not r["bad"] or any("COMPONENT" in x.upper() for x in r["losses"]), r["bad"][:6]

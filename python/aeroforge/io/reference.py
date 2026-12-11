@@ -85,9 +85,20 @@ def _weld(v: np.ndarray, tri: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _check_counts(nv: int, nt: int, lim: Any, src: str) -> None:
     if nv > lim.max_vertices:
-        raise LimitExceededError(f"{src}: more than {lim.max_vertices} vertices")
+        raise LimitExceededError(
+            f"{src}: more than {lim.max_vertices} vertices (Limits.max_vertices); raise it "
+            "explicitly to import a larger mesh"
+        )
     if nt > lim.max_triangles:
-        raise LimitExceededError(f"{src}: more than {lim.max_triangles} triangles")
+        raise LimitExceededError(_triangle_limit_msg(src, lim))
+
+
+def _triangle_limit_msg(src: str, lim: Any) -> str:
+    return (
+        f"{src}: more than {lim.max_triangles} triangles (Limits.max_triangles; each triangle "
+        "costs about 0.45-0.6 KB end to end, mostly in Mesh.topology); raise it explicitly to "
+        "import a larger mesh"
+    )
 
 
 def read_stl(data: bytes, src: str, lim: Any) -> tuple[np.ndarray, np.ndarray, str]:
@@ -227,7 +238,7 @@ def read_obj(
                     tris.append(idx[k])
                     tris.append(idx[k + 1])
             if len(tris) > 3 * lim.max_triangles:
-                raise LimitExceededError(f"{src}: more than {lim.max_triangles} triangles")
+                raise LimitExceededError(_triangle_limit_msg(src, lim))
         else:
             k_ = key.decode("ascii", "replace")[:32]
             ignored[k_] = ignored.get(k_, 0) + 1
@@ -518,8 +529,8 @@ def _read_gltf(
     accessors = js.arr(g.get("accessors"), "accessors")
     max_count = max(lim.max_vertices, 3 * lim.max_triangles)
     cache: dict[int, np.ndarray] = {}
-    # produced (instanced) geometry is bounded by the bytes present, not only by the
-    # absolute triangle limit (GI-R2-B3): each produced triangle costs ~0.6 KB end to end
+    # Instancing amplification is bounded by the bytes present (GI-R2-B3); memory itself is
+    # bounded by Limits.max_triangles, checked as triangles are produced (GI-R3-B3/B6)
     budget = int(
         min(
             max(lim.gltf_triangle_budget_floor, lim.max_gltf_triangles_per_byte * present),
@@ -756,7 +767,8 @@ def read_cad(
             )
         meta = json.loads(meta_path.read_text())
         if not meta.get("ok"):
-            raise GeometryImportError(f"{src}: {meta.get('error', 'OCP read failed')}")
+            err = LimitExceededError if meta.get("limit") else GeometryImportError
+            raise err(f"{src}: {meta.get('error', 'OCP read failed')}")
         with np.load(out, allow_pickle=False) as z:
             v, t = np.array(z["vertices"], dtype=float), np.array(z["triangles"], dtype=np.int64)
     extra = dict(meta["extra"])
@@ -1052,22 +1064,22 @@ def import_reference(
         f"/geometry/reference_geometry/{rid}",
     )
     if "brep_area" in extra:
-        # B-rep values: OCP adaptive integration (eps and error estimates from the worker).
+        # B-rep values: OCP adaptive GProp with its own error estimates, never claimed exact
+        # (GI-R3-E1: OCP's estimate is not a bound on rational B-spline faces).
         bv, ba = extra["brep_volume"], extra["brep_area"]
-        exact = bool(extra["brep_exact"])
         vol_txt = (
-            f"B-rep volume {bv:.9g} m³ (estimated relative error {extra['brep_volume_error']:.1e})"
+            f"B-rep volume {bv:.9g} m³ (OCP estimate {extra['brep_volume_error']:.1e} relative)"
             if bv is not None
-            else f"no B-rep volume (after sewing, {extra['brep_free_edges']} free edges of total length {extra['brep_free_edge_length']:.3g} m leave the B-rep open)"
+            else f"no B-rep volume (after sewing, {extra['brep_free_edges']} free edges of total "
+            f"length {extra['brep_free_edge_length']:.3g} m leave the B-rep open)"
         )
         brep_txt = (
-            f"{vol_txt} and area {ba:.9g} m² (estimated relative error {extra['brep_area_error']:.1e}) "
-            f"by OCP adaptive integration (eps {extra['brep_eps']:.0e}), in solver_hints['cad']; "
-            + (
-                f"exact to {extra['brep_tolerance']:.0e} relative"
-                if exact
-                else "approximate: " + "; ".join(extra["brep_notes"])
-            )
+            f"{vol_txt} and area {ba:.9g} m² (OCP estimate {extra['brep_area_error']:.1e} "
+            f"relative) from OCP's adaptive BRepGProp integration (eps {extra['brep_eps']:.0e}), "
+            "in solver_hints['cad']. OCP's estimate is not a bound: these values agree with closed "
+            "forms to about 1e-12 (STEP) and 2e-9 (IGES) on analytic and polynomial B-spline "
+            "faces, but are off by up to 1e-9 in volume and 1.5e-4 in area on rational B-spline "
+            "faces"
         )
         if props.volume is None:
             rep.approximated(
@@ -1079,14 +1091,13 @@ def import_reference(
             if bv is not None:
                 sag = extra["tessellation_deflection"] * ba / max(abs(bv), 1e-300)
                 diff = abs(props.volume - bv) / max(abs(bv), 1e-300)
-                tess_txt = f"; the tessellated volume differs by {diff:.2e} relative (chord-sag bound δ·A/V = {sag:.1e})"
+                tess_txt = (
+                    f"; the tessellated volume differs from it by {diff:.2e} relative "
+                    f"(chord-sag bound δ·A/V = {sag:.1e})"
+                )
             else:
                 tess_txt = "; the tessellated volume is that of a mesh that closes the gap"
-            msg = brep_txt + tess_txt
-            if exact:
-                rep.mapped("B-rep volume and area", src, msg=msg)
-            else:
-                rep.approximated("B-rep volume and area", src, msg)
+            rep.approximated("B-rep volume and area", src, brep_txt + tess_txt)
     rg: dict[str, Any] = {
         "file": str(path), "format": fmt, "sha256": sha, "length_unit": unit_name, "units_basis": basis,
         "transform": {"rotation": tuple(tuple(float(x) for x in row) for row in R), "translation": (0.0, 0.0, 0.0)},

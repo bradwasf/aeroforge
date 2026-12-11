@@ -67,9 +67,8 @@ class LimitExceededError(GeometryImportError):
 class Limits:
     """Resource limits applied to every import (all counts are maxima).
 
-    Defaults are sized for real aircraft files on a laptop (D-018 minimum tier: 8 GB): a
-    20-million-triangle mesh needs ~1.4 GB for float64 vertices + int64 indices. Raise them
-    explicitly for larger inputs.
+    Defaults are sized for real aircraft files on a laptop (D-018 minimum tier: 8 GB). Raise
+    them explicitly for larger inputs.
     """
 
     max_file_bytes: int = 64 * 1024 * 1024
@@ -81,7 +80,13 @@ class Limits:
     max_xml_elements: int = 5_000_000
     max_xml_depth: int = 128
     max_vertices: int = 20_000_000
-    max_triangles: int = 20_000_000
+    max_triangles: int = 1_500_000
+    """Triangles produced by any reference format (STL, OBJ, glTF/GLB, STEP/IGES tessellation),
+    checked while they are produced. Each costs about 0.45–0.6 KB end to end (mostly
+    ``Mesh.topology`` in ``aeroforge.geometry.mesh``, #27), so the default keeps an import near
+    1 GB. Small files can produce many triangles (an OBJ polygon line about 2.6 B per triangle,
+    a glTF UNSIGNED_BYTE strip 1 B, instancing more), so the file-size limits do not bound
+    this (GI-R3-B3, GI-R3-B6). Raise it explicitly for larger meshes."""
     max_surfaces: int = 1_000
     max_sections: int = 10_000
     """Sections per surface / stations per body."""
@@ -94,11 +99,11 @@ class Limits:
     max_gltf_triangles_per_byte: float = 1.5
     """glTF instancing budget (GI-R2-B3): the triangles and vertices produced by all node
     instances may not exceed ``max(gltf_triangle_budget_floor, this × bytes present)`` (file
-    plus external buffers). Each produced triangle costs ~0.6 KB end to end; a mesh stored
-    without instancing takes ≥ 18 B per triangle (float32 positions + uint32 indices), so
-    1.5 per byte still allows ≥ 27× instancing of the densest file."""
+    plus external buffers). This limits amplification only; memory is bounded by
+    :attr:`max_triangles`. Storage density varies widely (an indexed float32/uint32 mesh about
+    18 B per triangle, an UNSIGNED_BYTE triangle strip 1 B), so this is not a memory bound."""
     gltf_triangle_budget_floor: int = 1_000_000
-    """Minimum glTF instancing budget (so small files may instance freely up to ~0.6 GB)."""
+    """Minimum glTF instancing budget."""
     max_gltf_json_values: int = 1_000_000
     """glTF JSON values (counted from ``[``, ``{`` and ``,`` before parsing, GI-R2-B4). A value
     costs up to ~80 B as a Python object (nested empty lists, measured), so the parsed JSON

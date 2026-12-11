@@ -255,18 +255,17 @@ EXACT = {
 
 @pytest.mark.parametrize("ext", ["stp", "igs"])
 @pytest.mark.parametrize("shape", list(EXACT))
-def test_brep_values_exact_against_closed_forms(cad_dir, shape, ext):
-    """Within 1e-9 (STEP) / 5e-9 (IGES prints 10 significant digits), reported exact, and the
-    reported error estimate is within the tolerance."""
+def test_brep_values_against_closed_forms(cad_dir, shape, ext):
+    """Within 1e-9 (STEP) / 5e-9 (IGES prints 10 significant digits); OCP's error estimate is
+    reported; the values are never labelled exact (GI-R3-E1)."""
     cad = _worker(cad_dir, f"{shape}.{ext}")
     V, A = EXACT[shape]
     rel = 1e-9 if ext == "stp" else 5e-9
     assert cad["brep_volume"] == pytest.approx(V, rel=rel), cad["brep_volume"] / V - 1
     assert cad["brep_area"] == pytest.approx(A, rel=rel), cad["brep_area"] / A - 1
-    assert cad["brep_eps"] == 1e-12 and cad["brep_tolerance"] == 1e-9
+    assert cad["brep_eps"] == 1e-12
     assert 0.0 <= cad["brep_volume_error"] <= 1e-9 and 0.0 <= cad["brep_area_error"] <= 1e-9
-    assert cad["brep_exact"] is True and cad["brep_notes"] == []
-    assert cad["brep_volume_closure"] < 1e-7
+    assert cad["brep_exact"] is False and cad["brep_free_edges"] == 0
 
 
 @pytest.fixture(scope="module")
@@ -280,7 +279,7 @@ def test_wing_volume_matches_independent_gauss_integral(cad_dir, wing_truth):
     cad = _worker(cad_dir, "wing.stp")
     vg = wing_truth["gauss_volume"]
     assert cad["brep_volume"] == pytest.approx(vg, rel=1e-9), cad["brep_volume"] / vg - 1
-    assert cad["brep_exact"] is True and cad["brep_volume_error"] <= 1e-9
+    assert cad["brep_exact"] is False and cad["brep_volume_error"] <= 1e-9
     assert wing_truth["default_gprop_volume"] / vg - 1 < -0.2  # the GI-R2-E1 defect
 
 
@@ -302,35 +301,31 @@ def test_wing_tessellation_converges_to_brep_volume(cad_dir, wing_truth):
     # IGES: the same wing within the IGES precision
     cad_i = _worker(cad_dir, "wing.igs")
     assert cad_i["brep_volume"] == pytest.approx(bv, rel=5e-9)
-    assert cad_i["brep_exact"] is True
+    assert cad_i["brep_exact"] is False
 
 
 @pytest.mark.parametrize("ext", ["stp", "igs"])
 def test_open_tube_has_no_brep_volume(cad_dir, ext):
     """A capless tube bounds no volume (OCP's volume integral still returns πr²h for it):
-    brep_volume and its error are None, the free edges are reported, the area stays exact."""
+    brep_volume and its error are None, the free edges are reported, the area is reported."""
     tube = _worker(cad_dir, f"tube.{ext}")
     assert tube["brep_volume"] is None and tube["brep_volume_error"] is None
-    assert tube["brep_free_edges"] == 2 and tube["brep_volume_closure"] > 0.1
+    assert tube["brep_free_edges"] == 2
     assert tube["brep_free_edge_length"] == pytest.approx(2 * 2 * math.pi * 0.1, rel=1e-6)
     rel = 1e-9 if ext == "stp" else 5e-9
     assert tube["brep_area"] == pytest.approx(2 * math.pi * 0.1 * 0.6, rel=rel)
-    assert tube["brep_exact"] is True  # every value that is reported is within tolerance
+    assert tube["brep_exact"] is False
 
 
 @pytest.mark.parametrize("ext", ["stp", "igs"])
 def test_gap_bridged_by_tolerance_is_not_exact(cad_dir, ext):
     """A wing with an open trailing edge (0.25 % chord): the file's vertex tolerances (5e-4 m)
     let sewing close the gap, so no edge stays free, and OCP's volume integral gives a value
-    regardless (STEP and IGES disagree by 2.7e-3). The closure check sees the gap: the volume
-    is reported with the closure spread as its error and is not called exact."""
+    (STEP and IGES disagree by 2.7e-3) with a small OCP estimate. That is why the estimate is
+    reported as an estimate, never as a bound, and the values are never called exact."""
     te = _worker(cad_dir, f"wing_open_te.{ext}")
     assert te["brep_free_edges"] == 0 and te["brep_volume"] is not None
-    assert te["brep_volume_closure"] > 1e-3 and te["brep_volume_error"] > 1e-3
     assert te["brep_exact"] is False
-    assert any("not closed" in n for n in te["brep_notes"])
-    closed = _worker(cad_dir, f"wing.{ext}")
-    assert closed["brep_volume_closure"] < 1e-7
 
 
 def test_writer_gauss_oracle_is_consistent(cad_dir):

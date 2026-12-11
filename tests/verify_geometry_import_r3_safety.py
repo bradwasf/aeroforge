@@ -120,15 +120,7 @@ def test_r3_b3_stored_triangle_can_be_one_byte():
     assert tris / len(case.data) > 0.98  # ≥ 0.98 triangles per byte, against 1/18 assumed
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "GI-R3-B3 (major): the instancing budget max(1 M, 1.5 × bytes) still lets a file ≤ 2 MB "
-    "pass 1 GB (round-2 F7 criterion, pre-registered again as R3-B3b). Measured, at ≈ 0.6 KB "
-    "per produced triangle (500–617 B): a 2.0 MB GLB instancing a 40 000-triangle mesh 77× "
-    "(3.08 M triangles, under its 3.1 M budget) peaks at 1812 MB; 1.5 MB at 1313 MB; 5 "
-    "primitives sharing accessors at 1502 MB; depth-63 chains at 1390 MB. With NO instancing, a 2.0 MB "
-    "UNSIGNED_BYTE TRIANGLE_STRIP (1 B per triangle, against the '≥ 18 B' premise) gives "
-    "2.09 M triangles and 1013 MB (just under 1 GB, so not a parameter here). 4 MB under budget: > 2.5 GB (watchdog). The budget reaches "
-    "max_triangles (20 M) at 13.3 MB: ≈ 12 GB (linear, 0.6 KB × 20 M)."))  # fmt: skip
+# GI-R3-B3 fixed: Limits.max_triangles 1.5 M (marker removed).
 @pytest.mark.parametrize("name", ["pad_2.0MB_max_instances", "pad_1.5MB_max_instances"])
 def test_r3_b3_file_under_2MB_within_1GB(tmp_path, name):
     row = _b3(name, tmp_path, 1100)
@@ -211,15 +203,7 @@ def test_r3_b5_giant_line_parse_within_10x(tmp_path):
 
 
 # ------------------------------------------------------------------------------ R3-#27
-@pytest.mark.xfail(strict=True, reason=(
-    "GI-R3-B6 (moderate; limits of this PR × #27's Mesh.topology): a file within every limit "
-    "can drive the end-to-end peak past 2 GB. Measured end to end: OBJ 'f 1 2 … 9' (2.6 B per "
-    "triangle, simple polygons, no deduplication applies) 4 MB → 1.47 M triangles, 622 MB "
-    "(155×; ≈ 444 B/triangle); 16 MB → > 2.5 GB (watchdog). max_triangles (20 M) is reached at "
-    "≈ 55 MB < max_file_bytes (64 MB): ≈ 8.9 GB. glTF: 20 M at 13.3 MB (instancing) or 20 MB "
-    "(UNSIGNED_BYTE strip): ≈ 10–12 GB. OBJ 'f 1 2 3' lines (8 B/triangle): 64 MB → ≈ 3.8 GB "
-    "(the implementer's figure, confirmed: 59×). STL is bounded by its record size: 64 MB "
-    "binary 903 MB, ASCII 716 MB."))  # fmt: skip
+# GI-R3-B6 fixed: Limits.max_triangles 1.5 M (marker removed).
 def test_r3_27_obj_worst_case_end_to_end_within_2GB(tmp_path):
     """Measured cost per triangle on a 4 MB file × the largest triangle count the limits admit
     (min(max_triangles, file-limit triangles)) ≤ 2 GiB."""

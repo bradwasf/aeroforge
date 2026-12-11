@@ -175,6 +175,34 @@ def test_stl_vertex_limit(tmp_path):
         import_geometry(R / "box_mm_binary.stl", units="mm", limits=Limits(max_triangles=5))
 
 
+def test_default_triangle_cap_is_about_1gb():
+    """GI-R3-B3/B6: the default cap on produced triangles keeps a reference import near 1 GB
+    at the measured 0.45-0.6 KB per triangle."""
+    assert Limits().max_triangles == 1_500_000
+    assert Limits().max_triangles * 600 <= 1024**3
+
+
+@pytest.mark.parametrize(
+    ("name", "units"),
+    [
+        ("box_mm_binary.stl", "mm"),
+        ("box_mm_ascii.stl", "mm"),
+        ("box_mm.obj", "mm"),
+        ("box.glb", "m"),
+        ("box.gltf", "m"),
+        ("box_mm.step", "mm"),
+        ("cylinder_m.igs", "m"),
+    ],
+)
+def test_triangle_cap_applies_to_every_reference_format(name, units):
+    """Every reference format refuses more than Limits.max_triangles produced triangles with a
+    LimitExceededError that names the field (GI-R3-B3/B6)."""
+    if name.endswith((".step", ".igs")):
+        pytest.importorskip("OCP")
+    with pytest.raises(LimitExceededError, match=r"Limits\.max_triangles"):
+        import_geometry(R / name, units=units, limits=Limits(max_triangles=5))
+
+
 def test_obj_index_out_of_range(tmp_path):
     (tmp_path / "bad.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n")
     with pytest.raises(GeometryImportError, match="index"):

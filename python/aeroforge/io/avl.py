@@ -1482,8 +1482,9 @@ def _avl_coordinates(af: Any, aid: str, flip: bool, losses: list[str]) -> np.nda
 def _abutting_components(
     wings: dict[str, Any], given: dict[str, Any]
 ) -> tuple[dict[str, int], list[str]]:
-    """AVL ``COMPONENT`` numbers inferred for wings without a ``component`` hint, and one loss
-    line per inferred group.
+    """AVL ``COMPONENT`` numbers for every wing without a ``component`` hint (a fresh number
+    for each group and each single wing, above every hinted number), one loss line per inferred
+    group and one naming the single wings.
 
     A group is wings that join edge to edge (an end section of one at the same LE point, chord
     and twist as an end section of another) or that are exact mirror images about a plane
@@ -1548,15 +1549,20 @@ def _abutting_components(
     used = {int(v) for v in given.values() if v is not None}
     out: dict[str, int] = {}
     notes: list[str] = []
+    singles: list[str] = []
     n = max(used, default=0)
+    # Every wing without a hint gets an explicit number of its own (GI-R3-A1): a surface written
+    # without COMPONENT takes AVL's positional default (its surface index, images counted), which
+    # can equal a number given to another group and silently merge the two.
     for members in groups.values():
-        if len(members) < 2:
-            continue
         n += 1
         while n in used:
             n += 1
         for m in members:
             out[m] = n
+        if len(members) < 2:
+            singles.append(members[0])
+            continue
         reasons = "; ".join(
             f"{a} and {b} {r}" for (a, b), r in why.items() if a in members and b in members
         )
@@ -1564,6 +1570,12 @@ def _abutting_components(
             f"wings {', '.join(members)}: COMPONENT {n} inferred (no component in solver_hints): {reasons}. "
             "AVL treats one component as one composite surface; separate components (AVL's default) "
             "give different loads, so check this grouping against the intended configuration"
+        )
+    if singles:
+        notes.append(
+            f"wings {', '.join(singles)}: no component in solver_hints; each is written with a "
+            "COMPONENT number of its own (AVL's default grouping, one component per surface). Any "
+            "other grouping in the source is not recorded in the model and is not reproduced"
         )
     return out, notes
 
@@ -1683,10 +1695,9 @@ def export_avl(
             out.append(f"{sh.get('nchord', nchord)} {_f(sh.get('cspace', cspace))}")
         else:
             out.append(f"{nchord} {_f(cspace)} {nspan} {_f(sspace)}")
-        if sh.get("component") is not None:
-            out += ["COMPONENT", str(int(sh["component"]))]
-        elif wid in comps:
-            out += ["COMPONENT", str(comps[wid])]
+        # Every surface carries an explicit COMPONENT (GI-R3-A1): never AVL's positional default.
+        comp = sh.get("component") if sh.get("component") is not None else comps[wid]
+        out += ["COMPONENT", str(int(comp))]
         if wid in joined:
             out += ["YDUPLICATE", _f(joined[wid] * inv)]
         elif w.symmetric and not sh.get("image_symmetry"):

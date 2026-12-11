@@ -27,28 +27,19 @@ class CadReadError(Exception):
     """Clean failure reported to the parent process."""
 
 
+class CadLimitError(CadReadError):
+    """The tessellation exceeds a count limit (reported as ``LimitExceededError``)."""
+
+
 BREP_EPS = 1e-12
-"""Relative tolerance of OCP's adaptive Gauss integration (``BRepGProp`` with ``Eps``). OCP's
-default integration has a fixed order and is wrong on B-spline and boolean faces (−22 % on a
-lofted NACA 0012 wing: GI-R2-E1). Measured on 24 STEP/IGES solids (box … lofted wing,
-tests/verify_geometry_import_r2_cad.py): 1e-12 agrees with the closed forms to ≤ 1.3e-12
-(STEP) and ≤ 1.8e-9 (IGES, which prints 10 significant digits) in ≤ 17 ms, and with a re-run
-at 1e-13 to ≤ 1e-15. Looser values (1e-6 … 1e-11) are erratic on IGES curved faces (up to
-2.6e-5 off while OCP's own estimate says 1e-16), so OCP's estimate alone is not trusted."""
-
-BREP_CHECK_EPS = 1e-13
-"""Second integration tolerance: the change from :data:`BREP_EPS` is the convergence estimate."""
-
-BREP_TOLERANCE = 1e-9
-"""Relative error up to which the B-rep values are reported as exact."""
-
-BREP_CLOSURE_LIMIT = 1e-6
-"""Closure check of the B-rep volume. OCP's volume integral gives a value for any set of faces
-(πr²h for a capless tube) and does not change when an open shell is moved or turned, so the
-volume is recomputed face by face against two other references (a point at the box centre and
-an oblique plane through it); on a closed surface all agree. Measured spread: ≤ 1.1e-8 on 26
-closed STEP/IGES solids (integration noise of the per-face integrals); 5e-2 for a wing whose
-0.25 %-chord trailing-edge gap is bridged by enlarged vertex tolerances; 0.8 for a tube."""
+"""Relative tolerance requested from OCP's adaptive Gauss integration (``BRepGProp`` with
+``Eps``). OCP's default integration has a fixed order and is wrong on B-spline and boolean
+faces (−22 % on a lofted NACA 0012 wing: GI-R2-E1). The adaptive values are reported as GProp
+values with OCP's own error estimate, never as exact: OCP's estimate is not a bound. On exact
+rational B-spline faces (a NURBS sphere, a GTransform ellipsoid) the adaptive integral
+converges to a value off by 1e-9 (volume) and up to 1.5e-4 (area) while the estimate says
+~1e-16 (GI-R3-E1). Measured against closed forms on planar, cylindrical, spherical, toroidal
+and polynomial B-spline solids: ≤ 1.3e-12 (STEP), ≤ 1.8e-9 (IGES, 10 printed digits)."""
 
 
 def _free_edges(shape: Any) -> tuple[int, float]:
@@ -103,57 +94,19 @@ def _gprop(shape: Any, volume: bool, eps: float) -> tuple[float, float]:
     return float(g.Mass()), float(est)
 
 
-def _volume_about(shape: Any, ref: Any, eps: float) -> float:
-    """Volume as the sum of per-face integrals referred to ``ref`` (a point or a plane)."""
-    from OCP.BRepGProp import BRepGProp_Domain, BRepGProp_Face, BRepGProp_VinertGK
-    from OCP.gp import gp_Pnt
-    from OCP.TopAbs import TopAbs_FACE
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopoDS import TopoDS
+def brep_properties(shape: Any, has_free_edges: bool) -> dict[str, Any]:
+    """Adaptive GProp volume and area of ``shape`` with OCP's relative error estimates.
 
-    total, origin = 0.0, gp_Pnt(0.0, 0.0, 0.0)
-    exp = TopExp_Explorer(shape, TopAbs_FACE)
-    while exp.More():
-        face = TopoDS.Face(exp.Current())
-        bf = BRepGProp_Face(face)
-        if bf.NaturalRestriction():
-            total += BRepGProp_VinertGK(bf, ref, origin, eps).Mass()
-        else:
-            total += BRepGProp_VinertGK(bf, BRepGProp_Domain(face), ref, origin, eps).Mass()
-        exp.Next()
-    return float(total)
-
-
-def brep_properties(
-    shape: Any, has_free_edges: bool, centre: tuple[float, float, float]
-) -> dict[str, Any]:
-    """Adaptive B-rep volume and area of ``shape``, each with a relative error estimate, and
-    the volume's closure spread (see :data:`BREP_CLOSURE_LIMIT`).
-
-    The integration error is max(OCP's estimate, the change from :data:`BREP_EPS` to
-    :data:`BREP_CHECK_EPS`). A volume that fails the closure check carries the spread as its
-    error, and is ``None`` if the sewn shape also has free edges (it bounds no volume); a
-    pinhole that passes the check (an IGES pole gap) keeps its volume."""
-    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
-
-    out: dict[str, Any] = {"brep_eps": BREP_EPS, "brep_tolerance": BREP_TOLERANCE}
-    integration = 0.0
+    The volume is ``None`` when the sewn shape has free edges: OCP's volume integral returns a
+    number for any set of faces (πr²h for a capless tube), so an open B-rep bounds no volume,
+    however small its holes (GI-R3-E2)."""
+    out: dict[str, Any] = {"brep_eps": BREP_EPS}
     for key, vol in (("brep_volume", True), ("brep_area", False)):
-        v1, e1 = _gprop(shape, vol, BREP_EPS)
-        v2, _ = _gprop(shape, vol, BREP_CHECK_EPS)
-        err = max(e1, abs(v2 - v1) / max(abs(v1), 1e-300))
-        err = err if math.isfinite(err) else math.inf
-        integration = max(integration, err)
-        out[key], out[key + "_error"] = v1, err
-    v, c = out["brep_volume"], gp_Pnt(*centre)
-    refs = (c, gp_Pln(c, gp_Dir(0.267261241912, 0.534522483825, 0.801783725737)))  # (1,2,3)/√14
-    closure = max(abs(_volume_about(shape, r, 1e-10) - v) for r in refs) / max(abs(v), 1e-300)
-    closure = closure if math.isfinite(closure) else math.inf
-    out["brep_integration_error"], out["brep_volume_closure"] = integration, closure
-    if not closure <= BREP_CLOSURE_LIMIT:
-        out["brep_volume_error"] = max(out["brep_volume_error"], closure)
-        if has_free_edges:
-            out["brep_volume"] = out["brep_volume_error"] = None
+        if vol and has_free_edges:
+            out[key] = out[key + "_error"] = None
+            continue
+        v, e = _gprop(shape, vol, BREP_EPS)
+        out[key], out[key + "_error"] = v, (e if math.isfinite(e) else math.inf)
     return out
 
 
@@ -282,8 +235,7 @@ def tessellate(
     # B-rep properties come from the shape as read (adaptive integration); whether it bounds
     # a volume is judged on the sewn copy (IGES faces are not in shells until sewn).
     n_free, free_len = _free_edges(mshape)
-    centre = ((cmin.X() + cmax.X()) / 2, (cmin.Y() + cmax.Y()) / 2, (cmin.Z() + cmax.Z()) / 2)
-    brep = brep_properties(shape, n_free > 0, centre)
+    brep = brep_properties(shape, n_free > 0)
     BRepMesh_IncrementalMesh(mshape, lin, False, 0.35, True)
     vs: list[np.ndarray] = []
     ts: list[np.ndarray] = []
@@ -315,8 +267,9 @@ def tessellate(
         ts.append(tt + nv)
         nv += len(pts)
         if nv > max_vertices or sum(len(t) for t in ts) > max_triangles:
-            raise CadReadError(
-                f"tessellation exceeds the limits ({max_vertices} vertices, {max_triangles} triangles)"
+            raise CadLimitError(
+                f"the tessellation exceeds the limits ({max_vertices} vertices, Limits.max_vertices; "
+                f"{max_triangles} triangles, Limits.max_triangles); raise them explicitly to import it"
             )
     if not ts:
         raise CadReadError("tessellation produced no triangles")
@@ -333,32 +286,12 @@ def tessellate(
     n_collapsed = int((~keep).sum())
     t = t[keep]
     # Independent check of the B-rep volume: a watertight tessellation whose points lie within
-    # the deflection δ of the surface encloses a volume within δ·A of it (first order).
-    # "exact" = every reported B-rep value is within BREP_TOLERANCE (relative) by its error
-    # estimate and the volume passes the tessellation check; the reasons otherwise are listed.
-    notes: list[str] = []
+    # the deflection δ of the surface encloses a volume within δ·A of it (first order). It
+    # checks the volume only to δ·A, so it never makes the GProp values exact (GI-R3-E1).
     vt = _tess_volume(v, t)
-    bv, ba = brep["brep_volume"], brep["brep_area"]
-    if bv is not None and vt is not None and abs(vt - bv) > lin * ba + 1e-12 * abs(bv):
-        notes.append(
-            f"the watertight tessellation encloses {vt:.9g} m³, more than δ·A = {lin * ba:.3g} m³ "
-            "from the B-rep volume"
-        )
-    if bv is not None and brep["brep_volume_closure"] > BREP_CLOSURE_LIMIT:
-        notes.append(
-            "the B-rep is not closed: its volume referred to other points or planes differs by "
-            f"{brep['brep_volume_closure']:.1e} relative (gaps bridged by the file's tolerances)"
-        )
-    if brep["brep_integration_error"] > BREP_TOLERANCE:
-        notes.append(
-            f"the adaptive integration error estimate {brep['brep_integration_error']:.1e} "
-            f"exceeds {BREP_TOLERANCE:.0e}"
-        )
-    exact = not notes
     extra = {
         **brep,
-        "brep_exact": exact,
-        "brep_notes": notes,
+        "brep_exact": False,  # GProp values are never claimed exact (GI-R3-E1/E3)
         "brep_free_edges": n_free,
         "brep_free_edge_length": free_len,
         "tessellation_volume": vt,
@@ -376,7 +309,8 @@ def main(argv: list[str]) -> int:
     try:
         v, t, extra = tessellate(src, fmt, max_v, max_t)
     except CadReadError as e:
-        meta.write_text(json.dumps({"ok": False, "error": str(e)}))
+        limit = isinstance(e, CadLimitError)
+        meta.write_text(json.dumps({"ok": False, "error": str(e), "limit": limit}))
         return 2
     except Exception as e:
         meta.write_text(json.dumps({"ok": False, "error": f"OCP failed ({type(e).__name__}: {e})"}))

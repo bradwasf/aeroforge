@@ -288,6 +288,14 @@ def test_e14_brep_exact(tmp_path_factory, fmt, shape):
     assert cad["brep_area"] == pytest.approx(Ax, rel=rel), cad["brep_area"] / Ax - 1
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="Superseded by GI-R3-E1 (fix round 3, orchestrator decision): GProp B-rep values are "
+    "no longer labelled exact, because OCP's adaptive integration converges to wrong values on "
+    "rational B-spline faces while its estimate says ~1e-16. The wing's volume still agrees with "
+    "the writer's GProp to 1e-9 and the tessellation within δ·A; only the 'exact' word is gone. "
+    "For the verifier to update.",
+)
 def test_e14_wing_brep_volume_reported_exact(tmp_path_factory):
     res, cad, gp = _imported(tmp_path_factory, "wing", "step")
     assert cad["brep_volume"] == pytest.approx(gp["volume"], rel=1e-9)

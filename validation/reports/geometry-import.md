@@ -172,3 +172,35 @@ The verifier's round-2 reproducers (`tests/verify_geometry_import_r2_*.py`, merg
 - `Mesh.topology` (#27's `aeroforge.geometry.mesh`) costs ≈ 300–600 B per triangle; this PR bounds what reaches it (glTF instancing budget, OBJ deduplication, `Limits.max_triangles`) but does not change it.
 - GI-R2-B2's fixture stores wrapped integer positions, so it cannot confirm a correct normalized reading; normalized POSITION is refused instead.
 - Nit fixed in passing: NumPy overflow warnings are no longer emitted before a non-finite glTF import is refused.
+
+## Fix round 3 (response to `geometry-import-verification.md` R3.3)
+
+I merged verify/geometry-import-r3 (abb2ff3) and ran its reproducers unchanged. A marker was removed only when its test passed. Run: 2026-12-10, macOS arm64, cadquery-ocp 8.0.1.1, AVL 3.52.
+
+| ID | Defect | Fix | Measured after the fix | Test that proves it |
+|---|---|---|---|---|
+| GI-R3-A1 | A surface written without COMPONENT took AVL's positional default and could collide with an inferred group (XFLR5 twin fin: Cma +26.4 %) | Every surface in every AVL export now has an explicit COMPONENT: the hinted number, or a fresh number above every hinted one for each inferred group and each single wing | AVL output: no stray members on c_abut_three, d_aircraft, e_ydup_gap, double_fin3, sym_fin; an unhinted wing added to a hinted model gets its own component | `verify_geometry_import_r3_avl.py::test_r3_a2_inferred_groups_are_what_the_loss_lines_say[*]`, `::test_r3_a2_cross_format_export_fin_pair_does_not_capture_the_wing[*]`, `::test_r3_a2_unhinted_wing_in_hinted_model_keeps_its_own_component` |
+| GI-R3-A2 | Without hints, the default grouping was written silently | One loss line names the wings with no component hint: each gets its own component (AVL's default), and any other source grouping is not reproduced | a_mixed_collide (no hints): the loss line is present | `…r3_avl.py::test_r3_a2_nohints_default_components_are_stated` |
+| GI-R3-B3, GI-R3-B6 | Small files could produce enough triangles to exceed 1 GB (glTF 2.0 MB → 1812 MB; OBJ worst case ≈ 8.9 GB) | `Limits.max_triangles` default lowered from 20 M to 1.5 M for every reference format (STL, OBJ, glTF/GLB, STEP/IGES tessellation). It is checked as triangles are produced, and over it a `LimitExceededError` names `Limits.max_triangles`; the CAD worker reports it as a limit error too. The false "≥ 18 B per stored triangle" premise is removed: an UNSIGNED_BYTE strip stores 1 B per triangle and an OBJ polygon line 2.6 B, so the per-byte glTF budget limits amplification only | glTF 2.0 / 1.5 MB at maximum instancing: refused in 0.01 s at 57 MB (was 1812 / 1313 MB). OBJ `f 1 2 … 9`, 4 MB: 1.47 M triangles, 623 MB, 445 B per triangle → worst case at the cap 637 MB (was ≈ 8.9 GB) | `verify_geometry_import_r3_safety.py::test_r3_b3_file_under_2MB_within_1GB[*]`, `::test_r3_27_obj_worst_case_end_to_end_within_2GB`; `test_geometry_import_safety.py::test_triangle_cap_applies_to_every_reference_format[7 formats]`, `::test_default_triangle_cap_is_about_1gb` |
+| GI-R3-E1, GI-R3-E3 | GProp B-rep values were labelled "exact to 1e-9", wrongly on rational B-spline faces (ellipsoid area +1.51e-4) and on open B-reps | The label is dropped: the values are reported (status approximated) as OCP adaptive GProp values (eps 1e-12) with OCP's estimate, stated as not a bound, together with the measured accuracy (≈ 1e-12 STEP / 2e-9 IGES on analytic and polynomial B-spline faces; up to 1e-9 in volume and 1.5e-4 in area on rational B-spline faces). `brep_exact` is always False. The GProp-vs-GProp cross-check at 1e-13 is removed | "exact" no longer appears in any B-rep entry; open B-reps: `brep_exact` False | `…r3_cad.py::test_r3_e1a_exact_label_implies_1e9[*]`, `::test_r3_e1b_open_brep_never_exact[*]` |
+| GI-R3-E2 | Volume kept for B-reps with pinholes (free edges) | Any free edge after sewing → `brep_volume` None (the "pinhole" rule is gone) | pinholes 3e-5 to 2e-3 m: no volume | `…r3_cad.py::test_r3_e1b_open_brep_has_no_volume[*]` |
+| GI-R3-E4 | Closure check cost (dense B-spline face 45 s; 5.6 MB STEP 566 s) | Closure check removed: with E1/E2 it no longer gates anything. Each value is integrated once | Dense-face test: 5.6 s end to end (B-rep step no larger than the rest) | `…r3_cad.py::test_r3_e1c_brep_step_does_not_dominate` (slow) |
+
+**Stays xfail.**
+- GI-R3-E1 value accuracy on rational B-spline faces (`test_r3_e1a_brep_against_closed_form[step-nsphere, step/iges-ellipsoid, step/iges-ellipsoid_long]`). This is OCP's integration, so the fix is the label, not the value; the report states the measured error.
+- `verify_geometry_import_r2_cad.py::test_e14_wing_brep_volume_reported_exact` now carries a strict xfail (body unchanged). It asserts the word "exact", which the GI-R3-E1 fix removes; the wing's value still agrees to 1e-9. For the verifier to update.
+
+**Follow-ups, not fixed (strict xfails stay).**
+- GI-R3-B2: integer POSITION without KHR_mesh_quantization is read raw.
+- GI-R3-B5: `max_line_length` is enforced only on continued OBJ lines.
+- GI-R2-A6: camber note range.
+
+**Changed by this round.** `export_avl` without hints now always lists the component line (A2). The round-2 claim "exact to 1e-9 relative" and the "≥ 18 B per triangle" rationale above are withdrawn.
+
+**Gate (round 3).** `bash scripts/check.sh` (through the shared CPU slot) ended "All checks passed.". pytest (slow tests included): 1729 passed, 8 skipped (TiGL re-runs), 20 xfailed, 0 XPASS, no warnings. The 20 xfails:
+- 7 in other modules;
+- O-1 and GI-V10;
+- GI-R2-A6 ×2;
+- GI-R3-B2 ×2 and GI-R3-B5;
+- GI-R3-E1 values ×5;
+- the superseded r2 "exact" wording test.

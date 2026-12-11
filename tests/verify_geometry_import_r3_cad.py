@@ -217,7 +217,7 @@ def test_r3_e1a_brep_against_closed_form(tmp_path_factory, fmt, shape):
     assert cad["brep_area"] == pytest.approx(A, rel=rel), cad["brep_area"] / A - 1
 
 
-@pytest.mark.parametrize("shape", [pytest.param(s, marks=_rational_mark("step", s)) for s in EXACT])
+@pytest.mark.parametrize("shape", list(EXACT))  # GI-R3-E1 fixed: never labelled exact
 def test_r3_e1a_exact_label_implies_1e9(tmp_path_factory, shape):
     """STEP stores 17 digits, so the closed form is the file's own B-rep: 'exact to 1e-09'
     must hold against it. (IGES: see the closed-form test; verifier deviation V-R3-E1.)"""
@@ -271,18 +271,7 @@ _NO_VOL_REASON = (
 )
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(
-            n,
-            marks=pytest.mark.xfail(strict=True, reason=_NO_VOL_REASON.format(_PINHOLE_VOLUME[n])),
-        )
-        if n in _PINHOLE_VOLUME
-        else n
-        for n in OPEN
-    ],
-)
+@pytest.mark.parametrize("name", list(OPEN))  # GI-R3-E2 fixed: free edges → no volume
 def test_r3_e1b_open_brep_has_no_volume(tmp_path_factory, name):
     shape, *args = OPEN[name]
     cad = _imported(tmp_path_factory, shape, "step", *args)["cad"]
@@ -300,7 +289,6 @@ _OPEN_EXACT = (
 
 @pytest.mark.parametrize("fmt", ["step", "iges"])
 @pytest.mark.parametrize("name", list(OPEN))
-@pytest.mark.xfail(strict=True, reason=_OPEN_EXACT)
 def test_r3_e1b_open_brep_never_exact(tmp_path_factory, name, fmt):
     shape, *args = OPEN[name]
     r = _imported(tmp_path_factory, shape, fmt, *args)
@@ -327,15 +315,7 @@ print("T " + json.dumps(T))
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R3-E4: the B-rep step's closure check integrates every face again at eps 1e-10 "
-    "against two references (_volume_about): one dense B-spline face (60 × 60 interpolated "
-    "grid, a 0.2 MB STEP) costs 45–47 s in brep_properties (98 %) against ~1 s for reading and "
-    "tessellating; 3 faces (0.5 MB) 90 s; 14 faces (2.4 MB) 281 s and 32 faces (5.6 MB) 566 s "
-    "end to end, 94 % of cad_timeout_s (600 s): a few more faces and a file of a few MB is "
-    "refused. Criterion: the new step must not more than double the import time of a large file.",
-)
+# GI-R3-E4 fixed: the closure pass is gone (marker removed).
 def test_r3_e1c_brep_step_does_not_dominate(tmp_path):
     p = tmp_path / "bump.stp"
     _write(p, "bump", "step", "60", "1")
