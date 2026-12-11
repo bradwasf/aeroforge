@@ -400,3 +400,74 @@ The moderates (B1, B5, C1, C2, C3) should be fixed or reported with correct boun
 pytest: **1467 passed, 4 skipped, 38 xfailed, 0 XPASS, 240 s**.
 - The 4 skips are the TiGL regeneration tests (round 1: 1; round 2: 3), which need `AEROFORGE_TIGL_PYTHON`. They ran and passed in R2.2 with TiGL set.
 - The 38 xfails are 7 from other modules, O-1, GI-V10 and the 29 round-2 reproducers.
+
+# Round 3: re-verification of fix round 2 (290c43c)
+
+Verifier's report, round 3. Subject: feat/geometry-import at 290c43c. Branch:
+verify/geometry-import-r3. The round-3 tests are in `tests/verify_geometry_import_r3_*.py`, their
+fixtures in `tests/data/geometry_import_verify/r3/`, and the scratch campaign scripts in
+`tests/data/geometry_import_verify/r3/tools/`.
+
+## R3.1 Pre-registered expectations and pass/fail criteria (committed before running anything)
+
+This subsection is committed before any round-3 check is run. The oracles are the same as in
+round 2:
+- AVL 3.52, built in this worktree with the project recipe; same tarball SHA-256, and the binary
+  SHA-256 equals the other worktrees' build;
+- OpenVSP 3.51.2 `vspscript`;
+- TiGL 3.5.0, from the round-1 scratch micromamba environment, used read-only under Rosetta;
+- the round-1 XFLR5 port;
+- OCP, in the verifier's own fresh process. The closed forms are derived in the test files.
+
+Every input below is written by the verifier, not taken from the implementer's fixtures. A
+tolerance is never loosened after a run. Each failure is either a verifier error, with its
+cause stated, or a defect with a strict-xfail reproducer.
+
+### AVL (A1–A5, A6)
+
+| ID | Expectation | Pass/fail criterion |
+|---|---|---|
+| R3-A1 | **With hints, round trip of AVL files.** Files: (a) mixed: surfaces with and without `COMPONENT`, with a YDUPLICATE surface before an unlabelled one, so its default index (`LNCOMP = ISURF`, ainput.f:305) counts the image (amake.f:736, 886); (b) an explicit `COMPONENT` equal to another surface's default index, so AVL merges them by number; (c) separate but abutting surfaces with no `COMPONENT`; (d) a whole aircraft with no `COMPONENT` at all (wing YDUPLICATE, tail YDUPLICATE, fin, a separate abutting winglet); (e) YDUPLICATE at Ydupl ≠ 0 with non-touching halves. | Every printed ST value at α 3°, β 2°, and with each control deflected in turn (control derivatives matched by name), is within 2 units of its last printed digit of AVL's output on the source (the round-1 A4 rule). The effective component partition of the exported file, computed by AVL's rules from the written text, equals the source's. |
+| R3-A2 | **Without hints (structural hints stripped, lattice kept: V-R2-1), and for canonical models built by the verifier.** Any `COMPONENT` number the exporter writes that does not come from a hint is an inferred grouping. Also tested: a model that mixes hinted wings (from an AVL import) with wings that have no hint. | Every inferred group has a loss line naming its members. The effective partition of the written file (AVL's default index for each surface written without `COMPONENT`, images included) equals the partition the hints and loss lines state: no surface joins a group by number collision unless a loss line names it. Otherwise ST values within 2 units. |
+| R3-A3 | **Hinge vectors.** SCALE Xscale ∈ {0.7, 1.6} with the default hinge vector, an explicit hinge vector with SCALE, a three-section control run with different Xhinge per section, and controls on a YDUPLICATE surface. | With hints: within 2 units, including CLd/Cmd per control and the deflected runs. A non-zero quirk angle has an `approximated` "hinge axis" entry. |
+| R3-A4 | **YDUPLICATE pairs that do not touch,** without hints: Ydupl ∈ {−0.3, 0.8}, with dihedral and twist, also defined toward −y. | Written as one component with a loss line, or within 2 units. |
+| R3-A5 | **Roles of pairs.** Pairs for a wing, a horizontal tail and a fin-like canted surface, at Ydupl 0 and ≠ 0. | Both halves have the same role. |
+| R3-A6 | **The camber note's range.** It is re-measured on ≥ 4 of the verifier's own NACA 4412 wings at α 3° (rectangular, tapered and swept, high AR, low AR with dihedral and twist): `export_avl` coordinates against AVL's `NACA 4412` keyword. | The range holds if every wing lies inside the note's printed range, widened by half a printed unit: ΔCL ∈ [0.00495, 0.00645], ΔCL/CL ∈ [0.765, 1.095] %, ΔCm ∈ [−0.00025, 0.00075]. If it holds, the round-2 test asserts the range and its xfail is removed. Otherwise the xfail stays and the miss is reported. |
+
+### glTF (B1–B4) and OBJ (B5)
+
+| ID | Expectation | Pass/fail criterion |
+|---|---|---|
+| R3-B3a | **The budget's derivation.** "A stored triangle needs ≥ 18 B" is checked against the cheapest encodings the glTF 2.0 spec allows: indexed TRIANGLES with UNSIGNED_BYTE indices (3 B per triangle), TRIANGLE_STRIP/FAN (1 index per triangle), and several primitives sharing one accessor (JSON only). "≈ 0.6 KB end to end per produced triangle" is measured (peak RSS growth ÷ produced triangles) on ≥ 4 meshes. | The 18 B premise holds only if no conforming encoding is cheaper. The 0.6 KB figure holds if every measurement lies within 0.4–0.9 KB. |
+| R3-B3b | **Peak memory under the budget.** Adversarial files: node fan-out, deep hierarchies (depth 64 chains), one mesh with many primitives sharing accessors, UNSIGNED_BYTE strips, sparse POSITION accessors without a bufferView (count ≫ bytes), and `KHR_draco_mesh_compression` / `EXT_meshopt_compression` as required and as optional extensions. Each runs in its own subprocess, with an RSS watchdog at 2.5 GB and a 60 s limit. | The round-2 F7 criterion stands: a file ≤ 2 MB is refused by a limit, or imports in ≤ 30 s and ≤ 1 GB peak RSS. Report the largest peak any accepted file reaches (measured, or extrapolated linearly from measured points, stated as such). Compressed extensions are refused with a typed error when required, and the geometry is otherwise taken from the plain accessors. |
+| R3-B1 | **Non-finite refusal.** Finite inputs whose products overflow: nested scales, matrices, translations, and derived properties (coordinates around 1e103, so volume ~ x³ overflows, and around 1e62, so inertia ~ x⁵ overflows). The same for OBJ and STL coordinates. | No successful import holds a non-finite number anywhere in the model, its hints or its properties. Each refusal is a `GeometryImportError` subclass. |
+| R3-B2 | **The fixture claim.** `gltf_fuzz.py` stores 510 in UNSIGNED_BYTE and 131070 in UNSIGNED_SHORT. Separately, every integer POSITION case (signed and unsigned, normalized and not, with and without `KHR_mesh_quantization` in `extensionsUsed`/`Required`). | Confirmed if the written bytes wrap. The fixture is fixed in its own commit. Refusing normalized POSITION is correct if core glTF 2.0 (§3.7.2.1, accessor POSITION: float VEC3) does not allow it; a non-normalized integer POSITION must likewise be refused or decoded per KHR_mesh_quantization, never read raw without the extension. |
+| R3-B4 | **JSON pre-count.** Amplification shapes that avoid `[`, `{` and `,` (one huge string, number literal or escape sequence); nesting; GLB JSON chunks; a legitimate scene at `max_gltf_nodes` with TRS per node. | Peak RSS growth ≤ 10 × file size + 100 MB for every file ≤ 64 MB, with a typed refusal or success. Report-only: whether a legitimate file within every other limit is refused by the value count. |
+| R3-B5 | **OBJ deduplication.** Correctness: simple meshes give exactly the triangles of the plain fan; consecutive repeated corners change neither area nor topology; non-simple polygons keep each distinct fan triangle once, and a report entry gives their count. Memory: (i) round-2 repeated-vertex lines; (ii) distinct short faces `f a b c`; (iii) long simple polygon lines (one triangle per index); (iv) one giant line (no newline); (v) non-simple lines with many distinct fan triangles (the `kept` set). 4 and 16 MB each, `read_obj` alone, then end to end. | Parse peak RSS growth ≤ 10 × file size (the E16 criterion). End to end: report the cost and its attribution (`aeroforge.geometry.mesh` against `aeroforge.io`). |
+| R3-#27 | **Worst case of the topology step.** For each format that reaches `Mesh.topology` (STL binary and ASCII, OBJ, glTF/GLB, STEP/IGES tessellation): the largest triangle count a file within every limit can produce, × the measured bytes per triangle. | Report per format. If any format can drive the end-to-end peak above 2 GB from a file the limits accept, that is a finding for this PR's limits; the topology code itself belongs to #27. |
+
+### CAD (E1)
+
+| ID | Expectation | Pass/fail criterion |
+|---|---|---|
+| R3-E1a | **Analytic solids, STEP and IGES,** written in a fresh `python -I` process: torus (R 0.3, r 0.07); cone and truncated cone; a box with all 12 edges filleted, with V = (a−2r)(b−2r)(c−2r) + 2r·Σ(a−2r)(b−2r) + πr²·Σ(a−2r) + 4πr³/3 and A = 2Σ(a−2r)(b−2r) + 2πr·Σ(a−2r) + 4πr²; a B-spline `ThruSections` loft through 3 circles with r(z) quadratic, which is a surface of revolution with V = ∫πr² dz. The loft is first checked by sampling its surface against r(z) to 1e-9 m. | Volume and area against the closed forms: STEP rel 1e-9, IGES 5e-9 (IGES prints 10 digits). "Exact" (`brep_exact`) must imply that the value is within 1e-9 of the file's own B-rep: closed form for STEP; for IGES, my own adaptive GProp at ε 1e-13 in a separate process. |
+| R3-E1b | **Open B-reps.** A box missing one face; a box whose top face is split, with a tiny piece (area ratio ~1e-8 to 1e-6) omitted; a cylinder without caps; each also translated 100 m from the origin. | No volume for any B-rep that still has free edges after sewing, and never "exact". |
+| R3-E1c | **Cost.** STEP files with 100, 1000 and ≥ 3000 B-spline faces (a compound of lofted wings). Time of the B-rep step (re-run of the worker's `brep_properties` against the whole import). | Report. It is a finding if the new step pushes a file ≤ 64 MB past `cad_timeout_s` (600 s), or more than doubles the import time of a large file. |
+| R3-E1d | **SIGSEGV isolation.** Malformed STEP files (truncated entities, zero weights, NaN or huge control points, degenerate B-spline faces) that reach the new integration code. | The parent always gets a typed error or a result. It never crashes and never hangs beyond the timeout. |
+
+### CPACS (C1, C3), OpenVSP (C2), XFLR5 (D1)
+
+| ID | Expectation | Pass/fail criterion |
+|---|---|---|
+| R3-C1 | **The kink TE bound with the mitre.** New CPACS wings: a gull (+12° → −6°), an inverted gull, a sweep change with taper, a twist jump at the kink, section rolls at the kink, and a 5-element wing with 3 kinks. | On every loft ring at a section, against TiGL: measured TE ≤ reported bound ≤ 10 × measured + 1e-6 m. |
+| R3-C3 | **η from the root-most element.** Component segments root → tip and tip → root over full and partial ranges (from element 4 to 2 of a 5-element wing), starting mid-wing, and a wing whose segments are listed tip → root. Both directions. | Border spanwise position against TiGL ≤ 1e-9 m and segment η ≤ 1e-12; the entry is `mapped` only where that holds. |
+| R3-C2 | **OpenVSP `RotateAirfoilMatchDideralFlag = 0`.** ≥ 6 combinations from dihedral {−10°, 6°, 25°} and twist {−4°, 3°, 8°}, with Twist_Location ∈ {0, 0.25, 0.7}, multi-section, with relative and absolute dihedral/twist. Each is built with `vspscript` and sampled with `CompVecPnt01` at each section, at w ∈ {0 … 1} (≥ 21 points). | LE ≤ 1e-9 m. Every sampled airfoil point is within the section's reported bound of the canonical point. |
+| R3-D1 | **XFLR5 foil switch against the `.dat` foil.** New XFLR5 files with foil switches between `.dat` foils that need normalisation: a rotated chord line, an LE not at the origin, a chord ≠ 1, an open TE, and a foil that is already normalised. | Measured with the verifier's XFLR5 port (the inboard panel ends with the `.dat` foil as given): measured ≤ bound ≤ 10 × measured + 1e-6 m. |
+
+### Regression
+
+- Every earlier verifier and implementer suite passes, or is a strict xfail with a justified reason.
+- Between cb4054d and 290c43c, the verifier's test files change only by marker removals. A diff
+  read before this commit shows that this holds.
+- `cpu-slot.sh bash scripts/check.sh` passes.
+- The 4 TiGL tests pass with `AEROFORGE_TIGL_PYTHON` set.
