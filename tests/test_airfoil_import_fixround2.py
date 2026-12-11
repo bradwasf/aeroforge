@@ -7,7 +7,6 @@ The verifier's own tests are in ``verify_airfoil_import_r2.py``.
 
 from __future__ import annotations
 
-import ast
 import itertools
 import math
 import re
@@ -27,7 +26,6 @@ from aeroforge.airfoil import (
     normalise_coordinates,
 )
 from aeroforge.airfoil.checks import (
-    END_ANGLE_WARN_DEG,
     ROUND_END_DEG,
     WEDGE_END_DEG,
     CheckSettings,
@@ -169,7 +167,7 @@ def test_vb6_round_far_end_is_refused_not_split():
 
 
 # ======================================================================================
-# VB-4: backwards-section heuristic (rules A and B, warning band)
+# VB-4: backwards-section heuristic (rules A and B, warning band; band widened in round 3, VC-2)
 # ======================================================================================
 PLATES = [(t, b, nose) for t in (0.01, 0.03, 0.08) for b in (0.05, 0.1, 0.2)
           for nose in ("round", "ellipse")]
@@ -273,7 +271,6 @@ def test_vb4_end_angles_wedge_and_round():
     te, far = end_angles(p)
     assert abs(te - math.degrees(2 * math.atan(1.1682 * 0.12))) < 2.0
     assert far > 170.0
-    assert END_ANGLE_WARN_DEG == 15.0
 
 
 # ======================================================================================
@@ -472,24 +469,17 @@ def test_vb1_vb3_claim_on_off_node_family():
 # VB-7: every refusal code the package raises is documented
 # ======================================================================================
 def _raised_codes() -> set[str]:
-    out: set[str] = set()
-    names = {"AirfoilImportError", "EditRejectedError", "_err"}
-    for f in (REPO / "python" / "aeroforge" / "airfoil").glob("*.py"):
-        for node in ast.walk(ast.parse(f.read_text())):
-            if isinstance(node, ast.Call):
-                fn = node.func.id if isinstance(node.func, ast.Name) else getattr(
-                    node.func, "attr", None)
-                if (fn in names and node.args and isinstance(node.args[0], ast.Constant)
-                        and isinstance(node.args[0].value, str)
-                        and re.fullmatch(r"[a-z_]+", node.args[0].value)):
-                    out.add(node.args[0].value)
-    return out
+    """Every code the package emits (fix round 3, VC-3: the wider scan in
+    test_airfoil_import_fixround3.package_codes, which also sees check_geometry's codes)."""
+    from test_airfoil_import_fixround3 import package_codes
+
+    return set(package_codes())
 
 
 def test_vb7_every_raised_code_is_documented():
-    """AST scan of the package: each literal code passed to AirfoilImportError,
-    EditRejectedError or shape_edits._err appears in backticks in the module doc."""
-    documented = set(re.findall(r"`([a-z_]+)`", DOC))
+    """AST scan of the package (widened in fix round 3, VC-3): every code it emits appears in
+    backticks in the module doc."""
+    documented = set(re.findall(r"`([a-z][a-z0-9_]*)`", DOC))  # digits: encoding_utf16
     missing = sorted(_raised_codes() - documented)
     assert not missing, missing
     assert {"leading_edge_not_interior", "degenerate_points", "backwards_suspected"} <= documented

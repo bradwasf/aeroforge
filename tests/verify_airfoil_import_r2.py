@@ -225,16 +225,9 @@ def test_r2_naca00_exact_radius_oracle():
         assert r == pytest.approx(float(R.naca00_radius_exact(t)), rel=1e-14)
 
 
-@xfail("VB-1: the 1.86 % accuracy claim (D-044, module doc) assumes the |y|³ kink sits on the "
-       "centre node of the 7-node stencil (G = 6/5). With the LE between two samples G rises to "
-       "1.805 (σ = ½), so resolved point sets miss the exact radius by up to 2.6 %: NACA 0024 at "
-       "offset-cosine stations β = (k + ¼)π/36 is resolved and 2.57 % low")
-def test_vb1_accuracy_le_between_nodes():
-    p = normalise_coordinates(_naca_loop("0024", 36, "off25"))[0]
-    res, r, how = _resolved(p)
-    assert res and how == "poly6"
-    r_ex = float(R.naca00_radius_exact(Fraction(24, 100)))
-    assert abs(r / r_ex - 1) <= 0.0186, r / r_ex - 1
+# VB-1/2/3 (kept xfails of fix round 2) were replaced in fix round 3 by
+# verify_airfoil_import_r3.py::test_r3_kept_vb_xfails_fall_outside_the_domain, which asserts
+# each reproducer is reported unresolved with the right reason.
 
 
 def _with_extra_le_point(code: str, n: int, e: float) -> np.ndarray:
@@ -242,31 +235,6 @@ def _with_extra_le_point(code: str, n: int, e: float) -> np.ndarray:
     u = np.sin(b / 2)
     uu = np.concatenate([u[:0:-1], [u[1] * e], [0.0]])
     return R.section_points(R.NacaR2.parse(code), np.concatenate([uu, -u[1:]]))
-
-
-@xfail("VB-2: the resolution test uses h = the mean of the two panels at the LE node, but the "
-       "estimator's stencil spans three nodes each side. One extra point near the LE on one "
-       "surface halves h, so a point set twice too coarse is 'resolved'; the claimed 2 % "
-       "preservation then fails (NACA 0012, 54 cosine intervals plus one upper point at 0.2 "
-       "of the first parameter step, repanel 401 cosine: Δ = −2.33 %; worst found −4.7 %)")
-def test_vb2_extra_point_near_le_breaks_preservation():
-    p = normalise_coordinates(_with_extra_le_point("0012", 54, 0.2))[0]
-    le = repanel(p, 401, "cosine").preserved["le_radius"]
-    assert le["resolved"]
-    assert abs(le["delta"]) <= 0.02, le["delta"]
-
-
-@xfail("VB-3: the derived domain covers NACA-type noses with |b/a| ≤ 0.4244 only (module doc), "
-       "but the runtime cannot see b/a and claims 'resolved' for any nose. A 4-digit-modified-"
-       "type nose (I = 9, m = 0.3, t = 21 %, b/a = −1.63) at 60 cosine intervals, repanelled to "
-       "401 cosine nodes, is resolved and changes by 5.7 %; the D-044 text omits the restriction")
-def test_vb3_modified_nose_breaks_preservation():
-    y, _, ba = R.modified_thickness(0.21, 9, 0.3, 0.234)
-    assert abs(ba) > 0.4244
-    p = normalise_coordinates(R.symmetric_from(y, 60))[0]
-    le = repanel(p, 401, "cosine").preserved["le_radius"]
-    assert le["resolved"]
-    assert abs(le["delta"]) <= 0.02, le["delta"]
 
 
 def test_r2_modified_nose_oracle_radius():

@@ -522,8 +522,9 @@ In short:
    at the LEFIND point.
 3. **Kink error.** The interpolant of |y|³ on nodes −3…3 is (3/5)y² + (5/12)y⁴ − (1/60)y⁶
    (exact rational solve), so its second derivative at 0 is G = 6/5 per unit spacing. The
-   relative radius error is E_k = G·|b/a|·h/a = 0.509·h/√(2r) for b/a = −0.126/0.2969, always
-   an underestimate. Measured/predicted on NACA 0006–0030 at 100–800 intervals: 0.973–0.999,
+   relative radius error is E_k = G·|b/a|·h/a = 0.509·h/√(2r) for b/a = −0.126/0.2969, an
+   underestimate there (E_k has the sign of b: an overestimate for b > 0; corrected in fix
+   round 3, VC-4). Measured/predicted on NACA 0006–0030 at 100–800 intervals: 0.973–0.999,
    independent of t.
 4. **Smooth-nose error.** E_s is the interpolation error with no kink. Its worst case is a
    circle: 1.7e-5 / 2.2e-4 / 1.4e-3 / 6.6e-3 / 2.5e-2 / 0.26 at h/r = 0.10 / 0.15 / 0.20 /
@@ -823,6 +824,140 @@ Every larger change (up to 24.7 %) is reported unresolved: 64-021 and 65-021 by 
   branch's) resolves 84 of 192 cases under the round-2 domain (100 before); its floor went from
   100 to 80 after that measurement. Its 2 % and 1.86 % tolerances are unchanged and hold.
 
+## Fix round 3: verifier defects VC-1…VC-4 (PR #41)
+The round-3 verification (`validation/reports/airfoil-import-verification.md`, "Round 3",
+`origin/verify/airfoil-import-r3` 73466c5, merged as 31077f5) found four defects, each pinned
+by a strict xfail in `tests/verify_airfoil_import_r3.py`. VC-1, VC-2 (3 tests) and VC-3
+XPASSed after the fixes and their markers were removed. VC-4's test asserts the old claim
+(the fit never overestimates); the behaviour it pins is real and now documented, so it stays
+a strict xfail. One verifier test body was changed (below). The three VB xfails kept by fix
+round 2 were deleted (below). New tests: `tests/test_airfoil_import_fixround3.py`
+(278 tests).
+
+| Defect | Fix | Test(s) |
+|---|---|---|
+| VC-1 (high) a TE row listed twice in an LE-start file was taken as the TE gap (fabricated closed TE) | Duplicate rows are removed **before** the surface-order rule. Tolerance (`duplicate_tolerance`): max(½ u, 1e-12 × size, 64 ε × max\|coordinate\|), u = the file's printed precision (largest 10⁻ᵈ grid all values lie on), compared per coordinate; on fixed-decimal data only repeated rows can merge. The LE-start split also refuses (`ambiguous_order`) if a segment at the far point is no longer than the tolerance, so a zero-length segment is never the gap. The blank-line split is located by line number, so it survives the earlier dedupe | verifier `test_vc1_…` (marker removed); `test_vc1_duplicate_rows_import_as_the_section` (252 cases: 3 sections × 7 positions incl. LE, TE in TE-start files, triplicates × LE/TE-start × 3 angles × repr/6-decimal), `…_verifier_reproducer_gap_and_count`, `…_near_exact_duplicate_merged`, `…_near_exact_duplicate_far_from_origin` (2), `…_tolerance_from_printed_precision`, `…_split_never_takes_a_zero_length_segment_as_the_gap`, `…_orientation_area_centred_far_from_origin` (2); sweep below |
+| VC-2 (medium) ambiguous backward readings accepted silently | Round 2's warning band replaced. After rules A and B: accept if **clearly forward**, i.e. the heuristic would refuse the opposite reading (rule A mirrored: far end round, loop ends a wedge; rule B mirrored: not a plate and ratio ≤ 1/1.6); accept if **orientation-invariant** (`checks.orientation_invariant`: closed TE ≤ 1e-6 c and the contour equals its mirror image and its 180° rotation within 1e-6 c, exact point-to-polygon distance both ways); otherwise warn `backwards_suspected` | verifier `test_vc2_…` (3, markers removed), `test_r3_vc2_backward_readings_really_differ` (re-pointed, below); `test_vc2_diamond_reads_the_same_either_way_and_is_silent` (4), `…_ambiguous_readings_are_warned_never_silent` (2), `…_clearly_forward_sections_stay_silent`, `…_clearly_forward_by_rule_b` (3), `…_rule_b_boundary_is_the_reciprocal_threshold`, `…_contour_distance_is_exact`, `…_orientation_invariance_test`, `…_verdict_data_and_disable`; rates and sweep below |
+| VC-3 (low) the doc-code guard saw only literal raises | AST scan of every module of `aeroforge.airfoil`: first argument of `Diagnostic`, `AirfoilImportError`, `EditRejectedError`, `_err`; every `code=` keyword; `code` parameter defaults; (code, severity) tables. 89 codes, all documented. Round 2's guard now uses the same scan | verifier `test_vc3_…` (marker removed); `test_vc3_every_emitted_code_is_documented`; `test_vc3_mutation_deleting_any_documented_code_turns_the_guard_red` (removes each of the 89 emitted codes from the doc text in turn, every backticked occurrence: the guard then reports exactly that code); `test_vc3_scan_covers_every_code_seen_at_run_time` (corpus fixtures and edits: every code observed is one the scan found) |
+| VC-4 (low) "always an underestimate" | Text corrected in the module doc, `checks.le_radius_fit`, `repanel` and D-044: the kink error has the sign of b (under for b < 0, NACA-type; over for b > 0, +0.38 % at b/a = +0.4); the bound holds either way (same sign before and after) | `test_vc4_kink_error_sign_follows_b_and_docs_say_so`; verifier `test_vc4_…` stays a strict xfail (the overestimate is real) |
+| Kept VB-1/VB-2/VB-3 xfails could never XPASS | Deleted from `verify_airfoil_import_r2.py` (helpers kept). Their cases are asserted fixed, i.e. reported unresolved with the right reason (h/r for VB-1 and VB-2, \|b/a\| for VB-3), by the verifier's `test_r3_kept_vb_xfails_fall_outside_the_domain`, which already covers them, so no duplicate was added | verifier `test_r3_kept_vb_xfails_fall_outside_the_domain` |
+| N-R3-4 PR text cited "4 pre-existing E-6" oracle xfails | They are the 4 parametrisations of `verify_geometry_recheck_orientation.py::test_e6_aero_translation_agrees_for_sigma_minus_one` (geometry defect RC1). Corrected in the round-2 gate paragraph and the PR text | text only |
+
+### Found during this round (fixed)
+- **Shoelace area far from the origin.** The orientation sum was computed on raw coordinates;
+  a 1e-3 chord at x = 1e4 gave exactly 0 (false `zero_area`; 0.2 % off at 1e3), and a wrong
+  sign would misorient the loop silently. It is now computed on centred coordinates
+  (`test_vc1_orientation_area_centred_far_from_origin`).
+- **`checks._contour_distance`** first checked only the two segments at each sample's nearest
+  vertex: an upper bound (safe for the invariance claim, which could only fail), but it
+  reported 1.3e-3 for identical double-wedge contours. It is now exact: segments at every
+  vertex within (bound + half the longest segment) are checked
+  (`test_vc2_contour_distance_is_exact`, against brute force).
+
+### VC-1: the verifier's duplicate-row sweep, re-run
+The verifier's sections, file kinds, angle stream and transforms (`airfoil_import_r3_study`),
+outcomes classified by the verifier's `classify`, plus four extra kinds (scratch
+`dupsweep.py`):
+
+| Unambiguous sections (26), 6 240 files each | Correct | Refused | Misread |
+|---|---|---|---|
+| duplicated TE row (verifier: 376 misread, 365 silent) | 2 355 | 3 885 | **0** |
+| duplicated LE row | 2 372 | 3 868 | 0 |
+| duplicated interior row | 2 291 | 3 948 | 1 (see below) |
+| TE row three times | 2 314 | 3 926 | 0 |
+| LE row three times | 2 272 | 3 968 | 0 |
+| both TE rows doubled | 2 409 | 3 831 | 0 |
+| TE row repeated with a 1e-15 relative change | 2 314 | 3 926 | 0 (1 077 before the round-off floor) |
+
+Rows 1, 2, 4, 5 and 6 were run before the round-off floor and the rule-B change; the floor
+only widens near-duplicate merging (exact repeats are merged either way) and VC-2 changes only
+warnings. Rows 3 and 7 were re-run with the floor (row 3: identical counts). The final-code
+sweep below covers rows 1–3 again.
+
+The one "misread" (naca4415c/55, LE-start CW, 349.928°) is the classifier's bookkeeping, not
+the import: its two closed-TE rows differ by 1.8e-12 (one ulp at y ≈ 8 684) and are merged
+as intended, so the classifier's exact-coordinate lookup cannot name the kept copy; the
+coordinates equal the reference to 1.1e-14 c.
+
+### VC-2: rates re-measured
+`validation/cross_checks/airfoil_backwards_rates.py` (now also reports why each silent
+forward file is silent and the invariance distance of each silent backward file) on the same
+1 707 forward and 3 414 backward files as round 2, final code:
+
+| | Round 2 | First VC-2 code (rule A only) | Final |
+|---|---|---|---|
+| Forward accepted | 1 640 | 1 440 | 1 575 (1 430 rule A, 135 rule B, 10 invariant) |
+| Forward warned | 63 (3.7 %) | 248 (14.5 %) | **113 (6.6 %)**, +50 |
+| Forward refused | 4 | 19 | 19 (16 `ambiguous_order`, 3 `te_gap_implausible`) |
+| Backward refused | 3 168 | 3 168 | 3 168 (92.8 %) |
+| Backward warned | 114 | 242 | 242 (7.1 %) |
+| Backward silent | 132 (128 a different airfoil) | 4 | **4** (all the diamond, invariant to ≤ 5.6e-17 c) |
+
+The 15 extra forward refusals are LE-start files of closed-TE sections with a round or cut far
+end (ellipses, eggs, round-TE NACA 0012, closed 6A sections, one thick plate). The sample's
+LE-start files list the closure row twice. Round 2 accepted them only through the VC-1
+mechanism (the repeat taken as a zero-length "gap", right by chance for a closed TE). A
+repeat cannot be trusted as a closure marker (that is VC-1 on an open TE), so they are now
+judged by geometry and refused with the advice to start the file at the TE. Group table and
+margins: module doc, "Backwards-section heuristic".
+
+### Final code: the verifier's rotation sweep, re-run
+Scratch `vc2sweep.py`: every R3 section (26 unambiguous, 3 ambiguous) × 5 file kinds × the
+verifier's 360 seeded angles (clean) plus every perturbation × 48 angles, the verifier's
+transforms; 100 920 files. Unambiguous files are classified by the verifier's `classify`
+(order and coordinates); for the ambiguous sections, a file imported without a warning must be
+the same airfoil as the forward import (verifier's `polyline_distance` ≤ 1e-6 c + 10 × the
+noise σ).
+
+| Unambiguous (26) | Files | Correct | Refused | Misread |
+|---|---|---|---|---|
+| clean | 46 800 | 17 651 | 29 148 | 1 (bookkeeping, below) |
+| rounded to 6 / 5 decimals | 12 480 | 4 638 | 7 842 | 0 |
+| duplicated interior / LE / TE row | 18 720 | 7 018 | 11 701 | 1 (bookkeeping, above) |
+| noise σ = 1e-6 / 1e-5 c | 12 480 | 3 613 | 8 677 | 190, the verifier's round-3 count (closed TEs at noise level) |
+
+| Ambiguous (verifier's 3) | Refused | Warned | Silent, same airfoil | Silent, different airfoil |
+|---|---|---|---|---|
+| double-wedge plate | 469 | 978 | 2 033 (worst 8.6e-7 c) | **0** |
+| round-ended 3 % arc plate | 2 111 | 1 369 | 0 | **0** |
+| sharp nose, upper bevel, flat | 461 | 3 019 | 0 | **0** |
+
+Round 3 found 2 451 silent order misreads on these three sections; now none. The clean
+"misread" (naca4415c/55, LE-start, 351.185°) is the same bookkeeping case as the duplicate
+sweep's: the closed-TE rows differ by 1.1e-13 (one ulp at 5 081), are merged, and the result
+equals the reference to 4.0e-15 c.
+
+### Deviations, and changes after a first run
+- **Clearly forward by rule B (code, after measuring).** The first VC-2 code called a reading
+  clearly forward only when the opposite reading failed rule A. Measured: 248 forward
+  warnings (14.5 %), 135 of them sections whose opposite reading rule B refuses (mostly
+  12-station NACA files, whose nose is one polygon vertex of 46–89°). Such a reading is not a
+  guess, so the definition was widened to "the heuristic would refuse the opposite reading".
+  Backward silent accepts stayed at 4; the margin to the nearest backward ratio is 1.89×.
+- **Round-off floor of the duplicate tolerance (code, after the sweep).** The first VC-1 code
+  used max(½ u, 1e-12 × size); the extra sweep kind "TE row repeated 1e-15 relative off"
+  misread 1 077 of 6 240 files (offsets up to 1e4 × the chord). 64 ε × max|coordinate| added.
+- **`orientation_invariant`** first returned after the mirror test only (found by its unit
+  test before any sweep); it now always measures both the mirror and the 180° rotation.
+- **Tests changed after their first run:**
+  - `test_vc3_scan_covers_every_code_seen_at_run_time`: wrong edit API in the first version
+    (`EditResult` has no `codes()`; flap angle in radians; smooth range names). The checks
+    are unchanged.
+  - `test_vc1_near_exact_duplicate_far_from_origin`: read `properties` (first version used a
+    non-existent attribute).
+  - `test_vc1_orientation_area_centred_far_from_origin`: the first version expected max
+    camber 0.02 ± 2e-4; a 40-point NACA 2412 loop gives 0.0191 at the origin too. Now
+    compared with the same section imported at the origin, to 1e-6 (tighter).
+  - `test_airfoil_import_fixround2.py`: removed the import and assertion of
+    `END_ANGLE_WARN_DEG` (the warning band it belonged to was replaced, VC-2);
+    `test_vb7_every_raised_code_is_documented` now uses the round-3 scan and its doc regex
+    accepts digits (`encoding_utf16` was emitted and documented but not matched).
+  - Verifier `test_r3_vc2_backward_readings_really_differ`: its three outcome checks were
+    "accepted" (the defect, as evidence); re-pointed to "warned" (the fix). Its distance
+    checks are unchanged.
+  - Verifier `verify_airfoil_import_r2.py`: `test_vb1_…`, `test_vb2_…`, `test_vb3_…` and their
+    markers deleted (above).
+
 ## Not done (T22-06 scope from design §2)
 - Verify/avl-xfoil defect D2 (the XFOIL adapter passes un-normalised coordinates) is not fixed
   here. The adapter lives on the solver branches; this branch provides the normaliser they
@@ -838,7 +973,8 @@ Every larger change (up to 24.7 %) is reported unresolved: 64-021 and 65-021 by 
 ## Proposed decision D-044 (text for `DECISIONS.md`; not edited on this branch)
 ### D-044 — 2026-12-10 — Airfoil file import: refusal policy, leading edge, normaliser default (T22-06)
 (Revised in fix round 2: the LE-radius clause, the refusal and heuristic clause, the code list
-and the `set_te_gap` clause.)
+and the `set_te_gap` clause. Revised in fix round 3: the backwards heuristic (VC-2), the
+code-list guard (VC-3) and the sign of the LE kink error (VC-4).)
 * Imported airfoil files are untrusted input:
   - size, line, line-length, point, element, name and JSON-depth limits (`ImportLimits`);
   - regular files only; nothing is executed;
@@ -859,34 +995,50 @@ and the `set_te_gap` clause.)
 * Repaneling claims preserved thickness, camber and area to 1e-5 c, their x positions to
   2e-3 c (x of max camber only where |max camber| > 1e-5 c; below that it is undefined and
   flagged), and the TE gap to 1e-12 (for ≥ 121 nodes from smooth data).
-* LE radius (revised in fix rounds 1 and 2, VA-11, VB-1…VB-3): measured by the degree-6
+* LE radius (revised in fix rounds 1–3, VA-11, VB-1…VB-3, VC-4): measured by the degree-6
   interpolant of x(y) through the 7 nodes nearest the LE. It is claimed to 2 % (preservation)
   and 1.86 % (accuracy) only where both point sets satisfy h/r ≤ 0.2 and h ≤ 0.0211·√(2r),
   with h the **longest panel of the 7-node stencil**, and only for noses of NACA 4/5-digit
   type, |b/a| ≤ 0.45 in y = a√x + b·x + … (NACA: 0.4244), which the importer estimates from the
   same stencil. The bounds are derived from the |y|³ kink of such noses (error ≤
-  1.8048·|b/a|·h/√(2r), an underestimate; 1.8048 = 20791/11520 is the worst node placement,
-  the LE half-way between nodes) plus the smooth-nose interpolation error. Elsewhere the radius
+  1.8048·|b/a|·h/√(2r); 1.8048 = 20791/11520 is the worst node placement, the LE half-way
+  between nodes) plus the smooth-nose interpolation error. The kink error has the sign of b:
+  an underestimate of the radius for b < 0 (NACA-type noses), an overestimate for b > 0
+  (+0.38 % measured at b/a = +0.4, 300 intervals, LE half-way between nodes). For one nose
+  the sign is the same before and after repaneling, so the preservation bound holds either
+  way. Elsewhere the radius
   is reported `resolved: false` with the reason and not claimed. The |b/a| estimate is reliable
   on symmetric noses; on cambered noses it is a plausibility guard. Measured worst (round-2
   sample of 4 824 cases, 1 775 resolved; these numbers hold for that sample only): 0.84 %
   preservation, 1.31 % accuracy.
-* Refusals added in fix rounds 1–2: unlabelled extra columns (`extra_columns`), unknown table
+* Refusals added in fix rounds 1–3: unlabelled extra columns (`extra_columns`), unknown table
   headers (`table_header_unknown`), TE gaps over 0.25 c (`te_gap_implausible`), coordinates
   beyond 1e12 (`coordinate_out_of_range`), LE-start loops whose trailing edge cannot be told
-  apart (`ambiguous_order`), and backwards sections (`backwards_section`). The last is a
-  **heuristic**: a round end with a wedge at the far end, or an end-wedge ratio ≥ 1.6 on a
-  section that is not a constant-thickness plate, is refused; an ambiguous band is imported
-  with the warning `backwards_suspected`. Measured over 1 707 forward and 3 414 backward
-  files (the sample in the module doc; these rates hold for that sample only): no forward
-  file refused by the heuristic, 63 (3.7 %) warned, all plates; of the backward files 92.8 %
-  refused, 3.3 % warned and 3.9 % accepted silently, every one of them geometrically ambiguous
-  (sharp-nosed plates, ellipses, a diamond). Fore-aft symmetric shapes and sharp-nosed plates cannot be told from their
-  mirror images by geometry. `CheckSettings(max_end_wedge_ratio=None)` turns the heuristic
-  off, e.g. for a section whose trailing edge is blunter than its nose.
-* Every failure raises a typed error with a named code. The codes are listed in
-  `docs/modules/airfoil-import.md` ("Diagnostics": refusal codes, check errors, edit
-  refusals); a test checks the list against every code the package raises.
+  apart (`ambiguous_order`; duplicate rows are removed first, so a repeated row is never taken
+  for the TE gap), and backwards sections (`backwards_section`). The last is a **heuristic**
+  on the two ends of the loop: a round end with a wedge at the far end (rule A), or an
+  end-wedge ratio ≥ 1.6 on a section that is not a constant-thickness plate (rule B), is
+  refused. A reading is imported without a warning only if the heuristic would refuse the
+  opposite reading (clearly forward: by rule A, or by rule B at a ratio ≤ 1/1.6), or if the
+  section is the same airfoil either way round (closed TE, and the contour coincides with its
+  mirror image and its 180° rotation within 1e-6 c, e.g. a diamond). Every other reading is
+  imported as written with the warning `backwards_suspected` (fix round 3, VC-2). Measured
+  over 1 707 forward and 3 414 backward files (the sample in the module doc; these rates hold
+  for that sample only): no forward file refused by the heuristic; 113 forward files (6.6 %)
+  warned (89 sharp-nosed plates, 6 files of one thick plate, 18 Kármán–Trefftz and coarse
+  modified-4-digit/16-series files whose ends do not decide); of the backward files 92.8 %
+  refused, 7.1 % warned and 4 (0.1 %) accepted silently, all of them a diamond that reads as
+  the same airfoil. Fore-aft symmetric shapes and plates whose ends are alike cannot be told
+  from their mirror images by geometry. `CheckSettings(max_end_wedge_ratio=None)` turns the
+  heuristic off, e.g. for a section whose trailing edge is blunter than its nose.
+* Every failure raises a typed error with a named code, and every diagnostic has a named code.
+  All codes are listed in `docs/modules/airfoil-import.md` ("Diagnostics": refusal codes,
+  check errors and warnings, repairs and observations, edit results). A test scans the
+  source of `aeroforge.airfoil` (AST: the first argument of every diagnostic and error
+  constructor, every `code=` keyword, `code` parameter defaults and (code, severity) tables)
+  and fails if any code it finds is not in that list. It is mutation-checked: deleting any one
+  documented code turns it red. A second test checks that every code seen at run time over
+  the import corpus and the edits is one the scan found.
 * `set_te_gap` follows XFOIL `TGAP`, including its gap miss
   ½|Δg|·[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] (δ = ½g·sin φ, k = 1/blend − 1; ≈ 1/blend², 4.7e-6 c
   at blend 0.01 on NACA 9412). One deviation: closing to a gap smaller than the miss (e.g. 0 at
@@ -952,6 +1104,28 @@ Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed**.
   - `test_r2_preservation_claim_naca_families` (coverage floor; see "Fix round 2").
 - The 23 skips are the opt-in XFOIL-oracle and network tests.
 - With `AEROFORGE_XFOIL` set, the oracle tests on the final tree give 21 passed and 5 xfailed:
-  `test_v5_tgap_matches_xfoil_gdes[9412]` (VB-5 conflict, above) and the 4 pre-existing E-6.
+  `test_v5_tgap_matches_xfoil_gdes[9412]` (VB-5 conflict, above) and the 4 pre-existing
+  xfails of `verify_geometry_recheck_orientation.py::test_e6_aero_translation_agrees_for_sigma_minus_one`
+  (geometry defect RC1, not this module). (Corrected in fix round 3, N-R3-4: this line
+  said "the 4 pre-existing E-6"; no airfoil-import E-6 test exists.)
+- pip-audit: "No known vulnerabilities found".
+- The only file changed after the gate run is this paragraph.
+
+Fix-round-3 gate: `bash scripts/check.sh` (full gate, through `cpu-slot.sh`) from a clean
+Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed**.
+- pytest: **2136 passed, 24 skipped, 14 xfailed** (384 s).
+- The 14 xfails:
+  - the 7 pre-existing ones (R-1, R-2 ×2, and the 4 RC1 parametrisations of
+    `test_e6_aero_translation_agrees_for_sigma_minus_one`);
+  - E-1…E-4 (5);
+  - `test_r2_preservation_claim_naca_families` (coverage floor; see "Fix round 2");
+  - verifier `test_vc4_kink_error_sign_for_positive_b` (the overestimate for b > 0 is real;
+    see "Fix round 3").
+- VB-1/2/3 are no longer xfails (deleted; see "Fix round 3").
+- The 24 skips are the opt-in XFOIL-oracle and network tests.
+- With `AEROFORGE_XFOIL` set, the oracle tests on the final tree give 22 passed and 5 xfailed:
+  `test_v5_tgap_matches_xfoil_gdes[9412]` (VB-5 conflict) and the 4 RC1 parametrisations above.
+- Slow airfoil tests (`-m slow -k airfoil`, run separately on the final code): 45 passed,
+  4 xfailed (E-4 ×2, E-3, the coverage floor).
 - pip-audit: "No known vulnerabilities found".
 - The only file changed after the gate run is this paragraph.

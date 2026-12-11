@@ -208,12 +208,6 @@ def test_r3_rotation_correct_or_refused(name):
     assert not bad, bad
 
 
-@xfail("VC-1 (high): an LE-start file whose trailing-edge row is listed twice (a consecutive "
-       "duplicate, which the importer says it removes) is split at the zero-length duplicate "
-       "segment: its steepness |Δ·ĉ|/|Δ| is 0, so _split_le_start_loop takes it as the TE gap "
-       "before _dedupe runs. The result imports ok=True with a fabricated closed TE (gap 0 "
-       "instead of 0.00252 c), one extra point and no duplicate diagnostic: the VB-6 signature, "
-       "unrotated. NACA 0012 (own, 40 intervals), LE-start rows, lower TE row duplicated")
 def test_vc1_le_start_duplicated_te_row_fabricates_closed_te():
     sec = S._sec("0012", S.naca4_own(0, 0, 0.12, 40), "NACA 4-digit")
     rows = np.vstack([sec.loop[sec.le :], sec.loop[: sec.le]])
@@ -303,14 +297,6 @@ def _own_arc_plate_rot180_le_start():
     return S.rot(np.vstack([sec.loop[sec.le :], sec.loop[: sec.le]]), 180.0)
 
 
-@xfail("VC-2 (medium): the orchestrator's decision is 'refuse only unambiguous cases, otherwise "
-       "accept with a warning', but ambiguous backward files are accepted with no warning and "
-       "read as a different airfoil. Of the implementer's 132 silent backward accepts only the "
-       "4 diamond files give the same airfoil; the 120 sharp-nosed bevelled plates come in with "
-       "the bevel at the nose (up to 0.073 c from the forward import), and the 8 ellipse "
-       "LE-start files get a fabricated one-panel open TE (up to 3.0e-3 c). The forward file of "
-       "the same plate is warned. Own: a round-ended 3 % arc plate rotated 180° as LE-start "
-       "rows imports with its camber inverted (0.060 c)")
 @pytest.mark.parametrize("case", ["impl_sharp_plate_mirror", "impl_ellipse_lestart_mirror",
                                   "own_arc_plate_rot180_lestart"])
 def test_vc2_ambiguous_backward_file_accepted_silently(case):
@@ -322,23 +308,25 @@ def test_vc2_ambiguous_backward_file_accepted_silently(case):
 
 
 def test_r3_vc2_backward_readings_really_differ():
-    """Evidence for VC-2 (passes): the silent readings are different airfoils."""
+    """Evidence for VC-2: the backward readings are different airfoils. (Fix round 3 re-pointed
+    the three outcome checks from 'accepted' (the defect) to 'warned' (the fix); the distance
+    checks are unchanged.)"""
     import airfoil_backwards_rates as RATES
 
     p = _impl_plate()
     fwd = np.asarray(import_airfoil(S.text(p), raise_on_error=False).coordinates)
     o, r = _outcome(S.mirror(p))
-    assert o == "accepted"
+    assert o == "warned"
     assert S.polyline_distance(np.asarray(r.coordinates), fwd) > 1e-2
     e = np.asarray(RATES.corpus()["ellipse t0.12"], float)
     o, r = _outcome(_impl_ellipse_le_start_mirrored())
-    assert o == "accepted" and r.te_gap > 1e-3  # true ellipse: closed (gap ~1e-17)
+    assert o == "warned" and r.te_gap > 1e-3  # true ellipse: closed (gap ~1e-17)
     fwd_e = np.asarray(import_airfoil(S.text(e)).coordinates)
     assert S.polyline_distance(np.asarray(r.coordinates), fwd_e) > 5e-4
     sec = next(s for s in S.sections() if s.name == "plate round/round arc3%")
     fwd_a = S.reference(sec, "clean")
     o, r = _outcome(_own_arc_plate_rot180_le_start())
-    assert o == "accepted"
+    assert o == "warned"
     c = np.asarray(r.coordinates)
     assert S.polyline_distance(c, fwd_a) > 0.05  # camber inverted
     assert S.polyline_distance(c * [1, -1], fwd_a) < 1e-3
@@ -428,13 +416,6 @@ def test_r3_tgap_9412_xfoil_crossing_and_incompatibility(tmp_path):
 # ======================================================================================
 # R3.8 VB-7: documented codes
 # ======================================================================================
-@xfail("VC-3 (low): D-044 says 'a test checks the list against every code the package raises'. "
-       "The guard (test_vb7_every_raised_code_is_documented) scans only literal codes passed to "
-       "AirfoilImportError, EditRejectedError and _err. The refusals raised from check_geometry's "
-       "error diagnostics (backwards_section, te_gap_implausible, non_monotonic_surface, "
-       "negative_thickness) are re-raised as AirfoilImportError(e.code, …) and are invisible to "
-       "it: deleting any of them from the doc leaves the guard green (mutation check). All are "
-       "documented today")
 def test_vc3_doc_code_guard_sees_check_geometry_refusals():
     import test_airfoil_import_fixround2 as T
 

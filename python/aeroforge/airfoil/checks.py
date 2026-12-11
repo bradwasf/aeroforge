@@ -66,17 +66,15 @@ class CheckSettings:
     max_end_wedge_ratio: float | None = 1.6
     """Backwards-section *heuristic* (:func:`backwards_verdict`; VA-3, VB-4). Rule B refuses
     (``backwards_section``) when the end-wedge ratio w_TE/w_far (:func:`end_wedges`) is at or
-    above this value and the section is not a constant-thickness plate. Measured (fix round 2
-    of PR #41, ``validation/cross_checks/airfoil_backwards_rates.py``, 1 707 forward files of
-    NACA 4/5-digit, NACA 6/6A, modified 4-digit, 16-series, CST, PARSEC, Kármán–Trefftz,
-    flatback and plate sections): forward non-plate sections give ≤ 0.887 (fore-aft symmetric
-    shapes 1.0); backward ones not caught by rule A give ≥ 1.18.
+    above this value and the section is not a constant-thickness plate; a reading whose ratio
+    is ≤ 1/this value is clearly forward (its opposite would be refused), so it is not warned.
+    Measured (fix rounds 2 and 3 of PR #41, ``validation/cross_checks/
+    airfoil_backwards_rates.py``, 1 707 forward and 3 414 backward files of NACA 4/5-digit,
+    NACA 6/6A, modified 4-digit, 16-series, CST, PARSEC, Kármán–Trefftz, flatback and plate
+    sections): forward non-plate sections give ≤ 0.887 (fore-aft symmetric shapes 1.0);
+    backward ones not caught by rule A give ≥ 1.18, so none is below 1/1.6 = 0.625.
     ``None`` disables the whole heuristic (both rules and the ``backwards_suspected``
     warning), e.g. for a section whose trailing edge really is blunter than its nose."""
-    warn_end_wedge_ratio: float = 1.1
-    """Ambiguous band of the heuristic: a ratio above this (and below the refusal rules) gives
-    the warning ``backwards_suspected`` instead of a refusal (forward non-plate maximum
-    0.887, symmetric shapes 1.0, backward minimum 1.18)."""
 
 
 @dataclass(frozen=True)
@@ -373,8 +371,9 @@ def le_radius_fit(coords: np.ndarray, le: LeadingEdge) -> float | None:
     G·|b/a|·h/a, G the interpolant's second derivative at the kink for |y|³ with the largest
     gap of the stencil as unit: 6/5 with the LE on the centre node, up to 20791/11520 = 1.8048
     with the LE half-way between nodes (the supremum over all 7-node stencils, VB-1), i.e.
-    ≤ 0.766·h/√(2r) for the NACA 4/5-digit nose (b/a = −0.126/0.2969), always an underestimate
-    of the radius; the smooth-nose (circle) error is ≤ 1.42e-3 for h/r ≤ 0.2.
+    ≤ 0.766·h/√(2r) for the NACA 4/5-digit nose (b/a = −0.126/0.2969). It has the sign of b:
+    an underestimate of the radius for b < 0 (NACA-type noses), an overestimate for b > 0
+    (VC-4); the smooth-nose (circle) error is ≤ 1.42e-3 for h/r ≤ 0.2.
     Derivation and measurements: ``docs/modules/airfoil-import.md`` (LE radius).
 
     Returns ``None`` (caller falls back to the spline) when the stencil does not fit in the
@@ -512,9 +511,11 @@ END_LOCAL_ARC = 0.002
 #: 90° leaves a 32° margin; backward far ends (real trailing edges) ≤ 58°.
 ROUND_END_DEG = 90.0
 WEDGE_END_DEG = 60.0
-#: Warning when the loop's end is locally blunter than the far end by this much (forward
-#: non-plate sections: ≤ 0°, fore-aft symmetric ones 0°).
-END_ANGLE_WARN_DEG = 15.0
+#: A section reads as the same airfoil either way round (VC-2) only when its closed contour
+#: coincides with both its mirror image x → 1 − x and its 180° rotation within this distance
+#: (chord units, normalised frame): far below any visible difference, above the rounding of
+#: 6-decimal files (5e-7).
+ORIENTATION_TOL = 1e-6
 #: A section whose thickness varies by ≤ PLATE_VARIATION of its maximum over x/c in
 #: PLATE_SPAN is treated as a plate: its end bevels are arbitrary, so rule B does not apply.
 PLATE_SPAN = (0.35, 0.65)
@@ -545,6 +546,58 @@ def _plate_variation(p: np.ndarray, j: int) -> float:
     return float((tmax - float(np.min(t))) / tmax) if tmax > 0 else math.inf
 
 
+def _contour_distance(a: np.ndarray, b: np.ndarray) -> float:
+    """Largest distance from the vertices and segment midpoints of closed polygon ``a`` to
+    closed polygon ``b`` (exact: each sample against every segment of ``b`` that can be the
+    nearest). The two segments at the sample's nearest vertex give an upper bound d; a segment
+    closer than d has an end point within d + L/2 of the sample (L the longest segment of
+    ``b``), so the segments at every vertex in that ball contain the nearest one."""
+    from scipy.spatial import cKDTree
+
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    m = len(b)
+    samples = np.vstack([a, 0.5 * (a + np.roll(a, -1, axis=0))])
+    seg = np.roll(b, -1, axis=0) - b  # segment i runs from b[i] to b[i + 1] (closed)
+    seg2 = np.maximum(np.einsum("ij,ij->i", seg, seg), 1e-300)
+
+    def to_segments(rows: np.ndarray, segs: np.ndarray) -> np.ndarray:
+        p0, d = b[segs], seg[segs]
+        t = np.clip(np.einsum("ij,ij->i", samples[rows] - p0, d) / seg2[segs], 0.0, 1.0)
+        return np.hypot(*(p0 + t[:, None] * d - samples[rows]).T)
+
+    tree = cKDTree(b)
+    _, k = tree.query(samples)
+    rows = np.arange(len(samples))
+    best = np.minimum(to_segments(rows, (k - 1) % m), to_segments(rows, k))  # upper bound
+    reach = best + 0.5 * float(np.sqrt(seg2.max())) * (1.0 + 1e-12) + 1e-300
+    near = tree.query_ball_point(samples, reach)
+    counts = np.fromiter((len(v) for v in near), dtype=np.intp, count=len(near))
+    rows = np.repeat(rows, counts)
+    verts = np.fromiter((j for v in near for j in v), dtype=np.intp, count=int(counts.sum()))
+    for segs in ((verts - 1) % m, verts):
+        np.minimum.at(best, rows, to_segments(rows, segs))
+    return float(np.max(best))
+
+
+def orientation_invariant(coords: np.ndarray) -> tuple[bool, float]:
+    """Does the normalised section read as the same airfoil either way round (VC-2)?
+
+    True when the trailing edge is closed and the closed contour coincides with its mirror
+    image (1 − x, y) and with its 180° rotation (1 − x, −y) within :data:`ORIENTATION_TOL`,
+    both ways. A backwards file of such a shape (mirrored or rotated) imports as the same
+    airfoil, so nothing is lost by reading it forwards. Returns (invariant, distance)."""
+    p = np.asarray(coords, dtype=float)
+    gap = float(np.hypot(*(p[0] - p[-1])))
+    if gap > ORIENTATION_TOL:
+        return False, gap
+    q = p[:-1] if gap == 0.0 else p
+    dist = 0.0
+    for m in (np.column_stack([1.0 - q[:, 0], q[:, 1]]), np.column_stack([1.0 - q[:, 0], -q[:, 1]])):
+        dist = max(dist, _contour_distance(q, m), _contour_distance(m, q))
+    return dist <= ORIENTATION_TOL, dist
+
+
 def backwards_verdict(coords: np.ndarray, le_index: int, settings: CheckSettings | None = None
                       ) -> tuple[str, dict[str, Any]]:
     """Heuristic: is the leading edge at the loop's ends (a backwards section)?
@@ -557,10 +610,14 @@ def backwards_verdict(coords: np.ndarray, le_index: int, settings: CheckSettings
       far end is a wedge (≤ :data:`WEDGE_END_DEG`) → refuse;
     * rule B: not a plate (:data:`PLATE_VARIATION`) and the end-wedge ratio w_TE/w_far
       (:func:`end_wedges`) ≥ ``max_end_wedge_ratio`` → refuse;
-    * otherwise, unless the far end is round and the loop's end a wedge (clearly forward),
-      a ratio above ``warn_end_wedge_ratio`` or a loop end blunter than the far end by
-      :data:`END_ANGLE_WARN_DEG` → warn;
-    * else accept.
+    * clearly forward: the heuristic would refuse the opposite reading (the far end taken as
+      the trailing edge, which swaps the two ends' measures) → accept. By rule A: the far end
+      is round and the loop's ends a wedge (``data["clearly_forward"] = "A"``); by rule B:
+      not a plate and 1/ratio ≥ ``max_end_wedge_ratio`` (``"B"``);
+    * the section reads as the same airfoil either way round (:func:`orientation_invariant`,
+      e.g. a diamond) → accept (``data["orientation_invariant"] = True``);
+    * otherwise → warn (VC-2: neither reading is refused, so the choice is a guess and is
+      never silent).
 
     Rates measured on 1 707 forward and 3 414 backward files: docs/modules/airfoil-import.md
     ("Backwards-section heuristic")."""
@@ -578,11 +635,14 @@ def backwards_verdict(coords: np.ndarray, le_index: int, settings: CheckSettings
     if (cs.max_end_wedge_ratio is not None and not data["plate"]
             and ratio >= cs.max_end_wedge_ratio):
         return "refuse", {**data, "rule": "B"}
-    clearly_forward = th_far >= ROUND_END_DEG and th_te <= WEDGE_END_DEG
-    if not clearly_forward and (ratio > cs.warn_end_wedge_ratio
-                                or th_te - th_far >= END_ANGLE_WARN_DEG):
-        return "warn", data
-    return "accept", data
+    if th_far >= ROUND_END_DEG and th_te <= WEDGE_END_DEG:  # the opposite reading fails rule A
+        return "accept", {**data, "clearly_forward": "A"}
+    if (cs.max_end_wedge_ratio is not None and not data["plate"]
+            and ratio * cs.max_end_wedge_ratio <= 1.0):  # the opposite reading fails rule B
+        return "accept", {**data, "clearly_forward": "B"}
+    inv, dist = orientation_invariant(p)
+    data["orientation_distance"] = dist
+    return ("accept", {**data, "orientation_invariant": True}) if inv else ("warn", data)
 
 
 def geometry_properties(
@@ -705,10 +765,12 @@ def check_geometry(
         elif verdict == "warn":
             out.append(Diagnostic(
                 "backwards_suspected", "warning",
-                f"the section may be backwards ({ends}; ratio {bw['ratio']:.3g} in the "
-                "heuristic's ambiguous band): if the leading edge is at +x, mirror or rotate "
-                "the source; if the section is right, CheckSettings.max_end_wedge_ratio=None "
-                "silences this", data=bw,
+                f"the section may be backwards ({ends}): its ends do not show which is the "
+                "leading edge (read either way round it passes the backwards checks, and it is "
+                "not the same airfoil both ways), so it was read with the leading edge at −x, "
+                "as written. If "
+                "the leading edge is at +x, mirror or rotate the source; if the section is "
+                "right, CheckSettings.max_end_wedge_ratio=None silences this", data=bw,
             ))
     for nm, s in (("upper", p[j::-1]), ("lower", p[j:])):
         dx = np.diff(s[:, 0])

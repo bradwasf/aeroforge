@@ -49,9 +49,11 @@ is ≤ 0.02E (nose wiggles). The data are
 4. otherwise the import is refused with ``ambiguous_order``. ``surface_order="loop"`` or
    ``"split"`` states the order explicitly instead of detecting it.
 
-After assembly the loop is made counter-clockwise (TE → upper → LE → lower → TE): a clockwise
-loop is reversed (``order_reversed``). Consecutive duplicates are removed and points closer
-than ``NEAR_DUPLICATE_REL`` × size merged. The x-based result is then checked geometrically
+Consecutive duplicate rows are removed before the order rule (VC-1): rows equal to within
+:func:`duplicate_tolerance` (half a unit of the file's finest printed decimal, at least
+``NEAR_DUPLICATE_REL`` × size) are one point. After assembly the loop is made
+counter-clockwise (TE → upper → LE → lower → TE): a clockwise loop is reversed
+(``order_reversed``), and duplicates the assembly creates are removed the same way. The x-based result is then checked geometrically
 (:func:`~aeroforge.airfoil.checks.check_geometry`): a TE end blunter than the LE end is refused
 (``backwards_section``; a mirrored or 180°-rotated file), as is a TE gap above a quarter chord
 (``te_gap_implausible``).
@@ -933,11 +935,17 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
         raise AirfoilImportError("ambiguous_order", "cannot split the LE-start loop at the "
                                  "trailing edge", diagnostics=diags)
     c_hat = (pts[k] - le) / d[k]
+    tol = duplicate_tolerance(pts)
+    for i, j in ((k - 1, k), (k, k + 1)):  # VC-1: a duplicate is never the TE gap
+        if not float(np.max(np.abs(pts[j] - pts[i]))) > tol:
+            raise AirfoilImportError(
+                "ambiguous_order", f"the data start at the leading edge, but the trailing edge "
+                f"cannot be told apart: the point at the far end (line {lines[k]}) is repeated. "
+                "Reorder the file to start at the trailing edge", diagnostics=diags)
 
     def steep(i: int, j: int) -> float:  # |Δ·ĉ|/|Δ| of segment i→j (0: across the TE)
         seg = pts[j] - pts[i]
-        n = float(np.hypot(*seg))
-        return abs(float(seg @ c_hat)) / n if n > 0 else 0.0
+        return abs(float(seg @ c_hat)) / float(np.hypot(*seg))
 
     g_prev, g_next = steep(k - 1, k), steep(k, k + 1)
     lo_g, hi_g = min(g_prev, g_next), max(g_prev, g_next)
@@ -973,6 +981,9 @@ def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
         return _join_surfaces(up, lo, lu, ll, diags, pf.format == "lednicer")
     pts = np.vstack(pf.blocks)
     lines = [n for b in pf.block_lines for n in b]
+    # VC-1: duplicates go before the order rule, so a TE row listed twice can never be a
+    # zero-length "gap" for the LE-start split (the blank-line split is located by line)
+    pts, lines = _dedupe(pts, lines, diags)
     if len(pts) < 3:
         raise AirfoilImportError("too_few_points", f"only {len(pts)} points", diagnostics=diags)
     x = pts[:, 0]
@@ -997,7 +1008,8 @@ def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
         d = np.diff(x)
         cands = [(int(np.argmin(d)), True), (int(np.argmax(d)), False)]
         if len(pf.blocks) == 2:  # blank-line separated blocks state the split
-            k0 = len(pf.blocks[0]) - 1
+            last0 = pf.block_lines[0][-1] if pf.block_lines[0] else -1
+            k0 = sum(1 for n in lines if n <= last0) - 1
             cands = [(k0, True), (k0, False)]
         for k, inc in cands:
             a, b = x[: k + 1], x[k + 1 :]
@@ -1266,24 +1278,63 @@ def _read_source(source: Any, limits: ImportLimits) -> tuple[bytes, str | None]:
     return data, name
 
 
-#: Consecutive points closer than this fraction of the bounding-box size are one point (far
-#: below the precision of any coordinate file; such pairs break the arc-length parameter).
+#: Floor of the duplicate tolerance, as a fraction of the bounding-box size: far below the
+#: precision of any coordinate file, ~10⁴ × the float64 round-off of the coordinates (such
+#: pairs also break the arc-length parameter).
 NEAR_DUPLICATE_REL = 1e-12
+#: Round-off floor of the duplicate tolerance, in units of float64 eps × the largest |coordinate|
+#: (VC-1): far from the origin (e.g. a 1e-3 chord at x ≈ 1e4) two copies of one row that differ
+#: in their last few bits are farther apart than 1e-12 × the bounding box, yet carry no data.
+DUPLICATE_ULPS = 64
+
+
+def _decimal_unit(pts: np.ndarray) -> float:
+    """Finest printed decimal of the data: the largest 10⁻ᵈ (d = 0…17) on whose grid every
+    coordinate lies (to the round-off of the decimal parse), or 0 when there is none (full
+    precision data, e.g. ``repr`` floats)."""
+    v = np.abs(np.asarray(pts, dtype=float).ravel())
+    v = v[v > 0]
+    if not v.size:
+        return 0.0
+    for d in range(18):
+        s = v * 10.0**d
+        if float(s.max()) >= 2.0**52:  # beyond the integer resolution of float64
+            return 0.0
+        if np.all(np.abs(s - np.round(s)) <= np.maximum(1e-6, 8 * np.finfo(float).eps * s)):
+            return 10.0**-d
+    return 0.0
+
+
+def duplicate_tolerance(pts: np.ndarray) -> float:
+    """Distance below which two consecutive rows are one point (VC-1): half a unit of the
+    file's finest printed decimal in each coordinate (rows that agree to the printed precision),
+    and at least ``NEAR_DUPLICATE_REL`` × the bounding-box size and ``DUPLICATE_ULPS`` × eps ×
+    the largest |coordinate| (the float64 round-off of the values). On fixed-decimal data two
+    distinct rows differ by at least one unit in some coordinate, so they are never merged."""
+    p = np.asarray(pts, dtype=float)
+    if not len(p):
+        return 0.0
+    size = float(np.max(np.ptp(p, axis=0)))
+    mag = float(np.max(np.abs(p)))
+    return max(0.5 * _decimal_unit(p), NEAR_DUPLICATE_REL * size,
+               DUPLICATE_ULPS * float(np.finfo(float).eps) * mag)
 
 
 def _dedupe(pts: np.ndarray, lines: list[int], diags: list[Diagnostic]
             ) -> tuple[np.ndarray, list[int]]:
     if len(pts) < 2:
         return pts, lines
-    seg = np.hypot(*np.diff(pts, axis=0).T)
-    same = seg == 0.0
-    size = float(np.max(np.ptp(pts, axis=0)))
-    near = (~same) & (seg <= NEAR_DUPLICATE_REL * size)
+    d = np.abs(np.diff(pts, axis=0))
+    same = np.all(d == 0.0, axis=1)
+    tol = duplicate_tolerance(pts)
+    near = (~same) & (np.max(d, axis=1) <= tol)
     for mask, code, sev, what in ((same, "duplicate_points_removed", "warning",
                                    "consecutive duplicate point(s) removed"),
                                   (near, "near_duplicate_points_merged", "warning",
-                                   f"consecutive point(s) closer than {NEAR_DUPLICATE_REL:g} × "
-                                   "the airfoil size merged (the first of each pair is kept)")):
+                                   f"consecutive point(s) within {tol:.3g} in x and y (half a "
+                                   "unit of the finest printed decimal, at least "
+                                   f"{NEAR_DUPLICATE_REL:g} × the airfoil size) merged (the "
+                                   "first of each pair is kept)")):
         if np.any(mask):
             drop = np.nonzero(mask)[0] + 1
             diags.append(Diagnostic(code, sev, f"{drop.size} {what}", line=lines[int(drop[0])],
@@ -1361,8 +1412,11 @@ def import_airfoil(
         if len(pts) < 9:
             raise AirfoilImportError("too_few_points", f"{len(pts)} points after repairs; each "
                                      "surface needs at least 5 (9 in total)", diagnostics=diags)
-        area2 = float(np.dot(pts[:, 0], np.roll(pts[:, 1], -1))
-                      - np.dot(pts[:, 1], np.roll(pts[:, 0], -1)))
+        # centred: far from the origin the raw shoelace sum cancels (chord 1e-3 at x = 1e4
+        # gave exactly 0, a false zero_area; a wrong sign would misorient the loop)
+        cp = pts - pts.mean(axis=0)
+        area2 = float(np.dot(cp[:, 0], np.roll(cp[:, 1], -1))
+                      - np.dot(cp[:, 1], np.roll(cp[:, 0], -1)))
         if area2 < 0.0:
             pts, lines = pts[::-1].copy(), lines[::-1]
             diags.append(Diagnostic("order_reversed", "warning", "points ran clockwise (lower "

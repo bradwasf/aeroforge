@@ -61,8 +61,10 @@ PRESERVED_TOLERANCES: dict[str, float] = {
 #: * the |y|³ kink of a nose y = a√x + b·x + …, E_k = G·|b/a|·h/a with a = √(2r) and G ≤
 #:   20791/11520 = 1.8048, the supremum over every 7-node stencil whose longest gap is h with
 #:   the LE within half a gap of node j (attained at uniform spacing with the LE half-way
-#:   between nodes; 6/5 with the LE on a node; VB-1). Always an underestimate, so it cancels
-#:   partly between input and output and adds at most max(E_k,in, E_k,out) to the change;
+#:   between nodes; 6/5 with the LE on a node; VB-1). Its sign is that of b (an underestimate
+#:   of the radius for b < 0, NACA-type noses; an overestimate for b > 0; VC-4) and the same
+#:   for input and output, so it cancels partly and adds at most max(E_k,in, E_k,out) to the
+#:   change;
 #: * the smooth-nose error E_s of the 7-node interpolant, worst case a circle, uniform
 #:   spacing (non-uniform stencils with the same longest gap measure no worse): 1.42e-3 at
 #:   h/r = 0.2 (2.2e-4 at 0.15), for each point set.

@@ -61,6 +61,23 @@ overflows). Decimal commas (`0,5`, also with inline comments or more columns) ar
 (`comma_decimal_suspected`) unless `decimal_comma=True`, which applies to every text layout,
 3- and 4-column tables included.
 
+**Duplicate rows** are removed before the surface-order rule runs (fix round 3, VC-1), so a
+repeated row is never read as a segment: before this, a TE row listed twice in an LE-start file
+was taken for the open-TE gap. Exact repeats are `duplicate_points_removed`. Consecutive rows
+that agree to within the duplicate tolerance in each coordinate are merged too
+(`near_duplicate_points_merged`; the message states the tolerance). The tolerance
+(`importer.duplicate_tolerance`) is max(½ u, 1e-12 × the bounding-box size, 64 ε × the
+largest |coordinate|), where u is the file's coordinate precision: the largest 10⁻ᵈ
+(d = 0…17) on whose grid every value lies, e.g. u = 1e-6 for a file printed with 6 decimals,
+and ε is the float64 machine epsilon. On such data two distinct rows differ by at least u in
+some coordinate, so only repeated rows are merged. Full-precision data (no common grid, e.g.
+`repr` floats) get the floors: 1e-12 × the size, below the round-off of the arc length, and
+64 ε × the largest |coordinate|, a few units in the last place of the values, which matters
+far from the origin (a 1e-3 chord at x = 1e4: two copies of a row a few ulps apart are
+1e-11 apart, more than 1e-12 × the size). As a second
+guard, the LE-start split (rule 2) never takes a segment no longer than this tolerance as the
+TE gap; it refuses with `ambiguous_order` instead.
+
 **Surface-order rule** (point lists from every format except `lednicer` and 3-column tables;
 full statement in the `importer` module docstring). The chord must lie roughly along +x.
 
@@ -79,10 +96,9 @@ full statement in the `importer` module docstring). The chord must lie roughly a
 4. otherwise refused with `ambiguous_order`. `surface_order="loop"` or `"split"` states the order.
 
 Finally the loop is made counter-clockwise (TE → upper → LE → lower → TE); a clockwise loop is
-reversed (`order_reversed`). Duplicate consecutive points are removed
-(`duplicate_points_removed`). Consecutive points closer than 1e-12 × the bounding-box size are
-merged too (`near_duplicate_points_merged`), because such a pair is below the round-off of the
-arc length. If the arc-length parameter is still not strictly increasing (an outlier point after
+reversed (`order_reversed`). Duplicates are checked again on the assembled loop (the
+Lednicer and table paths join their surfaces here). If the arc-length parameter is still not
+strictly increasing (an outlier point after
 long segments), the import is refused (`degenerate_spacing`), never left to crash. An open TE is
 kept as data; the gap is recorded.
 
@@ -158,8 +174,11 @@ of the stencil**.
      supremum found by optimising all six gaps and σ is the same 1.8048, at uniform spacing
      and σ = ½ (scratch Nelder–Mead from 800 starts; round 2).
 
-   Relative to x''(0) = 2/a² this gives **E_k = G·|b/a|·h/a ≤ 1.8048·|b/a|·h/√(2r)**, always an
-   *under*estimate of the radius. For the NACA 4/5-digit thickness b/a = −0.1260/0.2969 =
+   Relative to x''(0) = 2/a² this gives **|E_k| = G·|b/a|·h/a ≤ 1.8048·|b/a|·h/√(2r)**. The
+   interpolant of |y|³ overshoots x''(0), so E_k has the sign of b: an *under*estimate of the
+   radius for b < 0 (NACA-type noses) and an *over*estimate for b > 0 (fix round 3, VC-4; the
+   verifier measured +0.38 % on a b/a = +0.4 nose with the LE half-way between nodes, inside
+   the bound). For the NACA 4/5-digit thickness b/a = −0.1260/0.2969 =
    −0.4244: E_k ≤ 0.766·h/√(2r) (0.509 with a node at the LE). Measured on NACA 0006–0030 at
    100–800 intervals with a node at the LE, the error equals 0.509·h/√(2r) within 3 %
    (`test_le_radius_kink_error_matches_derivation`).
@@ -177,7 +196,8 @@ on ellipses. On cambered noses the camber's odd terms enter β (0–0.54 on NACA
 there the check is a plausibility guard, not a measurement; it errs towards "unresolved" on
 the measured sections.
 
-**Bound.** The kink bias has the same sign before and after repaneling, so
+**Bound.** For one nose the kink bias has the same sign (that of b) before and after
+repaneling, so
 |Δr/r| ≤ max(E_k,in, E_k,out) + E_s,in + E_s,out. The 2 % tolerance then needs h/r ≤ 0.2
 (E_s ≤ 1.42e-3 each) and 1.8048·0.45·h/√(2r) ≤ 0.02 − 2·0.0014 = 0.0172, i.e.
 **h ≤ 0.0211·√(2r)** (`LE_KINK_RESOLUTION`, 0.02118 rounded down), and |b/a| ≤ 0.45, for both
@@ -210,7 +230,7 @@ on its own sample; round 2's verifier measured 0.92 % / 2.57 % under the old dom
 | `tiny_panel`, `very_thin` | warning | panel < 1e-6 c; max t/c < 1 % |
 | `te_gap_implausible` | error | TE gap > 0.25 c (`CheckSettings.max_te_gap`, *policy*; `None` disables). Such a gap is far more often a misread file (a plain file whose name line is two numbers, e.g. `1 2`, read as a point, XFOIL's rule) than a real base (VA-4) |
 | `backwards_section` | error | **heuristic** (below): the leading edge is probably at the loop's ends. Rule A: the ends are round and the far end a wedge; rule B: the end-wedge ratio ≥ 1.6 and the section is not a plate (`backwards_verdict`; `CheckSettings.max_end_wedge_ratio=None` disables). A mirrored file and a file rotated by 180° call for different corrections (opposite camber), so it is refused, not corrected (VA-3, VB-4) |
-| `backwards_suspected` | warning | the heuristic's ambiguous band: ratio > 1.1 or the loop's end locally ≥ 15° blunter than the far end, unless the far end is round and the end a wedge. The section is imported as read; the message names the fix (mirror or rotate the source) and `max_end_wedge_ratio=None` |
+| `backwards_suspected` | warning | every reading the heuristic does not refuse and that is not clearly forward (far end round, the loop's ends a wedge), unless the section reads as the same airfoil either way round (`orientation_invariant`, e.g. a diamond) (fix round 3, VC-2). The section is imported as read; the message names the fix (mirror or rotate the source) and `max_end_wedge_ratio=None` |
 | `trailing_edge_closed` / `trailing_edge_open`, `leading_edge` | info | TE gap, TE angle, LE radius, LE method and radius method |
 
 Errors refuse the import (`AirfoilImportError`, all diagnostics attached) unless
@@ -236,16 +256,22 @@ Verdict (`checks.backwards_verdict`):
 |---|---|---|
 | A | the loop's ends are round and the far end is a wedge | `backwards_section` (error) |
 | B | not a plate and ratio ≥ `max_end_wedge_ratio` (1.6) | `backwards_section` (error) |
-| band | otherwise, unless the far end is round and the ends a wedge: ratio > `warn_end_wedge_ratio` (1.1) or the ends ≥ 15° blunter locally than the far end | `backwards_suspected` (warning; imported as read) |
-| — | otherwise | accepted |
+| clearly forward | the opposite reading (the far end taken as the TE, which swaps the two ends' measures) would be refused: by rule A (the far end is round and the loop's ends a wedge) or by rule B (not a plate and ratio ≤ 1/`max_end_wedge_ratio` = 0.625) | accepted |
+| invariant | the TE is closed (≤ 1e-6 c) and the contour coincides with its mirror image (1 − x, y) and its 180° rotation (1 − x, −y) within 1e-6 c (`checks.orientation_invariant`; exact point-to-polygon distance from every vertex and segment midpoint, both ways). Both readings give the same airfoil, e.g. a diamond | accepted |
+| — | otherwise: neither reading is refused, so the choice is a guess | `backwards_suspected` (warning; imported as read) |
+
+Fix round 3 (VC-2) replaced round 2's warning band (ratio > 1.1, or the ends ≥ 15° blunter
+than the far end), which let ambiguous shapes through silently: a mirrored sharp-nosed plate,
+an LE-start ellipse with an invented TE gap, a round-ended arc plate with its camber inverted.
+Now every reading is refused, clearly forward, invariant, or warned.
 
 `CheckSettings(max_end_wedge_ratio=None)` turns off both rules and the warning, e.g. for a
 section whose trailing edge really is blunter than its nose. An LE-start loop whose far end
 is round is refused earlier (`ambiguous_order`, VB-6), because its trailing edge cannot be
 told apart; that also catches many backwards files.
 
-**Measured rates** (`validation/cross_checks/airfoil_backwards_rates.py`, final code, default
-settings, through `import_airfoil`). The sample:
+**Measured rates** (`validation/cross_checks/airfoil_backwards_rates.py`, fix-round-3 code,
+default settings, through `import_airfoil`). The sample:
 - 569 sections;
 - each read forwards 3 ways: as written, rotated 8°, and as an LE-start loop;
 - each read backwards 6 ways: mirrored in x; rotated 165°, 180° and 195°; and mirrored and
@@ -255,29 +281,43 @@ That is 1 707 forward and 3 414 backward files. These rates hold for this sample
 
 | Group (sections) | Forward: accepted / warned / refused | Backward: refused / warned / accepted silently |
 |---|---|---|
-| NACA 4/5-digit, open and closed TE, 12–120 stations (162) | 486 / 0 / 0 | 972 / 0 / 0 |
-| Kármán–Trefftz, 40 and 160 points (180) | 540 / 0 / 0 | 1 052 / 28 / 0 |
-| CST (12), egg-shaped (4) | 48 / 0 / 0 | 96 / 0 / 0 |
-| Families code: NACA 6/6A (42), modified 4-digit and 16-series (33), CST/PARSEC (24) | 297 / 0 / 0 | 572 / 22 / 0 |
+| NACA 4/5-digit, open and closed TE, 12–120 stations (162) | 484 / 0 / 2 | 972 / 0 / 0 |
+| Kármán–Trefftz, 40 and 160 points (180) | 531 / 9 / 0 | 1 052 / 28 / 0 |
+| CST (12), egg-shaped (4) | 44 / 0 / 4 | 96 / 0 / 0 |
+| Families code: NACA 6/6A (42), modified 4-digit and 16-series (33), CST/PARSEC (24) | 286 / 9 / 2 | 572 / 22 / 0 |
 | Verifier R2 forward set (10) | 30 / 0 / 0 | 60 / 0 / 0 |
 | Flatbacks, gap 0–0.35 c (7) | 18 / 0 / 3 (gap 0.35 c > 0.25 c: `te_gap_implausible`, policy) | 42 / 0 / 0 |
-| Plates, round or 4:1 elliptic nose, t = 1–8 %, bevels (60) | 174 / 6 / 0 | 356 / 4 / 0 |
-| Plates, sharp nose (30) | 33 / 57 / 0 | 0 / 60 / 120 |
-| Ellipses (4), diamond (1) | 14 / 0 / 1 (diamond LE-start: `ambiguous_order`, as before this round) | 18 / 0 / 12 |
-| **All** | **1 640 / 63 / 4** | **3 168 / 114 / 132** |
+| Plates, round or 4:1 elliptic nose, t = 1–8 %, bevels (60) | 172 / 6 / 2 | 356 / 4 / 0 |
+| Plates, sharp nose (30) | 0 / 89 / 1 | 0 / 180 / 0 |
+| Ellipses (4), diamond (1) | 10 / 0 / 5 | 18 / 8 / 4 |
+| **All** | **1 575 / 113 / 19** | **3 168 / 242 / 4** |
 
-- **False refusals by the heuristic: 0 of 1 707 forward files.** The 4 forward refusals come
-  from other rules (above). 63 forward files (3.7 %) are warned. They are 57 sharp-nosed plates
-  and 6 files of one thick plate (t = 8 %, a symmetric 0.05 c bevel, local TE angle 77° > 60°).
-- **Backward files:** 92.8 % refused, 3.3 % warned, 3.9 % accepted silently. Every silent
-  accept is a shape that is geometrically ambiguous: sharp-nosed plates (120), ellipses
-  read as LE-start loops (8), and the diamond (4). Excluding those three classes, no backward
-  file in the sample was accepted silently (0 of 3 204; 54 warned).
+- **False refusals by the heuristic: 0 of 1 707 forward files.** The 19 forward refusals come
+  from other rules. 3 are `te_gap_implausible` (above). 16 are `ambiguous_order` on LE-start
+  files of closed-TE sections whose far end is round or cut (ellipses, eggs, round-TE NACA
+  0012, NACA 64A010/65A012 closed with a TE midpoint, one thick plate with three nose
+  shapes, the diamond). The
+  sample's LE-start files list the closure row twice; before fix round 3 that repeat was
+  taken as a zero-length TE "gap", which happened to be right for a closed TE but is the VC-1
+  misread on an open one. Duplicates are now removed first, so these files are judged on
+  their geometry (VB-6 rule), and the message says to start the file at the TE.
+- **Forward warnings: 113 (6.6 %).** 89 sharp-nosed plates, 6 files of one thick plate
+  (t = 8 %, a symmetric 0.05 c bevel, local TE angle 77° > 60°), 9 Kármán–Trefftz and 9
+  coarse (12-station) modified 4-digit/16-series files whose end-wedge ratio is 0.71–0.91,
+  so neither reading is refused. Silent forward files: 1 430 clearly forward by rule A, 135 by
+  rule B, 10 invariant (the diamond and the symmetric ellipses).
+- **Backward files:** 92.8 % refused, 7.1 % warned, 0.1 % accepted silently. The 4 silent
+  accepts are the diamond (mirrored; rotated 165°, 180°, 195°), orientation-invariant to
+  ≤ 5.6e-17 c: the same airfoil as the forward reading.
+- **Before fix round 3** (round 2's band, same sample): forward 1 640 / 63 / 4; backward
+  3 168 / 114 / 132, of which 128 silent accepts were a different airfoil (VC-2).
 - **Margins:**
   - Forward non-plate sections reach a ratio of 0.887 at most (Kármán–Trefftz; NACA 0.419,
     families 0.571). Fore-aft symmetric shapes give 1.0.
   - Backward sections that rule A does not catch give ≥ 1.183 (Kármán–Trefftz; modified 4-digit
-    1.632, egg 1.949, all others ≥ 2.05; the diamond, symmetric, 1.0).
+    1.632, egg 1.949, all others ≥ 2.05; the diamond, symmetric, 1.0). Rule B refuses at 1.6;
+    a backward file would be accepted silently as clearly forward by rule B only at ≤ 0.625,
+    a factor 1.89 below the smallest measured.
   - Forward sections with a wedge TE reach a local end angle of 77.3° at most (thick bevelled
     plate; NACA 6A 56°). Round-TE sections reach 172° but have a round far end, so rule A does
     not apply.
@@ -303,6 +343,14 @@ Each `Diagnostic` has `code`, `severity` (`error`/`warning`/`info`), `message`, 
   `AirfoilServiceError` from the service, `EditRejectedError` from edits) with one of these
   codes. Huge JSON integers, inf/NaN, lone surrogates in service text and unreadable paths
   are all typed (fix round 1, VA-5…VA-10, VA-17).
+  Every code is listed here: a test (`test_vc3_every_emitted_code_is_documented` in
+  `tests/test_airfoil_import_fixround3.py`) scans every module of `aeroforge.airfoil` with
+  `ast` for the codes it can emit (the first argument of `Diagnostic`, `AirfoilImportError`,
+  `EditRejectedError` and the raise helper `_err`; every `code=` keyword; defaults of
+  parameters named `code`; and code tables of (code, severity) literals) and fails if one is
+  not named in this file. It is
+  mutation-checked: deleting any one documented code from this file turns it red (fix round 3,
+  VC-3).
 - **Repairs and observations:** `bom_removed`, `encoding_utf16`, `encoding_fallback`,
   `dos_eof`, `junk_after_eof`, `no_name_line`, `near_duplicate_points_merged`,
   `trailing_lines_ignored`, `lednicer_block_mismatch`, `le_not_shared`, `doubled_le_merged`,
@@ -444,10 +492,12 @@ records `normalisation.source_definition = {generator_family, edits_applied}`.
   property tests and 30° by a unit test; every rotation 0–359° of a Selig file (verifier R2.5d)
   and of an LE-start file (VB-6) is imported correctly or refused. A section with its LE at +x
   (mirrored in x, or rotated 165–195°) is refused (`backwards_section` or `ambiguous_order`)
-  or, in the heuristic's ambiguous band, imported with `backwards_suspected`. Some cannot be
+  or, when neither reading is refused, imported with `backwards_suspected`. Some cannot be
   told from their mirror image by geometry: fore-aft symmetric shapes (diamond, biconvex,
-  ellipse) and sharp-nosed plates; for them the x rule decides, with the warning where the
-  measures disagree (rates under "Backwards-section heuristic").
+  ellipse) and plates whose two ends are alike; for them the x rule decides and the warning is
+  given, except for shapes that are the same airfoil either way round (closed TE, symmetric
+  fore-aft and up-down within 1e-6 c, e.g. a diamond), which import silently (rates under
+  "Backwards-section heuristic").
 - Monotonic-x rule beyond the nose: some valid but extreme sections are refused with
   `non_monotonic_surface`, because their lower surface curls back past x = 0.05. The complete
   list for NACA 4-digit sections up to t = 30 % (60-interval cosine input, open and closed TE,
@@ -465,7 +515,8 @@ records `normalisation.source_definition = {generator_family, edits_applied}`.
   100-interval input. It is reported as unresolved (with the reason) and its preservation is
   not claimed. Resolved radii are accurate to ≤ 1.86 % (derived; 1.31 % worst on the round-2
   sample), and they underestimate the radius of a NACA-type nose by 0.509–0.766·h/√(2r)
-  depending on where the LE falls between nodes.
+  depending on where the LE falls between nodes. A nose with b > 0 (inside the domain,
+  b/a ≤ 0.45) is overestimated instead (+0.38 % at b/a = +0.4, 300 intervals; VC-4).
 - Noses with a first-order term larger than NACA's (|b/a| > 0.45: modified-4-digit-type noses
   with leading-edge index ≥ 6 or ≤ 3, and curve representations with the same term) are outside
   the LE-radius claim and are reported unresolved when the estimate sees it. NACA 6-series

@@ -1,4 +1,4 @@
-"""Measured rates of the backwards-section heuristic (fix round 2, VB-4).
+"""Measured rates of the backwards-section heuristic (fix round 2, VB-4; re-run for fix round 3, VC-2).
 
 Imports every section of a corpus forwards (as written, rotated 8°, and as an LE-start loop) and
 backwards (mirrored in x; rotated 165°, 180° and 195°; mirrored and rotated LE-start loops)
@@ -170,6 +170,7 @@ def main() -> None:
     fwd_angle: dict[str, tuple[float, str]] = {}  # forward: largest local angle at the ends
     back_ratio: dict[str, tuple[float, str]] = {}  # backward, not a plate, not rule A: smallest
     warned_fwd: list[str] = []
+    silent_fwd: collections.Counter[str] = collections.Counter()  # why a forward file was silent
     for name, p in corpus(sys.argv[1] if len(sys.argv) > 1 else None).items():
         for vn, (back, f) in VARIANTS.items():
             q = f(np.asarray(p, float))
@@ -185,10 +186,17 @@ def main() -> None:
                 d = backwards_verdict(c, find_leading_edge(c, LoopSpline(c)).index)[1]
             for g in (group(name), "ALL"):
                 tab[(g, back)][o] += 1
-            if (back and o == "accepted") or (not back and o.startswith("refused")):
-                odd.append((name, vn, o))
             if d is None:
+                if not back and o.startswith("refused"):
+                    odd.append((name, vn, o))
                 continue
+            if (back and o == "accepted") or (not back and o.startswith("refused")):
+                why = (f"orientation-invariant, distance {d['orientation_distance']:.1e}"
+                       if d.get("orientation_invariant") else "")
+                odd.append((name, vn, o, why))
+            if o == "accepted" and not back:
+                silent_fwd[("invariant" if d.get("orientation_invariant") else
+                            "clearly forward by rule " + d["clearly_forward"])] += 1
             tag, g = f"{name} [{vn}]", group(name)
             if not back:
                 if o == "warned":
@@ -205,6 +213,7 @@ def main() -> None:
     print("\nforward files refused, backward files accepted silently:")
     for o in odd:
         print("  ", *o)
+    print("\nforward files accepted silently, by reason:", dict(silent_fwd))
     print("\nforward files warned:")
     for t in warned_fwd:
         print("  ", t)
