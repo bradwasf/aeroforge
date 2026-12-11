@@ -108,7 +108,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 401 | `unauthorized` (missing or wrong token) |
   | 403 | `forbidden_origin`, `permission_denied` |
   | 404 | `not_found` |
-  | 409 | `conflict` / `over_budget`; `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); or the event log cannot be written, in which case the change was undone. Reads work, writes are refused; a change is never made without its log event) |
+  | 409 | `conflict` / `over_budget`; `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |

@@ -22,6 +22,11 @@ ai = ["httpx>=0.28"]
 mcp = ["mcp>=2.3"]
 report = ["matplotlib>=3.9"]
 io = ["pyarrow>=18"]
+# Aerodynamic solver adapters (aeroforge.solvers.aero: AeroSandbox VLM/AeroBuildup/LiftingLine, NeuralFoil).
+aero = ["aerosandbox>=4.2", "neuralfoil>=0.3"]
+# python-control hard-requires matplotlib (~58 MB with its deps) and imports pyplot on import;
+# optional so the base install stays lean (DECISIONS D-021).
+control = ["control>=0.10.1"]
 
 [project.scripts]
 aeroforge = "aeroforge.cli:main"
@@ -39,10 +44,10 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
+  "jsonschema>=4.23",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
-  "control>=0.10",
   "aerosandbox>=4.2",
 ]
 notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
@@ -68,6 +73,10 @@ markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
 ]
+filterwarnings = [
+  # python-control 0.10.2 sets ndarray.shape for empty systems (deprecated in NumPy 2.5).
+  "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning:control",
+]
 
 [tool.ruff]
 line-length = 100
@@ -75,9 +84,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
-ignore = ["E501"]
-# engineering notation in docstrings (minus sign, en dash, multiplication sign)
-allowed-confusables = ["−", "–", "×", "σ"]
+# RUF001-003: Greek letters and math symbols (α, β, σ, ², ×, −) are intentional in scientific
+# docstrings and messages (supersedes the narrower allowed-confusables list).
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["aeroforge"]

@@ -37,8 +37,22 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def _rec(prev: str, event: str = "e", **data) -> bytes:
-    return canonical_json({"ts": TS, "event": event, **data, "prev": prev}).encode()
+def _rec(prev: str, event: str = "e", pid: str | None = None, **data) -> bytes:
+    # Main merge (#18 semantics): every log line carries the project id; ``pid`` adds it.
+    rec = {"ts": TS, "event": event, **data, "prev": prev}
+    if pid is not None:
+        rec["project"] = pid
+    return canonical_json(rec).encode()
+
+
+def _head(p: Project) -> str:
+    """The tip ``log.head`` names (main merge: replaces web's removed ``Project._log_head``)."""
+    return (p.root / "log.head").read_text().split()[0]
+
+
+def _announce(p: Project, *lines: bytes) -> None:
+    """Main's write-ahead step: ``log.head`` keeps the tip and announces the next lines."""
+    (p.root / "log.head").write_text(" ".join([_head(p), *(_sha(x) for x in lines)]) + "\n")
 
 
 def _project(tmp: Path, name: str = "proj", n: int = 2) -> Project:
@@ -94,9 +108,11 @@ _BAD_VALUES = {
 @pytest.mark.parametrize("value", list(_BAD_VALUES.values()), ids=list(_BAD_VALUES))
 def test_g1_rw12_malformed_last_line_never_fatal_never_repaired(tmp_path, value):
     p = _project(tmp_path)
+    # Main merge (#18 semantics): the line carries the project id (as every main line does), so
+    # it is malformed only in its value; appended without an announcement, as before.
     with open(p.root / "log.jsonl", "ab") as f:
-        f.write(b'{"event":"x","prev":"%s","ts":"t","v":%s}\n' % (p._log_head().encode(),
-                                                                   value.encode()))
+        f.write(b'{"event":"x","prev":"%s","project":"%s","ts":"t","v":%s}\n'
+                % (_head(p).encode(), p.project_id.encode(), value.encode()))
     before = _snapshot(p.root)
     q = Project.open(p.root)
     assert q.log_integrity() is not None
@@ -108,7 +124,9 @@ def test_g1_rw12_malformed_last_line_never_fatal_never_repaired(tmp_path, value)
 def test_g1_rw12_undecodable_last_line(tmp_path, raw):
     p = _project(tmp_path)
     with open(p.root / "log.jsonl", "ab") as f:
-        f.write(b'{"event":"x","prev":"%s","ts":"t","v":%s}\n' % (p._log_head().encode(), raw))
+        # Main merge (#18 semantics): with the project id, as every main line carries it.
+        f.write(b'{"event":"x","prev":"%s","project":"%s","ts":"t","v":%s}\n'
+                % (_head(p).encode(), p.project_id.encode(), raw))
     before = _snapshot(p.root)
     assert Project.open(p.root).log_integrity() is not None
     assert _snapshot(p.root) == before
@@ -118,7 +136,9 @@ def test_g1_rw12_service_lists_it_as_broken_and_keeps_serving(tmp_path):
     svc = AeroForgeService(tmp_path / "home")
     p = _project(svc.projects_dir, "nan")
     with open(p.root / "log.jsonl", "ab") as f:
-        f.write(b'{"event":"x","prev":"%s","ts":"t","v":NaN}\n' % p._log_head().encode())
+        # Main merge (#18 semantics): with the project id, as every main line carries it.
+        f.write(b'{"event":"x","prev":"%s","project":"%s","ts":"t","v":NaN}\n'
+                % (_head(p).encode(), p.project_id.encode()))
     svc = AeroForgeService(tmp_path / "home")
     [s] = svc.list_projects()
     assert "error" not in s and s["log_integrity"] == "broken"
@@ -130,7 +150,9 @@ def test_g1_info_verify_log_accepts_1e400_in_a_middle_record(tmp_path):
     ``inf``. A chained middle record holding it verifies, and ``events()`` yields ``inf``.
     ``events()`` has no caller in the service, so nothing serves it."""
     p = _project(tmp_path, n=0)
-    line = _rec(p._log_head(), "x").replace(b'"event":"x"', b'"event":"x","v":1e400')
+    # Main merge (#18 semantics): the record carries the project id.
+    line = _rec(_head(p), "x", pid=p.project_id).replace(b'"event":"x"',
+                                                         b'"event":"x","v":1e400')
     store.append_line(p.root / "log.jsonl", line.decode())
     (p.root / "log.head").write_text(_sha(line) + "\n")
     p.log_event("after", actor="a")
@@ -141,10 +163,16 @@ def test_g1_info_verify_log_accepts_1e400_in_a_middle_record(tmp_path):
 # =========================================================================================
 # G2 / RW13: exhaustive check of "exactly one record behind" against an independent oracle
 # =========================================================================================
-def _build(tokens: tuple[str, ...], head_choice: str, torn: bool) -> tuple[bytes, str | None]:
+def _build(tokens: tuple[str, ...], head_choice: str, torn: bool,
+           pid: str | None = None) -> tuple[bytes, str | None]:
     """A synthetic log from tokens: R (canonical record chained onto the previous non-blank
     line), H (canonical record whose prev is the head file's value), U (canonical record with
-    a wrong prev), B (blank line), J (junk). ``head_choice``: "missing", "junk" or "line<i>"."""
+    a wrong prev), B (blank line), J (junk). ``head_choice``: "missing", "junk" or "line<i>".
+    Main merge (#18 semantics): records carry ``pid``; "line<i>+ann" / "zero+ann" are a head
+    naming line i (or no line) that also announces every later non-blank line (main's
+    write-ahead crash window); the returned head value is the whole log.head text."""
+    announce = head_choice.endswith("+ann")
+    head_choice = head_choice.removesuffix("+ann")
     head_val: str | None
     lines: list[bytes] = []
     # the head value must be known before H lines are built; line<i> heads refer to lines
@@ -154,11 +182,11 @@ def _build(tokens: tuple[str, ...], head_choice: str, torn: bool) -> tuple[bytes
         prev = ZERO
         for i, t in enumerate(tokens):
             if t == "R":
-                ln = _rec(prev, "r", i=i)
+                ln = _rec(prev, "r", pid=pid, i=i)
             elif t == "H":
-                ln = _rec(head_for_h, "h", i=i)
+                ln = _rec(head_for_h, "h", pid=pid, i=i)
             elif t == "U":
-                ln = _rec("f" * 64, "u", i=i)
+                ln = _rec("f" * 64, "u", pid=pid, i=i)
             elif t == "B":
                 ln = b""
             else:
@@ -168,7 +196,11 @@ def _build(tokens: tuple[str, ...], head_choice: str, torn: bool) -> tuple[bytes
                 prev = _sha(ln)
         return out
 
-    if head_choice == "missing":
+    first = 0
+    if head_choice == "zero":
+        head_val = ZERO
+        lines = make(ZERO)
+    elif head_choice == "missing":
         head_val = None
         lines = make(ZERO)
     elif head_choice == "junk":
@@ -180,111 +212,168 @@ def _build(tokens: tuple[str, ...], head_choice: str, torn: bool) -> tuple[bytes
         head_val = _sha(lines[i])
         lines = make(head_val)
         assert _sha(lines[i]) == head_val
+        first = i + 1
+    if announce:
+        head_val = " ".join([head_val or ZERO] + [_sha(ln) for ln in lines[first:] if ln])
     data = b"".join(ln + b"\n" for ln in lines)
     if torn:
-        data += _rec(head_val or ZERO, "t")[:25]
+        data += _rec((head_val or ZERO).split()[0], "t")[:25]
     return data, head_val
 
 
-def _oracle(data: bytes, head_val: str | None) -> str:
-    """Independent statement of the rule: "advance", "quarantine" or "none"."""
-    head = head_val if head_val is not None else ZERO
+def _oracle_main(data: bytes, head_val: str | None, pid: str) -> tuple[str, bool]:
+    """Main merge (#18 semantics): independent statement of main's recovery rule for these
+    logs: "repair" (a torn tail is cut and recorded, announced complete lines are rolled
+    forward, in one ``log_recovered`` record), "none" (consistent, untouched) or "damage"
+    (reported, untouched). Complete non-blank lines must be JSON objects chained from ZERO and
+    of this project; log.head is ``<tip> <announced>...`` (64-hex tokens, tip ZERO if the
+    file is missing); the complete lines after the tip must be exactly the announced ones.
+    The second value: whether the repair rolls announced lines forward."""
     cut = data.rfind(b"\n") + 1
     complete, tail = data[:cut], data[cut:]
-    lines = complete.split(b"\n")[:-1]
-    if tail:
-        if not lines:
-            return "quarantine" if head == ZERO else "none"
-        return "quarantine" if lines[-1] and _sha(lines[-1]) == head else "none"
-    if not lines or _sha(lines[-1]) == head:
-        return "none"
-    last = lines[-1]
-    try:
-        rec = json.loads(last)
-        is_rec = (isinstance(rec, dict) and rec.get("prev") == head
-                  and isinstance(rec.get("event"), str) and isinstance(rec.get("ts"), str)
-                  and canonical_json(rec).encode() == last)
-    except ValueError:
-        is_rec = False
-    if not last or not is_rec:
-        return "none"
-    if len(lines) == 1:
-        return "advance" if head == ZERO else "none"
-    return "advance" if lines[-2] and _sha(lines[-2]) == head else "none"
+    prev, hashes = ZERO, []
+    for ln in complete.split(b"\n")[:-1]:
+        if not ln.strip():
+            continue
+        try:
+            rec = json.loads(ln)
+        except ValueError:
+            return "damage", False
+        if not isinstance(rec, dict) or rec.get("prev") != prev or rec.get("project") != pid:
+            return "damage", False
+        prev = _sha(ln)
+        hashes.append(prev)
+    tokens = [] if head_val is None else head_val.split()
+    if any(len(t) != 64 or set(t) - set("0123456789abcdef") for t in tokens):
+        return "damage", False
+    tip, announced = (tokens[0] if tokens else ZERO), tokens[1:]
+    if tip == ZERO:
+        k = 0
+    elif tip in hashes:
+        k = hashes.index(tip) + 1
+    else:
+        return "damage", False
+    pending = hashes[k:]
+    if pending != announced[: len(pending)]:
+        return "damage", False
+    # an unterminated tail here is always a record prefix (unparsable): a torn append
+    return ("repair" if (tail or pending) else "none"), bool(pending)
 
 
 def _cases():
     for n in range(0, 4):
         for tokens in itertools.product("RHUBJ", repeat=n):
             # a head naming line i needs line i independent of the head: no H at or before i
-            heads = ["missing", "junk"] + [f"line{i}" for i in range(n)
-                                            if "H" not in tokens[: i + 1]]
+            # (main merge: plus the announcing heads of main's write-ahead window)
+            named = [f"line{i}" for i in range(n) if "H" not in tokens[: i + 1]]
+            heads = ["missing", "junk", "zero+ann"] + named + [h + "+ann" for h in named]
             for head_choice in heads:
                 for torn in (False, True):
                     yield tokens, head_choice, torn
 
 
 def test_g2_rw13_exhaustive_repair_matches_the_oracle(tmp_path):
+    # Main merge (#18 semantics): web's rule (advance over one unannounced record, quarantine
+    # a torn tail to log.torn-*) is replaced by main's write-ahead recovery, stated
+    # independently in _oracle_main; records carry the project id and the cases include the
+    # announcing heads. Each outcome is checked byte for byte as before: "none" and "damage"
+    # leave log.jsonl and log.head untouched (damage is reported), "repair" keeps the
+    # complete lines, cuts the torn tail and appends exactly one log_recovered record that
+    # names the repairs (torn bytes and their hash), with log.head moved to it.
     template = Project.create(tmp_path / "template", "T").root
-    seen = {"advance": 0, "quarantine": 0, "none": 0}
+    pid = json.loads((template / "project.json").read_text())["id"]
+    seen = {"repair": 0, "none": 0, "damage": 0}
+    rolled = cut_tails = 0
     bad = []
     for k, (tokens, head_choice, torn) in enumerate(_cases()):
-        data, head_val = _build(tokens, head_choice, torn)
+        data, head_val = _build(tokens, head_choice, torn, pid)
         root = tmp_path / f"c{k}"
         root.mkdir()
         shutil.copy(template / "project.json", root / "project.json")
         (root / "log.jsonl").write_bytes(data)
         if head_val is not None:
             (root / "log.head").write_text(head_val + "\n")
-        expect = _oracle(data, head_val)
+        expect, roll = _oracle_main(data, head_val, pid)
         seen[expect] += 1
-        Project.open(root)
+        q = Project.open(root)
         after = (root / "log.jsonl").read_bytes()
         head_after = (root / "log.head").read_text().strip() if (root / "log.head").exists() \
             else None
-        torn_files = sorted(root.glob("log.torn-*"))
+        integrity = q.log_integrity()
         if expect == "none":
-            got_ok = after == data and head_after == head_val and not torn_files
-        elif expect == "advance":
-            ev = after[len(data):]
-            got_ok = (after.startswith(data) and ev.count(b"\n") == 1
-                      and b'"log_head_recovered"' in ev and not torn_files)
+            got_ok = after == data and head_after == head_val and integrity is None
+        elif expect == "damage":
+            got_ok = after == data and head_after == head_val and integrity is not None
         else:
             cut = data.rfind(b"\n") + 1
-            got_ok = (after.startswith(data[:cut]) and b'"log_tail_quarantined"' in after[cut:]
-                      and [q.read_bytes() for q in torn_files] == [data[cut:]])
+            tail = data[cut:]
+            ev_line = after[cut:]
+            try:
+                ev = json.loads(ev_line)
+            except ValueError:
+                ev = {}
+            actions = ev.get("actions", [])
+            got_ok = (after.startswith(data[:cut]) and ev_line.count(b"\n") == 1
+                      and ev_line.endswith(b"\n") and ev.get("event") == "log_recovered"
+                      and head_after == _sha(ev_line[:-1]) and integrity is None
+                      and ("truncate_torn_tail" in actions) == bool(tail)
+                      and ("roll_head_forward" in actions) == roll
+                      and (not tail or (ev.get("torn_bytes") == len(tail)
+                                        and ev.get("torn_sha256") == _sha(tail))))
+            rolled += "roll_head_forward" in actions
+            cut_tails += bool(tail)
         if not got_ok:
             bad.append((tokens, head_choice, torn, expect))
         shutil.rmtree(root)
-    assert seen["advance"] > 20 and seen["quarantine"] > 20  # the oracle is not vacuous
+    # the oracle is not vacuous: every outcome and both repairs occur many times
+    assert seen["repair"] > 20 and seen["damage"] > 20 and seen["none"] > 20, seen
+    assert rolled > 20 and cut_tails > 20, (rolled, cut_tails)
     assert not bad, bad[:10]
 
 
 @pytest.mark.parametrize("layout", ["pad-before-only-record", "pad-between", "pad-after",
                                     "pad-before-torn"])
 def test_g2_rw13_blank_padding_over_64k_is_never_repaired(tmp_path, layout):
+    # Main merge (#18 semantics): records carry the project id, and a padded unannounced
+    # record is damage (reported, never repaired; the append fails closed with
+    # LogIntegrityError). A torn tail after the head is a crash leftover in main's protocol
+    # (an unparsable, unterminated append): pad-before-torn is repaired, the torn bytes cut
+    # and recorded in log_recovered, the padding kept byte for byte.
     p = _project(tmp_path, n=1)
-    head = p._log_head()
+    head = _head(p)
+    pid = p.project_id
     log = p.root / "log.jsonl"
     pad = b"\n" * 70_000
     if layout == "pad-before-only-record":  # the round-5 reproducer: no head
         (p.root / "log.head").unlink()
-        log.write_bytes(pad + _rec(ZERO) + b"\n")
+        log.write_bytes(pad + _rec(ZERO, pid=pid) + b"\n")
     elif layout == "pad-between":
         with open(log, "ab") as f:
-            f.write(pad + _rec(head) + b"\n")
+            f.write(pad + _rec(head, pid=pid) + b"\n")
     elif layout == "pad-after":
         with open(log, "ab") as f:
-            f.write(_rec(head) + b"\n" + pad)
+            f.write(_rec(head, pid=pid) + b"\n" + pad)
     else:
         with open(log, "ab") as f:
-            f.write(pad + _rec(head)[:30])
+            f.write(pad + _rec(head, pid=pid)[:30])
+    data = log.read_bytes()
     before = _snapshot(p.root)
     q = Project.open(p.root)
+    if layout == "pad-before-torn":
+        after = log.read_bytes()
+        cut = data.rfind(b"\n") + 1
+        assert after.startswith(data[:cut]) and after.count(b"\n") == data.count(b"\n") + 1
+        ev = json.loads(after[cut:])
+        assert ev["event"] == "log_recovered" and "truncate_torn_tail" in ev["actions"]
+        assert (ev["torn_bytes"], ev["torn_sha256"]) == (30, _sha(data[cut:]))
+        q.log_event("later", actor="a")
+        q.verify_log()
+        return
     assert _snapshot(p.root) == before
-    q.log_event("later", actor="a")  # an append does not repair it either
-    assert not list(p.root.glob("log.torn-*"))
-    assert b"log_head_recovered" not in log.read_bytes()
+    with pytest.raises(store.LogIntegrityError):
+        q.log_event("later", actor="a")  # an append does not repair it either
+    assert _snapshot(p.root) == before
+    assert b"log_recovered" not in log.read_bytes()
 
 
 # =========================================================================================
@@ -298,7 +387,7 @@ def _make_link(p: Project, which: str, kind: str, outside: Path) -> Path:
         (p.root / "log.head").write_text(_sha(b"precious line") + "\n") \
             if which == "log.jsonl" else None
         if which == "log.head":
-            target.write_text(p._log_head() + "\n")
+            target.write_text(_head(p) + "\n")  # main merge: was p._log_head()
     elif kind == "dir":
         target.mkdir()
     (p.root / which).unlink()
@@ -320,7 +409,9 @@ def test_g3_rw14_symlinks_are_never_followed_by_open_list_append(tmp_path, which
     q = Project.open(p.root)
     assert q.log_integrity() is not None
     AeroForgeService(home).list_projects()
-    with pytest.raises(OSError):
+    # Main merge (#18 semantics): a write on a damaged log fails closed with
+    # LogIntegrityError (not an OSError); the service maps it to 409 project_unwritable.
+    with pytest.raises(store.LogIntegrityError, match="is not a regular file"):
         q.log_event("x", actor="a")
     assert _snapshot(outside) == before, f"{target} was touched"
     assert (p.root / which).is_symlink()
@@ -336,7 +427,7 @@ def test_g3_rw14_fifo_never_blocks_open_list_or_append(tmp_path, which):
     t0 = time.monotonic()
     r = _run("""
         import sys
-        from aeroforge.project.store import Project
+        from aeroforge.project.store import LogIntegrityError, Project
         from aeroforge.service import AeroForgeService
         p = Project.open(sys.argv[1])
         print("integrity:", p.log_integrity())
@@ -345,7 +436,7 @@ def test_g3_rw14_fifo_never_blocks_open_list_or_append(tmp_path, which):
         try:
             p.log_event("x", actor="a")
             print("append: ok")
-        except OSError as e:
+        except (OSError, LogIntegrityError) as e:  # main merge: damage is LogIntegrityError
             print("append: refused")
     """, p.root, home, timeout=30)
     assert r.returncode == 0, r.stderr[-800:]
@@ -448,22 +539,28 @@ def test_g3_rw18_a_non_regular_head_is_listed_broken_not_error(tmp_path, kind):
 # G4 / RW15: the Windows byte-0 lock (stand-in) and "no lock, no write"
 # =========================================================================================
 _STANDIN = """
-import fcntl as _real, os, sys, json
+import errno, fcntl as _real, os, sys, json, time
 import aeroforge.project.fsutil as fsutil
 calls = []
 class StandInMsvcrt:
-    '''msvcrt.locking semantics on POSIX: lock n bytes from the current offset (lockf).'''
+    '''msvcrt.locking semantics on POSIX: lock n bytes from the current offset (lockf).
+    Main merge (#18 semantics): main locks with LK_LOCK, which (as on Windows) retries about
+    10 times, one try every short interval, then raises EDEADLK; LK_NBLCK fails at once.'''
     LK_UNLCK, LK_LOCK, LK_NBLCK = 0, 1, 2
     def locking(self, fd, mode, n):
         pos = os.lseek(fd, 0, os.SEEK_CUR)
         calls.append((mode, pos, n))
         if mode == self.LK_UNLCK:
             _real.lockf(fd, _real.LOCK_UN, n, pos, 0)
-        else:
+            return
+        for _ in range(10 if mode == self.LK_LOCK else 1):
             try:
                 _real.lockf(fd, _real.LOCK_EX | _real.LOCK_NB, n, pos, 0)
-            except OSError as e:
-                raise OSError(13, "locked") from e
+                return
+            except OSError:
+                if mode == self.LK_LOCK:
+                    time.sleep(0.05)
+        raise OSError(errno.EDEADLK if mode == self.LK_LOCK else 13, "locked")
 fsutil.fcntl = None
 fsutil.msvcrt = StandInMsvcrt()
 """
@@ -479,16 +576,19 @@ def test_g4_rw15_windows_branch_excludes_a_second_process_and_locks_byte_0(tmp_p
         from aeroforge.project.store import Project
         p = Project.open(sys.argv[1])
         with p._lock():
-            # mid-append: the record is in the log, the head not yet updated
-            rec = {"ts": "t", "event": "live", "prev": p._log_head()}
-            from aeroforge.model.canonical import canonical_json
-            line = canonical_json(rec)
+            # mid-append: the record is in the log, the head not yet updated. Main merge
+            # (#18 semantics): main's write-ahead window, so log.head announces the record
+            # (and the record carries the project id), as the store's own append does.
+            import hashlib
+            tip = (p.root / "log.head").read_text().split()[0]
+            line = p._event_line("live", {}, prev=tip, pid=p.project_id)
+            fsutil.atomic_write(p.root / "log.head", (tip + " " + hashlib.sha256(
+                line.encode()).hexdigest() + "\\n").encode())
             fsutil.append_line(p.root / "log.jsonl", line)
             Path(sys.argv[2]).write_text("x")
             while not Path(sys.argv[3]).exists():
                 time.sleep(0.01)
             time.sleep(0.5)
-            import hashlib
             fsutil.atomic_write(p.root / "log.head",
                                 (hashlib.sha256(line.encode()).hexdigest() + "\\n").encode())
         print(json.dumps(calls))
@@ -520,11 +620,11 @@ print(json.dumps({"waited": waited, "calls": calls, "cross": p._lock.cross_proce
     assert res["waited"] >= 0.4  # it waited for the holder's head update
     assert res["integrity"] is None
     events = [json.loads(x)["event"] for x in (p.root / "log.jsonl").read_text().splitlines()]
-    assert "log_head_recovered" not in events and events[-1] == "live"
+    assert "log_recovered" not in events and events[-1] == "live"  # main: log_recovered
     held = json.loads(out_h.strip().splitlines()[-1])
     for mode, pos, n in held + res["calls"]:
         assert pos == 0 and n == 1, (mode, pos, n)
-    assert {m for m, _, _ in held} == {2, 0}  # LK_NBLCK then LK_UNLCK
+    assert {m for m, _, _ in held} == {1, 0}  # main merge: LK_LOCK then LK_UNLCK
 
 
 @posix_only
@@ -534,7 +634,10 @@ def test_g4_rw15_without_any_lock_open_and_list_write_nothing(tmp_path, live):
     opens, lists or checks the project writes nothing at all (every path, size, mtime)."""
     home = tmp_path / "home"
     p = _project(AeroForgeService(home).projects_dir, "p")
-    line = _rec(p._log_head(), "live")
+    # Main merge (#18 semantics): mid-append in main's protocol: log.head announces the
+    # record (which carries the project id) before it is appended.
+    line = _rec(_head(p), "live", pid=p.project_id)
+    _announce(p, line)
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(line + b"\n" if live == "head-behind" else line[:20])
     before = _snapshot(home)
@@ -604,6 +707,7 @@ def test_g4_real_flock_writers_and_readers_no_spurious_repair_no_transient_broke
     evs = [e["event"] for e in q.events()]
     assert evs.count("w") == 200
     assert "log_head_recovered" not in evs and "log_tail_quarantined" not in evs
+    assert "log_recovered" not in evs  # main merge (#18 semantics): main's recovery event
     assert totals[0] > 100
     assert totals[1] == 0, f"{totals[1]} of {totals[0]} checks saw 'broken' (O10)"
 
@@ -611,29 +715,47 @@ def test_g4_real_flock_writers_and_readers_no_spurious_repair_no_transient_broke
 # =========================================================================================
 # G9: O11, O12 (bounded)
 # =========================================================================================
+def _torn_recorded(p: Project, torn: bytes) -> None:
+    """Main merge (#18 semantics): the torn tail is cut and recorded in log_recovered."""
+    ev = [e for e in p.events() if e["event"] == "log_recovered"][-1]
+    assert "truncate_torn_tail" in ev["actions"]
+    assert (ev["torn_bytes"], ev["torn_sha256"]) == (len(torn), _sha(torn))
+    assert torn not in (p.root / "log.jsonl").read_bytes()
+
+
 def test_g9_o12_planted_directories_are_skipped(tmp_path):
+    # Main merge (#18 semantics): there is no quarantine file; the torn tail is cut and
+    # recorded (size and hash) in log_recovered. Directories planted at web's quarantine
+    # names are never touched (still empty directories, nothing created beside them).
     p = _project(tmp_path)
-    torn = _rec(p._log_head())[:30]
+    torn = _rec(_head(p), pid=p.project_id)[:30]
     base = f"log.torn-{_sha(torn)[:16]}"
     for n in range(3):
         (p.root / (base if n == 0 else f"{base}-{n}")).mkdir()
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(torn)
     q = Project.open(p.root)
-    assert (p.root / f"{base}-3").read_bytes() == torn
+    _torn_recorded(q, torn)
+    assert sorted(x.name for x in p.root.glob("log.torn-*")) == sorted(
+        base if n == 0 else f"{base}-{n}" for n in range(3))
+    assert all(x.is_dir() and not any(x.iterdir()) for x in p.root.glob("log.torn-*"))
     q.log_event("after", actor="a")
     q.verify_log()
 
 
 def test_g9_info_o12_is_bounded_at_100_names(tmp_path):
-    """Info (fact): 100 planted directories still block every later write to the project."""
+    """Info (fact): 100 planted directories still block every later write to the project.
+    Main merge (#18 semantics): the fact no longer holds: main keeps no quarantine file, so
+    planted directories at those names neither block the repair nor any later write."""
     p = _project(tmp_path)
-    torn = _rec(p._log_head())[:30]
+    torn = _rec(_head(p), pid=p.project_id)[:30]
     base = f"log.torn-{_sha(torn)[:16]}"
     for n in range(100):
         (p.root / (base if n == 0 else f"{base}-{n}")).mkdir()
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(torn)
-    q = Project.open(p.root)  # open logs "recovery skipped" and returns
-    with pytest.raises(OSError, match="no free quarantine name"):
-        q.log_event("after", actor="a")
+    q = Project.open(p.root)
+    _torn_recorded(q, torn)
+    q.log_event("after", actor="a")
+    q.verify_log()
+    assert len(list(p.root.glob("log.torn-*"))) == 100

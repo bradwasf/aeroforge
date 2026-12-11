@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aeroforge.project.fsutil import ProjectLock
+from aeroforge.project.store import RECOVERY_HINT
 from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService
 from aeroforge.service import report as report_mod
@@ -113,7 +114,8 @@ def test_rw18_head_kinds_get_distinct_stamps(tmp_path):
     head.unlink()
     head.symlink_to(tmp_path / "missing")
     assert svc.list_projects()[0]["log_integrity"] == "broken"
-    assert svc.log_problems() == [("demo", "log.head is not a regular file")]
+    # Main merge (#18 semantics): every log-damage message ends with RECOVERY_HINT.
+    assert svc.log_problems() == [("demo", f"log.head is not a regular file. {RECOVERY_HINT}")]
 
 
 # =========================================================================================

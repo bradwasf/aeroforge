@@ -9,6 +9,7 @@ drives the built UI with the Playwright Chromium from ``web/node_modules``.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from aeroforge.project import store
 from aeroforge.service import AeroForgeService
 from aeroforge.testing import example_aircraft_dict
 
@@ -51,13 +53,24 @@ def _home(tmp: Path) -> Path:
     lines = log.read_text().splitlines()
     lines[0] = lines[0].replace("Tampered", "Tamp3red")
     log.write_text("\n".join(lines) + "\n")
-    # crash: the head one complete record behind (repaired on open, no warning)
+    # crash: the head one complete record behind (repaired on open, no warning). Main merge
+    # (#18 write-ahead log): a crash leftover is a record announced in log.head, so it is made
+    # by the store itself with the final log.head move lost (was: a hand-appended line, which
+    # main reports as damage: not announced, no project id).
     root = svc._open("crash").root
-    head = (root / "log.head").read_text().strip()
-    with open(root / "log.jsonl", "a") as f:
-        f.write(json.dumps({"event": "report_generated", "prev": head,
-                            "ts": "2026-12-10T00:00:00+00:00"}, separators=(",", ":"),
-                           sort_keys=True) + "\n")
+    real = store.atomic_write
+
+    def lose_head_move(path, data):
+        if Path(path).name == "log.head" and b" " not in data.strip():
+            raise OSError(errno.EIO, "simulated crash before the final log.head move")
+        return real(path, data)
+
+    store.atomic_write = lose_head_move
+    try:
+        svc.generate_report("crash", by=me)
+    finally:
+        store.atomic_write = real
+    assert len((root / "log.head").read_text().split()) == 2  # tip + the announced record
     # crafted: project.json from someone else, with a terminal escape in a field
     pj = svc._open("crafted").root / "project.json"
     doc = json.loads(pj.read_text())
@@ -138,7 +151,7 @@ def test_f7_start_up_warning_and_api_surfacing(tmp_path):
         assert detail["log_integrity"] == "broken" and detail["log_problem"]
         events = [json.loads(x)["event"] for x in
                   (home / "projects" / "crash" / "log.jsonl").read_text().splitlines()]
-        assert events[-2:] == ["report_generated", "log_head_recovered"]
+        assert events[-2:] == ["report_generated", "log_recovered"]  # main: log_recovered
     finally:
         _stop(proc)
 

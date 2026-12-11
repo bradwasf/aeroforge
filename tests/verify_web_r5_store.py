@@ -25,7 +25,7 @@ import pytest
 
 import aeroforge.project.store as _store
 from aeroforge.model.canonical import canonical_json
-from aeroforge.project.store import LogIntegrityError, Project
+from aeroforge.project.store import RECOVERY_HINT, LogIntegrityError, Project
 from aeroforge.service import AeroForgeService
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,10 +54,28 @@ def _events(p: Project) -> list[str]:
     return [e["event"] for e in p.events()]
 
 
+def _tip(p: Project) -> str:
+    # Main merge (#18 semantics): web's Project._log_head() is gone; the head is the first
+    # token of log.head (later tokens are announced, not yet complete, records).
+    return (p.root / "log.head").read_text().split()[0]
+
+
 def _next_line(p: Project, event: str = "report_generated", **data) -> bytes:
-    """The exact bytes Project._append would write next (one record plus its newline)."""
-    rec = {"ts": "2026-12-10T00:00:00+00:00", "event": event, **data, "prev": p._log_head()}
-    return (canonical_json(rec) + "\n").encode("utf-8")
+    """The exact bytes the store would write next (one record plus its newline)."""
+    # Main merge (#18 semantics): main's record carries the project id and is built by
+    # _event_line (was: a record without "project", chained onto _log_head()).
+    line = p._event_line(event, data, prev=_tip(p), pid=p.project_id)
+    return (line + "\n").encode("utf-8")
+
+
+def _announce(p: Project, data: bytes) -> None:
+    """What main's store does before an append: log.head announces the record's hash."""
+    (p.root / "log.head").write_text(f"{_tip(p)} {_sha(data.rstrip(b'\n'))}\n")
+
+
+def _recovered(p: Project) -> dict:
+    """The last log_recovered record (main's record of every crash repair)."""
+    return [e for e in p.events() if e["event"] == "log_recovered"][-1]
 
 
 # =========================================================================================
@@ -68,7 +86,13 @@ def test_f4_crash_at_every_byte_offset_of_an_append(tmp_path, big):
     """For every prefix length k of the next record (0..len, head not yet updated): k = 0 is
     consistent, 0 < k < len is a torn tail (quarantined, exact bytes), k = len is a head one
     record behind (advanced). The chain verifies afterwards in every case, and the original
-    records are byte-for-byte intact."""
+    records are byte-for-byte intact.
+
+    Main merge (#18 semantics): the crash comes after the record was announced in log.head
+    (main's write-ahead), there is no quarantine file: a torn tail is removed and recorded in
+    a ``log_recovered`` event (``torn_bytes``, ``torn_sha256`` of the exact bytes), and the
+    whole record without its newline (k = len - 1) is completed, like k = len, as the
+    announced record (``log_recovered`` replaces ``log_head_recovered``)."""
     base = _project(tmp_path, "base")
     data = _next_line(base, blob="z" * (70_000 if big else 10))
     orig_log = _state(base)[0]
@@ -78,6 +102,7 @@ def test_f4_crash_at_every_byte_offset_of_an_append(tmp_path, big):
     for k in ks:
         root = tmp_path / f"k{k}"
         shutil.copytree(base.root, root)
+        _announce(Project(root), data)  # Main merge (#18 semantics): announced first
         with open(root / "log.jsonl", "ab") as f:
             f.write(data[:k])
         q = Project.open(root)
@@ -85,13 +110,17 @@ def test_f4_crash_at_every_byte_offset_of_an_append(tmp_path, big):
         assert log.startswith(orig_log), k
         quarantined = sorted(root.glob("log.torn-*"))
         evs = _events(q)
+        assert not quarantined, k  # Main merge (#18 semantics): no quarantine file
         if k == 0:
-            assert log == orig_log and not quarantined, k
-        elif k < len(data):
-            assert [x.read_bytes() for x in quarantined] == [data[:k]], k
-            assert evs[-1] == "log_tail_quarantined" and log[len(orig_log):].count(b"\n") == 1
-        else:
-            assert not quarantined and evs[-2:] == ["report_generated", "log_head_recovered"]
+            assert log == orig_log, k
+        elif k < len(data) - 1:  # Main merge (#18 semantics): torn tail removed and recorded
+            rec = _recovered(q)
+            assert rec["actions"] == ["truncate_torn_tail"], (k, rec)
+            assert (rec["torn_bytes"], rec["torn_sha256"]) == (k, _sha(data[:k])), k
+            assert evs[-1] == "log_recovered" and log[len(orig_log):].count(b"\n") == 1
+        else:  # Main merge (#18 semantics): the announced record is completed / rolled forward
+            assert evs[-2:] == ["report_generated", "log_recovered"], k
+            assert log[len(orig_log):].startswith(data.rstrip(b"\n") + b"\n"), k
         q.verify_log()
         q.log_event("after", actor="alice")
         q.verify_log()
@@ -102,6 +131,7 @@ def test_f4_crash_inside_the_repair_itself_is_repaired_on_the_next_open(tmp_path
     advanced record): the next open quarantines it; nothing is lost from the original chain."""
     p = _project(tmp_path)
     data = _next_line(p)
+    _announce(p, data)  # Main merge (#18 semantics): a crash leftover is announced
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(data)
     real = _store.append_line
@@ -118,7 +148,13 @@ def test_f4_crash_inside_the_repair_itself_is_repaired_on_the_next_open(tmp_path
     finally:
         _store.append_line = real
     q = Project.open(p.root)
-    assert _events(q)[-2:] == ["report_generated", "log_tail_quarantined"]
+    # Main merge (#18 semantics): the repair's own torn record is removed and recorded by the
+    # next recovery, which also rolls the head over the announced record (was:
+    # log_tail_quarantined).
+    assert _events(q)[-2:] == ["report_generated", "log_recovered"]
+    rec = _recovered(q)
+    assert rec["actions"] == ["truncate_torn_tail", "roll_head_forward"], rec
+    assert rec["torn_bytes"] == 17
     q.verify_log()
 
 
@@ -133,11 +169,13 @@ def test_f4_crash_inside_the_repair_itself_is_repaired_on_the_next_open(tmp_path
 def test_f4_rw12_a_malformed_last_line_is_reported_not_fatal(tmp_path, line):
     p = _project(tmp_path)
     with open(p.root / "log.jsonl", "a") as f:
-        f.write(line % p._log_head() + "\n")
+        f.write(line % _tip(p) + "\n")  # Main merge (#18 semantics): _tip (was _log_head)
     before = _state(p)
     q = Project.open(p.root)  # RW12: raises ValueError / RecursionError here
     assert _state(q) == before  # not repaired
     assert q.log_integrity() is not None
+    # Main merge (#18 semantics): main's message for a line that is not strict JSON
+    assert q.log_integrity() == f"log.jsonl line 4: not valid JSON. {RECOVERY_HINT}"
 
 
 def test_f4_fact_rw12_the_service_lists_such_a_project_as_an_error(tmp_path):
@@ -157,7 +195,8 @@ def test_f4_fact_rw12_the_service_lists_such_a_project_as_an_error(tmp_path):
     # RW12 retarget (implementer, web-verification.md §13): the line is "not a record", so the project opens
     # and is reported broken (was: listed with ``error``, every route failing).
     assert "error" not in s and s["log_integrity"] == "broken", s
-    assert "not a JSON record" in s["log_problem"], s
+    # Main merge (#18 semantics): main's wording (was "not a JSON record")
+    assert "not valid JSON" in s["log_problem"], s
     assert svc.open_project("demo")["log_integrity"] == "broken"
     assert svc.log_problems() == [("demo", s["log_problem"])]
 
@@ -167,7 +206,9 @@ def test_f4_fact_rw12_the_service_lists_such_a_project_as_an_error(tmp_path):
                                   "huge_int", "bom", "crlf"])
 def test_f4_invalid_last_records_are_never_advanced_over(tmp_path, kind):
     p = _project(tmp_path)
-    h = p._log_head()
+    # Main merge (#18 semantics): _tip (was _log_head). The lines are not announced in
+    # log.head, which under main alone keeps them from being adopted, whatever their content.
+    h = _tip(p)
     line = {
         "valid_json_wrong_prev": '{"event":"x","prev":"%s","ts":"t"}' % ("f" * 64),
         "dup_key": '{"event":"x","event":"y","prev":"%s","ts":"t"}' % h,
@@ -193,13 +234,28 @@ def test_f4_invalid_last_records_are_never_advanced_over(tmp_path, kind):
 def test_f4_fact_a_forged_canonical_record_chained_onto_the_head_is_advanced(tmp_path):
     """By design (Info): anyone who can append to log.jsonl can append a canonical record
     chained onto the head, and the repair advances over it. The chain is an unkeyed SHA-256, so
-    the same writer could rewrite the whole chain anyway; the repair is itself recorded."""
+    the same writer could rewrite the whole chain anyway; the repair is itself recorded.
+
+    Main merge (#18 semantics): the forger must also announce the record in log.head (an
+    unannounced line is damage), and recovery checks a record's on-disk effect: a forged
+    approval (no valid approval record) is refused; an effect-free record is adopted."""
     p = _project(tmp_path)
     forged = _next_line(p, "revision_approved", revision="r" * 64, actor="mallory")
+    _announce(p, forged)
+    with open(p.root / "log.jsonl", "ab") as f:
+        f.write(forged)
+    before = _state(p)
+    q = Project.open(p.root)
+    assert _state(q) == before
+    assert q.log_integrity() == ("log.jsonl: revision_approved without a valid approval "
+                                 f"record; not adopted. {RECOVERY_HINT}")
+    p = _project(tmp_path, "proj2")
+    forged = _next_line(p, "report_generated", actor="mallory")
+    _announce(p, forged)
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(forged)
     q = Project.open(p.root)
-    assert _events(q)[-2:] == ["revision_approved", "log_head_recovered"]
+    assert _events(q)[-2:] == ["report_generated", "log_recovered"]
     assert q.log_integrity() is None
 
 
@@ -236,7 +292,12 @@ def test_f4_fact_a_head_one_behind_after_blank_padding_is_not_repaired(tmp_path)
     """The other side of the window logic: blank lines (which verify_log skips) hide the
     previous record, so a genuine 'one behind' after >= 64 KiB of blank lines is reported
     'broken' and not repaired (availability only; blank lines never occur in a log the store
-    wrote)."""
+    wrote).
+
+    Main merge (#18 semantics): main has no 64 KiB window; recovery parses the whole log
+    (blank lines skipped), so a genuine leftover (announced) after the padding is rolled
+    forward and the log verifies, while the same line unannounced is still reported and not
+    repaired."""
     p = _project(tmp_path)
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(b"\n" * 70_000)
@@ -247,6 +308,16 @@ def test_f4_fact_a_head_one_behind_after_blank_padding_is_not_repaired(tmp_path)
     q = Project.open(p.root)
     assert _state(q) == before
     assert q.log_integrity() is not None
+    p = _project(tmp_path, "proj2")
+    with open(p.root / "log.jsonl", "ab") as f:
+        f.write(b"\n" * 70_000)
+    data = _next_line(p)
+    _announce(p, data)
+    with open(p.root / "log.jsonl", "ab") as f:
+        f.write(data)
+    q = Project.open(p.root)
+    assert _events(q)[-2:] == ["report_generated", "log_recovered"]
+    assert q.log_integrity() is None
 
 
 # =========================================================================================
@@ -258,8 +329,11 @@ def test_f6_torn_tail_over_64_kib(tmp_path):
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(torn)
     q = Project.open(p.root)
-    (qf,) = p.root.glob("log.torn-*")
-    assert qf.read_bytes() == torn and qf.name == f"log.torn-{_sha(torn)[:16]}"
+    # Main merge (#18 semantics): no quarantine file; the torn bytes are removed and their
+    # size and hash recorded in log_recovered (was: log.torn-<sha16> holding the bytes)
+    assert list(p.root.glob("log.torn-*")) == []
+    rec = _recovered(q)
+    assert (rec["torn_bytes"], rec["torn_sha256"]) == (len(torn), _sha(torn))
     q.verify_log()
 
 
@@ -267,10 +341,12 @@ def test_f6_a_long_log_with_a_huge_previous_record(tmp_path):
     """The record before the stale one is itself > 64 KiB: the window must grow to see it."""
     p = _project(tmp_path)
     p.log_event("big", actor="alice", blob="q" * 300_000)
+    data = _next_line(p)
+    _announce(p, data)  # Main merge (#18 semantics): a crash leftover is announced
     with open(p.root / "log.jsonl", "ab") as f:
-        f.write(_next_line(p))
+        f.write(data)
     q = Project.open(p.root)
-    assert _events(q)[-2:] == ["report_generated", "log_head_recovered"]
+    assert _events(q)[-2:] == ["report_generated", "log_recovered"]  # was log_head_recovered
 
 
 def test_f6_same_torn_bytes_twice_reuse_the_name(tmp_path):
@@ -280,7 +356,11 @@ def test_f6_same_torn_bytes_twice_reuse_the_name(tmp_path):
         with open(p.root / "log.jsonl", "ab") as f:
             f.write(torn)
         Project.open(p.root)
-    assert [x.read_bytes() for x in p.root.glob("log.torn-*")] == [torn]
+    # Main merge (#18 semantics): no quarantine file to reuse; each repair is its own
+    # log_recovered record of the same bytes (was: one log.torn-* file holding them)
+    assert [x.read_bytes() for x in p.root.glob("log.torn-*")] == []
+    recs = [e for e in Project.open(p.root).events() if e["event"] == "log_recovered"]
+    assert [(e["torn_bytes"], e["torn_sha256"]) for e in recs] == [(len(torn), _sha(torn))] * 2
     Project.open(p.root).verify_log()
 
 
@@ -296,7 +376,10 @@ def test_f6_a_planted_symlink_at_the_quarantine_name_is_replaced_not_followed(tm
     Project.open(p.root).verify_log()
     assert victim.read_bytes() == b"keep me"
     q = p.root / f"log.torn-{_sha(torn)[:16]}"
-    assert not q.is_symlink() and q.read_bytes() == torn
+    # Main merge (#18 semantics): main writes no quarantine file, so the planted link is
+    # neither followed nor replaced; the torn bytes are recorded in log_recovered instead
+    assert q.is_symlink() and os.readlink(q) == str(victim)
+    assert _recovered(Project(p.root))["torn_sha256"] == _sha(torn)
 
 
 def test_f6_fact_a_directory_at_the_quarantine_name_blocks_writes(tmp_path, caplog):
@@ -311,8 +394,12 @@ def test_f6_fact_a_directory_at_the_quarantine_name_blocks_writes(tmp_path, capl
         q = Project.open(p.root)
     # O12 retarget (implementer, web-verification.md §13): the torn bytes go to the next free name (-1) and
     # writes continue (was: "log recovery skipped", every later append raising).
-    assert "torn last log record" in caplog.text
-    assert (p.root / f"log.torn-{_sha(torn)[:16]}-1").read_bytes() == torn
+    # Main merge (#18 semantics): no quarantine file and no warning; the repair is the
+    # log_recovered record of the torn bytes, and the planted directory is left alone
+    rec = _recovered(q)
+    assert (rec["torn_bytes"], rec["torn_sha256"]) == (len(torn), _sha(torn))
+    assert (p.root / f"log.torn-{_sha(torn)[:16]}").is_dir()
+    assert not (p.root / f"log.torn-{_sha(torn)[:16]}-1").exists()
     assert q.log_integrity() is None
     q.log_event("later", actor="alice")
     q.verify_log()

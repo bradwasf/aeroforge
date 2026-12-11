@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import itertools
 import math
+import warnings
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -57,6 +58,16 @@ Id = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_\-]{0,63}$")
 """Identifier usable as a JSON-pointer segment without escaping."""
 
 UnitVec3 = tuple[Annotated[float, Q("1")], Annotated[float, Q("1")], Annotated[float, Q("1")]]
+
+
+class ModelWarning(UserWarning):
+    """A model that validates but is probably not what the author meant (emitted with
+    :func:`warnings.warn` during validation)."""
+
+
+#: Leading edges within this fraction of the largest chord of the plane y = 0 count as lying
+#: in it for the symmetric-surface checks (the same tolerance the aero adapters use).
+IN_PLANE_REL_TOL = 1e-6
 
 
 class AFModel(BaseModel):
@@ -196,6 +207,17 @@ class ControlSurface(AFModel):
     negative moment about the corresponding body axis — elevator TE down, right aileron TE down
     (left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of
     a symmetric surface moves for a positive command.
+
+    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces", DECISIONS D-020): the
+    port half is the x–z reflection of the defined half; ``"symmetric"`` means its deflected
+    shape is the mirror image, ``"antisymmetric"`` the negated mirror image. By reflection a
+    symmetric pair produces only CL/CD/Cm and an antisymmetric pair only CY/Cl/Cn, whatever the
+    surface's orientation, so the channel fixes the parity: elevator and flap symmetric, aileron
+    and rudder antisymmetric (both rudders of twin or canted fins move TE left for +δr).
+    ``elevon`` (elevator + aileron) and ``ruddervator`` (elevator + rudder) are two channels,
+    each with its own parity; ``mirror`` is not used for them. Solver translations treat
+    ``mirror="symmetric"`` on a mirrored rudder — the value this schema fills when it is omitted
+    — as antisymmetric and warn; other contradictions are rejected when the control is used.
     """
 
     kind: ControlKind
@@ -212,7 +234,9 @@ class ControlSurface(AFModel):
     """Most positive allowed deflection, rad."""
     mirror: Literal["symmetric", "antisymmetric"] | None = None
     """Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and
-    symmetric otherwise (filled at validation)."""
+    symmetric otherwise (filled at validation). The channel determines the physically required
+    parity (see the class docstring); for rudders the filled default ``"symmetric"`` is
+    overridden by solver translation with a warning."""
     sign_convention: Literal["aeroforge-1"] = "aeroforge-1"
     """docs/conventions.md control sign convention, version 1."""
 
@@ -237,13 +261,25 @@ class Wing(AFModel):
     role: Literal["main_wing", "horizontal_tail", "vertical_tail", "canard", "v_tail", "other"]
     symmetric: bool = True
     """If true, ``sections`` describe the starboard half (y ≥ 0) and the surface is mirrored
-    about the structural x–z plane."""
+    about the structural x–z plane. When omitted for a ``vertical_tail`` whose sections all
+    lie in the plane y = 0 (a centre-line fin), it is set to false: mirroring such a surface
+    onto itself is never meant. Given explicitly as true for a surface lying in y = 0, it is
+    rejected."""
     sections: list[WingSection] = Field(min_length=2)
     """Root to tip."""
     control_surfaces: dict[Id, ControlSurface] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        tol = IN_PLANE_REL_TOL * max(s.chord for s in self.sections)
+        in_plane = all(abs(s.leading_edge[1]) <= tol for s in self.sections)
+        if (
+            in_plane
+            and self.role == "vertical_tail"
+            and "symmetric" not in self.model_fields_set
+            and self.symmetric
+        ):
+            object.__setattr__(self, "symmetric", False)  # a centre-line fin
         if self.symmetric and any(s.leading_edge[1] < 0.0 for s in self.sections):
             raise ValueError("symmetric surface: section leading edges must have y >= 0")
         if self.symmetric and all(s.leading_edge[1] == 0.0 for s in self.sections):
@@ -252,6 +288,26 @@ class Wing(AFModel):
             raise ValueError(
                 "symmetric surface lies entirely in the symmetry plane (all y = 0); "
                 "set symmetric=false for a single fin"
+            )
+        if self.symmetric and any(
+            a.leading_edge[1] == 0.0 and b.leading_edge[1] == 0.0
+            for a, b in zip(self.sections, self.sections[1:], strict=False)
+        ):
+            # a panel between two sections at y = 0 would also be mirrored onto itself
+            raise ValueError(
+                "symmetric surface has a panel in the symmetry plane (two consecutive "
+                "sections at y = 0); it would be counted twice"
+            )
+        if self.symmetric and in_plane:
+            # not exactly in the plane (rejected above) but within the tolerance: two copies
+            # a few micrometres apart, almost certainly a centre-line surface entered as
+            # symmetric; the schema cannot tell, so this is a warning
+            warnings.warn(
+                f"symmetric {self.role} lies within {IN_PLANE_REL_TOL:g} chord of the symmetry "
+                "plane: it is mirrored into two nearly coincident copies (about twice the "
+                "span and area); set symmetric=false for a single centre-line surface",
+                ModelWarning,
+                stacklevel=2,
             )
         for i in range(len(self.sections) - 1):
             a, b = self.sections[i].leading_edge, self.sections[i + 1].leading_edge
@@ -1067,6 +1123,7 @@ class Aircraft(AFModel):
 
 
 __all__ = [
+    "IN_PLANE_REL_TOL",
     "SCHEMA_VERSION",
     "Actuator",
     "Aircraft",
@@ -1092,6 +1149,7 @@ __all__ = [
     "MassProperties",
     "Material",
     "Meta",
+    "ModelWarning",
     "NormalDist",
     "OperatingCondition",
     "PistonEngine",

@@ -71,8 +71,9 @@ class ProjectUnreadableError(ServiceError):
 class ProjectUnwritableError(ConflictError):
     """The project can be read but not written: its lock file ``.lock`` is not a regular file,
     cannot be opened or cannot be locked (RW22, RW31); the file system refuses the write (no
-    permission, read-only, full) (RW31); or the event log cannot be appended to, in which case
-    the change was undone (RW32)."""
+    permission, read-only, full) (RW31); the event log cannot be recovered or appended to, in
+    which case nothing was changed: the event is written before the change (RW32, #18
+    write-ahead); or the event log failed its integrity check (writes wait for a reseal)."""
 
     code = "project_unwritable"
 
@@ -89,7 +90,12 @@ def from_store_error(exc: BaseException) -> ServiceError | None:
     the MCP server and the CLI alike, so each answers the same code (RW22, RW27, RW31-RW34).
     Messages are escaped and never contain a path or a caller-supplied revision text."""
     from aeroforge.project.fsutil import LockFileError, ProjectWriteError
-    from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
+    from aeroforge.project.store import (
+        ApprovalIntegrityError,
+        LogIntegrityError,
+        RevisionNotFoundError,
+        RevisionUnreadableError,
+    )
     from aeroforge.textsafe import printable
 
     if isinstance(exc, LockFileError):
@@ -98,6 +104,14 @@ def from_store_error(exc: BaseException) -> ServiceError | None:
     if isinstance(exc, ProjectWriteError):
         return ProjectUnwritableError(
             f"the project cannot be written: {printable(exc.strerror or 'error')}")
+    if isinstance(exc, LogIntegrityError):
+        # the store fails closed on a damaged or unreadable log (#18): writes are refused
+        # until a human inspects it and reseals it; the message says how
+        return ProjectUnwritableError(
+            f"the project cannot be written: its event log failed its integrity check: "
+            f"{printable(str(exc))}")
+    if isinstance(exc, ApprovalIntegrityError):
+        return ProjectUnreadableError(f"an approval cannot be verified: {printable(str(exc))}")
     if isinstance(exc, RevisionUnreadableError):
         return ProjectUnreadableError(f"a revision cannot be read: {printable(str(exc))}")
     if isinstance(exc, RevisionNotFoundError):

@@ -14,8 +14,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from aeroforge.project.authority import mint_human_approval_capability
 from aeroforge.project.fsutil import LockFileError, ProjectLock
-from aeroforge.project.store import RevisionNotFoundError
+from aeroforge.project.store import Project, RevisionNotFoundError
 from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ProjectUnreadableError
@@ -70,7 +71,14 @@ def test_rw26_dangling_head_is_422_and_the_head_can_be_repaired(tmp_path, head):
     assert c.get("/api/projects/demo/reports", headers=AUTH).status_code == 200
     [row] = svc.list_projects()
     assert row["error"].startswith("ProjectUnreadableError: ")
-    # the repair: a human moves the head to an existing revision
+    # the repair: a human moves the head to an existing revision. Main merge (#18
+    # semantics): the head was edited without a head_moved event, which is log damage, so
+    # the move is refused (typed, the head not echoed) until a human reseals the log.
+    r = c.put("/api/projects/demo/head", headers=AUTH, json={"revision": good})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "project_unwritable"
+    assert _no_raw(r.text) and "../../x" not in r.text
+    Project.open(svc.projects_dir / "demo").reseal_log(
+        mint_human_approval_capability("alice", session="test"))
     r = c.put("/api/projects/demo/head", headers=AUTH, json={"revision": good})
     assert r.status_code == 200, r.text
     assert c.get("/api/projects/demo", headers=AUTH).json()["head"] == good

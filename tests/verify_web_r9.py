@@ -221,11 +221,18 @@ def test_f1_rw32_every_write_is_identical_when_its_event_cannot_be_logged(
     evs = _events(root)
     assert event not in [e["event"] for e in evs[n:]], [e["event"] for e in evs[n:]]
     assert svc.list_projects()[0]["log_integrity"] == "ok"
-    assert store._UNLOGGED == {}
+    # Main merge (#18 semantics): no unlogged-change registry (store._UNLOGGED) exists; its
+    # claim "nothing is left to record" is that recovery has nothing to adopt
+    assert Project.open(root).recover_log() == []
 
 
 def test_f1_rw32_a_failed_undo_is_reported_then_recorded_by_the_next_event(tmp_path,
                                                                            monkeypatch):
+    # Main merge (#18 semantics): there is no undo. head_moved is appended before the head
+    # move (write-ahead), so when the append fails the move never runs: "nothing was changed",
+    # project.json is never written, the head stands, the log stays intact, and the next
+    # event is the head move alone (was: the move ran, its undo failed, the log was reported
+    # broken and the next event recorded the unlogged change first).
     svc, me, first, _ = _svc(tmp_path, second=True)
     root = _root(svc)
     head = _head(svc)
@@ -243,18 +250,16 @@ def test_f1_rw32_a_failed_undo_is_reported_then_recorded_by_the_next_event(tmp_p
     with pytest.raises(ProjectWriteError) as ei:
         svc.set_head("demo", first, by=me)
     monkeypatch.undo()
-    try:
-        assert "could not be logged" in str(ei.value) and "undone" in str(ei.value)
-        assert _head(svc) == first != head  # the change stands ...
-        row = svc.list_projects()[0]
-        assert row["log_integrity"] == "broken" and "head_moved" in row["log_problem"]
-        assert str(tmp_path) not in row["log_problem"]
-        svc.set_head("demo", head, by=me)  # ... and the next event records it first
-        evs = [e["event"] for e in _events(root)]
-        assert evs[-2:] == ["unlogged_change_recorded", "head_moved"], evs[-3:]
-        assert svc.list_projects()[0]["log_integrity"] == "ok"
-    finally:
-        store._UNLOGGED.clear()
+    assert str(ei.value).endswith("; nothing was changed"), str(ei.value)
+    assert calls["pj"] == 0  # the effect (and so any undo) never ran
+    assert _head(svc) == head != first  # the change was not made ...
+    row = svc.list_projects()[0]
+    assert row["log_integrity"] == "ok" and row["log_problem"] is None
+    n = len(_events(root))
+    svc.set_head("demo", first, by=me)  # ... and the next event is the head move alone
+    evs = [e["event"] for e in _events(root)]
+    assert len(evs) == n + 1 and evs[-1] == "head_moved", evs[-3:]
+    assert svc.list_projects()[0]["log_integrity"] == "ok"
 
 
 def test_f1_rw32_two_writers_with_intermittent_log_failures_leave_a_consistent_log(
@@ -306,7 +311,8 @@ def test_f1_rw32_two_writers_with_intermittent_log_failures_leave_a_consistent_l
     assert {p.stem for p in (root / "approvals").glob("*.json")} <= approved
     assert _head(svc) == (heads[-1] if heads else first)
     assert svc.list_projects()[0]["log_integrity"] == "ok"
-    assert store._UNLOGGED == {}
+    # Main merge (#18 semantics): no store._UNLOGGED; nothing is left for recovery to adopt
+    assert Project.open(root).recover_log() == []
 
 
 def test_f1_rw32_readers_during_undone_writes_never_get_a_500(tmp_path, monkeypatch):
@@ -376,11 +382,9 @@ def test_f1_rw38_a_head_update_failing_after_its_rename_never_breaks_the_log(tmp
 
 
 @posix_only
-# Round 10 (implementer, §21): kept. RW38's specified fix (best-effort directory fsync)
-# makes this commit succeed and log revision_created, which the final assertion accepts,
-# but `pytest.raises(ProjectWriteError)` requires a refusal. See §21 for the retarget request.
-@pytest.mark.xfail(strict=True, reason="RW38 (Medium; this half pre-existing): a revision written into a revisions/ whose "
-                   "fsync open fails stays, with no revision_created event and no undo")
+# Main merge (#18 semantics): the round-10 strict xfail marker is removed. Main's m3
+# cross-check lists revisions/ before every append, so with revisions/ unreadable the commit
+# is refused typed before anything is written: the test passes as the verifier wrote it.
 def test_f1_rw38_a_commit_into_a_write_only_revisions_dir_is_logged_or_not_made(tmp_path):
     svc, me, _first, _ = _svc(tmp_path)
     root = _root(svc)
@@ -404,7 +408,15 @@ def test_f1_rw39_a_refused_create_leaves_no_directory_and_the_name_free(tmp_path
     svc = AeroForgeService(tmp_path / "home")
     me = svc.local_session("alice")
     svc.projects_dir.mkdir(parents=True)
-    monkeypatch.setattr(store, "append_line", _enospc)
+    # Main merge (#18 semantics): Project.create writes its first event through the staged
+    # creation record and atomic_write (not append_line), so the fault is put on that write
+    real = store.atomic_write
+
+    def aw(path, data):
+        if Path(path).name == "log.jsonl":
+            _enospc()
+        return real(path, data)
+    monkeypatch.setattr(store, "atomic_write", aw)
     with pytest.raises(ProjectWriteError):
         svc.create_project("Neu", by=me)
     monkeypatch.undo()

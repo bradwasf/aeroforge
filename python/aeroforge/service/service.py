@@ -70,8 +70,25 @@ def _graph_bytes(defn: GraphDefinition) -> bytes:
     return (json.dumps(defn.model_dump(mode="json"), indent=2, sort_keys=True) + "\n").encode()
 
 
+def _verified_approval(project: Project, rev_id: str) -> P.Approval | None:
+    """The revision's approval as the store verifies it against the log, or ``None``. An
+    approval that cannot be verified (a damaged or unreadable log, or an approval file with
+    no matching log entry) is not an approval: the revision reads as not approved, and the
+    project summary reports the log problem (``log_integrity``)."""
+    try:
+        return project.approval(rev_id)
+    except (P.LogIntegrityError, P.ApprovalIntegrityError):
+        return None
+
+
+def _status(project: Project, rev_id: str) -> str:
+    if _verified_approval(project, rev_id) is not None:
+        return "approved"
+    return "agent_applied" if project.agent_applied(rev_id) is not None else "draft"
+
+
 def _rev_info(project: Project, rev: P.Revision, head: str | None) -> dict[str, Any]:
-    ap = project.approval(rev.id)
+    ap = _verified_approval(project, rev.id)
     applied = None if ap is not None else project.agent_applied(rev.id)
     return {
         "id": rev.id,
@@ -260,38 +277,33 @@ class AeroForgeService:
             "name": doc["name"],
             "created": doc["created"],
             "head": head,
-            "head_status": None if head is None else p.status(head),
+            "head_status": None if head is None else _status(p, head),
             "revision_count": len(revs),
             **self._log_state(project_id, p),
         }
 
     def _log_state(self, project_id: str, p: Project) -> dict[str, Any]:
         """``log_integrity`` ("ok" or "broken") and ``log_problem`` for a summary. The full
-        chain check runs once per change of ``log.jsonl``/``log.head`` (stamped with inode,
-        size, mtime, ctime and the head), not on every request."""
-        try:
-            head: Any = p._log_head()
-        except OSError:  # not a regular file: log_integrity reports it, never fatal (RW18)
+        check (chain, ``log.head``, every revision file logged, ``project.json`` identity and
+        head) runs once per change of what it reads, stamped with the inode, size, mode,
+        mtime and ctime of ``log.jsonl``, ``log.head``, ``log.creating``, ``project.json`` and
+        ``revisions/``, not on every request."""
+        stamp: list[Any] = []
+        for name in ("log.jsonl", "log.head", "log.creating", "project.json", "revisions"):
             try:
-                hst = os.lstat(p.root / "log.head")
-                head = ("not regular", hst.st_ino, hst.st_mode, hst.st_mtime_ns)
+                st = os.lstat(p.root / name)
+                stamp.append((st.st_ino, st.st_size, st.st_mode, st.st_mtime_ns,
+                              st.st_ctime_ns))
             except OSError as e:
-                head = ("not readable", e.errno)
-        unlogged = p.unlogged_change()  # RW32: a change a failed undo left unlogged
-        try:
-            st = os.lstat(p.root / "log.jsonl")
-            stamp: tuple[Any, ...] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns,
-                                      head, unlogged)
-        except FileNotFoundError:
-            stamp = (None, head, unlogged)
+                stamp.append(("missing", e.errno))
         with self._log_checks_lock:
             cached = self._log_checks.get(project_id)
-        if cached is not None and cached[0] == stamp:
+        if cached is not None and cached[0] == tuple(stamp):
             problem = cached[1]
         else:
             problem = p.log_integrity()
             with self._log_checks_lock:
-                self._log_checks[project_id] = (stamp, problem)
+                self._log_checks[project_id] = (tuple(stamp), problem)
         return {"log_integrity": "ok" if problem is None else "broken", "log_problem": problem}
 
     def log_problems(self) -> list[tuple[str, str]]:
@@ -721,7 +733,7 @@ class AeroForgeService:
         """Edit the analysis graph in place (agent tier): read, ``edit(doc)`` and write happen
         under the project lock and the graph lock, so concurrent edits (parallel MCP calls,
         an agent and a human) are serialised and none is lost (AI-D6). The write is the one
-        ``PUT …/graph`` uses: logged, or undone if the event cannot be logged."""
+        ``PUT …/graph`` uses: logged first (write-ahead), or refused with nothing changed."""
         agent = self._require_agent(by, "edit the analysis graph")
         p = self._open(project_id)
         with p._lock(), self._graph_lock:  # the order set_graph_definition uses
@@ -729,7 +741,7 @@ class AeroForgeService:
             edit(doc)
             defn = parse_definition(doc)
             build_graph(defn, self.plugins.node_types)
-            # the same logged-or-undone write as PUT …/graph (RW32)
+            # the same write-ahead logged write as PUT …/graph (RW32)
             p.write_logged({p.root / "graph.json": _graph_bytes(defn)}, "graph_changed",
                            actor=agent.name, actor_kind="ai_agent", session=session,
                            nodes=len(defn.nodes))

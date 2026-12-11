@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient
 
 import aeroforge.project.fsutil as fsutil
 import aeroforge.project.store as store
+from aeroforge.project.authority import mint_human_approval_capability
 from aeroforge.project.fsutil import LockFileError, ProjectLock
 from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService
@@ -303,6 +304,15 @@ def test_e2_rw26_put_head_repairs_a_dangling_head(tmp_path, kind):
     head = _head(svc)
     _make_dangling(svc, head, kind)
     c = _client(svc)
+    if kind not in ("deleted-file", "symlink-missing"):
+        # Main merge (#18 semantics): a head edited into project.json without a head_moved
+        # event is log damage, so the write is refused (typed, nothing echoed) until a human
+        # reseals the log (`python -m aeroforge.project reseal-log`); then PUT head repairs.
+        r = c.put("/api/projects/demo/head", headers=AUTH, json={"revision": first})
+        assert (r.status_code, _code(r)) == (409, "project_unwritable"), r.text[:300]
+        assert MARK not in r.text and _RAW_S.search(r.text) is None, r.text[:300]
+        store.Project.open(_root(svc)).reseal_log(
+            mint_human_approval_capability("alice", session="test"))
     r = c.put("/api/projects/demo/head", headers=AUTH, json={"revision": first})
     assert r.status_code == 200, r.text[:300]
     assert _head(svc) == first
@@ -638,7 +648,9 @@ def test_e5_rw22_every_lock_open_failure_is_a_409_without_a_path(tmp_path, kind,
 
 def test_e5_rw22_lock_file_error_keeps_errno_and_stays_an_oserror(tmp_path):
     root = tmp_path / "p"
-    root.mkdir()
+    # Main merge: a store needs project.json (#18 carries the project id in every event)
+    store.Project.create(root, "p")
+    (root / ".lock").unlink(missing_ok=True)
     (root / ".lock").mkdir()
     with pytest.raises(LockFileError) as ei:
         with ProjectLock(root)():
@@ -649,7 +661,8 @@ def test_e5_rw22_lock_file_error_keeps_errno_and_stays_an_oserror(tmp_path):
     # a "report only" caller that catches OSError around the lock keeps doing so: a broken
     # log is re-checked under the lock (O10), the lock fails, the lock-free answer stands
     (root / "log.jsonl").write_text('{"prev": "x"}\n')
-    assert store.Project(root).log_integrity() == "log.jsonl line 1: broken hash chain"
+    assert store.Project(root).log_integrity() == (
+        f"log.jsonl line 1: broken hash chain. {store.RECOVERY_HINT}")  # main: + RECOVERY_HINT
 
 
 @posix_only

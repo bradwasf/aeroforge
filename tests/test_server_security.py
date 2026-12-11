@@ -46,6 +46,17 @@ EVIL = "http://evil.example"
 POSIX = os.name != "nt"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_agent_context(monkeypatch):
+    """Tests here set AEROFORGE_AGENT_CONTEXT in-process; since PR #18 the first check latches
+    the whole process into agent context, which would make every later test in the pytest run
+    fail to mint human sessions. Give each test a fresh latch, restored afterwards."""
+    from aeroforge.project import authority
+
+    monkeypatch.setattr(authority, "_STATE", authority._new_state())
+
+
+
 @pytest.fixture
 def svc(tmp_path):
     return AeroForgeService(tmp_path / "home", plugins=TP.plugins())

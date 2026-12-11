@@ -199,13 +199,19 @@ def test_e4_fact_the_broken_chain_is_permanent_and_invisible_to_the_service(tmp_
     # event (was: "log.head does not match", then "broken hash chain"), and the service now
     # checks the chain (log_integrity in project summaries; was: only store.py used it).
     assert "log_error" not in out and "log_error_after" not in out, out
-    assert out["open_ok"] and out["reports"], out
+    # Main merge (#18 write-ahead log): the report_generated record is appended before the
+    # swap (the effect runs inside the announcement window), so an exit between the append
+    # and the swap leaves the record, rolled forward on open, and no report directory
+    # (was: the swap came first and the report was listed).
+    assert out["open_ok"] and out["reports"] == [], out
     import re
 
     pkg = ROOT / "python" / "aeroforge"
     users = sorted(str(f.relative_to(ROOT)) for f in pkg.rglob("*.py")
                    if re.search(r"verify_log\(|\.events\(\)|log_integrity\(", f.read_text()))
-    assert users == ["python/aeroforge/project/store.py",
+    # Main merge: #18's `python -m aeroforge.project verify-log` CLI is a caller too
+    assert users == ["python/aeroforge/project/__main__.py",
+                     "python/aeroforge/project/store.py",
                      "python/aeroforge/service/service.py"], users
 
 

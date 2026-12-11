@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import errno
 import json
-import logging
 import os
 from pathlib import Path
 
@@ -57,22 +56,29 @@ def _raise_after(target: str):
 # RW38: an error after the rename
 # =========================================================================================
 @posix_only
-def test_rw38_commit_into_a_write_only_revisions_dir_is_made_and_logged(tmp_path, caplog):
-    """The replacement for the kept marker of test_f1_rw38_a_commit_…: with the directory
-    fsync best-effort the commit succeeds, its revision_created is logged and the log is ok."""
+def test_rw38_commit_into_a_write_only_revisions_dir_is_refused_before_any_write(tmp_path):
+    """The replacement for the kept marker of test_f1_rw38_a_commit_…
+
+    Main merge (#18 semantics): main's m3 cross-check lists revisions/ before every append
+    (every revision file needs its revision_created event), so with revisions/ write-only
+    the commit is refused typed before anything is written: no revision file, no event, the
+    log still verifies (was: the commit succeeded with a best-effort directory fsync). The
+    verifier's original test (verify_web_r9 test_f1_rw38_a_commit_…) now passes unmarked."""
     svc, me, _first = _svc(tmp_path)
     root = _root(svc)
     m = example_aircraft_dict()
     m["meta"]["description"] = "rw38"
+    files0 = sorted(p.name for p in (root / "revisions").iterdir())
+    n = len(_events(root))
     os.chmod(root / "revisions", 0o300)
     try:
-        with caplog.at_level(logging.WARNING, logger="aeroforge.project"):
-            rid = svc.create_revision("demo", m, message="m", by=me)["revision"]["id"]
+        with pytest.raises(ProjectWriteError) as ei:
+            svc.create_revision("demo", m, message="m", by=me)
     finally:
         os.chmod(root / "revisions", 0o755)
-    assert (root / "revisions" / f"{rid}.json").is_file()
-    assert _events(root)[-2:] == ["revision_created", "head_moved"]
-    assert "not fsynced after a rename" in caplog.text
+    assert (ei.value.errno, ei.value.filename) == (errno.EACCES, "revisions")
+    assert sorted(p.name for p in (root / "revisions").iterdir()) == files0
+    assert len(_events(root)) == n
     assert AeroForgeService(tmp_path / "home").list_projects()[0]["log_integrity"] == "ok"
 
 
@@ -187,11 +193,14 @@ def test_rw38_a_no_op_head_move_in_a_read_only_project_is_never_an_unlogged_chan
     svc, _me, first = _svc(tmp_path)
     root = _root(svc)
     (root / ".lock").touch()
+    before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
     os.chmod(root, 0o555)
     try:
         with pytest.raises(ProjectWriteError):
             Project(root).set_head(first)
     finally:
         os.chmod(root, 0o755)
-    assert store._UNLOGGED == {}
+    # Main merge (#18 semantics): there is no unlogged-change registry (store._UNLOGGED); the
+    # claim that no change happened is that every project file is byte-identical
+    assert {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()} == before
     assert AeroForgeService(tmp_path / "home").list_projects()[0]["log_integrity"] == "ok"

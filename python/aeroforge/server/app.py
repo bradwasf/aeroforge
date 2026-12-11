@@ -23,7 +23,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from aeroforge.project.fsutil import ProjectWriteError
-from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
+from aeroforge.project.store import (
+    ApprovalIntegrityError,
+    LogIntegrityError,
+    RevisionNotFoundError,
+    RevisionUnreadableError,
+)
 from aeroforge.server import PORT
 from aeroforge.server import schemas as S
 from aeroforge.server.security import (
@@ -306,10 +311,13 @@ def create_app(
     # 500 with a traceback: a write the project refuses (a planted or unusable .lock, a
     # read-only or full file system, an event log that cannot be written: RW22, RW31, RW32),
     # an unreadable revision file (RW27-RW29), and a revision id that names no revision, as
-    # defence in depth behind _open's head check (RW26), answered without echoing it (RW34).
+    # defence in depth behind _open's head check (RW26), answered without echoing it (RW34);
+    # and a damaged or unreadable event log, on which the store fails closed (#18).
     @app.exception_handler(ProjectWriteError)
     @app.exception_handler(RevisionUnreadableError)
     @app.exception_handler(RevisionNotFoundError)
+    @app.exception_handler(LogIntegrityError)
+    @app.exception_handler(ApprovalIntegrityError)
     async def _store_error(request: Request, exc: Exception) -> JSONResponse:
         e = from_store_error(exc)
         assert e is not None

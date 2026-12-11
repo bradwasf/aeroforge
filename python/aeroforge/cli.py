@@ -128,7 +128,12 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     from aeroforge.project.fsutil import ProjectWriteError
-    from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
+    from aeroforge.project.store import (
+        ApprovalIntegrityError,
+        LogIntegrityError,
+        RevisionNotFoundError,
+        RevisionUnreadableError,
+    )
     from aeroforge.service import AeroForgeService, ServiceError
     from aeroforge.service.errors import from_store_error
 
@@ -319,7 +324,8 @@ def main(argv: list[str] | None = None) -> int:
         if e.details:
             _say(json.dumps(e.details, indent=2, default=str), file=sys.stderr, multiline=True)
         return 2
-    except (ProjectWriteError, RevisionUnreadableError, RevisionNotFoundError) as e:
+    except (ProjectWriteError, RevisionUnreadableError, RevisionNotFoundError,
+            LogIntegrityError, ApprovalIntegrityError) as e:
         # the same codes and messages as the HTTP API and MCP (RW22, RW27, RW31-RW34)
         typed = from_store_error(e)
         assert typed is not None

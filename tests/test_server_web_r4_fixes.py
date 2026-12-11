@@ -328,7 +328,7 @@ import threading  # noqa: E402
 from aeroforge.model.canonical import canonical_json  # noqa: E402
 from aeroforge.project import Project  # noqa: E402
 from aeroforge.project import store as _store  # noqa: E402
-from aeroforge.project.store import LogIntegrityError, _sha  # noqa: E402
+from aeroforge.project.store import RECOVERY_HINT, LogIntegrityError, _sha  # noqa: E402
 
 
 def _project(tmp: Path) -> Project:
@@ -342,10 +342,20 @@ def _events(p: Project) -> list[str]:
     return [e["event"] for e in p.events()]
 
 
+def _tip(p: Project) -> str:
+    # Main merge (#18 semantics): web's Project._log_head() is gone; the tip is the first
+    # token of log.head.
+    return (p.root / "log.head").read_text().split()[0]
+
+
 def _append_without_head(p: Project, event: str = "report_generated") -> str:
     """What a process that stopped between append_line and the head update leaves."""
-    line = canonical_json({"ts": "2026-12-10T00:00:00+00:00", "event": event,
-                           "prev": p._log_head()})
+    # Main merge (#18 semantics): the store announces a line in log.head ("<tip> <sha>")
+    # before appending it, and every line carries the project id; a stop between the append
+    # and the head move leaves exactly this (was: an unannounced line without "project").
+    tip = _tip(p)
+    line = p._event_line(event, {}, prev=tip, pid=p.project_id)
+    _store.atomic_write(p.root / "log.head", f"{tip} {_sha(line)}\n".encode())
     _store.append_line(p.root / "log.jsonl", line)
     return line
 
@@ -353,14 +363,17 @@ def _append_without_head(p: Project, event: str = "report_generated") -> str:
 def test_rw10_a_head_one_record_behind_is_advanced_on_open(tmp_path, caplog):
     p = _project(tmp_path)
     line = _append_without_head(p)
-    with pytest.raises(LogIntegrityError, match=r"log\.head does not match"):
-        p.verify_log()
+    # Main merge (#18 semantics): verify_log() itself recovers first (it no longer raises
+    # "log.head does not match" here), and the repair is recorded in the log as a
+    # log_recovered event (no "advanced log.head" warning, no "record" field): the head is
+    # still the announcement before open, the rolled-forward line is the one before the record.
+    assert (p.root / "log.head").read_text().split()[1:] == [_sha(line)]
     with caplog.at_level("WARNING", logger="aeroforge.project"):
         q = Project.open(p.root)
-    assert "advanced log.head" in caplog.text
-    assert _events(q)[-2:] == ["report_generated", "log_head_recovered"]
-    rec = next(e for e in q.events() if e["event"] == "log_head_recovered")
-    assert rec["record"] == _sha(line)
+    assert _events(q)[-2:] == ["report_generated", "log_recovered"]
+    rec = next(e for e in q.events() if e["event"] == "log_recovered")
+    assert rec["actions"] == ["roll_head_forward"]
+    assert (p.root / "log.jsonl").read_text().splitlines()[-2] == line
     q.log_event("after", actor="alice")
     assert q.verify_log() == 6
 
@@ -368,15 +381,24 @@ def test_rw10_a_head_one_record_behind_is_advanced_on_open(tmp_path, caplog):
 def test_rw10_a_missing_head_after_the_first_record_is_recovered(tmp_path):
     p = Project.create(tmp_path / "proj", "Demo")
     (p.root / "log.head").unlink()
+    # Main merge (#18 semantics): the store never leaves a log without log.head (a creation
+    # interrupted early is staged in log.creating), so a missing log.head is damage, reported
+    # and never repaired (main's verify_model_r4_recovery::test_missing_log_head_is_damage).
+    before = (p.root / "log.jsonl").read_bytes()
     q = Project.open(p.root)
-    assert _events(q) == ["project_created", "log_head_recovered"]
+    assert q.log_integrity() == (
+        "log.head does not match the log (the log was truncated, extended or replaced). "
+        f"{RECOVERY_HINT}")
+    assert (p.root / "log.jsonl").read_bytes() == before
+    assert not (p.root / "log.head").exists()
 
 
 def test_rw10_the_next_append_also_recovers(tmp_path):
     p = _project(tmp_path)
     _append_without_head(p)
     p.log_event("later", actor="alice")  # same Project object: no open in between
-    assert _events(p)[-3:] == ["report_generated", "log_head_recovered", "later"]
+    # Main merge (#18 semantics): the recovery event is log_recovered
+    assert _events(p)[-3:] == ["report_generated", "log_recovered", "later"]
 
 
 @pytest.mark.parametrize("damage", ["two_behind", "wrong_prev", "not_canonical", "not_json",
@@ -386,20 +408,24 @@ def test_rw10_anything_else_is_reported_never_repaired(tmp_path, damage):
     log = p.root / "log.jsonl"
     if damage == "two_behind":
         _append_without_head(p, "a")
-        line = canonical_json({"ts": "t", "event": "b", "prev": _sha(log.read_text()
-                                                                       .splitlines()[-1])})
+        # Main merge (#18 semantics): records carry the project id; "b" is not announced
+        line = canonical_json({"ts": "t", "event": "b", "project": p.project_id,
+                               "prev": _sha(log.read_text().splitlines()[-1])})
         _store.append_line(log, line)
     elif damage == "wrong_prev":
         _store.append_line(log, canonical_json({"ts": "t", "event": "x", "prev": "f" * 64}))
     elif damage == "not_canonical":
-        rec = {"ts": "t", "event": "x", "prev": p._log_head()}
+        # Main merge (#18 semantics): _tip() for _log_head(); records carry the project id
+        rec = {"ts": "t", "event": "x", "project": p.project_id, "prev": _tip(p)}
         _store.append_line(log, _json.dumps(rec))  # spaces: not what _append writes
     elif damage == "not_json":
         _store.append_line(log, "{not json")
     elif damage == "fork":  # a record chained onto the head, after another record
-        head = p._log_head()
-        _store.append_line(log, canonical_json({"ts": "t", "event": "x", "prev": "e" * 64}))
-        _store.append_line(log, canonical_json({"ts": "t", "event": "y", "prev": head}))
+        head = _tip(p)  # Main merge (#18 semantics): _tip() for _log_head(); + project id
+        _store.append_line(log, canonical_json({"ts": "t", "event": "x",
+                                                "project": p.project_id, "prev": "e" * 64}))
+        _store.append_line(log, canonical_json({"ts": "t", "event": "y",
+                                                "project": p.project_id, "prev": head}))
     elif damage == "edited_middle":
         lines = log.read_text().splitlines()
         lines[1] = lines[1].replace("first", "FIRST")
@@ -422,15 +448,17 @@ def test_rw10_a_torn_last_line_is_quarantined(tmp_path, caplog):
     torn = b'{"event":"report_generated","prev":"ab'
     with open(log, "ab") as f:
         f.write(torn)  # a write cut short (power loss): no newline
-    with pytest.raises(LogIntegrityError, match="incomplete record"):
-        p.verify_log()
+    # Main merge (#18 semantics): no log.torn-* quarantine file and no warning. Recovery
+    # (run by open, and by verify_log() itself, so it no longer raises "incomplete record")
+    # cuts the torn tail and records its exact size and SHA-256 in a log_recovered event.
     with caplog.at_level("WARNING", logger="aeroforge.project"):
         q = Project.open(p.root)
-    assert "torn last log record" in caplog.text
-    (quarantine,) = p.root.glob("log.torn-*")
-    assert quarantine.read_bytes() == torn
-    assert log.read_bytes().startswith(good)
-    assert _events(q)[-1] == "log_tail_quarantined"
+    assert not list(p.root.glob("log.torn-*"))
+    assert log.read_bytes().startswith(good) and torn not in log.read_bytes()
+    rec = list(q.events())[-1]
+    assert rec["event"] == "log_recovered" and rec["actions"] == ["truncate_torn_tail"]
+    assert (rec["torn_bytes"], rec["torn_sha256"]) == (len(torn), _store.hashlib.sha256(
+        torn).hexdigest())
     assert q.verify_log() == 4
 
 
@@ -442,8 +470,15 @@ def test_rw10_a_torn_line_after_a_stale_head_is_left_alone(tmp_path):
         f.write(b'{"torn')
     before = log.read_bytes()
     q = Project.open(p.root)
-    assert log.read_bytes() == before and not list(p.root.glob("log.torn-*"))
-    assert q.log_integrity() is not None
+    # Main merge (#18 semantics): the stale record is announced in log.head, so recovery
+    # adopts it and cuts the torn bytes after it, recording both (was: left alone, reported)
+    assert not list(p.root.glob("log.torn-*"))
+    assert log.read_bytes().startswith(before[:-len(b'{"torn')])
+    rec = list(q.events())[-1]
+    assert rec["event"] == "log_recovered"
+    assert rec["actions"] == ["truncate_torn_tail", "roll_head_forward"]
+    assert rec["torn_bytes"] == len(b'{"torn')
+    assert q.log_integrity() is None
 
 
 def test_rw10_a_live_writer_mid_append_is_not_recovered_by_a_reader(tmp_path, monkeypatch):
@@ -480,7 +515,7 @@ def test_rw10_long_logs_are_checked_from_the_end(tmp_path):
         p.log_event("bulk", actor="alice", blob="x" * 400, i=i)  # > 64 KiB of log
     _append_without_head(p)
     q = Project.open(p.root)
-    assert _events(q)[-1] == "log_head_recovered"
+    assert _events(q)[-1] == "log_recovered"  # Main merge (#18 semantics): event name
 
 
 def test_rw10_the_service_reports_log_integrity(tmp_path, monkeypatch):

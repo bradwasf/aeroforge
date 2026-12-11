@@ -68,6 +68,18 @@ def _full(*a, **k):
     raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
 
+def _same_but_the_announcement(after: dict[str, bytes], before: dict[str, bytes]) -> None:
+    """Main merge (#18 semantics): the write-ahead protocol announces the record in log.head
+    before appending it, and an announcement whose line was never appended is left in place
+    (withdrawing it is unsafe if the append partly landed; recovery ignores it). So every
+    file is byte-identical except log.head, whose first token (the verified tip) is
+    unchanged and which carries at most that one extra announced hash."""
+    a, b = dict(after), dict(before)
+    ha, hb = a.pop("log.head").split(), b.pop("log.head").split()
+    assert a == b
+    assert len(hb) == 1 and ha[0] == hb[0] and len(ha) <= 2, (ha, hb)
+
+
 def _code(r) -> str:
     return r.json()["error"]["code"]
 
@@ -107,8 +119,10 @@ def test_rw32_every_write_is_undone_when_its_event_cannot_be_logged(tmp_path, mo
     monkeypatch.undo()
     assert r.status_code == 409 and _code(r) == "project_unwritable", r.text[:300]
     assert "nothing was changed" in r.json()["error"]["message"]
-    assert _snapshot(root) == before  # no new revision, approval, head, graph or log line
+    # Main merge (#18 semantics): byte-identical except log.head's write-ahead announcement
+    _same_but_the_announcement(_snapshot(root), before)  # no revision/approval/head/graph/line
     assert svc.list_projects()[0]["log_integrity"] == "ok"
+    assert Project.open(root).recover_log() == []  # nothing for recovery to adopt
 
 
 def test_rw32_report_swap_is_undone_when_its_event_cannot_be_logged(tmp_path, monkeypatch):
@@ -149,9 +163,15 @@ def test_rw32_a_failed_head_update_cuts_the_appended_record(tmp_path, monkeypatc
 
 
 def test_rw32_a_failed_undo_is_reported_and_then_recorded(tmp_path, monkeypatch):
+    # Main merge (#18 semantics): there is no undo. The head_moved record is appended before
+    # the head move (write-ahead), so when the append fails the move never runs: the error
+    # says "nothing was changed", project.json is never written, the head stands, the log
+    # stays intact and the next head move logs only its own head_moved (was: the move ran,
+    # its undo failed, an unlogged change was reported and recorded by the next event).
     svc, _me, first = _svc(tmp_path, second=True)
     root = _root(svc)
     p = Project.open(root)
+    head = p.head
     real = store.atomic_write
     calls = {"pj": 0}
 
@@ -167,16 +187,16 @@ def test_rw32_a_failed_undo_is_reported_and_then_recorded(tmp_path, monkeypatch)
     with pytest.raises(LogWriteError) as ei:
         p.set_head(first)
     monkeypatch.undo()
-    msg = "a head_moved change was made but could not be logged"
-    assert msg in str(ei.value) and p.head == first  # the change stands, unlogged
+    assert str(ei.value).endswith("; nothing was changed") and p.head == head != first
+    assert calls["pj"] == 0  # the effect (and so any undo) never ran
     row = svc.list_projects()[0]
-    assert row["log_integrity"] == "broken" and msg in row["log_problem"]
+    assert row["log_integrity"] == "ok" and row["log_problem"] is None
+    before = [json.loads(x)["event"] for x in (root / "log.jsonl").read_text().splitlines()]
     assert _client(svc).put("/api/projects/demo/head", headers=AUTH,
                             json={"revision": first}).status_code == 200
     events = [json.loads(x)["event"] for x in (root / "log.jsonl").read_text().splitlines()]
-    assert events[-2:] == ["unlogged_change_recorded", "head_moved"]
+    assert events == [*before, "head_moved"]
     assert svc.list_projects()[0]["log_integrity"] == "ok"
-    assert p.unlogged_change() is None
 
 
 @posix_only
@@ -188,7 +208,11 @@ def test_rw32_an_unreadable_log_head_refuses_before_changing_anything(tmp_path):
     try:
         r = _client(svc).put("/api/projects/demo/head", headers=AUTH, json={"revision": first})
         assert r.status_code == 409 and "log.head" in r.json()["error"]["message"]
-        assert "nothing was changed" in r.json()["error"]["message"]
+        # Main merge (#18 semantics): an unreadable log.head is log damage, refused before the
+        # write starts, with main's exact message (was: "... nothing was changed")
+        assert r.json()["error"]["message"] == (
+            "the project cannot be written: its event log failed its integrity check: "
+            "log.head is not readable (permission denied)")
     finally:
         (root / "log.head").chmod(0o644)
     assert _snapshot(root) == before

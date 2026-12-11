@@ -2729,7 +2729,10 @@ No live test met a port collision. e2e is not part of the gate; it ran twice (F7
     which contradicts the specified fix.
   - The strict xfail therefore still fails, now on `DID NOT RAISE`.
   - A comment above the marker points here, and its replacement is
-    `test_rw38_commit_into_a_write_only_revisions_dir_is_made_and_logged`.
+    `test_rw38_commit_into_a_write_only_revisions_dir_is_made_and_logged`. (Main merge: now
+    `…_is_refused_before_any_write`. Main's m3 check lists `revisions/` before the append, so
+    the commit is refused, typed, before any write. The verifier's test then passes as
+    written, and its strict xfail marker was removed.)
   - **The verifier should retarget the `pytest.raises`**, for example to accept either a typed
     refusal or a logged success, as its sibling `test_f1_rw38_put_head_…` already does.
 - **One of my own assertions changed (RW40).** `test_o13_a_stop_between_the_two_renames_hides_the_report_until_regenerated`

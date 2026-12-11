@@ -15,6 +15,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -28,8 +29,8 @@ import pytest
 
 import aeroforge.project.fsutil as fsutil
 import aeroforge.project.store as store
-from aeroforge.model.canonical import canonical_json
-from aeroforge.project.store import LogIntegrityError, Project
+from aeroforge.project.fsutil import ProjectWriteError
+from aeroforge.project.store import RECOVERY_HINT, LogIntegrityError, Project, _sha
 from aeroforge.server import uitree
 from aeroforge.server.uitree import UnsafeUiDirError, linux_default_acl_writers
 from aeroforge.service import AeroForgeService
@@ -54,10 +55,22 @@ def _state(p: Project) -> tuple[bytes, bytes | None, list[str]]:
             sorted(q.name for q in p.root.glob("log.torn-*")))
 
 
-def _stale(p: Project, event: str = "report_generated") -> None:
+def _tip(p: Project) -> str:
+    # Main merge (#18 semantics): web's Project._log_head() is gone; the tip is the first
+    # token of log.head.
+    return (p.root / "log.head").read_text().split()[0]
+
+
+def _stale(p: Project, event: str = "report_generated", *, announce: bool = True) -> None:
     """Append the next record without updating the head (a stop between the two)."""
-    rec = {"ts": "2026-12-10T00:00:00+00:00", "event": event, "prev": p._log_head()}
-    store.append_line(p.root / "log.jsonl", canonical_json(rec))
+    # Main merge (#18 semantics): the store announces the line in log.head before appending
+    # it and every line carries the project id, so a stop between the append and the head
+    # move leaves an announced line (was: an unannounced line without "project").
+    tip = _tip(p)
+    line = p._event_line(event, {}, prev=tip, pid=p.project_id)
+    if announce:
+        store.atomic_write(p.root / "log.head", f"{tip} {_sha(line)}\n".encode())
+    store.append_line(p.root / "log.jsonl", line)
 
 
 def _events(p: Project) -> list[str]:
@@ -75,7 +88,9 @@ def _env() -> dict[str, str]:
                                    "1e400", '"\\ud800"'])
 def test_rw12_odd_values_in_a_chained_last_line_are_reported(tmp_path, value):
     p = _project(tmp_path)
-    line = '{"event":"x","prev":"%s","ts":"t","v":%s}' % (p._log_head(), value)  # noqa: UP031
+    # Main merge (#18 semantics): _tip() for _log_head(); the record carries the project id
+    line = '{"event":"x","prev":"%s","project":"%s","ts":"t","v":%s}' % (  # noqa: UP031
+        _tip(p), p.project_id, value)
     with open(p.root / "log.jsonl", "a") as f:
         f.write(line + "\n")
     before = _state(p)
@@ -91,7 +106,9 @@ def test_rw12_verify_log_rejects_non_json_constants_anywhere(tmp_path, value):
     lines = log.read_bytes().split(b"\n")
     lines[1] = lines[1][:-1] + b',"v":' + value.encode() + b"}"
     log.write_bytes(b"\n".join(lines))
-    with pytest.raises(LogIntegrityError, match="line 2: not a JSON record"):
+    # Main merge (#18 semantics): main's wording ("not valid JSON") plus RECOVERY_HINT
+    with pytest.raises(LogIntegrityError,
+                       match=re.escape(f"line 2: not valid JSON. {RECOVERY_HINT}")):
         p.verify_log()
 
 
@@ -118,9 +135,17 @@ def test_rw13_a_blank_line_before_the_stale_record_blocks_the_repair(tmp_path):
     p = _project(tmp_path)
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(b"\n")
-    _stale(p)
+    # Main merge (#18 semantics): only the announcement in log.head proves a record is the
+    # store's crash leftover (blank lines are skipped, not evidence). An unannounced record
+    # after the blank line is never repaired; an announced one is rolled forward.
+    _stale(p, announce=False)
     before = _state(p)
     assert _state(Project.open(p.root)) == before
+    q = _project(tmp_path / "announced")
+    with open(q.root / "log.jsonl", "ab") as f:
+        f.write(b"\n")
+    _stale(q)
+    assert _events(Project.open(q.root))[-1] == "log_recovered"
 
 
 def test_rw13_a_missing_head_needs_a_single_line_log(tmp_path):
@@ -142,16 +167,31 @@ def test_rw13_a_trailing_blank_line_is_not_a_record(tmp_path):
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(b'{"torn')
     before = _state(p)
-    assert _state(Project.open(p.root)) == before  # not provably the store's torn append
+    # Main merge (#18 semantics): an unparsable unterminated tail is a torn append wherever
+    # it starts; recovery cuts it (the blank line stays) and records its size and SHA-256
+    q = Project.open(p.root)
+    assert (p.root / "log.jsonl").read_bytes().startswith(before[0][:-len(b'{"torn')] + b"{")
+    rec = list(q.events())[-1]
+    assert rec["event"] == "log_recovered" and rec["actions"] == ["truncate_torn_tail"]
+    assert (rec["torn_bytes"], rec["torn_sha256"]) == (6, store.hashlib.sha256(
+        b'{"torn').hexdigest())
+    assert q.log_integrity() is None
 
 
 def test_rw13_the_genuine_states_are_still_repaired(tmp_path):
     p = _project(tmp_path)
     _stale(p)
-    assert _events(Project.open(p.root))[-1] == "log_head_recovered"
+    # Main merge (#18 semantics): the recovery event is log_recovered; a missing log.head is
+    # not a state the store leaves (an interrupted creation is staged in log.creating), so
+    # it is damage, reported and never repaired (main's test_missing_log_head_is_damage)
+    assert _events(Project.open(p.root))[-1] == "log_recovered"
     q = Project.create(tmp_path / "one", "Demo")
     (q.root / "log.head").unlink()
-    assert _events(Project.open(q.root)) == ["project_created", "log_head_recovered"]
+    before = _state(q)
+    assert Project.open(q.root).log_integrity() == (
+        "log.head does not match the log (the log was truncated, extended or replaced). "
+        f"{RECOVERY_HINT}")
+    assert _state(q) == before
 
 
 # =========================================================================================
@@ -173,8 +213,10 @@ def test_rw14_a_symlinked_log_is_reported_and_never_followed(tmp_path, kind):
     log.unlink()
     log.symlink_to(target)
     q = Project.open(p.root)
-    assert q.log_integrity() == "log.jsonl is not a regular file"
-    with pytest.raises(OSError):
+    # Main merge (#18 semantics): the message ends with RECOVERY_HINT; a write on a damaged
+    # log raises LogIntegrityError (main's type, not an OSError)
+    assert q.log_integrity() == f"log.jsonl is not a regular file. {RECOVERY_HINT}"
+    with pytest.raises(LogIntegrityError):
         q.log_event("later", actor="alice")
     with pytest.raises(LogIntegrityError):
         list(q.events())
@@ -191,12 +233,16 @@ def test_rw14_a_symlinked_log_is_reported_and_never_followed(tmp_path, kind):
 def test_rw14_a_symlinked_head_is_reported_and_never_read(tmp_path):
     p = _project(tmp_path)
     outside = tmp_path / "head"
-    outside.write_text(p._log_head() + "\n")
+    outside.write_text(_tip(p) + "\n")  # Main merge: _tip() for _log_head()
     (p.root / "log.head").unlink()
     (p.root / "log.head").symlink_to(outside)
     q = Project.open(p.root)
-    assert q.log_integrity() == "log.head is not a regular file"
-    assert q._log_repair()[0] == "broken"
+    # Main merge (#18 semantics): the message ends with RECOVERY_HINT; web's _log_repair() is
+    # gone, main's recovery (recover_log) refuses it with the same message
+    msg = f"log.head is not a regular file. {RECOVERY_HINT}"
+    assert q.log_integrity() == msg
+    with pytest.raises(LogIntegrityError, match=re.escape(msg)):
+        q.recover_log()
 
 
 @posix_only
@@ -235,23 +281,41 @@ def test_rw15_without_a_cross_process_lock_open_and_append_never_repair(tmp_path
     before = _state(p)
     q = Project.open(p.root)
     assert _state(q) == before  # open wrote nothing
-    assert q.log_integrity() is not None
-    q.log_event("later", actor="alice")  # an append does not repair either
-    assert b"log_head_recovered" not in (p.root / "log.jsonl").read_bytes()
+    # Main merge (#18 semantics): without the lock the read-only check tolerates a pending
+    # crash leftover (its complete lines are valid), so the log is not reported broken and
+    # the check writes nothing; a write cannot chain after the leftover without repairing
+    # it, so it is refused, typed, and writes nothing. Once the cross-process lock is
+    # available, the leftover is rolled forward (main recovers announced lines).
+    assert q.log_integrity() is None and _state(q) == before
+    with pytest.raises(ProjectWriteError):
+        q.log_event("later", actor="alice")  # an append does not repair either
+    assert _state(q) == before
+    assert b"log_recovered" not in (p.root / "log.jsonl").read_bytes()
     monkeypatch.undo()
-    assert Project.open(p.root).log_integrity() is not None  # reported, never "repaired"
+    r = Project.open(p.root)
+    assert r.log_integrity() is None and _events(r)[-1] == "log_recovered"
 
 
 _FAKE_MSVCRT = textwrap.dedent(r"""
     # A stand-in for Windows' msvcrt.locking, built on POSIX lockf, so the Windows branch of
     # ProjectLock can run here: LK_NBLCK fails at once if another process holds the byte.
-    import fcntl, os, sys, types
+    # Main merge (#18 semantics): main locks with LK_LOCK, which (like Windows) retries for a
+    # while and then fails with EDEADLK; ProjectLock keeps retrying it.
+    import errno, fcntl, os, sys, time, types
     m = types.ModuleType("msvcrt")
-    m.LK_NBLCK, m.LK_UNLCK, m.calls = 2, 0, []
+    m.LK_LOCK, m.LK_NBLCK, m.LK_UNLCK, m.calls = 1, 2, 0, []
     def locking(fd, mode, n):
         assert os.lseek(fd, 0, os.SEEK_CUR) == 0, "locks the first byte"
         m.calls.append(mode)
-        if mode == m.LK_NBLCK:
+        if mode == m.LK_LOCK:
+            for _ in range(10):
+                try:
+                    fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, n, 0, os.SEEK_SET)
+                    return
+                except BlockingIOError:
+                    time.sleep(0.05)
+            raise OSError(errno.EDEADLK, "Resource deadlock avoided")
+        elif mode == m.LK_NBLCK:
             try:
                 fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, n, 0, os.SEEK_SET)
             except BlockingIOError:
@@ -297,7 +361,7 @@ def test_rw15_the_windows_lock_branch_excludes_another_process(tmp_path):
         assert w.returncode == 0, w.stderr[-800:]
         assert float(w.stdout.split()[1]) >= 1.0  # it waited for the holder
         assert h.wait(30) == 0
-        assert "RELEASED [2, 0]" in h.stdout.read()
+        assert "RELEASED [1, 0]" in h.stdout.read()  # Main merge: LK_LOCK then LK_UNLCK
     finally:
         h.kill()
         h.wait(10)
@@ -315,7 +379,7 @@ def test_rw15_with_the_windows_lock_branch_open_still_repairs(tmp_path):
     r = subprocess.run([sys.executable, "-c", code, str(p.root), str(fake)],
                        capture_output=True, text=True, timeout=60, env=_env())
     assert r.returncode == 0 and r.stdout.strip() == "None", (r.stdout, r.stderr[-800:])
-    assert _events(Project(p.root))[-1] == "log_head_recovered"
+    assert _events(Project(p.root))[-1] == "log_recovered"  # Main merge: event name
 
 
 # =========================================================================================
@@ -330,14 +394,24 @@ def test_o12_planted_directories_at_the_quarantine_names_are_skipped(tmp_path):
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(torn)
     q = Project.open(p.root)
-    assert (p.root / f"{base}-2").read_bytes() == torn
+    # Main merge (#18 semantics): main writes no quarantine file (the planted directories
+    # are never used or touched); the torn bytes are cut and recorded by size and SHA-256
+    assert not (p.root / f"{base}-2").exists()
+    assert [x.name for x in sorted(p.root.glob("log.torn-*"))] == [base, f"{base}-1"]
+    assert [list((p.root / n).iterdir()) for n in (base, f"{base}-1")] == [[], []]
+    rec = list(q.events())[-1]
+    assert rec["actions"] == ["truncate_torn_tail"]
+    assert (rec["torn_bytes"], rec["torn_sha256"]) == (len(torn), store.hashlib.sha256(
+        torn).hexdigest())
     assert q.log_integrity() is None
 
 
 def test_o10_a_real_break_is_still_reported_after_the_locked_recheck(tmp_path):
     p = _project(tmp_path)
     (p.root / "log.head").write_text("1" * 64 + "\n")
-    assert Project(p.root).log_integrity() == "log.head does not match the last log line"
+    assert Project(p.root).log_integrity() == (  # Main merge (#18 semantics): main's message
+        "log.head does not match the log (the log was truncated, extended or replaced). "
+        f"{RECOVERY_HINT}")
 
 
 # =========================================================================================
@@ -420,11 +494,25 @@ def test_o15_store_warnings_are_escaped(tmp_path, caplog):
     root = tmp_path / "proj\x1b[2J"
     p = Project.create(root, "Demo")
     p.log_event("e", actor="alice")
-    _stale(p)
+    # Main merge (#18 semantics): main's recovery records its repair in the log and logs no
+    # warning; the store warning on this path is the RW38 one (the final log.head move
+    # failed after the event was appended), which names the project directory.
+    real = store.atomic_write
+
+    def no_head_move(path, data):
+        if Path(path).name == "log.head" and b" " not in data.strip():
+            raise OSError(errno.EIO, "I/O error")
+        return real(path, data)
+
     with caplog.at_level("WARNING", logger="aeroforge.project"):
-        Project.open(root)
-    assert "advanced log.head" in caplog.text
+        store.atomic_write = no_head_move
+        try:
+            p.log_event("e2", actor="alice")
+        finally:
+            store.atomic_write = real
+    assert "log.head not moved" in caplog.text
     assert "\x1b" not in caplog.text and "proj\\x1b[2J" in caplog.text
+    assert _events(Project.open(root))[-1] == "log_recovered"
 
 
 def _free_port() -> int:

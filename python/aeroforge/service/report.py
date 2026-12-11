@@ -920,20 +920,17 @@ def generate(
         with p._lock():
             for stale in reports.glob(f".old-{report_id}-*"):  # left by a crash mid-swap
                 shutil.rmtree(stale, ignore_errors=True)
-            p._log_ready()
-            if os.path.lexists(out):
-                old = reports / f".old-{report_id}-{secrets.token_hex(8)}"
-                os.replace(out, old)
-            os.replace(build, out)
 
-            def undo() -> None:  # the swap and its event are one step (RW32)
+            def swap() -> None:
                 nonlocal old
-                os.replace(out, build)
-                if old is not None:
-                    os.replace(old, out)
-                    old = None
+                if os.path.lexists(out):
+                    old = reports / f".old-{report_id}-{secrets.token_hex(8)}"
+                    os.replace(out, old)
+                os.replace(build, out)
 
-            p.log_change(undo, "report_generated", report=report_id, revision=rid,
+            # write-ahead (the store's protocol): the event is appended first and the swap
+            # runs inside its announcement window, so a failed append means no swap (RW32)
+            p.log_effect("report_generated", swap, report=report_id, revision=rid,
                          actor=actor.name)
     except BaseException as e:
         if old is not None and not os.path.lexists(out):

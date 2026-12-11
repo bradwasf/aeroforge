@@ -1,0 +1,197 @@
+{
+ "d12 n2412 16": {
+  "CL": 0.3268129214075792,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.023356082176826165,
+  "min_leg_dist_over_width": 0.500311964708853,
+  "n_panels": 512
+ },
+ "d12 n2412 26": {
+  "CL": 0.32876801435784275,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.00843495111027342,
+  "min_leg_dist_over_width": 0.5000117252471771,
+  "n_panels": 1352
+ },
+ "d12 n2412 28": {
+  "CL": 0.32899600579614546,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.007183467986299983,
+  "min_leg_dist_over_width": 0.5002532658019317,
+  "n_panels": 1568
+ },
+ "d12 n2412 30": {
+  "CL": 0.32920252722860016,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.006174173010676468,
+  "min_leg_dist_over_width": 0.5005470722121774,
+  "n_panels": 1800
+ },
+ "d12 n2412 32": {
+  "CL": 0.32938320574022,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.0053428530839965535,
+  "min_leg_dist_over_width": 0.5003716489027498,
+  "n_panels": 2048
+ },
+ "d12 n0012 16": {
+  "CL": 0.16108675933615166,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.024018399495961656,
+  "min_leg_dist_over_width": 0.4999999999999937,
+  "n_panels": 512
+ },
+ "d12 n0012 26": {
+  "CL": 0.1599431837064941,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.009113907377432071,
+  "min_leg_dist_over_width": 0.49999999999997574,
+  "n_panels": 1352
+ },
+ "d12 n0012 28": {
+  "CL": 0.1598093974466436,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.007859737633446606,
+  "min_leg_dist_over_width": 0.5,
+  "n_panels": 1568
+ },
+ "d12 n0012 30": {
+  "CL": 0.15969295070847014,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.006847630789658205,
+  "min_leg_dist_over_width": 0.4999999999999999,
+  "n_panels": 1800
+ },
+ "d12 n0012 32": {
+  "CL": 0.15959068291667192,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.006019091659753518,
+  "min_leg_dist_over_width": 0.4999999999999734,
+  "n_panels": 2048
+ },
+ "vtail -2 32": {
+  "CL": 0.0719589960458139,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.002338161131845102,
+  "min_leg_dist_over_width": 0.6473938377487428,
+  "n_panels": 600
+ },
+ "vtail -2 128": {
+  "CL": 0.07190954575087884,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.000620098314809697,
+  "min_leg_dist_over_width": 2.7450332569027602,
+  "n_panels": 2360
+ },
+ "vtail -2 200": {
+  "CL": 0.06997354273969676,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.00034520650453206974,
+  "min_leg_dist_over_width": 3.730724764472361,
+  "n_panels": 3680
+ },
+ "vtail -2 240": {
+  "CL": 0.047453603544279854,
+  "error": null,
+  "flags": [
+   "asb.vlm_lattice_ill_conditioned"
+  ],
+  "min_leg_dist_m": 0.00030242768496616855,
+  "min_leg_dist_over_width": 4.706472748095363,
+  "n_panels": 4420
+ },
+ "vtail 0 32": {
+  "CL": 0.1827931730054433,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.0018057274979261515,
+  "min_leg_dist_over_width": 0.49999401144609706,
+  "n_panels": 640
+ },
+ "vtail 0 128": {
+  "CL": 0.18191578875521408,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 0.00011294298892333559,
+  "min_leg_dist_over_width": 0.4999940114457867,
+  "n_panels": 2560
+ },
+ "vtail 0 200": {
+  "CL": 0.1817664060612947,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 4.6262819377193664e-05,
+  "min_leg_dist_over_width": 0.4999940114451666,
+  "n_panels": 4000
+ },
+ "vtail 0 240": {
+  "CL": 0.18170099465740974,
+  "error": null,
+  "flags": [],
+  "min_leg_dist_m": 3.2127159747295774e-05,
+  "min_leg_dist_over_width": 0.49999401144517164,
+  "n_panels": 4800
+ },
+ "winglet 32": {
+  "CL": 0.46151578451902625,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.0009746367016643106,
+  "min_leg_dist_over_width": 0.5056757998841223,
+  "n_panels": 1200
+ },
+ "winglet 128": {
+  "CL": 0.460891617425466,
+  "error": null,
+  "flags": [
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.00017711484569079671,
+  "min_leg_dist_over_width": 1.4691877838619487,
+  "n_panels": 4740
+ },
+ "winglet 200": {
+  "CL": 0.3416097737411402,
+  "error": null,
+  "flags": [
+   "asb.vlm_lattice_ill_conditioned",
+   "asb.vlm_camber_discretisation"
+  ],
+  "min_leg_dist_m": 0.00012554343476153899,
+  "min_leg_dist_over_width": 2.5423979542437416,
+  "n_panels": 7400
+ },
+ "winglet 240": {
+  "CL": NaN,
+  "error": "SolverError",
+  "flags": [],
+  "min_leg_dist_m": 8.897971395645543e-05,
+  "min_leg_dist_over_width": 2.5947785086278183,
+  "n_panels": 8880
+ }
+}

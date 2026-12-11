@@ -2,7 +2,7 @@
 (RW22, RW26, RW27, RW32, RW33).
 
 Every write tool answers with a typed tool error — ``project_unwritable`` for a planted or
-unusable ``.lock`` or a log that cannot be written (the write undone),
+unusable ``.lock`` or a log that cannot be written (refused before any change: write-ahead),
 ``project_unreadable`` for a ``head`` that names no revision or a corrupt one — on every
 route an agent uses (gateway, MCP stdio, the assistant's bridge and chat stream), never an
 ``internal`` error, a traceback or an HTTP 500.
@@ -23,6 +23,7 @@ from mcp import Client
 from aeroforge.ai.bridge import ToolBridge
 from aeroforge.mcp.server import build_server
 from aeroforge.project import fsutil
+from aeroforge.project.store import Project
 from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ProjectUnreadableError, ProjectUnwritableError, ServiceError
@@ -287,4 +288,12 @@ def test_write_tool_whose_event_cannot_be_logged_is_project_unwritable_and_undon
     monkeypatch.undo()
     assert ei.value.code == "project_unwritable" and ei.value.status == 409, ei.value.message
     assert str(root) not in ei.value.message
-    assert _snapshot(root) == before  # no revision, head, graph, report or log line
+    # Main merge (#18 semantics): write-ahead, no undo. The record is announced in log.head
+    # before it is appended, and an announcement whose line was never appended stays (recovery
+    # ignores it), so every file is byte-identical except log.head, whose verified tip is
+    # unchanged (was: byte-identical including log.head, the write undone).
+    after, before = dict(_snapshot(root)), dict(before)
+    ha, hb = after.pop("log.head").split(), before.pop("log.head").split()
+    assert after == before  # no revision, head, graph, report or log line
+    assert len(hb) == 1 and ha[0] == hb[0] and len(ha) <= 2, (ha, hb)
+    assert Project.open(root).recover_log() == []  # nothing for recovery to adopt
