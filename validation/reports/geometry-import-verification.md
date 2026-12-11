@@ -471,3 +471,192 @@ cause stated, or a defect with a strict-xfail reproducer.
   read before this commit shows that this holds.
 - `cpu-slot.sh bash scripts/check.sh` passes.
 - The 4 TiGL tests pass with `AEROFORGE_TIGL_PYTHON` set.
+
+## R3.2 Results
+
+Run on 290c43c plus the verifier's round-3 commits. Round-3 tests:
+- `tests/verify_geometry_import_r3_avl.py`
+- `tests/verify_geometry_import_r3_safety.py`
+- `tests/verify_geometry_import_r3_cad.py`
+- `tests/verify_geometry_import_r3_geom.py` (CPACS, OpenVSP and XFLR5)
+
+Fixtures are in `tests/data/geometry_import_verify/r3/` and the campaign generators in its
+`tools/`.
+
+Oracles:
+- **AVL 3.52.** Built in this worktree with the project recipe; binary SHA-256 e57bb29d…
+  (identical to the other worktrees' build).
+- **OpenVSP 3.51.2** `vspscript`.
+- **TiGL.** The round-1 scratch environment, read-only; it reports "3.5.0-rc1".
+- **The round-1 XFLR5 port.**
+- **OCP.** In fresh `python -I` processes.
+
+### R3.2.1 Regression
+
+- **Earlier suites.** Every round-1, round-2 and implementer geometry-import suite on 290c43c, unchanged, with
+  `AEROFORGE_TIGL_PYTHON` set: **535 passed, 3 xfailed, 0 skipped, 234 s**. The 3 xfails are
+  GI-R2-A6, O-1 and GI-V10. The 4 TiGL regeneration tests ran and passed.
+- **Test edits in the fix round.** Between cb4054d and 290c43c the verifier's files changed only
+  by marker removals. There were also two empty tables, `_GPROP_DEFAULT` and `_KINK_TRIM`/`_TIP_EXCEEDED`,
+  each with a comment. No assertion, tolerance or helper changed. Round-1 verifier files are
+  untouched.
+- **GI-R2-B2 fixture.** The implementer's claim holds. `gltf_fuzz.py` stored (v + 1)·255 and
+  (v + 1)·65535, which wrap: 510 → 254 and 131070 → 65534; the stored values read back as
+  {0, 254, 255} and {0, 65534, 65535}. Fixed in its own commit (4de48d9): normalized unsigned
+  values are now (v + 1)·(scale // 2) ∈ {0, 127, 254} and {0, 32767, 65534}. A glTF §3.11
+  decode of the fixed bytes gives V = 4/3·(127/255)³ = 0.164714, and the round-2 test now
+  compares against that. A refusal still passes the test.
+
+### R3.2.2 Pass/fail per expectation
+
+| ID | Result | Evidence (measured) |
+|---|---|---|
+| R3-A1 (with hints) | **pass** | Five new files: mixed COMPONENT, a default index colliding with an explicit one, three abutting surfaces, a whole aircraft with no COMPONENT, and YDUPLICATE at 0.8 and −0.3. Every printed ST value at α 3° and β 2°, with each control deflected, is within 2 units: **0 mismatches**. The exported files' component partitions equal the sources', including AVL's merge of Fin and Htail by number. GI-R2-A1 is fixed. |
+| R3-A2 (without hints / cross-format) | **fail** (GI-R3-A1, GI-R3-A2) | Inferred groups do get loss lines, and GI-R2-A2 is fixed. But inferred COMPONENT numbers start at 1 and collide with AVL's default index (`LNCOMP = ISURF`) of any surface written without COMPONENT. That surface silently joins the group, and the loss line does not name it. Measured: d_aircraft (fin merged into the wing): CYtot −0.98 %, Cntot −1.18 %; e_ydup_gap (wing merged into the tails): Cltot −8.76 %, CYtot −7.0 %, Cmtot −1.22 %. **Cross-format export** (`export_avl(model)`): 8 of the 69 exportable fixtures, every XFLR5 plane with a double or cruciform fin. double_fin3: Cma +26.4 %, Cmtot −1.06 %; sym_fin: Clb +4.2 %, Cntot +1.0 %. A hinted model with one unhinted wing first collides the same way. Without hints a non-default source grouping is also lost without any statement (a_mixed: 41 values, CYtot −25 %; GI-R3-A2). |
+| R3-A3 | **pass** | f_hinges (Xscale 1.6 on a 3-section aileron with Xhinge 0.70/0.75/0.80, Xscale 0.7 elevator, explicit hinge with SCALE 1.3/1/1.2): 0 mismatches with hints, including every control derivative and deflected run. `approximated` "hinge axis" entries give 2.74° and 1.03°; the explicit vector has none. GI-R2-A3 is fixed. |
+| R3-A4 | **pass** (on its own criterion) | Each mirror pair (Ydupl 0.8 and −0.3, toward −y, with dihedral and twist) gets one component and a "mirror images about y = …" loss line. GI-R2-A4 is fixed, but in this file GI-R3-A1 also pulls the wing into the first pair's component. |
+| R3-A5 | **pass** | Both halves have equal roles in every pair (wing, tails, canard, ventral; Ydupl 0, 0.8, −0.3). GI-R2-A5 is fixed. |
+| R3-A6 | **fail**: the xfail stays (GI-R2-A6 open) | Six new NACA 4412 wings, α 3°, the exporter's 201 points against `NACA 4412`. ΔCL: +0.00566, +0.00393, +0.00682, +0.00292, +0.00569, +0.00531. ΔCL/CL: +0.98, +0.95, +1.00, +0.88, +1.00, +0.64 %. ΔCm: −0.00196, +0.00077, −0.00014, +0.00022, +0.00024, +0.00068. **5 of 6 wings are outside the note's range.** |
+| R3-B3a | **fail** (the premise); the 0.6 KB figure **passes** | Measured end-to-end cost per produced triangle: 501–617 B, on 12 accepted files. But a conforming file stores a triangle in **1 B** (UNSIGNED_BYTE TRIANGLE_STRIP) or 3 B (UNSIGNED_BYTE TRIANGLES), not ≥ 18 B: a 2.0 MB strip file gives 2.09 M triangles with no instancing. |
+| R3-B3b | **fail** (GI-R3-B3) | Files under the budget, peak RSS growth: 0.72 MB → 601 MB; 1.0 MB → 882 MB; **1.5 MB → 1313 MB; 2.0 MB → 1812 MB** (77 instances, 3.08 M triangles, 2.6 s); 2.0 MB with 5 primitives sharing accessors → 1502 MB; 2.0 MB depth-63 chains → 1390 MB; 2.0 MB UBYTE strip → 1013 MB; **4.0 MB → > 2.5 GB** (watchdog, 2.2 s). The budget reaches `max_triangles` at 13.3 MB: ≈ 12 GB extrapolated (0.6 KB × 20 M). Draco and meshopt: refused (typed) when required, read from the plain accessors when optional. |
+| R3-B1 | **pass** | glTF node scale, nested scales and offsets; OBJ and ASCII STL coordinates from 1e60 to 1e300 (60 cases). Overflow of area, volume or inertia is refused with a typed error. No successful import holds a non-finite number (3e61 imports, V = 3.6e184, finite). GI-R2-B1 is fixed. |
+| R3-B2 | **pass** for normalized; **fail** for raw integers (GI-R3-B2, minor) | The fixture claim is confirmed and fixed (R3.2.1). Normalized BYTE, UBYTE, SHORT and USHORT POSITION are refused, with or without KHR_mesh_quantization in extensionsUsed; with it in extensionsRequired they are refused as an unsupported extension. Non-normalized SHORT and UNSIGNED_INT POSITION without the extension import as raw integers, `mapped`, with no entry (UNSIGNED_INT is invalid even under KHR_mesh_quantization). |
+| R3-B4 | **pass** | A 60 MB string → 181 MB; a 60 MB number literal → typed, 180 MB; 60 MB of `\u` escapes → 133 MB; 999 000 nested arrays → typed (RecursionError), 7 MB. Report-only: a legitimate 100 000-node TRS scene (`max_gltf_nodes`) has 1.6 M values and is refused by `max_gltf_json_values`, so the node limit cannot be reached with such files. A 60 000-node scene imports, 6.6 MB → 401 MB (instancing, within the B3 floor). GI-R2-B4 is fixed. |
+| R3-B5 | **pass** for correctness and round 2's file; **fail** on a giant line (GI-R3-B5, minor) | Simple polygons give exactly the plain fan, consecutive repeats change nothing, and a bow-tie keeps its 2 distinct triangles with a counted `approximated` entry. Round 2's `f 1 2 3 2 3 …`: parse 0.1 MB, end to end 4.6–18.7 MB (was 932 MB). Parse peak: `f 1 2 3` lines 3.1–3.8×, `f 1 … 9` lines 8.6–9.2×, non-simple lines with 1000 distinct fan triangles 6.4–7.0×. **One face line holding the whole file: 13.6–15.3×.** `max_line_length` is enforced on continued lines only. |
+| R3-#27 | **finding** (GI-R3-B6) | Measured end to end. STL binary at 64 MB: 1.34 M triangles, 903 MB. ASCII STL at 64 MB: 716 MB. OBJ `f 1 2 3` (8 B per triangle): 59×, 236 MB at 4 MB, 947 MB at 16 MB, ≈ 3.8 GB at 64 MB (the implementer's figure, confirmed). **OBJ `f 1 2 … 9`** (simple polygons, 2.6 B per triangle, ≈ 444 B per triangle end to end): 622 MB at 4 MB, > 2.5 GB at 16 MB, `max_triangles` reached at ≈ 55 MB, **≈ 8.9 GB**. glTF: **≈ 10–12 GB** at 13.3 MB (instancing) or 20 MB (strip). STEP/IGES: bounded by the tessellation deflection (δ = 1e-3 × diagonal); not driven past 1 GB here. The effective worst case is `max_triangles` × 0.45–0.6 KB ≈ 9–12 GB, reachable by OBJ and glTF files within every limit. |
+| R3-E1a | **fail** (GI-R3-E1) | Pass against the closed forms (STEP 1e-9, IGES 5e-9), labelled exact: torus (STEP V +8.9e-16), cone, frustum, filleted box, and a rational B-spline surface of revolution with quadratic r(z) (V −9.0e-10, A −9.4e-10). **Fail on exact rational B-spline faces, labelled "exact to 1e-09" with estimated errors ≤ 5e-15:** NURBS sphere (STEP V −1.106e-9, A −1.106e-9); GTransform ellipsoid (0.4, 0.25, 0.15): A +2.32e-7; elongated ellipsoid (5, 0.6, 0.5): **A +1.51e-4**, V −1.11e-9. The area truth is Legendre's elliptic-integral formula, cross-checked by the fork with a 2-D Gauss–Legendre quadrature and by me with scipy `ellipeinc`/`ellipkinc` and `dblquad` (agreement ≤ 4.4e-16). Runs at ε 1e-12 and 1e-13 agree to ~1e-16, so the cross-check cannot see the bias. |
+| R3-E1b | **fail** (GI-R3-E2, GI-R3-E3) | No volume for: a box missing a face, a capless tube, a box with a 2 mm hole, and a box with a 0.2 mm hole placed 100 m from the origin. **A volume is reported for boxes with 0.2, 0.1 and 0.03 mm holes** (closure 5.3e-7, 1.3e-7, 1.2e-8; V = 0.029999998857, 0.029999999714, 0.029999999974 against 0.03 closed). **Every open B-rep, in both formats, has `brep_exact = True`** and the text "exact to 1e-09 relative". Whether the volume is kept depends on where the shape sits. |
+| R3-E1c | **fail** (GI-R3-E4) | Ruled lofted-wing compounds of 100, 1000 and 3000 faces (1.0, 10.1, 30.8 MB): 1.2, 7.0 and 19.9 s end to end, of which the B-rep step is 0.6, 6.0 and 17.8 s (86–90 %). `_free_edges` and sewing take ≤ 0.04 s. One dense B-spline face (a 60 × 60 grid, 0.2 MB) costs 46 s in `brep_properties`, 44 s of it in the closure pass, against ≈ 1 s to read and tessellate. 14 such faces (2.4 MB): 281 s; **32 faces (5.6 MB): 566 s = 94 % of `cad_timeout_s`**. |
+| R3-E1d | **pass** | 9 malformed loft variants (zero, negative and huge weights; a huge pole; coincident poles; bad multiplicities; degree 0 and 99; a truncated file): each typed or finite in ≤ 2 s; no crash or hang. Side note: bad weights, multiplicities or degrees make OCP drop the side face silently, and the caps alone then import as "exact" (the E3 mechanism). |
+| R3-C1 | **pass** | 4 new CPACS wings (gull +12° → −6° with a twist jump and 6° roll at the kink; inverted gull with a sweep change and taper; 5 elements with 3 kinks; a reversed chain). 19 sections, every loft ring, against TiGL: worst measured/bound 0.9993 (6.985e-4 against 6.99e-4 m), loosest bound 1.098× measured. GI-R2-C1 is fixed. |
+| R3-C3 | **pass** | 26 borders: root → tip, tip → root (full, and 4 → 2 partial), mid-wing start 3 → 5, and 5 → 1. Spanwise error ≤ 9e-16 m, LE ≤ 4.5e-16 m, segment η ≤ 1e-12; all `mapped`. Oracle fact: on a segment chain listed tip → root, TiGL measures η from the chain's first element (the tip) whichever way the component segment is written, and so does the importer. GI-R2-C3 is fixed. |
+| R3-C2 | **pass** | 6 OpenVSP wings, 16 sections: dihedral −10°, 6° and 25°; twist −4°, 3° and 8°; Twist_Location 0, 0.25 and 0.7; 1–3 panels; absolute and relative; one yawed 10°. LE ≤ 8.9e-16 m from OpenVSP's. All 121 points per section are within the section's bound (worst 0.9974 of it). At a symmetric root the bound is valid but loose (measured 0; bound 0.0105–0.0446 m). GI-R2-C2 is fixed. |
+| R3-D1 | **pass** | 2 files (m and mm), 4 switches each between `.dat` foils that need normalisation: a 3° chord rotation, an LE offset, a 1.3 chord and an open TE. Measured against the round-1 port with the inboard `.dat` foil as given: ratios to the bound 0.198, 0.972, 0.861 and 0.710; each within 10×. GI-R2-D1 is fixed. |
+
+### R3.2.3 Verifier notes and deviations (round 3)
+
+- **V-R3-1, B1.** My first B1 run wrote NumPy reprs (`np.float64(1e+60)`) into the OBJ and STL
+  text, so the importer correctly refused those cases as non-numeric. Fixed with `float()`
+  before any case was judged; the criterion is unchanged.
+- **V-R3-2, B3.** The 2.0 MB UNSIGNED_BYTE strip peaked at 1013 MB, under the 1024 MB
+  criterion, so it XPASSed as a reproducer. It was replaced by the 1.5 MB instancing case
+  (1313 MB). Its figure stays in the reason as evidence for the false 18 B premise.
+- **V-R3-3, B4.** The 60 000-node TRS scene (6.6 MB → 401 MB) exceeds 10× + 100 MB, but its
+  cost is produced geometry (480 000 triangles, under the 1 M floor), not JSON. It is counted
+  under B3/B6, not B4.
+- **V-R3-4, E1a IGES reference.** I pre-registered my own GProp at ε 1e-13 as the IGES
+  reference. That integrator carries the same bias on rational faces, so it cannot certify
+  anything. IGES is held to the closed form at 5e-9. The "exact implies within 1e-9" test is
+  STEP-only, where 17-digit files make the closed form the file's own B-rep.
+- **V-R3-5, correction to round 2 (V-R2-4).** The GTransform ellipsoid is an exact rational
+  NURBS: its implicit residual, sampled, is 4.4e-16. Its "2.1e-8 below 4πabc/3" was GProp
+  error. Round 2's `test_e14_brep_exact[*-ellipsoid]` uses adaptive GProp (ε 1e-12) as its
+  reference, which is circular, so its pass does not hold. The round-3 tests replace it with
+  the closed form. The round-2 file is unchanged.
+- **V-R3-6, E1a loft.** A `ThruSections` loft through 3 circles is not an exact quadratic
+  (8.7e-4 m off the profile), so I replaced it, as pre-registered ("first checked by
+  sampling"), by a rational B-spline surface of revolution built directly. It matches r(z) to
+  2e-16.
+- **V-R3-7, E1b.** The pinhole box needed a hole ≤ 0.2 mm to come under the 1e-6 closure
+  limit; 0.5 mm gives a spread of 3.3e-6.
+- **V-R3-8, C1.** The measured value is max(TE, out of plane), as in round 2's E8, not TE
+  alone. Both are within the bound.
+- **V-R3-9, round-2 helper.** `foil_switch_case` in `verify_geometry_import_r2_xflr5.py` keeps
+  the *last* foil-switch entry of a wing. That is right only for one-switch files, which every
+  round-2 fixture is. The round-3 test parses the claim per station; the round-2 file is
+  unchanged.
+- **V-R3-10, A6.** As in round 2, the coordinates are `naca("4412", 100).selig()`, which is
+  what `export_avl` writes (`_AVL_RESAMPLE_INTERVALS = 100`).
+
+## R3.3 Defects found in round 3
+
+Severity as in rounds 1 and 2: major if a total force or moment changes by > 1 %, if a wrong
+value is labelled exact, or if a pre-registered safety criterion fails by a large factor. Every
+defect has a strict-xfail reproducer.
+
+| ID | Severity | Component | Defect | Reproducer |
+|---|---|---|---|---|
+| GI-R3-A1 | **major** | `export_avl` (`_abutting_components`) | Inferred COMPONENT numbers start at max(hinted) + 1, which is 1 with no hints. They ignore the default index `LNCOMP = ISURF` (ainput.f:305) of every surface written **without** COMPONENT, so such a surface silently joins the inferred group, and the loss line names only the inferred members. This hits the cross-format path: every XFLR5 plane with a double or cruciform fin exported to AVL merges the main wing into the fin pair (double_fin3 Cma +26.4 %, Cmtot −1.06 %; sym_fin Clb +4.2 %, Cntot +1.0 %). AVL files without hints: fin into wing (CYtot −0.98 %, Cntot −1.18 %); wing into tails (Cltot −8.8 %, CYtot −7.0 %, Cmtot −1.2 %). A hinted model with one unhinted wing collides the same way. Fix: write an explicit COMPONENT on every surface (fresh numbers for singletons), or number inferred groups above the count of surfaces written, images included. | `verify_geometry_import_r3_avl.py::test_r3_a2_inferred_groups_are_what_the_loss_lines_say[d_aircraft_nocomp, e_ydup_gap]`, `::test_r3_a2_cross_format_export_fin_pair_does_not_capture_the_wing[*]`, `::test_r3_a2_unhinted_wing_in_hinted_model_keeps_its_own_component` |
+| GI-R3-B3 | **major** | glTF instancing budget | max(1 M, 1.5 × bytes) still lets a file ≤ 2 MB exceed 1 GB, failing round 2's pre-registered F7 criterion: 1.5 MB → 1313 MB, 2.0 MB → 1812 MB, 4.0 MB → > 2.5 GB. Its premise "a stored triangle needs ≥ 18 B" is false: an UNSIGNED_BYTE TRIANGLE_STRIP stores 1 B per triangle. The worst case is unchanged in size (`max_triangles` × 0.6 KB ≈ 12 GB), but is now reached by a 13.3 MB file instead of a 0.7 MB one. The 0.6 KB per triangle figure itself is right (501–617 B). | `verify_geometry_import_r3_safety.py::test_r3_b3_file_under_2MB_within_1GB[*]` |
+| GI-R3-E1 | moderate (the GI-R2-E1 class: a wrong value labelled exact) | `_cad_worker` | On exact rational B-spline faces, adaptive GProp at ε 1e-12 and at 1e-13 converge to the same wrong value. The cross-check and OCP's estimate (≤ 5e-15) both miss it, and the tessellation check covers volume only. "Exact to 1e-09": NURBS sphere −1.1e-9 (V and A); ellipsoid A +2.3e-7; elongated ellipsoid **A +1.51e-4**. | `verify_geometry_import_r3_cad.py::test_r3_e1a_brep_against_closed_form[{step,iges}-{nsphere,ellipsoid,ellipsoid_long}]`, `::test_r3_e1a_exact_label_implies_1e9[*]` |
+| GI-R3-E2 | moderate (contradicts the fix's claim that an open B-rep has no volume) | `_cad_worker.brep_properties` | The "pinhole" rule keeps a volume with free edges when the closure spread is ≤ 1e-6, and the spread is not counted in the error. With 0.03–0.2 mm holes the volume is reported, labelled exact. Moved 100 m away, the same box gets none. | `…r3_cad.py::test_r3_e1b_open_brep_has_no_volume[pinhole_*]` |
+| GI-R3-E4 | moderate | `_cad_worker` (closure pass) | The closure check integrates every face again at ε 1e-10 against two references. A dense B-spline face costs ≈ 45 s against ≈ 1 s before this step existed; a 5.6 MB file takes 566 s (94 % of `cad_timeout_s`); the B-rep step is 86–90 % of the import time on lofted compounds. | `…r3_cad.py::test_r3_e1c_brep_step_does_not_dominate` (slow) |
+| GI-R3-B6 | moderate (this PR's limits × #27's `Mesh.topology`) | OBJ, glTF limits | Files within every limit drive the end-to-end peak to `max_triangles` × 0.45–0.6 KB ≈ 9–12 GB: OBJ simple-polygon lines (2.6 B per triangle) reach 20 M triangles at ≈ 55 MB (16 MB already > 2.5 GB); glTF reaches it at 13.3 MB (instancing) or 20 MB (strip). STL stays < 1 GB at 64 MB. A default produced-triangle cap of ≈ 1.5 M (≈ 1 GB), configurable, would bound every format until #27 makes topology cheaper. | `…r3_safety.py::test_r3_27_obj_worst_case_end_to_end_within_2GB` |
+| GI-R3-E3 | minor (H2) | `_cad_worker.tessellate` | `exact = not notes`, and no note looks at free edges when the volume is withheld. Every open B-rep gets `brep_exact = True` and "exact to 1e-09 relative" in its text. | `…r3_cad.py::test_r3_e1b_open_brep_never_exact[*]` |
+| GI-R3-A2 | minor | `export_avl` | Without component hints, surfaces that are not grouped are written with AVL's default indices, and no loss line says so. A source whose grouping was not the default changes silently: a_mixed has 41 values outside 2 units, CYtot −25 %. The cause is inherent (no hint); a single loss line would satisfy the E2 rule. | `…r3_avl.py::test_r3_a2_nohints_default_components_are_stated` |
+| GI-R3-B2 | minor | glTF | A non-normalized integer POSITION (SHORT; also UNSIGNED_INT, valid under no extension) without KHR_mesh_quantization is read as raw integers, `mapped`, with no report entry. | `…r3_safety.py::test_r3_b2_integer_position_without_quantization_refused_or_reported[*]` |
+| GI-R3-B5 | minor | OBJ | `Limits.max_line_length` is enforced on continued lines only. One face line holding the whole file parses at 13.6–15.3× the file size (criterion ≤ 10×). | `…r3_safety.py::test_r3_b5_giant_line_parse_within_10x` |
+| GI-R2-A6 | minor (H2), still open | `export_avl` loss text | The range "four wings: ΔCL +0.0050 to +0.0064 (+0.77 % to +1.09 %), ΔCm −0.0002 to +0.0007" does not hold on 5 of 6 new wings (ΔCL +0.0029 to +0.0068, +0.64 % to +1.00 %; ΔCm −0.0020 to +0.0008). State it as "measured on these wings" with the geometry, or as an order of magnitude (≈ +1 % CL, \|ΔCm\| ≲ 0.002). | `…r3_avl.py::test_r3_a6_camber_note_range_holds_on_r3_wings` (round 2's xfail also stays) |
+
+Nits:
+- **GI-R3-C4.** A CPACS wing whose segment chain is listed tip → root, with a flap whose steps run 0 → 30°, is refused with an internal pydantic message ("flap deflections are >= 0"): the reversed chain flips the sign. The error is typed and the input is unusual. Fixture `r3_rev_flap.xml`, no test.
+- **Roles of split wing panels (pre-existing).** An abutting outer panel is inferred as `horizontal_tail` and a winglet as `v_tail` (c_abut_three_nocomp), or `other` (d_aircraft_nocomp). That changes no AVL output.
+- **OpenVSP flag-0 bound at a symmetric root.** It is valid but loose (0 measured against 0.0105–0.0446 m), because the up-vector term is added to a root that the y = 0 cut makes exact.
+
+Round-2 defects fixed and confirmed on the verifier's new inputs: GI-R2-A1, A2, A3, A4, A5, B1,
+B4, C1, C2, C3 and D1. GI-R2-B2: the normalized path is fixed, and the fixture is corrected.
+Partly fixed:
+- GI-R2-B3 (GI-R3-B3);
+- GI-R2-B5: fixed for repeated vertices (GI-R3-B5 and B6 remain);
+- GI-R2-E1: fixed for the fixed-order integration and the lofted wing (GI-R3-E1–E4).
+
+Open: GI-R2-A6.
+
+## R3.4 Status recommendation (round 3)
+
+| Tier / format | Recommended status |
+|---|---|
+| Tier 1: AVL import | **verified**. Hinge quirk reported (A3); pair roles equal (A5); component indices recorded exactly (A1). |
+| Tier 1: AVL export **with hints** | **verified**. 0 mismatches on round 2's and round 3's files, including component collisions, gap pairs and scaled hinges. |
+| Tier 1: AVL export **without hints / cross-format** | **not verified**: GI-R3-A1 (major). Twin/cruciform-fin XFLR5 planes, and any model whose first surface is a singleton before an inferred group, get a silently merged component. GI-R3-A2 and GI-R2-A6 are minor. |
+| Tier 1: OpenVSP import/export | **verified**. GI-R2-C2 is fixed against OpenVSP on 6 wings and 16 sections. O-1 remains (#27). |
+| Tier 1: XFLR5 import | **verified**. GI-R2-D1 is fixed. GI-V10 is a documented limitation. |
+| Tier 1: CPACS import | **verified against TiGL**. GI-R2-C1 and C3 are fixed (19 sections, 26 borders). GI-R3-C4 is a nit. |
+| Tier 2: STL | **verified**. Memory is bounded by the record size (< 1 GB at 64 MB). |
+| Tier 2: OBJ | geometry and deduplication **verified**. Memory is **not bounded** for face-heavy files: GI-R3-B6 (moderate, with #27) and GI-R3-B5 (minor). |
+| Tier 2: glTF/GLB | geometry, B1, B2 (normalized) and B4 **verified**. **Not safe for untrusted input**: GI-R3-B3 (major) and B6. GI-R3-B2 is minor. |
+| Tier 2: STEP, IGES | tessellation **verified** (all analytic shapes watertight, within δ·A). Malformed input is isolated. The B-rep "exact" label is **not verified** (GI-R3-E1, E2, E3). The B-rep step's cost is GI-R3-E4. |
+| Safety (XML, references, worker) | **verified**. Unchanged since round 2; the CAD worker isolates malformed STEP (E1d). |
+
+**Merge recommendation: changes requested (fix round 3).** #42 merges after #18 and #27 in any
+case. Blocking:
+- **GI-R3-A1 (major).** A small change: give every written surface an explicit COMPONENT, or
+  number inferred groups above the surface count. It affects the main cross-format use of
+  `export_avl`.
+- **GI-R3-B3 (major), with GI-R3-B6.** The byte-proportional budget alone does not keep small
+  files small. A default cap on produced triangles across all reference formats (≈ 1.5 M ≈
+  1 GB at the measured 0.45–0.6 KB per triangle, configurable) would close both until #27
+  makes `Mesh.topology` cheaper. The "≥ 18 B per triangle" rationale should be removed.
+- **GI-R3-E1 / E2 / E3.** These are the round-2 major's class: "exact" on values that are not.
+  Options:
+  - call the values "adaptive integration, estimated error …" instead of exact;
+  - or gate "exact" on a check independent of GProp, which would also cover area;
+  - and in either case: no volume, and never "exact", while free edges remain (or a closure
+    spread ≤ 1e-9).
+
+  GI-R3-E4 (cost) should be fixed in the same change: a cheaper closure test, or a time budget
+  for it.
+
+The minors (A2, B2, B5, A6) can follow. Every reproducer is a strict xfail, so each fix shows
+as an XPASS in `scripts/check.sh`.
+
+### R3.5 Gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on c08084a passed. That commit holds the
+round-3 tests; this report is the only change after it. The gate ran cargo fmt, clippy and test,
+uv sync, ruff, pytest, cargo deny, the licence audit, notices and pip-audit, and ended "All
+checks passed."
+
+pytest: **1690 passed, 8 skipped, 51 xfailed, 0 XPASS, 442 s**.
+- The 8 skips are the TiGL regeneration tests (round 1: 1; round 2: 3; round 3: 4). With
+  `AEROFORGE_TIGL_PYTHON` set, all 70 TiGL-dependent tests in the three CPACS files pass, the 8
+  included, with 0 skips.
+- The 51 xfails:
+  - 10 that the implementer's gate also listed (7 other modules, O-1, GI-V10, GI-R2-A6);
+  - 41 round-3 reproducers: AVL 7, safety 6 and CAD 28. The CAD count includes the slow cost
+    test.
+- The round-3 files alone:
+  - AVL: 12 passed, 7 xfailed;
+  - safety: 31 passed, 6 xfailed;
+  - CAD: 49 passed, 28 xfailed;
+  - CPACS/OpenVSP/XFLR5: 84 passed (with TiGL).
