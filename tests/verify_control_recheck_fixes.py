@@ -37,10 +37,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from control_models import lateral, longitudinal
+
 from aeroforge.control import autopilot
 from aeroforge.control.analysis import analyse
 from aeroforge.control.lti import modes_from_poles
-from control_models import lateral, longitudinal
 
 ROOT = Path(__file__).resolve().parents[1]
 TS = 0.02

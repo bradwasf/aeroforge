@@ -20,6 +20,7 @@ from fractions import Fraction as Fr
 import control as ct
 import numpy as np
 import pytest
+
 from aeroforge.control import exact as ex
 from aeroforge.control import frequency as fr
 from aeroforge.control import lti, robustness
@@ -295,8 +296,9 @@ def test_disk_margin_flags():
 
 
 def test_monte_carlo_keeps_every_sample_flag():
-    from aeroforge.control import autopilot
     from control_models import longitudinal
+
+    from aeroforge.control import autopilot
 
     nominal = longitudinal()
     spec = autopilot.altitude_hold(nominal).spec  # trim at a limit: flagged (D6)

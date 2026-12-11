@@ -14,6 +14,7 @@ import math
 
 import numpy as np
 import pytest
+
 from aeroforge.airfoil.families import naca_modified as nm
 from aeroforge.airfoil.types import cosine_stations
 

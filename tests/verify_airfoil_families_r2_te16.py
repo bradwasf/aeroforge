@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 import pytest
+
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.families import naca_modified as nm
 from aeroforge.airfoil.types import combine_normal, cosine_stations

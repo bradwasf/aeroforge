@@ -17,9 +17,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from aeroforge.airfoil.families import naca_modified as nm
-from aeroforge.airfoil.naca6 import mean_line_a
-from aeroforge.airfoil.types import combine_normal, cosine_stations
 from verify_airfoil_families_r3_te16 import (
     MARGIN,
     _exact,
@@ -30,6 +27,10 @@ from verify_airfoil_families_r3_te16 import (
     own_yt,
     te_angle,
 )
+
+from aeroforge.airfoil.families import naca_modified as nm
+from aeroforge.airfoil.naca6 import mean_line_a
+from aeroforge.airfoil.types import combine_normal, cosine_stations
 
 ROOT = Path(__file__).resolve().parents[1]
 T_GRID = (0.001, 0.005, 0.02, 0.06, 0.12, 0.2, 0.3, 0.39, 0.3999)

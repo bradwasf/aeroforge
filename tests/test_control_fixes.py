@@ -9,12 +9,13 @@ import math
 
 import numpy as np
 import pytest
+from control_models import lateral, longitudinal
+
 from aeroforge.control import autopilot
 from aeroforge.control.analysis import analyse, trim_flags
 from aeroforge.control.contract import ControllerExecutor, validate
 from aeroforge.control.lti import are_residual, lqi, lqr, modes_from_poles
 from aeroforge.control.pid import DiscretePID, PIDGains
-from control_models import lateral, longitudinal
 
 TS = 0.02
 

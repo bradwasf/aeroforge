@@ -36,9 +36,10 @@ import pytest
 
 ct = pytest.importorskip("control")
 
+from control_r3_oracle import ExactLoop, compare, exact_peaks  # noqa: E402
+
 from aeroforge.control import frequency as fr  # noqa: E402
 from aeroforge.control import lti  # noqa: E402
-from control_r3_oracle import ExactLoop, compare, exact_peaks  # noqa: E402
 
 s = ct.tf("s")
 TOL = Fr(1, 2 ** 100)

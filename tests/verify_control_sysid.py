@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import scipy.signal as ssig
 import scipy.stats as sst
+
 from aeroforge.control.sysid import arx, frf_estimate, independence_test, oe, whiteness_test
 
 # ARX truth: (1 - 1.5 q^-1 + 0.7 q^-2) y = q^-1 (1.0 + 0.5 q^-1) u + e

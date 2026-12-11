@@ -18,10 +18,6 @@ import warnings
 import control as ct
 import numpy as np
 import pytest
-from aeroforge.control import autopilot
-from aeroforge.control.analysis import discrete_plant, loop_at_input, prune_free_integrators
-from aeroforge.control.contract import controller_statespace
-from aeroforge.control.lti import crossovers, loop_margins
 from control_models import lateral, longitudinal
 from control_verify_oracle import (
     cayley,
@@ -30,6 +26,11 @@ from control_verify_oracle import (
     evaluate,
     loop_value,
 )
+
+from aeroforge.control import autopilot
+from aeroforge.control.analysis import discrete_plant, loop_at_input, prune_free_integrators
+from aeroforge.control.contract import controller_statespace
+from aeroforge.control.lti import crossovers, loop_margins
 
 TS = 0.02
 REL_W = 1e-9

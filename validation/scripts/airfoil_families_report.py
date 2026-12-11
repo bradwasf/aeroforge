@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import test_airfoil_families as tf  # noqa: E402
 import test_airfoil_naca6 as t6  # noqa: E402
 import test_airfoil_naca6_data as td  # noqa: E402
+
 from aeroforge.airfoil import _naca6_data as data  # noqa: E402
 from aeroforge.airfoil.families import bspline, cst, parsec  # noqa: E402
 from aeroforge.airfoil.families.naca_modified import (  # noqa: E402

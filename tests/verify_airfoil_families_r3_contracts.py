@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import verify_airfoil_families_contracts as vc
+
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.families import naca_modified as nm
 from aeroforge.airfoil.families import parsec

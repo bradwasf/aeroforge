@@ -21,6 +21,7 @@ from fractions import Fraction as Fr
 
 import numpy as np
 import pytest
+
 from aeroforge.airfoil import naca6 as n6
 from aeroforge.airfoil.families import bspline, cst, parsec
 from aeroforge.airfoil.families import naca_modified as nm

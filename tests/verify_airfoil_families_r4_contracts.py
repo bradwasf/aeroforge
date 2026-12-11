@@ -16,12 +16,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from aeroforge.airfoil import naca6 as n6
-from aeroforge.airfoil.families import bspline as bs
-from aeroforge.airfoil.families import cst
-from aeroforge.airfoil.families import naca_modified as nm
-from aeroforge.airfoil.families import parsec as pa
-from aeroforge.airfoil.types import combine_normal, cosine_stations, monotonicity_warnings
 from scipy.optimize import minimize_scalar
 from verify_airfoil_families_r3_contracts import (
     TN1546_16_009,
@@ -31,6 +25,13 @@ from verify_airfoil_families_r3_contracts import (
 )
 from verify_airfoil_families_r3_te16 import own_mean_line, own_yt
 from verify_airfoil_families_r4_routes import COVERED, EXCLUDED, ROUTES, matrix
+
+from aeroforge.airfoil import naca6 as n6
+from aeroforge.airfoil.families import bspline as bs
+from aeroforge.airfoil.families import cst
+from aeroforge.airfoil.families import naca_modified as nm
+from aeroforge.airfoil.families import parsec as pa
+from aeroforge.airfoil.types import combine_normal, cosine_stations, monotonicity_warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 X = np.linspace(0.05, 0.95, 5)

@@ -33,10 +33,11 @@ from fractions import Fraction
 import control as ct
 import numpy as np
 import pytest
-from aeroforge.control import frequency as fr
-from aeroforge.control import lti
 from control_recheck_oracle import ExactLoop, classical
 from verify_control_recheck_margins import modal_loop
+
+from aeroforge.control import frequency as fr
+from aeroforge.control import lti
 
 s = ct.tf("s")
 U = np.finfo(float).eps / 2
@@ -353,8 +354,9 @@ def test_repeated_lightly_damped_pole_not_on_axis():
 def test_margin_flags_propagate_to_analysis_status(monkeypatch):
     import dataclasses
 
-    from aeroforge.control import analysis
     from control_models import longitudinal
+
+    from aeroforge.control import analysis
 
     spec = {"schema": "aeroforge.controller/1", "name": "t", "base_ts": 0.02, "blocks": [
         {"type": "pid", "id": "pitch", "measured": "theta", "reference": {"channel": "cmd_theta"},

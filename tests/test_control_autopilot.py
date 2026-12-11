@@ -10,10 +10,11 @@ import math
 import numpy as np
 import pytest
 import scipy.linalg as sla
+from control_models import lateral, longitudinal
+
 from aeroforge.control import autopilot
 from aeroforge.control.contract import validate
 from aeroforge.control.lti import LinearModel
-from control_models import lateral, longitudinal
 
 TS = 0.02
 

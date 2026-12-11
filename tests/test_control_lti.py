@@ -12,8 +12,9 @@ import pytest
 import scipy.integrate as sint
 import scipy.linalg as sla
 import scipy.optimize as sopt
-from aeroforge.control import lti
 from control_models import full, lateral, longitudinal
+
+from aeroforge.control import lti
 
 EPS = np.finfo(float).eps
 

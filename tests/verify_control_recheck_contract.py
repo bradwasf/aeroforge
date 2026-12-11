@@ -29,6 +29,7 @@ import struct
 
 import numpy as np
 import pytest
+
 from aeroforge.control.contract import ControllerExecutor, validate
 
 TWO_PI = 6.283185307179586  # contract: the binary64 value of 2*pi

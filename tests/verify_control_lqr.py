@@ -24,9 +24,10 @@ on the grid); steady-state tracking 1e-10 absolute (one dense solve, cond < 1e6)
 
 import numpy as np
 import pytest
-from aeroforge.control.lti import LinearModel, crossovers, lqi, lqr
 from control_models import lateral, longitudinal
 from control_verify_oracle import crossings, zoh
+
+from aeroforge.control.lti import LinearModel, crossovers, lqi, lqr
 
 TS = 0.02
 

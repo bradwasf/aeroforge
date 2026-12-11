@@ -8,11 +8,12 @@ absolute (eigenvalues of the same 4x4 matrix computed by two dense routes; |z| ~
 
 import numpy as np
 import pytest
+from control_models import longitudinal
+from control_verify_oracle import zoh
+
 from aeroforge.control import autopilot
 from aeroforge.control.lti import LinearModel
 from aeroforge.control.robustness import Normal, Uniform, monte_carlo
-from control_models import longitudinal
-from control_verify_oracle import zoh
 
 TS = 0.02
 

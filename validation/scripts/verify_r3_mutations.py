@@ -14,6 +14,7 @@ import sys
 
 import numpy as np
 import pytest
+
 from aeroforge.airfoil.families import naca_modified as nm
 
 ORIG_W = nm.te_blend_weight
