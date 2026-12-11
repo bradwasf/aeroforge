@@ -227,12 +227,6 @@ def test_r4_d3_forced_budget_flags_every_result(monkeypatch, guard):
 # ------------------------------------------------------------------------------------------
 # open defects (strict xfails, minimal reproducers)
 # ------------------------------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R5-D1 (low, pre-existing): a transfer function with finite binary64 coefficients "
-    "whose float state-space realisation overflows (1e300/(1e-300 s + 1): ct.ss makes it "
-    "monic) raises ValueError('system matrices must be finite') from frequency.realisation, "
-    "although the exact path needs only the coefficients; contradicts 'valid loops never "
-    "raise' (D-041 amendment)"))
 def test_r5_d1_tf_with_overflowing_realisation_does_not_raise():
     L = ct.tf([1e300], [1e-300, 1])
     m = _quiet(lti.loop_margins, L)
@@ -240,11 +234,6 @@ def test_r5_d1_tf_with_overflowing_realisation_does_not_raise():
     assert m.method == "exact"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R5-D2 (low): lti.peak_gain returns a bare (value, omega). After the exact path's "
-    "budget falls back (new in 0d762a8) or above 20 states, the value is an unproven float "
-    "estimate, but nothing says so (no flag, no warning), and the docstring still calls it "
-    "'for at most 20 states a proven lower bound'"))
 def test_r5_d2_peak_gain_fallback_is_signalled(monkeypatch):
     monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.0)
     with warnings.catch_warnings(record=True) as w:
@@ -253,11 +242,6 @@ def test_r5_d2_peak_gain_fallback_is_signalled(monkeypatch):
     assert w, "an unproven peak must be signalled"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R5-D3 (low): exact_peak's level set of |T| spans x in [10^-0.3, 10^606] on this "
-    "2-state loop (entries 1.15e307 and 8.9e-308); _between takes arithmetic midpoints, so "
-    "each iteration halves only the upper end and the 200-iteration cap (or 20 s) is hit. "
-    "The flagged float fallback then reports Mt = 1.4e-140 against the oracle's 0.00358"))
 def test_r5_d3_exact_peak_converges_on_wide_level_sets():
     L, _ = F.balance_edge(6110180)
     m = _quiet(lti.loop_margins, L)
@@ -267,12 +251,6 @@ def test_r5_d3_exact_peak_converges_on_wide_level_sets():
     assert Fr(m.mt) <= hi and Fr(m.mt_upper) >= lo
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R5-D4 (medium): disk_margin has no guard around the float peak search. When "
-    "the exact path falls back (budget; here forced) on a closed-loop-stable loop with "
-    "closed-loop poles within 1e-8 of z = 1 and z = -1, _float_hinf_norm raises ValueError "
-    "('no Cayley centre') out of disk_margin, while loop_margins turns the same error into "
-    "the flag peak_failed. Contradicts 'valid loops never raise'"))
 def test_r5_d4_disk_margin_never_raises_after_fallback(monkeypatch):
     monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.0)
     den = np.poly([1.0, -1.0, 0.3])
@@ -294,13 +272,6 @@ def _dense_spread(e=300, n=20, seed=1):
     return ct.ss(A, B, C, 0.0)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "defect R5-D5 (medium, new in 0d762a8): after the exact path's budget is exhausted, a "
-    "loop of at most 20 states goes to frequency._float_crossings, whose evaluate_with_error "
-    "computes the error *exactly* (_exact_errors: an exact rational evaluation per grid "
-    "point, > 20 000 points) with no budget. On this n = 20 loop with entries 2^+-300 the "
-    "'fallback' alone runs for minutes (measured: > 400 s wall, killed), so the runtime is "
-    "not bounded by the 20 s budget plus a cheap float path (§17.3, D-041 amendment)"))
 def test_r5_d5_fallback_after_budget_is_bounded(monkeypatch):
     import signal
 
@@ -319,14 +290,6 @@ def test_r5_d5_fallback_after_budget_is_bounded(monkeypatch):
     assert cr.method == "float"
 
 
-@pytest.mark.xfail(strict=True, raises=RuntimeError, reason=(
-    "defect R5-D6 (medium): the float fallback's root finder frequency._brent calls "
-    "scipy.optimize.brentq(maxiter=200), whose RuntimeError('Failed to converge after 200 "
-    "iterations') is not in the fallback's except list (ValueError, LinAlgError, "
-    "OverflowError, FloatingPointError, added in 0d762a8). On this n = 6 loop (entries "
-    "2.6e188 and 7.5e-189, found by the forced-budget sweep, seed 6400119) the exact path "
-    "succeeds instantly, but after a budget fallback crossovers and loop_margins raise: "
-    "contradicts 'a failing fallback is flagged float_failed; a valid loop never raises'"))
 def test_r5_d6_float_fallback_root_finder_failure_is_flagged(monkeypatch):
     monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.0)  # stands for a budget tripped under load
     L, _ = F.balance_uf(6400119)

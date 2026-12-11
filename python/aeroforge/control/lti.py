@@ -26,6 +26,8 @@ import numpy as np
 from aeroforge.control import exact as ex
 from aeroforge.control import frequency as fr
 
+_DBL_MAX = float(np.finfo(float).max)
+
 #: Telemetry channel names of the 6-DOF simulator (docs/contracts/controller.md).
 LONGITUDINAL_STATES: tuple[str, ...] = ("V", "alpha", "q", "theta", "h")
 LONGITUDINAL_INPUTS: tuple[str, ...] = ("elevator", "throttle", "flap")
@@ -309,12 +311,22 @@ def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
 
     Returns ``(peak, omega)`` with ``omega`` in rad/s (``inf`` when the peak is ``|D|`` at
     infinite frequency of a continuous system). ``peak`` is ``PeakGain.value`` of
-    :func:`aeroforge.control.frequency.hinf_norm`: for at most 20 states a proven lower bound
-    (the supremum is at most ``PeakGain.upper``, about ``(1 + 2 rtol)`` times larger); above
-    20 states an unproven floating-point estimate. Raises ``ValueError`` if ``sys`` has a pole
-    on the stability boundary (the peak is then infinite).
+    :func:`aeroforge.control.frequency.hinf_norm`. On the exact path (at most 20 states, within
+    the budget) it is a proven lower bound; the supremum is at most ``PeakGain.upper``, about
+    ``(1 + 2 rtol)`` times larger. Otherwise -- more than 20 states, or the exact path's budget
+    ran out -- it is an unproven floating-point estimate, and a
+    :class:`aeroforge.control.frequency.NumericalConditioningWarning` carrying the D-015
+    ``unverified`` message says so (R5-D2); use ``frequency.hinf_norm`` for the bounds and
+    ``PeakGain.exact`` / ``PeakGain.fallback``. Raises ``ValueError`` if ``sys`` has a pole on
+    the stability boundary (the peak is then infinite); after a budget fallback the
+    floating-point search can also raise it (pole within ``1e-10`` of the boundary, or no
+    Cayley centre).
     """
-    pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
+    with ex.budget():
+        pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
+    if not pk.exact:
+        flag = fr.unverified_flag("peak gain", pk.fallback, "peak")
+        warnings.warn(flag["message"], fr.NumericalConditioningWarning, stacklevel=2)
     return pk.value, pk.omega
 
 
@@ -389,23 +401,30 @@ def _sensitivity(r: fr.Realisation, shift: float = 0.0) -> fr.Realisation:
     k = 1.0 + r.D
     if k == 0:
         raise ValueError("1 + L(inf) = 0: sensitivity is improper")
-    lp = r.rational()
-    tf = None
-    if lp is not None:
-        P, Q = lp.feedback_tf("S", Fraction(shift))
-        tf = ex.RationalLoop.from_polys(P, Q, r.dt, r.n)
-    return fr.Realisation(r.A - r.B @ r.C / k, r.B / k, -r.C / k, 1.0 / k + shift, r.dt, tf)
+    tf, stop = _feedback_exact(r, "S", shift)
+    with np.errstate(all="ignore"):  # a non-finite realisation stays non-finite (R5-D1)
+        A, B, C = r.A - r.B @ r.C / k, r.B / k, -r.C / k
+    return fr.Realisation(A, B, C, 1.0 / k + shift, r.dt, tf, stop)
+
+
+def _feedback_exact(r: fr.Realisation, kind: str, shift: float = 0.0
+                    ) -> tuple[ex.RationalLoop | None, str | None]:
+    """Exact ``S + shift`` / ``T`` of the loop, or the reason the budget stopped it (R5-D5)."""
+    lp, stop = fr.exact_loop(r)
+    if lp is None:
+        return None, stop
+    try:
+        P, Q = lp.feedback_tf(kind, Fraction(shift))
+        return ex.RationalLoop.from_polys(P, Q, r.dt, r.n), None
+    except ex.ExactBudgetExceeded as exc:
+        return None, exc.reason
 
 
 def _complementary(r: fr.Realisation) -> fr.Realisation:
     """``T = L/(1 + L) = 1 - S``."""
     s = _sensitivity(r)
-    lp = r.rational()
-    tf = None
-    if lp is not None:
-        P, Q = lp.feedback_tf("T")
-        tf = ex.RationalLoop.from_polys(P, Q, r.dt, r.n)
-    return fr.Realisation(s.A, s.B, -s.C, 1.0 - s.D, r.dt, tf)
+    tf, stop = _feedback_exact(r, "T")
+    return fr.Realisation(s.A, s.B, -s.C, 1.0 - s.D, r.dt, tf, stop)
 
 
 def _alpha_bounds(pk: fr.PeakGain) -> tuple[float, float]:
@@ -419,18 +438,38 @@ def disk_margin(L: ct.LTI, skew: float = 0.0, rtol: float = 1e-10) -> DiskMargin
 
     ``alpha = 1/||S + (skew - 1)/2||_inf`` with the H-infinity norm of
     :func:`aeroforge.control.frequency.hinf_norm` (exact for at most 20 states). Requires a
-    stable closed loop; an unstable or ill-posed one has ``alpha = 0``.
+    stable closed loop; an unstable or ill-posed one has ``alpha = 0``. All exact work shares
+    one budget. A valid loop never raises: a failure of the floating-point peak search (after a
+    budget fallback, or above 20 states) is the flag ``peak_failed`` with ``alpha = 0``
+    (R5-D4).
     """
-    r = fr.realisation(L)
-    exact = r.rational() is not None
+    with ex.budget():
+        return _disk_margin(fr.realisation(L), skew, rtol)
+
+
+def _peak_failed_flag(exc: BaseException, what: str) -> dict[str, Any]:
+    return {"code": "peak_failed", "severity": "error", "kind": "peak",
+            "interval": [0.0, math.inf],
+            "message": f"peak search failed ({exc}); {what} not available (D-015 flag)"}
+
+
+def _disk_margin(r: fr.Realisation, skew: float, rtol: float) -> DiskMargin:
+    exact = r.exact_capable
     flags: list[dict[str, Any]] = [] if exact else [fr.unverified_flag("disk margin")]
-    stable = fr.closed_loop_stable(r)
+    stable, sflag = fr.closed_loop_stability(r)
+    if sflag is not None:
+        flags.append(sflag)
     if stable is None:
         flags.append(_ill_posed_flag())
     if not stable:
         return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"), (0.0, 0.0), tuple(flags),
-                          "exact" if exact else "float")
-    pk = fr.hinf_norm(_sensitivity(r, 0.5 * (skew - 1.0)), rtol=rtol)
+                          "exact" if exact and sflag is None else "float")
+    try:
+        pk = fr.hinf_norm(_sensitivity(r, 0.5 * (skew - 1.0)), rtol=rtol)
+    except fr.FLOAT_FAILURES as exc:  # floating-point peak search only (R5-D4)
+        flags.append(_peak_failed_flag(exc, "the disk margin is"))
+        return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"), (0.0, 0.0), tuple(flags),
+                          "float")
     if pk.fallback is not None:
         flags.append(fr.unverified_flag("disk margin", pk.fallback, "peak"))
     alpha = 1.0 / pk.value if pk.value > 0 else math.inf
@@ -458,8 +497,10 @@ class Margins:
     Attributes
     ----------
     gain_margin, gain_margin_db : float
-        Gain margin of the phase crossover closest to 1 in log terms (``inf`` if none;
-        ``< 1`` / negative dB means a gain reduction destabilises). Ties: lowest frequency.
+        Gain margin of the phase crossover closest to 1 in log terms (``inf`` only if there is
+        no phase crossover; a GM above ``DBL_MAX`` is reported as ``DBL_MAX`` with
+        ``gain_margin_bounds = (DBL_MAX, inf)``; ``< 1`` / negative dB means a gain reduction
+        destabilises). Ties: lowest frequency.
     phase_margin_deg : float
         Phase margin of the gain crossover with the smallest ``|PM|``, wrapped to
         ``(-180, 180]`` deg (``inf`` if none; negative = the destabilising rotation is a lead).
@@ -483,8 +524,11 @@ class Margins:
     flags : tuple of dict
         D-015 findings (``code``, ``severity``, ``kind``, ``interval``, ``message``):
         ``crossing_ill_conditioned`` (warning), ``crossing_unresolved`` (error; on the exact
-        path a degenerate crossing set, see :mod:`aeroforge.control.exact`), ``unverified``
-        (error; floating-point path, more than 20 states), ``closed_loop_ill_posed`` and
+        path a degenerate crossing set, see :mod:`aeroforge.control.exact`; ``reason =
+        "float_failed"`` when the floating-point search failed), ``unverified`` (error;
+        floating-point path: more than 20 states, ``reason = "order_above_20"``, or the exact
+        budget ran out, ``reason = "exact_budget"`` with ``kind`` ``"all"``, ``"peak"`` or
+        ``"stability"``), ``closed_loop_ill_posed``, ``stability_unresolved`` and
         ``peak_failed`` (error). ``status`` is ``"unvalidated"`` if any has severity
         ``"error"``.
     gain_margin_bounds, phase_margin_bounds : tuple of float
@@ -570,7 +614,8 @@ def crossovers(L: ct.LTI, n_grid: int = 20000) -> Crossovers:
 
     Emits :class:`aeroforge.control.frequency.NumericalConditioningWarning` for every flag.
     """
-    cr = _crossovers(fr.realisation(L), n_grid)
+    with ex.budget():
+        cr = _crossovers(fr.realisation(L), n_grid)
     for f in cr.flags:
         warnings.warn(f["message"], fr.NumericalConditioningWarning, stacklevel=2)
     return cr
@@ -612,19 +657,29 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
     """
     if L.ninputs != 1 or L.noutputs != 1:
         raise ValueError("loop_margins requires a SISO loop")
+    with ex.budget():  # one budget for all exact work of this call (R5-D5)
+        return _loop_margins(L, n_grid)
+
+
+def _loop_margins(L: ct.LTI, n_grid: int) -> Margins:
     r = fr.realisation(L)
     cr = crossovers(L, n_grid)
     flags = list(cr.flags)
     if cr.omega_pc.size:
-        gms = 1.0 / np.abs(cr.L_pc)
+        with np.errstate(divide="ignore", over="ignore"):
+            gms = 1.0 / np.abs(cr.L_pc)
         if cr.method == "exact":  # keep the rounded value inside its proven enclosure
             gms = np.clip(gms, cr.gm_bounds[:, 0], cr.gm_bounds[:, 1])
+        # a GM above DBL_MAX is reported as DBL_MAX; inf means "no phase crossing" (R5 N3)
+        gms = np.minimum(gms, _DBL_MAX)
         i = _pick(np.abs(np.log(gms)), cr.omega_pc, 0.0)
         gain_margin, omega_pc = float(gms[i]), float(cr.omega_pc[i])
         gm_b = (float(cr.gm_bounds[i, 0]), float(cr.gm_bounds[i, 1]))
     else:
         gain_margin, omega_pc, gm_b = float("inf"), float("nan"), (math.inf, math.inf)
-    stable = fr.closed_loop_stable(r)
+    stable, sflag = fr.closed_loop_stability(r)
+    if sflag is not None:
+        flags.append(sflag)
     if stable is None:
         flags.append(_ill_posed_flag())
     if cr.omega_gc.size:
@@ -643,8 +698,10 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
         phase_margin, omega_gc, delay = float("inf"), float("nan"), float("inf")
         pm_b = (math.inf, math.inf)
     ms = mt = ms_up = mt_up = math.inf
-    exact_r = r.rational() is not None
+    exact_r = r.exact_capable
     dflags = [] if exact_r else [fr.unverified_flag("disk margin")]
+    if sflag is not None:
+        dflags.append(sflag)
     if stable is None:
         dflags.append(flags[-1])
     disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0), tuple(dflags),
@@ -654,18 +711,15 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
             pk_s = fr.hinf_norm(_sensitivity(r))
             pk_t = fr.hinf_norm(_complementary(r))
             pk_d = fr.hinf_norm(_sensitivity(r, -0.5))
-        except (ValueError, np.linalg.LinAlgError) as exc:  # floating-point path only
-            flags.append({"code": "peak_failed", "severity": "error", "kind": "peak",
-                          "interval": [0.0, math.inf],
-                          "message": f"peak search failed ({exc}); Ms, Mt and the disk "
-                                     "margin are not available"})
+        except fr.FLOAT_FAILURES as exc:  # floating-point path only
+            flags.append(_peak_failed_flag(exc, "Ms, Mt and the disk margin are"))
             disk = DiskMargin(0.0, 0.0, 0.0, 0.0, float("nan"), (0.0, 0.0),
                               (*disk.flags, flags[-1]), disk.method)
         else:
             ms, mt, ms_up, mt_up = pk_s.value, pk_t.value, pk_s.upper, pk_t.upper
             alpha = 1.0 / pk_d.value if pk_d.value > 0 else math.inf
             gm_db_d, pm_d = disk_gain_phase(alpha, 0.0)
-            dfl: list[dict[str, Any]] = []
+            dfl: list[dict[str, Any]] = [] if sflag is None else [sflag]
             for name, pk in (("Ms", pk_s), ("Mt", pk_t), ("disk margin", pk_d)):
                 if pk.fallback is not None:  # exact path stopped on its budget (R4-D3)
                     f = fr.unverified_flag(name, pk.fallback, "peak")

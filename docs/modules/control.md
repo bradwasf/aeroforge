@@ -129,23 +129,68 @@ float TF→SS conversion) is a modelling error, outside this computation.
   `[DBL_MAX, inf]`, never an exception or a false lower bound of `inf`. Crossovers up to `DBL_MAX`
   rad/s and peaks up to `DBL_MAX` are handled (`1e155/(s+1)`; a closed-loop damping of 1e-160
   gives Ms ≈ 5e156).
-- **Budgets** (R4-D3). Exact arithmetic has no fixed cost, so three guards apply:
-  - each exact computation (a loop's crossing set, or one peak) has a wall-time budget
-    `exact.EXACT_TIME_BUDGET` = 20 s;
+  **Convention (R5 N2/N3):** a margin, peak or crossover frequency above `DBL_MAX` is *reported*
+  as `DBL_MAX`, with bounds `(DBL_MAX, inf)`. `inf` as a reported value is reserved for "does not
+  exist": `gain_margin = inf` means no phase crossing, `phase_margin_deg = inf` no gain crossing.
+  Example: `1e-310/(s+1)³` has GM = 8e310, reported `gain_margin = DBL_MAX`
+  (`gain_margin_db` = 6165.5), `gain_margin_bounds = (DBL_MAX, inf)`.
+- **Transfer functions whose realisation overflows** (R5-D1). `1e300/(1e-300 s + 1)` has finite
+  coefficients, but python-control's realisation is monic and has `C = inf`. The exact path needs
+  only the coefficients, so such a loop is handled exactly (its gain crossover, near 1e600 rad/s,
+  is reported as `DBL_MAX`). Only the floating-point path needs finite matrices; if it runs
+  (budget fallback), it returns `crossing_unresolved` / `peak_failed` with
+  `reason = "float_failed"`.
+- **Budgets** (R4-D3, R5-D5). Exact arithmetic has no fixed cost, so three guards apply:
+  - each public call (`loop_margins`, `crossovers`, `disk_margin`, `peak_gain`, and
+    `frequency.crossings` / `hinf_norm` / `closed_loop_stable`) has **one** wall-time budget
+    `exact.EXACT_TIME_BUDGET` = 20 s for all of its exact work: forming the exact transfer
+    function (Berkowitz, gcd), the crossing set, closed-loop stability and every peak. Nested
+    calls share the outer budget. (Round 5 gave each crossing set and each peak its own 20 s, so
+    `loop_margins` could spend 4 × 20 s.)
   - a size guard `exact.EXACT_MAX_BITS` = 60 000 bits applies to the boundary-polynomial
     coefficients;
   - bisection loops are capped by Mahler's root-separation bound [MAHLER1964].
 
   When any guard is exhausted, `ExactBudgetExceeded` is raised internally. The result then comes
   from the floating-point path and carries the flag `unverified` with `reason = "exact_budget"`
-  (and `kind = "peak"` for a peak). If the float path itself fails, for example by overflow in
-  its pencils, the result has no crossings and the flag `crossing_unresolved` with
-  `reason = "float_failed"`. Valid loops never raise. A budget never changes a result that is
-  returned. The time budget depends on the host load, so a loop near it can come back exact on
-  one run and flagged on another.
+  (`kind = "peak"` for a peak, `kind = "stability"` when closed-loop stability was decided by
+  floating-point eigenvalues). The fallback uses the first-order error *estimate* only: it does
+  no exact arithmetic at all (R5-D5; round 5 evaluated the error exactly at every grid point
+  with no budget, which ran for 366–442 s). Once the budget has run out, every later exact
+  step of the same call stops at its next check. If the float path itself fails (overflow in its
+  pencils, a realisation that is not finite), the result has no crossings and the flag
+  `crossing_unresolved` with `reason = "float_failed"`; a failed peak search is `peak_failed`,
+  in `loop_margins` and (since R5-D4) in `disk_margin`; Brent's method falls back to bisection
+  on the binary64 grid (≤ 64 steps) instead of raising (R5-D6). Valid loops never raise from
+  `loop_margins`, `crossovers` or `disk_margin`. `peak_gain` returns an unproven estimate with a
+  `NumericalConditioningWarning` (R5-D2) and keeps its documented `ValueError` for a boundary
+  pole. A budget never changes a result that is returned. The time budget depends on the host
+  load, so a loop near it can come back exact on one run and flagged on another.
 
-  Worst cases measured 2026-12-10, one process each, `/usr/bin/time -l`, host load 40–54 on
-  18 cores:
+  **Bound on the total time** (R5-D5): one call takes at most
+  `EXACT_TIME_BUDGET` + *overshoot* + *fallback*. The overshoot is the time from the deadline to
+  the next budget check (the checks sit in every bisection, root-isolation, gcd, Routh and
+  Berkowitz loop). The fallback's cost does not depend on the exact data: a grid of about
+  `n_grid` points, at most `2n + 8` Brent polishings per crossing kind (a loop of order `n` has
+  at most `n` crossings of each kind; extra brackets are noise and are flagged
+  `crossing_unresolved`), and at most 60 pencil iterations per peak. Measured 2026-12-10 under
+  host load 14–16 on 18 cores (`validation/scripts/control_fallback_timing.py`, wall time):
+  - fallback alone (`EXACT_TIME_BUDGET = 0`), 197 loops (the round-5 families, 15 seeds each;
+    dense n = 20 with entries `2^±60…2^±300`; the R5-D3/D6 reproducers): `loop_margins` at most
+    **0.25 s**, `disk_margin` at most 0.024 s;
+  - a budget that expires in the middle of the exact work (`EXACT_TIME_BUDGET = 1` s on dense
+    n = 20 loops that need 1.3–3.8 s exactly, or more): `loop_margins` at most **1.17 s**, so
+    overshoot + fallback ≤ 0.17 s;
+  - the real 20 s budget, on dense n = 20 loops (`2^±600`, `2^±700`) whose exact work really
+    exceeds it: totals **20.011–20.199 s** (overshoot + fallback ≤ 0.2 s). Other dense loops
+    finished exactly within it (up to 19.2 s).
+
+  The documented bound is therefore `EXACT_TIME_BUDGET` + 1 s for loops of at most 20 states
+  (five times the largest overshoot + fallback measured under load).
+
+  Worst cases of the exact path (round 5), one process each, `/usr/bin/time -l`, host load
+  40–54 on 18 cores. These are effectively CPU times: at load 70–110 the `±600` loop reaches the
+  20 s wall budget and falls back (round-5 verifier); the total is then bounded as above.
 
   | n = 20 loop | Time | Max RSS | Result |
   |---|---|---|---|
@@ -191,7 +236,9 @@ returned as the flag `peak_failed`, not raised (R3-D5).
 
 - **Flags and status** (D-015). `Crossovers`, `Margins` and `DiskMargin` carry `flags` (each
   with `code`, `severity`, `kind`, `interval`, `message`; exact-path degeneracies and
-  `unverified` also have `reason`: `order_above_20` or `exact_budget`). `DiskMargin` also has
+  `unverified` also have `reason`: `order_above_20` or `exact_budget`; `kind` is `all`,
+  `peak` or `stability`; `stability_unresolved` means the exact stability test ran out of
+  budget and the floating-point one failed, so the loop is treated as unstable). `DiskMargin` also has
   `method` and `status` (R4-D2).
   `Margins.status` is `"unvalidated"` if any flag has severity `error`. `crossovers` emits a
   `NumericalConditioningWarning` per flag; `analyse` merges the flags with `channel` set to the
@@ -221,7 +268,8 @@ returned as the flag `peak_failed`, not raised (R3-D5).
     crossing `1e-7` from a passage through the origin is reported exactly, with its GM
     (1.6e7).
   - Above 20 states, or when a budget is exhausted, every result is `unvalidated`.
-  - Values above `DBL_MAX` are reported as `inf`, with lower bound `DBL_MAX`.
+  - Values above `DBL_MAX` are reported as `DBL_MAX`, with bounds `(DBL_MAX, inf)`; `inf`
+    means the crossing does not exist (R5 N3).
   - The discrete frequency brackets and the PM interval rely on libm `atan` / `atan2`
     accuracy.
 - **Cost** (measured 2026-12-10). The run used separate processes, median of 5, two runs, host

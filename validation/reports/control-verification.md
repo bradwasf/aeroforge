@@ -1150,6 +1150,15 @@ geometric splitting, crossing isolation alone took 11 s and 1.7 GB. With the gua
 of one exact computation is bounded by 20 s plus the float fallback. The time budget depends on
 the host load; the size guard and the caps do not.
 
+> **Correction (round 6, §19).** Two statements above were wrong, as the round-5 verifier showed
+> (R5-D5, §18.4). (1) The times are CPU-bound process times measured at load 40–54; at higher
+> load the same ±600 loop reaches the 20 s wall budget (§18.5). (2) "Bounded by 20 s plus the
+> float fallback" did not hold: the fallback evaluated the error of every grid point exactly,
+> with no budget (366–442 s), and each crossing set and each peak had its own 20 s, so one
+> `loop_margins` call could use 4 × 20 s before that. Since round 6 one call has one budget
+> for all its exact work and the fallback does no exact arithmetic; the measured bound is in
+> §19.3.
+
 ### 17.4 Cost of `loop_margins` (re-measured)
 Interleaved per the timing-under-load method: min of 7 per process, 3 rounds alternating
 versions, exact-TF caches cleared before every call, host load 17–33.
@@ -1163,6 +1172,9 @@ versions, exact-TF caches cleared before every call, host load 17–33.
 | order-20 dense, cond 1e4 | 151–171 ms | 202–212 ms |
 
 ### 17.5 D-041 amendment (proposed; DECISIONS.md is local-only)
+Superseded by the revised text in §19.4: the "20 s per exact computation" below allowed several
+budgets per call and an unbounded fallback (R5-D5).
+
 > D-041 amendment (round 5). The exact path has three guards: a wall-time budget of 20 s per
 > exact computation, a size guard of 60 000 bits on the boundary-polynomial coefficients, and
 > bisection caps from Mahler's root-separation bound. Exhausting any of them falls back to the
@@ -1423,3 +1435,78 @@ An earlier full run on `678bc61` (before R5-D6 was added) also exited 0: 584 pas
 The forced-budget sweep, the 12-loop timing and the mutation runs ran on the same host
 concurrently with other users' work (load 60–110). No source file was left modified: `git
 status` was clean after each mutation run.
+
+## 19. Implementer resolution of round 5 (2026-12-10, branch `feat/control`)
+
+`origin/verify/control-r5` (`90908db`) was merged first (fast-forward). The verifier's test
+bodies are unchanged; the six strict-xfail decorators of R5-D1…D6 were removed because each
+test now passes (an XPASS each, checked with `--runxfail` before removal). My own tests are in
+`tests/test_control_exact_r5.py` (13 tests; implementer tests, not independent evidence).
+
+### 19.1 Defects
+
+| ID | Fix | Proof |
+|---|---|---|
+| R5-D5 (medium) | **One budget per public call**: `loop_margins`, `crossovers`, `disk_margin`, `peak_gain` and `frequency.crossings` / `hinf_norm` / `closed_loop_stability` enter `exact.budget()`; nested calls share the outer deadline. Budget checks were added to Berkowitz (`charpoly`), the gcd (`_gcd`, `_prem`) and Yun (`_sqf`), so forming the exact transfer function counts too; `realisation()` and the feedback transfer functions of `lti` record a budget stop instead of raising. **The fallback does no exact arithmetic**: the floating-point paths run inside `frequency.estimates_only()`, where `evaluate_with_error` returns the first-order estimate for every `n`. Closed-loop stability falls back to floating-point eigenvalues with the flag `unverified` (`kind = "stability"`). The float crossover search polishes at most `2n + 8` brackets per kind (a loop of order `n` has at most `n` crossings of each kind); the rest are flagged `crossing_unresolved`. | `test_r5_d5_fallback_after_budget_is_bounded` (0.15 s, was > 400 s); `test_one_shared_deadline_for_every_exact_step_of_a_call`, `test_budget_fallback_never_evaluates_exact_errors`, `test_stability_fallback_is_flagged`, `test_forced_fallback_on_a_hard_n20_loop_is_fast`; timing in §19.3 |
+| R5-D6 (medium) | `frequency._brent` catches `RuntimeError`/`ValueError` from `brentq` and finishes with `_bisect_bits`: bisection between the bit patterns of the bracket ends (ordered like the values for non-negative floats), so at most 64 halvings, never a raise. The fallback's catch list is now `FLOAT_FAILURES = (ValueError, LinAlgError, ArithmeticError, RuntimeError)`, used by `crossings`, `loop_margins` and `disk_margin`. | `test_r5_d6_float_fallback_root_finder_failure_is_flagged`; `test_brent_falls_back_to_bit_bisection` (√2 to adjacent floats in ≤ 65 evaluations; 0…DBL_MAX; no sign change; NaN) |
+| R5-D4 (medium) | `disk_margin` guards the peak search like `loop_margins`: a float failure gives `alpha = 0`, method `float` and the flag `peak_failed`. | `test_r5_d4_disk_margin_never_raises_after_fallback`; `test_disk_margin_peak_failure_is_a_flag` |
+| R5-D2 (low) | `peak_gain` keeps its `(value, omega)` return (public API) and emits a `NumericalConditioningWarning` carrying the D-015 `unverified` message whenever the peak is not exact (budget fallback or more than 20 states). The docstring now says when the value is proven and points to `frequency.hinf_norm` for the bounds. | `test_r5_d2_peak_gain_fallback_is_signalled`; `test_peak_gain_warns_only_when_not_exact` (no warning on the exact path) |
+| R5-D3 (low) | `exact._between` returns the geometric mean of the gap ends (`sqrt_bounds(a b)` lower bound, strictly inside the gap) while the gap spans more than a binade, else the arithmetic midpoint as before. Any interior point is a valid sample (`lev V − U < 0` there). | `test_r5_d3_exact_peak_converges_on_wide_level_sets` (exact, Mt enclosed, 0.75 s); `test_between_uses_geometric_midpoint_across_binades` |
+| R5-D1 (low) | `realisation()` keeps a transfer function's exact `tf` when python-control's realisation is not finite; the floating-point realisation is then marked unusable (`Realisation.finite`), and only the floating-point path needs it: it raises `ValueError` internally, which becomes `crossing_unresolved` / `peak_failed` / `stability_unresolved` with `reason = "float_failed"`. `ct.ss`'s overflow `RuntimeWarning` is suppressed (the result is checked). | `test_r5_d1_tf_with_overflowing_realisation_does_not_raise`; `test_overflowing_realisation_keeps_exact_path_and_flags_fallback` |
+
+### 19.2 Nits
+
+| ID | Resolution |
+|---|---|
+| N1 | SOURCES.md [MAHLER1964]: states that Theorem 2 was read in the paper (round-5 verifier, §18.3 F3c), quotes it and how `_sep_bits` follows from it. |
+| N2/N3 | Convention: a value above `DBL_MAX` is **reported as `DBL_MAX`** with bounds `(DBL_MAX, inf)`; `inf` is reserved for "does not exist". The exact GM enclosure and `loop_margins` clip a GM above `DBL_MAX` to `DBL_MAX` (`1e-310/(s+1)³`: `gain_margin = DBL_MAX`, 6165.5 dB, bounds `(DBL_MAX, inf)`); no phase crossing still gives `inf`. Docs (Range, Limitations) and the `Margins` docstring updated. Test: `test_gain_margin_above_dbl_max_is_dbl_max_not_inf`. |
+| N4 | `Override.bundling` in `scripts/license_audit.py`; the matplotlib override has `bundling = "needs-review"` (D-042 amendment, item 2). It is accepted for pip installation, and `--strict` (release/bundle audits) fails on it; the reason line says so. THIRD_PARTY_NOTICES.md shows "accepted (pip install only; bundling needs-review, D-042)". licenses/data-and-models.md:39 now describes the amendment (DejaVu not covered by the wheel's LICENSE; 41 AFM files "All Rights Reserved"). Test: `test_bundling_needs_review_blocks_only_strict_release_audits`. `license_audit.py --strict` now exits 1 with matplotlib listed; the gate's non-strict audit passes. |
+| N5/N6 | `test_control_exact_r5.py` alone kills M2 (f_down round-to-nearest), M3 (f_down = inf above DBL_MAX) and M7 (monte_carlo drops `unverified`), plus reverts of the D3, D5 and D6 fixes: 6 / 6 killed (each mutant applied to the source, the file run, the source restored; `git status` checked). |
+
+### 19.3 Measured bound on the total time (R5-D5)
+
+Script: `validation/scripts/control_fallback_timing.py`, run through the CPU-slot wrapper,
+host load 13–16 on 18 cores, wall time with CPU time alongside (they agree within 1 %), caches
+cleared before every call.
+
+| Run | Cases | Largest `loop_margins` | Largest `disk_margin` |
+|---|---|---|---|
+| Fallback alone (`EXACT_TIME_BUDGET = 0`) | 197: round-5 families × 15 seeds, dense n = 20 with `2^±60…2^±300`, the R5-D3/D6 reproducers | **0.250 s** (high_order) | 0.024 s |
+| Budget that expires mid-computation (`EXACT_TIME_BUDGET = 1` s) | 7 dense n = 20 (`2^±200…2^±1000`, with/without hidden block; exactly they need 1.3–14 s) | **1.172 s** | 1.051 s |
+| Real 20 s budget | the same 7 | 14.05 s (exact, `2^±500`) | 2.35 s |
+| Real 20 s budget, cases that really exhaust it (search over dense n = 20, `2^±600…2^±700`, seeds 1–3) | 6 run; 3 exhaust the budget | **20.199 s** (`2^±700` seed 3: fallback completed, flagged `exact_budget`); 20.011 s twice (`2^±600`/`2^±700` seed 1: fallback flagged `float_failed`) | — |
+
+So a call whose exact work really runs out of its 20 s budget returned after at most 20.2 s
+wall: overshoot + fallback ≤ 0.2 s. (`2^±600` seed 3 finished exactly in 19.2 s; seeds 2 in
+4.5 and 6.1 s.) These four cases are now in the script's `--real` list.
+
+The documented bound for loops of at most 20 states is **`EXACT_TIME_BUDGET` + 1 s per public
+call** (docs/modules/control.md, "Budgets"): five times the largest overshoot + fallback
+measured under load. The fallback's own cost does not depend on the exact data (a grid of
+about `n_grid` points, at most `2n + 8` Brent polishings per crossing kind, at most 60 pencil
+iterations per peak), and the overshoot is the time from the deadline to the next budget
+check, which sits in every bisection, root-isolation, gcd, Routh and Berkowitz loop. It is a
+measured bound, not a proven one: a single non-checking step (one exact polynomial evaluation
+at a huge rational) could in principle exceed it; none did in these runs.
+
+### 19.4 D-041 amendment (revised text; replaces §17.5; DECISIONS.md is local-only)
+> D-041 amendment (round 6). The exact path has three guards: **one** wall-time budget of 20 s
+> per public call, shared by all of its exact work (exact transfer function, crossings,
+> closed-loop stability, peaks), a size guard of 60 000 bits on the boundary-polynomial
+> coefficients, and bisection caps from Mahler's root-separation bound. Exhausting any of
+> them falls back to the floating-point path, which uses the first-order error estimate only
+> (no exact arithmetic) and is flagged `unverified` with `reason = "exact_budget"`. A call
+> therefore takes at most the budget plus a measured 1 s for loops of at most 20 states. A
+> failing fallback is flagged (`crossing_unresolved` / `peak_failed` / `stability_unresolved`
+> with `reason = "float_failed"`); `loop_margins`, `crossovers` and `disk_margin` never raise
+> on a valid loop, and `peak_gain` warns when its value is not proven. Values above `DBL_MAX`
+> are reported as `DBL_MAX` with bounds `(DBL_MAX, inf)`. The exact transfer function is
+> always formed from the data as handed in (from the coefficients for a transfer function,
+> even when its float realisation overflows), and balancing is applied only when it is exact.
+> Peaks start from exact positive samples, an upper bound is accepted only above a positive
+> attained sample, and level sets that span many binades are split geometrically.
+
+### 19.5 Status
+- Crossovers, GM and PM for n ≤ 20; Ms, Mt and the disk margin: **implemented**; R5-D1…D6
+  and N1–N6 fixed; round-6 verification requested.
+- LQR/LQI, system identification and the executor: unchanged, numerically verified.

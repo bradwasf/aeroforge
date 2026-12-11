@@ -242,6 +242,9 @@ release_targets = [
 #   status      "resolved" (default) | "needs-review"
 #   accepted    true to accept a licence on the review list after review
 #   aggregate   true when a linking_only-denied component is used only as a separate program
+#   bundling    "needs-review" when the package is accepted for pip installation but its
+#               redistribution inside a desktop/installer bundle is not cleared
+#               (`license_audit.py --strict`, used for release builds, then fails)
 # If automated detection yields a definite expression that differs from the override, the
 # package is reported as needs-review (metadata changed — re-verify).
 # --------------------------------------------------------------------------------------------
@@ -277,6 +280,7 @@ name = "matplotlib"
 versions = ["3.11.2"]
 status = "resolved"
 accepted = true
+bundling = "needs-review"
 expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain"
 evidence = """
 matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for

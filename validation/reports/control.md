@@ -11,12 +11,13 @@ models in `tests/control_models.py` (not data for any aircraft).
 Proposed status:
 - crossovers, GM and PM for n ≤ 20: numerically verified by the round-4 verifier (§16.9); this
   round changes their internals, so re-verification is requested;
-- Ms, Mt and the disk margin: **implemented** (R4-D1…D5 fixed, not yet re-verified);
+- Ms, Mt and the disk margin: **implemented** (R4-D1…D5 fixed and re-checked in round 5;
+  R5-D1…D6 fixed in round 6, not yet re-verified);
 - LQR/LQI, system identification and the executor: **numerically verified** (rounds 1–4).
 
 The independent review is validation/reports/control-verification.md. Its round-3 and round-4
-defects are addressed on this branch: § "Exact margins path" and § "Round-4 fixes" below, and
-control-verification.md §15 and §17.
+defects are addressed on this branch: § "Exact margins path", § "Round-4 fixes" and
+§ "Round-5 fixes" below, and control-verification.md §15, §17 and §19.
 
 ## LTI layer — `tests/test_control_lti.py`
 | Check | Reference | Tolerance | Measured |
@@ -109,8 +110,27 @@ verifier's Sturm oracle `tests/control_r4_oracle.py`. Values from runs on 2026-1
 | Budget fallbacks (size, time, failing float path) | — | flagged, no raise, results unchanged under a budget | pass |
 | Balancing underflow (R4-D5) | data handed in | equal exact TF | pass; 0 spurious crossings |
 | `disk_margin` n = 21; `monte_carlo` flags (R4-D2) | — | flagged; every sample flag kept | pass |
-| Worst measured case at n = 20 (guard) | — | — | 8.0 s, 147 MB, exact (dense, exponents ±600) |
+| Worst measured case at n = 20 (guard) | — | — | 8.0 s CPU, 147 MB, exact (dense, exponents ±600; at load 70–110 it reaches the wall budget, §18.5) |
 | `loop_margins` cost, 12 verifier loops (interleaved, min of 7) | — | — | 0.083–0.088 s (`5583c1c`: 0.128–0.133 s) |
+
+## Round-5 fixes (R5-D1…D6, N1–N6) — `tests/test_control_exact_r5.py`, `tests/verify_control_r5_margins.py`
+Method: docs/modules/control.md "Margins" (Range convention, Budgets and the bound on the total
+time). References: analytic values, exact rational comparisons in the test file, and the
+round-5 verifier's oracle `tests/control_r5_oracle.py`. Values from runs on 2026-12-10.
+
+| Check | Reference | Tolerance | Measured |
+|---|---|---|---|
+| Verifier R5-D1…D6 reproducers | verifier oracle / stated behaviour | as in the verifier file | 6 / 6 pass (xfail markers removed) |
+| Forced fallback on the verifier's dense n = 20, `2^±300` loop (R5-D5) | — | < 30 s (verifier alarm) | 0.15 s (was > 400 s) |
+| Fallback alone, 197 loops (`control_fallback_timing.py`, budget 0) | — | — | `loop_margins` ≤ 0.25 s wall, `disk_margin` ≤ 0.024 s, load 14–16 |
+| Budget expiring mid-computation (budget 1 s, 7 dense n = 20 loops) | — | budget + 1 s | ≤ 1.17 s wall |
+| One budget per call | — | one deadline for all exact steps | crossings, stability, Ms, Mt, disk see the same deadline |
+| Fallback uses no exact arithmetic | — | `_exact_errors` never called | pass |
+| Root finder (R5-D6) | — | never raises; ≤ 65 evaluations in bisection | pass |
+| Wide level set `balance_edge(6110180)` (R5-D3) | verifier oracle | Mt enclosure | exact, no peak flag |
+| `1e300/(1e-300 s + 1)` (R5-D1) | — | exact, no raise | exact; ω_gc reported `DBL_MAX` |
+| GM above `DBL_MAX` (N3) | 8e310 analytic | reported `DBL_MAX`, bounds `(DBL_MAX, inf)` | pass; no crossing → `inf` |
+| Mutants M2, M3, M7, and reverts of D3/D5/D6 | — | killed by `test_control_exact_r5.py` alone | 6 / 6 killed |
 
 ## Verification defects D4–D7, D10 — `tests/test_control_fixes.py`
 | Defect | Fix | Check | Measured |

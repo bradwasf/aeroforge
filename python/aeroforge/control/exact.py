@@ -97,14 +97,21 @@ Rationals are converted to binary64 by directed rounding without any intermediat
 (integer square roots for ``sqrt``): ``f_down`` of a value above ``DBL_MAX`` is ``DBL_MAX``,
 ``f_up`` is ``inf``, so huge crossovers, margins and peaks are bounded correctly (R4-D4).
 
-Budgets (R4-D3)
----------------
-Exact arithmetic has no fixed cost. Each exact computation (the crossing set of a loop, or one
-peak) runs under a wall-time budget ``EXACT_TIME_BUDGET`` and a size guard ``EXACT_MAX_BITS`` on
-the boundary-polynomial coefficients; bisection loops are capped by Mahler's root-separation
-bound. Exhausting any of them raises :class:`ExactBudgetExceeded`; the callers in
-:mod:`aeroforge.control.frequency` then use the floating-point path and flag the result
-``unverified`` with ``reason = "exact_budget"``. A budget never changes a returned result.
+Budgets (R4-D3, R5-D5)
+----------------------
+Exact arithmetic has no fixed cost. Every public call of :mod:`aeroforge.control.lti` and
+:mod:`aeroforge.control.frequency` that uses the exact path (``loop_margins``, ``crossovers``,
+``disk_margin``, ``peak_gain``; ``crossings``, ``hinf_norm``, ``closed_loop_stable``) runs
+all of its exact work -- the exact transfer function (Berkowitz, gcd), the crossing set,
+closed-loop stability and every peak -- under *one* shared wall-time budget
+``EXACT_TIME_BUDGET`` (:func:`budget`; nested budgets do not extend it). A size guard
+``EXACT_MAX_BITS`` limits the boundary-polynomial coefficients; bisection loops are capped by
+Mahler's root-separation bound. Exhausting any of them raises :class:`ExactBudgetExceeded`;
+the callers then use the floating-point path *with first-order error estimates only* (no exact
+error evaluation) and flag the result ``unverified`` with ``reason = "exact_budget"``. Once
+the budget has run out, every later exact step of the same call stops at its next check, so a
+call costs at most the budget plus the floating-point path (docs/modules/control.md,
+"Budgets"). A budget never changes a returned result.
 
 References: [BERKOWITZ1984], [YUN1976], [COLLINS-AKRITAS1976], [HURWITZ1895],
 [BRUINSMA-STEINBUCH1990], [MAHLER1964] in SOURCES.md.
@@ -338,6 +345,7 @@ def _prem(f: Poly, g: Poly) -> Poly:
     dg = len(g) - 1
     lg = g[-1]
     while r and len(r) - 1 >= dg:
+        _tick()
         lr = r[-1]
         sh = len(r) - 1 - dg
         r = [c * lg for c in r]
@@ -357,6 +365,7 @@ def _gcd(f: Poly, g: Poly) -> Poly:
     if b and _coprime(a, b):
         return [1]
     while b:
+        _tick()
         r = _prem(a, b)
         a, b = b, (_prim(r) if r else [])
     return _normal(a)
@@ -395,6 +404,7 @@ def _sqf(f: Poly) -> list[tuple[int, Poly]]:
     out: list[tuple[int, Poly]] = []
     i = 1
     while len(b) > 1:
+        _tick()
         a = _gcd(b, d) if d else _normal(b)
         b, c = _div(b, a), (_div(d, a) if d else [])
         if len(a) > 1:
@@ -784,6 +794,7 @@ def charpoly(M: list[list[int]]) -> Poly:
     n = len(M)
     p = [1]  # highest degree first during the recursion
     for k in range(n):
+        _tick()
         akk = M[k][k]
         row = M[k][:k]
         v = [M[i][k] for i in range(k)]
@@ -1134,7 +1145,9 @@ def _gm_enclosure(r: Root, R: Poly, V: Poly, f: Poly) -> tuple[float, float, flo
     Lm = _fval(R, mid) / _fval(V, mid)
     lo_g, hi_g = f_down(glo), f_up(ghi)
     gm = to_float(-1 / Lm)
-    return min(max(gm, lo_g), hi_g), lo_g, hi_g, complex(to_float(Lm), 0.0)
+    # A GM above DBL_MAX is reported as DBL_MAX (bounds [DBL_MAX, inf]), never as inf, so
+    # that inf keeps meaning "no phase crossing" (R5 N3)
+    return min(max(gm, lo_g), hi_g, _MAXF), lo_g, hi_g, complex(to_float(Lm), 0.0)
 
 
 def _crossings(lp: RationalLoop) -> ExactCrossings:
@@ -1394,7 +1407,11 @@ def _between(r0: Root, r1: Root) -> Fraction:
 
     Both brackets are refined until together they are narrower than 1/64 of the gap, so the
     point is close to the middle of the hump (quadratic convergence of the level-set
-    iteration even for resonances much narrower than the brackets).
+    iteration even for resonances much narrower than the brackets). While the gap spans more
+    than a binade (``r1.lo > 2 r0.hi``) the point is the geometric mean of the gap ends
+    (rounded to a rational inside the gap), so a level set over many decades is split in
+    ``log``, not halved at its upper end (R5-D3). Any point strictly inside the gap is a
+    valid sample: ``lev V - U < 0`` there.
     """
     for _ in range(4000):
         g = r1.lo - r0.hi
@@ -1406,4 +1423,8 @@ def _between(r0: Root, r1: Root) -> Fraction:
             r0.bisect()
         else:
             r1.bisect()
-    return (r0.hi + r1.lo) / 2
+    a, b = r0.hi, r1.lo
+    if a > 0 and b > 2 * a:
+        # sqrt(a b) is in (sqrt(2) a, b / sqrt(2)); its lower bound to 2^-64 stays in (a, b)
+        return sqrt_bounds(a * b)[0]
+    return (a + b) / 2

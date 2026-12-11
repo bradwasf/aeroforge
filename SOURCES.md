@@ -317,8 +317,12 @@ and how it was verified. Format:
   root-separation bound that caps bisection loops in `exact._sep_bits` (R4-D3). It is a stopping
   rule only: exhausting the cap triggers the flagged floating-point fallback, never a result.
   — Verified: title, author, journal, volume, issue, pages, year and DOI against the Crossref
-  record on 2026-12-10; paper not re-read. The bound is quoted as commonly stated
-  (`sep > sqrt(3) d^-(d+2)/2 ||f||_2^-(d-1)` for square-free integer `f`).
+  record on 2026-12-10. Theorem 2 was read in the paper by the round-5 verifier
+  (validation/reports/control-verification.md §18.3, F3c):
+  `Δ(f) > sqrt(3) m^-(m+2)/2 |D|^(1/2) M(f)^-(m-1)` (`m >= 2`). For a square-free integer `f`,
+  `|D| >= 1` and `M(f) <= ||f||_2`, which gives the bound used here
+  (`sep > sqrt(3) d^-(d+2)/2 ||f||_2^-(d-1)`); the verifier found `_sep_bits` conservative
+  against it.
 - [HURWITZ1895] A. Hurwitz, "Ueber die Bedingungen, unter welchen eine Gleichung nur Wurzeln mit
   negativen reellen Theilen besitzt", *Mathematische Annalen* 46(2), 273–284, 1895,
   doi:10.1007/BF01446812. — Used for: the stability criterion behind the exact Routh-array test
