@@ -663,3 +663,117 @@ Round-2 defects DV-11 (gate guard), DV-13, DV-14, DV-15, DV-16 (its three forms)
 - Status: **implemented** (unchanged). Fix round 3 holds on every measured path (L13a ×25, held connections, start-up deaths, cleanup ownership, caps), mutation-checked. Still: DV-20 is open, Windows has never run (DV-18's runtime half is untested), x86_64 macOS and the Linux bundle floors were not measured here, and the release workflow has never run.
 - D-022: accept as amended, adding that a running analysis keeps an orphaned service alive until DV-20 is fixed. D-045 as implemented: accept; tighten the equality test (DV-22) and fix the `libgcc.a` wording (DV-25).
 - Merge: **merge after #28**, in the stated order (#18 → #31 → #28 → #36). Amend the port note first (DV-24: update feat/web's argument-set test; keep the `/api/activity` rows; take the help texts from this branch). Fix DV-20 before the first public release; DV-19/21/22/23/25 at leisure.
+
+## 5. Round 4 re-check (verify/desktop-r4; feat/desktop `0d99bfa`: fix round 4 and D-050)
+
+Independent verifier, fresh worktree (`.worktrees/recheck-desktop4`), own `.venv`, `target/`,
+`node_modules` and app builds. Keys: throwaway only, in a temporary directory, deleted afterwards.
+No workflow run, nothing published, no tag, no release, no sudo, nothing installed globally; only
+processes started by this verifier are signalled, by PID; every CPU-heavy command runs under the
+shared `cpu-slot.sh` semaphore. Port 47610 may belong to another session: the lifecycle (which
+needs it) runs only while it is free, and my own live tests use other ports.
+
+### 5.1 Expectations and tolerances (committed BEFORE any test was run)
+
+Written after reading the code diff `69613c9..0d99bfa`, the PR #36 description ("Fix round 4 +
+D-050", the rewritten #28 port note, the #38 note), D-022/D-023/D-045/D-050 and its two
+amendments, and §1–§4; only `uv sync --all-extras --all-groups` and `npm ci` (web, desktop) had
+run. Severity scale as in §2.3. "Mutation check" = revert or weaken the fix locally (never
+committed), run the guarding test(s), expect a FAIL, restore with `git checkout`.
+
+Tolerances, from the code (not from measurements): `SHUTDOWN_GRACE_S` = 10 s; parent watch poll
+1 s; `BOUND` (parent gone → service process gone) = 1 + 10 + 2 = 13 s; `HOME_LOCK_WAIT_S` = 20 s
+(server and `aeroforge-datastore`); `EXIT_HOME_IN_USE` = 4. Start-up time is excluded from every
+bound (timed from the trigger, not from the spawn), because the host runs at load 10–60.
+
+**A. DV-20: job cancellation and one service per home** (live, service level: a "middle" process
+stands in for the shell, holds the stdin pipe and is SIGKILLed; the server gets
+`--exit-with-parent-pipe --parent-pid <middle>`; my own plugin, my own ports, never 47610)
+
+| ID | Expectation (pass criterion) |
+|---|---|
+| R4-20a | Kill points. The middle is SIGKILLed (i) during start-up, swept 0–2 s after spawn (before the lock, while waiting for it, before ready); (ii) right after `POST …/runs` (job starting); (iii) mid-node, cooperative thread node; (iv) mid-node, thread node that ignores cancellation; (v) mid-node, `executor = "process"` node, cooperative and one whose child ignores SIGTERM; (vi) during the cleanup (the server already shutting down after a SIGTERM with a stubborn node, then the middle killed); (vii) while `aeroforge-datastore migrate` / `restore` runs as the middle's child. For (i)–(vi): the server process is gone within `BOUND` of the kill (cooperative and process nodes: ≤ 3 s; stubborn thread node: ≥ 9 s and ≤ `BOUND`), the port is free, no `api-token-`/`launch-url-`/`ui-origin-`/`open-ui-` file is left, no node child process survives, and the home lock is free afterwards (`HomeLock.acquire(wait_s=0)` succeeds). For (vii): the home is never left half-migrated (journal recovery as DV-9), and a server or migrate started right after waits for the lock and then succeeds; never two writers at once |
+| R4-20b | Exit status (the server as my direct child, so the status is observable): pipe EOF + cooperative job → 0; pipe EOF + stubborn node → **1**, printed "did not stop within", and the state files are already gone when it exits; SIGTERM + cooperative → −15 (T-r3-1); SIGTERM + stubborn → 1. Any other status, or a stubborn exit before 9 s or after `BOUND` = FAIL |
+| R4-20c | Simultaneous start: 8 servers on one home released by one barrier, `--home-lock-wait 2`, repeated 10×: exactly one serves each time, every other exits 4 naming the holder's PID; never two listening at once |
+| R4-20d | Stale lock: after the holder is SIGKILLed (lock file left, holding its PID), and with a lock file naming a live unrelated PID, a new server starts **without waiting** (no "waiting up to" line) |
+| R4-20e | Default wait: a second server on a held home prints "waiting up to 20 s", exits 4 after 20 s (± 2 s) of waiting, names the holder's PID; the holder is untouched. With the parent gone while waiting (supervised), it gives up within 2 s (exit 4) |
+| R4-20f | Read-only / unusual filesystems: (1) a home whose parent directory is not writable (`chmod 0555`, the situation of a home at a volume root such as `/Volumes/X`, where `<home>.lock` would go in `/Volumes`); (2) a home on a read-only mounted disk image (`hdiutil`, no sudo); (3) homes on FAT32 and exFAT images (common removable media); (4) a network filesystem: no NFS/SMB mount is possible here without sudo, so `flock` failing with `ENOTSUP`/`ENOLCK` is **simulated** (monkeypatched, labelled as such). Pass: the server either serves (and says the lock is unavailable) or refuses with a clear message and a documented exit status. A Python traceback, an undocumented status, or a home that served at `69613c9` (round 3, checked on the same case) and no longer starts = defect (Low; Medium if a supported default location is affected) |
+| R4-20g | Symlinked home: the real path and a symlink to it share one lock (the second is refused); a symlinked parent likewise; a `<home>.lock` that is itself a symlink is refused cleanly (`O_NOFOLLOW`), never followed, never a traceback |
+| R4-20h | Case and normalisation (macOS): `…/Home` and `…/home` on the default case-insensitive APFS volume, and NFC vs NFD spellings of one name, are one home → one lock (second refused). On a case-sensitive APFS image they are two homes → both serve |
+| R4-20i | The lock is not inherited: no child of the server (process-node child, `multiprocessing` resource tracker) holds the lock file's descriptor (`lsof`), so an orphaned child can never block the next service |
+| R4-20j | Shell integration (by reading): the shell's `wait_token` (120 s) exceeds the 20 s lock wait plus start-up; `migrate_home` maps exit 4 to a message that names the cause; the restore is offered only while the service is stopped |
+| R4-20k | L13d (the real app, SIGKILL during a job) on my builds, **≥ 20 runs** (`--only l13d --repeat 20`): every run PASS, service gone ≤ limit, no file left, restart runs exactly one new service with exit 0 |
+
+**B. DV-19/DV-21: the lexer.** My own rustc-oracle fuzz with a **different generator** from
+round 3's and the implementer's (theirs: a token stream inside a `macro_rules!` sink). Mine
+generates whole files of real items (functions with statements, `impl` blocks, nested modules,
+labels and loops, closures, `match` with char/byte patterns, attributes, doc comments `///`,
+`//!`, `/** */`), interleaved with macro sinks of random token trees, and puts a test module
+marker at random code and non-code positions (comment, doc comment, string, raw string with
+0–3 `#`, byte/C strings, char literal neighbours, after lifetimes `'r`/`'b`/`'c` and raw
+identifiers `r#r`/`r#b`/`r#c`), possibly several test modules, with sentinel URLs in non-test
+`const`s before, between and after them. Seeds **4101–4110**, at least **10,000** files. Oracle:
+`rustc --edition 2024 --crate-type lib --emit=metadata` (the file must type-check, so code
+positions are real code). Pass: for every accepted file, every non-test sentinel URL is reported
+and none inside a test module is (a test-module URL reported = false positive, recorded, Nit).
+Any miss = defect (Low).
+
+**C. DV-22: the D-045 equality test.** (1) The 16 statements and the sweep pass on the tree,
+and `test_any_single_drift_…` passes. (2) My own drifts, outside the implementer's 64-change set:
+phrasing variants of a lower minimum in a swept document ("macOS 15+", "macOS 15 and later",
+"macOS 15 or newer", "at least macOS 15", "macOS ≥ 15", "requires macOS 15", "macOS **15.0** or
+later", lower-case "macos 15 or later", "glibc 2.35+", "glibc ≥ 2.35", "Ubuntu 22.04 or later"
+(implies glibc 2.35)); a statement in an unswept file (README, another design doc, the web UI);
+a `runs-on: macos-15` job in the workflow outside the matrix; a statement value written with a
+non-ASCII digit; a drifted value inside one of the 16 statements written across a line break.
+Pass: a drift inside the PR's stated coverage (the 16 statements, the swept docs and the five
+sweep patterns, the workflow) that is not caught = weak guard (Low); a drift outside it (other
+phrasing, unswept files) = observation (Nit if a reader would take it as the minimum).
+
+**D. DV-23: the spawn guard.** The real Rust test (`every_child_process_starts_without_a_console_window`),
+on mutated copies of the source (restored with `git checkout`): aliased import, multi-line
+aliased import, glob and `self` imports, type alias, fully qualified spawn, a spawn on a line that
+also holds `//` inside a string literal, a spawn in non-test code placed after the `mod tests`
+block, a `/* … #[cfg(test)]\nmod tests … */` comment before a spawn, `std::os::unix::process::CommandExt`
+uses. Pass: every form that compiles is flagged. A compiling form the round-3 rule (DV-18) caught
+and the new rule misses = regression (Low); any other miss = weak guard (Nit). The round-3
+`test_dv23_…` xfail: I confirm whether it re-applies the old rule (then its reason is stale) and
+retarget my test to the new rule, pinned to the Rust function's text.
+
+**E. DV-24: the #28 port note.** Throwaway local merge of `0d99bfa` with origin/feat/web
+(`1d68808` today, ≥ `3a35833`), by `git merge-tree` and `git archive` into a scratch directory,
+never committed or pushed. Conflicts exactly `cli.py`, `security.py`, `docs/api.md`, `DECISIONS.md`
+(modify/delete). The note applied verbatim (my own application, not the implementer's script)
+gives a merged `cli.py` with the DV-20 shutdown, the home lock (exit 4) and the downgrade guard
+(exit 3) before `bind_listener`. In the scratch tree: the native extension **built from the merged
+tree** (own scratch venv) and `npm ci` in `web/`, so the 6 dynamics modules and the 2
+`verify_web_recheck_live.py::test_c18…` tests run. Pass: whole suite 0 failed (spawned servers given
+the scratch `PYTHONPATH`, as the memory note requires); desktop `stop_grace_matches_the_server_contract`
+passes against the merged `cli.py`. A needed change the note does not mention = note incomplete (Low).
+
+**F. D-050.** (1) `endpoints::tests::manifests_are_github_releases_assets_of_the_repository` pins
+`REPO`, the stable/beta manifest URLs and the releases page, and fails when any of them is changed
+(mutation). (2) Signature verification unchanged: `git diff 69613c9..0d99bfa` touches no updater
+verification code (`updater.rs`, `version.rs`, the pubkey, `build.rs`, plugin config), and the
+lifecycle's tampered/wrong-key/unsigned refusals pass. (3) Docs: the unsigned macOS path "open
+once, then System Settings → Privacy & Security → Open Anyway" matches Apple's own documentation
+(read online as untrusted data), and the docs never instruct right-click → Open as a working
+bypass on the supported macOS; Windows "More info → Run anyway". (4) No `secrets.` in any
+workflow; `gh release list`, `git ls-remote --tags origin` and `gh run list` show no release, tag
+or run created by this round (and I create none).
+
+**G. DV-25 and the #38 note.** Homebrew GCC on this host: `libgfortran.a`/`libquadmath.a`
+members 26.0, `libgcc.a` 11.0, as the corrected design doc and PR say (re-measured with `otool`).
+The #38 note matches origin/feat/component-manager's current `platform-policy.json`.
+
+**H. Lifecycle L0–L14 + L13d** on fresh builds by me (throwaway keys in a temp directory,
+deleted afterwards): **29/29 PASS**; L13 command lines carry `--parent-pid`; L14 highest macOS
+26.0. Privacy as §4.1 E: manifest GET exactly `{host, accept: application/json, user-agent:
+tauri-plugin-updater/2.14.1}`, artifact GET `{host, accept: application/octet-stream, user-agent}`,
+no cookie, query or body; zero requests with auto-check off. The home lock adds no network
+activity (it is a local file).
+
+**I. Regression.** `bash scripts/check.sh` exit 0 with every new defect a strict xfail or
+`#[ignore = "defect …"]`; every earlier verifier suite (rounds 1–3, Python and Rust) passes, and
+`git diff 69613c9..0d99bfa -- tests desktop/src-tauri/tests` changes no assertion, tolerance or
+bound of an earlier test (marker removals for fixed defects only).
