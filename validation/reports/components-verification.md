@@ -587,3 +587,272 @@ and missed by round 1.
 cargo test, uv sync, ruff, pytest (**420 passed, 23 xfailed**: the 23 strict xfails are the
 R2-* reproducers above), cargo deny, licence audit, notices up to date, pip-audit (no known
 vulnerabilities). The commit adding this section changes only this report.
+
+# Round 3: re-verification of fix round 2 (`0a0f8eb`)
+
+Verifier: independent review agent, branch `verify/components-r3` from `feat/component-manager`
+at `0a0f8eb` (round-2 fixes `03804e0` plus D-046 `0a0f8eb`). Own `.venv` built in this worktree
+with `uv sync --all-extras --all-groups`; no `.venv` or `target/` copied. Downloaded build inputs
+(upstream tarballs, GCC tarballs, licence texts; every one SHA-256-pinned by the definitions) are
+copied from `.worktrees/components/.tools/components-build/dl`, so rebuilding needs no network.
+Every CPU-heavy command runs under `.local-tools/cpu-slot.sh`. **Part A3** was written and
+committed *before any test, build or experiment*, after reading only the diff `df96b6e..0a0f8eb`,
+the reports, the PR description, the design and D-036..D-046. **Part B3** records measurements;
+Part A3 is not edited afterwards.
+
+## Part A3 — expectations and pass/fail criteria (written before running anything)
+
+### Criteria
+- A round-2 fix **holds** if (a) the verifier's reproducer passes, (b) my own variant attacks
+  pass, and (c) reverting the fix makes its guard fail (mutation check, ≥ 6 of the 22 guards).
+- A variant that defeats a fix is a **defect** with a strict `xfail` reproducer in
+  `tests/verify_components_r3_*.py`, checked with `--runxfail` to fail for its stated reason.
+  Where a real loader or linker decides the question, the reproducer runs it (dyld, ld64, GNU ld
+  and ld.so in `gcc:14 --network none`) rather than asserting my reading of the documentation.
+- Severity as in round 2: **Medium** = a trust, licence or portability claim is defeated by a
+  realistic input or build; **Low** = crafted/adversarial input, robustness, documentation.
+- A rewritten verifier test is **justified** only if its real-loader oracle (dyld exit 99,
+  `ctypes` `OSError`) is unchanged and only the assertion about binscan's verdict flipped.
+
+### A3.1 Per-fix expectations
+- **R2-L1** (LAPACK notice; "every licence of the expression after the first needs a notice
+  entry"): expect the AVL payload to carry `licences/lapack/LICENSE` and the copyright. Expected
+  weaknesses of the rule (Low): it matches by **substring** (`lic in entry["licence"]`), so a
+  term can be "covered" by an unrelated entry whose free-text licence merely contains it, and it
+  **skips the first term by position**, so the result depends on the order of the expression.
+  Expect also to check that the declared copyright years match the shipped LICENSE text.
+- **R2-L2** (`-l` resolution): expect `-L. -lfoo`, `-l:libfoo.a`, `-Bstatic`/`-Bdynamic`,
+  `-Wl,-Bstatic,-lfoo` and `-static` handled. **Expected false negatives** (Medium, real links):
+  (1) **response files**: `@args.txt` containing `-L. -lfoo` (or `libfoo.a`) is expanded by the
+  compiler driver but logged by `ccwrap` verbatim, so nothing is checked; (2) **an archive whose
+  name does not end in `.a`** (`vendor.o`, `libfoo.so` that is an `ar` archive): both linkers
+  choose by content, `check_static_links` by suffix; (3) **`-L` after `-l`**: GNU ld applies every
+  `-L` to every `-l` regardless of order, but the check resolves against the `-L`s seen so far,
+  so an archive named like an OS library (`libm.a`, `libutil.a`) in a later `-L` directory is
+  taken as the shared OS library; (4) `LIBRARY_PATH` directories (added by the driver, invisible
+  in the arguments) holding `libm.a`-style archives; (5) GNU `-Wl,--library,foo` (separate
+  argument) and `-Xlinker` pairs; (6) GNU linker scripts (`libfoo.so` that is `GROUP(libbar.a)`).
+  Expect at least (1) and (2) to reproduce with real links on both linkers.
+- **R2-B2** (`LC_DYLD_ENVIRONMENT`): expect absolute, `@rpath`, non-`_PATH` variables and `..`
+  escapes reported. **Expected false negative** (Medium if dyld confirms): binscan accepts
+  `@loader_path/…` entries, but dyld expands only `@executable_path` in `LC_DYLD_ENVIRONMENT`
+  values (my reading of dyld); an `@loader_path` entry would then be a **cwd-relative** path. The
+  same prefix test also accepts `@loader_pathX` / `@executable_pathX` (no slash) as the payload
+  directory. To be decided by real dyld runs with a planted cwd.
+- **R2-B3** (`DT_AUXILIARY`/`DT_FILTER`): expect fixed. **Expected sibling gap** (Medium if
+  ld.so confirms): `DT_AUDIT` / `DT_DEPAUDIT` (`ld --audit=/abs/lib.so`), which glibc ≥ 2.32
+  loads for the main executable, are not read either; also expect DST forms in filtees
+  (`$ORIGIN/../x`, `${ORIGIN}`) to be refused as "by path".
+- **R2-B1**: expect exactly 65 536 entries accepted and 65 537 refused, with a bomb refused in
+  well under 5 s.
+- **R2-B4**: expect fixed for load commands, run paths and (new) dyld-environment entries.
+- **R2-P1**: expect `..`, `.`, empty segments, `/`, `\\?\`, `\\.\`, UNC and drive-relative forms
+  refused; case-insensitive System32 accepted; 8.3 names (`SYSTEM~1`) refused as outside
+  System32 (fail-closed). Windows run-time behaviour cannot be confirmed (no Windows host).
+- **R2-S1**: expect pax/GNU chains ≤ 8 accepted and 9 refused, a header of exactly 1 MiB
+  accepted and 1 MiB + 1 refused, every sparse variant (old GNU `S`, pax 0.0, 0.1, 1.0) refused.
+  **Expected new gap** (Low): pax **global** headers (`g`) accumulate into
+  `tarfile.pax_headers` for the life of the archive; the chain counter resets at every member,
+  so N members each preceded by up to 8 × 1 MiB global headers with distinct keys retain about
+  8·N MiB from a small xz file (memory amplification, the VC-15 class).
+- **R2-S2/S3/S4**: expect no raw `OSError` and no false `failed` with real concurrent processes
+  (install/remove/verify/lock loops for ≥ 20 s), store consistent afterwards.
+- **R2-T1**: expect span 32 followed and 33 refused with zero requests; a fork (transition whose
+  `previous` hash is not the trusted keyset) and a rollback (index naming an older keyset)
+  refused; at most one request pair past the last valid link.
+- **R2-F1**: expect: republished artifact, changed dependency or concurrently installed
+  dependency between confirm and action → 409; caller-supplied `expect_plan` refused as an unknown
+  argument; an unrelated index change → no false 409. **Observation expected**:
+  `components_update` is confirmed without any displayed plan (no version shown), so it is not
+  plan-bound; no claim says otherwise.
+- **R2-D1**: expect the design text consistent with binscan; feasibility to be checked with
+  real `otool`/`readelf` on T22-05's built SU2-MPI/Open MPI trees if they exist on this host.
+
+### A3.2 Rewritten verifier tests
+Expect all three rewrites justified: the dyld and `ctypes` oracles are unchanged and the binscan
+assertion now requires the exact problem. The EISPACK test (a fourth rewrite) is justified by
+D-046.
+
+### A3.3 Wheel-set scanning and the exceptions
+- Expect CPU/format/floor problems never excepted (`PLATFORM_PROBLEM` covers every message
+  of that kind). Expected gap to check: the D7 message "needs GLIBCXX_x from bundled …" is an
+  ABI-floor problem that `PLATFORM_PROBLEM` does not list.
+- **Expected defect (Low)**: exception 3 is not narrowly scoped. Its reason names seven vendor
+  solvers and the MATLAB bridge, but the pattern accepts any `libcasadi_{conic,nlpsol,linsol}_*`
+  plugin and any `@rpath/lib*.dylib`, so a missing **IPOPT** (`libcasadi_nlpsol_ipopt` →
+  `@rpath/libipopt.3.dylib`), the solver NeuralFoil/AeroSandbox actually use, would also be
+  accepted. Its reason also says the reference "cannot resolve outside the payload"; dyld's
+  default fallback search may apply to `@rpath` leaves (to be measured).
+- Expect exceptions 1 and 2 sound (install names and an unused run path are inert).
+
+### A3.4 D-046
+- Expect EISPACK under GPL-2.0-or-later with `COPYING`, NR routines resolved, LAPACK notice and
+  toolchain notices kept, and definitions/built fragments/NOTICES/policy/design consistent.
+- **Expected factual error to check**: report §10.1 and the proposed D-042 replacement say AVL
+  `matrix.f` LUDCMP/BAKSUB are "not compiled into the AVL binary"; round 2 recorded `_ludcmp_`
+  and `_baksub_` in `nm` of the shipped binary. Decided by `nm` on my rebuilt AVL.
+- The proposed wording must not go beyond the owner's verbatim instruction: expect it to be
+  faithful in substance; any extension (e.g. "third-party components the upstream names keep an
+  extra notice") must be labelled as the orchestrator's addition, not the owner's words.
+
+### A3.5 Rebuild and e2e
+Expect bit-identical `binary_sha256` for XFOIL/AVL on macOS (round 2 found them reproducible)
+and on Linux (`gcc:14`, `--network none`); floors macOS minos 26.0 and glibc 2.38; e2e XFOIL CL
+0.7146, AVL CLtot 0.33720, NeuralFoil CL 0.8086 (same software, so identical to 4 digits).
+
+### A3.6 Gate
+`scripts/check.sh` passes with every new reproducer as a strict xfail.
+
+## Part B3 — results (measured after Part A3 was committed in `f374930`)
+
+Host: macOS 27.2 arm64 (load 15–25 from other agents); Linux checks offline in the existing
+`gcc:14` image (`--network none`, containers named `af-r3-verify-*`, removed by `--rm`).
+Tests: `tests/verify_components_r3_{licence,binscan,store,trust_service}.py`. Scripts:
+`validation/scripts/verify_components_r3_*.{py,sh}`. Mutation results:
+`validation/reports/components-verification-r3-mutations.json`. Throwaway minisign keys and CA
+only, made inside pytest temp directories by the existing helpers and deleted with them.
+
+### B3.1 Pass/fail by area
+
+| Area (brief item) | Result | Evidence |
+|---|---|---|
+| R2-L1 LAPACK notice | **PASS** | rebuilt AVL payload carries `licences/lapack/LICENSE`; its copyright lines (1992-2021 UTK, 2000-2021 UC Berkeley, 2006-2021 CU Denver) are exactly the declared `copyright`; `NOTICE.txt`/`NOTICES.json` list it; `compiled_source` pin checked by the build. `nm`: AVL defines `dgetrf_ dgetrs_ dtrsm_ dgemm_ dlaswp_ dscal_ idamax_ ilaenv_ lsame_ xerbla_` |
+| R2-L1 expression-coverage rule | **FAIL — R3-L2 (Low)** | substring match and position-based skip of the first term (3 strict xfails) |
+| R2-L2 `-l` resolution | **FAIL — R3-L1 (Medium)** | the round-2 cases, `-Bstatic`, `-Wl,-force_load`, `-Xlinker -lfoo` pass; **8 forms on ld64 and 9 on GNU ld link an undeclared archive (real links, `nm` proof) that the check accepts** (table B3.2) |
+| R2-B2 `LC_DYLD_ENVIRONMENT` | **PASS** | 4 inside-payload values accepted, 11 bad values (`..`, `@rpath`, relative, empty, one bad entry of two, `DYLD_INSERT_LIBRARIES`, `DYLD_IMAGE_SUFFIX`, `DYLD_PRINT_LIBRARIES`, lower case, no `=`) reported; library-only payload with `@executable_path` reported. Real dyld: the A3 hypothesis (`@loader_path` entries resolved against the cwd) is **refuted** — six values incl. `@loader_pathX` run the in-payload library with a planted cwd (`verify_components_r3_dyld_env.py`; control: a relative `DYLD_LIBRARY_PATH` env var does load the planted copy, exit 99) |
+| R2-B3 `DT_AUXILIARY`/`DT_FILTER` | **PASS** | 10 filtee forms (`$ORIGIN/..`, `${ORIGIN}`, `$LIB`, absolute, unbundled) reported |
+| R2-B3 sibling: `DT_AUDIT`/`DT_DEPAUDIT` | **FAIL — R3-B1 (Medium)** | gcc:14/glibc 2.41: an executable linked with `--audit=/abs/libaudit.so` or `--depaudit=` runs the module's constructor (exit 98); binscan reports nothing (`verify_components_r3_elf_audit.sh`) |
+| R2-B1 verneed cap | **PASS** | 16×4096 = 65 536 accepted, 17×4096 refused, each < 5 s |
+| R2-B4 | **PASS** | also for dyld-environment entries |
+| R2-P1 canonical PE paths | **PASS** (static) | 18 forms: case-insensitive System32 accepted; 8.3 names, `/`, `\\?\`, `\\.\`, `\??\`, UNC, `\\?\UNC\`, drive-relative, root-relative, `D:`, `.`, empty segment, `System32evil` refused. No Windows host: run-time not confirmed |
+| R2-S1 tar bounds | **PASS** at the limits; **FAIL — R3-S1 (Low)** in a variant | pax/pax-global header of exactly 1 MiB accepted; 1 MiB + 1 refused for `x`/`g`/`L`/`K`, plain and xz; 8 mixed metadata headers accepted, 9 refused; 8 before each of 20 members accepted; sparse old-GNU `S`, pax 0.0, 0.1, 1.0 refused. **Global headers accumulate**: a 105 KB `.tar.xz` (64 members × 8 × 1 MiB `g` headers) → 701 MiB peak RSS (control 34 MiB) |
+| R2-S2/S3/S4/S5 under real processes | **PASS** for raw errors and consistency; **FAIL — R3-S2 (Low)** | 8 processes × 12 s, 2 706 successful operations (897 install, 882 verify, 419 lock, 424 gc, 84 remove): no raw exception, no stale transaction/orphan/missing object, every project pin installed. But **57 of 882 `verify` calls reported a non-ok status for an intact component**: remove + reinstall in the same second writes an identical record, so the R2-S4 re-check confirms a stale result |
+| R2-T1 | **PASS** | exactly 32 rotations followed (64 requests); 33 → 0 requests; fork (v3 chaining to a v2′ signed by the v1 keys) refused after one request pair; rollback (newer index signed by retired v2, naming keyset 2) refused with 0 requests, trust stays v3; garbage after two valid links → 6 requests |
+| R2-F1 | **PASS** | changed dependency version → 409; dependency installed by another process in between → 409 (no partial plan); unrelated index change → 200 (no false 409); digest changes with terms hash, artifact name, artifact hash; `expect_plan` in the body → 400 (implementer's test, re-run). Observation: `components_update` is confirmed with no plan in the prompt (not claimed to be plan-bound) |
+| R2-D1 | **PASS** (design realisable) | T22-05's real SU2-MPI build (`airfoil-cfd/.tools/opt/su2-8.6.0-mpi`) loads `libmpi.40.dylib` by an absolute path into the Open MPI tree and has an ELF-style `$ORIGIN/../lib` LC_RPATH (meaningless to dyld): as built it fails binscan, as the design says. Bundling SU2_CFD with libmpi's closure (6 dylibs), `@rpath` install names, `@loader_path` run paths, ad-hoc re-sign: **binscan clean**, minos 26.0 for all 7 images, and dyld loads all six from the payload when started from another directory (`DYLD_PRINT_LIBRARIES`; `verify_components_r3_su2_bundle.sh`). `mpirun`/`OPAL_PREFIX` not exercised |
+| Rewritten verifier tests | **Justified** (3 + EISPACK) | dyld test: same build, `returncode == 99` oracle kept, binscan assertion now the exact problem; `ctypes` test: `pytest.raises(OSError, match=@executable_path/lib/libbar.dylib)` kept, binscan now must report `@executable_path`; docstring test: the claim was the defect. EISPACK test: rewritten for D-046 (owner decision), not to hide a defect |
+| `check_release` wheel sets | **PASS**, exceptions **partly too broad — R3-W1 (Low)** | rebuilt release: 307 native files, 45 findings = 24 (exc. 1, `/DLC/` install names) + 1 (exc. 2, Pillow CI run path) + 20 (exc. 3, exactly the plugins its reason names: MOSEK, Xpress, HSL MA27, MadNLP, CCOPT, CONOPT, KNITRO, SNOPT under both file names, and 4 MATLAB-bridge references); 0 platform problems. Every CPU/format/floor message survives even a catch-all `.*` exception. Exception 3's pattern also accepts IPOPT and OSQP (bundled, used) references; its reason's "cannot resolve outside the payload" is inaccurate (dyld also searches the host program's run paths: measured; Python's `@executable_path/../lib`) |
+| D-046 application | **PASS** | definitions, built fragments, `NOTICE.txt`, `NOTICES.json`, `policy.toml` and design agree; EISPACK GPL-2.0-or-later with `COPYING`; LAPACK and toolchain notices kept. The A3 suspicion is **refuted**: AVL's `matrix.f` is not compiled (link log: `matrix-lapackdp.o`, `matrix-lapacksubs.o`); `_ludcmp_`/`_baksub_` in AVL are the `matrix-lapackdp.f` wrappers calling DGETRF/DGETRS (no NR citation). Round 2's B2.4 attribution of those AVL symbols to `matrix.f` was wrong. XFOIL compiles `sort.f` (`_hsort_` defined). Nit: committed `neuralfoil-macos-aarch64.json` and `aeroforge-benchmarks-any.json` record `policy_sha256` 1840bfdf… (pre-D-046 policy; current 42698bd8…) and the NeuralFoil fragments the pre-exception definition hash; verdicts unchanged |
+| Rebuild reproducibility | **PASS** | XFOIL/AVL macOS and gcc:14 (`--network none`): `binary_sha256`, payload SHA-256 and sizes identical to the committed fragments (only `built_at`, `build_seconds`, `ldd` load addresses differ); NeuralFoil wheel sets same size (97 771 520 B) |
+| D-045 floors (own measurement) | **PASS** | `otool -l`: XFOIL and AVL minos 26.0 (sdk 26.0), libSystem only, one LC_RPATH `@loader_path`. `objdump -T` in gcc:14: highest `GLIBC_2.38` (`__isoc23_strtol`; AVL also `fmod`), next `GLIBC_2.35`; interpreter `/lib/ld-linux-aarch64.so.1`; NEEDED libm, libc only |
+| e2e | **PASS** | macOS over HTTPS (`components_e2e.py` on my rebuilt test release): XFOIL CL **0.7146** (6 iterations, rms 1.564e-6), AVL CLtot **0.33720**, NeuralFoil CL **0.8086**, offline import and verify, removal without residue. Linux: the gcc:14 payload binaries run offline on the same cases: CL 0.7146 (iteration 6, rms 0.1564E-05), CLtot 0.33720 (the full Linux harness needs pip downloads; not run) |
+| Release check | **PASS** | `check_release --test`: every artifact ok; without `--test`: throwaway root refused (exit 1) |
+| Regression | **PASS** | `tests/test_components_*.py tests/verify_components_*.py`: 554 passed, 21 xfailed (all 21 are the R3 reproducers); no round-1/round-2 test loosened |
+
+### B3.2 Defects (new IDs; each a strict xfail, checked with `--runxfail` to fail for its reason)
+
+"New" = in code added by fix round 2 (`03804e0`/`0a0f8eb`); "pre-existing" = present before.
+
+| ID | Severity | Defect | Reproducer | New / pre-existing |
+|---|---|---|---|---|
+| R3-L1 | Medium | `check_static_links` (`build_solver.py:345–447`) reconstructs the linker's search from the literal `ccwrap` log and decides "archive" by the `.a` suffix and the `-L`s seen *so far*. Real links (ld64 and GNU ld) put an undeclared archive's code into the binary while the check passes, through: a driver **response file** (`@args.rsp` with `-L. -lfoo` or `libfoo.a`), a linker response file (`-Wl,@ld.rsp`), an **archive named `vendor.o`** (both linkers choose by content), **`-lm -L.`** with `./libm.a` (every `-L` applies to every `-l`; OS-named `-l` defaults to "shared"), and, on ld64, `-Wl,-filelist`, a `libfoo.dylib` that is an `ar` archive and `LIBRARY_PATH`; on GNU ld also `libfoo.so` that is an archive, `-Wl,--library,foo`, `-Xlinker --library -Xlinker foo` and a linker script `GROUP(…libbar_impl.a)`. Response files are what CMake/Ninja and Meson use for long link lines | `verify_components_r3_licence.py::test_static_archive_variants_are_refused_unless_declared` (5), `…::test_ld64_static_archive_variants_…` (3), `…::test_gnu_static_archive_variants_…` (4); real GNU links: `verify_components_r3_link_variants.sh` in gcc:14 | new (incomplete R2-L2 fix) |
+| R3-B1 | Medium | `DT_AUDIT` (0x6ffffefc) and `DT_DEPAUDIT` (0x6ffffefb) of a main executable name rtld-audit modules that glibc ≥ 2.32 loads at start-up; binscan reads neither, so an absolute module outside the payload scans clean. Measured in gcc:14 (glibc 2.41): `--audit=` and `--depaudit=` on the executable both run the module (exit 98); `--depaudit` on a needed library is not honoured (exit 0). binscan's docstring now lists only `dlopen` and compiled-in paths as undetectable, which omits these | `verify_components_r3_binscan.py::test_elf_audit_module_is_checked_like_a_needed_entry` (2); run time: `verify_components_r3_elf_audit.sh` | pre-existing gap (same class as R2-B3) |
+| R3-S1 | Low | pax **global** headers (`g`) are kept in `TarFile.pax_headers` for the life of the archive, and `_BoundedTarInfo`'s chain counter resets at every member, so N members each preceded by 8 × 1 MiB global headers with new keys retain ≈ 8N MiB. 105 KB `.tar.xz` → 701 MiB peak RSS (24 members: +283 MiB). Bundle import runs `extract_tar` on the bundle before verifying it (`bundle.py:256`) | `verify_components_r3_store.py::test_global_pax_headers_do_not_accumulate` | pre-existing (VC-15 bound is per header; unchanged by R2-S1) |
+| R3-S2 | Low | R2-S4's re-check (`manager.py:988`, `_record_unchanged`) compares whole records; a remove and reinstall of the same version within one second writes an identical record (content-addressed object path, `installed_at` to the second), so a stale `failed`/`missing`/`modified` result for an intact component is reported. 57 of 882 verifies in the 8-process run | `verify_components_r3_store.py::test_verify_does_not_report_failed_after_a_concurrent_remove_and_reinstall` (real remove/reinstall during the tree read → `modified`) | new (incomplete R2-S4 fix) |
+| R3-L2 | Low | The R2-L1 coverage rule (`binscan.py:779–781`) matches licence ids by **substring** and skips the expression's **first term by position**: `BSD-3-Clause` is covered by an entry reading "not BSD-3-Clause…", `GPL-3.0-or-later` by an `LGPL-3.0-or-later` entry, and `BSD-3-Clause AND GPL-2.0-or-later` never checks BSD (`OR` groups are one unparsed term). Today's catalogue is correct | `verify_components_r3_licence.py::test_coverage_rule_matches_licence_ids_exactly` (3) | new |
+| R3-W1 | Low | Wheel-set exception 3 (`neuralfoil.json`) is broader than its reviewed reason: the pattern accepts every `libcasadi_{conic,nlpsol,linsol}_*` plugin and any `@rpath/lib*.dylib`, so a missing **IPOPT** (the solver AeroSandbox/NeuralFoil use) or OSQP would pass `check_release`. Its reason also says the reference "cannot resolve outside the payload"; dyld searches the run paths of every image in the load chain, including the host program's (measured: a host with an `LC_RPATH` to a vendor directory loads the plugin's `@rpath` library; CPython has `@executable_path/../lib`). The 20 findings it covers today are all the named plugins | `verify_components_r3_licence.py::test_casadi_plugin_exception_does_not_cover_bundled_solvers` (2) | new |
+
+### B3.3 Hypotheses refuted by measurement
+- `LC_DYLD_ENVIRONMENT` `@loader_path` entries resolved against the cwd (A3.1, R2-B2): dyld
+  expands them; no planted-cwd load in 6 variants.
+- AVL compiles the NR-cited `matrix.f` (A3.4): it does not; the implementer's §10.1 statement is
+  correct and round 2's B2.4 symbol attribution for AVL was mine to correct.
+- GNU `LIBRARY_PATH` variant (A3.1 (4)): gcc puts the system directories first for `-lm`
+  (`libm.so` found, link fails); only ld64 is affected.
+- dyld's *default* fallback path applies to an unresolved `@rpath` leaf: it does not
+  (`tried:` lists only the image's run paths); an explicit `DYLD_FALLBACK_LIBRARY_PATH` or a
+  host run path does.
+
+### B3.4 Observations (not defects)
+- Committed `packaging/components/built/neuralfoil-macos-aarch64.json` and
+  `aeroforge-benchmarks-any.json` record `policy_sha256` 1840bfdf… (before D-046's edit to
+  `licenses/policy.toml`; current 42698bd8…), and both NeuralFoil fragments record the
+  definition hash before `binscan_exceptions` was added. Rebuilding changes only provenance
+  fields; regenerate them before release.
+- `components_update` is confirmed without a plan in the prompt (installs the newest version at
+  execution time). No claim says it is plan-bound; D-040's amendment text says "for an install".
+- `PLATFORM_PROBLEM` does not list the D7 ABI-floor message ("needs GLIBCXX_… from bundled …,
+  which does not define it"); a declared exception whose pattern matched it would accept it. No
+  current pattern does.
+- Report §9's "SU2 … minos 27.2" no longer describes the tree in `airfoil-cfd/.tools/opt`
+  (now 26.0 for SU2_CFD and the Open MPI dylibs).
+
+### B3.5 D-046 wording (report §8, proposed D-042 item 6 replacement)
+Checked against the owner's verbatim instruction "use the xfoil and avl licenses as your guide,
+not their source code" (quoted exactly in §8, §10.1, `policy.toml` and the design).
+- **Faithful in substance.** Treating EISPACK and the NR-cited routines as part of the XFOIL/AVL
+  distributions under their published licences is exactly what the instruction says; "not a
+  residual risk" follows from it. The factual parts are correct (EISPACK `libeispack.a`; XFOIL
+  `sort.f` HSORT compiled; AVL `matrix.f` LUDCMP/BAKSUB not compiled).
+- **Beyond the owner's words, correctly but unlabelled:** the last sentence ("third-party
+  components that the upstream distribution names keep an accurate extra notice …; the
+  toolchain runtimes … keep their own notices") is the orchestrator's application in D-046's
+  third and fourth bullets, not the owner's instruction. Suggested edit: start that sentence with
+  "As applied in D-046:" so a reader cannot take it for the owner's words. No other change.
+- Verdict: **accept, with that one attribution edit.**
+
+### B3.6 Mutation check (independent of the implementer's script)
+`validation/scripts/verify_components_r3_mutations.py` →
+`validation/reports/components-verification-r3-mutations.json`. Thirteen of the 22 round-2
+guards (more than the six asked for): each fix reverted in the working tree, the round-2
+verifier guard plus my round-3 guard run (must fail), the file restored byte for byte, the
+guards re-run (must pass). **13 of 13 real**: R2-B2, R2-B3, R2-B1, R2-B4, R2-P1, R2-L1, R2-L2,
+R2-S1 (size), R2-S1 (chain), R2-S4, R2-T1, R2-F1, R2-S3. My first R2-S3 mutation removed the lock
+altogether, which bypasses the guard's hook on `store.locked()` and so passed; that mutation was
+unfaithful, not the guard weak. The faithful revert (the pre-fix `lockfile.py` order: read, then
+lock) makes the guard fail. The sources were confirmed unchanged afterwards (`git diff --exit-code`).
+
+### B3.7 Differences from Part A3
+- Confirmed as expected: R3-L1 (response files, non-`.a` archives, `-L` after `-l`, GNU
+  `--library`, `-Xlinker`, linker scripts; plus ld64 `-filelist` and a `.dylib` that is an
+  archive, not foreseen), R3-B1 (`DT_AUDIT`, and `DT_DEPAUDIT` on the executable), R3-S1, R3-L2,
+  R3-W1 (scope; the "cannot resolve outside the payload" wording, measured).
+- Not foreseen: R3-S2 (found by the strict 8-process run, then pinned deterministically).
+- Refuted: the dyld cwd hypothesis for R2-B2; the AVL `matrix.f` suspicion; GNU `LIBRARY_PATH`;
+  the D7 message gap is real but no current pattern reaches it (observation, not a defect).
+- A3.1 expected the R2-D1 check only "if the builds exist on this host"; they did, and the
+  bundled layout was realised and loaded.
+- A3.5's Linux e2e was planned in full; the harness needs pip downloads, so the Linux numbers
+  come from running the gcc:14 payload binaries offline on the e2e cases.
+
+### B3.8 Status and merge recommendation
+- **Status:** the round-2 fix round holds. All 15 round-2 defects are fixed with real guards
+  (13 mutation-checked here, all 22 by the implementer), every round-1/round-2 test passes, the
+  rebuilds are bit-identical, D-045 floors and all e2e numbers reproduce, and D-046 is applied
+  consistently. New: **2 Medium** (R3-L1, R3-B1) and **4 Low** (R3-S1, R3-S2, R3-L2, R3-W1).
+  Module status stays **implemented** (no change to the claim).
+- **Merge recommendation: changes requested, small** (the same bar as round 2: Mediums before
+  merge, Lows may follow):
+  - R3-B1: treat `DT_AUDIT`/`DT_DEPAUDIT` like `DT_NEEDED` (two tags) and fix the docstring's
+    "not detectable" list.
+  - R3-L1: stop reconstructing the linker's search. Run each link with the linker's own trace
+    (`-Wl,-t` on GNU ld and ld64) and judge every archive it reports opening by content
+    (`!<arch>` magic), whatever its name; or at least expand `@file` (driver and `-Wl,`),
+    `-filelist`, apply all `-L` before any `-l`, record `LIBRARY_PATH`, detect archives by magic
+    and refuse linker scripts.
+  - Lows: R3-S2 (compare a per-install nonce, not the record); R3-S1 (bound the total retained
+    pax global data, or refuse `g` headers, which our publisher never writes); R3-L2 (parse the
+    SPDX expression, compare ids exactly, name the program's own licence explicitly); R3-W1
+    (list the eight plugin names and the MATLAB bridge in the pattern; correct the reason's
+    wording).
+  - Before release: regenerate the NeuralFoil and benchmarks fragments (B3.4); add "As applied
+    in D-046:" to the last sentence of the proposed D-042 item 6 text (B3.5).
+
+### B3.9 Gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` was run on 8735995 (the commit holding
+Parts A3 and B3.1–B3.8 and every round-3 test and script). Exit code **0**, "All checks passed."
+
+| Step | Result |
+|---|---|
+| cargo fmt, cargo clippy | clean |
+| cargo test | 185 passed, 0 failed, 2 ignored (diagnostic/manual tests, unchanged) |
+| uv sync, ruff check | clean |
+| pytest | 605 passed, 21 xfailed (all 21 are the round-3 strict xfails for R3-L1, R3-L2, R3-B1, R3-S1, R3-S2 and R3-W1), 0 failed, 149.8 s |
+| cargo deny | advisories, bans, licences and sources ok |
+| python licences, notices up to date | ok (69 crates, 21 Python packages) |
+| pip-audit | no known vulnerabilities |
+
+The round-3 8-process store stress test ran inside the gate at its default 12 s and passed.
+Because the xfails are strict, a fix to any defect will make the gate fail until its marker is
+removed.
