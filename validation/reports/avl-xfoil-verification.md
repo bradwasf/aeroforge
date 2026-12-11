@@ -4946,3 +4946,57 @@ closed and FP-J and F-1 documented as conservative limitations.
 - The merge was never pushed. Its worktree was removed afterwards.
 
 Only this §24.7 was written after the final gate.
+
+## 25. Orchestrator note: merge of main (2026-12-11)
+
+Written by the implementer on the orchestrator's rulings, during the merge of `origin/main`
+(#18, #20, #31, #21, #38, #27, #52, then #55, #42, #41) into feat/avl-xfoil. Not a verifier
+round.
+
+**R2-6 premise superseded (rulings 2/3).** With #20's final AeroSandbox VLM (merged
+`f9d9337`) the level-4 CL_α gaps of the R2-6 fixtures are (AVL core-free 16 × 48 at Mach 0;
+AeroSandbox at level 4):
+
+| configuration | AVL CL_α | ASB CL_α | gap ASB/AVL − 1 |
+|---|---|---|---|
+| cambered (2412) wing + tail | 5.1312 | 5.1897 | +1.14 % |
+| flat (0012) wing + tail | 5.1377 | 5.1940 | +1.10 % |
+| isolated cambered wing | 4.6326 | 4.6791 | +1.00 % |
+
+Camber no longer drives the gap: the cambered and flat gaps differ by 0.04 percentage points,
+where R2-6 measured over 50 %. Changes to tests:
+- `test_wing_camber_accounts_for_at_least_half_of_the_cl_alpha_gap` and
+  `test_isolated_wing_already_carries_the_gap` are strict xfails ("premise superseded").
+- They are replaced by `test_r8_cl_alpha_gap_after_20_merge_*`: each gap is < 2 %, and
+  |gap(cambered) − gap(flat)| < 0.25 pp.
+
+**D12: partly resolved, not closed.** Measured on the merge (NACA 2412 rectangle, no tail):
+- Resolved: the fine-lattice singularity. CL is 0.3247 / 0.3276 / 0.3285 at 16 / 26 / 32
+  panels per direction, where it used to be 629–8844 at 26–32.
+- Resolved: the missing warning. Results now carry the flag `asb.vlm_camber_discretisation`.
+- Remains: chordwise convergence is first order. CL is 0.3008 / 0.3221 / 0.3326 / 0.3378 at
+  4 / 8 / 16 / 32 chordwise panels (spanwise 4), so 16 → 32 still changes by 1.57 %. The
+  criterion is ≤ 1 %, and the uncambered wing changes by 0.00 %.
+- So `test_asb_vlm_cambered_wing_converges_under_chordwise_refinement` remains a strict xfail.
+
+**Committed cross-validation results (ruling 1).** `validation/results/cross-validation-aero.json`
+was regenerated at `1d6e129`.
+- AVL, XFOIL and NeuralFoil values are unchanged; the AeroSandbox VLM values moved. The
+  largest changes are listed in validation/reports/cross-validation-aero.md.
+- The asserted AVL ↔ ASB verdicts are now 17 pass, 7 inconclusive, 2 fail. Before they were
+  13 pass, 10 inconclusive, 3 fail.
+- wing_tail CL_α now meets the pre-registered rule (|E| 0.0786 ≤ tol 0.102). Its D5 strict
+  xfails in `tests/verify_avl_xfoil_crossval.py` (`STRICT_XFAIL`) and
+  `tests/test_cross_avl_asb.py` (`KNOWN_FAILURES`) XPASSed, and both markers were removed.
+
+**K1 live since #31, fixed (ruling 4).**
+- #31's `AdapterRegistryCatalog` (service/plugins.py) resolves AVL/XFOIL for graph nodes,
+  so `test_k1_no_graph_or_store_consumer_keys_avl_or_xfoil_yet` is now a strict xfail
+  ("premise superseded").
+- The resolver now sets `SolverIdentity.version` to `<banner>+sha256:<executable digest>`
+  whenever `Availability.executable_sha256` is set. Two AVL builds with the same banner
+  therefore get different node cache keys:
+  `test_r8_k1_same_banner_different_executables_get_different_keys` checks this through the
+  real registry resolver and `Engine.compute_inputs`.
+- In-process solvers keep the bare banner.
+- The graph key schema is unchanged.

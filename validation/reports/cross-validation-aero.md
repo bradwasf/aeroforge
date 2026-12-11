@@ -2,25 +2,31 @@
 
 Status (revised after independent verification, defect D5 of
 validation/reports/avl-xfoil-verification.md):
-- **AVL ↔ AeroSandbox: 3 of 26 asserted comparisons fail** the pre-registered rule: tapered
-  wing Cl_p (3.4 % vs 3 %) and CL_δf (10.3 % vs 10 %), and wing + tail CL_α (2.6 % vs 2 %).
-  §1.2a analyses why. 13 pass with both codes converged at the finest lattice, and 10 are
-  **inconclusive**: within tolerance, but at least one code is not converged there.
+- **AVL ↔ AeroSandbox: 2 of 26 asserted comparisons fail** the pre-registered rule: tapered
+  wing Cl_p (3.4 % vs 3 %) and CL_δf (10.3 % vs 10 %). §1.2a analyses them, and also wing +
+  tail CL_α, which failed (2.6 % vs 2 %) until #20's final adapter was merged. 17 pass with
+  both codes converged at the finest lattice, and 7 are **inconclusive**: within tolerance,
+  but at least one code is not converged there.
 - An earlier version of this report said "all asserted comparisons pass". That relied on an
   allowance (tolerance + both codes' discretisation uncertainty) chosen after a first look at
-  the results. The allowance has been removed. The three failures are strict xfails in
+  the results. The allowance has been removed. The failures are strict xfails in
   tests/test_cross_avl_asb.py, each with its analysis.
-- **Update at the merge of main (#20 final, AeroSandbox adapter v4):** wing + tail CL_α now
-  meets the rule. AeroSandbox's finest-level CL_α moved to 5.1897 (levels 5.324 / 5.237 /
-  5.190; AVL 5.111), so |E| = 0.0786 ≤ tol 0.102. The verdict is *inconclusive* (AeroSandbox
-  is still converging). Its strict xfail XPASSed and was removed, which leaves 2 failures.
-  The tables below are from the pre-merge run and were not regenerated.
+- **Regenerated at 1d6e129 after #20's final adapter merged** (AeroSandbox adapter v4,
+  f9d9337). AVL, XFOIL and NeuralFoil values are unchanged; only AeroSandbox VLM values moved.
+  Largest changes at L4:
+  - wing + tail CL_α: 5.2456 → 5.1897 (−1.1 %); verdict fail → inconclusive (|E| 0.134 →
+    0.0786, tol 0.102);
+  - wing + tail x_np: 0.8357 → 0.8567 m (+2.5 %);
+  - wing + tail Cm_α: −2.3196 → −2.3772 (+2.5 %, not asserted);
+  - tapered Cm_α: −0.08078 → −0.07407 (−8.3 %, not asserted).
+  Verdicts inconclusive → pass: tapered CL_α, Cm_q and x_np; wing + tail Cm_q. The control
+  rows that change by more than 100 % are round-off around zero (|value| < 1e-14).
 - **XFOIL ↔ NeuralFoil: all asserted comparisons pass** (tests/test_cross_xfoil_neuralfoil.py).
 
 Every number below was produced by `uv run python validation/scripts/cross_validation_aero.py`
-on 2026-12-10 and is stored in `validation/results/cross-validation-aero.json`. The tables are
+(last run 2026-12-11 at 1d6e129) and is stored in `validation/results/cross-validation-aero.json`. The tables are
 that script's output, pasted unedited. Machine: Apple M5 Pro (18 cores), macOS 27.2.1 arm64,
-load average 9–11 from other jobs during the run (total wall time 29 s). Re-running after the
+load average about 6 from other jobs during the last run (total wall time 32 s). Re-running after the
 XFOIL coordinate normalisation (D2) and the AVL changes (D1, D3, RC1) reproduced every AVL,
 AeroSandbox, XFOIL and NeuralFoil value of the previous run exactly. None of the comparison
 fixtures has a −y single surface, a ventral fin, mirrored rudders, or coordinates that need
@@ -105,32 +111,32 @@ documentation, not a parameter of either method.
 
 | quantity | AVL L1 / L2 / L4 | ASB-VLM L1 / L2 / L4 | p AVL / ASB | E = ASB − AVL (L4) | tol | L4 converged AVL / ASB | E extrapolated | asserted | verdict |
 |---|---|---|---|---|---|---|---|---|---|
-| CL_alpha | 4.51 / 4.5225 / 4.5242 | 4.7003 / 4.7605 / 4.5747 | 2.9 / — | 0.0505 | 0.0905 | yes / no | — | yes | inconclusive |
-| Cl_p | -0.47836 / -0.47807 / -0.47791 | -0.51968 / -0.50316 / -0.49401 | 0.85 / 0.85 | -0.0161 | 0.0143 | yes / no | -0.00493 | yes | FAIL |
-| Cm_q | -1.8201 / -1.8108 / -1.8152 | -1.8631 / -1.8271 / -1.8766 | — / — | -0.0615 | 0.0908 | yes / no | — | yes | inconclusive |
-| Cl_beta | -0.083191 / -0.083066 / -0.083125 | -0.082104 / -0.0842 / -0.084482 | — / 2.9 | -0.00136 | 0.00831 | yes / yes | — | yes | pass |
-| Cn_beta | -0.0041186 / -0.0041064 / -0.0041065 | -0.0039695 / -0.0041376 / -0.0040544 | — / — | 5.22e-05 | 0.000411 | yes / yes | — | yes | pass |
-| CY_beta | -0.016572 / -0.016435 / -0.01635 | -0.016595 / -0.016693 / -0.016897 | 0.7 / -1.1 | -0.000546 | 0.00164 | yes / yes | — | yes | pass |
-| x_np_struct | 1.3531 / 1.3546 / 1.3553 | 1.3725 / 1.3439 / 1.3693 | 1 / — | 0.014 | 0.0249 | yes / no | — | yes | inconclusive |
-| CL | 0.26649 / 0.26456 / 0.26488 | 0.2309 / 0.2575 / 0.25519 | — / — | -0.00969 | — | — | — | no | — |
-| Cm_alpha | -0.020792 / -0.026205 / -0.028892 | -0.094921 / 0.012998 / -0.080784 | 1 / — | -0.0519 | — | — | — | no | — |
+| CL_alpha | 4.51 / 4.5225 / 4.5242 | 4.6385 / 4.5953 / 4.5707 | 2.9 / 0.81 | 0.0464 | 0.0905 | yes / yes | 0.0132 | yes | pass |
+| Cl_p | -0.47836 / -0.47807 / -0.47791 | -0.51967 / -0.50314 / -0.49401 | 0.85 / 0.86 | -0.0161 | 0.0143 | yes / no | -0.005 | yes | FAIL |
+| Cm_q | -1.8201 / -1.8108 / -1.8152 | -1.8711 / -1.8823 / -1.8731 | — / — | -0.0579 | 0.0908 | yes / yes | — | yes | pass |
+| Cl_beta | -0.083191 / -0.083066 / -0.083125 | -0.081929 / -0.083716 / -0.084551 | — / 1.1 | -0.00143 | 0.00831 | yes / yes | — | yes | pass |
+| Cn_beta | -0.0041186 / -0.0041064 / -0.0041065 | -0.0039333 / -0.0040252 / -0.0040677 | — / 1.1 | 3.88e-05 | 0.000411 | yes / yes | — | yes | pass |
+| CY_beta | -0.016572 / -0.016435 / -0.01635 | -0.016576 / -0.016789 / -0.016876 | 0.7 / 1.3 | -0.000526 | 0.00164 | yes / yes | -0.000723 | yes | pass |
+| x_np_struct | 1.3531 / 1.3546 / 1.3553 | 1.3788 / 1.3714 / 1.3675 | 1 / 0.93 | 0.0122 | 0.0249 | yes / yes | 0.00723 | yes | pass |
+| CL | 0.26649 / 0.26456 / 0.26488 | 0.22694 / 0.24669 / 0.25611 | — / 1.1 | -0.00877 | — | — | — | no | — |
+| Cm_alpha | -0.020792 / -0.026205 / -0.028892 | -0.11723 / -0.088783 / -0.074065 | 1 / 0.95 | -0.0452 | — | — | -0.0267 | no | — |
 | CL_delta_flap | 1.0279 / 1.1682 / 1.2294 | 1.1726 / 1.3127 / 1.3556 | 1.2 / 1.7 | 0.126 | 0.123 | yes / yes | 0.098 | yes | FAIL |
-| Cm_delta_flap | -0.08814 / -0.086601 / -0.087459 | -0.056065 / -0.062021 / -0.09133 | — / -2.3 | -0.00387 | 0.00875 | yes / no | — | yes | inconclusive |
+| Cm_delta_flap | -0.08814 / -0.086601 / -0.087459 | -0.056065 / -0.062021 / -0.091321 | — / -2.3 | -0.00386 | 0.00875 | yes / no | — | yes | inconclusive |
 
 ### wing_tail (c̄ = 1.323 m; AVL vortices per level [240, 960, 3840])
 
 | quantity | AVL L1 / L2 / L4 | ASB-VLM L1 / L2 / L4 | p AVL / ASB | E = ASB − AVL (L4) | tol | L4 converged AVL / ASB | E extrapolated | asserted | verdict |
 |---|---|---|---|---|---|---|---|---|---|
-| CL_alpha | 5.0576 / 5.0857 / 5.1111 | 5.335 / 5.2646 / 5.2456 | 0.14 / 1.9 | 0.134 | 0.102 | yes / yes | — | yes | FAIL |
-| Cl_p | -0.4932 / -0.49177 / -0.49183 | -0.5383 / -0.51841 / -0.50654 | — / 0.75 | -0.0147 | 0.0148 | yes / no | — | yes | inconclusive |
-| Cm_q | -19.258 / -19.364 / -19.461 | -20.803 / -20.221 / -19.825 | 0.13 / 0.56 | -0.364 | 0.973 | yes / no | — | yes | inconclusive |
-| Cl_beta | -0.054947 / -0.054235 / -0.054079 | -0.057949 / -0.055725 / -0.054512 | 2.2 / 0.88 | -0.000433 | 0.00541 | yes / yes | 0.000977 | yes | pass |
-| Cn_beta | 0.11953 / 0.11909 / 0.11915 | 0.12671 / 0.12253 / 0.12068 | — / 1.2 | 0.00154 | 0.0119 | yes / yes | — | yes | pass |
-| Cn_r | -0.12398 / -0.12424 / -0.12457 | -0.13184 / -0.12788 / -0.12609 | -0.38 / 1.2 | -0.00152 | 0.0125 | yes / yes | — | yes | pass |
-| CY_beta | -0.27701 / -0.27602 / -0.27612 | -0.29198 / -0.28293 / -0.27898 | — / 1.2 | -0.00285 | 0.0276 | yes / yes | — | yes | pass |
-| x_np_struct | 0.79791 / 0.81781 / 0.83593 | 0.87017 / 0.85328 / 0.83574 | 0.14 / -0.055 | -0.000194 | 0.0265 | no / no | — | yes | inconclusive |
-| CL | 0.33674 / 0.33623 / 0.3382 | 0.31478 / 0.33155 / 0.34115 | — / 0.8 | 0.00296 | — | — | — | no | — |
-| Cm_alpha | -2.092 / -2.1803 / -2.2612 | -2.498 / -2.3979 / -2.3196 | 0.12 / 0.35 | -0.0584 | — | — | — | no | — |
+| CL_alpha | 5.0576 / 5.0857 / 5.1111 | 5.324 / 5.237 / 5.1897 | 0.14 / 0.88 | 0.0786 | 0.102 | yes / no | — | yes | inconclusive |
+| Cl_p | -0.4932 / -0.49177 / -0.49183 | -0.53831 / -0.51841 / -0.50654 | — / 0.75 | -0.0147 | 0.0148 | yes / no | — | yes | inconclusive |
+| Cm_q | -19.258 / -19.364 / -19.461 | -20.802 / -20.249 / -19.92 | 0.13 / 0.75 | -0.459 | 0.973 | yes / yes | — | yes | pass |
+| Cl_beta | -0.054947 / -0.054235 / -0.054079 | -0.057947 / -0.055719 / -0.0545 | 2.2 / 0.87 | -0.000421 | 0.00541 | yes / yes | 0.00101 | yes | pass |
+| Cn_beta | 0.11953 / 0.11909 / 0.11915 | 0.12671 / 0.12258 / 0.12086 | — / 1.3 | 0.00172 | 0.0119 | yes / yes | — | yes | pass |
+| Cn_r | -0.12398 / -0.12424 / -0.12457 | -0.13183 / -0.12792 / -0.12624 | -0.38 / 1.2 | -0.00167 | 0.0125 | yes / yes | — | yes | pass |
+| CY_beta | -0.27701 / -0.27602 / -0.27612 | -0.29197 / -0.28301 / -0.27928 | — / 1.3 | -0.00316 | 0.0276 | yes / yes | — | yes | pass |
+| x_np_struct | 0.79791 / 0.81781 / 0.83593 | 0.87145 / 0.86103 / 0.85666 | 0.14 / 1.3 | 0.0207 | 0.0265 | no / yes | — | yes | inconclusive |
+| CL | 0.33674 / 0.33623 / 0.3382 | 0.31396 / 0.32936 / 0.33666 | — / 1.1 | -0.00153 | — | — | — | no | — |
+| Cm_alpha | -2.092 / -2.1803 / -2.2612 | -2.4979 / -2.4161 / -2.3772 | 0.12 / 1.1 | -0.116 | — | — | — | no | — |
 | CL_delta_elevator | 0.56722 / 0.60568 / 0.6247 | 0.60712 / 0.63272 / 0.64242 | 1 / 1.4 | 0.0177 | 0.0625 | yes / yes | 0.00502 | yes | pass |
 | Cm_delta_elevator | -1.8569 / -1.9798 / -2.0396 | -1.98 / -2.0647 / -2.0943 | 1 / 1.5 | -0.0547 | 0.204 | yes / yes | -0.014 | yes | pass |
 | Cl_delta_aileron | -0.29266 / -0.32109 / -0.33755 | -0.31997 / -0.34375 / -0.35498 | 0.79 / 1.1 | -0.0174 | 0.0338 | no / yes | -0.00482 | yes | inconclusive |
@@ -139,7 +145,9 @@ documentation, not a parameter of either method.
 | Cn_delta_rudder | -0.085816 / -0.093011 / -0.096071 | -0.095313 / -0.098852 / -0.10003 | 1.2 / 1.6 | -0.00396 | 0.00961 | yes / yes | -0.00228 | yes | pass |
 
 ### 1.2a Failures under the pre-registered rule (analysis)
-1. **wing_tail CL_α**: |E| = 0.134 > tol 0.102 (2.6 % vs 2 %).
+1. **wing_tail CL_α** (history: this failed until #20's final adapter was merged; it is now
+   *inconclusive*, |E| = 0.0786 ≤ tol 0.102, AeroSandbox L1/L2/L4 5.324 / 5.237 / 5.190). The
+   analysis below is of the earlier run: |E| = 0.134 > tol 0.102 (2.6 % vs 2 %).
    - AVL's level-4 value (5.111) is still drifting with the lattice (p = 0.14) because of its
      inter-component vortex core (§1.3 item 3). Its lattice-independent limit, measured with a
      1e-4 core (`options["vortex_core"] = (0, 1e-4)`, Mach 0), is 5.131 / 5.132 / 5.131 at
@@ -166,6 +174,12 @@ documentation, not a parameter of either method.
        2.5 %), the fin (no effect), AVL's core (0.4 pp).
    - Consequence: cambered-wing AVL ↔ AeroSandbox verdicts in this report are not evidence
      either way until D12 is resolved. Neither code is compared with experiment.
+   - D12 after #20's final adapter (measured 2026-12-11 at the merge): the fine-lattice
+     singularity is gone (NACA 2412 rectangle: CL 0.3247 / 0.3276 / 0.3285 at 16 / 26 / 32 per
+     direction), and results carry the flag `asb.vlm_camber_discretisation`. Chordwise
+     convergence is still first order (CL 0.3008 / 0.3221 / 0.3326 / 0.3378 at 4 / 8 / 16 /
+     32 chordwise, spanwise 4; 16 → 32 changes 1.6 %, uncambered 0.00 %), so D12 is only
+     partly resolved and its strict xfail stays.
 2. **tapered_swept Cl_p**: |E| = 0.0161 > tol 0.0143 (3.4 % vs 3 %). AVL is converged
    (−0.4779). AeroSandbox is still converging from the more-damped side at p = 0.85, and its
    extrapolated value differs from AVL's by 0.0049 (1.0 %). The failure is at the finest
@@ -233,8 +247,9 @@ documentation, not a parameter of either method.
    - AeroSandbox converges from the "more damped" side (Cl_p −0.614 → −0.587 on the
      rectangular wing). AVL is within 0.4 % of its fine value already at level 1.
 5. **Lift-curve slope.** AeroSandbox converges to AVL from above on all three configurations.
-   At level 4 the differences are 0.9 % (rectangular), 1.1 % (tapered) and 2.6 % (wing_tail,
-   a failure: §1.2a, attributed to AeroSandbox's unconverged cambered lattice, D11/D12).
+   At level 4 the differences are 0.9 % (rectangular), 1.0 % (tapered) and 1.5 % (wing_tail,
+   inconclusive since #20's final adapter; it was 2.6 % and a failure before: §1.2a, attributed
+   to AeroSandbox's unconverged cambered lattice, D11/D12).
 
 ### 1.4 Adapter finding: AVL COMPONENT grouping
 - **Before the fix**, the adapter gave every surface its own `COMPONENT`. AVL then applied
@@ -398,9 +413,9 @@ The columns are the PPAR node counts 80/160/320, with the observed order p.
   - Max fit error: CPU 22 % (AVL) and 29 % (XFOIL); memory 24 % and 6 %; disk 12 % and 7 %.
   - AVL memory grows ≈ 87 bytes·N² (≈ 2.2 GB at its N = 5000 array limit, extrapolated).
 - **Cross-validation timings** (wall, level 4, this run):
-  - AVL: 0.8 s (single wings), 8.3 s (wing_tail, N = 3840, with derivatives);
-  - AeroSandbox VLM: 0.8–2.1 s;
-  - XFOIL: 53-point viscous sweep 0.53 s on average;
+  - AVL: 0.8 s (single wings), 8.2 s (wing_tail, N = 3840, with derivatives);
+  - AeroSandbox VLM: 0.8–2.4 s;
+  - XFOIL: 53-point viscous sweep 0.55 s on average;
   - NeuralFoil: same sweep 1.8 ms.
 
 ## 5. Limitations
