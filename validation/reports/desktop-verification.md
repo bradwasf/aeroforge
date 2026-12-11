@@ -978,3 +978,103 @@ tests run; whole suite 0 failed.
 
 **H. Lifecycle L0–L14 + L13d** on my fresh builds: 29/29 PASS, plus L13d ×10. **I. Gate**:
 `scripts/check.sh` exit 0; every defect I find is a strict xfail.
+
+### 6.2 Results
+
+Host: macOS 27.2 (Darwin 27.2.0) arm64, load average 7–9, shared with other sessions (all six
+CPU slots busy most of the time). Fresh `uv sync` (base pyenv 3.13.7), `npm ci` (web, desktop),
+desktop builds N = 0.0.1 / N+1 = 0.0.2 with throwaway keys in a scratch work directory, deleted at
+the end (checked). No tag, release or workflow run; nothing published; no sudo; disk images made
+with `hdiutil`, mounted with `-nobrowse` under pytest's temporary directory and detached.
+
+#### Evidence
+
+| Source | Result |
+|---|---|
+| Lifecycle L0–L14 + L13d on my fresh builds | **29/29 PASS**. L1 (install + restart as N+1 through the instance lock) PASS; L13a/b/c service gone 0.24 / 0.23 / 0.35 s, `parent_pid_stated`, no file left; L13d 0.34 s, job running at the kill, restart = one new service, exit 0; L14 251 files per bundle, highest macOS 26.0 = `LSMinimumSystemVersion`; L2/L3/L4/L5a–c refusals and L10a (0 requests) / L10b (exact headers) PASS |
+| **L13d ×10** (`--only l13d --repeat 10`) | **10/10 PASS** |
+| Live suites on my builds: `verify_desktop_orphans_live.py` (7), `verify_desktop_r4_live.py` (2), **`verify_desktop_r5_live.py` (16, new)** | **25/25 PASS** (R5-31e first failed on my own harness, T-r5-2; 1/1 after the fix) |
+| `tests/verify_desktop_r5.py` (new, service level, my ports 47950–47989) | 15 passed, 3 strict xfails (follow-ups FU-1 ×2, FU-2) |
+| Mutations on the real Rust tests (restored with `git checkout`, never committed) | M1 PID check removed from `wait_token`, M2 digest check removed: `the_token_is_bound_to_the_shells_own_service` **fails** both; M3 a spawn after a test module in `src/r5mut/mod.rs`: `every_child_process_starts_without_a_console_window` **fails**; baseline passes |
+| Rust-vs-Python guard differential, **my generator, seed 5501, 3,000 inputs** (the 4 functions extracted verbatim from `service.rs`, compiled standalone with rustc 1.100.1) | `mask_rust` and `strip_test_modules`: **identical on 3,000/3,000**. `spawn_offenders`: **0 differences on 2,000 ASCII inputs**; 160/1,000 inputs with `\r`, `\x0b`, `\x0c`, `\x1c`, `\x85`, ` ` or NBSP differ in the reported line text/numbers, 1 of them in the flagged/not-flagged verdict: Rust `lines()`/`trim()` vs Python `splitlines()`/`strip()` in the **Python copy** (FU-5, Nit). The Rust guard is the authority |
+| Declared MSRV vs dependencies (`cargo metadata --locked`, aarch64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu) | declared **1.89**; highest dependency `rust-version` **1.92** on all three (tauri-runtime 2.13.0, tauri-runtime-wry 2.13.0, tauri-utils 2.11.0, wry 0.58.2, tray-icon 0.27.0; webkit2gtk 3.1.0 on Linux). Same `Cargo.lock` as round 4, so 1.88 was understated too (FU-2) |
+| #28 trial merge: `b7a6bd6` + origin/feat/web **`a5f15e8`** (`git merge-tree`, `git archive` into a scratch directory, `git init` there for `check-ignore`; never committed or pushed; removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, `DECISIONS.md` (modify/delete). The note applied **by me** (feat/web's `cli.py` + `patch` of this branch's hunks; the 5 rejected hunks resolved by the note's step 4 text, including the round-5 bullet; `security.py` feat/web's; `docs/api.md` feat/web's reports row + the three `/api/activity` rows; E5 argument set; `DECISIONS.md` deleted). **Own venv** in the scratch tree, so the native extension was **built from the merged tree** (`_core.abi3.so` from `merge/python`) and spawned servers run the merged code without any `PYTHONPATH` trick; `npm ci` + `npm run build` in `web/`, `npm ci` in `desktop/`. **Whole suite: 2439 passed, 50 skipped, 1 xfailed (feat/web's own I1), 0 failed**. The 6 dynamics modules and both `verify_web_recheck_live.py::test_c18…` **ran and passed**. The 50 skips are opt-in/environment (live desktop work dir, Docker, browser, `verify_web_r6_merge` needing a commit the scratch repository lacks, L14 with no bundle). Desktop `stop_grace_matches_the_server_contract` passes against the merged `cli.py` (copied into my worktree for the run) and fails when its `SHUTDOWN_GRACE_S` is 11 |
+| `bash scripts/check.sh` (under `cpu-slot.sh`, alone) | **PASS** (exit 0, 970 s): pytest **1601 passed, 58 skipped, 3 xfailed** (my strict xfails FU-1 ×2, FU-2; 0 XPASS); desktop Rust 50 unit + 7 `verify_policy` + 5 `verify_r2`; vitest 214/214; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
+
+#### DV-31 on the real app (R5-31a–f)
+
+| Case | Result |
+|---|---|
+| R5-31a second launch while the first runs | exit **0** after **1.3 s**; only event `service_error` "AeroForge is already running with this data folder (its data is already in use by that AeroForge window, which has been brought to the front)"; no `home_state` (no migrate), no `service_ready`; the first logged `activated`; sampled max **1** service; first's PIDs and token unchanged, API answers. Round-2 O-8a: same message after 1.5 s |
+| R5-31b simultaneous launches, 2 × 5 rounds and 3 × 5 rounds | **10/10**: one service each round, its parent the one shell that logged `service_ready`; every other shell "already running … already in use"; the 100 ms sampler never saw a second service process. O-8b and `test_dv31_two_instances…` PASS |
+| R5-31c launch during shutdown (first SIGTERMed; second 0 / 0.5 / 2 s later) | first exit 0; second **ready after 1.0 / 1.5 / 3.0 s** (it took the lock inside `RACE_WAIT` or `EXITING_WAIT`), one service owned by the second shell, max 1 at any sample |
+| R5-31d two launches 0.2 s into the first one's shutdown (the restart window generalised: Tauri 2.13 `restart()` = `ExitRequested`/`Exit` → service stopped → `open -n -g` → `exit(0)`) | one ready (owns the one service), the other handed off ("brought to the front") and exited; max 1 service. L1 (the real update restart) PASS |
+| R5-31e first shell SIGSTOPped | second shows "… which did not respond. Switch to that window, or quit it and start AeroForge again." in its own window after **26.5 s** (1 + 5 + 20 s), starts no service, leaves no `instance.activate`; the first resumes (SIGCONT) unharmed |
+| R5-31f token binding | ready line read from the child's own stdout; PID = `child.id()` and digest = file token's; M1/M2 mutations make the Rust test fail. Adoption impossible, also by the 3-way race above |
+
+#### DV-26 / DV-34 / DV-28 (service level)
+
+| Case | Result |
+|---|---|
+| Home on a **read-only APFS image** | serves; exactly **one** `note:` line ("cannot open the lock file …/home.lock: Read-only file system (EROFS); the other home lock is held"); no traceback; a second server **exits 4** (the directory lock works read-only) |
+| FAT32 and exFAT images | serve, no note or warning; a second server exits 4 |
+| Simulated: no lock support (both `flock` calls `ENOTSUP`) | each server serves with exactly one `warning:` line; **two servers serve one home** — the documented DV-26 decision (`docs/api.md`: "serving without the one-service-per-home check"). Realistic only for CLI servers on a lockless network filesystem; the desktop app cannot reach it (fixed port: a second service is refused by the port check) |
+| Simulated: `EBADF` / `EIO` on the **directory** lock only (file lock taken) | **traceback, exit 1** (FU-1; strict xfails) |
+| Not-writable parent, lock-file symlink, simulated ENOTSUP/ENOLCK (round-4 tests) | PASS in the gate |
+| DV-34: `<home>.lock` deleted and recreated while held | second server exits **4** after its 2 s wait; never serves |
+| Descriptors (`lsof`) | lock file and home directory open only in the server; the reaper holds neither and no socket; its command line has no `aeroforge.server.cli` |
+| Reaper ends with its service | shell killed / server SIGTERM / server SIGKILL: server gone 0.24 / 0.13 / 0.0 s, **reaper gone ≤ 0.05 s after**; the shell stand-in never killed; no "aeroforge reaper:" kill line |
+| 20 cycles (alternating shell kill / server SIGKILL) | 20 reapers seen, **0 alive** afterwards |
+| Stubborn (GIL-free) node + pipe EOF, ×5 | exit **1** after 10.08–10.11 s, "did not stop within", no file left, reaper never fired (margin to `REAPER_BOUND_S` 11.5 s: ~1.4 s; FU-4) |
+| GIL-holding node (round-4 `test_dv28_…`) | PASS in the gate (gone within the 13 s bound) |
+| PID safety (reading) | the reaper exits on EOF of its own stdin, whose only write end the server holds (non-inheritable; the engine's process nodes use the `spawn` context), and kills only while `os.getppid()` is the server; once the server has exited the reaper is re-parented, so a reused PID can never be targeted |
+| Windows qualifier | stated in `docs/api.md`, `docs/modules/desktop.md`, `docs/design/desktop-updater.md` and the PR's D-022 text |
+
+#### Pass/fail per expectation (§6.1)
+
+| ID | Result | Note |
+|---|---|---|
+| R5-31a–f | **PASS** | |
+| B DV-26 | **PASS** | read-only, FAT32, exFAT, unwritable parent, symlink, no lock support; lockless two-service case by design and documented. FU-1 outside the stated errno set |
+| C DV-34 | **PASS** | |
+| D DV-28 | **PASS** (1)–(6) | |
+| E DV-29/30/32/33 | **PASS** | round-4 tests pass in the gate; my differential 0 ASCII differences; FU-5 in the Python copy only |
+| F MSRV | **FAIL → FU-2** (Nit, pre-existing; not a regression) | |
+| G #28 note | **PASS** | complete for round 5; 0 failures on the merged tree, the 8 previously unrun tests ran |
+| H lifecycle | **PASS** | 29/29 + L13d 10/10 |
+| I gate | **PASS** | |
+
+#### Blocking defects
+
+**None.** No realistic user-facing failure, regression, or broken gate or lifecycle was found.
+
+#### Follow-ups (not blocking)
+
+| ID | Severity | Finding | Pin |
+|---|---|---|---|
+| FU-1 | Low (simulated) | `HomeLock.acquire` re-raises any `flock` errno outside its five "unsupported" ones. An error on the **second (directory)** lock after the file lock was taken (`EBADF`, `EIO`) crashes the server with a traceback instead of a `note:` (the file lock already excludes a second service). No such filesystem was available here. Linux NFS/CIFS directories have no `.flock` operation (local lock, no error), but untested filesystems (e.g. macOS NFS/SMB directory locks) could return one. Fix: treat any error on the second lock as a problem | `verify_desktop_r5.py::test_r5_26_an_unexpected_errno_on_the_directory_lock_still_serves` ×2 |
+| FU-2 | Nit, pre-existing | `rust-version = "1.89"` is below the locked dependencies' 1.92; nothing checks it (builds use 1.100.1) | `test_r5_msrv_is_at_least_every_locked_dependencys_rust_version` |
+| FU-3 | Nit (reading) | A launch that loses the lock race to **another new** instance during an exit (`EXITING_WAIT` ends with `Running`) shows the "did not respond" window instead of asking the winner. Not seen in R5-31d (the loser handed off) | — |
+| FU-4 | Nit | Reaper margin: a stubborn node's own exit lands at 10.1 s and the reaper fires at 11.5 s. Under heavy load the reaper could SIGKILL a server in its final cleanup (files left, status −9 instead of 1). A reaper SIGKILL also orphans that service's process-node children. Not observed (5/5 at load ~8) | — |
+| FU-5 | Nit (test aid) | The Python transliteration of the guard splits lines and strips whitespace differently from Rust for `\r`, `\x0b`, `\x0c`, `\x1c`, `\x85`, ` ` and NBSP (1 verdict in 1,000 exotic inputs) | — |
+| FU-6 | Nit (harness, round-4 test) | `verify_desktop_r4.py::test_r4_20i…`'s `Shell.close()` SIGKILLs the server right after closing its pipe, which orphans the `r4.proc` node (`sleep 600`) on **every gate run** (seen twice; killed by PID). Wait for the server to exit before the kill | — |
+| FU-7 | Nit (docs) | Messages: a DV-34 refusal names the PID in the *recreated* lock file ("PID 1"); a read-only home's says "unknown process". `docs/api.md` could add that a home without lock support does not refuse a second server | — |
+
+#### Test-harness notes
+
+- T-r5-1: my first lifecycle `prepare` ran under pyenv `python3`, which has no `cryptography`, so `sign_release.py` failed. Re-run with the worktree venv: PASS. Environment only.
+- T-r5-2: R5-31e first failed because my outcome helper cut the message at 110 characters, before "did not respond". Fixed; 1/1 PASS (26.5 s).
+- T-r5-3: FU-6's orphans appeared after my merged-tree run and after the gate; both were killed by PID.
+
+#### Status and merge recommendation
+
+- Fix round 5 holds:
+  - DV-31 is fixed on the real app: hand-off in 1.3 s; 10/10 simultaneous-launch rounds with one service owned by the ready shell; a launch during shutdown takes over in 1–3 s; the update restart (L1) passes; the 26.5 s fallback works; the token binding is mutation-checked.
+  - DV-26 is fixed (serve, with one line).
+  - DV-34 is fixed.
+  - DV-28 is fixed on POSIX; the Windows qualifier is documented.
+  - DV-29/30/32/33 and DV-27 are fixed.
+  - The #28 port note is complete at feat/web `a5f15e8`.
+- **Merge-ready: yes.** Order: **#31 → #28 → #36**, with the #28 port note as written. Then run L12a on the merged tree (#28's MH-1 merge-order note).
+- FU-1 and FU-4 before the first public release; the rest at leisure.
+- D-022 amendment text in the PR: accept as written.
