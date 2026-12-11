@@ -411,6 +411,16 @@ because the OCR text is poor.
   line. — Verified: tables located; equations come from [NASA-TMX3284]. T22-01 (PDF SHA-256
   8eef8bfdd701edad45b61a715ba99a552d13fe648156258edde029a11569df7f): Tables I, III, IV (63A010,
   64A010, 64A210; printed p. 9) transcribed as test fixtures.
+- [NACA-TN1546] W. F. Lindsey, D. B. Stevenson, B. N. Daley, *Aerodynamic Characteristics of 24
+  NACA 16-Series Airfoils at Mach Numbers Between 0.3 and 0.8*, NACA TN 1546, 1948. NTRS
+  19930082349 (title and authors from the NTRS record). — Used for: a further printed check of the
+  16-series (Table II, PDF p. 18, printed p. 16: NACA 16-009 ordinates, a = 1 mean-line ordinates
+  and slopes, including the finite end slope ±0.62234·c_li), and as the published basis of the
+  not-adopted TE "treatment C" (docs/modules/airfoil-geometry.md §3.1). — Verified: by the
+  round-3 verifier (PR #35 verification report, Part D.B; PDF SHA-256
+  7c8439ab42d4ccaa4e744b1bb23dc80a6a539c796dda02b7bc67374493f5ee55), Table II transcribed from the
+  page image into tests/verify_airfoil_families_r3_contracts.py; 11 entries differ from the formulas by
+  more than half a printed unit (0.5–3.1 units) and are pinned as source discrepancies (S-5). Not re-read by the implementer.
 - [PDAS-NACA456] R. Carmichael, *naca456* (Public Domain Aeronautical Software, 2001; AIAA
   2001-5235), https://www.pdas.com/naca456.html. — Used for: project-local test oracle (D-031),
   built by scripts/build_naca456.sh from https://www.pdas.com/packages/naca456.zip (SHA-256

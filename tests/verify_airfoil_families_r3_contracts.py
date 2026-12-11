@@ -58,7 +58,8 @@ VD16_LEAKS = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason="VD-16 (Minor): VD-13 incomplete, non-ValueError escapes")
+# strict xfail (VD-16) removed in round 3: one shared check (types.finite_array) behind
+# require_finite, require_scalar and finite_cache
 @pytest.mark.parametrize("case", sorted(VD16_LEAKS))
 def test_R13_1_only_value_error_escapes(case: str) -> None:
     try:
@@ -96,8 +97,9 @@ ROUTES = {
     "mean_line_6a_modified.x": lambda v: n6.mean_line_6a_modified(v, 0.2),
     "mean_line_6a_modified.cl": lambda v: n6.mean_line_6a_modified(0.5, v),
 }
-# measured at 6300372: (route, value) pairs that raise something other than ValueError
-LEAK_COUNT = 65
+# (route, value) pairs that raise something other than ValueError: 65 at 6300372 (VD-16);
+# 0 after the round-3 fix
+LEAK_COUNT = 0
 
 
 def test_R13_1_leak_matrix_measured() -> None:
@@ -194,9 +196,19 @@ def test_R14_2_sensitivity_at_the_crest_bounds() -> None:
     assert float(np.max(np.abs(b(x) - a(x)))) == pytest.approx(4.8953e5, rel=1e-3)
 
 
-@pytest.mark.xfail(strict=True, reason="VD-17 (Minor, doc): '1.2e7 c at x_crest 0.01' is 4.9e5 c")
+# The documented figure was 1.2e7 c (VD-17, strict xfail); round 3 corrected module doc §5 and the
+# schema's x_crest description to the measured 4.895e5 c. Same tolerance as before.
+DOC_SENSITIVITY_0_01 = 4.895e5
+
+
 def test_R14_2_documented_sensitivity_at_x_crest_0_01() -> None:
-    assert _unit_sensitivity(0.01).max() == pytest.approx(1.2e7, rel=0.05)
+    assert _unit_sensitivity(0.01).max() == pytest.approx(DOC_SENSITIVITY_0_01, rel=0.05)
+    doc = (ROOT / "docs" / "modules" / "airfoil-geometry.md").read_text()
+    schema = (
+        ROOT / "docs" / "contracts" / "schemas" / "airfoil_definition-1.schema.json"
+    ).read_text()
+    for text in (doc, schema):
+        assert "4.895" in text and "1.2e7" not in text and "1.2\u00d710\u2077" not in text
 
 
 def _surface_validator():

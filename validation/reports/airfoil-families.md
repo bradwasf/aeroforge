@@ -411,6 +411,10 @@ changed.
 
 ### 13.1 VD-11: C2 blend weight, per-section minimal L
 
+*Superseded in part by §14.1 (round 3, D-047): the blend now uses L = max(L_min, y_t(1)). The
+weight, the derivation of L_min and the corner results below still hold; the L and TE-angle
+figures quoted for 16-212 and 16-512 are round-2 values.*
+
 The blend is now `θ = w(s)·arctan(dy_c/dx)` with the quintic smootherstep
 `w = 10s³ − 15s⁴ + 6s⁵`, s = (1 − x)/L. Slope and curvature are continuous at x = 1 − L. The C1
 smoothstep that the verifier suggested was measured too. It removes the corner but leaves a
@@ -504,7 +508,8 @@ Bounds are in the schema, as preferred:
 Each bound has its reason in the schema description and module doc §5. Finiteness is derived, not
 assumed. Each ordinate is linear in the parameters, so over the box |s| ≤ Σ|g_i|·B_i = 4.25×10⁴ c
 (at x_crest = 0.95, 1801 crest positions). At x_crest = 0.01 a unit change of one parameter can
-move an ordinate by 1.2×10⁷ c, which is why the crest bound is 0.05.
+move an ordinate by 4.895×10⁵ c, which is why the crest bound is 0.05. (Round 2 printed 1.2×10⁷ c
+here, the value at x_crest ≈ 0.004; corrected in round 3, VD-17, §14.)
 
 The code also raises `ValueError` if coefficients or ordinates overflow. It still accepts
 0 < x_crest < 1, so the schema is the stricter side; the contract tests record this.
@@ -581,3 +586,145 @@ The round-1 values are kept in comments next to each re-pinned value.
 * Round-2 verifier suites: 122 passed, 1 xfailed (R1.8). Before this round they gave 117 passed,
   6 xfailed.
 * The report script output is unchanged apart from timing.
+
+## 14. Implementer resolution of round-3 verification
+
+The round-3 re-check (`validation/reports/airfoil-families-verification.md` Part D, merged at
+42eef32) confirmed VD-11, VD-12, VD-14 and VD-15 fixed and VD-13 fixed for its 21 routes. It
+raised three Minors, VD-16 to VD-18, and recommended option B for the 16-series TE. The
+orchestrator adopted option B as decision D-047 (text in the PR #35 description; the decision log
+is local-only). All three defects are fixed. Their 15 strict xfails now pass (VD-16 ×13, VD-17,
+VD-18) and their markers were removed; R1.8 stays a strict xfail as a documented limitation
+(§14.1). No tolerance was loosened; every re-pinned value is listed in §14.4 with the old value.
+
+### 14.1 VD-18 / D-047: L = max(L_min, y_t(1))
+
+`sixteen_te_blend_length(t, c_li)` now returns the smallest length ≥ y_t(1) that meets the
+monotonicity criterion: y_t(1) itself when it passes, otherwise the length is doubled from y_t(1)
+and bisected exactly as before. The old bisection is kept, unchanged, as
+`sixteen_te_min_monotone_length` (L_min). Because every length above L_min also passes (verifier
+R11.4: 300 lengths on each of 40 sections), the result equals max(L_min, y_t(1)); the tests check
+the equality exactly on 88 sections (t/c 0.001–0.4⁻ × c_li ±0.01…±1.5). The floor binds for
+|c_li| up to 0.66 (t/c 0.001), 0.85 (0.02), 0.88 (0.12) and 0.71 (0.39), measured by bisection on
+|c_li|; above that L = L_min, bit for bit as in round 2.
+
+Measured at t/c 0.12 (16-012 reference 30.910 / 31.167 / 31.176 / 31.178° at 20 / 100 / 200 /
+1000 cosine intervals):
+
+| | 16-212 round 2 | 16-212 round 3 | 16-512 round 2 | 16-512 round 3 |
+|---|---|---|---|---|
+| L (c) | 3.100×10⁻⁴ (L_min) | 1.2×10⁻³ (y_t(1)) | 7.216×10⁻⁴ (L_min) | 1.2×10⁻³ (y_t(1)) |
+| Corner at 1 − L, h = 10⁻⁷ / 10⁻⁸ (°) | < 10⁻⁴ | 5.9×10⁻⁵ / 6.0×10⁻⁶ | 2×10⁻⁴ / < 10⁻⁴ | 1.4×10⁻⁴ / 1.4×10⁻⁵ |
+| TE angle at 20 / 100 / 200 / 1000 (°) | 30.866 / 49.804 / 33.719 / 29.889 | 30.866 / 31.162 / 30.455 / 29.880 | 30.634 / 40.697 / 28.240 / 24.431 | 30.634 / 31.038 / 27.150 / 24.427 |
+| vs 16-012 | −0.1 / +59.8 / +8.2 / −4.1 % | −0.1 / −0.0 / −2.3 / −4.2 % | −0.9 / +30.6 / −9.4 / −21.6 % | −0.9 / −0.4 / −12.9 / −21.7 % |
+| vs 16-012 at the XFOIL counts 60–299 | up to +59.8 % | +4.2 … −2.8 % | up to +30.6 % | +23.6 … −15.6 % |
+| Max displacement (√2·y_t(1), x = 1) | 1.697×10⁻³ | 1.697×10⁻³ | 1.697×10⁻³ | 1.697×10⁻³ |
+| Max over representable x < 1 | 6.275×10⁻⁴ | 6.275×10⁻⁴ | 1.120×10⁻³ | 1.120×10⁻³ |
+| At 1000 cosine intervals, x < 1 | 2.429×10⁻⁴ | 2.429×10⁻⁴ | 5.645×10⁻⁴ | 5.645×10⁻⁴ |
+
+The corner is the largest one-sided tangent difference across x = 1 − L on either surface
+(`_corner` in `tests/test_airfoil_verification_fixes.py`); it falls tenfold with h, so it is the
+O(h) curvature term, not a corner. The largest L over the schema domain is unchanged at 0.0122 c
+(t/c → 0.4, |c_li| = 1.5, where L_min > y_t(1)), and the displacement maxima do not depend on L
+(§13.2).
+
+**Known limitation (R1.8 residual).** 16-512 at fine spacing stays outside 10 % of 16-012
+(−12.9 % at 200 intervals, −15.6 % at 299, −21.7 % at 1000). No thickness direction held constant
+over the last panel exceeds 27.44° (−12 %) there (§13.1), so this is a property of the a = 1 line's
+diverging slope, not of the blend length. The verifier's
+`test_R1_8_te_angle_within_ten_percent_of_uncambered` remains a strict xfail with this reason.
+
+**Option C (not adopted).** [NACA-TN1546] Table II prints a finite a = 1 end slope (±0.62234·c_li).
+Limiting the TE slope to it gave the smallest `PANE` spreads in the verifier's XFOIL study and no
+failures, but moves the TE points off x = 1 (16-212: 1 ± 1.48×10⁻⁴). It is documented in module
+doc §3.1 as an alternative with a published basis.
+
+### 14.2 VD-16: one shared validation routine
+
+`types.finite_array(name, value)` is now the only numeric check. `require_finite` (arrays),
+`require_scalar` (scalars; rejects sequences), `require_int` (counts in [minimum, MAX_COUNT]) and
+`finite_cache(maxsize, scalars=...)` (before the `lru_cache` lookup) all call it; `given(...)`
+drops optional parameters left at `None`. It rejects `None`, strings (numeric ones included),
+bytes, bools, complex values, unconvertible values (`10**400`, `Decimal('sNaN')`, objects, ragged
+sequences) and non-finite values, each with a `ValueError` that names the parameter. Every public
+generator, mean-line, basis and fit function in `aeroforge.airfoil` now validates through it before
+using its inputs (the mean-line helpers used to convert x first). Two further defects of the same
+kind were found while writing the tests and fixed: `parsec.basis(x, derivative=10**400)` looped for
+ever (now `require_int` caps counts at 10⁴), and an explicit-array station count message did not
+name `stations`.
+
+Results: the verifier's matrix (22 routes × 11 values = 242 probes) has 0 leaks (was 65), and its
+13 named cases raise `ValueError`. The implementer's own matrix
+(`test_vd16_every_invalid_numeric_input_raises_value_error_naming_it`: 56 parameter slots × 15–17
+values, 872 cases) also checks that the message names the parameter. Valid
+`Decimal`, `Fraction`, NumPy-scalar and 0-d-array inputs give the same sections as floats.
+
+### 14.3 VD-17: PARSEC sensitivity
+
+Module doc §5 and the schema's `x_crest` description now give the measured sensitivity: the
+largest |∂s/∂p_i| over x is the z_crest entry, 4.895×10⁵ c per unit at x_crest = 0.01 (round 2
+printed 1.2×10⁷ c, the value at x_crest ≈ 0.004). The doc states the derivation (g = basis(x)·M⁻¹)
+and a table: 1.239×10⁷ (0.004), 4.895×10⁵ (0.01), 1.481×10³ (0.05), 1.44 (0.3), 1.621×10⁴ (0.95).
+`test_vd17_parsec_sensitivity_to_the_crest_position` pins them to 10⁻³ and checks the code's own
+`ParsecSurface` difference at 0.01; the verifier's `_unit_sensitivity` gives the same 4.8953×10⁵.
+
+### 14.4 Tests re-pinned or retargeted (old → new, reason)
+
+Tolerances are unchanged unless stated; none was loosened.
+
+**`tests/test_airfoil_verification_fixes.py`**
+* `test_vd01_cambered_sixteen_series_monotone_with_te_across_the_chord`: asserted that L is the
+  bisected minimum; now asserts L == max(L_min, y_t(1)) exactly, the bisection property on L_min,
+  and the criterion at L (stricter).
+* `TE_ANGLE_R2` → `TE_ANGLE_R3` (abs 10⁻³): 16-212 at 100 / 200 / 1000 intervals 49.804 / 33.719 /
+  29.889 → 31.162 / 30.455 / 29.880°; 16-512 40.697 / 28.240 / 24.431 → 31.038 / 27.150 /
+  24.427°. 20 intervals unchanged. Reason: L changed (D-047).
+
+**`tests/verify_airfoil_families_properties.py`**
+* `test_A5_1_cambered_sixteen_series_te_measured`: L of 16-212 3.100008×10⁻⁴ (rel 10⁻⁶) →
+  y_t(1) = 0.0012 (rel 10⁻¹⁵); L_min still pinned at 3.100008×10⁻⁴ (rel 10⁻⁶).
+
+**`tests/verify_airfoil_families_r2_te16.py`**
+* `SHIFT_COSINE` 16-212 at 200 intervals: 1.7552×10⁻⁴ → 1.8590×10⁻⁴ (rel 10⁻⁴); the station at
+  1 − x = 6.2×10⁻⁵ now lies deeper in the longer blend. The other three values are unchanged.
+* `test_R1_5_blend_length_against_infimum`: now measures `sixteen_te_min_monotone_length` (the
+  bisected minimum it was written for); `L_RATIO` unchanged; adds L == max(L_min, y_t(1)).
+* `TE_ANGLE` 16-212 / 16-512 rows: as `TE_ANGLE_R3` above (abs 10⁻³).
+* `test_R1_8_te_angle_within_ten_percent_of_uncambered`: strict xfail kept; reason updated to the
+  round-3 figures.
+
+**`tests/verify_airfoil_families_r3_te16.py`**
+* `test_R11_3_…` and `test_R11_4_…`: measure `sixteen_te_min_monotone_length` (same values as
+  round 2's `sixteen_te_blend_length`); R11.3 adds L == max(L_min, y_t(1)).
+* `test_R11_7_te_angles_reproduced`: the code is now checked against `TE_B` (option B) and option
+  A (`TE_A`) is reproduced by the verifier's own implementation at L_min; `TE_B` gains the
+  20-interval values 30.87 / 30.63° (equal to `TE_A`: the second-last station lies ahead of both
+  blends). Tolerance ±0.01° unchanged.
+* `test_VD18_16_212_te_angle_stable_over_xfoil_station_counts`: strict xfail marker removed.
+* `test_VD18_floor_option_meets_it_on_16_212`: takes L_min from `sixteen_te_min_monotone_length`.
+
+**`tests/verify_airfoil_families_r3_contracts.py`**
+* `test_R13_1_only_value_error_escapes` (13 cases): strict xfail marker removed.
+* `LEAK_COUNT`: 65 → 0.
+* `test_R14_2_documented_sensitivity_at_x_crest_0_01`: asserted the documented 1.2×10⁷ (strict
+  xfail); now asserts the corrected documented 4.895×10⁵ (same rel 0.05) and that the module doc
+  and schema state it. Marker removed.
+
+### 14.5 TN 1546 (S-5)
+
+[NACA-TN1546] Table II is added to SOURCES.md as a further printed check of the 16-series. The
+verifier's `test_TN1546_*` tests pin the 11 entries that differ from the formulas by more than
+half a printed unit as source discrepancies: the 16-009 thickness at 0.6 % and 25 %, the a = 1
+ordinate at 0.6 % (printed .295 against .2919) and 8 slopes (0.5–1.3 units of the 5th decimal).
+The proposed D-031 amendment is in the PR #35 description.
+
+### 14.6 Test counts after round 3
+
+* Implementer suites (`test_airfoil_naca6`, `_naca6_data`, `_families`, `test_contract_schemas`):
+  240 passed.
+* `tests/test_airfoil_verification_fixes.py`: 1136 passed (was 168; the VD-16 matrix is 872 cases).
+* Round-1 verifier suites: 216 passed.
+* Round-2 verifier suites: 122 passed, 1 xfailed (R1.8).
+* Round-3 verifier suites: 107 passed (was 92 passed, 15 xfailed).
+* The report script output is unchanged apart from timing.
+

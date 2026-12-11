@@ -53,11 +53,15 @@ def test_vd01_cambered_sixteen_series_monotone_with_te_across_the_chord(
         np.testing.assert_allclose(sec.upper[-1], [1.0, yte], rtol=0, atol=1e-15)
         np.testing.assert_allclose(sec.lower[-1], [1.0, -yte], rtol=0, atol=1e-15)
     # outside the blend the geometry is the unmodified normal combination (R824 eqs. 1-4)
-    # L is the bisected minimum (VD-11): the criterion holds at L and fails just below it
+    # L = max(L_min, y_t(1)) (D-047, VD-18). L_min is the bisected minimum (VD-11): the criterion
+    # holds at L_min and fails just below it; it also holds at L.
+    lmin = nm.sixteen_te_min_monotone_length(t, cl)
     length = nm.sixteen_te_blend_length(t, cl)
     form = nm.four_digit_modified(t, 4.0, 0.5)
+    assert length == max(lmin, form.te_half_thickness)
+    assert nm._te_blend_min_slope(form, cl, lmin) >= nm.TE_BLEND_MARGIN
+    assert nm._te_blend_min_slope(form, cl, lmin * (1.0 - 1e-6)) < nm.TE_BLEND_MARGIN
     assert nm._te_blend_min_slope(form, cl, length) >= nm.TE_BLEND_MARGIN
-    assert nm._te_blend_min_slope(form, cl, length * (1.0 - 1e-6)) < nm.TE_BLEND_MARGIN
     assert length <= 0.0122  # documented bound for |c_li| <= 1.5, t/c < 0.4
     x = sec.stations
     keep = x <= 1.0 - length
@@ -269,11 +273,13 @@ def test_vd11_no_corner_at_blend_start(t: float, cl: float) -> None:
     assert small <= 0.2 * big + 1e-9
 
 
-# Last-panel included TE angle (deg) at n cosine intervals, measured after the round-2 change.
-# Round 1 (linear weight, ladder L): 16-212 30.866 / 32.735 / 33.318 / 34.854, 16-512 30.634 /
-# 39.535 / 41.968 / 47.197; 16-012 30.910 / 31.167 / 31.176 / 31.178.
-TE_ANGLE_R2 = {0.2: {20: 30.866, 100: 49.804, 200: 33.719, 1000: 29.889},
-               0.5: {20: 30.634, 100: 40.697, 200: 28.240, 1000: 24.431}}  # fmt: skip
+# Last-panel included TE angle (deg) at n cosine intervals, measured after the round-3 change
+# (D-047: L = max(L_min, y_t(1)), VD-18). Round 2 (C2 weight, L = L_min): 16-212 30.866 / 49.804 /
+# 33.719 / 29.889, 16-512 30.634 / 40.697 / 28.240 / 24.431. Round 1 (linear weight, ladder L):
+# 16-212 30.866 / 32.735 / 33.318 / 34.854, 16-512 30.634 / 39.535 / 41.968 / 47.197; 16-012
+# 30.910 / 31.167 / 31.176 / 31.178.
+TE_ANGLE_R3 = {0.2: {20: 30.866, 100: 31.162, 200: 30.455, 1000: 29.880},
+               0.5: {20: 30.634, 100: 31.038, 200: 27.150, 1000: 24.427}}  # fmt: skip
 
 
 def _te_angle(up: np.ndarray, lo: np.ndarray) -> float:
@@ -282,7 +288,7 @@ def _te_angle(up: np.ndarray, lo: np.ndarray) -> float:
 
 
 def test_vd11_te_angle_recorded() -> None:
-    for cl, row in TE_ANGLE_R2.items():
+    for cl, row in TE_ANGLE_R3.items():
         for n, v in row.items():
             sec = nm.naca16_section(0.12, cl, stations=n)
             assert _te_angle(sec.upper, sec.lower) == pytest.approx(v, abs=1e-3)
@@ -413,3 +419,215 @@ def test_vd15_naca16_generates_at_the_schema_edges(t: float, cl: float) -> None:
         sec = nm.naca16_section(t, cl, stations=n)
         assert _monotone(sec) and sec.warnings == ()
     assert nm.sixteen_te_blend_length(t, cl) <= 0.0122
+
+
+# ------------------------------------------------------------------------------------------
+# Round 3 (verification Part D.B.5): VD-16, VD-17, VD-18 / D-047
+# ------------------------------------------------------------------------------------------
+# VD-16: every public numeric entry point validates through types.finite_array (require_finite,
+# require_scalar, require_int, finite_cache). Own probe set, wider than the verifier's 242 pairs:
+# each (route, parameter) slot below receives each bad value; the expected outcome is ValueError
+# whose message names the parameter. Scalar slots also reject sequences and arrays.
+_BAD_ANY = {
+    "None": None,
+    "str 0.12": "0.12",
+    "str nan": "nan",
+    "bytes": b"0.1",
+    "sNaN": Decimal("sNaN"),
+    "NaN": float("nan"),
+    "inf": -math.inf,
+    "int 1e400": 10**400,
+    "complex": 0.1 + 1j,
+    "bool": True,
+    "np.bool": np.True_,
+    "object": object(),
+}
+_BAD_SCALAR = {**_BAD_ANY, "list": [0.12], "tuple": (0.12,), "2-D": np.full((2, 2), 0.12)}
+_BAD_ARRAY = {**_BAD_ANY, "ragged": [[0.1], [0.2, 0.3]], "str list": ["0.1", "0.2"],
+              "mixed": [0.1, "a"], "Decimal list": [Decimal("0.1"), Decimal("sNaN")]}  # fmt: skip
+_BAD_INT = {**_BAD_ANY, "float 3.0": 3.0, "float 2.5": 2.5, "list": [3], "huge": 10**400,
+            "negative": -1}  # fmt: skip
+
+_P = {"x_crest": 0.3, "z_crest": 0.06, "curvature_crest": -0.4, "z_te": 0.0, "slope_te": -0.1,
+      "le_radius": 0.01}  # fmt: skip
+_X = np.linspace(0.0, 1.0, 11)
+_PSF = parsec.ParsecSurface(**_P)
+_BSS = bspline.BSplineSurface((0.0, 0.05, 0.06, 0.0))
+_CSTA = cst.CSTAirfoil(upper=(0.2, 0.2), lower=(-0.1, -0.1))
+VD16_SCALAR = {
+    "four_digit_modified.thickness": ("thickness", lambda v: nm.four_digit_modified(v)),
+    "four_digit_modified.le_index": ("le_index", lambda v: nm.four_digit_modified(0.12, v)),
+    "four_digit_modified.x_max": ("x_max", lambda v: nm.four_digit_modified(0.12, 4.0, v)),
+    "four_digit_modified.a0": ("a0", lambda v: nm.four_digit_modified(0.12, a0=v)),
+    "four_digit_modified.d1": ("d1", lambda v: nm.four_digit_modified(0.12, d1=v)),
+    "naca4_modified_section.thickness": ("thickness", lambda v: nm.naca4_modified_section(v)),
+    "naca4_modified_section.x_max": ("x_max", lambda v: nm.naca4_modified_section(0.12, 6, v)),
+    "naca4_modified_section.a0": ("a0", lambda v: nm.naca4_modified_section(0.12, a0=v)),
+    "naca16_section.thickness": ("thickness", lambda v: nm.naca16_section(v, 0.2)),
+    "naca16_section.cl_i": ("cl_i", lambda v: nm.naca16_section(0.12, v)),
+    "sixteen_te_blend_length.thickness": ("thickness", lambda v: nm.sixteen_te_blend_length(v, 0.2)),
+    "sixteen_te_blend_length.cl_i": ("cl_i", lambda v: nm.sixteen_te_blend_length(0.12, v)),
+    "sixteen_te_min_monotone_length.cl_i": ("cl_i",
+                                            lambda v: nm.sixteen_te_min_monotone_length(0.12, v)),
+    "naca4_half_thickness.thickness": ("thickness", lambda v: nm.naca4_half_thickness(_X, v)),
+    "reflexed_mean_line.k1": ("k1", lambda v: nm.reflexed_mean_line(_X, 0.15, 0.217, v)),
+    "thickness_form.thickness": ("thickness", lambda v: n6.thickness_form("64", v)),
+    "thickness_form.rtol": ("rtol", lambda v: n6.thickness_form("64", 0.1, rtol=v)),
+    "mean_line_a.a": ("a", lambda v: n6.mean_line_a(_X, v, 0.2)),
+    "mean_line_a.cl_i": ("cl_i", lambda v: n6.mean_line_a(_X, 1.0, v)),
+    "mean_line_6a_modified.cl_i": ("cl_i", lambda v: n6.mean_line_6a_modified(_X, v)),
+    "mean_lines_combined.a": ("a", lambda v: n6.mean_lines_combined(_X, [(v, 0.2)])),
+    "naca6_section.thickness": ("thickness", lambda v: n6.naca6_section("64", v, [(1.0, 0.2)])),
+    "naca6_section.cl_i": ("cl_i", lambda v: n6.naca6_section("64", 0.12, [(1.0, v)])),
+    "naca6a_section.cl_i": ("cl_i", lambda v: n6.naca6a_section("64A", 0.12, v)),
+    "ParsecSurface.z_crest": ("z_crest", lambda v: parsec.ParsecSurface(**{**_P, "z_crest": v})),
+    "ParsecSurface.le_radius": ("le_radius",
+                                lambda v: parsec.ParsecSurface(**{**_P, "le_radius": v})),
+    "CSTAirfoil.n1": ("n1", lambda v: cst.CSTAirfoil(upper=(0.2,), lower=(-0.1,), n1=v)),
+    "CSTAirfoil.te_upper": ("te_upper",
+                            lambda v: cst.CSTAirfoil(upper=(0.2,), lower=(-0.1,), te_upper=v)),
+    "class_function.n2": ("n2", lambda v: cst.class_function(_X, 0.5, v)),
+    "cst_surface.te_offset": ("te_offset", lambda v: cst.cst_surface(_X, [0.2, 0.2], v)),
+    "fit_cst_surface.te_offset": ("te_offset",
+                                  lambda v: cst.fit_cst_surface(_X, 0.1 * _X, 2, te_offset=v)),
+}  # fmt: skip
+VD16_ARRAY = {
+    "mean_line_a.x": ("x", lambda v: n6.mean_line_a(v, 1.0, 0.2)),
+    "mean_line_6a_modified.x": ("x", lambda v: n6.mean_line_6a_modified(v, 0.2)),
+    "mean_lines_combined.x": ("x", lambda v: n6.mean_lines_combined(v, [(1.0, 0.2)])),
+    "naca4_half_thickness.x": ("x", lambda v: nm.naca4_half_thickness(v, 0.12)),
+    "reflexed_mean_line.x": ("x", lambda v: nm.reflexed_mean_line(v, 0.15, 0.217, 0.1)),
+    "naca16_section.stations": ("stations", lambda v: nm.naca16_section(0.12, 0.2, stations=v)),
+    "ParsecSurface.__call__.x": ("x", lambda v: _PSF(v)),
+    "parsec.basis.x": ("x", lambda v: parsec.basis(v)),
+    "fit_parsec_surface.z": ("z", lambda v: parsec.fit_parsec_surface(_X, v)),
+    "BSplineSurface.control": ("control", lambda v: bspline.BSplineSurface(v)),
+    "BSplineSurface.__call__.x": ("x", lambda v: _BSS(v)),
+    "basis_matrix.u": ("u", lambda v: bspline.basis_matrix(v, 4)),
+    "fit_bspline_surface.x": ("x", lambda v: bspline.fit_bspline_surface(v, _X, 4)),
+    "CSTAirfoil.upper": ("upper", lambda v: cst.CSTAirfoil(upper=v, lower=(-0.1,))),
+    "CSTAirfoil.surfaces.psi": ("psi", lambda v: _CSTA.surfaces(v)),
+    "cst_surface.weights": ("weights", lambda v: cst.cst_surface(_X, v)),
+    "fit_cst_surface.psi": ("psi", lambda v: cst.fit_cst_surface(v, _X, 2)),
+    "fit_cst.x": ("x", lambda v: cst.fit_cst(v, _X, -_X, 2)),
+}  # fmt: skip
+VD16_INT = {
+    "bernstein.order": ("order", lambda v: cst.bernstein(_X, v)),
+    "fit_cst_surface.order": ("order", lambda v: cst.fit_cst_surface(_X, _X, v)),
+    "clamped_knots.n_control": ("n_control", lambda v: bspline.clamped_knots(v, 3)),
+    "BSplineSurface.degree": ("degree", lambda v: bspline.BSplineSurface((0.0, 0.1, 0.0), v)),
+    "fit_bspline_surface.degree": ("degree", lambda v: bspline.fit_bspline_surface(_X, _X, 5, v)),
+    "parsec.basis.derivative": ("derivative", lambda v: parsec.basis(_X, v)),
+    "thickness_form.max_iter": ("max_iter", lambda v: n6.thickness_form("64", 0.1, max_iter=v)),
+}  # fmt: skip
+
+
+def _vd16_cases():
+    for table, bad in ((VD16_SCALAR, _BAD_SCALAR), (VD16_ARRAY, _BAD_ARRAY), (VD16_INT, _BAD_INT)):
+        for route, (param, fn) in table.items():
+            for label, value in bad.items():
+                yield pytest.param(param, fn, value, id=f"{route}-{label}")
+
+
+@pytest.mark.parametrize(("param", "fn", "value"), list(_vd16_cases()))
+def test_vd16_every_invalid_numeric_input_raises_value_error_naming_it(param, fn, value) -> None:
+    if value is None and param in ("a0", "d1", "te_offset"):
+        value = "n"  # None is the documented "omitted" value of these optional parameters
+    with pytest.raises(ValueError) as info:
+        fn(value)
+    assert param in str(info.value), str(info.value)
+
+
+def test_vd16_valid_inputs_of_other_numeric_types_are_accepted() -> None:
+    """The shared check rejects invalid inputs only: Decimal, Fraction, NumPy scalars and 0-d
+    arrays are numbers and give the same section as floats."""
+    from fractions import Fraction
+
+    ref = nm.naca16_section(0.12, 0.2, stations=40)
+    for t, cl in ((Decimal("0.12"), Decimal("0.2")), (Fraction(3, 25), Fraction(1, 5)),
+                  (np.float32(0.12), np.float64(0.2)), (np.array(0.12), np.array(0.2))):  # fmt: skip
+        sec = nm.naca16_section(t, cl, stations=40)
+        np.testing.assert_allclose(sec.upper, ref.upper, rtol=0, atol=1e-8)
+    np.testing.assert_array_equal(n6.mean_line_a([0.25, 0.5], 1, 1)[0],
+                                  n6.mean_line_a(np.array([0.25, 0.5]), 1.0, 1.0)[0])  # fmt: skip
+    assert n6.thickness_form("64", 0.1, max_iter=np.int64(60)).thickness == 0.1
+
+
+def test_vd16_verifier_probe_matrix_has_no_leaks() -> None:
+    """The verifier's R13.1 matrix (22 routes x 11 values, tests/verify_airfoil_families_r3_
+    contracts.py): 65 leaks at 6300372, none now."""
+    import verify_airfoil_families_r3_contracts as r3
+
+    assert len(r3.ROUTES) * len(r3.BAD) == 242
+    for route in r3.ROUTES.values():
+        for value in r3.BAD.values():
+            try:
+                route(value)
+            except ValueError:
+                continue
+            except Exception as exc:  # pragma: no cover - the assertion message is the report
+                pytest.fail(f"{type(exc).__name__}: {exc}")
+
+
+# VD-17: max over x of |ds/dz_crest| (c per unit), from the code's own basis; module doc §5.
+PARSEC_SENSITIVITY = {0.004: 1.2391e7, 0.01: 4.8953e5, 0.05: 1.4806e3, 0.3: 1.4406, 0.95: 1.6208e4}
+
+
+def test_vd17_parsec_sensitivity_to_the_crest_position() -> None:
+    x = np.unique(np.concatenate([np.linspace(0.0, 1.0, 20001), np.logspace(-10, 0, 5000)]))
+    for xc, want in PARSEC_SENSITIVITY.items():
+        m = np.vstack([parsec.basis(xc)[0], parsec.basis(1.0)[0], parsec.basis(xc, 1)[0],
+                       parsec.basis(1.0, 1)[0], parsec.basis(xc, 2)[0], np.eye(6)[0]])  # fmt: skip
+        g = np.abs(parsec.basis(x) @ np.linalg.inv(m)).max(axis=0)
+        assert int(np.argmax(g)) == 0  # the z_crest column dominates
+        assert g[0] == pytest.approx(want, rel=1e-3)
+    # the code itself: a unit change of z_crest at x_crest = 0.01
+    a = parsec.ParsecSurface(0.01, 0.0, -0.4, 0.0, -0.1, 0.01)
+    b = parsec.ParsecSurface(0.01, 1.0, -0.4, 0.0, -0.1, 0.01)
+    assert float(np.max(np.abs(b(x) - a(x)))) == pytest.approx(4.8953e5, rel=1e-3)
+
+
+# VD-18 / D-047: L = max(L_min, y_t(1)).
+@pytest.mark.parametrize("t", [0.001, 0.02, 0.06, 0.12, 0.21, 0.3, 0.39, math.nextafter(0.4, 0)])
+@pytest.mark.parametrize("cl", [-1.5, -0.9, -0.5, -0.1, 0.01, 0.2, 0.5, 0.7, 0.88, 1.2, 1.5])
+def test_vd18_blend_length_is_max_of_minimum_and_te_half_thickness(t: float, cl: float) -> None:
+    form = nm.four_digit_modified(t, 4.0, 0.5)
+    lmin = nm.sixteen_te_min_monotone_length(t, cl)
+    length = nm.sixteen_te_blend_length(t, cl)
+    assert length == max(lmin, form.te_half_thickness)
+    assert nm._te_blend_min_slope(form, cl, length) >= nm.TE_BLEND_MARGIN
+    assert length <= 0.0122
+    for n in (60, 100, 299, 1000):
+        sec = nm.naca16_section(t, cl, stations=n)
+        assert _monotone(sec) and sec.warnings == ()
+
+
+# Measured: the floor binds (L = y_t(1)) for |c_li| up to these values (bisection on |c_li|).
+FLOOR_BINDS_UP_TO = {0.001: 0.6600, 0.02: 0.8502, 0.12: 0.8795, 0.39: 0.7095}
+
+
+@pytest.mark.parametrize("t", sorted(FLOOR_BINDS_UP_TO))
+def test_vd18_where_the_floor_binds(t: float) -> None:
+    yte = nm.four_digit_modified(t, 4.0, 0.5).te_half_thickness
+    c = FLOOR_BINDS_UP_TO[t]
+    for sign in (1, -1):
+        assert nm.sixteen_te_blend_length(t, sign * (c - 1e-4)) == yte
+        assert nm.sixteen_te_blend_length(t, sign * (c + 1e-4)) > yte
+
+
+# Last-panel TE angle relative to 16-012 at the station counts XFOIL can load (verification
+# D.B.2): 16-212 stays within +4.2 / -2.8 % (round 2, L = L_min: +59.8 % at 100 intervals).
+TE_RATIO_XFOIL_16_212 = {60: 0.04199, 80: 0.01799, 100: -0.00018, 130: -0.01305, 160: -0.01895,
+                         200: -0.02313, 250: -0.02622, 299: -0.02834}  # fmt: skip
+
+
+def _te_angle_of(t: float, cl: float, n: int) -> float:
+    sec = nm.naca16_section(t, cl, stations=n)
+    return _te_angle(sec.upper, sec.lower)
+
+
+def test_vd18_16_212_te_angle_stable_over_xfoil_station_counts() -> None:
+    for n, want in TE_RATIO_XFOIL_16_212.items():
+        ratio = _te_angle_of(0.12, 0.2, n) / _te_angle_of(0.12, 0.0, n) - 1.0
+        assert ratio == pytest.approx(want, abs=1e-5)
+        assert abs(ratio) <= 0.10

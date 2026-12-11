@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import reprlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TypeVar
@@ -91,39 +92,134 @@ MAX_STATIONS = 10_000_000
 """Upper limit on the number of cosine intervals accepted by :func:`resolve_stations`."""
 
 
-def require_finite(**values: float | Iterable[float] | None) -> None:
-    """Raise ``ValueError`` naming the first parameter that is NaN or infinite.
+_CONVERSION_ERRORS = (TypeError, ValueError, OverflowError, ArithmeticError)
 
-    Scalars and iterables of numbers are accepted; ``None`` (an omitted optional) is skipped.
-    Every generator entry point calls this on its numeric inputs, before any other use of them
-    and before any cache lookup (verification VD-03, VD-13). A value that cannot be converted to
-    a finite double (an integer beyond the double range, a signalling-NaN ``Decimal``, a
-    non-numeric object) also raises ``ValueError``, never ``OverflowError`` or ``TypeError``.
+
+def _short(value: object) -> str:
+    """``repr`` shortened for error messages (``10**400`` prints 400 digits otherwise)."""
+    return reprlib.repr(value)
+
+
+def finite_array(name: str, value: object) -> np.ndarray:
+    """Validate one numeric input and return it as a float array (the shared check, VD-13/VD-16).
+
+    This is the single validation routine behind :func:`require_finite`,
+    :func:`require_scalar` and :func:`finite_cache`. It raises ``ValueError`` naming ``name``,
+    never ``TypeError``, ``OverflowError`` or a NumPy casting error, when ``value`` is:
+
+    * ``None`` (an optional parameter that may be omitted is filtered by the caller, see
+      :func:`given`);
+    * a string or bytes, including numeric strings such as ``"0.12"`` (a number is required);
+    * a bool, or a complex number (its imaginary part would otherwise be dropped);
+    * not convertible to a double: an integer beyond the double range (``10**400``), a
+      signalling-NaN ``Decimal``, an arbitrary object, a ragged sequence;
+    * NaN or infinite anywhere.
+
+    Scalars, sequences and arrays of real numbers (including ``Decimal``, ``Fraction`` and NumPy
+    scalars) are accepted.
+    """
+    if value is None:
+        raise ValueError(f"{name} is required (got None)")
+    if isinstance(value, (str, bytes)):
+        raise ValueError(f"{name} must be a number, not a string (got {_short(value)})")
+    try:
+        raw = np.asarray(value)
+    except _CONVERSION_ERRORS as exc:
+        raise ValueError(
+            f"{name} must be a finite real number (got {_short(value)}: {exc})"
+        ) from None
+    if raw.dtype.kind == "b":
+        raise ValueError(f"{name} must be a number, not a bool (got {_short(value)})")
+    if raw.dtype.kind == "c":
+        raise ValueError(f"{name} must be real, not complex (got {_short(value)})")
+    if raw.dtype.kind in "USV":
+        raise ValueError(f"{name} must be numbers, not strings (got {_short(value)})")
+    if raw.dtype.kind == "O" and any(isinstance(v, (str, bytes, bool, complex)) for v in raw.flat):
+        raise ValueError(f"{name} must be real numbers (got {_short(value)})")
+    try:
+        arr = raw.astype(float)
+    except _CONVERSION_ERRORS as exc:
+        raise ValueError(
+            f"{name} must be a finite real number (got {_short(value)}: {exc})"
+        ) from None
+    if not np.all(np.isfinite(arr)):
+        raise ValueError(f"{name} must be finite (got {_short(value)})")
+    return arr
+
+
+def require_finite(**values: float | Iterable[float]) -> None:
+    """Raise ``ValueError`` unless every value is a finite real number or array (:func:`finite_array`).
+
+    Used for array-valued inputs (stations, ordinates, weight vectors). Every generator entry
+    point validates its numeric inputs with this or :func:`require_scalar` before any other use
+    of them and before any cache lookup (verification VD-03, VD-13, VD-16). ``None`` is rejected;
+    pass optional parameters through :func:`given`.
     """
     for name, value in values.items():
-        if value is None:
+        finite_array(name, value)
+
+
+def require_scalar(**values: float) -> None:
+    """Raise ``ValueError`` unless every value is one finite real number (VD-16).
+
+    As :func:`finite_array`, and the value must be a scalar: a list, tuple or array (even of one
+    element) in a scalar slot is rejected rather than broadcast.
+    """
+    for name, value in values.items():
+        if finite_array(name, value).ndim != 0:
+            raise ValueError(
+                f"{name} must be a single number, not a sequence (got {_short(value)})"
+            )
+
+
+MAX_COUNT = 10_000
+"""Upper limit for :func:`require_int` (polynomial orders, spline degrees and control counts,
+derivative orders, iteration caps). It guards time and memory: ``parsec.basis(x, 10**400)``
+would otherwise loop for ever."""
+
+
+def require_int(minimum: int, maximum: int = MAX_COUNT, /, **values: int) -> None:
+    """Raise ``ValueError`` unless every value is an integer in ``[minimum, maximum]`` (counts,
+    orders, degrees). Python and NumPy integers are accepted; bools, floats (even integral
+    ones), strings and ``None`` are rejected, with the same messages as :func:`finite_array`."""
+    for name, value in values.items():
+        if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+            if not (minimum <= value <= maximum):
+                raise ValueError(
+                    f"{name} must be an integer in [{minimum}, {maximum}] (got {_short(value)})"
+                )
             continue
-        try:
-            arr = np.asarray(value, dtype=float)
-        except (TypeError, ValueError, OverflowError, ArithmeticError) as exc:
-            raise ValueError(f"{name} must be a finite number (got {value!r}: {exc})") from None
-        if not np.all(np.isfinite(arr)):
-            raise ValueError(f"{name} must be finite (got {value!r})")
+        finite_array(name, value)  # names None / string / bool / non-numeric precisely
+        raise ValueError(f"{name} must be an integer (got {_short(value)})")
 
 
-def finite_cache(maxsize: int | None = 128) -> Callable[[Callable[..., T]], Callable[..., T]]:
-    """``functools.lru_cache`` that runs :func:`require_finite` on the arguments first (VD-13).
+def given(**values: object) -> dict[str, object]:
+    """The keyword arguments whose value is not ``None``: optional parameters left at their
+    ``None`` default are not validated (``require_scalar(t=t, **given(a0=a0))``)."""
+    return {k: v for k, v in values.items() if v is not None}
+
+
+def finite_cache(
+    maxsize: int | None = 128, *, scalars: tuple[str, ...] = ()
+) -> Callable[[Callable[..., T]], Callable[..., T]]:
+    """``functools.lru_cache`` that validates the numeric arguments first (VD-13, VD-16).
 
     ``lru_cache`` hashes its arguments before the function body runs, so a value such as
     ``Decimal('sNaN')`` would raise ``TypeError`` from the hash instead of the function's own
-    ``ValueError``. Every argument that is not a string, a bool or ``None`` is checked before the
-    cache lookup. ``cache_clear``, ``cache_info`` and ``__wrapped__`` behave as for
+    ``ValueError``, and a numeric string would reach the body unconverted. The parameters named
+    in ``scalars`` are checked with :func:`require_scalar` before the cache lookup; ``None`` is
+    accepted only for a parameter whose default is ``None``. Any other argument must be hashable
+    (``ValueError`` otherwise). ``cache_clear``, ``cache_info`` and ``__wrapped__`` behave as for
     ``lru_cache``.
     """
 
     def decorate(fn: Callable[..., T]) -> Callable[..., T]:
         cached = functools.lru_cache(maxsize=maxsize)(fn)
         signature = inspect.signature(fn)
+        unknown = set(scalars) - set(signature.parameters)
+        if unknown:
+            raise TypeError(f"finite_cache: {fn.__name__} has no parameter {sorted(unknown)}")
+        optional = {k for k in scalars if signature.parameters[k].default is None}
 
         @functools.wraps(fn)
         def wrapper(*args: object, **kwargs: object) -> T:
@@ -131,11 +227,12 @@ def finite_cache(maxsize: int | None = 128) -> Callable[[Callable[..., T]], Call
                 bound = signature.bind(*args, **kwargs)
             except TypeError as exc:
                 raise ValueError(f"{fn.__name__}: {exc}") from None
-            require_finite(
+            bound.apply_defaults()
+            require_scalar(
                 **{
-                    k: v
-                    for k, v in bound.arguments.items()
-                    if not isinstance(v, (str, bool)) and v is not None
+                    k: bound.arguments[k]
+                    for k in scalars
+                    if not (k in optional and bound.arguments[k] is None)
                 }
             )
             try:
@@ -158,20 +255,13 @@ def resolve_stations(stations: np.ndarray | int) -> np.ndarray:
     """
     if isinstance(stations, (int, np.integer)):
         if not (2 <= stations <= MAX_STATIONS):
-            raise ValueError(f"number of station intervals must be in [2, {MAX_STATIONS}]")
+            raise ValueError(
+                f"stations: the number of station intervals must be in [2, {MAX_STATIONS}] "
+                f"(got {_short(stations)})"
+            )
         return cosine_stations(int(stations))
-    try:
-        x = np.asarray(stations, dtype=float)
-    except (TypeError, ValueError, OverflowError, ArithmeticError) as exc:
-        raise ValueError(f"stations must be numbers (got {stations!r}: {exc})") from None
-    if (
-        x.ndim != 1
-        or x.size < 3
-        or not np.all(np.isfinite(x))
-        or x[0] != 0.0
-        or x[-1] != 1.0
-        or np.any(np.diff(x) <= 0.0)
-    ):
+    x = finite_array("stations", stations)
+    if x.ndim != 1 or x.size < 3 or x[0] != 0.0 or x[-1] != 1.0 or np.any(np.diff(x) <= 0.0):
         raise ValueError("stations must be finite, ascending from 0 to 1, with at least 3 values")
     return x
 

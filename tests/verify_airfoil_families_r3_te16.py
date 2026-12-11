@@ -211,8 +211,13 @@ L_CASES = ((0.12, 0.2), (0.12, 0.5), (0.3999, 1.5), (0.02, -0.9), (0.001, 0.2))
 @pytest.mark.slow
 @pytest.mark.parametrize("case", L_CASES)
 def test_R11_3_code_length_is_the_smallest_on_a_denser_grid(case) -> None:
+    # D-047 (round 3): the blend uses max(L_min, y_t(1)); the bisected minimum this test checks
+    # is sixteen_te_min_monotone_length (was sixteen_te_blend_length in round 2, same value).
     t, cl = case
-    lc, lo = nm.sixteen_te_blend_length(t, cl), own_min_length(t, cl)
+    lc, lo = nm.sixteen_te_min_monotone_length(t, cl), own_min_length(t, cl)
+    assert nm.sixteen_te_blend_length(t, cl) == max(
+        lc, nm.four_digit_modified(t, 4.0, 0.5).te_half_thickness
+    )
     assert 0.999 * lo <= lc <= lo * (1 + 1e-3)
     assert own_min_xprime(t, cl, lc) > 0.0  # never non-monotone at the code's L
 
@@ -221,7 +226,7 @@ def test_R11_3_code_length_is_the_smallest_on_a_denser_grid(case) -> None:
 @pytest.mark.parametrize("case", L_CASES)
 def test_R11_4_every_longer_blend_also_passes(case) -> None:
     t, cl = case
-    lc = nm.sixteen_te_blend_length(t, cl)
+    lc = nm.sixteen_te_min_monotone_length(t, cl)  # D-047: L_min, as in round 2
     for length in np.logspace(math.log10(lc * (1 + 1e-3)), math.log10(0.5), 300):
         assert own_min_xprime(t, cl, float(length), 2000) >= MARGIN, length
 
@@ -268,19 +273,28 @@ def test_R11_6_bit_identical_ahead_of_the_blend() -> None:
 # ------------------------------------------------------------------------------------------
 TE_A = {0.2: {20: 30.87, 100: 49.80, 200: 33.72, 1000: 29.89},
         0.5: {20: 30.63, 100: 40.70, 200: 28.24, 1000: 24.43}}  # fmt: skip  # report §13.1
-TE_B = {0.2: {100: 31.16, 200: 30.46, 1000: 29.88}, 0.5: {100: 31.04, 200: 27.15, 1000: 24.43}}
+TE_B = {0.2: {20: 30.87, 100: 31.16, 200: 30.46, 1000: 29.88},
+        0.5: {20: 30.63, 100: 31.04, 200: 27.15, 1000: 24.43}}  # fmt: skip
 
 
 def test_R11_7_te_angles_reproduced() -> None:
+    # Round 3 (D-047): the code implements option B, L = max(L_min, y_t(1)). Round 2 checked the
+    # code against TE_A (option A, L = L_min) and the own re-implementation of B against TE_B;
+    # now option A is reproduced by the own re-implementation at L_min, and the code is checked
+    # against TE_B (20-interval values added: equal to TE_A, the second-last station lies ahead of
+    # both blends).
     for cl, row in TE_A.items():
+        lmin = nm.sixteen_te_min_monotone_length(0.12, cl)
+        for n, v in row.items():
+            up, lo = own_section(0.12, cl, cosine_stations(n), lmin)
+            assert te_angle(up, lo) == pytest.approx(v, abs=0.01)
+    for cl, row in TE_B.items():
+        yte = nm.four_digit_modified(0.12, 4.0, 0.5).te_half_thickness
+        length = max(nm.sixteen_te_min_monotone_length(0.12, cl), yte)
+        assert nm.sixteen_te_blend_length(0.12, cl) == length
         for n, v in row.items():
             sec = nm.naca16_section(0.12, cl, stations=n)
             assert te_angle(sec.upper, sec.lower) == pytest.approx(v, abs=0.01)
-            up, lo = own_section(0.12, cl, cosine_stations(n), nm.sixteen_te_blend_length(0.12, cl))
-            assert te_angle(up, lo) == pytest.approx(v, abs=0.01)
-    for cl, row in TE_B.items():
-        length = max(nm.sixteen_te_blend_length(0.12, cl), 0.002 * 0.12 / 0.2)
-        for n, v in row.items():
             up, lo = own_section(0.12, cl, cosine_stations(n), length)
             assert te_angle(up, lo) == pytest.approx(v, abs=0.01)
 
@@ -372,12 +386,8 @@ def _te_angle_ratio(cl: float, length: float, n: int) -> float:
     return te_angle(up, lo) / te_angle(s0.upper, s0.lower) - 1.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="VD-18 (Minor): smallest-L blend, 16-212 TE angle +59.8 % "
-    "at 100 intervals; XFOIL raw-panel cl spread 7x that of the L >= y_t(1) floor",
-)
 def test_VD18_16_212_te_angle_stable_over_xfoil_station_counts() -> None:
+    # strict xfail (VD-18) removed in round 3: the code now implements option B (D-047)
     sec = [nm.naca16_section(0.12, 0.2, stations=n) for n in XFOIL_COUNTS]
     s0 = [nm.naca16_section(0.12, 0.0, stations=n) for n in XFOIL_COUNTS]
     for a, b in zip(sec, s0, strict=True):
@@ -386,7 +396,7 @@ def test_VD18_16_212_te_angle_stable_over_xfoil_station_counts() -> None:
 
 def test_VD18_floor_option_meets_it_on_16_212() -> None:
     """Own re-implementation of the floor option B: within +4.2 % / -2.8 % at 60-299 intervals."""
-    length = max(nm.sixteen_te_blend_length(0.12, 0.2), 0.002 * 0.12 / 0.2)
+    length = max(nm.sixteen_te_min_monotone_length(0.12, 0.2), 0.002 * 0.12 / 0.2)
     r = [_te_angle_ratio(0.2, length, n) for n in XFOIL_COUNTS]
     assert max(abs(v) for v in r) <= 0.10
     assert max(r) == pytest.approx(0.042, abs=1e-3) and min(r) == pytest.approx(-0.028, abs=1e-3)

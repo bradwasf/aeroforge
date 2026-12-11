@@ -51,7 +51,8 @@ Round 2 of the verification added two bounds, both stricter than the code:
   in the six parameters, and over these bounds it is at most 4.25×10⁴ c. The generator accepts
   0 < x_crest < 1 and raises `ValueError` if the coefficients or ordinates overflow (VD-14).
 
-Every invalid argument to a generator raises `ValueError`, never another exception type (VD-13).
+Every invalid argument to a generator raises `ValueError`, never another exception type (VD-13,
+VD-16; one shared check, module doc §1).
 
 **Numbers.** Every number is finite. JSON (RFC 8259) has no NaN or Infinity, but Python's `json`
 reads and writes the tokens `NaN`/`Infinity` by default. Rules (verification VD-03):

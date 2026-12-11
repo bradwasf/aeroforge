@@ -172,7 +172,10 @@ SHIFT_RECORDED = {(0.12, 0.2): (6.2752e-4, 1.6971e-3), (0.39, 1.5): (4.8638e-3, 
 # Round 1 (linear weight, ladder L): 16-212 1.7658e-4 / 2.4245e-4, t 0.39 c_li 1.5
 # 3.2663e-3 / 3.7243e-3. Re-measured after the round-2 C2 weight and bisected L (VD-11); the sup
 # over x < 1 and the value at x = 1 above do not depend on the weight and are unchanged.
-SHIFT_COSINE = {(0.12, 0.2): {200: 1.7552e-4, 1000: 2.4294e-4},
+# Round 3 (D-047, VD-18: L = max(L_min, y_t(1))): 16-212 at 200 intervals 1.7552e-4 -> 1.8590e-4
+# (its L is now y_t(1) = 0.0012, so the station at 1 - x = 6.2e-5 sits deeper in the blend);
+# 1000 intervals and t 0.39 c_li 1.5 (L_min > y_t(1) there, so L is unchanged) are unchanged.
+SHIFT_COSINE = {(0.12, 0.2): {200: 1.8590e-4, 1000: 2.4294e-4},
                 (0.39, 1.5): {200: 3.4996e-3, 1000: 3.7254e-3}}  # fmt: skip
 
 
@@ -231,6 +234,8 @@ def _criterion(t: float, cl: float, length: float) -> bool:
 # round-2 C2 weight. Round 1 (linear weight, L from the ladder y_t(1)·1.1^k) measured 0.2263,
 # 0.4316, 0.8559, 0.9686, 0.9434, 0.8559 and 0.9598 (Note N-6: up to 4.4 times too long). Since
 # round 2 L is bisected per section with x' >= 1e-3 (module doc §3.1), so L* is just below L.
+# Round 3 (D-047): the blend uses max(L_min, y_t(1)); the bisected minimum is
+# sixteen_te_min_monotone_length, which this test now measures (values unchanged).
 L_RATIO = {(0.12, 0.1): 0.9991, (0.12, 0.2): 0.9991, (0.12, 0.5): 0.9990, (0.12, 1.5): 0.9988,
            (0.39, 1.5): 0.9978, (0.02, -0.5): 0.9991, (0.12, 1.0): 0.9989}  # fmt: skip
 
@@ -238,7 +243,10 @@ L_RATIO = {(0.12, 0.1): 0.9991, (0.12, 0.2): 0.9991, (0.12, 0.5): 0.9990, (0.12,
 @pytest.mark.parametrize("case", sorted(L_RATIO))
 def test_R1_5_blend_length_against_infimum(case) -> None:
     t, cl = case
-    length = nm.sixteen_te_blend_length(t, cl)
+    length = nm.sixteen_te_min_monotone_length(t, cl)
+    assert nm.sixteen_te_blend_length(t, cl) == max(
+        length, nm.four_digit_modified(t, 4.0, 0.5).te_half_thickness
+    )
     assert _criterion(t, cl, length)
     lo, hi = 1e-7, length
     for _ in range(50):
@@ -339,10 +347,11 @@ def _te_angle(sec) -> float:
 
 # Measured: last-panel included TE angle (deg) at n cosine intervals. Round 1 (linear weight,
 # ladder L): 16-212 30.866 / 32.735 / 33.318 / 34.854 and 16-512 30.634 / 39.535 / 41.968 /
-# 47.197. Round 2 (C2 weight, bisected L) below.
+# 47.197. Round 2 (C2 weight, L = L_min): 16-212 30.866 / 49.804 / 33.719 / 29.889 and 16-512
+# 30.634 / 40.697 / 28.240 / 24.431. Round 3 (D-047, L = max(L_min, y_t(1))) below.
 TE_ANGLE = {0.0: {20: 30.910, 100: 31.167, 200: 31.176, 1000: 31.178},
-            0.2: {20: 30.866, 100: 49.804, 200: 33.719, 1000: 29.889},
-            0.5: {20: 30.634, 100: 40.697, 200: 28.240, 1000: 24.431}}  # fmt: skip
+            0.2: {20: 30.866, 100: 31.162, 200: 30.455, 1000: 29.880},
+            0.5: {20: 30.634, 100: 31.038, 200: 27.150, 1000: 24.427}}  # fmt: skip
 
 
 def test_R1_8_te_angle_measured() -> None:
@@ -353,12 +362,12 @@ def test_R1_8_te_angle_measured() -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="VD-11 (round 2, open): with the C2 weight and the smallest monotone L the "
-    "last-panel TE angle is 16-212 +59.8 % at 100 intervals (the last panel spans the whole "
-    "blend) and 16-512 -21.6 % at 1000. The fine-spacing shrinkage is the a = 1 mean line's "
-    "own: its slope diverges at x = 1, and no constant thickness direction over the last panel "
-    "gives more than 27.4 deg (-12 %) for 16-512 at 1000 intervals (report §13). Round 1: "
-    "16-212 +11.8 %, 16-512 +51 % at 1000",
+    reason="R1.8 residual (known limitation, D-047): with L = max(L_min, y_t(1)) 16-212 is "
+    "within -4.2 % at 100-1000 intervals, but 16-512 is -12.9 % at 200 and -21.7 % at 1000. "
+    "The fine-spacing shrinkage is the a = 1 mean line's own: its slope diverges at x = 1, and "
+    "no constant thickness direction over the last panel gives more than 27.4 deg (-12 %) for "
+    "16-512 at 1000 intervals (report §13-§14). Round 2 (L = L_min): 16-212 +59.8 % at 100, "
+    "16-512 -21.6 % at 1000; round 1: 16-212 +11.8 %, 16-512 +51 % at 1000",
 )
 def test_R1_8_te_angle_within_ten_percent_of_uncambered() -> None:
     for n in (100, 200, 1000):

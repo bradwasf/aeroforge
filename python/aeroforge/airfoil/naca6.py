@@ -63,9 +63,11 @@ from aeroforge.airfoil.types import (
     NumericalError,
     SectionCoordinates,
     combine_normal,
+    finite_array,
     finite_cache,
     monotonicity_warnings,
-    require_finite,
+    require_int,
+    require_scalar,
     resolve_stations,
 )
 
@@ -284,7 +286,7 @@ def _data_rounding_bound(s: _Scaled) -> float:
     return float(np.max(bound) * s.k * 5e-6 / s.chord)
 
 
-@finite_cache(maxsize=256)
+@finite_cache(maxsize=256, scalars=("thickness", "rtol", "max_iter"))
 def thickness_form(
     family: str, thickness: float, *, rtol: float = 1e-12, max_iter: int = 60
 ) -> ThicknessForm:
@@ -307,7 +309,9 @@ def thickness_form(
         Unknown family, thickness outside (0, 0.4), or the iteration did not converge.
     """
     fam = _check_family(family)
-    require_finite(thickness=thickness)
+    require_scalar(thickness=thickness, rtol=rtol)
+    require_int(1, max_iter=max_iter)
+    thickness, rtol, max_iter = float(thickness), float(rtol), int(max_iter)
     if not (0.0 < thickness < 0.4):
         raise ValueError("thickness ratio must be in (0, 0.4)")
     mapping = _mapping(fam)
@@ -404,8 +408,9 @@ def mean_line_a(x: np.ndarray | float, a: float, cl_i: float) -> tuple[np.ndarra
     y, dydx
         The slope is +inf at x = 0 and, for a = 1, -inf at x = 1.
     """
-    x = np.atleast_1d(np.asarray(x, dtype=float))
-    require_finite(x=x, a=a, cl_i=cl_i)
+    x = np.atleast_1d(finite_array("x", x))
+    require_scalar(a=a, cl_i=cl_i)
+    a, cl_i = float(a), float(cl_i)
     if np.any((x < 0.0) | (x > 1.0)):
         raise ValueError("x/c must lie in [0, 1]")
     if not (0.0 <= a <= 1.0):
@@ -477,11 +482,12 @@ def mean_line_6a_modified(x: np.ndarray | float, cl_i: float) -> tuple[np.ndarra
     switch point allowed by the published constants produces a step (no blending is specified).
     The rule is applied to the c_li = 1 line and scaled linearly.
     """
-    require_finite(cl_i=cl_i)
-    y1, s1 = mean_line_a(x, 0.8, 1.0)
+    xx = np.atleast_1d(finite_array("x", x))
+    require_scalar(cl_i=cl_i)
+    cl_i = float(cl_i)
+    y1, s1 = mean_line_a(xx, 0.8, 1.0)
     y1 = SIX_A_MODIFIED_FACTOR * y1
     s1 = SIX_A_MODIFIED_FACTOR * s1
-    xx = np.atleast_1d(np.asarray(x, dtype=float))
     straight = xx >= SIX_A_SWITCH_X
     y1 = np.where(straight, SIX_A_TE_SLOPE * (1.0 - xx), y1)
     s1 = np.where(straight, -SIX_A_TE_SLOPE, s1)
@@ -532,6 +538,21 @@ def _limit(coef: float, scale: float, finite: float, divergence: float) -> float
     return math.copysign(math.inf, coef * divergence)
 
 
+def _check_mean_lines(mean_lines: object) -> list[tuple[float, float]]:
+    """``mean_lines`` as a list of validated ``(a, c_li)`` float pairs (``ValueError`` otherwise)."""
+    if isinstance(mean_lines, (str, bytes)) or mean_lines is None:
+        raise ValueError(f"mean_lines must be a sequence of (a, c_li) pairs (got {mean_lines!r})")
+    try:
+        pairs = [(a, cl) for a, cl in mean_lines]  # type: ignore[attr-defined]
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"mean_lines must be a sequence of (a, c_li) pairs (got {mean_lines!r})"
+        ) from None
+    for a, cl in pairs:
+        require_scalar(a=a, cl_i=cl)
+    return [(float(a), float(cl)) for a, cl in pairs]
+
+
 def mean_lines_combined(
     x: np.ndarray | float, mean_lines: Sequence[MeanLineSpec]
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -546,7 +567,8 @@ def mean_lines_combined(
     (:func:`_end_slope_terms`). The
     ordinate is 0 at both ends for every line, so the sum is finite there.
     """
-    x = np.atleast_1d(np.asarray(x, dtype=float))
+    x = np.atleast_1d(finite_array("x", x))
+    mean_lines = _check_mean_lines(mean_lines)
     y = np.zeros_like(x)
     slope = np.zeros_like(x)
     c0 = f0 = c1 = f1 = s0 = s1_ = 0.0
@@ -590,17 +612,11 @@ def naca6_section(
     fam = _check_family(family)
     if isinstance(mean_lines, str):
         raise ValueError("use naca6a_section() for the 6A modified mean line")
-    require_finite(thickness=thickness)
-    try:
-        mean_lines = [(a, cl) for a, cl in mean_lines]
-    except (TypeError, ValueError):
-        raise ValueError(
-            f"mean_lines must be a sequence of (a, c_li) pairs (got {mean_lines!r})"
-        ) from None
-    for a, cl in mean_lines:
-        require_finite(a=a, cl_i=cl)
+    require_scalar(thickness=thickness)
+    thickness = float(thickness)
+    mean_lines = _check_mean_lines(mean_lines)
     x = resolve_stations(stations)
-    tf = thickness_form(fam, float(thickness))
+    tf = thickness_form(fam, thickness)
     yt, _ = tf.half_thickness(x)
     yc, dyc = mean_lines_combined(x, mean_lines)
     return _assemble(name or f"NACA {fam} t/c={thickness:g}", x, yt, yc, dyc, tf)
@@ -618,11 +634,12 @@ def naca6a_section(
     fam = _check_family(family)
     if not fam.endswith("A"):
         raise ValueError("the 6A modified mean line is defined for the 6A families only")
-    require_finite(thickness=thickness, cl_i=cl_i)
+    require_scalar(thickness=thickness, cl_i=cl_i)
+    thickness, cl_i = float(thickness), float(cl_i)
     x = resolve_stations(stations)
-    tf = thickness_form(fam, float(thickness))
+    tf = thickness_form(fam, thickness)
     yt, _ = tf.half_thickness(x)
-    yc, dyc = mean_line_6a_modified(x, float(cl_i))
+    yc, dyc = mean_line_6a_modified(x, cl_i)
     extra = ()
     if cl_i != 0.0:
         extra = (

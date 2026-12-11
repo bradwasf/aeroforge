@@ -41,9 +41,11 @@ from aeroforge.airfoil.types import (
     SectionCoordinates,
     combine_normal,
     cosine_stations,  # noqa: F401  (part of this module's namespace; used by callers)
+    finite_array,
     finite_cache,
+    given,
     monotonicity_warnings,
-    require_finite,
+    require_scalar,
     resolve_stations,
 )
 
@@ -127,7 +129,7 @@ class FourDigitModified:
         return self.scale * y, self.scale * slope
 
 
-@finite_cache(maxsize=256)
+@finite_cache(maxsize=256, scalars=("thickness", "le_index", "x_max", "a0", "d1"))
 def four_digit_modified(
     thickness: float,
     le_index: float = 6.0,
@@ -150,7 +152,8 @@ def four_digit_modified(
         Explicit values instead of the index rule and the d1 table (as the TM X-3284 program's
         inputs LER and D1 allow).
     """
-    require_finite(thickness=thickness, le_index=le_index, x_max=x_max, a0=a0, d1=d1)
+    require_scalar(thickness=thickness, le_index=le_index, x_max=x_max, **given(a0=a0, d1=d1))
+    thickness, le_index = float(thickness), float(le_index)
     if not (0.0 < thickness < 0.4):
         raise ValueError("thickness ratio must be in (0, 0.4)")
     m = float(x_max)
@@ -243,9 +246,9 @@ def naca4_half_thickness(x: np.ndarray | float, thickness: float) -> tuple[np.nd
     Kept private to the reflexed 5-digit sections here; the general 4-digit generator lives in
     ``aeroforge.geometry`` (feat/geometry).
     """
-    x = np.atleast_1d(np.asarray(x, dtype=float))
-    require_finite(x=x, thickness=thickness)
-    s = thickness / 0.2
+    x = np.atleast_1d(finite_array("x", x))
+    require_scalar(thickness=thickness)
+    s = float(thickness) / 0.2
     sq = np.sqrt(x)
     y = s * (0.2969 * sq - 0.1260 * x - 0.3516 * x**2 + 0.2843 * x**3 - 0.1015 * x**4)
     with np.errstate(divide="ignore"):
@@ -276,8 +279,9 @@ def reflexed_mean_line(
     x: np.ndarray | float, p: float, m: float, k1: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Reflexed 5-digit mean line ordinate and slope ([NACA-R537] p. 522)."""
-    x = np.atleast_1d(np.asarray(x, dtype=float))
-    require_finite(x=x, p=p, m=m, k1=k1)
+    x = np.atleast_1d(finite_array("x", x))
+    require_scalar(p=p, m=m, k1=k1)
+    p, m, k1 = float(p), float(m), float(k1)
     r = k2_over_k1(p, m)
     om3 = (1.0 - m) ** 3
     nose = x < m
@@ -319,9 +323,10 @@ def naca4_modified_section(
     ``a0`` and ``d1`` override the LE-index rule and the d1 table, as in
     :func:`four_digit_modified` (the TM X-3284 program takes them as inputs).
     """
-    require_finite(thickness=thickness, le_index=le_index, x_max=x_max, a0=a0, d1=d1)
+    require_scalar(thickness=thickness, le_index=le_index, x_max=x_max, **given(a0=a0, d1=d1))
+    thickness, le_index, x_max = float(thickness), float(le_index), float(x_max)
     x = resolve_stations(stations)
-    form = four_digit_modified(float(thickness), float(le_index), float(x_max), a0=a0, d1=d1)
+    form = four_digit_modified(thickness, le_index, x_max, a0=a0, d1=d1)
     yt, _ = form.half_thickness(x)
     zero = np.zeros_like(x)
     upper, lower = combine_normal(x, yt, zero, zero)
@@ -344,9 +349,9 @@ def naca16_section(
     """NACA 16-series section: 4-digit-modified (I = 4, m = 0.5) plus the a = 1.0 mean line.
 
     The thickness is laid off normal to the mean line ([NASA-TM4741] p. 9) except over the last
-    L = :func:`sixteen_te_blend_length` of chord, where the direction angle is blended to the
-    chord normal with the C2 weight :func:`te_blend_weight` (AeroForge convention, verification
-    VD-01 and VD-11). Reason: the a = 1 line's slope is infinite at the trailing edge
+    L = :func:`sixteen_te_blend_length` of chord (``max(L_min, y_t(1))``, D-047), where the
+    direction angle is blended to the chord normal with the C2 weight :func:`te_blend_weight`
+    (AeroForge convention, verification VD-01, VD-11 and VD-18). Reason: the a = 1 line's slope is infinite at the trailing edge
     (``(c_li/4π) ln(1 - x)``) and the 16-series TE is open (``y_t(1) = 0.002 (t/c)/0.2``), so the
     exact normal puts the TE points at ``(1 ± y_t(1), 0)``, the TE base along the chord, and
     folds a surface (the mean line's radius of curvature falls below ``y_t``). The
@@ -357,7 +362,8 @@ def naca16_section(
     both surfaces, has continuous slope and curvature at ``x = 1 - L``, and leaves every station
     ahead of ``1 - L`` bit-identical to the normal combination.
     """
-    require_finite(thickness=thickness, cl_i=cl_i)
+    require_scalar(thickness=thickness, cl_i=cl_i)
+    thickness, cl_i = float(thickness), float(cl_i)
     x = resolve_stations(stations)
     form = four_digit_modified(float(thickness), 4.0, 0.5)
     yt, _ = form.half_thickness(x)
@@ -435,13 +441,43 @@ def _te_blend_min_slope(form: FourDigitModified, cl_i: float, length: float) -> 
     return float(min(np.min(1.0 - a), np.min(1.0 + a)))
 
 
-@finite_cache(maxsize=1024)
-def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
-    """Chord length L over which the 16-series thickness direction is blended (VD-01, VD-11).
+def _te_blend_ok(form: FourDigitModified, cl_i: float, length: float) -> bool:
+    return _te_blend_min_slope(form, cl_i, length) >= TE_BLEND_MARGIN
 
-    L is the smallest length for which both surfaces satisfy ``dx_surface/dx >=``
-    :data:`TE_BLEND_MARGIN` for every x >= 0.05 (:func:`_te_blend_min_slope`, analytic
-    derivatives), found per section by bisection on log L:
+
+def _te_blend_bisect(form: FourDigitModified, cl_i: float, lo: float, hi: float) -> float:
+    """Shrink ``[lo, hi]`` (``lo`` failing, ``hi`` passing) to a relative width of 1e-9 on log L
+    and return the passing end."""
+    while hi / lo > 1.0 + 1e-9:
+        mid = math.sqrt(lo * hi)
+        if _te_blend_ok(form, cl_i, mid):
+            hi = mid
+        else:
+            lo = mid
+    return float(hi)
+
+
+def _te_blend_grow(form: FourDigitModified, cl_i: float, length: float, thickness: float) -> float:
+    """From a failing ``length``, double until the criterion holds, then bisect back."""
+    lo = hi = length
+    while not _te_blend_ok(form, cl_i, hi):
+        lo = hi
+        hi *= 2.0
+        if hi > 0.5:
+            raise ValueError(
+                f"no monotone 16-series TE blend with L <= 0.5 for t/c = {thickness:g}, "
+                f"c_li = {cl_i:g}"
+            )
+    return _te_blend_bisect(form, cl_i, lo, hi)
+
+
+@finite_cache(maxsize=1024, scalars=("thickness", "cl_i"))
+def sixteen_te_min_monotone_length(thickness: float, cl_i: float) -> float:
+    """Smallest blend length L_min for which both 16-series surfaces satisfy
+    ``dx_surface/dx >=`` :data:`TE_BLEND_MARGIN` for every x >= 0.05 (VD-01, VD-11).
+
+    The criterion is :func:`_te_blend_min_slope` (analytic derivatives). L_min is found per
+    section by bisection on log L:
 
     1. Start at ``L = y_t(1)``; double until the criterion holds (``ValueError`` if no
        L <= 0.5 does), or halve until it fails (returning :data:`TE_BLEND_MIN_LENGTH` if it
@@ -449,46 +485,57 @@ def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
     2. Bisect between the failing and the passing length to a relative width of 1e-9 and return
        the passing end.
 
-    Positive derivatives make the surfaces monotone at any stations. Only for ``c_li = 0`` is no
-    blend needed; :func:`naca16_section` then uses the plain normal combination.
+    The blend actually used is :func:`sixteen_te_blend_length`, which does not go below
+    ``y_t(1)`` (D-047). ``c_li = 0`` needs no blend and raises ``ValueError``.
     """
+    require_scalar(thickness=thickness, cl_i=cl_i)
+    thickness, cl_i = float(thickness), float(cl_i)
     if cl_i == 0.0:
         raise ValueError("no TE blend is used for c_li = 0")
     form = four_digit_modified(thickness, 4.0, 0.5)
-
-    def ok(length: float) -> bool:
-        return _te_blend_min_slope(form, cl_i, length) >= TE_BLEND_MARGIN
-
     hi = form.te_half_thickness
-    if ok(hi):
-        lo = hi
-        while True:
-            lo *= 0.5
-            if lo < TE_BLEND_MIN_LENGTH:
-                if ok(TE_BLEND_MIN_LENGTH):
-                    return TE_BLEND_MIN_LENGTH
-                lo = TE_BLEND_MIN_LENGTH
-                break
-            if not ok(lo):
-                break
-            hi = lo
-    else:
-        lo = hi
-        while not ok(hi):
-            lo = hi
-            hi *= 2.0
-            if hi > 0.5:
-                raise ValueError(
-                    f"no monotone 16-series TE blend with L <= 0.5 for t/c = {thickness:g}, "
-                    f"c_li = {cl_i:g}"
-                )
-    while hi / lo > 1.0 + 1e-9:
-        mid = math.sqrt(lo * hi)
-        if ok(mid):
-            hi = mid
-        else:
-            lo = mid
-    return float(hi)
+    if not _te_blend_ok(form, cl_i, hi):
+        return _te_blend_grow(form, cl_i, hi, thickness)
+    lo = hi
+    while True:
+        lo *= 0.5
+        if lo < TE_BLEND_MIN_LENGTH:
+            if _te_blend_ok(form, cl_i, TE_BLEND_MIN_LENGTH):
+                return TE_BLEND_MIN_LENGTH
+            return _te_blend_bisect(form, cl_i, TE_BLEND_MIN_LENGTH, hi)
+        if not _te_blend_ok(form, cl_i, lo):
+            return _te_blend_bisect(form, cl_i, lo, hi)
+        hi = lo
+
+
+@finite_cache(maxsize=1024, scalars=("thickness", "cl_i"))
+def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
+    """Chord length L over which the 16-series thickness direction is blended (D-047, VD-18).
+
+    ``L = max(L_min, y_t(1))``: the smallest length that keeps both surfaces monotone with the
+    margin :data:`TE_BLEND_MARGIN` (:func:`sixteen_te_min_monotone_length`), but not shorter than
+    the trailing-edge half-thickness ``y_t(1) = 0.002 (t/c)/0.2``. Computed directly as the
+    smallest passing length ``>= y_t(1)``: if ``y_t(1)`` itself passes it is returned, otherwise
+    the length is doubled from ``y_t(1)`` and bisected exactly as for L_min. The two definitions
+    agree because every length above L_min also passes (verified on 40 sections, 300 lengths
+    each, verification R11.4, and in the tests).
+
+    Why the floor: with L_min alone the last panel spans the whole blend at ordinary spacing
+    (16-212: L_min = 3.1e-4 c, TE angle +59.8 % against 16-012 at 100 cosine intervals), and
+    the XFOIL raw-panel cl of 16-212 spreads 0.041 over 60-160 cosine intervals against 0.0056
+    with the floor; over the whole XFOIL study L_min had 4 non-converged points and the floor
+    none (verification report Part D.B.2, VD-18). ``c_li = 0`` raises
+    ``ValueError``; :func:`naca16_section` then uses no blend.
+    """
+    require_scalar(thickness=thickness, cl_i=cl_i)
+    thickness, cl_i = float(thickness), float(cl_i)
+    if cl_i == 0.0:
+        raise ValueError("no TE blend is used for c_li = 0")
+    form = four_digit_modified(thickness, 4.0, 0.5)
+    floor = form.te_half_thickness
+    if _te_blend_ok(form, cl_i, floor):
+        return float(floor)
+    return _te_blend_grow(form, cl_i, floor, thickness)
 
 
 def naca5_reflexed_section(

@@ -83,7 +83,7 @@
           "type": "number",
           "minimum": 0.05,
           "maximum": 0.95,
-          "description": "Crest position l_int (x/c). Kept outside the 5 % nose region of design §2.5 and the last 5 % of chord: the six-term system M a = p is ill-conditioned near 0 and 1 (each unit of a parameter moves an ordinate by up to 1.6e4 c at these bounds, 1.2e7 c at 0.01; derivation in docs/modules/airfoil-geometry.md §5)."
+          "description": "Crest position l_int (x/c). Kept outside the 5 % nose region of design §2.5 and the last 5 % of chord: the six-term system M a = p is ill-conditioned near 0 and 1 (each unit of a parameter moves an ordinate by up to 1.5e3 c at 0.05 and 1.6e4 c at 0.95, and by 4.895e5 c at 0.01; derivation in docs/modules/airfoil-geometry.md §5)."
         },
         "z_crest": {
           "type": "number",

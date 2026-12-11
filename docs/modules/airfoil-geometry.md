@@ -48,17 +48,33 @@ with `tan δ = dy_c/dx`.
 integer number of cosine intervals or an explicit station array (`resolve_stations`): it must be
 finite, strictly ascending, start at 0, end at 1 and hold at least 3 values, or it raises.
 
-**Input checks (VD-03, VD-13).** `require_finite(**values)` raises `ValueError("<name> must be
-finite …")` for NaN or ±∞ in any scalar or array argument, and also for any value that cannot be
-converted to a finite double (an integer beyond the double range, `Decimal('sNaN')`, a string or
-object). Every public generator and fit entry point calls it on its numeric inputs before using
-them, so no non-finite number reaches a section and every invalid input raises `ValueError`,
-never `OverflowError`, `TypeError` or `ZeroDivisionError`. The cached functions
-(`thickness_form`, `four_digit_modified`, `sixteen_te_blend_length`) use `finite_cache`, an
-`lru_cache` that runs the check (and a hashability check) before the cache lookup; `lru_cache`
-alone hashes the arguments first, so `Decimal('sNaN')` raised `TypeError` there in round 1.
-Integer station counts are limited to [2, 10⁷] (`MAX_STATIONS`, a memory guard), and family and
-designation arguments must be strings.
+**Input checks (VD-03, VD-13, VD-16).** One routine, `types.finite_array(name, value)`, validates
+every numeric input and raises `ValueError` naming the parameter. It rejects `None`, strings and
+bytes (numeric strings such as `"0.12"` included), bools, complex numbers, values that cannot be
+converted to a double (an integer beyond the double range such as `10**400`, `Decimal('sNaN')`, an
+arbitrary object, a ragged sequence), and NaN or ±∞ anywhere. Real numbers of any type (`int`,
+`float`, `Decimal`, `Fraction`, NumPy scalars, 0-d arrays) are accepted. Three thin wrappers use
+it:
+
+* `require_finite(**values)` for array-valued inputs (stations, ordinates, weights);
+* `require_scalar(**values)` for scalar slots, which also rejects a list, tuple or array, even of
+  one element, instead of broadcasting it;
+* `require_int(minimum, maximum, **values)` for counts, orders, degrees and iteration caps
+  (integers only, at most `MAX_COUNT` = 10⁴ by default, so `parsec.basis(x, 10**400)` raises
+  instead of looping).
+
+Optional parameters whose default is `None` (`a0`, `d1`, `te_offset`) are passed through
+`given(...)`, which drops them when omitted. Every public generator, mean-line, basis and fit
+function validates its numeric inputs this way before any other use of them, so no non-finite
+number reaches a section and every invalid input raises `ValueError`, never `OverflowError`,
+`TypeError`, a NumPy casting error or `ZeroDivisionError`. The cached functions (`thickness_form`,
+`four_digit_modified`, `sixteen_te_blend_length`, `sixteen_te_min_monotone_length`) use
+`finite_cache(maxsize, scalars=(...))`, an `lru_cache` that runs `require_scalar` on the named
+parameters (and a hashability check on the rest) before the cache lookup; `lru_cache` alone hashes
+the arguments first, so `Decimal('sNaN')` raised `TypeError` there in round 1, and in round 2 a
+numeric string still reached the function body (VD-16: 65 of the verifier's 242 probes leaked a
+non-`ValueError`; none does now). Integer station counts are limited to [2, 10⁷] (`MAX_STATIONS`,
+a memory guard), and family and designation arguments must be strings.
 
 **Surface warning (VD-06).** `monotonicity_warnings(stations, upper, lower)` adds a section warning
 when the x of either surface fails to increase strictly at stations aft of `NOSE_REGION` (x/c =
@@ -283,7 +299,7 @@ three references treat the end differently:
 
 None of them keeps x monotone, so AeroForge adopts its own convention and labels it as such. Over
 the last L of chord the thickness direction angle is blended from the mean-line normal to the
-chord normal (round 2, VD-11):
+chord normal (round 2, VD-11; blend length per D-047, round 3):
 
     θ(x) = w(s)·arctan(dy_c/dx),   s = (1 − x)/L,   w(s) = 10s³ − 15s⁴ + 6s⁵ (s < 1), 1 (s ≥ 1)
 
@@ -294,7 +310,19 @@ t/c 0.30, c_li −1.5). The C1 smoothstep 3s² − 2s³ was also measured and re
 corner but leaves a curvature jump of about y_t·6|δ|/L² at 1 − L (≈ 550 c⁻¹ on 16-212).
 
 * The TE points are (1, y_c(1) ± y_t(1)) = (1, ±y_t(1)), as for an uncambered section.
-* **L** (`sixteen_te_blend_length`) is the smallest length for which both surfaces satisfy
+* **L** (`sixteen_te_blend_length`) is **max(L_min, y_t(1))** (decision D-047, verification
+  VD-18): the smallest monotone length, but not shorter than the TE half-thickness. It is
+  computed directly as the smallest passing length ≥ y_t(1): y_t(1) itself if it passes, otherwise
+  doubled from y_t(1) and bisected exactly as for L_min. Both definitions agree because every
+  length above L_min also passes (below). Reason: with L_min alone the last panel spans the whole
+  blend at ordinary spacing (16-212: L_min = 3.1×10⁻⁴ c, TE angle +59.8 % against 16-012 at 100
+  intervals), so a solver that panels the given points sees a station-count-dependent TE. In the
+  verifier's XFOIL 6.99 study (Re 3×10⁶, 60–299 cosine intervals, report Part D.B.2) the raw-panel
+  (no `PANE`) cl/cm/cd spreads over station counts were 2.5–7.3 times larger with L_min than with
+  the floor, with `PANE` 1.7 times, and L_min had 4 non-converged points against none. The floor
+  binds for |c_li| up to about 0.66–0.90 (0.88 at t/c 0.12, 0.71 at 0.39, 0.66 at 0.001;
+  `test_vd18_where_the_floor_binds`); above that L = L_min.
+* **L_min** (`sixteen_te_min_monotone_length`) is the smallest length for which both surfaces satisfy
   dx_surface/dx ≥ 10⁻³ (`TE_BLEND_MARGIN`) for every x ≥ 0.05. It is computed per section, from the
   analytic derivatives x_u′ = 1 − y_t′ sin θ − y_t cos θ θ′ and x_l′ = 1 + y_t′ sin θ + y_t cos θ θ′,
   on 3600 points inside the blend (s log-spaced from 10⁻¹² plus uniform) and 3000 log-spaced points
@@ -302,28 +330,44 @@ corner but leaves a curvature jump of about y_t·6|δ|/L² at 1 − L (≈ 550 c
   to a relative width of 10⁻⁹ and return the passing end. The margin keeps the computed x strictly
   increasing in floating point: a station gap of 10⁻¹² c moves x by at least 10⁻¹⁵ c, several
   units in the last place at x ≈ 1. Over t/c 0.001–0.3999 and 0.01 ≤ |c_li| ≤ 1.5 the criterion
-  was checked to hold at every length from L to 0.5 c (60 lengths per section) and to fail at
-  L·(1 − 10⁻⁶), so the bisection returns the minimum. L is symmetric in the sign of c_li and
-  shrinks with it: 0.13·y_t(1) at |c_li| = 0.1, 0.26·y_t(1) for 16-212 (3.10×10⁻⁴ c),
-  0.60·y_t(1) for 16-512 (7.22×10⁻⁴ c), and at most 3.04·y_t(1) = 0.0122 c (t/c → 0.4,
-  |c_li| = 1.5). Round 1 took the smallest of y_t(1)·1.1^k, up to 4.4 times longer than needed.
+  was checked to hold at every length from L_min to 0.5 c (60 lengths per section; the verifier
+  checked 300 per section on 40 sections, R11.4) and to fail at L_min·(1 − 10⁻⁶), so the
+  bisection returns the minimum. L_min is symmetric in the sign of c_li and shrinks with it:
+  0.13·y_t(1) at |c_li| = 0.1, 0.26·y_t(1) for 16-212 (3.10×10⁻⁴ c), 0.60·y_t(1) for 16-512
+  (7.22×10⁻⁴ c), and at most 3.04·y_t(1) = 0.0122 c (t/c → 0.4, |c_li| = 1.5). With the floor,
+  16-212 and 16-512 both use L = y_t(1) = 1.2×10⁻³ c; the largest L is still 0.0122 c. Round 1 took
+  the smallest of y_t(1)·1.1^k, up to 4.4 times longer than needed; round 2 used L_min alone.
 * Ahead of x = 1 − L the section equals the exact normal combination bit for bit (w = 1 exactly).
 * **Displacement from the exact normal combination (VD-12).** The largest is at x = 1 itself,
   where the exact normal (slope −∞) gives (1 ± y_t(1), 0) and the blend (1, ±y_t(1)): √2·y_t(1),
   i.e. 1.70×10⁻³ c for t/c 0.12 and 5.52×10⁻³ c for t/c 0.39. Over x < 1 the supremum is
-  approached as x → 1, where w → 0, so it does not depend on the weight or on L: 6.28×10⁻⁴ c for
+  approached as x → 1, where w → 0, so it does not depend on the weight or on L (these are maxima
+  over representable doubles x ≤ 1 − 2⁻⁵³; the mathematical supremum over x < 1 is √2·y_t(1),
+  approached only where 1 − x is far below 2⁻⁵³, verification N-12): 6.28×10⁻⁴ c for
   16-212, 1.12×10⁻³ c for 16-512 and 4.86×10⁻³ c for t/c 0.39, c_li 1.5 (measured on 1000 cosine
   intervals plus 20 000 stations log-spaced down to 1 − x = 10⁻¹⁶). Round 1 documented 2.4×10⁻⁴
   and 3.3×10⁻³ c, which were values at particular cosine station sets with x = 1 excluded.
 * **TE angle.** The last-panel included angle depends on the station count, because the a = 1
   mean line's own slope diverges at x = 1. For 16-212 / 16-512 at 20, 100, 200 and 1000 cosine
-  intervals it is 30.87 / 49.80 / 33.72 / 29.89° and 30.63 / 40.70 / 28.24 / 24.43°, against
-  30.91 / 31.17 / 31.18 / 31.18° for 16-012 (round 1: 30.87 / 32.74 / 33.32 / 34.85° and
-  30.63 / 39.54 / 41.97 / 47.20°). The +60 % at 100 intervals on 16-212 arises because the last
-  panel (2.5×10⁻⁴ c) spans the whole blend; at fine spacing the angle shrinks with the mean-line
-  slope. No thickness direction held constant over the last panel gives more than 27.44° (−12 %)
+  intervals it is 30.87 / 31.16 / 30.46 / 29.88° and 30.63 / 31.04 / 27.15 / 24.43°, against
+  30.91 / 31.17 / 31.18 / 31.18° for 16-012. Over the 60–299 intervals XFOIL can load, 16-212
+  stays within +4.2 / −2.8 % of 16-012 (`test_vd18_16_212_te_angle_stable_over_xfoil_station_counts`).
+  Earlier rounds: round 2 (L = L_min) 30.87 / 49.80 / 33.72 / 29.89° and 30.63 / 40.70 / 28.24 /
+  24.43° (+60 % on 16-212 at 100 intervals, where the last panel, 2.5×10⁻⁴ c, spanned the whole
+  blend); round 1 30.87 / 32.74 / 33.32 / 34.85° and 30.63 / 39.54 / 41.97 / 47.20°.
+* **Known limitation (R1.8 residual).** At fine spacing the angle of a strongly cambered section
+  shrinks with the mean-line slope: 16-512 is −12.9 % at 200 intervals, −15.6 % at 299 and −21.7 %
+  at 1000. No thickness direction held constant over the last panel gives more than 27.44° (−12 %)
   for 16-512 at 1000 intervals, so no convention without a rotation-rate term stays within 10 % of
-  16-012 there (`test_vd11_te_angle_ceiling_of_any_constant_direction`).
+  16-012 there (`test_vd11_te_angle_ceiling_of_any_constant_direction`); the verifier's R1.8 test
+  remains a strict xfail for this reason.
+* **Alternative with a published basis (not adopted).** [NACA-TN1546] Table II (PDF p. 18, printed
+  p. 16) prints a *finite* a = 1 end slope, ±0.62234·c_li at x = 0 and 100 %, which is the formula's
+  slope at x₀ = 4.0124×10⁻⁴. Limiting the TE slope to that value (the verifier's "treatment C")
+  gave the smallest `PANE` spreads in the XFOIL study and no convergence failures, but it moves the
+  TE points off x = 1 (16-212: x = 1 ± 1.48×10⁻⁴), which would change the documented TE contract
+  (points at (1, y_c(1) ± y_t(1))). D-047 therefore keeps the blend; treatment C stays an owner
+  option.
 
 Uncambered 16-series sections are unaffected.
 
@@ -403,8 +447,24 @@ generates finite coordinates:
 
 Finiteness follows from linearity: each ordinate is `s(x) = g(x; x_crest)·p`, so over the box
 |s| ≤ Σ|g_i|·B_i. With the bounds above this is at most 4.25×10⁴ c (at x_crest = 0.95), finite
-but absurd; at x_crest = 0.01 a unit change of z_crest alone can move an ordinate by 1.2×10⁷ c,
-which is why the crest bound is 0.05 (`test_vd14_parsec_schema_box_gives_bounded_coordinates`).
+but absurd (`test_vd14_parsec_schema_box_gives_bounded_coordinates`).
+
+*Sensitivity to the crest position (VD-17).* The change of an ordinate per unit change of
+parameter p_i is `∂s/∂p_i = g_i(x; x_crest)`, the i-th entry of `basis(x)·M⁻¹`. Its largest
+value over x ∈ [0, 1] and over the parameters is the z_crest entry, attained near x ≈ 0.64 for
+small x_crest. Evaluated with the code's own `basis` (20 001 uniform plus 5000 log-spaced x, then
+a bounded 1-D refinement):
+
+| x_crest | 0.004 | 0.01 | 0.05 | 0.3 | 0.95 |
+|---|---|---|---|---|---|
+| max_x \|∂s/∂z_crest\| (c per unit) | 1.239×10⁷ | **4.895×10⁵** | 1.481×10³ | 1.44 | 1.621×10⁴ |
+
+It grows about as x_crest^−3.5 towards the leading edge (measured: ×25.3 from 0.01 to 0.004, ×331
+from 0.05 to 0.01). At the schema's crest bounds it is 1.5×10³ c (0.05) and 1.6×10⁴ c (0.95),
+and at x_crest = 0.01 it is already 4.895×10⁵ c, which is why the crest bound is 0.05. Tests:
+`test_vd17_parsec_sensitivity_to_the_crest_position` (implementer) and the verifier's
+`_unit_sensitivity` in `tests/verify_airfoil_families_r3_contracts.py` (independent assembly of
+M; both give 4.8953×10⁵ c at 0.01).
 The bounds are generous outer limits; they do not make every schema-valid PARSEC shape an
 airfoil.
 
@@ -470,15 +530,17 @@ expected to represent it exactly.
    The monotonicity warning reports it; the geometry is not altered (§2.4).
 5. **6A modified mean line** has a +5.908×10⁻⁴·c_li ordinate step at x = 0.874411 (listing
    behaviour). It is not blended; a warning states its size (§2.2).
-6. **16-series cambered TE is an AeroForge convention (VD-01, VD-11).** None of TM-4741,
-   TM X-3284 or naca456 gives an end rule that keeps x monotone, so the last L ≤ 0.0122 c is
-   blended to the chord normal with a C2 weight (§3.1). The largest displacement from the exact
-   normal combination is √2·y_t(1) at x = 1 (1.70×10⁻³ c at t/c 0.12, 5.52×10⁻³ c at 0.39); over
-   x < 1 it is at most 6.28×10⁻⁴ c for 16-212 and 4.86×10⁻³ c for t/c 0.39, c_li 1.5 (VD-12). The
-   last-panel TE angle varies with station count (16-212: +60 % at 100 intervals, −4 % at 1000)
-   because L is the smallest monotone length; a floor L ≥ y_t(1) would keep 16-212 within 4 % at
-   the cost of a longer blend (report §13). No published 16-series ordinates were available to
-   compare in that region.
+6. **16-series cambered TE is an AeroForge convention (VD-01, VD-11, VD-18, D-047).** None of
+   TM-4741, TM X-3284 or naca456 gives an end rule that keeps x monotone, so the last
+   L = max(L_min, y_t(1)) ≤ 0.0122 c is blended to the chord normal with a C2 weight (§3.1). The
+   largest displacement from the exact normal combination is √2·y_t(1) at x = 1 (1.70×10⁻³ c at
+   t/c 0.12, 5.52×10⁻³ c at 0.39); over representable x < 1 it is at most 6.28×10⁻⁴ c for 16-212
+   and 4.86×10⁻³ c for t/c 0.39, c_li 1.5 (VD-12). The last-panel TE angle of 16-212 stays within
+   +4.2 / −2.8 % of 16-012 at 60–299 intervals; that of 16-512 falls to −21.7 % at 1000 intervals
+   (R1.8 residual, a property of the a = 1 line). [NACA-TN1546] Table II offers a finite end slope
+   as a published alternative that moves the TE off x = 1 (§3.1). Ahead of the blend the 16-009
+   thickness and the a = 1 line agree with TN 1546 Table II within half a printed unit except at
+   11 recorded entries (source discrepancies, verification S-5).
 7. **16-series design lift (VD-15).** The schema bounds |c_li| ≤ 1.5, the measured and documented
    range (L ≤ 0.0122 c). The generator accepts larger values while a monotone blend with L ≤ 0.5
    exists (up to |c_li| ≈ 16 at t/c 0.39, 52 at 0.12, 315 at 0.02), but the blend then covers more

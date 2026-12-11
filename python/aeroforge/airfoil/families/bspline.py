@@ -15,13 +15,20 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.interpolate import BSpline
 
-from aeroforge.airfoil.types import SectionCoordinates, require_finite, resolve_stations
+from aeroforge.airfoil.types import (
+    SectionCoordinates,
+    finite_array,
+    require_finite,
+    require_int,
+    resolve_stations,
+)
 
 SOURCES = ("SAMAREH-1999",)
 
 
 def clamped_knots(n_control: int, degree: int) -> np.ndarray:
     """Open-uniform knot vector on [0, 1]: ``degree + 1`` repeated end knots."""
+    require_int(1, n_control=n_control, degree=degree)
     if n_control <= degree:
         raise ValueError("need more control points than the degree")
     inner = np.linspace(0.0, 1.0, n_control - degree + 1)
@@ -30,7 +37,7 @@ def clamped_knots(n_control: int, degree: int) -> np.ndarray:
 
 def basis_matrix(u: np.ndarray | float, n_control: int, degree: int = 3) -> np.ndarray:
     """``(len(u), n_control)`` matrix of ``N_{i,p}(u)``."""
-    u = np.atleast_1d(np.asarray(u, dtype=float))
+    u = np.atleast_1d(finite_array("u", u))
     t = clamped_knots(n_control, degree)
     return BSpline.design_matrix(u, t, degree).toarray()
 
@@ -44,8 +51,9 @@ class BSplineSurface:
 
     def __post_init__(self) -> None:
         require_finite(control=self.control)
-        if isinstance(self.degree, bool) or int(self.degree) != self.degree or self.degree < 1:
-            raise ValueError("degree must be an integer >= 1")
+        require_int(1, degree=self.degree)
+        if np.ndim(self.control) != 1:
+            raise ValueError("control must be a sequence of ordinates")
         if len(self.control) <= self.degree:
             raise ValueError("need more control points than the degree")
 
@@ -54,7 +62,7 @@ class BSplineSurface:
         return BSpline(clamped_knots(c.size, self.degree), c, self.degree)
 
     def __call__(self, x: np.ndarray | float) -> np.ndarray:
-        x = np.atleast_1d(np.asarray(x, dtype=float))
+        x = np.atleast_1d(finite_array("x", x))
         return self.spline()(np.sqrt(x))
 
 
@@ -81,6 +89,7 @@ def fit_bspline_surface(
 ) -> tuple[BSplineSurface, float]:
     """Least-squares control ordinates for one surface; returns (surface, max residual)."""
     require_finite(x=x, z=z)
+    require_int(1, n_control=n_control, degree=degree)
     b = basis_matrix(np.sqrt(np.asarray(x, dtype=float)), n_control, degree)
     c, *_ = np.linalg.lstsq(b, np.asarray(z, dtype=float), rcond=None)
     return BSplineSurface(tuple(map(float, c)), degree), float(np.max(np.abs(b @ c - z)))

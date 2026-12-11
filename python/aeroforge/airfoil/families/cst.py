@@ -25,7 +25,11 @@ import numpy as np
 from aeroforge.airfoil.types import (
     NumericalError,
     SectionCoordinates,
+    finite_array,
+    given,
     require_finite,
+    require_int,
+    require_scalar,
     resolve_stations,
 )
 
@@ -34,7 +38,9 @@ SOURCES = ("KULFAN-2008",)
 
 def class_function(psi: np.ndarray | float, n1: float = 0.5, n2: float = 1.0) -> np.ndarray:
     """``ψ^N1 (1-ψ)^N2`` ([KULFAN-2008] eq. 4); 0^0 is taken as 1."""
-    psi = np.atleast_1d(np.asarray(psi, dtype=float))
+    psi = np.atleast_1d(finite_array("psi", psi))
+    require_scalar(n1=n1, n2=n2)
+    n1, n2 = float(n1), float(n2)
     with np.errstate(divide="ignore", invalid="ignore"):
         a = np.where(psi == 0.0, 1.0 if n1 == 0.0 else 0.0, np.power(psi, n1))
         b = np.where(psi == 1.0, 1.0 if n2 == 0.0 else 0.0, np.power(1.0 - psi, n2))
@@ -43,9 +49,8 @@ def class_function(psi: np.ndarray | float, n1: float = 0.5, n2: float = 1.0) ->
 
 def bernstein(psi: np.ndarray | float, order: int) -> np.ndarray:
     """``(len(psi), order+1)`` matrix of ``K_{i,n} ψ^i (1-ψ)^(n-i)`` ([KULFAN-2008] eq. 7)."""
-    if order < 0:
-        raise ValueError("order must be >= 0")
-    psi = np.atleast_1d(np.asarray(psi, dtype=float))
+    require_int(0, order=order)
+    psi = np.atleast_1d(finite_array("psi", psi))
     i = np.arange(order + 1)
     k = np.array([comb(order, j) for j in i], dtype=float)
     return k * psi[:, None] ** i * (1.0 - psi[:, None]) ** (order - i)
@@ -53,7 +58,7 @@ def bernstein(psi: np.ndarray | float, order: int) -> np.ndarray:
 
 def cst_basis(psi: np.ndarray | float, order: int, n1: float = 0.5, n2: float = 1.0) -> np.ndarray:
     """Design matrix ``C(ψ) B(ψ)``: ζ = basis @ weights + ψ Δζ_TE."""
-    psi = np.atleast_1d(np.asarray(psi, dtype=float))
+    psi = np.atleast_1d(finite_array("psi", psi))
     return class_function(psi, n1, n2)[:, None] * bernstein(psi, order)
 
 
@@ -65,8 +70,12 @@ def cst_surface(
     n2: float = 1.0,
 ) -> np.ndarray:
     """``ζ(ψ) = C(ψ)S(ψ) + ψ Δζ_TE`` ([KULFAN-2008] eq. 1)."""
-    w = np.asarray(weights, dtype=float)
-    psi = np.atleast_1d(np.asarray(psi, dtype=float))
+    w = finite_array("weights", weights)
+    psi = np.atleast_1d(finite_array("psi", psi))
+    require_scalar(te_offset=te_offset, n1=n1, n2=n2)
+    if w.ndim != 1 or w.size == 0:
+        raise ValueError("weights must be a non-empty sequence of numbers")
+    te_offset = float(te_offset)
     return cst_basis(psi, w.size - 1, n1, n2) @ w + psi * te_offset
 
 
@@ -92,14 +101,10 @@ class CSTAirfoil:
     n2: float = 1.0
 
     def __post_init__(self) -> None:
-        require_finite(
-            upper=self.upper,
-            lower=self.lower,
-            te_upper=self.te_upper,
-            te_lower=self.te_lower,
-            n1=self.n1,
-            n2=self.n2,
-        )
+        require_finite(upper=self.upper, lower=self.lower)
+        require_scalar(te_upper=self.te_upper, te_lower=self.te_lower, n1=self.n1, n2=self.n2)
+        if np.ndim(self.upper) != 1 or np.ndim(self.lower) != 1:
+            raise ValueError("upper and lower must be sequences of weights")
         if len(self.upper) == 0 or len(self.lower) == 0:
             raise ValueError("each surface needs at least one weight")
         if self.n1 < 0.0 or self.n2 < 0.0:
@@ -160,9 +165,10 @@ def fit_cst_surface(
     te_offset
         Fixed Δζ_TE, or ``None`` to fit it as an extra unknown (returned last).
     """
-    psi = np.asarray(psi, dtype=float)
-    zeta = np.asarray(zeta, dtype=float)
-    require_finite(psi=psi, zeta=zeta, te_offset=te_offset, n1=n1, n2=n2)
+    psi = finite_array("psi", psi)
+    zeta = finite_array("zeta", zeta)
+    require_scalar(n1=n1, n2=n2, **given(te_offset=te_offset))
+    require_int(0, order=order)
     basis = cst_basis(psi, order, n1, n2)
     rhs = zeta.copy()
     if te_offset is None:
@@ -203,7 +209,10 @@ def fit_cst(
 
     With ``fit_te=False`` the TE offsets are the ordinates at ``x = 1`` (which must be present).
     """
-    x = np.asarray(x, dtype=float)
+    x = finite_array("x", x)
+    upper, lower = finite_array("upper", upper), finite_array("lower", lower)
+    if x.ndim != 1 or x.size == 0:
+        raise ValueError("x must be a non-empty sequence of stations")
     if fit_te:
         fu = fit_cst_surface(x, upper, order, te_offset=None, n1=n1, n2=n2)
         fl = fit_cst_surface(x, lower, order, te_offset=None, n1=n1, n2=n2)

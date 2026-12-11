@@ -25,7 +25,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aeroforge.airfoil.types import SectionCoordinates, require_finite, resolve_stations
+from aeroforge.airfoil.types import (
+    SectionCoordinates,
+    finite_array,
+    require_finite,
+    require_int,
+    require_scalar,
+    resolve_stations,
+)
 
 SOURCES = ("GREY-CONSTANTINE-2017",)
 _EXP = np.arange(1, 7) - 0.5  # j - 1/2
@@ -33,7 +40,8 @@ _EXP = np.arange(1, 7) - 0.5  # j - 1/2
 
 def basis(x: np.ndarray | float, derivative: int = 0) -> np.ndarray:
     """``(len(x), 6)`` matrix of ``d^k/dx^k x^(j-1/2)``, j = 1..6."""
-    x = np.atleast_1d(np.asarray(x, dtype=float))
+    x = np.atleast_1d(finite_array("x", x))
+    require_int(0, derivative=derivative)
     coef = np.ones(6)
     e = _EXP.copy()
     for _ in range(derivative):
@@ -68,7 +76,7 @@ class ParsecSurface:
     upper: bool = True
 
     def __post_init__(self) -> None:
-        require_finite(
+        require_scalar(
             x_crest=self.x_crest,
             z_crest=self.z_crest,
             curvature_crest=self.curvature_crest,
@@ -118,9 +126,9 @@ class ParsecSurface:
 
     def __call__(self, x: np.ndarray | float, derivative: int = 0) -> np.ndarray:
         """Surface ordinate (or derivative) at x; ``ValueError`` if any value is not finite."""
+        xs = np.atleast_1d(finite_array("x", x))
         with np.errstate(over="ignore", invalid="ignore"):
-            out = basis(x, derivative) @ self.coefficients()
-        xs = np.atleast_1d(np.asarray(x, dtype=float))
+            out = basis(xs, derivative) @ self.coefficients()
         # derivatives of x^(1/2) are infinite at x = 0 by definition; only ordinates must be finite
         check = out if derivative == 0 else out[xs > 0.0]
         if not np.all(np.isfinite(check)):
