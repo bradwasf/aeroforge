@@ -11,7 +11,9 @@ Group membership (runtime / extras / dependency groups) comes from ``uv export``
 
 Exit status: 0 when clean; 1 on policy violations or unreviewed unknowns; 2 on usage
 or environment errors. ``--strict`` additionally fails on acknowledged
-``needs-review`` items in distributed scopes (use for release builds).
+``needs-review`` items in distributed scopes, and on distributed packages whose override has
+``bundling = "needs-review"`` (accepted for pip installation, but not yet cleared for
+redistribution inside a desktop or installer bundle); use it for release builds.
 
 ``accepted-with-conditions`` packages (reviewed together with the third-party code bundled
 in their wheels, see the ``bundled`` override field) pass, and their ``conditions`` are
@@ -52,8 +54,11 @@ import base64
 import csv
 import fnmatch
 import hashlib
+import importlib.util
 import io
 import json
+import marshal
+import os
 import re
 import subprocess
 import sys
@@ -281,6 +286,10 @@ class Override:
     @property
     def wheel_tags(self) -> set[str]:
         return {w["tag"] for w in self.wheels}
+
+    #: "" or "needs-review": redistribution inside a desktop/installer bundle is not cleared
+    #: (``--strict`` fails); installation as a pip dependency is unaffected
+    bundling: str = ""
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
         # ``versions`` is a list of exact strings (type-checked at load): list membership is
@@ -1447,13 +1456,52 @@ class RecordCheck:
     not list (empty: every listed file matches)."""
 
 
+def _pyc_problem(f: Path, rel: str, listed: set[Path], bad: set[Path]) -> str | None:
+    """None if ``f`` (under ``__pycache__``) is bytecode of a listed, verified source.
+
+    Accepted: ``<stem>.<cache_tag>[.opt-N].pyc`` for this interpreter, whose ``<stem>.py`` in
+    the parent directory is listed in ``RECORD`` with matching content, and whose code object
+    equals that source compiled now (code equality compares the bytecode, constants, names
+    and nested code objects, not the file name). Anything else under ``__pycache__`` (other
+    files, bytecode of an unlisted source, or bytecode that is not what the source compiles
+    to) is a problem: CPython may load such a file in place of the reviewed source.
+    """
+    m = re.fullmatch(
+        r"(.+)\." + re.escape(sys.implementation.cache_tag or "") + r"(?:\.opt-([12]))?\.pyc",
+        f.name,
+    )
+    if m is None:
+        return f"{rel}: in __pycache__ but not bytecode of this interpreter"
+    src = (f.parent.parent / f"{m.group(1)}.py").resolve()
+    if src not in listed:
+        return f"{rel}: bytecode of a source that RECORD does not list"
+    if src in bad:
+        return f"{rel}: bytecode of a source that differs from RECORD"
+    data = f.read_bytes()
+    if data[:4] != importlib.util.MAGIC_NUMBER:
+        return f"{rel}: bytecode magic number is not this interpreter's"
+    try:
+        code = marshal.loads(data[16:])
+        ref = compile(src.read_bytes(), str(src), "exec", dont_inherit=True,
+                      optimize=int(m.group(2) or 0))  # fmt: skip
+    except (ValueError, EOFError, TypeError, SyntaxError):
+        return f"{rel}: bytecode could not be compared with its source"
+    if code != ref:
+        return f"{rel}: bytecode does not match its listed source"
+    return None
+
+
 def check_installed_record(dist_info: Path, max_problems: int = 5) -> RecordCheck | None:
     """Hash every file listed in the installed ``RECORD`` of ``dist_info`` (None: no RECORD).
 
     Paths are resolved relative to the directory holding the ``.dist-info`` (site-packages).
-    Also lists files under the distribution's own top-level directories (first path
-    component of its ``RECORD`` entries; ``__pycache__`` ignored) that ``RECORD`` omits, so an
-    added shared library is noticed. Files elsewhere are not examined.
+    Also walks the distribution's own top-level directories (first path component of its
+    ``RECORD`` entries), following symbolic links to directories (each real directory once,
+    so a link cycle ends) and reporting every symlinked directory (the top-level one
+    included) and every directory it cannot list, and lists each file that
+    ``RECORD`` omits, so an added shared library is noticed. Files under ``__pycache__`` must
+    be bytecode of a listed, verified source (:func:`_pyc_problem`). Files elsewhere are not
+    examined.
     """
     rec = dist_info / "RECORD"
     if not rec.is_file():
@@ -1462,6 +1510,7 @@ def check_installed_record(dist_info: Path, max_problems: int = 5) -> RecordChec
     site = dist_info.parent
     problems: list[str] = []
     listed: set[Path] = set()
+    bad: set[Path] = set()
     tops: set[str] = set()
     n = 0
     for path, hsh, size in rows:
@@ -1475,15 +1524,52 @@ def check_installed_record(dist_info: Path, max_problems: int = 5) -> RecordChec
         n += 1
         if not f.is_file():
             problems.append(f"{path}: missing")
+            bad.add(f)
         elif str(f.stat().st_size) != size or _file_hash(f) != hsh:
             problems.append(f"{path}: content differs from RECORD")
+            bad.add(f)
+    seen: set[str] = set()
+
+    def unlistable(err: OSError) -> None:
+        # a directory the walk cannot list (e.g. mode 0300: traversable, not listable) may
+        # still hold files a loader opens by path: never skip it silently (R5-L1)
+        p = Path(err.filename) if err.filename else None
+        try:
+            rel = p.relative_to(site).as_posix() if p is not None else "?"
+        except ValueError:
+            rel = str(p)
+        problems.append(
+            f"{rel}: directory cannot be listed ({err.strerror or err}); its files are not "
+            "verified"
+        )
+
     for top in sorted(tops):
         d = site / top
         if not d.is_dir():
             continue
-        for f in sorted(d.rglob("*")):
-            if f.is_file() and "__pycache__" not in f.parts and f.resolve() not in listed:
-                problems.append(f"{f.relative_to(site).as_posix()}: not in RECORD")
+        if d.is_symlink():
+            problems.append(f"{top}: symlinked directory (-> {os.path.realpath(d)})")
+        for root, dirs, files in os.walk(d, onerror=unlistable, followlinks=True):
+            real = os.path.realpath(root)
+            if real in seen:  # a link cycle, or a directory reached twice
+                dirs[:] = []
+                continue
+            seen.add(real)
+            rp = Path(root)
+            dirs.sort()
+            for dn in dirs:
+                if (rp / dn).is_symlink():
+                    rel = (rp / dn).relative_to(site).as_posix()
+                    problems.append(f"{rel}: symlinked directory (-> {os.path.realpath(rp / dn)})")
+            for fn in sorted(files):
+                f = rp / fn
+                rel = f.relative_to(site).as_posix()
+                if "__pycache__" in f.relative_to(site).parts:
+                    why = _pyc_problem(f, rel, listed, bad)
+                    if why is not None:
+                        problems.append(why)
+                elif f.resolve() not in listed:
+                    problems.append(f"{rel}: not in RECORD")
     if len(problems) > max_problems:
         problems = [*problems[:max_problems], f"… {len(problems) - max_problems} more"]
     return RecordCheck(record_digest(rows), n, problems)
@@ -1579,8 +1665,11 @@ def audit_environment(
     scopes = lock_scopes(project)
     dists = list(distributions if distributions is not None else im.distributions())
     installed: dict[str, Any] = {}
+    copies: dict[str, list[str]] = {}
     for d in dists:
-        installed.setdefault(normalize_name(d.metadata["Name"]), d)
+        key = normalize_name(d.metadata["Name"])
+        installed.setdefault(key, d)
+        copies.setdefault(key, []).append(str(d.metadata["Version"]))
 
     packages = []
     for key in sorted(set(installed) | set(scopes)):
@@ -1614,6 +1703,26 @@ def audit_environment(
         v = judge(
             "python", info.name, info.version, det, policy, distributed, info.wheel_tags, record
         )
+        if len(copies[key]) > 1:
+            # only one copy is imported, and which one depends on sys.path order: none of
+            # them may be assumed to be the audited one (verification §13.4 nit)
+            v = Verdict(
+                NEEDS_REVIEW,
+                v.expression,
+                None,
+                [],
+                [
+                    f"{len(copies[key])} installed copies ({', '.join(copies[key])}): only the "
+                    "first found was audited; remove the extra copies",
+                    *v.reasons,
+                ],
+            )
+        bundle_review = ov is not None and ov.bundling == NEEDS_REVIEW
+        if bundle_review:
+            v.reasons.append(
+                "bundling = needs-review: accepted for pip installation only; redistribution "
+                "inside a desktop/installer bundle is not cleared (--strict fails)"
+            )
         packages.append(
             {
                 "name": info.name,
@@ -1629,6 +1738,7 @@ def audit_environment(
                 "aggregate": v.aggregate,
                 "bundled": v.bundled,
                 "conditions": v.conditions,
+                "bundle_review": bundle_review,
                 "license_files": sorted(info.license_files),
                 "wheel_tags": info.wheel_tags,
                 "record_digest": record.digest if record else None,
@@ -1675,6 +1785,8 @@ def failures(report: dict[str, Any], strict: bool) -> list[dict[str, Any]]:
             not p.get("acknowledged") or (strict and p["distributed"])
         ):
             out.append(p)
+        elif strict and p["distributed"] and p.get("bundle_review"):
+            out.append(p)  # release build: a bundle may not carry it (D-042 amendment)
     return out
 
 
@@ -1686,7 +1798,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument(
         "--strict",
         action="store_true",
-        help="fail on acknowledged needs-review items in distributed scopes",
+        help="fail on acknowledged needs-review items in distributed scopes and on "
+        "distributed packages with bundling = needs-review (release builds)",
     )
     ap.add_argument("-q", "--quiet", action="store_true")
     ap.add_argument(
@@ -1720,8 +1833,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"python licence audit: {s['packages']} packages; status {s['by_status']}")
         print(f"elected licences (distributed): {s['by_elected_licence_distributed']}")
         for p in report["packages"]:
-            if p["status"] in (NEEDS_REVIEW, VIOLATION, ACCEPTED_WITH_CONDITIONS) or p.get(
-                "aggregate"
+            if (
+                p["status"] in (NEEDS_REVIEW, VIOLATION, ACCEPTED_WITH_CONDITIONS)
+                or p.get("aggregate")
+                or p.get("bundle_review")
             ):
                 tag = "ack" if p.get("acknowledged") else "NEW"
                 print(

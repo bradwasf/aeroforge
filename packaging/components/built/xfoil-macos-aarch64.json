@@ -1,0 +1,179 @@
+{
+ "artifacts": [
+  {
+   "files": 8,
+   "format": "tar.xz",
+   "installed_size": 1207571,
+   "name": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+   "platform": {
+    "arch": "aarch64",
+    "macos_min": "26.0",
+    "os": "macos"
+   },
+   "role": "payload",
+   "sha256": "6a783dd1167dc47065ec7fb182a415901cd720365cd166618b047b74273e1772",
+   "size": 403424,
+   "tree_sha256": "4f23e0d54728170156814f27369d93efc27a35b357dc1dd9f905ec4b9e8fe7ce"
+  },
+  {
+   "files": 11,
+   "format": "tar.xz",
+   "installed_size": 4662275,
+   "name": "xfoil-6.99.0-r1-source.tar.xz",
+   "platform": "any",
+   "role": "source",
+   "sha256": "2f3e73853bbf5c60e2555112bd0e8ccdc64f44a4634204b11ad629c75b418933",
+   "size": 4526752,
+   "tree_sha256": "a020ff8c49d2a7416fbc5ccd8d27369efaa21240cdb4271cd2ff43830421d121"
+  },
+  {
+   "format": "file",
+   "installed_size": 107200820,
+   "name": "gcc-16.2.0.tar.xz",
+   "platform": {
+    "arch": "aarch64",
+    "os": "macos"
+   },
+   "role": "source",
+   "sha256": "e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e",
+   "size": 107200820,
+   "toolchain": true
+  }
+ ],
+ "built_at": "2026-12-11T03:31:45Z",
+ "component": "xfoil",
+ "licence": {
+  "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
+  "policy_sha256": "42698bd8f82c37d36c4f594c4c9d8b2a4bf35500881133b465d912e0872387ad",
+  "reasons": [
+   "override: Program and plotlib licences as established for ecosystem \"external\" xfoil 6.99 on feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064\u2026be40: 49 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later with plotlib/GPL-library; validation/reports/avl-xfoil-verification.md D6). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose \u00a71 permits distributing the resulting Target Code under terms of our choice. The macOS build also links libquadmath (LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py, validation/reports/components.md); the Linux aarch64 toolchain has no libquadmath. The GCC release tarball of the toolchain used (GNU-signature checked) is published next to each binary as a toolchain source artifact and exported with it. Redistribution follows GPL-2.0 \u00a73(a): every payload is published with a source artifact (upstream tarball verified by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB. Owner decision D-046: everything XFOIL's authors ship inside XFOIL, including src/sort.f HSORT, whose comment cites Numerical Recipes, is covered by XFOIL's published licence.",
+   "GPL-2.0-or-later: allowed (strong-copyleft)",
+   "LGPL-2.1-or-later: allowed (weak-copyleft)",
+   "GPL-3.0-or-later WITH GCC-exception-3.1: allowed (strong-copyleft)"
+  ],
+  "verdict": "pass"
+ },
+ "platform_tag": "macos-aarch64",
+ "provenance": {
+  "builder": {
+   "host": "Darwin 27.2.0 arm64",
+   "tools": {
+    "cc": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+    "gfortran": "GNU Fortran (Homebrew GCC 16.2.0) 16.2.0",
+    "macos": "27.2.1"
+   }
+  },
+  "facts": {
+   "binary_minos": "26.0",
+   "binary_sha256": "ac5bcd1998548dbc9ed586065075995cc995bf4e48ad54043614d4c920a4e1f2",
+   "binary_size": 1095664,
+   "build_seconds": 2.4,
+   "deleted_rpaths": [
+    "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
+    "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
+    "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current"
+   ],
+   "dynamic_libraries": [
+    "/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)"
+   ],
+   "gcc_source": {
+    "file": "gcc-16.2.0.tar.xz",
+    "sha256": "e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e",
+    "verification": "GNU release signature good (gpg VALIDSIG 7F74F97C103468EE5D750B583AB00996FC26A641, keyring https://ftp.gnu.org/gnu/gnu-keyring.gpg); SHA-256 equals the Homebrew bottle SBOM (/opt/homebrew/Cellar/gcc/16.2.0/sbom.spdx.json)"
+   },
+   "gcc_version": "16.2.0",
+   "ldflags_extra": "-static-libgfortran -static-libgcc -static-libquadmath",
+   "libquadmath_symbols_present": true,
+   "macos_min": "26.0",
+   "release_eligible": true,
+   "relocation_scan": {
+    "cpus": [
+     "arm64"
+    ],
+    "measured_glibc_min": null,
+    "measured_macos_min": "26.0",
+    "measured_version_needs": {},
+    "measured_windows_min": null,
+    "native_files": 1,
+    "references": [
+     "/usr/lib/libSystem.B.dylib"
+    ]
+   },
+   "runtime_minos": {
+    "libgcc.a": "11.0",
+    "libgfortran.a": "26.0",
+    "libquadmath.a": "26.0"
+   },
+   "smoke_test": "XFOIL Version 6.99",
+   "static_link_check": {
+    "link_lines": 1,
+    "linker_map_archives": [
+     "../plotlib/libPlt_gDP.a",
+     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16/libemutls_w.a",
+     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16/libgcc.a",
+     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/libgfortran.a",
+     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/libquadmath.a"
+    ],
+    "used": [
+     "Xplot11 plot library (built from the upstream plotlib directory)",
+     "libgcc",
+     "libgfortran",
+     "libquadmath"
+    ]
+   },
+   "static_runtime": {
+    "libgcc": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "libgfortran": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "libquadmath": "LGPL-2.1-or-later"
+   }
+  },
+  "recipe": {
+   "description": "git archive e649fd1d9a608d879274c9e4d69fbdd44fd49c02 scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
+   "files": [
+    {
+     "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
+     "path": "patches/plotlib/Xnull.c",
+     "sha256": "7ba63a9ecadd3eb173c8f11368909e7ee63be2da1231b2f1982ff4043a73ea11"
+    },
+    {
+     "git_blob": "b970a78a13a92a69203957441965526df49a17b5",
+     "path": "patches/xfoil/0001-polar-append-backspace-after-eof.patch",
+     "sha256": "728950de7f813d8f166f569012408b5634195d3ec8f02cf780e122ffc9c22957"
+    },
+    {
+     "git_blob": "a47709db75411b5c7890eac3a53bfd068b7abf07",
+     "path": "scripts/build_xfoil.sh",
+     "sha256": "c4dbc14173b2f2186026a298f311740e8c2478e8f2b04674199643ff6a9ce149"
+    },
+    {
+     "path": "scripts/components/build_solver.py",
+     "sha256": "5d9f110149a7d4240c80b81f64f7c317e7928ef2fe0f92d3050abbc4e3257128"
+    },
+    {
+     "path": "scripts/components/_common.py",
+     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
+    },
+    {
+     "path": "scripts/components/ccwrap",
+     "sha256": "322d859ef2b05608703c708746c6f5605af67008e2ceaf292031b395a8ea7daf"
+    },
+    {
+     "path": "scripts/components/binscan.py",
+     "sha256": "b6daa2612cdafd477760a713fc19ae5d2ca205ee271e0f27ceff3917008721ba"
+    },
+    {
+     "path": "scripts/components/linkcheck.py",
+     "sha256": "62552d43657d4370dadde61f8878e48c34b866dcbb57759c72e7e062186741e9"
+    },
+    {
+     "path": "packaging/components/xfoil.json",
+     "sha256": "b66081bb3a5810f6d510153433ccdcd3599563a04aaa7c1573ab52edfb7258a0"
+    }
+   ],
+   "git_commit": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
+   "source_ref": "origin/feat/avl-xfoil"
+  }
+ },
+ "revision": 1,
+ "version": "6.99.0"
+}

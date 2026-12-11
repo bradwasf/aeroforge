@@ -152,6 +152,9 @@ pub fn step_fixed<S: OdeSystem + ?Sized>(
     Ok(())
 }
 
+/// Largest number of steps [`integrate_fixed`] accepts (2^53).
+pub const MAX_FIXED_STEPS: f64 = 9_007_199_254_740_992.0;
+
 /// Integrate from `t0` to `t_end` with uniform steps no longer than `h_max` (> 0).
 ///
 /// The number of steps is `n = ⌈|t_end − t0| / h_max⌉` (with a relative slack of 1e-12 so that
@@ -159,7 +162,8 @@ pub fn step_fixed<S: OdeSystem + ?Sized>(
 /// time is hit exactly. `t_end < t0` integrates backwards. `observer(t, x)` is called at `t0`
 /// and after every step. Returns the final state.
 ///
-/// Errors: `InvalidInput` on dimension mismatch, `h_max ≤ 0`, or non-finite times.
+/// Errors: `InvalidInput` on dimension mismatch, `h_max ≤ 0`, non-finite times, or more than
+/// [`MAX_FIXED_STEPS`] steps.
 pub fn integrate_fixed<S, F>(
     sys: &S,
     method: FixedMethod,
@@ -186,7 +190,16 @@ where
     if span == 0.0 {
         return Ok(x);
     }
-    let n = ((span.abs() / h_max) * (1.0 - 1e-12)).ceil().max(1.0) as usize;
+    let n_f = ((span.abs() / h_max) * (1.0 - 1e-12)).ceil().max(1.0);
+    // Step counts above 2^53 are not exactly representable in f64 (the step times t0 + i·h
+    // would no longer be distinct) and would take effectively forever; reject them instead of
+    // letting the `as usize` cast saturate.
+    if n_f > MAX_FIXED_STEPS {
+        return Err(CoreError::InvalidInput(format!(
+            "integrate_fixed would need {n_f:e} steps (> 2^53); increase h_max"
+        )));
+    }
+    let n = n_f as usize;
     let h = span / n as f64;
     for i in 0..n {
         let t = t0 + i as f64 * h;
@@ -319,7 +332,7 @@ pub struct Dopri5Options {
     /// Initial step; `None` selects it automatically (core.md §3.3).
     pub h_init: Option<f64>,
     /// Minimum step magnitude; a smaller required step returns `StepSizeUnderflow`.
-    /// The effective minimum is never below `10·ε·|t|`.
+    /// The effective minimum is never below `max(10·ε·|t|, ε²·(t_end − t0))`.
     pub h_min: f64,
     /// Maximum step magnitude.
     pub h_max: f64,
@@ -563,13 +576,21 @@ impl Dopri5 {
                     steps: self.opts.max_steps,
                 });
             }
-            let h_min = self.opts.h_min.max(10.0 * f64::EPSILON * t.abs());
+            // Effective minimum step: the user's h_min, the time resolution 10ε|t|, and a floor
+            // ε²·(t_end − t0) (≈ 5e-32 of the span). The floor matters only when t = 0, where
+            // 10ε|t| = 0 and repeated rejections (e.g. a NaN right-hand side) would otherwise
+            // shrink h to exactly 0 and retry until max_steps.
+            let h_min = self
+                .opts
+                .h_min
+                .max(10.0 * f64::EPSILON * t.abs())
+                .max(f64::EPSILON * f64::EPSILON * (t_end - t0));
             // Hit t_end exactly; avoid leaving a sliver shorter than 1 % of a step (never
             // exceeding h_max).
             let last = t + 1.01 * h >= t_end && t_end - t <= self.opts.h_max;
             if last {
                 h = t_end - t;
-            } else if h < h_min {
+            } else if h.is_nan() || h < h_min {
                 return Err(CoreError::StepSizeUnderflow { t });
             }
 
@@ -648,7 +669,7 @@ impl Dopri5 {
                 };
                 h *= fac;
                 last_rejected = true;
-                if h < h_min {
+                if h.is_nan() || h < h_min {
                     return Err(CoreError::StepSizeUnderflow { t });
                 }
             }

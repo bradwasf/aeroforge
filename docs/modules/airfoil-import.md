@@ -475,12 +475,12 @@ records `normalisation.source_definition = {generator_family, edits_applied}`.
 
 ## Integration
 - **Service:** `import_airfoil_use_case` returns `{"schema": "aeroforge.airfoil_import/1",
-  "definition", "result"}`. feat/service (#31) is not merged here. When it is, register the
-  use-case as `AeroForgeService.import_airfoil`, expose `POST /api/airfoils/import` and the MCP
+  "definition", "result"}`. It is not yet registered with the service (#31 is merged; tracked in
+  issue #56). That work must register the use-case as `AeroForgeService.import_airfoil`, expose `POST /api/airfoils/import` and the MCP
   tool `airfoil_import`, and keep `allow_paths=False` for every remote caller (content only).
-- **CLI:** `pyproject.toml` declares `aeroforge = "aeroforge.airfoil.cli:main"`. feat/service
-  defines the top-level `aeroforge` CLI, so when both merge, call `aeroforge.airfoil.cli.register`
-  from that CLI's sub-parser and remove this entry.
+- **CLI:** the `aeroforge` console script (`aeroforge.cli:main`) calls
+  `aeroforge.airfoil.cli.register` and `aeroforge.airfoil.cli.dispatch`, so
+  `aeroforge airfoil import|formats` runs without a project or service home.
 - **`aeroforge/airfoil/__init__.py`:** feat/airfoil-families creates the same package. Expect
   an add/add conflict; resolve it by concatenating the re-exports.
 - **Contract:** `to_definition()` output validates against the `airfoil_definition-1` schema.

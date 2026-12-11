@@ -1,0 +1,200 @@
+{
+ "schema": "aeroforge.section_polar/1",
+ "airfoil": {
+  "definition_hash": "8b253667466be0a248a1b69857283515b8c70791d0b3f7e41947f5da66cf96ed",
+  "name": "NACA 2412",
+  "project": "demo",
+  "revision": "r3"
+ },
+ "axes": {
+  "alpha": [
+   -0.03490658503988659,
+   0.0,
+   0.03490658503988659,
+   0.06981317007977318
+  ],
+  "reynolds": [
+   1000000.0,
+   3000000.0
+  ],
+  "mach": [
+   0.0
+  ]
+ },
+ "transition": {
+  "n_crit": 9.0,
+  "xtr_upper": 1.0,
+  "xtr_lower": 1.0
+ },
+ "cl": [
+  -0.02,
+  0.23,
+  null,
+  0.69,
+  -0.01,
+  0.24,
+  0.47,
+  0.7
+ ],
+ "cd": [
+  0.0068,
+  0.0062,
+  null,
+  0.0071,
+  0.0061,
+  0.0057,
+  0.006,
+  0.0065
+ ],
+ "cm": [
+  -0.052,
+  -0.053,
+  null,
+  -0.054,
+  -0.051,
+  -0.052,
+  -0.053,
+  -0.053
+ ],
+ "state": [
+  "converged",
+  "converged",
+  "failed",
+  "converged_with_warnings",
+  "converged",
+  "converged",
+  "retried",
+  "converged"
+ ],
+ "regime": [
+  "attached",
+  "attached",
+  null,
+  "attached",
+  "attached",
+  "attached",
+  "attached",
+  "attached"
+ ],
+ "accuracy": {
+  "cl": {
+   "numerical_error": [
+    0.0001,
+    0.0001,
+    null,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001
+   ],
+   "model_uncertainty": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "validity": [
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated"
+   ]
+  },
+  "cd": {
+   "numerical_error": [
+    0.0001,
+    0.0001,
+    null,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001
+   ],
+   "model_uncertainty": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "validity": [
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated"
+   ]
+  },
+  "cm": {
+   "numerical_error": [
+    0.0001,
+    0.0001,
+    null,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001,
+    0.0001
+   ],
+   "model_uncertainty": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "validity": [
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated",
+    "unvalidated"
+   ]
+  }
+ },
+ "validity": {
+  "alpha": [
+   -0.03490658503988659,
+   0.06981317007977318
+  ],
+  "reynolds": [
+   1000000.0,
+   3000000.0
+  ],
+  "mach": [
+   0.0,
+   0.0
+  ]
+ },
+ "provenance": {
+  "solver": "xfoil",
+  "solver_version": "6.99",
+  "inputs_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+  "settings": {
+   "npan": 160
+  },
+  "notes": "illustrative fixture values, not solver output"
+ }
+}

@@ -33,6 +33,7 @@ from aeroforge.geometry.mesh import FRAME, UNITS, Mesh
 from aeroforge.geometry.properties import (
     coarsened_settings,
     component_properties,
+    invalid_shell_reason,
     planform_checks,
     refined_settings,
     richardson_errors,
@@ -127,7 +128,7 @@ class GeometryMeshNode(AnalysisNode):
     """Loft the canonical geometry into a triangle mesh (hashes, counts, topology)."""
 
     type_id = "geometry.mesh"
-    version = "4"
+    version = "6"
     reads = _READS
     produces = MeshOut
     settings_model = MeshSettings
@@ -197,6 +198,7 @@ class ComponentProps(BaseModel):
     analytic_volume: Annotated[float, Q("m^3")] | None
     """``aeroforge.model.body_volume`` (bodies with one cross-section shape)."""
     watertight: bool
+    """Closed shell (as built) with watertight edge topology; same as ``geometry.mesh``."""
     euler_characteristic: Annotated[int, Field(json_schema_extra={"unit": "1"})]
     numerical_error_method: str
     """``richardson`` (two-level, r = 2, p = 2) or ``unquantified: <reason>``."""
@@ -228,12 +230,17 @@ class PropertiesOut(BaseModel):
     components: list[ComponentProps]
     planforms: list[PlanformProps]
     total_wetted_area: Annotated[float, Q("m^2")]
-    """Sum over closed (lofted) components; disks excluded."""
+    """Sum over lofted components; disks and invalid shells (``total_wetted_area_excluded``)
+    excluded."""
+    total_wetted_area_excluded: list[str]
+    """Lofted components left out of ``total_wetted_area`` because their shell is invalid
+    (a joint left untrimmed or a self-intersecting wing: the area counts overlaps)."""
     total_wetted_area_numerical_error: Annotated[float, Q("m^2")] | None
     """Sum of the component error magnitudes (triangle inequality); None if any lofted
     component is unquantified."""
     numerical_error_method: str
-    """``richardson`` or ``unquantified: <reason>`` for the whole result."""
+    """``richardson`` if every lofted component's estimate is, else ``unquantified: <first
+    such component>: <its reason>`` (the result is as good as its weakest component)."""
 
 
 class PropertiesSettings(BaseModel):
@@ -251,7 +258,7 @@ class GeometryPropertiesNode(AnalysisNode):
     """Wetted areas, volumes and planform cross-checks of the lofted geometry."""
 
     type_id = "geometry.properties"
-    version = "4"
+    version = "6"
     reads = _READS
     needs = ("mesh",)
     produces = PropertiesOut
@@ -288,6 +295,33 @@ class GeometryPropertiesNode(AnalysisNode):
                     f"mesh volume differs from the analytic loft volume by {rel:.2%}; "
                     "increase body_segments",
                 )
+        closed = {c.name: c.closed for c in mesh.top_level()}
+        invalid = {c.name: r for c in mesh.top_level() if (r := invalid_shell_reason(c))}
+        for name, r in invalid.items():
+            ctx.warn(
+                f"{name}: invalid shell ({r}); its wetted area is excluded from "
+                "total_wetted_area and it has no volume and no numerical error"
+            )
+        if opts.numerical_error == "richardson":
+            # a finer (or coarser) level that is an invalid shell while the base mesh is valid
+            # (verification R5-G2): the base row reports the base mesh, as geometry.mesh does,
+            # and stays in the total; its estimate is already unquantified with the reason
+            # (richardson_errors); say so here too, never silently
+            for level, other in (("refined", fine), ("coarse", coarse)):
+                for c in other.top_level():
+                    if c.name in invalid or not (r := invalid_shell_reason(c)):
+                        continue
+                    why = (
+                        "the true surface may not be a valid shell (resolution limit: a finer "
+                        "base mesh may show the defect)"
+                        if level == "refined"
+                        else "the error estimate cannot be checked on that level"
+                    )
+                    ctx.warn(
+                        f"{c.name}: the {level} mesh is an invalid shell ({r}), the base mesh is "
+                        f"not; {why}. The base mesh's area and volume are reported, without a "
+                        "numerical error"
+                    )
         rows = []
         for c in comps:
             e = errs.get(c.name)
@@ -299,7 +333,9 @@ class GeometryPropertiesNode(AnalysisNode):
                     wetted_area=c.wetted_area,
                     volume=c.volume,
                     analytic_volume=c.analytic_volume,
-                    watertight=c.topology.watertight,
+                    # same definition as the geometry.mesh row: a closed shell whose edge
+                    # topology is watertight (an invalid wing is built open; R4-G3)
+                    watertight=closed[c.name] and c.topology.watertight,
                     euler_characteristic=c.topology.euler_characteristic,
                     numerical_error_method=e.method if e else method,
                     wetted_area_numerical_error=e.wetted_area if e else None,
@@ -316,11 +352,20 @@ class GeometryPropertiesNode(AnalysisNode):
             total_err = None
         else:
             total_err = sum(a for a in area_errs if a is not None)
+        if lofted and method == "richardson":
+            # the result is only as good as its weakest component (R4-G3)
+            weak = next((r for r in lofted if r.numerical_error_method != "richardson"), None)
+            if weak is not None:
+                why = weak.numerical_error_method.removeprefix("unquantified: ")
+                method = f"unquantified: {weak.name}: {why}"
         return PropertiesOut(
             mesh_sha256=up.mesh_sha256,
             components=rows,
             planforms=[PlanformProps(**p.__dict__) for p in planform_checks(mesh, geo)],
-            total_wetted_area=sum(c.wetted_area for c in comps if c.representation == "loft"),
+            total_wetted_area=sum(
+                c.wetted_area for c in comps if c.representation == "loft" and c.name not in invalid
+            ),
+            total_wetted_area_excluded=sorted(invalid),
             total_wetted_area_numerical_error=total_err,
             numerical_error_method=method,
         )
@@ -348,8 +393,11 @@ def export_geometry(
     *,
     fmt: str | None = None,
     settings: MeshSettings | None = None,
+    allow_invalid: bool = False,
 ) -> ExportRecord:
-    """Loft ``aircraft`` and write it to ``path`` (stl, obj, glb, json, or step via ``cad``)."""
+    """Loft ``aircraft`` and write it to ``path`` (stl, obj, glb, json, or step via ``cad``).
+
+    STEP: invalid shells are refused unless ``allow_invalid`` (:func:`cad.build_solids`)."""
     p = Path(path)
     f = (fmt or p.suffix.lstrip(".")).lower()
     settings = settings or MeshSettings()
@@ -357,7 +405,7 @@ def export_geometry(
     if f in ("step", "stp"):
         from aeroforge.geometry import cad
 
-        cad.write_step(ac, p, settings)
+        cad.write_step(ac, p, settings, allow_invalid=allow_invalid)
         mesh_hash = None
     else:
         mesh = build_mesh(ac, settings)

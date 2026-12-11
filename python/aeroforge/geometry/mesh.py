@@ -8,6 +8,8 @@ counter-clockwise seen from outside (outward normals) for closed components.
 from __future__ import annotations
 
 import hashlib
+import threading
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -84,13 +86,17 @@ class SectionSet:
     ``"airfoil"`` (Selig-ordered rings: upper TE → LE → lower TE; the TE base closes the
     ring) or ``"body"`` (periodic rings; zero-size rings are apex points). ``smooth`` says
     whether a smooth curve through the ring points represents the section (False for
-    rectangles, whose corners are sharp).
+    rectangles, whose corners are sharp). ``steps``: indices ``j`` such that rings ``j`` and
+    ``j + 1`` are the two crossings C₁, C₂ of a trimmed wing joint, whose step face the mesh
+    builds as the exposed area D₁ △ D₂ (verification R4-G2); the B-rep does the same
+    (R5-G3).
     """
 
     component: str
     kind: Literal["airfoil", "body"]
     rings: np.ndarray
     smooth: bool = True
+    steps: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -305,6 +311,152 @@ class Mesh:
         return h.hexdigest()
 
 
+def _grid_pairs(lo: np.ndarray, hi: np.ndarray, cell: np.ndarray) -> np.ndarray:
+    """Candidate pairs ``(i, j)`` (indices into ``lo``) of boxes that overlap.
+
+    Uniform grid: each box (``lo``, ``hi`` ≥ 0) is entered in every cell it overlaps, pairs are
+    formed within a cell and kept only in the first cell the two boxes share (the per-axis
+    maximum of their first cells), so no global de-duplication is needed; then the boxes are
+    tested for overlap. Expected cost O(n log n) for boxes of comparable size.
+    """
+    n = len(lo)
+    i0 = np.floor(lo / cell).astype(np.int64)
+    span = np.floor(hi / cell).astype(np.int64) - i0 + 1
+    dims = (i0 + span).max(axis=0) + 1
+    stride = np.array([dims[1] * dims[2], dims[2], 1], dtype=np.int64)
+    per = np.prod(span, axis=1)
+    owner = np.repeat(np.arange(n, dtype=np.int64), per)
+    local = np.arange(len(owner), dtype=np.int64) - np.repeat(np.cumsum(per) - per, per)
+    sx, sy = span[owner, 0], span[owner, 1]
+    key = (
+        (i0[owner, 0] + local % sx) * stride[0]
+        + (i0[owner, 1] + (local // sx) % sy) * stride[1]
+        + (i0[owner, 2] + local // (sx * sy))
+    )
+    order = np.argsort(key)
+    key, owner = key[order], owner[order]
+    start = np.r_[0, np.nonzero(key[1:] != key[:-1])[0] + 1]
+    size = np.diff(np.r_[start, len(key)])
+    later = np.repeat(start + size, size) - np.arange(len(key)) - 1  # partners after each entry
+    first = np.repeat(np.arange(len(key)), later)
+    second = first + 1 + (np.arange(len(first)) - np.repeat(np.cumsum(later) - later, later))
+    a, b = owner[first], owner[second]
+    keep = key[first] == np.maximum(i0[a], i0[b]) @ stride
+    a, b = a[keep], b[keep]
+    keep = np.all((lo[a] <= hi[b]) & (lo[b] <= hi[a]), axis=1)
+    return np.stack([a[keep], b[keep]], axis=1)
+
+
+def _edge_crosses(
+    p0: np.ndarray, p1: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray, eps: float
+) -> np.ndarray:
+    """Segment p0–p1 crosses triangle abc transversally: end points strictly on opposite sides
+    (beyond ``eps``) and the crossing point strictly inside (heights above each edge > eps)."""
+    nrm = np.cross(b - a, c - a)
+    ln = np.linalg.norm(nrm, axis=1)
+    ok = ln > 0
+    nrm = nrm / np.where(ok, ln, 1.0)[:, None]
+    d0 = np.einsum("ij,ij->i", p0 - a, nrm)
+    d1 = np.einsum("ij,ij->i", p1 - a, nrm)
+    hit = ok & (d0 * d1 < 0) & (np.abs(d0) > eps) & (np.abs(d1) > eps)
+    if not np.any(hit):
+        return hit
+    t = np.where(hit, d0 / np.where(hit, d0 - d1, 1.0), 0.0)
+    x = p0 + t[:, None] * (p1 - p0)
+
+    def height(p: np.ndarray, q: np.ndarray) -> np.ndarray:
+        e = q - p
+        le = np.linalg.norm(e, axis=1)
+        return np.einsum("ij,ij->i", np.cross(e, x - p), nrm) / np.where(le > 0, le, 1.0)
+
+    return hit & (height(b, c) > eps) & (height(c, a) > eps) & (height(a, b) > eps)
+
+
+def self_intersections(vertices: np.ndarray, triangles: np.ndarray, rel_eps: float = 1e-9) -> int:
+    """Number of non-adjacent triangle pairs that intersect transversally.
+
+    Two triangles sharing no vertex intersect transversally when an edge of one passes
+    through the other with its end points strictly on opposite sides and the crossing point
+    strictly inside (both beyond ``rel_eps × max(size, 1 m)``, ``size`` the largest extent of
+    the triangles). Triangles that share a vertex (adjacent faces) are not tested, and
+    coplanar overlaps are not transversal. Broad phase: a uniform grid with per-axis cells of
+    twice the median triangle extent (:func:`_grid_pairs`), then box overlap.
+    """
+    tri = np.asarray(triangles, np.int64).reshape(-1, 3)
+    if len(tri) < 2:
+        return 0
+    v = np.asarray(vertices, float)
+    p = v[tri]  # (m, 3, 3)
+    lo, hi = p.min(axis=1), p.max(axis=1)
+    size = float(np.max(hi.max(axis=0) - lo.min(axis=0)))
+    eps = rel_eps * max(size, 1.0)
+    lo, hi = lo - eps, hi + eps
+    ext = hi - lo
+    cell = np.maximum(2.0 * np.median(ext, axis=0), 1e-3 * max(size, 1e-300))
+    pairs = _grid_pairs(lo - lo.min(axis=0), hi - lo.min(axis=0), cell)
+    if not len(pairs):
+        return 0
+    i, j = pairs[:, 0], pairs[:, 1]
+    ti, tj = tri[i], tri[j]
+    shared = (ti[:, :, None] == tj[:, None, :]).any(axis=(1, 2))
+    i, j = i[~shared], j[~shared]
+    # plane-side rejection both ways: a transversal crossing needs a vertex strictly on each
+    # side of the other triangle's plane
+    nrm = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    ln = np.linalg.norm(nrm, axis=1)
+    nrm = nrm / np.where(ln > 0, ln, 1.0)[:, None]
+    off = np.einsum("ij,ij->i", nrm, p[:, 0])
+
+    def straddles(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        d = np.einsum("pkj,pj->pk", p[b], nrm[a]) - off[a][:, None]
+        return (d.max(axis=1) > eps) & (d.min(axis=1) < -eps) & (ln[a] > 0)
+
+    keep = straddles(i, j)
+    i, j = i[keep], j[keep]
+    keep = straddles(j, i)
+    i, j = i[keep], j[keep]
+    hit = np.zeros(len(i), bool)
+    for k in range(3):
+        for first, second in ((i, j), (j, i)):
+            e0, e1 = p[first, k], p[first, (k + 1) % 3]
+            hit |= _edge_crosses(e0, e1, p[second, 0], p[second, 1], p[second, 2], eps)
+    return int(np.sum(hit))
+
+
+_SI_CACHE: OrderedDict[bytes, int] = OrderedDict()
+_SI_CACHE_MAX = 64
+_SI_LOCK = threading.Lock()
+
+
+def checked_self_intersections(vertices: np.ndarray, triangles: np.ndarray) -> int:
+    """:func:`self_intersections`, memoised by the exact content of its input.
+
+    The result depends only on the triangles' vertex ids (adjacency) and their coordinates,
+    so the key is the SHA-256 of both (binary64 coordinates, int64 ids): an identical rebuild
+    (``geometry.properties`` rebuilds the base mesh ``geometry.mesh`` already checked) reuses
+    the verdict, and any change of geometry or settings that moves a vertex or changes the
+    triangulation is a different key, so a verdict cannot go stale. Least recently used
+    entries beyond :data:`_SI_CACHE_MAX` are dropped; thread-safe.
+    """
+    tri = np.ascontiguousarray(np.asarray(triangles, np.int64).reshape(-1, 3), dtype="<i8")
+    pts = np.ascontiguousarray(np.asarray(vertices, float)[tri], dtype="<f8")
+    h = hashlib.sha256(b"self_intersections/1\0")
+    h.update(np.int64(len(tri)).tobytes())
+    h.update(tri.tobytes())
+    h.update(pts.tobytes())
+    key = h.digest()
+    with _SI_LOCK:
+        if key in _SI_CACHE:
+            _SI_CACHE.move_to_end(key)
+            return _SI_CACHE[key]
+    hits = self_intersections(vertices, tri)
+    with _SI_LOCK:
+        _SI_CACHE[key] = hits
+        while len(_SI_CACHE) > _SI_CACHE_MAX:
+            _SI_CACHE.popitem(last=False)
+    return hits
+
+
 class MeshBuilder:
     """Accumulates vertices/triangles for several components into one :class:`Mesh`."""
 
@@ -338,6 +490,16 @@ class MeshBuilder:
         cid = np.broadcast_to(np.asarray(comp, dtype=np.int32), (len(tri),)).copy()
         self._t.append(tri)
         self._c.append(cid)
+
+    def mark(self) -> int:
+        """Position in the triangle list (for :meth:`triangles_since`)."""
+        return len(self._t)
+
+    def triangles_since(self, mark: int) -> tuple[np.ndarray, np.ndarray]:
+        """All vertices and the triangles added after :meth:`mark` (global vertex ids)."""
+        v = np.vstack(self._v) if self._v else np.zeros((0, 3))
+        t = self._t[mark:]
+        return v, (np.vstack(t) if t else np.zeros((0, 3), dtype=np.int64))
 
     def build(self) -> Mesh:
         v = np.vstack(self._v) if self._v else np.zeros((0, 3))

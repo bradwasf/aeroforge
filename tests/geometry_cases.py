@@ -86,3 +86,23 @@ def cylinder(r: float, length: float) -> Aircraft:
             }
         }
     )
+
+
+def exposed_area_reference(secs, symmetric: bool, oracle: dict, grid: int = 6000) -> dict:
+    """The r3 oracle's areas (``A_spec``, ``A_mesh``) with each joint's ruled step face
+    replaced by its exposed area |D₁ △ D₂| (``verify_geometry_r4_oracle.exposed_step_area``,
+    ``grid²`` raster): the surface the loft documents since the step-face fix (verification
+    R4-G2, §14). Volumes are unaffected.
+
+    Raster accuracy (A9, against an exact polygon boolean): 4.8e-6 m² at 3000², 2.3e-7 m² at
+    6000², and 6000² agrees with 12000² to 2.2e-8 m². At 3000² the reference error is 3 % of
+    A9's error at the finest G5 level (1.5e-4 m²) and shifts the observed order by 0.036
+    (2.177 exact, 2.214 at 3000²), so 6000² is the default."""
+    import verify_geometry_r3_numerics as V
+    import verify_geometry_r4_oracle as O
+
+    n_panels = len(V._wing_spec(secs, symmetric)[0])
+    kk = 2.0 if symmetric else 1.0
+    exposed = sum(O.exposed_step_area(secs, symmetric, k=k, grid=grid) for k in range(1, n_panels))
+    d = kk * exposed - oracle["step_area"]
+    return {"A_spec": oracle["A_spec"] + d, "A_mesh": oracle["A_mesh"] + d}

@@ -82,6 +82,7 @@ Landing gear
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 from collections.abc import Callable
@@ -96,7 +97,16 @@ from aeroforge.geometry.airfoil import (
     naca,
     sample_coordinates,
 )
-from aeroforge.geometry.mesh import Component, Marker, Mesh, MeshBuilder, Polyline, SectionSet
+from aeroforge.geometry.mesh import (
+    Component,
+    Marker,
+    Mesh,
+    MeshBuilder,
+    Polyline,
+    SectionSet,
+    checked_self_intersections,
+)
+from aeroforge.geometry.step_face import StepFace, StepFaceError, orient_like_strip, step_face
 from aeroforge.model import (
     Aircraft,
     Airfoil,
@@ -122,6 +132,21 @@ __all__ = [
 
 _Count = Annotated[int, Field(json_schema_extra={"unit": "1"})]
 _WELD = 1e-9  # m; vertices closer than this (per axis, after rounding) are merged
+
+
+def mirror_tolerance(scale: float) -> float:
+    """Round-off bound ``ε`` (m) on the ``y`` of a computed wing vertex (verification R5-G1).
+
+    A vertex is ``y = le_y + c·(X·ĉ_y + Y·û_y)`` evaluated in binary64 (:meth:`_PanelGeometry.points`;
+    a step-face point is a convex combination of two such vertices): at most 10 rounded
+    operations (the interpolations of LE, chord, twist and ordinates, two products, the sums,
+    and ``sin``/``cos`` within one ulp), each on magnitudes of at most 3 × ``scale`` (LE, chord
+    offset and the result are ring points or differences of two; ``scale`` ≥ 1 m is the
+    largest ring coordinate). Hence ``|ŷ − y| ≤ 10 · 3 · u · scale ≤ 32 u · scale`` with
+    ``u = 2⁻⁵³``; ``ε = 64 u · scale`` (factor 2 for the first-order bound). A computed ``y``
+    below ``−ε`` is a vertex whose exact value is negative.
+    """
+    return 64.0 * 2.0**-53 * scale
 
 
 #: Structured record of the rotor-blade pitch-axis assumption (the canonical model stores no
@@ -214,6 +239,34 @@ def _orient_outward(v: np.ndarray, tri: np.ndarray) -> np.ndarray:
     return tri[:, ::-1].copy() if vol < 0 else tri
 
 
+def _split_edges(
+    t: np.ndarray, lab: np.ndarray, cap: np.ndarray, splits: dict[tuple[int, int], list[int]]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Insert points on edges: each triangle (u, v, w) with a split edge u–v becomes the fan
+    (u, s₁, w), (s₁, s₂, w), …, (s_m, v, w), same orientation (no T-junctions remain)."""
+    for (u, v), mids in splits.items():
+        rows = np.nonzero((t == u).any(axis=1) & (t == v).any(axis=1))[0]
+        if not len(rows):
+            raise RuntimeError(f"split edge {(u, v)} is in no triangle")
+        new_t, new_l, new_c = [], [], []
+        for r in rows:
+            tri = [int(x) for x in t[r]]
+            iu, iv = tri.index(u), tri.index(v)
+            if (iu + 1) % 3 == iv:
+                chain, w = [u, *mids, v], tri[(iv + 1) % 3]
+            else:
+                chain, w = [v, *mids[::-1], u], tri[(iu + 1) % 3]
+            new_t += [(a, b, w) for a, b in itertools.pairwise(chain)]
+            new_l += [lab[r]] * (len(chain) - 1)
+            new_c += [cap[r]] * (len(chain) - 1)
+        keep = np.ones(len(t), bool)
+        keep[rows] = False
+        t = np.vstack([t[keep], np.array(new_t, np.int64)])
+        lab = np.concatenate([lab[keep], np.array(new_l, lab.dtype)])
+        cap = np.concatenate([cap[keep], np.array(new_c, bool)])
+    return t, lab, cap
+
+
 class _Shell:
     """Vertices + labelled triangles of one closed shell before welding."""
 
@@ -223,6 +276,8 @@ class _Shell:
         self.label: list[np.ndarray] = []
         self.cap: list[np.ndarray] = []
         self.n = 0
+        self.alias: dict[int, int] = {}  # vertex → the coincident vertex that replaces it
+        self.splits: dict[tuple[int, int], list[int]] = {}  # edge (u, v) → points on it, u → v
 
     def add_v(self, v: np.ndarray) -> int:
         off = self.n
@@ -242,6 +297,12 @@ class _Shell:
         t = np.vstack(self.t)
         lab = np.concatenate(self.label)
         cap = np.concatenate(self.cap)
+        if self.alias:
+            amap = np.arange(self.n)
+            amap[list(self.alias)] = list(self.alias.values())
+            t = amap[t]
+        if self.splits:
+            t, lab, cap = _split_edges(t, lab, cap, self.splits)
         v, t, ok = _weld(v, t)
         p = v[t]
         area2 = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1)
@@ -700,6 +761,32 @@ def _remap(u_nom: np.ndarray, knots: list[float], a: np.ndarray, b: np.ndarray) 
     return U
 
 
+def _step_labels(sf: StepFace, lab_row: np.ndarray, R: int) -> np.ndarray:
+    """Labels of step-face triangles from the strip row's quad labels ``lab_row``.
+
+    A ring point carries the labels of its two quads, a crossing point those shared by the two
+    ends of each outline edge it lies on; a triangle takes the one non-skin label common to all
+    three of its points, otherwise skin (0).
+    """
+    sets: dict[int, set[int]] = {}
+    for i in range(2 * R):
+        p = i % R
+        sets[i] = {int(lab_row[(p - 1) % R]), int(lab_row[p])}
+    for b, a in sf.alias.items():
+        sets[a] = sets[a] | sets[b]
+    for (u, v), mids in sf.splits.items():
+        common = sets[u] & sets[v]
+        for x in mids:
+            if x >= 2 * R:
+                sets[x] = sets.get(x, set()) | common
+    out = np.zeros(len(sf.triangles), np.int64)
+    for t, tri in enumerate(sf.triangles):
+        both = sets.get(int(tri[0]), {0}) & sets.get(int(tri[1]), {0}) & sets.get(int(tri[2]), {0})
+        if len(both) == 1 and 0 not in both:
+            out[t] = both.pop()
+    return out
+
+
 def loft_wing(
     wid: str,
     wing: Wing,
@@ -912,6 +999,7 @@ def loft_wing(
     ring_list: list[np.ndarray] = []
     ring_eta: list[float] = []
     ring_side: list[int] = []  # −1: inboard end of a joint, +1: outboard end, 0: other
+    ring_joint: list[int | None] = []  # the joint (section index) of an inboard-end ring
     # line points (LE, TE, hinge midpoints): the mesh ring at every plain station, and the
     # mitre section M at joints (the section's own definition; its TE and hinge points lie
     # in the mitre plane, within the panel's sweep × trim length of the mesh's C points)
@@ -925,6 +1013,7 @@ def loft_wing(
             inb = j == m - 1 and i < P - 1
             outb = j == 0 and i > 0
             ring_side.append(-1 if inb else (1 if outb else 0))
+            ring_joint.append(i + 1 if inb else None)
             if j == 0 and (i > 0 or 0 in joint_m):
                 line_rings.append(joint_m[i])
                 line_eta.append(pan_eta[i][0])
@@ -1004,6 +1093,34 @@ def loft_wing(
         lab[sel & (lab == 0)] = ci + 1
     lab_tri = np.repeat(lab.reshape(-1), 2)
 
+    # exposed step faces (verification R4-G2): at a trimmed joint the planar face between C₁
+    # and C₂ is meshed as D₁ △ D₂ (step_face), not as the ruled strip C₁ → C₂, which also
+    # covers D₁ ∩ D₂ and can fold. Same enclosed volume; the strip is kept (and the area left
+    # unquantified) only where the polygon boolean fails its consistency checks.
+    merge_tol = max(4.0 * _WELD, 1e-12 * scale)
+    steps: dict[int, tuple[StepFace, np.ndarray]] = {}  # row → (face, triangle labels)
+    step_fallback: list[int] = []
+    for j in range(S - 1):
+        k = ring_joint[j]
+        if k is None or k in invalid:
+            continue
+        try:
+            sf = step_face(rings[j], rings[j + 1], merge_tol)
+        except StepFaceError as exc:
+            step_fallback.append(k)
+            mb.warnings.append(
+                f"{wid}: the exposed step face at section {k} could not be computed ({exc}); "
+                "the ruled strip between the two panels is kept there, so the wetted area is "
+                "overestimated and its numerical error is unquantified"
+            )
+            continue
+        steps[j] = (sf, _step_labels(sf, lab[j], R))
+    if step_fallback:
+        c = mb.components[wcomp]
+        mb.components[wcomp] = dataclasses.replace(
+            c, tags={**c.tags, "mitre_step_fallback": step_fallback}
+        )
+
     # hinge lines and LE/TE lines (starboard / single side)
     def add_lines(mirror: bool) -> None:
         f = np.array([1.0, -1.0, 1.0]) if mirror else np.ones(3)
@@ -1041,6 +1158,35 @@ def loft_wing(
     )
     mirror = np.array([1.0, -1.0, 1.0])
 
+    def add_steps(
+        sh: _Shell, off: int, at: Callable[[int], int], mirrored: bool, port_lab: bool
+    ) -> list[int]:
+        """Add the step faces to a shell whose ring ``j`` is its ring ``at(j)``; returns the
+        shell rows whose strip they replace."""
+        f = mirror if mirrored else np.ones(3)
+        rows = []
+        for j, (sf, tl) in steps.items():
+            ia, ib = at(j), at(j + 1)
+            xoff = sh.add_v(sf.points * f) if len(sf.points) else sh.n
+            gmap = np.r_[off + ia * R + np.arange(R), off + ib * R + np.arange(R),
+                         xoff + np.arange(len(sf.points))]  # fmt: skip
+            local = np.vstack([rings[j], rings[j + 1], sf.points]) * f
+            first, second = (rings[j], rings[j + 1]) if ia < ib else (rings[j + 1], rings[j])
+            in_first = sf.in_a if ia < ib else ~sf.in_a
+            tri = orient_like_strip(local, sf.triangles, in_first, first * f, second * f)
+            labs = np.where(tl == 0, 0, tl + len(cs_list)) if port_lab else tl
+            sh.add_t(gmap[tri], labs)
+            sh.alias.update({int(gmap[a]): int(gmap[b]) for a, b in sf.alias.items()})
+            for (u, v), mids in sf.splits.items():
+                sh.splits[(int(gmap[u]), int(gmap[v]))] = [int(gmap[x]) for x in mids]
+            rows.append(min(ia, ib))
+        return rows
+
+    def strip_rows(n_rings: int, rows: list[int]) -> np.ndarray:
+        keep = np.ones((n_rings - 1, 2 * R), bool)
+        keep[rows] = False
+        return keep.reshape(-1)
+
     def half_shell(
         rings_: np.ndarray,
         labels: np.ndarray,
@@ -1048,15 +1194,20 @@ def loft_wing(
         nlab: int,
         caps: tuple[bool, bool],
         flip: bool = False,
+        at: Callable[[int], int] = lambda j: j,
+        mirrored: bool = False,
     ) -> None:
-        mb.sections.append(SectionSet(wid, "airfoil", rings_.copy()))
         off = sh.add_v(rings_.reshape(-1, 3))
-        sh.add_t(_ring_quads(len(rings_), R, flip) + off, labels + nlab)
+        rows = add_steps(sh, off, at, mirrored, False)
+        mb.sections.append(SectionSet(wid, "airfoil", rings_.copy(), steps=tuple(sorted(rows))))
+        keep = strip_rows(len(rings_), rows)
+        sh.add_t((_ring_quads(len(rings_), R, flip) + off)[keep], (labels + nlab)[keep])
         if caps[0]:
             sh.add_t(_cap_triangles(n, True) + off, 0, cap=True)
         if caps[1]:
             sh.add_t(_cap_triangles(n, False) + off + (len(rings_) - 1) * R, 0, cap=True)
 
+    mark = mb.mark()
     if not wing.symmetric:
         sh = _Shell()
         half_shell(rings, lab_tri, sh, 0, (True, True))
@@ -1068,11 +1219,14 @@ def loft_wing(
         nl = len(cs_list) + 1
         port_lab = np.where(lab[::-1] == 0, 0, lab[::-1] + nl - 1)  # port labels after starboard
         labs = np.concatenate([port_lab, lab]).reshape(-1)
-        mb.sections.append(SectionSet(wid, "airfoil", allr.copy()))
         sh = _Shell()
         off = sh.add_v(allr.reshape(-1, 3))
         port_rows = np.arange(len(allr) - 1) < len(port) - 1
-        sh.add_t(_ring_quads(len(allr), R, port_rows) + off, np.repeat(labs, 2))
+        drop = add_steps(sh, off, lambda j: S - 1 + j, False, False)
+        drop += add_steps(sh, off, lambda j: S - 1 - j, True, True)
+        mb.sections.append(SectionSet(wid, "airfoil", allr.copy(), steps=tuple(sorted(drop))))
+        keep = strip_rows(len(allr), drop)
+        sh.add_t((_ring_quads(len(allr), R, port_rows) + off)[keep], np.repeat(labs, 2)[keep])
         sh.add_t(_cap_triangles(n, True) + off, 0, cap=True)
         sh.add_t(_cap_triangles(n, False) + off + (len(allr) - 1) * R, 0, cap=True)
         sh.emit(mb, comp_for_label_star + comp_for_label_port[1:])
@@ -1088,8 +1242,57 @@ def loft_wing(
             0,
             (True, True),
             flip=True,
+            at=lambda j: S - 1 - j,
+            mirrored=True,
         )
         sh.emit(mb, comp_for_label_port)
+
+    # whole-wing validity (verification R4-G1): the joint checks see only adjacent panels, so
+    # a panel that passes through a non-adjacent one is found here, on the built triangles
+    if not invalid:
+        v_all, t_wing = mb.triangles_since(mark)
+        hits = checked_self_intersections(v_all, t_wing)
+        # mirror plane (verification R5-G1): the port half is the exact mirror image (y → −y)
+        # of the starboard one. If the starboard half S lies in y ≥ 0, S ∩ mirror(S) ⊂ {y = 0}
+        # (contact, never a crossing); if a point of S has y < 0, the starboard solid reaches
+        # into the port one and the two overlap with positive volume. S is piecewise linear,
+        # so min y over S is attained at a vertex: its ring points and the step-face points
+        # (the root ring of a surface rooted on y = 0 is set to y = 0 exactly). Mirror-image
+        # pairs meet only on y = 0, edge on edge, so the triangle test above cannot see them.
+        below, depth = 0, 0.0
+        if wing.symmetric:
+            ys = np.concatenate(
+                [rings[..., 1].ravel()]
+                + [sf.points[:, 1] for sf, _ in steps.values() if len(sf.points)]
+            )
+            # overlap needs the half to reach past ε on both sides of y = 0 (verification
+            # R6-G1): a half lying within ε of the plane on one side only touches its mirror
+            # image face to face. `depth` is how far the half dips below the plane.
+            eps = mirror_tolerance(scale)
+            neg = ys < -eps
+            if np.any(neg) and ys.max() > eps:
+                below, depth = int(np.sum(neg)), float(-ys.min())
+        if hits or below:
+            c = mb.components[wcomp]
+            extra = {"mirror_plane_overlap": depth} if below else {}
+            mb.components[wcomp] = dataclasses.replace(
+                c, closed=False, tags={**c.tags, "self_intersecting": hits + below} | extra
+            )
+            what = []
+            if hits:
+                what.append(
+                    f"{hits} crossing pairs of non-adjacent triangles; e.g. a panel passing "
+                    "through another"
+                )
+            if below:
+                what.append(
+                    f"the two halves overlap across the mirror plane y = 0: {below} vertices of "
+                    f"the starboard half lie up to {depth:.3g} m on the port side"
+                )
+            mb.warnings.append(
+                f"{wid}: the surface intersects itself ({'; '.join(what)}): the wing is "
+                "reported as an invalid (open) shell, with no volume and no numerical error"
+            )
 
 
 # ----------------------------------------------------------------------------------------

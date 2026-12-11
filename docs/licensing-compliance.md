@@ -126,6 +126,15 @@ images.
    crates must still be listed with their licence texts (Part A does this).
 6. **Network use.** GPLv3 has no network clause; serving AeroForge over HTTP does not trigger
    source obligations. An AGPL dependency would — this is why AGPL is on the review list.
+7. **Project-local CFD programs (SU2, Construct2D; T22-05).** Built from pinned source by
+   `scripts/build_su2.sh` / `scripts/build_construct2d.sh` (docs/modules/airfoil-cfd-builds.md)
+   and run as separate programs. Any distributed binary must travel with its
+   `.tools/dist/*-source.tar` (upstream archives, patches, recipe) and the licence texts in its
+   `share/licenses/`. Components excluded from those builds on licence grounds — SU2's bundled
+   ParMETIS (non-commercial/evaluation-only terms) and TecIO (Tecplot licence agreement), Open
+   MPI's TreeMatch (CeCILL-B) — must stay excluded; see `licenses/policy.toml`. AeroForge's own
+   SU2 patches (`patches/su2/`) modify LGPL-2.1-or-later code and are distributed in the source
+   tar under that licence.
 
 ## 6. Adding a dependency
 
@@ -244,8 +253,18 @@ What the wheel pin checks (geometry-verification.md §11–§12, R3-L1 to R3-L3)
   `RECORD` rows, sorted, with installer-written entries removed; computed from the wheel by
   `license_audit.py --wheel-record WHEEL`), the installed `RECORD` must have the same digest,
   every file it lists must exist with the recorded size and sha256, and the package's own
-  top-level directories may hold no file that `RECORD` does not list. Any mismatch is a
-  needs-review that fails the audit. (An entry without `record` would be matched by tag only,
+  top-level directories may hold no file that `RECORD` does not list. The walk follows
+  symbolic links to directories (each real directory once, so a link cycle ends) and reports
+  every symlinked directory (a top-level package directory that is itself a link included)
+  as well as the unlisted files behind it. A directory the walk cannot list (for example
+  mode 0300: traversable, not listable, so a loader can still open a file in it by path) is
+  reported as a problem, never skipped. Under `__pycache__` only
+  bytecode of a listed, verified source is accepted: a `<module>.<cache tag>[.opt-N].pyc`
+  whose source is listed in `RECORD` with matching content, with this interpreter's magic
+  number, and whose code object equals that source compiled now (file names are not
+  compared); any other file there, which CPython could load in place of the reviewed source,
+  is reported. A distribution installed more than once is a needs-review (only one copy is
+  imported, depending on `sys.path`). Any mismatch is a needs-review that fails the audit. (An entry without `record` would be matched by tag only,
   and the report says so; `tests/test_license_audit.py` requires a `record` on every wheel in
   the real policy.) Measured: cadquery-ocp 420 files in 0.22 s, vtk 583 files in 0.42 s.
 - *Not checked*: the sha256 of the wheel file itself, which an installed environment no

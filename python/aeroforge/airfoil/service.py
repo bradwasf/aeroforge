@@ -5,7 +5,7 @@
 ``AirfoilDefinition`` (contract ``airfoil_definition-1``), the diagnostics, the normalisation
 record, the properties and the raw-file SHA-256.
 
-Integration note (feat/service, #31, is not merged into this branch): register the use-case
+Integration note (not yet done, tracked in issue #56): register the use-case
 as ``AeroForgeService.import_airfoil(request)`` (read tier, no project write) and expose it as
 ``POST /api/airfoils/import`` and the MCP tool ``airfoil_import``. **Remote callers must send
 content** (``text`` or ``content_base64``) and must never be allowed to pass ``path``: keep

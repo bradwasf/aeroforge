@@ -12,9 +12,9 @@ Commands::
 ``FILE`` may be ``-`` for standard input. Exit status: 0 imported, 1 refused (the error and
 all diagnostics are printed to standard error), 2 usage error.
 
-Integration note: feat/service (#31) owns ``aeroforge.cli``; on merge, its parser calls
-:func:`register` to add the ``airfoil`` group and this module's ``main`` stops being the
-``aeroforge`` console script.
+The ``aeroforge`` console script is :func:`aeroforge.cli.main`; it calls :func:`register` to
+add the ``airfoil`` group and :func:`dispatch` to run it. This module's :func:`main` parses
+only the ``airfoil`` group (``python -m aeroforge.airfoil`` and the tests).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-__all__ = ["main", "register"]
+__all__ = ["dispatch", "main", "register"]
 
 
 def register(sub: Any) -> argparse.ArgumentParser:
@@ -133,10 +133,15 @@ def main(argv: list[str] | None = None) -> int:
     register(sub)
     a = ap.parse_args(argv)
     if a.cmd == "airfoil":
-        if a.airfoil_cmd == "import":
-            return _run_import(a)
-        return _run_formats()
+        return dispatch(a)
     return 2  # pragma: no cover
+
+
+def dispatch(a: argparse.Namespace) -> int:
+    """Run a parsed ``airfoil`` command (``a.cmd == "airfoil"``); returns the exit status."""
+    if a.airfoil_cmd == "import":
+        return _run_import(a)
+    return _run_formats()
 
 
 if __name__ == "__main__":  # pragma: no cover

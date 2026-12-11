@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import itertools
 import math
+import warnings
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -57,6 +58,16 @@ Id = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_\-]{0,63}$")
 """Identifier usable as a JSON-pointer segment without escaping."""
 
 UnitVec3 = tuple[Annotated[float, Q("1")], Annotated[float, Q("1")], Annotated[float, Q("1")]]
+
+
+class ModelWarning(UserWarning):
+    """A model that validates but is probably not what the author meant (emitted with
+    :func:`warnings.warn` during validation)."""
+
+
+#: Leading edges within this fraction of the largest chord of the plane y = 0 count as lying
+#: in it for the symmetric-surface checks (the same tolerance the aero adapters use).
+IN_PLANE_REL_TOL = 1e-6
 
 
 class AFModel(BaseModel):
@@ -196,6 +207,17 @@ class ControlSurface(AFModel):
     negative moment about the corresponding body axis — elevator TE down, right aileron TE down
     (left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of
     a symmetric surface moves for a positive command.
+
+    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces", DECISIONS D-020): the
+    port half is the x–z reflection of the defined half; ``"symmetric"`` means its deflected
+    shape is the mirror image, ``"antisymmetric"`` the negated mirror image. By reflection a
+    symmetric pair produces only CL/CD/Cm and an antisymmetric pair only CY/Cl/Cn, whatever the
+    surface's orientation, so the channel fixes the parity: elevator and flap symmetric, aileron
+    and rudder antisymmetric (both rudders of twin or canted fins move TE left for +δr).
+    ``elevon`` (elevator + aileron) and ``ruddervator`` (elevator + rudder) are two channels,
+    each with its own parity; ``mirror`` is not used for them. Solver translations treat
+    ``mirror="symmetric"`` on a mirrored rudder — the value this schema fills when it is omitted
+    — as antisymmetric and warn; other contradictions are rejected when the control is used.
     """
 
     kind: ControlKind
@@ -212,7 +234,9 @@ class ControlSurface(AFModel):
     """Most positive allowed deflection, rad."""
     mirror: Literal["symmetric", "antisymmetric"] | None = None
     """Port-half motion for symmetric surfaces; defaults to antisymmetric for ailerons and
-    symmetric otherwise (filled at validation)."""
+    symmetric otherwise (filled at validation). The channel determines the physically required
+    parity (see the class docstring); for rudders the filled default ``"symmetric"`` is
+    overridden by solver translation with a warning."""
     sign_convention: Literal["aeroforge-1"] = "aeroforge-1"
     """docs/conventions.md control sign convention, version 1."""
 
@@ -237,13 +261,25 @@ class Wing(AFModel):
     role: Literal["main_wing", "horizontal_tail", "vertical_tail", "canard", "v_tail", "other"]
     symmetric: bool = True
     """If true, ``sections`` describe the starboard half (y ≥ 0) and the surface is mirrored
-    about the structural x–z plane."""
+    about the structural x–z plane. When omitted for a ``vertical_tail`` whose sections all
+    lie in the plane y = 0 (a centre-line fin), it is set to false: mirroring such a surface
+    onto itself is never meant. Given explicitly as true for a surface lying in y = 0, it is
+    rejected."""
     sections: list[WingSection] = Field(min_length=2)
     """Root to tip."""
     control_surfaces: dict[Id, ControlSurface] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        tol = IN_PLANE_REL_TOL * max(s.chord for s in self.sections)
+        in_plane = all(abs(s.leading_edge[1]) <= tol for s in self.sections)
+        if (
+            in_plane
+            and self.role == "vertical_tail"
+            and "symmetric" not in self.model_fields_set
+            and self.symmetric
+        ):
+            object.__setattr__(self, "symmetric", False)  # a centre-line fin
         if self.symmetric and any(s.leading_edge[1] < 0.0 for s in self.sections):
             raise ValueError("symmetric surface: section leading edges must have y >= 0")
         if self.symmetric and all(s.leading_edge[1] == 0.0 for s in self.sections):
@@ -252,6 +288,26 @@ class Wing(AFModel):
             raise ValueError(
                 "symmetric surface lies entirely in the symmetry plane (all y = 0); "
                 "set symmetric=false for a single fin"
+            )
+        if self.symmetric and any(
+            a.leading_edge[1] == 0.0 and b.leading_edge[1] == 0.0
+            for a, b in zip(self.sections, self.sections[1:], strict=False)
+        ):
+            # a panel between two sections at y = 0 would also be mirrored onto itself
+            raise ValueError(
+                "symmetric surface has a panel in the symmetry plane (two consecutive "
+                "sections at y = 0); it would be counted twice"
+            )
+        if self.symmetric and in_plane:
+            # not exactly in the plane (rejected above) but within the tolerance: two copies
+            # a few micrometres apart, almost certainly a centre-line surface entered as
+            # symmetric; the schema cannot tell, so this is a warning
+            warnings.warn(
+                f"symmetric {self.role} lies within {IN_PLANE_REL_TOL:g} chord of the symmetry "
+                "plane: it is mirrored into two nearly coincident copies (about twice the "
+                "span and area); set symmetric=false for a single centre-line surface",
+                ModelWarning,
+                stacklevel=2,
             )
         for i in range(len(self.sections) - 1):
             a, b = self.sections[i].leading_edge, self.sections[i + 1].leading_edge
@@ -724,18 +780,63 @@ _ALLOWED_EXPR_NODES = (
     ast.Call,
 )
 _ALLOWED_FUNCS = {"abs": abs, "min": min, "max": max, "sqrt": math.sqrt}
+#: Argument counts: ``abs``/``sqrt`` take one, ``min``/``max`` two or more.
+_FUNC_ARITY = {"abs": (1, 1), "min": (2, 64), "max": (2, 64), "sqrt": (1, 1)}
+#: Size limits checked at validation time, so evaluation (recursive tree walks) can never
+#: exhaust the interpreter stack and no model can make compliance checks fail with a crash.
+#: Real constraints are one-liners; these limits are far above any engineering use.
+MAX_EXPRESSION_CHARS = 2000
+MAX_EXPRESSION_DEPTH = 64
+MAX_EXPRESSION_NODES = 400
+
+
+def _check_expression_size(expression: str) -> ast.Expression:
+    if not isinstance(expression, str):
+        raise ValueError("constraint expression must be a string")
+    if len(expression) > MAX_EXPRESSION_CHARS:
+        raise ValueError(
+            f"constraint expression is longer than {MAX_EXPRESSION_CHARS} characters"
+        )
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError as e:
+        raise ValueError(f"invalid constraint expression: {e.msg}") from None
+    except (RecursionError, MemoryError):
+        raise ValueError("constraint expression is nested too deeply") from None
+    # iterative depth/size count (no recursion on untrusted input)
+    stack: list[tuple[ast.AST, int]] = [(tree, 1)]
+    count = 0
+    while stack:
+        node, depth = stack.pop()
+        count += 1
+        if depth > MAX_EXPRESSION_DEPTH:
+            raise ValueError(
+                f"constraint expression is nested deeper than {MAX_EXPRESSION_DEPTH} levels"
+            )
+        if count > MAX_EXPRESSION_NODES:
+            raise ValueError(f"constraint expression has more than {MAX_EXPRESSION_NODES} terms")
+        stack.extend((c, depth + 1) for c in ast.iter_child_nodes(node))
+    return tree
+
+
+def parse_expression(expression: str) -> ast.Expression:
+    """Parse and validate a constraint expression; returns its AST.
+
+    Raises ``ValueError`` for disallowed syntax or an expression above the size limits
+    (``MAX_EXPRESSION_CHARS``, ``MAX_EXPRESSION_DEPTH``, ``MAX_EXPRESSION_NODES``).
+    """
+    output_names(expression)
+    return ast.parse(expression, mode="eval")
 
 
 def output_names(expression: str) -> list[str]:
     """Names ``"<analysis>.<output>"`` referenced by a constraint expression (sorted).
 
     Raises ``ValueError`` for disallowed syntax. Allowed: numbers, ``+ - * / **``, unary
-    minus, ``abs/min/max/sqrt`` calls and dotted names ``analysis.output``.
+    minus, ``abs/min/max/sqrt`` calls and dotted names ``analysis.output``, within the size
+    limits ``MAX_EXPRESSION_CHARS``, ``MAX_EXPRESSION_DEPTH`` and ``MAX_EXPRESSION_NODES``.
     """
-    try:
-        tree = ast.parse(expression, mode="eval")
-    except SyntaxError as e:
-        raise ValueError(f"invalid constraint expression: {e.msg}") from None
+    tree = _check_expression_size(expression)
     names: set[str] = set()
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_EXPR_NODES):
@@ -745,7 +846,15 @@ def output_names(expression: str) -> list[str]:
                 raise ValueError("only abs/min/max/sqrt may be called in constraint expressions")
             if node.keywords:
                 raise ValueError("keyword arguments are not allowed in constraint expressions")
-        if isinstance(node, ast.Constant) and not isinstance(node.value, int | float):
+            lo, hi = _FUNC_ARITY[node.func.id]
+            if not lo <= len(node.args) <= hi:
+                want = "one argument" if lo == hi else f"at least {lo} arguments"
+                raise ValueError(f"{node.func.id}() takes {want} in constraint expressions")
+            if any(isinstance(a, ast.Starred) for a in node.args):
+                raise ValueError("argument unpacking is not allowed in constraint expressions")
+        if isinstance(node, ast.Constant) and (
+            isinstance(node.value, bool) or not isinstance(node.value, int | float)
+        ):
             raise ValueError("only numeric constants are allowed in constraint expressions")
         if isinstance(node, ast.Attribute):
             if not isinstance(node.value, ast.Name):
@@ -766,7 +875,7 @@ def evaluate_expression(expression: str, outputs: dict[str, float]) -> float:
     missing = [n for n in names if n not in outputs]
     if missing:
         raise KeyError(f"missing analysis outputs: {missing}")
-    tree = ast.parse(expression, mode="eval")
+    tree = ast.parse(expression, mode="eval")  # size-checked by output_names
 
     def ev(n: ast.AST) -> float:
         if isinstance(n, ast.Expression):
@@ -791,7 +900,10 @@ def evaluate_expression(expression: str, outputs: dict[str, float]) -> float:
                 case ast.Div():
                     return a / b
                 case ast.Pow():
-                    return a**b
+                    r = a**b
+                    if isinstance(r, complex):  # e.g. (-1) ** 0.5: outside the real domain
+                        raise ValueError(f"{a!r} ** {b!r} is not a real number")
+                    return r
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
             return float(_ALLOWED_FUNCS[n.func.id](*(ev(a) for a in n.args)))
         raise ValueError(f"cannot evaluate {type(n).__name__}")
@@ -1014,6 +1126,7 @@ class Aircraft(AFModel):
 
 
 __all__ = [
+    "IN_PLANE_REL_TOL",
     "SCHEMA_VERSION",
     "Actuator",
     "Aircraft",
@@ -1039,6 +1152,7 @@ __all__ = [
     "MassProperties",
     "Material",
     "Meta",
+    "ModelWarning",
     "NormalDist",
     "OperatingCondition",
     "PistonEngine",

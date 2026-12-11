@@ -3,6 +3,9 @@
 Coordinates are in chord units (x/c, y/c) with the leading edge at the origin and the
 trailing-edge midpoint at (1, 0) (design §2.1).
 
+Geometry: NACA 6/6A conformal-mapping sections and parametric families, see
+``docs/modules/airfoil-geometry.md``.
+
 Import, normalisation, repaneling, checks and coordinate edits (T22-06): see
 ``docs/modules/airfoil-import.md``. Usable without AI from Python
 (:func:`import_airfoil`), the CLI (``aeroforge airfoil import``) and the service use-case

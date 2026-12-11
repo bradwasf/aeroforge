@@ -43,7 +43,7 @@ import math
 
 import numpy as np
 import pytest
-from geometry_cases import doc
+from geometry_cases import doc, exposed_area_reference
 from numpy.polynomial.legendre import leggauss
 from scipy.integrate import quad
 from scipy.optimize import brentq
@@ -542,6 +542,10 @@ def test_g5_g6_converges_to_independent_oracle_and_richardson_ratio(name):
     secs, sym = CASES[name]
     ac = _model(secs, sym)
     o = _oracle(secs, sym)
+    # Implementer, R4-G2 fix (§14.1): the loft's step face is now the exposed area, so the
+    # oracle's area references have the ruled step face replaced by it (the verifier's own
+    # exposed-area oracle); everything else unchanged
+    o.update(exposed_area_reference(secs, sym, o))
     vals = [component_properties(build_mesh(ac, _level(lv)), ac)[0] for lv in (0, 1, 2)]
     for key, attr in (("A_mesh", "wetted_area"), ("V_mesh", "volume")):
         if key == "A_mesh" and name in _ORDER_EXEMPT_AREA:
@@ -603,7 +607,10 @@ def test_g7_unquantified_exactly_above_half_a_panel(trim):
         assert comp.tags.get("mitre_fold_risk") == [1]
         assert e.wetted_area is None and e.volume is None and e.method.startswith("unquantified")
     else:
-        assert "mitre_fold_risk" not in comp.tags and e.method == "richardson"
+        # Implementer, R4-G4 fix (§14): ``_estimate`` makes the three-argument call, whose
+        # lifting-surface estimate is now labelled "two_level_unchecked" (was "richardson");
+        # the check stays exact.
+        assert "mitre_fold_risk" not in comp.tags and e.method == "two_level_unchecked"
 
 
 # Saved from a random search (seeded, 2 000 models with extreme ranges); with realistic ranges

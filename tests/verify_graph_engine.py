@@ -8,6 +8,7 @@ integrity (the stored ``inputs``/``input_hash`` must describe what the node actu
 from __future__ import annotations
 
 import copy
+import itertools
 import multiprocessing
 import threading
 import time
@@ -78,17 +79,22 @@ def test_non_finite_output_is_a_failure_not_a_result():
     assert rep.records["x"].outputs is None
 
 
-def test_failure_record_is_retried_not_cached():
-    calls = []
+_FLAKY_CALLS = itertools.count()
 
+
+def test_failure_record_is_retried_not_cached():
+    # The call counter is a module-level ``itertools.count`` declared as ``runtime_state``
+    # (the documented route for run-time state that does not affect outputs). Undeclared,
+    # it would enter the cache key: key schema /3 hashes closure values, class attributes
+    # and referenced globals by value, so every run would get a new key (fix round 3, R1/R2).
     class Flaky(AnalysisNode):
         type_id = "verify.flaky"
         version = "1"
         produces = V.Val
+        runtime_state = frozenset({"_FLAKY_CALLS"})
 
         def run(self, ctx):
-            calls.append(1)
-            if len(calls) == 1:
+            if next(_FLAKY_CALLS) == 0:
                 raise RuntimeError("transient")
             return V.Val(value=5.0)
 
