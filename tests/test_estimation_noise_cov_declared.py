@@ -767,8 +767,9 @@ def test_spectral_certificate_never_rejects_a_feasible_matrix():
 
 
 def test_restricted_support_vectors_for_large_n():
-    """Round 5: for ``n > 8`` the restricted-support vectors (``k ∈ {2, 4, 8, n−1}`` largest
-    components) are built from the most negative eigenvector of the correlation form only."""
+    """Rounds 5–6: for ``n > 8`` the restricted-support vectors (the ``k`` largest components,
+    every ``k = 2 … n−1`` since round 6) are built from the most negative eigenvector of the
+    correlation form only."""
     rng = np.random.default_rng(9)
     n = 12
     q, _ = np.linalg.qr(rng.standard_normal((n, n)))
@@ -780,8 +781,8 @@ def test_restricted_support_vectors_for_large_n():
     restricted = [v for v in la._test_vectors(m) if np.count_nonzero(v) < n]
     sizes = [int(np.count_nonzero(v)) for v in restricted]
     # one vector per k at most, all from one eigenvector: distinct, nested supports
-    assert 1 <= len(restricted) and len(set(sizes)) == len(sizes)
-    assert set(sizes) <= {2, 4, 8, n - 1}
+    assert 1 <= len(restricted) <= n - 2 and len(set(sizes)) == len(sizes)
+    assert set(sizes) <= set(range(2, n)) and n - 1 in sizes
     sup = sorted((set(np.flatnonzero(v)) for v in restricted), key=len)
     assert all(a <= b for a, b in itertools.pairwise(sup))
 
@@ -817,3 +818,183 @@ def test_overflow_is_refused_for_every_discretisation_at_the_float_limit():
     for fn in (van_loan, first_order, vlb_exact, first_order_bounded):
         with np.errstate(all="raise"), pytest.raises(ValueError, match="overflows"):
             fn([[0.0, 10.0], [-10.0, -0.1]], [[1.0, 0.3], [0.2, 1.0]], 1.5e308, g=np.eye(2))
+
+
+# --- round 6: fraction-free exact test and budget (R6-D5), zero rows (R6-D4), r̂ (R6-N2),
+# Δt types (R6-D3/N1), expm range guard (R6-D6), saturated atol (R6-D1) ---
+
+
+def test_exact_psd_matches_principal_minors_on_general_rationals():
+    """R6-D5: the fraction-free ``_exact_psd`` decides like the principal-minor definition on
+    symmetric rational matrices with non-dyadic denominators and zero pivots."""
+    rng = np.random.default_rng(61)
+    seen = {True: 0, False: 0}
+    for _ in range(1500):
+        n = int(rng.integers(1, 6))
+        k = int(rng.integers(0, n + 1))
+        g = [[Fraction(int(rng.integers(-3, 4)), int(rng.integers(1, 7))) for _ in range(k)] for _ in range(n)]
+        m = [[sum((g[i][t] * g[j][t] for t in range(k)), Fraction(0)) for j in range(n)] for i in range(n)]
+        if rng.random() < 0.6:
+            i = int(rng.integers(0, n))
+            m[i][i] += Fraction(int(rng.integers(-2, 2)), int(rng.integers(1, 5)))
+        want = _psd_by_minors(m)
+        assert la._exact_psd(m) == want, m
+        seen[want] += 1
+    assert seen[True] > 300 and seen[False] > 300
+
+
+def test_zero_rows_are_removed_exactly_from_the_spectral_test():
+    """R6-D4: rows of ``sym(M)`` that are exactly zero are decoupled in ``S + rI`` (pivot
+    ``r``); removing them keeps the decision exact. Embedding a matrix in a larger one with
+    zero rows (and ``Mᵢⱼ = −Mⱼᵢ`` rows, also zero in ``sym(M)``) gives the same exact verdict,
+    and a PSD matrix with zero rows no longer opens the gate."""
+    rng = np.random.default_rng(62)
+    fired = 0
+    for _ in range(200):
+        n, z = int(rng.integers(2, 6)), int(rng.integers(1, 4))
+        q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+        lam = 10.0 ** rng.uniform(-2, 1, n)
+        lam[0] = -float(rng.uniform(0.0, 0.2))
+        m = (q * lam) @ q.T
+        m = 0.5 * (m + m.T)
+        big = np.zeros((n + z, n + z))
+        perm = rng.permutation(n + z)
+        keep = perm[:n]
+        big[np.ix_(keep, keep)] = m
+        r0 = perm[n]  # one skew pair: zero in sym(M), non-zero in M
+        if z >= 2:
+            big[r0, perm[n + 1]], big[perm[n + 1], r0] = 0.5, -0.5
+        atol = np.full((n + z, n + z), 0.01)
+        cert, status = la._spectral_test(big, atol)
+        exact = not _psd_by_minors(_shifted_exact(big, atol))
+        assert (cert is not None) == exact, (status, big.tolist())
+        fired += cert is not None
+    assert fired > 20
+    # PSD with zero rows (the first-order ESKF's shape): gate closed, no exact work
+    g = rng.standard_normal((6, 6))
+    p = np.zeros((9, 9))
+    p[3:, 3:] = g @ g.T
+    assert la._spectral_test(p, np.full((9, 9), 1e-12))[1] == "closed"
+
+
+def test_spectral_gate_uses_the_scaled_atol():
+    """R6-N2: ``r̂`` is formed from the exactly scaled ``atol``, so subnormal ``atol`` (whose
+    unscaled halving rounds ties up) and row sums past 2¹⁰²⁴ still open the gate."""
+    h = np.array([[1, 1, 1, 1], [1, -1, 1, -1], [1, 1, -1, -1], [1, -1, -1, 1]], dtype=float)
+    eta = 2.0**-1074
+    s = h @ np.diag([-3.5, 1000.5, 2000.5, 3000.5]) @ h.T * eta  # λ_min = −14η < −r = −12η
+    assert la._spectral_test(s, np.full((4, 4), 3 * eta))[0] is not None
+    big = np.full((4, 4), -1.5e308)  # λ_min = −6e308 < −r = −4e308
+    assert la._spectral_test(big, np.full((4, 4), 1e308))[0] is not None
+
+
+def test_bits_allowed_covers_every_input_up_to_n20():
+    """R6-D5 / D-041: for ``n ≤ 20`` the budget admits a bit spread larger than any binary64
+    matrix can have (2⁻¹⁰⁷⁴ … 2¹⁰²⁴, plus carries), so the exact test is never skipped there."""
+    for n in range(1, 21):
+        assert la._bits_allowed(n) >= 2200
+    assert la._bits_allowed(30) >= 1060  # the round-6 verifier's n = 30, 2^±500 case
+    assert la._bareiss_work(45, 1052) > la._EXACT_BUDGET  # its n = 45 case is over budget
+
+
+def _wide(rng, n, spread):
+    e = rng.uniform(-spread, spread, (n, n))
+    m = rng.uniform(0.5, 1, (n, n)) * rng.choice([-1, 1], (n, n)) * 2.0 ** np.round(e)
+    m = np.triu(m, 1) + np.triu(m, 1).T
+    return m - float(np.linalg.eigvalsh(m)[0]) * np.eye(n)
+
+
+def test_over_budget_is_skipped_quickly_and_flagged():
+    """R6-D5: above the budget the exact test is skipped, the call stays fast, a rejection
+    never comes from the skipped test, and the acceptance says ``over_budget``."""
+    import time
+
+    rng = np.random.default_rng(63)
+    flagged = 0
+    for _ in range(30):
+        m = _wide(rng, 45, 500)
+        if la._spectral_test(m, np.zeros((45, 45)))[1] != "over_budget":
+            continue
+        t0 = time.perf_counter()
+        try:
+            info = check_noise_covariance(m, 45, "M", atol=0.0)[1]
+        except CovarianceError as exc:
+            assert "lambda_min(sym M)" not in str(exc)
+            continue
+        assert time.perf_counter() - t0 < 0.5
+        assert info.spectral_test == "over_budget"
+        flagged += 1
+        if flagged == 2:
+            break
+    assert flagged >= 1
+
+
+def test_rounded_r_is_sound_flagged_and_monotone():
+    """R6-D5: when ``r`` has bits below the budget's grid it is rounded **up** (a stronger
+    certificate). The verdict is then still exact for ``S + r′I`` and monotone in ``atol``."""
+    rng = np.random.default_rng(64)
+    seen = 0
+    for _ in range(40):
+        n = 30
+        m = _wide(rng, n, 400)  # λ_min ≈ 0: with a tiny atol the gate is open
+        atol = np.zeros((n, n))
+        atol[0, 1] = atol[1, 0] = 2.0**-1070  # r = 2⁻¹⁰⁷⁰, far below the budget's grid
+        cert, status = la._spectral_test(m, atol)
+        if status != "rounded":
+            continue
+        seen += 1
+        # monotone across a sweep of atol
+        prev = cert is not None
+        for t in (1.0, 1.5, 2.0, 4.0):
+            now = la._spectral_test(m, atol * t)[0] is not None
+            assert not (now and not prev)
+            prev = now
+        if seen == 2:
+            break
+    assert seen >= 1
+
+
+def test_strict_rule_reports_no_spectral_test():
+    info = check_noise_covariance(np.eye(3), 3, "M")[1]
+    assert info.spectral_test == "not_run"
+    info = check_noise_covariance(np.eye(3), 3, "M", atol=1e-9)[1]
+    assert info.spectral_test in ("closed", "exact")
+
+
+@pytest.mark.parametrize("fn", [van_loan, first_order, van_loan_bounded, first_order_bounded])
+@pytest.mark.parametrize(
+    "dt", [np.array(0.01), np.float32(0.01), Fraction(1, 100), __import__("decimal").Decimal("0.01")]
+)
+def test_real_dt_types_are_accepted(fn, dt):
+    """R6-D3/N1: every real-number type (and a 0-d real array) is accepted."""
+    fn([[0.0, 1.0], [0.0, 0.0]], [[1.0, 0.3], [0.2, 1.0]], dt)
+
+
+@pytest.mark.parametrize("fn", [van_loan, van_loan_bounded])
+def test_expm_range_guard(fn):
+    """R6-D6: ``‖FΔt‖₁`` above 2⁴³ is refused before ``expm`` (quickly); just below, and for
+    ``F = 0`` with any finite ``W·Δt``, the call returns."""
+    import time
+
+    f = [[0.0, 1.0], [-1.0, 0.0]]  # skew: Φ is a rotation, finite for every Δt
+    limit = 2.0**43
+    t0 = time.perf_counter()
+    with pytest.raises(ValueError, match="loses all accuracy"):
+        fn(f, np.eye(2), limit * 1.01)
+    assert time.perf_counter() - t0 < 1.0
+    fn(f, np.eye(2), limit * 0.99) if fn is van_loan else None  # just inside: returns
+    _, qd = van_loan(np.zeros((2, 2)), np.eye(2) * 1e100, 1e100)  # exp(M) = [[I, WΔt], [0, I]]
+    assert np.allclose(qd, np.eye(2) * 1e200, rtol=1e-15, atol=0.0)
+
+
+def test_saturated_atol_is_labelled():
+    """R6-D1: when ``e_round + e_est`` rounds past the largest double, ``atol`` is the largest
+    double, the rigorous part is still covered, and the label says the estimate was truncated."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        r = van_loan_bounded([[1.0]], [[3.0454157328279324e-14]], 370.129543405548)
+    assert float(r.atol[0, 0]) == np.finfo(np.float64).max
+    assert np.all(r.atol >= r.atol_rigorous)
+    assert "saturated" in r.estimate and not r.is_rigorous

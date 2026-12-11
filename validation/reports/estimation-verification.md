@@ -2819,3 +2819,280 @@ Small, can go with them: R6-D1 (move the sum into the check), R6-D2, R6-D3, R6-D
 - No existing test or tolerance was modified.
 - After the gate, only report text (§21.2–§21.8) and `validation/scripts/r6_everyk_cost.py`
   with its JSON were added. That script is not collected by pytest, and it is ruff-clean.
+
+
+## 22. Implementer resolution of §21 (round 6)
+
+The verifier's branch `verify/estimation-r6` (`33eebe8`) was merged unchanged into
+`feat/estimation` as a fast-forward. It brought §21, `tests/verify_estimation_r6_*.py`
+(36 strict xfails) and `validation/scripts/r6_*.py`.
+
+* Each strict xfail that a fix makes pass lost only its marker. No verifier test body or
+  tolerance was changed.
+* The project-state files are local-only and are not edited. The corrected D-035 addendum
+  text is in §22.7, for the orchestrator to port. It replaces §20.4. The orchestrator has
+  already withdrawn the false round-4 bullet locally.
+* Measurements: `validation/scripts/r6_fix_measure.py` (modes `gate`, `slip`, `cost`,
+  `budget`, `calib`; JSON next to it). Every CPU-heavy run went through `cpu-slot.sh`.
+
+### 22.1 Defect → fix → test
+
+| ID | Fix | Test(s) (all pass) |
+|---|---|---|
+| R6-D4 | Rows of `sym(M)` that are exactly zero (`Mᵢⱼ = −Mⱼᵢ` for all `j`) are removed before the exact test. They are decoupled in `S + rI`, with pivot `r ≥ 0`, so PSD-ness is unchanged. The gate is checked on `S` (its `λ̂` is reused, at no cost) and, only if that opens, again on the reduced matrix; both must open (§22.3) | `verify_estimation_r6_noise_cov.py::test_spectral_gate_stays_closed_on_first_order_eskf_steps` (xfail removed); `test_estimation_noise_cov_declared.py::test_zero_rows_are_removed_exactly_from_the_spectral_test` (200 embeddings with zero and skew rows: fires iff `S + rI` is exactly not PSD by principal minors) |
+| R6-D5 | (a) `_exact_psd` is now fraction-free Bareiss elimination on integers (one common denominator, then exact integer divisions; same decisions). It is about 7× faster on the verifier's n = 30 case: 0.70 s instead of 4.6–5.1 s (§21). (b) A per-call **exact-work budget** (`_EXACT_BUDGET` = 1e10 units, about 0.7 s), decided before any exact work from `M` alone (§22.2). Above it the test is skipped and the acceptance is flagged `NoiseCovarianceInfo.spectral_test = "over_budget"`. A rounded `r` is flagged `"rounded"`. Every n ≤ 20 input is always within budget | `::test_one_declared_check_at_n30_takes_under_a_second` (xfail removed: the exact path runs once, 0.70 s); `test_exact_psd_matches_principal_minors_on_general_rationals` (1,500 rational matrices with non-dyadic denominators); `::test_bits_allowed_covers_every_input_up_to_n20`; `::test_over_budget_is_skipped_quickly_and_flagged`; `::test_rounded_r_is_sound_flagged_and_monotone`; `::test_strict_rule_reports_no_spectral_test` |
+| R6-N2 | `r̂` is the largest row sum of `fl(½·2ʲatol) + fl(½·2ʲatolᵀ)`, formed from the exactly scaled `2ʲatol` | `::test_spectral_certificate_fires_when_lambda_hat_is_exact` (×2, xfail removed); `test_spectral_gate_uses_the_scaled_atol` |
+| R6-D1 | `atol = e_round + e_est` is formed inside the `errstate` block. If it rounds past the largest double while both parts are finite, it is **saturated** at the largest double, and `estimate` says so (§22.4) | `verify_estimation_r6_discretize.py::test_van_loan_bounded_atol_is_finite_at_its_overflow_boundary` (xfail removed); the verifier's companion `::test_van_loan_bounded_r6_d1_case_parts_are_as_described` still passes; `test_saturated_atol_is_labelled` (under `warnings` as errors) |
+| R6-D2 | `van_loan_bounded(expm_conditioning="exact")` checks `Φ` and `E₁₂` before `expm_cond`. SciPy's `OverflowError`/`ValueError` from `expm_cond` become the documented overflow `ValueError`. The range guard below also refuses Δt ≥ 1e100 for this model before `expm` | `::test_exact_conditioning_reports_the_overflow_error_not_scipys` (×3) and `::test_exact_conditioning_never_raises_overflow_error` (xfails removed) |
+| R6-D3, R6-N1 | `_check_dt` accepts only real numbers: `numbers.Real` (Python/NumPy ints and floats, `Fraction`) or `Decimal`, but not `bool`/`np.bool_`. A 0-d array counts as its element. Complex (NumPy's included), strings, bytes-like and boolean values are refused by type | `::test_numpy_complex_dt_raises_value_error` (×8) and `::test_bytes_like_and_0d_bool_or_str_dt_are_refused` (×16) (xfails removed); the verifier's 30 refused and 9 accepted values still pass; `test_real_dt_types_are_accepted` (4 functions × 4 types) |
+| R6-D6 | `van_loan` and `van_loan_bounded` refuse `‖F·Δt‖₁ > 2⁴³` **before** `expm` (§22.4). `van_loan_bounded` also runs its `‖FΔt‖ ≤ 700` cheap-estimate check before `expm` | `::test_huge_dt_is_refused_quickly` (×2) and `::test_van_loan_refuses_a_growing_model_at_huge_dt` (xfails removed: `Φ = −I` is no longer returned); `test_expm_range_guard` (×2: refused in < 1 s above, returns below; `F = 0` with `WΔt = 1e200` exact) |
+| n > 8 | Restricted supports for every `k = 2 … n−1` (orchestrator's decision), still only from the most negative correlation-form eigenvector | `test_restricted_support_vectors_for_large_n` (updated to the every-`k` design: nested, distinct supports in `2 … n−1`); slip rates in §22.5 |
+
+Found while fixing (not in §21): with the R6-N2 overflow case, the certificate's message called
+`float(r)` on `r = 4e308`, which raised `OverflowError`. The message now formats such an `r` as
+a power of two. This path was unreachable in round 5, because `r̂` overflowed and closed the
+gate.
+
+### 22.2 The exact-work budget (R6-D5)
+
+*Algorithm.* `S + rI` (or a reduced copy) is rational with power-of-two denominators. It is
+multiplied by the common denominator and divided by the common gcd, which is a positive scalar
+congruence. It is then eliminated by Bareiss' fraction-free scheme without pivoting:
+`zᵢⱼ ← (p·zᵢⱼ − zᵢₖ·zₖⱼ)/p_prev`, where every division is exact because each entry is a minor.
+- The pivots are the leading principal minors, so `Dₖ = pₖ/p_prev` has the sign of `pₖ`.
+- A negative pivot proves indefiniteness.
+- A zero pivot with a non-zero row proves it too (a negative 2×2 minor).
+- A zero pivot with a zero row is a decoupled zero row of the Schur complement. It is dropped,
+  and the elimination continues with the same `p_prev`. The remaining entries are minors that
+  do not involve it, so the divisions stay exact.
+
+*Cost bound.* By Hadamard's bound the step-`k` entries have at most about
+`(k+1)(B + log₂n)` bits, where `B` is the integers' bit spread. A `b`-bit product costs about
+`b^1.585`. So `_bareiss_work(n, B) = Σₖ (n−k)(n−k+1)/2 · (k(B + log₂n))^1.585`. Measured
+(`calib`, dense dominant-diagonal integer matrices, run to the end):
+
+| n | B | time (s) | units | s per unit |
+|---|---|---|---|---|
+| 10 | 2,150 | 0.014 | 2.13e+08 | 6.48e-11 |
+| 20 | 2,150 | 0.320 | 4.65e+09 | 6.89e-11 |
+| 25 | 1,500 | 0.497 | 7.17e+09 | 6.93e-11 |
+| 30 | 1,055 | 0.678 | 9.36e+09 | 7.24e-11 |
+| 40 | 500 | 0.776 | 1.07e+10 | 7.28e-11 |
+| 45 | 1,055 | 4.241 | 5.88e+10 | 7.22e-11 |
+| 60 | 200 | 1.172 | 1.62e+10 | 7.25e-11 |
+| 100 | 60 | 1.834 | 2.79e+10 | 6.57e-11 |
+
+*Budget.* `_EXACT_BUDGET = 1e10` units, about 0.7 s. `_bits_allowed(n)` is the largest `B`
+within it:
+- 8,191 for n = 10;
+- 3,488 for n = 20 (a binary64 matrix spans at most about 2,110 bits, so every n ≤ 20 input
+  is exact, consistent with D-041's limit of 20);
+- 1,100 for n = 30;
+- 480 for n = 40;
+- 146 for n = 60;
+- 59 for n = 80.
+
+*Decision from `M` alone (monotonicity).* When the gate is open:
+- the spread of `S` is measured from its lowest set bit to `2n·max|Sᵢⱼ|`, an upper bound of
+  `max(|Sᵢⱼ|, r)` whenever the gate is open (then `r ≲ ‖S‖₂ ≤ n·max|Sᵢⱼ|`);
+- if that spread exceeds `_bits_allowed(n)`, the test is skipped (`"over_budget"`);
+- otherwise `r` is rounded **up** to the grid `2^g` that the budget allows (`g` from `M`).
+  `S + r′I` not PSD with `r′ ≥ r` is a stronger, valid certificate. If rounding changed `r`,
+  the status is `"rounded"`; it covers `λ_min(S) < −r′`, with `r′ − r < 2^g ≈ 2^−B·max|S|`.
+
+Each of the three conditions (gate open, within budget, `S + r′I` not PSD) only weakens as
+`atol` grows, since `r′` is non-decreasing in `r`. So the verdict stays monotone. The
+fallback only removes rejections, so it stays sound.
+
+*Is the budget shared?* It is the per-call budget of the only super-quadratic exact step. The
+other exact steps are each `O(n²)` rational operations on bounded numbers: the asymmetry
+fallbacks, the exact 2×2 decisions, and the exact quadratic slack of a test vector whose
+float margin cannot decide. They are not counted. Measured worst cases are in the table below.
+
+*Worst case against the budget* (`budget`: one public `check_noise_covariance` call on the
+verifier's worst kind of input, at the largest exponent spread the budget allows for each `n`;
+draws until 3 are accepted; the time is the maximum over **all** draws, accepted or rejected):
+
+| n | bits allowed | spread used | max time per call | outcomes |
+|---|---|---|---|---|
+| 10 | 8,191 | 2^±1000 (binary64 limit) | 0.014 s | 3 exact, 10 rejected |
+| 20 | 3,488 | 2^±1000 | 0.30 s | 3 exact, 6 rejected |
+| 30 | 1,100 | 2^±513 | 0.72 s | 3 exact, 6 rejected |
+| 40 | 480 | 2^±202 | 0.67 s | 3 exact, 2 rejected |
+| 60 | 146 | 2^±35 | 0.49 s | 3 exact, 1 rejected |
+| 80 | 59 | none | 0.06 s | 3 `over_budget`, 5 rejected |
+| verifier's n = 30, 2^±500 | | | **0.70 s** (was 4.6–5.1 s) | exact |
+| verifier's n = 45, 2^±500 | | | **0.12 s** (was 34.8 s) | `over_budget` |
+
+No call within budget exceeded 0.73 s.
+
+### 22.3 The ESKF's `Q_d` (R6-D4)
+
+`gate` mode: the round-6 verifier's inputs (`r6_eskf_gate.cases`, 200 random states each). The
+margin is `(λ̂ + r̂)/W`; the gate opens iff it is ≤ 1 on `S` and on the reduced matrix.
+
+| case | zero rows removed | min margin | gate opened | exact `LDLᵀ` runs | `spectral_test` | decision |
+|---|---|---|---|---|---|---|
+| tactical, Van Loan, Δt = 0.01 | 0 | 1.14e5 | 0/200 | 0 | closed ×200 | `within_atol` ×200 |
+| VRW-only, Van Loan, Δt = 1 | 4–6 | 6.0e8 | 0/200 | 0 | closed ×200 | `within_atol` ×200 |
+| tactical, first order, Δt = 0.01 | 3 | 7.8e4 | 0/200 | 0 | closed ×200 | `within_atol` ×200 |
+| VRW-only, first order, Δt = 1 | 9 | 5.4e10 | 0/200 | 0 | closed ×200 | `within_atol` ×200 |
+| VRW-only, first order, Δt = 0.01 | 9 | 5.4e10 | 0/200 | 0 | closed ×200 | `within_atol` ×200 |
+
+Before round 6 the first-order gate opened on 200/200 at margin 0.031 (§21.3, item 1f).
+
+### 22.4 Discretisation at absurd Δt (R6-D1, R6-D2, R6-D6)
+
+*Range guard (R6-D6).* The relative condition number of the matrix exponential at `A` is at
+least `‖A‖₂` (Van Loan 1977; Higham, *Functions of Matrices*, 2008, §10.2). The input
+`fl(FΔt)` carries a relative rounding `u` per entry, so its rounding alone can change `Φ` by
+about `u·‖FΔt‖` relative. At `‖FΔt‖₁ = 2⁴³ ≈ 8.8e12` that is `2⁻¹⁰ ≈ 0.1 %`. Above that,
+`van_loan` and `van_loan_bounded` refuse with `ValueError` ("the result overflows or loses all
+accuracy …") **before** calling `expm`.
+- The verifier's reproducers are far beyond the limit: `‖FΔt‖ ≈ 1e57` (101 s) and `≈ 1e100`
+  (`Φ = −I`).
+- Its sweep (`‖MΔt‖ ≲ 1e8`, every return correct) is far inside.
+- Only `F` is limited: `W·Δt` enters `exp(M)` linearly, and for `F = 0`,
+  `exp(M) = [[I, WΔt], [0, I]]` is exact for any finite `WΔt` (tested at `WΔt = 1e200`).
+
+*R6-D1 (judgement call).* The verifier's suggested fix, "include the sum in
+`_finite_or_raise`", would make `van_loan_bounded` raise for the reproducer. That contradicts
+its own passing companion test `test_van_loan_bounded_r6_d1_case_parts_are_as_described`,
+which requires the call to return with `atol_estimated` equal to the largest double. The
+exact sum exceeds the largest double, so the only behaviour that satisfies both tests is to
+saturate `atol` at the largest double.
+- This keeps the rigorous part whole: `e_round ≤` the largest double, tested.
+- It truncates only the non-rigorous estimate, by under `2.1e292`, about `1.2e-16` relative.
+- `estimate` gains "; atol saturated at the largest double (estimate truncated)".
+- `is_rigorous` is False there, as before.
+
+If the orchestrator prefers a refusal, that companion test must change; I did not change it.
+
+*R6-D2.* `Φ` and `E₁₂` are checked before `expm_cond`, and its `OverflowError`/`ValueError`
+are mapped to the overflow `ValueError`. With the range guard, the verifier's 1e100–1.7e308
+cases are refused before `expm`.
+
+### 22.5 Slip rates with every `k` (n > 8)
+
+`slip` mode: the round-5 verifier's harness (F1–F3, 400 matrices each, and the implementer's
+three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1–G4
+(`r6_slip.py` generators, classifier and monotonicity checks, 400 each). Run on this tree.
+
+| family | n | round 5 (§20.3, §21.4) | **round 6 (every `k`)** | gray-zone slips, round 6 | certified feasible (rejected) |
+|---|---|---|---|---|---|
+| F1 off-diagonal-dominated | 3–12 | 1/158 (0.6 %) | **1/158 (0.6 %)** | 1/27 | 241 (0) |
+| F2 | 9–15 | 17/276 (6.2 %) | **11/276 (4.0 %)** | 11/122 (9.0 %) | 123 (0) |
+| F3 clustered negative eigenvalues | 3–12 | 14/337 (4.2 %) | **13/337 (3.9 %)** | 13/202 (6.4 %) | 59 (0) |
+| round-4 verifier's family | 3–8 | 6/622 (0.96 %) | 6/622 (0.96 %) | — | 178 (0) |
+| every `Mᵢᵢ > atolᵢᵢ` | 3–8 | 6/219 (2.7 %) | 6/219 (2.7 %) | — | 381 (0) |
+| spectral gray zone | 3–8 | 5/139 (3.6 %) | 5/139 (3.6 %) | — | 162 (0) |
+| G1 hidden block | 9–20 | 7/259 (2.7 %) | **6/259 (2.3 %)** | 6/100 | 140 (0) |
+| G2 banded Toeplitz | 9–20 | 13/279 (4.7 %) | **7/279 (2.5 %)** | 7/143 (4.9 %) | 118 (0) |
+| G3 mixed variances 1e±6 | 9–20 | 6/239 (2.5 %) | **6/239 (2.5 %)** | 4/77 | 159 (0) |
+| G4 F2-like | 16–30 | 22/269 (8.2 %) | **9/269 (3.3 %)** | 9/121 (7.4 %) | 129 (0) |
+
+* G1–G4 total: 48 → **28 of 1,046 (2.7 %)**. That is exactly the verifier's every-`k`
+  prediction per family (§21.4: 6, 7, 6, 9).
+* No certified-feasible matrix was rejected (1,690), no slip is labelled `within_atol`, and
+  there were 0 monotonicity violations in 4,800 checks (G1–G4).
+* The n ≤ 8 families are unchanged. With the implementer's own classifier they give 4/587,
+  6/217 and 5/139, as in rounds 4 and 5.
+* Undecided by the classifier: 1, 1, 4, 0, 0, 0, 1, 3, 2, 2.
+* Over all ten families the slip rate is 0.6–4.0 %. For n > 8 it is 2.3–4.0 % (6.4–9.0 % in
+  the gray zone where it is reported).
+
+### 22.6 Cost
+
+`cost` mode: rounds 4 (`00c3f86`) and 5 (`253ea5a`) loaded from git, against this tree; 100
+`Q_d` per set (`r6_eskf_gate.cases`); random order per round, min of 9, 8 rounds, load
+8.9–10.6. Every variant gives the same decision on every input.
+
+| case | round 4 (ms, min) | round 5 | round 6 | round 6 / round 4 (median, range) | round 6 / round 5 |
+|---|---|---|---|---|---|
+| decision, Van Loan `Q_d`, tactical, Δt = 0.01 | 0.137 | 0.150 | 0.151 | **1.10×** (1.08–1.14) | 1.01× (0.99–1.05) |
+| decision, Van Loan `Q_d`, VRW-only, Δt = 1 | 0.153 | 0.171 | 0.192 | **1.26×** (1.20–1.28) | 1.08× (0.94–1.15) |
+| decision, first-order `Q_d`, tactical, Δt = 0.01 | 0.135 | 1.335 | 0.154 | **1.17×** (1.00–1.43) | 0.12× (0.11–0.15) |
+| decision, first-order `Q_d`, VRW-only, Δt = 1 | 0.132 | 1.308 | 0.150 | **1.13×** (1.05–1.16) | 0.12× (0.11–0.12) |
+| ESKF step, Van Loan (tactical, Δt = 0.01) | 0.293 | 0.308 | 0.312 | **1.06×** (1.03–1.36) | 1.00× (0.99–1.20) |
+| ESKF step, first order (tactical, Δt = 0.01) | 0.241 | 1.458 | 0.266 | **1.10×** (1.09–1.12) | 0.18× (0.17–0.22) |
+
+* The first-order ESKF step is back to **1.10×** round 4. It was 6.0× in round 5, a 5.5×
+  saving per step (1.46 → 0.27 ms).
+* Van Loan is unchanged from round 5 within noise (1.00–1.01×), except VRW-only `Q_d`
+  (1.08× round 5). That is the every-`k` vectors; the verifier measured 1.10×.
+
+### 22.7 D-035 addendum (text for the orchestrator to port; replaces §20.4)
+
+> **Addendum (2026-12-10, rounds 5–6; resolving report §§19 and 21).**
+> - **Spectral certificate (R5-D1, R6-D4, R6-D5, R6-N2).**
+>   - The round-4 claim "with scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected"
+>     was false near the threshold: its certificate was a computed eigenvector (29/400 slips at
+>     the last double, up to 2,004 ulps inside). It is withdrawn.
+>   - New certificate: `sym(M) + r·I` not PSD, decided exactly, with `r` the largest row sum
+>     of `(atol + atolᵀ)/2` (`n·a` for scalar `a`). For PSD `P` within `atol`,
+>     `‖sym(M) − P‖₂ ≤ r`, so this proves infeasibility. The exact test is fraction-free
+>     Bareiss elimination on integers (round 6; about 7× faster than the round-5 rational `LDLᵀ`).
+>   - It runs only when the computed `λ_min(sym M) + r̂ ≤ 64·n·u·‖S‖_F`. `r̂` is formed from
+>     the exactly rescaled `atol`. The gate quantity depends on `M` and grows with `atol`, so
+>     the gate only closes as `atol` grows and the verdict stays monotone.
+>   - Rows of `sym(M)` that are exactly zero are removed first. They are decoupled in
+>     `S + rI`, so the decision is unchanged.
+>   - Exact work is bounded per call (D-041 principle). The cost bound is decided from `M`
+>     alone, with a budget of about 0.7 s that covers every `n ≤ 20` input.
+>     - Above the budget the test is skipped, and the acceptance is flagged
+>       `NoiseCovarianceInfo.spectral_test = "over_budget"`.
+>     - If `r` must be rounded up to fit, the flag is `"rounded"`.
+>     - Within budget, the worst measured call is 0.73 s. The round-6 verifier's n = 45 case
+>       takes 0.12 s (was 35 s).
+>   - Claim: every `M` with `λ_min(S) < −r` is rejected, **provided** the computed `λ_min`
+>     exceeds the exact one by less than the gate width, and the test is within budget and not
+>     rounded (always for `n ≤ 20`). The eigensolver accuracy is assumed, not proven; the
+>     round-6 verifier measured its error below `W/16` on 408 adversarial matrices.
+>   - On the ESKF's `Q_d` the gate never opened, for **Van Loan and for first order**: 1,000
+>     inputs, at least 7.8e4 gate widths of margin. Before the zero-row removal it opened on
+>     every first-order step.
+> - **Restricted supports for n > 8.** Every `k = 2 … n−1`, from the most negative
+>   correlation-form eigenvector (orchestrator's decision, round 6).
+> - **Measured slip rates** (certified infeasible but accepted; every slip is `not_excluded`;
+>   no certified-feasible matrix rejected, 1,690):
+>   - on the round-5 verifier's F1 and F3 (**n = 3–12**): 0.6 % and 3.9 % (F3 was 4.7 % in
+>     round 4 and 4.2 % in round 5);
+>   - on F2 (n = 9–15): 4.0 % (9.0 % in the gray zone);
+>   - on the round-6 verifier's G1–G4 (n = 9–30): 2.3–3.3 %, 28 of 1,046;
+>   - on the implementer's three round-4 families (n ≤ 8): 0.96–3.6 %.
+> - **Δt (R5-D2, R5-D3, R6-D1, R6-D2, R6-D3, R6-D6, R6-N1).**
+>   - `Δt` must be a finite, positive real number: Python or NumPy ints and floats, `Fraction`,
+>     `Decimal`, or a 0-d array of one. Complex, string, bytes-like and boolean values raise
+>     `ValueError`, as does `OverflowError` from a huge int.
+>   - Every discretisation raises `ValueError` when `F·Δt`, `Φ`, `Q_d` or the bound overflows.
+>   - `van_loan` and `van_loan_bounded` refuse `‖F·Δt‖₁ > 2⁴³` before `scipy.linalg.expm`.
+>     The relative condition number of `exp` is at least `‖FΔt‖`, so beyond that the rounding
+>     of `F·Δt` alone moves `Φ` by about 0.1 %. Far beyond it, `expm` ran for minutes or
+>     returned a finite wrong `Φ`.
+>   - So every **returned** `Φ`, `Q_d` and `atol` is finite. One exception is flagged: if the
+>     two finite parts of `van_loan_bounded`'s `atol` sum past the largest double, `atol` is
+>     saturated there, and `estimate` says so. The rigorous part is still covered.
+>   - No "rigorous" `atol` is infinite.
+> - **Warnings (R5-N1).** The declared rule runs under `np.errstate(all="ignore")`; every
+>   overflow there is handled explicitly.
+> - **Cost against round 4** (interleaved, min of 9, loaded host):
+>   - decision 1.10× on Van Loan tactical `Q_d` and 1.26× on Van Loan VRW-only `Q_d` (the
+>     every-`k` vectors);
+>   - decision 1.17× and 1.13× on first-order `Q_d`;
+>   - a full ESKF step 1.06× with Van Loan and **1.10× with first order** (round 5: 6.0×).
+
+### 22.8 Status after round 6
+
+| Component | Status claimed |
+|---|---|
+| declared-error check | **implemented**, with R6-D4 and R6-D5 fixed. §21.7 recommends **numerically verified** (soundness, completeness, monotonicity) once these cost defects are fixed; awaiting the orchestrator's acceptance |
+| `first_order_bounded` | §21.7: **numerically verified**; R6-D3/R6-N1 (input types) fixed |
+| `van_loan_bounded` | **numerically verified** (§21.7), with R6-D1, R6-D2 and R6-D6 fixed: a returned result is finite, and `expm` is not called beyond `‖FΔt‖₁ = 2⁴³` |
+| ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | unchanged: **numerically verified** |
+
+*Gate.* `scripts/check.sh` (through `cpu-slot.sh`) on this tree, exit 0:
+- Rust: build, tests, clippy and fmt pass.
+- ruff: all checks pass.
+- pytest: **1,409 passed, 6 xfailed** in 1,119 s. The 6 xfails are the long-standing ones:
+  H2 ×2, D-035 by design ×3 and T5. All 36 round-6 xfails now pass without their markers.
+- cargo deny, the Python licence audit, the notices check and pip-audit: all pass.

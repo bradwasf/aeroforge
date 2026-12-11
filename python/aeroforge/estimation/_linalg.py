@@ -8,8 +8,10 @@ Covariances are symmetrised after every update, and every factorisation goes thr
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -114,6 +116,16 @@ class NoiseCovarianceInfo:
         within ``atol`` of ``M``, so ``max_change_ratio ≤ 1``) or ``"not_excluded"`` (no exact
         certificate excludes ``M``, but none of the candidates is within ``atol``: the returned
         PSD matrix is the closest candidate found, ``max_change_ratio > 1``).
+    spectral_test : str
+        What the exact spectral certificate did (round 6, R6-D5): ``"not_run"`` (strict rule),
+        ``"closed"`` (its floating-point gate showed
+        no exact work was needed), ``"exact"`` (it ran exactly and found no certificate),
+        ``"rounded"`` (it ran with ``r`` rounded up to fit the exact-work budget, so it covers
+        ``λ_min(S) < −r′`` for a slightly larger ``r′``) or ``"over_budget"`` (the gate was open
+        but the exact test would exceed the per-call budget, so it was **skipped**). With
+        ``"over_budget"`` or ``"rounded"`` the acceptance is **not** backed by the complete
+        spectral test: an ``M`` with ``λ_min(S)`` just below ``−r`` may be accepted. Never the
+        case for ``n ≤ 20`` (the D-041 size limit for exact work).
     """
 
     atol: FloatArray | None
@@ -123,6 +135,7 @@ class NoiseCovarianceInfo:
     max_change: float
     max_change_ratio: float
     decision: str = "strict"
+    spectral_test: str = "not_run"
 
 
 def _sym_safe(a: FloatArray) -> FloatArray:
@@ -390,10 +403,10 @@ def _test_vectors(a: FloatArray, lam_out: list[float] | None = None) -> list[Flo
        ``k = 2 … n−1``, the min-eigenvector of the principal submatrix of that correlation form
        on the ``k`` largest ``|xᵢ|`` (if its eigenvalue is negative). Sparser vectors pay a
        smaller ``|v|ᵀ atol |v|``. For ``n ≤ 8`` (:data:`_RESTRICTED_MAX_N`) from every vector of
-       3 and every ``k``; for ``n > 8`` (round 5) only from the one with the most negative
-       eigenvalue and ``k ∈ {2, 4, 8, n−1}``, which bounds the cost at 4 small
-       eigen-decompositions (all ``k`` there: 11 instead of 17 slips of 276 on the verifier's
-       F2 family, but 1.2× instead of 1.1× the round-4 cost on the ESKF's VRW-only ``Q_d``).
+       3; for ``n > 8`` only from the one with the most negative eigenvalue, which bounds the
+       cost at ``n − 2`` small eigen-decompositions. Every ``k`` since round 6 (orchestrator's
+       decision: round 5 used ``k ∈ {2, 4, 8, n−1}`` for ``n > 8``, which left 48 instead of 28
+       slips on the round-6 verifier's n > 8 families; reports §21.4, §22).
 
     The arithmetic runs on ``fl(2ʲM)`` with ``2ʲ·max|Mᵢⱼ| ∈ [½, 1)``, so nothing overflows; ``j``
     depends on ``M`` alone, and the eigenvectors are scale-free, so the vectors are a function
@@ -425,12 +438,10 @@ def _test_vectors(a: FloatArray, lam_out: list[float] | None = None) -> list[Flo
     out.extend(x / d_all for x in neg_c)
     if n >= 3 and np.all(np.isfinite(c_all)):
         # 5: restricted supports (sparser vectors pay less |v|ᵀatol|v|); for n > 8 only from
-        # the most negative eigenvector and k in {2, 4, 8, n-1}, to bound the cost (round 5)
-        small = n <= _RESTRICTED_MAX_N
-        ks = range(2, n) if small else sorted({2, 4, 8, n - 1})
-        for x in neg_c if small else neg_c[:1]:
+        # the most negative eigenvector, to bound the cost (rounds 5–6)
+        for x in neg_c if n <= _RESTRICTED_MAX_N else neg_c[:1]:
             order = np.argsort(-np.abs(x), kind="stable")
-            for k in ks:
+            for k in range(2, n):
                 t = np.sort(order[:k])
                 for y in _neg_eigvecs(c_all[np.ix_(t, t)])[:1]:
                     z = np.zeros(n)
@@ -545,27 +556,83 @@ def _pair_certificate(a: FloatArray, atol: FloatArray) -> str | None:
 #: generous multiple of the backward error of a symmetric eigensolver (of order ``n·u·‖S‖``).
 _SPECTRAL_GATE = 64.0
 
+#: Exact-work budget of one declared check (round 6, R6-D5; the D-041 principle that exact work
+#: is bounded): the largest :func:`_bareiss_work` for which the exact PSD test of
+#: :func:`_spectral_certificate` runs. 1e10 units is about 0.7 s on the reference host (measured
+#: 6.5–7.3e-11 s per unit for n = 10–100, ``validation/scripts/r6_fix_measure.py calib``,
+#: report §22). It covers every ``n ≤ 20`` input whatever
+#: its exponent spread (a binary64 matrix spans at most about 2,110 bits), and ``n = 30`` at a
+#: 2^±500 spread.
+_EXACT_BUDGET = 1.0e10
+
+
+def _bareiss_work(n: int, bits: int) -> float:
+    """Cost bound, in budget units, of the fraction-free elimination (:func:`_exact_psd`) of an
+    ``n × n`` integer matrix whose entries have at most ``bits`` bits. Step ``k`` updates
+    ``(n−k)(n−k+1)/2`` entries; each is a minor of order ``k + 1``, so by Hadamard's bound it has
+    at most about ``(k + 1)·(bits + log₂ n)`` bits, and a product of ``b``-bit integers costs
+    about ``b^1.585`` (Karatsuba). Measured: 6.5–7.3e-11 s per unit for n = 10–100 (report
+    §22)."""
+    b = bits + max(n, 1).bit_length()
+    return sum((n - k) * (n - k + 1) / 2 * max(k * b, 64) ** 1.585 for k in range(1, n))
+
+
+@lru_cache(maxsize=256)
+def _bits_allowed(n: int) -> int:
+    """The largest bit spread ``B`` with ``_bareiss_work(n, B) ≤ _EXACT_BUDGET`` (−1 if none)."""
+    lo, hi = -1, 8192
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if _bareiss_work(n, mid) <= _EXACT_BUDGET:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
 
 def _exact_psd(rows: list[list[Fraction]]) -> bool:
-    """Exact PSD test of a symmetric rational matrix: LDLᵀ without pivoting. A negative pivot
-    proves indefiniteness; a zero pivot with a non-zero remaining row does too (the 2×2
-    principal minor on that pivot and row is negative); otherwise the factorisation completes
-    with ``D ≥ 0``, so the matrix is ``L D Lᵀ``, PSD."""
-    m = [row[:] for row in rows]
-    n = len(m)
-    for k in range(n):
-        piv = m[k][k]
-        if piv < 0:
+    """Exact PSD test of a symmetric rational matrix (round 6: fraction-free, R6-D5).
+
+    The entries are brought to integers by one common denominator and divided by their common
+    gcd (a positive scalar congruence, which keeps PSD-ness), then eliminated by Bareiss'
+    fraction-free scheme without pivoting: ``zᵢⱼ ← (p·zᵢⱼ − zᵢₖ·zₖⱼ) / p_prev``, every division
+    exact (each entry is a minor of the integer matrix). The pivots are the leading principal
+    minors, so ``Dₖ = pₖ/p_prev`` of ``LDLᵀ`` has the sign of ``pₖ``. A negative pivot proves
+    indefiniteness. A zero pivot with a non-zero remaining row does too (the 2×2 principal
+    minor on that pivot and row is negative). A zero pivot with a zero row is a decoupled zero
+    row of the Schur complement: it is dropped, and the elimination continues on the others with
+    the same ``p_prev`` (the remaining entries are minors that do not involve it, so the
+    divisions stay exact). If every pivot is ``≥ 0`` the matrix is ``LDLᵀ`` with ``D ≥ 0``:
+    PSD. Up to the integer conversion this is the round-5 rational ``LDLᵀ`` with the same
+    decisions, about 7× faster (no gcd per operation)."""
+    n = len(rows)
+    if n == 0:
+        return True
+    den = 1
+    for row in rows:
+        for x in row:
+            den = math.lcm(den, Fraction(x).denominator)
+    z = [[int(Fraction(x) * den) for x in row] for row in rows]
+    g = math.gcd(*(x for row in z for x in row))
+    if g > 1:
+        z = [[x // g for x in row] for row in z]
+    u = [z[i][i:] for i in range(n)]  # upper triangle: row i holds columns i … n−1
+    prev = 1
+    while u:
+        top = u[0]
+        p = top[0]
+        if p < 0:
             return False
-        if piv == 0:
-            if any(m[k][j] != 0 for j in range(k + 1, n)):
+        if p == 0:
+            if any(top[1:]):
                 return False
+            u = u[1:]
             continue
-        for i in range(k + 1, n):
-            f = m[i][k] / piv
-            if f:
-                for j in range(k + 1, n):
-                    m[i][j] -= f * m[k][j]
+        u = [
+            [(p * x - top[i] * y) // prev for x, y in zip(u[i], top[i:], strict=True)]
+            for i in range(1, len(u))
+        ]
+        prev = p
     return True
 
 
@@ -574,54 +641,144 @@ def _spectral_certificate(
 ) -> str | None:
     """Exact spectral test (round 5, R5-D1): a proof that ``λ_min(S) < −r`` with
     ``S = sym(M)`` and ``r = maxᵢ Σⱼ Âᵢⱼ``, ``Â = (atol + atolᵀ)/2`` (``r = n·a`` for a scalar
-    ``atol = a``), or None.
+    ``atol = a``), or None. :func:`_spectral_test` also says whether it ran exactly.
+
+    ``lam``, if given, must be the computed smallest eigenvalue of ``fl(2ʲS)`` (as
+    :func:`_test_vectors` returns it through ``lam_out``); otherwise it is computed here."""
+    return _spectral_test(a, atol, lam)[0]
+
+
+def _spectral_test(
+    a: FloatArray, atol: FloatArray, lam: float | None = None
+) -> tuple[str | None, str]:
+    """The spectral certificate and its status: ``(message or None, status)``, status one of
+    ``"closed"`` (the gate is closed: no exact work needed), ``"exact"`` (the exact test ran and
+    found ``S + rI`` PSD), ``"rounded"`` (it ran with ``r`` rounded up, see *Budget*) or
+    ``"over_budget"`` (the gate is open but the exact test would exceed the budget: skipped,
+    and the acceptance is flagged in ``NoiseCovarianceInfo.spectral_test``).
 
     *Why it is a certificate.* For symmetric PSD ``P`` with ``|M − P| ≤ atol``, ``E = S − P``
     satisfies ``|Eᵢⱼ| ≤ (|Mᵢⱼ − Pᵢⱼ| + |Mⱼᵢ − Pⱼᵢ|)/2 ≤ Âᵢⱼ``, so
     ``‖E‖₂ = max_{‖x‖=1} |xᵀEx| ≤ max |x|ᵀÂ|x| = ‖Â‖₂ ≤ ‖Â‖_∞ = r`` (``Â`` symmetric, so
     ``‖Â‖₂² ≤ ‖Â‖₁‖Â‖_∞``), and ``λ_min(S) ≥ λ_min(P) − ‖E‖₂ ≥ −r``. Hence ``S + rI`` not PSD
-    proves infeasibility. It is decided in exact rationals (:func:`_exact_psd`).
+    proves infeasibility. Any ``r′ ≥ r`` gives a valid (stronger) certificate too.
 
-    *Gate.* The exact factorisation runs only when ``λ̂ + r̂ ≤ 64·n·u·‖Ŝ‖_F``, where ``λ̂`` and
-    ``‖Ŝ‖_F`` are computed from ``fl(2ʲS)`` (``j`` from ``M`` alone) and ``r̂`` is the computed
-    ``2ʲr``. ``λ̂`` depends on ``M`` only and ``r̂`` is non-decreasing in ``atol`` (rounding is
-    monotone), so the gate, like the exact condition, only weakens as ``atol`` grows: the
-    verdict stays monotone. Consequence: every ``M`` with ``λ_min(S) < −r`` is rejected
-    **provided** the computed ``λ̂`` exceeds the exact ``λ_min`` by less than the gate width
-    (the eigensolver's backward error is of order ``n·u·‖S‖``; no rigorous bound for it is
-    assumed here). The gate never fired on the ESKF's ``Q_d`` (report §20).
+    *Zero rows (round 6, R6-D4).* A row of ``S`` that is exactly zero (``Mᵢⱼ = −Mⱼᵢ`` for every
+    ``j``) is the row ``r·eᵢ`` of ``S + rI``: decoupled, with pivot ``r ≥ 0``. So ``S + rI`` is
+    PSD iff it is PSD with those rows and columns removed. They are removed (a property of ``M``
+    alone) before the exact test, and the gate is evaluated twice: on ``S`` (whose ``λ̂`` is
+    reused from the test vectors) and, only if that opens, on the reduced matrix. Both must
+    open. Each check depends on ``M`` alone and closes as ``atol`` grows; if ``λ_min(S) < −r``
+    exactly then ``λ_min(S) = λ_min(S_red)`` and both open (under the eigensolver assumption
+    below). Without this, the ESKF's first-order ``Q_d`` (exactly zero position rows, so
+    ``λ̂ ≈ 0``) opened the gate on every step.
 
-    ``lam``, if given, must be the computed smallest eigenvalue of that same ``fl(2ʲS)`` (as
-    :func:`_test_vectors` returns it through ``lam_out``); otherwise it is computed here."""
+    *Gate.* The exact test runs only when ``λ̂ + r̂ ≤ 64·n·u·‖Ŝ‖_F``. ``λ̂`` (of ``S``, then of
+    the reduced matrix) and ``‖Ŝ‖_F`` are computed from ``fl(2ʲS)`` with ``j`` from ``max|M|``; ``r̂`` is the
+    largest row sum of ``fl(½·2ʲatol) + fl(½·2ʲatolᵀ)``, formed from the **exactly scaled**
+    ``2ʲatol`` (round 6, R6-N2: forming it unscaled rounded subnormal ties up by a third and
+    overflowed past 2¹⁰²⁴). In the scaled units ``max|2ʲM| ∈ [½, 1)``, so ``r̂`` is within
+    ``O(n·u)·r̂ + n·η`` of ``2ʲr`` whatever the range, far below the gate width. ``λ̂`` depends
+    on ``M`` only and ``r̂`` is non-decreasing in ``atol``, so the gate only closes as ``atol``
+    grows.
+
+    *Budget (round 6, R6-D5; D-041).* The exact test runs on integers whose bit spread is that
+    of ``S``'s entries plus ``r``'s. Its cost bound :func:`_bareiss_work` must not exceed
+    :data:`_EXACT_BUDGET`. The decision uses ``M`` alone: the spread of ``S`` (lowest set bit to
+    an upper bound of ``max(|Sᵢⱼ|, r)`` that holds whenever the gate is open,
+    ``2n·max|Sᵢⱼ|``). If that spread alone is over budget, the test is skipped
+    (``"over_budget"``). Otherwise the allowed spread fixes a grid ``2^g`` (from ``M``), and ``r``
+    is rounded **up** to it when it has bits below the grid (``"rounded"``; a valid certificate
+    since ``r′ ≥ r``; it then covers ``λ_min(S) < −r′``, with ``r′ − r < 2^g``, about
+    ``2^−B·max|S|`` for the allowed spread ``B``). Every ``n ≤ 20`` input is within budget with
+    no rounding. Each condition (gate open, within budget, ``S + r′I`` not PSD) only weakens as
+    ``atol`` grows (``r′`` is non-decreasing in ``r``), so the verdict stays monotone.
+
+    *Consequence.* Every ``M`` with ``λ_min(S) < −r`` is rejected **provided** the computed
+    ``λ̂`` exceeds the exact ``λ_min`` by less than the gate width (the eigensolver's backward
+    error is of order ``n·u·‖S‖``; assumed, not proven), and the test is within budget and not
+    rounded (always for ``n ≤ 20``). Measured gate margins on the ESKF's ``Q_d``: report §22."""
     n = a.shape[0]
     amax = float(np.max(np.abs(a))) if a.size else 0.0
     if n == 0 or amax == 0.0:
-        return None
+        return None, "closed"
+    with np.errstate(all="ignore"):
+        keep = ~np.all(a + a.T == 0.0, axis=1)  # fl(x + y) = 0 iff x = −y exactly
+    idx = np.flatnonzero(keep)
+    if idx.size == 0:
+        return None, "closed"
     j = -int(np.frexp(amax)[1])
     with np.errstate(all="ignore"):
         an = np.ldexp(a, j)
         sn = 0.5 * (an + an.T)
-        if lam is None:
-            try:
-                lam = float(np.linalg.eigvalsh(sn)[0])
-            except np.linalg.LinAlgError:  # pragma: no cover
-                return None
         fro = float(np.linalg.norm(sn))
-        r_hat = float(np.ldexp(np.max(np.sum(0.5 * atol + 0.5 * atol.T, axis=1)), j))
-        gate = lam + r_hat <= _SPECTRAL_GATE * n * UNIT_ROUNDOFF * fro
+        at = np.ldexp(atol, j)
+        r_hat = float(np.max(np.sum(0.5 * at + 0.5 * at.T, axis=1)))
+        width = _SPECTRAL_GATE * n * UNIT_ROUNDOFF * fro
+        try:
+            if lam is None:
+                lam = float(np.linalg.eigvalsh(sn)[0])
+            gate = lam + r_hat <= width
+            if gate and idx.size < n:
+                # zero rows give S exact zero eigenvalues: the gate is re-checked on the reduced
+                # matrix (the exact λ_min of S and of S_red agree whenever λ_min(S) < 0)
+                lam = float(np.linalg.eigvalsh(sn[np.ix_(idx, idx)])[0])
+                gate = lam + r_hat <= width
+        except np.linalg.LinAlgError:  # pragma: no cover
+            return None, "closed"
     if not (np.isfinite(lam) and gate):
-        return None
+        return None, "closed"
     f = Fraction
-    af = [[f(float(x)) for x in row] for row in a]
+    sf = {
+        (int(p), int(q)): (f(float(a[p, q])) + f(float(a[q, p]))) / 2
+        for p in idx
+        for q in idx
+        if q >= p
+    }
+    nz = [x for x in sf.values() if x]
+    # exponents (base 2) of S's entries: highest bit and lowest set bit
+    top = max(x.numerator.bit_length() - x.denominator.bit_length() + 1 for x in nz) if nz else 0
+    low = min(_v2(x) for x in nz) if nz else 0
+    hi_bound = top + (2 * n).bit_length()  # ≥ log₂ of max(|Sᵢⱼ|, r) whenever the gate is open
+    allowed = _bits_allowed(int(idx.size))
+    if hi_bound - low > allowed:
+        return None, "over_budget"
     tf = [[f(float(x)) for x in row] for row in atol]
     r = max(sum((tf[i][k] + tf[k][i]) / 2 for k in range(n)) for i in range(n))
-    shifted = [[(af[i][k] + af[k][i]) / 2 + (r if i == k else 0) for k in range(n)] for i in range(n)]
+    status = "exact"
+    grid = hi_bound - allowed  # 2^grid: the finest bit the budget allows
+    if r and _v2(r) < grid:
+        r = Fraction(math.ceil(r / f(2) ** grid)) * f(2) ** grid
+        status = "rounded"
+    m = int(idx.size)
+    shifted = [
+        [sf[(int(idx[min(p, q)]), int(idx[max(p, q)]))] + (r if p == q else 0) for q in range(m)]
+        for p in range(m)
+    ]
     if _exact_psd(shifted):
-        return None
+        return None, status
+    removed = n - m
     return (
-        f"lambda_min(sym M) < -r = -{float(r):.3e} (exact LDL^T of sym(M) + r I; r is the "
-        "largest row sum of sym(atol), which bounds ||sym(M) - P||_2 for every P within atol)"
-    )
+        f"lambda_min(sym M) < -r = -{_fmt_rational(r)} (exact LDL^T of sym(M) + r I"
+        + (f" with its {removed} exactly zero rows removed" if removed else "")
+        + "; r is the largest row sum of sym(atol)"
+        + (", rounded up" if status == "rounded" else "")
+        + ", which bounds ||sym(M) - P||_2 for every P within atol)"
+    ), status
+
+
+def _fmt_rational(x: Fraction) -> str:
+    """``x`` in ``%.3e`` form, also beyond the float range."""
+    try:
+        return f"{float(x):.3e}"
+    except OverflowError:
+        return f"2^{math.log2(x.numerator) - math.log2(x.denominator):.3f}"
+
+
+def _v2(x: Fraction) -> int:
+    """The exponent of the lowest set bit of a non-zero dyadic rational ``x`` (``x = odd·2^v``)."""
+    p, q = x.numerator, x.denominator
+    return ((p & -p).bit_length() - 1) - (q.bit_length() - 1)
 
 
 def _exact_quadratic_slack(a: FloatArray, atol: FloatArray, v: FloatArray) -> Fraction:
@@ -789,11 +946,12 @@ def _returned_candidates(s: FloatArray, atol: FloatArray, name: str):
 
 def _declared_decide(
     a: FloatArray, atol: FloatArray, name: str
-) -> tuple[FloatArray, bool, float, str]:
+) -> tuple[FloatArray, bool, float, str, str]:
     """The ``atol`` rule (round 4): reject iff an exact certificate shows that no PSD matrix
     lies within ``atol``; otherwise accept and return a PSD matrix.
 
-    Returns ``(matrix, projected, min_eig, decision)`` with ``decision`` ``"within_atol"`` (a
+    Returns ``(matrix, projected, min_eig, decision, spectral_test)``; ``spectral_test`` is the
+    status of :func:`_spectral_test` (round 6). ``decision`` is ``"within_atol"`` (a
     candidate within ``atol`` was found and is returned) or ``"not_excluded"`` (no certificate,
     no candidate within ``atol``: the strict-passing candidate with the smallest worst ratio to
     ``atol`` is returned and may differ from ``M`` by more than ``atol``).
@@ -822,9 +980,10 @@ def _declared_decide(
     k = _pow2_exponent(a, atol)
     a_s, at_s = (np.ldexp(a, k), np.ldexp(atol, k)) if k else (a, atol)
     lam: list[float] = []
-    cert = _certificate(a_s, at_s, _test_vectors(a, lam)) or _spectral_certificate(
-        a, atol, lam[0] if lam else None
-    )
+    cert = _certificate(a_s, at_s, _test_vectors(a, lam))
+    spectral = "closed"
+    if cert is None:
+        cert, spectral = _spectral_test(a, atol, lam[0] if lam else None)
     if cert is not None:
         raise CovarianceError(
             f"{name} is not within the declared error of a PSD matrix (proven): {cert}"
@@ -844,14 +1003,14 @@ def _declared_decide(
         if not np.all(np.isfinite(change)):
             continue
         if np.all(change <= atol):
-            return cand, projected, min_eig, "within_atol"
+            return cand, projected, min_eig, "within_atol", spectral
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             worst = float(np.max(np.where(change > atol, change / atol, 0.0)))
         if best is None or worst < best[0]:
             best = (worst, cand, projected)
     if best is None:  # pragma: no cover - the diagonal clip passes the strict rule (see above)
         raise AssertionError(f"{name}: the diagonal-clip candidate failed the strict rule")
-    return best[1], best[2], min_eig, "not_excluded"
+    return best[1], best[2], min_eig, "not_excluded", spectral
 
 
 def check_noise_covariance(
@@ -1000,6 +1159,7 @@ def check_noise_covariance(
         if not np.all(np.isfinite(atol_arr)) or np.any(atol_arr < 0.0):
             raise ValueError(f"atol for {name} must be finite and >= 0")
     decision = "strict" if atol_arr is None else "within_atol"
+    spectral = "not_run"
     if a.size == 0:
         out, projected, min_eig = a, False, 0.0
     elif atol_arr is None:
@@ -1008,7 +1168,7 @@ def check_noise_covariance(
         # every overflow and underflow in the declared rule is handled explicitly (skipped
         # candidates, exact fallbacks), so no floating-point warning or trap may escape (R5-N1)
         with np.errstate(all="ignore"):
-            out, projected, min_eig, decision = _declared_decide(a, atol_arr, name)
+            out, projected, min_eig, decision, spectral = _declared_decide(a, atol_arr, name)
     with np.errstate(all="ignore"):
         change = out - a
     max_change = float(np.max(np.abs(change))) if change.size else 0.0
@@ -1018,7 +1178,7 @@ def check_noise_covariance(
             r = np.where(change == 0.0, 0.0, np.abs(change) / atol_arr)
         ratio = float(np.max(r))
     return out, NoiseCovarianceInfo(
-        atol_arr, projected, min_eig, change, max_change, ratio, decision
+        atol_arr, projected, min_eig, change, max_change, ratio, decision, spectral
     )
 
 

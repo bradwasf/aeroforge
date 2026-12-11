@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002, RUF003
+# ruff: noqa: RUF002, RUF003
 """Round-6 re-check of 253ea5a: the spectral certificate (R5-D1), report §21, item 1.
 
 Expectations were committed before these tests were run (report §21.1). Oracle: my own exact
@@ -263,12 +263,6 @@ def test_cases_are_exactly_beyond_r_and_rejected_publicly(case):
     assert _verdict(m, atol) == "rejected"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-N2: r̂ is formed from the unscaled atol; outside the normal range its rounding "
-    "is not relatively O(n·u) (subnormal ties round 0.5·3η up to 2η; the row sum overflows "
-    "past 2¹⁰²⁴), so the gate stays closed though S + rI is exactly not PSD and λ̂ is exact",
-)
 @pytest.mark.parametrize("case", [_subnormal_case, _overflow_case], ids=["subnormal", "overflow"])
 def test_spectral_certificate_fires_when_lambda_hat_is_exact(case):
     m, atol = case()
@@ -319,12 +313,6 @@ def _wide_singular_psd(rng, n):
     return m - float(np.linalg.eigvalsh(m)[0]) * np.eye(n)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D5: the exact rational LDLᵀ of _spectral_certificate has no n cap and no budget "
-    "(D-041: exact work is bounded); one public call at n = 30 with exponents over 2^±500 takes "
-    "≈ 5 s (pre-registered limit: 1 s), and the gate opens on feasible near-singular inputs",
-)
 def test_one_declared_check_at_n30_takes_under_a_second():
     import time
 
@@ -355,12 +343,6 @@ def test_one_declared_check_at_n30_takes_under_a_second():
     assert elapsed < 1.0, f"{elapsed:.2f} s"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D4: with discretization='first_order' the ESKF's Q_d (exactly zero position rows, "
-    "atol from first_order_bounded) opens the spectral gate on every step, so each IMU step runs "
-    "a 15×15 rational LDLᵀ (≈ 6× round 4 per step); §20.2/§20.4 say the gate never opened on ESKF Q_d",
-)
 def test_spectral_gate_stays_closed_on_first_order_eskf_steps():
     from aeroforge.estimation import GnssInsEskf, InsNoise, NavState
     from aeroforge.estimation.quaternion import quat_from_euler

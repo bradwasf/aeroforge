@@ -81,11 +81,30 @@ assertion is false:
   symmetric covariances, the pair is feasible iff `Uᵢ, Uⱼ ≥ 0` and `δ² ≤ UᵢUⱼ`; or
 * **quadratic form:** a vector `v` with `vᵀMv + |v|ᵀ e |v| < 0`. For PSD `P`,
   `vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ e |v|`; or
-* **spectral** (round 5, R5-D1): `S + r·I` not PSD, decided by an exact rational `LDLᵀ`, where
-  `S = sym(M)` and `r` is the largest row sum of `(e + eᵀ)/2` (`r = n·a` for scalar `e = a`).
-  For PSD `P` within `e`, `|S − P| ≤ (e + eᵀ)/2` entrywise, so `‖S − P‖₂ ≤ r` and
-  `λ_min(S) ≥ −r`. The exact test runs only when the computed `λ_min(S) + r` is at most
-  `64·n·u·‖S‖_F` (it depends on `M` and grows with `e`, so the verdict stays monotone).
+* **spectral** (round 5, R5-D1): `S + r·I` not PSD, decided exactly (fraction-free Bareiss
+  elimination on integers, round 6), where `S = sym(M)` and `r` is the largest row sum of
+  `(e + eᵀ)/2` (`r = n·a` for scalar `e = a`). For PSD `P` within `e`,
+  `|S − P| ≤ (e + eᵀ)/2` entrywise, so `‖S − P‖₂ ≤ r` and `λ_min(S) ≥ −r`.
+  * *Gate.* The exact test runs only when the computed `λ_min(S) + r` is at most
+    `W = 64·n·u·‖S‖_F`. The gate quantity depends on `M` and grows with `e`, so the gate only
+    closes as `e` grows, and the verdict stays monotone. `r̂` is formed from the exactly
+    rescaled `e` (round 6, R6-N2), so it is accurate in the subnormal and near-overflow range
+    too.
+  * *Zero rows* (round 6, R6-D4). Rows of `S` that are exactly zero are decoupled in
+    `S + r·I` (pivot `r ≥ 0`). They are removed before the exact test, and the gate is checked
+    again on the reduced matrix. Without this, the ESKF's first-order `Q_d`, which has exactly
+    zero position rows, opened the gate on every step.
+  * *Exact-work budget* (round 6, R6-D5, after D-041). The cost of the exact test is bounded
+    in advance from `n` and the bit spread of `S`'s entries (Hadamard's bound on the
+    elimination's minors). The budget is 1e10 units, about 0.7 s on the reference host. It
+    covers every `n ≤ 20` input, whatever its exponent spread, and `n = 30` at a 2^±500
+    spread.
+    - Above the budget, the exact test is skipped and the acceptance is flagged
+      `NoiseCovarianceInfo.spectral_test = "over_budget"`.
+    - When `r` alone has bits below the budget's grid, it is rounded **up**, which gives a
+      stronger certificate, and the acceptance is flagged `"rounded"`.
+    - The decision uses `M` only, so it cannot break monotonicity.
+    - `spectral_test` is otherwise `"closed"` (no exact work was needed) or `"exact"`.
 
 All are evaluated in floating point with a rigorous error margin, and in exact rational
 arithmetic when the margin cannot decide. A rejection is therefore a proof, and its message
@@ -95,9 +114,10 @@ states the certificate. The vectors are chosen from `M` alone, never from `e`:
 * those of the correlation form over all components (`D = diag(√|Sᵢᵢ|)`; it is unit-invariant
   and sees negative variances) and over the positive-variance components;
 * restricted supports: the min-eigenvectors of that correlation form restricted to the `k`
-  largest components of each of those vectors, for every `k` when `n ≤ 8`. For `n > 8`
-  (round 5) only from the most negative vector and for `k ∈ {2, 4, 8, n−1}`, which bounds the
-  cost.
+  largest components of each of those vectors, for every `k = 2 … n−1`. For `n > 8` they are
+  built only from the most negative vector, which bounds the cost. Round 5 used only
+  `k ∈ {2, 4, 8, n−1}` for `n > 8`; every `k` is used since round 6 (orchestrator's decision,
+  report §21.4).
 
 Before deciding, `M` and `e` are rescaled by an exact power of two `2ᵏ` (round 4, R4-D1/D2).
 `k` is chosen so that nothing overflows and no bit is lost. Feasibility, the certificate signs
@@ -116,11 +136,16 @@ Hence, over the whole binary64 range, from subnormal to near-overflow entries:
 * **not exact:** an infeasible `M` is rejected only if a certificate exists. Exact entrywise
   feasibility is a semidefinite programme.
   * Every `M` with `λ_min(S) < −r` (`−n·a` for scalar `e = a`) is rejected by the spectral
-    certificate, **provided** the computed `λ_min` exceeds the exact one by less than the
-    gate width `64·n·u·‖S‖_F`. A backward-stable eigensolver errs by `O(n·u·‖S‖₂)`; that
-    constant is assumed, not proven. Before round 5 this claim rested on the computed
-    min-eigenvector of `S` and failed up to 2,004 ulps inside the threshold (R5-D1, report
-    §19).
+    certificate, **provided** that:
+    - the computed `λ_min` exceeds the exact one by less than the gate width
+      `64·n·u·‖S‖_F`. A backward-stable eigensolver errs by `O(n·u·‖S‖₂)`; that constant is
+      assumed, not proven. The round-6 verifier measured the error below `W/16` on 408
+      adversarial matrices up to n = 30;
+    - the test is within the exact-work budget and `r` was not rounded. This always holds
+      for `n ≤ 20`; otherwise a skipped or rounded test is flagged in `spectral_test`.
+
+    Before round 5 this claim rested on the computed min-eigenvector of `S`, and it failed up
+    to 2,004 ulps inside the threshold (R5-D1, report §19).
   * The measured slip rate (certified infeasible, but accepted) is in the table below.
   * Every slip is flagged `decision = "not_excluded"`, so `not_excluded` covers both
     feasible-but-unproven and infeasible-but-uncertified matrices.
@@ -147,10 +172,25 @@ Round 5 re-measured with the round-5 verifier's harness and its own exact classi
 | F3 clustered negative eigenvalues, n = 3–12 | 16/337 (4.7 %) | 14/337 (4.2 %) | 14/202 (6.9 %) |
 | the three round-4 families above, classified completely by the verifier | 6/622, 6/219, 5/139 | unchanged | — |
 
-So the rate is higher for `n > 8`, where the restricted supports are limited for cost: about
-6 % overall and 14 % in the gray zone, against 0.6–4.2 % on the other five families. No certified-feasible matrix was rejected (1,144), and no slip is labelled
-`within_atol`. The ESKF's 15-state `Q_d` is in the `n > 8` regime, but every ESKF decision
-measured so far is `within_atol`.
+Round 6 uses every support size `k = 2 … n−1` for `n > 8` (orchestrator's decision) and
+re-measured the same harness plus the round-6 verifier's families G1–G4
+(`validation/scripts/r6_fix_measure.py slip`, report §22.5):
+
+| family | round 5 | **round 6** | gray-zone slips, round 6 |
+|---|---|---|---|
+| F1, n = 3–12 | 1/158 (0.6 %) | **1/158 (0.6 %)** | 1/27 |
+| F2, n = 9–15 | 17/276 (6.2 %) | **11/276 (4.0 %)** | 11/122 (9.0 %) |
+| F3, n = 3–12 | 14/337 (4.2 %) | **13/337 (3.9 %)** | 13/202 (6.4 %) |
+| the three round-4 families (n ≤ 8) | 6/622, 6/219, 5/139 | unchanged | — |
+| G1 hidden block, n = 9–20 | 7/259 (2.7 %) | **6/259 (2.3 %)** | 6/100 |
+| G2 banded Toeplitz, n = 9–20 | 13/279 (4.7 %) | **7/279 (2.5 %)** | 7/143 (4.9 %) |
+| G3 mixed variances 1e±6, n = 9–20 | 6/239 (2.5 %) | **6/239 (2.5 %)** | 4/77 |
+| G4 F2-like, n = 16–30 | 22/269 (8.2 %) | **9/269 (3.3 %)** | 9/121 (7.4 %) |
+
+So the slip rate is 0.6–4.0 % on all ten families (2.3–4.0 % for `n > 8`, up to 9 % in the
+spectral gray zone). No certified-feasible matrix was rejected (1,690), no slip is labelled
+`within_atol`, and there were 0 monotonicity violations in 4,800 checks. The ESKF's 15-state
+`Q_d` is in the `n > 8` regime, but every ESKF decision measured so far is `within_atol`.
 
 *Returned matrix.* The candidates are, in order: `S` itself, then the eigenvalue-clip
 projections `fl(G Gᵀ)` of `S′ = S + θ·diag(e)` in the scalings `(θ, A) = (0, I)`,
@@ -222,6 +262,30 @@ round 5, a Python `int` beyond the float range (`10**400`), `bool` and `str`/`by
 same `ValueError` (R5-D2). A finite `Δt` so large that `Φ`, `Q_d` or the bound overflows raises
 `ValueError` ("the result overflows") instead of returning inf/NaN, so no "rigorous" result
 carries an infinite `atol` (R5-D3).
+
+Round 6 tightened this:
+* **Real numbers only** (R6-D3, R6-N1). `Δt` must be a real number: Python or NumPy integers
+  and floats, `Fraction`, `Decimal`, or a 0-d array of one. Complex numbers (NumPy's
+  included), strings, bytes-like objects and booleans are refused by type.
+* **`expm` range guard** (R6-D6). `van_loan` and `van_loan_bounded` refuse
+  `‖F·Δt‖₁ > 2⁴³ ≈ 8.8e12` before calling `scipy.linalg.expm`.
+  - The relative condition number of the matrix exponential at `A` is at least `‖A‖₂` (Van
+    Loan 1977; Higham, *Functions of Matrices*, 2008, §10.2). The rounding of `F·Δt` alone
+    can therefore change `Φ` by `u·‖F·Δt‖`, about 0.1 % at the limit.
+  - Far beyond the limit, SciPy's `expm` ran for 101 s (`‖F·Δt‖ ≈ 1e57`), or returned a
+    finite, **wrong** `Φ = −I` (`‖F·Δt‖ ≈ 1e100`; report §21).
+  - `W·Δt` is not limited: it enters `exp(M)` linearly, and for `F = 0` the result
+    `[[I, WΔt], [0, I]]` is exact.
+  - `van_loan_bounded` now also runs its cheap-estimate range check (`‖FΔt‖ ≤ 700`) before
+    `expm`. With `expm_conditioning="exact"` an overflowing exponential is refused before
+    `expm_cond` runs, and SciPy's own overflow errors become the documented `ValueError`
+    (R6-D2).
+* **Saturated `atol`** (R6-D1). If the two finite parts of `van_loan_bounded`'s `atol` sum
+  past the largest double, `atol` is the largest double.
+  - The rigorous part is still covered, since `e_round` is at most the largest double.
+  - Only the non-rigorous estimate is truncated, and `estimate` says so.
+  - The function still returns here, because the round-6 verifier's tests require a return
+    with finite parts in this case (report §22).
 
 For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) the error is `(1 + 4γ₃)Δt·e_W + 2u|Q_d| + 4η`:
 the rigorous congruence bound `e_W`, scaled and widened for the product with Δt, plus an
@@ -624,9 +688,12 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   * With `atol`, the verdict is complete and monotone over the whole double range: a
     rejection is an exact proof.
   * It is not exact: an infeasible matrix that no certificate excludes is accepted, flagged
-    `decision = "not_excluded"`. The measured slip rate is 0.6–4.2 % of certified-infeasible
-    matrices on five families, and 6.2 % (13.9 % in the spectral gray zone) for n = 9–15
-    (reports §18, §20).
+    `decision = "not_excluded"`. The measured slip rate is 0.6–4.0 % of certified-infeasible
+    matrices on ten families with n = 3–30 (up to 9 % in the spectral gray zone) (reports
+    §18, §20, §22).
+  * The exact spectral test has a work budget of about 0.7 s per call. Above it (only for
+    n > 20 with widely spread entries) the test is skipped and the acceptance is flagged
+    `spectral_test = "over_budget"`.
   * `van_loan_bounded`'s expm term is an estimate, not a bound, and is labelled so in its
     result. The ESKF's Q_d therefore rests partly on that estimate.
 * GNSS/INS innovation gate at 99.99 % by default (§3.3): ≈ 1e-4 false rejections per update;
@@ -647,6 +714,11 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   * Round 5 (spectral certificate, n > 8 restricted supports, overflow checks) makes the
     decision 1.07× round 4 on tactical Q_d and 1.12× on VRW-only Q_d, and a full ESKF step
     1.04× (`validation/scripts/r5_fix_measure.py`, report §20.3).
+  * Round 6 (every-`k` supports, zero-row removal, budget, Δt and expm guards) against round 4:
+    decision 1.10× on Van Loan tactical Q_d, 1.26× on Van Loan VRW-only Q_d, 1.17× and 1.13×
+    on first-order Q_d; a full ESKF step 1.06× with Van Loan and 1.10× with first order
+    (round 5 was 6.0× there because the spectral gate opened on every first-order step)
+    (`validation/scripts/r6_fix_measure.py cost`, report §22.6).
   * All were measured interleaved (min of 9) on a shared host, so absolute times are inflated.
   * Fine for studies, not a real-time implementation.
 

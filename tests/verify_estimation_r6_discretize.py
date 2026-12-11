@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002
+# ruff: noqa: RUF002
 """Round-6 re-check of 253ea5a: ``_check_dt`` (R5-D2) and the overflow refusal of the four
 discretisations (R5-D3), report §21, items 2–4.
 
@@ -101,11 +101,6 @@ def test_real_numeric_scalars_are_accepted(fn, dt):
     assert all(np.all(np.isfinite(x)) for x in _arrays(out))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D3: a NumPy complex Δt is accepted (imaginary part discarded with a "
-    "ComplexWarning); under -W error the ComplexWarning escapes instead of ValueError",
-)
 @pytest.mark.parametrize("fn", FNS)
 @pytest.mark.parametrize("dt", [np.complex128(0.01 + 0.5j), np.complex64(0.01)])
 def test_numpy_complex_dt_raises_value_error(fn, dt):
@@ -119,11 +114,6 @@ def test_numpy_complex_dt_raises_value_error(fn, dt):
             fn(F2, QC2, dt)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-N1: bytes-like strings and 0-d bool/str arrays pass _check_dt "
-    "(it refuses str, bytes, bool, np.bool_ by type only; float() parses the rest)",
-)
 @pytest.mark.parametrize("fn", FNS)
 @pytest.mark.parametrize(
     "dt",
@@ -227,11 +217,6 @@ def test_at_the_overflow_boundary_output_is_finite_or_value_error(fn, kw):
     assert checked >= 25
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D1: van_loan_bounded returns atol = e_round + e_est = inf; the finiteness check "
-    "runs on the two parts, and the sum is formed after it (and emits a RuntimeWarning)",
-)
 def test_van_loan_bounded_atol_is_finite_at_its_overflow_boundary():
     """Found by bisection on ``Qc`` at a fixed ``Δt``. ``e_est = 1.7976931348623157e308``
     (the largest double) and ``e_round = 2.09e292``, which is more than half an ulp of it.
@@ -255,23 +240,12 @@ def test_van_loan_bounded_r6_d1_case_parts_are_as_described():
     assert not r.is_rigorous
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D2: van_loan_bounded(expm_conditioning='exact') with F·Δt finite but expm "
-    "overflowing leaks SciPy's 'array must not contain infs or NaNs' (from expm_cond, which "
-    "runs before the finiteness check); §20.1 says this path now raises the overflow error",
-)
 @pytest.mark.parametrize("dt", [1e100, 1e300, 1e307])
 def test_exact_conditioning_reports_the_overflow_error_not_scipys(dt):
     with pytest.raises(ValueError, match="overflows"):
         van_loan_bounded([[1.0]], [[1.0]], dt, expm_conditioning="exact")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D2: at Δt = 1.7e308, SciPy's expm_frechet raises OverflowError "
-    "('cannot convert float infinity to integer'), not the documented ValueError",
-)
 def test_exact_conditioning_never_raises_overflow_error():
     with pytest.raises(ValueError):
         van_loan_bounded([[1.0]], [[1.0]], 1.7e308, expm_conditioning="exact")
@@ -285,12 +259,6 @@ _SLOW_CALL = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D6: van_loan / van_loan_bounded call scipy.linalg.expm on ‖MΔt‖ ≈ 1e57 before any "
-    "range check; expm then runs for minutes (101 s measured for van_loan) before the result is "
-    "refused; van_loan_bounded checks ‖FΔt‖ > 700 only after expm",
-)
 @pytest.mark.parametrize("fn", ["van_loan", "van_loan_bounded"])
 def test_huge_dt_is_refused_quickly(fn):
     import subprocess
@@ -304,12 +272,6 @@ def test_huge_dt_is_refused_quickly(fn):
         pytest.fail(f"{fn}(0.001·I, I, 1e60) did not finish in 20 s")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R6-D6: van_loan(F, I, 1e100) with F = [[0.5, 1], [-1, 0.5]] (eigenvalues 0.5 ± i, so "
-    "the true Φ overflows) returns a finite but wrong Φ = −I and Q_d = 0, with no warning: "
-    "SciPy's expm returns garbage far outside its range and the finiteness check cannot see it",
-)
 def test_van_loan_refuses_a_growing_model_at_huge_dt():
     with warnings.catch_warnings():
         warnings.simplefilter("error")

@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
+# ruff: noqa: RUF002, RUF003  (mathematical notation in docstrings and comments is intentional)
 """Continuous → discrete conversion of linear stochastic models.
 
 For ``ẋ = F x + G w`` with ``w`` zero-mean white noise of power spectral density ``Qc``
@@ -20,7 +20,9 @@ integral (``scipy.integrate.quad_vec``) and against the closed form for a double
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass
+from decimal import Decimal
 
 import numpy as np
 import scipy.linalg as sla
@@ -39,18 +41,49 @@ from aeroforge.estimation._linalg import (
 
 def _check_dt(dt: float) -> float:
     """``Δt`` as a float, finite and ``> 0``, else ``ValueError`` (every public discretisation
-    validates it: the error bounds are proven only for finite ``Δt > 0``). A real number is
-    required: strings and booleans are refused, and a value too large for a float (``10**400``,
-    which ``float`` turns into ``OverflowError``) is reported as ``ValueError`` (R5-D2)."""
-    if isinstance(dt, (str, bytes, bool, np.bool_)):
-        raise ValueError(f"dt must be a positive finite number, got {dt!r}")
+    validates it: the error bounds are proven only for finite ``Δt > 0``).
+
+    Only a **real number** is accepted (round 6, R6-D3/R6-N1): an instance of
+    :class:`numbers.Real` (Python and NumPy integers and floats, ``Fraction``) or a
+    :class:`~decimal.Decimal`, but not a ``bool``/``np.bool_``; a 0-d array counts as its
+    element. Complex numbers (also NumPy's, whose ``float()`` would drop the imaginary part),
+    strings, bytes-like objects and booleans are refused by type. A value too large for a float
+    (``10**400``; ``float`` raises ``OverflowError``) is reported as ``ValueError`` (R5-D2)."""
+    x0 = dt[()] if isinstance(dt, np.ndarray) and dt.ndim == 0 else dt
+    real = isinstance(x0, (numbers.Real, Decimal)) and not isinstance(x0, (bool, np.bool_))
+    if not real:
+        raise ValueError(f"dt must be a positive finite real number, got {dt!r}")
     try:
-        x = float(dt)
+        x = float(x0)
     except (TypeError, ValueError, OverflowError):
         raise ValueError(f"dt must be a positive finite number, got {dt!r}") from None
     if not (x > 0.0 and math.isfinite(x)):
         raise ValueError(f"dt must be positive and finite, got {dt}")
     return x
+
+
+#: Largest ``‖FΔt‖₁`` handed to ``scipy.linalg.expm`` (round 6, R6-D6). The relative condition
+#: number of the matrix exponential at ``A`` is at least ``‖A‖₂`` (Van Loan 1977; Higham,
+#: *Functions of Matrices*, 2008, §10.2), and the input ``fl(FΔt)`` already carries a relative
+#: rounding ``u`` per entry, so beyond ``u·‖FΔt‖ ≈ 2⁻¹⁰`` (``‖FΔt‖₁ > 2⁴³ ≈ 8.8e12``) the rounding
+#: of the input alone can change ``Φ`` by about 0.1 % relative. Far beyond it SciPy's ``expm``
+#: was measured to run for minutes (``‖FΔt‖ ≈ 1e57``: 101 s) or to return a finite, wrong
+#: ``Φ = −I`` (``‖FΔt‖ ≈ 1e100``; report §21). Such steps are refused before ``expm`` runs.
+_EXPM_FDT_LIMIT = 2.0**43
+
+
+def _expm_guard(what: str, dt: float, f_dt: FloatArray, md: FloatArray) -> None:
+    """``ValueError`` before ``expm`` if ``M·Δt`` is not finite or ``‖FΔt‖₁`` exceeds
+    :data:`_EXPM_FDT_LIMIT` (R6-D6)."""
+    _finite_or_raise(what, dt, md)  # expm refuses an infinite argument with SciPy's message
+    norm = float(np.linalg.norm(f_dt, 1)) if f_dt.size else 0.0
+    if not norm <= _EXPM_FDT_LIMIT:
+        raise ValueError(
+            f"{what}: the result overflows or loses all accuracy at dt = {dt!r}: "
+            f"‖F·dt‖₁ ≈ {norm:.3g} exceeds {_EXPM_FDT_LIMIT:.3g}, beyond which the rounding of "
+            "F·dt alone can change Phi by more than about 0.1 %; the step is too large for "
+            "this model"
+        )
 
 
 def _finite_or_raise(what: str, dt: float, *arrays: FloatArray) -> None:
@@ -104,7 +137,7 @@ def van_loan(
     m[n:, n:] = f.T
     with np.errstate(over="ignore", invalid="ignore"):
         md = m * dt
-        _finite_or_raise("van_loan", dt, md)  # expm would refuse an infinite argument
+        _expm_guard("van_loan", dt, f * dt, md)
         e = sla.expm(md)
         phi = e[n:, n:].T
         qd = symmetrize(phi @ e[:n, n:])
@@ -299,27 +332,41 @@ def van_loan_bounded(
     # overflow at a huge Δt is detected and reported as ValueError below, not as a warning
     with np.errstate(over="ignore", invalid="ignore"):
         md = m * dt
-        _finite_or_raise("van_loan_bounded", dt, md)  # expm would refuse an infinite argument
+        _expm_guard("van_loan_bounded", dt, f * dt, md)
+        norm_md = float(np.linalg.norm(md))
+        # the cheap estimate's range check does not need expm: run it first (R6-D6)
+        l_bound = (
+            _frechet_norm_bound(f * dt, w * dt)
+            if expm_conditioning == "bound" and norm_md != 0.0
+            else None
+        )
         e = sla.expm(md)
         phi = e[n:, n:].T
         e12 = e[:n, n:]
+        # expm_cond needs a finite exponential; refuse an overflowing one first (R6-D2)
+        _finite_or_raise("van_loan_bounded", dt, phi, e12)
         qd = symmetrize(phi @ e12)
         u = UNIT_ROUNDOFF
         b = np.abs(phi) @ np.abs(e12)
         e_round = 2.0 * (gamma(n) * np.maximum(b, b.T) + u * np.abs(qd)) + 2.0 * (n + 2) * UNDERFLOW_UNIT
-        norm_md = float(np.linalg.norm(md))
         if norm_md == 0.0:
             e_est = np.zeros_like(qd)
             label = ""
         else:
-            if expm_conditioning == "exact":
-                l_norm = float(sla.expm_cond(md)) * float(np.linalg.norm(e)) / norm_md
+            if l_bound is None:
+                try:
+                    l_norm = float(sla.expm_cond(md)) * float(np.linalg.norm(e)) / norm_md
+                except (OverflowError, ValueError):  # SciPy's own overflow paths (R6-D2)
+                    l_norm = math.inf
             else:
-                l_norm = _frechet_norm_bound(f * dt, w * dt)
+                l_norm = l_bound
             delta = u + dt * float(np.linalg.norm(e_w)) / norm_md
             de = l_norm * delta * norm_md
             if not math.isfinite(de):
-                raise ValueError("expm error estimate overflows; the model is badly scaled")
+                raise ValueError(
+                    "van_loan_bounded: the expm error estimate overflows at dt = "
+                    f"{dt!r}; the model is badly scaled or the step is too large"
+                )
             e_expm = de * (
                 np.sum(np.abs(e12), axis=0)[None, :] + np.sum(np.abs(phi), axis=1)[:, None]
             )
@@ -330,11 +377,18 @@ def van_loan_bounded(
                 f"{'an upper bound' if expm_conditioning == 'bound' else 'scipy.linalg.expm_cond'}"
                 "), not a bound"
             )
+        atol = e_round + e_est
     _finite_or_raise("van_loan_bounded", dt, phi, qd, e_round, e_est)
+    if not np.all(np.isfinite(atol)):
+        # R6-D1: both parts are finite but their sum rounds past the largest double. The
+        # rigorous part is kept whole (e_round ≤ the largest double); only the non-rigorous
+        # estimate is truncated, and the label says so.
+        atol = np.minimum(atol, np.finfo(np.float64).max)
+        label += "; atol saturated at the largest double (estimate truncated)"
     return BoundedDiscretization(
         phi=phi,
         qd=qd,
-        atol=e_round + e_est,
+        atol=atol,
         atol_rigorous=e_round,
         atol_estimated=e_est,
         method="van_loan",
