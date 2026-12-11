@@ -1265,8 +1265,13 @@ def loft_wing(
                 [rings[..., 1].ravel()]
                 + [sf.points[:, 1] for sf, _ in steps.values() if len(sf.points)]
             )
-            neg = ys < -mirror_tolerance(scale)
-            below, depth = int(np.sum(neg)), float(-ys.min()) if np.any(neg) else 0.0
+            # overlap needs the half to reach past ε on both sides of y = 0 (verification
+            # R6-G1): a half lying within ε of the plane on one side only touches its mirror
+            # image face to face. `depth` is how far the half dips below the plane.
+            eps = mirror_tolerance(scale)
+            neg = ys < -eps
+            if np.any(neg) and ys.max() > eps:
+                below, depth = int(np.sum(neg)), float(-ys.min())
         if hits or below:
             c = mb.components[wcomp]
             extra = {"mirror_plane_overlap": depth} if below else {}

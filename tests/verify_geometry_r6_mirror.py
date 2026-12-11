@@ -97,8 +97,6 @@ def test_m2_reproducer_overlap_is_real():
 
 
 # ============================================================================ R6-G1
-@pytest.mark.xfail(strict=True, reason="R6-G1: a starboard half lying in y ≤ ε that only touches "
-                   "the plane is flagged as overlapping by its full thickness")  # fmt: skip
 def test_r6_g1_half_touching_the_plane_from_the_port_side_is_not_an_overlap():
     """Minimal input: a symmetric fin whose section is plano-convex (lower surface y/c = 0
     exactly), first panel vertical from y = 0, tip LE at y = cos(π/2) = 6.1e-17 m (so model
