@@ -183,8 +183,8 @@ def test_argument_forms_without_a_map(tmp_path: Path, linker: str, variant: str)
         args = "vendor.o"
     elif variant == "driver_rsp":
         _arch(tmp_path / "libfoo.a")
-        (tmp_path / "args.rsp").write_text("-L.\n-lfoo\n")
-        args = "@args.rsp"
+        (tmp_path / "args.rsp").write_text("-Wl,-L. -Xlinker -lfoo\n")
+        args = "@args.rsp"  # driver syntax inside: only the driver's expansion reads it
     else:
         _arch(tmp_path / "libfoo.a")
         (tmp_path / "ld.rsp").write_text("-L. -lfoo\n")
@@ -254,7 +254,9 @@ def test_ccwrap_adds_no_map_to_compiles_or_queries(tmp_path: Path) -> None:
 def test_audit_lists_are_split_and_each_module_is_checked(tmp_path: Path) -> None:
     probs = _problems(tmp_path, {"bin/app": elf(extra=((binscan.DT_AUDIT, "$ORIGIN/../lib/ok.so:/opt/evil/a.so"),),
                                                 interp="/lib/ld-linux-aarch64.so.1")}, LINUX)
+    # each module is reported on its own, never the joined list
     assert any("/opt/evil/a.so" in p for p in probs), probs
+    assert not any(":/opt/evil" in p for p in probs), probs
     assert "DT_AUDIT" in binscan.__doc__
 
 
