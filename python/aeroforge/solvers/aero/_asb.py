@@ -231,26 +231,84 @@ def coefficients_from_body(
 #: (docs/conventions.md): elevator & flap TE down; aileron right TE down; rudder TE left.
 CONTROL_ROLES = ("elevator", "aileron", "rudder", "flap")
 
+#: Parity each control channel needs on a mirrored surface (docs/conventions.md, "Mirrored
+#: control surfaces"): True = the port half's deflected shape is the mirror image of the
+#: starboard half's (AeroSandbox ``symmetric=True``), which doubles CL/CD/Cm and cancels
+#: CY/Cl/Cn; False = negated mirror image (``symmetric=False``), which doubles CY/Cl/Cn and
+#: cancels CL/Cm to first order. Follows from the x–z reflection alone, for any surface
+#: orientation (horizontal, vertical twin fins, canted, V-tail).
+CHANNEL_SYMMETRIC = {"elevator": True, "flap": True, "aileron": False, "rudder": False}
+
+#: Channels mixed on one canonical surface by control kind (ruddervator: V-tail; elevon:
+#: tailless). Single-channel kinds map to themselves.
+KIND_CHANNELS = {"elevator": ("elevator",), "aileron": ("aileron",), "rudder": ("rudder",),
+                 "flap": ("flap",), "ruddervator": ("elevator", "rudder"),
+                 "elevon": ("elevator", "aileron")}
+
+#: Smallest |TE-motion · required direction| for which a channel's sign is considered defined:
+#: sin 15°. Below it the surface normal is within 15° of perpendicular to the direction the
+#: channel acts along (e.g. a rudder on a horizontal surface), the channel's authority is under
+#: 26 % of an aligned surface and its sign flips under small geometric changes; such bindings
+#: are rejected as ambiguous instead of producing a near-zero or wrong-signed increment.
+SIGN_DEFINITE_MIN = math.sin(math.radians(15.0))
+
+
+@dataclass(frozen=True)
+class ControlTarget:
+    """One AeroSandbox control surface driven by a binding.
+
+    ``wing_index``/``xsec_index``/``surface_index`` locate it in ``airplane.wings[…].xsecs[…]
+    .control_surfaces[…]`` (stable under ``copy.deepcopy``); ``gain_deg_per_rad`` converts the
+    AeroForge δ [rad] into the AeroSandbox deflection [deg] of this surface.
+    """
+
+    name: str
+    wing_index: int
+    xsec_index: int
+    surface_index: int
+    gain_deg_per_rad: float
+
 
 @dataclass(frozen=True)
 class ControlBinding:
-    """Maps one AeroForge control to AeroSandbox control surfaces.
+    """Maps one AeroForge control channel to AeroSandbox control surfaces.
 
-    ``asb_deflection_deg = gain_deg_per_rad · δ`` with δ in radians (AeroForge sign convention).
-    ``gain_deg_per_rad = ±180/π``; the sign is inferred from geometry by :func:`infer_binding`.
+    ``asb_deflection_deg = target.gain_deg_per_rad · δ`` for every target, δ in radians
+    (AeroForge sign convention). Gains are ``±180/π``; the sign is inferred per surface from the
+    geometry by :func:`infer_binding`, so a channel may drive surfaces of opposite AeroSandbox
+    sign (e.g. both halves of an explicitly entered wing).
     """
 
     role: str
     surface_names: tuple[str, ...]
-    gain_deg_per_rad: float
+    targets: tuple[ControlTarget, ...]
+
+    @property
+    def gains_by_surface(self) -> dict[str, float | list[float]]:
+        """Gain per AeroSandbox surface name (a list when one name carries several signs)."""
+        out: dict[str, list[float]] = {}
+        for t in self.targets:
+            g = out.setdefault(t.name, [])
+            if t.gain_deg_per_rad not in g:
+                g.append(t.gain_deg_per_rad)
+        return {k: v[0] if len(v) == 1 else v for k, v in out.items()}
+
+    @property
+    def gain_deg_per_rad(self) -> float:
+        """The common gain of all targets; raises ``ValueError`` if they differ in sign."""
+        gains = {t.gain_deg_per_rad for t in self.targets}
+        if len(gains) != 1:
+            raise ValueError(f"{self.role}: targets have different gains {sorted(gains)}")
+        return gains.pop()
 
 
 def _te_motion_for_positive_asb_deflection(wing: asb.Wing, xsec_index: int) -> np.ndarray:
     """Direction (structural axes) the trailing edge moves for a positive AeroSandbox deflection.
 
     AeroSandbox documents ``ControlSurface.deflection`` as "downwards-positive", i.e. along
-    ``−z_local`` of the section frame returned by ``Wing._compute_frame_of_section``; for the
-    last cross-section we use the frame of the preceding section.
+    ``−z_local`` of the section frame returned by ``Wing._compute_frame_of_section``
+    (``z_local = x_local × y_local``: chord direction × hinge/span direction, the local surface
+    normal); for the last cross-section we use the frame of the preceding section.
     """
     i = min(xsec_index, len(wing.xsecs) - 2)
     _, _, z_local = wing._compute_frame_of_section(i)
@@ -259,63 +317,99 @@ def _te_motion_for_positive_asb_deflection(wing: asb.Wing, xsec_index: int) -> n
 
 def find_surfaces(airplane: asb.Airplane, name: str) -> list[tuple[asb.Wing, int, Any]]:
     """All ``(wing, xsec_index, ControlSurface)`` with the given name."""
+    return [(w, i, cs) for w, _, i, _, cs in _find_indexed(airplane, name)]
+
+
+def _find_indexed(airplane: asb.Airplane, name: str):
     hits = []
-    for w in airplane.wings:
+    for wi, w in enumerate(airplane.wings):
         for i, xs in enumerate(w.xsecs):
-            for cs in xs.control_surfaces:
+            for k, cs in enumerate(xs.control_surfaces):
                 if cs.name == name:
-                    hits.append((w, i, cs))
+                    hits.append((w, wi, i, k, cs))
     return hits
+
+
+def _panel_side(wing: asb.Wing, i: int) -> float:
+    """Signed side (+1 right, −1 left, 0 straddling/on the plane) of panel ``i`` (xsec i → i+1)."""
+    j = min(i, len(wing.xsecs) - 2)
+    y0, y1 = float(wing.xsecs[j].xyz_le[1]), float(wing.xsecs[j + 1].xyz_le[1])
+    if y0 >= 0 and y1 >= 0 and (y0 > 0 or y1 > 0):
+        return 1.0
+    if y0 <= 0 and y1 <= 0 and (y0 < 0 or y1 < 0):
+        return -1.0
+    return 0.0
 
 
 def infer_binding(airplane: asb.Airplane, role: str, surface_names: Sequence[str]
                   ) -> ControlBinding:
-    """Infer the AeroSandbox ↔ AeroForge sign for a control role from the geometry.
+    """Infer the AeroSandbox ↔ AeroForge sign of each surface of a control channel.
 
-    Positive AeroForge deflections (conventions.md): elevator/flap TE down (−z_struct); aileron
-    right-wing TE down, left TE up; rudder TE left (−y_struct). For each named surface the
-    trailing-edge motion of a positive AeroSandbox deflection is computed from the section frame
-    (on the side where the surface is defined, i.e. its ``xsecs`` y ≥ 0 for mirrored wings) and
-    compared with the required direction. All named surfaces must agree.
+    Semantics (docs/conventions.md, "Mirrored control surfaces"). For each AeroSandbox surface
+    on panel ``i`` the trailing-edge motion ``t`` of a positive AeroSandbox deflection is the
+    negated local surface normal (chord direction × hinge/span direction). The surface's gain is
+    ``sign(t · d) · 180/π`` where ``d`` is the direction a positive AeroForge command must move
+    the TE of that panel:
+
+    * elevator, flap: ``d = −z`` (TE down);
+    * rudder: ``d = −y`` (TE left);
+    * aileron: ``d = −z`` on a right-hand panel, ``+z`` on a left-hand panel (right TE down,
+      left TE up); a panel crossing or lying in the x–z plane is ambiguous (a panel with
+      only one end on it is on the side of its other end).
+
+    On a mirrored wing (``wing.symmetric``) the port half is not checked separately: its motion
+    follows from the parity, which must be :data:`CHANNEL_SYMMETRIC` for the channel (the x–z
+    reflection then makes the port TE move along ``d`` reflected as the channel requires — both
+    rudders TE left, left aileron TE up, both elevators TE down).
 
     Raises
     ------
     SolverInputError
-        Unknown role, missing surface, wrong symmetry type, or ambiguous orientation.
+        Unknown role, missing surface, wrong parity on a mirrored wing, or an ambiguous
+        orientation (``|t · d| < sin 15°``).
     """
     if role not in CONTROL_ROLES:
         raise SolverInputError(f"unknown control role {role!r}; expected one of {CONTROL_ROLES}")
-    signs = []
+    want_sym = CHANNEL_SYMMETRIC[role]
+    targets: list[ControlTarget] = []
     for nm in surface_names:
-        hits = find_surfaces(airplane, nm)
+        hits = _find_indexed(airplane, nm)
         if not hits:
             raise SolverInputError(f"control surface {nm!r} not found in airplane")
-        for wing, idx, cs in hits:
-            te = _te_motion_for_positive_asb_deflection(wing, idx)
-            y_side = float(np.mean([xs.xyz_le[1] for xs in wing.xsecs]))
-            if role in ("elevator", "flap"):
-                if not cs.symmetric:
-                    raise SolverInputError(f"{role} surface {nm!r} must be symmetric")
-                want = np.array([0.0, 0.0, -1.0])
-            elif role == "aileron":
-                if cs.symmetric or not wing.symmetric:
-                    raise SolverInputError(
-                        f"aileron {nm!r} must be an antisymmetric surface on a mirrored wing"
-                    )
-                # Defined side: right (y > 0) → TE down is positive; left → TE up is positive.
-                want = np.array([0.0, 0.0, -1.0]) if y_side >= 0 else np.array([0.0, 0.0, 1.0])
-            else:  # rudder
-                want = np.array([0.0, -1.0, 0.0])
-            proj = float(te @ want)
-            if abs(proj) < 0.5:
+        for wing, wi, idx, k, cs in hits:
+            if wing.symmetric and bool(cs.symmetric) != want_sym:
+                need = ("mirror-image (AeroSandbox symmetric=True)" if want_sym
+                        else "antisymmetric (AeroSandbox symmetric=False)")
                 raise SolverInputError(
-                    f"cannot infer sign of {role} {nm!r}: TE motion {te.round(3)} is not aligned "
-                    f"with the required direction {want}"
+                    f"{role} surface {nm!r} on mirrored wing {wing.name!r} has symmetric="
+                    f"{bool(cs.symmetric)}; a {role} channel needs {need} motion of the two "
+                    "halves, otherwise its moment cancels (docs/conventions.md, 'Mirrored "
+                    "control surfaces')"
                 )
-            signs.append(math.copysign(1.0, proj))
-    if len(set(signs)) != 1:
-        raise SolverInputError(f"{role}: surfaces {surface_names} have inconsistent orientations")
-    return ControlBinding(role, tuple(surface_names), signs[0] * 180.0 / math.pi)
+            te = _te_motion_for_positive_asb_deflection(wing, idx)
+            if role in ("elevator", "flap"):
+                want = np.array([0.0, 0.0, -1.0])
+            elif role == "rudder":
+                want = np.array([0.0, -1.0, 0.0])
+            else:  # aileron
+                side = _panel_side(wing, idx)
+                if side == 0.0:
+                    raise SolverInputError(
+                        f"aileron {nm!r} on wing {wing.name!r}: panel {idx} crosses or lies in "
+                        "the x–z plane, so 'right' and 'left' aileron are undefined; split the "
+                        "surface at y = 0"
+                    )
+                want = np.array([0.0, 0.0, -side])
+            proj = float(te @ want)
+            if abs(proj) < SIGN_DEFINITE_MIN:
+                raise SolverInputError(
+                    f"cannot infer sign of {role} {nm!r} on wing {wing.name!r}: its TE moves "
+                    f"along {te.round(3)} (surface normal), nearly perpendicular to the "
+                    f"direction {want} the {role} channel acts along (|cos| = {abs(proj):.3f} "
+                    f"< sin 15°)"
+                )
+            targets.append(ControlTarget(nm, wi, idx, k, math.copysign(180.0 / math.pi, proj)))
+    return ControlBinding(role, tuple(surface_names), tuple(targets))
 
 
 def apply_controls(
@@ -323,17 +417,36 @@ def apply_controls(
 ) -> asb.Airplane:
     """Deep copy of ``airplane`` with control deflections (AeroForge δ [rad]) applied.
 
-    Surfaces not mentioned keep their current deflection. Unknown roles raise.
+    Deflections of bindings that drive the same AeroSandbox surface add (a role command and a
+    per-surface command on the same surface superpose). Surfaces not mentioned keep their
+    current deflection. Unknown keys raise.
     """
     ap = copy.deepcopy(airplane)
-    for role, delta in deflections.items():
-        if role not in bindings:
-            raise SolverInputError(f"no binding for control {role!r}")
-        bnd = bindings[role]
-        for nm in bnd.surface_names:
-            for _, _, cs in find_surfaces(ap, nm):
-                cs.deflection = bnd.gain_deg_per_rad * float(delta)
+    acc: dict[tuple[int, int, int], float] = {}
+    for key, delta in deflections.items():
+        if key not in bindings:
+            raise SolverInputError(f"no binding for control {key!r}")
+        for t in bindings[key].targets:
+            idx = (t.wing_index, t.xsec_index, t.surface_index)
+            acc[idx] = acc.get(idx, 0.0) + t.gain_deg_per_rad * float(delta)
+    for (wi, i, k), deg in acc.items():
+        ap.wings[wi].xsecs[i].control_surfaces[k].deflection = deg
     return ap
+
+
+def superposed_sections(airplane: asb.Airplane) -> list[tuple[str, int]]:
+    """``(wing name, xsec index)`` of sections where more than one surface is deflected.
+
+    AeroSandbox (kulfan_airfoil.py, 4.2.10) adds the effective-α shifts of co-located surfaces
+    (exact superposition of the deflections) but **multiplies** their drag factors, so the
+    section profile drag of a mixed elevon/ruddervator command is approximate there.
+    """
+    out = []
+    for w in airplane.wings:
+        for i, xs in enumerate(w.xsecs):
+            if sum(1 for cs in xs.control_surfaces if cs.deflection != 0) > 1:
+                out.append((w.name, i))
+    return out
 
 
 def any_deflected(airplane: asb.Airplane) -> bool:
@@ -393,6 +506,346 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
     return hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()
 
 
+# --------------------------------------------------------------------------------------------
+# Implementation version (inputs hash; round-3 defect N2)
+# --------------------------------------------------------------------------------------------
+
+#: Version of the AeroSandbox adapter implementation (``asb3d``, this module and
+#: ``translate``). Bump it whenever an adapter changes its outputs for an unchanged input; it
+#: is part of every result's settings and of the aero-table inputs hash, together with
+#: :func:`implementation_fingerprint`, so results of an older implementation are never taken
+#: for current ones — for native AeroSandbox input as well, where no translation version
+#: applies. 1: up to the round-3 re-check (ee98a56); 2: round-3 fixes N1–N6 (mirrored roots
+#: unfolded tip to tip, mitre kink sections, near-plane rejection, LiftingLine sweep flag,
+#: wider coplanar-wake band); 3: round-5 fixes Q1–Q7 (fingerprint scope, error-based
+#: near-plane criterion, sliver-free kink stations, scale-aware root weld, coplanar band on
+#: the reference chord); 4: fix round 6 (R5-6 host stations at junctions, R5-1 lattice-scaled
+#: vortex core; flags R5-2 … R5-7).
+ADAPTER_VERSION = 4
+
+#: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
+#: an imported module, function or class) is added transitively (round-4 Q2: e.g.
+#: ``aeroforge.solvers.base``, ``registry``, ``execution``).
+_FINGERPRINT_MODULES = (
+    "aeroforge.solvers.aero._asb",
+    "aeroforge.solvers.aero.asb3d",
+    "aeroforge.solvers.aero.translate",
+    "aeroforge.solvers.aero.database",
+)
+
+#: Installed distributions whose contents an adapter result depends on (round-4 Q3), with the
+#: depth of their identity: ``"files"`` = name, version, the SHA-256 of ``RECORD`` and a digest
+#: of the content of every file ``RECORD`` lists (code and data, e.g. NeuralFoil's weights);
+#: ``"record"`` = name, version and the SHA-256 of ``RECORD`` (which lists every installed file
+#: with its own hash, so any reinstall or upgrade changes it). AeroSandbox and NeuralFoil are
+#: the solvers (AeroBuildup and LiftingLine evaluate every section with NeuralFoil); CasADi is
+#: AeroSandbox's numerical backend; NumPy and SciPy carry the dense solves.
+SOLVER_DISTRIBUTIONS: tuple[tuple[str, str], ...] = (
+    ("aerosandbox", "files"),
+    ("neuralfoil", "files"),
+    ("casadi", "record"),
+    ("numpy", "record"),
+    ("scipy", "record"),
+)
+
+#: ``(distribution, RECORD path, RECORD (size, mtime_ns)) -> (RECORD sha256, content digest)``:
+#: read once per process and RECORD version (installing, upgrading or reinstalling a
+#: distribution rewrites its RECORD). A file edited in place after installation while a process
+#: runs is seen by the next process.
+_dist_cache: dict[tuple[str, str, tuple[int, int]], tuple[str, str | None]] = {}
+#: ``distribution -> (version, RECORD path)`` found by parsing the distribution's file list
+#: (tens of ms for CasADi), re-validated on every call by the live version and the path.
+_dist_path_cache: dict[str, tuple[str, str | None]] = {}
+#: Module-level process caches: their contents depend on what ran before, not on the code (the
+#: code that fills them is hashed with the function that builds them: the lean VLM class with
+#: ``lean_vortex_lattice_class``, the default registry with ``default_registry``).
+_FINGERPRINT_EXCLUDE = frozenset({
+    ("aeroforge.solvers.aero._asb", "_dist_cache"),
+    ("aeroforge.solvers.aero._asb", "_dist_path_cache"),
+    ("aeroforge.solvers.aero.asb3d", "_LEAN_VLM_CLASS"),
+    ("aeroforge.solvers.registry", "_DEFAULT"),
+})
+
+
+def _dist_identity(name: str, depth: str) -> dict[str, Any]:
+    import importlib.metadata as md
+    import os
+
+    try:
+        version = md.version(name)  # read live (a monkeypatched version is seen)
+    except md.PackageNotFoundError:
+        return {"installed": False}
+    cached = _dist_path_cache.get(name)
+    if cached is None or cached[0] != version or (
+            cached[1] is not None and not os.path.isfile(cached[1])):
+        dist = md.distribution(name)
+        recs = [f for f in dist.files or [] if f.name == "RECORD"
+                and f.parent.name.endswith(".dist-info")]
+        cached = (version, str(recs[0].locate()) if recs else None)
+        _dist_path_cache[name] = cached
+    rec_path = cached[1]
+    try:
+        st = os.stat(rec_path) if rec_path is not None else None
+    except OSError:
+        st = None
+    if st is None:  # no RECORD (e.g. an editable or legacy install): version only
+        return {"version": version, "record": None}
+    key = (name, str(rec_path), (st.st_size, st.st_mtime_ns))
+    hit = _dist_cache.get(key)
+    if hit is None:
+        dist = md.distribution(name)
+        record = dist.read_text("RECORD") or ""
+        rsha = hashlib.sha256(record.encode()).hexdigest()
+        content = None
+        if depth == "files":
+            h = hashlib.sha256()
+            for f in sorted(dist.files or [], key=str):
+                p = f.locate()
+                if f.name == "RECORD" or not os.path.isfile(p):
+                    continue
+                with open(p, "rb") as fh:
+                    h.update(f"{f}\0".encode() + hashlib.sha256(fh.read()).digest())
+            content = h.hexdigest()
+        hit = (rsha, content)
+        _dist_cache[key] = hit
+    out: dict[str, Any] = {"version": version, "record": hit[0]}
+    if hit[1] is not None:
+        out["content"] = hit[1]
+    return out
+
+
+def dependency_identity() -> dict[str, dict[str, Any]]:
+    """Identity of every distribution in :data:`SOLVER_DISTRIBUTIONS` (round-4 Q3)."""
+    return {n: _dist_identity(n, d) for n, d in SOLVER_DISTRIBUTIONS}
+
+
+def dependency_versions() -> dict[str, str | None]:
+    """``{distribution: version}`` of :data:`SOLVER_DISTRIBUTIONS` (readable provenance)."""
+    return {n: v.get("version") for n, v in dependency_identity().items()}
+
+
+def _code_key(code: Any) -> Any:
+    """Deterministic, location-independent description of a code object (bytecode, names and
+    constants, recursively; no file names or line numbers)."""
+    return ["code", code.co_code.hex(), list(code.co_names), list(code.co_varnames),
+            list(code.co_freevars), [_const_key(c) for c in code.co_consts]]
+
+
+def _const_key(c: Any) -> Any:
+    if hasattr(c, "co_code"):
+        return _code_key(c)
+    if isinstance(c, (frozenset, set)):
+        return ["set", sorted(repr(_const_key(x)) for x in c)]
+    if isinstance(c, (tuple, list)):
+        return [type(c).__name__, [_const_key(x) for x in c]]
+    if c is None or isinstance(c, (bool, int, float, complex, str, bytes)):
+        return [type(c).__name__, repr(c)]
+    return [type(c).__name__]
+
+
+_MAX_DEPTH = 12
+
+
+def _func_key(f: Any, depth: int) -> Any:
+    """A Python function: code, default and keyword-default values, closure values and the
+    function it wraps (round-4 Q2: defaults are not part of the code object)."""
+    cells = []
+    for c in getattr(f, "__closure__", None) or ():
+        try:
+            cells.append(_value_key(c.cell_contents, depth + 1))
+        except ValueError:  # empty cell
+            cells.append(["empty"])
+    out = ["func", _code_key(f.__code__),
+           _value_key(getattr(f, "__defaults__", None), depth + 1),
+           _value_key(getattr(f, "__kwdefaults__", None), depth + 1), cells]
+    wrapped = getattr(f, "__wrapped__", None)
+    if wrapped is not None:
+        out.append(_value_key(wrapped, depth + 1))
+    return out
+
+
+def _value_key(v: Any, depth: int = 0) -> Any:
+    """JSON-able, deterministic, address-free key of a value that can affect a result: plain
+    data by value (also nested containers, numpy arrays, enums and dataclass instances such as
+    the adapter ``Manifest`` with its validity domain, round-4 Q1), functions by
+    :func:`_func_key`; other objects by their type name only."""
+    import dataclasses
+    import enum
+    import functools
+
+    if depth > _MAX_DEPTH:
+        return ["deep", type(v).__qualname__]
+    if v is None or isinstance(v, (bool, int, float, complex, str, bytes)):
+        return [type(v).__name__, repr(v)]
+    if isinstance(v, enum.Enum):
+        return ["enum", type(v).__qualname__, _value_key(v.value, depth + 1)]
+    if isinstance(v, np.ndarray):
+        if v.dtype.hasobject:
+            return ["ndarray", "object", list(v.shape),
+                    [_value_key(x, depth + 1) for x in v.ravel().tolist()]]
+        return ["ndarray", v.dtype.str, list(v.shape),
+                hashlib.sha256(np.ascontiguousarray(v).tobytes()).hexdigest()]
+    if isinstance(v, np.generic):
+        return [type(v).__name__, repr(v.item())]
+    if dataclasses.is_dataclass(v) and not isinstance(v, type):
+        return ["dataclass", type(v).__module__, type(v).__qualname__,
+                [[f.name, _value_key(getattr(v, f.name), depth + 1)]
+                 for f in dataclasses.fields(v)]]
+    if isinstance(v, (tuple, list)):
+        return [type(v).__name__, [_value_key(x, depth + 1) for x in v]]
+    if isinstance(v, (set, frozenset)):
+        return [type(v).__name__, sorted(json.dumps(_value_key(x, depth + 1)) for x in v)]
+    if isinstance(v, Mapping):
+        return ["dict", [[_value_key(k, depth + 1), _value_key(x, depth + 1)]
+                         for k, x in v.items()]]
+    if isinstance(v, functools.partial):
+        return ["partial", _value_key(v.func, depth + 1), _value_key(v.args, depth + 1),
+                _value_key(v.keywords, depth + 1)]
+    if isinstance(v, (staticmethod, classmethod)):
+        return [type(v).__name__, _value_key(v.__func__, depth + 1)]
+    if isinstance(v, property):
+        return ["property", [_value_key(f, depth + 1) for f in (v.fget, v.fset, v.fdel)]]
+    if getattr(v, "__code__", None) is not None:
+        return _func_key(v, depth)
+    wrapped = getattr(v, "__wrapped__", None)  # e.g. functools.lru_cache
+    if wrapped is not None:
+        return ["wrapper", type(v).__qualname__, _value_key(wrapped, depth + 1)]
+    if isinstance(v, type):
+        return ["type", v.__module__, v.__qualname__]
+    return ["object", type(v).__module__, type(v).__qualname__]
+
+
+def _class_key(cls: type) -> Any:
+    return [cls.__module__, cls.__qualname__,
+            [[k, _value_key(v)] for k, v in sorted(vars(cls).items())
+             if k not in ("__dict__", "__weakref__", "__doc__", "__module__", "__qualname__",
+                          "__firstlineno__", "__static_attributes__")]]
+
+
+def _reachable_modules(roots: Sequence[str]) -> list[str]:
+    """``roots`` and every AeroForge module reachable from them through module globals."""
+    import importlib
+    import sys
+    import types
+
+    seen: set[str] = set()
+    stack = list(roots)
+    while stack:
+        name = stack.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        mod = sys.modules.get(name) or importlib.import_module(name)
+        for v in vars(mod).values():
+            m = v.__name__ if isinstance(v, types.ModuleType) else getattr(v, "__module__", None)
+            if isinstance(m, str) and m.startswith("aeroforge.") and m not in seen:
+                stack.append(m)
+    return sorted(seen)
+
+
+def implementation_fingerprint(adapter: Any) -> str:
+    """sha256 of the code and data that turn an input into an adapter result (round-3 defect
+    N2; scope widened by round-4 Q1–Q3).
+
+    Covers, read at call time (so a change made at run time is seen as well):
+
+    * the adapter's class hierarchy, every attribute (methods with their defaults and
+      closures, the ``Manifest`` with its validity domain and limitations, constants);
+    * every member of the AeroSandbox adapter modules (translation, shared plumbing, adapters,
+      table builder) and of every AeroForge module they reach (``aeroforge.solvers.base``,
+      ``registry``, ``execution``): functions by code, defaults and closures, classes by
+      their attributes, data by value (nested containers, arrays, dataclasses, enums);
+    * the identity of the solver distributions (:func:`dependency_identity`: AeroSandbox and
+      NeuralFoil by the content of every installed file, CasADi, NumPy and SciPy by their
+      ``RECORD``).
+
+    Bytecode is Python-version specific, so the fingerprint also changes across interpreter
+    versions (conservative: a cache miss, never a stale hit). Not covered: a third-party
+    function replaced in memory (monkeypatched) with an unchanged installation.
+    """
+    import sys
+    import types
+
+    parts: list[Any] = [ADAPTER_VERSION, list(sys.version_info[:2])]
+    for cls in type(adapter).__mro__:
+        if cls is not object:
+            parts.append(_class_key(cls))
+    for name in _reachable_modules(sorted({*_FINGERPRINT_MODULES, type(adapter).__module__})):
+        mod = sys.modules[name]
+        members = []
+        for k, v in sorted(vars(mod).items()):
+            if (k.startswith("__") or isinstance(v, types.ModuleType)
+                    or (name, k) in _FINGERPRINT_EXCLUDE):
+                continue
+            if isinstance(v, type):
+                # classes are keyed in full where they are defined; elsewhere by name
+                key = _class_key(v) if v.__module__ == name else _value_key(v)
+            else:
+                key = _value_key(v)
+            members.append([k, key])
+        parts.append([name, members])
+    parts.append(["dependencies", dependency_identity()])
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------------------------
+# Kink (mitre) sections and solver-side re-representation (round-3 defects N3, N5)
+# --------------------------------------------------------------------------------------------
+
+
+def _yz_unit(v: np.ndarray) -> np.ndarray:
+    d = np.array([0.0, float(v[1]), float(v[2])])
+    n = float(np.linalg.norm(d))
+    if n == 0.0:
+        raise SolverInputError("lifting surface has a panel with zero y–z extent")
+    return d / n
+
+
+#: ``s − 1`` below which a cross-section is not a kink: ``1/cos(κ/2) − 1 ≈ κ²/8``, so this is
+#: κ ≈ 3e-6 rad, far below any intended kink and far above the round-off of the y–z directions
+#: of collinear panels (~1e-16), which would otherwise perturb collinear xsecs by round-off.
+KINK_TOL = 1e-12
+
+
+def kink_stretch(les: Sequence[Any]) -> list[float]:
+    """``s = 1/cos(κ/2)`` at every cross-section (1 at the ends), κ the turn between the y–z
+    directions of the adjacent panels: AeroSandbox's normal stretch at an interior xsec
+    (``Wing._compute_frame_of_WingXSec``: ``z_scale = √(2/(1 + cos κ))``), and the geometry
+    module's mitre stretch (``loft.py``, joints)."""
+    pts = [np.asarray(p, dtype=float) for p in les]
+    out = [1.0] * len(pts)
+    for k in range(1, len(pts) - 1):
+        c = float(np.dot(_yz_unit(pts[k] - pts[k - 1]), _yz_unit(pts[k + 1] - pts[k])))
+        out[k] = math.sqrt(2.0 / (1.0 + c))
+    return out
+
+
+def mitre_section(twist_deg: float, chord: float, s: float) -> tuple[float, float]:
+    """AeroSandbox ``(twist [deg], chord)`` of a kink xsec whose LE and TE are those of the
+    geometry module's mitre section ``M`` of a panel section ``(θ, c)`` (round-3 defect N5).
+
+    The geometry module (``loft.py``, joints) keeps θ in each adjacent panel's own plane and
+    maps the panel section into the mitre plane: the component along x̂ is kept, the component
+    along the panel's û₀ is stretched by ``s = 1/cos(κ/2)`` and laid along the bisector's û₀.
+    The panel TE ``c (cos θ x̂ − sin θ û₀)`` becomes ``c (cos θ x̂ − s sin θ û_b)``. AeroSandbox
+    rotates its chord about the bisector: TE ``c' (cos θ' x̂ − sin θ' û_b)``. Equal for
+    ``tan θ' = s tan θ`` and ``c' = c √(cos²θ + s² sin²θ)``. A point (X, Y) off the chord line
+    is then off by ``c Y sin θ (s² − 1)`` along x̂ (AeroSandbox stretches the normal of the
+    rotated frame, the mitre the normal of the unrotated one).
+    """
+    th = math.radians(twist_deg)
+    return (math.degrees(math.atan(s * math.tan(th))),
+            chord * math.sqrt(math.cos(th) ** 2 + (s * math.sin(th)) ** 2))
+
+
+def panel_section(twist_deg: float, chord: float, s: float) -> tuple[float, float]:
+    """Inverse of :func:`mitre_section`: the panel section ``(θ [deg], c)`` whose mitre is the
+    given AeroSandbox kink xsec."""
+    th = math.radians(twist_deg)
+    tp = math.atan(math.tan(th) / s)
+    return math.degrees(tp), chord * math.cos(th) / math.cos(tp)
+
+
 @dataclass
 class AsbCase:
     """Translated input for the AeroSandbox 3-D adapters.
@@ -417,6 +870,9 @@ class AsbCase:
         Central-difference half-steps: ``alpha``, ``beta`` [rad]; ``p_hat``, ``q_hat``, ``r_hat`` [-].
     options : dict
         Solver-specific options (mesh resolution, NeuralFoil model size).
+    translation_version : int or None
+        ``translate.TRANSLATION_VERSION`` when the airplane was translated from a canonical
+        model, else None (native AeroSandbox input).
     """
 
     airplane: Any
@@ -429,3 +885,5 @@ class AsbCase:
     steps: dict[str, float] = field(default_factory=dict)
     options: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    flags: list[Any] = field(default_factory=list)  # aeroforge.solvers.base.ResultFlag
+    translation_version: int | None = None

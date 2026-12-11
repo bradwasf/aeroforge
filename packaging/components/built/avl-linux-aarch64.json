@@ -1,0 +1,172 @@
+{
+ "artifacts": [
+  {
+   "files": 9,
+   "format": "tar.xz",
+   "installed_size": 1411472,
+   "name": "avl-3.52.0-r1-linux-aarch64.tar.xz",
+   "platform": {
+    "arch": "aarch64",
+    "libc": "glibc",
+    "libc_min": "2.38",
+    "os": "linux"
+   },
+   "role": "payload",
+   "sha256": "3c1b37184836d1632b0dac227f0fa61699ae16e8c8d7b9c6cdc295eb0a4ec9a9",
+   "size": 482932,
+   "tree_sha256": "a5278ba4b5d08eca419f6d4eba6af6dc175944f35ba11e0f9e3fff62b1ca29d5"
+  },
+  {
+   "files": 10,
+   "format": "tar.xz",
+   "installed_size": 1914424,
+   "name": "avl-3.52.0-r1-source.tar.xz",
+   "platform": "any",
+   "role": "source",
+   "sha256": "6a9991f462d1ab69c7cfc7cfd4aa13a4a5489581e6ca695d3a0dbd9285aa9cb2",
+   "size": 1803948,
+   "tree_sha256": "c6de1977ee8462d0edc3f75f4bb8ba8f8f45faf61fb11a4c3a2325457677fed7"
+  },
+  {
+   "format": "file",
+   "installed_size": 91586872,
+   "name": "gcc-14.4.0.tar.xz",
+   "platform": {
+    "arch": "aarch64",
+    "os": "linux"
+   },
+   "role": "source",
+   "sha256": "752b6f567beac83159c77a7680b1316bdd784738bff9a9d070112c09da90f6d9",
+   "size": 91586872,
+   "toolchain": true
+  }
+ ],
+ "built_at": "2026-12-11T03:27:34Z",
+ "component": "avl",
+ "licence": {
+  "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
+  "policy_sha256": "42698bd8f82c37d36c4f594c4c9d8b2a4bf35500881133b465d912e0872387ad",
+  "reasons": [
+   "override: Program and plotlib licences as established for ecosystem \"external\" avl 3.52 on feat/avl-xfoil (avl3.52.tgz sha256 0b588ece\u2026849b: 83 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause; validation/reports/avl-xfoil-verification.md D6). Owner decision D-046 (\"use the xfoil and avl licenses as your guide, not their source code\"): everything AVL's authors ship inside AVL, including the EISPACK routines and routines whose comments cite Numerical Recipes, is covered by AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE), because AVL's distribution names it and an accurate extra notice never conflicts. The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath (LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary (validation/reports/components.md). Redistribution follows GPL-2.0 \u00a73(a): every payload is published with its source artifact, and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.",
+   "GPL-2.0-or-later: allowed (strong-copyleft)",
+   "LGPL-2.1-or-later: allowed (weak-copyleft)",
+   "BSD-3-Clause: allowed (permissive)",
+   "GPL-3.0-or-later WITH GCC-exception-3.1: allowed (strong-copyleft)"
+  ],
+  "verdict": "pass"
+ },
+ "platform_tag": "linux-aarch64",
+ "provenance": {
+  "builder": {
+   "host": "Darwin 27.2.0 arm64",
+   "tools": {
+    "docker_image": "gcc:14",
+    "docker_image_id": "sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779",
+    "docker_repo_digests": "[\"gcc@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779\"]",
+    "gfortran": "GNU Fortran (GCC) 14.4.0",
+    "libc": "ldd (Debian GLIBC 2.41-12+deb13u5) 2.41"
+   }
+  },
+  "facts": {
+   "binary_sha256": "2161af01420be8216af629a4a46f25f48b71bb80c9774d0f0940485cb3f9e867",
+   "binary_size": 1296080,
+   "build_seconds": 7.1,
+   "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
+   "dynamic_libraries": [
+    "linux-vdso.so.1 (0x0000ffffb566c000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffb5580000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffb53c0000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffb5630000)"
+   ],
+   "gcc_source": {
+    "file": "gcc-14.4.0.tar.xz",
+    "sha256": "752b6f567beac83159c77a7680b1316bdd784738bff9a9d070112c09da90f6d9",
+    "verification": "GNU release signature good (gpg VALIDSIG D3A93CAD751C2AF4F8C7AD516C35B99309B5FA62, keyring https://ftp.gnu.org/gnu/gnu-keyring.gpg)"
+   },
+   "gcc_version": "14.4.0",
+   "glibc_min": "2.38",
+   "ldflags_extra": "-static-libgfortran -static-libgcc",
+   "libquadmath_symbols_present": false,
+   "release_eligible": true,
+   "relocation_scan": {
+    "cpus": [
+     "aarch64"
+    ],
+    "measured_glibc_min": "2.38",
+    "measured_macos_min": null,
+    "measured_version_needs": {},
+    "measured_windows_min": null,
+    "native_files": 1,
+    "references": [
+     "libc.so.6",
+     "libm.so.6"
+    ]
+   },
+   "smoke_test": "Athena Vortex Lattice  Program      Version  3.52",
+   "static_link_check": {
+    "link_lines": 1,
+    "linker_map_archives": [
+     "../eispack/libeispack.a",
+     "../plotlib/libPlt_gDP.a",
+     "/usr/local/lib/gcc/aarch64-linux-gnu/14.4.0/libgcc.a",
+     "/usr/local/lib/gcc/aarch64-linux-gnu/14.4.0/libgcc_eh.a",
+     "/usr/local/lib64/libgfortran.a"
+    ],
+    "used": [
+     "EISPACK (netlib routines in AVL's eispack directory, part of the AVL distribution)",
+     "LAPACK 3.10 and reference BLAS routines (upstream src/matrix-lapacksubs.f, compiled into the program)",
+     "Xplot11 plot library (built from the upstream plotlib directory)",
+     "libgcc",
+     "libgfortran"
+    ]
+   },
+   "static_runtime": {
+    "libgcc": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "libgfortran": "GPL-3.0-or-later WITH GCC-exception-3.1"
+   }
+  },
+  "recipe": {
+   "description": "git archive e649fd1d9a608d879274c9e4d69fbdd44fd49c02 scripts/build_avl.sh patches/plotlib; bash scripts/build_avl.sh",
+   "files": [
+    {
+     "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
+     "path": "patches/plotlib/Xnull.c",
+     "sha256": "7ba63a9ecadd3eb173c8f11368909e7ee63be2da1231b2f1982ff4043a73ea11"
+    },
+    {
+     "git_blob": "bee0a97777f55acdd451ce0e117b8f173b8f0666",
+     "path": "scripts/build_avl.sh",
+     "sha256": "ff5d2791f7d2994192d5decce9300b9969dcb52d2a24bda898c5a00baed6ed8b"
+    },
+    {
+     "path": "scripts/components/build_solver.py",
+     "sha256": "5d9f110149a7d4240c80b81f64f7c317e7928ef2fe0f92d3050abbc4e3257128"
+    },
+    {
+     "path": "scripts/components/_common.py",
+     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
+    },
+    {
+     "path": "scripts/components/ccwrap",
+     "sha256": "322d859ef2b05608703c708746c6f5605af67008e2ceaf292031b395a8ea7daf"
+    },
+    {
+     "path": "scripts/components/binscan.py",
+     "sha256": "b6daa2612cdafd477760a713fc19ae5d2ca205ee271e0f27ceff3917008721ba"
+    },
+    {
+     "path": "scripts/components/linkcheck.py",
+     "sha256": "62552d43657d4370dadde61f8878e48c34b866dcbb57759c72e7e062186741e9"
+    },
+    {
+     "path": "packaging/components/avl.json",
+     "sha256": "dc4f040aa28d217e05d1f01f97f0fb0f2526b0e36dd72597c9bc38754f94a50d"
+    }
+   ],
+   "git_commit": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
+   "source_ref": "origin/feat/avl-xfoil"
+  }
+ },
+ "revision": 1,
+ "version": "3.52.0"
+}

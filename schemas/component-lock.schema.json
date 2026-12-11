@@ -1,0 +1,67 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://aeroforge.invalid/schemas/component-lock.schema.json",
+ "title": "AeroForge project components lock (components.lock.json)",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "format",
+  "lock_version",
+  "components"
+ ],
+ "properties": {
+  "format": {
+   "const": "aeroforge.components.lock"
+  },
+  "lock_version": {
+   "const": 1
+  },
+  "components": {
+   "type": "object",
+   "propertyNames": {
+    "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+   },
+   "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "version",
+     "revision",
+     "origin",
+     "artifacts"
+    ],
+    "properties": {
+     "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "origin": {
+      "enum": [
+       "index",
+       "bundle",
+       "upstream",
+       "external"
+      ]
+     },
+     "artifacts": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      }
+     },
+     "index": {
+      "type": [
+       "object",
+       "null"
+      ]
+     }
+    }
+   }
+  }
+ }
+}

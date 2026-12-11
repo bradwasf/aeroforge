@@ -1,0 +1,89 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://aeroforge.invalid/schemas/component-index.schema.json",
+ "title": "AeroForge component index",
+ "description": "Signed list of component manifests (design §4.2, §4.4). Signature: index.json.minisig.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "format",
+  "spec_version",
+  "source",
+  "version",
+  "issued",
+  "expires",
+  "keyset_version",
+  "components"
+ ],
+ "x-cross-field-rules": [
+  "expires > issued",
+  "(id, version, revision) unique"
+ ],
+ "properties": {
+  "format": {
+   "const": "aeroforge.components.index"
+  },
+  "spec_version": {
+   "const": 1
+  },
+  "source": {
+   "type": "string",
+   "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+  },
+  "version": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "issued": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$"
+  },
+  "expires": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$"
+  },
+  "keyset_version": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "comment": {
+   "type": "string"
+  },
+  "components": {
+   "type": "array",
+   "items": {
+    "$ref": "component-manifest.schema.json"
+   }
+  },
+  "revoked": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "version",
+     "revision",
+     "reason"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+     },
+     "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "reason": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ }
+}

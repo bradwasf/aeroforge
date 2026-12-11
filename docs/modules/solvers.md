@@ -64,10 +64,24 @@ them to structured failure records (`blocked` downstream).
   cannot be pre-empted.
 * **Subprocess runner** `run_subprocess(args, cwd, limits, cancel, stdin_text, env)`:
   starts the child in a new session, captures stdout/stderr to `stdout.txt`/`stderr.txt` in
-  the work dir (no pipe dead-lock), polls every 50 ms, and on timeout/cancel/RSS excess sends
-  `SIGTERM` to the **process group**, then `SIGKILL` after `kill_grace_s`. It returns a
+  the work dir (no pipe dead-lock), feeds `stdin_text` from a background thread (so limits
+  apply while the child is not reading; fix of verification D2: 1 MiB stdin with a 1 s timeout
+  used to return after 6.03 s), polls every 50 ms, and on timeout/cancel/RSS excess sends
+  `SIGTERM` to the **process group**, then `SIGKILL` after `kill_grace_s`. On **every** exit
+  path, including a normal exit of the leader, whatever is left in the group is killed with
+  `SIGKILL` before the leader is reaped (fix of D8). Leader exit is detected with
+  `waitid(WEXITED | WNOHANG | WNOWAIT)`, which leaves the zombie in place, so the group ID
+  cannot be recycled before `killpg` (POSIX forbids reusing a PID that is still a process-group
+  ID). Processes that leave the group themselves (`setsid`) are not tracked. It returns a
   `SubprocessResult` (return code, outputs, wall time, `timed_out`, `cancelled`,
   `rss_exceeded`, `limit_notes`); mapping to exceptions is the adapter's choice.
+* **Windows** (DECISIONS D-018; **untested** — no Windows host was available): the child is
+  created with `CREATE_NEW_PROCESS_GROUP` and assigned to a Job Object with
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; `TerminateJobObject` runs on every exit path, so the
+  tree is killed, and only processes started by the runner are in the job. A process the child
+  spawns in the instant before `AssignProcessToJobObject` would escape (documented, not closed).
+  `cpu_seconds`, `address_space_bytes` and the `ps` RSS watchdog are POSIX-only and are reported
+  in `limit_notes` when requested; timeout and cancel work.
 
 ### Resource limits — what actually works
 Measured on macOS 27.2 (arm64), Python 3.13; Linux behaviour per POSIX `setrlimit`.
@@ -77,7 +91,8 @@ Measured on macOS 27.2 (arm64), Python 3.13; Linux behaviour per POSIX `setrlimi
 | `cpu_seconds` | `RLIMIT_CPU` in `preexec_fn` | **enforced** (`SIGXCPU`, test: busy loop with 1 s limit killed, exit −24) | enforced |
 | `address_space_bytes` | `RLIMIT_AS` in `preexec_fn` | **not available**: `setrlimit` raises `ValueError('current limit exceeds maximum limit')` for `RLIMIT_AS`, `RLIMIT_DATA` and `RLIMIT_RSS` (observed); the runner records `"RLIMIT_AS not applied: …"` in `limit_notes` | enforced (`MemoryError` in the child; asserted only on Linux in CI) |
 | `max_rss_bytes` | poll `ps -o rss=` of the child every ≥ 0.1 s, kill group when exceeded | works (test: 400 MiB touch killed with 100 MiB limit) | works |
-| `timeout_s` | parent wall clock, process-group kill | works (grandchild verified dead) | works |
+| `timeout_s` | parent wall clock, process-group kill | works (grandchild verified dead; also while stdin is blocked) | works |
+| tree cleanup on normal exit | `killpg(SIGKILL)` before reaping the leader | works (grandchild verified dead) | by POSIX semantics |
 
 Caveats: the RSS watchdog samples only the direct child and can overshoot between samples;
 `preexec_fn` is not safe with threads that hold locks in the parent at fork time (CPython

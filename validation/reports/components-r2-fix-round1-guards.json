@@ -1,0 +1,247 @@
+[
+ {
+  "id": "VC-01",
+  "file": "python/aeroforge/components/keysets.py",
+  "tests": [
+   "tests/verify_components_trust.py::test_one_private_key_cannot_meet_a_two_key_threshold"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_trust.py::test_one_private_key_cannot_meet_a_two_key_threshold\n1 failed in 0.22s"
+ },
+ {
+  "id": "VC-02",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_trust.py::test_rotation_in_one_source_does_not_break_other_sources"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_trust.py::test_rotation_in_one_source_does_not_break_other_sources\n1 failed in 0.29s"
+ },
+ {
+  "id": "VC-03",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_fat64_dylib_with_absolute_reference_is_reported"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_fat64_dylib_with_absolute_reference_is_reported\n1 failed in 0.92s"
+ },
+ {
+  "id": "VC-04",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_binary_for_another_cpu_is_reported"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_binscan.py::test_binary_for_another_cpu_is_reported[macho]\nFAILED tests/verify_components_binscan.py::test_binary_for_another_cpu_is_reported[elf]\n2 failed in 1.04s"
+ },
+ {
+  "id": "VC-05",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_dotdot_path_under_usr_lib_is_reported"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_dotdot_path_under_usr_lib_is_reported\n1 failed in 0.93s"
+ },
+ {
+  "id": "VC-06a PT_DYNAMIC",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_elf_without_section_headers_is_still_checked"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_elf_without_section_headers_is_still_checked\n1 failed in 0.92s"
+ },
+ {
+  "id": "VC-06b PT_INTERP",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_elf_nonstandard_interpreter_is_reported"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_elf_nonstandard_interpreter_is_reported\n1 failed in 0.90s"
+ },
+ {
+  "id": "VC-07",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_run_path_escaping_the_payload_is_reported"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_binscan.py::test_run_path_escaping_the_payload_is_reported[macho]\nFAILED tests/verify_components_binscan.py::test_run_path_escaping_the_payload_is_reported[elf]\n2 failed in 0.89s"
+ },
+ {
+  "id": "VC-08a loop guard",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_malformed_verneed_does_not_hang",
+   "tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case[\\x01\\x00\\x01\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00-4097-implausible version-needs count]\n1 failed, 4 passed in 0.98s"
+ },
+ {
+  "id": "VC-08a' all verneed loop guards",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_malformed_verneed_does_not_hang",
+   "tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case[\\x01\\x00\\x01\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00-4097-implausible version-needs count]\nFAILED tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case[\\x01\\x00\\x01\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00-3-outcome2]\n2 failed, 3 passed in 1.04s"
+ },
+ {
+  "id": "VC-08b bounds",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_huge_section_offset_is_a_reported_error_not_a_crash"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_huge_section_offset_is_a_reported_error_not_a_crash\n1 failed in 0.93s"
+ },
+ {
+  "id": "VC-09",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_licence.py::test_refused_dependant_installs_no_dependency",
+   "tests/verify_components_licence.py::test_platform_refusal_downloads_nothing_even_with_dependencies"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_licence.py::test_refused_dependant_installs_no_dependency\nFAILED tests/verify_components_licence.py::test_platform_refusal_downloads_nothing_even_with_dependencies\n2 failed in 1.35s"
+ },
+ {
+  "id": "VC-10",
+  "file": "python/aeroforge/components/bundle.py",
+  "tests": [
+   "tests/verify_components_licence.py::test_bundle_import_refuses_component_without_its_dependency"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_licence.py::test_bundle_import_refuses_component_without_its_dependency\n1 failed in 0.84s"
+ },
+ {
+  "id": "VC-10 weak-guard probe",
+  "file": "python/aeroforge/components/bundle.py",
+  "tests": [
+   "tests/verify_components_licence.py::test_bundle_import_skips_dependant_of_blocked_dependency"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_licence.py::test_bundle_import_skips_dependant_of_blocked_dependency\n1 failed in 0.30s"
+ },
+ {
+  "id": "VC-11a display",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_licence.py::test_cli_shows_the_terms_it_records_as_accepted"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_licence.py::test_cli_shows_the_terms_it_records_as_accepted\n1 failed in 0.82s"
+ },
+ {
+  "id": "VC-11b per component",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_licence.py::test_dependency_terms_need_their_own_acceptance"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_licence.py::test_dependency_terms_need_their_own_acceptance\n1 failed in 0.84s"
+ },
+ {
+  "id": "VC-12",
+  "file": "python/aeroforge/components/store.py",
+  "tests": [
+   "tests/verify_components_store.py::test_recovery_by_another_process_does_not_break_a_running_verify"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_store.py::test_recovery_by_another_process_does_not_break_a_running_verify\n1 failed in 0.80s"
+ },
+ {
+  "id": "VC-13",
+  "file": "python/aeroforge/components/archive.py",
+  "tests": [
+   "tests/verify_components_store.py::test_unicode_normalisation_collision_is_refused"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_store.py::test_unicode_normalisation_collision_is_refused\n1 failed in 0.24s"
+ },
+ {
+  "id": "VC-13 (round-2 test)",
+  "file": "python/aeroforge/components/archive.py",
+  "tests": [
+   "tests/verify_components_r2_store.py::test_normalisation_and_case_collisions_are_refused"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_r2_store.py::test_normalisation_and_case_collisions_are_refused[dir/caf\\xe9/x-dir/cafe\\u0301/x]\nFAILED tests/verify_components_r2_store.py::test_normalisation_and_case_collisions_are_refused[\\xc5-A\\u030a]\n3 failed, 2 passed in 0.27s"
+ },
+ {
+  "id": "VC-10 (round-2 test)",
+  "file": "python/aeroforge/components/bundle.py",
+  "tests": [
+   "tests/verify_components_r2_licence.py::test_bundle_import_never_installs_a_dependant_without_its_closure"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_r2_licence.py::test_bundle_import_never_installs_a_dependant_without_its_closure[low missing]\nFAILED tests/verify_components_r2_licence.py::test_bundle_import_never_installs_a_dependant_without_its_closure[mid platform]\n3 failed in 0.36s"
+ },
+ {
+  "id": "VC-15",
+  "file": "python/aeroforge/components/archive.py",
+  "tests": [
+   "tests/verify_components_r2_store.py::test_oversized_pax_header_is_refused_before_tarfile_reads_it"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r2_store.py::test_oversized_pax_header_is_refused_before_tarfile_reads_it\n1 failed in 0.27s"
+ },
+ {
+  "id": "VC-16",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_store.py::test_remove_rechecks_the_record_under_the_lock"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_store.py::test_remove_rechecks_the_record_under_the_lock\n1 failed in 0.80s"
+ }
+]

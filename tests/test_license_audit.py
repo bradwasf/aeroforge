@@ -325,6 +325,24 @@ def test_override_acknowledged_needs_review_and_strict(policy: la.Policy) -> Non
     assert len(la.failures(report, strict=True)) == 1
 
 
+def test_bundling_needs_review_blocks_only_strict_release_audits(policy: la.Policy) -> None:
+    # D-042 amendment, item 2: matplotlib is accepted for pip installation, but its
+    # redistribution inside a desktop/installer bundle is needs-review.
+    report = {
+        "packages": [
+            {"name": "some-pkg", "status": la.ACCEPTED, "distributed": True,
+             "bundle_review": True},
+            {"name": "tool-pkg", "status": la.PASS, "distributed": False,
+             "bundle_review": True},
+        ]
+    }
+    assert la.failures(report, strict=False) == []
+    assert [p["name"] for p in la.failures(report, strict=True)] == ["some-pkg"]
+    real = la.Policy.load(la.DEFAULT_POLICY)
+    (ov,) = [o for o in real.overrides if o.name == "matplotlib"]
+    assert ov.accepted and ov.bundling == "needs-review"
+
+
 def test_override_requires_evidence(policy: la.Policy) -> None:
     with pytest.raises(ValueError, match="evidence"):
         _policy_with(policy, expression="MIT", evidence="  ")
@@ -351,7 +369,7 @@ def test_policy_overrides_are_valid(policy: la.Policy) -> None:
     for o in policy.overrides:
         assert o.evidence.strip(), o.name
         assert o.versions, o.name
-        assert o.status in ("resolved", "needs-review"), o.name
+        assert o.status in la.OVERRIDE_STATUSES, o.name
         la.parse_spdx(o.expression)
 
 
@@ -366,3 +384,498 @@ def test_deny_toml_matches_policy(policy: la.Policy) -> None:
     assert deny["private"]["ignore"] is True
     rust_overrides = {o.name for o in policy.overrides if o.ecosystem == "rust"}
     assert {e["crate"] for e in deny.get("exceptions", [])} <= rust_overrides
+
+
+# --------------------------------------------------------------- accepted-with-conditions
+
+VTK_TEXT = """Copyright (c) 1993-2015 Ken Martin, Will Schroeder, Bill Lorensen
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither name of Ken Martin, Will Schroeder, or Bill Lorensen nor the names
+   of any contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS''
+AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
+"""
+
+
+def test_bsd3_with_nonstandard_endorsement_wording() -> None:
+    # vtk 9.6.2 licenses/LICENSE: three clauses, "Neither name of ..." (was read as BSD-2)
+    assert la.fingerprint(VTK_TEXT) == {"BSD-3-Clause"}
+
+
+_CONDITIONAL = {
+    "expression": "Apache-2.0",
+    "status": la.ACCEPTED_WITH_CONDITIONS,
+    "bundled": "LGPL-2.1-only WITH OCCT-exception-1.0 AND (LGPL-2.1-only OR CDDL-1.0) AND IJG",
+    "conditions": ["ship notices", "offer source"],
+    "pinned": True,
+}
+
+
+def test_accepted_with_conditions_passes_with_conditions(policy: la.Policy) -> None:
+    p = _policy_with(policy, **_CONDITIONAL)
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.0", det, p, distributed=True)
+    assert v.status == la.ACCEPTED_WITH_CONDITIONS and v.acknowledged
+    assert v.conditions == ["ship notices", "offer source"]
+    assert "LGPL-2.1-only" in v.elected and "CDDL" not in v.elected
+    report = {"packages": [{"name": "some-pkg", "status": v.status, "acknowledged": True,
+                            "distributed": True}]}  # fmt: skip
+    assert la.failures(report, strict=False) == la.failures(report, strict=True) == []
+
+
+def test_pinned_review_flags_version_change(policy: la.Policy) -> None:
+    p = _policy_with(policy, **_CONDITIONAL)
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.1", det, p, distributed=True)
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+    assert any("re-review" in r for r in v.reasons)
+    report = {"packages": [{"name": "some-pkg", "status": v.status, "acknowledged": False,
+                            "distributed": True}]}  # fmt: skip
+    assert len(la.failures(report, strict=False)) == 1
+
+
+def test_conditional_bundle_with_denied_licence_is_a_violation(policy: la.Policy) -> None:
+    p = _policy_with(policy, **{**_CONDITIONAL, "bundled": "CDDL-1.0"})
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.0", det, p, distributed=True)
+    assert v.status == la.VIOLATION
+
+
+def test_conditional_bundle_with_unknown_licence_needs_review(policy: la.Policy) -> None:
+    p = _policy_with(policy, **{**_CONDITIONAL, "bundled": "LicenseRef-Unreviewed"})
+    det = la.Detection("Apache-2.0", "metadata", [])
+    v = la.judge("python", "some-pkg", "1.0", det, p, distributed=True)
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+
+
+@pytest.mark.parametrize("drop", ["bundled", "conditions", "pinned"])
+def test_conditional_override_requires_bundle_conditions_and_pin(
+    policy: la.Policy, drop: str
+) -> None:
+    entry = {k: v for k, v in _CONDITIONAL.items() if k != drop}
+    with pytest.raises(ValueError, match="accepted-with-conditions"):
+        _policy_with(policy, **entry)
+
+
+def test_cad_extra_review_is_pinned_with_conditions(policy: la.Policy) -> None:
+    # verifier recommendation (validation/reports/geometry-verification.md §4)
+    ovs = {o.name: o for o in policy.overrides}
+    for name, version in (("cadquery-ocp", "8.0.1.1.0"), ("vtk", "9.6.2")):
+        o = ovs[name]
+        assert o.status == la.ACCEPTED_WITH_CONDITIONS and o.pinned and o.versions == [version]
+        assert o.conditions and "geometry-verification.md" in o.evidence
+    bundled = " ".join(ovs["cadquery-ocp"].bundled.split())
+    for elected_from in ("OCCT-exception-1.0", "FreeImage", "CDDL-1.0", "FTL OR GPL-2.0-or-later"):
+        assert elected_from in bundled
+    assert "LGPL-2.0-or-later OR GL2PS" in " ".join(ovs["vtk"].bundled.split())
+    ev = policy.evaluate(la.parse_spdx(ovs["cadquery-ocp"].bundled))
+    assert ev.status in (la.ALLOWED, la.REVIEW)
+    elected = ev.elected.render()
+    assert "GPL-3.0-or-later" in elected and "FreeImage" not in elected and "CDDL" not in elected
+    assert "GL2PS" not in policy.evaluate(la.parse_spdx(ovs["vtk"].bundled)).elected.render()
+    # FTL is GPLv3-compatible; the policy must not call it GPL-incompatible
+    assert "advertising clause is GPL-incompatible" not in ovs["matplotlib"].notes
+
+
+# --- platform pin (`wheels`) and policy errors (geometry-verification.md §9 RC5/RC6) ---------
+
+_SHA = "0" * 64
+_WHEELED = {**_CONDITIONAL, "wheels": [{"tag": "cp313-cp313-macosx_11_0_arm64", "sha256": _SHA}]}
+
+
+def _uv_lock_wheels() -> dict[tuple[str, str], dict[str, set[str]]]:
+    """(package, version) -> {sha256: set of compatibility tags in the wheel file name}."""
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    out: dict[tuple[str, str], dict[str, set[str]]] = {}
+    for pkg in lock.get("package", []):
+        for w in pkg.get("wheels", []):
+            fname = w["url"].rsplit("/", 1)[-1].removesuffix(".whl")
+            py, abi, plats = fname.split("-")[-3:]
+            tags = {f"{p}-{a}-{q}" for p in py.split(".") for a in abi.split(".")
+                    for q in plats.split(".")}  # fmt: skip
+            sha = w["hash"].removeprefix("sha256:")
+            out.setdefault((pkg["name"], pkg["version"]), {})[sha] = tags
+    return out
+
+
+def test_conditional_reviews_are_pinned_to_locked_wheels(policy: la.Policy) -> None:
+    locked = _uv_lock_wheels()
+    conditional = [o for o in policy.overrides if o.status == la.ACCEPTED_WITH_CONDITIONS]
+    assert conditional
+    for o in conditional:
+        assert o.wheels, f"{o.name}: conditional review without a platform pin"
+        (version,) = o.versions
+        files = locked[(o.name, version)]
+        for w in o.wheels:
+            assert w["sha256"] in files, f"{o.name}: {w} not in uv.lock"
+            assert w["tag"] in files[w["sha256"]], f"{o.name}: tag does not match the wheel"
+
+
+def test_cad_extra_unreviewed_platforms_are_not_pinned(policy: la.Policy) -> None:
+    # Linux/Windows cadquery-ocp and Windows vtk bundle libraries outside the reviewed set
+    # (policy evidence, `Platforms`): they must stay needs-review.
+    ovs = {o.name: o for o in policy.overrides}
+    assert not any("linux" in t or "win" in t for t in ovs["cadquery-ocp"].wheel_tags)
+    assert not any("win" in t for t in ovs["vtk"].wheel_tags)
+    v = la.judge("python", "cadquery-ocp", "8.0.1.1.0", la.Detection("Apache-2.0", "metadata", []),
+                 policy, True, ["cp313-cp313-win_amd64"])  # fmt: skip
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+
+
+@pytest.mark.parametrize(
+    ("tags", "accepted"),
+    [
+        (["cp313-cp313-macosx_11_0_arm64"], True),
+        (["cp313-cp313-manylinux_2_17_x86_64", "cp313-cp313-macosx_11_0_arm64"], True),
+        (["cp313-cp313-manylinux_2_28_x86_64"], False),
+        ([], False),
+        (None, False),
+    ],
+)
+def test_wheel_pin(policy: la.Policy, tags: list[str] | None, accepted: bool) -> None:
+    p = _policy_with(policy, **_WHEELED)
+    v = la.judge("python", "some-pkg", "1.0", la.Detection("Apache-2.0", "metadata", []), p,
+                 True, tags)  # fmt: skip
+    if accepted:
+        assert v.status == la.ACCEPTED_WITH_CONDITIONS and v.acknowledged
+    else:
+        assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+        assert any("wheel" in r for r in v.reasons)
+
+
+def test_wheel_tags_are_read_from_the_installed_dist(policy: la.Policy, tmp_path: Path) -> None:
+    import importlib.metadata as im
+
+    p = _policy_with(policy, **_WHEELED)
+    statuses = {}
+    for tag in ("cp313-cp313-macosx_11_0_arm64", "cp313-cp313-win_amd64"):
+        di = tmp_path / tag / "some_pkg-1.0.dist-info"
+        di.mkdir(parents=True)
+        (di / "METADATA").write_text("Metadata-Version: 2.1\nName: Some_Pkg\nVersion: 1.0\n"
+                                     "License-Expression: Apache-2.0\n")  # fmt: skip
+        (di / "WHEEL").write_text(f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: {tag}\n")
+        report = la.audit_environment(p, ROOT, distributions=[im.PathDistribution(di)])
+        (pkg,) = [
+            x for x in report["packages"] if x["name"].lower().replace("_", "-") == "some-pkg"
+        ]
+        assert pkg["wheel_tags"] == [tag]
+        statuses[tag] = (pkg["status"], pkg["acknowledged"])
+    assert statuses["cp313-cp313-macosx_11_0_arm64"] == (la.ACCEPTED_WITH_CONDITIONS, True)
+    assert statuses["cp313-cp313-win_amd64"] == (la.NEEDS_REVIEW, False)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"conditions": ["ok", " "]},
+        {"conditions": [""]},
+        {"conditions": "ship notices"},
+        {"wheels": [{"tag": "cp313-cp313-win_amd64"}]},
+        {"wheels": [{"tag": "cp313-cp313-win_amd64", "sha256": "abc"}]},
+        {"wheels": [{"tag": " ", "sha256": _SHA}]},
+        {"wheels": [{"tag": "x", "sha256": _SHA, "extra": 1}]},
+        {"pinned": False, "status": "resolved"},  # wheels without pin
+    ],
+)
+def test_malformed_conditional_override_rejected(policy: la.Policy, bad: dict) -> None:
+    with pytest.raises(ValueError):
+        _policy_with(policy, **{**_WHEELED, **bad})
+
+
+@pytest.mark.parametrize("second", [{"versions": ["*"]}, {"versions": ["1.0"]},
+                                    {"versions": ["2.0"], "pinned": False}])  # fmt: skip
+def test_second_override_for_pinned_package_is_a_policy_error(
+    policy: la.Policy, second: dict
+) -> None:
+    raw = dict(policy.raw)
+    base = {"ecosystem": "python", "name": "Some_Pkg", "versions": ["1.0"],
+            "evidence": "read LICENSE in some_pkg-1.0.dist-info", **_CONDITIONAL}  # fmt: skip
+    other = {"ecosystem": "python", "name": "some-pkg", "expression": "MIT",
+             "evidence": "bypass attempt", **second}  # fmt: skip
+    raw["override"] = [base, other]
+    p = la.Policy.from_dict(raw)
+    assert p.errors and all(o.pinned for o in p.overrides if o.name.lower() == "some_pkg")
+    det = la.Detection("MIT", "metadata", [])
+    v = la.judge("python", "some-pkg", "2.0", det, p, True)
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+    report = {"packages": [], "policy_errors": p.errors}
+    assert la.failures(report, strict=False)
+
+
+def test_real_policy_has_no_errors(policy: la.Policy) -> None:
+    assert policy.errors == []
+
+
+# --- round-3 re-check (geometry-verification.md §11, R3-L1–L3): implementer regressions -------
+
+
+def _conflict_outcome(policy: la.Policy, entries: list[dict], version: str) -> tuple[str, list]:
+    raw = dict(policy.raw)
+    raw["override"] = entries
+    p = la.Policy.from_dict(raw)
+    v = la.judge("python", "some-pkg", version, la.Detection("Apache-2.0", "metadata", []), p,
+                 True, ["cp313-cp313-macosx_11_0_arm64"])  # fmt: skip
+    report = {"packages": [{"name": "some-pkg", "status": v.status, "acknowledged":
+                            v.acknowledged, "distributed": True}], "policy_errors": p.errors}  # fmt: skip
+    return v.status, la.failures(report, strict=False)
+
+
+_PIN = {"ecosystem": "python", "name": "Some_Pkg", "evidence": "read LICENSE", **_WHEELED,
+        "versions": ["1.0"]}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "versions",
+    ["1.0", "1", ["1.0 "], [""], [1.0], [], ["1.0", None]],
+    ids=["string", "substring", "space", "empty", "float", "empty-list", "none"],
+)
+def test_versions_must_be_a_list_of_exact_strings(policy: la.Policy, versions: object) -> None:
+    # R3-L3: never a substring test; the package gets no override and is needs-review
+    for version in ("1.0", "1"):
+        status, fails = _conflict_outcome(policy, [{**_PIN, "versions": versions}], version)
+        assert status == la.NEEDS_REVIEW and fails, (versions, version, status)
+
+
+@pytest.mark.parametrize("second", [
+    {"versions": ["2.0"], "pinned": True},  # R3-L2: no wheels, no conditions
+    {"versions": ["2.0"], "pinned": True, "status": la.ACCEPTED_WITH_CONDITIONS,
+     "bundled": "MIT", "conditions": ["x"]},  # even a complete second review
+    {"versions": ["1.0"], "pinned": True},
+], ids=["bare", "complete", "same-version"])  # fmt: skip
+@pytest.mark.parametrize("first", [True, False], ids=["pin-first", "pin-second"])
+def test_any_second_override_of_a_pinned_package_is_rejected(
+    policy: la.Policy, second: dict, first: bool
+) -> None:
+    if "status" in second:
+        other = {**_PIN, **second}
+    else:  # a bare second pin: no wheels, no bundled, no conditions (status "resolved")
+        other = {"ecosystem": "python", "name": "some-pkg", "expression": "Apache-2.0",
+                 "evidence": "bypass attempt", **second}  # fmt: skip
+    entries = [_PIN, other] if first else [other, _PIN]
+    for version in ("1.0", "2.0"):
+        status, fails = _conflict_outcome(policy, entries, version)
+        assert status == la.NEEDS_REVIEW and fails, (version, status)
+
+
+def test_wheel_hash_must_be_the_locked_wheel_of_that_tag(policy: la.Policy) -> None:
+    # R3-L1: a pinned {tag, sha256} that is not the uv.lock file of that tag is a policy error
+    raw = dict(policy.raw)
+    raw["override"] = [dict(o) for o in policy.raw["override"]]
+    cq = next(o for o in raw["override"] if o["name"] == "cadquery-ocp")
+    good = dict(cq["wheels"][0])
+    for bad in ({**good, "sha256": "0" * 64},
+                {**good, "tag": "cp313-cp313-macosx_11_0_x86_64"}):  # fmt: skip
+        cq["wheels"] = [bad]
+        p = la.Policy.from_dict(raw)
+        assert p.errors and ("python", "cadquery-ocp") in p.conflicted
+    cq["wheels"] = [good]
+    assert la.Policy.from_dict(raw).errors == []
+    # without a lock (or for a version uv.lock does not lock) the hash cannot be checked
+    cq["wheels"] = [{**good, "sha256": "0" * 64}]
+    assert la.Policy.from_dict(raw, lock_path=None).errors == []
+
+
+def test_every_real_wheel_pin_carries_a_record_digest(policy: la.Policy) -> None:
+    for o in policy.overrides:
+        for w in o.wheels:
+            assert "record" in w, (o.name, w["tag"])
+
+
+def _make_wheel(tmp: Path, files: dict[str, bytes]) -> Path:
+    import base64
+    import hashlib
+    import zipfile
+
+    rows = []
+    for name, data in files.items():
+        h = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        rows.append(f"{name},sha256={h},{len(data)}")
+    rows.append("some_pkg-1.0.dist-info/RECORD,,")
+    whl = tmp / "some_pkg-1.0-cp313-cp313-macosx_11_0_arm64.whl"
+    with zipfile.ZipFile(whl, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+        zf.writestr("some_pkg-1.0.dist-info/RECORD", "\r\n".join(rows) + "\r\n")
+    return whl
+
+
+def _install(whl: Path, site: Path) -> Path:
+    """Unpack like an installer: rewrite RECORD (LF) and add INSTALLER / REQUESTED."""
+    import zipfile
+
+    with zipfile.ZipFile(whl) as zf:
+        zf.extractall(site)
+    di = site / "some_pkg-1.0.dist-info"
+    rec = (di / "RECORD").read_text().replace("\r\n", "\n")
+    (di / "INSTALLER").write_text("uv\n")
+    (di / "REQUESTED").write_text("")
+    rec += (
+        "some_pkg-1.0.dist-info/INSTALLER,sha256=x,3\nsome_pkg-1.0.dist-info/REQUESTED,sha256=y,0\n"
+    )
+    (di / "RECORD").write_text(rec)
+    return di
+
+
+def test_installed_files_are_compared_with_the_reviewed_wheel(
+    policy: la.Policy, tmp_path: Path
+) -> None:
+    import importlib.metadata as im
+    import shutil
+
+    files = {
+        "some_pkg/__init__.py": b"",
+        "some_pkg/.dylibs/libfoo.1.dylib": b"\x00native",
+        "some_pkg-1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: Some_Pkg\n"
+        b"Version: 1.0\nLicense-Expression: Apache-2.0\n",
+        "some_pkg-1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n"
+        b"Tag: cp313-cp313-macosx_11_0_arm64\n",
+    }
+    whl = _make_wheel(tmp_path, files)
+    digest = la.wheel_record_digest(whl)
+    pin = {**_WHEELED, "wheels": [{**_WHEELED["wheels"][0], "record": digest}]}
+    p = _policy_with(policy, **pin)
+
+    def audit(site: Path) -> dict:
+        di = site / "some_pkg-1.0.dist-info"
+        rep = la.audit_environment(p, ROOT, distributions=[im.PathDistribution(di)])
+        return next(x for x in rep["packages"] if x["name"] == "Some_Pkg")
+
+    ok = audit(_install(whl, tmp_path / "ok").parent)
+    assert ok["record_digest"] == digest
+    assert (ok["status"], ok["acknowledged"]) == (la.ACCEPTED_WITH_CONDITIONS, True)
+    # changed native library (same size), an added library, a different build
+    for case in ("changed", "extra", "other-build"):
+        site = tmp_path / case
+        di = _install(whl, site)
+        if case == "changed":
+            (site / "some_pkg/.dylibs/libfoo.1.dylib").write_bytes(b"\x01native")
+        elif case == "extra":
+            (site / "some_pkg/.dylibs/libbar.dylib").write_bytes(b"x")
+        else:  # same name, version and tag, one file rebuilt
+            (tmp_path / "rebuilt").mkdir()
+            other = _make_wheel(tmp_path / "rebuilt", {**files, "some_pkg/__init__.py": b"#\n"})
+            shutil.rmtree(site)
+            di = _install(other, site)
+        got = audit(di.parent)
+        assert got["status"] == la.NEEDS_REVIEW and not got["acknowledged"], case
+    # no RECORD evidence at all (judge called with tags only) is not accepted for a `record` pin
+    v = la.judge("python", "some-pkg", "1.0", la.Detection("Apache-2.0", "metadata", []), p, True,
+                 ["cp313-cp313-macosx_11_0_arm64"])  # fmt: skip
+    assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+
+
+# ------------------------------------------- installed files: links and bytecode (R4-L1)
+_SRC = b"def f(x):\n    return 2 * x\n"
+
+
+def _site_with_module(tmp: Path) -> Path:
+    files = {
+        "some_pkg/__init__.py": b"",
+        "some_pkg/mod.py": _SRC,
+        "some_pkg-1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: Some_Pkg\nVersion: 1.0\n",
+    }
+    (tmp / "w").mkdir(parents=True)
+    return _install(_make_wheel(tmp / "w", files), tmp / "site")
+
+
+def _pyc(src: bytes, name: str = "mod.py", optimize: int = 0) -> bytes:
+    import importlib.util
+    import marshal
+
+    code = compile(src, name, "exec", dont_inherit=True, optimize=optimize)
+    return importlib.util.MAGIC_NUMBER + b"\x00" * 12 + marshal.dumps(code)
+
+
+def _cache_name(stem: str, opt: str = "") -> str:
+    import sys
+
+    return f"{stem}.{sys.implementation.cache_tag}{opt}.pyc"
+
+
+def test_bytecode_of_a_listed_source_is_accepted(tmp_path: Path) -> None:
+    di = _site_with_module(tmp_path)
+    cache = di.parent / "some_pkg/__pycache__"
+    cache.mkdir()
+    (cache / _cache_name("mod")).write_bytes(_pyc(_SRC, "/elsewhere/mod.py"))  # file name differs
+    (cache / _cache_name("mod", ".opt-2")).write_bytes(_pyc(_SRC, optimize=2))
+    (cache / _cache_name("__init__")).write_bytes(_pyc(b"", "__init__.py"))
+    rc = la.check_installed_record(di)
+    assert rc is not None and rc.problems == []
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "why"),
+    [
+        ("mod", _pyc(b"def f(x):\n    return 3 * x\n"), "does not match its listed source"),
+        ("evil", _pyc(b"import os\n"), "source that RECORD does not list"),
+        ("mod", b"\x00\x00\x00\x00" + b"\x00" * 12, "magic number"),
+        ("mod", None, "not bytecode of this interpreter"),  # a non-.pyc file
+    ],
+)
+def test_crafted_bytecode_is_reported(tmp_path: Path, name, content, why) -> None:
+    di = _site_with_module(tmp_path)
+    cache = di.parent / "some_pkg/__pycache__"
+    cache.mkdir()
+    if content is None:
+        (cache / "libevil.dylib").write_bytes(b"\x00native")
+    else:
+        (cache / _cache_name(name)).write_bytes(content)
+    rc = la.check_installed_record(di)
+    assert rc is not None and any(why in p for p in rc.problems), rc.problems
+
+
+def test_bytecode_of_a_modified_source_is_reported(tmp_path: Path) -> None:
+    di = _site_with_module(tmp_path)
+    changed = b"def f(x):\n    return 4 * x\n"
+    (di.parent / "some_pkg/mod.py").write_bytes(changed)
+    cache = di.parent / "some_pkg/__pycache__"
+    cache.mkdir()
+    (cache / _cache_name("mod")).write_bytes(_pyc(changed))
+    rc = la.check_installed_record(di)
+    assert rc is not None
+    assert any("source that differs from RECORD" in p for p in rc.problems), rc.problems
+
+
+def test_symlinked_directories_are_followed_once_and_reported(tmp_path: Path) -> None:
+    import os
+
+    di = _site_with_module(tmp_path)
+    pkg = di.parent / "some_pkg"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "libevil.dylib").write_bytes(b"x")
+    os.symlink(outside, pkg / "libs")
+    os.symlink(pkg, pkg / "loop")  # a cycle back to the package: the walk must end
+    rc = la.check_installed_record(di, max_problems=50)
+    assert rc is not None
+    assert any(p.startswith("some_pkg/libs: symlinked directory") for p in rc.problems)
+    assert any(p.startswith("some_pkg/loop: symlinked directory") for p in rc.problems)
+    assert any("libs/libevil.dylib: not in RECORD" in p for p in rc.problems), rc.problems
+
+
+def test_a_second_installed_copy_makes_the_package_need_review(
+    policy: la.Policy, tmp_path: Path
+) -> None:
+    import importlib.metadata as im
+
+    a = _site_with_module(tmp_path / "a")
+    b = _site_with_module(tmp_path / "b")
+    rep = la.audit_environment(
+        policy, ROOT, distributions=[im.PathDistribution(a), im.PathDistribution(b)]
+    )
+    got = next(x for x in rep["packages"] if x["name"] == "Some_Pkg")
+    assert got["status"] == la.NEEDS_REVIEW and not got["acknowledged"]
+    assert any("2 installed copies" in r for r in got["reasons"]), got

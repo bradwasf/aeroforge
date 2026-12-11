@@ -6,7 +6,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
-from aeroforge.model.pointer import resolve_pointer, split
+from aeroforge.model.pointer import is_index, resolve_pointer, split
 
 __all__ = ["aircraft_schema", "resolve_pointer", "unit_at"]
 
@@ -47,7 +47,7 @@ def _walk(
         return {node.get("unit")}
     head, rest = segs[0], segs[1:]
     sub = data.get(head) if isinstance(data, dict) else None
-    if isinstance(data, list) and head.isdigit() and int(head) < len(data):
+    if isinstance(data, list) and is_index(head) and int(head) < len(data):
         sub = data[int(head)]
     props = node.get("properties", {})
     if head in props:
@@ -57,7 +57,7 @@ def _walk(
     for pat, sub_schema in node.get("patternProperties", {}).items():
         if re.search(pat, head):
             return _walk(sub_schema, rest, defs, sub)
-    if head.isdigit():
+    if is_index(head):
         if "prefixItems" in node and int(head) < len(node["prefixItems"]):
             return _walk(node["prefixItems"][int(head)], rest, defs, sub)
         if isinstance(node.get("items"), dict):

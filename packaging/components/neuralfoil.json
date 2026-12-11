@@ -1,0 +1,76 @@
+{
+ "id": "neuralfoil",
+ "version": "0.3.3",
+ "revision": 1,
+ "kind": "python-wheels",
+ "name": "NeuralFoil",
+ "summary": "Neural-network airfoil polars (NeuralFoil 0.3.3 with its trained weights) and the AeroSandbox library it is driven through",
+ "homepage": "https://github.com/peterdsharpe/NeuralFoil",
+ "validation_status": "implemented",
+ "validation_evidence": "validation/reports/components.md",
+ "licence": {
+  "redistribution": "redistributable",
+  "requires_acceptance": false,
+  "evidence": "per-wheel verdicts from scripts/license_audit.py (distributed = True) recorded in the wheel set provenance; weights row in licenses/data-and-models.md"
+ },
+ "upstream": {
+  "name": "NeuralFoil",
+  "version": "0.3.3",
+  "homepage": "https://github.com/peterdsharpe/NeuralFoil"
+ },
+ "entry_points": {
+  "python_paths": [
+   "site-packages"
+  ]
+ },
+ "build": {
+  "roots": [
+   "neuralfoil",
+   "aerosandbox"
+  ],
+  "python": "3.13",
+  "smoke_test": "import aerosandbox as asb; a = asb.Airfoil('naca2412').get_aero_from_neuralfoil(alpha=5.0, Re=1e6); print('CL=%.4f' % float(a['CL'][0] if hasattr(a['CL'], '__len__') else a['CL']))",
+  "exclude": {
+   "aerosandbox": [
+    {
+     "path": "aerosandbox/geometry/airfoil/airfoil_database/",
+     "reason": "UIUC-derived airfoil coordinates, no licence: never bundled (licenses/data-and-models.md row 'Airfoil coordinate database'; T22 design: user-initiated fetch only)"
+    },
+    {
+     "path": "aerosandbox/atmosphere/isa_data/isa_sample_values.csv",
+     "reason": "sample values copied from engineeringtoolbox.com, no licence (data-and-models.md 'ISA sample tables': not-used); read only by aerosandbox's own tests. isa_table.csv (8 rows: the layer base altitudes, lapse rates and base temperatures that define the standard atmosphere, i.e. facts of ISO 2533 / U.S. Standard Atmosphere 1976) is kept because `import aerosandbox` reads it"
+    },
+    {
+     "path": "aerosandbox/library/datasets/turbine_engines/",
+     "reason": "unlicensed compilation (data-and-models.md 'Turbine engine dataset': not-used / needs-review)"
+    },
+    {
+     "path": "aerosandbox/library/datasets/winds_",
+     "reason": "unlicensed statistics (data-and-models.md 'Wind / tropopause statistics': not-used)"
+    },
+    {
+     "path": "aerosandbox/dynamics/visualization/default_assets/",
+     "reason": "Thingiverse-derived 3-D models (data-and-models.md '3-D visualisation assets': must not be shipped)"
+    }
+   ]
+  },
+  "binscan_exceptions": [
+   {
+    "pattern": "^site-packages/(PIL/\\.dylibs|casadi)/[^:/]+\\.dylib: absolute install name /DLC/",
+    "reason": "delocate's placeholder install names (LC_ID_DYLIB) of the libraries the Pillow and casadi wheels bundle. An install name is only the default reference recorded when something links against the library; every image in the wheels loads them through @loader_path (binscan resolves each of those references inside the payload), so /DLC/... is never searched"
+   },
+   {
+    "pattern": "^site-packages/PIL/\\.dylibs/libjpeg\\.62\\.4\\.0\\.dylib: absolute LC_RPATH /Users/runner/work/Pillow/Pillow/build/deps/darwin/lib$",
+    "reason": "a run path left by Pillow's CI build. An LC_RPATH is searched only for @rpath references of the image that carries it and of the images it loads; libjpeg loads only /usr/lib/libSystem.B.dylib (otool -L), so the path is never searched"
+   },
+   {
+    "pattern": "^site-packages/casadi/libcasadi_(conic_mosek(\\.3\\.7)?\\.dylib: @rpath/libmosek64|conic_xpress(\\.3\\.7)?\\.dylib: @rpath/libxprs|linsol_ma27(\\.3\\.7)?\\.dylib: @rpath/libhsl|nlpsol_(ccopt|madnlp)(\\.3\\.7)?\\.dylib: @rpath/libMad|nlpsol_conopt(\\.3\\.7)?\\.dylib: @rpath/libconopt\\.4|nlpsol_knitro(\\.3\\.7)?\\.dylib: @rpath/libknitro|nlpsol_snopt(\\.3\\.7)?\\.dylib: @rpath/libsnopt7)\\.dylib does not resolve inside the payload$",
+    "reason": "casadi plugins for optional commercial or separately licensed solvers, each paired with the one vendor library it needs: MOSEK (libmosek64), Xpress (libxprs), HSL MA27 (libhsl), MadNLP and CCOPT (libMad), CONOPT (libconopt.4), KNITRO (libknitro), SNOPT (libsnopt7). casadi loads a plugin only when a user selects that solver; the vendor libraries are not redistributable and not shipped, so without the user's own installation the plugin fails to load and casadi reports the solver unavailable. An @rpath reference is searched in the run paths of every image in the load chain, including the host program's (round-3 verification measured this; CPython has @executable_path/../lib), so a vendor library the user installed there is what loads: that is the intended way to supply these solvers, and nothing AeroForge ships is replaced. Bundled solvers are not covered: a missing IPOPT (used by AeroSandbox and NeuralFoil) or OSQP reference fails the release check (R3-W1)"
+   },
+   {
+    "pattern": "^site-packages/casadi/libmatlab_ipc\\.dylib: @rpath/lib(mex|mx|ut|eng)\\.dylib does not resolve inside the payload$",
+    "reason": "casadi's MATLAB interface plugin (libmatlab_ipc), which links MATLAB's own engine libraries (libmex, libmx, libut, libeng). casadi loads a plugin only when it is requested, and these libraries can only come from a user's MATLAB installation: they are MathWorks' and are not shipped. The four references are exactly that plugin's; nothing else is covered"
+   }
+  ]
+ }
+}
