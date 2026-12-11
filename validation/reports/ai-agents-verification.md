@@ -301,3 +301,84 @@ Each criterion is PASS only if an executed check (test, probe or grep) or a cite
 **Blocking rule (round 2):** BLOCKED only for (a) a way for an agent to act outside AeroForge
 tools or get a permission granted, (b) silent wrong results or data loss on realistic inputs,
 (c) a regression, (d) a broken gate. Everything else → "Follow-ups (non-blocking)".
+
+## R2.1 Verdict
+
+**MERGE-READY.** No blocking item under the round-2 rule: no way was found for an agent to get a
+permission granted or to act outside AeroForge tools on a full provider, no silent wrong result
+or data loss, no regression, and the gate passes (R2.6). Each of AI-D1..AI-D13 holds. Two
+non-blocking follow-ups are pinned as strict xfails (R2.7).
+
+## R2.2 Pass/fail against R2.0
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| R2-1 defect fixes | **PASS** | `tests/verify_ai_agents.py` at `f55cfab`: 51 passed, 0 xfail, 0 failed. Diff against `0abb67a`: 15 xfail markers removed, setup lines marked `fix round 1 setup` (fake `agy` help flags, consent instead of `enabled`, fake Codex 0.177.0 + `exec --help`); **no assertion changed** |
+| R2-2 adversarial ACP | **PASS** | `verify_ai_agents_r2.py`: after an accepted AeroForge `tool_call`, a `tool_call_update` changing `kind` to execute/edit/read/fetch/delete/search (6), changing the meta MCP server to github/filesystem/`aeroforge-evil` (3), or changing `rawInput` to a shell command (1) stops the turn (`reason: protocol`); control (accepted call + status update) completes. Permission requests with only `allow_always`, unknown option kinds, an empty list, an option whose id reads "cancelled", a bare/absent `toolCall`, or a shell call are all answered `{"outcome":"cancelled"}`, never `selected` (7) |
+| R2-3 adversarial Codex | **PASS** | An invented item type, `mcp_tool_call` on `github`, on `AeroForge` (case variant), and an item with no type all stop the turn (4, through the real driver). Versions: `0.177.0-alpha.3`, `0.147.0+build.5`, `0.150.0 (abc123)` accepted; `0.146.9-beta`, `0.147.0-alpha.1` (pre-release sorts before), `0.147`, `dev` refused (7); a Codex reporting `0.146.9-beta` is found but not usable |
+| R2-4 D-055 conformance | **PASS** | Gemini: full help → usable, `full`; each of `--policy`, `--admin-policy`, `--allowed-mcp-server-names`, `--extensions`, or both ACP flags missing → refused (5); `0.34.9`, `0.35.0-nightly…`, unparsable → refused (3); `--policy-file` does not satisfy `--policy`. OpenCode: 2.x without `--port` or `--hostname`, major 3, unparsable → not usable (4). Antigravity consent: 4 settings-route shapes (incl. `Consent`, mixed with another provider) → `InvalidRequestError`; over HTTP `PUT /api/assistant/settings` (2 shapes), `PUT /api/settings` with an `assistant` key, the consent route with a wrong install id, and consent for `gemini` → all ≥ 400 and not consented; the consent route with the shown id → 200 (control). Rewriting the binary → new install id, not consented, not usable, message "asked again"; a different `binary_path` → not consented. Upstream spot-checks: see R2.4 |
+| R2-5 lock order | **PASS** | R2.5 |
+| R2-6 regressions | **PASS** | R2.6 |
+
+## R2.3 Defects AI-D1..AI-D13
+
+| Defect | Held? | Round-1 test (passes at `f55cfab`) | Round-2 adversarial |
+|---|---|---|---|
+| AI-D1 (high) ACP permission grant | **held** | `E2_4_acp_never_grants_permission_to_a_shell_command` | 7 option-set cases, all `cancelled` (`acp.py` `on_request` returns `CANCELLED` unconditionally) |
+| AI-D2 (high) title-based check, update unchecked | **held** | `E2_5_acp_builtin_with_crafted_title…`, `E2_5_acp_tool_call_update_to_builtin…`, `E2_5_acp_plain_builtin_title…` | 10 kind/server/input-changing updates stop the turn |
+| AI-D3 OpenCode 2.x on the 1.x API | **held** | `E2_3_opencode_2x_is_not_offered_on_the_1x_protocol` | 4 fail-closed cases |
+| AI-D4 undo of an empty project | **held** | `E3_4_undo_restores_a_project_that_started_empty` | — |
+| AI-D5 Codex deny list | **held** | `E2_5_codex_any_builtin_item_stops_the_turn` (×2) | 4 item cases + 7 version strings + suffixed-old detection |
+| AI-D6 graph edit without lock | **held** | `E3_concurrent_graph_edits_are_not_lost` | lock-order grep (R2.5) |
+| AI-D7 shell probe vs daemon | **held** | `E1_3_timeout_holds_when_rc_leaves_a_daemon_on_stdout` | — |
+| AI-D8 HTTP disconnect | **held** | `E3_5_http_disconnect_cancels_a_silent_agent` | — |
+| AI-D9 cancel vs daemon on stdout | **held** | `E3_5_cancel_ends_the_turn_even_if_a_daemon_holds_stdout` | — |
+| AI-D10 chunked bridge bodies | **held** | `E4_3_bridge_rejects_chunked_bodies` | — |
+| AI-D11 "not found" wording | **held** | `E5_message_does_not_say_not_found_when_a_cli_is_found_but_off` | — |
+| AI-D12 gate runs real CLIs | **held** | `E2_6_suite_never_runs_the_machines_agent_clis` (and the session guard ran in both gates below without failing the session) | — |
+| AI-D13 stderr drain race | **held** | `E2_1_claude_old_flag_retry_does_not_race_the_stderr_drain` | not re-stressed (implementer's 100/100 stands; it passed in both gates) |
+
+## R2.4 Upstream source spot-checks (fetched read-only from the pinned public tags)
+
+All match the PR body's citations:
+- openai/codex `rust-v0.177.0`, `codex-rs/exec/src/cli.rs`: 63 `skip-git-repo-check`, 72 `ephemeral`, 76 `ignore-user-config` ("auth still uses `CODEX_HOME`"), 80 `ignore-rules`;
+- `codex-rs/features/src/lib.rs`: 912 `tracing::warn!("unknown feature key in config")` (unknown keys only warn, which is why fail-closed on version/help matters), 1319 `shell_tool`, 1325 `view_image`;
+- `codex-rs/exec/src/exec_events.rs` 108-134: `ThreadItemDetails`, `#[serde(tag = "type")]`, the variants AgentMessage, Reasoning, CommandExecution, FileChange, McpToolCall, CollabToolCall, WebSearch, TodoList and Error. The allow-list (agent_message, reasoning, todo_list, error, mcp_tool_call on `aeroforge`) is a strict subset;
+- google-gemini/gemini-cli `v0.73.0`, `packages/cli/src/config/config.ts`: 357 `policy`, 365 `admin-policy`, 373 `acp`, 377 `experimental-acp`, 382 `allowed-mcp-server-names`, 397 `extensions`;
+- `settings.ts:110` `GEMINI_CLI_SYSTEM_SETTINGS_PATH`; 266-291 `mergeSettings` with system settings last ("as overrides");
+- `extensions/extensionEnablement.ts:147-151`: a single `none` override disables all extensions.
+
+## R2.5 Lock order (AI-D6)
+
+`grep -rn "_graph_lock"` over `python/`: the lock is defined at `service/service.py:147` and taken at
+exactly two sites, `service.py:718` (`agent_edit_graph`) and `service.py:891` (`set_graph_definition`). Both are
+`with p._lock(), self._graph_lock:`, i.e. project lock then graph lock. Neither block takes any other lock
+except `p.write_logged`, which re-enters the same project's `RLock` (depth-counted flock). The
+graph-edit callbacks (`service/tools.py` 414-456) are pure document edits and open no other
+project. Undo (`ai/session.py:334-342`) calls `set_graph_definition`/`set_head`/`clear_head` with no
+lock held. The other `graph.json` writer, `_write_graph` at `service.py:343`, runs only inside `create_project`
+on a project that does not exist yet. **No reverse-order path.**
+
+## R2.6 Regressions and gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on `ee6ac73` (= `f55cfab` + the round-2 report and tests):
+
+| Run | Result |
+|---|---|
+| 1 | exit 1: pytest `1 failed, 2323 passed, 9 skipped, 4 xfailed`. Failure: `tests/verify_web_r8.py::test_e8_rw25_listings_racing_regenerations_never_miss_the_report`, `AssertionError: (4704, 1)` (1 missed report listing out of 4704 under concurrent regeneration). This is feat/web's report-swap/listing race (RW25/RW36, the APFS readdir non-atomicity). The PR does not change listing or swapping (its only `report.py` change adds the "agent-applied, not reviewed" line). Re-run alone: 3 × `2 passed` (`-k rw25`), then the whole file `80 passed` |
+| **2** | **`All checks passed.`** (last line of the log, exit 0): cargo fmt/clippy/test ok; ruff `All checks passed!`; web vitest `Test Files 23 passed (23)`, `Tests 215 passed (215)`; pytest **`2324 passed, 9 skipped, 4 xfailed`** (3 round-2 strict xfails + feat/web's I1; no XPASS). The 9 skips are the 7 `verify_web_r4_live` "web/dist not built" skips in a fresh worktree (as in round 1's baseline) plus 2 opt-in |
+
+Playwright (`AEROFORGE_E2E_API_PORT=47886`, `UI_PORT=47887`): `assistant.spec.ts`, `verify_ai_agents.spec.ts`, `verify_web.spec.ts`: **`9 passed`**, exit 0. The `[WebServer] Error: read ECONNRESET` lines are Vite proxy noise from the aborted-stream tests.
+
+## R2.7 Follow-ups (non-blocking)
+
+1. **R2-F1** (pinned: `test_R2_4_turn_rechecks_the_install_id_before_launch`, strict xfail).
+   - What happens: `chat()` uses detection cached for `STATUS_TTL_S` (15 s). An `agy` replaced within that window runs one turn under the previous consent, with help flags from the old binary.
+   - Fix: re-fingerprint consent-gated providers at turn start.
+   - Why it doesn't block: Antigravity is already consented partial, and the launch flags are unchanged.
+2. **R2-F2** (pinned: `test_R2_F2_meta_server_anywhere_is_seen[×2]`, strict xfail).
+   - What happens: `_reported_servers` stops at nesting depth 4 and only knows five key names, so `{"mcp_server_name": "evil"}` or a deeper nesting is not seen. A call with `kind: other` and no `rawInput` then passes the structural check.
+   - Why it doesn't block: Gemini's built-ins are switched off by configuration, and Antigravity is consent-gated partial, so this only weakens a detection backstop.
+3. **`rawInput` matching is permissive.** Any AeroForge tool model may match, so a built-in reporting `kind: other` with input `{"project": …}` or `{"name": …}` passes. Not exploitable on full providers (same reasoning as R2-F2). Consider matching against the tool the meta names, when present.
+4. **Foreign-session updates are ignored.** ACP and OpenCode 2.x ignore updates and permission events whose session id is not the turn's. A fail-closed alternative is to stop on any foreign session id. Not a grant path: ACP permissions are always cancelled, and OpenCode's deny rules still apply.
+5. **Gate flake.** `verify_web_r8` RW25 can miss 1 in ~5000 listings under load. It belongs to feat/web, not this PR. Track it with the RW36 mtime re-list.
