@@ -413,6 +413,12 @@ sign). Two checks catch it.
   α = 10° and at α = 5°, β = 10° reach 1/70 to 1/78 of their bounds (rectangular, tapered-swept
   and wing + tail fixtures).
 
+**Shared with the AeroSandbox path (#46).** The within-one-surface test (N1g/N1h) is
+`avl.surface_self_overlap`, also called by `translate.aircraft_to_asb` (same thresholds, same
+`allow_uncored_overlap` opt-in; docs/modules/aero-adapters.md, "Folded and near-vertical
+surfaces"). Its exact-fold error now reads "make the lattice system singular (AVL; AeroSandbox
+divides by zero)". The AVL translation is otherwise unchanged (`TRANSLATION_VERSION` as before).
+
 ### Reading AVL output (round-3 defect D8c)
 AVL writes the MRF files with gfortran `ES23.15`. The parser accepts the three forms
 gfortran prints besides ordinary numbers: `NaN`, `Infinity`, and three-digit exponents
@@ -493,6 +499,46 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
   Where it dominates (nspan 128), the study flags CL unconverged. With uniform spacing
   (`sspace = 0`) the mirrored and tip-to-tip forms are the same lattice and agree to 6e-15.
 
+### #39 / D9: per-direction error indicators, measured (implementer, 2026-12-11)
+The issue asks for a choice between the coupled indicator and per-direction estimates, made on
+measured evidence. The selection rule was written before any per-direction indicator was
+computed (`validation/reports/aero62-d9-preregistration.md`):
+
+* Candidates:
+  * E1, coupled (current): `lattice_error` on 3×6, 6×12, 12×24;
+  * E2, the `lattice_error` rule per direction, summed: chordwise 3×24, 6×24, 12×24; spanwise
+    12×6, 12×12, 12×24;
+  * E3, per-direction Richardson with each direction's observed order (monotone,
+    0.5 ≤ p ≤ 4; otherwise E2's rule), summed.
+* Truth: 24×96 (the verifier's R2-4 reference).
+* Metric: ratio = estimate / true error, over quantities with true error > max(1e-4 |f|, 1e-9).
+* Selection, in order:
+  1. no ratio < 0.5 on either wing;
+  2. among the candidates that pass 1, the largest fraction within [0.5, 5];
+  3. the tapered strict xfail goes only at ≥ 80 % on both wings.
+
+Results (`validation/scripts/aero62_d9_study.py` and `aero62_d9_eval.py`;
+`validation/reports/aero62-d9-lattices.json`):
+
+| Candidate | Rectangular: in [0.5, 5] | Rectangular: under 0.5 | Tapered: in [0.5, 5] | Tapered: under 0.5 | Tapered: worst over |
+|---|---|---|---|---|---|
+| E1 coupled | 20/22 (91 %) | CD_q 0.431, Cl_r 0.434 | 17/22 (77 %) | CY_r 0.181, CDi 0.185, Cl_r 0.265, CY_β 0.423 | CD_q 15.3 |
+| E2 per direction | 21/22 (95 %) | Cl_r 0.468 | 13/17 (76 %); 5 more NaN | none | CY_r 17.1 |
+| E3 per-direction Richardson | 21/22 (95 %) | Cl_r 0.369 | 12/17 (71 %) | CY_p 0.374, Cl_p 0.443 | CY_r 16.5 |
+
+No candidate meets criterion 1 (each underestimates on at least one wing), so the
+pre-registered outcome applies:
+* E1 stays (`num_err_kind = "indicator"`, not a bound);
+* the strict xfail on the tapered wing stays (`verify_avl_xfoil_r2_lattice`);
+* #39 stays open.
+
+E2 removes every underestimate on the tapered wing, where the issue's cancellation lives, but
+not on the rectangular wing (Cl_r 0.468). It also makes 5 more quantities NaN (unassessed).
+What this PR changes for #39: the indicator is now surfaced in the benchmark diagnostics. The
+AVL scorer records each derived quantity's propagated indicator and the `lattice_converged`
+state (`validation/benchmarks/results/run.json`, "avl_lattice_indicator"; summary table "AVL
+lattice error indicator").
+
 ## XFOIL adapter
 **Input.**
 - `execute(XfoilAdapter(), airfoil, settings)`. The airfoil is `{"naca": "2412" | "23012"}`
@@ -513,16 +559,18 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
   - `reynolds` (required when viscous), `mach`, `n_crit` (9), `xtr_upper`/`xtr_lower` (1 =
     free), `viscous` (True), `iter` (100);
   - paneling: `npan` (160, max 360 by `IQX`), `bunching` (1), `te_le_ratio` (0.15);
-  - `retry` (True), `retry_step_deg` (0.25).
+  - `retry` (True), `retry_step_deg` (0.25), `retry_fine_step_deg` (0.1; 0 = no second
+    retry; #62).
 
 **Execution.**
 - One process sweeps outward from the α closest to 0, then `INIT`s and sweeps the negative
   branch, accumulating with `PACC`.
 - XFOIL writes only converged points to the polar (`xoper.f`), so a requested α missing from
   the file is a convergence failure.
-- Each failed point is retried once in a fresh process, approached from the nearest converged
-  α on its branch in 0.25° steps.
-- Points that still fail are reported as **NaN** with `converged = False` and a warning.
+- Each failed point is retried in a fresh process, approached from the nearest converged α on
+  its branch in 0.25° steps, and, if that fails, once more in 0.1° steps (#62; below).
+- Points that still fail are reported as **NaN** with `converged = False`, a class in
+  `nonconvergence`, the flag `xfoil.not_converged` (`unconverged`) and a warning.
   Unconverged values are never returned.
 - `retried` marks points that converged only in the retry pass.
 - `naca_coordinates(designation, npan)` returns XFOIL-generated ordinates. They are used for
@@ -530,8 +578,54 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
 
 **Output.**
 - α [rad], cl, cd, cdp, cm (c/4, nose-up +), top/bottom transition x/c, converged, retried,
-  reynolds, mach.
+  nonconvergence (#62), reynolds, mach.
 - Polar-file precision: cl/cm 1e-4, cd 1e-5.
+
+### Non-convergence: classification and typed failures (#62 item 3; implementer, 2026-12-11)
+**Classification of the benchmark failures** (`validation/scripts/aero62_xfoil_diag.py`,
+`validation/reports/aero62-xfoil-diag.json`): each failing polar was re-run as a dense 0.25°
+continuation from 0° to 20° without retry, and once with transition fixed at 0.1 % chord.
+* Ladson free transition, Re 11.9e6, α 10.4°: the dense continuation converges there and XFOIL's
+  own c_l maximum is at 19.75°. An isolated convergence failure (transition type), not stall.
+* Ladson grit-80 (trips at 5 % chord), Re 2.0 / 3.99 / 5.95 M: XFOIL's own c_l maximum is at
+  14.25° / 14.0° / 13.75°, and XFOIL fails at every α beyond it. All 15 failures (15.16–19.08°)
+  lie beyond XFOIL's stall, although 9 of them are below the measured stall (15.16° / 17.26° /
+  17.13°). This is a legitimate failure of XFOIL's viscous solution with these trips.
+* No low-Re class appears: every benchmark Re is ≥ 0.87e6.
+* Transition fixed at 0.1 % chord breaks XFOIL broadly; this diagnostic is not informative and
+  is not used.
+
+**Standard robustness measure: a finer continuation retry.** A point that fails its 0.25°
+retry is retried once more from the nearest converged α on its branch, in 0.1° steps
+(`retry_fine_step_deg`, 0 = off). The pass runs outward and stops on a branch when a finer retry
+fails with nothing converged beyond it (cost only). The first pass is unchanged. A/B on every
+benchmark sweep, old ladder (`retry_fine_step_deg = 0`) against new (`aero62_xfoil_ab.py`,
+`aero62_xfoil_ab_sec.py`, JSON in `validation/reports/`):
+
+| Sweeps | Failed before → after | Recovered | Converged points | Time before → after |
+|---|---|---|---|---|
+| Ladson polars (9; scored) | 16 → 15 | 11.9e6 at 10.4° (c_l 1.1809, c_d 0.00912) | bit-identical | 282 → 318 s |
+| Report 586 section sweeps (21) | 38 → 22 | 16 points | bit-identical | 31.5 → 40.3 s |
+
+The recovered Ladson point continues its neighbours' lift curve (between c_l at 8.1° and
+12.3°). Four of the 16 recovered section points are post-stall (Re 0.871e6 at 21.5°, 21.75°
+and 24°; Re 1.74e6 at 23.5°). They can change a scored c_l,max or α(c_l,max) only where the
+maximum lies there (see the re-score); the other 12 are pre-stall points (|α| ≤ 8.75°).
+
+**Typed failure.** A point that still fails keeps NaN values and `converged = False`. It also
+carries:
+* a class in the new output `nonconvergence` (`classify_nonconvergence`, computed from the
+  run's own converged points; no α or Re threshold):
+  * `isolated`: converged points on both sides;
+  * `post_cl_max`: beyond the c_l extreme of its branch;
+  * `beyond_converged_range`: nothing converged further out and no extremum yet;
+* the flag `xfoil.not_converged` (status `unconverged`), which lists the classes.
+
+The grit failures are `beyond_converged_range` in the tabulated sweep (its last converged point
+is still the largest c_l), and the dense continuation shows they are beyond XFOIL's stall. The
+22 remaining section failures are 21 `isolated` (laminar-bubble region and transition jumps)
+and one `post_cl_max`.
+Tests: `tests/test_xfoil_nonconvergence.py`.
 
 ### Model-form uncertainty (D-015 §2; verification defect D4)
 - `Manifest.model_form_uncertainty` holds XFOIL's measured error against Ladson, NASA TM-4074
