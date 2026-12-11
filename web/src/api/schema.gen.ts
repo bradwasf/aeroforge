@@ -4,6 +4,69 @@
  */
 
 export interface paths {
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Activity
+         * @description Running jobs of every kind and UI clients with unsaved work. The desktop app
+         *     defers installing an update while ``busy`` is true.
+         */
+        get: operations["activity_api_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/clients/{client_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Client State
+         * @description A UI client reports whether it has unsaved work (expires after ``ttl_s`` unless
+         *     refreshed; ``dirty: false`` clears it).
+         */
+        put: operations["client_state_api_activity_clients__client_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/drain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Drain
+         * @description Refuse new runs while the desktop app installs an update (``draining: true``,
+         *     expires after 60 s) or accept them again; answers the activity after the change.
+         */
+        post: operations["drain_api_activity_drain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant": {
         parameters: {
             query?: never;
@@ -881,6 +944,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveJob */
+        ActiveJob: {
+            /** Created */
+            created: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Progress */
+            progress: {
+                [key: string]: unknown;
+            };
+            /** Project */
+            project: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ActivityOut
+         * @description What would be interrupted right now: running jobs and unsaved client work.
+         */
+        ActivityOut: {
+            /** Active Jobs */
+            active_jobs: components["schemas"]["ActiveJob"][];
+            /** Busy */
+            busy: boolean;
+            /** Client Ttl S */
+            client_ttl_s: number;
+            /** Dirty */
+            dirty: boolean;
+            /** Dirty Clients */
+            dirty_clients: components["schemas"]["DirtyClient"][];
+            /**
+             * Draining
+             * @default false
+             */
+            draining: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** AgentAppliedInfo */
         AgentAppliedInfo: {
             /** Agent */
@@ -1067,6 +1170,24 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ClientStateIn */
+        ClientStateIn: {
+            /** Detail */
+            detail?: string | null;
+            /** Dirty */
+            dirty: boolean;
+        };
+        /** ClientStateOut */
+        ClientStateOut: {
+            /** Client Id */
+            client_id: string;
+            /** Dirty */
+            dirty: boolean;
+            /** Ttl S */
+            ttl_s: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** CompareResponse */
         CompareResponse: {
             a: components["schemas"]["RevisionInfo"];
@@ -1244,6 +1365,22 @@ export interface components {
         DeleteCreated: {
             /** Projects */
             projects: string[];
+        };
+        /** DirtyClient */
+        DirtyClient: {
+            /** Client Id */
+            client_id: string;
+            /** Detail */
+            detail: string | null;
+            /** Expires In S */
+            expires_in_s: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DrainIn */
+        DrainIn: {
+            /** Draining */
+            draining: boolean;
         };
         /** Edge */
         Edge: {
@@ -2357,6 +2494,220 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    activity_api_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+        };
+    };
+    client_state_api_activity_clients__client_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientStateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientStateOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    drain_api_activity_drain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrainIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     assistant_status_api_assistant_get: {
         parameters: {
             query?: never;

@@ -24,6 +24,9 @@ export const TOKEN_KEY = 'aeroforge.apiToken';
 export const EXCHANGE_PATH = '/api/auth/exchange';
 export const WS_PROTOCOL = 'aeroforge.v1';
 export const WS_TOKEN_PREFIX = 'aeroforge.token.';
+/** In-page event carrying a launch code from the desktop shell (see installLaunchListener). */
+export const LAUNCH_EVENT = 'aeroforge:launch';
+const LAUNCH_CODE_RE = /^[A-Za-z0-9_-]{16,256}$/;
 
 export type AuthState = 'unknown' | 'ok' | 'required';
 export interface Auth {
@@ -90,7 +93,7 @@ export function takeLaunchCode(loc: Pick<Location, 'hash' | 'pathname' | 'search
   if (!params.has('launch') && !params.has('token')) return null;
   hist.replaceState(null, '', loc.pathname + loc.search);
   const code = params.get('launch');
-  return code && /^[A-Za-z0-9_-]{16,256}$/.test(code) ? code : null;
+  return code && LAUNCH_CODE_RE.test(code) ? code : null;
 }
 
 /**
@@ -101,15 +104,23 @@ export function installLaunchListener(target: Pick<Window, 'addEventListener'> =
   target.addEventListener('hashchange', () => {
     if (/(^#|&)(launch|token)=/.test(location.hash)) void bootstrapAuth();
   });
+  // The desktop app hands its launch code to the page by script (Tauri `eval`), not in a URL:
+  // `dispatchEvent(new CustomEvent('aeroforge:launch', {detail: code}))` (docs/design/desktop-updater.md §3.4).
+  target.addEventListener(LAUNCH_EVENT, (e: Event) => {
+    const code = (e as CustomEvent<unknown>).detail;
+    if (typeof code === 'string' && LAUNCH_CODE_RE.test(code)) void bootstrapAuth(code);
+  });
 }
 
 /** Run once before the app renders (and again for a launch link, see above). Never throws. */
-export async function bootstrapAuth(): Promise<Auth> {
-  let code: string | null;
-  try {
-    code = takeLaunchCode();
-  } catch {
-    code = null;
+export async function bootstrapAuth(given?: string): Promise<Auth> {
+  let code: string | null = given ?? null;
+  if (!code) {
+    try {
+      code = takeLaunchCode();
+    } catch {
+      code = null;
+    }
   }
   if (code) {
     try {

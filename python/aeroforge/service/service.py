@@ -26,6 +26,7 @@ from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.project import Actor, Project
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
+from aeroforge.service.activity import ActivityRegistry
 from aeroforge.service.edits import Edit, apply_edits, validate_model
 from aeroforge.service.errors import (
     ConflictError,
@@ -161,6 +162,7 @@ class AeroForgeService:
         self._clock = clock
         self.bus = bus or EventBus()
         self.jobs = JobManager(self.bus)
+        self.activity_registry = ActivityRegistry()
         self._graph_lock = threading.Lock()
         # project id -> (log.jsonl/log.head stamp, integrity problem or None): RW10
         self._log_checks: dict[str, tuple[tuple[Any, ...], str | None]] = {}
@@ -177,6 +179,45 @@ class AeroForgeService:
     @property
     def settings(self) -> ExecutionSettings:
         return self._settings
+
+    # =====================================================================================
+    # activity: running jobs and unsaved client work (desktop update deferral, D-022)
+    # =====================================================================================
+    def activity(self) -> dict[str, Any]:
+        """Running jobs of every kind and clients that reported unsaved work."""
+        return {**self.activity_registry.snapshot(j.to_dict() for j in self.jobs.list()),
+                "draining": self.jobs.draining()}
+
+    def set_draining(self, draining: bool, *, by: HumanSession) -> dict[str, Any]:
+        """Refuse new jobs (``draining``) or accept them again, then report the activity.
+
+        The desktop app drains before it stops the service to install an update and installs
+        only if this answer is idle, so no job can start between its check and the stop (P-1).
+        Human sessions only; the state expires after 60 s.
+        """
+        self._authority.require_human(by, "pause new runs for an update")
+        self.jobs.set_draining(draining)
+        return {**self.activity(), "draining": self.jobs.draining()}
+
+    # =====================================================================================
+    # shutdown: never outlive the server (DV-20)
+    # =====================================================================================
+    def begin_shutdown(self) -> int:
+        """The server is shutting down: refuse new jobs and cancel the running ones (graph
+        runs stop their nodes; process nodes are killed). Returns how many were running.
+        Does not wait: :meth:`finish_shutdown` does."""
+        return len(self.jobs.cancel_all())
+
+    def finish_shutdown(self, deadline: float) -> list[str]:
+        """Wait until the cancelled jobs have ended, at most until ``deadline``
+        (``time.monotonic()``); returns the IDs of jobs still running then."""
+        return [j.id for j in self.jobs.wait_all(deadline)]
+
+    def report_client_state(self, client_id: str, dirty: bool, detail: str | None = None, *,
+                            by: HumanSession) -> dict[str, Any]:
+        """Record whether a UI client has unsaved work (human sessions only)."""
+        self._authority.require_human(by, "report unsaved work")
+        return self.activity_registry.report(client_id, dirty, detail)
 
     def get_settings(self) -> dict[str, Any]:
         """Execution settings plus this machine's CPU count and memory (from the OS)."""

@@ -722,6 +722,54 @@ a ±5 % band in tests/test_solvers_xfoil.py.
 - [OSI-NASA13] Open Source Initiative, *NASA Open Source Agreement 1.3*,
   https://opensource.org/license/nasa1-3-php — Used for: OSI-approved status (SPDX NASA-1.3).
 
+## Desktop app, updater and release pipeline (T21, accessed 2026-12-10)
+Read by the T21 research sub-agent and the implementer on 2026-12-10; behaviour claims that matter
+for security were additionally checked in the pinned source or by a test, as stated per entry.
+- [TAURI-UPDATER] Tauri, *Updater* plugin documentation, https://v2.tauri.app/plugin/updater/, and
+  the source of `tauri-plugin-updater` 2.14.1 (crates.io, `src/updater.rs`, `src/config.rs`).
+  — Used for: minisign verification before install, `requireSignedVersion`, endpoint HTTPS rule,
+  the (warn-only) download-URL check, update artifact formats, runtime `pubkey`, NSIS update mode.
+  — Verified: read in the pinned source under `~/.cargo/registry`; behaviour exercised by the
+  lifecycle test (L1–L5).
+- [TAURI-SIGN] Tauri, *Distribute → Sign* (macOS, Windows, Linux) and *Sidecar/Resources*
+  documentation, https://v2.tauri.app/distribute/sign/ and https://v2.tauri.app/develop/resources/.
+  — Used for: signing secrets and variables (`APPLE_*`, `certificateThumbprint`, AppImage `SIGN`),
+  resource bundling. — Verified: variable names checked against the bundler's warning output in a
+  local build (`APPLE_API_KEY_PATH`).
+- [GH-ENV] GitHub Docs, *Deployments and environments* and *Managing environments for deployment*,
+  https://docs.github.com/actions/deployment/targeting-different-environments — Used for: required
+  reviewers and environments unavailable for private repositories on GitHub Free (quoted in
+  `docs/release/process.md`). — Verified: quotations copied from the pages.
+- [GH-RUNNERS] GitHub Docs, *GitHub-hosted runners* (labels macos-15, macos-15-intel,
+  ubuntu-22.04-arm, windows-2022), https://docs.github.com/actions/using-github-hosted-runners —
+  Used for: the release matrix.
+- [GH-RELEASES] GitHub Docs/REST, *Releases* (draft releases, `latest` excludes prereleases and
+  drafts, asset `download_count`), https://docs.github.com/rest/releases — Used for: the approval
+  gate, channels, download counts.
+- [GH-HARDEN] GitHub Docs, *Security hardening for GitHub Actions* (pin actions to a full commit
+  SHA, least-privilege `GITHUB_TOKEN`), https://docs.github.com/actions/security-for-github-actions
+  — Used for: `release.yml`. — Verified: action SHAs resolved read-only with `gh api` (tags listed
+  in the workflow comments).
+- [MINISIGN] F. Denis, *minisign* signature and key formats, https://jedisct1.github.io/minisign/
+  — Used for: `verify_release.py` (Ed25519, BLAKE2b-512 prehash `ED`, trusted-comment global
+  signature). — Verified: against real `tauri signer` output (lifecycle work directory) and
+  independent in-test encodings.
+- [PBS] python-build-standalone documentation (*Running distributions*, licensing),
+  https://gregoryszorc.com/docs/python-build-standalone/main/ — Used for: bundled libraries
+  (libedit instead of readline), licence files.
+- [UV-PY] Astral, *uv: Python versions* (managed downloads with embedded checksums),
+  https://docs.astral.sh/uv/concepts/python-versions/ — Used for: verified interpreter downloads.
+- [APPLE-NOTARY] Apple, *Notarizing macOS software before distribution*,
+  https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution
+  — Used for: code-signing.md.
+- [SIGNPATH] SignPath Foundation, *Code signing for open source*, https://signpath.org — Used for:
+  the free Windows signing option and its conditions (OSI licence, public repository, public CI).
+- [MS-SIGNING] Microsoft, *Artifact (Trusted) Signing* and *SmartScreen* documentation,
+  https://learn.microsoft.com/azure/trusted-signing/ — Used for: Windows options.
+- [AGE] F. Valsorda, *age*, https://age-encryption.org — Used for: key backups.
+- [GCC-RLE] FSF, *GCC Runtime Library Exception 3.1*,
+  https://www.gnu.org/licenses/gcc-exception-3.1.html — Used for: statically linked libgfortran.
+
 ## Landscape validation and metadata sources (sub-survey, accessed 2026-12-10)
 - [LANDSCAPE-VV] Sources opened by the research sub-survey. Each is used only for the claim stated in
   docs/research/landscape.md (validation table and non-GitHub metadata). — Verified: opened

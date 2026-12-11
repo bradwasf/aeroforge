@@ -68,6 +68,22 @@ Both are optional: adapters report them unavailable and their tests skip with th
 command as the reason. Tarballs are downloaded over HTTPS and verified by SHA-256 before
 building; see `licenses/policy.toml` (`ecosystem = "external"`) and docs/modules/avl-xfoil.md.
 
+## Desktop app (desktop/; its own Cargo workspace and lock, D-022)
+| Component | Purpose | Licence |
+|---|---|---|
+| tauri =2.13.0, tauri-build =2.8.0 | native shell (system webview: WKWebView, WebView2, WebKitGTK) | Apache-2.0 OR MIT |
+| tauri-plugin-updater =2.14.1 | signed updates (minisign), install | Apache-2.0 OR MIT |
+| reqwest 0.13 (rustls, platform verifier), hyper 1 / hyper-util / http-body-util | update transport policy; local service calls | MIT / Apache-2.0 |
+| tokio, serde/serde_json, semver, sha2, base64, url, thiserror, log, bytes | runtime, data, versions, hashing | MIT / Apache-2.0 |
+| tempfile | tests | MIT / Apache-2.0 |
+| @tauri-apps/cli 2.13.0 (npm, project-local) | build, bundling, `tauri signer` | Apache-2.0 OR MIT |
+| python-build-standalone CPython 3.13 (via `uv python install`, checksum-verified) | the bundled Python runtime | PSF-2.0 (+ bundled libraries' licences); project MPL-2.0 |
+| XFOIL 6.99, AVL 3.52 (built from the official tarballs, when feat/avl-xfoil is merged) | bundled essential solvers | GPL-2.0-or-later (source shipped in the installer) |
+
+Per-installer inventories: `desktop/scripts/installer_notices.py` (`docs/release/third-party.md`).
+The Python `cryptography` package (already in the lock) is used by the release verifier
+(`desktop/scripts/verify_release.py`).
+
 ## JavaScript (web/)
 Recorded when the UI is scaffolded.
 

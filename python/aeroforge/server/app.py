@@ -523,6 +523,26 @@ def create_app(
     def cancel_run(run_id: str) -> Any:
         return svc.cancel_run(run_id)
 
+    # --- activity (desktop update deferral, D-022) -------------------------------------------
+    @app.get("/api/activity", response_model=S.ActivityOut, tags=["runs"])
+    def activity() -> Any:
+        """Running jobs of every kind and UI clients with unsaved work. The desktop app
+        defers installing an update while ``busy`` is true."""
+        return svc.activity()
+
+    @app.post("/api/activity/drain", response_model=S.ActivityOut, responses=ERR, tags=["runs"])
+    def drain(body: S.DrainIn) -> Any:
+        """Refuse new runs while the desktop app installs an update (``draining: true``,
+        expires after 60 s) or accept them again; answers the activity after the change."""
+        return svc.set_draining(body.draining, by=me)
+
+    @app.put("/api/activity/clients/{client_id}", response_model=S.ClientStateOut,
+             responses=ERR, tags=["runs"])
+    def client_state(client_id: str, body: S.ClientStateIn) -> Any:
+        """A UI client reports whether it has unsaved work (expires after ``ttl_s`` unless
+        refreshed; ``dirty: false`` clears it)."""
+        return svc.report_client_state(client_id, body.dirty, body.detail, by=me)
+
     @app.get("/api/projects/{project}/results", response_model=S.ResultsResponse,
              responses=ERR, tags=["results"])
     def results(

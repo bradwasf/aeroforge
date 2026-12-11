@@ -21,7 +21,9 @@ server then accepts only its own origin as a UI origin, not the dev defaults on 
 Shutdown: uvicorn closes the listener first and then waits for open requests, at most
 :data:`SHUTDOWN_GRACE_S` seconds (RW7: an unauthenticated client could otherwise hold the
 exit open indefinitely). Analysis, experiment and report jobs are not requests (they run on
-the service's job threads and answer 202 at once), so the limit never cuts a job short.
+the service's job threads and answer 202 at once); the shutdown cancels them first and waits
+for them within the same limit, and a node that ignores cancellation does not keep the
+process alive (DV-20). One service per home: the server holds ``<home>.lock`` until it exits.
 At the end the server removes only the state files it wrote that are still its own, so a
 newer server on the same port keeps its files (RW7).
 
@@ -31,6 +33,11 @@ that is really listening still makes ``bind`` fail. ``SO_REUSEPORT`` is never us
 ``SO_REUSEADDR`` would let another process steal the port, so the socket gets
 ``SO_EXCLUSIVEADDRUSE`` instead; Windows may then refuse a restart until the previous
 server's connections have left TIME_WAIT (documented in docs/api.md; not tested on Windows).
+
+Shutdown is bounded: uvicorn waits at most :data:`SHUTDOWN_GRACE_S` seconds for open
+connections and tasks (``timeout_graceful_shutdown``), then cancels them; the cleanup of the
+token, launch-link and launch-origin files runs either way, and removes only the files this
+server wrote (a newer server may already have replaced them, DV-14).
 """
 
 from __future__ import annotations
@@ -41,6 +48,7 @@ import errno
 import os
 import socket
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -51,12 +59,28 @@ from aeroforge.textsafe import printable
 __all__ = ["SHUTDOWN_GRACE_S", "PortInUseError", "bind_listener", "choose_ui_dir",
            "default_ui_dir", "default_ui_problem", "main"]
 
-_ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE
 #: Longest wait for open HTTP requests and WebSockets at shutdown (uvicorn
 #: ``timeout_graceful_shutdown``), in seconds. Every API request is short: long work runs as
 #: a background job (202), and the event WebSocket is closed by uvicorn at shutdown. A second
-#: Ctrl+C still forces an immediate exit.
+#: Ctrl+C still forces an immediate exit. Also the bound for the cancelled jobs (DV-20) and
+#: after the parent is gone (``--exit-with-parent-pipe``). The desktop shell's ``STOP_GRACE``
+#: is this + 5 s.
 SHUTDOWN_GRACE_S = 10
+
+#: How long a server waits for the lock of its home (one service per home, DV-20) before it
+#: refuses to start: an orphaned service that is still shutting down gets its whole bound
+#: (``SHUTDOWN_GRACE_S`` after the parent watchdog's poll) to finish.
+HOME_LOCK_WAIT_S = SHUTDOWN_GRACE_S + 10
+
+#: Exit status when the home is in use by another service.
+EXIT_HOME_IN_USE = 4
+
+#: Supervised mode (POSIX): when the parent is gone and the service still runs this long after
+#: it, the reaper process kills it (DV-28: a node holding the GIL). Just above the service's own
+#: bound, so it acts only when the service cannot run at all.
+REAPER_BOUND_S = SHUTDOWN_GRACE_S + 1.5
+
+_ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE
 
 
 class PortInUseError(OSError):
@@ -147,9 +171,18 @@ def _server_class() -> type:
         a captured SIGINT/SIGTERM once it has shut down, which would skip a plain ``finally``
         in :func:`main`; the cleanup therefore runs inside the signal-capture context."""
 
-        def __init__(self, config: uvicorn.Config, *, cleanup: Callable[[], None]) -> None:
+        def __init__(self, config: uvicorn.Config, *, cleanup: Callable[[], None],
+                     on_shutdown: Callable[[], None] | None = None) -> None:
             super().__init__(config)
             self._cleanup = cleanup
+            self._on_shutdown = on_shutdown
+
+        async def shutdown(self, sockets: Any = None) -> None:
+            # first thing, while uvicorn waits for connections: cancel the running jobs, so
+            # they wind down within the same bound (DV-20)
+            if self._on_shutdown is not None:
+                self._on_shutdown()
+            await super().shutdown(sockets=sockets)
 
         @contextlib.contextmanager
         def capture_signals(self) -> Iterator[None]:
@@ -162,8 +195,34 @@ def _server_class() -> type:
     return Server
 
 
-def _Server(config: Any, *, cleanup: Callable[[], None]) -> Any:
-    return _server_class()(config, cleanup=cleanup)
+def _Server(config: Any, *, cleanup: Callable[[], None],
+            on_shutdown: Callable[[], None] | None = None) -> Any:
+    return _server_class()(config, cleanup=cleanup, on_shutdown=on_shutdown)
+
+
+def ready_line(token: str) -> str:
+    """``aeroforge-server: ready pid=<pid> token-sha256=<first 16 hex digits>``: printed on
+    stdout in supervised mode once the token file is written (DV-31)."""
+    import hashlib
+
+    digest = hashlib.sha256(token.encode("ascii")).hexdigest()[:16]
+    return f"aeroforge-server: ready pid={os.getpid()} token-sha256={digest}"
+
+
+def _lingering_node_threads(deadline: float) -> list[str]:
+    """Wait (until ``deadline``) for the graph engine's node threads (``ThreadPoolExecutor``
+    workers): ``concurrent.futures`` joins every worker at interpreter exit, daemon or not,
+    however long its node runs. Returns those still alive."""
+    import threading
+    import time
+
+    left = []
+    for t in threading.enumerate():
+        if t.name.startswith("aeroforge-node"):
+            t.join(max(0.0, deadline - time.monotonic()))
+            if t.is_alive():
+                left.append(t.name)
+    return left
 
 
 def _escape_server_logs() -> None:
@@ -207,7 +266,29 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-serve-ui", action="store_true",
                     help="do not serve a built web UI (dev mode: the launch link targets the "
                     "first UI origin, e.g. the Vite dev server)")
+    ap.add_argument("--exit-with-parent-pipe", action="store_true",
+                    help="shut down gracefully when stdin reaches end-of-file or the parent "
+                    "process exits (for a supervising parent such as the desktop app, which "
+                    "holds stdin open; aeroforge.server.parent_watch)")
+    ap.add_argument("--home-lock-wait", type=float, default=HOME_LOCK_WAIT_S, metavar="SECONDS",
+                    help="how long to wait for another AeroForge service on the same home to "
+                    "stop before refusing to start (one service per home; default "
+                    f"{HOME_LOCK_WAIT_S} s)")
+    ap.add_argument("--parent-pid", type=int, default=None, metavar="PID",
+                    help="with --exit-with-parent-pipe: the supervising parent's process ID, as "
+                    "the parent states it, so a parent that dies while this server is still "
+                    "starting is noticed (default: the parent seen at start-up)")
     args = ap.parse_args(argv)
+    if args.parent_pid is not None and not args.exit_with_parent_pipe:
+        ap.error("--parent-pid needs --exit-with-parent-pipe")
+    parent_watch = None
+    if args.exit_with_parent_pipe:  # armed before anything slow (DV-13)
+        from aeroforge.server.parent_watch import ParentWatch, start_reaper
+
+        parent_watch = ParentWatch(grace_s=SHUTDOWN_GRACE_S, parent_pid=args.parent_pid)
+        # a watcher outside this interpreter's lock: the bound holds even while a node blocks
+        # every Python thread in a C call (DV-28; POSIX)
+        start_reaper(REAPER_BOUND_S)
     if args.no_serve_ui and args.ui_dir is not None:
         ap.error("--no-serve-ui and --ui-dir exclude each other")
     if not 1 <= args.port <= 65535:
@@ -244,6 +325,37 @@ def main(argv: list[str] | None = None) -> None:
 
     if in_agent_context():
         sys.exit("aeroforge-server: refusing to start inside an AI-agent process")
+    from aeroforge.project.datastore import DowngradeError, guard
+    from aeroforge.service.home_lock import HomeInUseError, HomeLock, HomeLockUnavailable
+    from aeroforge.service.paths import default_home
+
+    home = Path(args.home).expanduser() if args.home else default_home()
+    try:  # one service per home, held until this process exits (DV-20)
+        home_lock = HomeLock.acquire(
+            home, wait_s=max(0.0, args.home_lock_wait),
+            on_wait=lambda holder: print(f"aeroforge-server: waiting up to {args.home_lock_wait:g} s "
+                                         f"for the service using {home} ({holder}) to stop",
+                                         file=sys.stderr, flush=True),
+            give_up=(parent_watch.fired.is_set if parent_watch is not None else None))
+    except HomeInUseError as e:
+        print(f"aeroforge-server: {e}", file=sys.stderr, flush=True)
+        sys.exit(EXIT_HOME_IN_USE)
+    except HomeLockUnavailable as e:  # DV-26: serve as before the lock existed, and say so
+        home_lock = None
+        print(f"aeroforge-server: warning: no lock can be taken on the AeroForge home "
+              f"({e.strerror}); serving without the one-service-per-home check",
+              file=sys.stderr, flush=True)
+    for problem in home_lock.problems if home_lock is not None else ():
+        print(f"aeroforge-server: note: {problem}; the other home lock is held",
+              file=sys.stderr, flush=True)
+    _ = home_lock  # held (by its open descriptors) until the process exits
+    try:  # downgrade guard: never serve (and so never write) a home from a newer AeroForge
+        guard(home)
+    except DowngradeError as e:
+        print(f"aeroforge-server: {e}", file=sys.stderr)
+        sys.exit(3)
+    except ValueError as e:
+        sys.exit(f"aeroforge-server: {e}")
     try:
         sock = bind_listener(args.port)
     except PortInUseError:
@@ -271,8 +383,37 @@ def main(argv: list[str] | None = None) -> None:
     # What this server wrote (path -> stamp, text): the shutdown cleanup removes a file only
     # while it is still this one, so a newer server on the same port keeps its files (RW7).
     written: dict[Path, tuple[FileStamp, str]] = {}
+    service: AeroForgeService | None = None
+    shutdown_started: list[float] = []
+
+    def begin_shutdown() -> None:
+        if not shutdown_started:
+            shutdown_started.append(time.monotonic())
+        if service is not None:
+            n = service.begin_shutdown()
+            if n:
+                print(f"aeroforge-server: cancelling {n} running job(s)", file=sys.stderr,
+                      flush=True)
+
+    def cleanup() -> None:
+        """Remove this server's files, then let the cancelled jobs end, within
+        ``SHUTDOWN_GRACE_S`` of the start of the shutdown; a job or node that does not stop
+        by then does not keep the process alive (DV-20)."""
+        remove_token_file(tfile, token, written)
+        begin_shutdown()
+        if service is None:
+            return
+        deadline = shutdown_started[0] + SHUTDOWN_GRACE_S
+        stuck = service.finish_shutdown(deadline) + _lingering_node_threads(deadline)
+        if stuck:
+            print(f"aeroforge-server: {len(stuck)} job(s) or node(s) did not stop within "
+                  f"{SHUTDOWN_GRACE_S} s; exiting without them", file=sys.stderr, flush=True)
+            with contextlib.suppress(Exception):
+                sys.stdout.flush()
+            os._exit(1)
+
     try:
-        service = AeroForgeService(args.home, max_workers=args.workers)
+        service = AeroForgeService(home, max_workers=args.workers)
         # RW10: opening each project repairs a crash between log append and head update; a log
         # that still fails its integrity check is reported here (and in /projects summaries).
         for pid, problem in service.log_problems():  # project text: control chars escaped (O15)
@@ -310,14 +451,21 @@ def main(argv: list[str] | None = None) -> None:
         lines += [f"Later or in another tab: run `aeroforge ui --port {args.port}`.",
                   f"Token file for scripts (owner-only): {tfile}"]
         print("\n".join(lines), flush=True)
+        if args.exit_with_parent_pipe:
+            # The supervising parent's handshake (DV-31): this line reaches only the parent,
+            # through this process's own stdout pipe, so a token file another server wrote
+            # can never be taken for this server's. It names the token by a digest only.
+            print(ready_line(token), flush=True)
         config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info",
                                 timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
         _escape_server_logs()  # after Config: it (re)configures uvicorn's logging
-        _Server(config, cleanup=lambda: remove_token_file(tfile, token, written)) \
-            .run(sockets=[sock])
+        server = _Server(config, cleanup=cleanup, on_shutdown=begin_shutdown)
+        if parent_watch is not None:
+            parent_watch.attach(server)  # stops it at once if the parent is already gone
+        server.run(sockets=[sock])
     finally:
         sock.close()
-        remove_token_file(tfile, token, written)
+        cleanup()
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "../runtime/": "runtime/",
+      "../../web/dist/": "web/",
+      "../notices-out/": "licenses/"
+    }
+  }
+}

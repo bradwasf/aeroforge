@@ -148,6 +148,9 @@ const revQ = (revision: string | null) => (revision ? { revision } : {});
 
 export const api = {
   health: () => call(http.GET('/api/health')),
+  /** Report whether this tab has unsaved work (desktop updates wait for it; expires in 120 s). */
+  reportClientState: (clientId: string, dirty: boolean, detail: string | null) =>
+    call(http.PUT('/api/activity/clients/{client_id}', { params: { path: { client_id: clientId } }, body: { dirty, detail } })),
   /** Cheap authenticated call: confirms the token still works (401 → sign-in screen). */
   session: () => call(http.GET('/api/session')),
   listSolvers: () => call(http.GET('/api/solvers')),

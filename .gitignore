@@ -20,6 +20,7 @@ web/node_modules/
 web/dist/
 # Project-local runtime data
 /.aeroforge/
+/.aeroforge.lock
 /runs/
 *.parquet
 !validation/reference/**/*.parquet

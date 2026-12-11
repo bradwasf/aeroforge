@@ -1,0 +1,7 @@
+{
+  "format": "aeroforge-platform-minimums/1",
+  "comment": "D-045: the supported OS minimums are the maximum of the floors measured on everything the desktop app ships (desktop/scripts/os_floor.py). Equal to packaging/components/platform-policy.json max_floor once #38 merges (it becomes the single source; see the PR #36 port note). Every statement of a minimum (tauri.conf.json, build_solvers.py, release runners, Dockerfile, release notes, design doc) must equal these values: tests/test_platform_minimums.py.",
+  "macos": "26.0",
+  "glibc": "2.38",
+  "windows": "10.0"
+}
