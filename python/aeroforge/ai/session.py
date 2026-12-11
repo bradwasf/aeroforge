@@ -30,13 +30,22 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from aeroforge.ai.config import Limits
+from aeroforge.project.fsutil import LockFileError
+from aeroforge.project.store import RevisionNotFoundError
 from aeroforge.service.errors import (
     ConflictError,
     NotFoundError,
     ProjectUnreadableError,
+    ProjectUnwritableError,
     ServiceError,
 )
-from aeroforge.service.tools import TIERS, AgentGateway, AgentPermissions, tool_catalog
+from aeroforge.service.tools import (
+    TIERS,
+    AgentGateway,
+    AgentPermissions,
+    tool_catalog,
+    typed_tool_error,
+)
 
 if TYPE_CHECKING:
     from aeroforge.service.identity import HumanSession
@@ -229,8 +238,8 @@ class AgentSession:
         try:
             head = self.svc.head_of(project)
             graph = self.svc.get_graph_definition(project)["definition"]
-        except ServiceError:
-            return  # the tool call itself will report the problem
+        except (ServiceError, OSError, RevisionNotFoundError):
+            return  # the tool call itself will report the problem (as a typed error)
         with self._lock:
             self.start.setdefault(project, {"head": head, "graph": graph, "created": False})
 
@@ -329,8 +338,9 @@ class AgentSession:
                 if before.get("head") and self.svc.head_of(pid) != before["head"]:
                     self.svc.set_head(pid, before["head"], by=by)
                 restored.append({"project": pid, "head": before.get("head")})
-            except ServiceError as e:
-                errors.append({"project": pid, **e.to_dict()})
+            except (ServiceError, LockFileError, RevisionNotFoundError) as e:
+                err = e if isinstance(e, ServiceError) else typed_tool_error(e)
+                errors.append({"project": pid, **err.to_dict()})
         out = {"session": self.id, "restored": restored, "errors": errors,
                "created": [p for p in created if self.svc.project_exists(p)]}
         self._event({"type": "undo", "restored": [r["project"] for r in restored],
@@ -338,12 +348,13 @@ class AgentSession:
         if errors:
             # Not marked undone: once the project is repaired, Undo can be run again (the
             # projects already restored are left as they are).
-            bad = next((e for e in errors if e["code"] == ProjectUnreadableError.code), None)
-            if bad is not None:
-                raise ProjectUnreadableError(
-                    f"undo incomplete: project {bad['project']!r} cannot be loaded "
-                    f"({len(restored)} other project(s) restored); repair it and undo again",
-                    details=out)
+            for cls, what in ((ProjectUnreadableError, "cannot be loaded"),
+                              (ProjectUnwritableError, "cannot be written")):
+                bad = next((e for e in errors if e["code"] == cls.code), None)
+                if bad is not None:
+                    raise cls(f"undo incomplete: project {bad['project']!r} {what} "
+                              f"({len(restored)} other project(s) restored); repair it and "
+                              "undo again", details=out)
             return out
         with self._lock:
             self.state = "undone"

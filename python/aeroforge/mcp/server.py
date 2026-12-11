@@ -120,6 +120,10 @@ def main(argv: list[str] | None = None) -> None:
     # be minted here (or in child processes, via the inherited environment variable).
     enter_agent_context()
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)  # stdout carries the protocol
+    from aeroforge.textsafe import PrintableLogFilter
+
+    for h in logging.getLogger().handlers:  # tool failures log project/agent text (RW21)
+        h.addFilter(PrintableLogFilter())
     if args.bridge:
         from aeroforge.ai.bridge import BridgeGateway, read_bridge_file
 

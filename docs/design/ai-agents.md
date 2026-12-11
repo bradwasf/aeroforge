@@ -186,6 +186,14 @@ and the panel says why.
   other projects, answers 422 with what it restored in `details`, and can be run again once
   the project is repaired; delete-created refuses it. Inside a turn the agent gets the same
   typed error as a tool result.
+- **Unwritable projects and dangling heads.** `AgentGateway` turns a planted or unusable
+  `.lock` (`LockFileError`) into `project_unwritable` (409) and a store-level
+  `RevisionNotFoundError` into `not_found`, worded as the HTTP API words them, so every write
+  tool answers with a typed error on every route (bridge, MCP stdio, custom endpoint), never
+  `internal`. A head that names no revision is `project_unreadable` for every agent tool,
+  `revert_to` included: only a human moves the head to repair it. A run started on a project
+  whose lock is unusable is accepted and fails in its worker (state `failed`, error names the
+  lock), like a human's run. Undo answers 409/422 the same way and stays retryable.
 - **Logs are escaped.** Everything logged through `aeroforge.ai` (detection, bridge, turns,
   with tracebacks) passes `textsafe.PrintableLogFilter` on the logger itself, so agent output
   or shell text cannot drive the terminal. Agent stdout/stderr are piped, never inherited.
