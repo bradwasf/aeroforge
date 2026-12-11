@@ -52,7 +52,7 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
-  # component-manager schema tests (tests/test_components_schema.py)
+  # component-manager schema tests (tests/test_components_schema.py) and benchmark case files
   "jsonschema>=4.23",
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
