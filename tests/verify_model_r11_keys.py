@@ -59,14 +59,6 @@ REACHES = {
     "py_registry": ("py_registry", _FUNC, "import r11registry", "r11registry.HANDLERS[0]()"),
 }
 
-R11_1 = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R11-1: an unreached project extension is keyed by its binary only; its namespace "
-    "(read by its compiled code, which a reached extension calls through a C static, or copied "
-    "into one at start-up) is not keyed: stale",
-)
-
 
 def _reach_seq(tmp_path: Path, shape: str) -> list[str]:
     register, helper, imports, expr = REACHES[shape]
@@ -86,9 +78,9 @@ def _reach_seq(tmp_path: Path, shape: str) -> list[str]:
 @pytest.mark.parametrize(
     "shape",
     [
-        pytest.param("callback_function", marks=R11_1),
-        pytest.param("callback_float", marks=R11_1),
-        pytest.param("startup_copy", marks=R11_1),
+        "callback_function",
+        "callback_float",
+        "startup_copy",
         "patch_attr",
         "patch_fn",
         "py_registry",
@@ -123,17 +115,7 @@ def test_b1_parent_extension_loaded_from_a_file_path_is_loaded_by_the_child(tmp_
     assert H.short(got) == "executed 1.0", got
 
 
-R11_2 = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R11-2: a process node fails with 'was the source edited after the engine imported "
-    "it?' when the child imported another module of the same name, or when the parent holds an "
-    "orphaned project extension image; the message names neither cause",
-)
-
-
 @needs_cc
-@R11_2
 def test_b2_name_collision_in_the_child_fails_naming_the_extension(tmp_path):
     ext, nodes = _dirs(tmp_path)
     side = tmp_path / "side"
@@ -148,7 +130,6 @@ def test_b2_name_collision_in_the_child_fails_naming_the_extension(tmp_path):
 
 
 @needs_cc
-@R11_2
 def test_b3_orphaned_image_in_the_parent_fails_naming_the_cause(tmp_path):
     ext, nodes = _dirs(tmp_path)
     H9.build_capb(ext, 1.0)
@@ -193,19 +174,11 @@ def test_c2_patterns_by_type_of_pattern_and_flags():
     assert _c(re.compile(b"a+")) != _c(re.compile(b"a+", re.I))
 
 
-R11_3 = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R11-3: every bare object() has one canonical form, so which globals share one "
-    "sentinel (identity, its only behaviour) is not keyed: stale",
-)
-
-
 @pytest.mark.parametrize(
     "first, second",
     [
-        pytest.param("_B = _A", "_B = object()", marks=R11_3, id="alias_then_distinct"),
-        pytest.param("_B = object()", "_B = _A", marks=R11_3, id="distinct_then_alias"),
+        pytest.param("_B = _A", "_B = object()", id="alias_then_distinct"),
+        pytest.param("_B = object()", "_B = _A", id="distinct_then_alias"),
     ],
 )
 def test_c3_sentinel_identity_edited_reruns(tmp_path, first, second):
@@ -290,13 +263,6 @@ def test_d_installed_and_stdlib_functions_below_a_namespace_stay_cacheable(tmp_p
 # =========================================================================================
 # E: R10-4, orphaned project extension images
 # =========================================================================================
-R11_4 = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R11-4: an orphaned capsule exporter is keyed by its image id only; its namespace "
-    "(read by the function its capsule exports) is not keyed, while the same module still in "
-    "sys.modules is keyed in full: stale",
-)
 
 
 def _orphan_seq(tmp_path: Path, orphan: bool) -> list[str]:
@@ -313,9 +279,7 @@ def _orphan_seq(tmp_path: Path, orphan: bool) -> list[str]:
 
 
 @needs_cc
-@pytest.mark.parametrize(
-    "orphan", [False, pytest.param(True, marks=R11_4)], ids=["in_sys_modules", "orphaned"]
-)
+@pytest.mark.parametrize("orphan", [False, True], ids=["in_sys_modules", "orphaned"])
 def test_e3_capsule_exporter_namespace_edited_reruns(tmp_path, orphan):
     got = _orphan_seq(tmp_path, orphan)
     assert _ok(got), got
@@ -361,16 +325,8 @@ def test_f_runtime_state_suggestion_restores_caching(tmp_path, kind, route):
 # =========================================================================================
 # G: pre-existing over-keying found on the way: numpy's array-function dispatchers
 # =========================================================================================
-R11_5 = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R11-5 (pre-existing since 02fba75, fix round 1): most public numpy functions "
-    "(np.sum, np.mean, np.interp, np.linspace, np.dot, ...) are numpy._ArrayFunctionDispatcher "
-    "objects with no canonical form, so every node whose code calls one is uncacheable",
-)
 
 
-@R11_5
 @pytest.mark.parametrize("fn", ["sum", "mean", "interp", "linspace", "dot"])
 def test_g_node_calling_a_numpy_dispatcher_is_cacheable(tmp_path, fn):
     nodes = tmp_path / "nodes"

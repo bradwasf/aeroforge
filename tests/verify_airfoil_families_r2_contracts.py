@@ -125,16 +125,47 @@ def test_R3_6_no_production_json_writer_on_this_branch() -> None:
     covered all of python/aeroforge, which on this branch held only the airfoil package. After
     main (with #30) was merged in, aeroforge/dynamics.py's JSON bridge to the Rust core is also
     present; it does not serialise the airfoil contracts, so it is outside this check's intent.
-    The assertion itself is unchanged."""
-    hits = [
+    The assertion itself is unchanged.
+
+    Merge of PR #41 (airfoil import; orchestrator): the import CLI and the definition evaluator
+    are production writers of these contracts. The intent (no non-finite number reaches contract
+    JSON) is kept by pinning each one: the CLI's contract outputs pass ``allow_nan=False``, and
+    the evaluator's in-memory round trip goes through the importer, which refuses NaN/Infinity
+    (test_R3_6_definition_round_trip_refuses_non_finite)."""
+    hits = sorted(
         str(p.relative_to(ROOT))
         for p in (ROOT / "python" / "aeroforge" / "airfoil").rglob("*.py")
         if re.search(r"json\.dumps?\(", p.read_text())
-    ]
-    assert hits == []
+    )
+    assert hits == ["python/aeroforge/airfoil/cli.py", "python/aeroforge/airfoil/definition.py"]
+    cli = (ROOT / "python" / "aeroforge" / "airfoil" / "cli.py").read_text()
+    contract_calls = [c for c in re.findall(r"json\.dumps\((.*?)\)\n", cli, re.S)
+                      if "definition" in c or c.startswith("resp,")]  # fmt: skip
+    assert len(contract_calls) == 2
+    assert all("allow_nan=False" in c for c in contract_calls)
     src = (ROOT / "tests" / "test_contract_schemas.py").read_text()
     assert "allow_nan=False" in src.split("def canonical_hash")[1].split("def ")[0]
 
+
+
+def test_R3_6_definition_round_trip_refuses_non_finite() -> None:
+    """airfoil/definition.py serialises a definition for the importer; a NaN or Infinity in the
+    coordinate data must be refused there, never evaluated (added at the #41 merge)."""
+    import copy
+
+    import numpy as np
+
+    from aeroforge.airfoil import AirfoilImportError, evaluate_definition, import_airfoil
+
+    x = (1 - np.cos(np.linspace(0, np.pi, 21))) / 2
+    yt = 0.6 * (0.2969 * np.sqrt(x) - 0.126 * x - 0.3516 * x**2 + 0.2843 * x**3 - 0.1036 * x**4)
+    pts = [*zip(x[::-1], yt[::-1], strict=True), *zip(x[1:], -yt[1:], strict=True)]
+    d = import_airfoil("t\n" + "\n".join(f"{a:.6f} {b:.6f}" for a, b in pts) + "\n").to_definition()
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        dd = copy.deepcopy(d)
+        dd["generator"]["params"]["data"][5][1] = bad
+        with pytest.raises(AirfoilImportError, match="non-finite"):
+            evaluate_definition(dd)
 
 # ============================================================================================
 # R5.1 reflexed designations, exhaustive

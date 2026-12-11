@@ -19,6 +19,8 @@ dependencies = [
   "installer>=0.7",
 ]
 
+# Until feat/service (#31) merges, `aeroforge` carries only the `airfoil` command group;
+# on merge it becomes `aeroforge.cli:main`, which registers aeroforge.airfoil.cli.register.
 [project.optional-dependencies]
 server = ["fastapi>=0.166", "uvicorn>=0.32", "websockets>=13", "pydantic>=2.9"]
 ai = ["httpx>=0.28"]
@@ -82,6 +84,7 @@ addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
+  "network: fetches third-party data at test time; skipped unless AEROFORGE_NETWORK_TESTS=1",
 ]
 filterwarnings = [
   # python-control 0.10.2 sets ndarray.shape for empty systems (deprecated in NumPy 2.5).

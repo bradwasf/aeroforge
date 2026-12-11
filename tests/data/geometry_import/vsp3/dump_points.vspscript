@@ -1,0 +1,34 @@
+// Reads exported.vsp3 (current directory) with OpenVSP and writes dump.json: per Wing, the points
+// at u = (k+1)/(n+1), w = 0.5 (leading edge), 0 and 1 (trailing edge); per body, 4 points per
+// station at u = k/(n-1). Used by tests/test_geometry_import_formats.py (OpenVSP oracle test).
+
+string F( double v ) { return formatFloat( v, "", 0, 17 ); }
+string V( const vec3d &in p ) { return "[" + F( p.x() ) + ", " + F( p.y() ) + ", " + F( p.z() ) + "]"; }
+void main()
+{
+    ReadVSPFile( "exported.vsp3" );
+    Update();
+    array<string> @gs = FindGeoms();
+    string js = "{";
+    for ( uint i = 0; i < gs.size(); i++ )
+    {
+        string g = gs[i];
+        string tn = GetGeomTypeName( g );
+        int n = GetNumXSec( GetXSecSurf( g, 0 ) );
+        array<double> us; array<double> ws;
+        for ( int k = 0; k < n; k++ )
+        {
+            double u = tn == "Wing" ? ( k + 1.0 ) / ( n + 1.0 ) : k / ( n - 1.0 );
+            if ( tn == "Wing" ) { us.insertLast( u ); ws.insertLast( 0.5 ); us.insertLast( u ); ws.insertLast( 0.0 ); us.insertLast( u ); ws.insertLast( 1.0 ); }
+            else { for ( int j = 0; j < 4; j++ ) { us.insertLast( u ); ws.insertLast( j / 4.0 ); } }
+        }
+        array<vec3d> @p = CompVecPnt01( g, 0, us, ws );
+        if ( i > 0 ) js += ",\n";
+        js += "\"" + GetGeomName( g ) + "\": {\"type\": \"" + tn + "\", \"pts\": [";
+        for ( uint k = 0; k < p.size(); k++ ) { if ( k > 0 ) js += ", "; js += V( p[k] ); }
+        js += "]}";
+    }
+    js += "}\n";
+    file fh; fh.open( "dump.json", "w" ); fh.writeString( js ); fh.close();
+    while ( GetNumTotalErrors() > 0 ) { ErrorObj err = PopLastError(); Print( err.GetErrorString() ); }
+}

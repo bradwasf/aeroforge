@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE explane>
+<!-- Hand-authored test fixture for the AeroForge XFLR5 importer (not a real aircraft).
+     Lengths in inches, masses in grams (see Units). See ../PROVENANCE.md. -->
+<explane version="1.0">
+    <Units>
+        <length_unit_to_meter>0.0254</length_unit_to_meter>
+        <mass_unit_to_kg>0.001</mass_unit_to_kg>
+    </Units>
+    <Plane>
+        <Name>Test Glider</Name>
+        <Description>fixture</Description>
+        <Inertia>
+            <Point_Mass>
+                <Tag>battery</Tag>
+                <Mass>   120.000</Mass>
+                <coordinates>         -2,           0,        -0.5</coordinates>
+            </Point_Mass>
+        </Inertia>
+        <has_body>true</has_body>
+        <body>
+            <Name>Pod</Name>
+            <Position>         -6,           0,           0</Position>
+            <Type>FLATPANELS</Type>
+            <Inertia>
+                <Volume_Mass>  0.050</Volume_Mass>
+            </Inertia>
+            <frame>
+                <Position>          0,           0,           0</Position>
+                <point>          0,           0,         0.5</point>
+                <point>          0,         0.5,           0</point>
+                <point>          0,           0,        -0.5</point>
+            </frame>
+            <frame>
+                <Position>         10,           0,           0</Position>
+                <point>         10,           0,           1</point>
+                <point>         10,        1.25,           0</point>
+                <point>         10,           0,          -1</point>
+            </frame>
+            <frame>
+                <Position>         40,           0,         0.5</Position>
+                <point>         40,           0,         0.7</point>
+                <point>         40,         0.2,         0.5</point>
+                <point>         40,           0,         0.3</point>
+            </frame>
+        </body>
+        <wing>
+            <Name>Main Wing</Name>
+            <Type>MAINWING</Type>
+            <Position>          0,           0,           1</Position>
+            <Tilt_angle>  0.000</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>false</isFin>
+            <isDoubleFin>false</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Inertia>
+                <Volume_Mass>  0.150</Volume_Mass>
+                <Point_Mass>
+                    <Tag>servo</Tag>
+                    <Mass>    9.000</Mass>
+                    <coordinates>          5,          10,           0</coordinates>
+                </Point_Mass>
+            </Inertia>
+            <Sections>
+                <Section>
+                    <y_position>  0.000</y_position>
+                    <Chord> 10.000</Chord>
+                    <xOffset>  0.000</xOffset>
+                    <Dihedral>  0.000</Dihedral>
+                    <Twist>  0.000</Twist>
+                    <x_number_of_panels>13</x_number_of_panels>
+                    <x_panel_distribution>COSINE</x_panel_distribution>
+                    <y_number_of_panels>19</y_number_of_panels>
+                    <y_panel_distribution>INVERSE SINE</y_panel_distribution>
+                    <Left_Side_FoilName>af4415</Left_Side_FoilName>
+                    <Right_Side_FoilName>af4415</Right_Side_FoilName>
+                </Section>
+                <Section>
+                    <y_position> 20.000</y_position>
+                    <Chord>  8.000</Chord>
+                    <xOffset>  1.000</xOffset>
+                    <Dihedral>  0.000</Dihedral>
+                    <Twist>  0.000</Twist>
+                    <x_number_of_panels>13</x_number_of_panels>
+                    <x_panel_distribution>COSINE</x_panel_distribution>
+                    <y_number_of_panels>1</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>af4415</Left_Side_FoilName>
+                    <Right_Side_FoilName>af4415</Right_Side_FoilName>
+                </Section>
+                <Section>
+                    <y_position> 20.000</y_position>
+                    <Chord>  8.000</Chord>
+                    <xOffset>  1.000</xOffset>
+                    <Dihedral> 10.000</Dihedral>
+                    <Twist>  0.000</Twist>
+                    <x_number_of_panels>13</x_number_of_panels>
+                    <x_panel_distribution>COSINE</x_panel_distribution>
+                    <y_number_of_panels>11</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>NACA 2412</Left_Side_FoilName>
+                    <Right_Side_FoilName>NACA 2412</Right_Side_FoilName>
+                </Section>
+                <Section>
+                    <y_position> 30.000</y_position>
+                    <Chord>  5.000</Chord>
+                    <xOffset>  3.000</xOffset>
+                    <Dihedral>  0.000</Dihedral>
+                    <Twist> -2.000</Twist>
+                    <x_number_of_panels>13</x_number_of_panels>
+                    <x_panel_distribution>COSINE</x_panel_distribution>
+                    <y_number_of_panels>5</y_number_of_panels>
+                    <y_panel_distribution>INVERSESINE</y_panel_distribution>
+                    <Left_Side_FoilName>NACA 2412</Left_Side_FoilName>
+                    <Right_Side_FoilName>NACA 2412</Right_Side_FoilName>
+                </Section>
+            </Sections>
+        </wing>
+        <wing>
+            <Name>Elevator</Name>
+            <Type>ELEVATOR</Type>
+            <Position>         40,           0,           2</Position>
+            <Tilt_angle> -1.500</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>false</isFin>
+            <isDoubleFin>false</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Inertia>
+                <Volume_Mass>  0.000</Volume_Mass>
+            </Inertia>
+            <Sections>
+                <Section>
+                    <y_position>  0.000</y_position>
+                    <Chord>  6.000</Chord>
+                    <xOffset>  0.000</xOffset>
+                    <Dihedral>  0.000</Dihedral>
+                    <Twist>  0.000</Twist>
+                    <x_number_of_panels>7</x_number_of_panels>
+                    <x_panel_distribution>UNIFORM</x_panel_distribution>
+                    <y_number_of_panels>7</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>NACA 0009</Left_Side_FoilName>
+                    <Right_Side_FoilName>NACA 0009</Right_Side_FoilName>
+                </Section>
+                <Section>
+                    <y_position> 12.000</y_position>
+                    <Chord>  4.000</Chord>
+                    <xOffset>  1.000</xOffset>
+                    <Dihedral>  0.000</Dihedral>
+                    <Twist>  0.000</Twist>
+                    <x_number_of_panels>7</x_number_of_panels>
+                    <x_panel_distribution>UNIFORM</x_panel_distribution>
+                    <y_number_of_panels>7</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>NACA 0009</Left_Side_FoilName>
+                    <Right_Side_FoilName>NACA 0009</Right_Side_FoilName>
+                </Section>
+            </Sections>
+        </wing>
+        <wing>
+            <Name>Fin</Name>
+            <Type>FIN</Type>
+            <Position>         42,           0,           1</Position>
+            <Tilt_angle>  0.000</Tilt_angle>
+            <Symetric>true</Symetric>
+            <isFin>true</isFin>
+            <isDoubleFin>false</isDoubleFin>
+            <isSymFin>false</isSymFin>
+            <Sections>
+                <Section>
+                    <y_position>  0.000</y_position>
+                    <Chord>  7.000</Chord>
+                    <xOffset>  0.000</xOffset>
+                    <Dihedral>  0.000</Dihedral>
+                    <Twist>  0.000</Twist>
+                    <x_number_of_panels>7</x_number_of_panels>
+                    <x_panel_distribution>UNIFORM</x_panel_distribution>
+                    <y_number_of_panels>7</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>af4415</Left_Side_FoilName>
+                    <Right_Side_FoilName>af4415</Right_Side_FoilName>
+                </Section>
+                <Section>
+                    <y_position> 10.000</y_position>
+                    <Chord>  4.000</Chord>
+                    <xOffset>  3.000</xOffset>
+                    <Dihedral>  0.000</Dihedral>
+                    <Twist>  0.000</Twist>
+                    <x_number_of_panels>7</x_number_of_panels>
+                    <x_panel_distribution>UNIFORM</x_panel_distribution>
+                    <y_number_of_panels>7</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>af4415</Left_Side_FoilName>
+                    <Right_Side_FoilName>af4415</Right_Side_FoilName>
+                </Section>
+            </Sections>
+        </wing>
+    </Plane>
+</explane>
