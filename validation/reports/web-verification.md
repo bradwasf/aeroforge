@@ -2174,3 +2174,233 @@ section.
 | E8 | RW25 | **PASS**: no listing during concurrent regenerations misses or tears a report (0 in N). The `.old-*` path runs under the lock, and an unusable lock (planted `.lock`) falls back to the lock-free answer without raising. **Risk:** a crash-left `.old-*` makes every listing take the lock, so a listing waits behind any writer (no timeout). |
 | E9 | I1 | Still a strict xfail; it passes as xfailed, and `--runxfail` fails it. |
 | E10 | Regression | The gate passes with nothing loosened. The round-7 file passes with only the 500→409 change, and the strict xfails are I1 plus my new ones. e2e: 30 passed, 1 failed (`workflow.spec.ts:57`, C22: no analyses plugin in the e2e fixture), 1 skipped. |
+
+### 18.2 Results
+
+`tests/verify_web_r8.py`: **57 passed, 23 xfailed** (strict). The xfails are RW27 ×8, RW28, RW29 ×3, RW30 ×4, RW31 ×2, RW32 ×2, RW33, RW34, RW35 and RW36.
+- With `--runxfail`, each of the 23 fails with the defect its reason names.
+- **Mutation check.** I reverted each round-8 fix in turn and ran the matching tests. Each reversion was caught: the `need_head` check, the `LockFileError` handler, `_arg`, RW23's `PermissionError` branch, and RW25's `.old-*` lock path. The code was restored with `git checkout` after each one.
+- `tests/verify_web_r7.py` + `tests/test_web_r8_fixes.py`: **50 passed, 1 xfailed (I1)**.
+
+**E1, the RW22 retarget.**
+- **Is it legitimate? Yes.** `test_h1_rw22_…` requires that the planted-`.lock` write is not a 500. The live test asserted that the same request *is* a 500, so no implementation could pass both. Changing `500` to `409` is the only consistent reading. It did not loosen anything: the new value is stricter, a specific typed code, and I re-ran the test against 1d68808.
+- **Does the test still prove what it was written for? Mostly.**
+  - It still shows that the filter survives uvicorn's start-up: the probe logs after the port answers, and the control run shows raw bytes. It still shows that tracebacks carrying ESC, BEL, C1 and RLO are escaped, through the probe's `err.exception`.
+  - It **no longer** drives a real request-triggered unhandled exception through uvicorn's own `"Exception in ASGI application"` call. That call is how project text actually reaches a traceback in production.
+  - Its docstring ("a write answers 500") and the `# the 500 was logged` comment had become wrong. I corrected both; only comments changed.
+- **Replacement: `test_e1_live_request_500_traceback_is_escaped`** (filter and control-no-filter).
+  - A live `aeroforge-server` subprocess replaces `AeroForgeService.open_project` with a function that raises `RuntimeError("UNHANDLED project text\nFORGED LINE " + ESC/BEL/C1/RLO + project id)`. A real `GET /api/projects/demo` then answers 500, and uvicorn logs the traceback itself.
+  - **With the filter:** no raw byte, and `FORGED LINE \x1b]0;owned…` is escaped.
+  - **Without it:** raw bytes. So the check is sensitive.
+  - The same run asserts the planted-`.lock` write is **409 `project_unwritable`**, and that nothing was created at the symlink's target.
+  - Both cases pass.
+
+**E2, RW26 (the dangling head), API.**
+- **`_open` holds for every head it is meant to catch** (`test_e2_rw26_every_route_refuses_…`, 14 kinds). The kinds:
+  - empty; control characters and RLO, with a newline;
+  - 64 zeros (a valid-looking id); 63 and 65 hex characters; upper-case;
+  - a valid id plus `\n`, which `\Z` rejects (`$` would accept it);
+  - `../../../../etc/passwd`; `../revisions/<id>`;
+  - 100 kB; 64 Arabic-Indic digits; 64 full-width `ａ`;
+  - the revision file deleted; the revision file a dangling symlink.
+- **Each kind is swept over every `{project}` route in `/openapi.json`, except `PUT …/head`.** That route is tested on its own, because sending it mid-sweep repairs the project: my first sweep showed exactly that artefact. Results:
+  - **26 routes** answer 422 `project_unreadable`;
+  - `POST …/experiments` answers 422 `invalid_request` (it validates its body first);
+  - the allowed reports list and report-file endpoints answer 200;
+  - no response is a 500 or a 421, none echoes the marker inside the head, and none holds a raw control character.
+- **The revision list** answers 200, except for a dangling symlink, where `store.revisions()` gives a typed 404 `not_found` (Info).
+- **The listing** shows `error: ProjectUnreadableError … head names no revision`, without echoing the head.
+- **The repair works.** `PUT …/head` to a good revision answers 200 for all 7 dangling kinds tried. Afterwards `/`, `/model`, `/history`, `/results` and `/compliance` answer 200, the last log event is `head_moved`, and the log verifies.
+- **Bad references are refused.** 14 bad `revision` values (empty, `zz`, 64 zeros, an unmatched prefix, traversal, 100 kB, controls, Arabic digits, id + `\n`, upper case, `null`, a number, a list, an object) each answer 4xx, with no raw characters. The dangling head stays as it was.
+- **Where it does not hold:**
+  - **RW27:** the revision file *exists* but is truncated, empty or not its own hash. `_open` checks only `is_file()`.
+    - **18 routes answer 500**, `GET …/revisions` and `PUT …/head` among them, and the listing says `ok`.
+    - One corrupt or directory revision file that is *not* the head is enough to make `GET …/revisions` a 500. That is the list a repair needs.
+    - A `PUT …/head` to another revision whose id is known still repairs it (200).
+  - **RW28:** a FIFO named like a revision makes `GET …/revisions` block indefinitely (more than 20 s in a subprocess). It hangs even with a healthy head, because `revisions()` → `read_bytes()` uses no `open_regular`. Each such request holds a worker thread.
+  - **RW29:** the repair path **can write an unreadable head.**
+    - `_resolve`'s prefix glob matches a directory or FIFO named `<hex>.json`, and `set_head`'s `must_exist` uses `exists()`.
+    - So `PUT …/head {"revision": "dddddddddd"}` moves the head to a directory (then answers 500) or to a FIFO (then hangs), and a prefix of a truncated revision moves the head to it (500).
+    - The head is written before the response fails, and the project is unreadable afterwards.
+  - **RW34 (Info):** `PUT …/head {"revision": "head"}` on a dangling head resolves to that head. The new 404 handler then echoes it: `revision not found: QQHEADQQ\x0a\x1b[2J`, escaped and cut to 200 characters. `_open`'s own message never echoes it.
+
+**E3, MCP.**
+- With a dangling head (control characters, 64 zeros, 100 kB), all **13 project tools** answer `project_unreadable`, with no echo and no raw characters. `list_projects` works. That is a **PASS**.
+- With a truncated head revision, 13 tools answer `{"code": "internal", "message": "JSONDecodeError: …"}`, and each logs a traceback (RW27).
+- With a planted `.lock`, `propose_change` and `generate_report` answer `internal` `LockFileError: [Errno 62] …: '.lock'` and log a traceback (**RW33**). The 409 exists only in `app.py`, and MCP catches only `ServiceError`. `run_analyses` starts a job, which then fails with the same text.
+
+**E4, CLI.**
+- **Dangling head:** `status`, `results`, `check`, `estimate`, `report`, `export`, `run`, `diff` and `approve` each print one escaped `project_unreadable` line and exit 2, with no echo (**PASS**).
+- **RW27:** a truncated head revision makes every command exit 1 with a ~25-line `JSONDecodeError` traceback.
+- **RW35 (Info, pre-existing):** `aeroforge list` prints an unreadable project as `demo  head=None (None)`, dropping its `error`, so it looks like an empty project.
+- **Planted `.lock`** (symlink, directory, mode 000): `report` and `approve` print one line, `aeroforge: project_unwritable: … .lock is unusable (…)`, and exit 2, with no path. Reads exit 0 (**PASS**). `run` reports `run failed: LockFileError: … '.lock'` and exits 1 (the run-failure code).
+- **No CLI command moves the head**, so repair is through the API/UI only. That is not a defect, but the `_open` message points at `PUT /api/…`.
+
+**E5, RW22.**
+- **Every failure to *open* `.lock` answers 409 `project_unwritable` with no path, and reads stay 200** (`test_e5_rw22_…`, 10 kinds). The kinds: a symlink, a FIFO, a directory, a directory with mode 555, mode 000, mode 444, a read-only project directory without `.lock`, and ENOSPC, EIO and EACCES (simulated in `open_regular` with a fake absolute path, which never appears).
+- The routes are `POST …/revisions`, `POST …/changes`, `PUT …/head`, `…/approve` and `PUT …/graph`.
+- `project.json` and `log.jsonl` are byte-identical afterwards.
+- `LockFileError` keeps `errno` and `filename='.lock'` and is an `OSError`. Every `except OSError` site around the lock keeps its "report only" behaviour:
+  - `log_integrity` returns the lock-free answer (tested);
+  - `_recover_log_if_needed` logs "skipped" (seen);
+  - `list_reports` falls back (E8).
+- No site catches `PermissionError`/`FileNotFoundError` around `ProjectLock`, so the new type changes nothing there (grep).
+- **RW31 (Low, pre-existing):**
+  - In a **read-only project directory whose `.lock` already exists**, the lock succeeds. Every write then fails in `atomic_write`'s temporary file with `PermissionError`, giving **500** on all 5 routes.
+  - `PUT …/graph` in a read-only directory without `.lock` also fails there first (500).
+  - An `flock` failure (simulated ENOLCK, as on some network file systems) is a plain `OSError`, giving 500.
+  - A report job in a read-only directory fails with `PermissionError: … '<absolute path>'` in its `error` field.
+
+**E6, RW23.**
+- **PASS.** With mode 000 on `log.jsonl`, `log.head` or both, the listing reports "`<file>` is not readable (permission denied)", both from the long-lived service (cached) and from a fresh one, and `log_problems()` agrees.
+- Restoring the mode gives `ok` and no problems **in the same service** (the stamp changes with ctime). Reads answer 200 throughout.
+- **RW32 (Low, pre-existing):**
+  - A write whose log append fails answers 500 but has **already taken effect without a log record**. The cause is either an unreadable `log.head` or `log.jsonl`, or **ENOSPC** in `append_line`.
+  - `PUT …/head` moves the head, and `POST …/changes` writes a revision and moves the head. No event is added, and `log_integrity` still says `ok`.
+  - The cause is `_set_head`, which writes `project.json` before `_log`.
+  - The hash-chained log is the provenance record, and a full disk is enough to reach this.
+
+**E7, RW24.**
+- **PASS** for escaping. `ValueError`, `Path`, `bytes`, an object, a list, a dict, a tuple and a string with `\r\n` all come out as one line with nothing raw, and logging reports no error.
+- `%d`, `%.1f`, `%x`, `%c`, `None` and `True` keep their formats. The filter is idempotent. Mismatched `%` arguments are still contained by logging ("--- Logging error ---"), as before.
+- **RW30 (Info, new in round 8):**
+  - The filter now calls `str()` itself, so an argument whose `__str__` raises (or returns a non-`str`) makes **`logger.warning()` raise into its caller**. `Handler.filter` is not covered by `handleError`; without the filter, logging contains it.
+  - `numpy.int64`, `Decimal` and `Fraction` are not `int`/`float`, so they become strings and `%d`/`%f` **lose the whole message**.
+  - An `int` subclass with its own `__str__` passes through raw.
+  - The filter is only on uvicorn's handlers, whose call sites pass `str`/`int`, so none of this is reachable today.
+
+**E8, RW25.**
+- **PASS** for the case it fixes:
+  - **Processes:** 2 processes regenerated one report 1,679 times while 2 processes listed it **183,550** times, with **0** missed and 0 torn.
+  - **Threads:** `test_e8_rw25_…` runs 8 s of the same with threads, with 0 missed. It fails when the `.old-*` lock path is removed (mutation).
+  - **Lock unavailable:** a crash-left `.old-*` with a planted `.lock` lists the report at once, without raising, through both the service and the API.
+- **RW36 (Info):** with **600** other reports in `reports/`, the same race missed the report in **80 of 2,397** listings. The cause is that APFS `readdir` is not atomic for large directories.
+  - A minimal reproducer renames one entry back and forth while listing. In a 600-entry directory, a listing saw **neither name in 19,153 of 39,458** listings. In an empty directory it was 0 of 371,972.
+  - So the `.old-*` trigger never fires.
+  - `test_e8_rw36_…` reproduces it deterministically: a real rename and back, inside the first `iterdir`.
+  - Suggested fix: compare `reports/`'s `st_mtime_ns`/`st_ctime_ns` before and after `iterdir`, and re-list under the lock if it changed.
+
+**E9, I1.** **PASS.** I1 is still a strict xfail: it is reported xfailed in the r7 run, and the gate counts it.
+
+**E10, regression.**
+- **e2e** ran on 47886/47887 (checked free first; `npm run e2e`, which builds `web/dist`). It did **not** match the 30/1/1 baseline, because of **RW37**:
+  - **Run 1** (load about 8–10): 28 passed, **3 failed**, 1 skipped. The failures were `workflow.spec.ts` (C22, at line 57), **V9** (`verify_web.spec.ts:216`) and **L2** (`layout.spec.ts:102`, served).
+  - **Run 2** (my RW37 spec added): 30 passed (the RW37 expected failure counted as a pass), **2 failed**, 1 skipped. The failures were C22 and **`verify_web.spec.ts:75`**. V9 and L2 passed.
+  - **Every extra failure is the same pre-existing UI defect (RW37).** `NewProjectDialog.onFile` reads `name` from the render in which the file was chosen. After `await f.text()` it calls `if (!name && n) setName(n)`, which replaces a name typed in the meantime with the model's `meta.name`.
+  - The error contexts show it:
+    - V9's project was created as "TEST-ONLY straight-wing fixture", not "verify rev count";
+    - L2's dialog stayed open with `project 'test-only-straight-wing-fixture' already exists`;
+    - run 2's `:75` created another "TEST-ONLY…" project instead of the XSS-named one.
+  - Under load the file read finishes after Playwright's `fill`, so which spec fails depends on timing. Round 8 changed no `web/` file, so this is pre-existing.
+  - **Deterministic reproducer:** `web/e2e/verify_web_r8.spec.ts` delays `File.prototype.text` by 1.5 s and asserts the typed name survives. It is strict (`test.fail()`). With the one-line fix `setName((cur) => cur || n)` Playwright reports "Expected to fail, but passed", so the test is sensitive. The source was restored.
+- **C22 (`workflow.spec.ts:57`) is a genuine fixture limitation, not a masked defect.**
+  - Its project is created and listed: line 52's `expect(pid)` passes.
+  - Line 57 waits for a graph node. feat/web has no `aeroforge.analyses` package (it is on `feat/analyses`), no `aeroforge.plugins` entry point is installed, and `list_node_types()` is empty in this environment. `plugins._discover_analyses` skips the absent package by design.
+  - So the auto-template graph has no nodes, and the spec cannot pass until the analyses code is on the branch. That happens through the merge chain.
+- **Gate:** see §18.5.
+
+### 18.3 Pass/fail against the expectations
+
+| # | Item | Result | Note |
+|---|---|---|---|
+| E1 | RW22 retarget | **PASS, legitimate**; coverage gap closed | the replacement live test drives uvicorn's own exception log |
+| E2 | RW26 `_open` + repair | **PASS** for all 14 dangling kinds and the repair; **RW27, RW28, RW29** (Low), **RW34** (Info) | (a), (b), (c) risks confirmed, plus the FIFO hang |
+| E3 | RW26 MCP | **PASS** (dangling); RW27 on MCP | no echo |
+| E4 | RW26 CLI | **PASS** (dangling, one line, exit 2); RW27 on the CLI; **RW35** (Info) | no CLI repair path |
+| E5 | RW22 | **PASS** for every lock-open failure (10 kinds); **RW31** (Low), **RW33** (Info) | (b), (c), (d) risks confirmed |
+| E6 | RW23 | **PASS**, recovery included; **RW32** (Low) | no stale cache |
+| E7 | RW24 | **PASS** for escaping; **RW30** (Info) | (a), (b) confirmed, plus the int-subclass bypass |
+| E8 | RW25 | **PASS** (0/183,550); **RW36** (Info) for large directories | fallback works |
+| E9 | I1 | **PASS** (strict xfail) | |
+| E10 | regression | gate **PASS** (§18.5); e2e **not** at the 30/1/1 baseline: 1–2 extra failures per run, all **RW37** (pre-existing, timing-dependent); C22 is a genuine fixture limitation | strict e2e reproducer added |
+
+### 18.4 Defects (this round)
+
+No Critical, High or Medium defect is open. **RW22, RW23, RW24 and RW26 are fixed as specified.** RW37 is a pre-existing UI defect that the e2e runs exposed. RW25 is fixed for normal directories. The new findings:
+- RW30, RW34, RW36 and part of RW29 come from round-8 code or claims;
+- the rest are pre-existing, and the round's new paths reach them.
+
+| ID | Severity | Origin | Where | What | Fix (suggested) | Test |
+|---|---|---|---|---|---|---|
+| RW27 | **Low** | Pre-existing; RW26's check covers the name, not the content | `service._open` (`is_file` only); `store._read_revision_doc`/`revisions()` | A head revision file that is truncated, empty or not its hash: 18 API routes answer 500 (`GET …/revisions` and `PUT …/head` among them), 13 MCP tools answer `internal`, and every CLI command prints a traceback. One corrupt or directory revision file makes `GET …/revisions` a 500. The listing says `ok`. | Map `json.JSONDecodeError`/the integrity `RuntimeError`/`IsADirectoryError` from revision reads to `ProjectUnreadableError` (422), and in `revisions()` skip and report unreadable files rather than raising | `test_e2_rw27_…` ×5, `test_e3_rw27_…`, `test_e4_rw27_…` |
+| RW28 | **Low** | Pre-existing (RW18's class, for revisions) | `store._read_revision_doc` (`read_bytes`) | A FIFO `revisions/<hex>.json` makes `GET …/revisions` block indefinitely, even with a healthy head, holding a worker thread per request | Read revisions with `open_regular` (`O_NOFOLLOW`, `O_NONBLOCK`, regular-file check) | `test_e2_rw28_…` |
+| RW29 | **Low** | Round 8 made `PUT …/head` the repair; `_resolve`/`set_head` are older | `service._resolve` (prefix glob), `Project.set_head` (`exists()`) | `PUT …/head` can write a head naming a directory, a FIFO or a corrupt revision. It writes `project.json`, then answers 500 or hangs, and the project becomes unreadable | Resolve only regular files whose content verifies; read and verify the target revision before `_set_head`, under the lock | `test_e2_rw29_…` ×3 |
+| RW31 | **Low** | Pre-existing; outside RW22's open-only mapping | `fsutil.atomic_write` in a read-only directory; `ProjectLock`'s `flock` | A read-only project directory whose `.lock` exists, `PUT …/graph` in one without it, or an `flock` failure: writes answer 500, not 409. A report job's `error` carries the absolute path | Map `PermissionError`/`EROFS` from project writes, and `OSError` from `flock`, to `ProjectUnwritableError` | `test_e5_rw31_…` ×2 |
+| RW32 | **Low** | Pre-existing | `Project._set_head` (and `commit`): `project.json` is written before `_log` | If the log append fails (unreadable `log.head`/`log.jsonl`, or ENOSPC), the write answers 500 but has moved the head or written the revision, with no log event, and the log still verifies `ok` | Append the log record first, or roll `project.json` back when `_log` fails | `test_e6_rw32_…` ×2 |
+| RW30 | Info | New in 1d68808 (`PrintableLogFilter._arg`) | `textsafe.PrintableLogFilter` | A raising or non-`str` `__str__` raises out of the logging call. `numpy.int64`/`Decimal` lose `%d` messages. An `int` subclass's `__str__` passes raw. Not reachable from uvicorn's call sites | Wrap the `str()` in `try/except` (falling back to `repr`/a placeholder); keep `numbers.Number` as is; escape the `str()` of `int`/`float` subclasses that override `__str__` | `test_e7_rw30_…` ×4 |
+| RW33 | Info | RW22 covers the API and CLI, not MCP | `mcp/server.py` `call_tool` | A planted `.lock`: `propose_change`/`generate_report` answer `internal` `LockFileError …` and log a traceback, instead of `project_unwritable` | Map `LockFileError` (and RW27's errors) to typed MCP errors, as `app.py` does | `test_e3_rw33_…` |
+| RW34 | Info | New in 1d68808 (the 404 handler) | `app._revision_error` | `PUT …/head {"revision":"head"}` on a dangling head echoes the head, escaped and at most 200 characters | Refuse `"head"` as a target when the head is not a revision, or use fixed text | `test_e2_rw34_…` |
+| RW35 | Info | Pre-existing | `cli.main` `list` | `aeroforge list` prints an unreadable project as `head=None (None)` and drops its `error` | Print the `error` field for error rows | `test_e4_rw35_…` |
+| RW36 | Info | The RW25 fix is incomplete | `report.list_reports` | In a large `reports/` (600 entries) a listing during a swap misses the report in 80/2,397, because APFS `readdir` can miss a renamed entry under both names, so no `.old-*` is seen | Re-list under the lock if `reports/`'s mtime/ctime changed across the `iterdir` | `test_e8_rw36_…` |
+| RW37 | **Low** | Pre-existing (web; round 8 changed no `web/` file) | `web/src/components/NewProjectDialog.tsx` `onFile` (stale closure over `name`) | A project name typed while the chosen model file is still being read is replaced by the model's `meta.name`. The project is created under the wrong name, or refused as "already exists". It makes the e2e suite fail one or two specs per run under load (V9, L2, `verify_web:75`) | `if (n) setName((cur) => cur \|\| n)` | `web/e2e/verify_web_r8.spec.ts` (`test.fail`) |
+| I1 | Info | Pre-existing | `fsutil.ProjectLock` | unchanged (round 7) | unchanged | `test_h1_i1_…` (r7) |
+
+### 18.5 Gate
+
+I ran `bash scripts/check.sh` (full, under `cpu-slot.sh`) at `af82f52`: 1d68808 plus my expectations, tests and e2e reproducer. I waited for it to finish.
+
+- **First run: exit 1, for environmental reasons only.** `tests/verify_web_recheck_live.py` gave 1 failed (C18) and 4 setup errors (C17), all on port 47720.
+  - The file picks a free port in 47720–47739, but another session's server took 47720 between the check and the bind ("127.0.0.1:47720 is already in use by another listener").
+  - C18's request was answered by that foreign server: `<title>ui</title><p>INDEX</p>`, which no AeroForge code serves.
+  - Re-run alone, the file passed **49/49**. Everything else in that run passed: pytest 2013 passed, 2 skipped, 24 xfailed.
+- **Second run: All checks passed, exit 0.** It covered:
+  - cargo fmt and clippy;
+  - cargo test: **356 passed, 0 failed, 3 ignored**;
+  - `uv sync` and ruff;
+  - web `npm ci`, typecheck, lint and unit tests (**209 passed**);
+  - pytest: **2018 passed, 2 skipped, 24 xfailed** in 243 s:
+    - 2018 is the implementer's 1961 plus my 57;
+    - the 24 xfails are I1 plus my 23 strict xfails;
+  - cargo-deny, Python licences, **notices up to date**, and pip-audit ("No known vulnerabilities found");
+  - API types, npm licences and the web build.
+- **e2e is not part of the gate.** Its two runs are in §18.2, E10.
+
+### 18.6 Merge recommendation
+
+**Merge #28 at 1d68808, in its place in the chain (after #18 → #31).** The verifier commits on `verify/web-r8` (tests, the RW37 e2e reproducer and this report) can be merged with it. Nothing above Low is open:
+- **Fixed and verified adversarially:**
+  - **RW26:** 14 dangling-head kinds over all 31 project routes, 13 MCP tools and 9 CLI commands; the `PUT …/head` repair works for every kind.
+  - **RW22:** 10 lock-open failure kinds give 409 with no path; the CLI exits 2.
+  - **RW23:** with recovery in the same service.
+  - **RW24:** escaping, including with a live request-triggered 500.
+  - **RW25:** 0 misses in 183,550 listings.
+  - The gate passes.
+- **The RW22 retarget is legitimate.** The coverage it lost (a real request-triggered 500 through uvicorn's own logging) is restored by `test_e1_…`.
+- **The new Lows (RW27, RW28, RW29, RW31, RW32, RW37) are mostly pre-existing.** Five need a damaged or read-only project folder, a full disk, or a fast typist. Two touch round-8 claims:
+  - **RW29:** the new repair path can itself write an unreadable head;
+  - **RW36:** RW25's fix misses large directories.
+- **Follow-ups, in this order:**
+  1. **RW37.** A one-line UI fix; it also removes the e2e flakiness that made this round's e2e miss its baseline.
+  2. **RW32.** An unlogged change on a full disk undermines the provenance log.
+  3. **RW27, RW28 and RW29 together.** Read revisions with `open_regular` and verify them in one place, and resolve only verified revisions.
+  4. **RW31** and the Info items.
+- **e2e:** the only failure *not* explained by RW37 is C22 (`workflow.spec.ts:57`), a genuine fixture limitation until the analyses code is on the branch.
+
+### 18.7 Process hygiene
+
+- **Environment:**
+  - a fresh `uv sync --locked --all-extras --all-groups` and `npm ci` in this worktree, with nothing copied;
+  - `.venv/bin/pytest` points into this worktree;
+  - this venv's base CPython is uv's 3.13.18, in another worktree's cache (known; see the venv note).
+- **Ports and processes:**
+  - in-process probes used `create_app(port=47880)` with a matching `base_url`, and every sweep asserts no 421;
+  - live servers used 47880–47889, and e2e used 47886/47887, all checked free first;
+  - 47610/47611 were never bound;
+  - one of my probes hung on a FIFO, and I stopped it by its PID;
+  - afterwards no listener is left on 47880–47889.
+- **CPU:**
+  - every pytest, e2e, gate and race run went through `.local-tools/cpu-slot.sh`. All 6 slots were often held by other sessions, and waits were up to 50 s.
+  - Short single-process probes (seconds each) ran directly.
+- **Probe scratch:** all ad-hoc probes and their temporary projects lived in the session scratchpad, not in the worktree, and were removed. `git status` was clean apart from my commits.
+- **No side effects elsewhere:**
+  - no sudo, and nothing installed globally;
+  - no other worktree touched;
+  - AGENTS.md was read only;
+  - local-only state files were not committed.
+- **Temporary code mutations:** for the sensitivity checks (§18.2) I edited `service.py`, `app.py`, `textsafe.py`, `store.py`, `report.py` and `NewProjectDialog.tsx`, one at a time and only while no gate was running. Each was restored with `git checkout`, and none was committed.
+- **What changed:**
+  - this report (§18);
+  - `tests/verify_web_r8.py` (new);
+  - `web/e2e/verify_web_r8.spec.ts` (new);
+  - two comments in `tests/verify_web_r7.py`.
+- The implementation is unchanged.
