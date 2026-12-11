@@ -37,6 +37,7 @@ import errno
 import os
 import socket
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,14 @@ __all__ = ["SHUTDOWN_GRACE_S", "PortInUseError", "bind_listener", "choose_ui_dir
 #: (uvicorn's ``timeout_graceful_shutdown``), in seconds; also the bound after the parent is
 #: gone (``--exit-with-parent-pipe``). The desktop shell's ``STOP_GRACE`` is this + 5 s.
 SHUTDOWN_GRACE_S = 10
+
+#: How long a server waits for the lock of its home (one service per home, DV-20) before it
+#: refuses to start: an orphaned service that is still shutting down gets its whole bound
+#: (``SHUTDOWN_GRACE_S`` after the parent watchdog's poll) to finish.
+HOME_LOCK_WAIT_S = SHUTDOWN_GRACE_S + 10
+
+#: Exit status when the home is in use by another service.
+EXIT_HOME_IN_USE = 4
 
 _ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE
 
@@ -126,9 +135,18 @@ def _server_class() -> type:
         a captured SIGINT/SIGTERM once it has shut down, which would skip a plain ``finally``
         in :func:`main`; the cleanup therefore runs inside the signal-capture context."""
 
-        def __init__(self, config: uvicorn.Config, *, cleanup: Callable[[], None]) -> None:
+        def __init__(self, config: uvicorn.Config, *, cleanup: Callable[[], None],
+                     on_shutdown: Callable[[], None] | None = None) -> None:
             super().__init__(config)
             self._cleanup = cleanup
+            self._on_shutdown = on_shutdown
+
+        async def shutdown(self, sockets: Any = None) -> None:
+            # first thing, while uvicorn waits for connections: cancel the running jobs, so
+            # they wind down within the same bound (DV-20)
+            if self._on_shutdown is not None:
+                self._on_shutdown()
+            await super().shutdown(sockets=sockets)
 
         @contextlib.contextmanager
         def capture_signals(self) -> Iterator[None]:
@@ -141,8 +159,25 @@ def _server_class() -> type:
     return Server
 
 
-def _Server(config: Any, *, cleanup: Callable[[], None]) -> Any:
-    return _server_class()(config, cleanup=cleanup)
+def _Server(config: Any, *, cleanup: Callable[[], None],
+            on_shutdown: Callable[[], None] | None = None) -> Any:
+    return _server_class()(config, cleanup=cleanup, on_shutdown=on_shutdown)
+
+
+def _lingering_node_threads(deadline: float) -> list[str]:
+    """Wait (until ``deadline``) for the graph engine's node threads (``ThreadPoolExecutor``
+    workers): ``concurrent.futures`` joins every worker at interpreter exit, daemon or not,
+    however long its node runs. Returns those still alive."""
+    import threading
+    import time
+
+    left = []
+    for t in threading.enumerate():
+        if t.name.startswith("aeroforge-node"):
+            t.join(max(0.0, deadline - time.monotonic()))
+            if t.is_alive():
+                left.append(t.name)
+    return left
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -176,6 +211,10 @@ def main(argv: list[str] | None = None) -> None:
                     help="shut down gracefully when stdin reaches end-of-file or the parent "
                     "process exits (for a supervising parent such as the desktop app, which "
                     "holds stdin open; aeroforge.server.parent_watch)")
+    ap.add_argument("--home-lock-wait", type=float, default=HOME_LOCK_WAIT_S, metavar="SECONDS",
+                    help="how long to wait for another AeroForge service on the same home to "
+                    "stop before refusing to start (one service per home; default "
+                    f"{HOME_LOCK_WAIT_S} s)")
     ap.add_argument("--parent-pid", type=int, default=None, metavar="PID",
                     help="with --exit-with-parent-pipe: the supervising parent's process ID, as "
                     "the parent states it, so a parent that dies while this server is still "
@@ -209,10 +248,23 @@ def main(argv: list[str] | None = None) -> None:
     if in_agent_context():
         sys.exit("aeroforge-server: refusing to start inside an AI-agent process")
     from aeroforge.project.datastore import DowngradeError, guard
+    from aeroforge.service.home_lock import HomeInUseError, HomeLock
     from aeroforge.service.paths import default_home
 
+    home = Path(args.home).expanduser() if args.home else default_home()
+    try:  # one service per home, held until this process exits (DV-20)
+        home_lock = HomeLock.acquire(
+            home, wait_s=max(0.0, args.home_lock_wait),
+            on_wait=lambda holder: print(f"aeroforge-server: waiting up to {args.home_lock_wait:g} s "
+                                         f"for the service using {home} ({holder}) to stop",
+                                         file=sys.stderr, flush=True),
+            give_up=(parent_watch.fired.is_set if parent_watch is not None else None))
+    except HomeInUseError as e:
+        print(f"aeroforge-server: {e}", file=sys.stderr, flush=True)
+        sys.exit(EXIT_HOME_IN_USE)
+    _ = home_lock  # held (by its open descriptor) until the process exits
     try:  # downgrade guard: never serve (and so never write) a home from a newer AeroForge
-        guard(Path(args.home).expanduser() if args.home else default_home())
+        guard(home)
     except DowngradeError as e:
         print(f"aeroforge-server: {e}", file=sys.stderr)
         sys.exit(3)
@@ -246,9 +298,39 @@ def main(argv: list[str] | None = None) -> None:
     # What this server wrote (path -> stamp, text): the cleanup removes a file only while it
     # is still that file (DV-14); a newer server on the same port may have replaced it.
     written: dict[Path, tuple[tuple[int, int, int] | None, str]] = {}
+    service: AeroForgeService | None = None
+    shutdown_started: list[float] = []
+
+    def begin_shutdown() -> None:
+        if not shutdown_started:
+            shutdown_started.append(time.monotonic())
+        if service is not None:
+            n = service.begin_shutdown()
+            if n:
+                print(f"aeroforge-server: cancelling {n} running job(s)", file=sys.stderr,
+                      flush=True)
+
+    def cleanup() -> None:
+        """Remove this server's files, then let the cancelled jobs end, within
+        ``SHUTDOWN_GRACE_S`` of the start of the shutdown; a job or node that does not stop
+        by then does not keep the process alive (DV-20)."""
+        remove_token_file(tfile, token, written)
+        begin_shutdown()
+        if service is None:
+            return
+        deadline = shutdown_started[0] + SHUTDOWN_GRACE_S
+        stuck = service.finish_shutdown(deadline) + _lingering_node_threads(deadline)
+        if stuck:
+            print(f"aeroforge-server: {len(stuck)} job(s) or node(s) did not stop within "
+                  f"{SHUTDOWN_GRACE_S} s; exiting without them", file=sys.stderr, flush=True)
+            with contextlib.suppress(Exception):
+                sys.stdout.flush()
+            os._exit(1)
+
     try:
+        service = AeroForgeService(home, max_workers=args.workers)
         app = create_app(
-            AeroForgeService(args.home, max_workers=args.workers),
+            service,
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
             ui_origins=args.ui_origin, ui_dir=ui_dir, launch_codes=codes,
         )
@@ -279,13 +361,13 @@ def main(argv: list[str] | None = None) -> None:
         print("\n".join(lines), flush=True)
         config = uvicorn.Config(app, host=HOST, port=args.port, log_level="info",
                                 timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
-        server = _Server(config, cleanup=lambda: remove_token_file(tfile, token, written))
+        server = _Server(config, cleanup=cleanup, on_shutdown=begin_shutdown)
         if parent_watch is not None:
             parent_watch.attach(server)  # stops it at once if the parent is already gone
         server.run(sockets=[sock])
     finally:
         sock.close()
-        remove_token_file(tfile, token, written)
+        cleanup()
 
 
 if __name__ == "__main__":  # pragma: no cover

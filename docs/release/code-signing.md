@@ -4,9 +4,14 @@ Separate from the updater signature (minisign, `key-management.md`), which prote
 Platform signing tells the *operating system* who published the installer.
 
 **Status: not set up.** Nothing has been bought, and the release workflow holds no secrets of any
-kind (DECISIONS D-023): it builds unsigned installers (macOS: ad-hoc signature). When certificates
-exist, platform signing and notarisation also run **on the maintainer's machine**, like the updater
-signature, unless the owner explicitly authorises another arrangement. A public repository with
+kind (DECISIONS D-023): it builds unsigned installers (macOS: ad-hoc signature). Releases are
+distributed through GitHub Releases on `bradwasf/aeroforge` (D-050) and may be published unsigned;
+the [unsigned path](#unsigned-builds-what-users-do) below is what users follow then. Certificates
+may be bought later (Apple Developer Program: US$99 per year; Windows: Azure Artifact Signing or an
+OV certificate), so platform signing is **optional and conditional on the credentials being
+present**: when they exist, platform signing and notarisation run **on the maintainer's machine**,
+like the updater signature, unless the owner explicitly authorises another arrangement; when they
+do not, the release goes out unsigned. The updater signature (minisign) is required either way. A public repository with
 SignPath Foundation signing (below) is an option only after the owner authorises a public release.
 
 Order on the maintainer's machine once certificates exist: download the unsigned draft
@@ -43,7 +48,7 @@ Options, cheapest first:
    machine". Integration then: the build job submits the unsigned installer
    (`signpath/github-action-submit-signing-request`, pinned by SHA) and downloads the signed one,
    before `package_updates.py` collects it.
-2. **Microsoft Artifact Signing** (formerly Trusted Signing; monthly fee): cloud signing with
+2. **Azure Artifact Signing** (formerly Trusted Signing; monthly fee): cloud signing with
    identity validation, called from the maintainer's machine (`signtool` with the Artifact Signing
    dlib, or Tauri's `bundle.windows.signCommand` in a local build).
 3. **OV/EV certificate** from a CA (yearly fee; the key lives on a hardware token or a cloud HSM):
@@ -53,6 +58,19 @@ Options, cheapest first:
 **Unsigned (now)**: SmartScreen shows "Windows protected your PC" for a new, unsigned installer;
 users choose "More info" → "Run anyway". The per-user installer needs no administrator rights.
 SmartScreen reputation builds over time even for signed files.
+
+## Unsigned builds: what users do
+
+Until certificates exist (D-050), every release says this in its notes (`docs/release/notes/`):
+
+| | |
+|---|---|
+| macOS (26.0 and later) | Open the app once (Gatekeeper refuses it), then System Settings → Privacy & Security → "Open Anyway", and confirm. The older Control-click (right-click) → Open bypass was removed in macOS 15, so it does not work on any supported macOS. Only the first launch needs this. |
+| Windows | SmartScreen shows "Windows protected your PC": choose "More info" → "Run anyway". The per-user installer needs no administrator rights. |
+| Linux | Nothing to bypass; check `SHA256SUMS` (and the minisign signatures with `verify_release.py`). |
+
+Updates installed by the app are verified with the updater signature and are not quarantined, so
+the bypass is needed once per manual install, not per update.
 
 ## Linux
 

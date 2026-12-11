@@ -82,6 +82,11 @@ RUST_FORMS = {
     "raw-ident": "fn r#type() -> u8 { 1u8 }",
     "number-suffix": "const N: u32 = 0x7d_u32 + 1e3 as u32;",
     "non-ascii-ident": "const É: char = '}';",
+    # DV-21: a lifetime or raw identifier ending in r/b/c directly before a string (rustc lexes
+    # `'r"}"` as the lifetime 'r then the string "}", not a raw string)
+    "lifetime-r-string": "macro_rules! eat { ($($t:tt)*) => {} } eat! { 'r\"}\" 'b\"}\" 'c\"}\" }",
+    "raw-ident-r-string": "macro_rules! eat { ($($t:tt)*) => {} } eat! { r#r\"}\" r#br\"}\" }",
+    "raw-lifetime": "macro_rules! eat { ($($t:tt)*) => {} } eat! { 'r#a\"}\" 'r#r }",
 }
 
 
@@ -108,3 +113,27 @@ def test_python_docstrings_and_schema_ids_are_not_endpoints(tmp_path):
     assert T.check(root) == []
     (pkg / "n.py").write_text('URL = f"https://api.example/v1/{1}"\n')
     assert any("api.example" in p for p in T.check(root))
+
+
+
+# DV-19: the test-module marker inside a comment or a string is text, not a module: the code
+# after it stays checked. Found by fuzzing against rustc (PR #36 fix round 4: 10,300 generated
+# files, 4,945 accepted by rustc 1.100.1, edition 2024, 0 misses).
+MARKER_IN_TEXT = {
+    "line-comment": "// see #[cfg(test)] mod tests {\n",
+    "doc-comment": "/// #[cfg(test)] mod t {\n",
+    "block-comment": "/* #[cfg(test)] mod t { */\n",
+    "string": 'pub const D: &str = "#[cfg(test)] mod t {";\n',
+    "raw-string": 'pub const D: &str = r#"#[cfg(test)] mod t {"#;\n',
+    "char-then-marker-text": "pub const Q: char = '#'; // [cfg(test)] mod t {\n",
+}
+
+
+@pytest.mark.parametrize("prefix", list(MARKER_IN_TEXT.values()), ids=list(MARKER_IN_TEXT))
+def test_a_test_module_marker_in_a_comment_or_string_is_not_a_module(prefix):
+    src = (prefix + 'pub fn mid() -> &\'static str { "https://mid.example/collect" }\n'
+           '#[cfg(test)]\nmod tests {\n    const H: &str = "https://hidden.example/x";\n}\n'
+           'pub fn after() -> &\'static str { "https://after.example/collect" }\n')
+    out = T.non_test_rust(src)
+    assert "mid.example" in out and "after.example" in out, prefix
+    assert "hidden.example" not in out, prefix

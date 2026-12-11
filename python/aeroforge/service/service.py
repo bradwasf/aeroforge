@@ -157,6 +157,20 @@ class AeroForgeService:
         self.jobs.set_draining(draining)
         return {**self.activity(), "draining": self.jobs.draining()}
 
+    # =====================================================================================
+    # shutdown: never outlive the server (DV-20)
+    # =====================================================================================
+    def begin_shutdown(self) -> int:
+        """The server is shutting down: refuse new jobs and cancel the running ones (graph
+        runs stop their nodes; process nodes are killed). Returns how many were running.
+        Does not wait: :meth:`finish_shutdown` does."""
+        return len(self.jobs.cancel_all())
+
+    def finish_shutdown(self, deadline: float) -> list[str]:
+        """Wait until the cancelled jobs have ended, at most until ``deadline``
+        (``time.monotonic()``); returns the IDs of jobs still running then."""
+        return [j.id for j in self.jobs.wait_all(deadline)]
+
     def report_client_state(self, client_id: str, dirty: bool, detail: str | None = None, *,
                             by: HumanSession) -> dict[str, Any]:
         """Record whether a UI client has unsaved work (human sessions only)."""

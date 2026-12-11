@@ -62,6 +62,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import signal
 import socket
@@ -830,7 +831,7 @@ def scenario_orphans(work: Path, b: dict[str, Path], ca: Path, ids: set[str] | N
     cases = [("L13a", "SIGTERM to the app: it stops its service and exits", "term"),
              ("L13b", "SIGKILL to the app: the service notices and shuts down on its own", "kill"),
              ("L13c", "app crash (abort): the service notices and shuts down on its own", "crash")]
-    cases = [c for c in cases if ids is None or c[0] in ids]
+    cases = [c for c in cases if ids is None or c[0] in ids]  # L13d: scenario_kill_during_job
     runs = [(f"{sid}#{k + 1}" if repeat > 1 else sid, name, how)
             for sid, name, how in cases for k in range(repeat)]
     for sid, name, how in runs:
@@ -894,6 +895,87 @@ def scenario_orphans(work: Path, b: dict[str, Path], ca: Path, ids: set[str] | N
         if gone_after is None:
             env.reap_strays()
         record(sid, name, ok, evidence)
+    if ids is None or "L13d" in ids:
+        for k in range(repeat):
+            scenario_kill_during_job(env, f"L13d#{k + 1}" if repeat > 1 else "L13d", k, limit)
+
+
+def scenario_kill_during_job(env: Env, sid: str, k: int, limit: float) -> None:
+    """L13d (DV-20): the app is SIGKILLed while an analysis job runs (the test plugin's hold
+    node). The service cancels the job, cleans up and exits within the bound; the app started
+    again at once runs exactly one service (the home lock: a second service on the same home
+    never runs while the first is alive)."""
+    name = ("SIGKILL to the app while a job runs: the service cancels it and exits; a restart "
+            "runs exactly one service")
+    if IS_WIN:
+        record(sid, name + " [POSIX process listing; Windows: not run here]", True,
+               {"skipped": "windows"})
+        return
+    hold = env.dir / f"hold-release-13d-{k}"
+    hold.unlink(missing_ok=True)
+    mark = len(env.log.events())
+    p = env.start("idle", AEROFORGE_TEST_IDLE_S="600", AEROFORGE_TEST_HOLD_RELEASE=str(hold))
+    evidence: dict[str, Any] = {}
+    ok = False
+    try:
+        ready = env.log.wait("service_ready", N, 180, p, since=mark)
+        tok = env.token()
+        model = json.loads(subprocess.run(
+            [str(env.drv.runtime_python()), "-I", "-B", "-c",
+             "import json; from aeroforge.testing import example_aircraft_dict as f; "
+             "print(json.dumps(f()))"], check=True, capture_output=True, text=True).stdout)
+        pid_ = f"l13d-{k}"
+        api(tok, "POST", "/api/projects", {"name": pid_, "id": pid_, "model": model})
+        api(tok, "PUT", f"/api/projects/{pid_}/graph",
+            {"format": "aeroforge-graph", "format_version": 1,
+             "nodes": [{"name": "hold", "type": "lifecycletest.hold"}]})
+        api(tok, "POST", f"/api/projects/{pid_}/runs", {})
+        busy = False
+        for _ in range(100):
+            busy = bool(api(tok, "GET", "/api/activity")["busy"])
+            if busy:
+                break
+            time.sleep(0.1)
+        pids = service_pids(env)
+        t0 = time.time()
+        p.kill()
+        p.wait(30)
+        gone_after = None
+        while time.time() - t0 < limit + 30:
+            if all(pid_gone(x) for x in pids) and port_free():
+                gone_after = round(time.time() - t0, 2)
+                break
+            time.sleep(0.1)
+        left = server_state_files(env)
+        if gone_after is None:
+            env.reap_strays()
+        # the app again, at once: exactly one service, a new one
+        mark2 = len(env.log.events())
+        p2 = env.start("idle", AEROFORGE_TEST_IDLE_S="600")
+        ready2 = env.log.wait("service_ready", N, 180, p2, since=mark2)
+        pids2 = service_pids(env)
+        p2.send_signal(signal.SIGTERM)
+        try:
+            p2.wait(limit + 30)
+        except subprocess.TimeoutExpired:
+            p2.kill()
+            p2.wait(10)
+        evidence = {"service_ready": ready is not None, "job_running_at_kill": busy,
+                    "service_pids": pids, "service_gone_after_s": gone_after, "limit_s": limit,
+                    "files_left": left, "restart_ready": ready2 is not None,
+                    "restart_service_pids": pids2, "restart_returncode": p2.returncode}
+        ok = (ready is not None and busy and bool(pids) and gone_after is not None
+              and gone_after <= limit and left == [] and ready2 is not None and len(pids2) == 1
+              and not set(pids2) & set(pids) and p2.returncode == 0)
+    except Exception as e:  # recorded, never hidden
+        evidence["error"] = f"{type(e).__name__}: {e}"
+        if p.poll() is None:
+            p.kill()
+            p.wait(10)
+        env.reap_strays()
+    finally:
+        hold.touch()
+    record(sid, name, ok, evidence)
 
 
 def scenario_os_floor(b: dict[str, Path]) -> None:
@@ -1109,8 +1191,8 @@ def stage_run(work: Path, only: set[str], repeat: int = 1) -> dict[str, Any]:
             scenario_install_location(work, b, ca)
         if not only or "orphans" in only:
             scenario_orphans(work, b, ca, repeat=repeat)
-        elif "l13a" in only:
-            scenario_orphans(work, b, ca, {"L13a"}, repeat=repeat)
+        elif sel := {x.upper()[:3] + x[3:] for x in only if re.fullmatch(r"l13[a-d]", x)}:
+            scenario_orphans(work, b, ca, sel, repeat=repeat)
         if not only or "floor" in only:
             scenario_os_floor(b)
     finally:
@@ -1130,7 +1212,7 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true", help="keep the work directory (holds THROWAWAY keys)")
     ap.add_argument("--report", type=Path, help="write the results as JSON here")
     ap.add_argument("--only", default="",
-                    help="comma list: update,failmig,refusals,offline,location,orphans,l13a,floor")
+                    help="comma list: update,failmig,refusals,offline,location,orphans,l13a..l13d,floor")
     ap.add_argument("--repeat", type=int, default=1, help="run each orphan case (L13) this often")
     args = ap.parse_args()
     stages = set(args.stages.split(","))

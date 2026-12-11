@@ -124,7 +124,16 @@ def _skip_rust_token(text: str, i: int) -> int:
         return _quoted_end(text, i)
     if c == "'":
         m = _CHAR_LIT.match(text, i)
-        return m.end() if m else i + 1  # a lifetime or label: just the quote
+        if m:
+            return m.end()
+        # a lifetime or label, read whole (DV-21: `'r"…"` is the lifetime `'r` and a string),
+        # including a raw lifetime `'r#name`
+        j = i + 1
+        if text.startswith("r#", j) and j + 2 < n and _is_ident(text[j + 2]):
+            j += 2
+        while j < n and _is_ident(text[j]):
+            j += 1
+        return j
     if _is_ident(c) and not c.isdigit():
         j = i
         while j < n and _is_ident(text[j]):
@@ -138,7 +147,10 @@ def _skip_rust_token(text: str, i: int) -> int:
                 close = '"' + "#" * (k - j)
                 e = text.find(close, k + 1)
                 return n if e < 0 else e + len(close)
-            if word == "r" and k == j + 1:  # raw identifier r#name
+            if word == "r" and k == j + 1 and k < n and _is_ident(text[k]):
+                # raw identifier r#name, read whole (DV-21: `r#r"…"` is `r#r` and a string)
+                while k < n and _is_ident(text[k]):
+                    k += 1
                 return k
         if word in ("b", "c") and j < n and text[j] == '"':
             return _quoted_end(text, j)
@@ -177,14 +189,19 @@ def _block_end(text: str, open_at: int) -> int:
 def non_test_rust(text: str) -> str:
     """Rust source without its unit-test modules (``#[cfg(test)] mod name { … }`` or ``;``).
 
-    Only the module's own brace-balanced block is removed: code after it is kept and scanned
-    (DV-7a). An unterminated block removes the rest of the file, which only ever happens
-    for source that does not compile.
+    The file is walked token by token (:func:`_skip_rust_token`), so a module head is only
+    recognised in code: the same characters inside a comment, string or raw string start
+    nothing (DV-19). Only the module's own brace-balanced block is removed: code after it is
+    kept and scanned (DV-7a). An unterminated block removes the rest of the file, which only
+    ever happens for source that does not compile.
     """
-    out, pos = [], 0
-    while m := _TEST_MOD.search(text, pos):
-        out.append(text[pos:m.start()])
-        pos = m.end() if m.group(1) == ";" else _block_end(text, m.end() - 1)
+    out, pos, i, n = [], 0, 0, len(text)
+    while i < n:
+        if text[i] == "#" and (m := _TEST_MOD.match(text, i)):
+            out.append(text[pos:i])
+            i = pos = m.end() if m.group(1) == ";" else _block_end(text, m.end() - 1)
+            continue
+        i = _skip_rust_token(text, i)
     out.append(text[pos:])
     return "".join(out)
 

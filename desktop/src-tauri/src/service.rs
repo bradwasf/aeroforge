@@ -758,6 +758,71 @@ pub fn may_install(gate: &Gate, user_confirmed: bool) -> bool {
 mod tests {
     use super::*;
 
+    /// DV-18/DV-23: the lines of non-test `code` that could start a process other than through
+    /// [`command`]. Not only `Command::new(` (DV-18's first rule, kept below): any mention of
+    /// the `Command` type outside the four allowed lines in `service.rs`, any alias (`Command as
+    /// X`, `process as p`), a glob import of `std::process`, and the other spawn APIs. `//`
+    /// comments are ignored.
+    fn spawn_offenders(file: &str, code: &str) -> Vec<String> {
+        const ALLOWED: [&str; 4] = [
+            "use std::process::{Child, Command, Stdio};",
+            "pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {",
+            "let mut c = Command::new(program);",
+            "fn python_cmd(&self) -> Command {",
+        ];
+        const DENIED: [&str; 7] = [
+            "Command as",
+            "process as",
+            "process::*",
+            "process::{self",
+            "tokio::process",
+            "async_process",
+            "duct::",
+        ];
+        let ident = |c: char| c.is_alphanumeric() || c == '_';
+        let mut out = Vec::new();
+        for (i, raw) in code.lines().enumerate() {
+            let line = raw.split("//").next().unwrap().trim();
+            let names_command = line.match_indices("Command").any(|(k, w)| {
+                !line[..k].chars().next_back().is_some_and(ident)
+                    && !line[k + w.len()..].chars().next().is_some_and(ident)
+            });
+            // DV-18's own rule
+            let spawns = line.contains("Command::new(") || line.contains("process::Command::new");
+            let allowed = file == "service.rs" && ALLOWED.contains(&line);
+            if ((names_command || spawns) && !allowed) || DENIED.iter().any(|d| line.contains(d)) {
+                out.push(format!("{file}:{}: {line}", i + 1));
+            }
+        }
+        out
+    }
+
+    /// DV-23: a spawn through an aliased or glob import, a type alias, another spawn API, or the
+    /// allowed line copied into another file is flagged.
+    #[test]
+    fn an_aliased_or_indirect_spawn_is_flagged() {
+        for code in [
+            "use std::process::Command as Proc;\nlet _ = Proc::new(\"cmd\");",
+            "use std::process::{Child, Command as C};",
+            "use std::process as p;\nlet _ = p::Command::new(\"x\");",
+            "use std::process::*;",
+            "use std::process::{self};",
+            "type P = std::process::Command;",
+            "let _ = std::process::Command::new(\"x\");",
+            "let _ = tokio::process::Command::new(\"x\");",
+            "let _ = Command::new(\"x\");",
+        ] {
+            for file in ["lib.rs", "service.rs"] {
+                assert!(!spawn_offenders(file, code).is_empty(), "{file}: {code}");
+            }
+        }
+        let own = "let mut c = Command::new(program); // the one allowed spawn";
+        assert!(spawn_offenders("service.rs", own).is_empty());
+        assert!(!spawn_offenders("lib.rs", own).is_empty());
+        let unrelated = "use std::os::windows::process::CommandExt as _; // Commands: none";
+        assert!(spawn_offenders("lib.rs", unrelated).is_empty());
+    }
+
     /// DV-18: no child process of the shell is started other than through [`command`]
     /// (non-test code of every source file).
     #[test]
@@ -771,13 +836,8 @@ mod tests {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-            for (i, line) in code.lines().enumerate() {
-                let spawns =
-                    line.contains("Command::new(") || line.contains("process::Command::new");
-                if spawns && !line.contains("let mut c = Command::new(program);") {
-                    offenders.push(format!("{}:{}: {}", path.display(), i + 1, line.trim()));
-                }
-            }
+            let file = path.file_name().unwrap().to_str().unwrap();
+            offenders.extend(spawn_offenders(file, code));
         }
         assert!(
             offenders.is_empty(),

@@ -155,6 +155,11 @@ the licence audit (`cargo deny`) on the desktop lock too.
   never committed, and are deleted afterwards.
 
 ### 3.5 Channels, manifests and hosting (R3, R4, R14)
+- **Distribution (D-050)**: GitHub Releases on `bradwasf/aeroforge` is the only distribution
+  channel. Installers, update artifacts and the manifests are assets of its releases, and the
+  updater reads them in the URL form Tauri's updater uses with GitHub Releases
+  (`releases/latest/download/latest.json`). The repository becomes public later, by the owner's
+  action; the implementation creates no release, tag or workflow run and publishes nothing.
 - **Tags**: `vX.Y.Z` = stable; `vX.Y.Z-beta.N` (or `-rc.N`) = beta (GitHub prerelease).
 - **Manifests** (Tauri static JSON, `platforms.<os>-<arch>` with `url` and `signature`):
   - stable: `https://github.com/bradwasf/aeroforge/releases/latest/download/latest.json`.
@@ -253,6 +258,13 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
   On Windows every child process starts with `CREATE_NO_WINDOW` (`service::command`): no
   console window exists that could be closed to end the service without its cleanup.
   Lifecycle L13a/b/c.
+- Running jobs do not extend a shutdown (DV-20): it cancels them first, and the 10 s bound
+  covers jobs and connections together; a node that ignores cancellation is abandoned and the
+  service exits with code 1 after its cleanup. One service per home: the service holds an OS
+  lock on `<home>.lock` (beside the home) until it exits, released by the OS even on SIGKILL;
+  a second service waits up to `SHUTDOWN_GRACE_S` + 10 s for it, then exits with code 4, and
+  `aeroforge-datastore migrate`/`restore` take the same lock. Lifecycle L13d;
+  `tests/test_service_lifetime.py`.
 
 ### 3.9 User control and offline operation (R4, R10)
 - `auto_check: "ask" | "on" | "off"`. The default `ask` makes **no network request**. On first run,
@@ -316,9 +328,9 @@ Each installer contains, and the user installs nothing else by hand:
   depend only on the OS C library, checked with `otool -L`/`ldd`), and places them in
   `<runtime>/tools/bin`, found by the service through `AEROFORGE_TOOLS_DIR` (set by the shell).
   On macOS they target the app's minimum, macOS 26.0: Homebrew's GCC runtime archives
-  (`libgfortran.a`, `libquadmath.a`, `libgcc.a`), which are linked statically, are built for macOS
-  26.0 (measured member by member), so that is the solvers' real floor whatever their own `minos`
-  says. `--strict` measures each binary together with those archives (`os_floor.py`) and fails if
+  `libgfortran.a` and `libquadmath.a`, which are linked statically, are built for macOS 26.0
+  (measured member by member; Homebrew GCC 16.2's `libgcc.a` measures 11.0), so that is the
+  solvers' real floor whatever their own `minos` says. `--strict` measures each binary together with those archives (`os_floor.py`) and fails if
   anything needs more than the stated minimums (D-045, §3.15). Windows: XFOIL/AVL are not built
   yet (no Fortran toolchain in the workflow); the Updates window shows a guided install
   (`docs/install/solvers.md`) until T23 components provide them;
@@ -392,7 +404,7 @@ baseline container; Windows: the locked wheels and CPython for `x86_64-pc-window
 | CPython 3.13 (python-build-standalone) | 11.0 | ≤ 2.34 | PE fields ≤ 6.2 |
 | Wheels | 11.0 (most), 12.0 (pyarrow), 14.0 (numpy, scipy) | ≤ 2.34; libstdc++ `GLIBCXX_3.4.22` | PE fields ≤ 6.0 |
 | AeroForge native extension | 11.0 | 2.34 | (built on the runner) |
-| XFOIL/AVL (`build_solvers.py`, GCC runtime linked statically) | **26.0**: every object in Homebrew GCC 16.2's `libgfortran.a`, `libquadmath.a`, `libgcc.a` | ≤ the build host (2.35 on the baseline) | not built yet |
+| XFOIL/AVL (`build_solvers.py`, GCC runtime linked statically) | **26.0**: every object in Homebrew GCC 16.2's `libgfortran.a` and `libquadmath.a` (its `libgcc.a`: 11.0) | ≤ the build host (2.35 on the baseline) | not built yet |
 | Solver component payloads (#38) | **26.0** (same GCC runtime) | **2.38** (`gcc:14` build image) | — |
 | **Minimum (maximum of the above)** | **macOS 26.0** | **glibc 2.38** | **Windows 10** |
 
@@ -522,11 +534,18 @@ Actions minutes are billed.
   offline signing.
 
 ### 5.4 Code signing (summary; details in `docs/release/code-signing.md`)
-Not set up; nothing was purchased and the workflow holds no secrets. Unsigned macOS builds are
-ad-hoc signed, which Apple silicon requires. When certificates exist, Apple signing and
-notarisation and Windows Authenticode signing run on the maintainer's machine before the minisign
-step, unless the owner authorises otherwise; SignPath Foundation (Windows, CI-based) is an option
-only after the owner authorises a public release. Linux: `SHA256SUMS`, minisign and optional
+Not set up; nothing was purchased and the workflow holds no secrets. Releases are published unsigned
+until certificates exist (D-050), and the release notes tell users how to open them: on macOS,
+open the app once, then System Settings → Privacy & Security → "Open Anyway" (Control-click/right-
+click → Open no longer bypasses Gatekeeper since macOS 15); on Windows, SmartScreen's "More info" →
+"Run anyway". Unsigned macOS builds are ad-hoc signed, which Apple silicon requires. Certificates
+may be bought later (Apple Developer Program, yearly; Windows: Azure Artifact Signing or an OV
+certificate). Platform signing is therefore optional and conditional: it runs only when the
+credentials are present, on the maintainer's machine, before the minisign step (Tauri signs a local
+build when `APPLE_SIGNING_IDENTITY`/`APPLE_API_*` or a Windows `signCommand` are set; without them
+the build is unsigned), unless the owner authorises otherwise; SignPath Foundation (Windows,
+CI-based) is an option only after the owner authorises a public release. The updater signature
+(minisign) is required in every case and unchanged. Linux: `SHA256SUMS`, minisign and optional
 detached GPG signatures made locally.
 
 ## 6. Test plan (acceptance criteria fixed before implementation)

@@ -58,6 +58,12 @@ desktop/
    connections included, removing its token, launch-link and origin files. On Windows all
    child processes start with `CREATE_NO_WINDOW` (no console window to close). Lifecycle
    L13a/b/c check all three; `--only l13a --repeat 20` repeats L13a.
+9. A job never keeps the service alive (DV-20): the shutdown cancels running jobs and exits
+   within the same 10 s bound even if a node ignores cancellation. The service holds a lock
+   on its home (`<home>.lock`) until it exits, so an app restarted while the old service is
+   still shutting down waits for it (up to 20 s) instead of running a second service on the
+   same data. Lifecycle L13d: the app is killed during a running job; the service must be
+   gone within the bound and the restarted app must start exactly one new service.
 
 ## Building locally
 

@@ -149,3 +149,24 @@ class JobManager:
         job = self.get(job_id)
         job.done.wait(timeout)
         return job
+
+    # -- shutdown (DV-20) -------------------------------------------------------------------
+    def cancel_all(self) -> list[Job]:
+        """Refuse new jobs from now on and ask every running job to stop (its cancel event;
+        graph runs pass it to their nodes, and process nodes are killed). Returns the jobs that
+        were running. Does not wait."""
+        with self._lock:
+            self._drain_until = float("inf")  # for good: the service is going away
+            running = [j for j in self._jobs.values() if not j.done.is_set()]
+        for job in running:
+            job.cancel.set()
+        return running
+
+    def wait_all(self, deadline: float) -> list[Job]:
+        """Wait until every job has ended or ``deadline`` (``time.monotonic()``) passes;
+        returns the jobs still running."""
+        with self._lock:
+            jobs = list(self._jobs.values())
+        for job in jobs:
+            job.done.wait(max(0.0, deadline - time.monotonic()))
+        return [j for j in jobs if not j.done.is_set()]

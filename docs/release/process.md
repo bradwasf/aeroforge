@@ -15,7 +15,12 @@ run happens unless the maintainer starts one.
   in `desktop/` (the project-local Tauri CLI that signs), and `uv` (or any Python 3.11+ with
   `cryptography`) for the verifier.
 - Platform code signing (Apple, Windows) is not set up; the workflow has no secrets and builds
-  unsigned installers (`code-signing.md`).
+  unsigned installers (`code-signing.md`). It is optional: when the maintainer's machine has the
+  credentials, sign there before the minisign step; otherwise publish unsigned and keep the
+  "unsigned build" instructions in the release notes (D-050).
+- Distribution is GitHub Releases on `bradwasf/aeroforge` (D-050): the release assets are what
+  users download and what the updater reads. While the repository is private, anonymous downloads
+  and the update check fail; it works unchanged once the owner makes the repository public.
 
 ## Cutting a release
 

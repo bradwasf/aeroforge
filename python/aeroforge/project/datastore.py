@@ -91,6 +91,9 @@ BACKUP_FORMAT = "aeroforge.home-backup"
 IMMUTABLE_DIRS = frozenset({"revisions", "results"})
 #: Exit code of the CLI for a home newer than this build (downgrade guard).
 EXIT_DOWNGRADE = 3
+EXIT_HOME_IN_USE = 4  # another process holds the home's lock (aeroforge.service.home_lock)
+#: how long migrate/restore wait for a service still shutting down on the same home
+HOME_LOCK_WAIT_S = 20.0
 #: Present in a home only while a migration runs (see the module docstring, DV-9).
 JOURNAL_NAME = ".migration-in-progress.json"
 JOURNAL_FORMAT = "aeroforge.home-migration"
@@ -567,7 +570,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--backup", required=True, help="backup directory name (see `backups`)")
     args = ap.parse_args(argv)
     j = args.json
+    from aeroforge.service.home_lock import HomeInUseError, HomeLock
+
+    lock = None
     try:
+        if args.cmd in ("migrate", "restore"):  # never under a live service (DV-20)
+            lock = HomeLock.acquire(args.home, wait_s=HOME_LOCK_WAIT_S)
         if args.cmd == "status":
             st = status(args.home)
             _emit(st.to_dict(), j, f"{st.home}: {st.state} (data version {st.data_version}, "
@@ -591,6 +599,9 @@ def main(argv: list[str] | None = None) -> int:
             res = restore(args.home, args.backups / name)
             _emit({"ok": True, **res}, j, f"restored {res['restored']} files from {name}")
             return 0
+    except HomeInUseError as e:
+        _emit({"ok": False, "error": "home_in_use", "message": str(e)}, j, f"error: {e}")
+        return EXIT_HOME_IN_USE
     except DowngradeError as e:
         _emit({"ok": False, "error": "newer_than_supported", "found": e.found,
                "supported": e.supported, "message": str(e)}, j, f"error: {e}")
@@ -602,6 +613,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, json.JSONDecodeError) as e:
         _emit({"ok": False, "error": "failed", "message": str(e)}, j, f"error: {e}")
         return 1
+    finally:
+        if lock is not None:
+            lock.release()
     return 2
 
 

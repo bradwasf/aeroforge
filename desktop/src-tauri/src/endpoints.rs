@@ -1,5 +1,5 @@
 //! Update endpoints per channel and the transport policy (docs/design/desktop-updater.md §3.5,
-//! §3.6, §3.10).
+//! §3.6, §3.10). Distribution is GitHub Releases on `bradwasf/aeroforge` (D-050).
 //!
 //! * stable: `releases/latest/download/latest.json`. GitHub's "latest" release is the newest
 //!   published non-prerelease, so this changes only when the maintainer publishes a draft.
@@ -122,6 +122,23 @@ mod tests {
             vec![STABLE_MANIFEST.to_string()]
         );
         assert_eq!(manifests(Channel::Beta).len(), 2);
+    }
+
+    /// D-050: distribution is GitHub Releases on this repository; the manifests are release
+    /// assets in the URL form Tauri's updater uses with GitHub Releases.
+    #[test]
+    fn manifests_are_github_releases_assets_of_the_repository() {
+        assert_eq!(REPO, "bradwasf/aeroforge");
+        let base = format!("https://github.com/{REPO}/releases");
+        assert_eq!(
+            STABLE_MANIFEST,
+            format!("{base}/latest/download/latest.json")
+        );
+        assert_eq!(
+            BETA_MANIFEST,
+            format!("{base}/download/channel-beta/latest.json")
+        );
+        assert_eq!(RELEASES_PAGE, base);
     }
 
     #[test]

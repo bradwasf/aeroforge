@@ -40,6 +40,14 @@ process must be gone and the port free within `STOP_GRACE` (15 s) + 5 s, with no
 launch-link, origin or redirect file left. On Windows L13a does not apply (a GUI process gets
 no SIGTERM); L13b/L13c run there.
 
+L13d (DV-20) kills the app (SIGKILL) while a job is running (a test-build hold graph that runs
+until released): the service must cancel it and be gone within `STOP_GRACE` + 5 s with no file
+left, and the restarted app must come up with exactly one new service, then stop with exit 0.
+`tests/test_service_lifetime.py` covers the service alone: a cooperative and a stubborn
+(cancellation-ignoring) node, with exit bounded at 1 + 10 + 2 s after the parent is killed, a
+second service refused (exit 4) while the first runs, a restart that waits for the old service,
+the datastore migration waiting for the lock, and the lock released when its holder is killed.
+
 L14 (D-045) measures every file of the freshly built N and N+1 bundles with
 `desktop/scripts/os_floor.py` (Mach-O `minos`, ELF `GLIBC_*` needs, PE version fields, wheel tags)
 and requires that nothing needs a newer OS than `desktop/platform-minimums.json` and that the bundle

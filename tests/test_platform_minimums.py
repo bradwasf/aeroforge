@@ -150,15 +150,110 @@ def test_agrees_with_otool_on_a_real_binary():
 
 
 # --------------------------------------------------------------- one value, stated everywhere
+MAJOR = M["macos"].split(".")[0]
+WIN = M["windows"].split(".")[0]
+#: Every place a document states a minimum (DV-22), parsed exactly: (file, pattern, count, the
+#: values its groups must equal). Text is compared with whitespace collapsed, so a statement may
+#: wrap. A changed, removed or duplicated statement fails, and so does any value that differs.
+STATEMENTS: list[tuple[str, str, int, tuple[str, ...]]] = [
+    ("docs/release/notes/0.1.0.md", r"- \*\*macOS (\S+) or later\*\* \(Apple silicon; or Intel, on "
+     r"the Intel Macs that run macOS (\d+):", 1, (M["macos"], MAJOR)),
+    ("docs/release/notes/0.1.0.md", r"- \*\*Windows (\d+) or later\*\* \(", 1, (WIN,)),
+    ("docs/release/notes/0.1.0.md", r"- \*\*Linux with glibc (\S+) or later\*\* \(", 1, (M["glibc"],)),
+    ("docs/release/notes/0.1.0.md", r"the solvers' GCC runtime, built for macOS (\S+), and the "
+     r"solver payloads' glibc (\S+)\)\.", 1, (M["macos"], M["glibc"])),
+    ("docs/design/desktop-updater.md", r"On macOS they target the app's minimum, macOS (\S+):", 1,
+     (M["macos"],)),
+    ("docs/design/desktop-updater.md", r"\| \*\*Minimum \(maximum of the above\)\*\* \| \*\*macOS "
+     r"(\S+)\*\* \| \*\*glibc (\S+)\*\* \| \*\*Windows (\d+)\*\* \|", 1, (M["macos"], M["glibc"], WIN)),
+    ("docs/design/desktop-updater.md", r"macOS before (\S+) is unsupported, and on Intel only the "
+     r"four Intel Macs that run macOS (\d+) qualify", 1, (M["macos"], MAJOR)),
+    ("docs/design/desktop-updater.md", r"Linux needs glibc (\S+) or later \(", 1, (M["glibc"],)),
+    ("docs/design/desktop-updater.md", r"\| `aarch64-apple-darwin` \| `macos-(\d+)` \(its Homebrew "
+     r"GCC targets the stated minimum, macOS (\S+)\) \|", 1, (MAJOR, M["macos"])),
+    ("docs/design/desktop-updater.md", r"\| `x86_64-apple-darwin` \| `macos-(\d+)-intel`\. macOS "
+     r"(\d+) is the last macOS for Intel Macs", 1, (MAJOR, MAJOR)),
+    ("docs/design/desktop-updater.md", r"not newer than the glibc (\S+) floor", 1, (M["glibc"],)),
+    ("docs/design/desktop-updater.md", r"3\. `lifecycle` \(`macos-(\d+)` and `windows-2022`\)", 1,
+     (MAJOR,)),
+    ("docs/release/process.md", r"\| `build` × 5 targets \| macos-(\d+), macos-(\d+)-intel, "
+     r"ubuntu-22\.04, ubuntu-22\.04-arm, windows-2022 \(D-045 minimums;", 1, (MAJOR, MAJOR)),
+    ("docs/release/process.md", r"\| `lifecycle` \| macos-(\d+), windows-2022 \|", 1, (MAJOR,)),
+    ("docs/release/testing.md", r"on fresh builds with the D-045 minimum \(macOS (\S+)\)", 1,
+     (M["macos"],)),
+    ("docs/release/code-signing.md", r"On the supported macOS \((\S+) or later, D-045\)", 1,
+     (M["macos"],)),
+]
+#: documents swept for any statement of a minimum, so a new one cannot drift unparsed
+SWEPT = ["docs/release", "docs/install", "docs/modules/desktop.md", "docs/design/desktop-updater.md"]
+SWEEP = [  # (pattern, what its one group must equal)
+    (r"\bmacOS (\d+(?:\.\d+)?) or later", lambda v: v in (M["macos"], MAJOR)),
+    (r"\((\d+\.\d+) or later, D-045\)", lambda v: v == M["macos"]),
+    (r"\bglibc (\d+\.\d+) or later", lambda v: v == M["glibc"]),
+    (r"\bWindows (\d+)(?:/\d+)? or later", lambda v: v == WIN),
+    (r"\bmacos-(\d+)\b", lambda v: v == MAJOR),
+    (r"D-045 minimum \(macOS (\S+)\)", lambda v: v == M["macos"]),
+]
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _docs(root: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for rel in SWEPT:
+        p = root / rel
+        for f in sorted(p.rglob("*.md")) if p.is_dir() else [p]:
+            out[f.relative_to(root).as_posix()] = f.read_text()
+    return out
+
+
+def stated_minimum_errors(docs: dict[str, str]) -> list[str]:
+    errors = []
+    for rel, pat, count, want in STATEMENTS:
+        found = [m.groups() for m in re.finditer(pat, _flat(docs.get(rel, "")))]
+        if len(found) != count:
+            errors.append(f"{rel}: {count} statement(s) /{pat}/ expected, {len(found)} found")
+        errors += [f"{rel}: /{pat}/ states {g}, the minimums are {want}" for g in found if g != want]
+    for rel, text in docs.items():
+        for pat, ok in SWEEP:
+            errors += [f"{rel}: {m.group(0)!r} differs from the minimums {M}"
+                       for m in re.finditer(pat, _flat(text)) if not ok(m.group(1))]
+    return errors
+
+
 def test_the_stated_minimums_are_equal_everywhere():
     conf = json.loads((DESKTOP / "src-tauri" / "tauri.conf.json").read_text())
     assert conf["bundle"]["macOS"]["minimumSystemVersion"] == M["macos"]
     import build_solvers
     assert (build_solvers.MIN_MACOS, build_solvers.MAX_GLIBC) == (M["macos"], M["glibc"])
-    notes = (REPO / "docs" / "release" / "notes" / "0.1.0.md").read_text()
-    assert f"macOS {M['macos']}" in notes and f"glibc {M['glibc']}" in notes and f"Windows {M['windows'].split('.')[0]}" in notes
-    design = (REPO / "docs" / "design" / "desktop-updater.md").read_text()
-    assert f"macOS {M['macos']}" in design and f"glibc {M['glibc']}" in design
+    docs = _docs(REPO)
+    assert set(r for r, *_ in STATEMENTS) <= docs.keys()
+    assert stated_minimum_errors(docs) == []
+
+
+def test_any_single_drift_of_a_stated_minimum_is_caught():
+    """Mutation check of the check above: every value of every parsed statement, changed alone
+    (to a lower and to a higher version), must be reported, and so must a dropped statement."""
+    docs = _docs(REPO)
+    tried = 0
+    for rel, pat, _count, _want in STATEMENTS:
+        flat = _flat(docs[rel])
+        m = re.search(pat, flat)
+        for g in range(1, m.re.groups + 1):
+            old = m.group(g)
+            for new in (old.replace(old.split(".")[0], str(int(old.split(".")[0]) - 1), 1),
+                        old.replace(old.split(".")[0], str(int(old.split(".")[0]) + 1), 1)):
+                drifted = {**docs, rel: flat[:m.start(g)] + new + flat[m.end(g):]}
+                assert stated_minimum_errors(drifted), (rel, pat, old, new)
+                tried += 1
+        assert stated_minimum_errors({**docs, rel: flat[:m.start()] + flat[m.end():]}), (rel, pat)
+    assert tried >= 2 * 24
+    # an unparsed new statement in a swept document is caught by the sweep
+    for extra in ("Requires macOS 15.0 or later.", "glibc 2.35 or later", "runs on `macos-15`",
+                  "Windows 7 or later"):
+        assert stated_minimum_errors({**docs, "docs/release/new.md": extra}), extra
 
 
 def test_release_runners_match_the_minimums():

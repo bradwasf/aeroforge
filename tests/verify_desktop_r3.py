@@ -64,7 +64,6 @@ MARKER_FORMS = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason=DV19)
 @pytest.mark.parametrize("form", sorted(MARKER_FORMS))
 def test_dv19_a_test_module_marker_in_a_comment_or_string_hides_later_code(tmp_path, form):
     rs = f'pub fn a() {{}}\n{MARKER_FORMS[form]}pub const U: &str = "{URL}";\npub fn z() {{}}\n'
@@ -465,7 +464,6 @@ DV20 = (
 
 
 @posix
-@pytest.mark.xfail(strict=True, reason=DV20)
 def test_dv20_an_orphaned_service_with_a_running_job_exits_within_the_bound(tmp_path):
     port = O._free_port()
     state = tmp_path / "state"
@@ -614,7 +612,6 @@ DV21 = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason=DV21)
 @pytest.mark.parametrize("tokens", ['\'r"\\""', 'r#r"\\""'], ids=["lifetime-r", "raw-ident-r"])
 def test_dv21_a_lifetime_or_raw_identifier_named_r_before_a_string_hides_later_code(tokens):
     src = (
@@ -699,7 +696,6 @@ DRIFTS = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason=DV22)
 @pytest.mark.parametrize("drift", sorted(DRIFTS))
 def test_dv22_a_drift_of_any_stated_minimum_fails_the_equality_test(tmp_path, drift):
     assert not _platform_minimums_test_passes_on(tmp_path, *DRIFTS[drift])
