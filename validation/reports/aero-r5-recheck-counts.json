@@ -1,0 +1,146 @@
+{
+ "counts": {
+  "asb.liftingline_low_aspect_ratio": {
+   "needed": 44,
+   "over": 9,
+   "band": 8
+  },
+  "asb.aerobuildup_surface_junction": {
+   "needed": 25,
+   "over": 0,
+   "band": 2
+  },
+  "asb.aerobuildup_vtail_cy": {
+   "needed": 47,
+   "over": 8,
+   "band": 1
+  },
+  "asb.liftingline_vtail_cy": {
+   "needed": 46,
+   "over": 4,
+   "band": 5
+  },
+  "asb.vlm_vtail_cy": {
+   "needed": 1,
+   "over": 1,
+   "band": 0
+  }
+ },
+ "misses": [
+  [
+   "COVERED-MISS",
+   {
+    "fam": "WL",
+    "h": 1.0,
+    "cant": 90.0
+   },
+   "asb.liftingline",
+   "Cn",
+   -0.3428191531904463,
+   [
+    "asb.liftingline_swept_unconverged"
+   ]
+  ],
+  [
+   "COVERED-MISS",
+   {
+    "fam": "CONV",
+    "gam": 0.0
+   },
+   "asb.liftingline",
+   "Cl",
+   0.8552266567716309,
+   [
+    "asb.liftingline_swept_unconverged"
+   ]
+  ],
+  [
+   "COVERED-MISS",
+   {
+    "fam": "V",
+    "ar": 23.0,
+    "gam": 6.5,
+    "lam": 0.5,
+    "sw": 25.0
+   },
+   "asb.liftingline",
+   "CY",
+   0.3550800545081987,
+   [
+    "asb.liftingline_swept_unconverged"
+   ]
+  ],
+  [
+   "UNCOVERED-MISS",
+   {
+    "fam": "V",
+    "ar": 23.0,
+    "gam": 11.0,
+    "lam": 0.5,
+    "sw": 25.0
+   },
+   "asb.aerobuildup",
+   "CY",
+   0.27704405744297467,
+   []
+  ],
+  [
+   "UNCOVERED-MISS",
+   {
+    "fam": "VU",
+    "ar": 5.7,
+    "gam": 4.5
+   },
+   "asb.liftingline",
+   "CY",
+   0.6723105764203492,
+   []
+  ],
+  [
+   "UNCOVERED-MISS",
+   {
+    "fam": "VU",
+    "ar": 5.7,
+    "gam": 6.5
+   },
+   "asb.liftingline",
+   "CY",
+   0.435529083107276,
+   []
+  ],
+  [
+   "UNCOVERED-MISS",
+   {
+    "fam": "VU",
+    "ar": 23.0,
+    "gam": 4.5
+   },
+   "asb.liftingline",
+   "CY",
+   0.27262511763759356,
+   []
+  ],
+  [
+   "UNCOVERED-MISS",
+   {
+    "fam": "DW",
+    "gam": 5.0
+   },
+   "asb.aerobuildup",
+   "Cl",
+   0.3678775625414479,
+   []
+  ],
+  [
+   "UNCOVERED-MISS",
+   {
+    "fam": "DW",
+    "gam": 5.0
+   },
+   "asb.aerobuildup",
+   "Cn",
+   0.6232221920980463,
+   []
+  ]
+ ]
+}

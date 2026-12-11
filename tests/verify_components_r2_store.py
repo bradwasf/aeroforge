@@ -131,7 +131,7 @@ def _tar(path: Path, names: list[tuple[str, bool]]) -> Path:
         ("café", "café"),  # NFC vs NFD
         ("dir/café/x", "dir/café/x"),  # in a directory component
         ("README", "readme"),  # case
-        ("K", "k"),  # noqa: RUF001 - KELVIN SIGN: NFC -> K, then case
+        ("K", "k"),
         ("Å", "Å"),  # A-ring composed vs decomposed
     ],
 )
