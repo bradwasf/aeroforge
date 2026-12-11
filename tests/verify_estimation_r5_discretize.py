@@ -106,25 +106,12 @@ def test_dt_validation_is_the_same_for_numpy_and_python_scalars(fn):
         assert all(np.array_equal(x, y) for x, y in zip(out, ref, strict=True))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=OverflowError,
-    reason="R5-D2: _check_dt catches only TypeError/ValueError from float(dt); a Python int (or "
-    "Fraction) too large for a float raises OverflowError, not the documented ValueError",
-)
 @pytest.mark.parametrize("fn", FNS)
 def test_huge_python_int_dt_raises_value_error(fn):
     with pytest.raises(ValueError, match="dt must be"):
         fn(F2, QC, 10**400)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-D3: for a finite Δt > 0 large enough to overflow, van_loan, first_order and "
-    "first_order_bounded return non-finite Φ / Q_d / atol without an error (first_order_bounded "
-    "with is_rigorous True and atol = inf); van_loan_bounded raises ValueError",
-)
 @pytest.mark.parametrize("fn", [van_loan, first_order, first_order_bounded])
 def test_huge_finite_dt_never_returns_non_finite_output(fn):
     """3 (pre-registered): huge Δt gives a finite valid result or ``ValueError`` /
@@ -168,14 +155,6 @@ def test_eskf_fails_cleanly_at_huge_dt(disc):
 # --- 1e: RuntimeWarnings of the declared verdict ------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RuntimeWarning,
-    reason="R5-N1 (nit): float operations outside np.errstate in the declared rule (_linalg.py "
-    "lines 213, 259, 267, 567-568, 735) emit RuntimeWarning when atol is near the largest double; "
-    "under -W error::RuntimeWarning the call raises instead of returning its verdict (87 of 1,200 "
-    "in the atol = max family)",
-)
 def test_declared_verdict_emits_no_runtime_warning_at_extreme_atol():
     m = np.array([[-0.0, 7.022238808055922e305], [1.985029e-316, 1.3505284969320053e305]])
     atol = np.array([[MAXF, 7.022238808055922e305], [1.985029e-316, MAXF]])

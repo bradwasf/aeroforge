@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
 from fractions import Fraction
 
@@ -668,3 +669,151 @@ def test_every_discretisation_rejects_invalid_dt(fn, dt):
     with pytest.raises(ValueError, match="dt must be"):
         fn([[0.0, 1.0], [0.0, 0.0]], [[1.0, 0.3], [0.2, 1.0]], dt, g=[[1.0, 0.1], [0.7, 1 / 3]])
 
+
+
+# --- round 5: spectral certificate (R5-D1), n > 8 restricted supports, Δt overflow (R5-D2/D3) ---
+
+
+def _det(m):
+    """Exact determinant (Bareiss-free Gaussian elimination over Fractions)."""
+    m = [row[:] for row in m]
+    n, det = len(m), Fraction(1)
+    for k in range(n):
+        p = next((i for i in range(k, n) if m[i][k] != 0), None)
+        if p is None:
+            return Fraction(0)
+        if p != k:
+            m[k], m[p] = m[p], m[k]
+            det = -det
+        det *= m[k][k]
+        for i in range(k + 1, n):
+            f = m[i][k] / m[k][k]
+            for j in range(k, n):
+                m[i][j] -= f * m[k][j]
+    return det
+
+
+def _psd_by_minors(m):
+    """Independent exact PSD test: every principal minor ≥ 0 (small n only)."""
+    n = len(m)
+    return all(
+        _det([[m[i][j] for j in idx] for i in idx]) >= 0
+        for k in range(1, n + 1)
+        for idx in itertools.combinations(range(n), k)
+    )
+
+
+def _shifted_exact(m, atol):
+    n = m.shape[0]
+    af = [[Fraction(float(x)) for x in row] for row in m]
+    tf = [[Fraction(float(x)) for x in row] for row in atol]
+    r = max(sum((tf[i][k] + tf[k][i]) / 2 for k in range(n)) for i in range(n))
+    return [[(af[i][k] + af[k][i]) / 2 + (r if i == k else 0) for k in range(n)] for i in range(n)]
+
+
+def test_spectral_certificate_is_sound_complete_near_threshold_and_monotone():
+    """R5-D1: the spectral certificate fires only if ``sym(M) + rI`` is exactly not PSD (checked
+    by principal minors, independent of the library's LDLᵀ); it fires for every ``M`` with
+    ``λ_min(S) ≈ −r(1 + δ)``, ``|δ|`` down to 1e-12, i.e. at the threshold where the R5-D1
+    eigenvector certificate failed (exactness decided by minors, since the rounded ``M`` moves
+    ``λ_min`` by more than ``r·1e-12``);
+    and if it fires for ``atol`` it fires for every smaller ``atol′`` (monotone verdict)."""
+    rng = np.random.default_rng(20261210)
+    fired = 0
+    for _ in range(300):
+        n = int(rng.integers(2, 6))
+        q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+        a = 10.0 ** rng.uniform(-3, -1)
+        if rng.random() < 0.5:
+            atol = np.full((n, n), a)
+        else:
+            b = np.abs(rng.standard_normal((n, n)))
+            atol = a * 0.5 * (b + b.T)
+        r = float(np.max(np.sum(atol, axis=1)))
+        delta = float(rng.choice([1e-12, 1e-9, 1e-6, 1e-3, -1e-3, -1e-9]))
+        lam = 10.0 ** rng.uniform(-2, 1, n)
+        lam[0] = -r * (1 + delta)
+        m = (q * lam) @ q.T
+        k = int(rng.integers(-6, 7))
+        m, atol = np.ldexp(0.5 * (m + m.T), k), np.ldexp(atol, k)
+        cert = la._spectral_certificate(m, atol) is not None
+        # sound and (on these cases) complete: fires iff sym(M) + rI is exactly not PSD
+        assert cert == (not _psd_by_minors(_shifted_exact(m, atol))), (m.tolist(), delta)
+        if cert:
+            fired += 1
+            for s in (0.5, 1 - 2.0**-40, 0.0):
+                assert la._spectral_certificate(m, atol * s) is not None
+    assert 100 < fired < 300
+
+
+def test_spectral_certificate_never_rejects_a_feasible_matrix():
+    """Soundness at the boundary: ``M = P + E`` with ``P`` PSD (singular) and ``|E| ≤ atol``
+    exactly (E rounded inward) is never rejected by any certificate."""
+    rng = np.random.default_rng(5)
+    for _ in range(200):
+        n = int(rng.integers(2, 7))
+        g = rng.standard_normal((n, n - 1))
+        p = g @ g.T
+        a = 10.0 ** rng.uniform(-4, -1)
+        e = rng.uniform(-a, a, (n, n)) * 0.999
+        e = 0.5 * (e + e.T)
+        m = p + e
+        pe = _exact_congruence(g, np.eye(n - 1))
+        diff = [[Fraction(float(m[i, j])) - pe[i][j] for j in range(n)] for i in range(n)]
+        if max(abs(x) for row in diff for x in row) > a:
+            continue
+        assert la._spectral_certificate(m, np.full((n, n), a)) is None
+        assert _decision(m, a) != "rejected"
+
+
+def test_restricted_support_vectors_for_large_n():
+    """Round 5: for ``n > 8`` the restricted-support vectors (``k ∈ {2, 4, 8, n−1}`` largest
+    components) are built from the most negative eigenvector of the correlation form only."""
+    rng = np.random.default_rng(9)
+    n = 12
+    q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    lam = 10.0 ** rng.uniform(-2, 1, n)
+    lam[:2] = [-0.05, -0.02]
+    m = (q * lam) @ q.T
+    m = 0.5 * (m + m.T)
+    assert np.all(np.diag(m) > 0)  # no e_i vectors (item 1)
+    restricted = [v for v in la._test_vectors(m) if np.count_nonzero(v) < n]
+    sizes = [int(np.count_nonzero(v)) for v in restricted]
+    # one vector per k at most, all from one eigenvector: distinct, nested supports
+    assert 1 <= len(restricted) and len(set(sizes)) == len(sizes)
+    assert set(sizes) <= {2, 4, 8, n - 1}
+    sup = sorted((set(np.flatnonzero(v)) for v in restricted), key=len)
+    assert all(a <= b for a, b in itertools.pairwise(sup))
+
+
+@pytest.mark.parametrize("fn", [van_loan, first_order, van_loan_bounded, first_order_bounded])
+@pytest.mark.parametrize("dt", [True, np.bool_(True), "1", b"1", 10**400, -(10**400)])
+def test_every_discretisation_rejects_bool_str_and_overflowing_dt(fn, dt):
+    """R5-D2: non-numbers and ints beyond the float range raise the documented ValueError."""
+    with pytest.raises(ValueError, match="dt must be"):
+        fn([[0.0, 1.0], [0.0, 0.0]], [[1.0, 0.3], [0.2, 1.0]], dt, g=[[1.0, 0.1], [0.7, 1 / 3]])
+
+
+@pytest.mark.parametrize("fn", [van_loan, first_order, van_loan_bounded, first_order_bounded])
+@pytest.mark.parametrize("dt", [1e3, 1e30, 1e300, 1.5e308])
+@pytest.mark.parametrize("scale", [1.0, 10.0])
+def test_every_discretisation_is_finite_or_refuses_a_huge_step(fn, dt, scale):
+    """R5-D3: a huge finite Δt either gives finite Φ, Q_d (and bounds) or raises the documented
+    ValueError; never inf/NaN, and no floating-point warning escapes (R5-N1)."""
+    f = [[0.0, scale], [-scale, -0.1]]
+    with np.errstate(all="raise"):
+        try:
+            out = fn(f, [[1.0, 0.3], [0.2, 1.0]], dt, g=[[1.0, 0.1], [0.7, 1 / 3]])
+        except ValueError as exc:  # van_loan_bounded's cheap estimate refuses large ‖FΔt‖ first
+            assert "overflows" in str(exc) or "too large for the cheap expm" in str(exc)
+            return
+    arrays = out if isinstance(out, tuple) else (out.phi, out.qd, out.atol, out.atol_rigorous)
+    assert all(np.all(np.isfinite(x)) for x in arrays)
+
+
+def test_overflow_is_refused_for_every_discretisation_at_the_float_limit():
+    """At least one case per function actually overflows (so the test above is not vacuous)."""
+    vlb_exact = functools.partial(van_loan_bounded, expm_conditioning="exact")
+    for fn in (van_loan, first_order, vlb_exact, first_order_bounded):
+        with np.errstate(all="raise"), pytest.raises(ValueError, match="overflows"):
+            fn([[0.0, 10.0], [-10.0, -0.1]], [[1.0, 0.3], [0.2, 1.0]], 1.5e308, g=np.eye(2))

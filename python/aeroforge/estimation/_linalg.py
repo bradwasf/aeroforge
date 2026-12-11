@@ -352,47 +352,57 @@ def _declared(a: FloatArray, atol: FloatArray, name: str) -> tuple[FloatArray, b
 # --- exact certificates of infeasibility (round 3, R3-D4) ---------------------------------------
 
 
-#: Largest dimension for which :func:`_test_vectors` adds the restricted-support vectors (item
-#: 5). A cost limit, not tuned on the measured families: the ESKF's 15-state ``Q_d`` stays on
-#: items 1–4.
+#: Largest dimension for which :func:`_test_vectors` builds restricted-support vectors (item 5)
+#: from every negative eigenvector; above it, only from the most negative one. A cost limit,
+#: not tuned on the measured families.
 _RESTRICTED_MAX_N = 8
 
 
-def _neg_eigvecs(c: FloatArray) -> list[FloatArray]:
-    """Eigenvectors of a finite symmetric ``c`` with a negative computed eigenvalue."""
+def _neg_eigvecs(c: FloatArray, lam_out: list[float] | None = None) -> list[FloatArray]:
+    """Eigenvectors of a finite symmetric ``c`` with a negative computed eigenvalue. If
+    ``lam_out`` is given, the computed smallest eigenvalue is appended to it (for reuse by
+    :func:`_spectral_certificate`)."""
     if not np.all(np.isfinite(c)):
         return []
     try:
         w, v = np.linalg.eigh(c)
     except np.linalg.LinAlgError:  # pragma: no cover - eigh on a finite symmetric matrix
         return []
+    if lam_out is not None and w.size:
+        lam_out.append(float(w[0]))
     return [v[:, k] for k in np.nonzero(w < 0.0)[0]]
 
 
-def _test_vectors(a: FloatArray) -> list[FloatArray]:
+def _test_vectors(a: FloatArray, lam_out: list[float] | None = None) -> list[FloatArray]:
     """Certificate candidates, chosen from ``M`` alone (never from ``atol``, which keeps the
     verdict monotone in ``atol``). With ``S = sym(M)``:
 
     1. ``eᵢ`` for every ``Mᵢᵢ < 0``;
     2. the eigenvectors with a negative computed eigenvalue of ``S`` itself (always since round
-       4, R4-D4: for a scalar ``atol = a``, the min-eigenvector certifies every ``M`` with
-       ``λ_min(S) < −n·a``, because ``vᵀMv + a‖v‖₁² ≤ (λ_min + n·a)‖v‖₂²``);
+       4, R4-D4: for a scalar ``atol = a`` and an exact min-eigenvector ``v``,
+       ``vᵀMv + a‖v‖₁² ≤ (λ_min + n·a)‖v‖₂²``; the computed ``v`` is not exact, so near
+       ``λ_min = −n·a`` this can fail, R5-D1, and :func:`_spectral_certificate` covers that);
     3. those of the correlation form ``D⁻¹ S D⁻¹`` over **all** components,
        ``D = diag(√|Sᵢᵢ|)`` (``Dᵢᵢ = 1`` where ``Sᵢᵢ = 0``), mapped back by ``D⁻¹`` (round 4:
        unit-invariant, and it sees components with a negative variance);
     4. those of the round-3 correlation form over the components with ``Sᵢᵢ > 0`` only;
-    5. for ``n ≤ 8`` only (:data:`_RESTRICTED_MAX_N`; a cost limit, since this needs up to
-       ``n − 2`` small eigen-decompositions per vector of 3), for each vector ``x`` of 3 in
-       correlation coordinates and each ``k = 2 … n−1``: the min-eigenvector of the principal
-       submatrix of that correlation form on the ``k`` largest ``|xᵢ|`` (if its eigenvalue is
-       negative). Sparser vectors pay a smaller ``|v|ᵀ atol |v|``.
+    5. restricted supports: for a vector ``x`` of 3 in correlation coordinates and each
+       ``k = 2 … n−1``, the min-eigenvector of the principal submatrix of that correlation form
+       on the ``k`` largest ``|xᵢ|`` (if its eigenvalue is negative). Sparser vectors pay a
+       smaller ``|v|ᵀ atol |v|``. For ``n ≤ 8`` (:data:`_RESTRICTED_MAX_N`) from every vector of
+       3 and every ``k``; for ``n > 8`` (round 5) only from the one with the most negative
+       eigenvalue and ``k ∈ {2, 4, 8, n−1}``, which bounds the cost at 4 small
+       eigen-decompositions (all ``k`` there: 11 instead of 17 slips of 276 on the verifier's
+       F2 family, but 1.2× instead of 1.1× the round-4 cost on the ESKF's VRW-only ``Q_d``).
 
     The arithmetic runs on ``fl(2ʲM)`` with ``2ʲ·max|Mᵢⱼ| ∈ [½, 1)``, so nothing overflows; ``j``
     depends on ``M`` alone, and the eigenvectors are scale-free, so the vectors are a function
     of ``M`` only. Each is scaled to ``max |vᵢ| = 1``. Any vector is a valid certificate
     candidate: correctness does not depend on how accurate these eigenvectors are, only how
     often a certificate is found. (The exact 2×2 test of :func:`_pair_certificate` complements
-    them.)"""
+    them.) If ``lam_out`` is given, the computed smallest eigenvalue of ``fl(2ʲS)`` from item 2
+    is appended to it; :func:`_spectral_certificate` reuses it instead of a second
+    decomposition (round 5, cost)."""
     n = a.shape[0]
     out: list[FloatArray] = []
     diag = np.diag(a)
@@ -406,17 +416,21 @@ def _test_vectors(a: FloatArray) -> list[FloatArray]:
     an = np.ldexp(a, -int(np.frexp(amax)[1]))  # max |entry| in [½, 1): no overflow below
     s = 0.5 * (an + an.T)
     sd = np.diag(s)
-    out.extend(_neg_eigvecs(s))
+    out.extend(_neg_eigvecs(s, lam_out))
     d_all = np.sqrt(np.abs(sd))
     d_all[d_all == 0.0] = 1.0
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         c_all = (s / d_all[:, None]) / d_all[None, :]
     neg_c = _neg_eigvecs(c_all)
     out.extend(x / d_all for x in neg_c)
-    if 3 <= n <= _RESTRICTED_MAX_N and np.all(np.isfinite(c_all)):
-        for x in neg_c:  # 5: restricted supports (sparser vectors pay less |v|ᵀatol|v|)
+    if n >= 3 and np.all(np.isfinite(c_all)):
+        # 5: restricted supports (sparser vectors pay less |v|ᵀatol|v|); for n > 8 only from
+        # the most negative eigenvector and k in {2, 4, 8, n-1}, to bound the cost (round 5)
+        small = n <= _RESTRICTED_MAX_N
+        ks = range(2, n) if small else sorted({2, 4, 8, n - 1})
+        for x in neg_c if small else neg_c[:1]:
             order = np.argsort(-np.abs(x), kind="stable")
-            for k in range(2, n):
+            for k in ks:
                 t = np.sort(order[:k])
                 for y in _neg_eigvecs(c_all[np.ix_(t, t)])[:1]:
                     z = np.zeros(n)
@@ -524,6 +538,90 @@ def _pair_certificate(a: FloatArray, atol: FloatArray) -> str | None:
                 f"|covariance| >= {float(de):.3e})"
             )
     return None
+
+
+#: Gate width of :func:`_spectral_certificate`, in units of ``n·u·‖S‖_F``: the exact test runs
+#: whenever the computed ``λ_min(S) + r`` is at most this many units above 0. Chosen as a
+#: generous multiple of the backward error of a symmetric eigensolver (of order ``n·u·‖S‖``).
+_SPECTRAL_GATE = 64.0
+
+
+def _exact_psd(rows: list[list[Fraction]]) -> bool:
+    """Exact PSD test of a symmetric rational matrix: LDLᵀ without pivoting. A negative pivot
+    proves indefiniteness; a zero pivot with a non-zero remaining row does too (the 2×2
+    principal minor on that pivot and row is negative); otherwise the factorisation completes
+    with ``D ≥ 0``, so the matrix is ``L D Lᵀ``, PSD."""
+    m = [row[:] for row in rows]
+    n = len(m)
+    for k in range(n):
+        piv = m[k][k]
+        if piv < 0:
+            return False
+        if piv == 0:
+            if any(m[k][j] != 0 for j in range(k + 1, n)):
+                return False
+            continue
+        for i in range(k + 1, n):
+            f = m[i][k] / piv
+            if f:
+                for j in range(k + 1, n):
+                    m[i][j] -= f * m[k][j]
+    return True
+
+
+def _spectral_certificate(
+    a: FloatArray, atol: FloatArray, lam: float | None = None
+) -> str | None:
+    """Exact spectral test (round 5, R5-D1): a proof that ``λ_min(S) < −r`` with
+    ``S = sym(M)`` and ``r = maxᵢ Σⱼ Âᵢⱼ``, ``Â = (atol + atolᵀ)/2`` (``r = n·a`` for a scalar
+    ``atol = a``), or None.
+
+    *Why it is a certificate.* For symmetric PSD ``P`` with ``|M − P| ≤ atol``, ``E = S − P``
+    satisfies ``|Eᵢⱼ| ≤ (|Mᵢⱼ − Pᵢⱼ| + |Mⱼᵢ − Pⱼᵢ|)/2 ≤ Âᵢⱼ``, so
+    ``‖E‖₂ = max_{‖x‖=1} |xᵀEx| ≤ max |x|ᵀÂ|x| = ‖Â‖₂ ≤ ‖Â‖_∞ = r`` (``Â`` symmetric, so
+    ``‖Â‖₂² ≤ ‖Â‖₁‖Â‖_∞``), and ``λ_min(S) ≥ λ_min(P) − ‖E‖₂ ≥ −r``. Hence ``S + rI`` not PSD
+    proves infeasibility. It is decided in exact rationals (:func:`_exact_psd`).
+
+    *Gate.* The exact factorisation runs only when ``λ̂ + r̂ ≤ 64·n·u·‖Ŝ‖_F``, where ``λ̂`` and
+    ``‖Ŝ‖_F`` are computed from ``fl(2ʲS)`` (``j`` from ``M`` alone) and ``r̂`` is the computed
+    ``2ʲr``. ``λ̂`` depends on ``M`` only and ``r̂`` is non-decreasing in ``atol`` (rounding is
+    monotone), so the gate, like the exact condition, only weakens as ``atol`` grows: the
+    verdict stays monotone. Consequence: every ``M`` with ``λ_min(S) < −r`` is rejected
+    **provided** the computed ``λ̂`` exceeds the exact ``λ_min`` by less than the gate width
+    (the eigensolver's backward error is of order ``n·u·‖S‖``; no rigorous bound for it is
+    assumed here). The gate never fired on the ESKF's ``Q_d`` (report §20).
+
+    ``lam``, if given, must be the computed smallest eigenvalue of that same ``fl(2ʲS)`` (as
+    :func:`_test_vectors` returns it through ``lam_out``); otherwise it is computed here."""
+    n = a.shape[0]
+    amax = float(np.max(np.abs(a))) if a.size else 0.0
+    if n == 0 or amax == 0.0:
+        return None
+    j = -int(np.frexp(amax)[1])
+    with np.errstate(all="ignore"):
+        an = np.ldexp(a, j)
+        sn = 0.5 * (an + an.T)
+        if lam is None:
+            try:
+                lam = float(np.linalg.eigvalsh(sn)[0])
+            except np.linalg.LinAlgError:  # pragma: no cover
+                return None
+        fro = float(np.linalg.norm(sn))
+        r_hat = float(np.ldexp(np.max(np.sum(0.5 * atol + 0.5 * atol.T, axis=1)), j))
+        gate = lam + r_hat <= _SPECTRAL_GATE * n * UNIT_ROUNDOFF * fro
+    if not (np.isfinite(lam) and gate):
+        return None
+    f = Fraction
+    af = [[f(float(x)) for x in row] for row in a]
+    tf = [[f(float(x)) for x in row] for row in atol]
+    r = max(sum((tf[i][k] + tf[k][i]) / 2 for k in range(n)) for i in range(n))
+    shifted = [[(af[i][k] + af[k][i]) / 2 + (r if i == k else 0) for k in range(n)] for i in range(n)]
+    if _exact_psd(shifted):
+        return None
+    return (
+        f"lambda_min(sym M) < -r = -{float(r):.3e} (exact LDL^T of sym(M) + r I; r is the "
+        "largest row sum of sym(atol), which bounds ||sym(M) - P||_2 for every P within atol)"
+    )
 
 
 def _exact_quadratic_slack(a: FloatArray, atol: FloatArray, v: FloatArray) -> Fraction:
@@ -723,7 +821,10 @@ def _declared_decide(
     """
     k = _pow2_exponent(a, atol)
     a_s, at_s = (np.ldexp(a, k), np.ldexp(atol, k)) if k else (a, atol)
-    cert = _certificate(a_s, at_s, _test_vectors(a))
+    lam: list[float] = []
+    cert = _certificate(a_s, at_s, _test_vectors(a, lam)) or _spectral_certificate(
+        a, atol, lam[0] if lam else None
+    )
     if cert is not None:
         raise CovarianceError(
             f"{name} is not within the declared error of a PSD matrix (proven): {cert}"
@@ -789,13 +890,19 @@ def check_noise_covariance(
     * a principal 2×2 submatrix that is not within ``atol`` of any PSD 2×2 matrix (decided
       exactly, :func:`_pair_certificate`; round 4); or
     * ``vᵀ M v + |v|ᵀ atol |v| < 0`` for a vector ``v`` (for PSD ``P``,
-      ``vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ|M − P||v| ≥ −|v|ᵀ atol |v|``).
+      ``vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ|M − P||v| ≥ −|v|ᵀ atol |v|``); or
+    * ``sym(M) + r·I`` not PSD, decided by an exact rational ``LDLᵀ``, where ``r`` is the
+      largest row sum of ``(atol + atolᵀ)/2`` (``r = n·a`` for a scalar ``a``), which bounds
+      ``‖sym(M) − P‖₂`` for every ``P`` within ``atol`` (:func:`_spectral_certificate`; round 5,
+      R5-D1). Tried only when the computed ``λ_min(sym M) + r`` is within a small margin of 0
+      or below.
 
     Each condition is evaluated in floating point with a rigorous error margin and, where the
     margin cannot decide, in exact rational arithmetic, so a rejection is a proof. The vectors
     ``v`` are chosen from ``M`` alone (``eᵢ`` for negative diagonal entries; eigenvectors with
     negative eigenvalues of ``S``, of its correlation form over all components and over the
-    positive-variance components; for ``n ≤ 8`` also restricted-support vectors;
+    positive-variance components; restricted-support vectors, for ``n > 8`` only from the most
+    negative eigenvector;
     :func:`_test_vectors`), never from ``atol``. ``M`` and ``atol`` are first rescaled by an
     exact power of two (:func:`_pow2_exponent`), which provably leaves the verdict unchanged
     (:func:`_declared_decide`). Consequences, over the **whole binary64 range** (subnormal to
@@ -809,13 +916,17 @@ def check_noise_covariance(
       (entrywise), because every certificate condition only weakens as ``atol`` grows (the 2×2
       condition is the exact feasibility of a sub-problem, itself monotone);
     * **not exact**: an ``M`` farther than ``atol`` from every PSD matrix is rejected only if a
-      certificate above exists. Exact feasibility is a semidefinite programme. With scalar
-      ``atol = a``, every ``M`` with ``λ_min(S) < −n·a`` is rejected (the min-eigenvector of
-      ``S`` certifies it). Measured slip rate (certified-infeasible matrices accepted as
+      certificate above exists. Exact feasibility is a semidefinite programme. Every ``M``
+      with ``λ_min(S) < −r`` (``−n·a`` for a scalar ``atol = a``) is rejected by the spectral
+      certificate, **provided** the computed ``λ_min`` exceeds the exact one by less than the
+      gate width ``64·n·u·‖S‖_F`` (backward stability of ``eigvalsh`` gives an error of order
+      ``n·u·‖S‖₂``, but that constant is not proven here; R5-D1). Measured slip rate (certified-infeasible matrices accepted as
       ``not_excluded``), ``validation/scripts/r4_fix_slip_rate.py``: 4 of 587 (0.7 %) on the
       round-4 verifier's family (round 3: 59, 10.1 %), 6 of 217 (2.8 %) on a family without
       negative variances (round 3: 18.0 %) and 5 of 139 (3.6 %) in the spectral gray zone
-      ``−n·a ≤ λ_min(S) < −a`` (round 3: 21.6 %); no certified-feasible matrix rejected. Every slip is
+      ``−n·a ≤ λ_min(S) < −a`` (round 3: 21.6 %); no certified-feasible matrix rejected. For
+      ``n = 9–15`` (the round-5 verifier's F2 family, ``validation/scripts/r5_fix_measure.py``):
+      17 of 276 (6.2 %), 17 of 122 (13.9 %) in the gray zone (round 4: 10.9 %, 24.6 %). Every slip is
       flagged ``not_excluded`` with ``max_change_ratio > 1``; ``not_excluded`` therefore covers
       both feasible-but-unproven and infeasible-but-uncertified matrices.
 
@@ -894,13 +1005,16 @@ def check_noise_covariance(
     elif atol_arr is None:
         out, projected, min_eig = _strict(a, name)
     else:
-        out, projected, min_eig, decision = _declared_decide(a, atol_arr, name)
-    with np.errstate(over="ignore"):
+        # every overflow and underflow in the declared rule is handled explicitly (skipped
+        # candidates, exact fallbacks), so no floating-point warning or trap may escape (R5-N1)
+        with np.errstate(all="ignore"):
+            out, projected, min_eig, decision = _declared_decide(a, atol_arr, name)
+    with np.errstate(all="ignore"):
         change = out - a
     max_change = float(np.max(np.abs(change))) if change.size else 0.0
     ratio = 0.0
     if atol_arr is not None and change.size:
-        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        with np.errstate(all="ignore"):
             r = np.where(change == 0.0, 0.0, np.abs(change) / atol_arr)
         ratio = float(np.max(r))
     return out, NoiseCovarianceInfo(

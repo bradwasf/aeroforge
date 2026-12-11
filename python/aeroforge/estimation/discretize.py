@@ -39,14 +39,28 @@ from aeroforge.estimation._linalg import (
 
 def _check_dt(dt: float) -> float:
     """``Δt`` as a float, finite and ``> 0``, else ``ValueError`` (every public discretisation
-    validates it: the error bounds are proven only for finite ``Δt > 0``)."""
+    validates it: the error bounds are proven only for finite ``Δt > 0``). A real number is
+    required: strings and booleans are refused, and a value too large for a float (``10**400``,
+    which ``float`` turns into ``OverflowError``) is reported as ``ValueError`` (R5-D2)."""
+    if isinstance(dt, (str, bytes, bool, np.bool_)):
+        raise ValueError(f"dt must be a positive finite number, got {dt!r}")
     try:
         x = float(dt)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"dt must be a positive finite number, got {dt!r}") from None
     if not (x > 0.0 and math.isfinite(x)):
         raise ValueError(f"dt must be positive and finite, got {dt}")
     return x
+
+
+def _finite_or_raise(what: str, dt: float, *arrays: FloatArray) -> None:
+    """``ValueError`` if any output is not finite (R5-D3): a finite ``Δt`` so large that
+    ``Φ``, ``Q_d`` or the error bound overflows has no meaningful result."""
+    if not all(np.all(np.isfinite(x)) for x in arrays):
+        raise ValueError(
+            f"{what}: the result overflows at dt = {dt!r} (non-finite Phi, Q_d or bound); "
+            "the step is too large for this model"
+        )
 
 
 def van_loan(
@@ -88,9 +102,13 @@ def van_loan(
     m[:n, :n] = -f
     m[:n, n:] = symmetrize(w)
     m[n:, n:] = f.T
-    e = sla.expm(m * dt)
-    phi = e[n:, n:].T
-    qd = symmetrize(phi @ e[:n, n:])
+    with np.errstate(over="ignore", invalid="ignore"):
+        md = m * dt
+        _finite_or_raise("van_loan", dt, md)  # expm would refuse an infinite argument
+        e = sla.expm(md)
+        phi = e[n:, n:].T
+        qd = symmetrize(phi @ e[:n, n:])
+    _finite_or_raise("van_loan", dt, phi, qd)
     return phi, qd
 
 
@@ -112,7 +130,10 @@ def first_order(
     else:
         g = np.asarray(g, dtype=np.float64)
         w = g @ as_square(qc, g.shape[1], "Qc") @ g.T
-    return np.eye(n) + f * dt, symmetrize(w) * dt
+    with np.errstate(over="ignore", invalid="ignore"):
+        phi, qd = np.eye(n) + f * dt, symmetrize(w) * dt
+    _finite_or_raise("first_order", dt, phi, qd)
+    return phi, qd
 
 
 def _noise_input(n: int, qc: ArrayLike, g: ArrayLike | None) -> tuple[FloatArray, FloatArray]:
@@ -275,37 +296,41 @@ def van_loan_bounded(
     m[:n, :n] = -f
     m[:n, n:] = w
     m[n:, n:] = f.T
-    md = m * dt
-    e = sla.expm(md)
-    phi = e[n:, n:].T
-    e12 = e[:n, n:]
-    qd = symmetrize(phi @ e12)
-    u = UNIT_ROUNDOFF
-    b = np.abs(phi) @ np.abs(e12)
-    e_round = 2.0 * (gamma(n) * np.maximum(b, b.T) + u * np.abs(qd)) + 2.0 * (n + 2) * UNDERFLOW_UNIT
-    norm_md = float(np.linalg.norm(md))
-    if norm_md == 0.0:
-        e_est = np.zeros_like(qd)
-        label = ""
-    else:
-        if expm_conditioning == "exact":
-            l_norm = float(sla.expm_cond(md)) * float(np.linalg.norm(e)) / norm_md
+    # overflow at a huge Δt is detected and reported as ValueError below, not as a warning
+    with np.errstate(over="ignore", invalid="ignore"):
+        md = m * dt
+        _finite_or_raise("van_loan_bounded", dt, md)  # expm would refuse an infinite argument
+        e = sla.expm(md)
+        phi = e[n:, n:].T
+        e12 = e[:n, n:]
+        qd = symmetrize(phi @ e12)
+        u = UNIT_ROUNDOFF
+        b = np.abs(phi) @ np.abs(e12)
+        e_round = 2.0 * (gamma(n) * np.maximum(b, b.T) + u * np.abs(qd)) + 2.0 * (n + 2) * UNDERFLOW_UNIT
+        norm_md = float(np.linalg.norm(md))
+        if norm_md == 0.0:
+            e_est = np.zeros_like(qd)
+            label = ""
         else:
-            l_norm = _frechet_norm_bound(f * dt, w * dt)
-        delta = u + dt * float(np.linalg.norm(e_w)) / norm_md
-        de = l_norm * delta * norm_md
-        if not math.isfinite(de):
-            raise ValueError("expm error estimate overflows; the model is badly scaled")
-        e_expm = de * (
-            np.sum(np.abs(e12), axis=0)[None, :] + np.sum(np.abs(phi), axis=1)[:, None]
-        )
-        # Q_d is symmetrised: its error is at most the larger of the two transposed estimates
-        e_est = np.maximum(e_expm, e_expm.T)
-        label = (
-            "expm term: first-order estimate (assumed backward error δ, ‖L‖ via "
-            f"{'an upper bound' if expm_conditioning == 'bound' else 'scipy.linalg.expm_cond'}"
-            "), not a bound"
-        )
+            if expm_conditioning == "exact":
+                l_norm = float(sla.expm_cond(md)) * float(np.linalg.norm(e)) / norm_md
+            else:
+                l_norm = _frechet_norm_bound(f * dt, w * dt)
+            delta = u + dt * float(np.linalg.norm(e_w)) / norm_md
+            de = l_norm * delta * norm_md
+            if not math.isfinite(de):
+                raise ValueError("expm error estimate overflows; the model is badly scaled")
+            e_expm = de * (
+                np.sum(np.abs(e12), axis=0)[None, :] + np.sum(np.abs(phi), axis=1)[:, None]
+            )
+            # Q_d is symmetrised: its error is at most the larger of the two transposed estimates
+            e_est = np.maximum(e_expm, e_expm.T)
+            label = (
+                "expm term: first-order estimate (assumed backward error δ, ‖L‖ via "
+                f"{'an upper bound' if expm_conditioning == 'bound' else 'scipy.linalg.expm_cond'}"
+                "), not a bound"
+            )
+    _finite_or_raise("van_loan_bounded", dt, phi, qd, e_round, e_est)
     return BoundedDiscretization(
         phi=phi,
         qd=qd,
@@ -336,17 +361,23 @@ def first_order_bounded(
     ``atol = 4η``. It bounds the rounding only (``atol_estimated`` is zero, ``is_rigorous`` is
     true); the O(Δt²) truncation error of the first-order model is not included (``excludes``).
     The proof needs ``Δt`` finite and ``> 0``; anything else raises ``ValueError`` (a negative
-    or NaN ``Δt`` would otherwise give a negative or NaN "rigorous" ``atol``, R4-D3).
+    or NaN ``Δt`` would otherwise give a negative or NaN "rigorous" ``atol``, R4-D3), and so
+    does a ``Δt`` for which ``Φ``, ``Q_d`` or ``atol`` overflows (R5-D3).
     """
     dt = _check_dt(dt)
     f = np.asarray(f, dtype=np.float64)
     n = f.shape[0]
     f = as_square(f, n, "F")
     w, e_w = _noise_input(n, qc, g)
-    qd = w * dt
-    e = (1.0 + 4.0 * gamma(3)) * dt * e_w + 2.0 * UNIT_ROUNDOFF * np.abs(qd) + 4.0 * UNDERFLOW_UNIT
+    with np.errstate(over="ignore", invalid="ignore"):
+        qd = w * dt
+        e = (1.0 + 4.0 * gamma(3)) * dt * e_w + 2.0 * UNIT_ROUNDOFF * np.abs(qd) + 4.0 * UNDERFLOW_UNIT
+        phi = np.eye(n) + f * dt
+    # a finite but huge Δt can overflow Φ, Q_d or the bound: never report is_rigorous with an
+    # infinite atol (R5-D3)
+    _finite_or_raise("first_order_bounded", dt, phi, qd, e)
     return BoundedDiscretization(
-        phi=np.eye(n) + f * dt,
+        phi=phi,
         qd=qd,
         atol=e,
         atol_rigorous=e,

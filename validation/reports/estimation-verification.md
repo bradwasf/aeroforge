@@ -2278,3 +2278,175 @@ test, ruff, pytest, cargo deny, licences, notices, pip-audit).
   R5-N1.
 - No existing test or tolerance was modified.
 - After the gate, only §19.2–§19.7 (report text) and this paragraph were added.
+
+## 20. Implementer resolution of §19 (round 5)
+
+The verifier's branch `verify/estimation-r5` (`0216757`) was merged unchanged into
+`feat/estimation` as a fast-forward. It brought §19, `tests/verify_estimation_r5_*.py` (9 strict
+xfails) and `validation/scripts/r5_*.py`.
+
+* Each strict xfail that a fix makes pass lost only its marker; no test body was changed.
+* The project-state files are local-only and are not edited. The final D-035 addendum text
+  (round 4 corrected, plus round 5) is in §20.4, for the orchestrator to port.
+
+### 20.1 Defect → fix → test
+
+| ID | Fix | Test(s) (all pass) |
+|---|---|---|
+| R5-D1 | The claim is now backed by its own certificate instead of the computed min-eigenvector. New **spectral certificate** (`_spectral_certificate`): `S + r·I` not PSD, decided by an exact rational `LDLᵀ` (`_exact_psd`), with `r` the largest row sum of `(atol + atolᵀ)/2` (`n·a` for scalar `a`). Proof and gate in §20.2. The claim is restated as conditional on the eigensolver's accuracy (docstrings, module doc, §20.4) | `verify_estimation_r5_noise_cov.py::test_every_matrix_beyond_n_atol_is_rejected_at_the_threshold` (xfail removed: every matrix of its 80-draw flat-eigenvector family is rejected at the last double `a` with `λ_min(S) < −n·a`); `test_estimation_noise_cov_declared.py::test_spectral_certificate_is_sound_complete_near_threshold_and_monotone` (300 matrices with `λ_min ≈ −r(1 + δ)`, `\|δ\|` down to 1e-12: the certificate fires **iff** `sym(M) + rI` is not PSD by exact principal minors, and keeps firing for every smaller `atol`); `::test_spectral_certificate_never_rejects_a_feasible_matrix` |
+| R5-D2 | `_check_dt` also catches `OverflowError` (`float(10**400)`), and rejects `bool`, `np.bool_`, `str` and `bytes` before conversion (the verifier's observation that `True` and `"0.01"` were accepted) | `verify_estimation_r5_discretize.py::test_huge_python_int_dt_raises_value_error` (×4, xfail removed); `test_estimation_noise_cov_declared.py::test_every_discretisation_rejects_bool_str_and_overflowing_dt` (4 functions × 6 values) |
+| R5-D3 | `_finite_or_raise`: all four discretisations raise `ValueError` ("the result overflows at dt = …") when `F·Δt` (Van Loan), `Φ`, `Q_d` or the bound is not finite. The arithmetic runs under `np.errstate(over="ignore", invalid="ignore")`, so no warning precedes the error. `first_order_bounded` can therefore never return `is_rigorous = True` with an infinite `atol` | `::test_huge_finite_dt_never_returns_non_finite_output` (×3, xfail removed); `::test_every_discretisation_is_finite_or_refuses_a_huge_step` (4 functions × Δt ∈ {1e3, 1e30, 1e300, 1.5e308} × 2 scales, under `np.errstate(all="raise")`: finite output or the documented `ValueError`); `::test_overflow_is_refused_for_every_discretisation_at_the_float_limit` (each function, including `van_loan_bounded(expm_conditioning="exact")`, does reach the overflow error) |
+| R5-N1 | `check_noise_covariance` runs the declared rule, and its change/ratio arithmetic, under `np.errstate(all="ignore")`; every overflow there is already handled by a finiteness check | `::test_declared_verdict_emits_no_runtime_warning_at_extreme_atol` (xfail removed). `test_estimation_noise_cov_declared.py` and the verifier's `r4_discretize`, `r5_discretize` and `r5_noise_cov` files also pass under `-W error::RuntimeWarning` (275 tests) |
+| n > 8 slips | Restricted-support vectors for `n > 8`: from the most negative eigenvector of the all-component correlation form only, `k ∈ {2, 4, 8, n−1}` (§20.3) | `::test_restricted_support_vectors_for_large_n`; F2 re-measured with the verifier's own harness (§20.3) |
+
+Found while fixing (not in §19): with `F·Δt` overflowing, `van_loan` and
+`van_loan_bounded(expm_conditioning="exact")` raised SciPy's "array must not contain infs or
+NaNs" instead of the documented error; both now raise the overflow `ValueError` (covered by the
+last two tests of R5-D3).
+
+### 20.2 The spectral certificate (R5-D1)
+
+*Soundness.* Let `P` be symmetric PSD with `|M − P| ≤ atol`, `S = sym(M)`, `E = S − P`. Then
+`|Eᵢⱼ| ≤ (|Mᵢⱼ − Pᵢⱼ| + |Mⱼᵢ − Pⱼᵢ|)/2 ≤ Âᵢⱼ` with `Â = (atol + atolᵀ)/2`, so
+`‖E‖₂ = max_{‖x‖=1} |xᵀEx| ≤ max_{‖x‖=1} |x|ᵀÂ|x| = ‖Â‖₂ ≤ ‖Â‖_∞ = r` (`Â` symmetric and
+non-negative). By Weyl, `λ_min(S) ≥ λ_min(P) − ‖E‖₂ ≥ −r`, i.e. `S + rI` is PSD. So "`S + rI`
+not PSD" proves that no such `P` exists. `S + rI` is formed exactly in rationals (every double
+is a rational; `r` is summed exactly) and decided by `LDLᵀ` without pivoting: a negative pivot,
+or a zero pivot with a non-zero remaining row (a negative 2×2 principal minor), proves
+indefiniteness; otherwise `L D Lᵀ` with `D ≥ 0` is the matrix.
+
+*Gate.* The rational factorisation is `O(n³)` big-rational work, so it runs only when
+`λ̂ + r̂ ≤ 64·n·u·‖Ŝ‖_F`, where `λ̂` and `‖Ŝ‖_F` come from `fl(2ʲS)` (`j` from `max|M|` only;
+`λ̂` is the smallest eigenvalue already computed for the test vectors) and `r̂ = fl(2ʲr)`.
+
+* *Monotone.* `λ̂` and `‖Ŝ‖_F` depend on `M` only, and `r̂` is non-decreasing in `atol`
+  (rounded sums of non-negative terms are monotone). The exact condition also weakens as `r`
+  grows. So a larger `atol` can only switch the certificate off, never on.
+* *Complete for the claim, conditionally.* If `λ_min(S) < −r` exactly, the gate opens whenever
+  `λ̂ − λ_min(S) < 64·n·u·‖S‖_F` (up to the rounding of `r̂`, `‖Ŝ‖_F` and the sum, all
+  relatively `O(n·u)`), and the exact test then rejects. A backward-stable symmetric
+  eigensolver gives `|λ̂ − λ| = O(n·u·‖S‖₂)`; the constant of LAPACK's `syevd` is not proven
+  here, so the claim is stated as conditional. The verifier's margin test
+  (`λ_min + n·a ≤ −2n·u·‖S‖_F`) is well inside the gate.
+* *Cost.* On the ESKF's `Q_d` the gate never opened: over 200 tactical and 200 VRW-only `Q_d`
+  the computed `λ̂ + r̂` was at least 1.1e5 (tactical) and 9e5 (VRW-only) gate widths above 0.
+  The added cost is one Frobenius norm and one row sum per call (§20.3).
+
+### 20.3 n > 8 slips and cost
+
+**Options measured** (F2 = the verifier's `f2_large_n`, seed `crc32("F2_large_n")`, 400
+matrices: 276 certified infeasible, 122 of them in the gray zone; slips by the verifier's own
+classifier; cost = decision time relative to the round-5 code without any n > 8 vectors,
+interleaved, min of 9, 100 `Q_d` each):
+
+| n > 8 restricted vectors | F2 slips | gray-zone slips | tactical `Q_d` | VRW-only `Q_d` |
+|---|---|---|---|---|
+| none | 30/276 (10.9 %) | 30/122 (24.6 %) | 1 | 1 |
+| every negative vector, every `k` | 11/276 (4.0 %) | 11/122 (9.0 %) | 1.10 | 1.33 |
+| most negative vector, every `k` | 11/276 (4.0 %) | 11/122 (9.0 %) | 1.10 | 1.20 |
+| most negative vector, `k ∈ {2,3,4,6,8,11,n−1}` | 14/276 (5.1 %) | 14/122 (11.5 %) | 1.07 | 1.18 |
+| **most negative vector, `k ∈ {2,4,8,n−1}` (adopted)** | 17/276 (6.2 %) | 17/122 (13.9 %) | 1.09 | 1.10 |
+
+These option figures come from a scratch harness (not committed) that called the verifier's
+generator and the library with each variant patched in. The adopted variant was then
+re-measured with the committed script below, which gives the same F2 count.
+
+The tactical `Q_d` has no negative eigenvalue in its correlation form, so no vector is built
+there and its column is noise. The adopted variant is the one that stays within about 1.1× of
+round 4 on the VRW-only `Q_d` (below); "every `k`" removes 6 more slips at 1.2×.
+
+The vectors come from `M` alone, so the verdict stays monotone; each certificate is still
+decided exactly, so soundness is unchanged; the verdict on feasible matrices cannot change
+(no certificate exists for them).
+
+**Final code, the verifier's harness** (`validation/scripts/r5_fix_measure.py slip`, which
+calls `r5_slip_rates.py`'s own generators, classifier and tally;
+`r5_fix_slip_results.json`):
+
+| family (classified by the verifier's `r5_exact`) | round 4 (§19) | round 5 | gray-zone slips, round 4 → 5 | certified feasible (rejected) |
+|---|---|---|---|---|
+| F1 off-diagonal-dominated, n = 3–12 | 1/158 (0.6 %) | 1/158 (0.6 %) | 1/27 → 1/27 | 241 (0) |
+| **F2 n = 9–15** | **30/276 (10.9 %)** | **17/276 (6.2 %)** | **30/122 (24.6 %) → 17/122 (13.9 %)** | 123 (0) |
+| F3 clustered negative eigenvalues, n = 3–12 | 16/337 (4.7 %) | 14/337 (4.2 %) | 16/202 → 14/202 (6.9 %) | 59 (0) |
+| round-4 verifier's family (implementer's script) | 6/622 (0.96 %) | 6/622 (0.96 %) | — | 178 (0) |
+| every `Mᵢᵢ > atolᵢᵢ` | 6/219 (2.7 %) | 6/219 (2.7 %) | — | 381 (0) |
+| spectral gray zone | 5/139 (3.6 %) | 5/139 (3.6 %) | — | 162 (0) |
+
+* No slip is labelled `within_atol`, and no certified-feasible matrix is rejected (1,144).
+  Undecided by the classifier: 1, 1, 4, 0, 0, 0 (unchanged).
+* F3 went from 16 to 14 slips (13 with every `k` for n > 8). I did not separate how much of
+  that is the spectral certificate and how much the n > 8 vectors.
+* With the implementer's own classifier the last three families give 4/587, 6/217, 5/139,
+  unchanged from round 4.
+* The n ≤ 8 families are unchanged except F3, so the n ≤ 8 rates of §18.3/§19.4 stand. For
+  n > 8 the documented rate is now F2's 6.2 % (13.9 % in the gray zone).
+
+**Cost against round 4** (`r5_fix_measure.py cost`: round 4 loaded from `00c3f86`, the
+verifier's `r4_cost.qd_cases`, random order per round, min of 9, 8 rounds, load 9.4–10.0;
+`r5_fix_cost_results.json`). Both versions give the same decision on every `Q_d`.
+
+| case | round 4 (ms, min) | round 5 (ms, min) | ratio (median, range) |
+|---|---|---|---|
+| decision, tactical `Q_d`, Δt = 0.01 | 0.140 | 0.152 | 1.07 (1.03–1.10) |
+| decision, VRW-only `Q_d`, Δt = 1 | 0.156 | 0.173 | 1.12 (1.08–1.16) |
+| full ESKF step (tactical, Δt = 0.01) | 0.296 | 0.308 | 1.04 (1.02–1.08) |
+
+* The tactical overhead (+7 %) is the spectral gate (one norm and one row sum; its eigenvalue
+  is reused from the test vectors) plus the error-state contexts. The first version computed
+  its own `eigvalsh` and cost 1.16× on tactical `Q_d`; reusing the eigenvalue removed that.
+* VRW-only `Q_d` has negative correlation-form eigenvalues, so it also pays the four
+  restricted-support decompositions: 1.12×. With every `k` it was 1.21× (same harness, load
+  13.8–14.6), which is why the smaller `k` set was adopted.
+
+### 20.4 D-035 addendum (text for the orchestrator to port to the local `DECISIONS.md`)
+
+This replaces §18.5's last "More certificates" bullet ("With scalar `atol = a`, every `M` with
+`λ_min(S) < −n·a` is rejected"), which was false near the threshold (R5-D1), and adds round 5.
+
+> **Addendum (2026-12-10, round 4; resolving report §17).**
+> *(as in §18.5, except that the bullet "With scalar `atol = a`, every `M` with
+> `λ_min(S) < −n·a` is rejected." is deleted; see the round-5 addendum.)*
+>
+> **Addendum (2026-12-10, round 5; resolving report §19).**
+> - **Spectral certificate (R5-D1).**
+>   - The round-4 claim "with scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected"
+>     was false near the threshold: its certificate was a computed eigenvector (29/400 slips at
+>     the last double, up to 2,004 ulps inside).
+>   - New certificate: `sym(M) + r·I` not PSD, decided by an exact rational `LDLᵀ`, with `r`
+>     the largest row sum of `(atol + atolᵀ)/2` (`n·a` for scalar `a`). For PSD `P` within
+>     `atol`, `‖sym(M) − P‖₂ ≤ r`, so this proves infeasibility.
+>   - It runs only when the computed `λ_min(sym M) + r ≤ 64·n·u·‖S‖_F`. The gate depends on
+>     `M` and grows with `atol`, so the verdict stays monotone.
+>   - Claim: every `M` with `λ_min(S) < −r` is rejected, **provided** the computed `λ_min`
+>     exceeds the exact one by less than the gate width. That eigensolver accuracy is assumed,
+>     not proven.
+>   - On the ESKF's `Q_d` the gate never opened (≥ 1.1e5 gate widths of margin).
+> - **n > 8 restricted supports.** For `n > 8`, restricted-support vectors from the most
+>   negative correlation-form eigenvector, `k ∈ {2, 4, 8, n−1}`. Measured slip rates with the
+>   verifier's harness: 17/276 (6.2 %) on the verifier's F2 family (n = 9–15; was 30/276, 10.9 %), 17/122 (13.9 %) in its gray zone (was 24.6 %). The n ≤ 8 rates are unchanged (0.6–4.2 % on the verifier's F1/F3, 0.96–3.6 % on the implementer's families). Every slip is `not_excluded`; no feasible matrix is rejected.
+> - **Δt (R5-D2, R5-D3).** `_check_dt` turns `OverflowError` into the documented `ValueError`
+>   and rejects `bool`, `str` and `bytes`. Every discretisation raises `ValueError` when `Φ`,
+>   `Q_d` or the bound overflows, so no result is inf/NaN and no "rigorous" `atol` is infinite.
+> - **Warnings (R5-N1).** The declared rule runs under `np.errstate(all="ignore")`; every
+>   overflow there is handled explicitly.
+> - **Cost.** Round 5 makes the decision 1.07× round 4 on tactical `Q_d` and 1.12× on VRW-only `Q_d`; a full ESKF step is 1.04×. Measured interleaved, min of 9, on a loaded host.
+
+### 20.5 Status after round 5
+
+| Component | Status claimed |
+|---|---|
+| `van_loan_bounded`, ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | **numerically verified** (§19.6, unchanged) |
+| `first_order_bounded` | **implemented**, with R5-D2/R5-D3 fixed. §19.6 recommends **numerically verified** after these fixes; awaiting the orchestrator's acceptance |
+| declared-error check | **implemented**, with R5-D1 fixed (spectral certificate, conditional claim) and the n > 8 rate documented. §19.6 recommends **numerically verified** after these fixes; awaiting the orchestrator's acceptance |
+
+Nothing is claimed above "implemented" until the orchestrator accepts the re-check's
+recommendation.
+
+**Gate** (`bash scripts/check.sh` through `cpu-slot.sh`, full, on this tree before commit): all
+checks passed (cargo fmt, clippy, test, ruff, pytest, cargo deny, licences, notices,
+pip-audit). pytest: **1,192 passed, 6 xfailed** (1,087 s).
+* 1,192 = the verifier's 1,123 + 9 former strict xfails now passing (R5-D1, R5-D2 ×4, R5-D3 ×3,
+  R5-N1) + 60 new tests.
+* The 6 xfails are the by-design strict xfails.
+
+After the gate, only this paragraph was added.

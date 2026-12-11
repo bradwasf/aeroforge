@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001, RUF002, RUF003
+# ruff: noqa: RUF002, RUF003
 """Round-5 re-check of 00c3f86: the power-of-two rescaling (R4-D1/D2), the new certificates
 and the exact 2×2 test (R4-D4), and the corrected round-3 example (report §19, items 1, 2, 5).
 
@@ -538,13 +538,6 @@ def _flat_cases():
             yield m, a
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="R5-D1: the documented claim 'with scalar atol = a, every M with λ_min(S) < −n·a is "
-    "rejected' is false at the last double below the exact threshold: the test vector is a "
-    "computed eigenvector, not the exact one (here λ_min(S) + n·a ≈ −1e-23·a)",
-)
 def test_every_matrix_beyond_n_atol_is_rejected_at_the_threshold():
     """2d (pre-registered: 0 acceptances): ``a`` = the largest double with ``λ_min(S) < −n·a``
     exactly (bisection on the binary64 grid, exact LDLᵀ); the claim says ``M`` is rejected."""

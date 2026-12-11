@@ -73,14 +73,19 @@ and reject the other (verification §13.2, T2 vs T3). The caller declares the er
 `as_noise_covariance(M, n, name, atol=e)` (`e` a scalar or an `(n, n)` array in M's units)
 asserts that some symmetric PSD `P` has `|M − P| ≤ e` entrywise.
 
-*Verdict (rounds 3–4, D-035 addenda).* `M` is rejected **only on an exact certificate** that the
+*Verdict (rounds 3–5, D-035 addenda).* `M` is rejected **only on an exact certificate** that the
 assertion is false:
 * **asymmetry:** `|Mᵢⱼ − Mⱼᵢ| > eᵢⱼ + eⱼᵢ`;
 * **2×2:** a principal 2×2 submatrix that is not within `e` of any PSD 2×2 matrix (round 4).
   This is decided exactly: with `Uᵢ = Mᵢᵢ + eᵢᵢ` and `δ` the distance from 0 to the admissible
   symmetric covariances, the pair is feasible iff `Uᵢ, Uⱼ ≥ 0` and `δ² ≤ UᵢUⱼ`; or
 * **quadratic form:** a vector `v` with `vᵀMv + |v|ᵀ e |v| < 0`. For PSD `P`,
-  `vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ e |v|`.
+  `vᵀMv = vᵀPv + vᵀ(M − P)v ≥ −|v|ᵀ e |v|`; or
+* **spectral** (round 5, R5-D1): `S + r·I` not PSD, decided by an exact rational `LDLᵀ`, where
+  `S = sym(M)` and `r` is the largest row sum of `(e + eᵀ)/2` (`r = n·a` for scalar `e = a`).
+  For PSD `P` within `e`, `|S − P| ≤ (e + eᵀ)/2` entrywise, so `‖S − P‖₂ ≤ r` and
+  `λ_min(S) ≥ −r`. The exact test runs only when the computed `λ_min(S) + r` is at most
+  `64·n·u·‖S‖_F` (it depends on `M` and grows with `e`, so the verdict stays monotone).
 
 All are evaluated in floating point with a rigorous error margin, and in exact rational
 arithmetic when the margin cannot decide. A rejection is therefore a proof, and its message
@@ -89,14 +94,18 @@ states the certificate. The vectors are chosen from `M` alone, never from `e`:
 * the eigenvectors with negative eigenvalues of `S` (always since round 4, R4-D4);
 * those of the correlation form over all components (`D = diag(√|Sᵢᵢ|)`; it is unit-invariant
   and sees negative variances) and over the positive-variance components;
-* for `n ≤ 8`, the min-eigenvectors of that correlation form restricted to the largest
-  components of each of those vectors.
+* restricted supports: the min-eigenvectors of that correlation form restricted to the `k`
+  largest components of each of those vectors, for every `k` when `n ≤ 8`. For `n > 8`
+  (round 5) only from the most negative vector and for `k ∈ {2, 4, 8, n−1}`, which bounds the
+  cost.
 
 Before deciding, `M` and `e` are rescaled by an exact power of two `2ᵏ` (round 4, R4-D1/D2).
 `k` is chosen so that nothing overflows and no bit is lost. Feasibility, the certificate signs
 and the vectors are unchanged by an exact power-of-two scaling, so the verdict does not depend
 on `k` (proof in `_declared_decide`). A candidate that cannot be formed is skipped, never
-turned into a rejection.
+turned into a rejection. The rule runs under `np.errstate(all="ignore")`, since every overflow in
+it is handled explicitly, so it emits no RuntimeWarning even with `e` near the largest double
+(round 5, R5-N1).
 
 Hence, over the whole binary64 range, from subnormal to near-overflow entries:
 * **complete:** every `M` within `e` of a PSD matrix is accepted. With a scalar `e`, this
@@ -106,7 +115,12 @@ Hence, over the whole binary64 range, from subnormal to near-overflow entries:
   monotone.
 * **not exact:** an infeasible `M` is rejected only if a certificate exists. Exact entrywise
   feasibility is a semidefinite programme.
-  * With scalar `e = a`, every `M` with `λ_min(S) < −n·a` is rejected.
+  * Every `M` with `λ_min(S) < −r` (`−n·a` for scalar `e = a`) is rejected by the spectral
+    certificate, **provided** the computed `λ_min` exceeds the exact one by less than the
+    gate width `64·n·u·‖S‖_F`. A backward-stable eigensolver errs by `O(n·u·‖S‖₂)`; that
+    constant is assumed, not proven. Before round 5 this claim rested on the computed
+    min-eigenvector of `S` and failed up to 2,004 ulps inside the threshold (R5-D1, report
+    §19).
   * The measured slip rate (certified infeasible, but accepted) is in the table below.
   * Every slip is flagged `decision = "not_excluded"`, so `not_excluded` covers both
     feasible-but-unproven and infeasible-but-uncertified matrices.
@@ -121,6 +135,22 @@ exactly, independently of the library.
 | spectral gray zone `−n·a ≤ λ_min(S) < −a` (scalar `a`) | 30/139 (21.6 %) | 5/139 (3.6 %) |
 
 No certified-feasible matrix was rejected (378 in these families).
+
+Round 5 re-measured with the round-5 verifier's harness and its own exact classifier
+(`validation/scripts/r5_fix_measure.py`, report §20.3; 400 matrices per family,
+`λ_min = −c·mean(e)`, `c ~ U(0.8, 1.5n)`, "gray" = `c ≤ n`):
+
+| family | round 4 (report §19.4) | round 5 | gray-zone slips, round 5 |
+|---|---|---|---|
+| F1 off-diagonal-dominated, n = 3–12 | 1/158 (0.6 %) | 1/158 (0.6 %) | 1/27 |
+| **F2, n = 9–15** | 30/276 (10.9 %) | **17/276 (6.2 %)** | **17/122 (13.9 %)** (was 24.6 %) |
+| F3 clustered negative eigenvalues, n = 3–12 | 16/337 (4.7 %) | 14/337 (4.2 %) | 14/202 (6.9 %) |
+| the three round-4 families above, classified completely by the verifier | 6/622, 6/219, 5/139 | unchanged | — |
+
+So the rate is higher for `n > 8`, where the restricted supports are limited for cost: about
+6 % overall and 14 % in the gray zone, against 0.6–4.2 % on the other five families. No certified-feasible matrix was rejected (1,144), and no slip is labelled
+`within_atol`. The ESKF's 15-state `Q_d` is in the `n > 8` regime, but every ESKF decision
+measured so far is `within_atol`.
 
 *Returned matrix.* The candidates are, in order: `S` itself, then the eigenvalue-clip
 projections `fl(G Gᵀ)` of `S′ = S + θ·diag(e)` in the scalings `(θ, A) = (0, I)`,
@@ -187,7 +217,11 @@ result metadata (`estimate` says what is estimated and how, `is_rigorous` is fal
 there is an estimated part, `excludes` names error sources not covered at all). The bounds are
 proven for finite `Δt > 0` only, so every public discretisation (`van_loan`, `first_order` and
 both bounded forms) raises `ValueError` for any other `Δt` (round 4, R4-D3). Before round 4,
-`first_order_bounded` returned a negative or NaN "rigorous" `atol` for `Δt < 0` or NaN.
+`first_order_bounded` returned a negative or NaN "rigorous" `atol` for `Δt < 0` or NaN. Since
+round 5, a Python `int` beyond the float range (`10**400`), `bool` and `str`/`bytes` raise the
+same `ValueError` (R5-D2). A finite `Δt` so large that `Φ`, `Q_d` or the bound overflows raises
+`ValueError` ("the result overflows") instead of returning inf/NaN, so no "rigorous" result
+carries an infinite `atol` (R5-D3).
 
 For `first_order_bounded` (`Q_d = G Qc Gᵀ Δt`) the error is `(1 + 4γ₃)Δt·e_W + 2u|Q_d| + 4η`:
 the rigorous congruence bound `e_W`, scaled and widened for the product with Δt, plus an
@@ -590,7 +624,9 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   * With `atol`, the verdict is complete and monotone over the whole double range: a
     rejection is an exact proof.
   * It is not exact: an infeasible matrix that no certificate excludes is accepted, flagged
-    `decision = "not_excluded"`. The measured slip rate is 0.7–3.6 % of certified-infeasible matrices on three families (report §18).
+    `decision = "not_excluded"`. The measured slip rate is 0.6–4.2 % of certified-infeasible
+    matrices on five families, and 6.2 % (13.9 % in the spectral gray zone) for n = 9–15
+    (reports §18, §20).
   * `van_loan_bounded`'s expm term is an estimate, not a bound, and is labelled so in its
     result. The ESKF's Q_d therefore rests partly on that estimate.
 * GNSS/INS innovation gate at 99.99 % by default (§3.3): ≈ 1e-4 false rejections per update;
@@ -608,7 +644,10 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
   * Round 4 (2×2 test, more vectors, rescaling) makes the decision 1.47× as costly as round 3
     on tactical Q_d (+0.07 ms), and a full ESKF step 1.20× (+0.07 ms median)
     (`validation/scripts/r4_fix_cost.py`).
-  * Both were measured interleaved (min of 9) on a shared host, so absolute times are inflated.
+  * Round 5 (spectral certificate, n > 8 restricted supports, overflow checks) makes the
+    decision 1.07× round 4 on tactical Q_d and 1.12× on VRW-only Q_d, and a full ESKF step
+    1.04× (`validation/scripts/r5_fix_measure.py`, report §20.3).
+  * All were measured interleaved (min of 9) on a shared host, so absolute times are inflated.
   * Fine for studies, not a real-time implementation.
 
 ## References
