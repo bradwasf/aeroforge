@@ -498,3 +498,138 @@ uv run python validation/scripts/components_r3_fix_mutations.py --out validation
 docker run --rm --network none --platform linux/arm64 -v "$PWD":/src:ro gcc:14 \
     python3 /src/validation/scripts/binscan_readelf_compare.py /usr/bin   # plus the libraries in §7
 ```
+
+## 13. Round-4 verification (independent; `verify/components-r4` from `7923654`)
+
+Verifier: independent review agent. Own `.venv` built here with `uv sync --all-extras
+--all-groups`; no `.venv`, `target/` or build directory copied from another worktree; the
+implementer's worktree was not read. Every CPU-heavy command runs under
+`.local-tools/cpu-slot.sh`. **Part A4** was written and committed before any test, build or
+experiment, after reading only the diff `823eb19..7923654`, this report, the round-3
+verification (`components-verification.md` Part A3/B3), design §10.1, the PR description and
+D-023, D-042, D-046 and D-050. **Part B4** records measurements; Part A4 is not edited afterwards.
+
+### Part A4: expectations and pass/fail criteria (written before running anything)
+
+**Criteria.**
+- A round-3 fix **holds** if (a) the round-3 reproducer passes, (b) my own variants pass, and
+  (c) reverting the fix makes a guard fail (independent mutation check, at least 6 guards).
+- A variant that defeats a fix is a **defect** with a strict `xfail` reproducer in
+  `tests/verify_components_r4_*.py`, checked with `--runxfail` to fail for its stated reason.
+  Where a real linker or loader decides the question, the reproducer uses it (ld64 and
+  Homebrew GCC on the host; GNU ld and ld.so in `gcc:14 --network none`).
+- Severity as in rounds 2 and 3: **Medium** = a trust, licence or portability claim is defeated
+  by a realistic input or build; **Low** = crafted/adversarial input, robustness, documentation.
+
+**A4.1 R3-L1 (linker maps).**
+- `-force_load`, `-all_load` (ld64) and `--whole-archive` (GNU) of an undeclared archive: the
+  map lists the members, so the build is refused. Nested response files (driver `@a` holding
+  `@b`; `-Wl,@`): refused. An archive named `vendor.o`: the map line `vendor.o(m.o)` is an
+  archive, refused. Expect **pass**.
+- LTO: a bitcode archive (`clang -flto` on ld64; `gcc -flto` + `gcc-ar` on GNU ld). Expect the
+  map to list the archive member and the link to be refused (least certain for ld64 LTO).
+- `-Wl,-map,/dev/null` (or `-Map=`) earlier on the line: whichever one the linker honours, the
+  result is either ccwrap's map (checked) or no map at ccwrap's path (refused); a GCC spec file
+  that appends `-Map=/dev/null` after ccwrap's option: no map, refused. Expect **pass
+  (fail-closed)**.
+- Other linkers: lld, gold and mold are not installed on this host (gold is also absent from
+  `gcc:14`'s binutils, to be confirmed). Expect a map in another format to be "not
+  understood" and refused; to be shown with a real lld if one can be run project-locally
+  (e.g. `uv run --with ziglang`), else with lld's documented map layout.
+- Unreadable map (mode 000, a directory, binary garbage): refused. Truncated map: GNU ld writes
+  the archive list before the "Memory Configuration" marker the parser requires, so a cut there
+  is refused. **Expected defect (Low):** ld64's `# Object files:` header comes first, so a map
+  cut inside the object list is accepted with the archives after the cut unseen; map
+  completeness is not checked. Related: the map path `$AEROFORGE_ARGLOG.$$.map` is keyed by PID,
+  so a later link with a reused PID overwrites an earlier link's map.
+- **Expected defect (Low):** the map parsers require the archive member name (ld64 and GNU) and
+  the GNU archive path to contain no parenthesis (`\(([^()]+)\)$`, `[^(]*?`). A member named
+  `x(1).o` drops its archive from the parsed list. Together with an archive the argument layer
+  cannot see (a GCC `-specs=` file, a clang `--config` file), undeclared code is linked while
+  both layers pass. Real links on both linkers.
+- **Expected defect (Medium):** link detection (`ccwrap` and `linkcheck.is_link`) looks for
+  `-c`, `-E`, `-S`, `-M`, `-MM`, `-dump*` anywhere in the argument list without parsing option
+  values. A real link carrying `-Xlinker -S` (strip debug info, valid on ld64 and GNU ld),
+  `-Xlinker -E` (GNU `--export-dynamic`) or `-dumpdir DIR` (GCC aux-file directory) is treated
+  as a compile: no map is requested and the argument layer skips it, so an undeclared archive
+  passes whenever the build records any other link.
+- Observation expected: nothing ties the shipped binary to a recorded, mapped link (a recipe
+  that links the final program with a hard-coded compiler bypasses `ccwrap`; only "no link
+  recorded at all" is caught).
+- `libemutls_w.a` (macOS) and `libgcc_eh.a` (Linux): expect both in my rebuilds' maps, both
+  built from GCC's `libgcc/` sources under GPL-3.0-or-later with the GCC Runtime Library
+  Exception 3.1 (file headers checked in the GCC source tarball the payload ships), and the
+  libgcc notice entry (pattern `lib(gcc|gcc_eh|emutls_w)\.a`, `COPYING3`, `COPYING.RUNTIME`)
+  covering them. Expect **pass**.
+
+**A4.2 R3-B1 (`DT_AUDIT`/`DT_DEPAUDIT`).** Colon lists: each module checked; empty entries
+(`::`, leading/trailing colon) skipped as glibc does. Non-slash names are searched like
+`DT_NEEDED` and reported unless bundled or OS. **Open question to measure:** whether glibc
+expands `$ORIGIN` in an audit list. Hypothesis: it does (the module goes through
+`_dl_map_object`, which expands DSTs), so binscan's acceptance of a bundled `$ORIGIN/...`
+module is right. If it does not, `$ORIGIN/...` is a cwd-relative path and accepting it is a
+defect (Medium). Decided by real ld.so in `gcc:14` with a planted working directory.
+
+**A4.3 R3-S1 (pax global headers).** 4 096 members, each after 8 × 1 MiB global headers with
+new keys: expect peak RSS within 50 MiB of the control. Global `path`, `linkpath`, `size`,
+`uid`, `gid`, `uname`, `gname`, `mtime` and `GNU.sparse.*`: refused, not dropped. Other keys
+`tarfile` would act on (`hdrcharset`, which changes how later pax values are decoded):
+discarded, which cannot create a difference between what is checked and what is extracted
+(both use the same `TarInfo`). Member-level pruning runs after `tarfile` applied the fields, so
+nothing applied is lost. Expect **pass**. Observation expected: CPU time grows with the number
+of members (metadata bytes are not counted against `max_bytes`; `max_files` = 200 000 bounds
+it); measured per member, pre-existing for `x` headers.
+
+**A4.4 R3-S2 (`install_id`).** Expect no false `failed`/`missing`/`modified` with 8 real
+processes (install, remove, reinstall, verify) for at least 20 s; a record whose `install_id`
+changes under `verify` is re-verified at most 3 times and a real failure is still reported; a
+legacy record without `install_id` compares whole. Expect **pass**.
+
+**A4.5 R3-L2 (SPDX).** `WITH` kept in the leaf and compared exactly; `A OR B AND C` parsed as
+`A OR (B AND C)`; parentheses, `LicenseRef-`/`DocumentRef-…:LicenseRef-`; case-variant ids and
+lower-case operators fail closed (a reported problem, never a silent pass). **Expected defect
+(Low):** `program_licence` need only be "part of" the expression, so it can name the whole
+expression or an `AND` that includes third-party licences, which then need no notice entry
+(the R2-L1 gap reopens through a declared field). **The kept `order` xfail:** expect the
+implementer's argument to be correct (with only an expression and entries,
+`GPL AND BSD` + BSD entry → no problem, and `BSD AND GPL` + GPL entry → BSD reported, are mirror
+images; no rule that does not know the program's licence satisfies both), and expect to
+recommend rewriting it to the new rule (no `program_licence` → refused; with it, BSD reported)
+instead of keeping a strict xfail that no correct fix can turn into a pass.
+
+**A4.6 R3-W1.** Expect each exception pattern to accept only its plugin's own vendor library;
+cross-pairs (MOSEK plugin → `libxprs`, KNITRO → `libipopt`) and IPOPT/OSQP not covered; the
+pairs to agree with `otool -L` of the real casadi plugins. Expect **pass**.
+
+**A4.7 Update bound to the confirmed plan.** Expect 409 when, between confirmation and action,
+a source is refreshed to a new index, a newer version appears, or a dependency is installed or
+removed; install re-checks its share under the store lock, so a change after `update`'s own
+(unlocked) comparison also gives 409. Observation expected: a multi-component update can be
+partly applied before a 409. **The observation pin now a strict xfail:** expect to recommend
+rewriting it to assert the new behaviour (as round 2 did for tests that asserted a defect),
+not keeping it as an xfail.
+
+**A4.8 D-050.** Expect: release-asset URLs exactly
+`https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>`, tags and asset names
+validated, keyset transitions resolving next to the index in the rolling release,
+`release-plan.json` listing every non-upstream artifact and its `.minisig` once;
+`check_release` (non-test) refusing another source name, another URL and a non-adjacent
+signature; no change to signature, hash, keyset or fetch code; the client reading only the
+public keyset (no secret key file, no GitHub token); no tag, release or workflow run on
+`bradwasf/aeroforge`. Rollback: state is keyed by the signed `source` and survives
+`sources remove`, so a mirror or an old immutable `components-index-v<N>` cannot roll back a
+client that has seen a newer index, and equal version with other bytes is refused. Residual by
+design (observation): a client with no state (new store) accepts any unexpired older index
+(180-day default expiry); the snapshot releases add no capability an attacker lacked.
+Observation expected: replacing the rolling release's `index.json` and `index.json.minisig` is
+not atomic, so a client can see a mismatched pair during publication. A bundle carrying an
+older index must not replace a newer stored one.
+
+**A4.9 Rebuild and e2e.** Expect the four solver binaries (`binary_sha256`) bit-identical to
+round 2 (macOS host; `gcc:14 --network none`); e2e macOS XFOIL CL 0.7146, AVL CLtot 0.33720;
+Linux e2e in `python:3.13-slim --network none`.
+
+**A4.10 Privacy.** Expect no `/Users/` path or account name in committed reports and artifacts.
+
+**A4.11 Regression.** Expect every earlier suite to pass unloosened and the gate to pass with
+the two implementer xfails plus my new strict reproducers.
