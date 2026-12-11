@@ -20,7 +20,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT
-
 from aeroforge.components.keysets import Keyset
 from aeroforge.components.publish import write_signed
 from aeroforge.components.signing import generate_keypair

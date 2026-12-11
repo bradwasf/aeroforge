@@ -30,7 +30,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _common  # sets sys.path; PACKAGING
 import binscan
-
 from aeroforge.components import distribution
 from aeroforge.components.archive import extract_tar, file_sha256
 from aeroforge.components.errors import ComponentError

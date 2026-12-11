@@ -85,5 +85,11 @@ ignore = ["E501"]
 # engineering notation in docstrings (minus sign, en dash, multiplication sign)
 allowed-confusables = ["−", "–", "×", "σ"]
 
+[tool.ruff.lint.per-file-ignores]
+# Recorded by hash in the released component fragments (scripts/components/): re-sorting
+# their imports (known-first-party, added on main by PR #18) would invalidate the fragments
+# without changing any behaviour. Sort them when the fragments are next rebuilt.
+"scripts/components/*.py" = ["I001"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["aeroforge"]

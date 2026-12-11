@@ -52,13 +52,12 @@ from _common import (
     runtime_python,
     write_fragment,
 )
-from packaging.markers import Marker
-from packaging.tags import sys_tags
-from packaging.utils import canonicalize_name, parse_wheel_filename
-
 from aeroforge.components.archive import file_sha256
 from aeroforge.components.publish import make_wheelset_tar
 from aeroforge.components.wheels import install_wheelset
+from packaging.markers import Marker
+from packaging.tags import sys_tags
+from packaging.utils import canonicalize_name, parse_wheel_filename
 
 RELEASE = WORK / "release"
 RANK = {la.PASS: 0, la.ACCEPTED: 1, la.NEEDS_REVIEW: 2, la.VIOLATION: 3}

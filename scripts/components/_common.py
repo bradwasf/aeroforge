@@ -20,7 +20,6 @@ sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import license_audit as la  # noqa: E402
-
 from aeroforge.components.archive import file_sha256  # noqa: E402
 
 PACKAGING = ROOT / "packaging" / "components"

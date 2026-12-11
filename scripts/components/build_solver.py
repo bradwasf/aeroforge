@@ -56,10 +56,9 @@ from _common import (
     run,
     write_fragment,
 )
-from linkcheck import check_static_links  # re-exported for tests and tools
-
 from aeroforge.components.archive import file_sha256
 from aeroforge.components.publish import make_tar_xz
+from linkcheck import check_static_links  # re-exported for tests and tools
 
 RELEASE = WORK / "release"
 BUILD_SCRIPTS = ["scripts/components/build_solver.py", "scripts/components/_common.py",
