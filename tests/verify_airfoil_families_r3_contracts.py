@@ -280,6 +280,14 @@ JSON_WRITERS = {
     "python/aeroforge/model/schema.py",  # JSON schema export
     "python/aeroforge/project/__main__.py",  # CLI output
     "python/aeroforge/project/store.py",  # project files, revisions, log
+    # Added when PR #38 merged; none names an airfoil contract id (second assertion).
+    "python/aeroforge/components/bundle.py",
+    "python/aeroforge/components/cli.py",
+    "python/aeroforge/components/keysets.py",
+    "python/aeroforge/components/manager.py",
+    "python/aeroforge/components/publish.py",
+    "python/aeroforge/components/service_api.py",
+    "python/aeroforge/components/store.py",
 }
 
 
