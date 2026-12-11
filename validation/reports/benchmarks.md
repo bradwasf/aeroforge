@@ -12,6 +12,11 @@ copied from `validation/benchmarks/results/summary.md` and the per-solver JSON f
 measurement uncertainties changed. Tests: `tests/test_benchmarks_validator.py`,
 `tests/test_benchmarks_score.py` and the verifier's `tests/test_verify_benchmarks_*.py`.
 
+**Re-scored at `3005ccf` (2026-12-11, merge of #34).** #34 adds AVL and XFOIL to the registry,
+so the scorer runs them for the first time. The AeroSandbox and NeuralFoil predictions are
+bit-identical to the previous committed run (maximum relative change 0), so §4.1–§4.3 are
+unchanged. XFOIL scores are new (§4.4). AVL is recorded as a skip on the wing cases (below).
+
 **Revision (after independent verification).** `validation/reports/benchmarks-verification.md`
 found eight defects (D1–D8). All are addressed in this revision (§6). The scores below replace the
 first run's: the 3-D wings are now scored at their test Reynolds number, Report 586 is split into
@@ -273,9 +278,33 @@ Reading the 3-D results:
   model-plus-assumption errors, not pure solver error.
 - n = 7 per quantity, so these numbers are indicative only.
 
+### 4.4 XFOIL 6.99 (2-D), scored (added at the #34 merge)
+
+From `summary.md`, pre-stall rows (error = XFOIL − measured):
+
+| quantity | n | failed | bias | RMS | within u |
+|---|---|---|---|---|---|
+| c_l | 120 | 10 | +0.0546 | 0.0753 | 0.046 |
+| c_d | 120 | 10 | −0.00113 | 0.00354 | 0.19 |
+| c_m,c/4 | 120 | 10 | −0.00148 | 0.00363 | 0.12 |
+| α_L0 (R586 scalars) | 3 | 0 | −0.0053° | 0.0091° | 1 |
+| c_m,ac (R586 scalars) | 3 | 0 | −0.0004 | 0.0007 | 1 |
+
+- `failed` counts angles at which XFOIL did not converge (NaN), as the scorer defines it.
+  Over all angles 16 of 128 c_l points failed, most of them post-stall or at |α| > 12°.
+- Post-stall, XFOIL over-predicts c_l by 0.65 on average (n = 8). This is the known limit of
+  its viscous-inviscid coupling past stall; those rows must not set validated domains.
+- R586 section characteristics are scored for three datasets: 0012 at R_e 8.45 M and 8.37 M,
+  and 23012 at 8.16 M. In each Jacobs case, scoring stops at the first Reynolds number where
+  XFOIL did not converge at all 137 sweep angles (1–4 angles missing), and that case's
+  remaining datasets are recorded as one skip. The characteristics are defined on a complete
+  sweep, and a rule for gaps is a follow-up (§5 item 4).
+
 **Skipped, with recorded reasons:**
 
-- `avl` and `xfoil`: the adapters are not on this branch (they arrive on `feat/avl-xfoil`).
+- `avl` on the seven TN 1270 wings: the wing scorer builds an AeroSandbox `Airplane`, and AVL
+  needs the canonical model. A canonical-model wing builder is a follow-up (§5 item 4).
+- `xfoil` on the remaining R586 datasets of the four Jacobs cases (§4.4).
 - `suit1972.navion.flight-derivatives`: `reference_only`, because no canonical AeroForge Navion
   geometry exists yet.
 
@@ -289,8 +318,10 @@ Reading the 3-D results:
    - NACA TR-502 (Clark Y, AR 6, 19 Re);
    - NACA TM-1164 (swept wings, span loads);
    - NACA Report 669 Table III (section characteristics, extending R586).
-4. **AVL and XFOIL** will be scored when `feat/avl-xfoil` merges. The harness already lists them
-   as planned skips.
+4. **AVL and XFOIL** (since the #34 merge). XFOIL polars and R586 scalars are scored (§4.4).
+   Two follow-ups remain:
+   - AVL wing scores need a canonical-model wing builder in the scorer;
+   - XFOIL section characteristics need a defined rule for sweeps with non-converged angles.
 5. **Unknown test conditions.**
    - The per-wing Mach number in TN 1270 is plotted only (Fig. 3). It is bounded (0.06–0.25)
      and its effect is reported (§4.3); digitising Fig. 3 would remove it.
