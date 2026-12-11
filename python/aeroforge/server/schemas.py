@@ -33,6 +33,20 @@ class ErrorResponse(_M):
     error: ErrorBody
 
 
+class LaunchCode(_M):
+    code: str = Field(description="single-use launch code (not the token)")
+    url: str = Field(description="UI launch URL with the code in its fragment")
+    expires_in_s: float
+
+
+class LaunchExchange(_M):
+    code: str = Field(min_length=1, max_length=256)
+
+
+class TokenGrant(_M):
+    token: str = Field(description="the per-start API token, for Authorization: Bearer")
+
+
 class Health(_M):
     status: str
     version: str
@@ -54,8 +68,13 @@ class ProjectSummary(_M):
     name: str | None = None
     created: str | None = None
     head: str | None = None
-    head_status: Literal["draft", "approved"] | None = None
+    #: "agent_applied": committed by an AI agent in agent mode, not reviewed by a human (D-049)
+    head_status: Literal["draft", "agent_applied", "approved"] | None = None
     revision_count: int | None = None
+    #: "broken" if the project's event log fails its hash-chain check (after the crash
+    #: recovery in ``Project.open``); ``log_problem`` then says why
+    log_integrity: Literal["ok", "broken"] | None = None
+    log_problem: str | None = None
     error: str | None = None
 
 
@@ -88,6 +107,13 @@ class Approval(_M):
     note: str = ""
 
 
+class AgentAppliedInfo(_M):
+    revision: str
+    agent: str
+    session: str | None = None
+    timestamp: str
+
+
 class RevisionInfo(_M):
     id: str
     parent: str | None
@@ -97,8 +123,10 @@ class RevisionInfo(_M):
     message: str
     model_hash: str
     schema_version: int
-    status: Literal["draft", "approved"]
+    #: approved > agent_applied > draft. ``agent_applied`` is never human approval (D-049)
+    status: Literal["draft", "agent_applied", "approved"]
     approval: Approval | None
+    agent_applied: AgentAppliedInfo | None = None
     is_head: bool
 
 
@@ -584,31 +612,129 @@ class ReportSummary(_M):
     compare_to: str | None
     content_sha256: str
     generated_at: str
+    #: False if the job writing the report stopped part-way: ``missing`` lists the files that
+    #: are not there (they answer 404); generate the report again
+    complete: bool = True
+    missing: list[str] = Field(default_factory=list)
 
 
-class AssistantMessage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    role: Literal["user", "assistant"]
-    content: str
+class ModelChoice(_M):
+    id: str
+    name: str
+    default: bool = False
+    efforts: list[str] = Field(default_factory=list)
+    default_effort: str | None = None
 
 
-class AssistantRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    messages: list[AssistantMessage] = Field(min_length=1)
-    project: str | None = None
+class ProviderInfo(_M):
+    """One agent provider as detected on this machine (local probes only)."""
 
-
-class AssistantReply(_M):
-    text: str
-    provenance: Literal["ai_hypothesis"]
-    tool_calls: list[dict[str, Any]]
+    id: str
+    name: str
+    kind: Literal["cli", "endpoint"]
+    found: bool
+    path: str | None
+    version: str | None
+    #: from the CLI's own status command; ``unknown`` if it has none we can use
+    auth: Literal["signed_in", "signed_out", "unknown", "not_required"]
+    #: the provider's own sign-in command, for the user to run (AeroForge never runs it)
+    login_command: str | None
+    enabled: bool
+    enabled_by_default: bool
+    #: "full": only AeroForge tools; "partial": the CLI keeps some built-in tools
+    tools_restricted: Literal["full", "partial", "none"]
+    restriction_note: str
+    turns_supported: bool
+    unsupported_reason: str | None
+    usable: bool
+    models: list[ModelChoice]
     model: str | None
+    effort: str | None
+    message: str
+    notes: list[str]
+    checked_at: float
+    #: partial restriction: usable only after the user's one-time consent (per installation)
+    consent_required: bool = False
+    #: what the user consents to (shown verbatim in the panel)
+    consent_text: str | None = None
+    consented: bool = False
+    #: short id of the installed binary; consent is tied to it (a changed binary asks again)
+    install_id: str | None = None
+    #: the provider wire protocol AeroForge speaks to this version (OpenCode: "1" or "2")
+    api: str | None = None
 
 
 class AssistantStatus(_M):
-    enabled: bool
-    base_url: str | None
-    model: str | None
-    api_key_env: str | None
-    api_key_present: bool
-    tier: str
+    """Always present (no enable switch). ``available`` false → ``message`` says why, quietly."""
+
+    available: bool
+    provider: str | None = Field(description="Provider new chats use (chosen or automatic)")
+    chosen: str | None = Field(description="The user's saved choice, if any")
+    automatic: bool
+    preference_order: list[str]
+    default_mode: Literal["agent", "propose"]
+    message: str
+    providers: list[ProviderInfo]
+    custom: dict[str, Any] | None
+    limits: dict[str, Any]
+    settings_error: str | None
+    provenance: Literal["ai_hypothesis"]
+
+
+class AssistantSettings(BaseModel):
+    """UI-written preferences (merged into config.json ``assistant``). No secrets."""
+
+    model_config = ConfigDict(extra="forbid")
+    provider: str | None = None
+    tier: Literal["agent", "propose"] | None = None
+    providers: dict[str, dict[str, Any] | None] | None = None
+    custom: dict[str, Any] | None = None
+    limits: dict[str, Any] | None = None
+
+
+class AssistantChat(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=100_000)
+    session: str | None = Field(default=None, description="Continue this chat")
+    project: str | None = None
+    mode: Literal["agent", "propose"] | None = Field(
+        default=None, description="Agent mode (autonomous, default) or propose-only")
+    provider: str | None = None
+    model: str | None = Field(default=None, max_length=200)
+    effort: str | None = Field(default=None, max_length=40)
+
+
+class SessionSummary(_M):
+    id: str
+    provider: str
+    mode: Literal["agent", "propose"]
+    state: Literal["idle", "running", "cancelled", "undone"]
+    created_at: float
+    tool_calls: int
+    active_s: float
+    runs: list[dict[str, Any]]
+    revisions: list[dict[str, Any]]
+    created_projects: list[str]
+    touched_projects: list[str]
+    limit_hit: str | None
+    limits: dict[str, Any]
+    activity: list[dict[str, Any]]
+
+
+class UndoResult(_M):
+    session: str
+    restored: list[dict[str, Any]]
+    errors: list[dict[str, Any]]
+    #: projects this chat created: delete them separately (confirmed) if unwanted
+    created: list[str]
+
+
+class ProviderConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    install_id: str = Field(pattern=r"^[0-9a-f]{16}$",
+                            description="The install_id shown with the consent text")
+
+
+class DeleteCreated(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    projects: list[str] = Field(min_length=1)

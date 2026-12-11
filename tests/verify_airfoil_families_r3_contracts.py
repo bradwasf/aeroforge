@@ -291,7 +291,8 @@ JSON_WRITERS = {
     "python/aeroforge/components/service_api.py",
     "python/aeroforge/components/store.py",
     # Added when PR #31 merged; none names an airfoil contract id (second assertion).
-    "python/aeroforge/ai/client.py",
+    # python/aeroforge/ai/client.py was listed here; feat/web's PR #47 (AI agents, 4bfbaea)
+    # deleted it, so it left this set when #28 merged.
     "python/aeroforge/cli.py",
     "python/aeroforge/mcp/server.py",
     "python/aeroforge/server/openapi.py",
@@ -319,6 +320,20 @@ JSON_WRITERS = {
     "python/aeroforge/resources/costmodels.py",  # fitted cost-model file
     # Added when PR #29 (analyses) merged; it names no airfoil contract id.
     "python/aeroforge/analyses/nodes/propulsion.py",  # propeller table node output (table_json)
+    # Added when PR #28 (web UI, with PR #47's AI agents) merged; none names an airfoil
+    # contract id (second assertion).
+    "python/aeroforge/server/app.py",  # the chat stream (JSON lines)
+    "python/aeroforge/ai/assistant.py",  # the bridge connection file (URL, token)
+    "python/aeroforge/ai/bridge.py",  # bridge HTTP response bodies
+    "python/aeroforge/ai/config.py",  # AI settings file and per-agent MCP config files
+    "python/aeroforge/ai/probe.py",  # cached CLI version-probe results
+    "python/aeroforge/ai/session.py",  # tool-call values shown in the chat
+    "python/aeroforge/ai/providers/acp.py",  # ACP JSON-RPC messages
+    "python/aeroforge/ai/providers/base.py",  # tool-call values in provider events
+    "python/aeroforge/ai/providers/claude.py",  # Claude CLI MCP config and stream input
+    "python/aeroforge/ai/providers/codex.py",  # Codex CLI MCP config overrides
+    "python/aeroforge/ai/providers/custom.py",  # tool results sent to a custom provider
+    "python/aeroforge/ai/providers/opencode.py",  # OpenCode CLI config (environment)
 }
 
 

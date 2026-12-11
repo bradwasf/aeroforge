@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -23,7 +25,7 @@ from aeroforge.graph import Engine, GraphEvent, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.project import Actor, Project
-from aeroforge.project.fsutil import atomic_write
+from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service.edits import Edit, apply_edits, validate_model
 from aeroforge.service.errors import (
     ConflictError,
@@ -31,6 +33,9 @@ from aeroforge.service.errors import (
     NotFoundError,
     OverBudgetError,
     PermissionDeniedError,
+    ProjectUnreadableError,
+    ServiceError,
+    UnavailableError,
 )
 from aeroforge.service.events import EventBus
 from aeroforge.service.graphdef import (
@@ -51,15 +56,40 @@ from aeroforge.service.plugins import Plugins, discover, node_type_info
 from aeroforge.service.quantities import error_bars, flatten_outputs, model_units, scalar_outputs
 from aeroforge.service.runs import Job, JobManager
 from aeroforge.service.settings import ExecutionSettings, SettingsStore, hardware
+from aeroforge.textsafe import printable
 
 __all__ = ["AeroForgeService", "evaluate_constraint"]
 
 
 _REV_PREFIX = re.compile(r"^[0-9a-f]{8,64}$")
+_REV_FULL = re.compile(r"\A[0-9a-f]{64}\Z")
+_REPAIR = " (move the head with PUT /api/projects/{project}/head)"
+
+
+def _graph_bytes(defn: GraphDefinition) -> bytes:
+    return (json.dumps(defn.model_dump(mode="json"), indent=2, sort_keys=True) + "\n").encode()
+
+
+def _verified_approval(project: Project, rev_id: str) -> P.Approval | None:
+    """The revision's approval as the store verifies it against the log, or ``None``. An
+    approval that cannot be verified (a damaged or unreadable log, or an approval file with
+    no matching log entry) is not an approval: the revision reads as not approved, and the
+    project summary reports the log problem (``log_integrity``)."""
+    try:
+        return project.approval(rev_id)
+    except (P.LogIntegrityError, P.ApprovalIntegrityError):
+        return None
+
+
+def _status(project: Project, rev_id: str) -> str:
+    if _verified_approval(project, rev_id) is not None:
+        return "approved"
+    return "agent_applied" if project.agent_applied(rev_id) is not None else "draft"
 
 
 def _rev_info(project: Project, rev: P.Revision, head: str | None) -> dict[str, Any]:
-    ap = project.approval(rev.id)
+    ap = _verified_approval(project, rev.id)
+    applied = None if ap is not None else project.agent_applied(rev.id)
     return {
         "id": rev.id,
         "parent": rev.parent,
@@ -69,19 +99,28 @@ def _rev_info(project: Project, rev: P.Revision, head: str | None) -> dict[str, 
         "message": rev.message,
         "model_hash": rev.model_hash,
         "schema_version": rev.schema_version,
-        "status": "approved" if ap is not None else "draft",
+        # approved > agent_applied > draft; agent_applied is never human_approved (D-049)
+        "status": "approved" if ap is not None else (
+            "agent_applied" if applied is not None else "draft"),
         "approval": None if ap is None else ap.model_dump(),
+        "agent_applied": None if applied is None else applied.model_dump(),
         "is_head": rev.id == head,
     }
 
 
 def model_provenance(rev: dict[str, Any]) -> str:
     """Review status of a revision's *input* numbers: ``human_approved`` once approved,
-    ``ai_hypothesis`` for an unapproved AI-authored draft, ``unreviewed`` for a human draft."""
+    ``ai_hypothesis`` for an unapproved AI-authored revision (draft or ``agent_applied``),
+    ``unreviewed`` for a human draft."""
     if rev["status"] == "approved":
         return "human_approved"
     return "ai_hypothesis" if rev["author_kind"] == "ai_agent" else "unreviewed"
 
+
+
+def _replace(doc: dict[str, Any], definition: dict[str, Any]) -> None:
+    doc.clear()
+    doc.update(definition)
 
 class AeroForgeService:
     """Service facade over projects, revisions, the analysis graph and reports.
@@ -123,6 +162,9 @@ class AeroForgeService:
         self.bus = bus or EventBus()
         self.jobs = JobManager(self.bus)
         self._graph_lock = threading.Lock()
+        # project id -> (log.jsonl/log.head stamp, integrity problem or None): RW10
+        self._log_checks: dict[str, tuple[tuple[Any, ...], str | None]] = {}
+        self._log_checks_lock = threading.Lock()
         self._authority = SessionAuthority()
 
     # =====================================================================================
@@ -179,12 +221,39 @@ class AeroForgeService:
     # =====================================================================================
     # projects
     # =====================================================================================
-    def _open(self, project_id: str) -> Project:
+    def _open(self, project_id: str, *, need_head: bool = True) -> Project:
+        """Open a project; ``ProjectUnreadableError`` (422) if its ``project.json`` does not
+        load (RW21) or, when ``need_head``, its ``head`` names no revision (RW26) or one the
+        checked reader refuses: corrupt, empty, not its hash, a FIFO or a directory (RW27).
+        Listing revisions and reports and moving the head (the repair) pass
+        ``need_head=False``."""
         root = project_dir(self.projects_dir, project_id)
         if not (root / "project.json").is_file():
             raise NotFoundError(f"project {project_id!r} not found")
         kw = {"clock": self._clock} if self._clock else {}
-        return Project.open(root, **kw)
+        try:
+            p = Project.open(root, **kw)
+            doc = p._project_doc()
+            if not (isinstance(doc.get("name"), str) and isinstance(doc.get("created"), str)
+                    and (doc.get("head") is None or isinstance(doc.get("head"), str))):
+                raise ValueError("project.json lacks a valid name, created or head")
+            head = doc.get("head")
+            if need_head and head is not None:
+                if not _REV_FULL.match(head):
+                    raise ValueError(f"project.json's head names no revision{_REPAIR}")
+                try:
+                    p.check_revision(head)  # exists, regular, intact, valid model (RW27, RW41)
+                except P.RevisionNotFoundError:
+                    raise ValueError(f"project.json's head names no revision{_REPAIR}") from None
+                except P.RevisionUnreadableError as e:
+                    raise ValueError(f"the head {e}{_REPAIR}") from None
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError) as e:
+            # A typed 422 with the problem escaped, not a 500 whose traceback (with the
+            # crafted project text in it) goes to the server's terminal (RW21).
+            why = e.strerror if isinstance(e, OSError) and e.strerror else e  # no path (RW42)
+            raise ProjectUnreadableError(
+                f"project {project_id!r} cannot be loaded: {printable(why)}") from None
+        return p
 
     def list_projects(self) -> list[dict[str, Any]]:
         out = []
@@ -208,9 +277,41 @@ class AeroForgeService:
             "name": doc["name"],
             "created": doc["created"],
             "head": head,
-            "head_status": None if head is None else p.status(head),
+            "head_status": None if head is None else _status(p, head),
             "revision_count": len(revs),
+            **self._log_state(project_id, p),
         }
+
+    def _log_state(self, project_id: str, p: Project) -> dict[str, Any]:
+        """``log_integrity`` ("ok" or "broken") and ``log_problem`` for a summary. The full
+        check (chain, ``log.head``, every revision file logged, ``project.json`` identity and
+        head) runs once per change of what it reads, stamped with the inode, size, mode,
+        mtime and ctime of ``log.jsonl``, ``log.head``, ``log.creating``, ``project.json`` and
+        ``revisions/``, not on every request."""
+        stamp: list[Any] = []
+        for name in ("log.jsonl", "log.head", "log.creating", "project.json", "revisions"):
+            try:
+                st = os.lstat(p.root / name)
+                stamp.append((st.st_ino, st.st_size, st.st_mode, st.st_mtime_ns,
+                              st.st_ctime_ns))
+            except OSError as e:
+                stamp.append(("missing", e.errno))
+        with self._log_checks_lock:
+            cached = self._log_checks.get(project_id)
+        if cached is not None and cached[0] == tuple(stamp):
+            problem = cached[1]
+        else:
+            problem = p.log_integrity()
+            with self._log_checks_lock:
+                self._log_checks[project_id] = (tuple(stamp), problem)
+        return {"log_integrity": "ok" if problem is None else "broken", "log_problem": problem}
+
+    def log_problems(self) -> list[tuple[str, str]]:
+        """``(project id, problem)`` for every project whose event log fails its integrity
+        check after recovery (see ``Project.open``); the server logs these at start-up."""
+        return [(s["id"], s.get("log_problem") or s.get("error") or "")
+                for s in self.list_projects()
+                if s.get("log_integrity") == "broken" or s.get("error")]
 
     def create_project(
         self,
@@ -241,7 +342,15 @@ class AeroForgeService:
             defn = self._template_definition(template, aircraft.to_canonical_dict())
         self.projects_dir.mkdir(parents=True, exist_ok=True)
         kw = {"clock": self._clock} if self._clock else {}
-        p = Project.create(root, name, **kw)
+        try:
+            p = Project.create(root, name, **kw)
+        except BaseException as e:
+            # a refused create leaves no directory, so the name stays free (RW39); a read-only
+            # projects directory is a typed refusal, not a 500 (RW45)
+            shutil.rmtree(root, ignore_errors=True)
+            if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
+                raise as_write_error(e) from None
+            raise
         try:
             if aircraft is not None:
                 p.commit(
@@ -276,16 +385,21 @@ class AeroForgeService:
     # =====================================================================================
     def _resolve(self, p: Project, ref: str | None) -> str:
         if ref is None or ref == "head":
-            if p.head is None:
+            head = p.head
+            if head is None:
                 raise NotFoundError("project has no revisions")
-            return p.head
+            if not (isinstance(head, str) and _REV_FULL.match(head)):
+                # a dangling head (only reachable with need_head=False): never echoed (RW34)
+                raise NotFoundError("the project's head names no revision; give a revision id")
+            return head
         if not isinstance(ref, str) or not _REV_PREFIX.match(ref):
             raise InvalidRequestError(f"invalid revision reference {ref!r}")
         if len(ref) == 64:
             if not (p.root / "revisions" / f"{ref}.json").is_file():
                 raise NotFoundError(f"revision {ref} not found")
             return ref
-        hits = [f.stem for f in (p.root / "revisions").glob(f"{ref}*.json")]
+        hits = [f.stem for f in (p.root / "revisions").glob(f"{ref}*.json")
+                if _REV_FULL.match(f.stem)]  # set_head then reads it through the checked reader
         if len(hits) != 1:
             raise NotFoundError(
                 f"revision prefix {ref!r} matches {len(hits)} revisions (need exactly one)"
@@ -298,7 +412,7 @@ class AeroForgeService:
         return _rev_info(p, p.revision(rid), p.head)
 
     def list_revisions(self, project_id: str) -> list[dict[str, Any]]:
-        p = self._open(project_id)
+        p = self._open(project_id, need_head=False)
         head = p.head
         return [_rev_info(p, r, head) for r in p.revisions()]
 
@@ -485,15 +599,244 @@ class AeroForgeService:
     def set_head(self, project_id: str, revision: str, *, by: HumanSession) -> dict[str, Any]:
         """Check out ``revision`` as the head (verified human sessions only)."""
         self._authority.require_human(by, "move the project head")
-        p = self._open(project_id)
+        p = self._open(project_id, need_head=False)
         rid = self._resolve(p, revision)
         p.set_head(rid)
         self.bus.publish("head.moved", project=project_id, data={"revision": rid})
         return _rev_info(p, p.revision(rid), p.head)
 
+    def clear_head(self, project_id: str, *, by: HumanSession) -> dict[str, Any]:
+        """Return a project to no head (as created without a model); revisions are kept.
+        Verified human sessions only (used by the assistant's undo, AI-D4)."""
+        self._authority.require_human(by, "move the project head")
+        p = self._open(project_id, need_head=False)
+        p.clear_head()
+        self.bus.publish("head.moved", project=project_id, data={"revision": None})
+        return {"project": project_id, "head": None}
+
+    # =====================================================================================
+    # autonomous agent tier (D-049): agent-applied revisions, graph edits, head moves
+    # =====================================================================================
+    def _require_agent(self, by: object, action: str) -> AgentPrincipal:
+        """The agent-tier methods below are for AI agents only (humans use the normal
+        methods); the tier itself is enforced by :class:`~aeroforge.service.tools.AgentGateway`."""
+        if not isinstance(by, AgentPrincipal):
+            raise PermissionDeniedError(f"{action} is an AI-agent action")
+        return by
+
+    def agent_apply_change(
+        self,
+        project_id: str,
+        edits: list[Edit] | list[dict[str, Any]],
+        *,
+        message: str,
+        by: AgentPrincipal,
+        base: str | None = None,
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        """Apply edits to the head and commit them as an **agent_applied** revision that
+        becomes the new head. Never approved: a human reviews it later (D-049)."""
+        agent = self._require_agent(by, "apply_change")
+        actor = self._actor(agent)
+        if not message.strip():
+            raise InvalidRequestError("a change needs a message")
+        p = self._open(project_id)
+        head = p.head
+        base_id = self._resolve(p, base)
+        if base_id != head:
+            raise ConflictError(f"apply_change works on the head ({head}); base is {base_id}")
+        base_model = p.model(base_id).to_canonical_dict()
+        aircraft = apply_edits(base_model, edits)
+        if sha256_hex(aircraft.to_canonical_dict()) == sha256_hex(base_model):
+            raise InvalidRequestError("the edits do not change the model")
+        return self._agent_commit(project_id, p, aircraft, base_id, message, actor, agent, session)
+
+    def agent_commit_model(
+        self,
+        project_id: str,
+        model: dict[str, Any],
+        *,
+        message: str,
+        by: AgentPrincipal,
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        """Replace the whole model (agent tier): a new agent_applied head revision."""
+        agent = self._require_agent(by, "commit_model")
+        actor = self._actor(agent)
+        p = self._open(project_id)
+        aircraft = validate_model(model)
+        return self._agent_commit(project_id, p, aircraft, p.head, message, actor, agent, session)
+
+    def _agent_commit(
+        self,
+        project_id: str,
+        p: Project,
+        aircraft: Aircraft,
+        parent: str | None,
+        message: str,
+        actor: Actor,
+        agent: AgentPrincipal,
+        session: str | None,
+    ) -> dict[str, Any]:
+        try:
+            rev = p.commit(aircraft, author=actor.name, author_kind=actor.kind, message=message,
+                           parent=parent, update_head=True)
+        except P.HeadConflictError as e:
+            raise ConflictError(str(e)) from None
+        p.mark_agent_applied(rev.id, agent=agent.name, session=session)
+        changes = [] if parent is None else [c.to_dict() for c in p.diff(parent, rev.id)]
+        impact: dict[str, Any] = {}
+        if parent is not None:
+            built = self._graph(p)
+            imp = self._engine(p, built).impact(p.model(parent), aircraft)
+            impact = {n: [r.model_dump() for r in rs] for n, rs in imp.items()}
+        info = _rev_info(p, p.revision(rev.id), p.head)
+        self.bus.publish("revision.created", project=project_id,
+                         data={"revision": info, "changes": len(changes)})
+        self.bus.publish("head.moved", project=project_id,
+                         data={"revision": rev.id, "by": actor.name, "by_kind": actor.kind})
+        return {"revision": info, "changes": changes, "impacted_nodes": impact}
+
+    def agent_create_project(
+        self,
+        name: str,
+        *,
+        by: AgentPrincipal,
+        model: dict[str, Any] | None = None,
+        template: str | None = None,
+        project_id: str | None = None,
+        message: str = "initial model",
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a project (agent tier); its initial revision is agent_applied."""
+        agent = self._require_agent(by, "create_project")
+        out = self.create_project(name, project_id=project_id, model=model, template=template,
+                                  by=agent, message=message)
+        p = self._open(out["id"])
+        if p.head is not None:
+            p.mark_agent_applied(p.head, agent=agent.name, session=session)
+            p.log_event("project_created_by_agent", agent=agent.name, session=session)
+        return self._summary(out["id"], p)
+
+    def agent_set_graph_definition(
+        self, project_id: str, definition: dict[str, Any], *, by: AgentPrincipal,
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        """Replace the analysis graph (agent tier). Logged with the agent's identity."""
+        return self.agent_edit_graph(project_id, lambda doc: _replace(doc, definition), by=by,
+                                     session=session)
+
+    def agent_edit_graph(
+        self, project_id: str, edit: Callable[[dict[str, Any]], None], *, by: AgentPrincipal,
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        """Edit the analysis graph in place (agent tier): read, ``edit(doc)`` and write happen
+        under the project lock and the graph lock, so concurrent edits (parallel MCP calls,
+        an agent and a human) are serialised and none is lost (AI-D6). The write is the one
+        ``PUT …/graph`` uses: logged first (write-ahead), or refused with nothing changed."""
+        agent = self._require_agent(by, "edit the analysis graph")
+        p = self._open(project_id)
+        with p._lock(), self._graph_lock:  # the order set_graph_definition uses
+            doc = self.get_graph_definition(project_id)["definition"]
+            edit(doc)
+            defn = parse_definition(doc)
+            build_graph(defn, self.plugins.node_types)
+            # the same write-ahead logged write as PUT …/graph (RW32)
+            p.write_logged({p.root / "graph.json": _graph_bytes(defn)}, "graph_changed",
+                           actor=agent.name, actor_kind="ai_agent", session=session,
+                           nodes=len(defn.nodes))
+        self.bus.publish("graph.changed", project=project_id,
+                         data={"nodes": len(defn.nodes), "by_kind": "ai_agent"})
+        return self.get_graph_definition(project_id)
+
+    def agent_apply_template(
+        self, project_id: str, template: str, *, by: AgentPrincipal,
+        revision: str | None = None, session: str | None = None,
+    ) -> dict[str, Any]:
+        self._require_agent(by, "apply a graph template")
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        defn = self._template_definition(template, p.model(rid).to_canonical_dict())
+        return self.agent_set_graph_definition(project_id, defn.model_dump(mode="json"), by=by,
+                                               session=session)
+
+    def agent_set_head(
+        self, project_id: str, revision: str, *, by: AgentPrincipal, session: str | None = None,
+    ) -> dict[str, Any]:
+        """``revert_to`` (agent tier): move the head to an existing revision. Nothing is
+        approved and no revision is deleted."""
+        agent = self._require_agent(by, "revert_to")
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        p.set_head(rid)
+        p.log_event("head_moved_by_agent", revision=rid, agent=agent.name, session=session)
+        self.bus.publish("head.moved", project=project_id,
+                         data={"revision": rid, "by": agent.name, "by_kind": "ai_agent"})
+        return _rev_info(p, p.revision(rid), p.head)
+
+    def head_of(self, project_id: str) -> str | None:
+        """Current head id (``None`` for an empty project)."""
+        return self._open(project_id).head
+
+    def project_exists(self, project_id: str) -> bool:
+        try:
+            root = project_dir(self.projects_dir, project_id)
+        except (ValueError, ServiceError):
+            return False
+        return (root / "project.json").is_file()
+
+    def trash_project(self, project_id: str, *, by: HumanSession) -> dict[str, Any]:
+        """Move a project to ``<home>/trash/`` (human sessions only). Nothing is erased; the
+        folder can be moved back by hand."""
+        actor = self._authority.require_human(by, "delete a project")
+        p = self._open(project_id)
+        if any(j["state"] == "running" for j in self.list_runs(project_id)):
+            raise ConflictError("the project has running jobs; cancel them first")
+        trash = self.home / "trash"
+        trash.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        dest = trash / f"{project_id}-{stamp}"
+        p.log_event("project_trashed", actor=actor.name, destination=str(dest))
+        os.replace(p.root, dest)
+        self.bus.publish("project.trashed", project=project_id, data={"by": actor.name})
+        return {"id": project_id, "trashed_to": str(dest)}
+
+    def import_file(
+        self, project_id: str, path: str, *, by: Principal, kind: str | None = None,
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        """Import a geometry or airfoil file that lies **inside the project folder** with a
+        registered importer (``Plugins.importers``; entry points add them). Refuses paths
+        that resolve outside the project (symlinks included)."""
+        p = self._open(project_id)
+        root = p.root.resolve()
+        raw = Path(path)
+        target = (raw if raw.is_absolute() else root / raw).resolve()
+        if target != root and root not in target.parents:
+            raise PermissionDeniedError("import paths must be inside the project folder")
+        if not target.is_file():
+            raise NotFoundError(f"no file {path!r} in the project folder")
+        importer = self.plugins.find_importer(target.name, kind)
+        if importer is None:
+            avail = sorted({f"{i.kind}:{s}" for i in self.plugins.importers for s in i.suffixes})
+            raise UnavailableError(
+                f"no importer for {target.name!r}" + (f" (kind {kind!r})" if kind else "")
+                + ("; available: " + ", ".join(avail) if avail else "; no importers installed"))
+        out = importer.run(self, project_id, target, by=by, session=session)
+        p.log_event("file_imported", importer=importer.name, file=str(target.relative_to(root)),
+                    actor_kind=self._actor(by).kind)
+        return {"importer": importer.name, "kind": importer.kind, "result": out}
+
     # =====================================================================================
     # graph definition, node types, solvers
     # =====================================================================================
+    @staticmethod
+    def model_schema() -> dict[str, Any]:
+        """JSON Schema of the canonical aircraft model."""
+        from aeroforge.model.schema import aircraft_json_schema
+
+        return aircraft_json_schema()
+
     def list_node_types(self) -> list[dict[str, Any]]:
         return [node_type_info(t) for t in self.plugins.node_types.all()]
 
@@ -546,8 +889,7 @@ class AeroForgeService:
         return build_graph(self._graph_doc(p), self.plugins.node_types)
 
     def _write_graph(self, p: Project, defn: GraphDefinition) -> None:
-        data = json.dumps(defn.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
-        atomic_write(p.root / "graph.json", data.encode("utf-8"))
+        atomic_write(p.root / "graph.json", _graph_bytes(defn))
 
     def get_graph_definition(self, project_id: str) -> dict[str, Any]:
         p = self._open(project_id)
@@ -565,9 +907,11 @@ class AeroForgeService:
         p = self._open(project_id)
         defn = parse_definition(definition)
         build_graph(defn, self.plugins.node_types)
-        with self._graph_lock:
-            self._write_graph(p, defn)
-        p.log_event("graph_changed", actor=actor.name, nodes=len(defn.nodes))
+        # project lock, then graph lock: the same order as agent_edit_graph. The write and
+        # its event are one step (RW32).
+        with p._lock(), self._graph_lock:
+            p.write_logged({p.root / "graph.json": _graph_bytes(defn)}, "graph_changed",
+                           actor=actor.name, nodes=len(defn.nodes))
         self.bus.publish("graph.changed", project=project_id, data={"nodes": len(defn.nodes)})
         return self.get_graph_definition(project_id)
 

@@ -6,15 +6,40 @@
 ```
 uv sync --extra server
 uv run aeroforge-server [--home DIR] [--port 47610] [--workers N] [--max-body-bytes N] [--state-dir DIR]
+                        [--ui-origin ORIGIN ...] [--ui-dir web/dist | --no-serve-ui]
 curl http://127.0.0.1:47610/api/health                                   # public
 curl -H "Authorization: Bearer $(cat "<state dir>/server/api-token-47610")" \
      http://127.0.0.1:47610/api/projects                                # everything else
 ```
 
-- At start-up the server prints a one-time **launch URL** for the web IDE and the path of the **token file** (see [Authentication](#authentication)). Both carry the secret: do not paste them into chats, issues or logs.
+- At start-up the server publishes a **launch URL** for the web IDE and prints the path of the **token file** (see [Authentication](#authentication)). The URL holds a single-use launch code that expires after 5 minutes. It never holds the token. Nothing the server prints or logs contains the token.
+  - When stdout is a **terminal**, the URL is printed.
+  - Otherwise (a log file, a pipe, a supervisor) the URL is **not printed**: a log gets the launcher's umask, often 0644, so other users could read a live code from it. The server writes the URL to the owner-only file `<state dir>/server/launch-url-<port>` (0600 in the 0700 state directory, created with `O_EXCL | O_NOFOLLOW` after removing whatever was there, deleted at shutdown while it is still this server's file) and prints only that path. `aeroforge ui` works in both cases.
 - **Port in use.** The server binds the port itself before anything else and exits with `aeroforge-server: 127.0.0.1:<port> is already in use by another listener` (exit code 1) only if another socket is really listening there. On macOS and Linux it sets `SO_REUSEADDR` (as uvicorn does), so connections left in `TIME_WAIT` by a previous server never block a restart; `SO_REUSEPORT` is never used, so two servers can never share the port. On **Windows** the socket uses `SO_EXCLUSIVEADDRUSE` instead (there `SO_REUSEADDR` would let another process take over the port); Windows may then refuse a restart until the previous server's connections have left `TIME_WAIT` (up to a few minutes). The Windows path is not tested yet.
-- The machine-readable contract is [`schemas/openapi.json`](../schemas/openapi.json), including the `apiToken` bearer security scheme. Regenerate it with `uv run python -m aeroforge.server.openapi`; a test fails if it is stale. The live server also serves `/openapi.json` and `/docs` (Swagger UI: use **Authorize** with the token).
-- CORS allows only the web IDE origins `http://127.0.0.1:47611` and `http://localhost:47611`, with the `Authorization` and `Content-Type` request headers and no credentials (cookies are never used).
+- The machine-readable contract is [`schemas/openapi.json`](../schemas/openapi.json), including the `apiToken` bearer security scheme. Regenerate it with `uv run python -m aeroforge.server.openapi`; a test fails if it is stale. The live server also serves `/openapi.json`. FastAPI's Swagger UI and ReDoc pages (`/docs`, `/redoc`) are **disabled**, because their defaults load unpinned JavaScript from a CDN, without SRI, onto the API origin, where a user would paste the token. To browse the API, open `schemas/openapi.json` in any OpenAPI viewer you trust, and call it with `curl` and the token file (above).
+- CORS allows only the web IDE origins, with the `Authorization` and `Content-Type` request headers and no credentials (cookies are never used). The UI origins default to `http://127.0.0.1:47611` and `http://localhost:47611` in dev mode. A server that serves its own UI accepts only its own origin unless `--ui-origin` is given.
+- **UI origins (`--ui-origin`, repeatable).** These replace the defaults, for example for a UI dev server on another port: `--ui-origin http://127.0.0.1:5173`. They apply everywhere an origin is checked:
+  - CORS;
+  - the Origin check of HTTP requests and of the `/api/events` WebSocket;
+  - the `Host` allow-list.
+
+  Each must be an exact loopback origin: `http(s)://`, host `127.0.0.1` (any `127.0.0.0/8` literal), `localhost` or `[::1]`, an explicit port written the way browsers serialise it (decimal, no leading zero: `:05173` is refused), and nothing else. Wildcards, paths, userinfo and non-loopback hosts are refused at start-up (`aeroforge.server.security.validate_ui_origin`), because a UI origin's host joins the `Host` allow-list and a non-loopback name would reopen DNS rebinding.
+- **Served UI (`--ui-dir web/dist`).** The server serves the built web IDE from its own origin, `http://127.0.0.1:<port>` and `http://localhost:<port>`. Those origins become UI origins, and the first one becomes the launch origin. Without `--ui-origin` they are the only UI origins (the 47611 dev defaults are dropped, RW7).
+  - **Checks (POSIX).** The served directory is checked and pinned (`aeroforge.server.uitree`): for the default `web/dist`, the tree must belong to the user and not be group- or world-writable, and its ancestors must belong to the user or root and not be writable by others unless sticky. An explicit `--ui-dir` (an installed bundle) and its ancestors may be writable only by the user, root, or whoever can already modify the server's code (`uitree.code_writers`, MH-1/MH-2). Each file is checked again before it is served (no symlink on the way, same rule; a path through a symlink gets 404). A replaced directory gets 503, an unsafe file 403. A `--ui-dir` that fails exits 2.
+  - **Default.** Without `--ui-dir` and without `--ui-origin`, the server serves the source checkout's built UI (`<repo>/web/dist`, after `cd web && npm run build`) this way, if it exists and, on POSIX, the whole tree (no symlinks inside), `web/` and the checkout root belong to the user and are not group- or world-writable (`aeroforge.server.cli.default_ui_dir`); otherwise the server prints why and starts in dev mode. The launch link then targets a port the server itself holds. An installed wheel has no `web/dist`, so it starts in dev mode.
+  - **Dev mode.** `--ui-origin` without `--ui-dir`, or `--no-serve-ui`, serves no UI: the launch link targets the first UI origin, a separate UI server such as Vite (see the residual risk in [web.md](modules/web.md#token-bootstrap)).
+  - Static files are public (`GET`/`HEAD` of an origin-form path outside `/api`, still Host-checked). They hold no secrets. An absolute-form request target (`GET http://host/…`) is never public.
+  - Everything under `/api` keeps every check.
+  - Each file, and each static error response (404 for a missing file or a refused path), is sent with the headers below. `aeroforge.server.app.ui_csp` holds the CSP: the `web/csp.ts` build policy plus `frame-ancestors`, which a unit test keeps in step with that file.
+
+    ```
+    Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
+      font-src 'self'; connect-src 'self' ws://<host>; manifest-src 'self'; object-src 'none';
+      base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+    X-Content-Type-Options: nosniff
+    Referrer-Policy: no-referrer
+    Cross-Origin-Opener-Policy: same-origin
+    ```
 
 ## Authentication
 The API is reachable by every local process of every OS user, and by every web page in the user's browser. Every request passes these checks, in this order (pure ASGI middleware `aeroforge.server.security.LocalApiGuard`):
@@ -24,50 +49,52 @@ The API is reachable by every local process of every OS user, and by every web p
 | **Host** (DNS rebinding) | exactly one `Host`, equal (case-insensitive) to `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` for the configured port, or to a UI origin's host (`127.0.0.1:47611`, `localhost:47611`, because the web IDE's dev server proxies `/api` with the browser's `Host`). Applies to HTTP and the WebSocket, public paths included. | 421 `bad_host` (400 if `Host` is missing or repeated) |
 | **Body size** | a declared `Content-Length` above `--max-body-bytes` (default **10 MiB** = 10485760 B) is refused at once; a streamed body is counted after the Origin and token checks below, so an unauthenticated client never makes the server read its body | 413 `payload_too_large` |
 | **Origin** (CSRF, cross-site WebSocket) | if `Origin` is present it must be one of the UI origins exactly; `null` and look-alikes are refused. A request **without** `Origin` (CLI, curl, scripts) is accepted only with a valid token. | 403 `forbidden_origin` |
-| **Token** (other local users and processes) | `Authorization: Bearer <token>`, compared in constant time (`hmac.compare_digest`). Never accepted in a query string or a cookie. | 401 `unauthorized` with `WWW-Authenticate: Bearer` |
+| **Token** (other local users and processes) | `Authorization: Bearer <token>`, compared in constant time (`hmac.compare_digest`). Never accepted in a query string or a cookie. The one exception is `POST /api/auth/exchange` (below), which needs no token but **requires** an `Origin` that is a UI origin. | 401 `unauthorized` with `WWW-Authenticate: Bearer` |
 | **JSON only** | a non-empty request body must be `Content-Type: application/json` (parameters such as `charset` allowed) | 415 `unsupported_media_type` |
 
-Public paths (no token, no Origin check, still Host-checked, `GET` only): `/api/health`, `/openapi.json`, `/docs`, `/redoc`. They hold no project data. CORS preflights (`OPTIONS`) are answered by the CORS layer.
+Public paths (no token, no Origin check, still Host-checked, `GET` only): `/api/health`, `/openapi.json`, and with `--ui-dir` every path outside `/api` (the static UI). `POST /api/auth/exchange` needs no token but does need a UI `Origin`. They hold no project data. CORS preflights (`OPTIONS`) are answered by the CORS layer.
 
 **The token.** `aeroforge-server` mints a new token at every start with `secrets.token_urlsafe(32)` (256 bits). It writes it to `<state dir>/server/api-token-<port>`:
-- The file is created with `os.open(…, O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)` after removing any previous file, so it is owner-only from the moment it exists and never written through a planted symlink. The `server` directory is made 0700. The file is deleted at shutdown.
+- The file is created with `os.open(…, O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)` after removing any previous file, so it is owner-only from the moment it exists and never written through a planted symlink. The `server` directory is made 0700. The file is deleted at shutdown if it still holds this server's token (and is the file it wrote). At shutdown the server waits at most 10 s for open HTTP requests (`timeout_graceful_shutdown`); analysis, experiment and report jobs run on job threads, not in requests, so the limit does not cut them short. They do not outlive the process, though: when it exits, in-flight jobs are abandoned and after a restart their ids answer `404`. Results of nodes that finished before the exit are stored and reused by a re-run; nothing else of the job is.
 - `<state dir>` is `$AEROFORGE_STATE_DIR` if set, else `~/Library/Application Support/AeroForge` (macOS), `$XDG_STATE_HOME/aeroforge` or `~/.local/state/aeroforge` (Linux), `%LOCALAPPDATA%\AeroForge` (Windows). It is per user and deliberately **not** the project home, so no agent tool ever returns its path.
 - **Windows:** POSIX mode bits are not enforced; the file relies on the per-user ACL of `%LOCALAPPDATA%` (by default readable only by the user, administrators and SYSTEM). Do not point `AEROFORGE_STATE_DIR` at a shared directory on Windows.
 - Readers: `aeroforge ui` (below) and `aeroforge.server.security.read_token(port)`, which refuses inside AI-agent processes and, on POSIX, refuses a file not owned by the user or readable by others. AI agents (MCP, the built-in assistant) never receive the token ([mcp.md](mcp.md)).
+- The token is never printed, logged or put in a URL. Browsers get it through a launch code (next section).
 
 **Errors** from these checks use the normal error body `{"error": {"code", "message", "details": null}}`.
 
-### Web UI token bootstrap (to implement on `feat/web`)
-The server prints the launch URL `http://127.0.0.1:47611/#token=<token>`, and `aeroforge ui` opens it. The token is in the URL **fragment**, which browsers never send to any server (not to the UI dev server, not in `Referer`). The UI must:
-1. **At start-up, before any API call**, read `location.hash`. If it holds `token=…`, store the value in `sessionStorage` under `aeroforge.apiToken`, then remove it from the address bar and history with `history.replaceState(null, "", location.pathname + location.search)`. Never put the token in a query string, `localStorage`, a cookie, logs, telemetry or error reports.
-2. Send `Authorization: Bearer <token>` on **every** `/api` request (openapi-fetch: a request middleware). `/api/health` and `/openapi.json` work without it.
-3. Open the WebSocket with **two subprotocols**: `new WebSocket(url, ["aeroforge.v1", "aeroforge.token." + token])`. The server selects `aeroforge.v1` (browsers require one offered protocol to be selected). Keep the URL free of the token.
-4. On **401** (no token, a new server start, or a new tab: `sessionStorage` is per tab), show a blocking message: "Open the link printed by `aeroforge-server`, or run `aeroforge ui`." Do not retry in a loop.
-5. Report files need the token too, so they cannot be linked or framed directly. Fetch `report.html` with the header and show it in `<iframe sandbox srcdoc=…>` (no `allow-scripts`, no `allow-same-origin`), or offer it as a download from a `blob:` URL. Plots are inlined in the HTML, so the sandbox needs nothing else.
+### Web UI token bootstrap (launch codes)
+Implemented on `feat/web`. The design rationale and evidence are in [modules/web.md](modules/web.md#token-bootstrap).
 
-Minimal client snippet:
-```ts
-// api/auth.ts
-const KEY = 'aeroforge.apiToken';
-export function bootstrapToken(): string | null {
-  const m = /(?:^#|&)token=([A-Za-z0-9_-]+)/.exec(location.hash);
-  if (m) {
-    sessionStorage.setItem(KEY, m[1]);
-    history.replaceState(null, '', location.pathname + location.search);
-  }
-  return sessionStorage.getItem(KEY);
-}
-// HTTP (openapi-fetch)
-http.use({ onRequest({ request }) {
-  const t = sessionStorage.getItem(KEY);
-  if (t) request.headers.set('Authorization', `Bearer ${t}`);
-  return request;
-} });
-// WebSocket
-const t = sessionStorage.getItem(KEY) ?? '';
-const sock = new WebSocket(eventsUrl(since), ['aeroforge.v1', `aeroforge.token.${t}`]);
-```
-The vite dev proxy (`changeOrigin: false`) needs no change: it forwards `Host`, `Origin`, `Authorization` and `Sec-WebSocket-Protocol` unchanged.
+| Endpoint | Auth | Result |
+|---|---|---|
+| `POST /api/auth/launch-code` | token | `{code, url, expires_in_s}`: a new launch code and the URL `<launch origin>/#launch=<code>` (for scripts and tests) |
+| `POST /api/auth/exchange` `{"code"}` | **no token** if `Origin` is a UI origin (a foreign `Origin` → 403); without `Origin` the token is required, as everywhere (401) | `{"token"}`, or 401 `invalid_launch_code` |
+
+Both responses carry `Cache-Control: no-store`.
+- **Launch codes** (`aeroforge.server.security.mint_launch_code`, `LaunchCodes`):
+  - A code is `base64url(expiry ‖ nonce ‖ HMAC-SHA256(K, context ‖ expiry ‖ nonce))`, with `K = HMAC-SHA256(token, "aeroforge-launch-code-v1")` and a 128-bit random nonce. It is 75 characters long.
+  - Only a holder of the token can mint one, and a code does not reveal the token.
+  - The server accepts each nonce **once**, and only while `now < expiry ≤ now + 300 s + 5 s`. A code expires after **300 s**, and a code minted for a longer life is refused.
+  - *Once* holds across wall-clock steps. A used nonce is forgotten only when it is dead on **both** clocks: its wall-clock expiry has passed and 305 s have passed on the monotonic clock since its use. It is then put under a floor: every code whose expiry is at or below the floor is refused. A forward jump alone forgets nothing, and a later backward step cannot revive a forgotten code. Cost: if the wall clock is stepped back by `D > 300 s`, codes minted in the next `D − 300 s` are refused (run `aeroforge ui` again later, or restart the server).
+  - A refused exchange (foreign Origin, no Origin) does not use up the code.
+- **Who mints them.** The server mints one at start-up and publishes its URL (printed to a terminal, otherwise written to the owner-only `launch-url-<port>` file, see above). `aeroforge ui` mints one per call, **offline** from the token file, with no network client. It writes the redirect page from the launch origin the server records in `<state dir>/server/ui-origin-<port>` (owner-only, validated, removed at shutdown while it is still this server's file). Without a valid origin file it refuses (exit 2) instead of guessing an origin.
+- **The launch origin.** It is the served UI (`--ui-dir`, or the default `web/dist`) if there is one, else the first UI origin.
+
+The UI (`web/src/api/auth.ts`):
+1. **At start-up, before any API call**, it reads `location.hash`, and on `hashchange` when a launch link is opened in a tab that is already loaded. It removes the fragment from the address bar and the history entry with `history.replaceState(null, "", location.pathname + location.search)`, before any request leaves the page. A legacy `#token=` fragment is stripped and ignored.
+2. It sends `POST /api/auth/exchange {"code"}` same-origin, as JSON, with `credentials: "omit"` and `referrerPolicy: "no-referrer"`. It stores the token in `sessionStorage` under `aeroforge.apiToken`. Never in `localStorage`, a cookie, a URL or a log.
+3. It sends `Authorization: Bearer <token>` on every `/api` request (an openapi-fetch middleware plus the raw-fetch seam).
+4. It opens the WebSocket with `new WebSocket(url, ["aeroforge.v1", "aeroforge.token." + token])`. The server selects `aeroforge.v1`. The URL carries no token.
+5. **On 401**, from any request, from an exchange, or from a WebSocket handshake that never opened (checked with `GET /api/session`), the UI does three things:
+   - it forgets the token;
+   - it unmounts the IDE;
+   - it shows "Open the link printed by `aeroforge-server`, or run `aeroforge ui`".
+
+   Nothing retries in a loop.
+6. **Report and export files** are fetched with the header and saved from a `blob:` URL. `report.html` is not rendered inside the UI: an `about:srcdoc` or `blob:` document would inherit the UI's CSP, and that policy strips the report's inline styles. When the file is opened from disk, it enforces its own CSP meta tag (see `/reports` below).
+
+The vite dev proxy (`changeOrigin: false`) forwards `Host`, `Origin`, `Authorization` and `Sec-WebSocket-Protocol` unchanged. Vite's own CORS is switched off (`server.cors: false`), so preflights reach the API, which grants them only to UI origins.
 
 Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket accepts that header too) and normally send no `Origin`.
 
@@ -81,11 +108,11 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 401 | `unauthorized` (missing or wrong token) |
   | 403 | `forbidden_origin`, `permission_denied` |
   | 404 | `not_found` |
-  | 409 | `conflict` / `over_budget` |
+  | 409 | `conflict` / `over_budget`; `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
-  | 422 | `invalid_request`, or FastAPI validation |
+  | 422 | `invalid_request`, or FastAPI validation; `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields, or a `head` that names no revision or an unreadable one; or a revision the request needs is unreadable: empty, truncated, not JSON, not its hash, a FIFO or a directory; the message has control characters escaped and never echoes a revision reference). With a dangling or corrupt `head`, listing revisions (unreadable files are skipped) and reports and `PUT …/head` (the repair) still work; `PUT …/head` reads and verifies its target before it writes the head |
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
 - **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.
@@ -102,7 +129,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `/api/session` | `{user, kind: "human"}` |
 | GET / PUT | `/api/settings` | execution settings `{execution: {max_workers, memory_budget_bytes}}` and `hardware` (CPU count, physical memory, with their sources) |
 | GET | `/api/solvers`, `/api/node-types`, `/api/graph-templates` | registries (availability, manifests, output units) |
-| GET / POST | `/api/projects` | list projects; create `{name, id?, model?, template?, message?}` |
+| GET / POST | `/api/projects` | list projects; create `{name, id?, model?, template?, message?}`. Each summary has `log_integrity` (`ok`/`broken`) and `log_problem`: the event log's hash-chain check after the crash recovery done on open (RW10, [service.md](modules/service.md)) |
 | GET | `/api/projects/{p}` | summary, head and graph summary |
 | GET | `…/model?revision&path` | canonical model plus `units` (JSON pointer → unit) and `provenance` |
 | GET | `…/requirements`, `…/revisions`, `…/history`, `…/revisions/{r}` | revisions and traceability |
@@ -124,8 +151,16 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `…/experiments/{e}/export?format=json\|csv\|parquet` | experiment table |
 | GET | `…/export/model`, `…/export/results?format` | downloads (Parquet needs extra `io`; without it the response is 503) |
 | POST | `…/reports` | generate a report `{revision?, compare_to?}` → 202 job; `result` = `{id, files, content_sha256, …}` |
-| GET | `…/reports`, `…/reports/{id}/{file}` | list reports; fetch an allow-listed file (served with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; …` and `X-Content-Type-Options: nosniff`) |
-| GET | `/api/assistant`; POST `/api/assistant/chat` | assistant status; chat (503 unless enabled) |
+| GET | `…/reports`, `…/reports/{id}/{file}` | list reports (a report is built aside and swapped in whole, so a regeneration cut short leaves the previous version; `complete: false` and `missing: [files]` flag a report damaged afterwards, whose missing files answer 404: generate it again); fetch an allow-listed file (served with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`). `report.html` also embeds `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`, so the exported file runs no script and loads nothing when opened from disk. The inline styles are the page's own `<style>` and matplotlib's SVG attributes. |
+| POST | `/api/auth/launch-code`, `/api/auth/exchange` | web UI sign-in (see [Web UI token bootstrap](#web-ui-token-bootstrap-launch-codes)) |
+| GET | `/api/assistant` | agent providers found on this machine (local probes, cached), the one in use, limits; `available: false` + a one-line `message` when none |
+| POST | `/api/assistant/providers/refresh` | re-scan (login-shell PATH, sign-in checks) |
+| PUT | `/api/assistant/settings` | panel preferences: provider, default mode, per-provider model/effort/enable/binary path, custom endpoint, limits (secrets refused, 422) |
+| POST | `/api/assistant/chat` | one agent turn, streamed as NDJSON events (`session`, `text`, `agent_tool`, `tool_call`, `revision`, `project`, `head`, `run`, `limit`, `status`, `error`, `done`); body `{message, session?, project?, mode?: agent\|propose, provider?, model?, effort?}` |
+| GET | `/api/assistant/sessions/{id}` | a chat's activity, revisions, runs, limits (in memory until restart) |
+| POST | `/api/assistant/sessions/{id}/cancel` | stop the agent (process tree killed) and the chat's runs |
+| POST | `/api/assistant/sessions/{id}/undo` | restore every project the chat changed (head and graph; history kept) |
+| POST | `/api/assistant/sessions/{id}/delete-created` | move projects the chat created to `<home>/trash/` (body `{projects}`) |
 | WS | `/api/events?project&since` | event stream |
 
 (`…` = `/api/projects/{p}`.)
@@ -150,6 +185,7 @@ Each constraint input `x_i ± u_i` (`total_uncertainty`) spans the interval `[x_
 - `method`: `interval_arithmetic`, or `nominal` when some input is unquantified (`basis: nominal_only`).
 - `value` / `margin`: `{value (nominal), interval: [lo, hi], uncertainty, unit, provenance, validity}`. `uncertainty` is the half-width of the smallest interval centred on the nominal value that contains the enclosure; `interval` and `uncertainty` are `null` when unquantified or unbounded.
 - `linearised_estimate`: `{uncertainty, unit, label}`, the first-order secant estimate, shown for information only. It is **not a bound** and never decides a status.
+- **Reports** print enclosures rounded **outward**: lower ends toward −∞, upper ends and ± half-widths (also quantity error bars) toward +∞, at 6 significant digits (`decimal.ROUND_FLOOR`/`ROUND_CEILING` on the exact float). A printed enclosure or error bar is never narrower than the computed one.
 - **Units:** the expression is dimension-checked through the whole tree (`+`, `−`, `min`, `max` need equal dimensions; `×`, `÷`, constant powers and `sqrt` combine them; bare numbers are SI values). An inconsistent expression, or one whose unit differs from the bound's, gives `status: error` with a `unit mismatch …` reason.
 - **Limits:** a constraint expression is refused at validation time (`422 invalid_request` on create, change or import) if it is longer than 2000 characters, nests deeper than 64 levels or has more than 400 syntax nodes.
 
@@ -173,6 +209,6 @@ The server needs a WebSocket implementation: the `server` extra includes `websoc
 - `estimate`, and `run [--override-budget]` (Ctrl-C cancels the run);
 - `report`;
 - `settings [--max-workers N] [--memory-budget 8GiB|none]`;
-- `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), never at the token URL itself, because other users can read process command lines.
+- `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, mints a new launch code from it **offline** (no request to the server; see [launch codes](#web-ui-token-bootstrap-launch-codes)) and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown if its code was minted for that server. Exit 2 if the server has recorded no UI origin (`ui-origin-<port>` missing or invalid).
 
 It exits with 0 on success, 1 for a failed or incomplete run, and 2 for a service error or a usage error (for example a malformed `--memory-budget`).

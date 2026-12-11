@@ -470,9 +470,12 @@ def test_state_dir_is_per_user_and_overridable(monkeypatch, tmp_path):
     assert Path.home() in state_dir().parents
 
 
-def test_launch_url_carries_the_token_only_in_the_fragment():
-    u = launch_url(UI, "tok")
-    assert u == "http://127.0.0.1:47611/#token=tok"
+def test_launch_url_carries_only_a_launch_code_in_the_fragment():
+    # Adapted on feat/web (token bootstrap): the URL carries a single-use launch code, never
+    # the token; tests/test_server_ui_auth.py checks the code's single use and lifetime.
+    u = launch_url(UI, "c0de")
+    assert u == "http://127.0.0.1:47611/#launch=c0de"
+    assert "token" not in u
 
 
 def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypatch):
@@ -499,6 +502,7 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
         "propose_change": {"project": pid, "message": "m", "edits": [
             {"op": "replace", "path": "/mass/items/pilot/mass", "value": "83 kg"}]},
         "generate_report": {"project": pid},
+        "get_model_schema": {}, "list_templates": {}, "get_graph": {"project": pid},
         "run_analyses": {"project": pid, "wait_s": 60},
     }
     assert set(calls) | {"get_run"} == {t.name for t in g.tools()}
@@ -559,12 +563,14 @@ def _free_port() -> int:
 
 
 def _start_server(tmp_path: Path, port: int, tag: str) -> subprocess.Popen:
+    """A live server in dev mode (``--no-serve-ui``: launch origin = the default UI origin,
+    whether or not ``web/dist`` is built), stdout to a log file (not a terminal)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    log = (tmp_path / f"server-{tag}.log").open("wb")  # holds the launch URL: never printed
+    log = (tmp_path / f"server-{tag}.log").open("wb")
     return subprocess.Popen(
         [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-         "--port", str(port), "--home", str(tmp_path / "home")],
+         "--port", str(port), "--home", str(tmp_path / "home"), "--no-serve-ui"],
         stdout=log, stderr=subprocess.STDOUT, env=env, cwd=tmp_path,
     )
 
@@ -698,6 +704,42 @@ def test_live_server_attacks_and_restart(tmp_path):
     s.close()
 
 
+def test_live_start_up_launch_link_is_single_use_and_holds_no_token(tmp_path):
+    """RS2 (verification §9) and RW2 (web-verification §6.3): with stdout redirected to a file,
+    the log holds neither the token nor a launch code, only the path of the owner-only
+    launch-link file. The link there holds a code, never the token; the code is exchanged once
+    for the token (UI Origin only), then refused."""
+    import re
+
+    port = _free_port()
+    tfile = token_file(port, tmp_path / "state")
+    proc = _start_server(tmp_path, port, "launch")
+    try:
+        tok = _wait_ready(proc, port, tfile)
+        log = (tmp_path / "server-launch.log").read_text()
+        assert tok not in log and "#launch=" not in log
+        lfile = tfile.with_name(f"launch-url-{port}")
+        assert str(lfile) in log and "aeroforge ui" in log
+        if POSIX:
+            assert lfile.stat().st_mode & 0o777 == 0o600
+            assert lfile.parent.stat().st_mode & 0o777 == 0o700
+        m = re.fullmatch(r"http://127\.0\.0\.1:47611/#launch=([A-Za-z0-9_-]+)\n",
+                         lfile.read_text())
+        assert m
+        code = m.group(1)
+        hdrs = {"Host": f"127.0.0.1:{port}", "Origin": UI, "Content-Type": "application/json"}
+        body = json.dumps({"code": code}).encode()
+        assert _req(port, "GET", "/api/projects", {"Host": f"127.0.0.1:{port}",
+                                                   "Authorization": f"Bearer {code}"})[0] == 401
+        st, b = _req(port, "POST", "/api/auth/exchange", hdrs, body)
+        assert st == 200 and json.loads(b) == {"token": tok}
+        assert _req(port, "POST", "/api/auth/exchange", hdrs, body)[0] == 401
+    finally:
+        _stop(proc)
+    assert tok not in (tmp_path / "server-launch.log").read_text()
+    assert not lfile.exists()  # removed at shutdown
+
+
 def test_live_server_refuses_a_port_with_a_real_listener(tmp_path):
     port = _free_port()
     holder = bind_listener(port)
@@ -718,29 +760,54 @@ def test_live_server_refuses_a_port_with_a_real_listener(tmp_path):
 # CLI: aeroforge ui reads the token file (never puts the token on a command line)
 # =========================================================================================
 def test_cli_ui_opens_an_owner_only_redirect_page(tmp_path, monkeypatch, capsys):
+    """Adapted on feat/web (token bootstrap): ``aeroforge ui`` mints a single-use launch code
+    offline from the running server's token file (no request to the server); the test runs
+    against a live server to redeem it. The page must hold the code, never the token; the code
+    yields the token exactly once, only to a UI Origin."""
     import webbrowser
 
     from aeroforge.cli import main
-    from aeroforge.server.security import remove_token_file
 
     opened: list[str] = []
     monkeypatch.setattr(webbrowser, "open", lambda url, *a, **k: opened.append(url) or True)
     monkeypatch.delenv("AEROFORGE_AGENT_CONTEXT", raising=False)
+    port = _free_port()
     state = tmp_path / "state"
-    tok = "T" * 43
-    assert main(["ui", "--port", "47665", "--state-dir", str(state)]) == 2  # no server yet
-    write_token_file(token_file(47665, state), tok)
-    assert main(["ui", "--port", "47665", "--state-dir", str(state)]) == 0
-    (uri,) = opened
-    assert tok not in uri and uri.startswith("file://")
-    page = state / "server" / "open-ui-47665.html"
-    assert launch_url(UI, tok) in page.read_text()
-    if POSIX:
-        assert page.stat().st_mode & 0o777 == 0o600
-    assert tok not in capsys.readouterr().err
-    remove_token_file(token_file(47665, state), tok)  # server shutdown removes both files
-    assert not page.exists() and not token_file(47665, state).exists()
+    tfile = token_file(port, state)
+    assert main(["ui", "--port", str(port), "--state-dir", str(state)]) == 2  # no server yet
+    proc = _start_server(tmp_path, port, "ui")
+    try:
+        tok = _wait_ready(proc, port, tfile)
+        assert main(["ui", "--port", str(port), "--state-dir", str(state)]) == 0
+        (uri,) = opened
+        assert tok not in uri and uri.startswith("file://")
+        page = state / "server" / f"open-ui-{port}.html"
+        text = page.read_text()
+        assert tok not in text
+        prefix = launch_url(UI, "")
+        assert prefix in text
+        code = text.split(prefix, 1)[1].split('"', 1)[0]
+        assert len(code) == 75 and tok not in code
+        if POSIX:
+            assert page.stat().st_mode & 0o777 == 0o600
+        assert tok not in capsys.readouterr().err
+        host = f"127.0.0.1:{port}"
+        body = json.dumps({"code": code}).encode()
+        json_h = {"Host": host, "Content-Type": "application/json"}
+        # no Origin (another local process: token required) and a foreign Origin cannot
+        assert _req(port, "POST", "/api/auth/exchange", json_h, body)[0] == 401
+        assert _req(port, "POST", "/api/auth/exchange", {**json_h, "Origin": EVIL}, body)[0] == 403
+        st, b = _req(port, "POST", "/api/auth/exchange", {**json_h, "Origin": UI}, body)
+        assert st == 200 and json.loads(b) == {"token": tok}
+        st, _ = _req(port, "POST", "/api/auth/exchange", {**json_h, "Origin": UI}, body)
+        assert st == 401  # single use
+    finally:
+        _stop(proc)
+    assert not page.exists() and not tfile.exists()  # server shutdown removes both files
+    log = (tmp_path / "server-ui.log").read_text()
+    # stdout is a file: the server prints neither a code nor the token, only the link file
+    assert "#launch=" not in log and f"launch-url-{port}" in log and tok not in log
     monkeypatch.setenv("AEROFORGE_AGENT_CONTEXT", "1")
-    write_token_file(token_file(47665, state), tok)
-    assert main(["ui", "--port", "47665", "--state-dir", str(state)]) == 2
+    write_token_file(tfile, tok)
+    assert main(["ui", "--port", str(port), "--state-dir", str(state)]) == 2
     assert len(opened) == 1

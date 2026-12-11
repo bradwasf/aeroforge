@@ -13,6 +13,18 @@ with their licences. ``--python-full-texts PATH`` additionally writes their full
 NOTICE texts (from ``*.dist-info``) for any distribution that *does* bundle a Python
 environment (container images, frozen apps); CI publishes that file as an artifact.
 
+Part C — npm packages in the web UI's production dependency closure (``web/package-lock.json``
+entries without ``dev``). The production build bundles them into ``web/dist``; for each: name,
+version, declared licence, copyright lines and full licence texts, read from the installed
+``web/node_modules`` (which must match the lock: run ``cd web && npm ci`` first). The build
+also emits the texts next to the bundle (``dist/THIRD_PARTY_LICENSES.md``, Vite
+``build.license``) and keeps the packages' ``@license`` comments. Part C is omitted when the
+repository has no ``web/package-lock.json``.
+
+Part D — source code derived from other projects (ported into AeroForge's own files, not
+linked or bundled): ``licenses/ported-sources.toml`` lists each project, its commit and the
+AeroForge files derived from it; the project's full licence text is included.
+
 ``--check`` regenerates in memory and fails if the committed file is stale.
 """
 
@@ -251,6 +263,87 @@ def python_components(policy: la.Policy) -> tuple[list[Component], list[dict[str
 
 
 # ======================================================================================
+# npm (web UI)
+# ======================================================================================
+
+WEB = ROOT / "web"
+
+
+class NpmInstallError(OSError):
+    """web/node_modules is missing or does not match web/package-lock.json."""
+
+
+def npm_components(policy: la.Policy, web: Path = WEB) -> list[Component] | None:
+    """Production closure of ``web/package-lock.json`` (None if the web UI has no lock)."""
+    lock_path = web / "package-lock.json"
+    if not lock_path.is_file():
+        return None
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    comps = []
+    for key, meta in sorted(lock.get("packages", {}).items()):
+        if not key or meta.get("dev") or meta.get("link"):
+            continue
+        name = key.rsplit("node_modules/", 1)[-1]
+        version = meta.get("version", "")
+        pkg_dir = web / key
+        try:
+            installed = json.loads((pkg_dir / "package.json").read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise NpmInstallError(
+                f"{key} is not installed; run `cd web && npm ci` before generating notices"
+            ) from exc
+        if installed.get("version") != version:
+            raise NpmInstallError(
+                f"{key} is {installed.get('version')} but the lock says {version}; "
+                "run `cd web && npm ci`"
+            )
+        licence_files: dict[str, str] = {}
+        notice_files: dict[str, str] = {}
+        for f in sorted(pkg_dir.iterdir()):
+            if not f.is_file():
+                continue
+            if _NOTICE_NAME.match(f.name):
+                notice_files[f.name] = f.read_text(encoding="utf-8", errors="replace")
+            elif _LICENCE_NAME.match(f.name):
+                licence_files[f.name] = f.read_text(encoding="utf-8", errors="replace")
+        declared = meta.get("license")
+        det = (
+            la.Detection(
+                policy.canonicalize(la.parse_spdx(declared)).render(),
+                "package-lock.json license",
+                [f"license = {declared!r}"],
+            )
+            if isinstance(declared, str)
+            else la.Detection(
+                None, "package-lock.json", ["no license field"],
+                problem="package declares no licence expression",
+            )
+        )
+        verdict = la.judge("npm", name, version, det, policy, distributed=True)
+        resolved = meta.get("resolved", "")
+        source = "npm registry" if resolved.startswith("https://registry.npmjs.org/") else resolved
+        author = installed.get("author")
+        authors = [author if isinstance(author, str) else author.get("name", "")] if author else []
+        comps.append(
+            Component(
+                ecosystem="npm",
+                name=name,
+                version=version,
+                declared=declared if isinstance(declared, str) else None,
+                elected=verdict.elected,
+                status=verdict.status,
+                source=source,
+                licence_files=licence_files,
+                notice_files=notice_files,
+                copyright_lines=copyright_lines([*licence_files.values(), *notice_files.values()]),
+                authors=[a for a in authors if a],
+                note="" if licence_files else "The package ships no licence file; the declared licence applies.",
+            )
+        )
+    return comps
+
+
+# ======================================================================================
 # Rendering
 # ======================================================================================
 
@@ -326,8 +419,13 @@ def render_texts(texts: dict[str, str], users: dict[str, list[str]], title: str)
 
 
 def render_main(
-    rust: list[Component], python: list[Component], python_missing: list[dict[str, Any]]
+    rust: list[Component],
+    python: list[Component],
+    python_missing: list[dict[str, Any]],
+    npm: list[Component] | None = None,
+    ported: list[dict[str, Any]] | None = None,
 ) -> str:
+    ported = ported or []
     out = [
         "# Third-party notices",
         "",
@@ -343,6 +441,17 @@ def render_main(
         "",
         f"- [Part A — Rust crates compiled into AeroForge](#part-a) ({len(rust)} crates)",
         f"- [Part B — Python runtime dependencies](#part-b) ({len(python)} packages)",
+        *(
+            [f"- [Part C — npm packages bundled into the web UI](#part-c) ({len(npm)} packages)"]
+            if npm is not None
+            else []
+        ),
+        *(
+            [f"- [Part D — source code derived from other projects](#part-d) ({len(ported)} "
+             f"project{'s' if len(ported) != 1 else ''})"]
+            if ported
+            else []
+        ),
         "- [Appendix — licence texts](#appendix)",
         "",
         '<a id="part-a"></a>',
@@ -395,9 +504,74 @@ def render_main(
             + ", meet the conditions in licenses/policy.toml (docs/licensing-compliance.md §9);",
             "the `--python-full-texts` output lists them per package.",
         ]
+    title = "## Appendix — licence texts (Part A)"
+    if npm is not None:
+        out += ["", '<a id="part-c"></a>', ""]
+        npm_lines, npm_texts, npm_users = render_components(
+            npm, "## Part C — npm packages bundled into the web UI"
+        )
+        npm_lines[1:1] = [
+            "",
+            "The production closure of `web/package-lock.json` (entries without `dev`). The web",
+            "UI build (`web/dist`) bundles these packages; it keeps their `@license` comments and",
+            "ships their licence texts as `THIRD_PARTY_LICENSES.md` next to the bundle.",
+            "Packages that contribute only types are listed too.",
+        ]
+        out += npm_lines
+        for k, v in npm_texts.items():
+            texts.setdefault(k, v)
+            users.setdefault(k, [])
+            users[k] = [*users[k], *npm_users[k]]
+        title = "## Appendix — licence texts (Parts A and C)"
+    if ported:
+        out += ["", '<a id="part-d"></a>', ""]
+        out += render_ported(ported)
     out += ["", '<a id="appendix"></a>', ""]
-    out += render_texts(texts, users, "## Appendix — licence texts (Part A)")
+    out += render_texts(texts, users, title)
     return "\n".join(out).rstrip() + "\n"
+
+
+PORTED = ROOT / "licenses" / "ported-sources.toml"
+
+
+def ported_sources(path: Path = PORTED) -> list[dict[str, Any]]:
+    """Projects AeroForge source files are derived from (``licenses/ported-sources.toml``)."""
+    import tomllib
+
+    if not path.exists():
+        return []
+    doc = tomllib.loads(path.read_text(encoding="utf-8"))
+    projects = doc.get("project", [])
+    for p in projects:
+        for k in ("name", "url", "commit", "license", "copyright", "license_file"):
+            if not p.get(k):
+                raise ValueError(f"{path.name}: project {p.get('name')!r} lacks {k!r}")
+        for port in p.get("port", []):
+            if not (ROOT / port["file"]).exists():
+                raise ValueError(f"{path.name}: {port['file']} does not exist")
+    return projects
+
+
+def render_ported(projects: list[dict[str, Any]]) -> list[str]:
+    out = [
+        "## Part D — source code derived from other projects",
+        "",
+        "These AeroForge files contain code ported from the projects below (translated into",
+        "AeroForge's own modules, not linked or bundled). Each file names its origin in its",
+        "header; the licence text of each project follows.",
+    ]
+    for p in projects:
+        out += ["", f"### {p['name']}", "", f"- Source: {p['url']} (commit `{p['commit']}`)",
+                f"- Licence: `{p['license']}` — {p['copyright']}"]
+        if p.get("statement"):
+            out.append(f"- {p['statement']}")
+        out += ["", "| AeroForge file | Derived from | What |", "|---|---|---|"]
+        for port in p.get("port", []):
+            src = ", ".join(f"`{x}`" for x in port["from"])
+            out.append(f"| `{port['file']}` | {src} | {port['what']} |")
+        text = (ROOT / p["license_file"]).read_text(encoding="utf-8")
+        out += ["", _fence(text.rstrip("\n"))]
+    return out
 
 
 def render_python_full(python: list[Component]) -> str:
@@ -438,18 +612,22 @@ def main(argv: list[str] | None = None) -> int:
         policy = la.Policy.load(args.policy)
         rust = rust_components(policy)
         python, missing = python_components(policy)
+        npm = npm_components(policy)
+        ported = ported_sources()
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"generate_notices: error: {exc}", file=sys.stderr)
         return 2
 
-    bad = [c for c in rust if c.status in (la.VIOLATION, la.NEEDS_REVIEW)]
+    bad = [c for c in [*rust, *(npm or [])] if c.status in (la.VIOLATION, la.NEEDS_REVIEW)]
     for c in bad:
         print(
-            f"generate_notices: rust crate {c.name} {c.version} is {c.status} ({c.declared})",
+            f"generate_notices: {c.ecosystem} package {c.name} {c.version} is {c.status} "
+            f"({c.declared})",
             file=sys.stderr,
         )
 
-    content = render_main(rust, python, missing)
+    content = render_main(rust, python, missing, npm, ported)
+    npm_note = "" if npm is None else f", {len(npm)} npm packages"
     if args.check:
         current = args.output.read_text() if args.output.exists() else ""
         if current != content:
@@ -461,11 +639,13 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(
             f"{args.output.relative_to(ROOT)} is up to date "
-            f"({len(rust)} crates, {len(python)} Python packages)."
+            f"({len(rust)} crates, {len(python)} Python packages{npm_note})."
         )
     else:
         args.output.write_text(content)
-        print(f"wrote {args.output} ({len(rust)} crates, {len(python)} Python packages)")
+        print(
+            f"wrote {args.output} ({len(rust)} crates, {len(python)} Python packages{npm_note})"
+        )
     if args.python_full_texts:
         args.python_full_texts.parent.mkdir(parents=True, exist_ok=True)
         args.python_full_texts.write_text(render_python_full(python))
