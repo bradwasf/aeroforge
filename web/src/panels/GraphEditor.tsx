@@ -9,6 +9,7 @@ import { ApiError, api, type GraphDefinition, type GraphNodeDef } from '../api/c
 import { useQuery, queryCache } from '../api/query';
 import { ErrorBanner, Loading } from '../components/bits';
 import { log } from '../state/app';
+import { useDraft } from '../state/drafts';
 
 export function GraphEditor({ project, onClose }: { project: string; onClose: () => void }) {
   const types = useQuery('node-types', api.listNodeTypes);
@@ -19,6 +20,7 @@ export function GraphEditor({ project, onClose }: { project: string; onClose: ()
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  useDraft(name.trim() || settings.trim() !== '{}' || Object.keys(inputs).length > 0 ? 'unsaved node in the graph editor' : null);
 
   const def = graph.data?.definition as unknown as GraphDefinition | undefined;
   const nodes = def?.nodes ?? [];

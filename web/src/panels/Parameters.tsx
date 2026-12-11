@@ -10,6 +10,7 @@ import { useModel } from '../api/hooks';
 import type { ImpactPreview } from '../api/types';
 import { ErrorBanner, Loading, Provenance, QuantityText, UnitPicker, useDisplayUnit } from '../components/bits';
 import { editableNumber, formatNumber } from '../lib/format';
+import { useDraft } from '../state/drafts';
 import { leafLabel, leaves, type Leaf } from '../lib/model';
 import { fromSi, parseQuantity } from '../lib/units';
 import { withDisplayUnit } from '../lib/edits';
@@ -41,6 +42,7 @@ function NumberField({ leaf, project, base, pending }: { leaf: Leaf; project: st
   const effective = withDisplayUnit(text, disp, si);
   const parsed = parseQuantity(effective, leaf.unit);
   const dirty = text.trim() !== shown;
+  useDraft(text !== source ? 'parameter typed but not yet staged' : null);
   const commit = () => {
     if (!dirty) {
       if (pending !== undefined) unstage(leaf.path);
@@ -95,6 +97,7 @@ function OtherField({ leaf, project, base, pending }: { leaf: Leaf; project: str
     setPrevSource(source);
     setText(source);
   }
+  useDraft(text !== source ? 'parameter typed but not yet staged' : null);
   const commit = () => (text !== shown ? stageEdit(project, base, leaf, text) : pending !== undefined && unstage(leaf.path));
   if (leaf.kind === 'boolean') {
     return (

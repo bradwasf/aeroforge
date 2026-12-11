@@ -13,6 +13,8 @@
  *  A5 A failed exchange or a 401 shows the sign-in state, forgets the token and stops
  *     reconnecting the socket.
  *  A6 A legacy `#token=` fragment is stripped and never stored.
+ *  A7 (T21) A code handed over with the in-page `aeroforge:launch` event is exchanged the same
+ *     way, without touching the URL; non-string or malformed codes are ignored.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -172,6 +174,25 @@ describe('token bootstrap', () => {
     listeners[0]!();
     await vi.waitFor(() => expect(auth.authStore.get().state).toBe('ok'));
     expect(replaced).toEqual(['/']);
+    expect(session.getItem(auth.TOKEN_KEY)).toBe(TOKEN);
+  });
+
+  it('A7 the desktop shell hands a code over by in-page event, with no URL change', async () => {
+    const listeners = new Map<string, (e: Event) => void>();
+    responder = () => json(200, { token: TOKEN });
+    const auth = await import('../../src/api/auth');
+    await auth.bootstrapAuth();
+    auth.installLaunchListener({ addEventListener: (t: string, fn: (e: Event) => void) => listeners.set(t, fn) } as unknown as Window);
+    const fire = (detail: unknown) => listeners.get(auth.LAUNCH_EVENT)!(new CustomEvent(auth.LAUNCH_EVENT, { detail }));
+    fire(42);
+    fire('short');
+    expect(requests).toHaveLength(0);
+    fire(CODE);
+    await vi.waitFor(() => expect(auth.authStore.get().state).toBe('ok'));
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).not.toContain(CODE);
+    expect(JSON.parse(requests[0]!.body!)).toEqual({ code: CODE });
+    expect(replaced).toEqual([]);
     expect(session.getItem(auth.TOKEN_KEY)).toBe(TOKEN);
   });
 

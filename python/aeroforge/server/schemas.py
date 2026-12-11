@@ -576,6 +576,51 @@ class RunInfo(_M):
     error: str | None
 
 
+class ActiveJob(_M):
+    id: str
+    kind: str
+    project: str
+    created: str
+    progress: dict[str, Any]
+
+
+class DirtyClient(_M):
+    client_id: str
+    detail: str | None
+    expires_in_s: float
+
+
+class ActivityOut(_M):
+    """What would be interrupted right now: running jobs and unsaved client work."""
+
+    busy: bool
+    active_jobs: list[ActiveJob]
+    dirty: bool
+    dirty_clients: list[DirtyClient]
+    client_ttl_s: float
+    draining: bool = False
+    """New runs are refused because the desktop app is about to install an update."""
+
+
+class DrainIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    draining: bool
+
+
+class ClientStateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dirty: bool
+    detail: str | None = Field(default=None, max_length=200)
+
+
+class ClientStateOut(_M):
+    client_id: str
+    dirty: bool
+    ttl_s: float
+
+
 class ExperimentOut(_M):
     id: str
     definition: dict[str, Any]

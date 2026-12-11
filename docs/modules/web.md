@@ -59,6 +59,13 @@ web/src
   and report a 401 to `auth.ts`. The socket URL comes from `eventsUrl`; `live.ts` `connect` offers
   the token as a subprotocol. Report files are fetched with the header and saved from a `blob:` URL
   (`downloadFile`), because a plain link cannot carry the header. See [Token bootstrap](#token-bootstrap).
+- **Unsaved work.** `state/dirty.ts` reports staged, uncommitted parameter edits to
+  `PUT /api/activity/clients/{id}` (refreshed every 30 s, expiring after 120 s), so the desktop app
+  never installs an update that would lose them (docs/design/desktop-updater.md §3.8).
+- **Desktop launch handoff.** Besides `#launch=<code>`, `installLaunchListener` accepts the in-page
+  event `aeroforge:launch` (`CustomEvent` whose `detail` is the code). The desktop shell dispatches
+  it by script into its IDE window, so its launch code never appears in a URL, the history or a
+  log (docs/design/desktop-updater.md §3.4). The code is exchanged exactly like a fragment code.
 - **Background jobs.** `POST …/reports` returns 202 with a job of kind `report`. `pollJob` polls
   `GET /api/runs/{id}` from 250 ms, doubling up to 2 s, until the job leaves `running`. The job's
   `result` is the report summary. The Report tab shows the job and its stage and can cancel it. The

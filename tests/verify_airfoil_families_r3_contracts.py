@@ -320,6 +320,9 @@ JSON_WRITERS = {
     "python/aeroforge/resources/costmodels.py",  # fitted cost-model file
     # Added when PR #29 (analyses) merged; it names no airfoil contract id.
     "python/aeroforge/analyses/nodes/propulsion.py",  # propeller table node output (table_json)
+    # Added when PR #36 (desktop) merged main after #28; it names no airfoil contract id
+    # (second assertion).
+    "python/aeroforge/project/datastore.py",  # home manifest, backup manifest, migration journal, CLI output
     # Added when PR #28 (web UI, with PR #47's AI agents) merged; none names an airfoil
     # contract id (second assertion).
     "python/aeroforge/server/app.py",  # the chat stream (JSON lines)

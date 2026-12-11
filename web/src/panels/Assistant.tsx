@@ -20,6 +20,7 @@ import type { AssistantStatus, ProviderInfo, UndoResult } from '../api/types';
 import { ErrorBanner, Loading, Provenance, RevisionStatus } from '../components/bits';
 import { applyEvent, newTurn, providerLine, type AssistantTurn } from '../lib/assistant';
 import { patch, selectProject, useApp } from '../state/app';
+import { useDraft } from '../state/drafts';
 
 const DATA_KEYS = ['projects', 'project', 'revisions', 'model', 'status', 'results', 'constraints', 'runs', 'reports'];
 
@@ -36,6 +37,7 @@ export function Assistant() {
   const [error, setError] = useState<unknown>(null);
   const [undo, setUndo] = useState<UndoResult | null>(null);
   const abort = useRef<AbortController | null>(null);
+  useDraft(busy ? 'assistant reply in progress' : text.trim() ? 'unsent assistant message' : null);
 
   useEffect(() => () => abort.current?.abort(), []);
   const s = q.data;
