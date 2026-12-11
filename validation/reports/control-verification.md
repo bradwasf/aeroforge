@@ -1510,3 +1510,14 @@ at a huge rational) could in principle exceed it; none did in these runs.
 - Crossovers, GM and PM for n ≤ 20; Ms, Mt and the disk margin: **implemented**; R5-D1…D6
   and N1–N6 fixed; round-6 verification requested.
 - LQR/LQI, system identification and the executor: unchanged, numerically verified.
+
+### 19.6 Gate
+`bash scripts/check.sh` (full, through the CPU-slot wrapper) on `bf7a8ad` (the code and test tree
+of this round; the next commit adds only this section): **exit 0**. Every stage passed:
+cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; Python licences; notices;
+pip-audit.
+- pytest: **604 passed, 0 xfailed**, 0 failed (round 5: 584 passed + 6 strict xfails; this
+  round adds 13 tests in `test_control_exact_r5.py` and 1 licence test).
+- Python licence audit: 153 packages `{accepted: 1, needs-review: 1, not-installed: 2, pass: 149}`;
+  matplotlib carries the bundling reason line. Notices up to date (60 crates, 28 Python
+  packages). pip-audit: no known vulnerabilities.
