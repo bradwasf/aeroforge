@@ -245,7 +245,7 @@ All providers run as the owner's OS user, with the owner's profile and login. An
 | 3 | `a6f8183` + report | exit 1: pytest `1 failed, 2101 passed, 2 skipped, 15 xfailed`. The failure is the PR's own `test_claude_retries_without_session_persistence_flag`, a race now recorded as **AI-D13** (3/3 pass alone). |
 | **Final** | this commit | **All checks passed. exit 0.** cargo: 55 test binaries ok, 0 failed; web unit `215 passed (23 files)`; pytest **`2102 passed, 2 skipped, 16 xfailed`** (1 pre-existing `verify_web_r7` I1 + 15 verifier strict xfails, none XPASS) |
 
-The pytest count changed from baseline (`9 skipped`) to `2 skipped`. The baseline ran without the browser/agent tooling the later runs had installed (`uv sync --all-extras --all-groups`, `npm ci`), so seven skips became runs; none is in this PR's tests.
+The pytest count changed from baseline (`9 skipped`) to `2 skipped`. The 7 extra baseline skips are `verify_web_r4_live.py` tests marked "web/dist not built": the fresh worktree had no `web/dist` until the e2e and gate web builds created it. They run (and pass) in the later gates. None is in this PR's tests. The 2 remaining skips are the opt-in Docker and browser checks.
 
 ## 11. Recommendations
 
