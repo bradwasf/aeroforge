@@ -16,7 +16,8 @@ Guarantees and limits
 * ``open_regular`` opens a file without following a symlink (``O_NOFOLLOW``), without blocking
   on a FIFO (``O_NONBLOCK``) and in binary mode, and refuses anything but a regular file
   (``fstat`` after the open), so a planted symlink, directory or FIFO is reported rather than
-  followed or waited on (RW14). ``append_line`` uses it.
+  followed or waited on (RW14). ``append_line`` and ``ProjectLock`` (for ``.lock``, RW17) use
+  it.
 """
 
 from __future__ import annotations
@@ -165,7 +166,10 @@ class ProjectLock:
             fd = None
             flock, wlock = fcntl, msvcrt  # read once: tests may clear them
             if depth == 0 and (flock is not None or wlock is not None):
-                fd = os.open(self._root / ".lock", os.O_RDWR | os.O_CREAT | _O_BINARY, 0o644)
+                # open_regular: a planted .lock symlink is never followed, so taking the
+                # lock cannot create a file outside the project (RW17); OSError if .lock
+                # is not a regular file (callers then report only, never repair).
+                fd = open_regular(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
                 try:
                     if flock is not None:
                         flock.flock(fd, flock.LOCK_EX)

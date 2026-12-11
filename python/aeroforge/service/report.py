@@ -932,27 +932,51 @@ def _report_dir(svc: AeroForgeService, project_id: str, report_id: str) -> Path:
 
 
 def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
-    root = svc._open(project_id).root / "reports"
+    """One row per report. Runs without the project lock; a report that looks incomplete or
+    vanished is checked again under it, because a regeneration's swap (O13, which holds the
+    lock) may have moved the directory aside between the reads (RW19, as O10 does for the
+    log). Without the lock (e.g. a read-only project) the lock-free answer stands."""
+    p = svc._open(project_id)
+    root = p.root / "reports"
     out = []
     for d in sorted(root.iterdir()) if root.is_dir() else []:
         if d.name.startswith("."):
             continue  # a report being built or swapped (O13)
-        f = d / "evidence.json"
-        if f.is_file():
-            ev = json.loads(f.read_bytes())
-            missing = _missing_files(d, ev)
-            out.append(
-                {
-                    "id": d.name,
-                    "revision": ev["revision"]["id"],
-                    "compare_to": (ev.get("compare_to") or {}).get("id"),
-                    "content_sha256": ev["content_sha256"],
-                    "generated_at": ev["volatile"]["generated_at"],
-                    "complete": not missing,
-                    "missing": missing,
-                }
-            )
+        row = _report_row(d)
+        if row is _GONE or (isinstance(row, dict) and row["missing"]):
+            try:
+                with p._lock():
+                    row = _report_row(d)
+            except OSError:
+                pass
+        if isinstance(row, dict):
+            out.append(row)
     return out
+
+
+_GONE = object()  # the directory or its evidence.json disappeared while it was being read
+
+
+def _report_row(d: Path) -> dict[str, Any] | object | None:
+    """The listing row of report directory ``d``; None if it holds no ``evidence.json``."""
+    f = d / "evidence.json"
+    if not f.is_file():
+        return None if os.path.lexists(d) else _GONE  # moved aside by a swap, or deleted
+    try:
+        raw = f.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        return _GONE
+    ev = json.loads(raw)
+    missing = _missing_files(d, ev)
+    return {
+        "id": d.name,
+        "revision": ev["revision"]["id"],
+        "compare_to": (ev.get("compare_to") or {}).get("id"),
+        "content_sha256": ev["content_sha256"],
+        "generated_at": ev["volatile"]["generated_at"],
+        "complete": not missing,
+        "missing": missing,
+    }
 
 
 def _missing_files(d: Path, evidence: dict[str, Any]) -> list[str]:

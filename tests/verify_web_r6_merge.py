@@ -45,7 +45,6 @@ def _textbooks() -> list[str]:
     return sec.strip("\n").split("\n")
 
 
-@pytest.mark.xfail(strict=True, reason="M1: SOURCES.md union left [SLJ2016]'s text orphaned")
 def test_g12_m1_sources_textbook_entries_are_well_formed_and_keep_main_s_slj2016():
     """M1 (Low, provenance docs): the merge's "union" of SOURCES.md kept feat/web's short
     ``[SLJ2016]`` entry and appended main's longer one *without its first line*, after

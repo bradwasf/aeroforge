@@ -85,7 +85,6 @@ def test_g6_cli_list_escapes_control_sequences(tmp_path):
     assert not _RAW.search(r.stdout + r.stderr), r.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="RW20: _say keeps newlines, so names forge CLI rows")
 def test_g6_rw20_a_project_name_cannot_forge_a_row_in_aeroforge_list(tmp_path):
     """RW20 (Low): ``_say`` calls ``printable(..., newlines=True)`` for every CLI line, so a
     newline in project text survives. A crafted ``project.json`` name then prints a second,
@@ -166,8 +165,7 @@ def _raw(port: int, target: bytes, token: str) -> bytes:
 @pytest.mark.skipif(not POSIX, reason="SIGTERM shutdown")
 @pytest.mark.parametrize("crafted", [
     False,
-    pytest.param(True, marks=pytest.mark.xfail(
-        strict=True, reason="RW21: a 500's traceback prints project text raw (uvicorn log)")),
+    True,
 ], ids=["sweep", "rw21-crafted-project-json-routes"])
 def test_g6_live_server_writes_no_raw_control_characters(tmp_path, crafted):
     """``sweep``: every GET route for every project except ``crafted``, start-up included.

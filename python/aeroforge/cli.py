@@ -20,15 +20,18 @@ from aeroforge.textsafe import printable
 __all__ = ["main"]
 
 
-def _say(*args: Any, file: Any = None, sep: str = " ", flush: bool = False) -> None:
+def _say(*args: Any, file: Any = None, sep: str = " ", flush: bool = False,
+         multiline: bool = False) -> None:
     """``print`` for terminal output that may carry project text (names, paths, values,
-    error messages): control characters are escaped (O15, ``aeroforge.textsafe``)."""
-    print(printable(sep.join(str(a) for a in args), newlines=True), file=file, flush=flush)
+    error messages): control characters are escaped (O15, ``aeroforge.textsafe``), newlines
+    too, so a field cannot forge a second row (RW20). ``multiline`` keeps newlines, only for
+    ``json.dumps`` output, whose strings already escape theirs."""
+    print(printable(sep.join(str(a) for a in args), newlines=multiline), file=file, flush=flush)
 
 
 def _print(obj: Any, as_json: bool) -> None:
     if as_json:
-        _say(json.dumps(obj, indent=2, sort_keys=True, default=str))
+        _say(json.dumps(obj, indent=2, sort_keys=True, default=str), multiline=True)
 
 
 def _fmt_q(q: dict[str, Any]) -> str:
@@ -256,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.memory_budget is not None:
                 changes["memory_budget_bytes"] = _bytes(a.memory_budget)
             out = svc.update_settings(changes, by=me) if changes else svc.get_settings()
-            _print(out, a.json) if a.json else _say(json.dumps(out, indent=2))
+            _print(out, a.json) if a.json else _say(json.dumps(out, indent=2), multiline=True)
         elif a.cmd == "run":
             job = svc.run_analyses(
                 a.project, a.revision, targets=a.targets, by=me, override_budget=a.override_budget
@@ -308,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     except ServiceError as e:
         _say(f"aeroforge: {e.code}: {e.message}", file=sys.stderr)
         if e.details:
-            _say(json.dumps(e.details, indent=2, default=str), file=sys.stderr)
+            _say(json.dumps(e.details, indent=2, default=str), file=sys.stderr, multiline=True)
         return 2
     return 0
 

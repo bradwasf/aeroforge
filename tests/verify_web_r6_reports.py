@@ -257,7 +257,6 @@ def test_g7_regeneration_waits_for_the_project_lock_only_for_the_swap(tmp_path):
     assert done.is_set()
 
 
-@pytest.mark.xfail(strict=True, reason="RW19: a listing racing a swap says complete: false")
 def test_g7_rw19_a_listing_during_a_swap_never_calls_a_whole_report_incomplete(tmp_path,
                                                                              monkeypatch):
     """RW19 (Info): ``list_reports`` runs without the project lock. It finds the report

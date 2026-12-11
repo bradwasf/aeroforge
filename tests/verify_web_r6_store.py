@@ -402,7 +402,6 @@ def test_g3_rw14_swap_race_never_writes_outside(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW17: listing follows a symlinked .lock (O_CREAT)")
 def test_g3_rw17_listing_a_project_never_creates_a_file_outside_it(tmp_path):
     """RW17 (Low): ``ProjectLock`` opens ``<project>/.lock`` with ``O_CREAT`` and follows a
     symlink. Since O10, ``log_integrity`` takes the lock for every log that fails its
@@ -421,7 +420,6 @@ def test_g3_rw17_listing_a_project_never_creates_a_file_outside_it(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(strict=True, reason="RW18: a non-regular log.head makes the summary raise")
 @pytest.mark.parametrize("kind", ["symlink", "fifo", "dir"])
 def test_g3_rw18_a_non_regular_head_is_listed_broken_not_error(tmp_path, kind):
     """RW18 (Low): ``_log_state`` calls ``_log_head()`` outside any ``try`` for ``OSError``,
