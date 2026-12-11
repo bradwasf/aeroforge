@@ -1015,3 +1015,43 @@ What blocks promotion:
 - Fix VC-3 and VC-4: doc and test.
 - Then re-check only the duplicate-row sweep and the silent-backward set (the gate tests
   here). #41 is independent of the other PRs.
+
+---
+
+# Round 4: focused re-check of fix round 3 (c172c9a)
+
+Verifier: a fourth independent review sub-agent. Branch `verify/airfoil-import-r4`, created at
+feat/airfoil-import c172c9a (fix round 3, VC-1…VC-4). Read: R3 Part 2 and recommendation
+above, the "Fix round 3" section of PR #41 with the final D-044 text, the diff
+31077f5 → c172c9a, `AGENTS.md` (main checkout, read only).
+
+**Scope (orchestrator, final-style round).** Block the merge only for (a) a silent misread
+(a realistic file that imports as a different airfoil with no warning), (b) a regression or
+(c) a broken gate. Everything else is a follow-up.
+
+## R4 Part 1 — Expectations and pass/fail criteria (pre-registered)
+
+Committed **before** this verifier ran any PR code or measurement. Done before this commit:
+reading the code diff, the reports and the PR; this worktree's own `uv sync --all-extras
+--all-groups` (through `cpu-slot.sh`). Oracles: own section generators (NACA 4-digit from the
+R460 equations, ellipses, wedges, biconvex arcs, plates, flatback, cusped and reflexed
+sections), index identity of the true rows, an own brute-force point-to-polygon distance
+(every sample against every segment). New tests go in `tests/verify_airfoil_import_r4.py`,
+study scripts in `validation/scripts/airfoil_import_r4_study.py`. Each blocking defect is a
+strict xfail (reason starts `VD-n`) with a minimal reproducer.
+
+| ID | Expectation | Pass criterion |
+|---|---|---|
+| R4.1a | VC-1 fixed: a repeated row (LE, interior, each TE row, triplicate, both TE rows), in TE-start and LE-start files, CCW/CW, 0° and rotated, printed `repr`, `%.6f`, `%.5f`, `%.6e` | 0 silent misreads: every accepted file has the true point count (unique printed rows) and lies within ½ unit of the print + 1e-12 c of the true rows; TE gap equals the true printed gap to the same tolerance |
+| R4.1b | the tolerance never merges two distinct printed rows | on every own file (incl. thin TE gaps of 1–2 printed units and dense cosine LE clustering at 5–6 decimals, 200–400 points per surface): number of merged rows = number of printed duplicates exactly |
+| R4.1c | near duplicates (1e-15 relative off, ½ unit off on repr data) merge; far from the origin (offset 1e4, chord 1e-3) and tiny chords (1e-4, 1e-6 at the origin) import as the section | as R4.1a |
+| R4.1d | the split guard in `_split_le_start_loop` | expected **dead code** after the earlier `_dedupe` (same tolerance on the same rows); harmless. Follow-up only |
+| R4.2a | "clearly forward" is the exact mirror of rules A/B, so a silent reading implies the opposite reading is refused | own backward set (mirrored and 180°-rotated, TE-start and LE-start, 0° and rotated): every silent backward file either equals the forward airfoil (≤ 1e-6 c) or belongs to a section whose forward file is refused (documented limitation: TE blunter than nose). Any other silent different airfoil on a realistic section → blocking |
+| R4.2b | rates script reproduces 113 forward warned (6.6 %), 19 forward refused (16 `ambiguous_order`), 242 backward warned, 4 backward silent | exact |
+| R4.2c | the 15 new `ambiguous_order` refusals are LE-start loops of closed-TE sections with a round/cut far end | expected acceptable: common databases (UIUC Selig, Lednicer with and without counts, XFOIL) are TE-start or two-block files; blocking only if a Selig or Lednicer file of a common section is refused |
+| R4.2d | mirror/180° equality test | `_contour_distance` equals an own brute-force distance to 1e-12 on random and airfoil polygons |
+| R4.3 | VC-3 AST scan | every code the importer emits on own files is in the scan; mutation of the doc is detected; constructions the scan cannot see listed as follow-ups |
+| R4.4 | VC-4 text: kink error has the sign of b | own nose family y = a√x + b·x: radius error < 0 for b < 0, > 0 for b > 0 at the worst stencil |
+| R4.5 | centred shoelace; exact contour distance | far-from-origin files orient correctly (no false `zero_area`); distance as R4.2d |
+| R4.6 | D-044 final text | every number reproduced or traced to a test |
+| R4.7 | regression | gate rc 0 with the PR's counts (2136 passed, 24 skipped, 14 xfailed, ± this round's tests); oracle run 22 passed, 5 xfailed; `test_r3_vc2_backward_readings_really_differ` re-pointing keeps its distance checks unchanged |
