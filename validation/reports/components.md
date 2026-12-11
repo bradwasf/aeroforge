@@ -871,3 +871,61 @@ and carry no marker:
 - O7: the verifier's environment note.
 
 These are recorded for the owner; none is a defect in the verifier's classification.
+
+## 15. Round-5 verification (focused; `verify/components-r5` from `bedde37`)
+
+Verifier: independent review agent. Own `.venv` (`uv sync --all-extras --all-groups`), nothing
+copied from another worktree, the implementer's worktree not read. Every CPU-heavy command runs
+under `.local-tools/cpu-slot.sh`. **Part A5** was written and committed after reading only §13,
+§14, the PR's "Fix round 4" section, D-042/D-046/D-050 and the round-4 diff
+(`f86ad27..bedde37`), before any test, build or experiment. Part B5 records measurements.
+
+This is a focused, final-style round. **Blocking** is limited to: (a) an undeclared or
+unlicensed library that passes the link/licence checks on a *realistic* build recipe; (b) a
+signature, trust or rollback weakness; (c) a regression; (d) a broken gate. Everything else is a
+follow-up.
+
+### Part A5: expectations (written before running anything)
+
+**A5.1 R4-L1, shared link classification, realistic flag sets.** Real links through `ccwrap`
+with an undeclared archive, then `check_static_links(require_maps=True, delete_maps=True)`:
+- ld64 (host clang and Homebrew gfortran) and GNU ld (`gcc:14`, `--network none`), with the
+  flag sets that CMake (`-MD -MT … -MF … -o … -c`, link `… -o prog -Wl,-rpath,… libx.a`,
+  objects via `@objects1.rsp`), meson (`-MD -MQ … -MF …`, `-Wl,--as-needed`,
+  `-Wl,--start-group … -Wl,--end-group`), autotools/libtool (`-o .libs/prog main.o
+  ./.libs/libx.a -lm`, `-DPACKAGE_STRING="x 1.0"` with spaces) and the solver recipes
+  (Xplot11/XFOIL/AVL Makefiles via `$FC`/`$CC`, `-O -fdefault-real-8 -std=legacy`, `-m64`
+  dropped) emit. Also compile-and-link in one call (`cc main.c libx.a`).
+- Expect **every link with the undeclared archive refused**, every compile not asked for a
+  map, and every link with only declared archives **accepted** (no fail-closed false positive on
+  these realistic sets). Expect the shell rule and `linkcheck.is_link` to agree on every logged
+  call of a real solver build.
+
+**A5.2 R4-L2/L3 maps.** Real maps from build directories whose paths hold parentheses and
+spaces split to the right archive (or fail closed). A truncated map is refused. Map names come
+from `mktemp` (10 random characters), and no map file is left after a build. Expect **pass**.
+
+**A5.3 R4-L4.** A source file on a GNU link line is not read as a linker script, and an
+undeclared archive in the same compile-and-link call is refused by the map. Expect **pass**.
+
+**A5.4 R4-L5.** `program_licence` must be one id (optional `WITH`) at the top level of the
+expression: `A OR B`, `A AND B` as program licence, a nested operand or a missing field are
+refused; the solver definitions' real values are accepted. Expect **pass**.
+
+**A5.5 Fragment-hash gate.** Editing any recorded `scripts/components/*` or definition file
+(even a comment) or `licenses/policy.toml` makes `test_fragments_match_the_sources_they_record`
+fail. Expect **pass**. A file that changes payload bytes but is not recorded (for example the
+tar writer in `python/aeroforge/components/`) is not covered: expected **follow-up**, because
+`make_index`/`check_release` compare every artifact with its fragment's SHA-256 anyway.
+
+**A5.6 Moving recipe ref.** `build_solver.py` resolves the ref once per build (`git_commit`)
+and archives that commit, so one artifact cannot mix commits. Across platform builds, the shared
+`*-source.tar.xz` differs when the commits differ. Expect `make_index` to **refuse** fragments
+with different recipe commits or different source hashes, and to refuse an artifact whose file
+differs from its fragment: no wrongly attributed release artifact. Then it is a **follow-up**
+(resolve the ref once per release and pass the commit to every platform build).
+
+**A5.7 Regression.** The four solver binaries rebuild bit-identical to §14
+(`ac5bcd19…`, `8b60a41a…`, `ab131ca7…`, `2161af01…`); the macOS and linux/arm64 e2e give the §14
+values; the full gate passes with only the documented xfails (expect 0 strict xfails left from
+round 4 and any new ones only from defects found here).
