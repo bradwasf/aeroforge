@@ -4031,3 +4031,234 @@ Claim: r10/r8 is 1.02–1.11×, and r10 is far below r9 with many extensions. Pa
 * `KEY_SCHEMA == …/11`, and `/5`–`/10` records are never served.
 * The full gate runs on both interpreters: uv 3.13.18 (`.venv`) and pyenv 3.13.7 (a second
   environment outside the tree, through `UV_PROJECT_ENVIRONMENT`).
+
+### Results
+
+**Environment.**
+* macOS 27.2 arm64 (APFS), Apple clang 21 with `ld-27106` (ld-prime).
+* Interpreters:
+  * this worktree's fresh `.venv` (`uv sync --all-extras --all-groups`): uv-managed CPython 3.13.18, with `math` built in;
+  * pyenv CPython 3.13.7, with `math` a `.so`, in a second environment outside the tree (`UV_PROJECT_ENVIRONMENT=<scratch>/venv3137`, `UV_PYTHON=…/3.13.7/bin/python3.13`). The whole gate ran there.
+* Old code (`fc24039`, `34215de` and earlier commits, for the bisection) ran from `git archive` copies on `PYTHONPATH`, with the same `_core.abi3.so` (MD5 `480ef4be…` in every copy). It never ran from another worktree.
+* Linux checks used the existing `gcc:14` image, offline (`--network none`, `--rm`, one container named `af-r11-buildid`). No other container or image was touched.
+* Every CPU-heavy command ran through `.local-tools/cpu-slot.sh`.
+
+**Suite.** `tests/verify_model_r11_keys.py` (helpers `tests/_verify_model_r11_helpers.py`): **28 passed, 13 xfailed** on 3.13.18, and the same on 3.13.7 (gate below). Every xfail is `strict=True, raises=AssertionError` and names its defect.
+
+#### A: soundness of "by binary only"
+
+`r11reg` is the extension the node reaches. It keeps a callback and a gain in C statics, and exports no capsule. `r11plug` is an unreached project extension. It takes `X` from the project helper `r11phelper` into its namespace (Cython's `from r11phelper import X`) and defines `cb()` (C), which reads `X` from that namespace. At import it registers itself in one of the ways below. The helper is then edited from 1.0 to 2.0, and the node is run again in a fresh process.
+
+| Shape | `c08352d` | `fc24039` | `34215de` | Test |
+|---|---|---|---|---|
+| A1 `r11reg.register(cb)`; `X` a function `h` calling `g`; `g` edited | **`cached 1.0` (stale): R11-1** | `executed 2.0` | stale | `test_a_…[callback_function]` |
+| A1 the same, `X` a float | **stale: R11-1** | re-run | stale | `[callback_float]` |
+| A2 `r11reg.set_gain(X)` at start-up (the value is copied into `r11reg`'s C static); `X` a float kept as `r11plug`'s global | **stale: R11-1** | re-run | stale | `[startup_copy]` |
+| A3 `r11reg.K = X` (monkeypatch of the reached module's attribute) | re-run (**pass**): `r11reg`'s namespace is keyed by value | re-run | stale | `[patch_attr]` |
+| A3 `r11reg.fn = cb` (a compiled function of the unreached module, put in the reached one's namespace) | re-run (**pass**): reaching `cb` reaches `r11plug`, which is then keyed in full (fix point) | re-run | stale | `[patch_fn]` |
+| A3 `r11registry.HANDLERS.append(cb)` (a Python list the node's code reads) | re-run (**pass**) | re-run | re-run | `[py_registry]` |
+
+R11-1 is a **stale result**, new in fix round 10. Fix round 9 keyed every loaded namespace and re-ran.
+* The fix-round-10 decision note says unreached extensions are sound "by binary only" because "nothing the node reaches can call them except through a call-time import". A1 refutes that: reached compiled code calls `r11plug.cb` through a callback that `r11plug` handed over at import, and `cb` reads `r11plug`'s namespace.
+* graph.md lists only "a **Python** callable handed to it at run time" as not covered. Here the callable is compiled code of a loaded project extension, and the data it reads sits "in the namespace of a loaded project extension module", which graph.md says is covered.
+* A2 contradicts graph.md's own advice for start-up copies ("keep such values as module globals (they are keyed by value)"). `r11plug` keeps `X` as a module global, but an unreached module's globals are not read.
+
+Severity is minor to moderate: it needs a plugin or registration layout across two project extensions. That layout is ordinary in plugin-style Cython code (a registry `cdef object` in one module, `register(...)` calls in others).
+
+Fix options for the implementer:
+* (a) key unreached extensions' namespaces *tolerantly*: values by canonical form, and a value without one by its type name only. That keeps R10-2's relief (a logger or lock never makes unrelated nodes uncacheable) and closes R11-1. The digest is computed once per pass and shared across nodes, because `runtime_state` need not apply to it, which also bounds O-R10-b.
+* (b) document A1 and A2 under "Still not covered" and correct the decision note.
+
+A4, by reading and probe:
+* **Capsules in unrecognised forms** (a list of capsules, a capsule put into another module's namespace, made on demand): documented ("a project extension that exports a capsule in a form not recognised above"). **Documented limitation.**
+* **`ctypes`**: a `CDLL`, a function pointer, a `CFUNCTYPE` callback and a `c_double` held by a node or a reached namespace are all **uncacheable** (no canonical form; safe). A raw address `int` is keyed by value, so a re-run per process (safe). Libraries opened through ctypes are documented ("libraries an extension opens at run time … ctypes").
+* **`atexit`, import hooks, audit and profile hooks**:
+  * `atexit` handlers run after results are produced.
+  * A `sys.meta_path` hook that rewrites a module changes the code objects the walk hashes, so it is seen.
+  * A hook that changes what a later call-time import loads is the documented "imports inside function bodies".
+
+  No route found.
+* **Process-global library state set at import by any module** (`np.seterr`, the `decimal` context, the locale, `fesetround` in C): not keyed at any round, and no namespace shows it. This is run-time state, like `random.seed`. Not new; suggested as one more "Still not covered" bullet (observation O-R11-c).
+
+#### B: R10-1, the child loads the parent's extensions
+
+| Check | Result | Test |
+|---|---|---|
+| B1 the parent loaded `r11fe` by file from a directory not on `sys.path` | the child loads it from the file; `executed 1.0` (**pass**). At `fc24039` the node fails (R10-1) | `test_b1_…` |
+| B2 the parent loaded `r11fe` by file, and a *different* `r11fe` is importable by name in the child | `failed`: "N: the implementation loaded in the node process differs from the one the cache key was computed for (was the source edited after the engine imported it?)". Fail-safe (never stale), but the message names the wrong cause and not `r11fe`: **R11-2** | `test_b2_…` |
+| B3 an orphaned project extension image in the parent (R10-4 layout), process node | `failed`, as graph.md says, with the same "was the source edited" message. It does not name the orphaned image or `r9capb`: **R11-2** | `test_b3_…` |
+| B4 import order: two unreached plugins `r11pa`/`r11pb` register into `r11reg` (last wins); the parent imports `r11pb, r11pa` | thread `executed 1.0` (the parent's last registration); **process `executed 2.0`** (the child loads in name order: `r11pa`, then `r11pb`). Observation **O-R11-a** | probe |
+| the child cannot load an extension (implementer's `test_r10_1_…`) | `failed`, "could not load the project extension module 'r10gate'" (gate) | `test_graph_fix10.py` |
+
+R11-2 is a minor **failure-message** defect. The fix: `load_project_extensions` checks that a module found by name has the parent's `__file__` (`realpath`), and otherwise loads from the file or fails naming the module. `_child_main` adds a specific message when the parent's identity has `orphan_images` (or the payload carries a flag).
+
+O-R11-a: the payload is sorted by name (`_loaded_project_extensions`), not in the parent's import order. Side effects that depend on import order then differ between a thread run and a process run of the same node. Each executor has its own key (`executor` is in the class), so no cached record is shared. Still, the process result is not what the engine's process would compute. Suggest carrying `sys.modules` insertion order.
+
+#### C: R10-2 canonical forms
+
+| Check | Result | Test |
+|---|---|---|
+| `PureWindowsPath('a/b')` and `('a\\b')` | one key (equal paths); `PurePosixPath('/a')` and `PureWindowsPath('/a')` differ; `'//a'` and `'/a'` differ (POSIX keeps `//`) | `test_c1_…` |
+| `Path` subclass (`class Sub(PurePosixPath)`) | uncacheable (exact classes only): safe, minor over-keying (O-R11-d) | `test_c1_…` |
+| `WindowsPath` on POSIX | cannot be instantiated (`UnsupportedOperation`); nothing to key | `test_c1_…` |
+| `re.compile('a+')` and `re.compile(b'a+')`, and `re.I`/`re.ASCII` flags | all distinct; equal patterns give one key | `test_c2_…` |
+| collision of a tagged form with user data | none: dicts are tagged `{"dict": …}`, so `{"path": …}`/`{"sentinel": …}` cannot be produced by data | by reading |
+| one sentinel across processes | `executed`, then `cached` (no miss) | `test_c3_one_sentinel_…` |
+| **sentinel identity**: helper `r11sh.py` with `_A = object(); _B = _A`, edited to `_B = object()` (and the reverse); the node does `from r11sh import _A, _B` and returns `1.0 if _B is _A else 2.0` | **`cached 1.0` (stale): R11-3**. Both are `{"sentinel": "object"}`, so whether two globals share one sentinel, its only behaviour, is not keyed. At `fc24039` and `34215de` a bare `object()` was uncacheable (safe) | `test_c3_sentinel_identity_edited_reruns[*]` (2) |
+
+R11-3 is a **stale result**, new in fix round 10, and minor. It needs code that compares sentinels from two globals, or a sentinel exported by one module and compared in another: `from a import _MISSING` versus a module's own `_MISSING = object()`, used with `is`. My first reproducer put both sentinels in the node module itself. There the module file digest catches the edit (`executed 2.0`), so a helper module is needed.
+
+The general form, aliasing of mutable values (`B = A` versus `B = [..]`), is pre-existing for every key-by-value walk and is not documented (O-R11-b). It matters little for data. For a sentinel, identity is the whole value, so the canonical form claims more than it keys. Fix: tag a sentinel by first appearance within the walk (`{"sentinel": n}`, with `n` from a per-walk `id → index` map), which keys the aliasing relation deterministically. Or document it.
+
+#### D: R10-3, functions through containers below a reached namespace
+
+`r10x.X = {"a": Run(t, how)}`. `Run` is a callable instance whose state `t` holds `h` (which calls `g`), and `g` is edited.
+
+| Shape of `t` | `c08352d` | `fc24039` / `34215de` |
+|---|---|---|
+| nested `[(h,)]`; a cycle `L = [h, L]`; `frozenset({h})`; `MappingProxyType({'k': h})`; a project class with class attribute `table = {'k': h}`; a closure over `h` in a list; `deque([h])` | re-run, all 7 (**pass**) | stale in 5 of 7 at `fc24039` (the class-attribute and closure shapes already re-ran there); stale in all 7 at `34215de` |
+| `statistics.fmean` and `np.sqrt` below the namespace, nothing edited | `executed`, then `cached` (**pass**: stdlib and installed functions keep their origin key) | — |
+
+On the way, `np.linalg.norm` in the same position made the node uncacheable. That led to R11-5 (section G).
+
+#### E: R10-4, image ids and the orphan list
+
+* **macOS.** `ld-27106` computes `LC_UUID` from the output's content: the same object or source linked to the same output name gives the same UUID, and a changed source gives a different one. The install name is part of the content (`-o x/m.so` and `-o y/m.so` differ). dyld 27.2 **refuses to load an image without `LC_UUID`** ("missing LC_UUID load command"), so the no-id branch cannot arise for a loaded image on macOS. My planned `-no_uuid` test was dropped for that reason.
+* **Linux** (`gcc:14`, offline). With `-Wl,--build-id` the id is a SHA-1 of the content: `x/m.so` and `y/m.so` from one source give the same id, and a changed source gives a different one. gcc:14 links **without** a build-id by default. The image is then *not* uncacheable, contrary to the docs' "one whose id cannot be read makes the node uncacheable". `image_id_in_memory` falls back to `elf-text:` (R7-6): a digest of the mapped file's loadable segments, `.data` included (`double gain = 1.0` and `2.0` give different ids). That is sound, but graph.md's orphan paragraph should mention the fallback (doc nit).
+* **E3, an orphaned capsule exporter's namespace.** `r11ocb` exports a capsule whose function reads `X` (from `r11ohelper`) out of its module namespace. `r11oca` imports the capsule. The driver does `del sys.modules['r11ocb']`. Not orphaned: re-run (**pass**: a capsule exporter is keyed in full). Orphaned: **`cached 1.0` (stale): R11-4**. An orphan is keyed by image id only, so its namespace and the libraries it links are not keyed. Stale at `fc24039` and `34215de` too (it is R10-4's layout, with the edit in Python instead of a rebuild). Minor (rare layout). Fix: remember every project extension module seen (the strong reference `_project_ext_cache` already holds keeps it alive), and key an orphan whose module object is still known in full. Or document it.
+* **E4, the cache stamp** `(image count, len(sys.modules), sum of module ids)`. In process, with a multi-phase (PEP 489, Cython-3 style) capsule exporter, the stamp does collide when the removed module is collected and a new module object takes its address: the cached orphan list stays `[]` while the true list has the image. This is **not reachable** in the real flow. The orphan list is filled only inside `_project_extensions`, after `_loaded_project_extensions` has called `_is_project_extension` on every loaded project extension, and `_project_ext_cache` keeps a strong reference to each module, so its address is never reused. Observation O-R11-e: the stamp is safe by that incidental strong reference. A comment, or a stamp over the module objects themselves, would make it robust.
+
+#### F: the documented `runtime_state` rule
+
+Kinds: logger, `threading.Lock`, `random.Random`, numpy `default_rng`, `os.environ` and `singledispatch`. Each was held (i) in a reached extension's namespace and (ii) as a node-module global read by `run`.
+
+| Check | Result | Test |
+|---|---|---|
+| the reason names the type and ends "add '<name>' to the node's runtime_state)" | yes, all 12 | `test_f_…` (12) |
+| the suggested name is the global's name, and declaring it gives `executed`, then `cached` | yes, all 12 (**pass**) | `test_f_…` |
+| discoverability | on the compiled-code route a one-time `CacheWarning` carries the reason (round 10, E). On the Python-only route there is no warning by design: the reason is only in `ResultRecord.uncacheable`, `status()` and `explain` | by reading |
+
+Real Cython (`uv run --with cython`): a module with a `cdef class` that has a `cdef` method gets `__pyx_vtable__` and therefore counts as a **capsule exporter** (keyed in full) even without a `.pxd`. A plain module and a `cdef class` with only `def` methods do not. So the documented case of "a logger in an unreached capsule exporter makes every project-extension node uncacheable" covers any ordinary Cython module with a `cdef`-method class and `log = logging.getLogger(__name__)`. That is documented, but it is common (O-R11-f).
+
+#### G: the two edited tests, and a pre-existing over-keying found on the way
+
+* `test_graph_key3.py::test_uncacheable_default_value`: the default changed from `object()` to `threading.Lock()`.
+* `verify_recheck2_keys.py::test_uncacheable_results_accumulate_in_a_persistent_store`: `lockish = object()` became `threading.Lock()`.
+
+Both edits are **legitimate**:
+* The intent of each test is "a value without a canonical form makes the node uncacheable", plus "uncacheable records accumulate" for the second. The name `lockish` shows the second author meant a lock-like value.
+* `object()` now has a canonical form, by design.
+* The assertions are unchanged (`implementation_identity(U)["uncacheable"]` with two `executed` outcomes; 4 record files).
+* Mutation reasoning: if the lock *were* canonical, the first test's `["uncacheable"]` lookup fails and the second finds 1 file, not 4. Both still discriminate.
+* The new `test_bare_object_sentinel_default_is_cacheable` pins the new behaviour.
+* Every other test change in `3be4b56..c08352d` is a schema literal `/10` → `/11` or the four removed R10 markers. The bodies of `verify_model_r10_keys.py` are unchanged (diff: 39 deleted marker lines, no additions).
+
+**R11-5 (pre-existing, over-keying, major for AeroForge's own use).** Most public numpy functions are `numpy._ArrayFunctionDispatcher` objects (numpy 2.5.5): `np.sum`, `np.mean`, `np.interp`, `np.linspace`, `np.dot`, `np.concatenate`, `np.where`, `np.clip`, `np.cumsum`, `np.trapezoid`, `np.linalg.norm`. They have no canonical form ("cannot canonicalise a numpy._ArrayFunctionDispatcher"), so **every node whose code calls one is uncacheable**. Ufuncs (`np.sqrt`), C builtins (`np.zeros`, `np.array`) and `scipy` functions (`quad`, `solve_ivp`, `interp1d`) are fine.
+
+Bisected on `node.py` history with `np.sum` in `run`:
+* `018bebc` (key `/3`): `executed, cached`;
+* `02fba75` (fix round 1, "hash every … referenced global by value") onward, through `c08352d`: `executed, executed`.
+
+No earlier report mentions it. #18 ships no analysis node, so nothing in this PR is wrong *today*. But every numeric node of the dependent PRs (aero, performance, estimation) will run uncached, and the cache is the graph's main feature. It is fail-safe: never stale.
+
+Fix, small. An `_ArrayFunctionDispatcher` is an installed C type whose behaviour is fixed by numpy's distribution. Key it by its type's origin and the `__module__.__qualname__` of its `_implementation`, which numpy's `RECORD` covers. Recursing into `_implementation` is not enough: its defaults hold `np._NoValue` (`numpy._globals._NoValueType`), which has no canonical form either (probe: `_canon(np.sum._implementation)` raises). An installed function's defaults are part of its distribution, so they need not be walked when the origin is keyed.
+
+Test: `test_g_node_calling_a_numpy_dispatcher_is_cacheable[sum, mean, interp, linspace, dot]` (strict xfail).
+
+#### H: cost
+
+Method: interleaved fresh processes. The variant order is rotated per process. Each process takes the min of 9 `compute_inputs` calls on a 32-node graph, and each variant the min of 9 processes per round; there are 3 rounds. The variants are `34215de` (r8), `fc24039` (r9) and `c08352d` (r10), all with the same `_core` (MD5 equal). Load average was 7.0–9.5. "First" is the import of the node module, which creates the 32 classes, the first one computing the first key. Ratios are of steady-state mins.
+
+| Graph | r10 / r8 | r10 / r9 | r9 / r8 | steady r8 / r9 / r10 (ms) | first r8 / r9 / r10 (ms) |
+|---|---|---|---|---|---|
+| control (no compiled reference) | 0.99–1.01 | 0.99–1.01 | 0.99–1.01 | 8.0–8.2 / 7.9–8.2 / 7.9–8.1 | 110–124 / 110–127 / 113–120 |
+| 2 project extensions (node reaches `r11s`; `r11t` loaded) | 1.03–1.04 | 0.99–1.01 | 1.03–1.04 | 8.1–8.3 / 8.3–8.6 / 8.3–8.5 | 108–121 / 116–127 / 114–125 |
+| **+10 large extensions, unreached, not exporting** (each 207 globals: 100 Python functions, 100 lists of 20 floats, 7 floats) | **1.12–1.16** | **0.023–0.026** | **44–49** | 8.2–8.8 / 387–400 / 9.3–10.2 | 115–138 / 528–539 / 133–141 |
+| **+10 large extensions that export a capsule** (same namespaces, plus a `_C_API` capsule, as a Cython module with a `cdef`-method class has `__pyx_vtable__`) | **49–50** | 0.99–1.05 | 48–50 | 8.0–8.1 / 379–403 / 392–406 | 111–122 / 513–543 / 514–544 |
+
+* The claim holds, inside the pass window set beforehand: r10/r8 is 1.12–1.16 (≤ 1.25) for the large unreached case, and the control is at 0.99–1.01. With large namespaces, round 9 was 44–49× round 8 (my case is larger than round 10's 61-global one, which gave 7×). Round 10 removes that for unreached, non-exporting extensions. The first key costs +15 to 20 ms with 12 extensions loaded (binary identities and the image listing).
+* **O-R11-g (cost, not covered by the claim):** extensions keyed in full (reached, or exporting a capsule) still cost what round 9 did: **~50× round 8** in my capsule case, about 12 ms per node per pass. Each node walks every such namespace again. The walk is not shared across the nodes of a pass, and round 10 changed nothing there. With real Cython, *any* module holding a `cdef`-method class counts (F above). A Cython-heavy project with large module namespaces would see `status()` and `compute_inputs` in the hundreds of milliseconds to seconds. That is acceptable for batch runs, and noticeable for an interactive UI. graph.md quotes only the cheaper cases. Suggest stating this case and sharing each namespace digest across the nodes of a pass (keyed by the `runtime_state` names the namespace holds), as round 10 suggested.
+
+#### I: regression and test integrity
+
+* The 3 old xfail marker blocks are **byte-identical** to `587729b`: AST source segments of the decorators and the whole functions in `verify_model_r5_keys.py`, `verify_model_r6_keys.py` and `verify_recheck2_keys.py`.
+* `verify_model_r10_keys.py` (`3be4b56` → `c08352d`): only the 4 strict-xfail decorators were removed (39 lines), and no body changed. The 14 cases pass in the gate on both interpreters.
+* `KEY_SCHEMA == "aeroforge.graph.key/11"`. `test_graph_fix4d.py::test_key_schema_is_v11_and_older_records_are_never_served[/5…/10]` passes. The `/10` → `/11` literal edits are exactly those listed, in `test_graph_key3`, `test_graph_fix4`, `verify_model_r5_outputs`, `verify_model_r6_keys`, `verify_model_r8_keys` and `verify_recheck2_keys`.
+* Every earlier verifier suite (`verify_*`) passes in both gates.
+
+### Defects
+
+| ID | Severity | Kind | New? | Location | Defect | Recommended fix | Reproducer (strict xfail) |
+|---|---|---|---|---|---|---|---|
+| R11-1 | **moderate** (plugin and registration layouts across project extensions: a registry in a C static of one module, `register(...)` or a start-up `set_*(GLOBAL)` in another) | **stale result** | **new in fix round 10** (`fc24039` re-ran; `34215de` was stale too) | `_project_extensions`: "by binary only" for unreached, non-exporting extensions | Reached compiled code calls an unreached extension's compiled callback held in a C static (or uses a value that extension copied into it at start-up). The callback reads that extension's namespace, which is not keyed. Editing the helper it took `X` from serves `cached 1.0`. This contradicts the fix-round-10 soundness note and graph.md's "keep such values as module globals (they are keyed by value)" | Key unreached extensions' namespaces tolerantly (canonical forms, a type tag for values without one), once per pass and shared across nodes. Or document A1 and A2 in "Still not covered" and correct the soundness note | `verify_model_r11_keys.py::test_a_…[callback_function, callback_float, startup_copy]` (3) |
+| R11-2 | minor | **failure** (message; fail-safe) | new with R10-1's loader | `load_project_extensions`, `_child_main` | A child that imports a *different* module of the same name (by name, before the file), or a parent holding an orphaned image, fails with "was the source edited after the engine imported it?". The message names neither the extension nor the orphan | Check the `realpath` of `__file__` of a module found by name against the parent's, then load from the file or fail naming it. Give orphans their own message | `::test_b2_…`, `::test_b3_…` (2) |
+| R11-3 | minor (cross-module sentinel identity) | **stale result** | **new in fix round 10** (a sentinel was uncacheable before) | `_canon`: `t is object` → `{"sentinel": "object"}` | Every bare `object()` has one canonical form. Whether two globals share a sentinel, its only behaviour, is not keyed. `_B = _A` ↔ `_B = object()` in a helper serves the old result | Tag by first appearance within the walk (`{"sentinel": n}`, a per-walk `id → n` map), or document | `::test_c3_sentinel_identity_edited_reruns[*]` (2) |
+| R11-4 | minor (an orphaned capsule exporter; rare) | **stale result** | residue of R10-4 (stale at `fc24039` and `34215de`) | `_orphan_project_images` keys an orphan by image id only | An orphaned capsule exporter whose exported function reads its module namespace is keyed without that namespace (and without its linked libraries), while the same module in `sys.modules` is keyed in full. Editing the helper serves the old result | Key orphans whose module object is still known (`_project_ext_cache` holds it) in full, or document it | `::test_e3_…[orphaned]` (1) |
+| R11-5 | **major for the dependent PRs** (every numeric node calling `np.sum`, `np.mean`, `np.interp`, `np.linspace`, `np.dot`, …) | **over-keying** (uncacheable; fail-safe) | **pre-existing** since `02fba75` (fix round 1); never reported | `_canon` has no form for `numpy._ArrayFunctionDispatcher` | Most public numpy functions are dispatcher objects, so any node whose code calls one is uncacheable | Key a dispatcher by origin and the qualname of its `_implementation` (installed; its `_NoValue` defaults need not be walked) | `::test_g_node_calling_a_numpy_dispatcher_is_cacheable[*]` (5) |
+
+Observations (not defects):
+* **O-R11-a.** The child loads the parent's extensions in name order, not import order. Import-order-dependent registration then gives a process node a different result from the parent's thread run (probe: 1.0 vs 2.0). Each executor has its own key, so nothing is served across them.
+* **O-R11-b.** Key-by-value ignores aliasing (`B = A` versus an equal copy) for every mutable value. This is pre-existing and undocumented, and matters only for identity-based code (R11-3 is the sharp case).
+* **O-R11-c.** Process-global library state set at import (`np.seterr`, `decimal` context, locale, FP rounding mode) is not keyed at any round. Suggest a "Still not covered" bullet.
+* **O-R11-d.** `pathlib` subclasses are uncacheable (exact classes only). This is safe.
+* **O-R11-e.** The orphan-list stamp `(count, len, sum of ids)` collides in process after address reuse (probe with a multi-phase module). It is unreachable in the real flow only because `_project_ext_cache` keeps every seen project extension module alive.
+* **O-R11-f.** With real Cython, a `cdef`-method class makes a module a capsule exporter (`__pyx_vtable__`), so R10-2's relief does not apply to such modules: a logger there still makes every project-extension node uncacheable (documented).
+* **O-R11-g.** Cost of extensions keyed in full: ~50× round 8 with 10 large capsule-exporting namespaces (H).
+* **O-R11-h (docs).** graph.md says an orphan "whose id cannot be read makes the node uncacheable". In fact macOS refuses images without `LC_UUID`, and on Linux an image without a build-id gets the mapped-file digest (`elf-text:`, `.data` included). Both are sound. The text should say so.
+
+### Docs: graph.md claims
+
+| Claim | Verdict |
+|---|---|
+| Three tiers: in full (reached or exporting), by binary, by image id | Implemented as described. The soundness of "by binary" is **false** for callbacks or start-up copies into C statics of a reached extension (R11-1) |
+| Capsule exporters detected in the namespace, a dict, a class or `__getattr__` | True; real Cython `__pyx_vtable__` and `__pyx_capi__` are seen. Unrecognised forms are documented |
+| R10-1: the child loads the parent's extensions, by name or file; failure names the module | True for a missing module (gate) and for a file-only module (B1). With a same-name module, or an orphan, it fails with a misleading message (R11-2) |
+| R10-2: canonical paths, patterns and sentinels | True for value and type distinctions (C1, C2); **sentinel identity is not keyed** (R11-3) |
+| R10-3: functions in containers below a namespace keyed with their globals | True: 7 container shapes re-run (D) |
+| R10-4: image id derived from content (`LC_UUID`, build-id) | True on macOS ld-prime and GNU ld (`--build-id`). The no-id branch differs from the text (O-R11-h). An orphan's namespace is not keyed (R11-4) |
+| "Declare in `runtime_state`" for loggers, locks, RNGs, `os.environ` and `singledispatch` | True and discoverable: the suggested name is the one that works, for all 6 kinds on both routes (F) |
+| Cost table (1.02–1.11×) | True for unreached extensions (1.12–1.16× in my larger case); not stated for fully keyed extensions, which are ~50× (O-R11-g) |
+
+### Recommendation
+
+**Statuses.** `model` and `project`: unchanged from the table above. `graph`: stays **implemented**.
+
+**Test edits.** Both `object()` → `threading.Lock()` swaps are legitimate. The intent and the assertions are unchanged, a canonical lock would still fail both tests, and the sentinel behaviour is pinned by a new test.
+
+**PR #18: not merge-ready under this report's rule.** Fix round 10 does what it claims:
+* the 14 R10 reproducers pass on both interpreters;
+* the R10-2 over-keying is gone for unreached extensions;
+* the round-9 cost blow-up is gone for them;
+* the process child loads the parent's extensions.
+
+Three **stale** routes remain, none documented:
+* **R11-1** (moderate, new in fix round 10): an unreached extension's namespace reached through a C-static callback or start-up copy.
+* **R11-3** (minor, new): sentinel identity.
+* **R11-4** (minor, residue of R10-4): an orphaned capsule exporter's namespace.
+
+All three need unusual layouts. R11-1 is the only one that ordinary plugin-style Cython code can hit. Each closes in a few lines, or by a "Still not covered" entry plus a corrected soundness note.
+
+**R11-5** is fail-safe but matters most in practice: with it, the dependent PRs' numeric nodes are never cached. It has been present since fix round 1.
+
+Fail-safe defects that could be tracked after the merge: **R11-2** (message only) and **R11-5** (uncacheable, never stale). R11-5 should, however, be fixed before the analysis PRs rely on caching. If the owner accepts R11-1, R11-3 and R11-4 as documented limitations (graph.md entries and a corrected soundness note), #18 can merge with no further code change. Otherwise, one short fix round: a tolerant namespace digest (R11-1), a per-walk sentinel index (R11-3), keying known orphan modules in full (R11-4) and a dispatcher form (R11-5).
+
+### Gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch at `406a960` (all round-11 tests; the next commit changes only this report). macOS arm64. Both runs: **exit code 0**, "All checks passed." Copied from the output:
+
+| | uv CPython 3.13.18 (`.venv`) | pyenv CPython 3.13.7 (`UV_PROJECT_ENVIRONMENT` outside the tree; `math` a `.so`) |
+|---|---|---|
+| cargo fmt, clippy | clean (clippy prints the existing `unused dependency aeroforge-core` warning; not an error) | same |
+| cargo test | 92 passed, 0 failed, 8 ignored | 92 passed, 0 failed, 8 ignored |
+| ruff | "All checks passed!" | same |
+| pytest | **"1067 passed, 1 skipped, 17 xfailed in 174.80s"** | **"1068 passed, 1 skipped, 16 xfailed in 190.13s"** |
+| cargo deny | "advisories ok, bans ok, licenses ok, sources ok" | same |
+| licence audit | 153 packages (149 pass, 2 needs-review, 2 not-installed) | same |
+| notices | "THIRD_PARTY_NOTICES.md is up to date (69 crates, 17 Python packages)." | same |
+| pip-audit | "No known vulnerabilities found" | same |
+
+The xfails:
+* on 3.13.18, the 3 old ones, R9-5's interpreter marker (true on 3.13.18), and this round's 13 (R11-1 ×3, R11-2 ×2, R11-3 ×2, R11-4 ×1, R11-5 ×5);
+* on 3.13.7, the R9-5 marker's condition is false and that test passes: 16.
+
+The skip is the round-10 verifier's by-design R10-1 control.
