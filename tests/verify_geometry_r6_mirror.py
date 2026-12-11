@@ -98,32 +98,31 @@ def test_m2_reproducer_overlap_is_real():
 
 # ============================================================================ R6-G1
 def test_r6_g1_half_touching_the_plane_from_the_port_side_is_not_an_overlap():
-    """Minimal input: a symmetric fin whose section is plano-convex (lower surface y/c = 0
-    exactly), first panel vertical from y = 0, tip LE at y = cos(π/2) = 6.1e-17 m (so model
-    validation accepts it). The starboard half lies in y ≤ 6.1e-17 m < ε: the halves touch
-    face to face (exact V⁺ ≤ 1.1e-17 m³, i.e. a sliver at most ε thick), each half is a
-    closed, embedded shell, and the pair is the solid a user would expect. The loft flags
-    'the two halves overlap ... by up to 0.1 m' and drops the volume. §16.2's proof assumes
-    the half has interior points with y > 0 (here only within ε)."""
+    """Round-6 minimal input: a symmetric fin whose section is plano-convex, first panel
+    vertical in y = 0, tip LE at y = cos(π/2). The starboard half lay in y ≤ ε, touching its
+    mirror image face to face, and the loft flagged it as overlapping (R6-G1; the loft now
+    flags only a half that reaches past ε on both sides).
+
+    Merge into main (PR #27): the canonical model from PR #18 refuses two consecutive
+    sections at y = 0 on a symmetric surface (a panel in the plane would be counted twice),
+    so this layout can no longer reach the loft. Moving the second LE off the plane by
+    cos(π/2) gives an invalid root mitre instead, so the whole-wing check does not run. The
+    test pins the refusal; real overlaps are still flagged (M3, the symmetric family)."""
     secs = [dict(le=[0, 0, 0], chord=1.0, foil="flat"),
             dict(le=[0.1, 0, 1.0], chord=0.8, foil="flat"),
             dict(le=[0.3, math.cos(math.pi / 2), 1.5], chord=0.6, foil="flat")]  # fmt: skip
-    m, c = _verdict(secs)
-    vm, vp, ymin, ymax, eps = _oracle(m, secs)
-    assert ymax <= eps and ymin < -0.09 and 0 < vp < 1e-16 and vm > 0.07  # the setting
-    assert O.crossing_pairs(m.vertices, O.starboard_triangles(m)) == []  # embedded half
-    assert "mirror_plane_overlap" not in c.tags  # fails: flagged with depth 0.1 m
+    with pytest.raises(ValueError, match="panel in the symmetry plane"):
+        O.wing_doc(secs, True, FOILS)
 
 
 def test_m2_same_fin_with_a_symmetric_section_is_a_real_overlap():
-    """The same layout with NACA 0012: the half straddles the plane (V⁻ = V⁺): flagged,
-    correctly (a fin given with symmetric=true by mistake doubles itself)."""
+    """The same layout with NACA 0012 (round 6: flagged, correctly). Same merge note as R6-G1:
+    the model refuses the layout before the loft."""
     secs = [dict(le=[0, 0, 0], chord=1.0, foil="n0012"),
             dict(le=[0.1, 0, 1.0], chord=0.8, foil="n0012"),
             dict(le=[0.3, math.cos(math.pi / 2), 1.5], chord=0.6, foil="n0012")]  # fmt: skip
-    m, c = _verdict(secs)
-    vm, vp, *_ = _oracle(m, secs)
-    assert vm > 0.04 and vp > 0.04 and "mirror_plane_overlap" in c.tags
+    with pytest.raises(ValueError, match="panel in the symmetry plane"):
+        O.wing_doc(secs, True, FOILS)
 
 
 # ============================================================================ M3
