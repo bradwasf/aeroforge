@@ -23,8 +23,9 @@ The detection and invocation are ported from T3 Code (see [Credits](#credits)).
   Claude Code, Antigravity or OpenCode, or set a custom endpoint." — and a Re-scan button. No
   modal, toast, banner or badge; detection logs at debug/info only. Nothing else in AeroForge
   depends on an agent.
-- **Picked up without restart.** Opening the panel re-probes (cached); Re-scan re-reads the
-  login-shell PATH and re-runs sign-in checks.
+- **Picked up without restart.** Nothing is probed when the server starts; opening the panel
+  probes (versions cached by fingerprint); Re-scan re-reads the login-shell PATH and re-runs
+  sign-in checks.
 - **Local-only probing.** Detection runs `--version` and each CLI's own sign-in status command;
   nothing reaches the network until the user sends a chat message.
 - **Agent mode on by default** in the built-in assistant, with a per-chat toggle to drop to

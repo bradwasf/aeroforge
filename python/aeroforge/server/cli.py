@@ -278,11 +278,8 @@ def main(argv: list[str] | None = None) -> None:
         for pid, problem in service.log_problems():  # project text: control chars escaped (O15)
             print(f"WARNING: project '{printable(pid)}': event log integrity check failed: "
                   f"{printable(problem)}", file=sys.stderr, flush=True)
-        from aeroforge.ai import Assistant
-
         app = create_app(
-            service,
-            assistant=Assistant(service),  # detects installed agent CLIs in the background
+            service,  # the assistant detects agent CLIs when its panel first asks (local only)
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
             ui_origins=ui_origins, ui_dir=pinned, launch_codes=codes,
         )
