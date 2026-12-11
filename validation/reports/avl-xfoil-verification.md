@@ -2806,7 +2806,7 @@ is off by a large fraction of an element. The aligned half-span pair (uniform sp
     ε, ε_m ≤ 5e-16 (corrected in fix round 5, nit O4-w; first written as ≈ 1e-16).
     - At κ = 2 the neutral point is then good to 1.5e-15 of the lever |x_np − x_ref|.
     - Even at the largest κ measured (2557) it is good to 1.3e-12.
-    - Output precision never limits x_np at any κ seen; it would reach 1 % only at κ ≈ 1e14,
+    - Output precision never limits x_np at any κ seen; it would reach 1 % only at κ ≈ 2e13,
       far inside the CN_ALPHA_MIN cut-off.
   - *Discretisation*, the error that matters. A converged study *estimates* each term's
     lattice error below ε = ε_m = 1 % (`rel_tol`); it is an indicator, not a bound
@@ -4405,3 +4405,213 @@ The same gate in the throwaway #18 merge tree (`fc24039`, with this round's test
 - The merge tree was removed afterwards and never pushed.
 
 Only this §22.8 was written after the gate.
+
+## 23. Fix round 6 (implementer, after `2d09d08` + verifier `origin/verify/avl-r6`)
+
+`origin/verify/avl-r6` merged without conflicts. Every CPU-heavy command (AVL runs, pytest, the
+gate) ran under `cpu-slot.sh`. The scratch scripts (case families, AVL ground truth, features,
+evaluation) are not committed. Every number below was read from their output, and the tests
+named here pin each claim that does not need AVL.
+
+### 23.1 N1h / FP-J: pre-registration and calibration
+**Ground truth.** Verifier §22.1's rule, unchanged: α 5°, lattices 6 × 12 / 12 × 24 / 24 × 48,
+`allow_uncored_overlap` on, study off. Broken = B1 (a run fails), B2 (CL ≤ 0), B3 (CD ≤ 0),
+B4 (CL steps > 5 % or > 2 %), or B5 (CD step > 10 %). If AVL cannot place the lattice, the case
+is re-run as a half model (iYsym) at 6 × 24 / 12 × 48 / 24 × 96. Still unplaceable → NA.
+
+**Calibration families** (128 cases, mine; the thresholds were chosen on these only):
+- CH, 80 hairpins: a 4 m half wing with sections at y 0, 1.5 and 4, plus a section appended at
+  0.25 or 0.6 of the span, 0.03–0.4 × the local chord above the trace (root chord 1 or 1.6,
+  taper 1 or 0.4, sweep 0 or 0.8).
+- CJ, 32 joined wings, one surface and two surfaces: tip chord 0.4 or 0.6, H 0.05–0.8,
+  stagger 1.5 or 2.5.
+- CC, 16 C-folds.
+
+**Features**, exact for every strictly overlapping near-parallel panel pair p:
+- d_max(p), s_min(p): the largest and smallest separation over the common polygon;
+- θ(p): the angle between the panel normals;
+- W(p): the area of the common polygon where the separation is < 0.1 C, by clipping with two
+  half-planes.
+
+The near area W is the sum of W(p).
+
+**Criterion as fixed** (2026-12-11T02:36Z, before any verifier-set outcome was read; first
+read 02:55Z):
+- Within one COMPONENT, near ⇔ W ≥ α C², or some p has d_max(p) < 0.1 C and is not an open
+  wedge. An open wedge has s_min(p) ≤ 1e-6 C and θ(p) ≥ θ0.
+- Between COMPONENTs: d < 0.1 C, unchanged.
+- α = 0.23 is the midpoint, rounded down, of the gap between 0.184 (the largest W of a
+  converged one-surface joined wing) and 0.287 (the smallest W of a broken hairpin).
+- θ0 = 3.75° is the midpoint of the gap between 2.3° (broken joined wings with W < α) and 5.2°
+  (converged ones).
+
+Calibration, misses (broken, not flagged) / false positives (converged, flagged):
+
+| family (broken / converged / NA) | old rule (d < 0.1 C) | pre-registered | adopted (§23.3) |
+|---|---|---|---|
+| CH hairpins (67 / 13 / 0) | 31 / 0 | 0 / 11 | 0 / 11 |
+| CJ one surface (2 / 14 / 0) | 0 / 13 | 0 / 6 | 0 / 13 |
+| CJ two surfaces (8 / 8 / 0) | 0 / 7 | 0 / 4 | 0 / 7 |
+| CC C-folds (0 / 5 / 11) | 0 / 0 | 0 / 0 | 0 / 0 |
+
+### 23.2 Evaluation on the verifier's case sets
+The sets are not committed, so they were reconstructed:
+- vfold: `verify_avl_xfoil_r6._folds(400)`, exact.
+- vjoin: §22.2's joined wings. Tip (2, 4, 0.3 H) chord 0.5, front root chord 1, rear root
+  (2 + stagger, 0, H) chord 0.8; H ∈ {0.1, 0.3, 0.6, 1.0}, stagger ∈ {1, 2, 3}; one surface and
+  two surfaces: 24 cases.
+- vscale: §22.2's scale grid S1–S4, 140 cases.
+
+Misses / false positives:
+
+| set (broken / converged / NA) | old rule | pre-registered | adopted |
+|---|---|---|---|
+| vfold: `_folds(400)` (147 / 50 / 203) | 10 / 13 | **2** / 13 | 0 / 15 |
+| vjoin, one surface (2 / 10 / 0) | 0 / 6 | 0 / 1 | 0 / 6 |
+| vjoin, two surfaces (6 / 6 / 0) | 1 / 3 | 0 / 3 | 1 / 3 |
+| vscale S1–S4 (39 / 63 / 38) | 7 / 27 | **2** / 32 | 0 / 30 |
+
+- **The pre-registered rule fails the brief.** It misses 4 AVL-broken cases that the old rule
+  catches, all open wedges with W < α:
+  - VF109: CL steps 0.6 % / 44 %, CD step 97 %;
+  - VF357: CD ≤ 0, CL step 67 %;
+  - S3_c2.0_l0.25_f0.1_e1.0 and S3_c2.0_l0.25_f0.2_e1.0: CL steps 13 % and 5 %.
+
+  Its open-wedge exemption is what passes converging joined wings, and the same exemption
+  passes these folds.
+- **Every N1h case is caught by the near-area term alone.** Every fold that the old rule
+  missed has W ≥ α. That covers the verifier's `_HAIRPIN` (d 0.101 C) and the 10 old misses of
+  vfold (d 0.11–0.30 C, W 0.25–1.4 C²).
+- The adopted rule's one miss is pre-existing: `VJ_two_H0.6_st1.0`, CD −0.001 at 24 × 48
+  only, d 0.119 C, two surfaces. The old rule misses it too. It is caught only by applying the
+  near area between two surfaces, which flags converging joined wings (below).
+
+### 23.3 Decision: near area added, joined wings stay flagged (FP-J kept)
+**Adopted rule.**
+- A surface over itself: near ⇔ d < 0.1 C **or** W ≥ 0.23 C². α is unchanged from §23.1.
+- Two surfaces: d < 0.1 C, as before, whether or not they are one COMPONENT.
+
+The near-area term only adds flags, so no case the old rule caught can be lost. On every set
+above, the adopted rule has 0 misses that the old rule did not also have.
+
+**Chosen after the evaluation was read.** Two things were decided after reading §23.2, so
+§23.2's verifier-set numbers for the adopted rule are not an independent test of them:
+- **Dropping the open-wedge exemption.** This is the conservative fallback that the brief
+  allows: "If you can't make joined wings pass without missing hairpins, keep the
+  conservative flag on joined wings, document it, and say why".
+  - Why: no separation of converged joined wings from broken folds survives the verifier's
+    sets. The only exemption calibrated on joined wings loses 4 broken folds.
+  - Any narrower exemption would be tuned on the evaluation sets.
+- **Limiting the near-area term to a surface over itself.** N1h is a one-surface defect, and
+  W was calibrated on one-surface cases. Applied between two surfaces of one COMPONENT, W
+  added 3 false positives and 1 hit:
+  - the false positives: two converging two-surface joined wings of vjoin (H 1.0, stagger 1
+    and 2; the second is the verifier's legitimate `joined2_H1.0`, which passed on
+    `2d09d08`) and one calibration two-surface joined wing (W 0.26–0.36 C²);
+  - the hit: the pre-existing miss above (W 0.389 C²).
+
+**Costs, stated:**
+- FP-J stays. Both verifier xfails remain, and their bodies are unchanged.
+- One-surface joined wings within 0.1 C are still rejected at run time unless
+  `allow_uncored_overlap` is set. Calibration: 13 of 14 converged cases; vjoin: 6 of 10.
+- The near area adds false positives on converged folds beyond 0.1 C:
+  - 11 of 13 converged calibration hairpins (d 0.18–0.37 C, W 0.25–0.69 C²);
+  - 2 in vfold (VF037, VF335);
+  - 3 in vscale (S3, d 0.12–0.37 C).
+
+  They are rejected at run time unless accepted, like N1g folds. A hairpin fold is a
+  data-entry error far more often than a design (§21.1).
+
+**Pinned-shape check (57 cases).** My round-5 shapes, verifier r6's 38 legitimate shapes and
+the round-5 fold at dz 0.11 were run through the same AVL truth.
+- None of the legitimate shapes is flagged.
+- The fold at dz 0.11, which round 5 pinned as "not flagged", is AVL-broken: CL 0.102 / 0.169
+  / 0.169, a 40 % step. It is a former N1h miss, now flagged. Its test was inverted
+  (`test_hairpin_fold_just_beyond_the_near_band_is_flagged_by_its_near_area`). That pin was
+  wrong, and no tolerance changed.
+- The truth harness marks 7 legitimate shapes broken, for reasons outside the overlap check:
+  - 5 hit NVMAX at 24 × 48;
+  - the 2 biplanes have a gap of 0.3 c with CL steps of 12 % and 7 %, which the lattice study
+    flags.
+
+**Uniform gap at exactly 0.1 C.** Clipping a separation plane of near-zero slope at 0.1 C lets
+round-off decide "all or nothing". A pair whose separation varies by no more than
+`COINCIDENT_TOL_REL` · C (1e-13 C) therefore takes the largest-separation decision. A flat
+C-wing extension exactly 0.1 c above the wing is unflagged, as before
+(`test_uniform_fold_at_exactly_the_near_band_is_not_flagged`).
+
+### 23.4 L1, P18, nits, cost
+- **L1 (medium, pre-existing).** Changes in `execute`:
+  - With the lattice study on, `_study_nspan` finds each surface's smallest nspan = 4 m whose
+    levels m, 2 m and 4 m all place every section. It uses `avl_lattice()`, which reproduces
+    AVL's refusal. Defaults: a 6-section cranked wing gets 28, a C-wing 32, a box wing 36. The
+    run then proceeds with a warning and `avl.lattice_adjusted`.
+  - If no nspan within NSMAX works, the study is not assessed and says why.
+  - Before AVL runs, `_check_placeable` refuses a lattice that cannot be placed with a
+    `SolverInputError`. The error names the surface, nspan, the section count and AVL's
+    message, and suggests `options['nspan_by_surface'] = {'a': n}` with the smallest working
+    n.
+  - The verifier's L1 test passes (marker removed). Tests:
+    `test_l1_shapes_run_with_default_settings_on_an_adjusted_lattice` ×3, `test_study_nspan_…`,
+    `test_unplaceable_requested_lattice_is_refused_…`.
+- **P18 (merge-blocking).** I fixed the marker's exception type and did not delete the
+  original.
+  - `REJECTED_BY_18` (r2 N1a) now lists `(ValidationError, AssertionError)`. Its helper wraps
+    #18's `ValidationError` into an `AssertionError`.
+  - The r3 tests, which build the model directly, use a new `REJECTED_BY_18_IN_MODEL` with
+    `ValidationError` only.
+  - Why keep the original: it still runs and passes on this branch, where the model accepts
+    y = 0. Its strict xfail activates only where the model rejects y = 0, and there its body
+    cannot reach the AVL assertions.
+  - The verifier's P18 test passes (marker removed). The throwaway #18 merge is §23.6.
+- **MSG-X.** The un-cored message has three cases:
+  - one COMPONENT, which says so;
+  - closer than 1e-3 c but separate COMPONENTs, which says AVL applies its core, far larger
+    than the gap;
+  - cored.
+
+  The `UNCORED_REL` comment covers the X planform. My round-5 test had pinned "one AVL
+  COMPONENT" on a flap that is two COMPONENTs. It now uses a plate inside the main chord,
+  which is one COMPONENT (asserted). A new test covers the two-COMPONENT text. The verifier's
+  2 MSG-X tests pass (markers removed).
+- **O4-w2.** §19.4 now reads κ ≈ 2e13 (verifier test passes; marker removed).
+- **Q9-c2.** `test_solvers_avl_round2.py` reads `FLAG_IN_PLANE_MIRROR` and `IN_PLANE_TOL_REL`
+  as `_avl.<name>` at use, so a #20 rename fails those tests, not collection.
+- **Cost.**
+  - `_candidate_pairs` evaluates the unchanged prefilter in numpy, in 256-row blocks and in
+    the same order. Test: `test_vectorised_prefilter_equals_the_per_pair_conditions` ×4,
+    against the per-pair conditions. The r5 all-pairs oracle passes too.
+  - Measurement: stress layout (biplane + tail + fin, 60–600 sections each); interleaved
+    min of 3 runs, `2d09d08` against this round; results identical.
+
+    | panels | gap | `2d09d08` [s] | round 6 [s] | speed-up |
+    |---|---|---|---|---|
+    | 420 | 0.50 c | 0.153 | 0.061 | 2.5× |
+    | 420 | 0.08 c | 0.183 | 0.091 | 2.0× |
+    | 1 050 | 0.50 c | 0.853 | 0.251 | 3.4× |
+    | 1 050 | 0.08 c | 0.935 | 0.360 | 2.6× |
+    | 2 100 | 0.50 c | 3.21 | 0.867 | 3.7× |
+    | 2 100 | 0.08 c | 3.59 | 1.28 | 2.8× |
+    | 4 200 | 0.50 c | 12.3 | 3.21 | 3.8× |
+    | 4 200 | 0.08 c | 15.7 | 4.72 | 3.3× |
+
+  - **Still O(n²); not fixable soundly at this point.** After the prefilter, the time goes to
+    clipping the pairs whose bounding boxes lie within 0.1 c / cos 30°, about 27 600 at
+    2 100 panels. In this layout the panels narrow as n grows while 0.1 c stays fixed, so the
+    number of such pairs grows as n². No bounding-box or grid test can skip them without
+    deciding their overlap.
+  - Runnable models are small: NSMAX caps them at about 500 panels, under 0.1 s.
+  - The check still runs in the translation, before the array limits.
+
+### 23.5 Defect → fix → test (round 6)
+
+| defect | fix | test |
+|---|---|---|
+| N1h (medium): hairpin fold 0.10–0.17 C apart not flagged | near area W ≥ 0.23 C² flags a surface over itself (in addition to d < 0.1 C); uniform gaps keep the d decision | verifier `test_n1h_…` (marker removed); `test_hairpin_beyond_the_near_band_…` ×4, `…within_the_near_band_keeps_…`, `test_open_wedge_folds_missed_…` ×2, round-5 dz 0.11 inverted, `test_uniform_fold_at_exactly_…` |
+| FP-J (medium): converging joined wings rejected | **kept**, documented (§23.3): the exemption that passes them misses 4 broken folds | verifier `test_fp_j_…` ×2 stay strict xfail; `test_joined_wing_within_the_near_band_stays_flagged_conservatively` ×2, `test_near_area_is_not_applied_between_two_surfaces_…` |
+| L1 (medium): default settings fail for 6-section, C- and box wings | study raises nspan to the smallest placeable multiple of 4 (flag `avl.lattice_adjusted`); unplaceable requested lattice → `SolverInputError` naming `nspan_by_surface` | verifier `test_l1_six_section_…` (marker removed); `test_l1_shapes_…` ×3, `test_study_nspan_…`, `test_wing_whose_levels_place_…`, `test_unplaceable_requested_lattice_…` |
+| P18 (merge-blocking) | `REJECTED_BY_18` raises `(ValidationError, AssertionError)`; r3 uses `REJECTED_BY_18_IN_MODEL` | verifier `test_p18_…` (marker removed); throwaway #18 merge gate (§23.6) |
+| MSG-X (nit) | three-case un-cored text; `UNCORED_REL` comment | verifier `test_uncored_text_claims_one_component_only_…` ×2 (markers removed); round-5 message tests (fixture corrected, one added) |
+| O4-w2 (nit) | §19.4: κ ≈ 2e13 | verifier `test_o4_one_percent_kappa_…` (marker removed) |
+| Q9-c2 (nit) | lazy attribute use in `test_solvers_avl_round2.py` | verifier `test_no_bare_name_use_…` |
+| cost (observation) | numpy prefilter, 2.0–3.8× faster; O(n²) documented | `test_vectorised_prefilter_equals_…` ×4, `test_prefilter_handles_empty_inputs`, r5 oracle |

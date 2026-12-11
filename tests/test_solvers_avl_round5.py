@@ -80,8 +80,25 @@ def test_near_fold_is_flagged_and_uncored(dz):
     assert 0.0 < u["distance"] <= dz
 
 
-def test_fold_at_or_beyond_the_near_band_is_not_flagged():
+def test_hairpin_fold_just_beyond_the_near_band_is_flagged_by_its_near_area():
+    # Round 6 (N1h): the panel y = 2 → 1 (rising to z = 0.11) lies over the panel y = 0 → 2;
+    # the two meet at their shared section y = 2 (a hairpin). The largest-separation d is
+    # 0.109 c, but the sheets are closer than 0.1 c over 0.91 c² (the near area).
+    # AVL (report §23.3, §22.1 truth): CL 0.102 / 0.169 / 0.169 at 6x12 / 12x24 / 24x48 (a
+    # 40 % step), so it was a miss. Round 5 pinned it as 'not flagged'; that pin was wrong.
     g = aircraft_to_avl(_ac(_line((0.0, 2.0, 1.0), z=(0.0, 0.0, 0.11))))
+    assert _overlap_flags(g) == [FLAG_NEAR_COINCIDENT]
+    assert "lies over itself" in g.flags[0].message and "closer than 0.1 of the chord" in (
+        g.flags[0].message)
+    (u,) = g.uncored_overlaps
+    assert u["self"] and u["distance"] > 0.1
+
+
+def test_uniform_fold_at_exactly_the_near_band_is_not_flagged():
+    # a flat extension exactly 0.1 c above the wing: the near area takes the largest-separation
+    # decision when the gap is uniform (round-off must not decide all or nothing)
+    secs = [((0, 0, 0), 1.0), ((0.3, 4, 0), 0.5), ((0.4, 4, 0.1), 0.4), ((0.5, 2.5, 0.1), 0.3)]
+    g = aircraft_to_avl(_ac(secs))
     assert _overlap_flags(g) == [] and g.uncored_overlaps == []
 
 
@@ -182,10 +199,36 @@ def test_cored_near_pair_message_describes_slow_convergence_not_nan():
     assert "NaN" not in f.message and "single-sheet" not in f.message
 
 
+def _inner_plate(dz):
+    # a plate lying inside the main wing's chord, dz below it: its root chord line lies on the
+    # main wing, so junction_components makes the two one AVL COMPONENT
+    main = [((0, 0, 0), 1.0), ((0.1, 3, 0), 1.0)]
+    plate = {"role": "other", "symmetric": True, "sections": [
+        {"leading_edge": [0.3, 0.0, dz], "chord": 0.35, "twist": 0.0, "airfoil": "af"},
+        {"leading_edge": [0.4, 3.0, dz], "chord": 0.35, "twist": 0.0, "airfoil": "af"}]}
+    return _ac(main, extra={"plate": plate})
+
+
 def test_uncored_near_pair_message_keeps_the_singular_risk():
-    # 1e-4 c: one COMPONENT, no core between the sheets
-    (f,) = [x for x in aircraft_to_avl(_flap(-1e-4)).flags if x.code == FLAG_NEAR_COINCIDENT]
+    # 1e-4 c, one COMPONENT: no core between the sheets. (Round 5 used the flap at 1e-4 c here;
+    # that pair is two COMPONENTs, the case of round-6 nit MSG-X, tested below.)
+    g = aircraft_to_avl(_inner_plate(-1e-4))
+    comps = {s.name: s.component for s in g.surfaces}
+    (f,) = [x for x in g.flags if x.code == FLAG_NEAR_COINCIDENT]
+    assert comps["a"] == comps["plate"]
     assert "one AVL COMPONENT" in f.message and "NaN" in f.message
+
+
+def test_uncored_pair_in_separate_components_does_not_claim_one_component():
+    # round-6 nit MSG-X: the flap 1e-4 c below the wing runs past its trailing edge, so neither
+    # root chord line lies on the other surface: two COMPONENTs, AVL's core applies
+    g = aircraft_to_avl(_flap(-1e-4))
+    comps = {s.name: s.component for s in g.surfaces}
+    (f,) = [x for x in g.flags if x.code == FLAG_NEAR_COINCIDENT]
+    assert comps["a"] != comps["flap"]
+    assert "one AVL COMPONENT" not in f.message
+    assert "separate AVL COMPONENTs" in f.message and "core" in f.message
+    assert [u["a"] for u in g.uncored_overlaps] == ["a"]  # still in the un-cored band
 
 
 # ------------------------------------------------------------------ Q9-c: coupling to #20

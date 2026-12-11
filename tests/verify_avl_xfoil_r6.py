@@ -270,11 +270,6 @@ def test_self_text_only_for_a_surface_over_itself():
     assert all("lies over itself" not in x.message for x in g.flags)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "MSG-X (nit, contrived): two surfaces closer than 1e-3 c whose root/tip chord lines do not "
-    "lie over each other are written as separate AVL COMPONENTs (junction_components), but the "
-    "un-cored text says 'They are one AVL COMPONENT, so AVL applies no vortex core'; AVL "
-    "applies its core between them (aic.f:101-104)"))
 @pytest.mark.parametrize("dz", [1e-4, 5e-4])
 def test_uncored_text_claims_one_component_only_when_it_is_one(dz):
     g = avl.aircraft_to_avl(_x_planform(dz))
@@ -324,9 +319,6 @@ def test_o4_output_rounding_numbers():
     assert f"{(1 + 2557) * 5e-16:.2g}" == "1.3e-12" and "1.3e-12" in s
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "O4-w2 (nit): §19.4 still says output precision 'would reach 1 % only at κ ≈ 1e14', the "
-    "value for 1e-16; with the corrected 5e-16 it is κ ≈ 0.01 / 5e-16 = 2e13"))
 def test_o4_one_percent_kappa_is_consistent_with_5e_16():
     s = _section("### 19.4 Nits", "### 19.5 ")
     m = re.search(r"reach 1 % only at κ ≈ (\S+?),", s)
@@ -347,11 +339,6 @@ _HAIRPIN = [((0.0, 0.0, 0.0), 1.048238), ((0.231119, 1.321275, -0.070188), 0.812
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "N1h (medium, new; N1g family): a hairpin fold (adjacent panels on the same side of their "
-    "shared section) separated by 0.10-0.17 x the largest chord is not flagged, but its sheets "
-    "meet at the shared section; AVL gives CD -0.036 / -0.279 / +0.004 and CL 0.149 / 0.326 / "
-    "0.305 at 6x12 / 12x24 / 24x48 (default lattice: CD -0.279), with no overlap flag"))
 def test_n1h_hairpin_fold_beyond_0p1_c_is_flagged_or_regular():
     ac = H.model({"a": (_HAIRPIN, True)})
     try:
@@ -412,13 +399,6 @@ _CRANKED6 = [((0, 0, 0), 1.2), ((0.1, 0.8, 0.0), 1.1), ((0.2, 1.6, 0.03), 1.0),
 
 
 @needs_avl
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "L1 (medium, pre-existing): with default settings the lattice study's coarsest lattice "
-    "(3 x 6) cannot place the sections of an ordinary 6-section cranked wing (or a C-wing, a box "
-    "wing): AVL stops ('Insufficient number of spanwise vortices') and the adapter raises "
-    "SolverError 'AVL produced no total-force file'. avl_lattice() predicts it; nothing calls "
-    "it before the run. Expected: a result (e.g. the study skipping that level, flagged) or a "
-    "SolverInputError naming nspan before AVL runs"))
 def test_l1_six_section_wing_runs_with_default_settings():
     ac = H.model({"a": (_CRANKED6, True)})
     try:
@@ -466,12 +446,6 @@ def _validation_error():
     raise AssertionError("no ValidationError")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "P18 (low, merge-blocking): after the #18 merge the r2 original "
-    "test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored fails with AssertionError, not "
-    "ValidationError: its helper catches the model's error (_attempt) and asserts it is not an "
-    "exception; REJECTED_BY_18 has raises=pydantic.ValidationError, so the strict xfail does "
-    "not absorb it and the merged gate fails (throwaway merge with #18 fc24039: 1 failed)"))
 def test_p18_marker_type_matches_the_r2_failure_under_18s_rejection(monkeypatch):
     import _post18_markers as pm
     import verify_avl_xfoil_r2_geometry as r2

@@ -40,6 +40,20 @@ def _model_rejects_exact_y0() -> bool:
 
 MODEL_REJECTS_EXACT_Y0 = _model_rejects_exact_y0()
 
+_WHY = "rejected by #18's model at y = 0; replaced by r5 versions"
+
+#: For tests that build the y = 0 model directly: #18's rejection reaches the test as the
+#: model's own ``pydantic.ValidationError`` (verify_avl_xfoil_r3_mirroring.py).
+REJECTED_BY_18_IN_MODEL = pytest.mark.xfail(
+    MODEL_REJECTS_EXACT_Y0, strict=True, raises=pydantic.ValidationError, reason=_WHY)
+
+#: For verify_avl_xfoil_r2_geometry.py's N1a test (fix round 6, verifier finding P18): its
+#: helper ``_regular_or_named`` catches the model's error through ``_attempt`` and then asserts
+#: that the result is not an exception, so #18's ``ValidationError`` reaches the test as an
+#: ``AssertionError`` whose message is the ``ValidationError``'s repr. Both types are listed:
+#: ``AssertionError`` is what that test raises under #18, ``ValidationError`` covers a helper
+#: that stops wrapping it. The marker is active only when this tree's model rejects y = 0, where
+#: the body cannot reach its own assertions on AVL output.
 REJECTED_BY_18 = pytest.mark.xfail(
-    MODEL_REJECTS_EXACT_Y0, strict=True, raises=pydantic.ValidationError,
-    reason="rejected by #18's model at y = 0; replaced by r5 versions")
+    MODEL_REJECTS_EXACT_Y0, strict=True, raises=(pydantic.ValidationError, AssertionError),
+    reason=_WHY)

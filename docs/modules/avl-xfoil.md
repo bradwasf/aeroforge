@@ -316,6 +316,27 @@ sign). Two checks catch it.
       `options["allow_uncored_overlap"]` is set. Measured (report §21): a chord-1 wing folded
       back 0.01–0.05 c above itself gives CL from −1.03 to 0.83 across three lattices,
       against 0.315 for the same wing in order.
+    - *Near area* (fix round 6, defect N1h). A hairpin fold, two panels on the same side of
+      their shared section, meets the panel below at that section. Its largest separation can
+      exceed 0.1 c while the sheets touch at the joint. AVL then fails silently: CD −0.279 at
+      the default lattice for the verifier's case, d = 0.101 c. A surface is therefore also
+      flagged when its near area W reaches 0.23 c² (`FOLD_NEAR_AREA_REL`). W is the exact
+      area over which the two sheets are closer than 0.1 c.
+      - Calibration and evaluation used 128 calibration cases and the verifier's 564
+        reconstructed cases, judged by AVL ground truth (report §23).
+      - Every AVL-broken fold in those sets is caught. The near area adds false positives on
+        11 of 13 converged calibration hairpins, 2 of 50 converged verifier folds and 3 of 63
+        converged scale-grid cases. Like other folds, they are rejected at run time unless
+        accepted.
+      - A gap that is uniform to within 1e-13 c keeps the largest-separation decision.
+      - The term applies to a surface over itself only. Between two surfaces of one COMPONENT
+        it flagged converging joined wings.
+    - Joined wings (report §23.3, FP-J kept). A joined wing whose rear wing comes within 0.1 c
+      of the front wing at the joint is flagged and rejected at run time, although AVL
+      converges on most of them (13 of 14 one-surface calibration cases flagged while
+      converged). The exemption that passed them, sheets meeting at ≥ 3.75°, also passed 4
+      AVL-broken folds, so the conservative flag stays. Accept a joined wing with
+      `options["allow_uncored_overlap"]` after checking the lattice study.
     - Pairs between a mirrored surface and its YDUPLICATE image are not compared here. The
       shared mirroring rule (above, owned by #20) decides that band for every adapter.
     - False-positive check (report §21): single-surface box wings (gap 0.1–3 c, stagger 0
@@ -341,6 +362,10 @@ sign). Two checks catch it.
     The message depends on the distance (fix round 5, nit MSG):
     - In the un-cored band (one AVL COMPONENT, no vortex core between the sheets) it warns
       that the result can be the single-sheet one, NaN or meaningless.
+    - Two surfaces closer than 1e-3 c whose root and tip chord lines do not lie on each other
+      (an X planform) are separate COMPONENTs, so AVL applies its core, with a radius far
+      larger than their distance. They are in the un-cored band too, and the message says
+      which case applies (fix round 6, nit MSG-X).
     - For separate COMPONENTs (a slotted flap, a biplane at < 0.1 c) AVL applies its core,
       and the result is regular but can converge slowly. The message says so and points at
       `nspan` and the lattice study. Measured by the verifier (§20.2 R5-4) on a flap 0.02 c
@@ -357,8 +382,8 @@ sign). Two checks catch it.
     band*, checked below.
   Two parallel fins 1e-12 m apart (d = 1e-12 c, chord 1 m) are therefore not rejected here;
   AVL returns NaN for them and the D8b check raises `SolverError`.
-- **Un-cored overlaps** (round-4 defect N1d). Surfaces within 1e-3 c are one AVL COMPONENT, so
-  AVL applies no vortex core between them, and a control point of one sheet sits ≪ a panel
+- **Un-cored overlaps** (round-4 defect N1d). Surfaces within 1e-3 c are usually one AVL
+  COMPONENT (an X planform is the exception, above), so AVL applies no vortex core between them, and a control point of one sheet sits ≪ a panel
   from the vortices of the other. The result is right only when the two lattices coincide:
   verifier §18.2 measured CY +37.9, +0.284 and −0.245 against the single-fin −0.100 for
   misaligned lattices, and −0.1003 for identical ones. AeroForge reproduces AVL's lattice
@@ -402,7 +427,19 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
 ### Lattice convergence study (D-015 §3a; verification defect D3)
 - Every run is also solved with `nchord`, `nspan` and `nspan_by_surface` divided by 2 and by 4
   (refinement ratio 2). The counts must be divisible by 4; otherwise the study is skipped and
-  flagged. The coarser lattices have N/4 and N/16 vortices, so with solve time ∝ N² to N³
+  flagged.
+- AVL places a vortex strip edge on every section, so a surface with many or short section
+  intervals needs a minimum nspan. At the default 24, a 6-section wing, a C-wing or a box wing
+  cannot be placed at the study's coarsest level (6) (fix round 6, defect L1).
+  - The study raises such a surface's nspan to the smallest multiple of 4 whose quarter, half
+    and full counts all place every section (`avl_lattice()` reproduces AVL's own refusal).
+    Defaults give 28, 32 and 36 for those three shapes.
+  - Such a run reports its result on the raised lattice, with a warning and
+    `avl.lattice_adjusted`. Set `nspan_by_surface` to choose the lattice yourself.
+  - Before AVL runs, a requested lattice that cannot be placed is refused with a
+    `SolverInputError`. The error names the surface and the smallest working
+    `nspan_by_surface`. AVL itself only stops with "Insufficient number of spanwise
+    vortices". The coarser lattices have N/4 and N/16 vortices, so with solve time ∝ N² to N³
   they add at most ≈ 1/16 + 1/256 ≈ 7 % of the base solve, plus two process start-ups.
 - `<q>_num_err` is an **error indicator, not an error bar** (round-2 defect D9;
   `settings["lattice_study"]["num_err_kind"] = "indicator"`). AVL's chordwise and spanwise
@@ -601,6 +638,11 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
   wings, winglets or a 61-section kinked wing; mirror-image pairs left to the shared rule; the
   distance-dependent message; `EDGE_TOL_REL` a literal; `avl` importing when #20 renames
   `NEAR_PLANE_REL`.
+- `tests/test_solvers_avl_round6.py` (round-6 defects N1h, FP-J, L1 and the overlap cost):
+  hairpins beyond 0.1 c flagged by their near area, the folds the pre-registered wedge
+  exemption missed, joined wings still flagged, no near area between two surfaces, the
+  vectorised prefilter equal to the per-pair conditions, the study's nspan adjustment and
+  the refusal of an unplaceable lattice.
 - `tests/test_solvers_xfoil_model_form.py` (D2, D4): normalisation invariance (scale, shift,
   reversal), the inclined chord line, XFOIL NACA ordinates untouched, chord-2 input giving
   the unit polar; manifest entries, flags inside and outside the regime; and (`slow`) the
@@ -622,6 +664,12 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
 - The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 7 % more solve time.
   `<q>_num_err` is an indicator, not a bound: it can under-estimate by ~5× where chordwise
   and spanwise errors cancel (tapered wing CY_r, CDi, Cl_r).
+- Joined wings within 0.1 c at the joint, and hairpin-like folds beyond 0.1 c whose near area
+  reaches 0.23 c², are flagged and rejected at run time even where AVL converges (report §23.3).
+  Accept them with `options["allow_uncored_overlap"]`.
+- The overlap check is O(n²) in the panels within 0.1 c of each other. On a 4 200-panel stress
+  model it takes 3–5 s (report §23.4). AVL accepts at most ~500 panels (NSMAX), and those take
+  under 0.1 s.
 - Separate AVL surfaces closer than 0.1 c are flagged, not corrected: AVL's result for them is
   only as good as its core model (above). On configurations with separate components, the default core usually leaves the default
   lattice flagged unconverged.

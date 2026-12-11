@@ -16,7 +16,7 @@ import math
 from types import SimpleNamespace
 
 import pytest
-from _post18_markers import REJECTED_BY_18
+from _post18_markers import REJECTED_BY_18_IN_MODEL
 
 from aeroforge.solvers import execute
 from aeroforge.solvers.aero import avl
@@ -153,7 +153,7 @@ KEYS = ("CL", "CD", "CY", "Cl", "Cm", "Cn", "CY_beta", "Cn_beta", "Cl_beta")
 
 @needs_avl
 @pytest.mark.parametrize("convergence", [False, True])
-@pytest.mark.parametrize("y_tip", [pytest.param(0.0, marks=REJECTED_BY_18), 1e-9, 1e-6])
+@pytest.mark.parametrize("y_tip", [pytest.param(0.0, marks=REJECTED_BY_18_IN_MODEL), 1e-9, 1e-6])
 def test_in_plane_fin_equals_the_unmirrored_fin(y_tip, convergence):
     # R3-1 (and the 1e-9 c trigger of round-2 D8b, now inside N1a's band): same result as the
     # fin entered symmetric: false, to 1e-12 relative, plus the in-plane flag.

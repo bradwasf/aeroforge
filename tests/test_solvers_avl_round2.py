@@ -16,10 +16,9 @@ import pytest
 
 from aeroforge.model import load_aircraft
 from aeroforge.solvers import execute
+from aeroforge.solvers.aero import avl as _avl
 from aeroforge.solvers.aero._asb import FlightCondition
 from aeroforge.solvers.aero.avl import (
-    FLAG_IN_PLANE_MIRROR,
-    IN_PLANE_TOL_REL,
     NUM_ERR_KIND,
     ROUND_OFF_REL,
     AvlAdapter,
@@ -81,7 +80,7 @@ def test_in_plane_mirrored_surface_is_written_once_with_a_flag(y_root, y_tip):
     g = aircraft_to_avl(ac)
     (fin,) = g.surfaces
     assert not fin.duplicate and "YDUPLICATE" not in g.to_avl_text()
-    assert [f.code for f in g.flags] == [FLAG_IN_PLANE_MIRROR]
+    assert [f.code for f in g.flags] == [_avl.FLAG_IN_PLANE_MIRROR]
     assert sum("symmetric=True ignored" in w for w in g.warnings) == 1
     assert not any("D-020" in w for w in g.warnings)
     # Identical AVL input to the same fin entered with symmetric: false.
@@ -114,7 +113,7 @@ def test_in_plane_centre_fin_result_equals_the_unmirrored_fin(convergence):
     b = _run(_fin_aircraft(_ON_PLANE, sym=False, y_root=_ON_PLANE), convergence)
     for k in ("CL", "CY", "Cl", "Cm", "Cn", "CY_beta", "Cn_beta", "Cn_delta_rudder"):
         assert float(a[k][0]) == pytest.approx(float(b[k][0]), abs=1e-12), k
-    assert FLAG_IN_PLANE_MIRROR in {f.code for f in a.flags}
+    assert _avl.FLAG_IN_PLANE_MIRROR in {f.code for f in a.flags}
     assert all(math.isfinite(float(a[k][0])) for k in ("CL", "Cm", "CY"))
 
 
@@ -168,7 +167,9 @@ def test_in_plane_tolerance_is_relative_to_the_largest_chord():
                 "reference": {"area": 1.0, "span": 1.0, "chord": 1.0,
                               "moment_reference": [0.25, 0.0, 0.0]}},
             "airfoils": {"af": {"naca": "0012"}}})
-    assert IN_PLANE_TOL_REL == 1e-6
+    # looked up when the test runs (round-6 nit Q9-c2): a rename by #20 then fails this test
+    # alone, instead of aborting collection of the whole session
+    assert _avl.IN_PLANE_TOL_REL == 1e-6
     # in the plane: written once; just outside it (1.5e-6 c < 0.05 c): the near-plane rejection
     assert not aircraft_to_avl(ac(5e-6)).surfaces[0].duplicate
     with pytest.raises(SolverInputError, match="plane of symmetry"):
