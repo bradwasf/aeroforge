@@ -656,9 +656,10 @@ which the bundled Ipopt/COIN-OR licence files do not show).
 # External solver executables (separate programs; never linked into AeroForge; binaries are
 # built locally into the git-ignored .tools/ by scripts/build_*.sh and not redistributed).
 # Key order: `expression` precedes `versions` here on purpose. Text scans in the tests read the
-# first `name = "avl"` block for the program evidence (tests/verify_avl_xfoil_r2_build.py) and
-# the first `name/versions/expression` run for the redistributed component's expression
-# (tests/test_components_licence_r2.py, tests/verify_components_r2_licence.py).
+# first AVL override block for the program evidence (tests/verify_avl_xfoil_r2_build.py) and
+# the first name/versions/expression run for the redistributed component's expression
+# (tests/test_components_licence_r2.py, tests/verify_components_r2_licence.py). Do not write
+# the literal name line of either program in a comment above the entries.
 # --------------------------------------------------------------------------------------------
 [[override]]
 ecosystem = "external"
