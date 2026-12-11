@@ -3657,3 +3657,17 @@ Merge steps (in addition to §18.6 M1–M3, which still apply):
    - check the `NEAR_PLANE_REL` import against #20's Q4 fix.
 3. **Follow-ups (not blocking):** Q9-m (`raises=` on superseded markers if they are kept), MSG,
    O4-w and W text corrections.
+
+### 20.8 Gate
+`bash scripts/check.sh` on this branch with all new tests (`b232e3f`), run under the shared CPU
+semaphore: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **973 passed, 1 skipped, 23 xfailed** (§19.13: 866 passed, 1 skipped, 19 xfailed).
+  - +107 passing tests: `verify_avl_xfoil_r5_q9.py` 70 and `verify_avl_xfoil_r5_overlap.py`
+    37.
+  - +4 strict xfails: N1g. With `--runxfail` all four fail on their intended assertion
+    (no near-coincident flag; CL 0.2249 against 0.4003).
+  - The skip is unchanged (an XFOIL experiment-table case).
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+Only this §20.8 was written after the gate.
