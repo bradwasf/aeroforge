@@ -3775,9 +3775,9 @@ every loaded project extension's binary is in the key.
 | Defect | Fix | Tests |
 |---|---|---|
 | R10-1 process child loads fewer extensions | `_Payload.extensions` carries `(name, file)` for every project extension loaded in the engine's process (`loaded_project_extension_files`), for process-executor nodes. Before the identity check, `_child_main` loads them (`load_project_extensions`), by name or else from the file. If one cannot be loaded, an `ImportError` names it and the node **fails**: it is never run under a key for other code. The identity check itself is unchanged. | `verify_model_r10_keys.py::test_b5_process_executor_node_runs_when_the_parent_loaded_another_project_extension`; `test_graph_fix10.py::test_r10_1_child_that_cannot_load_a_parent_extension_fails_cleanly` (an extension whose init refuses a second load: outcome `failed`, message names it) |
-| R10-2 one value-like global makes all nodes uncacheable | (a) Canonical forms: `pathlib` path classes → class name and text; `re.Pattern` → pattern (str or bytes) and flags; a bare `object()` → `{"sentinel": "object"}` (no state; behaviour is identity only). (b) `_project_extensions` keys in full only the extensions the walk reached (`_Walk.reached` now holds module ids, filled by `_compiled`, the C-type branch, `_canon_module` and project extension modules held in a namespace) plus capsule exporters (`_exports_capsules`: a capsule in the namespace, in a dict there, or in a class there, or a module `__getattr__`). Reaching continues to a fixpoint. All other extensions are keyed by binary only, so their namespaces are never read. Loggers, locks, RNGs, `os.environ` and `singledispatch` functions **stay uncacheable** where they are read; this is documented, and `runtime_state` is the remedy. The verifier's `test_e_*` relies on the logger case. | `::test_a2_value_like_global_in_a_project_extension_keeps_caching[*]` (6); `test_graph_fix10.py::test_r10_2_*` (3: canonical forms; an unreached extension holding a logger is keyed by binary, cacheable; an unreached capsule exporter is keyed in full, and a logger there is uncacheable, named) |
+| R10-2 one value-like global makes all nodes uncacheable | (a) Canonical forms: `pathlib` path classes → class name and text; `re.Pattern` → pattern (str or bytes) and flags; a bare `object()` → `{"sentinel": "object"}` (no state; behaviour is identity only). **[Corrected after round 11: which globals share one sentinel is not keyed (R11-3).]** (b) `_project_extensions` keys in full only the extensions the walk reached (`_Walk.reached` now holds module ids, filled by `_compiled`, the C-type branch, `_canon_module` and project extension modules held in a namespace) plus capsule exporters (`_exports_capsules`: a capsule in the namespace, in a dict there, or in a class there, or a module `__getattr__`). Reaching continues to a fixpoint. All other extensions are keyed by binary only, so their namespaces are never read. Loggers, locks, RNGs, `os.environ` and `singledispatch` functions **stay uncacheable** where they are read; this is documented, and `runtime_state` is the remedy. The verifier's `test_e_*` relies on the logger case. | `::test_a2_value_like_global_in_a_project_extension_keeps_caching[*]` (6); `test_graph_fix10.py::test_r10_2_*` (3: canonical forms; an unreached extension holding a logger is keyed by binary, cacheable; an unreached capsule exporter is keyed in full, and a logger there is uncacheable, named) |
 | R10-3 functions in containers | `_Walk.deep` is raised while a namespace keyed in full (project extension, project compiled class) is canonicalised. Below it, every `_canon` call runs as `member`. Functions in dicts, tuples, sets, dataclass/object state, `partial` arguments and enum values therefore carry the globals they read, transitively. | `::test_a1_function_inside_a_namespace_container_callee_edited_reruns[*]` (5); `test_graph_fix10.py::test_r10_3_*` |
-| R10-4 capsule callee outside the list | (a) `_loaded_extension_modules` accepts `ModuleType` subclasses (but not `importlib.util._LazyModule`) and reads the namespace through `ModuleType.__dict__`, bypassing any attribute hook. (b) `_orphan_project_images`: loaded images with an interpreter-tagged extension suffix that back no module in `sys.modules`, and are not under site-packages, the stdlib or the interpreter, are keyed by their in-memory image id (`LC_UUID` or ELF build-id; content-derived, no file needed). If an id is unreadable, the node is uncacheable. The result is cached under a stamp: image count via a new `_native.image_count()`, `len(sys.modules)`, and the sum of the module ids. | `::test_b3_capsule_callee_outside_the_list_rebuilt_reruns[module_subclass, removed_from_sys_modules]`; `test_graph_fix10.py::test_r10_4_*` |
+| R10-4 capsule callee outside the list | (a) `_loaded_extension_modules` accepts `ModuleType` subclasses (but not `importlib.util._LazyModule`) and reads the namespace through `ModuleType.__dict__`, bypassing any attribute hook. (b) `_orphan_project_images`: loaded images with an interpreter-tagged extension suffix that back no module in `sys.modules`, and are not under site-packages, the stdlib or the interpreter, are keyed by their in-memory image id (`LC_UUID` or ELF build-id; content-derived, no file needed). If an id is unreadable, the node is uncacheable. **[Corrected after round 11: macOS loads no image without `LC_UUID`, and an ELF image without a build-id gets the mapped-segments digest, so that branch does not make nodes uncacheable (O-R11-h); an orphan's namespace is not keyed (R11-4).]** The result is cached under a stamp: image count via a new `_native.image_count()`, `len(sys.modules)`, and the sum of the module ids. | `::test_b3_capsule_callee_outside_the_list_rebuilt_reruns[module_subclass, removed_from_sys_modules]`; `test_graph_fix10.py::test_r10_4_*` |
 
 **Observations.**
 * **O-R10-a/b (cost):** measured below. The steady cost no longer grows with the namespaces
@@ -3860,7 +3860,11 @@ stamp: the image count, the size of `sys.modules` and the sum of the module ids.
 * Key schema `/11`: every `/10` record re-runs once.
 * Unreached, non-exporting project extensions are keyed by binary only. This is sound:
   nothing the node reaches can call them except through a call-time import, which was
-  already documented as not covered.
+  already documented as not covered. **[Corrected after round 11: this is not sound.
+  Reached compiled code can run an unreached extension's code, or use a value taken from
+  its namespace, through a callback or a value that extension stored in a C static of the
+  reached one at start-up (R11-1). graph.md now says so and lists it under "Known
+  limitations".]**
 * Capsule exporters are keyed in full, conservatively. A logger in an *unreached* Cython
   module that has `__pyx_capi__` or `__pyx_vtable__` therefore still makes nodes reaching
   project compiled code uncacheable, with a named reason.
@@ -4262,3 +4266,49 @@ The xfails:
 * on 3.13.7, the R9-5 marker's condition is false and that test passes: 16.
 
 The skip is the round-10 verifier's by-design R10-1 control.
+
+## Implementer resolution of round 11 (docs only, before the merge of #18)
+
+Implementer: fix agent. Base: `verify/model-r11` at `6fa4864`, merged into
+`feat/model-graph`. Orchestrator decision: #18 merges with R11-1 to R11-5 documented as
+known limitations, and the code fixes follow in a separate PR (`feat/graph-keying-r11`).
+**This commit changes no code.** The 13 strict xfails of `verify_model_r11_keys.py` stay as
+they are.
+
+**graph.md.**
+* New section "Known limitations of the cache key (round 11)". It has one entry each for
+  R11-1, R11-3 and R11-4 (stale) and for R11-2 and R11-5 (fail-safe). Each entry gives:
+  * the exact layout that triggers it;
+  * whether it is stale or fail-safe;
+  * the reproducer;
+  * the workaround;
+  * a pointer to the follow-up issue.
+* Two details from writing these entries:
+  * R11-5: the uncacheable reason suggests adding `np` to `runtime_state`. That would
+    remove numpy from the key, so a numpy upgrade would no longer re-run the node. The
+    entry warns against it.
+  * The method forms `a.sum()`, `a.dot(b)` and `np.add.reduce(a)` were checked to be
+    cacheable on this tree.
+* Corrections to existing graph.md text:
+  * The "by binary only" bullet no longer says it is sound (R11-1).
+  * The C-statics bullet no longer says "keep such values as module globals (they are keyed
+    by value)" without qualification. That helps only when the extension is keyed in full,
+    and a start-up copy into another extension is not seen (R11-1).
+  * The orphan bullet now describes the no-id branch correctly (O-R11-h) and says that the
+    orphan's namespace is not keyed (R11-4).
+  * The sentinel sentence now says sharing is not keyed (R11-3, O-R11-b).
+  * The process-node paragraph now covers the misleading message (R11-2) and the loading
+    order (O-R11-a).
+  * The cost section now states the ~50× of fully keyed, capsule-exporting namespaces
+    (O-R11-g).
+* New "Still not covered" bullet: process-global library state set at import (O-R11-c).
+  The path sentence now says that `pathlib` subclasses are uncacheable (O-R11-d).
+
+**This report.** Three overclaims in the fix-round-10 section are corrected in place, each
+marked "[Corrected after round 11: …]":
+* the soundness note on "by binary only";
+* the sentinel form;
+* the unreadable-image-id branch.
+
+**Gate.** See the PR #18 description, "Round 11 (docs only)".
+

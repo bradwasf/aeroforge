@@ -248,16 +248,26 @@ needs: {role: upstream key}, seed}))`.
         with the globals their code references, transitively, also when they sit inside a
         container, an object's state, a `partial`'s arguments or an enum value (R10-3); a
         bound method's `self` of a plain Python class by its class and instance state;
-      * **by binary only** — every other loaded project extension. No compiled code the
-        node reaches can call it (except through an `import` executed at call time, below),
-        so its namespace is not read: a value there without a canonical form (a logger, a
-        `Path`) does not make unrelated nodes uncacheable (R10-2);
+      * **by binary only** — every other loaded project extension. Its namespace is not
+        read, so a value there without a canonical form (a logger, a `Path`) does not make
+        unrelated nodes uncacheable (R10-2). **This is not sound in every layout** (R11-1,
+        "Known limitations" below): reached compiled code can still run this extension's
+        code, or use a value it took from its namespace, through something the extension
+        stored in the *reached* extension at start-up (a callback in a C static,
+        `register(cb)`; a value copied into a C variable, `set_gain(X)`), and then an edit of
+        the helper that value came from is not seen. Plain module-attribute patching
+        (`reached.K = X`, `reached.fn = cb`) and Python registries are seen: they are in a
+        namespace that is keyed;
       * **by image id** — a project extension binary that is still loaded but whose module
         is no longer in `sys.modules` (removed after another extension took a capsule of
         it; R10-4): the id of the image in memory (Mach-O `LC_UUID`, ELF build-id), which
-        the linker derives from the content. One whose id cannot be read makes the node
-        uncacheable. Only images with an interpreter-tagged suffix
-        (`.cpython-313-darwin.so`, `.abi3.so`) are recognised as extension modules.
+        the linker derives from the content. On macOS every loaded image has an `LC_UUID`
+        (the loader refuses one without); on Linux an image without a build-id is
+        identified by the digest of its mapped file segments (`.data` included); both are
+        sound (O-R11-h). Only images with an interpreter-tagged suffix
+        (`.cpython-313-darwin.so`, `.abi3.so`) are recognised as extension modules. The
+        orphan's *namespace* is not keyed, even if its module object is still alive
+        (R11-4, "Known limitations").
 
       This is conservative: a node re-runs when any loaded project extension's binary
       changes, and the extensions loaded depend on what the process imported (a node keyed
@@ -267,9 +277,11 @@ needs: {role: upstream key}, seed}))`.
       class, a `type()`-made class claiming an extension) carries its own namespace too:
       every value when the class belongs to a project extension, otherwise its Python
       code. An installed or AeroForge extension's Python code is covered by its
-      distribution's `RECORD` or the package tree, as before. A path (`pathlib` classes:
-      class and text), a compiled regular expression (pattern and flags) and a bare
-      `object()` sentinel (no state) have canonical forms (R10-2). A value that cannot be
+      distribution's `RECORD` or the package tree, as before. A path (the exact `pathlib`
+      classes: class and text; a subclass has no canonical form and is uncacheable, O-R11-d), a compiled regular expression (pattern and flags) and a bare
+      `object()` sentinel (no state) have canonical forms (R10-2). Which globals share one
+      sentinel is **not** keyed (R11-3, "Known limitations"); nor, in general, whether two
+      names refer to one mutable value or to equal copies (O-R11-b). A value that cannot be
       canonicalised in a namespace keyed in full makes the node uncacheable, with a
       one-time `CacheWarning` naming the object, where it is held and the name to add to
       `runtime_state` (O-R9-a), for example: "cannot canonicalise a logging.Logger (held by
@@ -437,7 +449,11 @@ needs: {role: upstream key}, seed}))`.
 
     The first key (class creation outside a pass) pays the loaded-image listing once per
     change of the loaded images or `sys.modules` (the orphan check, R10-4, is cached under
-    that stamp).
+    that stamp). The table covers extensions keyed by binary only. Extensions keyed **in
+    full** (reached, or capsule exporters: every Cython module with a `cdef`-method class
+    has a `__pyx_vtable__`) still cost a namespace walk per node and per pass: the verifier
+    measured about **50×** round 8 with 10 large capsule-exporting namespaces loaded
+    (O-R11-g). Sharing that walk across the nodes of a pass is follow-up work.
 
     **Memory of the identity caches (O-R8-d).** An entry is dropped when its object is
     collected (a weak-reference callback), and no entry refers to its own object: a
@@ -510,8 +526,14 @@ needs: {role: upstream key}, seed}))`.
   process had loaded (by name, or from its file), because the identity of a node reaching
   project compiled code covers them (R10-1). One the child cannot load makes the node fail
   with a message naming it ("the node process could not load the project extension module
-  …"); so does a parent whose identity includes an orphaned extension image (above), which
-  a child cannot reproduce. The node is never run under a key that describes other code.
+  …"). A parent whose identity includes an orphaned extension image (above), which a child
+  cannot reproduce, also makes the node fail, and so does a child that imports a
+  *different* module under the same name; in those two cases the message is currently the
+  generic "the implementation loaded in the node process differs …" (R11-2, "Known
+  limitations"). The node is never run under a key that describes other code. The child
+  loads the parent's extensions in name order, not the parent's import order; code whose
+  behaviour depends on import order may therefore compute a different result in a process
+  node than in a thread node, each under its own key (O-R11-a).
 
   **Still not covered — bump `version`:**
   * globals read by *functions* defined in other project modules and reached through an
@@ -560,8 +582,14 @@ needs: {role: upstream key}, seed}))`.
     module that other code replaces at run time are run-time patching (above);
   * **values a project extension copies into C statics at module start-up** (R9-2): in
     Cython, `from consts import GAIN as _G`, `cdef double G = _G`, `del _G`. The value then
-    lives only in C memory, which cannot be observed from Python. Keep such values as
-    module globals (they are keyed by value), or bump `version` when they change;
+    lives only in C memory, which cannot be observed from Python. Keeping such values as
+    module globals helps only when that extension's namespace is keyed in full (the node
+    reaches it, or it exports a capsule); a value one extension copies into *another*
+    extension's C static at start-up is not seen at all when the copying extension is
+    unreached (R11-1). Bump `version` when such values change;
+  * **process-global library state set at import** (O-R11-c): `np.seterr`, the `decimal`
+    context, the locale, the floating-point rounding mode. None of it is keyed; bump
+    `version` when it changes;
   * a project extension that exports a capsule in a form not recognised above (nested
     deeper than a dict or a class in its namespace, or made by a function on demand), or
     whose binary has an untagged suffix (`.so`, `.pyd`) and left `sys.modules`: it is keyed
@@ -678,6 +706,65 @@ needs: {role: upstream key}, seed}))`.
 * `seed` is included only for `uses_seed` nodes; it is derived from `(base_seed, node name)`
   by SHA-256 (u64), independent of scheduling and worker count.
 * The node *name* is not in the key: identical computations share one stored result.
+
+## Known limitations of the cache key (round 11)
+
+Found by the round-11 re-check and accepted for the merge of #18; the code fixes are tracked
+in the round-11 follow-up issue (filed with the merge of #18; fixes on branch `feat/graph-keying-r11`). Each entry gives the layout that triggers it, whether the result is
+**stale** (a cached result computed by other code is served) or **fail-safe** (the node
+re-runs or fails), and what to do until it is fixed. None is reachable from AeroForge's own
+code: R11-1, R11-3 and R11-4 need a user project that builds its own extensions in the
+layout described.
+
+* **R11-1 — state of an unreached project extension used through a reached one (stale).**
+  Layout: two project extensions, A (which the node reaches) and B (which it does not, and
+  which exports no capsule). At start-up B stores into A something that reads B's own
+  namespace or was taken from it: a compiled callback held in a C static of A (Cython
+  `cdef object _cb` set by `A.register(B.cb)`), or a value copied into a C variable of A
+  (`A.set_gain(B.X)`), where B took `X` from a project helper (`from helper import X`).
+  Editing that helper serves the old result, because B is keyed by its binary only
+  (reproducers: `verify_model_r11_keys.py::test_a_…[callback_function, callback_float,
+  startup_copy]`). Plain attribute patching (`A.K = X`, `A.fn = B.cb`) and Python registries
+  are keyed and re-run. Workaround: have the node reach B (reference one of its functions or
+  the module in the node class, e.g. a class attribute `_plugins = (B,)`), so that B is keyed
+  in full; or bump `version` when B's helpers change.
+* **R11-3 — sentinel identity (stale).** Layout: a project extension's namespace (or a node's
+  globals) holding bare `object()` sentinels whose sharing matters, e.g. a helper with
+  `_A = object()` and `_B = _A` changed to `_B = object()` (code that compares `x is _B`).
+  Every bare `object()` has the same canonical form, so the edit is not seen (reproducers:
+  `::test_c3_sentinel_identity_edited_reruns[*]`). The same holds for aliasing of any mutable
+  value (`B = A` versus an equal copy; O-R11-b). Workaround: bump `version` when such
+  identities change, or use a class or enum member as the marker (keyed by content).
+* **R11-4 — namespace of an orphaned capsule exporter (stale).** Layout: a project extension
+  that exports a capsule whose function reads the extension's module namespace (taken from
+  a project helper), imported by another extension (Cython `cimport` shape), and then
+  removed from `sys.modules` (`del sys.modules[...]`, plugin unloading) while its image stays
+  loaded. The orphan is keyed by its image id only; editing the helper serves the old result
+  (reproducer: `::test_e3_capsule_exporter_namespace_edited_reruns[orphaned]`). Workaround:
+  do not remove project extension modules from `sys.modules` in a process that computes
+  keys; restart instead.
+* **R11-2 — misleading failure message of a process node (fail-safe).** Layout: a
+  process-executor node whose parent holds an orphaned project extension image (R11-4's
+  removal), or whose child imports a *different* module under the name of a parent's
+  project extension (e.g. another file earlier on the child's `sys.path`). The node fails,
+  never runs under a foreign key, but the message is the generic "the implementation loaded
+  in the node process differs from the one the cache key was computed for (was the source
+  edited …?)", naming neither the extension nor the orphan (reproducers: `::test_b2_…`,
+  `::test_b3_…`). Workaround: keep extension module names unique on `sys.path`, do not
+  remove extension modules from `sys.modules`, or run the node with `executor = "thread"`.
+* **R11-5 — numpy functions make a node uncacheable (fail-safe; since fix round 1).** Layout:
+  any node whose code calls a numpy function implemented as an array-function dispatcher
+  (`np.sum`, `np.mean`, `np.interp`, `np.linspace`, `np.dot` and most other public numpy
+  functions; ufuncs such as `np.add` are not affected). The dispatcher object has no
+  canonical form, so the node is **never cached**: it re-runs on every run, without a
+  `CacheWarning`; `impl.uncacheable` reads "cannot canonicalise a
+  numpy._ArrayFunctionDispatcher (held by a global of '…' read by … as 'np'; …)". Results
+  are always correct (reproducers: `::test_g_node_calling_a_numpy_dispatcher_is_cacheable[*]`).
+  **Do not follow that reason's `runtime_state` suggestion here**: declaring `np` as
+  run-time state removes numpy from the key, so a numpy upgrade would no longer re-run the
+  node. Workaround until fixed: call the method form on arrays (`a.sum()`, `a.mean()`,
+  `a.dot(b)`) or a ufunc method (`np.add.reduce(a)`), which are keyed (checked); for
+  `np.interp` and `np.linspace` there is no cacheable spelling, so such nodes re-run.
 
 ## Staleness and explanations
 `status()` and the `stale` event explain *why* by comparing the current key document with the
