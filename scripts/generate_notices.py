@@ -231,6 +231,14 @@ def python_components(policy: la.Policy) -> tuple[list[Component], list[dict[str
         notice = {k: v for k, v in info.license_files.items() if _NOTICE_NAME.match(Path(k).name)}
         if not lic and info.license_field and ("\n" in info.license_field):
             lic["METADATA License field"] = info.license_field
+        note = ""
+        if p.get("conditions"):
+            note = (
+                f"The wheel also bundles third-party code under `{p.get('bundled')}` "
+                "(licenses/policy.toml `bundled`; its licence texts are not in the wheel). "
+                "Accepted with conditions that bind when AeroForge itself distributes this "
+                "package: " + " ".join(f"({i}) {c}" for i, c in enumerate(p["conditions"], 1))
+            )
         comps.append(
             Component(
                 ecosystem="python",
@@ -245,6 +253,7 @@ def python_components(policy: la.Policy) -> tuple[list[Component], list[dict[str
                 licence_files=lic,
                 notice_files=notice,
                 copyright_lines=copyright_lines([*lic.values(), *notice.values()]),
+                note=note,
             )
         )
     not_installed = [
@@ -483,6 +492,18 @@ def render_main(
             f"| {p['name']} | (lock) | {', '.join(p['scopes'])} | not installed on the "
             "generating platform | | not audited here |"
         )
+    conditional = [c for c in python if c.status == la.ACCEPTED_WITH_CONDITIONS]
+    if conditional:
+        out += [
+            "",
+            "Status `accepted-with-conditions`: the wheel bundles third-party libraries whose",
+            "licences its metadata does not declare (Elected column: declared AND bundled",
+            "licences after elections). Reviewed for the pinned versions only. Before an",
+            "AeroForge bundle contains "
+            + ", ".join(f"{c.name} {c.version}" for c in conditional)
+            + ", meet the conditions in licenses/policy.toml (docs/licensing-compliance.md §9);",
+            "the `--python-full-texts` output lists them per package.",
+        ]
     title = "## Appendix — licence texts (Part A)"
     if npm is not None:
         out += ["", '<a id="part-c"></a>', ""]

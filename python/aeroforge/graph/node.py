@@ -1927,6 +1927,9 @@ class _Walk:
     """Above zero while canonicalising what a project extension's or a project compiled
     class's namespace holds: every function reached from there, also inside containers,
     object state and enum values, is keyed with the globals it reads (R10-3)."""
+    sentinels: dict[int, int] = field(default_factory=dict)
+    """``id(bare object()) -> index`` in the order the walk met them (R11-3): which globals
+    share one sentinel is part of the key."""
 
 
 #: Path classes of the standard library: keyed by class name and text (R10-2).
@@ -2131,8 +2134,10 @@ def _canon(
     if t is collections.deque:
         return {"deque": [_canon(x, stack, w, ns) for x in v], "maxlen": v.maxlen}
     if t is object:
-        # a bare ``object()`` (a sentinel): no state, and behaviour is identity only (R10-2)
-        return {"sentinel": "object"}
+        # a bare ``object()`` (a sentinel): no state, and behaviour is identity only (R10-2),
+        # so it is keyed by the order in which the walk met it: two globals holding one
+        # sentinel get one index, two sentinels two (R11-3)
+        return {"sentinel": w.sentinels.setdefault(id(v), len(w.sentinels))}
     if t in _PATH_TYPES:  # its class and its text are the whole value (R10-2)
         return {"path": t.__name__, "value": str(v)}
     if t is re.Pattern:  # a compiled regular expression: its source and flags (R10-2)
@@ -2154,6 +2159,11 @@ def _canon(
                     w,
                 ),
             }
+        elif _is_array_function_dispatcher(t):
+            return _canon_array_function(v, stack, w, ns)
+        elif v is _numpy_no_value():
+            # the default of many numpy functions' optional arguments (R11-5): a singleton
+            return {"sentinel": "numpy._NoValue"}
         elif isinstance(v, np.dtype):
             return {"dtype": _canon(v.descr if v.fields else v.str, stack, w, ns)}
         elif isinstance(v, np.ndarray | np.generic) and v.dtype.kind not in "OV":
@@ -2252,6 +2262,54 @@ def _is_python_code(x: Any) -> bool:
     return isinstance(x, types.FunctionType)
 
 
+def _is_array_function_dispatcher(t: type) -> bool:
+    """True for numpy's ``_ArrayFunctionDispatcher`` type (``np.sum``, ``np.interp``, ...)."""
+    m = _registered_module("numpy._core._multiarray_umath")
+    return m is not None and _module_dict(m).get("_ArrayFunctionDispatcher") is t
+
+
+def _numpy_no_value() -> Any:
+    """numpy's ``_NoValue`` singleton (``numpy._globals``), or a fresh object if not loaded."""
+    m = _registered_module("numpy._globals")
+    return _module_dict(m).get("_NoValue", _NOTHING) if m is not None else _NOTHING
+
+
+_NOTHING = object()
+
+
+def _canon_array_function(
+    v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | None
+) -> dict[str, Any]:
+    """A numpy array-function dispatcher (most public numpy functions: ``np.sum``,
+    ``np.mean``, ``np.interp``, ``np.linspace``, ``np.dot``; R11-5). Its behaviour is the
+    C dispatch code (its type, in numpy's binary), the implementation it wraps (read-only
+    ``_implementation``: a Python function or a C function) and a function that picks the
+    arguments to check for ``__array_function__``, which the object does not expose. Keyed,
+    like other library functions, by the module that exposes it under its name (checked by
+    identity, in the module's namespace) with that module's origin (an installed
+    distribution: name, version, ``RECORD`` hash), its qualified name, its implementation
+    and its type. A dispatcher that no module with an origin exposes under its name (made
+    with ``array_function_dispatch`` in project code) is uncacheable: its argument-picking
+    function cannot be read."""
+    modname = getattr(v, "__module__", None)
+    qn = getattr(v, "__qualname__", None)
+    mod = _registered_module(modname) if isinstance(modname, str) else None
+    exposed = mod is not None and isinstance(qn, str) and _module_dict(mod).get(qn) is v
+    origin = _module_origin(modname) if exposed else None  # type: ignore[arg-type]
+    if origin is None:
+        raise UncacheableNodeError(
+            f"a numpy array-function dispatcher {modname}.{qn} that no installed module "
+            "exposes under that name (made with array_function_dispatch in project code?): "
+            "the function that picks its dispatch arguments cannot be read"
+        )
+    return {
+        "array_function": f"{modname}.{qn}",
+        "origin": origin,
+        "implementation": _canon(v._implementation, stack, w, ns),
+        "type": _canon_class(type(v), stack, w, ns),
+    }
+
+
 def _is_cffi_lib(x: Any) -> bool:
     """True for a cffi ``Lib``: the C functions, constants and variables of a cffi module."""
     t = type(x)
@@ -2312,6 +2370,15 @@ def _annotated(e: UncacheableNodeError, where: str, name: str) -> UncacheableNod
     )
     out._placed = True  # type: ignore[attr-defined]
     return out
+
+
+class _OrphanImageError(UnattributableCodeError):
+    """A loaded project extension image whose module left ``sys.modules`` (R11-4); a node
+    process cannot load that image, so a process node fails (R11-2)."""
+
+    def __init__(self, paths: list[str], message: str) -> None:
+        super().__init__(message)
+        self.paths = paths
 
 
 class _ReachedThroughCompiledCode(UncacheableNodeError):
@@ -2383,31 +2450,6 @@ def _loaded_project_extensions() -> list[tuple[str, types.ModuleType]]:
     return got
 
 
-def _exports_capsules(mod: types.ModuleType) -> bool:
-    """True if compiled code elsewhere could call into ``mod`` without holding it: a capsule
-    in its namespace, in a dict there (Cython's ``__pyx_capi__``) or in a class there
-    (Cython's ``__pyx_vtable__``), or a module ``__getattr__`` that could make one
-    (``PyCapsule_Import`` looks the capsule up as an attribute). Cached per pass."""
-    cache = getattr(_identity_local, "pass_cache", None)
-    key = ("exports", id(mod))
-    if cache is not None and key in cache:
-        return cache[key]  # type: ignore[no-any-return]
-    g = _module_dict(mod)
-    got = "__getattr__" in g
-    for x in list(g.values()):
-        if got:
-            break
-        if _is_capsule(x):
-            got = True
-        elif type(x) is dict:
-            got = any(_is_capsule(v) for v in list(x.values()))
-        elif isinstance(x, type):
-            got = any(_is_capsule(v) for v in list(x.__dict__.values()))
-    if cache is not None:
-        cache[key] = got
-    return got
-
-
 #: Extension suffixes that name the interpreter (``.cpython-313-darwin.so``,
 #: ``.abi3.so``): an image with one is an extension module, not a linked library.
 _TAGGED_EXT_SUFFIXES = tuple(
@@ -2420,12 +2462,10 @@ _orphan_cache: list[Any] = []
 
 
 def _orphan_project_images() -> list[str]:
-    """Image ids of loaded project extension binaries that back no module in ``sys.modules``
+    """Paths of loaded project extension binaries that back no module in ``sys.modules``
     (R10-4: a module removed from ``sys.modules`` after another extension took a capsule of
-    it; the image stays loaded and its code callable). Identified by the id of the image in
-    memory (Mach-O ``LC_UUID``, ELF build-id, PE header), which the linker derives from the
-    content, so a rebuilt binary loaded in a later process gives another key. An image whose
-    id cannot be read makes the node uncacheable. Cached per pass."""
+    it; the image stays loaded and its code callable, R11-4), sorted. Only images with an
+    interpreter-tagged suffix are recognised. Cached per pass and under a stamp."""
     cache = getattr(_identity_local, "pass_cache", None)
     if cache is not None and "orphans" in cache:
         return cache["orphans"]  # type: ignore[no-any-return]
@@ -2454,15 +2494,7 @@ def _orphan_project_images() -> list[str]:
             real = os.path.realpath(path)
             if real in files or _under(real, skip) or _is_interpreter_image(path, base):
                 continue
-            iid = _memory_image_id(base)
-            if iid is None:
-                raise UnattributableCodeError(
-                    f"the project extension binary {path} is loaded but no module in "
-                    "sys.modules has it (removed after import?), and its image cannot be "
-                    "identified; compiled project code may call it through a capsule, so the "
-                    "node is uncacheable (graph.md, 'Compiled code')"
-                )
-            out.append(iid)
+            out.append(path)
     out.sort()
     if stamp is not None:
         _orphan_cache[:] = [stamp, out]
@@ -2473,42 +2505,66 @@ def _orphan_project_images() -> list[str]:
 
 def _project_extensions(stack: tuple[int, ...], w: _Walk) -> list[dict[str, Any]]:
     """The loaded project extension modules, for a node whose walk reached compiled code of
-    one (R9-3, R10-2). Which other extension a compiled function calls cannot always be
-    read: Cython ``cimport`` and other capsules (``PyCapsule_Import``) keep the callee's
-    function pointers in C statics, outside every namespace, and the callee is not linked.
-    So:
-
-    * every extension the walk reached, and every one that exports capsules
-      (:func:`_exports_capsules`), is keyed by its binary (with the libraries it links) and
-      its whole namespace by value (:func:`_extension_namespace`); what those namespaces
-      reach is added until nothing new is reached;
-    * every other loaded project extension is keyed by its binary only: no compiled code
-      the node reaches can call it (a call-time ``import`` excepted: 'Still not covered'),
-      and its namespace is not read, so a value there that has no canonical form does not
-      make unrelated nodes uncacheable;
-    * project extension images whose module is no longer in ``sys.modules`` by their image
-      id (:func:`_orphan_project_images`, R10-4)."""
-    exts = _loaded_project_extensions()
-    full = {id(m) for _, m in exts if _exports_capsules(m)}
-    out: dict[str, dict[str, Any]] = {}
-    done: set[int] = set()
-    while True:
-        todo = [(n, m) for n, m in exts if id(m) not in done and id(m) in (full | w.reached)]
-        if not todo:
-            break
-        for n, m in todo:
-            done.add(id(m))
-            ident, _ = _identity_and_projects(m, lambda m=m, n=n: _module_code_identity(m, n))
-            out[n] = {"code": ident, **_extension_namespace(n, m, stack, w)}
-    for n, m in exts:
-        if id(m) not in done:
-            ident, _ = _identity_and_projects(m, lambda m=m, n=n: _module_code_identity(m, n))
-            out[n] = {"code": ident, "module": n}
-    got = [out[n] for n in sorted(out)]
+    one (R9-3). Which other extension a compiled function calls, and which values it reads,
+    cannot always be read: Cython ``cimport`` and other capsules (``PyCapsule_Import``) keep
+    the callee's function pointers in C statics, outside every namespace, and an extension
+    may store a callback or a value into another one's C statics at start-up (R11-1). So
+    every loaded project extension is keyed by its binary (with the libraries it links) and
+    its whole namespace by value (:func:`_extension_namespace`), sorted by name; a value
+    there without a canonical form makes the node uncacheable, with a reason naming the
+    extension and the name (``runtime_state`` restores caching). Each namespace is
+    canonicalised once per :func:`_identity_pass` (one ``compute_inputs``) for all the
+    nodes that need it. A project extension image still loaded whose module left
+    ``sys.modules`` makes the node uncacheable (:func:`_orphan_project_images`, R11-4)."""
+    out: list[dict[str, Any]] = []
+    for n, m in _loaded_project_extensions():
+        ident, _ = _identity_and_projects(m, lambda m=m, n=n: _module_code_identity(m, n))
+        out.append({"code": ident, **_pass_namespace(n, m, w)})
     orphans = _orphan_project_images()
     if orphans:
-        got.append({"orphan_images": orphans})
-    return got
+        raise _OrphanImageError(
+            orphans,
+            f"the project extension binary {orphans[0]} is loaded, but no module in "
+            "sys.modules has it (removed after import?): its code stays callable (through a "
+            "capsule another extension took) and reads a namespace that can no longer be "
+            "keyed, so the node is uncacheable until the process is restarted (graph.md, "
+            "'Compiled code')",
+        )
+    return out
+
+
+def _pass_namespace(name: str, mod: types.ModuleType, w: _Walk) -> dict[str, Any]:
+    """:func:`_extension_namespace` of ``mod`` for walk ``w``. It does not depend on the node
+    (canonicalised with its own walk from an empty stack), only on ``w.runtime``, so it is
+    computed once per pass; the sentinels it met are renumbered into ``w`` (R11-3)."""
+    cache = getattr(_identity_local, "pass_cache", None)
+    key = ("namespace", id(mod), w.runtime)
+    hit = cache.get(key) if cache is not None else None
+    if hit is None or hit[0] is not mod:
+        own = _Walk(runtime=w.runtime)
+        try:
+            hit = (mod, _extension_namespace(name, mod, (), own), list(own.sentinels), None)
+        except UncacheableNodeError as e:
+            hit = (mod, None, None, e)
+        if cache is not None:
+            cache[key] = hit
+    if hit[3] is not None:
+        raise hit[3]
+    form, order = hit[1], hit[2]
+    return _renumber_sentinels(form, order, w) if order else form  # type: ignore[no-any-return]
+
+
+def _renumber_sentinels(form: Any, order: list[int], w: _Walk) -> Any:
+    """``form`` with each ``{"sentinel": i}`` (index ``i`` of the object ``order[i]``)
+    renumbered as walk ``w`` numbers that object."""
+    if type(form) is dict:
+        if len(form) == 1 and type(form.get("sentinel")) is int:
+            oid = order[form["sentinel"]]
+            return {"sentinel": w.sentinels.setdefault(oid, len(w.sentinels))}
+        return {k: _renumber_sentinels(v, order, w) for k, v in form.items()}
+    if type(form) is list:
+        return [_renumber_sentinels(x, order, w) for x in form]
+    return form
 
 
 def loaded_project_extension_files() -> list[tuple[str, str | None]]:
@@ -2519,8 +2575,9 @@ def loaded_project_extension_files() -> list[tuple[str, str | None]]:
 
 def load_project_extensions(exts: list[tuple[str, str | None]]) -> None:
     """Import the project extension modules ``exts`` (from
-    :func:`loaded_project_extension_files` in the parent process) in a spawned node process,
-    by name, or from their file if the name does not import. Raises ``ImportError`` naming
+    :func:`loaded_project_extension_files` in the parent process) in a spawned node process:
+    by name if the name finds the parent's file, otherwise from that file (another module of
+    the same name may come first on this process's ``sys.path``, R11-2). Raises ``ImportError`` naming
     the module if neither works: the node then fails; it is never run under a key that
     describes other code."""
     import importlib
@@ -2529,11 +2586,17 @@ def load_project_extensions(exts: list[tuple[str, str | None]]) -> None:
     for n, f in exts:
         if n in sys.modules:
             continue
+        err: BaseException | None = None
         try:
-            importlib.import_module(n)
-            continue
+            # by name only if the name finds the parent's file; otherwise another module of
+            # that name earlier on sys.path would be loaded (R11-2)
+            spec = importlib.util.find_spec(n)
+            origin = getattr(spec, "origin", None)
+            if f is None or (origin and os.path.realpath(origin) == os.path.realpath(f)):
+                importlib.import_module(n)
+                continue
         except Exception as e:
-            err: BaseException = e
+            err = e
         spec = importlib.util.spec_from_file_location(n, f) if f else None
         if spec is not None and spec.loader is not None:
             try:
@@ -3072,12 +3135,42 @@ def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
         doc = _identity_doc(cls)
     except (UnattributableCodeError, _ReachedThroughCompiledCode) as e:
         _warn_once(f"node {ident} is uncacheable: {e}")
-        return {"class": ident, "code": None, "uncacheable": str(e)}
+        out: dict[str, Any] = {"class": ident, "code": None, "uncacheable": str(e)}
+        if isinstance(e, _OrphanImageError):  # a process node cannot run it (R11-2)
+            out["orphan_images"] = e.paths
+        return out
     except UncacheableNodeError as e:
         return {"class": ident, "code": None, "uncacheable": str(e)}
     except RecursionError:
         return {"class": ident, "code": None, "uncacheable": "identity nesting too deep"}
-    return {"class": ident, "code": hashlib.sha256(canonical_json(doc).encode()).hexdigest()}
+    return {
+        "class": ident,
+        "code": hashlib.sha256(canonical_json(_hashed(doc)).encode()).hexdigest(),
+    }
+
+
+def _hashed(doc: dict[str, Any]) -> dict[str, Any]:
+    """``doc`` as it is hashed: each project extension's namespace form replaced by the
+    SHA-256 of its canonical JSON, computed once per pass for a form shared by the nodes of
+    the pass (:func:`_pass_namespace`). The digest stands for the same content."""
+    exts = doc.get("project_extensions")
+    if not exts:
+        return doc
+    cache = getattr(_identity_local, "pass_cache", None)
+    out = []
+    for e in exts:
+        g = e.get("globals")
+        if g is None:
+            out.append(e)
+            continue
+        key = ("digest", id(g))
+        hit = cache.get(key) if cache is not None else None
+        if hit is None or hit[0] is not g:
+            hit = (g, hashlib.sha256(canonical_json(g).encode()).hexdigest())
+            if cache is not None:
+                cache[key] = hit
+        out.append({**{k: v for k, v in e.items() if k != "globals"}, "globals": hit[1]})
+    return {**doc, "project_extensions": out}
 
 
 class AnalysisNode:

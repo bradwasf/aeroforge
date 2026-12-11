@@ -368,7 +368,7 @@ def test_validator_counter_counts_exactly_one_call_per_production():
     ],
 )
 def test_key_schema_is_v11_and_older_records_are_never_served(tmp_path, monkeypatch, old_schema):
-    assert KEY_SCHEMA == "aeroforge.graph.key/11"
+    assert KEY_SCHEMA == "aeroforge.graph.key/12"
     store = MemoryStore()
     eng = _engine(F.ReturnsInstance, store)
     ni = eng.compute_inputs({})[0]["up"]

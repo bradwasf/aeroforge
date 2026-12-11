@@ -900,7 +900,10 @@ def evaluate_expression(expression: str, outputs: dict[str, float]) -> float:
                 case ast.Div():
                     return a / b
                 case ast.Pow():
-                    return a**b
+                    r = a**b
+                    if isinstance(r, complex):  # e.g. (-1) ** 0.5: outside the real domain
+                        raise ValueError(f"{a!r} ** {b!r} is not a real number")
+                    return r
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
             return float(_ALLOWED_FUNCS[n.func.id](*(ev(a) for a in n.args)))
         raise ValueError(f"cannot evaluate {type(n).__name__}")
