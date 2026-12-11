@@ -1,0 +1,80 @@
+{
+ "summary": {
+  "tactical": {
+   "ratio_median": 1.0017674077304033,
+   "ratio_min": 0.9305933235757177,
+   "ratio_max": 1.0308075399954344
+  },
+  "vrw_only": {
+   "ratio_median": 1.0989723164522336,
+   "ratio_min": 1.0124619571240874,
+   "ratio_max": 1.1310300938462825
+  }
+ },
+ "rounds": [
+  {
+   "round": 0,
+   "load": 9.2666015625,
+   "tactical/adopted": 0.15177458990365267,
+   "vrw_only/adopted": 0.17743999953381717,
+   "tactical/every_k": 0.1412404200527817,
+   "vrw_only/every_k": 0.17965124920010567
+  },
+  {
+   "round": 1,
+   "load": 9.2666015625,
+   "tactical/adopted": 0.14271292020566761,
+   "vrw_only/every_k": 0.18120875000022352,
+   "vrw_only/adopted": 0.167012499878183,
+   "tactical/every_k": 0.1433375000488013
+  },
+  {
+   "round": 2,
+   "load": 9.2666015625,
+   "vrw_only/adopted": 0.16574749955907464,
+   "tactical/every_k": 0.14469166053459048,
+   "vrw_only/every_k": 0.18746540998108685,
+   "tactical/adopted": 0.14363541034981608
+  },
+  {
+   "round": 3,
+   "load": 9.2666015625,
+   "tactical/every_k": 0.14303833013400435,
+   "vrw_only/adopted": 0.16022499999962747,
+   "vrw_only/every_k": 0.17580167041160166,
+   "tactical/adopted": 0.14365458046086133
+  },
+  {
+   "round": 4,
+   "load": 9.2666015625,
+   "vrw_only/adopted": 0.16794624971225858,
+   "tactical/every_k": 0.14116292004473507,
+   "vrw_only/every_k": 0.1790204190183431,
+   "tactical/adopted": 0.14213041053153574
+  },
+  {
+   "round": 5,
+   "load": 9.2666015625,
+   "tactical/adopted": 0.14208792010322213,
+   "tactical/every_k": 0.14196833013556898,
+   "vrw_only/every_k": 0.1832383405417204,
+   "vrw_only/adopted": 0.16628790996037424
+  },
+  {
+   "round": 6,
+   "load": 9.2666015625,
+   "tactical/every_k": 0.14583166921511292,
+   "tactical/adopted": 0.1428704208228737,
+   "vrw_only/every_k": 0.17836000071838498,
+   "vrw_only/adopted": 0.16203833976760507
+  },
+  {
+   "round": 7,
+   "load": 9.2666015625,
+   "tactical/adopted": 0.14145625056698918,
+   "vrw_only/every_k": 0.1797220902517438,
+   "tactical/every_k": 0.1458141696639359,
+   "vrw_only/adopted": 0.16226959065534174
+  }
+ ]
+}
