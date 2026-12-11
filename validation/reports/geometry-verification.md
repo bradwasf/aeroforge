@@ -1592,3 +1592,74 @@ and the four RC1 E6 tests, left for #20; no round-5 xfail remains); cargo deny (
 bans, licences, sources ok); licence audit unchanged (156 packages: 150 pass, 2
 accepted-with-conditions, 2 needs-review (acknowledged), 2 not installed); notices up to date;
 pip-audit: no known vulnerabilities.
+
+## 17. Round-6 re-check (sixth independent verifier, 2026-12-10)
+
+Verifier: an independent agent that is not the implementer and was not an earlier verifier.
+Branch `verify/geometry-r6`, created from `feat/geometry` at `6f9054c` (PR #27, fix round 5:
+R5-G1…G4, R5-L1, verdict cache). Fresh `uv sync --all-extras --all-groups` in this worktree.
+The implementation is **not modified**. New tests: `tests/verify_geometry_r6_*.py`.
+
+### 17.1 Expectations and pass/fail criteria (written and committed before any check was run)
+
+Read from `6f9054c` (`loft.py`, `mesh.py`, `cad.py`, `properties.py`, `nodes.py`,
+`scripts/license_audit.py`, `tests/test_geometry_round5.py`, §16); nothing run. A row's
+criterion is fixed here and not changed after the run. Severity rule (as §15.1): an invalid
+shell that reports a volume or an estimate = **major**; a valid shell refused (conservative) =
+minor; wrong text or a claim in the docs that does not hold = minor/nit.
+
+R5-G1, mirror-plane criterion (`loft_wing`: starboard ring and step-face vertices, `y < −ε`):
+
+| ID | Check | Expectation / criterion |
+|---|---|---|
+| M1 | Sufficiency. (a) y is linear on a triangle (proof read). (b) **Vertex completeness**: on every symmetric wing I build, every vertex used by a starboard-half triangle is in the tested set (rings ∪ step-face points), compared exactly | (a) holds. (b) exact set inclusion on every wing; a starboard vertex outside the tested set = a gap (major if it can carry the minimum below −ε) |
+| M2 | Necessity, against **my own exact oracle**: with `F = (0, y, 0)` (div F = 1, zero flux through any face in y = 0), V⁻ = Σ over starboard triangles of ∫ y n_y dA over the part with y < 0 and V⁺ likewise for y > 0, triangles clipped at y = 0 in `Fraction`. For a half whose interior is connected, the halves overlap with positive volume ⇔ V⁻ > 0 and V⁺ > 0 (proof in §17.2) | Flag ⇔ (V⁻ > 0 ∧ V⁺ > 0) on every judged wing. Expected from the proof in §16.2: the "if a point of S has y < 0, the solids overlap" step needs S to have interior points with y > 0. A starboard half lying entirely in y ≤ 0 and touching the plane (a vertical first panel rooted on y = 0 with a flat-bottom coordinate airfoil) has V⁺ = 0: **expected false flag** (minor: conservative, but the warning says the halves overlap) |
+| M3 | ε = 64 u · scale against the actual round-off: every ring vertex's y (plain and trimmed stations, at the float `u` the loft used) recomputed with 60-digit `mpmath` from the binary64 inputs; spans 1e-3, 1, 1e3 m; LE offsets up to 1e5 m in x, y, z; twist to ±π; dihedral to 90° | max \|ŷ − y\| / (u · scale) ≤ **32** (the bound in `mirror_tolerance`'s docstring). Over 32 but ≤ 64 = nit (doc); over 64 = minor (a vertex exactly on the plane could be flagged). Also ±2ε placement of the lowest vertex at spans 1e-3 m and 1e3 m: flagged iff below −ε |
+| M4 | Root and layout variants: root on y = 0 (merged shell) with dihedral 0–75° at 20/2…160/16; root LE at y ∈ (1e-9, 1e-2] m with dihedral; centre-section gap (root y 0.3–1 m); non-symmetric wings crossing y = 0 and vertical fins on y = 0 | Merged-root wings not flagged whenever the oracle finds V⁻ = 0. Roots just off the plane: flagged iff the oracle finds an overlap (expected: flagged when the tilted root section reaches y < 0; reported as a design note: a root LE at y = 2e-9 m behaves unlike one at 1e-9 m). Non-symmetric wings: never tagged `mirror_plane_overlap` |
+| M5 | My own seeded symmetric family (generator committed, seeds named), different from §15's: 2–4 panels, roots on and off the plane, outboard panels turned back across y = 0, twist, coordinate and NACA airfoils; 40/4 and 80/8 | 0 missed overlaps (**major** if any) and 0 false flags among wings whose half is not in y ≤ 0 (minor if any) |
+
+Prefilter refusal:
+
+| ID | Check | Expectation / criterion |
+|---|---|---|
+| P1 | 9405 → 6440, −137.5° over one slab, with my exact triangle-pair oracle (shares no code with `mesh.py` or the §15 oracle) | The check's count (545) equals the count of oracle crossings deeper than 1e-7 m, and at least one crossing is between triangles of the same panel; so a skip based on non-adjacent panel boxes would miss it (the refusal is justified) |
+| P2 | Is there a sound, cheap prefilter? (a) onset twist per slab for a set of airfoils and thicknesses; (b) where the check spends its time (grid, candidate pairs, narrow phase); (c) candidate certificates examined on paper | Recommend a prefilter only if it comes with a proof I can check and removes a measured share of the time. Otherwise recommend no prefilter. Not implemented |
+
+Verdict cache (`checked_self_intersections`):
+
+| ID | Check | Expectation / criterion |
+|---|---|---|
+| C1 | Key completeness: `self_intersections` reads only `vertices[tri]` and the ids; same ids/coordinates with different unreferenced vertices; 1-ulp change of one coordinate; renumbered ids | Same verdict for the first; a new key (miss) for each change; never a verdict from another input |
+| C2 | Collisions and framing | SHA-256 (no practical collision); `len(tri)` fixes the byte lengths, so (ids, coordinates) framing is unambiguous |
+| C3 | Memory in a sweep of 500 distinct wings | ≤ 64 entries throughout; per-entry size reported |
+| C4 | Threads: 16 threads × 200 calls on 20 meshes, with and without contention | Every verdict equals the serial one; cache ≤ 64; no exception |
+| C5 | Reuse | Example aircraft graph evaluation: 9 calls to `self_intersections` (claim) |
+
+R5-G3, B-rep step face (every OCP run in a fresh `python -I` subprocess; a crash is reported with its exit code, never allowed to kill the test process):
+
+| ID | Check | Expectation / criterion |
+|---|---|---|
+| B1 | CAD step-face area (faces in the joint plane, adaptive `BRepGProp`, eps 1e-12 and 1e-13) against **my exact** \|D₁ △ D₂\| of the same mesh rings (slab decomposition in `Fraction`); V.CASES, A3/A4/A9, my extreme mitres (kinks to ±170°, taper and sweep jumps); 40/4 and 80/8 | \|CAD − exact\| ≤ the wing's reported wetted-area error at that level (the §15 K2 rule); beyond it = minor (CAD only) |
+| B2 | Solid: `BRepCheck_Analyzer` valid, one shell, 0 free edges (independent `ShapeAnalysis_FreeBounds`), adaptive volume vs mesh volume, vs the strip solid | Valid and closed on every wing without a warning; \|V_CAD − V_mesh\| ≤ reported volume error; \|V_CAD − V_strip\| / V ≤ 1e-8 |
+| B3 | Fallback: forced failure; natural failures found in B1/B5 | `CadStepFaceWarning`, strip solid exported, still valid |
+| B4 | Cost of `_stepped_solid` vs the strip loft (interleaved min-of-N, ratios) | Reported; claim 30–40 ms per wing |
+| B5 | Extreme scales: spans 1e-3 m and 1e3 m with trimmed joints | Valid solid with B1/B2 met, or the warned fallback. A crash, an invalid solid without a warning, or a step face off by more than the reported error = **minor** defect |
+
+R5-G2, R5-G4, R5-L1:
+
+| ID | Check | Expectation / criterion |
+|---|---|---|
+| W1 | R5-G2 warning: fires iff the refined or coarse mesh is invalid and the base is not; names the level; absent with `numerical_error = "off"` and when the base itself is invalid | As stated, exact |
+| W2 | R5-G4: `build_solids`, `write_step`, `export_geometry(fmt="step"/"stp")` with each invalid kind (crossing, mirror overlap, `mitre_invalid`) | `InvalidShellError` naming the shell; **no file** left at the path; `allow_invalid=True`: file written, `InvalidShellExportWarning`; valid aircraft: no warning |
+| L1 | Licence walk: unlistable directory (0300) nested two levels down; non-traversable (0000) directory; unlistable top-level package directory; real environment | Each reported; real audit unchanged (150 / 2 / 2 / 2) |
+| L2 | The inverted top-level-symlink assertion | Legitimate iff the rest of that test is unchanged and the new assertion fails on `1d19e5a` and passes on `6f9054c` (stricter) |
+
+Unchanged outputs, cost, regression:
+
+| ID | Check | Expectation / criterion |
+|---|---|---|
+| U1 | `1d19e5a`'s package (`git archive`) imported in a separate process vs `6f9054c`: mesh SHA-256, areas, volumes, tags of the example aircraft and the 33 r3 cases at 40/4 and 80/8 (68 meshes), plus my non-overlapping families | Identical (exact) for every mesh whose wings are not mirror-flagged |
+| K1 | Cost re-measured (interleaved min-of-N, ratios only): `build_mesh` with/without the check; graph evaluation cached/uncached | Within ±15 percentage points / ±0.5 × of §16.3 = consistent |
+| K2 | Compiled port estimate | Measured from the time split of the check (P2b) and a throw-away compiled prototype of the same algorithm (not committed) if its counts equal the Python check's on every test mesh |
+| T1 | Implementer's test changes in `6f9054c` | Only the five markers, the inverted assertion and E14 "5" → "6"; any other loosening = defect |
+| G | Gate: `bash scripts/check.sh` (full, slow tests) under `cpu-slot.sh` | Exit 0; the xfails are the 3 airfoil findings, the 4 RC1 E6 and this round's strict xfails only |
