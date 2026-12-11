@@ -661,6 +661,31 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   `aeroforge.solvers.aero.avl` (junction detection). — Verified: **book not consulted in this
   task**; the Voronoi-region algorithm was written from memory and is checked against brute-force
   sampling in tests/test_solvers_avl.py.
+- [XFOIL-6.99-GEOM] Files of [XFOIL-6.99] read as a specification for the airfoil importer
+  (T22-06): `src/xgeom.f` (`LEFIND`, `NORM`, `LERSCL`), `src/xgdes.f` (`TGAP`, `DERO`, `ADEG`),
+  `src/xfoil.f` (`ROTATE`, `SAVE` format), `src/aread.f` (labelled,
+  plain, ISES and MSES file layouts), `xfoil_doc.txt` (GDES and `CANG`/`CADD`); follow-up:
+  `src/xgdes.f` (`FLAP`, `SCHECK`), `src/xgeom.f` (`SSS`), `src/xtcam.f` (`HIPNT`, `GETCAM`,
+  `GETMAX`), `src/spline.f` (`SPLINA`). — Used for: the
+  leading-edge definition, XFOIL NORM, TGAP/LERSCL blending functions, the rotation sign and the
+  file formats; the flap break-point definition (equal radii, included angle δ) and the
+  high-point map; all re-implemented in `aeroforge.airfoil` (GPL code not copied). — Verified: read
+  as text from the unpacked source in the local XFOIL build tree; behaviour cross-checked by
+  running the XFOIL 6.99 binary built from it (`tests/test_airfoil_import_xfoil.py`).
+- [NASA-NPARC-GCI] NPARC Alliance (NASA Glenn), *Examining Spatial (Grid) Convergence*,
+  https://www.grc.nasa.gov/WWW/wind/valid/tutorial/spatconv.html, accessed 2026-12-10;
+  summarises P. J. Roache, "Perspective: A Method for Uniform Reporting of Grid Refinement
+  Studies", J. Fluids Eng. 116(3):405–413, 1994, doi:10.1115/1.2910291. — Used for: the
+  grid-convergence index and its factor of safety (Fs = 3.0 for two-grid comparisons, 1.25 for
+  three or more) in `aeroforge.airfoil.section.property_estimates`. — Verified: page text read
+  (fetched with curl); the paper's bibliographic data checked via the Crossref API; the paper
+  itself was not read.
+- [UIUC-COORD-FILES] M. Selig, UIUC Airfoil Coordinates Database, individual files
+  https://m-selig.ae.illinois.edu/ads/coord_seligFmt/{naca2412,clarky,e387}.dat and
+  https://m-selig.ae.illinois.edu/ads/coord/{n0012,clarky}.dat, accessed 2026-12-10. — Used for:
+  the opt-in network import test only (fetched to a temp dir at test time; no file is committed,
+  design §3 / D-025). — Verified: downloaded and imported; Lednicer and Selig versions of
+  Clark Y give identical coordinates.
 - [GH-META] GitHub REST API (`gh api repos/<owner>/<repo>`, `/license`, `/releases/latest`,
   `/commits?per_page=1`) and PyPI JSON API (`https://pypi.org/pypi/<name>/json`) for licence,
   release and wheel data of every tool in docs/research/landscape.md. — Verified: raw API responses
@@ -698,6 +723,64 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   tornado.redhammer.se; openvsp.org/download.php; github.com/MIT-LAE/pyna; github.com/RCAIDE/RCAIDE;
   dust.polimi.it; docs.px4.io; ardupilot.org/dev/docs; pdas.com/panair.html;
   software.nasa.gov/software/ARC-14275-1 and ARC-15819-1.
+
+## Geometry import formats (T24, D-043; accessed 2026-12-10)
+No code from any of these sources is copied into AeroForge; they define file-format semantics.
+Downloaded files were treated as untrusted data.
+- [AVL-DOC] M. Drela, H. Youngren, *AVL 3.50 User Primer*, `avl_doc-AVL350-04242025.txt`, in the
+  AVL 3.52 release `AVL3.52rel09032025` ([AVL-3.52], GPL-2.0-or-later). — Used for: `.avl`
+  header, SURFACE/BODY/SECTION/CONTROL/AFILE/AIRFOIL/NACA/SCALE/TRANSLATE/ANGLE/YDUPLICATE
+  keywords, the coordinate system and the `.mass` file (Lunit/Munit/Tunit, column order,
+  multiplier/adder lines) in `aeroforge.io.avl`. — Verified: text read; behaviour cross-checked
+  by running AVL 3.52 on original vs exported files (tests/test_geometry_import_formats.py).
+- [AVL-SRC] M. Drela, H. Youngren, AVL 3.52 source files `src/ainput.f` (RDLINE comment and
+  keyword rules), `src/amake.f` (MAKESURF: ANGLE + Ainc, SCALE/TRANSLATE order) and
+  `src/amass.f` (mass-file parsing) of [AVL-3.52]. — Used for: points where [AVL-DOC] is
+  ambiguous. — Verified: read; no code transcribed.
+- [OPENVSP-3.51] NASA, *OpenVSP* 3.51.2 (macOS application, NOSA-1.3), https://openvsp.org —
+  Used for: parameter, group and API names (bundled `help/`, `scripts/` examples and the
+  `vspscript` API) and, executed as an oracle, the geometry of test models (wing panel chain,
+  sweep/twist locations, relative dihedral/twist, XForm rotation order and parent attachment,
+  sub-surface u parameter, FileAirfoil axes and point-list syntax, Fuselage/Stack stations) via
+  `CompVecPnt01` surface points. — Verified: tests/data/geometry_import/vsp3 (`oracle.json`,
+  `make_fixture.vspscript`); no OpenVSP source code was read.
+- [XFLR5] A. Deperrois, *XFLR5* v6.62 source (SVN trunk r1506,
+  https://svn.code.sf.net/p/xflr5/code/trunk/xflr5/xflr5v6/; GPL-3.0 `License.txt`, files
+  GPL-2.0-or-later): `xflobjects/xml/xmlplanewriter.cpp`, `xmlplanereader.cpp`,
+  `objects3d/wing.cpp`, `surface.cpp`, `plane.cpp`; and *XFLR5 v6.02 Guidelines* (PDF,
+  https://sourceforge.net/projects/xflr5/files/Guidelines.pdf/download). — Used for: `explane`
+  element names, units block, developed-span/dihedral/twist semantics, fin and
+  double/symmetric fin construction, point and volume masses. — Verified: read for semantics
+  only (element names, enum strings); no code copied.
+- [CPACS] DLR, *CPACS* 3.5.1 schema `schema/cpacs_schema.xsd` and example
+  `examples/simpleAircraft.xml` (Apache-2.0), https://github.com/DLR-SL/CPACS/tree/v3.5.1 —
+  Used for: document structure, units (SI, degrees), transformation order (scaling → rotation →
+  translation, intrinsic x-y'-z''), positionings and their chaining, parentUID/refType, profile
+  point lists and ordering, componentSegment/segment η, trailing-edge devices and control
+  parameters, header version fields. — Verified: schema documentation read (line references
+  kept with the importer research notes).
+- [TIGL] DLR, *TiGL* main branch at commit 48c9fa6167436ab272173533d3d894e439a3d64a (Apache-2.0),
+  https://github.com/DLR-SC/tigl; and B. Siggel et al., "TiGL: An Open Source Computational
+  Geometry Library for Parametric Aircraft Design", Math. Comput. Sci. 13 (2019) 367–389,
+  doi:10.1007/s11786-019-00401-y (arXiv:1810.10795). — Used for: confirming [CPACS] semantics
+  where the schema text is ambiguous: positioning vector Rx(ν)·Rz(−φ)·(0, L, 0), transformation
+  chain, profile LE = point farthest from the TE, absLocal parent translation only. — Verified:
+  read; no code copied.
+- [LOC-STL] Library of Congress, *Sustainability of Digital Formats*: STL family (fdd000504),
+  STL binary (fdd000505), STL ASCII (fdd000506),
+  https://www.loc.gov/preservation/digital/formats/fdd/fdd000504.shtml (and …505, …506). — Used
+  for: binary layout (80-byte header, 32-bit little-endian triangle count, 50 bytes per facet:
+  12 little-endian float32 + 2-byte attribute count), ASCII records (solid/facet normal/outer
+  loop/vertex/endloop/endfacet/endsolid), no length unit, counter-clockwise outward winding. The
+  pages state the original 3D Systems specification (1989) could not be located. — Verified:
+  pages read 2026-12-10.
+- [OBJ-SPEC] Wavefront Technologies, *Object Files (.obj)*, Appendix B1 of the Advanced
+  Visualizer manual (c. 1992), as reproduced by P. Bourke, https://paulbourke.net/dataformats/obj/
+  and described by the Library of Congress (fdd000507,
+  https://www.loc.gov/preservation/digital/formats/fdd/fdd000507.shtml). — Used for: `v x y z [w]`,
+  `f v/vt/vn` forms, 1-based indices, negative indices relative to the element's position in
+  the file, backslash line continuation, counter-clockwise front faces; no length unit. —
+  Verified: pages read 2026-12-10 (both partially: first ~40 000 characters).
 
 ## Component manager sources (T23, accessed 2026-12-10)
 - [MINISIGN-FORMAT] F. Denis, *Minisign* (signature and public-key file formats), 2024.

@@ -1,0 +1,31 @@
+C1: YDUPLICATE 0.5 with dihedral, aileron (SgnDup -1) and flap (SgnDup +1) (symmetric NACA 0012 variant: isolates structure from the coordinate-camber loss)
+0.0
+0 0 0.0
+8.0 1.0 9.0
+0.25 0.0 0.0
+0.0
+SURFACE
+Wing
+8 1.0 14 1.0
+YDUPLICATE
+0.5
+SECTION
+0.0 0.5 0.0 1.0 2.0
+NACA
+0012
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
+SECTION
+0.1 2.5 0.15 0.85 1.0
+NACA
+0012
+CONTROL
+flap 1.0 0.75 0. 0. 0. 1.0
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
+SECTION
+0.3 4.5 0.35 0.6 -1.0
+NACA
+0012
+CONTROL
+aileron 1.0 0.7 0. 0. 0. -1.0
