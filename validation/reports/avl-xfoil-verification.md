@@ -4615,3 +4615,27 @@ C-wing extension exactly 0.1 c above the wing is unflagged, as before
 | O4-w2 (nit) | §19.4: κ ≈ 2e13 | verifier `test_o4_one_percent_kappa_…` (marker removed) |
 | Q9-c2 (nit) | lazy attribute use in `test_solvers_avl_round2.py` | verifier `test_no_bare_name_use_…` |
 | cost (observation) | numpy prefilter, 2.0–3.8× faster; O(n²) documented | `test_vectorised_prefilter_equals_…` ×4, `test_prefilter_handles_empty_inputs`, r5 oracle |
+
+### 23.6 Gate (fix round 6)
+**This branch.** `bash scripts/check.sh` on `66ace77` (the §23 code, tests and docs), under the
+shared CPU semaphore: **exit 0**.
+- cargo fmt, clippy and test: clean. ruff: clean.
+- pytest: **1159 passed, 1 skipped, 21 xfailed** (§22.8: 1129 / 1 / 27).
+  - Markers removed after the tests passed: N1h, L1, P18, MSG-X ×2, O4-w2 (−6 xfail, +6
+    pass).
+  - +22 passing: `test_solvers_avl_round6.py`.
+  - +2 passing, net, in `test_solvers_avl_round5.py`: the dz 0.11 test inverted, plus the
+    uniform-gap test and the two-COMPONENT message test.
+  - The 21 xfails are §21.6's 19 plus FP-J ×2.
+- cargo deny, licence audit, notices and pip-audit: clean.
+
+**Throwaway #18 merge.** `66ace77` merged with `origin/feat/model-graph` at **`c08352d`**, #18's
+head when fetched. The merge was done in a separate worktree with its own `.venv` and its own
+AVL and XFOIL builds. Only DECISIONS.md, THIRD_PARTY_NOTICES.md and pyproject.toml
+conflicted: both decision logs were kept, and this branch's side was taken for the other two.
+- Result of the same gate: **exit 0**. pytest: **2059 passed, 2 skipped, 28 xfailed**.
+- The r2 N1a original and the two r3 originals are strict xfails there ("rejected by #18's
+  model at y = 0"), so P18 is resolved.
+- The merge was never pushed, and its worktree was removed afterwards.
+
+Only this §23.6 was written after the gates.
