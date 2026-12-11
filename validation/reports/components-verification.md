@@ -837,3 +837,22 @@ lock) makes the guard fail. The sources were confirmed unchanged afterwards (`gi
     wording).
   - Before release: regenerate the NeuralFoil and benchmarks fragments (B3.4); add "As applied
     in D-046:" to the last sentence of the proposed D-042 item 6 text (B3.5).
+
+### B3.9 Gate
+
+`bash .local-tools/cpu-slot.sh bash scripts/check.sh` was run on 8735995 (the commit holding
+Parts A3 and B3.1–B3.8 and every round-3 test and script). Exit code **0**, "All checks passed."
+
+| Step | Result |
+|---|---|
+| cargo fmt, cargo clippy | clean |
+| cargo test | 185 passed, 0 failed, 2 ignored (diagnostic/manual tests, unchanged) |
+| uv sync, ruff check | clean |
+| pytest | 605 passed, 21 xfailed (all 21 are the round-3 strict xfails for R3-L1, R3-L2, R3-B1, R3-S1, R3-S2 and R3-W1), 0 failed, 149.8 s |
+| cargo deny | advisories, bans, licences and sources ok |
+| python licences, notices up to date | ok (69 crates, 21 Python packages) |
+| pip-audit | no known vulnerabilities |
+
+The round-3 8-process store stress test ran inside the gate at its default 12 s and passed.
+Because the xfails are strict, a fix to any defect will make the gate fail until its marker is
+removed.
