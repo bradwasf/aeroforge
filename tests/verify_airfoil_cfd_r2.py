@@ -107,31 +107,31 @@ def test_construct2d_far_field_ratio_holds_away_from_the_default_radius(tmp_path
 # ----------------------------------------------------------------------------- D5/D7 vs D-045
 
 # D-045 (owner decision, 2026-12-10, local DECISIONS.md): the supported OS minimum is the
-# maximum *measured* floor of the shipped payloads; at the decision the solver builds measured
-# macOS 26.0 and glibc 2.38, and older systems are accepted as unsupported. A macOS deployment
-# target of 26.0 is therefore the conformant D5 fix (measured here: construct2d built with
-# MACOSX_DEPLOYMENT_TARGET=26.0 gives minos 26.0 with no linker warnings).
-D045_MACOS_FLOOR = (26, 0)
+# maximum *measured* floor of the shipped payloads (macOS 26.0, glibc 2.38 for these builds).
+# R2-3 and R2-4 were strict xfails at d29f69a. ec47c55 fixed R2-4 (module doc §4 rewritten for
+# D-045) and the D5 test was re-pinned to 26.0 in this round (R2-3), so both are now regression
+# tests: the D5 threshold must stay equal to the floor the build scripts target.
+SH_COMMON = ROOT / "scripts/lib/build_common.sh"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-3 (minor): the round-1 D5 strict xfail asserts minos <= 14.0, so a D-045-conformant fix "
-    "(deployment target 26.0) still fails it and stays 'xfailed': the test cannot detect the "
-    "fix. Its threshold must follow the D-045 platform policy (report Round 2, C10)."))
 def test_d5_check_accepts_the_d045_floor():
+    # R2-3 (fixed): the D5 check uses the D-045 floor, the one the build scripts target.
     src = R1_TESTS.read_text()
-    m = re.search(r"assert _macos_minos\(binary\) <= \((\d+), (\d+)\)", src)
-    assert m, "D5 threshold not found"
-    assert (int(m.group(1)), int(m.group(2))) >= D045_MACOS_FLOOR
+    m = re.search(r"^D045_MACOS_FLOOR = \((\d+), (\d+)\)$", src, re.M)
+    assert m, "D5 floor constant not found"
+    target = re.search(r'^AF_DEFAULT_MACOS_MIN="(\d+)\.(\d+)"$', SH_COMMON.read_text(), re.M)
+    assert target, "AF_DEFAULT_MACOS_MIN not found"
+    assert (int(m.group(1)), int(m.group(2))) == (int(target.group(1)), int(target.group(2)))
+    assert "@pytest.mark.xfail" not in src.split("D045_MACOS_FLOOR = ", 1)[1].split(
+        "def test_macos_binaries_target_a_supported_older_macos", 1)[0]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-4 (minor): module doc §4 still lists D7 (glibc 2.38, excluding Ubuntu 22.04, Debian 12, "
-    "RHEL 9) as a release blocker without reference to D-045, which accepts exactly that floor "
-    "as the measured minimum (report Round 2, C10)."))
 def test_module_doc_platform_blockers_follow_d045():
+    # R2-4 (fixed in 06f844e): §4 states the D-045 floors and no longer lists D7 as a blocker.
     sec4 = MODULE_DOC.read_text().split("## 4. Platforms", 1)[1].split("\n## 5", 1)[0]
     assert "D-045" in sec4
+    blockers = sec4.split("**Release blockers", 1)[1].split("\n\n", 1)[0]
+    assert "D7" not in blockers and "D5" not in blockers
 
 
 def test_su2_cfg_is_the_case_these_checks_assume():

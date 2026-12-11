@@ -193,27 +193,64 @@ def test_su2_patches_carry_dated_modification_notices():
 
 # ----------------------------------------------------------------------------- portability
 
-def _macos_minos(binary: Path) -> tuple[int, ...]:
-    out = subprocess.run([_tool("otool"), "-l", str(binary)], capture_output=True, text=True,
+def _macos_minos_all(path: Path) -> list[tuple[int, ...]]:
+    """Every macOS minimum (LC_BUILD_VERSION minos or LC_VERSION_MIN_MACOSX) in one file."""
+    out = subprocess.run([_tool("otool"), "-l", str(path)], capture_output=True, text=True,
                          timeout=60).stdout
-    m = re.search(r"LC_BUILD_VERSION.*?minos ([0-9.]+)", out, re.S)
-    assert m, "no LC_BUILD_VERSION"
-    return tuple(int(v) for v in m.group(1).split("."))
+    found = []
+    for block in re.split(r"Load command \d+", out):
+        if re.search(r"cmd LC_BUILD_VERSION\b", block):
+            m = re.search(r"\bminos ([0-9.]+)", block)
+        elif re.search(r"cmd LC_VERSION_MIN_MACOSX\b", block):
+            m = re.search(r"\bversion ([0-9.]+)", block)
+        else:
+            continue
+        if m:
+            found.append(tuple(int(v) for v in m.group(1).split(".")))
+    return found
+
+
+def _macho_files(tree: Path) -> list[Path]:
+    magics = (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+    files = []
+    for f in sorted(tree.rglob("*")):
+        if f.is_file() and not f.is_symlink():
+            with f.open("rb") as fh:
+                if fh.read(4) in magics:
+                    files.append(f)
+    return files
+
+
+# D5, re-pinned in verification round 2. The round-1 threshold (minos <= 14.0, "the oldest macOS
+# Apple still patched in 2026") predates the owner's decision D-045 (2026-12-10, local
+# DECISIONS.md): the supported OS minimum is the highest floor any shipped dependency needs, and
+# Homebrew GCC 16.2's runtime objects (static libgfortran/libquadmath in Construct2D, libstdc++/
+# libgomp in the omp variant) are all minos 26.0. 26.0 is therefore the policy floor
+# (packaging/components/platform-policy.json max_floor.macos on T23); under the old threshold the
+# conformant fix could never pass (round-2 defect R2-3). The check covers every Mach-O file of each
+# installed payload and, for mpi, of the project-local Open MPI it loads.
+D045_MACOS_FLOOR = (26, 0)
 
 
 @pytest.mark.skipif(not IS_MAC, reason="macOS-only (Mach-O load commands)")
-@pytest.mark.xfail(strict=True, reason=(
-    "D5 (release-blocking): no MACOSX_DEPLOYMENT_TARGET is set, so every macOS binary's "
-    "minimum OS is the build host's SDK (measured minos 27.x); it will not start on older "
-    "macOS (validation/reports/airfoil-cfd-verification.md)."))
-@pytest.mark.parametrize("binary,script", [
-    (SU2_SERIAL, "scripts/build_su2.sh"),
-    (CONSTRUCT2D, "scripts/build_construct2d.sh"),
+@pytest.mark.parametrize("binary,script,extra", [
+    (SU2_SERIAL, "scripts/build_su2.sh", None),
+    (SU2_OMP, "scripts/build_su2.sh --variant omp", None),
+    (SU2_MPI, "scripts/build_su2.sh --variant mpi", OMPI_PREFIX),
+    (CONSTRUCT2D, "scripts/build_construct2d.sh", None),
 ])
-def test_macos_binaries_target_a_supported_older_macos(binary, script):
+def test_macos_binaries_target_a_supported_older_macos(binary, script, extra):
     _need(binary, script)
-    # Any explicit floor at or below macOS 14 (the oldest Apple still patched in 2026) passes.
-    assert _macos_minos(binary) <= (14, 0)
+    trees = [binary.parents[1]] + ([extra] if extra else [])
+    files = [f for t in trees for f in _macho_files(t)]
+    assert binary in files
+    too_new, unmarked = [], []
+    for f in files:
+        mins = _macos_minos_all(f)
+        if not mins:
+            unmarked.append(f)
+        too_new += [(f, m) for m in mins if m > D045_MACOS_FLOOR]
+    assert unmarked == [] and too_new == [], (unmarked, too_new)
 
 
 @pytest.mark.skipif(not IS_MAC, reason="macOS-only (Mach-O load commands)")
