@@ -17,7 +17,12 @@ from typing import Any
 
 import numpy as np
 
-from aeroforge.solvers.aero._asb import detect_package
+from aeroforge.solvers.aero._asb import (
+    ADAPTER_VERSION,
+    dependency_versions,
+    detect_package,
+    implementation_fingerprint,
+)
 from aeroforge.solvers.aero.asb3d import NF_RE_RANGE
 from aeroforge.solvers.base import (
     AnalysisOutput,
@@ -259,5 +264,10 @@ class NeuralFoilAdapter:
             settings={"airfoil": case.airfoil_label, "model_size": case.model_size,
                       "n_crit": case.n_crit, "xtr_upper": case.xtr_upper,
                       "xtr_lower": case.xtr_lower, "flap_deflection_rad": case.flap_deflection,
-                      "include_360_deg_effects": case.include_360_deg_effects},
+                      "include_360_deg_effects": case.include_360_deg_effects,
+                      # round-4 Q3: the NeuralFoil distribution (version and installed files,
+                      # weights included) is part of the fingerprint
+                      "adapter_version": ADAPTER_VERSION,
+                      "implementation": implementation_fingerprint(self),
+                      "dependencies": dependency_versions()},
         )

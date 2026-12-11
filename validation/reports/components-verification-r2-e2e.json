@@ -1,0 +1,124 @@
+{
+ "release": "<worktree>/.tools/components-build/rel-r2",
+ "steps": [
+  {
+   "step": "refresh",
+   "components": [
+    [
+     "avl",
+     "3.52.0"
+    ],
+    [
+     "xfoil",
+     "6.99.0"
+    ]
+   ]
+  },
+  {
+   "step": "install avl",
+   "seconds": 0.14,
+   "ref": "3.52.0+1",
+   "artifact": "avl-3.52.0-r1-macos-aarch64.tar.xz",
+   "download_bytes": 407844,
+   "installed_bytes": 1228048,
+   "installed_files": 8
+  },
+  {
+   "step": "install xfoil",
+   "seconds": 0.16,
+   "ref": "6.99.0+1",
+   "artifact": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+   "download_bytes": 403384,
+   "installed_bytes": 1207212,
+   "installed_files": 8
+  },
+  {
+   "step": "verify avl",
+   "ok": true,
+   "details": [
+    "detected version 3.52"
+   ]
+  },
+  {
+   "step": "verify xfoil",
+   "ok": true,
+   "details": [
+    "detected version 6.99"
+   ]
+  },
+  {
+   "step": "run xfoil",
+   "ok": true,
+   "exe": "objects/sha256/d2a6b09346ebceb5edd63b7bc0c480a17fbf3b9ab867fc9afc3b8166de33618b/bin/xfoil",
+   "seconds": 0.03,
+   "result": "a =  4.000      CL =  0.7146",
+   "iterations": 6,
+   "final_rms": 1.564e-06,
+   "converged": true,
+   "cl_lines": 6
+  },
+  {
+   "step": "run avl",
+   "ok": true,
+   "exe": "objects/sha256/920c7d43fb41819c58c6fef6f8c70a488e6eeacc732596fa6128e349c5f2624a/bin/avl",
+   "seconds": 0.02,
+   "result": "CLtot =   0.33720",
+   "cltot_lines": 1,
+   "converged": true
+  },
+  {
+   "step": "export-bundle",
+   "seconds": 1.24,
+   "bytes": 114360320,
+   "contents": [
+    "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+    "gcc-16.2.0.tar.xz",
+    "xfoil-6.99.0-r1-source.tar.xz",
+    "avl-3.52.0-r1-macos-aarch64.tar.xz",
+    "avl-3.52.0-r1-source.tar.xz",
+    "gcc-16.2.0.tar.xz"
+   ]
+  },
+  {
+   "step": "import-bundle offline",
+   "seconds": 0.93,
+   "installed": [
+    "avl",
+    "xfoil"
+   ],
+   "skipped": []
+  },
+  {
+   "step": "verify offline avl",
+   "ok": true,
+   "details": [
+    "detected version 3.52"
+   ]
+  },
+  {
+   "step": "verify offline xfoil",
+   "ok": true,
+   "details": [
+    "detected version 6.99"
+   ]
+  },
+  {
+   "step": "remove all (store)",
+   "ok": true,
+   "leftovers": []
+  },
+  {
+   "step": "remove all (store-offline)",
+   "ok": true,
+   "leftovers": []
+  }
+ ],
+ "ok": true,
+ "downloaded_requests": 10,
+ "store_bytes_after_install": 9596597,
+ "objects": {
+  "d2a6b09346ebceb5edd63b7bc0c480a17fbf3b9ab867fc9afc3b8166de33618b": 1207212,
+  "920c7d43fb41819c58c6fef6f8c70a488e6eeacc732596fa6128e349c5f2624a": 1228048
+ },
+ "artifact_cache_bytes": 7120284
+}

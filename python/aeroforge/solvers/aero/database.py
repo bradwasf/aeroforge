@@ -16,6 +16,22 @@ consumed by the Rust 6-DOF. Coefficient definitions and signs:
   the notes say so.
 
 Arrays are flat lists in row-major order (last axis fastest), as the contract specifies.
+
+Limits and checks:
+
+* ``limits.timeout_s`` is the wall-clock budget of the **whole build**: each adapter execution
+  receives the time still remaining, and the build raises
+  :class:`~aeroforge.solvers.base.SolverTimeoutError` once it is spent. The other
+  :class:`~aeroforge.solvers.execution.RunLimits` fields (CPU, memory) apply per execution.
+* Control deflection axes are checked against the canonical model's ``deflection_min`` /
+  ``deflection_max`` of every surface the role drives; values outside raise unless
+  ``allow_extrapolated_deflections=True``, in which case they are computed and listed in
+  ``provenance.extrapolated_deflections`` and the notes. AeroSandbox input carries no limits
+  (noted).
+* Model-form flags raised by the adapter (``AnalysisOutput.flags``, e.g. ``unvalidated``
+  control increments) are copied to ``provenance.flags`` with the table blocks they affect:
+  one entry per code, ``quantities`` the union over its blocks, ``quantities_by_block`` each
+  block's own list.
 """
 
 from __future__ import annotations
@@ -24,18 +40,23 @@ import hashlib
 import itertools
 import json
 import math
+import time
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
 
 from aeroforge.solvers.aero._asb import (
+    ADAPTER_VERSION,
     CONTROL_ROLES,
     FlightCondition,
     Reference,
     airplane_fingerprint,
+    dependency_versions,
+    implementation_fingerprint,
 )
-from aeroforge.solvers.base import AnalysisOutput, SolverInputError
+from aeroforge.solvers.base import AnalysisOutput, SolverInputError, SolverTimeoutError
 from aeroforge.solvers.execution import CancelToken, RunLimits
 from aeroforge.solvers.registry import Registry, default_registry, execute
 
@@ -74,6 +95,7 @@ def build_aero_table(
     registry: Registry | None = None,
     limits: RunLimits | None = None,
     cancel: CancelToken | None = None,
+    allow_extrapolated_deflections: bool = False,
 ) -> dict[str, Any]:
     """Build an ``aeroforge.aero_table/1`` document.
 
@@ -100,11 +122,26 @@ def build_aero_table(
         Compute rate derivatives on the (α, Mach) grid at β = 0.
     options, steps :
         Passed to the adapter (mesh / model size; finite-difference half-steps).
+    limits : RunLimits, optional
+        ``timeout_s`` bounds the whole build (total budget shared by all adapter executions);
+        CPU and memory limits apply to each execution. Default ``RunLimits()`` (600 s).
+    cancel : CancelToken, optional
+        Cooperative cancellation for the whole build.
+    allow_extrapolated_deflections : bool
+        Permit control deflections outside the canonical model's ``deflection_min/max``; they
+        are recorded in ``provenance.extrapolated_deflections``. Default False (raise).
 
     Returns
     -------
     dict
         JSON-serialisable table following docs/contracts/aero-table.md.
+
+    Raises
+    ------
+    SolverInputError
+        Bad axes, unknown roles, or deflections outside the model limits (unless allowed).
+    SolverTimeoutError
+        The total budget ``limits.timeout_s`` was exhausted.
     """
     if adapter_id not in TABLE_ADAPTERS:
         raise SolverInputError(f"aero tables need one of {TABLE_ADAPTERS}, got {adapter_id!r}")
@@ -119,27 +156,84 @@ def build_aero_table(
     for role in controls:
         if role not in CONTROL_ROLES:
             raise SolverInputError(f"unknown control role {role!r}")
+    extrapolated: dict[str, Any] = {}
+    limit_notes: list[str] = []
     if isinstance(airplane, Aircraft):
         from aeroforge.model import sha256_hex
-        from aeroforge.solvers.aero.translate import aircraft_to_asb
+        from aeroforge.solvers.aero.translate import TRANSLATION_VERSION, aircraft_to_asb
 
         tr = aircraft_to_asb(airplane, moment_ref_struct)
         ref = tr.reference
         view: dict[str, Any] = {"aircraft": airplane,
                                 "moment_ref_struct": list(ref.moment_ref_struct)}
-        geometry_key = "canonical:" + sha256_hex(airplane)
+        # the translation version is part of the key: a canonical model analysed through an
+        # older mapping (e.g. before the RC1 section-orientation fix) gives other results
+        geometry_key = f"canonical:translate/{TRANSLATION_VERSION}:" + sha256_hex(airplane)
+        limit_notes.append(f"canonical model translated by aeroforge translate/"
+                           f"{TRANSLATION_VERSION}")
         surfaces = {role: list(spec.get("surfaces") or tr.control_surfaces.get(role, []))
                     for role, spec in controls.items()}
         for role, names in surfaces.items():
             if not names:
                 raise SolverInputError(f"the model has no {role} control surface")
+        limits_by_id = {cid: (float(cs.deflection_min), float(cs.deflection_max))
+                        for w in airplane.geometry.wings.values()
+                        for cid, cs in w.control_surfaces.items()}
+        for role, spec in controls.items():
+            ids = sorted({n.split(":", 1)[0] for n in surfaces[role]})
+            unknown = [i for i in ids if i not in limits_by_id]
+            if unknown:
+                raise SolverInputError(f"{role}: surfaces {unknown} are not in the model")
+            lo = max(limits_by_id[i][0] for i in ids)
+            hi = min(limits_by_id[i][1] for i in ids)
+            deltas = [float(d) for d in spec["delta"]]
+            outside = [d for d in deltas if d < lo or d > hi]
+            if outside:
+                msg = (f"{role}: deflections {[round(d, 9) for d in outside]} rad outside the "
+                       f"model limits [{lo:.9g}, {hi:.9g}] rad of surfaces {ids}")
+                if not allow_extrapolated_deflections:
+                    raise SolverInputError(msg + "; pass allow_extrapolated_deflections=True to "
+                                           "compute them anyway (recorded in provenance)")
+                extrapolated[role] = {"delta": outside, "limits": [lo, hi], "surfaces": ids}
+                limit_notes.append("extrapolated beyond model deflection limits: " + msg)
     else:
         ref = Reference.from_airplane(airplane, moment_ref_struct)
         view = {"airplane": airplane, "moment_ref_struct": list(ref.moment_ref_struct)}
         geometry_key = "asb:" + airplane_fingerprint(airplane)
         surfaces = {role: list(spec["surfaces"]) for role, spec in controls.items()}
+        if controls:
+            limit_notes.append("control deflection limits not checked: AeroSandbox input "
+                               "carries no deflection limits")
     common = {"options": dict(options or {}), "steps": dict(steps or {})}
-    run_kw = {"limits": limits, "cancel": cancel}
+    limits = limits or RunLimits()
+    t_start = time.monotonic()
+    flags: dict[str, dict[str, Any]] = {}
+
+    def run(settings: Mapping[str, Any], block: str) -> AnalysisOutput:
+        """One adapter execution within the remaining total budget."""
+        sub = limits
+        if limits.timeout_s is not None:
+            remaining = limits.timeout_s - (time.monotonic() - t_start)
+            if remaining <= 0:
+                raise SolverTimeoutError(
+                    f"aero table build exceeded its total wall-clock budget {limits.timeout_s} s")
+            sub = replace(limits, timeout_s=remaining)
+        out = execute(adapter, view, settings, limits=sub, cancel=cancel)
+        for f in out.flags:
+            # One entry per code. A code raised by several blocks can affect different
+            # quantities in each (e.g. the missing section moment: Cm for an elevator block, Cn
+            # for a rudder block), so ``quantities`` is the union over the blocks (canonical
+            # coefficient order) and ``quantities_by_block`` keeps each block's own list
+            # (re-check defect R6).
+            ent = flags.setdefault(f.code, {**f.to_json_dict(), "quantities": [], "blocks": [],
+                                            "quantities_by_block": {}})
+            if block not in ent["blocks"]:
+                ent["blocks"].append(block)
+            per = ent["quantities_by_block"].setdefault(block, [])
+            per.extend(q for q in f.quantities if q not in per)
+            union = {q for qs in ent["quantities_by_block"].values() for q in qs}
+            ent["quantities"] = sorted(union, key=_quantity_order)
+        return out
 
     notes: list[str] = [
         "provenance class: solver_output",
@@ -159,8 +253,7 @@ def build_aero_table(
 
     # ---- base f(alpha, beta, mach) -------------------------------------------------------------
     grid = list(itertools.product(a_ax, b_ax, m_ax))  # row-major, mach fastest
-    base = execute(adapter, view, {**common, "conditions": conds(grid),
-                                   "control_surfaces": surfaces}, **run_kw)
+    base = run({**common, "conditions": conds(grid), "control_surfaces": surfaces}, "base")
     collect(base)
     shape3 = (len(a_ax), len(b_ax), len(m_ax))
     base_tbl: dict[str, Any] = {"axes": {"alpha": a_ax, "beta": b_ax, "mach": m_ax}}
@@ -174,13 +267,13 @@ def build_aero_table(
     need_zero = bool(controls) or damping
     zero = None
     if need_zero:
-        zero = execute(adapter, view, {
+        zero = run({
             **common,
             "conditions": conds([(a, 0.0, m) for a, m in grid2]),
             "control_surfaces": surfaces,
             "derivatives": damping and adapter_id != "asb.liftingline",
             "derivative_vars": ["p", "q", "r"],
-        }, **run_kw)
+        }, "damping" if damping else "controls")
         collect(zero)
 
     # ---- control increments f(alpha, mach, delta) at beta = 0 ----------------------------------
@@ -192,12 +285,12 @@ def build_aero_table(
         for k, d in enumerate(d_ax):
             if d == 0.0:
                 continue
-            out = execute(adapter, view, {
+            out = run({
                 **common,
                 "conditions": conds([(a, 0.0, m) for a, m in grid2]),
                 "control_surfaces": surfaces,
                 "controls": {role: d},
-            }, **run_kw)
+            }, f"controls.{role}")
             collect(out)
             gain = out.settings["control_gains_deg_per_rad"][role]
             assert zero is not None
@@ -208,9 +301,12 @@ def build_aero_table(
             ent["d" + c] = _flat(incs[c])
         ctrl_tbl[role] = ent
         if gain is not None:
+            g = ", ".join(f"{n}: {v:+.6f}" if isinstance(v, float)
+                          else f"{n}: {', '.join(f'{x:+.6f}' for x in v)}"
+                          for n, v in gain.items())
             notes.append(
-                f"{role}: AeroSandbox surfaces {surfaces[role]} driven with "
-                f"deflection_deg = {gain:+.6f} * delta_rad (sign inferred from geometry)"
+                f"{role}: AeroSandbox surfaces driven with deflection_deg = gain * delta_rad, "
+                f"gain per surface {{{g}}} (sign inferred from geometry)"
             )
 
     # ---- damping f(alpha, mach) at beta = 0 ----------------------------------------------------
@@ -240,15 +336,29 @@ def build_aero_table(
         if (lo, hi) != (min(ax), max(ax)):
             notes.append(f"{name} validity clipped to the {adapter_id} domain [{lo:.6g}, {hi:.6g}]")
         validity[name] = [lo, hi]
+    notes.append(f"adapter implementation v{ADAPTER_VERSION} "
+                 f"({implementation_fingerprint(adapter)[:12]})")
+    notes.extend(limit_notes)
+    notes.extend(f"{f['status']} ({code}, {', '.join(f['blocks'])}): {f['message']}"
+                 for code, f in flags.items())
     notes.extend(f"warning: {w}" for w in warnings)
 
+    # N2 (round 3): the adapter implementation is part of the key, for native AeroSandbox input
+    # as well (no translation version there): an adapter change of behaviour changes the hash
     settings_blob = json.dumps({
-        "adapter": adapter_id, "solver_version": solver_version, "alpha": a_ax, "beta": b_ax,
+        "adapter": adapter_id, "solver_version": solver_version,
+        "adapter_version": ADAPTER_VERSION,
+        "implementation": implementation_fingerprint(adapter),
+        # round-4 Q3: solver distributions by version here (readable); by RECORD and file
+        # content inside the implementation fingerprint
+        "dependencies": dependency_versions(),
+        "alpha": a_ax, "beta": b_ax,
         "mach": m_ax, "altitude": altitude, "controls": {
             r: {"surfaces": surfaces[r], "delta": list(map(float, controls[r]["delta"]))}
             for r in controls},
         "damping": damping, "options": common["options"], "steps": common["steps"],
         "moment_ref_struct": list(ref.moment_ref_struct),
+        "allow_extrapolated_deflections": bool(allow_extrapolated_deflections),
     }, sort_keys=True)
     inputs_hash = hashlib.sha256((geometry_key + settings_blob).encode()).hexdigest()
 
@@ -265,10 +375,19 @@ def build_aero_table(
     table["provenance"] = {
         "solver": adapter_id,
         "solver_version": solver_version or "",
+        "dependencies": dependency_versions(),
         "inputs_hash": inputs_hash,
         "notes": "; ".join(notes),
+        "flags": list(flags.values()),
+        "unvalidated": any(f["status"] == "unvalidated" for f in flags.values()),
+        "extrapolated_deflections": extrapolated,
     }
     return table
+
+
+def _quantity_order(q: str) -> tuple[int, str]:
+    """Sort key: coefficients in the table's order, other quantities after them by name."""
+    return ((BASE_COEFFS.index(q), "") if q in BASE_COEFFS else (len(BASE_COEFFS), q))
 
 
 def validate_aero_table(t: Mapping[str, Any]) -> None:

@@ -329,7 +329,6 @@ fn v_interp_nan_and_validation() {
 }
 
 #[test]
-#[ignore = "defect D8: Linear extrapolation with an infinite query returns Ok(NaN) (Interp1 with zero end slope; GridInterp always) (see validation/reports/core-verification.md)"]
 fn v_interp_linear_extrapolation_infinite_query() {
     // ±inf is not NaN, so it passes the NaN check; with Linear extrapolation the result is
     // inf·0 = NaN. Spec: Err (InvalidInput/OutOfDomain) or a non-NaN value.
@@ -351,7 +350,6 @@ fn v_interp_linear_extrapolation_infinite_query() {
 }
 
 #[test]
-#[ignore = "defect D9: axes whose spacing overflows (e.g. [-1e308, 1e308]) are accepted and evaluate wrongly (see validation/reports/core-verification.md)"]
 fn v_interp_axis_spacing_overflow() {
     // x = [−1e308, 1e308] is strictly increasing and finite, but x1 − x0 = inf, so t = 0 for
     // every interior query and the midpoint returns y0. Spec: Err at construction or the

@@ -1,0 +1,2349 @@
+{
+ "rows": [
+  {
+   "geom": "P",
+   "d": 0.6,
+   "res": 8,
+   "dCm": 0.05652359871352387,
+   "dCL": 0.052605491794553205,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.6,
+   "res": 16,
+   "dCm": 0.05570938915602597,
+   "dCL": 0.05321317233615308,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.6,
+   "res": 32,
+   "dCm": 0.05529017232401523,
+   "dCL": 0.05360265246505075,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.6,
+   "res": 128,
+   "dCm": 0.054123378426399235,
+   "dCL": 0.054008993071242684,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.75,
+   "res": 8,
+   "dCm": 0.05204553367069603,
+   "dCL": 0.053567413465033575,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.75,
+   "res": 16,
+   "dCm": 0.05139495234389829,
+   "dCL": 0.054140100896450105,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.75,
+   "res": 32,
+   "dCm": 0.05102866947499768,
+   "dCL": 0.05451823608906986,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.75,
+   "res": 128,
+   "dCm": 0.049890355053158725,
+   "dCL": 0.054918386260259466,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.8,
+   "res": 8,
+   "dCm": 0.05066475281660607,
+   "dCL": 0.05386414591773331,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.8,
+   "res": 16,
+   "dCm": 0.05005811148084344,
+   "dCL": 0.054427439579822434,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.8,
+   "res": 32,
+   "dCm": 0.049706504138089705,
+   "dCL": 0.05480243082668096,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.8,
+   "res": 128,
+   "dCm": 0.04857623546417583,
+   "dCL": 0.055200831284582697,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.9,
+   "res": 8,
+   "dCm": 0.04805826508069111,
+   "dCL": 0.054424475039658804,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.9,
+   "res": 16,
+   "dCm": 0.047526643761608645,
+   "dCL": 0.05497173154082702,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.9,
+   "res": 32,
+   "dCm": 0.047200660151641705,
+   "dCL": 0.055341234685924,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 0.9,
+   "res": 128,
+   "dCm": 0.04608461992055085,
+   "dCL": 0.055736539221244885,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.0,
+   "res": 8,
+   "dCm": 0.04564350238442755,
+   "dCL": 0.05494382134005299,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.0,
+   "res": 16,
+   "dCm": 0.045172800669532887,
+   "dCL": 0.05547805511809695,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.0,
+   "res": 32,
+   "dCm": 0.044868175567582935,
+   "dCL": 0.05584298473255889,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.0,
+   "res": 128,
+   "dCm": 0.04376418997748682,
+   "dCL": 0.056235663899562416,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.25,
+   "res": 8,
+   "dCm": 0.04033364438060902,
+   "dCL": 0.05608660929910009,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.25,
+   "res": 16,
+   "dCm": 0.039971088059722354,
+   "dCL": 0.05659771962966276,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.25,
+   "res": 32,
+   "dCm": 0.039705771815108065,
+   "dCL": 0.05695423266906241,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.25,
+   "res": 128,
+   "dCm": 0.038624526366386844,
+   "dCL": 0.0573419486557698,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.5,
+   "res": 8,
+   "dCm": 0.03587785445651037,
+   "dCL": 0.05704626491404352,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.5,
+   "res": 16,
+   "dCm": 0.035582449722790704,
+   "dCL": 0.05754300197141188,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.5,
+   "res": 32,
+   "dCm": 0.03534277689190002,
+   "dCL": 0.05789402111035358,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 1.5,
+   "res": 128,
+   "dCm": 0.034276861030604094,
+   "dCL": 0.05827837722099949,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 2.0,
+   "res": 8,
+   "dCm": 0.028836501381656526,
+   "dCL": 0.0585627309133771,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 2.0,
+   "res": 16,
+   "dCm": 0.028614002651850018,
+   "dCL": 0.059043807823568606,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 2.0,
+   "res": 32,
+   "dCm": 0.02840411713986868,
+   "dCL": 0.05938842713297593,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 2.0,
+   "res": 128,
+   "dCm": 0.027356714653511333,
+   "dCL": 0.05976869587818506,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 3.0,
+   "res": 8,
+   "dCm": 0.019440213441300147,
+   "dCL": 0.06057796132579296,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 3.0,
+   "res": 16,
+   "dCm": 0.019278338108577042,
+   "dCL": 0.0610458771242855,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 3.0,
+   "res": 32,
+   "dCm": 0.019095962956814455,
+   "dCL": 0.061384528332108945,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "P",
+   "d": 3.0,
+   "res": 128,
+   "dCm": 0.018066567059521477,
+   "dCL": 0.06176077975488303,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.6,
+   "res": 8,
+   "dCm": 0.09339299880419194,
+   "dCL": 0.028489508425940002,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.6,
+   "res": 16,
+   "dCm": 0.09311958373200668,
+   "dCL": 0.02858511182030743,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.6,
+   "res": 32,
+   "dCm": 0.09292712354506334,
+   "dCL": 0.02866174991202647,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.6,
+   "res": 128,
+   "dCm": 0.09279826218590768,
+   "dCL": 0.028716824617288417,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.75,
+   "res": 8,
+   "dCm": 0.09263969163677904,
+   "dCL": 0.028909130375794845,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.75,
+   "res": 16,
+   "dCm": 0.09240617419810504,
+   "dCL": 0.02898537260327838,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.75,
+   "res": 32,
+   "dCm": 0.0922893478353227,
+   "dCL": 0.029025449997540476,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.75,
+   "res": 128,
+   "dCm": 0.09221260613937457,
+   "dCL": 0.02905532717386855,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.8,
+   "res": 8,
+   "dCm": 0.09238764309306105,
+   "dCL": 0.02904933276871663,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.8,
+   "res": 16,
+   "dCm": 0.09217944669709066,
+   "dCL": 0.02911341481162666,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.8,
+   "res": 32,
+   "dCm": 0.09208090145430298,
+   "dCL": 0.029144676718831697,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.8,
+   "res": 128,
+   "dCm": 0.0920168383884809,
+   "dCL": 0.029168435852612473,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.9,
+   "res": 8,
+   "dCm": 0.09189531586945453,
+   "dCL": 0.02932382875854217,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.9,
+   "res": 16,
+   "dCm": 0.09173760987954599,
+   "dCL": 0.029363735665898394,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.9,
+   "res": 32,
+   "dCm": 0.09166794638323958,
+   "dCL": 0.029381090640747065,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 0.9,
+   "res": 128,
+   "dCm": 0.09162390177198121,
+   "dCL": 0.02939519909315691,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.0,
+   "res": 8,
+   "dCm": 0.09142177531847752,
+   "dCL": 0.029588875638597634,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.0,
+   "res": 16,
+   "dCm": 0.09130744740296236,
+   "dCL": 0.0296080768311468,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.0,
+   "res": 32,
+   "dCm": 0.09125855414129695,
+   "dCL": 0.02961544506548819,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.0,
+   "res": 128,
+   "dCm": 0.09122886305965128,
+   "dCL": 0.029622637473654956,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.25,
+   "res": 8,
+   "dCm": 0.09031020277294571,
+   "dCL": 0.030214063397268454,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.25,
+   "res": 16,
+   "dCm": 0.09026361593891571,
+   "dCL": 0.030201021878118683,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.25,
+   "res": 32,
+   "dCm": 0.09024302300195605,
+   "dCL": 0.030194763605293662,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.25,
+   "res": 128,
+   "dCm": 0.09023268644258745,
+   "dCL": 0.030192592372113303,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.5,
+   "res": 8,
+   "dCm": 0.08926785077734484,
+   "dCL": 0.030800272075237445,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.5,
+   "res": 16,
+   "dCm": 0.08924572838978642,
+   "dCL": 0.030775479405794615,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.5,
+   "res": 32,
+   "dCm": 0.08923390196760461,
+   "dCL": 0.030764863412932275,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 1.5,
+   "res": 128,
+   "dCm": 0.08922925560368662,
+   "dCL": 0.030759807582602605,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 2.0,
+   "res": 8,
+   "dCm": 0.0872924504576664,
+   "dCL": 0.03189492345607686,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 2.0,
+   "res": 16,
+   "dCm": 0.08726367650179097,
+   "dCL": 0.031872274800938794,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 2.0,
+   "res": 32,
+   "dCm": 0.08724664539734932,
+   "dCL": 0.03186344519586082,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 2.0,
+   "res": 128,
+   "dCm": 0.08723754141291845,
+   "dCL": 0.031859935196518585,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 3.0,
+   "res": 8,
+   "dCm": 0.083699045612808,
+   "dCL": 0.03379151063525776,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 3.0,
+   "res": 16,
+   "dCm": 0.08362463608297292,
+   "dCL": 0.03378673087663803,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 3.0,
+   "res": 32,
+   "dCm": 0.08358536173417355,
+   "dCL": 0.033786422638242,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "Q",
+   "d": 3.0,
+   "res": 128,
+   "dCm": 0.08355961715529125,
+   "dCL": 0.03378924074375356,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.6,
+   "res": 8,
+   "dCm": 0.021616364754023454,
+   "dCL": 0.008175885831247842,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.6,
+   "res": 16,
+   "dCm": 0.02156240663357309,
+   "dCL": 0.007615653518738663,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.6,
+   "res": 32,
+   "dCm": 0.02157205562808774,
+   "dCL": 0.0068287733220473434,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.6,
+   "res": 128,
+   "dCm": 0.021552335603394722,
+   "dCL": 0.0064910433310155224,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.75,
+   "res": 8,
+   "dCm": 0.021608495520402983,
+   "dCL": 0.008290801956957139,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.75,
+   "res": 16,
+   "dCm": 0.02157858939933629,
+   "dCL": 0.007425495802035331,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.75,
+   "res": 32,
+   "dCm": 0.021570489977791187,
+   "dCL": 0.006820278108118694,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.75,
+   "res": 128,
+   "dCm": 0.021548002489921003,
+   "dCL": 0.006503093956750472,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.8,
+   "res": 8,
+   "dCm": 0.02160830444251015,
+   "dCL": 0.008300289381584502,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.8,
+   "res": 16,
+   "dCm": 0.02158189231978777,
+   "dCL": 0.007382191437249552,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.8,
+   "res": 32,
+   "dCm": 0.021569716191784917,
+   "dCL": 0.006818239327515463,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.8,
+   "res": 128,
+   "dCm": 0.02154637120731425,
+   "dCL": 0.006507504232727501,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.9,
+   "res": 8,
+   "dCm": 0.021610051470343214,
+   "dCL": 0.008291440398477457,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.9,
+   "res": 16,
+   "dCm": 0.02158643249485178,
+   "dCL": 0.00731501604866952,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.9,
+   "res": 32,
+   "dCm": 0.021567865682238493,
+   "dCL": 0.00681501038192206,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 0.9,
+   "res": 128,
+   "dCm": 0.021542866563051773,
+   "dCL": 0.0065169229262218575,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.0,
+   "res": 8,
+   "dCm": 0.0216135335540985,
+   "dCL": 0.008257197045748677,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.0,
+   "res": 16,
+   "dCm": 0.021588974561834243,
+   "dCL": 0.007266226812008336,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.0,
+   "res": 32,
+   "dCm": 0.02156565598150413,
+   "dCL": 0.006812859069141919,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.0,
+   "res": 128,
+   "dCm": 0.02153907584212917,
+   "dCL": 0.006527144262500895,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.25,
+   "res": 8,
+   "dCm": 0.02162452221385426,
+   "dCL": 0.008120104368753711,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.25,
+   "res": 16,
+   "dCm": 0.021590111769613556,
+   "dCL": 0.007189939744423446,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.25,
+   "res": 32,
+   "dCm": 0.02155880660507979,
+   "dCL": 0.006812359243507482,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.25,
+   "res": 128,
+   "dCm": 0.02152859169052583,
+   "dCL": 0.006556213400714106,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.5,
+   "res": 8,
+   "dCm": 0.021633948338777062,
+   "dCL": 0.007969761662843022,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.5,
+   "res": 16,
+   "dCm": 0.021587069989306783,
+   "dCL": 0.007147638704854631,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.5,
+   "res": 32,
+   "dCm": 0.02155042673548259,
+   "dCL": 0.006819173889022034,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 1.5,
+   "res": 128,
+   "dCm": 0.021517038327863544,
+   "dCL": 0.006590226141216238,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 2.0,
+   "res": 8,
+   "dCm": 0.0216420713350257,
+   "dCL": 0.007732961893706147,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 2.0,
+   "res": 16,
+   "dCm": 0.02157458852418046,
+   "dCL": 0.0071128136348199145,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 2.0,
+   "res": 32,
+   "dCm": 0.0215304626859969,
+   "dCL": 0.006854654553348938,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 2.0,
+   "res": 128,
+   "dCm": 0.0214920295863189,
+   "dCL": 0.00667215395459092,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 3.0,
+   "res": 8,
+   "dCm": 0.021626412737943315,
+   "dCL": 0.007539092788293511,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 3.0,
+   "res": 16,
+   "dCm": 0.021536776776462402,
+   "dCL": 0.007165331518762863,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 3.0,
+   "res": 32,
+   "dCm": 0.02148395579340954,
+   "dCL": 0.0069995708581226945,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "R",
+   "d": 3.0,
+   "res": 128,
+   "dCm": 0.021439436711468148,
+   "dCL": 0.006881438422790542,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.6,
+   "res": 8,
+   "dCm": 0.05369584577139436,
+   "dCL": 0.05334567598621154,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.6,
+   "res": 16,
+   "dCm": 0.05204235508950478,
+   "dCL": 0.05402383726462995,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.6,
+   "res": 32,
+   "dCm": 0.0512735761161149,
+   "dCL": 0.05439049926427997,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.6,
+   "res": 128,
+   "dCm": 0.05071455158117029,
+   "dCL": 0.054693350953745,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.75,
+   "res": 8,
+   "dCm": 0.04823150017140884,
+   "dCL": 0.05451610787662525,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.75,
+   "res": 16,
+   "dCm": 0.046959138106762735,
+   "dCL": 0.05511291874301416,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.75,
+   "res": 32,
+   "dCm": 0.04635465551129271,
+   "dCL": 0.05544447520600343,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.75,
+   "res": 128,
+   "dCm": 0.04590965498314452,
+   "dCL": 0.05572294741011513,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.8,
+   "res": 8,
+   "dCm": 0.04663082925383101,
+   "dCL": 0.054859241584709395,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.8,
+   "res": 16,
+   "dCm": 0.04545957774036603,
+   "dCL": 0.05543446746139685,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.8,
+   "res": 32,
+   "dCm": 0.044899283930373374,
+   "dCL": 0.05575657984637561,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.8,
+   "res": 128,
+   "dCm": 0.04448533154586551,
+   "dCL": 0.056028412199838284,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.9,
+   "res": 8,
+   "dCm": 0.04370443385858512,
+   "dCL": 0.05548692432219915,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.9,
+   "res": 16,
+   "dCm": 0.0427047815505365,
+   "dCL": 0.056025512726094795,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.9,
+   "res": 32,
+   "dCm": 0.04222030695093161,
+   "dCL": 0.05633141802051256,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 0.9,
+   "res": 128,
+   "dCm": 0.041860058620416724,
+   "dCL": 0.05659176337471211,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.0,
+   "res": 8,
+   "dCm": 0.041093892571997304,
+   "dCL": 0.05604726754851275,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.0,
+   "res": 16,
+   "dCm": 0.040232523936198944,
+   "dCL": 0.05655632594786275,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.0,
+   "res": 32,
+   "dCm": 0.03981007280840328,
+   "dCL": 0.056848969661931925,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.0,
+   "res": 128,
+   "dCm": 0.03949421275550383,
+   "dCL": 0.05709981818046439,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.25,
+   "res": 8,
+   "dCm": 0.035641222819963694,
+   "dCL": 0.05721895251954351,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.25,
+   "res": 16,
+   "dCm": 0.03502360088970802,
+   "dCL": 0.05767594012851013,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.25,
+   "res": 32,
+   "dCm": 0.03471317198399916,
+   "dCL": 0.05794462030414316,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.25,
+   "res": 128,
+   "dCm": 0.034478751555185594,
+   "dCL": 0.05817803697834295,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.5,
+   "res": 8,
+   "dCm": 0.03131209001696242,
+   "dCL": 0.05815034704678074,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.5,
+   "res": 16,
+   "dCm": 0.03084636261241637,
+   "dCL": 0.05857486362325126,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.5,
+   "res": 32,
+   "dCm": 0.030608174288942885,
+   "dCL": 0.05882807839611787,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 1.5,
+   "res": 128,
+   "dCm": 0.03042736567978649,
+   "dCL": 0.059050011963695304,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 2.0,
+   "res": 8,
+   "dCm": 0.024802475739441138,
+   "dCL": 0.059551586919175725,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 2.0,
+   "res": 16,
+   "dCm": 0.02450492545061192,
+   "dCL": 0.059940112392614986,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 2.0,
+   "res": 32,
+   "dCm": 0.02435002679726278,
+   "dCL": 0.06017547899655107,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 2.0,
+   "res": 128,
+   "dCm": 0.024232392834625055,
+   "dCL": 0.06038387183689947,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 3.0,
+   "res": 8,
+   "dCm": 0.01652780343324453,
+   "dCL": 0.06132656187748703,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 3.0,
+   "res": 16,
+   "dCm": 0.01636807280628988,
+   "dCL": 0.06168557349098214,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 3.0,
+   "res": 32,
+   "dCm": 0.016284779518571574,
+   "dCL": 0.06190559667997009,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "S",
+   "d": 3.0,
+   "res": 128,
+   "dCm": 0.016222515289915918,
+   "dCL": 0.06210213062518749,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.6,
+   "res": 8,
+   "dCm": 0.05601029819830278,
+   "dCL": 0.05248473413691929,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.6,
+   "res": 16,
+   "dCm": 0.054947639298764284,
+   "dCL": 0.0530026094530619,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.6,
+   "res": 32,
+   "dCm": 0.05451117778168714,
+   "dCL": 0.053260209644808765,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.6,
+   "res": 128,
+   "dCm": 0.0541477489576255,
+   "dCL": 0.05344718311625152,
+   "flags": [
+    "asb.control_section_moment_missing",
+    "asb.liftingline_coplanar_control_wake"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.75,
+   "res": 8,
+   "dCm": 0.051372568956453146,
+   "dCL": 0.05346733043690005,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.75,
+   "res": 16,
+   "dCm": 0.05055118873470088,
+   "dCL": 0.0539337802464388,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.75,
+   "res": 32,
+   "dCm": 0.05020245508019122,
+   "dCL": 0.05417262443491133,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.75,
+   "res": 128,
+   "dCm": 0.0498921868128661,
+   "dCL": 0.05434817565969413,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.8,
+   "res": 8,
+   "dCm": 0.04995142353964663,
+   "dCL": 0.053768646159081834,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.8,
+   "res": 16,
+   "dCm": 0.049194479212840994,
+   "dCL": 0.054221345841203084,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.8,
+   "res": 32,
+   "dCm": 0.04886957424823954,
+   "dCL": 0.05445508775080138,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.8,
+   "res": 128,
+   "dCm": 0.04857393009804026,
+   "dCL": 0.05462749027310898,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.9,
+   "res": 8,
+   "dCm": 0.04727963308372732,
+   "dCL": 0.05433539503913842,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.9,
+   "res": 16,
+   "dCm": 0.04663242124968438,
+   "dCL": 0.05476465799449076,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.9,
+   "res": 32,
+   "dCm": 0.046348635334016966,
+   "dCL": 0.05498958521245528,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 0.9,
+   "res": 128,
+   "dCm": 0.04607846095417084,
+   "dCL": 0.05515649528816002,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.0,
+   "res": 8,
+   "dCm": 0.04481668411441035,
+   "dCL": 0.054858144964382405,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.0,
+   "res": 16,
+   "dCm": 0.04425823339709671,
+   "dCL": 0.05526842652098096,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.0,
+   "res": 32,
+   "dCm": 0.044008284967854236,
+   "dCL": 0.055486088061715066,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.0,
+   "res": 128,
+   "dCm": 0.04375933752319633,
+   "dCL": 0.055648410504045565,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.25,
+   "res": 8,
+   "dCm": 0.03943997479425029,
+   "dCL": 0.056000274830471874,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.25,
+   "res": 16,
+   "dCm": 0.03903827209259106,
+   "dCL": 0.05637695918345087,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.25,
+   "res": 32,
+   "dCm": 0.038849757208798436,
+   "dCL": 0.056581389806409366,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.25,
+   "res": 128,
+   "dCm": 0.0386401829849474,
+   "dCL": 0.05673516883358731,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.5,
+   "res": 8,
+   "dCm": 0.03496604611924925,
+   "dCL": 0.05695151527391018,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.5,
+   "res": 16,
+   "dCm": 0.03466142724534535,
+   "dCL": 0.05730730872245454,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.5,
+   "res": 32,
+   "dCm": 0.034512607940598516,
+   "dCL": 0.05750314733469236,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 1.5,
+   "res": 128,
+   "dCm": 0.034329291923269833,
+   "dCL": 0.05765119237245647,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 2.0,
+   "res": 8,
+   "dCm": 0.027957056961974508,
+   "dCL": 0.058442828666916136,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 2.0,
+   "res": 16,
+   "dCm": 0.02775813275252989,
+   "dCL": 0.05877573309950923,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 2.0,
+   "res": 32,
+   "dCm": 0.0276552169465277,
+   "dCL": 0.058961561204206425,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 2.0,
+   "res": 128,
+   "dCm": 0.027503497782430386,
+   "dCL": 0.05910264461228287,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 3.0,
+   "res": 8,
+   "dCm": 0.01869986297397111,
+   "dCL": 0.06041176987254698,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 3.0,
+   "res": 16,
+   "dCm": 0.01858758643306252,
+   "dCL": 0.0607257084250169,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 3.0,
+   "res": 32,
+   "dCm": 0.018525924069487026,
+   "dCL": 0.06090244339867634,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  },
+  {
+   "geom": "T",
+   "d": 3.0,
+   "res": 128,
+   "dCm": 0.018403963639847365,
+   "dCL": 0.06103689888040642,
+   "flags": [
+    "asb.control_section_moment_missing"
+   ]
+  }
+ ],
+ "summary": {
+  "P": {
+   "flagged": {
+    "0.6": true,
+    "0.75": true,
+    "0.8": false,
+    "0.9": false,
+    "1.0": false,
+    "1.25": false,
+    "1.5": false,
+    "2.0": false,
+    "3.0": false
+   },
+   "first_unflagged": 0.8,
+   "other_flags": [],
+   "dCm": {
+    "err": {
+     "0.6@8": 0.04434719998842323,
+     "0.6@16": 0.029303616583792925,
+     "0.6@32": 0.02155803890185242,
+     "0.75@8": 0.04319830186096972,
+     "0.75@16": 0.030158079435121332,
+     "0.75@32": 0.022816322325749486,
+     "0.8@8": 0.04299463168508566,
+     "0.8@16": 0.03050619304907775,
+     "0.8@32": 0.023267934682740642,
+     "0.9@8": 0.04282654741522857,
+     "0.9@16": 0.031290782988854404,
+     "0.9@32": 0.024217195086232435,
+     "1.0@8": 0.042941784319725354,
+     "1.0@16": 0.03218637641347141,
+     "1.0@32": 0.025225774558240995,
+     "1.25@8": 0.04424955268084638,
+     "1.25@16": 0.03486286616338579,
+     "1.25@32": 0.027993752945076365,
+     "1.5@8": 0.04670770244909038,
+     "1.5@16": 0.03808950565866913,
+     "1.5@32": 0.031097242549258556,
+     "2.0@8": 0.05409226754336372,
+     "2.0@16": 0.045959027400145354,
+     "2.0@32": 0.038286852044308185,
+     "3.0@8": 0.07603250674315178,
+     "3.0@16": 0.06707256807911029,
+     "3.0@32": 0.05697794682861259
+    },
+    "ref128": {
+     "0.6": 0.054123378426399235,
+     "0.75": 0.049890355053158725,
+     "0.8": 0.04857623546417583,
+     "0.9": 0.04608461992055085,
+     "1.0": 0.04376418997748682,
+     "1.25": 0.038624526366386844,
+     "1.5": 0.034276861030604094,
+     "2.0": 0.027356714653511333,
+     "3.0": 0.018066567059521477
+    },
+    "worst_ratio_vs_1c": 2.2587194179929946,
+    "err8_first_unflagged": 0.04299463168508566
+   },
+   "dCL": {
+    "err": {
+     "0.6@8": 0.02598643664469239,
+     "0.6@16": 0.014734967082979021,
+     "0.6@32": 0.00752357307709728,
+     "0.75@8": 0.024599644804266473,
+     "0.75@16": 0.014171672126727274,
+     "0.75@32": 0.0072862696528132745,
+     "0.8@8": 0.0242149499517178,
+     "0.8@16": 0.014010508297839105,
+     "0.8@32": 0.007217290910852799,
+     "0.9@8": 0.023540467347243667,
+     "0.9@16": 0.013721836538540382,
+     "0.9@32": 0.007092376757583241,
+     "1.0@8": 0.022971944668718998,
+     "1.0@16": 0.01347203409598875,
+     "1.0@32": 0.006982742618720725,
+     "1.25@8": 0.021892164220048742,
+     "1.25@16": 0.01297878854056281,
+     "1.25@32": 0.006761472112412782,
+     "1.5@8": 0.02114184309359939,
+     "1.5@16": 0.012618320630290862,
+     "1.5@32": 0.006595175242927254,
+     "2.0@8": 0.020177200574458643,
+     "2.0@16": 0.012128222708654306,
+     "2.0@32": 0.006362339676678935,
+     "3.0@8": 0.019151611002718165,
+     "3.0@16": 0.011575349816418293,
+     "3.0@32": 0.006092076950248346
+    },
+    "ref128": {
+     "0.6": 0.054008993071242684,
+     "0.75": 0.054918386260259466,
+     "0.8": 0.055200831284582697,
+     "0.9": 0.055736539221244885,
+     "1.0": 0.056235663899562416,
+     "1.25": 0.0573419486557698,
+     "1.5": 0.05827837722099949,
+     "2.0": 0.05976869587818506,
+     "3.0": 0.06176077975488303
+    },
+    "worst_ratio_vs_1c": 1.0541097108200599,
+    "err8_first_unflagged": 0.0242149499517178
+   }
+  },
+  "Q": {
+   "flagged": {
+    "0.6": true,
+    "0.75": false,
+    "0.8": false,
+    "0.9": false,
+    "1.0": false,
+    "1.25": false,
+    "1.5": false,
+    "2.0": false,
+    "3.0": false
+   },
+   "first_unflagged": 0.75,
+   "other_flags": [],
+   "dCm": {
+    "err": {
+     "0.6@8": 0.006408919782277691,
+     "0.6@16": 0.0034625815023914806,
+     "0.6@32": 0.001388618236163763,
+     "0.75@8": 0.004631530495504648,
+     "0.75@16": 0.0020991496372838865,
+     "0.75@32": 0.0008322256485423766,
+     "0.8@8": 0.0040297483707782515,
+     "0.8@16": 0.0017671581794980848,
+     "0.8@32": 0.0006962102474289404,
+     "0.9@8": 0.0029622630364374825,
+     "0.9@16": 0.00124103105593297,
+     "0.9@32": 0.00048071093248114956,
+     "1.0@8": 0.0021145967663775797,
+     "1.0@16": 0.000861397815071937,
+     "1.0@32": 0.00032545710480093076,
+     "1.25@8": 0.0008590715118250381,
+     "1.25@16": 0.0003427748585092689,
+     "1.25@32": 0.00011455448990963528,
+     "1.5@8": 0.00043253945577710926,
+     "1.5@16": 0.00018461194132296738,
+     "1.5@32": 5.2072203074593774e-05,
+     "2.0@8": 0.0006294199017834321,
+     "2.0@16": 0.000299585344213367,
+     "2.0@32": 0.00010435856264879128,
+     "3.0@8": 0.001668610535369293,
+     "3.0@16": 0.0007781142362205092,
+     "3.0@32": 0.0003080983345633626
+    },
+    "ref128": {
+     "0.6": 0.09279826218590768,
+     "0.75": 0.09221260613937457,
+     "0.8": 0.0920168383884809,
+     "0.9": 0.09162390177198121,
+     "1.0": 0.09122886305965128,
+     "1.25": 0.09023268644258745,
+     "1.5": 0.08922925560368662,
+     "2.0": 0.08723754141291845,
+     "3.0": 0.08355961715529125
+    },
+    "worst_ratio_vs_1c": 2.5570978057197924,
+    "err8_first_unflagged": 0.004631530495504648
+   },
+   "dCL": {
+    "err": {
+     "0.6@8": 0.007915784366059858,
+     "0.6@16": 0.004586607284626173,
+     "0.6@32": 0.0019178549855679923,
+     "0.75@8": 0.005031669311409109,
+     "0.75@16": 0.002407633208587111,
+     "0.75@32": 0.0010282856616718925,
+     "0.8@8": 0.004083286621801372,
+     "0.8@16": 0.001886321270836548,
+     "0.8@32": 0.0008145494637021592,
+     "0.9@8": 0.0024279588782018012,
+     "0.9@16": 0.0010703593861978728,
+     "0.9@32": 0.00047995770891474856,
+     "1.0@8": 0.0011397308928804322,
+     "1.0@16": 0.0004915376802995401,
+     "1.0@32": 0.00024280107310376957,
+     "1.25@8": 0.0007111355292227934,
+     "1.25@16": 0.00027919119701581,
+     "1.25@32": 7.191277759787784e-05,
+     "1.5@8": 0.0013154988868566881,
+     "1.5@16": 0.0005094902869572319,
+     "1.5@32": 0.00016436482302735407,
+     "2.0@8": 0.0010981899160328672,
+     "2.0@16": 0.00038730789451062056,
+     "2.0@32": 0.00011016969496586655,
+     "3.0@8": 6.717793753985444e-05,
+     "3.0@16": 7.42800684562261e-05,
+     "3.0@32": 8.34024514765235e-05
+    },
+    "ref128": {
+     "0.6": 0.028716824617288417,
+     "0.75": 0.02905532717386855,
+     "0.8": 0.029168435852612473,
+     "0.9": 0.02939519909315691,
+     "1.0": 0.029622637473654956,
+     "1.25": 0.030192592372113303,
+     "1.5": 0.030759807582602605,
+     "2.0": 0.031859935196518585,
+     "3.0": 0.03378924074375356
+    },
+    "worst_ratio_vs_1c": 4.898166112351577,
+    "err8_first_unflagged": 0.005031669311409109
+   }
+  },
+  "R": {
+   "flagged": {
+    "0.6": true,
+    "0.75": false,
+    "0.8": false,
+    "0.9": false,
+    "1.0": false,
+    "1.25": false,
+    "1.5": false,
+    "2.0": false,
+    "3.0": false
+   },
+   "first_unflagged": 0.75,
+   "other_flags": [],
+   "dCm": {
+    "err": {
+     "0.6@8": 0.0029708682997051424,
+     "0.6@16": 0.00046728254253709936,
+     "0.6@32": 0.0009149831858554206,
+     "0.75@8": 0.002807361402073124,
+     "0.75@16": 0.001419477718623439,
+     "0.75@32": 0.0010435996506266314,
+     "0.8@8": 0.0028744160489945244,
+     "0.8@16": 0.0016485890887028834,
+     "0.8@32": 0.0010834763889494962,
+     "0.9@8": 0.0031186614415869003,
+     "0.9@16": 0.0020222903796251334,
+     "0.9@32": 0.001160436059590919,
+     "1.0@8": 0.003456866604448079,
+     "1.0@16": 0.0023166601979957725,
+     "1.0@32": 0.0012340427031215535,
+     "1.25@8": 0.004455959066316759,
+     "1.25@16": 0.0028575988607187092,
+     "1.25@32": 0.0014034784526689575,
+     "1.5@8": 0.005433369087888133,
+     "1.5@16": 0.0032547072871339806,
+     "1.5@32": 0.001551719484358985,
+     "2.0@8": 0.006981274062748964,
+     "2.0@16": 0.003841374660777356,
+     "2.0@32": 0.0017882489656753785,
+     "3.0@8": 0.008721125885511374,
+     "3.0@16": 0.004540234256349947,
+     "3.0@32": 0.002076504272968017
+    },
+    "ref128": {
+     "0.6": 0.021552335603394722,
+     "0.75": 0.021548002489921003,
+     "0.8": 0.02154637120731425,
+     "0.9": 0.021542866563051773,
+     "1.0": 0.02153907584212917,
+     "1.25": 0.02152859169052583,
+     "1.5": 0.021517038327863544,
+     "2.0": 0.0214920295863189,
+     "3.0": 0.021439436711468148
+    },
+    "worst_ratio_vs_1c": 2.522841313659479,
+    "err8_first_unflagged": 0.002807361402073124
+   },
+   "dCL": {
+    "err": {
+     "0.6@8": 0.2595642047530018,
+     "0.6@16": 0.1732556894743754,
+     "0.6@32": 0.052030155062758335,
+     "0.75@8": 0.2749011489140418,
+     "0.75@16": 0.14184046108196993,
+     "0.75@32": 0.04877434548503975,
+     "0.8@8": 0.2754950415307818,
+     "0.8@16": 0.13441208384054204,
+     "0.8@32": 0.04775027163643085,
+     "0.9@8": 0.2722937638429865,
+     "0.9@16": 0.12246471708855271,
+     "0.9@32": 0.04574052188047227,
+     "1.0@8": 0.2650550859105582,
+     "1.0@16": 0.11323214560363645,
+     "1.0@32": 0.043773324925953414,
+     "1.25@8": 0.2385357023109201,
+     "1.25@16": 0.09666042042504505,
+     "1.25@32": 0.039069174100628955,
+     "1.5@8": 0.2093305285836806,
+     "1.5@16": 0.08458170504229794,
+     "1.5@32": 0.03474049947602313,
+     "2.0@8": 0.1589903270120611,
+     "2.0@16": 0.0660445911812015,
+     "2.0@32": 0.027352576094627434,
+     "3.0@8": 0.09556931634015531,
+     "3.0@16": 0.041254906101041176,
+     "3.0@32": 0.01716682299167439
+    },
+    "ref128": {
+     "0.6": 0.0064910433310155224,
+     "0.75": 0.006503093956750472,
+     "0.8": 0.006507504232727501,
+     "0.9": 0.0065169229262218575,
+     "1.0": 0.006527144262500895,
+     "1.25": 0.006556213400714106,
+     "1.5": 0.006590226141216238,
+     "2.0": 0.00667215395459092,
+     "3.0": 0.006881438422790542
+    },
+    "worst_ratio_vs_1c": 1.2526518889651308,
+    "err8_first_unflagged": 0.2749011489140418
+   }
+  },
+  "S": {
+   "flagged": {
+    "0.6": true,
+    "0.75": true,
+    "0.8": false,
+    "0.9": false,
+    "1.0": false,
+    "1.25": false,
+    "1.5": false,
+    "2.0": false,
+    "3.0": false
+   },
+   "first_unflagged": 0.8,
+   "other_flags": [],
+   "dCm": {
+    "err": {
+     "0.6@8": 0.05878577444291132,
+     "0.6@16": 0.02618190375220602,
+     "0.6@32": 0.011022961211633129,
+     "0.75@8": 0.05057422429153032,
+     "0.75@16": 0.02285974756298057,
+     "0.75@32": 0.009692961716039302,
+     "0.8@8": 0.04822932938587721,
+     "0.8@16": 0.021900391896507554,
+     "0.8@32": 0.009305368087030435,
+     "0.9@8": 0.04406050299386886,
+     "0.9@16": 0.020179688179122038,
+     "0.9@32": 0.008606015910813372,
+     "1.0@8": 0.0405041575685174,
+     "1.0@16": 0.01869416122472849,
+     "1.0@32": 0.007997628788168015,
+     "1.25@8": 0.03371558459468829,
+     "1.25@16": 0.015802467025244668,
+     "1.25@32": 0.006798982510673601,
+     "1.5@8": 0.029076599876790177,
+     "1.5@16": 0.01377039790560078,
+     "1.5@32": 0.005942302434565057,
+     "2.0@8": 0.02352565463537326,
+     "2.0@16": 0.011246624212754163,
+     "2.0@32": 0.004854409692040037,
+     "3.0@8": 0.01881879214614665,
+     "3.0@16": 0.008972561515441568,
+     "3.0@32": 0.0038381365369623273
+    },
+    "ref128": {
+     "0.6": 0.05071455158117029,
+     "0.75": 0.04590965498314452,
+     "0.8": 0.04448533154586551,
+     "0.9": 0.041860058620416724,
+     "1.0": 0.03949421275550383,
+     "1.25": 0.034478751555185594,
+     "1.5": 0.03042736567978649,
+     "2.0": 0.024232392834625055,
+     "3.0": 0.016222515289915918
+    },
+    "worst_ratio_vs_1c": 1.1907254040351736,
+    "err8_first_unflagged": 0.04822932938587721
+   },
+   "dCL": {
+    "err": {
+     "0.6@8": 0.024640563140357088,
+     "0.6@16": 0.012241226354575918,
+     "0.6@32": 0.005537267038568541,
+     "0.75@8": 0.021657855328571625,
+     "0.75@16": 0.010947530513976986,
+     "0.75@32": 0.004997442114146888,
+     "0.8@8": 0.02086745936969929,
+     "0.8@16": 0.010600777625519546,
+     "0.8@32": 0.004851687613297384,
+     "0.9@8": 0.019522965651334646,
+     "0.9@16": 0.010005884511284632,
+     "0.9@32": 0.004600410707751306,
+     "1.0@8": 0.01843351985158778,
+     "1.0@16": 0.009518283068501686,
+     "1.0@32": 0.0043931579210927845,
+     "1.25@8": 0.01648533550825143,
+     "1.25@16": 0.008630350488101388,
+     "1.25@32": 0.004012109832559044,
+     "1.5@8": 0.015235643262319607,
+     "1.5@16": 0.008046540968292604,
+     "1.5@32": 0.003758400044252058,
+     "2.0@8": 0.013783232051959159,
+     "2.0@16": 0.007348973008605799,
+     "2.0@32": 0.0034511341192443815,
+     "3.0@8": 0.012488601274911892,
+     "3.0@16": 0.00670761421567725,
+     "3.0@32": 0.0031646892504150655
+    },
+    "ref128": {
+     "0.6": 0.054693350953745,
+     "0.75": 0.05572294741011513,
+     "0.8": 0.056028412199838284,
+     "0.9": 0.05659176337471211,
+     "1.0": 0.05709981818046439,
+     "1.25": 0.05817803697834295,
+     "1.5": 0.059050011963695304,
+     "2.0": 0.06038387183689947,
+     "3.0": 0.06210213062518749
+    },
+    "worst_ratio_vs_1c": 1.132038782484717,
+    "err8_first_unflagged": 0.02086745936969929
+   }
+  },
+  "T": {
+   "flagged": {
+    "0.6": true,
+    "0.75": false,
+    "0.8": false,
+    "0.9": false,
+    "1.0": false,
+    "1.25": false,
+    "1.5": false,
+    "2.0": false,
+    "3.0": false
+   },
+   "first_unflagged": 0.75,
+   "other_flags": [],
+   "dCm": {
+    "err": {
+     "0.6@8": 0.03439753778379325,
+     "0.6@16": 0.014772365546806996,
+     "0.6@32": 0.006711799309442143,
+     "0.75@8": 0.029671622715989856,
+     "0.75@16": 0.013208519488362842,
+     "0.75@32": 0.006218774664836127,
+     "0.8@8": 0.028358698561678577,
+     "0.8@16": 0.012775353230595867,
+     "0.8@32": 0.0060864778617369724,
+     "0.9@8": 0.026067974161531792,
+     "0.9@16": 0.012022109333566925,
+     "0.9@32": 0.005863355117586011,
+     "1.0@8": 0.024162765047654924,
+     "1.0@16": 0.011400900976526959,
+     "1.0@32": 0.005689013105510175,
+     "1.25@8": 0.020698447769112848,
+     "1.25@16": 0.010302464349062245,
+     "1.25@32": 0.005423737872377063,
+     "1.5@8": 0.0185484220706515,
+     "1.5@16": 0.00967498318397826,
+     "1.5@32": 0.005339930043952456,
+     "2.0@8": 0.01649096355423788,
+     "2.0@16": 0.009258275878720003,
+     "2.0@32": 0.005516358875423982,
+     "3.0@8": 0.016078022099711063,
+     "3.0@16": 0.00997735035824476,
+     "3.0@32": 0.00662685669382647
+    },
+    "ref128": {
+     "0.6": 0.0541477489576255,
+     "0.75": 0.0498921868128661,
+     "0.8": 0.04857393009804026,
+     "0.9": 0.04607846095417084,
+     "1.0": 0.04375933752319633,
+     "1.25": 0.0386401829849474,
+     "1.5": 0.034329291923269833,
+     "2.0": 0.027503497782430386,
+     "3.0": 0.018403963639847365
+    },
+    "worst_ratio_vs_1c": 1.2279895391719493,
+    "err8_first_unflagged": 0.029671622715989856
+   },
+   "dCL": {
+    "err": {
+     "0.6@8": 0.018007478097373894,
+     "0.6@16": 0.008317999888275456,
+     "0.6@32": 0.003498284858831044,
+     "0.75@8": 0.016207447850863838,
+     "0.75@16": 0.0076248265599585885,
+     "0.75@32": 0.0032301217594133957,
+     "0.8@8": 0.015721829974860154,
+     "0.8@16": 0.007434799399997815,
+     "0.8@32": 0.003155966372346217,
+     "0.9@8": 0.014886737178129932,
+     "0.9@16": 0.007104100643489833,
+     "0.9@32": 0.0030261182265612432,
+     "1.0@8": 0.01420104424376521,
+     "1.0@16": 0.006828298950910341,
+     "1.0@32": 0.0029169286392950514,
+     "1.25@8": 0.012953059243923142,
+     "1.25@16": 0.006313714359203285,
+     "1.25@32": 0.002710470953721912,
+     "1.5@8": 0.012136385558619785,
+     "1.5@16": 0.005964900912721189,
+     "1.5@32": 0.002567944073171346,
+     "2.0@8": 0.01116389883557956,
+     "2.0@16": 0.005531250165169471,
+     "2.0@32": 0.0023870912884180395,
+     "3.0@8": 0.010241821247902738,
+     "3.0@16": 0.005098398855408044,
+     "3.0@32": 0.0022028557183667776
+    },
+    "ref128": {
+     "0.6": 0.05344718311625152,
+     "0.75": 0.05434817565969413,
+     "0.8": 0.05462749027310898,
+     "0.9": 0.05515649528816002,
+     "1.0": 0.055648410504045565,
+     "1.25": 0.05673516883358731,
+     "1.5": 0.05765119237245647,
+     "2.0": 0.05910264461228287,
+     "3.0": 0.06103689888040642
+    },
+    "worst_ratio_vs_1c": 1.1412856387641714,
+    "err8_first_unflagged": 0.016207447850863838
+   }
+  }
+ }
+}

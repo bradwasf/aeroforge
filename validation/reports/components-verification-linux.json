@@ -1,0 +1,60 @@
+{
+"python:3.13-slim-bookworm (sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3)":
+{
+ "libc": [
+  "glibc",
+  "2.36"
+ ],
+ "machine": "aarch64",
+ "refresh": [
+  0,
+  "verify-local: index v1, 3 components"
+ ],
+ "install_xfoil": {
+  "exit": 3,
+  "stderr": "aeroforge components: PlatformError: xfoil 6.99.0 (rev 1) has no artifact for linux-aarch64: artifact needs glibc >= 2.38, host has 2.36; artifact is for macos-aarch64, host is linux-aarch64\nGuided installation:\n  1. No prebuilt XFOIL matches this computer (see `aeroforge-components info xfoil` for the platforms and the C library or macOS version each binary needs).\n  2. Build it from the corresponding source: `aeroforge-components source xfoil` downloads and verifies the source artifact; follow BUILD.txt inside it (needs gfortran, make and patch).\n  3. Then register the binary: `aeroforge-components register-external xfoil /path/to/xfoil`."
+ },
+ "artifact_requests_during_install": []
+}
+,
+"python:3.13-slim (sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7)":
+{
+ "libc": [
+  "glibc",
+  "2.41"
+ ],
+ "machine": "aarch64",
+ "refresh": [
+  0,
+  "verify-local: index v1, 3 components"
+ ],
+ "install_xfoil": {
+  "exit": 0,
+  "stderr": ""
+ },
+ "artifact_requests_during_install": [
+  "/xfoil-6.99.0-r1-linux-aarch64.tar.xz",
+  "/xfoil-6.99.0-r1-linux-aarch64.tar.xz.minisig",
+  "/xfoil-6.99.0-r1-source.tar.xz",
+  "/xfoil-6.99.0-r1-source.tar.xz.minisig"
+ ],
+ "verify": [
+  0,
+  "avl 3.52.0+1: ok\n    detected version 3.52\nxfoil 6.99.0+1: ok\n    detected version 6.99"
+ ],
+ "xfoil_cl_per_iteration": [
+  "0.7606",
+  "0.7339",
+  "0.7142",
+  "0.7144",
+  "0.7146",
+  "0.7146"
+ ],
+ "xfoil_rms": [
+  "0.1564E-05"
+ ],
+ "avl_cltot": [
+  "0.33720"
+ ]
+}
+}

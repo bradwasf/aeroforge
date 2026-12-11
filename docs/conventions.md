@@ -42,6 +42,38 @@ Every module, binding, data file and UI must follow these. A change requires a D
   - flap `δf ≥ 0` TE down. Throttle `δt ∈ [0, 1]`.
   Data imported from a source using another convention is sign-converted at load time and the
   conversion is recorded in the aircraft file's `source` block.
+
+### Mirrored control surfaces (DECISIONS D-020)
+Defined with the surface geometry only, never with "horizontal" or "vertical":
+- Each panel's deflection is a rotation about its **hinge axis** `h` (local spanwise direction);
+  the trailing edge moves along ± the local **surface normal** `n = ĉ × h` (ĉ: chord direction).
+- A mirrored surface's port half is the reflection `R = diag(1, −1, 1)` (x–z plane) of the
+  defined (starboard) half. Two parities exist: **symmetric** — the port half's deflected shape
+  is the mirror image of the starboard half's (TE displacement `d_port = R·d_stbd`);
+  **antisymmetric** — the negated mirror image (`d_port = −R·d_stbd`).
+- Reflection maps forces `F → R F` and moments (pseudovectors) `M → −R M`. Hence, about a
+  symmetric airframe at β = 0, a symmetric pair adds CL, CD, Cm and cancels CY, Cl, Cn; an
+  antisymmetric pair adds CY, Cl, Cn and cancels CL, Cm to first order. This holds for any
+  orientation — horizontal tails, twin fins, canted fins, V-tails.
+- The **channel fixes the parity**: elevator and flap are symmetric; aileron and rudder are
+  antisymmetric. So a rudder on mirrored twin (or canted) fins moves **both** trailing edges
+  left for +δr, and a left aileron moves up when the right one moves down.
+- The **sign** is fixed on the defined half by the TE direction the channel requires
+  (elevator/flap −z, rudder −y, aileron −z on a right-hand panel / +z on a left-hand one); the
+  port half follows from the parity. A channel whose TE motion is within 15° of perpendicular
+  to that direction (`|t·d| < sin 15°`, e.g. a rudder on a horizontal surface) is ambiguous
+  and rejected, never evaluated as zero.
+- Mixed kinds: **ruddervator** = elevator + rudder channels, **elevon** = elevator + aileron
+  channels; each channel keeps its own parity and sign, and commands superpose.
+- On an unmirrored surface each panel is its own half: the same TE-direction rule applies per
+  panel. An aileron panel that crosses or lies in y = 0 is ambiguous; one that only touches
+  y = 0 with an end (e.g. the inboard panel of an explicitly entered half) is on the side of
+  its other end.
+- A surface marked mirrored that lies in the plane y = 0 (a centre-line fin) is its own mirror
+  image; solver translations treat it as unmirrored, with a warning, rather than analysing it
+  twice.
+- The canonical `ControlSurface.mirror` field is therefore redundant for single-channel kinds and
+  unused for mixed kinds; it is checked against the channel (see the model docstring).
 - Force coefficients: `CL`, `CD` in the stability/wind frame (lift ⟂ relative wind, drag opposing it),
   `CY` body side force. Moment coefficients `Cl, Cm, Cn` about body axes at the aero reference point.
 
