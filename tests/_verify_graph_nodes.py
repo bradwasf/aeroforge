@@ -217,3 +217,21 @@ def hash_in_child(doc_json: str) -> str:  # pragma: no cover
     from aeroforge.model.canonical import sha256_hex
 
     return sha256_hex(json.loads(doc_json))
+
+
+# --- re-check of the fix round: multi-process heads-ref stress (spawned children) ----------
+def heads_stress_worker(results_root: str, wid: int, runs: int, barrier) -> None:
+    """Runs ``runs`` engines against one shared persistent store, each with a node name
+    unique to this worker, all under graph_id "stress". Every name must end up in heads."""
+    from pathlib import Path
+
+    from aeroforge.graph import AnalysisGraph, Engine, NodeSpec
+    from aeroforge.project import ResultStore
+    from aeroforge.testing import example_aircraft_dict
+
+    store = ResultStore(Path(results_root))
+    barrier.wait()
+    for i in range(runs):
+        g = AnalysisGraph([NodeSpec(f"w{wid}_{i}", Const, settings={"v": float(wid * 1000 + i)})])
+        rep = Engine(g, store, graph_id="stress").run(example_aircraft_dict())
+        assert rep.ok

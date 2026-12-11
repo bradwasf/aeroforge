@@ -5181,7 +5181,7 @@
         },
         "symmetric": {
           "default": true,
-          "description": "If true, ``sections`` describe the starboard half (y ≥ 0) and the surface is mirrored\nabout the structural x–z plane.",
+          "description": "If true, ``sections`` describe the starboard half (y ≥ 0) and the surface is mirrored\nabout the structural x–z plane. When omitted for a ``vertical_tail`` whose sections all\nlie in the plane y = 0 (a centre-line fin), it is set to false: mirroring such a surface\nonto itself is never meant. Given explicitly as true for a surface lying in y = 0, it is\nrejected.",
           "title": "Symmetric",
           "type": "boolean"
         }

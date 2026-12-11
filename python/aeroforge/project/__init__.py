@@ -15,6 +15,7 @@ from aeroforge.project.results import CorruptResultError, ResultStore
 from aeroforge.project.store import (
     Actor,
     Approval,
+    ApprovalIntegrityError,
     HeadConflictError,
     LogIntegrityError,
     PermissionDeniedError,
@@ -27,6 +28,7 @@ __all__ = [
     "AGENT_CONTEXT_ENV",
     "Actor",
     "Approval",
+    "ApprovalIntegrityError",
     "Change",
     "CorruptResultError",
     "HeadConflictError",

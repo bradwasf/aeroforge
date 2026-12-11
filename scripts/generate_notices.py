@@ -226,7 +226,9 @@ def python_components(policy: la.Policy) -> tuple[list[Component], list[dict[str
                 version=p["version"],
                 declared=p.get("expression"),
                 elected=p.get("elected"),
-                status=p["status"],
+                status=p["status"]
+                + (" (pip install only; bundling needs-review, D-042)"
+                   if p.get("bundle_review") else ""),
                 source="PyPI (" + ", ".join(p["scopes"]) + ")",
                 licence_files=lic,
                 notice_files=notice,

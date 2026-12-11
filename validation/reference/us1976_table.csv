@@ -1,0 +1,70 @@
+# U.S. Standard Atmosphere, 1976 (NOAA/NASA/USAF), NASA-TM-X-74335, NTRS 19770009539.
+# Values transcribed by hand from the scanned PDF (https://ntrs.nasa.gov/api/citations/19770009539/downloads/19770009539.pdf).
+# The scan has no usable text layer; each row was read from a page image rendered at 150-220 dpi.
+# Numbers are copied exactly as printed (same significant digits); the number of printed digits defines
+# the rounding unit used for test tolerances. p_mb is in millibars (1 mb = 100 Pa) as printed.
+# table: I = Table I (temperature, pressure, density), II = Table II (gravity), III = Table III
+#        (sound speed, dynamic and kinematic viscosity), 8 = Part 1 Table 8 (M/M0, geometric altitude column).
+# Main-table rows come from the "Geometric Altitude, Metric Units" pages (odd printed pages 51..67, and 68 for 86 km),
+# where column 1 is the geometric altitude Z (exact) and column 2 the geopotential altitude H (rounded to 1 m').
+# page = printed page number; pdf_page = page index in the NTRS PDF (printed = pdf - 15 for Part 4, pdf - 16 for Part 1).
+# Per Part 1 sec. 1.2.4 (p. 9) the main tables between 80 and 86 km were computed WITHOUT the M/M0 correction:
+# tabulated T there must be multiplied by M/M0 (Table 8). The 86 km row (p. 68) belongs to the upper-atmosphere
+# tabulation and already includes it (T7 = 186.8673 K, p. 10).
+# Source discrepancy: Table 8 prints H = 80468.2 at Z = 81500 m (re-read at 400 dpi); eq. 18 gives 80468.317.
+# It is transcribed as printed; the test asserts the deviation explicitly (see validation/reports/atmosphere.md §1.4).
+table,z_m,h_m,t_k,p_mb,rho_kg_m3,cs_m_s,mu_pa_s,nu_m2_s,g_m_s2,m_ratio,page,pdf_page
+I,-5000,-5004,320.676,1.7776e3,1.9311e0,,,,,,51,66
+I,-1500,-1500,297.902,1.2069e3,1.4114e0,,,,,,51,66
+I,-500,-500,291.400,1.0747e3,1.2849e0,,,,,,53,68
+I,0,0,288.150,1.01325e3,1.2250e0,,,,,,53,68
+I,500,500,284.900,9.5461e2,1.1673e0,,,,,,53,68
+I,1500,1500,278.402,8.4559e2,1.0581e0,,,,,,53,68
+I,5500,5495,252.431,5.0539e2,6.9747e-1,,,,,,55,70
+I,10500,10483,220.013,2.4540e2,3.8857e-1,,,,,,57,72
+I,12000,11977,216.650,1.9399e2,3.1194e-1,,,,,,59,74
+I,16000,15960,216.650,1.0352e2,1.6647e-1,,,,,,59,74
+I,21000,20931,217.581,4.7289e1,7.5715e-2,,,,,,61,76
+I,26000,25894,222.544,2.1883e1,3.4257e-2,,,,,,61,76
+I,31000,30850,227.500,1.0312e1,1.5792e-2,,,,,,63,78
+I,34000,33819,233.743,6.6341e0,9.8874e-3,,,,,,63,78
+I,42000,41724,255.878,2.1996e0,2.9948e-3,,,,,,65,80
+I,48000,47640,270.650,1.0229e0,1.3167e-3,,,,,,65,80
+I,50000,49610,270.650,7.9779e-1,1.0269e-3,,,,,,65,80
+I,52000,51578,269.031,6.2214e-1,8.0562e-4,,,,,,65,80
+I,55000,54528,260.771,4.2525e-1,5.6810e-4,,,,,,65,80
+I,61000,60420,244.274,1.9157e-1,2.7321e-4,,,,,,67,82
+I,65000,64342,233.292,1.0929e-1,1.6321e-4,,,,,,67,82
+I,72000,71194,214.263,3.8362e-2,6.2374e-5,,,,,,67,82
+I,75000,74125,208.399,2.3881e-2,3.9921e-5,,,,,,67,82
+I,80000,79006,198.639,1.0524e-2,1.8458e-5,,,,,,67,82
+I,83000,81930,192.790,6.3167e-3,1.1414e-5,,,,,,67,82
+I,85000,83878,188.893,4.4568e-3,8.2196e-6,,,,,,67,82
+I,86000,84852,186.87,3.7338e-3,6.958e-6,,,,,,68,83
+III,-5000,-5004,,,,358.99,1.9422e-5,1.0058e-5,,,99,114
+III,0,0,,,,340.29,1.7894e-5,1.4607e-5,,,101,116
+III,12000,11977,,,,295.07,1.4216e-5,4.5574e-5,,,107,122
+III,31000,30850,,,,302.37,1.4806e-5,9.3759e-4,,,111,126
+III,50000,49610,,,,329.80,1.7037e-5,1.6591e-2,,,113,128
+III,61000,60420,,,,313.32,1.5694e-5,5.7443e-2,,,115,130
+III,65000,64342,,,,306.19,1.5116e-5,9.2617e-2,,,115,130
+III,75000,74125,,,,289.40,1.3759e-5,3.4465e-1,,,115,130
+II,0,0,,,,,,,9.8066,,77,92
+II,12000,11977,,,,,,,9.7697,,83,98
+II,50000,49610,,,,,,,9.6542,,89,104
+II,61000,60420,,,,,,,9.6211,,91,106
+II,75000,74125,,,,,,,9.5793,,91,106
+II,85000,83878,,,,,,,9.5496,,91,106
+8,80000,79005.7,,,,,,,,1.000000,9,25
+8,80500,79493.3,,,,,,,,0.999996,9,25
+8,81000,79980.8,,,,,,,,0.999989,9,25
+8,81500,80468.2,,,,,,,,0.999971,9,25
+8,82000,80955.7,,,,,,,,0.999941,9,25
+8,82500,81443.0,,,,,,,,0.999909,9,25
+8,83000,81930.2,,,,,,,,0.999870,9,25
+8,83500,82417.3,,,,,,,,0.999829,9,25
+8,84000,82904.4,,,,,,,,0.999786,9,25
+8,84500,83391.4,,,,,,,,0.999741,9,25
+8,85000,83878.4,,,,,,,,0.999694,9,25
+8,85500,84365.2,,,,,,,,0.999641,9,25
+8,86000,84852.0,,,,,,,,0.999579,9,25

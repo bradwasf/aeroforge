@@ -1,0 +1,1301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aeroforge.local/schemas/airfoil_definition-1.schema.json",
+  "title": "AirfoilDefinition (draft for aeroforge.airfoil_project/1)",
+  "description": "An airfoil as generator + ordered typed edits + constraints + provenance (DECISIONS D-024, D-027; design sections 2.3, 2.4, 8.1). Coordinates are chord units (x/c, y/c); angles in radians unless a field says deg. DRAFT: wired into the pydantic model in T22-11.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generator",
+    "edits",
+    "constraints",
+    "provenance"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/finite"
+    }
+  ],
+  "properties": {
+    "generator": {
+      "$ref": "#/$defs/generator"
+    },
+    "edits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edit"
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/constraint"
+      }
+    },
+    "provenance": {
+      "$ref": "#/$defs/provenance"
+    }
+  },
+  "$defs": {
+    "fraction": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "thickness": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "exclusiveMaximum": 0.4
+    },
+    "point": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "items": false,
+      "minItems": 2
+    },
+    "weights": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number"
+      }
+    },
+    "parsecSurface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x_crest",
+        "z_crest",
+        "curvature_crest",
+        "z_te",
+        "slope_te",
+        "le_radius"
+      ],
+      "properties": {
+        "x_crest": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.95,
+          "description": "Crest position l_int (x/c). Kept outside the 5 % nose region of design §2.5 and the last 5 % of chord: the six-term system M a = p is ill-conditioned near 0 and 1 (each unit of a parameter moves an ordinate by up to 1.5e3 c at 0.05 and 1.6e4 c at 0.95, and by 4.895e5 c at 0.01; derivation in docs/modules/airfoil-geometry.md §5)."
+        },
+        "z_crest": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1,
+          "description": "Crest ordinate s(l_int) in chord units; an ordinate beyond one chord is not an airfoil."
+        },
+        "curvature_crest": {
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "description": "s''(l_int) in 1/c; |s''| <= 1000 keeps the crest radius of curvature >= 0.001 c, about three orders beyond airfoil-like values (NACA 0012 about 0.8)."
+        },
+        "z_te": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1,
+          "description": "TE ordinate s(1) in chord units."
+        },
+        "slope_te": {
+          "type": "number",
+          "minimum": -10,
+          "maximum": 10,
+          "description": "TE slope s'(1); |s'(1)| <= 10 is a surface angle within 84.3 degrees of the chord."
+        },
+        "le_radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "description": "Leading-edge radius in chord units; a circle tangent at the LE (centre (r, 0)) reaches x = 2r, so r <= 0.5 keeps it within the chord."
+        }
+      }
+    },
+    "bsplineSurface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "control",
+        "degree"
+      ],
+      "properties": {
+        "control": {
+          "$ref": "#/$defs/weights"
+        },
+        "degree": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        }
+      },
+      "description": "Clamped B-spline in u = sqrt(x/c): needs more control points than the degree (len(control) >= degree + 1).",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "degree": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "control": {
+                "minItems": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "degree": {
+                "const": 2
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "control": {
+                "minItems": 3
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "degree": {
+                "const": 3
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "control": {
+                "minItems": 4
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "degree": {
+                "const": 4
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "control": {
+                "minItems": 5
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "degree": {
+                "const": 5
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "control": {
+                "minItems": 6
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "degree": {
+                "const": 6
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "control": {
+                "minItems": 7
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "degree": {
+                "const": 7
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "control": {
+                "minItems": 8
+              }
+            }
+          }
+        }
+      ]
+    },
+    "generator": {
+      "type": "object",
+      "required": [
+        "family",
+        "params"
+      ],
+      "properties": {
+        "family": {
+          "enum": [
+            "naca4",
+            "naca4_modified",
+            "naca5",
+            "naca5_reflexed",
+            "naca6",
+            "naca6a",
+            "naca16",
+            "cst",
+            "parsec",
+            "bspline",
+            "coordinates",
+            "derived"
+          ]
+        },
+        "params": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "naca4"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "m",
+                  "p",
+                  "t"
+                ],
+                "properties": {
+                  "m": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.095
+                  },
+                  "p": {
+                    "$ref": "#/$defs/fraction"
+                  },
+                  "t": {
+                    "$ref": "#/$defs/thickness"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "naca4_modified"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "t",
+                  "le_index",
+                  "x_max"
+                ],
+                "properties": {
+                  "t": {
+                    "$ref": "#/$defs/thickness"
+                  },
+                  "le_index": {
+                    "description": "Leading-edge index I (NASA TM-4741 p. 4): a0 = 0.2969 I/6 for 0 <= I <= 8; I = 9 is three times the normal radius (a0 = 0.2969 sqrt 3). Values in (8, 9) have no published meaning. Ignored when a0 is given.",
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 8
+                      },
+                      {
+                        "const": 9
+                      }
+                    ]
+                  },
+                  "x_max": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "exclusiveMaximum": 1,
+                    "description": "Position of maximum thickness m. Without d1 it must be one of the tabulated 0.2, 0.3, 0.4, 0.5, 0.6 (NASA TM-4741 p. 4). With an explicit d1 any 0 < m < 1 passes the schema; the generator then rejects constants whose half-thickness crosses zero (not expressible in JSON Schema)."
+                  },
+                  "a0": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "d1": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "not": {
+                        "required": [
+                          "d1"
+                        ]
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "x_max": {
+                          "enum": [
+                            0.2,
+                            0.3,
+                            0.4,
+                            0.5,
+                            0.6
+                          ]
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "naca5"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "designation"
+                ],
+                "properties": {
+                  "designation": {
+                    "type": "string",
+                    "pattern": "^[0-9]{2}0[0-9]{2}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "naca5_reflexed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "designation"
+                ],
+                "properties": {
+                  "designation": {
+                    "type": "string",
+                    "pattern": "^[0-9][2-5]1(0[1-9]|[1-3][0-9])$",
+                    "description": "L P 1 T T with P = 2..5 (NACA R537 Table I) and thickness TT = 01..39 % (t/c in (0, 0.4) as for the other families)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "naca6"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "series",
+                  "t",
+                  "mean_lines"
+                ],
+                "properties": {
+                  "series": {
+                    "enum": [
+                      "63",
+                      "64",
+                      "65",
+                      "66",
+                      "67"
+                    ]
+                  },
+                  "t": {
+                    "$ref": "#/$defs/thickness"
+                  },
+                  "low_drag_subscript": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
+                  "mean_lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "a",
+                        "cl_i"
+                      ],
+                      "properties": {
+                        "a": {
+                          "$ref": "#/$defs/fraction"
+                        },
+                        "cl_i": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "naca6a"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "series",
+                  "t",
+                  "cl_i"
+                ],
+                "properties": {
+                  "series": {
+                    "enum": [
+                      "63A",
+                      "64A",
+                      "65A"
+                    ]
+                  },
+                  "t": {
+                    "$ref": "#/$defs/thickness"
+                  },
+                  "cl_i": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "naca16"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "t",
+                  "cl_i"
+                ],
+                "properties": {
+                  "t": {
+                    "$ref": "#/$defs/thickness"
+                  },
+                  "cl_i": {
+                    "type": "number",
+                    "minimum": -1.5,
+                    "maximum": 1.5,
+                    "description": "Design lift coefficient of the a = 1.0 mean line. |c_li| <= 1.5 covers every designation accepted by naca_modified('16-LTT') (one digit L, c_li = L/10 <= 0.9) and is the range over which the trailing-edge blend is measured and documented (L <= 0.0122 c; docs/modules/airfoil-geometry.md §3.1). The generator itself accepts larger values while a monotone blend with L <= 0.5 exists."
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "cst"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "upper",
+                  "lower"
+                ],
+                "properties": {
+                  "upper": {
+                    "$ref": "#/$defs/weights"
+                  },
+                  "lower": {
+                    "$ref": "#/$defs/weights"
+                  },
+                  "te_upper": {
+                    "type": "number"
+                  },
+                  "te_lower": {
+                    "type": "number"
+                  },
+                  "n1": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "n2": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "parsec"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "upper",
+                  "lower"
+                ],
+                "properties": {
+                  "upper": {
+                    "$ref": "#/$defs/parsecSurface"
+                  },
+                  "lower": {
+                    "$ref": "#/$defs/parsecSurface"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "bspline"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "upper",
+                  "lower"
+                ],
+                "properties": {
+                  "upper": {
+                    "$ref": "#/$defs/bsplineSurface"
+                  },
+                  "lower": {
+                    "$ref": "#/$defs/bsplineSurface"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "coordinates"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "data"
+                ],
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "minItems": 5,
+                    "items": {
+                      "$ref": "#/$defs/point"
+                    },
+                    "description": "Selig order: TE upper -> LE -> TE lower"
+                  },
+                  "normalisation": {
+                    "type": "object",
+                    "description": "record of the normalisation map applied on import (design 2.2)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "const": "derived"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "parent"
+                ],
+                "properties": {
+                  "parent": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "edit": {
+      "type": "object",
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "enum": [
+            "scale_thickness",
+            "scale_camber",
+            "set_thickness",
+            "set_camber",
+            "move_highpoints",
+            "set_te_gap",
+            "set_le_radius",
+            "deflect_flap",
+            "move_control_point",
+            "smooth",
+            "derotate",
+            "normalise",
+            "rotate",
+            "scale",
+            "translate"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "scale_thickness",
+                  "scale_camber"
+                ]
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "factor"
+            ],
+            "properties": {
+              "op": true,
+              "factor": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "set_thickness"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "op": true,
+              "t": {
+                "$ref": "#/$defs/thickness"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "set_camber"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "camber"
+            ],
+            "properties": {
+              "op": true,
+              "camber": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "move_highpoints"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "properties": {
+              "op": true,
+              "x_thickness": {
+                "$ref": "#/$defs/fraction"
+              },
+              "x_camber": {
+                "$ref": "#/$defs/fraction"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "set_te_gap"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "gap",
+              "blend"
+            ],
+            "properties": {
+              "op": true,
+              "gap": {
+                "type": "number",
+                "minimum": 0
+              },
+              "blend": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "set_le_radius"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "factor",
+              "blend"
+            ],
+            "properties": {
+              "op": true,
+              "factor": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "blend": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "deflect_flap"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "x_hinge",
+              "y_hinge",
+              "delta"
+            ],
+            "properties": {
+              "op": true,
+              "x_hinge": {
+                "type": "number"
+              },
+              "y_hinge": {
+                "type": "number"
+              },
+              "delta": {
+                "type": "number",
+                "description": "rad, trailing edge down positive"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "move_control_point"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "surface",
+              "index",
+              "delta"
+            ],
+            "properties": {
+              "op": true,
+              "surface": {
+                "enum": [
+                  "upper",
+                  "lower"
+                ]
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "delta": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "smooth"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "x_from",
+              "x_to"
+            ],
+            "properties": {
+              "op": true,
+              "x_from": {
+                "$ref": "#/$defs/fraction"
+              },
+              "x_to": {
+                "$ref": "#/$defs/fraction"
+              },
+              "surface": {
+                "enum": [
+                  "upper",
+                  "lower",
+                  "both"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "derotate",
+                  "normalise"
+                ]
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "properties": {
+              "op": true
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "rotate"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "angle"
+            ],
+            "properties": {
+              "op": true,
+              "angle": {
+                "type": "number",
+                "description": "rad"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "scale"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "factor"
+            ],
+            "properties": {
+              "op": true,
+              "factor": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "translate"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "required": [
+              "dx",
+              "dy"
+            ],
+            "properties": {
+              "op": true,
+              "dx": {
+                "type": "number"
+              },
+              "dy": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "constraint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "thickness_max",
+            "thickness_max_x",
+            "thickness_at",
+            "camber_max",
+            "camber_max_x",
+            "te_gap",
+            "te_angle",
+            "le_radius",
+            "area",
+            "closure"
+          ]
+        },
+        "x": {
+          "$ref": "#/$defs/fraction",
+          "description": "station for thickness_at"
+        },
+        "value": {
+          "type": "number",
+          "description": "equality target"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "hard": {
+          "type": "boolean",
+          "default": true,
+          "description": "hard constraints reject violating edits (design 2.4)"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "thickness_at"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "x"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "not": {
+                  "const": "closure"
+                }
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "value"
+                ]
+              },
+              {
+                "required": [
+                  "min"
+                ]
+              },
+              {
+                "required": [
+                  "max"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "generated",
+            "imported",
+            "database",
+            "derived",
+            "optimised",
+            "inverse_design"
+          ]
+        },
+        "dataset": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "url",
+                "retrieved",
+                "sha256",
+                "licence_record"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "retrieved": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "licence_record": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "parents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "project",
+              "revision"
+            ],
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "airfoil": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "database"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "dataset"
+            ],
+            "properties": {
+              "dataset": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "finite": {
+      "description": "Rejects non-finite numbers (NaN, +/-Infinity) anywhere in the value, recursively. JSON (RFC 8259) has no such numbers, but common parsers (Python json, JavaScript JSON5) read and write the tokens NaN/Infinity. Infinity fails the minimum/maximum bounds (largest finite IEEE double). NaN fails 'not': every bound comparison with NaN is false, so NaN satisfies the unsatisfiable {minimum 1, maximum 0}, which no finite number does. The contract layer (T22-11) must additionally refuse these tokens when parsing and writing (see docs/contracts/airfoil-project.md, 'Numbers').",
+      "minimum": -1.7976931348623157e+308,
+      "maximum": 1.7976931348623157e+308,
+      "not": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 0
+      },
+      "items": {
+        "$ref": "#/$defs/finite"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/finite"
+      }
+    }
+  }
+}

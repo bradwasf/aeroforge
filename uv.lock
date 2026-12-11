@@ -30,6 +30,9 @@ dependencies = [
 ai = [
     { name = "httpx" },
 ]
+control = [
+    { name = "control" },
+]
 io = [
     { name = "pyarrow" },
 ]
@@ -51,6 +54,7 @@ dev = [
     { name = "cyclonedx-bom" },
     { name = "httpx" },
     { name = "hypothesis" },
+    { name = "jsonschema" },
     { name = "maturin" },
     { name = "mypy" },
     { name = "pip-audit" },
@@ -66,11 +70,11 @@ notebooks = [
 ]
 oracle = [
     { name = "aerosandbox" },
-    { name = "control" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "control", marker = "extra == 'control'", specifier = ">=0.10.1" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.166" },
     { name = "httpx", marker = "extra == 'ai'", specifier = ">=0.28" },
     { name = "matplotlib", marker = "extra == 'report'", specifier = ">=3.9" },
@@ -83,13 +87,14 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },
     { name = "websockets", marker = "extra == 'server'", specifier = ">=13" },
 ]
-provides-extras = ["server", "ai", "mcp", "report", "io"]
+provides-extras = ["server", "ai", "mcp", "report", "io", "control"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "cyclonedx-bom", specifier = ">=7" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "hypothesis", specifier = ">=6.120" },
+    { name = "jsonschema", specifier = ">=4.23" },
     { name = "maturin", specifier = ">=1.9,<2" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pip-audit", specifier = ">=2.7" },
@@ -103,10 +108,7 @@ notebooks = [
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "nbconvert", specifier = ">=7.16" },
 ]
-oracle = [
-    { name = "aerosandbox", specifier = ">=4.2" },
-    { name = "control", specifier = ">=0.10" },
-]
+oracle = [{ name = "aerosandbox", specifier = ">=4.2" }]
 
 [[package]]
 name = "aerosandbox"
