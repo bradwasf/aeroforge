@@ -24,6 +24,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 from fastapi.testclient import TestClient
 
 from aeroforge.project.fsutil import ProjectLock
@@ -38,7 +39,7 @@ EVIL = "\x1b]0;owned\x07\x1b[2J\x9b31m‮"
 _RAW = re.compile(rb"\x1b|\x07|\xc2[\x80-\x9f]|\xe2\x80\xae")  # ESC, BEL, C1, RLO (UTF-8)
 TOKEN = "t" * 43
 AUTH = {"Authorization": "Bearer " + TOKEN}
-PORTS = range(47870, 47880)  # this round's ports; 47610/47611 are never bound
+PORTS = worker_ports(47870, 47880)  # this round's ports; 47610/47611 are never bound
 
 
 def _env() -> dict[str, str]:
@@ -714,7 +715,7 @@ def _free_port() -> int:
                 return cand
             except OSError:
                 continue
-    pytest.fail("no free port in 47870-47879")
+    pytest.fail(f"no free port in {describe(PORTS)}")
 
 
 def _req(port: int, method: str, path: str, token: str, body: dict | None = None):

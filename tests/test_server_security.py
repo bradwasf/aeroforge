@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
+from _worker_ports import describe, worker_ports
 from api_client import BASE_URL, api_client
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
@@ -552,14 +553,14 @@ def test_server_cli_never_uses_so_reuseport():
 # live server: real uvicorn, raw attacks
 # =========================================================================================
 def _free_port() -> int:
-    for p in range(47660, 47680):
+    for p in worker_ports(47660, 47680):
         try:
             s = bind_listener(p)
         except OSError:
             continue
         s.close()
         return p
-    pytest.skip("no free port in 47660-47679")
+    pytest.skip(f"no free port in {describe(worker_ports(47660, 47680))}")
 
 
 def _start_server(tmp_path: Path, port: int, tag: str) -> subprocess.Popen:

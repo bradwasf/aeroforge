@@ -29,13 +29,14 @@ import time
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import bind_listener, default_ui_dir
 from aeroforge.server.security import mint_launch_code
 
 ROOT = Path(__file__).resolve().parents[1]
 POSIX = os.name != "nt"
-PORTS = range(47760, 47780)
+PORTS = worker_ports(47760, 47780)
 DEV = "http://127.0.0.1:47611"
 MARK = "R3PROJMARK"
 
@@ -52,7 +53,7 @@ def _free_port(exclude: tuple[int, ...] = ()) -> int:
             continue
         s.close()
         return p
-    pytest.skip("no free port in 47760-47779")
+    pytest.skip(f"no free port in {describe(PORTS)}")
 
 
 def _read_response(s: socket.socket) -> bytes:

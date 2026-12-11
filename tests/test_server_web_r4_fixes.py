@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _worker_ports import worker_ports
 from fastapi.testclient import TestClient
 
 from aeroforge.server import uitree
@@ -560,7 +561,7 @@ def test_rw10_the_server_warns_at_start_up(tmp_path):
     svc.create_project("Demo", model=example_aircraft_dict(), by=svc.local_session("alice"))
     (svc._open("demo").root / "log.head").write_text("1" * 64 + "\n")
     port = None
-    for cand in range(47743, 47760):  # this file's slice of the 47740-47759 range
+    for cand in worker_ports(47743, 47760):  # this file's slice of the 47740-47759 range
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", cand))
