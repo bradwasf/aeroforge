@@ -2796,6 +2796,29 @@ def vtail_cy_flag(ap: Any, solver: str) -> ResultFlag | None:
     )
 
 
+#: R6-1 (round-6 re-check): AeroBuildup has no sweep term in the rolling moment. A swept wing at
+#: Γ 0 gives Cl ≈ 0 at β 4° where VLM gives −0.0014 … −0.0054 (Λ¼ 15 … 30°: −99 … −114 %).
+FLAG_AB_SWEPT_FLAT_ROLL = "asb.aerobuildup_swept_flat_roll"
+
+
+def swept_flat_roll_flag(ap: Any) -> ResultFlag | None:
+    """R6-1: a lifting surface swept beyond :data:`DOMAIN_SWEEP_MAX_DEG` with |Γ| below the
+    V tables' first row (:data:`VTAIL_GAMMA`, where :func:`vtail_cy_flag` takes over, so no gap)."""
+    hits = [f"{w.name} (Λ¼ {max_quarter_chord_sweep_deg(w):.1f}°, Γ {g:.2g}°)"
+            for w in lifting_surfaces(ap) if (g := surface_metrics(w)[1]) < VTAIL_GAMMA[0]
+            and max_quarter_chord_sweep_deg(w) > DOMAIN_SWEEP_MAX_DEG]
+    if not hits:
+        return None
+    return ResultFlag(
+        FLAG_AB_SWEPT_FLAT_ROLL,
+        "asb.aerobuildup: swept surface(s) at (near-)zero dihedral " + "; ".join(hits) + ". "
+        "AeroBuildup has no sweep contribution to the rolling moment under sideslip (verification "
+        "round 6, R6-1: Cl ≈ 0 against VLM −0.0014 … −0.0054 at Λ¼ 15 … 30°, −99 … −114 %). "
+        "Affected: Cl; error unquantified (not modelled). Use asb.vlm.",
+        ("Cl",),
+    )
+
+
 # --------------------------------------------------------------------------------------------
 # Round-5 re-check R5-6: stations at junctions (VortexLatticeMethod, LiftingLine)
 # --------------------------------------------------------------------------------------------
@@ -2944,7 +2967,9 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
             "each lifting surface analysed in isolation: no wing→tail downwash or interference, "
             "so tail contributions to Cm_alpha and CL_alpha are not reduced by dε/dα; no end-"
             "plate effect of a tailplane on a fin (flag asb.aerobuildup_surface_junction); the "
-            "side force of a shallow V-surface is unreliable (flag asb.aerobuildup_vtail_cy)",
+            "side force of a shallow V-surface is unreliable (flag asb.aerobuildup_vtail_cy); "
+            "no sweep term in the rolling moment of a flat swept wing (flag "
+            "asb.aerobuildup_swept_flat_roll)",
             "finite-wing effects via empirical lift-slope ratio (Raymer/DATCOM form) and Oswald "
             "efficiency fits; induced drag from a single effective span (softmax over components)",
             "fuselage per Jorgensen (NASA TR R-474) slender-body model; body of revolution along x",
@@ -3011,7 +3036,8 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
         out = []
         prepared = self._prepare_airplane(deflected)
         for f in (root_sliver_flag(prepared), mirrored_pair_flag(deflected, self.manifest.id),
-                  vtail_cy_flag(prepared, self.manifest.id), junction_flag(prepared)):
+                  vtail_cy_flag(prepared, self.manifest.id), junction_flag(prepared),
+                  swept_flat_roll_flag(prepared)):
             if f is not None:
                 out.append(f)
         bad = [w.name for w in deflected.wings

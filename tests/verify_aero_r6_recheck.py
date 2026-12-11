@@ -123,10 +123,6 @@ def test_e1a_vlm_cl_is_monotone_on_every_r56_layout():
 
 
 # ------------------------------------------------------------------ R6-1 (blocking, rule a)
-@pytest.mark.xfail(strict=True, reason="R6-1: AeroBuildup gives no sweep contribution to the "
-                   "rolling moment of a wing with zero dihedral (Cl +0.00035 against VLM "
-                   "−0.00248 at Λ¼ 15°, −114 %), and no flag names Cl: the R5-2 region needs "
-                   "Γ > 0")
 def test_r6_1_aerobuildup_swept_flat_wing_roll_is_accurate_or_flagged():
     """Requirement (rule fixed before the study): Cl within 25 % of VLM 80 × 20 or a flag naming
     Cl. AR-8 wing, λ 0.6, Λ¼ 15°, NACA 2412, Γ 0 (the wing of my canard aircraft), α 4°, β 4°."""
