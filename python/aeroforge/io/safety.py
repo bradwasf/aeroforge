@@ -91,6 +91,18 @@ class Limits:
     max_gltf_depth: int = 64
     cad_timeout_s: float = 600.0
     """Wall-clock limit for reading and tessellating one STEP/IGES file (isolated process)."""
+    max_gltf_triangles_per_byte: float = 1.5
+    """glTF instancing budget (GI-R2-B3): the triangles and vertices produced by all node
+    instances may not exceed ``max(gltf_triangle_budget_floor, this × bytes present)`` (file
+    plus external buffers). Each produced triangle costs ~0.6 KB end to end; a mesh stored
+    without instancing takes ≥ 18 B per triangle (float32 positions + uint32 indices), so
+    1.5 per byte still allows ≥ 27× instancing of the densest file."""
+    gltf_triangle_budget_floor: int = 1_000_000
+    """Minimum glTF instancing budget (so small files may instance freely up to ~0.6 GB)."""
+    max_gltf_json_values: int = 1_000_000
+    """glTF JSON values (counted from ``[``, ``{`` and ``,`` before parsing, GI-R2-B4). A value
+    costs up to ~80 B as a Python object (nested empty lists, measured), so the parsed JSON
+    stays under ~80 MB; real glTF JSON holds about 20–50 values per node/mesh/accessor."""
 
 
 DEFAULT_LIMITS = Limits()

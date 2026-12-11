@@ -672,7 +672,7 @@ def _wing_local(g: VspGeom, rep: ImportReport, loc: str) -> list[_WingSection]:
         rep.approximated(
             f"wing {g.name!r} RotateAirfoilMatchDideralFlag=0",
             loc,
-            "OpenVSP keeps sections vertical on dihedral panels; the canonical sections are normal to the panel (differs by the dihedral angle)",
+            "OpenVSP keeps the airfoil plane vertical on dihedral panels (twisted about the dihedral-rotated span axis); the canonical sections are normal to the panel: the leading edges are exact and each section's orientation entry bounds the distance of every airfoil point",
         )
     x = np.zeros(3)
     d_abs = 0.0
@@ -727,19 +727,45 @@ def _wing_local(g: VspGeom, rep: ImportReport, loc: str) -> list[_WingSection]:
         dihedrals.append(d_abs)
         twists.append(tw_abs)
         untw.append(x.copy())
+    x_hat, z_hat = np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
     for k, s in enumerate(xs):
-        # section plane: rotated by the dihedral of the panel that ends at k; the root section
-        # is not rotated (checked against OpenVSP 3.51.2, also with XSec 0 Dihedral ≠ 0)
-        d = math.radians(dihedrals[k]) if rot_af and k > 0 else 0.0
+        # twist axis: the span direction a = (0, cos d, sin d) rotated by the dihedral d of the
+        # panel that ends at k; the root section uses d = 0 (checked against OpenVSP 3.51.2,
+        # also with XSec 0 Dihedral ≠ 0). RotateAirfoilMatchDideralFlag = 1: the airfoil plane
+        # is first rotated by d about x (normal a), then twisted about a. Flag 0: the airfoil
+        # stays in the x–z plane and that plane is twisted about a (Rodrigues rotation by the
+        # twist angle). The chord direction is the same either way; only the airfoil's up
+        # vector differs (verification GI-R2-C2: OpenVSP 3.51.2 tail with twist −2°, dihedral
+        # 6°, flag 0 — LE and up vector reproduced exactly).
+        d = math.radians(dihedrals[k]) if k > 0 else 0.0
         zp = np.array([0.0, -math.sin(d), math.cos(d)])
         th = math.radians(twists[k])
-        chat = math.cos(th) * np.array([1.0, 0.0, 0.0]) - math.sin(th) * zp
-        uhat = math.sin(th) * np.array([1.0, 0.0, 0.0]) + math.cos(th) * zp
+        chat = math.cos(th) * x_hat - math.sin(th) * zp
+        if rot_af:
+            uhat = math.sin(th) * x_hat + math.cos(th) * zp
+        else:
+            a = np.array([0.0, math.cos(d), math.sin(d)])
+            uhat = (
+                math.cos(th) * z_hat
+                + math.sin(th) * np.cross(a, z_hat)
+                + (1.0 - math.cos(th)) * float(a @ z_hat) * a
+            )
         tl = s.p("Twist_Location", 0.25)
         T = untw[k] + tl * chords[k] * np.array([1.0, 0.0, 0.0])
         le = T - tl * chords[k] * chat
         out.append(_WingSection(le, chords[k] * chat, chords[k] * uhat, s))
     return out
+
+
+def _airfoil_abs_y_max(spec: dict[str, Any]) -> float:
+    """Largest |y/c| of an importer airfoil spec (``naca`` designation or ``coordinates``)."""
+    from aeroforge.geometry.airfoil import naca
+
+    if spec.get("naca") is not None:
+        c = naca(spec["naca"], 160).selig()
+    else:
+        c = np.asarray(spec["coordinates"], dtype=float)
+    return float(np.max(np.abs(c[:, 1])))
 
 
 def _canonical_twist(
@@ -1208,10 +1234,23 @@ def import_vsp3(path: Path, opts: ImportOptions) -> ImportResult:
                 wid = ids.make(g.name + suffix, "wings", "wing")
                 names[wid] = g.name
                 secs = []
+                vertical_af = (
+                    g.parms.get("WingGeom", {}).get("RotateAirfoilMatchDideralFlag", 1.0) == 0.0
+                )
                 for j, (s, le) in enumerate(zip(local, hles, strict=True)):
                     item = f"wing {g.name!r} section {j}"
                     sloc = xml.where(s.xsec.el)
                     aid = aids[j]
+                    if vertical_af:
+                        # GI-R2-C2: the airfoil plane is not the canonical one; a point at
+                        # (x, y)·c moves by at most x·|Δĉ|·c (the TE deviation) + |y|·|Δû|·c
+                        sgn = 1.0 if float(huvs[j] @ cups[j]) >= 0.0 else -1.0
+                        du = float(
+                            np.linalg.norm(sgn * huvs[j] / np.linalg.norm(huvs[j]) - cups[j])
+                        )
+                        ext = chords[j] * _airfoil_abs_y_max(airfoils[aids[j]]) * du
+                        if ext > 1e-9 * max(1.0, chords[j]):
+                            devs[j] = devs[j] + ext * (1.0 + 1e-6)
                     if float(huvs[j] @ cups[j]) < 0.0:
                         aid = inverted_airfoil(
                             aid, airfoils, ids, rep, f"{item} airfoil orientation", sloc
@@ -1228,7 +1267,11 @@ def import_vsp3(path: Path, opts: ImportOptions) -> ImportResult:
                         rep.approximated(
                             f"{item} orientation",
                             sloc,
-                            f"the OpenVSP section plane is not the canonical one of both adjacent panels (twist at a dihedral break, or a yawed component): trailing edge differs by up to {upper_bound_str(devs[j] * k)} m",
+                            (
+                                f"the OpenVSP section plane is not the canonical one of both adjacent panels (twist at a dihedral break, a yawed component, or RotateAirfoilMatchDideralFlag = 0): the leading edge is exact; every airfoil point differs by up to {upper_bound_str(devs[j] * k)} m"
+                                if vertical_af
+                                else f"the OpenVSP section plane is not the canonical one of both adjacent panels (twist at a dihedral break, or a yawed component): trailing edge differs by up to {upper_bound_str(devs[j] * k)} m"
+                            ),
                             f"/geometry/wings/{wid}/sections/{j}",
                         )
                     else:

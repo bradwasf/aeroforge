@@ -113,14 +113,6 @@ def test_e15_xml_encodings_typed(tmp_path, fmt):
 
 
 # ----------------------------------------------------------------------------- defects
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-B1: glTF transforms that overflow float64 are accepted. Two nested nodes with "
-    "scale 1e200 (each finite, so the per-member finiteness check passes) give vertices of "
-    "1e400 = inf; the import succeeds with reference_properties.area = inf (also: one node "
-    "scale 1e120 → volume inf; nested translations 1e308; nested 1e200 matrices). Measured: "
-    "4 of 34 F6 cases 'ok_nonfinite'.",
-)
 def test_e3_f6_transform_overflow_is_refused(tmp_path):
     case = _cases("F6")["nested_scale_1e200"]
     p = tmp_path / "o.glb"
@@ -133,13 +125,6 @@ def test_e3_f6_transform_overflow_is_refused(tmp_path):
     assert math.isfinite(props.area), props.area
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-B2: an integer POSITION accessor with normalized: true (spec-invalid in core "
-    "glTF without KHR_mesh_quantization, which the importer refuses) is read as raw integers: "
-    "an octahedron stored as UNSIGNED_BYTE normalized (×255) imports with volume 2.73e6 m³ "
-    "instead of 4/3 m³, with no report entry (also BYTE, SHORT, UNSIGNED_SHORT normalized).",
-)
 def test_e3_f6_normalized_integer_position_not_silently_raw(tmp_path):
     case = _cases("F6")["pos_ubyte_norm"]
     p = tmp_path / "n.glb"
@@ -152,24 +137,11 @@ def test_e3_f6_normalized_integer_position_not_silently_raw(tmp_path):
     assert props.volume == pytest.approx(4 / 3, rel=1e-6), props.volume
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-B3 (major): glTF instancing is bounded only by max_triangles (20 M), not by "
-    "the bytes present: a 725 KB GLB whose 100 nodes all reference one 40 000-triangle mesh "
-    "(4 M triangles) passes 2 GB of RSS in 1.8 s (watchdog kill); 10 nodes: 263 MB. "
-    "~0.6 KB per instanced triangle, so the 500-node file (745 KB) would need ~13 GB.",
-)
 def test_e3_f7_instancing_bounded(tmp_path):
     r = _run(_cases("F7")["inst_nodes100_prims1"], tmp_path, timeout=60.0, rss_limit_mb=1100.0)
     assert r["outcome"] in ("ok", "typed") and r["rss_mb"] <= 1024.0 and r["s"] <= 30.0, r
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-B4 (minor): glTF JSON is parsed whole with no element limit; a 16 MB .gltf whose "
-    "'extras' is an array of empty arrays grows RSS by 418 MB (25× the file; 60 MB file: "
-    "1569 MB). Pre-registered criterion: ≤ 10 × file size + 100 MB.",
-)
 def test_e3_f8_json_amplification(tmp_path):
     r = _run(_cases("F8")["extras_lists_16MB"], tmp_path, timeout=60.0, rss_limit_mb=1500.0)
     assert r["verdict"] == "pass", r
@@ -216,14 +188,6 @@ def test_e16_obj_vertex_and_sphere_parse_within_10x(tmp_path):
         assert r["rss_mb"] <= 10 * p.stat().st_size / 2**20, (name, r)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-B5: OBJ face records are not bounded by the file size: a polygon line "
-    "'f 1 2 3 2 3 …' gives one triangle per 2 bytes, stored as 3 int64 (24 B). read_obj grows "
-    "RSS by 97.7 MB for a 4 MB file (24×; 16 MB: 386 MB, 24×; criterion ≤ 10×). End to end "
-    "the same 4 MB file costs 932 MB (233×), 99.99 % of it in Mesh.topology (#27); the "
-    "20 M-triangle limit is reached with a 40 MB file (≤ max_file_bytes 64 MB), ~9 GB extrapolated.",
-)
 def test_e16_obj_face_heavy_parse_within_10x(tmp_path):
     import obj_mem as OM
 

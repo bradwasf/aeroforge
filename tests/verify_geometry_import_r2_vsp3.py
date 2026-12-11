@@ -75,15 +75,7 @@ def test_e5_symmetric_root_te_within_computed_bound(name):
     assert b is not None and te <= b <= 10 * te + 1e-6, (te, b)
 
 
-_TIP_EXCEEDED = {
-    n: "GI-R2-C2: tip section of a twisted panel with RotateAirfoilMatchDideralFlag = 0. The "
-    "importer twists the section in the x–z plane, OpenVSP about the dihedral-rotated normal: "
-    "the canonical tip LE is c·0.25·sin 2°·sin 6° = 8.2e-4 m off OpenVSP's LE (unreported), and "
-    "with yaw −8° the TE deviation exceeds the reported bound (pitch −5°: 0.1111 m vs 0.109 m; "
-    "pitch 3°: 0.1288 m vs 0.127 m)."
-    for n in VARIANTS
-    if n.startswith("tail_-8_")
-}
+_TIP_EXCEEDED: dict[str, str] = {}  # GI-R2-C2 fixed: all tail_-8_* variants pass
 
 
 @pytest.mark.parametrize(
@@ -103,14 +95,6 @@ def test_e5_tip_te_within_bound(name):
     assert b is not None and te <= b, (te, b)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-C2: with RotateAirfoilMatchDideralFlag = 0 the importer applies twist in the "
-    "x–z plane (vsp3._wing_local: zp = (0, 0, 1) when the flag is 0), but OpenVSP 3.51.2 twists "
-    "about the dihedral-rotated section normal: the tip LE of the round-1 tail (yaw 4°, pitch 3°, "
-    "roll 5°) is 8.2e-4 m from OpenVSP's (round-1 ft fixture: 2.5e-4 m). The section's report "
-    "entry bounds only the trailing edge.",
-)
 def test_e5_twisted_tip_le_exact_or_bounded():
     r = _load("tail_4_3_5")[0]
     le, _ = _measure("tail_4_3_5", 1)

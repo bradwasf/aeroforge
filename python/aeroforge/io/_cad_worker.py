@@ -27,6 +27,147 @@ class CadReadError(Exception):
     """Clean failure reported to the parent process."""
 
 
+BREP_EPS = 1e-12
+"""Relative tolerance of OCP's adaptive Gauss integration (``BRepGProp`` with ``Eps``). OCP's
+default integration has a fixed order and is wrong on B-spline and boolean faces (−22 % on a
+lofted NACA 0012 wing: GI-R2-E1). Measured on 24 STEP/IGES solids (box … lofted wing,
+tests/verify_geometry_import_r2_cad.py): 1e-12 agrees with the closed forms to ≤ 1.3e-12
+(STEP) and ≤ 1.8e-9 (IGES, which prints 10 significant digits) in ≤ 17 ms, and with a re-run
+at 1e-13 to ≤ 1e-15. Looser values (1e-6 … 1e-11) are erratic on IGES curved faces (up to
+2.6e-5 off while OCP's own estimate says 1e-16), so OCP's estimate alone is not trusted."""
+
+BREP_CHECK_EPS = 1e-13
+"""Second integration tolerance: the change from :data:`BREP_EPS` is the convergence estimate."""
+
+BREP_TOLERANCE = 1e-9
+"""Relative error up to which the B-rep values are reported as exact."""
+
+BREP_CLOSURE_LIMIT = 1e-6
+"""Closure check of the B-rep volume. OCP's volume integral gives a value for any set of faces
+(πr²h for a capless tube) and does not change when an open shell is moved or turned, so the
+volume is recomputed face by face against two other references (a point at the box centre and
+an oblique plane through it); on a closed surface all agree. Measured spread: ≤ 1.1e-8 on 26
+closed STEP/IGES solids (integration noise of the per-face integrals); 5e-2 for a wing whose
+0.25 %-chord trailing-edge gap is bridged by enlarged vertex tolerances; 0.8 for a tube."""
+
+
+def _free_edges(shape: Any) -> tuple[int, float]:
+    """(count, total length) of the free edges of ``shape``: non-degenerate edges used by an
+    odd number of face sides (a seam counts twice), as ``BRep_Tool::IsClosed`` decides it."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    # cadquery-ocp has no TopTools_IndexedDataMapOfShapeListOfShape; hash() of an OCP shape
+    # ignores orientation, so bucket edge uses by hash and match with IsSame.
+    uses: dict[int, list[list[Any]]] = {}
+    fexp = TopExp_Explorer(shape, TopAbs_FACE)
+    while fexp.More():
+        eexp = TopExp_Explorer(fexp.Current(), TopAbs_EDGE)
+        while eexp.More():
+            e = eexp.Current()
+            bucket = uses.setdefault(hash(e), [])
+            for item in bucket:
+                if item[0].IsSame(e):
+                    item[1] += 1
+                    break
+            else:
+                bucket.append([e, 1])
+            eexp.Next()
+        fexp.Next()
+    n, length = 0, 0.0
+    for bucket in uses.values():
+        for e, count in bucket:
+            edge = TopoDS.Edge(e)
+            if count % 2 == 0 or BRep_Tool.Degenerated_s(edge):
+                continue
+            g = GProp_GProps()
+            BRepGProp.LinearProperties_s(edge, g)
+            n, length = n + 1, length + float(g.Mass())
+    return n, length
+
+
+def _gprop(shape: Any, volume: bool, eps: float) -> tuple[float, float]:
+    """(value, OCP's relative error estimate) of the adaptive volume or area integral."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    g = GProp_GProps()
+    if volume:
+        est = BRepGProp.VolumeProperties_s(shape, g, eps, False)
+    else:
+        est = BRepGProp.SurfaceProperties_s(shape, g, eps)
+    return float(g.Mass()), float(est)
+
+
+def _volume_about(shape: Any, ref: Any, eps: float) -> float:
+    """Volume as the sum of per-face integrals referred to ``ref`` (a point or a plane)."""
+    from OCP.BRepGProp import BRepGProp_Domain, BRepGProp_Face, BRepGProp_VinertGK
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    total, origin = 0.0, gp_Pnt(0.0, 0.0, 0.0)
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    while exp.More():
+        face = TopoDS.Face(exp.Current())
+        bf = BRepGProp_Face(face)
+        if bf.NaturalRestriction():
+            total += BRepGProp_VinertGK(bf, ref, origin, eps).Mass()
+        else:
+            total += BRepGProp_VinertGK(bf, BRepGProp_Domain(face), ref, origin, eps).Mass()
+        exp.Next()
+    return float(total)
+
+
+def brep_properties(
+    shape: Any, has_free_edges: bool, centre: tuple[float, float, float]
+) -> dict[str, Any]:
+    """Adaptive B-rep volume and area of ``shape``, each with a relative error estimate, and
+    the volume's closure spread (see :data:`BREP_CLOSURE_LIMIT`).
+
+    The integration error is max(OCP's estimate, the change from :data:`BREP_EPS` to
+    :data:`BREP_CHECK_EPS`). A volume that fails the closure check carries the spread as its
+    error, and is ``None`` if the sewn shape also has free edges (it bounds no volume); a
+    pinhole that passes the check (an IGES pole gap) keeps its volume."""
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+
+    out: dict[str, Any] = {"brep_eps": BREP_EPS, "brep_tolerance": BREP_TOLERANCE}
+    integration = 0.0
+    for key, vol in (("brep_volume", True), ("brep_area", False)):
+        v1, e1 = _gprop(shape, vol, BREP_EPS)
+        v2, _ = _gprop(shape, vol, BREP_CHECK_EPS)
+        err = max(e1, abs(v2 - v1) / max(abs(v1), 1e-300))
+        err = err if math.isfinite(err) else math.inf
+        integration = max(integration, err)
+        out[key], out[key + "_error"] = v1, err
+    v, c = out["brep_volume"], gp_Pnt(*centre)
+    refs = (c, gp_Pln(c, gp_Dir(0.267261241912, 0.534522483825, 0.801783725737)))  # (1,2,3)/√14
+    closure = max(abs(_volume_about(shape, r, 1e-10) - v) for r in refs) / max(abs(v), 1e-300)
+    closure = closure if math.isfinite(closure) else math.inf
+    out["brep_integration_error"], out["brep_volume_closure"] = integration, closure
+    if not closure <= BREP_CLOSURE_LIMIT:
+        out["brep_volume_error"] = max(out["brep_volume_error"], closure)
+        if has_free_edges:
+            out["brep_volume"] = out["brep_volume_error"] = None
+    return out
+
+
+def _tess_volume(v: np.ndarray, t: np.ndarray) -> float | None:
+    """Enclosed volume of the triangles if every edge is used exactly twice, else ``None``."""
+    e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    e.sort(axis=1)
+    _u, cnt = np.unique(e, axis=0, return_counts=True)
+    if not np.all(cnt == 2):
+        return None
+    a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+    return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6.0)
+
+
 @contextmanager
 def _quiet_ocp() -> Iterator[None]:
     """Raise OCP's console printers to the failure level while reading (restored after)."""
@@ -88,9 +229,7 @@ def tessellate(
     from OCP.Bnd import Bnd_Box
     from OCP.BRep import BRep_Tool
     from OCP.BRepBndLib import BRepBndLib
-    from OCP.BRepGProp import BRepGProp
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
-    from OCP.GProp import GProp_GProps
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.Interface import Interface_Static
     from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
@@ -130,11 +269,6 @@ def tessellate(
     if not (diag > 0 and math.isfinite(diag)):
         raise CadReadError("empty or degenerate shape")
     lin = 1e-3 * diag
-    # B-rep properties come from the shape as read; the tessellation is made from a sewn copy.
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, props)
-    sprops = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(shape, sprops)
     # Edges within the shape's own tolerance are coincident by definition (IGES readers
     # give 1e-5 m edge tolerances); the sewing tolerance never exceeds the mesh deflection.
     try:
@@ -145,6 +279,11 @@ def tessellate(
         shape_tol = 0.0
     sew_tol = min(max(1e-6 * diag, 2.0 * shape_tol), lin)
     mshape = _sewn(shape, sew_tol)
+    # B-rep properties come from the shape as read (adaptive integration); whether it bounds
+    # a volume is judged on the sewn copy (IGES faces are not in shells until sewn).
+    n_free, free_len = _free_edges(mshape)
+    centre = ((cmin.X() + cmax.X()) / 2, (cmin.Y() + cmax.Y()) / 2, (cmin.Z() + cmax.Z()) / 2)
+    brep = brep_properties(shape, n_free > 0, centre)
     BRepMesh_IncrementalMesh(mshape, lin, False, 0.35, True)
     vs: list[np.ndarray] = []
     ts: list[np.ndarray] = []
@@ -193,9 +332,36 @@ def tessellate(
     keep = (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])
     n_collapsed = int((~keep).sum())
     t = t[keep]
+    # Independent check of the B-rep volume: a watertight tessellation whose points lie within
+    # the deflection δ of the surface encloses a volume within δ·A of it (first order).
+    # "exact" = every reported B-rep value is within BREP_TOLERANCE (relative) by its error
+    # estimate and the volume passes the tessellation check; the reasons otherwise are listed.
+    notes: list[str] = []
+    vt = _tess_volume(v, t)
+    bv, ba = brep["brep_volume"], brep["brep_area"]
+    if bv is not None and vt is not None and abs(vt - bv) > lin * ba + 1e-12 * abs(bv):
+        notes.append(
+            f"the watertight tessellation encloses {vt:.9g} m³, more than δ·A = {lin * ba:.3g} m³ "
+            "from the B-rep volume"
+        )
+    if bv is not None and brep["brep_volume_closure"] > BREP_CLOSURE_LIMIT:
+        notes.append(
+            "the B-rep is not closed: its volume referred to other points or planes differs by "
+            f"{brep['brep_volume_closure']:.1e} relative (gaps bridged by the file's tolerances)"
+        )
+    if brep["brep_integration_error"] > BREP_TOLERANCE:
+        notes.append(
+            f"the adaptive integration error estimate {brep['brep_integration_error']:.1e} "
+            f"exceeds {BREP_TOLERANCE:.0e}"
+        )
+    exact = not notes
     extra = {
-        "brep_volume": float(props.Mass()),
-        "brep_area": float(sprops.Mass()),
+        **brep,
+        "brep_exact": exact,
+        "brep_notes": notes,
+        "brep_free_edges": n_free,
+        "brep_free_edge_length": free_len,
+        "tessellation_volume": vt,
         "tessellation_deflection": lin,
         "collapsed_triangles": n_collapsed,
         "sewing_tolerance": sew_tol,

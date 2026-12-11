@@ -92,7 +92,7 @@ Legend: ✔ mapped exactly · ≈ approximated (reported; where the entry states
 | Units | `units=` required | `units=` required | ✔ metres (spec) | ✔ declared in the file, converted by OCP |
 | Axes | A structural (or `frame="y_up"`) | A structural (or `frame="y_up"`) | ✔ +Y up → structural | A structural |
 | Dropped or unsupported | — | `vt`/`vn`/groups/materials dropped; vertices used by no face dropped (reported); lines, curves and surfaces ✗ | materials, animations dropped; points/lines ✗; required extensions (Draco, meshopt) refused; accessors without a bufferView and sparse accessors refused; node graphs that are not disjoint trees refused | — |
-| Exact B-rep volume and area | — | — | — | ✔ (`solver_hints["cad"]`) |
+| B-rep volume and area (adaptive integration with error estimates; "exact" only when checked) | — | — | — | ✔ (`solver_hints["cad"]`) |
 
 ## Units and frames
 
@@ -122,7 +122,9 @@ All inputs are untrusted:
 - **STEP/IGES** are read by OCP in a separate process (`python -I -m aeroforge.io._cad_worker`) under a time limit. OpenCASCADE crashed with SIGSEGV on a byte-corrupted STEP fixture during fuzzing; the crash now surfaces as a `GeometryImportError`.
 - **Binary headers** are checked against the actual size before anything is allocated (STL triangle count, GLB chunk lengths, glTF accessor ranges and strides). Indices are range-checked.
 - **glTF** JSON is type-checked member by member against the specification before use: integers must be JSON integers, indices must be in range, and `buffers[].byteLength` is required. An accessor's byte range is checked against the bufferView and the bytes actually present before any array is created. An accessor with no bufferView (all zeros by the spec) and sparse accessors are refused, so nothing is allocated from a declared count; a 700-byte GLB declaring 2e7 indices is refused in 2 ms with < 1 MB. Strip and fan triangles are expanded with NumPy. The node hierarchy must be disjoint trees (spec §3.5.4): cycles, shared children and nodes listed twice are refused, and each node is visited at most once.
-- **OBJ** is parsed as a stream into flat 8-byte arrays (reader peak about 2× the file size; 4× for 16 MB of `v 0 0 0`). For dense meshes the end-to-end peak is about 20× the file size, dominated by the topology, area and volume computations of `aeroforge.geometry.mesh` (about 430 bytes per triangle); lower `Limits.max_triangles` to cap it.
+- **glTF instancing** is bounded by the bytes present: the triangles or vertices that node instancing produces are capped at max(`Limits.gltf_triangle_budget_floor` = 1 M, `Limits.max_gltf_triangles_per_byte` = 1.5 × bytes present), and above it a `LimitExceededError` names the field to raise. A triangle stored without instancing takes at least 18 B, and each produced triangle costs about 0.6 KB end to end, so this allows about 27× instancing of the densest file (a 0.72 MB file: 25 instances import in 651 MB; 50 or 100 are refused in 0.01 s at 41 MB).
+- **glTF JSON** with more than `Limits.max_gltf_json_values` (1 M) values, counted before parsing, is refused. Any non-finite node transform, transformed vertex or derived area, volume or inertia is refused. Normalized integer POSITION (KHR_mesh_quantization, not core glTF 2.0) is refused rather than read raw.
+- **OBJ** is parsed as a stream into flat 8-byte arrays (reader peak about 2× the file size; 4× for 16 MB of `v 0 0 0`). Repeated consecutive corners count once, and faces that repeat a vertex keep each distinct triangle once (reported), so a face-heavy 4 MB file parses in 0.1 MB. For dense meshes the end-to-end peak is about 20× the file size (up to 59× for 8-byte triangles), dominated by `Mesh.topology` in `aeroforge.geometry.mesh` (about 300–600 B per triangle; note for #27); lower `Limits.max_triangles` to cap it.
 - **XML** with an unknown or unusable encoding in its declaration raises `GeometryImportError`.
 - Unexpected internal exceptions on hostile input are converted to `GeometryImportError`.
 
@@ -134,12 +136,15 @@ All inputs are untrusted:
 - Twist = `ANGLE` + `Ainc`, positive LE up.
 - `CONTROL` hinge x/c gives the chord fraction 1 − Xhinge. The extent comes from the first and last section carrying the control, as η = y–z arc length of the LE line. `SgnDup` gives the mirror coupling.
 - The deflection sign is converted from AVL's hinge-vector right-hand rule (times gain) to the canonical convention. A positive deflection gives a negative moment about the corresponding axis (docs/conventions.md).
-- `export_avl` inverts all of this. With the import's `solver_hints` it reproduces the lattice settings and re-joins `YDUPLICATE` pairs about y ≠ 0 (the duplicate's controls are written as the original's SgnDup coupling). Wings that join edge to edge are put in one AVL `COMPONENT`, as AVL does for a duplicate: separate components change AVL's loads (−13 to −16 % CL for a split pair).
+- `export_avl` inverts all of this. With the import's `solver_hints` it reproduces the lattice settings, every surface's AVL component index (the explicit `COMPONENT`, or AVL's default: the surface's own index, shared by its `YDUPLICATE` image), AVL's effective hinge vectors (including AVL 3.52's double scaling of the default hinge vector under `SCALE` Xscale ≠ 1), and re-joins `YDUPLICATE` pairs about y ≠ 0 (the duplicate's controls are written as the original's SgnDup coupling).
+- Without hints, wings that join edge to edge or are mirror images about a plane y = c are put in one AVL `COMPONENT`, and every such inferred grouping is listed in `losses`: AVL treats one component as one composite surface, and the grouping changes its loads (−13 to −16 % CL for a split pair; +26.7 % for two abutting surfaces that the source kept in separate components).
+- Both halves of a `YDUPLICATE` pair about y ≠ 0 get the same role.
 - `YDUPLICATE` about y ≠ 0 imports as two wings. AVL deflects both halves' controls with one variable; the canonical controls are independent, so the coupling is reported as approximated on every control of the pair.
 
 **OpenVSP** [OPENVSP-3.51]. The module docstring of `aeroforge/io/vsp3.py` gives the definitions.
 - Wing panel chain: Δx = Span·tan(Sweep) + Sweep_Location·(Root_Chord − Tip_Chord), Δy = Span·cos d, Δz = Span·sin d. The chain uses untwisted LEs.
 - Twist is applied about `Twist_Location·c` in the plane rotated by the dihedral of the panel that ends at the section. The root section is not rotated.
+- With `RotateAirfoilMatchDideralFlag = 0`, OpenVSP keeps the airfoil plane vertical and twists it about the dihedral-rotated span axis; the importer reproduces this, so leading edges are exact. Each section's orientation entry then bounds every airfoil point: TE deviation plus chord × max|y/c| × the change of the up vector.
 - `RelativeDihedralFlag` and `RelativeTwistFlag` accumulate the angles.
 - XForm: r = T·Rx·Ry·Rz·(Scale·r). Parent attachment uses translation and rotation flags.
 - Sub-surface u → η: section k sits at u = (k+1)/(N+2), linear in span within a panel.
@@ -152,7 +157,7 @@ All inputs are untrusted:
 - Where the canonical section plane (panel plane at a free end, mitre plane at a joint, y = 0 at a symmetric root) differs from XFLR5's, the bound is the measured LE/TE distance between the canonical loft and every XFLR5 section at that station, rounded up. If the loft fails, the entry says "not quantified".
 - `Tilt_angle` rotates about y. For a symmetric fin (isSymFin) it is applied after the −90° roll, as XFLR5 does. The LE is exact; the chord's rotation within the fin plane is not representable and is reported as a TE bound (c·2·sin(Tilt/2)).
 - A fin is the left half rotated −90° about x: its upper surface faces +y, so cambered foils are inverted.
-- Zero-length panels (foil switches) keep both XFLR5 panel ends: the inboard panel ends with one section and the outboard panel starts with the other. The canonical model keeps the outboard one, with one bound covering both, plus the foil change (chord × largest point distance).
+- Zero-length panels (foil switches) keep both XFLR5 panel ends: the inboard panel ends with one section and the outboard panel starts with the other. The canonical model keeps the outboard one, with one bound covering both, plus the foil change: chord × the larger of the point-to-point distance between the two foils as the loft samples them and the two-way (Hausdorff) distance between XFLR5's inboard foil as given (the `.dat` points, not normalised) and the canonical foil, plus a sampling allowance.
 - `Volume_Mass` is in kg. Point masses use the plane origin for plane masses, and the full wing or body Position (y included) for their own.
 
 **CPACS** [CPACS], [TIGL].
@@ -162,7 +167,8 @@ All inputs are untrusted:
 - `parentUID` adds the parent's translation only.
 - Section LE = profile point farthest from the TE midpoint. The profile is normalised in its own plane; points out of plane are reported.
 - Trailing-edge devices: chord fraction 1 − xsiLE. Limits are `hingeLineRotation` at the first and last steps, with the sign converted through the hinge direction.
-- Component-segment η is the relative 3-D arc length along the segments' mid-chord lines (xsi = 0.5) [CPACS]. It is converted exactly to the canonical LE-arc η through the segment η (linear along the segment LE), matching TiGL's `wingComponentSegmentPointGetSegmentEtaXsi` to 1.5e-16.
+- Component-segment η is the relative 3-D arc length along the segments' mid-chord lines (xsi = 0.5) [CPACS]. It is converted exactly to the canonical LE-arc η through the segment η (linear along the segment LE), matching TiGL's `wingComponentSegmentPointGetSegmentEtaXsi` to 1.5e-16. η is measured from the root-most element whichever way the segment's from/to elements are written, as TiGL 3.5.0 does.
+- At a kink the orientation bound includes each adjacent panel's TE where the loft trims it at the mitre plane.
 
 **Reference properties.**
 - Area is Σ½|(b−a)×(c−a)|. Volume is the divergence-theorem sum of signed tetrahedra.
@@ -174,7 +180,7 @@ All inputs are untrusted:
 
 | Exporter | Writes | Reported losses |
 |---|---|---|
-| `export_avl` | SURFACE/SECTION (NACA, inline AIRFOIL of at most 299 points), CONTROL (gain, hinge, SgnDup), YDUPLICATE (also for re-joined y ≠ 0 pairs), COMPONENT for wings that join edge to edge, header, `.mass` | bodies and rotors; reference geometry; without hints, default vortex counts; 5-digit NACA sections and cambered NACA sections on surfaces whose AVL top is the canonical bottom, written as 201 coordinates (AVL's camber line from coordinates shifts CL by about +0.005 compared with its NACA keyword); coordinate lists longer than 299 points, reduced; a YDUPLICATE pair whose halves no longer mirror each other |
+| `export_avl` | SURFACE/SECTION (NACA, inline AIRFOIL of at most 299 points), CONTROL (gain, hinge, SgnDup), YDUPLICATE (also for re-joined y ≠ 0 pairs), COMPONENT for wings that join edge to edge, header, `.mass` | bodies and rotors; reference geometry; without hints, default vortex counts; 5-digit NACA sections and cambered NACA sections on surfaces whose AVL top is the canonical bottom, written as 201 coordinates (AVL's camber line from coordinates shifts CL by +0.0050 to +0.0064, +0.77 to +1.09 %, and Cm by −0.0002 to +0.0007 compared with its NACA keyword, measured on four wings); inferred COMPONENT groupings; coordinate lists longer than 299 points, reduced; a YDUPLICATE pair whose halves no longer mirror each other |
 | `export_vsp3` | Wing per canonical wing (x–z symmetry, LE sweep, dihedral, twist about the LE, FourSeries/FiveDigit/FileAirfoil), SS_Control sub-surfaces, Fuselage per body (ellipse, superellipse, rounded rectangle, point), VSPAERO reference | root sections on dihedral panels (OpenVSP keeps the root normal to y); twisted sections at dihedral breaks; control kind, limits and mirror; spline skinning of bodies; rotors, mass, reference geometry |
 
 ## Integration notes (ready to apply; not merged)
@@ -263,6 +269,6 @@ implementation would:
 - **Reference geometry:**
   - inertia assumes uniform density;
   - STEP and IGES axes are assumed to be structural;
-  - tessellated CAD volume has a chord-sag error within δ·A/V (−0.5 % for the r = 0.2 m cylinder at the default deflection, −1.3 % for the verifier's IGES torus), while the exact B-rep values are reported alongside. Faces are sewn before meshing; if a tessellation is still open, volume and inertia are withheld with the reason;
+  - tessellated CAD volume has a chord-sag error within δ·A/V (−0.5 % for the r = 0.2 m cylinder at the default deflection, −1.3 % for the verifier's IGES torus). The B-rep volume and area are reported alongside in `solver_hints["cad"]`, from OCP adaptive integration (eps 1e-12, checked against 1e-13) with a relative error estimate each. They are called exact (to 1e-9) only when both estimates are within it, the volume passes a closure check (the volume referred to other points and planes agrees to 1e-6), and the watertight tessellation lies within δ·A of it. Otherwise the report says "approximate" and why. A B-rep that has free edges after sewing and fails the closure check has no B-rep volume. OCP's default fixed-order integration (used before fix round 2) was wrong on B-spline and boolean faces (lofted NACA 0012 wing: −22 %); it is no longer used. Faces are sewn before meshing; if a tessellation is still open, volume and inertia are withheld with the reason;
   - only the first scene, or all root nodes, of a glTF file is used.
 - Mass items take category `other` when the format has none (reported as assumed).

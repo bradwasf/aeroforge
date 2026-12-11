@@ -264,14 +264,10 @@ SHAPES = list(EXACT)
 # GI-R2-E1: measured relative errors of the importer's brep_volume / brep_area against the
 # reference (closed form, or the verifier's adaptive GProp, which the read-back file confirms
 # to 1e-12 for STEP). The importer integrates with OCP's default (fixed-order) GProp.
-_GPROP_DEFAULT = {
-    ("step", "wing"): "V −22.1 %, A +1.9e-3",
-    ("iges", "wing"): "V −23.1 %, A +9.7e-4",
-    ("step", "ellipsoid"): "V −4.4e-4, A +3.5e-3",
-    ("iges", "ellipsoid"): "V −2.6e-3, A +2.8e-3",
-    ("step", "tee"): "V +3.9e-6, A +3.9e-6",
-    ("iges", "tee"): "V +3.9e-6, A +3.9e-6",
-}
+# Fixed in fix round 2 (adaptive GProp, eps 1e-12): all entries XPASS and were removed. Before
+# the fix: wing STEP V −22.1 %, A +1.9e-3; IGES V −23.1 %, A +9.7e-4; ellipsoid STEP V −4.4e-4,
+# A +3.5e-3; IGES V −2.6e-3, A +2.8e-3; tee STEP/IGES V +3.9e-6, A +3.9e-6.
+_GPROP_DEFAULT: dict[tuple[str, str], str] = {}
 
 
 @pytest.mark.parametrize(
@@ -292,13 +288,6 @@ def test_e14_brep_exact(tmp_path_factory, fmt, shape):
     assert cad["brep_area"] == pytest.approx(Ax, rel=rel), cad["brep_area"] / Ax - 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-E1 (minimal reproducer): a two-section NACA 0012 loft (ThruSections, STEP): "
-    "the importer reports 'OCP exact B-rep volume 0.0103858 m³' and blames the tessellation "
-    "('differs by 2.7e-1'); the B-rep volume is 0.0133398 m³ (adaptive GProp; the tessellation "
-    "gives 0.0131731, −1.25 %).",
-)
 def test_e14_wing_brep_volume_reported_exact(tmp_path_factory):
     res, cad, gp = _imported(tmp_path_factory, "wing", "step")
     assert cad["brep_volume"] == pytest.approx(gp["volume"], rel=1e-9)

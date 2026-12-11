@@ -328,6 +328,54 @@ def _foil_switch_deviation(model: Aircraft, inb: str, canon: str) -> float:
     )
 
 
+def _polyline_distance(p: np.ndarray, poly: np.ndarray) -> float:
+    """Largest distance of the points ``p`` from the polyline ``poly`` (point-to-segment)."""
+    a, ab = poly[:-1], poly[1:] - poly[:-1]
+    ab2 = np.einsum("ij,ij->i", ab, ab)
+    ab2[ab2 == 0.0] = 1.0
+    best = np.full(len(p), np.inf)
+    for i0 in range(0, len(p), 256):  # chunks: memory ~ 256 × segments
+        q = p[i0 : i0 + 256, None, :] - a[None]
+        t = np.clip(np.einsum("pij,ij->pi", q, ab) / ab2, 0.0, 1.0)
+        best[i0 : i0 + 256] = np.linalg.norm(q - t[..., None] * ab[None], axis=2).min(axis=1)
+    return float(best.max())
+
+
+def _foil_switch_shape_distance(model: Aircraft, inb: str, canon: str) -> float:
+    """Symmetric Hausdorff distance (chord units) between XFLR5's inboard foil as XFLR5
+    uses it (analytic NACA, or the .dat points as given, joined linearly: not the geometry
+    module's normalised re-chording) and the canonical foil as the loft samples it
+    (GI-R2-D1). Both curves are sampled densely (NACA and canonical: 4000 cosine stations a
+    side; .dat: each segment split 64 ×) and point-to-segment distances taken both ways. The
+    distance to a curve is 1-Lipschitz, and every point of a sampled curve lies within half a
+    step (arc ≈ chord, 1 % allowance) of a sample, so half the largest step of each sampling
+    is added: an upper bound of the distance between the curves themselves."""
+    from aeroforge.geometry.airfoil import cosine_stations, naca
+    from aeroforge.geometry.loft import make_airfoil_resolver
+
+    st = cosine_stations(4000, [])
+    resolve = make_airfoil_resolver(model.airfoils)
+
+    def curve(sec: Any) -> np.ndarray:
+        return np.vstack([sec.upper[::-1], sec.lower[1:]])
+
+    q = curve(resolve(canon, st))
+    af = model.airfoils[inb]
+    if af.naca is not None:
+        p_poly = p_pts = curve(naca(af.naca, st))
+    else:
+        p_poly = np.asarray(af.coordinates, dtype=float)
+        f = np.linspace(0.0, 1.0, 64, endpoint=False)
+        seg = p_poly[:-1, None, :] + (p_poly[1:] - p_poly[:-1])[:, None, :] * f[None, :, None]
+        p_pts = np.vstack([seg.reshape(-1, 2), p_poly[-1:]])
+
+    def half_step(c: np.ndarray) -> float:
+        return 0.505 * float(np.linalg.norm(np.diff(c, axis=0), axis=1).max())
+
+    h = max(_polyline_distance(p_pts, q), _polyline_distance(q, p_poly))
+    return h + half_step(p_pts) + half_step(q)
+
+
 def _naca_from_name(name: str) -> str | None:
     m = re.fullmatch(r"\s*naca\s*[-_ ]?\s*(\d{4,5})\s*", name, re.IGNORECASE)
     return m.group(1) if m else None
@@ -911,7 +959,10 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
             inb, canon, chord, a0 = p.foil_switch
             if inb and canon:
                 try:
-                    fdev: float | None = _foil_switch_deviation(model, inb, canon) * chord
+                    fdev: float | None = chord * max(
+                        _foil_switch_deviation(model, inb, canon),
+                        _foil_switch_shape_distance(model, inb, canon),
+                    )
                 except Exception:  # an unsampleable foil leaves the shape change unquantified
                     fdev = None
             if inb and canon and fdev is None:
@@ -925,7 +976,7 @@ def import_xflr5(path: Path, opts: ImportOptions) -> ImportResult:
                 rep.approximated(
                     f"wing {p.wname!r}{p.suffix} foil switch at y={p.sec.y:g}",
                     doc.where(a0.el),
-                    f"XFLR5's inboard panel ends with foil {inb!r}, the canonical section uses {canon!r} (linear blend over the inboard panel instead of a switch at its end): at this station the airfoil ordinates differ by up to {upper_bound_str(fdev * (1.0 + 1e-6) + 1e-15)} m (chord × largest distance between corresponding airfoil points)",
+                    f"XFLR5's inboard panel ends with foil {inb!r}, the canonical section uses {canon!r} (linear blend over the inboard panel instead of a switch at its end): at this station the airfoil ordinates differ by up to {upper_bound_str(fdev * (1.0 + 1e-6) + 1e-15)} m (chord × the larger of: the largest distance between corresponding points of the two foils as the loft samples them, and the Hausdorff distance between XFLR5's inboard foil as given (.dat points, not normalised) and the canonical foil)",
                     target,
                 )
     seen: set[str] = set()

@@ -745,8 +745,13 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
     wings: dict[str, dict[str, Any]] = {}
     names: dict[str, str] = {}
     pairs: dict[str, str] = {}  # YDUPLICATE duplicate wing id → defined wing id
+    isurf = 0  # AVL's surface counter (ainput.f): default COMPONENT = surface index
     for s in doc.surfaces:
         sloc = f"{src}:{s.line}"
+        isurf += 1
+        comp_idx = s.component if s.component is not None else isurf
+        if s.ydup is not None:
+            isurf += 1  # the YDUPLICATE image is the next surface; it shares comp_idx
         if len(s.sections) < 2:
             rep.unsupported(
                 f"SURFACE {s.name!r}",
@@ -876,7 +881,7 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
             wings[wid] = {"symmetric": symmetric, "sections": secs, "control_surfaces": {}}
             hints["surfaces"][wid] = {
                 "name": s.name, "nchord": s.nchord, "cspace": s.cspace, "nspan": s.nspan,
-                "sspace": s.sspace, "component": s.component, "flags": list(s.flags),
+                "sspace": s.sspace, "component": comp_idx, "flags": list(s.flags),
                 "cdcl": s.cdcl, "image_symmetry": image_sym and symmetric,
                 "ydup": s.ydup if symmetric and not image_sym else None,
                 "sections": [{"nspan": c.nspan, "sspace": c.sspace, "claf": c.claf, "cdcl": c.cdcl, "designs": list(c.designs)} for c in s.sections],
@@ -927,18 +932,9 @@ def import_avl(path: Path, opts: ImportOptions) -> ImportResult:
     # --- roles ----------------------------------------------------------------------
     roles = infer_wing_roles(wings, rep, names) if wings else {}
     for dup, orig in pairs.items():
-        # both halves of a YDUPLICATE pair are one AVL surface: the defined half carries the
-        # pair's role; there is only one canonical main wing, so its duplicate is "other"
+        # both halves of a YDUPLICATE pair are one AVL surface: both carry the pair's role
         pr = roles[orig] if roles[orig] != "other" else roles[dup]
-        roles[orig] = pr
-        roles[dup] = "other" if pr == "main_wing" else pr
-        if pr == "main_wing":
-            rep.approximated(
-                f"SURFACE {names[dup]!r} duplicate role",
-                src,
-                f"the YDUPLICATE image of main wing {orig!r} is a second canonical wing; role 'other' (one main wing per model)",
-                f"/geometry/wings/{dup}/role",
-            )
+        roles[orig] = roles[dup] = pr
     for wid, w in wings.items():
         w["role"] = roles[wid]
     # --- bodies -----------------------------------------------------------------------
@@ -1179,6 +1175,15 @@ def _map_controls(
                     f"explicit hinge vector {first.hvec}: the canonical hinge runs along the hinge line; deflection sense taken from its direction",
                 )
             te = np.cross(hv / np.linalg.norm(hv), [1.0, 0.0, 0.0])
+            hvecs, quirk = _avl_hinge_vectors(s, a, b, ctl)
+            if quirk is not None and quirk > 1e-9:
+                rep.approximated(
+                    f"{item} hinge axis",
+                    loc,
+                    "SCALE Xscale ≠ 1 with a default hinge vector: AVL 3.52 scales the chord·Xhinge term "
+                    f"twice (amake.f), so its hinge axis is {quirk:.3g} deg from the geometric hinge line "
+                    "the canonical control uses; AVL's axis is kept in solver_hints['avl'] and written by export_avl",
+                )
             sgndups = {c.sgndup for c in ctl if c is not None}
             sd = first.sgndup
             if len(sgndups) > 1 or abs(abs(sd) - 1.0) > 1e-12:
@@ -1211,6 +1216,7 @@ def _map_controls(
                     "name": name,
                     "gain": g,
                     "hvec": list(first.hvec),
+                    "hvecs": hvecs,
                     "sgndup": sd,
                     "sections": [a, b],
                     "xhinge": [c.xhinge for c in ctl if c is not None],
@@ -1241,6 +1247,47 @@ def _map_controls(
             sign_conv.append(
                 f"AVL control {name!r} on {s.name!r}: canonical {cid} deflection = {factor:+.12g} x AVL {name!r} (deg)"
             )
+
+
+def _avl_hinge_vectors(
+    s: AvlSurface, a: int, b: int, ctl: list[Any]
+) -> tuple[list[list[float]], float | None]:
+    """AVL's effective hinge vector per section of the control run ``a..b`` in the
+    absolute (SCALE-applied) frame that :func:`export_avl` writes, and, when it differs from
+    the geometric hinge line, the angle between them (deg).
+
+    amake.f (AVL 3.52): an explicit vector is multiplied by XYZSCAL. A zero vector is replaced,
+    for the panel i → i+1, by (x_{i+1} + |c'_{i+1} h_{i+1}| − x_i − |c'_i h_i|, Δy, Δz) ⊙ XYZSCAL,
+    with the file LE x and the already scaled chords c' = Xscale·c: the chord·Xhinge term is
+    scaled twice. With Xscale = 1 the default is the geometric hinge line, written as 0 0 0
+    (AVL recomputes the same vector). The vector of a panel comes from its inboard section."""
+    sc = np.array(s.scale, dtype=float)
+    secs = s.sections
+    out: list[list[float]] = []
+    worst: float | None = None
+    for n, c in enumerate(ctl):
+        i = a + n
+        hv = np.array(c.hvec, dtype=float)
+        if np.linalg.norm(hv) > 0.0:
+            out.append([float(v) for v in hv * sc])
+            continue
+        if sc[0] == 1.0:
+            out.append([0.0, 0.0, 0.0])
+            continue
+        j = i if i < b else i - 1  # the last section's vector is not used by AVL
+        cl, cr = ctl[j - a], ctl[j + 1 - a]
+        p0, p1 = np.array(secs[j].xyz, dtype=float), np.array(secs[j + 1].xyz, dtype=float)
+        ch0, ch1 = sc[0] * secs[j].chord, sc[0] * secs[j + 1].chord
+        v = np.array([p1[0] + abs(ch1 * cr.xhinge) - p0[0] - abs(ch0 * cl.xhinge),
+                      p1[1] - p0[1], p1[2] - p0[2]]) * sc  # fmt: skip
+        g = np.array([sc[0] * (p1[0] - p0[0]) + ch1 * cr.xhinge - ch0 * cl.xhinge,
+                      sc[1] * (p1[1] - p0[1]), sc[2] * (p1[2] - p0[2])])  # fmt: skip
+        ang = math.degrees(
+            math.acos(min(1.0, float(abs(v @ g) / (np.linalg.norm(v) * np.linalg.norm(g)))))
+        )
+        worst = ang if worst is None else max(worst, ang)
+        out.append([float(x) for x in v])
+    return out, worst
 
 
 def _map_body(
@@ -1382,8 +1429,9 @@ def _imported_inverted_naca(af: Any) -> str | None:
 
 _AVL_CAMBER_NOTE = (
     "AVL derives the camber line of coordinates with GETCAM (50 points), which differs from its analytic "
-    "NACA camber line: measured with AVL 3.52 for NACA 4412 at alpha 3 deg, CL changes by +0.005 "
-    "(+0.8 %) and Cm by +0.0007"
+    "NACA camber line: measured with AVL 3.52 (NACA 4412, alpha 3 deg) on four wings, CL changes by "
+    "+0.0050 to +0.0064 (+0.77 % to +1.09 %) and Cm by -0.0002 to +0.0007 (the sign of the Cm change "
+    "depends on the wing)"
 )
 
 
@@ -1431,14 +1479,22 @@ def _avl_coordinates(af: Any, aid: str, flip: bool, losses: list[str]) -> np.nda
     return c
 
 
-def _abutting_components(wings: dict[str, Any], given: dict[str, Any]) -> dict[str, int]:
-    """AVL ``COMPONENT`` numbers for groups of wings that join edge to edge (an end section
-    of one at the same LE point, chord and twist as an end section of another), so that AVL
-    treats them as one composite surface [AVL-DOC COMPONENT]. AVL's default puts every
-    SURFACE in its own component, which changes the loads of joined surfaces (a split
-    YDUPLICATE pair loses 13–16 % of CL). Wings with a ``component`` hint keep it."""
+def _abutting_components(
+    wings: dict[str, Any], given: dict[str, Any]
+) -> tuple[dict[str, int], list[str]]:
+    """AVL ``COMPONENT`` numbers inferred for wings without a ``component`` hint, and one loss
+    line per inferred group.
+
+    A group is wings that join edge to edge (an end section of one at the same LE point, chord
+    and twist as an end section of another) or that are exact mirror images about a plane
+    y = c (AVL puts a YDUPLICATE image in its parent's component, amake.f SDUPL). AVL treats
+    one component as one composite surface [AVL-DOC COMPONENT]; its default (each SURFACE its
+    own component) changes the loads of joined surfaces (a split YDUPLICATE pair: −13 to
+    −16 % CL; two abutting surfaces of the verifier's C6: +26.7 % CL the other way). The
+    grouping is a choice the canonical model does not record, so it is always listed."""
     ids = [w for w in wings if given.get(w) is None]
     parent = {w: w for w in ids}
+    why: dict[tuple[str, str], str] = {}
 
     def find(a: str) -> str:
         while parent[a] != a:
@@ -1449,7 +1505,23 @@ def _abutting_components(wings: dict[str, Any], given: dict[str, Any]) -> dict[s
     def ends(w: Any) -> list[Any]:
         return [w.sections[0], w.sections[-1]]
 
+    def mirror_plane(wa: Any, wb: Any) -> float | None:
+        if wa.symmetric or wb.symmetric or len(wa.sections) != len(wb.sections):
+            return None
+        c = 0.5 * (wa.sections[0].leading_edge[1] + wb.sections[0].leading_edge[1])
+        scale = max(1.0, *(abs(v) for x in wa.sections for v in x.leading_edge))
+        for p, q in zip(wa.sections, wb.sections, strict=True):
+            img = (p.leading_edge[0], 2.0 * c - p.leading_edge[1], p.leading_edge[2])
+            if max(abs(u - v) for u, v in zip(img, q.leading_edge, strict=True)) > 1e-12 * scale:
+                return None
+            if abs(p.chord - q.chord) > 1e-12 * scale or abs(p.twist - q.twist) > 1e-12:
+                return None
+        if all(abs(p.leading_edge[1] - c) <= 1e-12 * scale for p in wa.sections):
+            return None  # a wing in the plane itself (a fin) is its own image
+        return c
+
     for a, b in itertools.combinations(ids, 2):
+        joined = False
         for sa in ends(wings[a]):
             for sb in ends(wings[b]):
                 tol = 1e-12 * max(1.0, *(abs(v) for v in sa.leading_edge))
@@ -1459,12 +1531,23 @@ def _abutting_components(wings: dict[str, Any], given: dict[str, Any]) -> dict[s
                     and abs(sa.chord - sb.chord) <= tol
                     and abs(sa.twist - sb.twist) <= 1e-12
                 ):
-                    parent[find(a)] = find(b)
+                    joined = True
+        if joined:
+            why[(a, b)] = "join edge to edge"
+        else:
+            c = mirror_plane(wings[a], wings[b])
+            if c is not None:
+                why[(a, b)] = (
+                    f"are mirror images about y = {c:.6g} m (an AVL YDUPLICATE image shares its parent's component)"
+                )
+        if (a, b) in why:
+            parent[find(a)] = find(b)
     groups: dict[str, list[str]] = {}
     for w in ids:
         groups.setdefault(find(w), []).append(w)
     used = {int(v) for v in given.values() if v is not None}
     out: dict[str, int] = {}
+    notes: list[str] = []
     n = max(used, default=0)
     for members in groups.values():
         if len(members) < 2:
@@ -1474,7 +1557,15 @@ def _abutting_components(wings: dict[str, Any], given: dict[str, Any]) -> dict[s
             n += 1
         for m in members:
             out[m] = n
-    return out
+        reasons = "; ".join(
+            f"{a} and {b} {r}" for (a, b), r in why.items() if a in members and b in members
+        )
+        notes.append(
+            f"wings {', '.join(members)}: COMPONENT {n} inferred (no component in solver_hints): {reasons}. "
+            "AVL treats one component as one composite surface; separate components (AVL's default) "
+            "give different loads, so check this grouping against the intended configuration"
+        )
+    return out, notes
 
 
 def _ydup_mismatch(w: Any, d: Any, yd: float) -> str | None:
@@ -1571,12 +1662,13 @@ def export_avl(
         else:
             losses.append(
                 f"wings {wid}/{dup}: imported as an AVL YDUPLICATE pair (y = {yd!r} m) but {why}; written as two "
-                "separate surfaces (separate AVL components and control variables: AVL's forces differ from the YDUPLICATE pair)"
+                "surfaces (with separate control variables; AVL's results differ from the YDUPLICATE pair)"
             )
-    comps = _abutting_components(
+    comps, inferred = _abutting_components(
         {wid: w for wid, w in g.wings.items() if wid not in skip},
         {wid: shints.get(wid, {}).get("component") for wid in g.wings},
     )
+    losses += inferred
     for wid in g.wings:
         if wid in skip:
             continue
@@ -1592,7 +1684,7 @@ def export_avl(
         else:
             out.append(f"{nchord} {_f(cspace)} {nspan} {_f(sspace)}")
         if sh.get("component") is not None:
-            out += ["COMPONENT", str(sh["component"])]
+            out += ["COMPONENT", str(int(sh["component"]))]
         elif wid in comps:
             out += ["COMPONENT", str(comps[wid])]
         if wid in joined:
@@ -1634,9 +1726,10 @@ def export_avl(
                 for n_, i in enumerate(idx):
                     xh = chh["xhinge"][n_] if n_ < len(chh["xhinge"]) else 1.0 - cs.chord_fraction
                     gn = chh["gains"][n_] if n_ < len(chh["gains"]) else chh["gain"]
+                    hv = (chh.get("hvecs") or [chh["hvec"]] * len(idx))[min(n_, len(idx) - 1)]
                     ctl_lines[i] += [
                         "CONTROL",
-                        f"{chh['name']} {_f(gn)} {_f(xh)} {' '.join(_f(v) for v in chh['hvec'])} {_f(chh['sgndup'])}",
+                        f"{chh['name']} {_f(gn)} {_f(xh)} {' '.join(_f(v) for v in hv)} {_f(chh['sgndup'])}",
                     ]
                 continue
             a, b = idx[0], idx[1] if len(idx) > 1 else idx[0]

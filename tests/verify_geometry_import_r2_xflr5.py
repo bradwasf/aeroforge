@@ -377,7 +377,7 @@ _GLIDER_XFAIL = pytest.mark.xfail(
 
 @pytest.mark.parametrize(
     ("path", "wname", "y"),
-    [pytest.param(*FOIL_SWITCH[0], marks=_GLIDER_XFAIL), *FOIL_SWITCH[1:]],
+    FOIL_SWITCH,  # GI-R2-D1 fixed: glider.xml passes (marker removed)
     ids=[p[0].name for p in FOIL_SWITCH],
 )
 def test_h2_foil_switch_bound_holds(path, wname, y):

@@ -147,7 +147,7 @@ def read_obj(
     verts = array.array("d")
     tris = array.array("q")
     ignored: dict[str, int] = {}
-    nv = 0
+    nv = non_simple = 0
     pending, start, no = b"", 0, 0
     for raw in io.BytesIO(data):
         no += 1
@@ -202,11 +202,30 @@ def read_obj(
                     raise GeometryImportError(
                         f"{src}:{line_no}: face index {p.decode('ascii', 'replace')!r} out of range"
                     )
+                if idx and idx[-1] == i:  # consecutive repeat ("f 1 2 3 3"): one corner
+                    continue
                 idx.append(i)
-            for k in range(1, len(idx) - 1):
-                tris.append(idx[0])
-                tris.append(idx[k])
-                tris.append(idx[k + 1])
+            if len(idx) > 1 and idx[0] == idx[-1]:
+                idx.pop()
+            if len(idx) < 3:  # every corner the same point or two: no area
+                non_simple += 1
+            elif len(set(idx)) < len(idx):
+                # not a simple polygon (a vertex repeats): its fan triangles would repeat
+                # triangles, about one per two bytes of file (GI-R2-B5). Keep each distinct
+                # triangle once and drop those with a repeated vertex.
+                non_simple += 1
+                kept: set[tuple[int, int, int]] = set()
+                for k in range(1, len(idx) - 1):
+                    tri = (idx[0], idx[k], idx[k + 1])
+                    tkey = tuple(sorted(tri))
+                    if len(set(tri)) == 3 and tkey not in kept:
+                        kept.add(tkey)  # type: ignore[arg-type]
+                        tris.extend(tri)
+            else:
+                for k in range(1, len(idx) - 1):
+                    tris.append(idx[0])
+                    tris.append(idx[k])
+                    tris.append(idx[k + 1])
             if len(tris) > 3 * lim.max_triangles:
                 raise LimitExceededError(f"{src}: more than {lim.max_triangles} triangles")
         else:
@@ -225,18 +244,28 @@ def read_obj(
                 src,
                 "not a triangle/polygon face; ignored (lines, points, curves and surfaces are not imported)",
             )
+    if non_simple:
+        rep.approximated(
+            f"OBJ faces that repeat a vertex ({non_simple})",
+            src,
+            "not simple polygons: each distinct fan triangle kept once; triangles with a repeated vertex (and faces with fewer than 3 distinct corners) dropped",
+        )
     if not tris:
         raise GeometryImportError(f"{src}: no faces")
     v = np.frombuffer(verts, dtype=np.float64).reshape(-1, 3)
     t = np.frombuffer(tris, dtype=np.int64).reshape(-1, 3)
-    used = np.unique(t)
-    if len(used) < nv:
+    # used vertices from a per-vertex mask (no sorted copy of the triangle array)
+    used_mask = np.zeros(nv, dtype=bool)
+    used_mask[t.reshape(-1)] = True
+    n_used = int(used_mask.sum())
+    if n_used < nv:
         rep.dropped(
-            f"OBJ vertices not used by any face ({nv - len(used)})",
+            f"OBJ vertices not used by any face ({nv - n_used})",
             src,
             "not part of a surface",
         )
-        v, t = v[used], np.searchsorted(used, t)
+        new_index = np.cumsum(used_mask) - 1
+        v, t = v[used_mask], new_index[t]
     return v, t, "obj"
 
 
@@ -409,6 +438,15 @@ def _read_gltf(
     else:
         json_bytes = data
         kind = "gltf"
+    # every JSON container or value after the first is introduced by "[", "{" or ","
+    # (counted in strings too, so this over-counts): bounds the Python objects json.loads
+    # builds before any geometry is read (GI-R2-B4)
+    n_json = json_bytes.count(b"[") + json_bytes.count(b"{") + json_bytes.count(b",")
+    if n_json > lim.max_gltf_json_values:
+        raise LimitExceededError(
+            f"{src}: glTF JSON has about {n_json} values (limit {lim.max_gltf_json_values}; "
+            "raise Limits.max_gltf_json_values to read it)"
+        )
     try:
         g = json.loads(json_bytes.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as e:
@@ -432,6 +470,7 @@ def _read_gltf(
         )
     buffers: list[bytes] = []
     buffer_len: list[int] = []
+    present = len(data)  # bytes actually present: the file plus external buffer files
     for i, b in enumerate(js.arr(g.get("buffers"), "buffers")):
         b = js.obj(b, f"buffers[{i}]")
         blen = js.int_(b.get("byteLength"), f"buffers[{i}].byteLength", 1)
@@ -469,6 +508,7 @@ def _read_gltf(
                 if not bp.is_file():
                     raise GeometryImportError(f"{src}: buffer {i} file {uri!r} not found")
                 bd = read_limited(bp, lim.max_binary_bytes)
+                present += len(bd)
                 refs.append(ReferencedFile(uri, str(bp), file_sha256(bd), f"{src} buffers[{i}]"))
         if len(bd) < blen:
             raise GeometryImportError(f"{src}: buffer {i} shorter than its byteLength")
@@ -478,6 +518,14 @@ def _read_gltf(
     accessors = js.arr(g.get("accessors"), "accessors")
     max_count = max(lim.max_vertices, 3 * lim.max_triangles)
     cache: dict[int, np.ndarray] = {}
+    # produced (instanced) geometry is bounded by the bytes present, not only by the
+    # absolute triangle limit (GI-R2-B3): each produced triangle costs ~0.6 KB end to end
+    budget = int(
+        min(
+            max(lim.gltf_triangle_budget_floor, lim.max_gltf_triangles_per_byte * present),
+            max(lim.max_triangles, lim.max_vertices),
+        )
+    )
 
     def accessor(ai: Any, want: tuple[str, ...], what: str) -> np.ndarray:
         """Read accessor ``ai`` (validated). The declared count is only trusted after the
@@ -521,6 +569,17 @@ def _read_gltf(
         need = start + (count - 1) * stride + nc * size
         if stride < nc * size or need > vend or vend > buffer_len[bi]:
             raise GeometryImportError(f"{src}: accessor {ai} exceeds its buffer view")
+        normalized = a.get("normalized", False)
+        if not isinstance(normalized, bool):
+            raise GeometryImportError(f"{src}: accessors[{ai}].normalized must be a boolean")
+        if normalized:
+            # [GLTF2 §5.1.2] core glTF POSITION is float; normalized integer positions exist
+            # only through KHR_mesh_quantization, which is not supported. Refuse rather than
+            # read raw integers or guess a dequantization (GI-R2-B2).
+            raise GeometryImportError(
+                f"{src}: accessor {ai}: normalized integer vertex data (KHR_mesh_quantization) "
+                "is not supported; export POSITION as float"
+            )
         arr = np.ndarray(
             (count, nc), dtype=np.dtype(dt), buffer=buf, offset=start, strides=(stride, size)
         )
@@ -597,8 +656,26 @@ def _read_gltf(
                 else:
                     tri = _strip_fan_triangles(idx, mode)
                 _check_counts(nv + len(pos), nt + len(tri), lim, src)
+                if nt + len(tri) > budget or nv + len(pos) > budget:
+                    raise LimitExceededError(
+                        f"{src}: the node instances produce more than {budget} triangles or vertices "
+                        f"from {present} bytes (budget max(Limits.gltf_triangle_budget_floor = "
+                        f"{lim.gltf_triangle_budget_floor}, Limits.max_gltf_triangles_per_byte = "
+                        f"{lim.max_gltf_triangles_per_byte:g} × bytes)); raise "
+                        "Limits.max_gltf_triangles_per_byte to import heavily instanced files"
+                    )
+                if not np.all(np.isfinite(M)):
+                    raise GeometryImportError(
+                        f"{src}: node {ni}: the accumulated transform overflows (non-finite)"
+                    )
                 p = pos @ M[:3, :3].T + M[:3, 3]
-                if np.linalg.det(M[:3, :3]) < 0:
+                if not np.all(np.isfinite(p)):
+                    raise GeometryImportError(
+                        f"{src}: node {ni}: transformed vertices overflow (non-finite)"
+                    )
+                with np.errstate(over="ignore", invalid="ignore"):  # finite M, huge det
+                    flip = np.linalg.det(M[:3, :3]) < 0
+                if flip:
                     tri = tri[:, ::-1]
                 allv.append(p)
                 allt.append(tri + nv)
@@ -958,7 +1035,15 @@ def import_reference(
     mb.add_vertices(verts)
     mb.add_triangles(t, ci)
     mesh = mb.build()
-    props = reference_properties(mesh, mass)
+    # Overflow is detected below and refused with a typed error; NumPy need not warn first.
+    with np.errstate(over="ignore", invalid="ignore"):
+        props = reference_properties(mesh, mass)
+    derived = [props.area, *(props.bounds_min or ()), *(props.bounds_max or ())]
+    derived += [props.volume or 0.0, *(props.centroid or ()), *(props.inertia_cg or ())]
+    if not all(math.isfinite(x) for x in derived):
+        raise GeometryImportError(
+            f"{src}: coordinates too large: area, volume or inertia overflow float64 (non-finite)"
+        )
     for n in props.notes:
         rep.approximated("reference properties", src, n)
     rep.mapped(
@@ -966,19 +1051,42 @@ def import_reference(
         src,
         f"/geometry/reference_geometry/{rid}",
     )
-    if "brep_volume" in extra and props.volume is None:
-        rep.approximated(
-            "B-rep volume and area",
-            src,
-            f"the tessellation is not a closed solid, so volume and inertia are withheld; OCP's exact B-rep volume {extra['brep_volume']:.9g} m³ and area {extra['brep_area']:.9g} m² are in solver_hints['cad']",
+    if "brep_area" in extra:
+        # B-rep values: OCP adaptive integration (eps and error estimates from the worker).
+        bv, ba = extra["brep_volume"], extra["brep_area"]
+        exact = bool(extra["brep_exact"])
+        vol_txt = (
+            f"B-rep volume {bv:.9g} m³ (estimated relative error {extra['brep_volume_error']:.1e})"
+            if bv is not None
+            else f"no B-rep volume (after sewing, {extra['brep_free_edges']} free edges of total length {extra['brep_free_edge_length']:.3g} m leave the B-rep open)"
         )
-    if "brep_volume" in extra and props.volume is not None:
-        ev_ = abs(props.volume - extra["brep_volume"]) / max(abs(extra["brep_volume"]), 1e-300)
-        rep.mapped(
-            "B-rep volume and area",
-            src,
-            msg=f"OCP exact B-rep volume {extra['brep_volume']:.9g} m³ / area {extra['brep_area']:.9g} m²; tessellated volume differs by {ev_:.2e} (relative)",
+        brep_txt = (
+            f"{vol_txt} and area {ba:.9g} m² (estimated relative error {extra['brep_area_error']:.1e}) "
+            f"by OCP adaptive integration (eps {extra['brep_eps']:.0e}), in solver_hints['cad']; "
+            + (
+                f"exact to {extra['brep_tolerance']:.0e} relative"
+                if exact
+                else "approximate: " + "; ".join(extra["brep_notes"])
+            )
         )
+        if props.volume is None:
+            rep.approximated(
+                "B-rep volume and area",
+                src,
+                f"the tessellation is not a closed solid, so volume and inertia are withheld; {brep_txt}",
+            )
+        else:
+            if bv is not None:
+                sag = extra["tessellation_deflection"] * ba / max(abs(bv), 1e-300)
+                diff = abs(props.volume - bv) / max(abs(bv), 1e-300)
+                tess_txt = f"; the tessellated volume differs by {diff:.2e} relative (chord-sag bound δ·A/V = {sag:.1e})"
+            else:
+                tess_txt = "; the tessellated volume is that of a mesh that closes the gap"
+            msg = brep_txt + tess_txt
+            if exact:
+                rep.mapped("B-rep volume and area", src, msg=msg)
+            else:
+                rep.approximated("B-rep volume and area", src, msg)
     rg: dict[str, Any] = {
         "file": str(path), "format": fmt, "sha256": sha, "length_unit": unit_name, "units_basis": basis,
         "transform": {"rotation": tuple(tuple(float(x) for x in row) for row in R), "translation": (0.0, 0.0, 0.0)},

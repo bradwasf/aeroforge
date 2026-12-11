@@ -87,14 +87,6 @@ def test_e2_export_with_hints_reproduces_avl(config):
 
 @pytest.mark.oracle
 @needs_avl
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-A1 (major): an original file with two abutting SURFACEs and no COMPONENT "
-    "keyword (AVL default: one component per surface) is exported WITH hints as one AVL "
-    "COMPONENT: _abutting_components groups every wing whose component hint is None. AVL 3.52 "
-    "CLtot 0.41103 → 0.52066 (+26.7 %), Cmtot −0.10926 → −0.13514, CDind 0.0111362 → "
-    "0.0088991; no loss entry. Introduced by fix round 1 (GI-V2 fix).",
-)
 def test_e2_c5_abutting_surfaces_without_component_keyword_with_hints():
     r = _e2("c5_abut_nocomp")["hints"]
     assert not r["bad"], (r["total_rel"], r["bad"][:6])
@@ -102,16 +94,6 @@ def test_e2_c5_abutting_surfaces_without_component_keyword_with_hints():
 
 @pytest.mark.oracle
 @needs_avl
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-A3 (minor): SCALE with Xscale ≠ 1 and a default hinge vector (0 0 0): AVL "
-    "3.52 multiplies the chord·Xhinge term of the default hinge vector by Xscale twice "
-    "(amake.f: CHORDL/CHORDR are already scaled, then VHX·XYZSCAL(1)), so AVL's hinge axis is "
-    "not the geometric hinge line the canonical control carries. The export with hints writes "
-    "absolute geometry with hinge vector 0 0 0 and the aileron behaves differently: "
-    "CLd[aileron] −5.9e-05 → −4.6e-05, CLb with the aileron at 3° −0.044652 → −0.043584 "
-    "(−2.4 %); undeflected values identical. With Xscale = 1 (c7x) the export is identical.",
-)
 def test_e2_c7_scale_x_default_hinge_with_hints():
     r = _e2("c7_ydup_transforms")["hints"]
     assert not r["bad"], r["bad"][:6]
@@ -149,13 +131,6 @@ def test_e2_without_hints_cambered_image_difference_is_listed(config):
 
 @pytest.mark.oracle
 @needs_avl
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-A2 (major by the pre-registered E2 rule: a total changes by > 1 % with no "
-    "loss entry): without hints, abutting wings are grouped into one AVL COMPONENT by "
-    "inference, and the inference is never listed in losses. C6 (explicit COMPONENT 1 and 2): "
-    "CLtot 0.41103 → 0.52066 (+26.7 %). A loss line naming the inferred grouping would satisfy E2.",
-)
 def test_e2_inferred_component_grouping_is_listed():
     r = _e2("c6_abut_twocomp")["nohints"]
     assert not r["bad"] or any("COMPONENT" in x.upper() for x in r["losses"]), r["bad"][:6]
@@ -163,14 +138,6 @@ def test_e2_inferred_component_grouping_is_listed():
 
 @pytest.mark.oracle
 @needs_avl
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-A4 (minor): without hints, a YDUPLICATE pair whose halves do not touch "
-    "(C3, Ydupl 1.0, panel y 1.2–2.0, NACA 0012) is written as two surfaces in different AVL "
-    "components; AVL's image shares the parent's component (amake.f SDUPL: LNCOMP(NNI) = "
-    "LNCOMP(NN)). Totals identical to the printed digits except CDind 0.0004121 → 0.0004118; "
-    "Cma 0.022428 → 0.022461, Xnp 0.156656 → 0.156508. No loss entry.",
-)
 def test_e2_without_hints_gap_pair():
     r = _e2("c3_ydup_gap_sym")["nohints"]
     assert not r["bad"] or any("COMPONENT" in x.upper() for x in r["losses"]), r["bad"][:6]
@@ -194,13 +161,6 @@ def test_e4_ydupl_coupling_reported_for_every_duplicate_control(path, units):
             assert any(e.status == "approximated" and "coupling" in e.item for e in es), cid
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="GI-R2-A5 (minor): the halves of a Ydupl ≠ 0 pair get different roles (defined half "
-    "'main_wing', image 'other'), reported as 'one main wing per model'. The canonical model "
-    "accepts two main_wing wings (Aircraft.model_validate) and no such rule is documented; "
-    "pre-registered E4 asks for equal roles.",
-)
 def test_e4_ydupl_pair_roles_equal():
     r = import_geometry(R2 / "c1_ydup_dihedral.avl", units="m")
     w = r.model.geometry.wings

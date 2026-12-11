@@ -297,3 +297,135 @@ def test_fuzz_cad_inputs_never_crash_the_caller(tmp_path, name):
             import_geometry(p)
         except GeometryImportError:
             pass
+
+
+# ----------------------------------------------------------------------------------------
+# round-2 fixes (GI-R2-B1…B5)
+# ----------------------------------------------------------------------------------------
+def _box_gltf(tmp_path: Path, edit) -> Path:
+    doc = json.loads((R / "box.gltf").read_text())
+    edit(doc)
+    shutil.copy(R / "box.bin", tmp_path / "box.bin")
+    (tmp_path / "m.gltf").write_text(json.dumps(doc))
+    return tmp_path / "m.gltf"
+
+
+@pytest.mark.parametrize("nodes", [50, 100])
+def test_gltf_instancing_peak_memory_bounded_by_bytes_present(tmp_path, nodes):
+    """GI-R2-B3: the verifier's 0.72 MB GLB whose ``nodes`` nodes all instance one 40 000-
+    triangle mesh (before: 1175 MB at 50 nodes, > 2 GB at 100). Run in a child process with
+    the verifier's RSS watchdog: refused with LimitExceededError, or ≤ 1 GB and ≤ 30 s."""
+    import sys
+
+    sys.path.insert(
+        0, str(Path(__file__).parent / "data" / "geometry_import_verify" / "r2" / "tools")
+    )
+    import gltf_fuzz as G
+    import obj_mem as OM
+
+    p = tmp_path / "i.glb"
+    OM.write_gltf_instanced(p, nodes)
+    row = G.run_case(G.Case("F7", f"n{nodes}", p.read_bytes(), "glb"), tmp_path, timeout=60.0,
+                     rss_limit_mb=1100.0)  # fmt: skip
+    refused = row["outcome"] == "typed" and "LimitExceeded" in row.get("exc", "")
+    assert refused or (row["outcome"] == "ok" and row["rss_mb"] <= 1024.0 and row["s"] <= 30.0), row
+    assert row["rss_mb"] <= 1024.0, row
+
+
+def test_gltf_instancing_budget_names_the_limit(tmp_path):
+    """The budget is max(floor, per-byte × bytes present); the error says which field to raise,
+    and raising it imports the file."""
+
+    def instance(doc):
+        doc["nodes"] = [{"mesh": 0, "translation": [2.0 * i, 0, 0]} for i in range(20)]
+        doc["scenes"][0]["nodes"] = list(range(20))
+
+    p = _box_gltf(tmp_path, instance)  # 20 × 12 triangles, ~1 kB present
+    tight = Limits(gltf_triangle_budget_floor=100, max_gltf_triangles_per_byte=0.1)
+    with pytest.raises(LimitExceededError, match="max_gltf_triangles_per_byte"):
+        import_geometry(p, limits=tight)
+    (props,) = import_geometry(p).solver_hints["reference_properties"].values()
+    assert props.volume == pytest.approx(20 * 1.0, rel=1e-12)  # 20 boxes of 1 × 0.5 × 2 m
+
+
+def test_gltf_json_value_limit(tmp_path):
+    """GI-R2-B4: the JSON is refused before parsing when it holds too many values."""
+    with pytest.raises(LimitExceededError, match="max_gltf_json_values"):
+        import_geometry(R / "box.gltf", limits=Limits(max_gltf_json_values=20))
+    import_geometry(R / "box.gltf")  # ~60 values
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        # two nested scales of 1e200: each finite, the product (1e400) is not
+        lambda d: (
+            d["nodes"][0].update(scale=[1e200] * 3) or d["nodes"][1].update(scale=[1e200] * 3)
+        ),
+        # one scale of 1e120: vertices finite (≤ 1e120), volume ~1e360 is not
+        lambda d: d["nodes"][1].update(scale=[1e120] * 3),
+        # nested translations of 1e308 add to inf
+        lambda d: (
+            d["nodes"][0].update(translation=[1e308] * 3)
+            or d["nodes"][1].update(translation=[1e308] * 3)
+        ),
+    ],
+    ids=["nested_scale_1e200", "scale_1e120_volume", "nested_translation_1e308"],
+)
+def test_gltf_transform_overflow_refused(tmp_path, edit):
+    """GI-R2-B1: no import succeeds with a non-finite vertex, area, volume or inertia."""
+    with pytest.raises(GeometryImportError, match="non-finite"):
+        import_geometry(_box_gltf(tmp_path, edit))
+
+
+def test_gltf_normalized_integer_position_refused(tmp_path):
+    """GI-R2-B2: normalized integer POSITION (KHR_mesh_quantization) is refused, never read
+    as raw integers."""
+
+    def edit(doc):
+        doc["accessors"][0]["normalized"] = True
+
+    with pytest.raises(GeometryImportError, match="normalized"):
+        import_geometry(_box_gltf(tmp_path, edit))
+
+    def not_bool(doc):
+        doc["accessors"][0]["normalized"] = 1
+
+    with pytest.raises(GeometryImportError, match="boolean"):
+        import_geometry(_box_gltf(tmp_path, not_bool))
+
+
+def test_obj_non_simple_polygon_keeps_each_triangle_once(tmp_path):
+    """GI-R2-B5: a face that revisits its vertices ('f 1 2 3 2 3 …', one fan triangle per two
+    bytes) yields each distinct triangle once, reported; repeated corners ('3 3', closing '1')
+    are one corner, not a degenerate triangle."""
+    (tmp_path / "f.obj").write_text(
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3" + " 2 3" * 500 + "\nf 2 4 4 3 2\n"
+    )
+    r = import_geometry(tmp_path / "f.obj", units="m")
+    (m,) = r.reference_meshes.values()
+    assert len(m.triangles) == 2
+    (p,) = r.solver_hints["reference_properties"].values()
+    assert p.area == pytest.approx(1.0, rel=1e-15)
+    items = [(e.status, e.item) for e in r.report.entries]
+    assert ("approximated", "OBJ faces that repeat a vertex (1)") in items, items
+
+
+def test_obj_face_heavy_parse_memory(tmp_path):
+    """GI-R2-B5: a 1 MB face-heavy line file parses to a handful of triangles (before: one
+    triangle, 24 B, per 2 bytes of file)."""
+    import tracemalloc
+
+    from aeroforge.io import reference as RF
+    from aeroforge.io.report import ImportReport
+
+    line = b"f 1 2 3" + b" 2 3" * 498 + b"\n"
+    data = b"v 0 0 0\nv 1 0 0\nv 0 1 0\n" + line * (2**20 // len(line))
+    tracemalloc.start()
+    try:
+        _, t, _ = RF.read_obj(data, "f", Limits(), ImportReport("obj", "f"))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(t) == len(data) // len(line)
+    assert peak <= 2 * len(data), peak

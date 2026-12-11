@@ -296,8 +296,10 @@ def _section_deviations(
     section (verification GI-V4, GI-V7).
 
     - Trailing edge: ``te_devs`` from :func:`_canonical_twist` (nominal section in the
-      adjacent panel planes); at the root of a symmetric wing that the loft cuts by y = 0,
-      the exact cut (:func:`aeroforge.io.vsp3._symmetric_root_te_deviation`).
+      adjacent panel planes); at a kink, also each adjacent panel's TE where the loft trims
+      it at the mitre plane (:func:`_mitre_te_deviations`, GI-R2-C1); at the root of a
+      symmetric wing that the loft cuts by y = 0, the exact cut
+      (:func:`aeroforge.io.vsp3._symmetric_root_te_deviation`).
     - Out of plane: the largest distance of the source airfoil points from the plane the
       canonical section lies in. That plane is the panel plane (normal ŝ, the panel's y–z
       direction) at a free root or tip, the mitre plane (normal ∝ ŝ₁ + ŝ₂) at a kink, and
@@ -319,6 +321,13 @@ def _section_deviations(
         dv = np.array([0.0, b[1] - a[1], b[2] - a[2]])
         dirs.append(dv / np.linalg.norm(dv))
     n = len(les)
+    for k in range(1, n - 1):
+        # kink: each adjacent panel's TE generator is trimmed at the mitre plane (GI-R2-C1)
+        mit = _mitre_te_deviations(les, cvs, chords, twists, dirs, k)
+        if mit is None:
+            continue  # crossing not found: the loft reports the joint; nominal bound stays
+        d = max(te[k], *mit)
+        te[k] = d * (1.0 + 1e-6) + 1e-9 if d > 1e-9 * max(1.0, chords[k]) else d
     out = []
     for k in range(n):
         if k == 0:
@@ -333,13 +342,70 @@ def _section_deviations(
     return te, out
 
 
+def _mitre_te_deviations(
+    les: list[np.ndarray],
+    cvs: list[np.ndarray],
+    chords: list[float],
+    twists: list[float],
+    dirs: list[np.ndarray],
+    k: int,
+) -> tuple[float, float] | None:
+    """|trimmed canonical TE − source TE| at kink ``k`` for the inboard and the outboard
+    panel, or ``None`` if a crossing cannot be located.
+
+    The canonical loft trims every chordwise generator of the two panels at the mitre plane
+    through LE_k with normal ∝ ŝ_{k−1} + ŝ_k (``aeroforge.geometry.loft``, "Joints"). Along
+    panel j, LE, chord and twist are linear in t and the frame is the panel's
+    (û₀ = σ x̂ × ŝ_j), so its TE generator is TE_j(t) = LE_j(t) + c(t)(cos θ(t) x̂ − sin θ(t) û₀);
+    its crossing with the mitre plane is found by Newton's method from the panel end at k.
+    The source TE is LE_k + c⃗_k. As in the symmetric-root cut, the airfoil interpolation is
+    ignored: the TE mid-point lies on the chord line of both end airfoils.
+    """
+    from aeroforge.geometry.loft import _up_sign
+
+    sigma = _up_sign(dirs)
+    x_hat = np.array([1.0, 0.0, 0.0])
+    nrm = dirs[k - 1] + dirs[k]
+    nrm = nrm / np.linalg.norm(nrm)
+    src = np.asarray(les[k], dtype=float) + np.asarray(cvs[k], dtype=float)
+    res = []
+    for j, t in ((k - 1, 1.0), (k, 0.0)):
+        u0 = sigma * np.cross(x_hat, dirs[j])
+        a, b = np.asarray(les[j], dtype=float), np.asarray(les[j + 1], dtype=float)
+
+        def te(t: float, j: int = j, a: np.ndarray = a, b: np.ndarray = b, u0=u0) -> np.ndarray:
+            c = (1 - t) * chords[j] + t * chords[j + 1]
+            th = (1 - t) * twists[j] + t * twists[j + 1]
+            return (1 - t) * a + t * b + c * (math.cos(th) * x_hat - math.sin(th) * u0)
+
+        def f(t: float) -> float:
+            return float((te(t) - les[k]) @ nrm)
+
+        for _ in range(60):
+            h = 1e-7
+            df = (f(t + h) - f(t - h)) / (2 * h)
+            if df == 0.0:
+                return None
+            step = f(t) / df
+            t -= step
+            if not -1.0 <= t <= 2.0:
+                return None
+            if abs(step) <= 1e-15:
+                break
+        if abs(f(t)) > 1e-12 * max(1.0, chords[k]):
+            return None
+        res.append(float(np.linalg.norm(te(t) - src)))
+    return res[0], res[1]
+
+
 def _cs_eta_exact(
     mids: list[np.ndarray], eta_nodes: np.ndarray, i0: int, i1: int, v: float
 ) -> float:
     """Canonical (LE y–z arc) η of the point at component-segment η = ``v``.
 
     [CPACS] componentSegment: η is the relative arc length along the mid-chord lines
-    (xsi = 0.5) of the segments from the from-element (η = 0) to the to-element (η = 1); the
+    (xsi = 0.5) of the segments from the root-most of the from/to elements (η = 0) to the
+    other (η = 1), whichever way round the component segment names them; the
     point lies on the segment's iso-η line, and segment η is linear along the segment's
     leading edge, as the canonical η is. Arc lengths are 3-D. Checked against TiGL 3.5.0
     ``wingComponentSegmentPointGetSegmentEtaXsi`` on the verifier's fixture
@@ -347,8 +413,11 @@ def _cs_eta_exact(
     """
     if i1 == i0:
         return float(eta_nodes[i0])
-    if i1 < i0:  # component segment defined tip → root: η = 0 at the outer element
-        return _cs_eta_exact(mids, eta_nodes, i1, i0, 1.0 - v)
+    if i1 < i0:
+        # component segment defined tip → root: TiGL 3.5.0 still measures η from the
+        # root-most element (η = 0 there), so the same root-first arc length applies
+        # (GI-R2-C3; verifier fixture r2_b, aileronB)
+        return _cs_eta_exact(mids, eta_nodes, i1, i0, v)
     m = np.asarray(mids[i0 : i1 + 1], dtype=float)
     seg = np.linalg.norm(np.diff(m, axis=0), axis=1)
     cum = np.concatenate([[0.0], np.cumsum(seg)])

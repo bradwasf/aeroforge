@@ -89,9 +89,7 @@ def _arc_eta_of_point(wing, p):
 
 
 BORDERS = [
-    pytest.param(f, tid, b, marks=pytest.mark.xfail(strict=True, reason=_TIP_TO_ROOT))
-    if tid == "aileronB"
-    else (f, tid, b)
+    (f, tid, b)
     for f in FILES
     for tid in json.loads((D / f"{f}.tigl.json").read_text())["teds"]
     for b in ("innerBorder", "outerBorder")
@@ -184,12 +182,7 @@ def _section_measures(f, k):
     return uid, max(tes), max(outs)
 
 
-_KINK_TRIM = {
-    ("r2_c", 1): "GI-R2-C1: at a kink the CPACS TE bound is the nominal section's TE in the two "
-    "adjacent panel planes (6.14e-3 and 7.93e-3 m against TiGL), but the canonical loft trims "
-    "each panel at the mitre plane, which moves the TE along the TE generator: the panel-1 ring's "
-    "TE is 8.41e-3 m from TiGL's, above the reported 'up to 0.00793 m' (r2_c element WCS2_E).",
-}
+_KINK_TRIM: dict[tuple[str, int], str] = {}  # GI-R2-C1 fixed: r2_c section 1 passes
 
 
 @pytest.mark.parametrize(
