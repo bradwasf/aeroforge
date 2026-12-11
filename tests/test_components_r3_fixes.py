@@ -183,7 +183,7 @@ def test_argument_forms_without_a_map(tmp_path: Path, linker: str, variant: str)
         args = "vendor.o"
     elif variant == "driver_rsp":
         _arch(tmp_path / "libfoo.a")
-        (tmp_path / "args.rsp").write_text("-Wl,-L. -Xlinker -lfoo\n")
+        (tmp_path / "args.rsp").write_text("-Wl,-L.,-lfoo\n")
         args = "@args.rsp"  # driver syntax inside: only the driver's expansion reads it
     else:
         _arch(tmp_path / "libfoo.a")
