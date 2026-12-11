@@ -158,7 +158,7 @@ def type_slot_addresses(t: type) -> list[int] | None:
 def module_def_address(mod: types.ModuleType) -> int | None:
     """Address of the ``PyModuleDef`` an extension module was created from (it lies in the
     module's binary), checked against the module's name; None for other modules."""
-    if not _CPYTHON or not isinstance(mod, types.ModuleType):
+    if not _CPYTHON or not issubclass(type(mod), types.ModuleType):
         return None
     md = _ptr(id(mod) + _HEAD + _P)  # PyModuleObject: md_dict, md_def
     if not md:
