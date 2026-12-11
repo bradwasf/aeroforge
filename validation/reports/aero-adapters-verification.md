@@ -1863,3 +1863,91 @@ settings ≤ 25 % against VLM 80 × 20, the reference accepted within 1 % of 40 
 * New: `tests/test_solvers_r6_fixes.py` (19 tests). Coverage is checked over the round-6
   study: every result beyond 25 % is flagged (19 of 19), and the reference rule is checked on
   every accepted row.
+
+## Round-6 re-check (fix round 6, 2f33507: R5-1 … R5-8, ADAPTER_VERSION 4)
+
+Verifier, 2026-12-10, branch `verify/aero-r6` from `feat/adapters-aero` 2f33507. This is a
+focused, final-style round. It **blocks only** for (a) a silent wrong result on a realistic
+configuration (a conventional, T-, V-, H- or twin-fin tail, a canard, winglets, a normal wing):
+an error above 25 % with no flag naming that quantity; (b) a regression; (c) a broken gate.
+Everything else is a follow-up. Geometries are mine, from a fresh generator
+(`validation/scripts/verify_aero_r6_recheck_study.py`), not the implementer's study rows. Every
+CPU-heavy run goes through the machine's CPU-slot wrapper.
+
+### Expectations and tolerances (written and committed before any check was run)
+
+Common definitions (as round 5, unchanged so the rounds compare):
+* **Reference**: `asb.vlm` 80 × 20, accepted when within 1 % of 40 × 20 in the judged quantity;
+  where it is not, the case is reported and not counted. α 4°, β 4°.
+* **Error** = C / C_ref − 1. Judged quantities: the surface's own force (CY for fins and
+  V-surfaces, CL for flat surfaces); for aircraft CL, CY, Cl, Cn, and Cm for a canard. A moment
+  is judged only where |C_ref| ≥ 0.002 (smaller values are near a sign change; a relative
+  error there is not meaningful).
+* **Band**: 23 % ≤ |error| ≤ 27 % is listed, counted neither as a miss nor as an over-flag.
+* **Miss**: |error| > 27 % and no flag on the result names the quantity. Every miss on a
+  realistic configuration is a **blocking defect** (strict xfail with a minimal reproducer).
+  A miss on an exotic shape is a follow-up.
+* **Over-flag**: a flag naming the quantity while every judged error < 23 %: counted, not a
+  defect.
+
+R6-E1. **R5-6 junction stations, `*_junction_off_station`, `root_meets_mirror`.** My layouts:
+twin fins rooted inboard on a tailplane (y ±0.5, ±0.9, ±1.3 on a semispan-2 plate; fin AR 1.5
+and 2.5; one tapered, swept fin set whose root chord differs from the plate's), close twin
+fins (y ±0.3, h 1.5: gap / height 0.4 < 0.6), an H-tail and a U-tail, a pylon under an AR-8 wing
+(root on the wing and tip on the wing), an inboard winglet / fence on an AR-8 wing at y ±3,
+tip winglets, and a twin-fin aircraft (wing + tailplane + inboard fins).
+* (a) **VLM convergence** at spanwise 10, 20, 40, 80 (chordwise 10): for CL, CY, Cn the
+  successive changes shrink (|Δ₄₀→₈₀| ≤ |Δ₂₀→₄₀| ≤ |Δ₁₀→₂₀|, slack 0.2 % of |C₈₀|), no sign
+  change, and the default (10 × 10) within 5 % of 80 × 10 in CL and 10 % in CY.
+* (b) **LiftingLine stability**: |C₈₀ − C₄₀| ≤ 2 % of |C₈₀| and the default within 5 % of
+  spanwise 80, for CL and CY.
+* (c) **Native input**: the same layouts entered as AeroSandbox input without a host station
+  carry `asb.vlm_junction_off_station` / `asb.liftingline_junction_off_station`; with the
+  station added, neither flag fires. No false positive on `conventional()` (native).
+* (d) **`root_meets_mirror`**: a V-tail / wing root on y = 0 is not treated as a free end (no
+  station, no junction flag); the close twin fins are.
+* Fail of (a) or (b) on a realistic layout at the default resolution with no flag is blocking.
+
+R6-E2. **R5-1 core radius r_c = min(1e-8, 0.01 · (w_min/2)² / 2L).**
+* (a) **Kernel**: I read the installed AeroSandbox horseshoe kernel and confirm that the
+  trailing-leg term is regularised as x / (x² + r_c²) with x = |a| − a·u, so the cut-off is
+  d ≈ √(2 L r_c). Numerically, the induced velocity of a semi-infinite leg at L downstream falls
+  to half its 1/d value within a factor 2 of √(2 L r_c).
+* (b) **Effect on ordinary models**: `conventional()` at Γ 0° (tailplane coplanar with the
+  wing) and 3°, my tapered swept transport (wing + tail + fin) and a canard aircraft, at
+  spanwise × chordwise 10 × 10, 20 × 10, 40 × 20 and 80 × 20, adapter as shipped against the
+  same adapter with r_c forced to 1e-8. Negligible means |ΔC| / |C| ≤ 1e-4 in CL, CD, Cm (and
+  CY, Cn at β 4°). Where it is larger, the change must move the result toward a smooth
+  resolution sequence; otherwise it is a regression (blocking if at default resolution).
+* (c) **`test_frames_from_geometry_axis_forces[vlm]` edit**: legitimate if the adapter differs
+  from AeroSandbox at r_c 1e-8 by about the stated 4e-9 relative in CD and by ≤ 1e-12 relative
+  at the test's computed radius, the radius in the test is derived independently (from
+  AeroSandbox's lattice, not by calling `core_radius_for`), and the tolerance is unchanged.
+
+R6-E3. **R5-2, R5-3, R5-7 on fresh realistic cases.**
+* Dihedral main wings alone: rectangular and λ 0.5, AR 6, 8, 12, 16, Γ 2, 4, 6, 8°; Cl, Cn, CY.
+* A conventional aircraft of mine (tapered AR-9 wing at Γ 5°, tapered tailplane, swept fin).
+* V-tails: mirrored, Γ 30, 35, 40, 45°, AR 3 and 5; the same entered tip to tip and as two
+  mirror-image halves; one on an aircraft (wing + V-tail).
+* A polyhedral wing (inner 0°, outer 6°).
+* H- and U-tails: tailplane AR 3, 4, 5; plate height / semispan 0.5, 1, 1.5; one tapered
+  tailplane (outside the measured domain); a twin-boom aircraft with an H-tail.
+* Winglets (vertical and 70° cant) on an AR-8 wing; a canard aircraft.
+* T-tails and conventional fins with realistic sweep (Λ¼ 30°, 40°) and taper (λ 0.6).
+* Pass: zero misses on these (all are realistic). Per-flag miss and over-flag counts reported.
+
+R6-E4. **R5-4 messages and domain edges.**
+* Inside the measured domain the message gives a number; just outside (sweep 2° against the
+  1.5° bound, taper 0.45 against 0.5, aspect ratio just beyond a table's end) it says "error
+  unquantified (outside measured domain: …)" and no number.
+* The decision does not switch the flag off when a case crosses a domain edge, unless the
+  measured error is ≤ 25 %. A flag that disappears at a domain edge where the error is
+  > 27 % is a miss (E3 rules).
+
+R6-E5. **ADAPTER_VERSION 3 → 4.** The two edited tests are legitimate if the outputs change for
+an unchanged input (R5-6 stations, R5-1 radius), which I confirm by one canonical case each, and
+the edits change only the pinned number. Side effects of the shared constant (NeuralFoil and the
+database builder report it too) are noted, not blocking.
+
+R6-E6. **Regression.** `bash scripts/check.sh` passes. Verifier tests changed since 7f26484 are
+exactly the documented ones (seven marker removals; R5-5 kept); no assertion loosened.
