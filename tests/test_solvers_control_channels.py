@@ -231,8 +231,19 @@ def test_section_moment_flag_names_moments_about_hinge_axes(role, quantity):
 
 
 def test_vlm_and_undeflected_runs_carry_no_flags():
+    """No control-channel flag without a deflection.
+
+    Implementer update (round 5, F-R5-2/F-R5-3, intended change): conventional()'s AeroBuildup
+    result now carries two geometry flags. The fin's root lies on the tailplane (AeroBuildup CY
+    −35 %, Cn −32 % against converged VLM, `asb.aerobuildup_surface_junction`). The 3° wing
+    dihedral makes the wing a shallow V-surface (`asb.aerobuildup_vtail_cy`). Both mark CY, Cl
+    and Cn only. Every other flag is still absent."""
+    from aeroforge.solvers.aero.asb3d import FLAG_AB_JUNCTION, FLAG_VTAIL_CY
+
     assert run("asb.vlm", conventional(), [fc(alpha_deg=2)]).flags == []
-    assert run("asb.aerobuildup", conventional(), [fc(alpha_deg=2)]).flags == []
+    flags = run("asb.aerobuildup", conventional(), [fc(alpha_deg=2)]).flags
+    assert {f.code for f in flags} == {FLAG_AB_JUNCTION, FLAG_VTAIL_CY["asb.aerobuildup"]}
+    assert all(f.quantities == ("CY", "Cl", "Cn") for f in flags)
 
 
 # ---- table builder: flags, budget, limits -----------------------------------------------------

@@ -1392,6 +1392,7 @@ Q8 and Q9 are left to the orchestrator (merges of #27 and #34), as instructed.
 | Q7 | Band 0.75 × max(c_e, downstream chord) | `test_solvers_r5_fixes.py::test_q7_*`; `verify_aero_r3_flags.py::test_r4_band_edges` unchanged and passing |
 | T1 | N5/N3 VLM references made geometry-faithful and independent; camber flag excluded; `_N5_REF_LEAK` removed; N6 retargeted to 0.9 c_e | `verify_aero_r3_orientation.py::test_n5_*`, `::test_n3_twisted_dihedral_*`, `verify_aero_r3_flags.py::test_n6_*` |
 | Docs | 123 s attributed to AeroSandbox's `run()` memory (swapping); winglet sequence restated at chordwise 10; LiftingLine "without bound" corrected to the measurements | — |
+| F-R5-1 … F-R5-3 (follow-up) | Measured regions (aspect ratio × Γ, junctions) and flags `asb.liftingline_low_aspect_ratio`, `asb.{aerobuildup,liftingline,vlm}_vtail_cy`, `asb.aerobuildup_surface_junction` with interpolated estimates | `test_solvers_r5_fixes.py::test_f_r5_*` |
 | (optional) | The adapter owns the VLM solve (`lean_vortex_lattice_class`): one N × N matrix, one LU reused by the diagnostics; worst difference from AeroSandbox's `run()` 3.4e-12 over 48 cases | `test_solvers_r5_fixes.py::test_lean_vlm_*` |
 
 ### Q4: error against converged VLM vs offset, and the criterion
@@ -1418,13 +1419,32 @@ Derived regions: AeroBuildup gap/height < 0.6 and Γ ≥ 13.8°; LiftingLine gap
 ≤ 6.6 %, VLM ≤ 5.1 %, no region. The re-check's +97 % (5.1 % c) and +59 % (50 % c) AeroBuildup
 cases are flagged with estimates +96 % and +59 %.
 
-New findings from this study (not in the round-4 list; not fixed, for the orchestrator):
-* **F-R5-1 (LiftingLine, low aspect ratio).** CY of an isolated fin (AR ≈ 1.8, quarter-chord
-  unswept, unmirrored) is +35.3 % against VLM 80 × 20 (−0.2747 vs −0.2031), unflagged. The
-  manifest names "low-aspect-ratio effects are not resolved" qualitatively only. Parallel fins
-  beyond the near-plane region show the same +35 %.
-* **F-R5-2 (AeroBuildup, low dihedral).** The CY of a V-shaped surface at Γ 5.7° is −25.3 %
-  (8.5°: +3.6 %); the surface's CY is small there, but the criterion is crossed and not flagged.
+New findings from this study: F-R5-1 (LiftingLine, isolated AR-1.76 fin: CY +35.3 %) and F-R5-2
+(AeroBuildup, V-surface at Γ 5.7°: CY −25.3 %). Both are closed in the follow-up below.
+
+### F-R5-1 … F-R5-3: measured regions and flags (round-5 follow-up)
+
+Criterion fixed before the run (validation/scripts/aero_r5_low_ar_study.py): error at default
+settings against VLM 80 × 20 ≤ 25 %, α 4°, β 4°. The 80 × 20 reference misses the 1 % rule by
+≤ 0.46 pp on low-AR fins, and 160 × 20 on five rows puts it within 0.7 %. Data:
+validation/reports/aero-r5-low-ar-study.json (Γ, aspect ratio, taper, orientation, mirroring,
+junctions, plate size; 200 geometries, 3 solvers). Full tables: docs/modules/aero-adapters.md,
+"F-R5-1 … F-R5-3".
+
+| Finding | Driver (measured) | Flag (unvalidated) | Region | Estimate at the finding's case |
+|---|---|---|---|---|
+| F-R5-1 LiftingLine low aspect ratio | Aspect ratio only. Fins, flat wings, 45° surfaces and twin fins agree within 2 pp, both tapers: +79 / +54 / +33 / +23 / +13 % at AR 0.5 / 1 / 2 / 3 / 6 | `asb.liftingline_low_aspect_ratio` | Free surface AR < 2.77. Fin end-plated at its root: AR < 1.13 … 1.29 (by plate size). T-tail fin: none at AR ≥ 1 | Fin AR 1.76: est. +36 %, measured +35.3 % |
+| F-R5-2 shallow V CY (AeroBuildup, and LiftingLine and VLM likewise) | Aspect ratio × Γ. Relative error unbounded as Γ → 0 (the surface's CY vanishes while AeroBuildup and LiftingLine keep a flat-wing side force) and changes sign | `asb.aerobuildup_vtail_cy`, `asb.liftingline_vtail_cy`, `asb.vlm_vtail_cy` | Joined halves, 0 < Γ < Q4 threshold, any corner of the (AR, Γ) cell > 25 %. AeroBuildup: all Γ < 13.8° at AR ≤ 6, otherwise outside narrow accurate bands. LiftingLine: Γ < 38.6° at AR ≤ 6, Γ < 10 / 6 / 5 / 4° at AR 8 / 16 / 32 / 64. VLM: AR < 4 and Γ < 2° | AR 35.5, Γ 5.7°: est. −24 % (cell −42 … −18 %), measured −25.3 %. LiftingLine (+14.4 %) and VLM (+2.1 %) not flagged |
+| **F-R5-3** (new, from the study's aircraft check) AeroBuildup fin on a tailplane | Fin aspect ratio × plate size. AeroBuildup misses the end-plate effect: root −40 … −14 % at AR 1 … 3 (plate 1.5 c), T-tail −33 … −10 % | `asb.aerobuildup_surface_junction` | \|estimate\| > 25 %: root AR < 1.6 (q 0.5) … 2.3 (q ≥ 3); T-tail AR < 1.4 … 1.7 | Verifier's `conventional()`: CY −35 %, Cn −32 % measured; est. −31 % |
+
+The joined-V CY estimate of the Q4 flag (Γ ≤ 75°) now comes from the same (AR, Γ) table, since the
+Q4 V-tail column was measured along one AR-varying family. Tests (`test_solvers_r5_fixes.py`):
+* every study result with a measured error > 25 % carries a flag (187 results, none missed;
+  41 conservative extra flags);
+* the code's tables equal the JSON;
+* the reference rule;
+* metrics and junction detection;
+* the two findings' cases and `conventional()` as above.
 
 ### Q6: before and after (chordwise 10, α 4°)
 
@@ -1436,13 +1456,15 @@ New findings from this study (not in the round-4 list; not fixed, for the orches
 | Winglet, after | 0.4611210 | 0.4610418 | 0.4610429 | 0.4610483 | 0.4610559 |
 
 V-tail: monotone from 8 to 256 with shrinking steps (8–32: 0.0730612 / 0.0722401 /
-0.0719647). Winglet: monotone to 128, then +1.4e-5 (relative) to 256. **Not met strictly.** This
-rise is not the singular mechanism: every strip keeps width/offset ≥ 0.71 (κ₁ 2.1e3 at 256), and
+0.0719647). Winglet: monotone to 128, then +1.4e-5 (relative) to 256. **Accepted by the
+orchestrator** (round-5 ruling): the winglet's +1.4e-5 relative rise from 128 to 256 strips is a
+documented cosine-spacing undershoot: uniform spacing converges monotonically and the singular
+mechanism is fixed. The rise is not the singular mechanism: every strip keeps width/offset ≥ 0.71 (κ₁ 2.1e3 at 256), and
 the same lattice with uniform spanwise spacing converges monotonically to 0.461072, which the
 cosine sequence approaches from below; the plain twisted rectangle without kink or root shows
 the same undershoot for every floor tried (0.25–10). Strict monotonicity on the winglet would
 need uniform spacing beyond some resolution, which is worse at coarse resolution and was not
-adopted. Decision for the orchestrator.
+adopted.
 
 The κ flag's onset: κ₁ cannot be thresholded by error (−1.1 % at κ₁ 5.3e3 while regular
 lattices reach 5.65e4). The flag now also fires at strip/offset ratio < 0.25, derived from the
@@ -1457,10 +1479,17 @@ V-tail at 200 strips is no longer near-singular (ratio ≥ 0.95, κ₁ 1.5e3 at 
   is in the fingerprint), `test_d12_condition_flag_and_guard_catch_the_extreme_q6_lattices` (the
   V-tail's 240/320-strip lattices are now regular; flag and guard exercised on a native
   twisted rectangle), N5/N3 VLM references (T1), N6 retarget (T1).
+* Round-5 follow-up (F-R5 flags, intended changes, each documented in the test):
+  `verify_aero_r3_flags.py::test_r1_in_plane_fin_is_unmirrored_with_warning_flag` and
+  `test_solvers_recheck_fixes.py::test_centre_line_fin_same_with_symmetric_true_or_false` also
+  accept `asb.liftingline_low_aspect_ratio` (the in-plane fin is a free surface below AR 2.77);
+  `test_solvers_control_channels.py::test_vlm_and_undeflected_runs_carry_no_flags` now asserts
+  that AeroBuildup's conventional() carries exactly the junction and shallow-V flags (CY, Cl, Cn).
+  VLM is still flag-free there.
 * Implementer's own round-3 test `test_n5_solver_stations_use_panel_frame_sections` rewritten
   for the Q6 station rule; `test_n2_versions_are_reported_in_run_settings` asserts version 3.
 
-### Decision text (DECISIONS.md is local-only; for the orchestrator to record)
+### Decision text (recorded by the orchestrator as D-051 … D-054, pending the round-5 re-check)
 
 * D-aero-r5-1: The aero inputs hash and the adapter fingerprint include the solver
   distributions' identities: file-content digests for AeroSandbox and NeuralFoil, RECORD

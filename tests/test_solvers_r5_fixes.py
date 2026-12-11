@@ -7,6 +7,7 @@ configurations, not models of real aircraft.
 
 from __future__ import annotations
 
+import itertools
 import math
 import pathlib
 import subprocess
@@ -303,3 +304,169 @@ def test_q4_estimate_is_quantified_and_conventional_aircraft_are_not_flagged():
     for model in (conventional(), example_aircraft()):
         ap = aircraft_to_asb(model).airplane
         assert all(mirrored_pair_flag(ap, s) is None for s in FLAG_MIRROR_PAIR)
+
+
+# ================================================================ F-R5-1 … F-R5-3
+_LOW_AR_JSON = pathlib.Path(__file__).resolve().parents[1] / "validation" / "reports" / \
+    "aero-r5-low-ar-study.json"
+
+
+def _low_ar_rows():
+    import json
+
+    return json.loads(_LOW_AR_JSON.read_text())
+
+
+def _case(row):
+    return {k: row[k] for k in ("fam", "ar", "gam", "lam", "ts") if k in row}
+
+
+def _geometry_flags(ap, solver):
+    from aeroforge.solvers.aero import asb3d
+
+    fs = [asb3d.mirrored_pair_flag(ap, solver), asb3d.vtail_cy_flag(ap, solver)]
+    if solver == "asb.aerobuildup":
+        fs.append(asb3d.junction_flag(ap))
+    if solver == "asb.liftingline":
+        fs += [asb3d.low_aspect_ratio_flag(ap), asb3d.swept_lifting_line_flag(ap)]
+    return {f.code for f in fs if f is not None}
+
+
+def test_f_r5_every_measured_error_beyond_25_percent_is_flagged():
+    """Criterion fixed before the study: every solver result of
+    validation/reports/aero-r5-low-ar-study.json whose error against converged VLM exceeds 25 %
+    carries an unvalidated flag (geometry flags recomputed here, plus those the run recorded)."""
+    import aero_r5_low_ar_study as st
+
+    from aeroforge.solvers.aero.translate import aircraft_to_asb
+
+    rows = _low_ar_rows()
+    assert len(rows) == len(st.cases())
+    missed = []
+    for r in rows:
+        ap = aircraft_to_asb(st.model(_case(r))).airplane
+        for s, d in r["solvers"].items():
+            bad = {k: e for k, e in d["err_rel"].items() if e is not None and abs(e) > 0.25}
+            if bad and not (_geometry_flags(ap, s) | set(d["flags"])):
+                missed.append((_case(r), s, bad))
+    assert missed == []
+
+
+def test_f_r5_tables_are_the_study_data():
+    """The adapter's error tables are the study's measurements (transcription check)."""
+    from aeroforge.solvers.aero import asb3d
+
+    rows = _low_ar_rows()
+
+    def err(r, s, k="CY"):
+        return r["solvers"][s]["err_rel"][k]
+
+    free = {}
+    for r in rows:
+        if r["fam"] in ("F", "W", "T", "F45"):
+            for e in r["solvers"]["asb.liftingline"]["err_rel"].values():
+                free[r["ar"]] = max(free.get(r["ar"], -math.inf), e)
+    assert dict(asb3d.LL_LOW_AR_ERRORS) == pytest.approx({a: round(v, 3) for a, v in free.items()},
+                                                         abs=1e-9)
+    xs = sorted(free)
+    cross = next(a + (b - a) * (free[a] - 0.25) / (free[a] - free[b])
+                 for a, b in itertools.pairwise(xs) if free[a] > 0.25 >= free[b])
+    assert asb3d.LL_LOW_AR_MAX == pytest.approx(cross, abs=0.005)
+    for s, ends in asb3d.JUNCTION_ERRORS.items():
+        for end, tab in ends.items():
+            fams = ("JL", "JLS") if end == "root" else ("JT", "JTS")
+            for ar, pts in tab:
+                got = sorted((round(r.get("ts", 1.5) / r["ar"], 4), round(err(r, s), 3))
+                             for r in rows if r["fam"] in fams and r["ar"] == ar)
+                assert list(pts) == got
+    for s, tab in asb3d.VTAIL_CY_ERRORS.items():
+        for i, ar in enumerate(asb3d.VTAIL_AR):
+            for j, g in enumerate(asb3d.VTAIL_GAMMA):
+                vs = [err(r, s) for r in rows if r["fam"] == "V" and r["ar"] == ar
+                      and r["gam"] == g]
+                assert tab[i][j] == round(max(vs, key=abs), 3)
+
+
+def test_f_r5_reference_rule():
+    """Where 80 × 20 misses the 1 % rule against 40 × 20, 160 × 20 was run on representative
+    rows, including the largest miss (isolated fin, AR 0.5: 40 → 80 +1.46 %), and 80 × 20 is
+    within 1 % of it."""
+    rows = _low_ar_rows()
+    worst = max((r for r in rows if not r["ref_ok"]),
+                key=lambda r: max(abs(v) for v in r["ref_check_rel"].values() if v is not None))
+    fine = [r for r in rows if "ref160_rel" in r]
+    assert len(fine) == 5 and worst in fine
+    assert all(abs(v) <= 0.01 for r in fine for v in r["ref160_rel"].values())
+
+
+def test_f_r5_surface_metrics_and_junctions():
+    import aero_r5_low_ar_study as st
+
+    from aeroforge.solvers.aero.asb3d import surface_junctions, surface_metrics
+    from aeroforge.solvers.aero.translate import aircraft_to_asb
+
+    for c, joined in (({"fam": "F", "ar": 1.5, "gam": 90.0, "lam": 0.5}, False),
+                      ({"fam": "W", "ar": 6.0, "gam": 0.0, "lam": 0.5}, True),
+                      ({"fam": "T", "ar": 2.0, "gam": 90.0, "lam": 1.0}, False),
+                      ({"fam": "V", "ar": 16.0, "gam": 7.0, "lam": 0.5}, True)):
+        ar, g, j = surface_metrics(aircraft_to_asb(st.model(c)).airplane.wings[0])
+        assert ar == pytest.approx(c["ar"]) and g == pytest.approx(c["gam"]) and j is joined
+    for fam, end in (("JL", "root"), ("JT", "tip")):
+        ap = aircraft_to_asb(st.model({"fam": fam, "ar": 1.5, "gam": 90.0, "lam": 1.0})).airplane
+        fin, tail = ap.wings
+        assert [(e, o.name) for e, o in surface_junctions(ap, fin)] == [(end, tail.name)]
+        assert surface_junctions(ap, tail) == []
+    ap = aircraft_to_asb(conventional()).airplane
+    by = {w.name: w for w in ap.wings}
+    assert [(e, o.name) for e, o in surface_junctions(ap, by["fin"])] == [("root", "htail")]
+    assert surface_junctions(ap, by["wing"]) == [] and surface_junctions(ap, by["htail"]) == []
+
+
+def test_f_r5_1_isolated_fin_is_flagged_with_its_estimate():
+    """F-R5-1: the unmirrored P0 fin (AR 1.76): LiftingLine CY +35.3 % measured, flagged
+    with an estimate of +36 % (free-surface table)."""
+    import aero_r5_near_plane_study as nps
+
+    from aeroforge.model import Aircraft
+    from aeroforge.solvers.aero.asb3d import FLAG_LL_LOW_AR
+
+    d = nps.model("P0", 4.0).model_dump()
+    d["geometry"]["wings"]["s"]["symmetric"] = False
+    o = run("asb.liftingline", Aircraft.model_validate(d), [fc(alpha_deg=4.0, beta_deg=4.0)])
+    f = next(f for f in o.flags if f.code == FLAG_LL_LOW_AR)
+    assert f.status == "unvalidated" and "aspect ratio 1.76" in f.message
+    assert "estimated error +36 %" in f.message
+
+
+def test_f_r5_2_shallow_v_tail_is_flagged_for_aerobuildup_only():
+    """F-R5-2: the V family at d = 15 (AR 35.5, Γ 5.7°): AeroBuildup CY −25.3 % measured,
+    flagged (its cell spans −42 … −18 %); LiftingLine (+14.4 %) and VLM (+2.1 %) are not."""
+    import aero_r5_near_plane_study as nps
+
+    from aeroforge.solvers.aero.asb3d import FLAG_VTAIL_CY, vtail_cy_flag
+    from aeroforge.solvers.aero.translate import aircraft_to_asb
+
+    ap = aircraft_to_asb(nps.model("V", 15.0)).airplane
+    f = vtail_cy_flag(ap, "asb.aerobuildup")
+    assert f.code == FLAG_VTAIL_CY["asb.aerobuildup"] and f.status == "unvalidated"
+    assert "measured -42 … -18 %" in f.message
+    assert vtail_cy_flag(ap, "asb.liftingline") is None and vtail_cy_flag(ap, "asb.vlm") is None
+    flat = aircraft_to_asb(conventional(dihedral_deg=0.0)).airplane
+    assert all(vtail_cy_flag(flat, s) is None for s in FLAG_VTAIL_CY)
+
+
+def test_f_r5_3_conventional_fin_on_tailplane_is_flagged_for_aerobuildup():
+    """F-R5-3: conventional(): AeroBuildup CY −35 %, Cn −32 % against VLM 80 × 20; the fin's
+    root lies on the tailplane: flagged with −31 %. LiftingLine's fin (AR 1.5, end-plated,
+    +19 % measured) is not low-aspect-ratio flagged."""
+    from aeroforge.solvers.aero.asb3d import FLAG_AB_JUNCTION, junction_flag, low_aspect_ratio_flag
+    from aeroforge.solvers.aero.translate import aircraft_to_asb
+
+    for dihedral in (0.0, 3.0):
+        o = run("asb.aerobuildup", conventional(dihedral_deg=dihedral),
+                [fc(alpha_deg=4.0, beta_deg=4.0)])
+        f = next(f for f in o.flags if f.code == FLAG_AB_JUNCTION)
+        assert "root on htail" in f.message and "estimated error -31 %" in f.message
+    ap = aircraft_to_asb(conventional(with_tail=False)).airplane
+    assert junction_flag(ap) is None
+    assert low_aspect_ratio_flag(aircraft_to_asb(conventional()).airplane) is None

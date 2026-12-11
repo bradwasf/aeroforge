@@ -1598,7 +1598,8 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             f = root_moved_flag(deflected, self.manifest.id)
         else:
             f = mirrored_root_flag(deflected, self.manifest.id)
-        return [g for g in (f, mirrored_pair_flag(deflected, self.manifest.id)) if g is not None]
+        return [g for g in (f, mirrored_pair_flag(deflected, self.manifest.id),
+                            vtail_cy_flag(deflected, self.manifest.id)) if g is not None]
 
     def _static_warnings(self, case: AsbCase) -> list[str]:
         w = []
@@ -1898,7 +1899,8 @@ FLAG_MIRROR_PAIR = {"asb.aerobuildup": "asb.aerobuildup_mirrored_pair_interferen
 #: Gap / height below which the halves interfere, per solver. AeroBuildup's CY error on parallel
 #: fins crosses 25 % at gap/height 0.58 (0.56 unswept); LiftingLine uses the same bound (its
 #: parallel-fin error beyond it, ≈ +35 %, is that of an isolated low-aspect-ratio fin, reported
-#: separately); VLM is within 8.1 % on parallel fins down to 0.068, the smallest gap measured,
+#: separately, round 5: :data:`FLAG_LL_LOW_AR`); VLM is within 8.1 % on parallel fins down to
+#: 0.068, the smallest gap measured,
 #: so only V-tails (halves joined) count for it.
 MIRROR_PAIR_GAP_REL = {"asb.aerobuildup": 0.6, "asb.liftingline": 0.6, "asb.vlm": 0.068}
 #: Smallest |Γ| [deg] of an interfering pair whose error exceeds 25 %: AeroBuildup CY 13.8°
@@ -1978,6 +1980,10 @@ def mirrored_pair_flag(ap: Any, solver: str) -> ResultFlag | None:
         gamma, gap = mirrored_pair_metrics(w)
         if gap < MIRROR_PAIR_GAP_REL[solver] and gamma >= MIRROR_PAIR_DIHEDRAL_MIN[solver]:
             cy, cl, fam = _pair_error_estimate(solver, gamma, gap)
+            ar = surface_metrics(w)[0]
+            if fam.startswith("V-tail") and gamma <= VTAIL_GAMMA[-1]:
+                cy = vtail_cy_cell(solver, ar, gamma)[0]  # round 5: by aspect ratio too
+                fam = f"V-surface, aspect ratio {ar:.1f}"
             est = f"CY {cy * 100:+.0f} %" + ("" if math.isnan(cl) else f", CL {cl * 100:+.0f} %")
             hits.append(f"{w.name} (Γ {gamma:.1f}°, gap/height {gap:.2f}: estimated error {est} "
                         f"of the surface's own contribution, {fam})")
@@ -2001,6 +2007,367 @@ def mirrored_pair_flag(ap: Any, solver: str) -> ResultFlag | None:
     )
 
 
+# --------------------------------------------------------------------------------------------
+# Round-5 findings F-R5-1 … F-R5-3: aspect ratio, shallow V-surfaces, surface junctions
+# --------------------------------------------------------------------------------------------
+
+#: Error against converged VLM (80 × 20, accepted within 1 % of 40 × 20 or re-checked at
+#: 160 × 20), default settings, criterion 25 % (fixed before the run, as for Q4), measured by
+#: validation/scripts/aero_r5_low_ar_study.py (validation/reports/aero-r5-low-ar-study.json),
+#: NACA 0012, quarter-chord unswept (outside LiftingLine's sweep flag), α 4°, β 4°.
+#: Parameters: :func:`surface_metrics` (aspect ratio of the lifting surface, dihedral) and
+#: :func:`surface_junctions` (a free end of one surface lying on another surface).
+#:
+#: F-R5-1. LiftingLine over-predicts the normal force of a low-aspect-ratio surface, by the
+#: same amount for a vertical fin (CY), a flat mirrored wing (CL), a 45° surface and twin fins
+#: (all within 2 pp, both tapers): one bound vortex per strip on the quarter-chord line has no
+#: low-aspect-ratio correction. Largest measured error per aspect ratio:
+FLAG_LL_LOW_AR = "asb.liftingline_low_aspect_ratio"
+LL_LOW_AR_ERRORS: tuple[tuple[float, float], ...] = (
+    (0.5, 0.793), (0.75, 0.646), (1.0, 0.544), (1.5, 0.408), (2.0, 0.326), (2.5, 0.271),
+    (3.0, 0.232), (4.0, 0.181), (6.0, 0.128), (8.0, 0.1), (12.0, 0.073))
+#: Where the free-surface error crosses 25 % (linear interpolation: AR 2.77).
+LL_LOW_AR_MAX = 2.77
+#: A mirrored surface whose halves are this close (gap / height, the Q4 interference bound)
+#: is one lifting surface of span 2ℓ; otherwise each half is a surface of span ℓ.
+SURFACE_JOINED_GAP_REL = 0.6
+
+#: F-R5-3. A fin whose root (or tip) lies on another surface (a tailplane, a T-tail) is
+#: end-plated by it. AeroBuildup analyses every wing alone and misses the end plate (CY too
+#: small); LiftingLine's low-aspect-ratio excess shrinks. CY errors by fin aspect ratio (chord
+#: 1, rectangular) and plate size q = plate semispan / fin height; rows: (AR, ((q, error), …)).
+FLAG_AB_JUNCTION = "asb.aerobuildup_surface_junction"
+JUNCTION_ERRORS: dict[str, dict[str, tuple[tuple[float, tuple[tuple[float, float], ...]], ...]]] = {
+    "asb.aerobuildup": {
+        "root": ((1.0, ((0.75, -0.357), (1.5, -0.397), (3.0, -0.428), (6.0, -0.481))),
+                 (1.5, ((0.5, -0.26), (1.0, -0.306), (2.0, -0.332), (4.0, -0.363))),
+                 (2.0, ((0.375, -0.188), (0.75, -0.234), (1.5, -0.259), (3.0, -0.281))),
+                 (3.0, ((0.25, -0.095), (0.5, -0.136), (1.0, -0.16), (2.0, -0.177)))),
+        "tip": ((1.0, ((0.75, -0.312), (1.5, -0.328), (3.0, -0.34), (6.0, -0.389))),
+                (1.5, ((0.5, -0.225), (1.0, -0.25), (2.0, -0.257), (4.0, -0.28))),
+                (2.0, ((0.375, -0.159), (0.75, -0.186), (1.5, -0.193), (3.0, -0.207))),
+                (3.0, ((0.25, -0.073), (0.5, -0.099), (1.0, -0.108), (2.0, -0.115))))},
+    "asb.liftingline": {
+        "root": ((1.0, ((0.75, 0.298), (1.5, 0.279), (3.0, 0.275), (6.0, 0.274))),
+                 (1.5, ((0.5, 0.215), (1.0, 0.19), (2.0, 0.181), (4.0, 0.18))),
+                 (2.0, ((0.375, 0.172), (0.75, 0.147), (1.5, 0.138), (3.0, 0.136))),
+                 (3.0, ((0.25, 0.128), (0.5, 0.107), (1.0, 0.098), (2.0, 0.095)))),
+        "tip": ((1.0, ((0.75, 0.16), (1.5, 0.108), (3.0, 0.089), (6.0, 0.088))),
+                (1.5, ((0.5, 0.138), (1.0, 0.095), (2.0, 0.079), (4.0, 0.077))),
+                (2.0, ((0.375, 0.123), (0.75, 0.086), (1.5, 0.072), (3.0, 0.07))),
+                (3.0, ((0.25, 0.102), (0.5, 0.074), (1.0, 0.063), (2.0, 0.061))))},
+}
+#: A section point is on another surface when within this fraction of its chord of it.
+JUNCTION_TOL_CHORD = 0.05
+
+#: F-R5-2. CY of a mirrored V-surface (halves joined, :data:`SURFACE_JOINED_GAP_REL`) by aspect
+#: ratio (rows) and dihedral Γ (columns), λ 0.5 (AR 8: the larger of λ 0.5 and 1). The
+#: surface's CY vanishes as Γ → 0 while AeroBuildup and LiftingLine keep a finite side force on
+#: a flat wing (AR 8, λ 0.5, α 4°, β 4°: CY +0.0038 and −0.0019 for S = 4.5 m², S_ref 1 m²; VLM
+#: 0), so the relative error grows without bound there; Γ = 0 is not flagged (no CY contribution to be wrong about in relative
+#: terms; the absolute spurious CY is in the study). Above :data:`MIRROR_PAIR_DIHEDRAL_MIN` the
+#: Q4 flag applies instead (and takes its estimate from this table up to 75°).
+FLAG_VTAIL_CY = {"asb.aerobuildup": "asb.aerobuildup_vtail_cy",
+                 "asb.liftingline": "asb.liftingline_vtail_cy",
+                 "asb.vlm": "asb.vlm_vtail_cy"}
+VTAIL_AR = (2.0, 4.0, 8.0, 16.0, 32.0, 64.0)
+VTAIL_GAMMA = (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 14.0, 20.0, 30.0, 45.0, 60.0,
+               75.0)
+VTAIL_CY_ERRORS: dict[str, tuple[tuple[float, ...], ...]] = {
+    "asb.aerobuildup": (
+        (-1.952, 1.516, 1.541, 1.487, 1.439, 1.4, 1.369, 1.343, 1.303, 1.27, 1.243, 1.173, 1.059,
+         0.873, 0.705, 0.659),
+        (-15.289, -1.679, -0.069, 0.406, 0.602, 0.698, 0.751, 0.782, 0.812, 0.823, 0.826, 0.815,
+         0.771, 0.679, 0.592, 0.608),
+        (-15.863, -2.832, -0.847, -0.251, 0.081, 0.23, 0.317, 0.371, 0.432, 0.463, 0.48, 0.499,
+         0.495, 0.464, 0.436, 0.482),
+        (-15.032, -3.18, -1.179, -0.504, -0.199, -0.036, 0.061, 0.123, 0.195, 0.233, 0.255, 0.285,
+         0.298, 0.294, 0.289, 0.33),
+        (-14.213, -3.254, -1.315, -0.648, -0.343, -0.178, -0.08, -0.016, 0.058, 0.098, 0.122,
+         0.157, 0.176, 0.182, 0.183, 0.21),
+        (-13.624, -3.248, -1.369, -0.717, -0.417, -0.255, -0.157, -0.094, -0.019, 0.021, 0.046,
+         0.081, 0.103, 0.112, 0.115, 0.13)),
+    "asb.liftingline": (
+        (63.777, 7.227, 3.138, 1.942, 1.425, 1.152, 0.989, 0.883, 0.759, 0.692, 0.651, 0.598,
+         0.58, 0.587, 0.617, 0.687),
+        (18.072, 3.542, 1.665, 1.06, 0.788, 0.641, 0.552, 0.495, 0.427, 0.39, 0.369, 0.343, 0.338,
+         0.352, 0.385, 0.474),
+        (8.845, 2.059, 0.98, 0.616, 0.448, 0.358, 0.303, 0.267, 0.225, 0.203, 0.191, 0.178, 0.18,
+         0.192, 0.219, 0.305),
+        (5.833, 1.424, 0.663, 0.4, 0.279, 0.213, 0.173, 0.148, 0.118, 0.103, 0.095, 0.088, 0.091,
+         0.101, 0.119, 0.169),
+        (4.591, 1.13, 0.51, 0.294, 0.195, 0.141, 0.108, 0.088, 0.064, 0.052, 0.046, 0.041, 0.046,
+         0.054, 0.065, 0.096),
+        (4.008, 0.984, 0.433, 0.241, 0.152, 0.104, 0.075, 0.057, 0.036, 0.026, 0.021, 0.018,
+         0.023, 0.03, 0.037, 0.054)),
+    "asb.vlm": (
+        (0.251, 0.109, 0.093, 0.087, 0.084, 0.082, 0.08, 0.079, 0.078, 0.077, 0.076, 0.075, 0.074,
+         0.072, 0.07, 0.071),
+        (0.124, 0.084, 0.075, 0.071, 0.069, 0.068, 0.067, 0.066, 0.065, 0.065, 0.064, 0.063,
+         0.062, 0.061, 0.061, 0.061),
+        (0.074, 0.058, 0.054, 0.052, 0.051, 0.05, 0.05, 0.049, 0.049, 0.049, 0.049, 0.049, 0.049,
+         0.049, 0.048, 0.05),
+        (0.045, 0.039, 0.037, 0.036, 0.035, 0.035, 0.034, 0.034, 0.034, 0.034, 0.034, 0.033,
+         0.033, 0.033, 0.033, 0.035),
+        (0.028, 0.025, 0.024, 0.024, 0.023, 0.023, 0.023, 0.023, 0.023, 0.023, 0.023, 0.022,
+         0.022, 0.023, 0.023, 0.025),
+        (0.018, 0.016, 0.016, 0.016, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015,
+         0.015, 0.015, 0.016, 0.017)),
+}
+#: Dihedral [deg] at or below which a surface counts as flat (no V).
+VTAIL_FLAT_DEG = 1e-6
+
+
+def surface_metrics(w: Any) -> tuple[float, float, bool]:
+    """(aspect ratio, |Γ| [deg], joined) of the lifting surface ``w`` stands for. ℓ = Σ y–z
+    length of the leading-edge trace, S = Σ ℓᵢ (cᵢ + cᵢ₊₁)/2; a mirrored wing with gap / height
+    < :data:`SURFACE_JOINED_GAP_REL` is one surface (span 2ℓ, area 2S: AR = 2ℓ²/S), any other
+    wing or half is AR = ℓ²/S. Γ as in :func:`mirrored_pair_metrics` (also for unmirrored
+    wings)."""
+    p = np.array([np.asarray(x.xyz_le, dtype=float) for x in w.xsecs])
+    c = np.array([float(x.chord) for x in w.xsecs])
+    seg = np.diff(p[:, 1:], axis=0)
+    ell = np.linalg.norm(seg, axis=1)
+    h = float(np.sum(ell))
+    area = float(np.sum(ell * 0.5 * (c[1:] + c[:-1])))
+    if h <= 0.0 or area <= 0.0:
+        return math.inf, 0.0, False
+    gamma = math.degrees(math.asin(min(1.0, float(np.sum(np.abs(seg[:, 1]))) / h)))
+    joined = bool(w.symmetric) and mirrored_pair_metrics(w)[1] < SURFACE_JOINED_GAP_REL
+    return (2.0 if joined else 1.0) * h * h / area, gamma, joined
+
+
+def _yz_length(w: Any) -> float:
+    """Σ y–z length of the leading-edge trace of ``w`` (one half if mirrored)."""
+    p = np.array([np.asarray(x.xyz_le, dtype=float)[1:] for x in w.xsecs])
+    return float(np.sum(np.linalg.norm(np.diff(p, axis=0), axis=1)))
+
+
+def _chord_points(w: Any, i: int, mirror: bool = False) -> np.ndarray:
+    """LE, ¼-, ½-chord and TE points of section ``i`` on the chord line (optionally mirrored)."""
+    pts = np.array([np.asarray(w._compute_xyz_of_WingXSec(i, x_nondim=x, z_nondim=0),
+                               dtype=float) for x in (0.0, 0.25, 0.5, 1.0)])
+    if mirror:
+        pts[:, 1] *= -1.0
+    return pts
+
+
+def _point_triangle_distance(p: np.ndarray, a: np.ndarray, b: np.ndarray,
+                             c: np.ndarray) -> float:
+    """Euclidean distance from ``p`` to the triangle abc (Ericson, Real-Time Collision
+    Detection, 5.1.5)."""
+    ab, ac, ap = b - a, c - a, p - a
+    d1, d2 = ab @ ap, ac @ ap
+    if d1 <= 0 and d2 <= 0:
+        return float(np.linalg.norm(ap))
+    bp = p - b
+    d3, d4 = ab @ bp, ac @ bp
+    if d3 >= 0 and d4 <= d3:
+        return float(np.linalg.norm(bp))
+    vc = d1 * d4 - d3 * d2
+    if vc <= 0 and d1 >= 0 and d3 <= 0:
+        return float(np.linalg.norm(p - (a + ab * d1 / (d1 - d3))))
+    cp = p - c
+    d5, d6 = ab @ cp, ac @ cp
+    if d6 >= 0 and d5 <= d6:
+        return float(np.linalg.norm(cp))
+    vb = d5 * d2 - d1 * d6
+    if vb <= 0 and d2 >= 0 and d6 <= 0:
+        return float(np.linalg.norm(p - (a + ac * d2 / (d2 - d6))))
+    va = d3 * d6 - d5 * d4
+    if va <= 0 and (d4 - d3) >= 0 and (d5 - d6) >= 0:
+        return float(np.linalg.norm(p - (b + (c - b) * (d4 - d3) / ((d4 - d3) + (d5 - d6)))))
+    den = 1.0 / (va + vb + vc)
+    return float(np.linalg.norm(p - (a + ab * vb * den + ac * vc * den)))
+
+
+def _surface_distance(p: np.ndarray, w: Any) -> float:
+    """Distance from ``p`` to the chord surface of ``w`` (and of its mirror image)."""
+    best = math.inf
+    for mirror in ((False, True) if w.symmetric else (False,)):
+        secs = [_chord_points(w, i, mirror) for i in range(len(w.xsecs))]
+        for s0, s1 in itertools.pairwise(secs):
+            for tri in ((s0[0], s1[0], s1[3]), (s0[0], s1[3], s0[3])):
+                best = min(best, _point_triangle_distance(p, *tri))
+    return best
+
+
+def surface_junctions(ap: Any, w: Any) -> list[tuple[str, Any]]:
+    """Free ends of ``w`` lying on another wing of ``ap``: [("root" | "tip", other wing)]. An end
+    is free unless it is the root of a joined mirrored surface; it lies on the other wing when
+    its quarter- and half-chord points are within :data:`JUNCTION_TOL_CHORD` × its chord of that
+    wing's chord surface."""
+    joined = surface_metrics(w)[2]
+    out = []
+    for end, i in (("root", 0), ("tip", len(w.xsecs) - 1)):
+        if end == "root" and joined:
+            continue
+        pts = _chord_points(w, i)[1:3]
+        tol = JUNCTION_TOL_CHORD * float(w.xsecs[i].chord)
+        for o in ap.wings:
+            if o is w:
+                continue
+            if all(_surface_distance(q, o) <= tol for q in pts):
+                out.append((end, o))
+                break
+    return out
+
+
+def _interp_rows(rows, ar: float, q: float) -> float:
+    """Junction error: per aspect-ratio row linear in q (clamped), then linear in AR (clamped)."""
+    ars = [r[0] for r in rows]
+    vals = [float(np.interp(q, [x[0] for x in r[1]], [x[1] for x in r[1]])) for r in rows]
+    return float(np.interp(ar, ars, vals))
+
+
+def _junction_estimate(solver: str, ap: Any, w: Any) -> tuple[float, str] | None:
+    """Largest-magnitude CY error of ``w``'s junctions for ``solver``, with a description."""
+    best = None
+    ar = surface_metrics(w)[0]
+    h = _yz_length(w)
+    for end, o in surface_junctions(ap, w):
+        semispan = _yz_length(o) * (1.0 if o.symmetric else 0.5)
+        q = semispan / h if h > 0 else math.inf
+        e = _interp_rows(JUNCTION_ERRORS[solver][end], ar, q)
+        if best is None or abs(e) > abs(best[0]):
+            best = (e, f"{end} on {o.name} (plate semispan / height {q:.2f})")
+    return best
+
+
+#: Quantities a surface's own force error reaches: a fin-like surface (|Γ| ≥ 60°) its side
+#: force and the lateral moments, any other surface all six.
+_LATERAL = ("CY", "Cl", "Cn")
+_ALL6 = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
+
+
+def _quantities(gammas: list[float]) -> tuple[str, ...]:
+    return _LATERAL if all(g >= 60.0 for g in gammas) else _ALL6
+
+
+def low_aspect_ratio_flag(ap: Any) -> ResultFlag | None:
+    """F-R5-1 flag :data:`FLAG_LL_LOW_AR`: a lifting surface whose estimated LiftingLine error
+    exceeds 25 %. Free surfaces: :data:`LL_LOW_AR_ERRORS` (AR < :data:`LL_LOW_AR_MAX`). A fin
+    end-plated by another surface: :data:`JUNCTION_ERRORS` (below the smallest measured
+    junction aspect ratio, 1.0, the free-surface value, which is larger)."""
+    hits, gammas = [], []
+    for w in ap.wings:
+        ar, gamma, _ = surface_metrics(w)
+        free = float(np.interp(ar, *zip(*LL_LOW_AR_ERRORS, strict=True)))
+        j = _junction_estimate("asb.liftingline", ap, w)
+        if j is not None and ar >= JUNCTION_ERRORS["asb.liftingline"]["root"][0][0]:
+            e, how = j[0], f"end-plated: {j[1]}"
+        else:
+            e, how = free, "free surface" if j is None else f"end-plated: {j[1]}, below the " \
+                "measured junction aspect ratios: free-surface value"
+        if e > 0.25:
+            gammas.append(gamma)
+            hits.append(f"{w.name} (aspect ratio {ar:.2f}, {how}: estimated error {e * 100:+.0f} % "
+                        "of the surface's own force)")
+    if not hits:
+        return None
+    return ResultFlag(
+        FLAG_LL_LOW_AR,
+        "asb.liftingline: surface(s) " + "; ".join(hits) + ". LiftingLine places one bound "
+        "vortex per strip on the quarter-chord line, with no low-aspect-ratio correction, and "
+        "over-predicts the normal force of low-aspect-ratio surfaces: against converged VLM the "
+        f"error exceeds 25 % below aspect ratio {LL_LOW_AR_MAX:g} for a free surface (+79 % at "
+        "0.5, +54 % at 1, +33 % at 2, +23 % at 3; fins, flat wings, 45° surfaces and twin fins "
+        "alike) and below about 1.3 for a fin end-plated at its root (verification round 5, "
+        "F-R5-1; validation/reports/aero-r5-low-ar-study.json; estimates interpolated from "
+        "it). Use asb.vlm for such surfaces.",
+        _quantities(gammas),
+    )
+
+
+def junction_flag(ap: Any) -> ResultFlag | None:
+    """F-R5-3 flag :data:`FLAG_AB_JUNCTION`: a surface end-plated by another surface with an
+    estimated AeroBuildup error beyond 25 % (:data:`JUNCTION_ERRORS`; aspect ratio and plate size
+    clamped to the measured range, which under-states the error below aspect ratio 1)."""
+    hits, gammas = [], []
+    for w in ap.wings:
+        j = _junction_estimate("asb.aerobuildup", ap, w)
+        if j is not None and abs(j[0]) > 0.25:
+            ar, gamma, _ = surface_metrics(w)
+            gammas.append(gamma)
+            hits.append(f"{w.name} (aspect ratio {ar:.2f}, {j[1]}: estimated error "
+                        f"{'≤ ' if ar < 1.0 else ''}{j[0] * 100:+.0f} % of its CY)")
+    if not hits:
+        return None
+    return ResultFlag(
+        FLAG_AB_JUNCTION,
+        "asb.aerobuildup: surface(s) " + "; ".join(hits) + " end on another surface, which "
+        "acts as an end plate. AeroBuildup analyses every wing alone and misses it: against "
+        "converged VLM the fin's side force is −40 … −14 % (root on a tailplane, fin aspect "
+        "ratio 1 … 3) and −33 … −10 % (T-tail), more with a larger plate (verification round 5, "
+        "F-R5-3; the verifier's conventional() aircraft: CY −35 %, Cn −32 %; validation/reports/"
+        "aero-r5-low-ar-study.json; estimates interpolated from it). Use asb.vlm.",
+        _quantities(gammas),
+    )
+
+
+def vtail_cy_cell(solver: str, ar: float, gamma: float) -> tuple[float, float, float]:
+    """(interpolated, min, max) CY error of :data:`VTAIL_CY_ERRORS` at (``ar``, ``gamma``):
+    bilinear in (log₂ AR, Γ), both clamped to the table; min / max over the cell's corners
+    (the error changes sign and grows without bound towards Γ = 0, so the region test uses
+    the corners, not the interpolated value)."""
+    tab = np.asarray(VTAIL_CY_ERRORS[solver], dtype=float)
+    xa = np.log2(np.asarray(VTAIL_AR))
+    xg = np.asarray(VTAIL_GAMMA)
+    a = float(np.clip(math.log2(max(ar, 1e-12)), xa[0], xa[-1]))
+    g = float(np.clip(gamma, xg[0], xg[-1]))
+    i = int(np.clip(np.searchsorted(xa, a) - 1, 0, len(xa) - 2))
+    j = int(np.clip(np.searchsorted(xg, g) - 1, 0, len(xg) - 2))
+    ta = (a - xa[i]) / (xa[i + 1] - xa[i])
+    tg = (g - xg[j]) / (xg[j + 1] - xg[j])
+    corners = tab[i:i + 2, j:j + 2]
+    # A point on a grid line only touches the cells on that line.
+    rows = [i] if ta == 0.0 else [i + 1] if ta == 1.0 else [i, i + 1]
+    cols = [j] if tg == 0.0 else [j + 1] if tg == 1.0 else [j, j + 1]
+    touched = tab[np.ix_(rows, cols)]
+    v = ((1 - ta) * (1 - tg) * corners[0, 0] + ta * (1 - tg) * corners[1, 0]
+         + (1 - ta) * tg * corners[0, 1] + ta * tg * corners[1, 1])
+    return float(v), float(touched.min()), float(touched.max())
+
+
+def vtail_cy_flag(ap: Any, solver: str) -> ResultFlag | None:
+    """F-R5-2 flag :data:`FLAG_VTAIL_CY` of ``solver``: a joined mirrored surface with
+    0 < Γ < :data:`MIRROR_PAIR_DIHEDRAL_MIN` (above it the Q4 flag applies) whose CY error at
+    some corner of its :data:`VTAIL_CY_ERRORS` cell exceeds 25 %, or Γ < 1° (below the table,
+    where the error of AeroBuildup and LiftingLine grows without bound)."""
+    hits = []
+    for w in ap.wings:
+        ar, gamma, joined = surface_metrics(w)
+        if not (w.symmetric and joined and VTAIL_FLAT_DEG < gamma
+                < MIRROR_PAIR_DIHEDRAL_MIN[solver]):
+            continue
+        v, lo, hi = vtail_cy_cell(solver, ar, gamma)
+        if max(abs(lo), abs(hi)) <= 0.25:
+            continue
+        below = gamma < VTAIL_GAMMA[0]
+        hits.append(f"{w.name} (aspect ratio {ar:.1f}, Γ {gamma:.2g}°: estimated CY error "
+                    f"{v * 100:+.0f} % of the surface's own CY, measured {lo * 100:+.0f} … "
+                    f"{hi * 100:+.0f} % around it"
+                    + (", and growing as Γ → 0" if below and solver != "asb.vlm" else "")
+                    + ")")
+    if not hits:
+        return None
+    why = {"asb.aerobuildup": "keeps a side force on a flat wing (VLM: none) and analyses each "
+                              "half without its mirror image",
+           "asb.liftingline": "keeps a side force on a flat wing (VLM: none)",
+           "asb.vlm": "under-resolves the small side force of a nearly flat V at the default "
+                      "resolution"}[solver]
+    return ResultFlag(
+        FLAG_VTAIL_CY[solver],
+        f"{solver}: V-shaped mirrored surface(s) " + "; ".join(hits) + f". The surface's CY "
+        f"vanishes as Γ → 0 and {solver} {why}: against converged VLM its CY error exceeds 25 % "
+        "in this (aspect ratio, Γ) region (verification round 5, F-R5-2; validation/reports/"
+        "aero-r5-low-ar-study.json; estimates interpolated from it). "
+        + ("Use asb.vlm for the side force of such surfaces." if solver != "asb.vlm" else
+           "Refine the spanwise resolution and check convergence."),
+        ("CY", "Cl", "Cn"),
+    )
+
+
 class AsbAeroBuildupAdapter(_AsbAdapterBase):
     """AeroSandbox ``AeroBuildup``: workbook-style component buildup with NeuralFoil sections."""
 
@@ -2021,7 +2388,9 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
         validation_status=ValidationStatus.IMPLEMENTED,
         known_limitations=(
             "each lifting surface analysed in isolation: no wing→tail downwash or interference, "
-            "so tail contributions to Cm_alpha and CL_alpha are not reduced by dε/dα",
+            "so tail contributions to Cm_alpha and CL_alpha are not reduced by dε/dα; no end-"
+            "plate effect of a tailplane on a fin (flag asb.aerobuildup_surface_junction); the "
+            "side force of a shallow V-surface is unreliable (flag asb.aerobuildup_vtail_cy)",
             "finite-wing effects via empirical lift-slope ratio (Raymer/DATCOM form) and Oswald "
             "efficiency fits; induced drag from a single effective span (softmax over components)",
             "fuselage per Jorgensen (NASA TR R-474) slender-body model; body of revolution along x",
@@ -2086,8 +2455,9 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
         out = []
-        for f in (root_sliver_flag(self._prepare_airplane(deflected)),
-                  mirrored_pair_flag(deflected, self.manifest.id)):
+        prepared = self._prepare_airplane(deflected)
+        for f in (root_sliver_flag(prepared), mirrored_pair_flag(deflected, self.manifest.id),
+                  vtail_cy_flag(prepared, self.manifest.id), junction_flag(prepared)):
             if f is not None:
                 out.append(f)
         bad = [w.name for w in deflected.wings
@@ -2203,7 +2573,8 @@ class AsbLiftingLineAdapter(_VortexSolverInput, _AsbAdapterBase):
             "one linear solve with a fixed 2π section lift slope around NeuralFoil's cl at the "
             "geometric angle (AeroSandbox 4.2.10 source); not an iterated nonlinear solution",
             "single chordwise vortex per strip: chordwise loading, camber-line shape and "
-            "low-aspect-ratio effects are not resolved",
+            "low-aspect-ratio effects are not resolved (normal force > +25 % below aspect ratio "
+            "2.77 against converged VLM; flag asb.liftingline_low_aspect_ratio)",
             "fuselages added via AeroBuildup's Jorgensen model, without interference",
             "body rates p, q, r enter only the Kutta-Joukowski force evaluation, not the "
             "circulation solve (lifting_line.py: alpha_geometrics from the steady freestream), so "
@@ -2242,7 +2613,8 @@ class AsbLiftingLineAdapter(_VortexSolverInput, _AsbAdapterBase):
         return [f for f in out if f is not None]
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
-        out = [swept_lifting_line_flag(deflected), mirrored_pair_flag(deflected, self.manifest.id)]
+        out = [swept_lifting_line_flag(deflected), mirrored_pair_flag(deflected, self.manifest.id),
+               vtail_cy_flag(deflected, self.manifest.id), low_aspect_ratio_flag(deflected)]
         if case.translation_version is None:
             out.append(mirrored_root_flag(deflected, self.manifest.id))
         else:  # unfolded tip to tip (N3, Q5)

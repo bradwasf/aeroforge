@@ -691,10 +691,10 @@ coefficients with the interpolated estimate in the message (`asb.*_mirrored_pair
 * VLM: halves joined (gap/height < 0.068, the smallest measured parallel gap, where VLM is fine)
   and Γ ≥ 86.2°: the small lift of a near-vertical V-tail at the default resolution.
 
-Measured but not flagged here: LiftingLine's CY of an *isolated* low-aspect-ratio fin is +35 %
-(also unmirrored: −0.2747 vs −0.2031), i.e. beyond the near-plane mechanism — reported as a
-new finding (see the report); AeroBuildup's V-tail CY at Γ 5.7° is −25.3 % (the surface's CY is
-then small; boundary of the criterion, reported).
+Two further errors found by this study, LiftingLine on an isolated low-aspect-ratio fin
+(+35 %) and AeroBuildup's V-tail CY at Γ 5.7° (−25.3 %), are measured and flagged below
+("F-R5-1 … F-R5-3"). For a joined V-surface up to Γ 75° the Q4 flag's CY estimate now comes from
+that study's (aspect ratio × Γ) table.
 
 **Q5 — mirrored roots slightly off y = 0.** The fixed 1e-9 m test is replaced by the root
 section's own crossing of the plane (`asb3d.root_crossing`, ≈ c |y_c cos θ − X sin θ| sin Γ,
@@ -742,8 +742,9 @@ keeps width/offset ≥ 0.5 (measured 0.94 / 0.71 at 128 / 256, κ₁ 1.8e3 / 2.1
 spanwise spacing converges monotonically from above to 0.461072 (64–320: 0.4612046 …
 0.4610721), the value the cosine sequence approaches from below; a plain twisted rectangle
 (no kink, no root) shows the same cosine-spacing undershoot for every floor 0.25–10 and also
-with no floor up to its onset. Strict monotonicity on the winglet would need uniform spacing,
-which is worse at coarse resolution; not done.
+with no floor up to its onset. Accepted (orchestrator ruling, round 5): the winglet's +1.4e-5
+relative rise from 128 to 256 strips is a documented cosine-spacing undershoot: uniform spacing
+converges monotonically and the singular mechanism is fixed.
 
 The lattice flag now also fires on the geometric onset (`LATTICE_STRIP_RATIO_MIN` 0.25, see D12
 above). Measured on native lattices (cosine spacing, NACA 0012 θ −2°/−4°, NACA 2412 θ 0°/−2°,
@@ -782,6 +783,93 @@ has been flagged since round 3; it now tests the first unflagged offset 0.9 c_e 
 Against AeroSandbox's `run()` over 48 cases (4 aircraft; α, β and rates; trailing legs along x
 and along the wind; 6 × 5 and 10 × 10): worst relative difference 3.4e-12 in Γ, the six
 coefficients and the panel forces. Memory ≈ N² instead of ≈ 30 N².
+
+**F-R5-1 … F-R5-3: aspect ratio, shallow V-surfaces, junctions (round-5 follow-up).** Study
+`validation/scripts/aero_r5_low_ar_study.py`, data `validation/reports/aero-r5-low-ar-study.json`.
+It uses the same criterion as Q4, fixed before the run: error at default settings against VLM
+80 × 20 ≤ 25 %. The conditions are α 4°, β 4°, NACA 0012, with the quarter-chord line unswept.
+The 80 × 20 reference misses the 1 %-of-40 × 20 rule by ≤ 0.46 pp on low-aspect-ratio fins; at
+160 × 20 it is within 0.7 % on five rows, including the worst one.
+
+Aspect ratio (`asb3d.surface_metrics`) is span² / area of the lifting surface. A mirrored wing
+with gap/height < 0.6 is one surface (2ℓ, 2S); any other wing or half has span ℓ and area S. A
+*junction* (`surface_junctions`) is a free end of one wing whose ¼- and ½-chord points lie
+within 5 % of its chord of another wing's chord surface.
+
+* **F-R5-1, `asb.liftingline_low_aspect_ratio`** (unvalidated; CY, Cl, Cn when every flagged
+  surface is fin-like, |Γ| ≥ 60°, otherwise all six).
+  LiftingLine over-predicts a low-aspect-ratio surface's normal force by the same amount
+  whatever its orientation: fins (CY), flat wings (CL), 45° surfaces and twin fins all agree
+  within 2 pp for λ 1 and 0.5. Largest error per aspect ratio:
+
+  | AR | 0.5 | 0.75 | 1 | 1.5 | 2 | 2.5 | 3 | 4 | 6 | 8 | 12 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | LiftingLine | +79 % | +65 % | +54 % | +41 % | +33 % | +27 % | +23 % | +18 % | +13 % | +10 % | +7 % |
+
+  **Region:** free surface, AR < 2.77. The finding's fin (AR 1.76) has an estimate of +36 %
+  against +35.3 % measured. A fin end-plated at its root (by a tailplane) is flagged from the
+  junction table: +27 … +30 % at AR 1, +18 … +22 % at 1.5, so the region is AR < 1.13 … 1.29
+  depending on the plate. A T-tail fin's error is ≤ +16 %, so it has no region at AR ≥ 1; below
+  AR 1 the free-surface value is used. The aspect-ratio-1.5 fin of `conventional()` sits on its
+  tailplane and is not flagged: aircraft CY is +10.5 … +11.8 %.
+* **F-R5-2, `asb.{aerobuildup,liftingline,vlm}_vtail_cy`** (unvalidated; CY, Cl, Cn). These
+  apply to a mirrored surface with joined halves and 0 < Γ < the Q4 threshold (13.8°, 38.6°,
+  86.2°); above it the Q4 flag applies.
+
+  The surface's own CY vanishes as Γ → 0. AeroBuildup and LiftingLine keep a finite side force
+  on a flat wing, where VLM gives none (AR 8, λ 0.5: CY +0.0038 and −0.0019). Their relative CY
+  error therefore grows without bound towards Γ = 0 and changes sign on the way. Measured errors
+  at AR 2 … 64 × Γ 1 … 75° (`VTAIL_CY_ERRORS`, λ 0.5; at AR 8, the larger of λ 0.5 and 1):
+
+  | AeroBuildup CY | Γ 1° | 2° | 3° | 4° | 5° | 6° | 8° | 10° | 14° |
+  |---|---|---|---|---|---|---|---|---|---|
+  | AR 2 | −195 % | +152 % | +154 % | +149 % | +144 % | +140 % | +134 % | +130 % | +124 % |
+  | AR 8 | −1586 % | −283 % | −85 % | −25 % | +8 % | +23 % | +37 % | +43 % | +48 % |
+  | AR 32 | −1421 % | −325 % | −132 % | −65 % | −34 % | −18 % | −2 % | +6 % | +12 % |
+  | AR 64 | −1362 % | −325 % | −137 % | −72 % | −42 % | −26 % | −9 % | −2 % | +5 % |
+
+  **Region:** a cell of the table is flagged when any of its corners exceeds 25 %. Corners are
+  used, not the interpolated value, because of the sign change. Below 1° the 1° column is used,
+  plus "growing as Γ → 0". Γ = 0 is not flagged: by symmetry there is no CY contribution.
+
+  * AeroBuildup: flagged for all Γ < 13.8° at AR ≤ 6. It is unflagged only in measured accurate
+    bands: Γ 5–6° at AR 8–11, 5–12° at 16, 6–12° at 23, 6–13.8° at 32 and 7–13.8° at ≥ 45.
+  * LiftingLine: flagged for Γ < 38.6° at AR ≤ 6, and for Γ < 10°, 6°, 5° and 4° at AR 8, 16,
+    32 and 64.
+  * VLM (default 10 × 10): flagged only for AR < 4 and Γ < 2° (+25 % at AR 2, Γ 1°).
+
+  The finding's V (AR 35.5, Γ 5.7°) is flagged for AeroBuildup with an estimate of −24 % (cell
+  −42 … −18 %) against −25.3 % measured. LiftingLine (+14.4 %) and VLM (+2.1 %) are not flagged.
+  A main wing with a few degrees of dihedral is flagged too. The flag names the error of that
+  surface's own CY, which is small beside a fin's: `conventional()` with 3° dihedral gives
+  aircraft CY −31 % in AeroBuildup (mostly F-R5-3) and +11.8 % in LiftingLine.
+* **F-R5-3, `asb.aerobuildup_surface_junction`** (unvalidated; quantities as for F-R5-1), found
+  by the study's
+  aircraft check. AeroBuildup analyses each wing alone and misses the end-plate effect of a
+  tailplane on a fin. On `conventional()` (fin AR 1.5 on the tailplane) AeroBuildup gives CY
+  −35 % and Cn −32 %, against VLM's +1.8 %.
+
+  Rectangular fins, by plate semispan / fin height q:
+
+  | AeroBuildup fin CY | AR 1 | 1.5 | 2 | 3 |
+  |---|---|---|---|---|
+  | Root on a tailplane, q = 1.5/AR | −40 % | −31 % | −23 % | −14 % |
+  | Root, plate semispan 0.75 … 6 c | −36 … −48 % | −26 … −36 % | −19 … −28 % | −10 … −18 % |
+  | T-tail (tip on the tailplane), plate 0.75 … 6 c | −31 … −39 % | −23 … −28 % | −16 … −21 % | −7 … −12 % |
+
+  **Region:** |interpolated estimate| > 25 %. For a root junction that is AR < 1.6 at q 0.5,
+  < 1.9 at q 1 and < 2.3 at q ≥ 3. For a T-tail it is AR < 1.4 … 1.7. Aspect ratio and q are
+  clamped to the measured range; below AR 1 the estimate is reported as "≤".
+  `conventional()` is flagged with an estimate of −31 %.
+
+All three flags are checked in `tests/test_solvers_r5_fixes.py` with geometry flags only, and
+nothing is missed. Every solver result with a measured error beyond 25 % is flagged (187
+results). The other 41 flagged results come from:
+* the conservative cell corners;
+* the existing Q4 and sweep flags at high aspect ratio;
+* the tailplane of the 0.75-semispan junction cases, which is itself a low-aspect-ratio surface.
+
+The tables are checked against the JSON value by value.
 
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |

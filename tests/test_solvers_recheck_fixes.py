@@ -69,7 +69,7 @@ def test_centre_line_fin_same_with_symmetric_true_or_false(method, y):
     """A single centre-line fin is one fin whatever its ``symmetric`` flag: with the flag
     ignored for an in-plane surface both models translate to the same AeroSandbox airplane, so
     base forces under sideslip and rudder increments agree to round-off (1e-12 relative)."""
-    from aeroforge.solvers.aero.asb3d import FLAG_LL_SWEPT
+    from aeroforge.solvers.aero.asb3d import FLAG_LL_LOW_AR, FLAG_LL_SWEPT
     from aeroforge.solvers.aero.translate import FLAG_IN_PLANE_MIRROR
 
     if _model_rejects(lambda: _centre_fin(True, y)):
@@ -91,7 +91,9 @@ def test_centre_line_fin_same_with_symmetric_true_or_false(method, y):
     # The fin's quarter-chord line is swept 7.1°, so LiftingLine also flags it unvalidated for
     # the swept-surface non-convergence (round-3 N4); the in-plane flag itself stays a warning.
     unval = {g.code for g in flagged.flags if g.status == "unvalidated"}
-    assert unval == ({FLAG_LL_SWEPT} if method == "asb.liftingline" else set())
+    # Implementer update (round 5, F-R5-1, intended change): the fin is a free surface of
+    # aspect ratio below 2.77, so LiftingLine also carries asb.liftingline_low_aspect_ratio.
+    assert unval == ({FLAG_LL_SWEPT, FLAG_LL_LOW_AR} if method == "asb.liftingline" else set())
     assert flagged.unvalidated == bool(unval)
     assert any("symmetric=True ignored" in w for w in flagged.warnings)
     assert FLAG_IN_PLANE_MIRROR not in _codes(out[False][2])

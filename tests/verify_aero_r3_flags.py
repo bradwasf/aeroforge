@@ -101,8 +101,12 @@ def test_r1_in_plane_fin_is_unmirrored_with_warning_flag(method, y_tip):
     # LiftingLine result now carries the N4 flag asb.liftingline_swept_unconverged
     # (unvalidated) for a reason unrelated to R1. The expectation "not unvalidated" concerns R1
     # and is kept for every other flag.
+    # Implementer update (round 5, F-R5-1, intended change): the fin is also a free surface of
+    # aspect ratio below 2.77, so LiftingLine carries asb.liftingline_low_aspect_ratio
+    # (unvalidated), again unrelated to R1.
     assert not any(g.status == "unvalidated" for g in a.flags
-                   if g.code != "asb.liftingline_swept_unconverged")
+                   if g.code not in ("asb.liftingline_swept_unconverged",
+                                     "asb.liftingline_low_aspect_ratio"))
 
 
 @pytest.mark.parametrize("method", ["asb.aerobuildup", "asb.liftingline"])
