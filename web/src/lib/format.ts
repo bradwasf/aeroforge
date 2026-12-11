@@ -85,6 +85,18 @@ export function shortHash(h: string | null | undefined, n = 10): string {
 }
 
 /**
+ * Solver version for display. An external executable's identity carries its sha256 digest
+ * (`3.52+sha256:<64 hex>`, service/plugins.py `solver_identity_version`); the digest is trimmed to
+ * 12 hex digits, as the report's `display_solver_version` does. Other versions are unchanged.
+ */
+export function displaySolverVersion(version: string): string {
+  const i = version.indexOf('+sha256:');
+  if (i < 0) return version;
+  const digest = version.slice(i + 8);
+  return digest.length > 12 ? `${version.slice(0, i)}+sha256:${digest.slice(0, 12)}…` : version;
+}
+
+/**
  * Plain ASCII number text for editable inputs (round-trips through the parser): up to `sig`
  * significant digits, ASCII minus, exponent form as JavaScript prints it.
  */

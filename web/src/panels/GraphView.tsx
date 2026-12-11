@@ -9,7 +9,7 @@ import type { EstimateQuantity, GraphNodeStatus } from '../api/types';
 import { ErrorBanner, Loading, Provenance, StateTag, Unavailable } from '../components/bits';
 import { useCommands } from '../lib/commands';
 import { layoutDag } from '../lib/dag';
-import { formatNumber, shortHash } from '../lib/format';
+import { displaySolverVersion, formatNumber, shortHash } from '../lib/format';
 import { useStore } from '../lib/store';
 import { app, patch, useApp } from '../state/app';
 import { activeRun, displayState } from '../state/events';
@@ -188,8 +188,8 @@ export function GraphView() {
               <dt>fidelity</dt>
               <dd>{sel.fidelity ?? '—'}</dd>
               <dt>solver</dt>
-              <dd className="mono">
-                {sel.solver ? `${sel.solver.id} ${sel.solver.version}` : (sel.solver_capability ?? 'none (analytical)')}
+              <dd className="mono" title={sel.solver?.version}>
+                {sel.solver ? `${sel.solver.id} ${displaySolverVersion(sel.solver.version)}` : (sel.solver_capability ?? 'none (analytical)')}
               </dd>
               <dt>inputs</dt>
               <dd className="mono">
