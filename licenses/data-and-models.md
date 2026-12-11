@@ -45,6 +45,7 @@ NeuralFoil 0.3.3.
 | Vertical-slice reference aircraft (D-009) | Not yet selected | — | — | pending — when chosen, record each document/table used (publisher, report number, URL, licence or public-domain basis, e.g. U.S. Government work under 17 U.S.C. §105) here and in `SOURCES.md`; proprietary manufacturer data and data under NDA or non-commercial terms are excluded (D-011) |
 | WGS 84 constants (NIMA TR8350.2) | `SOURCES.md` [NIMA-TR8350.2] | Defining constants are facts; document is a U.S. DoD (NIMA) publication | `SOURCES.md` entry; the licence/public-domain status of the document itself was not checked | needs-review (document status only; constants are used as facts) |
 | SI conversion factors (NIST SP 811) | `SOURCES.md` [NIST-SP811] | NIST publications are U.S. Government works | `SOURCES.md` entry; NIST copyright statement not read in this review | needs-review (document status only; exact factors are definitions) |
+| NASA TMR NACA 0012 grid 113×33 (`validation/reference/tmr/n0012_113-33.p2dfmt.gz`) | TMBWG/turbmodels commit 20a39f5, `NACA0012_grids/` (`SOURCES.md` [TMR-GRID-113]) | CC0-1.0 | repository `LICENSE` (CC0 1.0 Universal), read 2026-12-10; hash and provenance in `validation/reference/tmr/PROVENANCE.json` | verified — committed (61 kB gzip) for the SU2 smoke test |
 
 ## AeroForge's own non-code material
 

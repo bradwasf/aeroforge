@@ -1,0 +1,31 @@
+AeroForge patch 0002 for SU2 v8.6.0 (LGPL-2.1-or-later); modified 2026-12-10.
+Changes Common/src/geometry/CPhysicalGeometry.cpp: without ParMETIS, keep the mesh reader's
+linear (block) point distribution as the MPI partition and print a one-line notice.
+
+--- a/Common/src/geometry/CPhysicalGeometry.cpp
++++ b/Common/src/geometry/CPhysicalGeometry.cpp
+@@ -7440,7 +7440,24 @@
+ 
+   decltype(xadj)().swap(xadj);
+   decltype(adjacency)().swap(adjacency);
++
++#elif defined(HAVE_MPI)
+ 
++  /*--- Modified by AeroForge on 2026-12-10 (LGPL-2.1 section 2(b) notice; patches/su2/mpi/0002).
++   AeroForge build without ParMETIS (licence, DECISIONS.md D-011): keep the linear (block)
++   distribution in which the mesh reader loaded the points. Each rank holds the contiguous
++   global range CLinearPartitioner assigns it, so colouring every local point with this rank
++   makes that range its partition. Without this, all colours stay 0 and rank 0 owns the whole
++   grid (the other ranks then hold empty matrices). ---*/
++
++  if (size == SINGLE_NODE) return;
++  if (rank == MASTER_NODE)
++    cout << "AeroForge MPI build: no ParMETIS; linear block partition of the grid points (lower "
++            "parallel efficiency than a graph partition on large grids)." << endl;
++  for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {
++    nodes->SetColor(iPoint, rank);
++  }
++
+ #endif
+ }
+ 

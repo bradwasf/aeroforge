@@ -225,7 +225,8 @@ release_targets = [
 
 # --------------------------------------------------------------------------------------------
 # Per-package overrides. Fields:
-#   ecosystem   "python" | "rust"
+#   ecosystem   "python" | "rust" | "external" (a solver executable built from source by a
+#               script in scripts/ and run as a separate process; recorded here, not audited)
 #   name        distribution / crate name (case-insensitive, PEP 503 normalised for Python)
 #   versions    list of exact versions the evidence was checked against, or ["*"]
 #   expression  SPDX expression determined from the evidence (LicenseRef-* allowed)
@@ -248,6 +249,157 @@ SciPy BSD-3-Clause text; the file then lists bundled binaries with SPDX ids: Ope
 (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), GCC runtime libgfortran/libgcc
 (GPL-3.0-or-later WITH GCC-exception-3.1), libquadmath (LGPL-2.1-or-later). METADATA has no
 License-Expression; License field holds the same text; classifier 'BSD License'.
+"""
+
+# --------------------------------------------------------------------------------------------
+# T22-05 external solver builds (separate programs; scripts/build_su2.sh and
+# scripts/build_construct2d.sh build them from source into the git-ignored .tools/). AeroForge
+# never links them; corresponding source is kept as an artifact (.tools/dist/*-source.tar) for
+# any distribution (DECISIONS.md T22 resolution 7). Recorded here, not audited automatically.
+# --------------------------------------------------------------------------------------------
+[[override]]
+ecosystem = "external"
+name = "su2"
+versions = ["8.6.0"]
+expression = "LGPL-2.1-or-later AND LGPL-3.0-or-later AND MPL-2.0 AND Apache-2.0 AND BSD-3-Clause AND Zlib AND LicenseRef-HDF5"
+aggregate = true
+evidence = """
+SU2-v8.6.0.tar.gz (sha256 75c06a95…45c1, GitHub tag archive, commit 7048fd3), read 2026-12-10.
+LICENSE.md is the LGPL-2.1 text. Every file compiled into the AeroForge build (1 376 sources and
+headers, taken from the ninja dependency database of the serial build, then classified by their
+licence statements) is one of:
+* SU2 itself: 676 files in Common/ and SU2_{CFD,DEF,DOT,GEO,SOL}/, all 'GNU Lesser General
+  Public License ... either version 2.1 of the License, or (at your option) any later
+  version', 'Copyright 2012-2026, SU2 Contributors';
+* Eigen (submodule externals/eigen at d71c30c, eigen-d71c30c….tar.gz sha256 f1d28c22…dec2):
+  175 headers 'Mozilla Public License v. 2.0'; Eigen/src/Core/arch/Default/BFloat16.h
+  'Copyright 2017 The TensorFlow Authors ... Apache License, Version 2.0';
+  Eigen/src/Core/util/MKL_support.h three-clause BSD (Intel); 7 small headers without a notice
+  (covered by Eigen's COPYING.README: MPL-2.0 unless stated otherwise);
+* MEL (submodule externals/mel at 46205ab, sha256 e0f7f95a…177b): mel.hpp, definitions.hpp
+  'GNU Lesser General Public License ... either version 3 of the License, or (at your option)
+  any later version' (Pedro Gomes 2021-2023); LICENSE is the LGPL-3.0 text;
+* CLI11 (externals/CLI11/CLI11.hpp): BSD-3-Clause (externals/CLI11/LICENSE);
+* CGNS (externals/cgns): LICENSE is the zlib/libpng licence text ('supersedes the GNU Lesser
+  General Public License'); 18 CGNS files (adf/, adfh/, cg_hashmap.*) carry no header and are
+  covered by it;
+* HDF5 bundled with CGNS (externals/cgns/hdf5, 492 files 'Copyright by The HDF Group'): COPYING
+  is a three-clause BSD-style licence plus an 'Enhancements' clause (no SPDX id; recorded as
+  LicenseRef-HDF5) and refers to COPYING_LBNL_HDF5; H5FDhdfs.* '(c) 2018, The HDF Group'.
+Bundled but NOT compiled by the AeroForge build (options off or removed by patch):
+* TecIO (externals/tecio, -Denable-tecio=false): 'Tecplot, Inc. LICENSE AGREEMENT FOR Tecplot's
+  TecIO' — royalty-free redistribution and derivatives, but clause 4 requires conveying any
+  modified TecIO source to Tecplot within 30 days of publication; not an OSI/FSF licence;
+  its boost.tar.gz (BSL-1.0) is only for TecIO;
+* METIS 5.1.0 (externals/metis; upstream KarypisLab/METIS LICENSE: Apache-2.0; SU2's copy has
+  no licence file, only a README with a 1990s permission e-mail) and ParMETIS 4.0.3
+  (externals/parmetis): upstream KarypisLab/ParMETIS LICENSE (read 2026-12-10) says ParMETIS
+  'can be freely used for educational and research purposes by non-profit institutions and US
+  government agencies only. Other organizations are allowed to use ParMETIS only for evaluation
+  purposes ... may not be sold or redistributed without prior approval'. SU2's meson.build
+  compiles both into every MPI build; AeroForge's MPI variant removes them
+  (patches/su2/mpi/0001-mpi-without-parmetis.patch) because D-011 excludes non-commercial terms;
+* catch2 (unit tests, BSL-1.0), externals/autotools (GNU autotools tarballs, unused by meson).
+Git submodules NOT downloaded (they serve disabled options); LICENSE files read at the commits
+pinned by v8.6.0 via the GitHub API, 2026-12-10: CoDiPack a0725b2 (GPL-3.0 text, plus
+LICENSE-other: other terms possible on request), MeDiPack 0cfaf96 (LGPL-3.0 text), OpDiLib
+294807b (GPL-3.0 + LGPL-3.0 texts), Mutation++ 5ff579f (GPL-3.0 + LGPL-3.0 texts), FADO
+ce7ee01 (LGPL-3.0 text), CoolProp 98b3523 (MIT), Cantera f22643e (BSD-3-Clause), MLPCpp
+e23facf (MIT), meson 5a82ea0 and ninja b4d51f6 (Apache-2.0). None of these is compiled in,
+so they are not in the expression.
+"""
+notes = """
+Separate program driven through config, mesh and CSV files (T22-09). LGPL-2.1-or-later and the
+other compiled-in licences are GPL-3.0-or-later compatible, so AeroForge could also distribute
+the binaries with corresponding source (.tools/dist/su2-8.6.0-<variant>-source.tar: verified
+upstream archives + patches + recipe). The MPI variant additionally links Open MPI dynamically
+(see the openmpi entry). Without ParMETIS, SU2 recolours no grid point, so rank 0 would own the
+whole grid and the other ranks crash on empty matrices (measured,
+validation/reports/airfoil-cfd-builds.md); patches/su2/mpi/0002 (an AeroForge modification of
+LGPL-2.1-or-later code, shipped in the source tar) keeps SU2's linear block distribution as the
+partition instead, and prints a one-line run-time notice saying so. The OpenMP variant is the
+other licence-clean parallel route. Licence texts installed with every SU2 build
+(share/licenses/su2/):
+* SU2's LGPL-2.1;
+* Eigen's MPL-2.0, Apache-2.0, BSD, LGPL, MINPACK and README;
+* MEL's LGPL-3.0 plus GPL-3.0.txt, Eigen's verbatim GPL-3.0 text (LGPL-3.0 §4(b) requires the
+  GPL text with the object code);
+* CLI11 and CGNS;
+* HDF5's COPYING plus COPYING_LBNL_HDF5, fetched pinned from HDF5 1.12.1 because SU2's bundled
+  copy lacks it;
+* for the mpi variant, AeroForge-MODIFICATIONS.txt (LGPL-2.1 §2(b): the patches are dated and
+  the patched files carry a dated notice).
+* Linux builds also ship the GCC runtime they load (libstdc++.so.6, libgcc_s.so.1, and
+  libgomp.so.1 for omp; GPL-3.0-or-later WITH GCC-exception-3.1) in lib/, found via RUNPATH
+  $ORIGIN/../lib, because SU2 needs GLIBCXX_3.4.32 (D-045). Shipping the libraries themselves
+  brings GPL-3.0's terms: GPL-3.0.txt and GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt (COPYING.RUNTIME,
+  pinned) are installed. GCC-RUNTIME-SOURCE.txt names the Ubuntu packages and their source
+  package. That is gcc-14 14.2.0-4ubuntu2~24.04.1: Ubuntu 24.04's runtime is GCC 14.2, while
+  its compiler is 13.3. T23 ships that source (or a written offer) with any distributed Linux
+  binary (GPL-3.0 §6).
+The OpenMP variant links the compiler's OpenMP and C++ runtimes dynamically (GCC
+libgomp/libstdc++: GPL-3.0-or-later WITH GCC-exception-3.1, a system-library/runtime exception
+that adds permissions), so the expression above is unchanged; the libraries are recorded per
+build in build-info.json payload. SU2's own prebuilt release zips include TecIO and, in the MPI builds, ParMETIS;
+AeroForge does not use them.
+"""
+
+[[override]]
+ecosystem = "external"
+name = "construct2d"
+versions = ["2.1.4"]
+expression = "GPL-3.0-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later"
+aggregate = true
+evidence = """
+Construct2D_2.1.4.zip (sha256 9926dd6c…3159; the value SourceForge publishes for the file;
+https://sourceforge.net/projects/construct2d/), read 2026-12-10. All 13 sources in src/
+(12 .f90 and xfoil_deps.f) carry 'Construct2D is free software: you can redistribute it and/or
+modify it under the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version',
+'Copyright (C) 2013 -- 2018 Daniel Prosser'. src/xfoil_deps.f additionally says 'Contains
+xfoil paneling subroutine (pangen) and dependencies ... Original copyright (C) 2000 Mark Drela
+(original XFoil code)' (XFOIL is GPL-2.0-or-later, so the GPL-3.0-or-later combination is
+consistent). license/gpl.txt is the GPL-3.0 text; README: 'Construct2D uses the GNU Public
+License Version 3'. The zip's prebuilt bin/x86_64/{Linux,Windows} binaries are deleted
+unexecuted by the build script. The AeroForge build links the GCC Fortran runtime statically
+where the toolchain allows (libgfortran/libgcc: GPL-3.0-or-later WITH GCC-exception-3.1;
+libquadmath: LGPL-2.1-or-later), which is why those appear in the expression.
+"""
+notes = """
+Separate program driven through stdin and files (airfoil .dat in, Plot3D grid + .nmf out). The
+upstream sample_airfoils/ and doc/user_manual.pdf stay inside the downloaded archive and are not
+copied into the repository. Where libquadmath is statically linked (detected with nm; macOS arm64 yes,
+Linux aarch64 no), the build installs libquadmath-LGPL-2.1.txt (GCC's libquadmath/COPYING.LIB,
+pinned) and libquadmath-SOURCE.txt, which names the GCC source release that is its corresponding
+source. T23 ships that GCC source, or a three-year written offer, with any distributed binary
+(LGPL-2.1 §6).
+"""
+
+[[override]]
+ecosystem = "external"
+name = "openmpi"
+versions = ["5.0.11"]
+expression = "BSD-3-Clause-Open-MPI AND BSD-3-Clause AND ISC AND MIT AND mpich2"
+aggregate = true
+evidence = """
+openmpi-5.0.11.tar.bz2 (sha256 e668a3c4…8003, equal to the SHA256 published on
+https://www.open-mpi.org/software/ompi/v5.0/), read 2026-12-10. LICENSE: the Open MPI
+three-clause BSD licence with the additional patent-reassurance paragraph
+(BSD-3-Clause-Open-MPI), followed by the MPICH notice for code taken from MPICH ('Permission is
+hereby granted to use, reproduce, prepare derivative works, and to redistribute to others' +
+government licence + disclaimer; SPDX mpich2). Bundled components compiled by the AeroForge
+build (scripts/build_su2.sh --variant mpi; configure line recorded by ompi_info): hwloc 2.7.1
+(COPYING: three-clause BSD), libevent 2.1.12-stable-ompi (LICENSE: three-clause BSD; arc4random
+'OpenBSD' licence = ISC; Windows timer code from libutp, MIT), OpenPMIx and PRRTE (LICENSE: the
+same Open MPI style three-clause BSD). NOT built (configure --without-treematch
+--disable-io-romio): 3rd-party/treematch (LICENSE is the CeCILL-B text, COPYING a three-clause
+BSD text from Inria) and 3rd-party/romio341 (MPICH ROMIO). No object of either is in the build
+tree; ompi_info lists io:ompio only.
+"""
+notes = """
+Runtime and build dependency of the SU2 MPI variant only (SU2_CFD links libmpi dynamically, by
+absolute path into .tools/opt/openmpi-5.0.11; T23 must relocate it for distribution). Separate
+from AeroForge itself. All its licences are permissive and GPL-compatible.
 """
 
 [[override]]
