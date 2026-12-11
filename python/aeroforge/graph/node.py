@@ -433,7 +433,7 @@ def _is_c_type(t: type) -> bool:
     if flags & _IMMUTABLETYPE or not flags & _HEAPTYPE:
         return True
     modname = _modname(t)
-    mod = sys.modules.get(modname) if modname is not None else None
+    mod = _registered_module(modname) if modname is not None else None
     with _c_type_lock:
         hit = _c_type_cache.get(t)
     if hit is not None and hit[0] == modname and hit[1] is mod:
@@ -895,7 +895,7 @@ def _module_origin(modname: str) -> dict[str, Any] | None:
 
     Cached per module object and spec, like :func:`_module_source_digest`.
     """
-    mod = sys.modules.get(modname)
+    mod = _registered_module(modname)
     if mod is None:
         return None
     spec = getattr(mod, "__spec__", None)
@@ -948,7 +948,7 @@ def _defined_at(v: type) -> bool:
     origin describes it). Local classes, notebook redefinitions and classes made in ``exec``
     namespaces (whose ``__module__`` may even read ``builtins``) are not."""
     name = _modname(v)
-    mod = sys.modules.get(name) if name is not None else None
+    mod = _registered_module(name) if name is not None else None
     if mod is None or "<locals>" in v.__qualname__:
         return False
     obj: Any = mod
@@ -975,7 +975,7 @@ def _globals_origin(g: Mapping[str, Any]) -> dict[str, Any] | None:
     """Origin of the module whose namespace is ``g`` (None for project code and for
     namespaces that are not a registered module's, e.g. ``exec`` dictionaries)."""
     name = g.get("__name__")
-    mod = sys.modules.get(name) if isinstance(name, str) else None
+    mod = _registered_module(name) if isinstance(name, str) else None
     if mod is None or mod.__dict__ is not g:
         return None
     return _module_origin(name)
@@ -987,8 +987,25 @@ def _globals_origin(g: Mapping[str, Any]) -> dict[str, Any] | None:
 _definer_cache: dict[int, tuple[tuple[str, str], ...]] = {}
 
 
+def _is_module(x: Any) -> bool:
+    """True if ``x`` really is a module: an instance of ``ModuleType`` or of a subclass of it.
+    ``isinstance`` is not used: it believes ``__class__``, which an object may override to
+    pass for a module (cffi's ``Lib``, registered in ``sys.modules`` as ``<package>.lib`` by
+    every out-of-line cffi module; a Python class with a ``__class__`` property). Such an
+    object has no module namespace or ``PyModuleDef``; it is keyed as the object it is
+    (:func:`_canon_cffi_lib` for a cffi ``Lib``)."""
+    return issubclass(type(x), types.ModuleType)
+
+
+def _registered_module(name: str) -> types.ModuleType | None:
+    """``sys.modules[name]`` if that is a module (:func:`_is_module`), else None."""
+    m = sys.modules.get(name)
+    return m if _is_module(m) else None
+
+
 def _module_dict(m: types.ModuleType) -> dict[str, Any]:
-    """The namespace of module ``m``, read without attribute hooks of a module subclass."""
+    """The namespace of module ``m`` (:func:`_is_module`), read without attribute hooks of a
+    module subclass."""
     return _MODULE_DICT.__get__(m)  # type: ignore[no-any-return]
 
 
@@ -1003,7 +1020,7 @@ def _loaded_extension_modules() -> list[tuple[str, types.ModuleType]]:
     return [
         (n, m)
         for n, m in list(sys.modules.items())
-        if isinstance(m, types.ModuleType)
+        if _is_module(m)
         and type(m).__name__ != "_LazyModule"
         and _is_extension_file(_module_dict(m).get("__file__"))
     ]
@@ -1016,7 +1033,7 @@ def _exposing_modules(obj: Any, name: str, top: str | None) -> list[types.Module
     with _origin_lock:
         cached = _definer_cache.get(id(obj))
     if cached:
-        mods = [sys.modules.get(n) for n, _ in cached]
+        mods = [_registered_module(n) for n, _ in cached]
         if all(
             m is not None and m.__dict__.get(a) is obj
             for m, (_, a) in zip(mods, cached, strict=True)
@@ -1054,10 +1071,10 @@ def _module_code_identity(mod: types.ModuleType, what: str) -> dict[str, Any]:
     (:func:`_linked_identities`, R7-4). Raises :class:`UnattributableCodeError` if none
     applies."""
     name = getattr(mod, "__name__", None)
-    if not isinstance(name, str) or sys.modules.get(name) is not mod:
+    if not isinstance(name, str) or _registered_module(name) is not mod:
         # registered under another name (scipy's ``_uarray`` calls itself ``uarray._uarray``)
         name = next((n for n, m in list(sys.modules.items()) if m is mod), name)
-    if isinstance(name, str) and sys.modules.get(name) is mod:
+    if isinstance(name, str) and _registered_module(name) is mod:
         _note_dependency(name, mod)
         origin = _module_origin(name)
         if origin is not None:
@@ -1110,7 +1127,7 @@ def _extension_module_at(path: str) -> types.ModuleType | None:
     own ``__name__``)."""
 
     def valid(hit: tuple[str, types.ModuleType] | None) -> bool:
-        return hit is not None and sys.modules.get(hit[0]) is hit[1]
+        return hit is not None and _registered_module(hit[0]) is hit[1]
 
     with _origin_lock:
         hit = _ext_by_file.get(path)
@@ -1414,7 +1431,7 @@ def _compute_c_code_identity(obj: Any, name: str, claimed: Any, what: str) -> An
         if interp:
             ids.append({"python": _python_identity()})
         return _one(ids)
-    mod = sys.modules.get(claimed) if isinstance(claimed, str) and claimed else None
+    mod = _registered_module(claimed) if isinstance(claimed, str) and claimed else None
     honest = mod is not None and getattr(mod, "__dict__", {}).get(name) is obj
     if honest:
         _note_dependency(claimed, mod)
@@ -1454,9 +1471,13 @@ def _cython_identity(f: Any, what: str) -> Any:
         raise UnattributableCodeError(f"{what}: a Cython function without __globals__")
     with _origin_lock:
         hit = _globals_owner.get(id(g))
-    if hit is None or sys.modules.get(hit[0]) is not hit[1] or hit[1].__dict__ is not g:
+    if hit is None or _registered_module(hit[0]) is not hit[1] or hit[1].__dict__ is not g:
         hit = next(
-            ((n, m) for n, m in list(sys.modules.items()) if getattr(m, "__dict__", None) is g),
+            (
+                (n, m)
+                for n, m in list(sys.modules.items())
+                if _is_module(m) and _module_dict(m) is g
+            ),
             None,
         )
         if hit is None:
@@ -1523,7 +1544,7 @@ def _identity_and_projects(
         and hit[0]() is obj
         and (not mutable or _same_snapshot(hit[3], obj))
         and all(
-            sys.modules.get(n) is m and getattr(m, "__spec__", None) is spec
+            _registered_module(n) is m and getattr(m, "__spec__", None) is spec
             for n, m, spec in hit[2]
         )
     ):
@@ -2007,7 +2028,7 @@ def _canon(
         out: dict[str, Any] = {"builtin": qn}
         if isinstance(owner, type):  # a class method of a C type: the type's identity
             out["self"] = _canon_class(owner, stack, w, ns)
-        elif owner is None or isinstance(owner, types.ModuleType) or _is_pybind11_record(owner):
+        elif owner is None or _is_module(owner) or _is_pybind11_record(owner):
             # a module-level function (or a pybind11 function, bound to its own C record):
             # the binary its PyMethodDef points into; the module it is bound to only if that
             # cannot be read (not CPython); cached per function object
@@ -2027,8 +2048,10 @@ def _canon(
     if t in (operator.itemgetter, operator.attrgetter, operator.methodcaller):
         # e.g. the getter in a frozen pydantic model's generated ``__hash__`` (R5-6)
         return {"operator": t.__name__, "reduce": _canon(v.__reduce__(), stack, w, ns)}
-    if isinstance(v, types.ModuleType):
+    if _is_module(v):
         return _canon_module(v, stack, w)
+    if _is_cffi_lib(v):
+        return _canon_cffi_lib(v, stack, w)
     if v is dataclasses.MISSING:
         return {"dataclass": "MISSING"}
     if isinstance(v, dataclasses.Field):  # the annotation (``type``) is not behaviour
@@ -2053,7 +2076,7 @@ def _canon(
         return {"path": t.__name__, "value": str(v)}
     if t is re.Pattern:  # a compiled regular expression: its source and flags (R10-2)
         return {"re": _canon(v.pattern, stack, w, ns), "flags": v.flags}
-    np = sys.modules.get("numpy")
+    np = _registered_module("numpy")
     if np is not None:
         if isinstance(v, np.ufunc):
             # keyed by the extension binary that defines it (R5-2); a ufunc made at run time
@@ -2117,7 +2140,7 @@ def _c_function_identity(v: Any, owner: Any, qn: str) -> Any:
     files = _code_files(v, qn)
     if files:
         return _one([_binary_identity(p, b, qn) for p, b in sorted(files.items())])
-    if isinstance(owner, types.ModuleType):
+    if _is_module(owner):
         return _module_code_identity(owner, qn)
     return _c_code_identity(v, v.__name__, getattr(v, "__module__", None), qn)
 
@@ -2145,7 +2168,7 @@ def _is_project_extension(name: str, mod: Any) -> bool:
     """True if ``mod``, registered as ``name``, is an extension module of project code (no
     origin: not the stdlib, the platform or an installed distribution). Cached per module
     object and spec, as :func:`_module_origin` is."""
-    if not isinstance(mod, types.ModuleType) or sys.modules.get(name) is not mod:
+    if not _is_module(mod) or _registered_module(name) is not mod:
         return False
     spec = getattr(mod, "__spec__", None)
     hit = _project_ext_cache.get((name, id(mod)))
@@ -2166,6 +2189,35 @@ def _is_python_code(x: Any) -> bool:
     elif isinstance(x, property):
         return any(isinstance(f, types.FunctionType) for f in (x.fget, x.fset, x.fdel))
     return isinstance(x, types.FunctionType)
+
+
+def _is_cffi_lib(x: Any) -> bool:
+    """True for a cffi ``Lib``: the C functions, constants and variables of a cffi module."""
+    t = type(x)
+    return t.__name__ == "Lib" and _modname(t) == "_cffi_backend"
+
+
+def _canon_cffi_lib(v: Any, stack: tuple[int, ...], w: _Walk) -> dict[str, Any]:
+    """A cffi ``Lib`` (``from pkg._ffi import lib``). It passes for a module (``isinstance``
+    says so and it is registered in ``sys.modules``) but is not one (:func:`_is_module`). An
+    out-of-line API-mode cffi module compiles every C function, constant and variable its
+    ``lib`` exposes into its extension module ``pkg._ffi``, which holds the ``Lib`` as
+    ``lib``: keyed by that module's binary (:func:`_module_code_identity`: its installed
+    distribution, or for project code the digest of the binary and the libraries it links,
+    marked reached, R9-3), so a rebuild changes the key. A ``Lib`` no registered extension
+    module holds (``ffi.dlopen()`` of a shared library) calls code that is not keyed: the node
+    is uncacheable."""
+    name = getattr(v, "__name__", None)
+    name = name if isinstance(name, str) else "?"
+    mod = _registered_module(name.rpartition(".")[0])
+    g = _module_dict(mod) if mod is not None else {}
+    if g.get("lib") is not v or not _is_extension_file(g.get("__file__")):
+        raise UnattributableCodeError(
+            f"the cffi library {name!r} is not the ``lib`` of a loaded extension module (an "
+            "``ffi.dlopen()`` library?): the compiled code it calls cannot be attributed to a "
+            "binary, so the node is uncacheable (graph.md, 'Compiled code')"
+        )
+    return {"cffi_lib": name, **_compiled(v, lambda: _module_code_identity(mod, name), stack, w)}
 
 
 def _is_capsule(x: Any) -> bool:
@@ -2225,7 +2277,7 @@ def _extension_namespace(
         if k in w.runtime:
             out.append([k, {"runtime_state": True}])
             continue
-        if isinstance(x, types.ModuleType):
+        if _is_module(x):
             xn = getattr(x, "__name__", None)
             if isinstance(xn, str) and _is_project_extension(xn, x):
                 w.reached.add(id(x))  # its compiled code is reachable from here
@@ -2323,7 +2375,7 @@ def _orphan_project_images() -> list[str]:
     if images:
         files = set()
         for m in mods:
-            if isinstance(m, types.ModuleType) and type(m).__name__ != "_LazyModule":
+            if _is_module(m) and type(m).__name__ != "_LazyModule":
                 f = _module_dict(m).get("__file__")
                 if _is_extension_file(f):
                     files.add(os.path.realpath(f))
@@ -2492,7 +2544,7 @@ def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk)
         path = [head]
         missing = False
         for attr in chain[1:]:
-            if not isinstance(val, types.ModuleType):
+            if not _is_module(val):
                 break
             path.append(attr)
             if attr not in val.__dict__:  # plain dict lookup: no module __getattr__ effects
@@ -2514,7 +2566,7 @@ def _canon_module(m: types.ModuleType, stack: tuple[int, ...], w: _Walk) -> dict
     chain): its origin, or for project code its source digest and every public global by
     current value (functions and classes defined in it followed recursively)."""
     name = getattr(m, "__name__", "?")
-    registered = sys.modules.get(name) is m
+    registered = _registered_module(name) is m
     origin = _module_origin(name) if registered else None
     if origin is not None:
         return {"module": name, "origin": origin}
@@ -2614,7 +2666,7 @@ def _compiled_class_members(
     code) the Python functions only. Left out: bookkeeping entries, descriptors bound to the
     type, capsules (Cython's ``__pyx_vtable__``) and the compiled functions
     :func:`_type_code` already keys."""
-    mod = sys.modules.get(_modname(t) or "")
+    mod = _registered_module(_modname(t) or "")
     own = mod.__dict__ if mod is not None else None
     out: list[list[Any]] = []
     for k, x in sorted(t.__dict__.items()):
@@ -2735,7 +2787,7 @@ def _canon_self(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | N
     t = type(v)
     if (
         isinstance(v, type)
-        or isinstance(v, types.ModuleType)
+        or _is_module(v)
         or any(c is not object and _is_c_type(c) for c in t.__mro__)
         or id(v) in stack
     ):
@@ -2819,7 +2871,7 @@ def _class_attrs(
     for k in sorted(resolved):
         v, owner = resolved[k]
         owner_mod = _modname(owner)
-        mod = sys.modules.get(owner_mod) if owner_mod is not None else None
+        mod = _registered_module(owner_mod) if owner_mod is not None else None
         ns = mod.__dict__ if mod is not None else None
         if k in w.runtime and k not in _DECLARED:
             out[k] = {"runtime_state": True}
@@ -2851,7 +2903,7 @@ def _module_source_digest(modname: str) -> str | None:
     see ``docs/modules/graph.md`` for what that leaves uncovered. ``\r\n`` is normalised to
     ``\n`` in ``.py`` files so checkouts on different platforms agree.
     """
-    mod = sys.modules.get(modname)
+    mod = _registered_module(modname)
     if mod is None:
         return None
     spec = getattr(mod, "__spec__", None)

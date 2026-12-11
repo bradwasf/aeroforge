@@ -223,6 +223,26 @@ needs: {role: upstream key}, seed}))`.
       attributes are its whole behaviour;
     * a method bound to an object (`arr.sum`, `rng.random`) is hashed with that object and
       its type; a Cython function also with its default values;
+    * **objects that pass for modules** are not modules here. `isinstance(x, ModuleType)`
+      believes `__class__`, and an object may override that: cffi's `Lib`, which every
+      out-of-line cffi module registers in `sys.modules` as `<package>.lib` (argon2-cffi,
+      cryptography), or a Python class with a `__class__` property. Only an object whose type
+      is `ModuleType` or a subclass of it is read as a module: its namespace, `__file__` or
+      `PyModuleDef`, and every walk over `sys.modules` (loaded extensions, project
+      extensions, orphan images, the module a Cython function belongs to) skips the rest.
+      Reading such an object as a module raised `TypeError` (no node class could be defined
+      in a process that imported argon2), or keyed it by its instance `__dict__`, which went
+      stale when a class attribute changed. Each is keyed as the object it is. A cffi `Lib`
+      (as a global, `lib.f(...)`, or as the `self` of a bound `h = lib.f`) is keyed by the
+      extension module that holds it as `lib`, whose binary holds every C function, constant
+      and variable of the `Lib` (API mode): its installed distribution, or for project code
+      the digest of the binary, reached like any project extension. A rebuild changes the key.
+      A project cffi module's namespace also holds its `ffi` (a `_cffi_backend.FFI`), which has
+      no canonical form, so such a node is uncacheable until `ffi` is declared in
+      `runtime_state`; that is sound, because the binary that is keyed also defines `ffi`'s
+      types. A `Lib` that no extension module holds (`ffi.dlopen()`) calls a library the key
+      does not cover: the node is uncacheable. Any other masquerading object is canonicalised
+      like any object (a plain instance has no canonical form).
     * **what compiled code of a project extension reads and calls** (R8-1, R9-1 to R9-3,
       R10-2 to R10-4). A Cython module that does `from helper import h` or `from consts
       import GAIN` keeps `h` and `GAIN` in its module namespace, where its compiled code
