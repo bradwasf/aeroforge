@@ -245,7 +245,7 @@ SHA, solver versions, scorer choices, skips) and `results/summary.md`.
 reason:
 
 - an adapter that is not installed (`detect()` unavailable);
-- a planned adapter not on this branch (AVL, XFOIL: `feat/avl-xfoil`);
+- a planned adapter that is not registered;
 - an adapter error on a case;
 - a `reference_only` case.
 
@@ -306,6 +306,14 @@ The fraction of wings within tolerance is reported per quantity (`acceptance` in
 all seven wings are within tolerance at the nominal Mach. The same tolerances are evaluated for
 `asb.vlm` for comparison; for it they are **not** pre-registered (its scores were published in
 #32 before these tolerances were written).
+
+**Result** (re-score at 5bf04ca; validation/reports/benchmarks.md §4.5). Wings within tolerance:
+C_Lα 7/7, α_L0 **6/7** (worst −0.588° on 2.5-8-44.24), C_m(L = 0) 7/7, dC_m/dC_L 7/7. So by the
+rule above AVL's validated domain may include C_Lα, C_m(L = 0) and dC_m/dC_L, not α_L0; the
+tolerances stay as written. `asb.vlm`, for comparison: 7/7, 1/7, 7/7, 7/7. The lattice study
+marks every wing not converged at 12 × 24 (C_L, C_Lα, C_mα); re-running every wing at 24 × 48
+and 32 × 64 moves the scored quantities by at most 1.3e-5/deg, 0.0054°, 3.1e-4 and 2.3e-5
+(validation/reports/aero62-avl-wing-lattice.json) and leaves the acceptance unchanged.
 
 ## Limitations
 
