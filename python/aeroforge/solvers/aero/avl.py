@@ -102,6 +102,11 @@ from aeroforge.solvers.execution import (
 
 DEG = math.pi / 180.0
 EXECUTABLE = "avl"
+#: AVL versions this adapter was written against and verified with (the input format, the OPER
+#: menu commands and the output layout were read from the 3.52 sources). Any other banner is
+#: reported unavailable with its version named: older builds on PATH (e.g. 3.32) reject commands
+#: the adapter sends.
+SUPPORTED_VERSIONS: tuple[str, ...] = ("3.52",)
 
 #: Version of the AeroForge → AVL translation (this module's geometry, lattice, control and
 #: reference-frame mapping and its output normalisation). Bump it whenever a change can alter
@@ -1681,7 +1686,8 @@ def key_identity(ident: Any) -> Any:
     return ident
 
 
-def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0) -> Availability:
+def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0, *,
+                supported: Sequence[str] | None = None) -> Availability:
     exe = find_executable(name)
     if exe is None:
         return Availability(False, reason=(
@@ -1699,6 +1705,11 @@ def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0) -> Availabilit
         av = Availability(False, location=str(exe),
                           reason=f"{exe} did not print a version banner "
                                  f"(rc={res.returncode}, timed_out={res.timed_out})")
+    elif supported is not None and m.group(1) not in supported:
+        av = Availability(False, version=m.group(1), location=str(exe),
+                          reason=f"{exe} is {name} {m.group(1)}; AeroForge's {name} adapter supports "
+                                 f"{', '.join(supported)} only (build it with scripts/build_{name}.sh, "
+                                 f"or set AEROFORGE_TOOLS_DIR)")
     else:
         av = Availability(True, version=m.group(1), location=str(exe),
                           executable_sha256=executable_sha256(exe))
@@ -1881,7 +1892,8 @@ class AvlAdapter:
 
     def detect(self) -> Availability:
         try:
-            return _detect_exe(EXECUTABLE, r"Athena Vortex Lattice\s+Program\s+Version\s+(\S+)")
+            return _detect_exe(EXECUTABLE, r"Athena Vortex Lattice\s+Program\s+Version\s+(\S+)",
+                               supported=SUPPORTED_VERSIONS)
         except Exception as e:  # never raise from detect
             return Availability(False, reason=f"detect failed: {e}")
 
