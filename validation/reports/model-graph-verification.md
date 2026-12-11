@@ -3427,3 +3427,131 @@ report section was added afterwards), macOS arm64, worktree `.venv` (pyenv CPyth
 A first gate run failed one test: `test_graph_fix3.py`'s exact-reason assertion, which O-R9-a
 made out of date. It is updated as listed under test edits, and the second run is the one
 quoted.
+
+## Round-10 re-check (fix round 9)
+
+Reviewer: independent verification agent (not the implementer). Branch `verify/model-r10`,
+based on `feat/model-graph` at `fc24039` (fix round 9, key schema `/10`), compared against
+`34215de` (fix round 8, the code the round-9 verifier checked) and `587729b` (round-9
+verifier tip). Date 2026-12-10. No implementation file is changed in this round. New suite:
+`tests/verify_model_r10_keys.py` (helpers `tests/_verify_model_r10_*.py`).
+
+### Expectations (written and committed before any check was run)
+
+The rule is the same as in rounds 5 to 9.
+* A route that serves, without an error, a result that the code now loaded would not produce
+  is a **defect** (a *stale result*). The exception is a route that graph.md lists under
+  "Still not covered": that route is documented.
+* A route that makes a node uncacheable, or re-runs it although nothing it runs changed, is
+  **safe**. It is still an *over-keying* finding when it plausibly makes caching useless for
+  ordinary code. Severity depends on how ordinary the layout is.
+* A route that makes a node **fail** is a defect of its own kind (*failure*).
+* "Edited" and "rebuilt" mean what they did in round 7. The value is 1.0, then 2.0: a binary
+  at a new inode, or a project `.py` file edited. Two fresh processes share a `ResultStore`.
+  The check passes on `executed 2.0` or on uncacheable, and fails on `cached 1.0`.
+* Every defect gets a strict xfail (`strict=True, raises=AssertionError`) with a minimal
+  reproducer.
+* Whether a defect is pre-existing is decided by running the reproducer against `git archive`
+  copies of `34215de` (with the same `_core`).
+
+Orchestrator decisions, taken as given:
+* R9-3 is keyed by every loaded project extension, so a key depends on which project
+  extensions the process has imported. A re-run caused by that is accepted. A stale result is
+  not, and neither is a failure.
+* O-R9-c is accepted.
+
+**A: R9-1/R9-2, project extension namespaces and compiled-class namespaces by value.**
+* **A1 stale-result hunt.** A C extension `r10x` keeps a value `X` from a project helper
+  module in its namespace, as Cython's `from helper import X` does, and calls or reads it
+  from C. Then the helper is edited.
+  * Expected **pass** (re-run or uncacheable) for:
+    * a plain function (control);
+    * an `__getstate__`/`__reduce__` that hides instance state, on a callable instance (`_instance_state` reads `__dict__` and `__slots__`, not pickling hooks);
+    * a `__slots__` callable;
+    * an enum member whose class's member value is edited;
+    * a mutable global (a list) changed between runs, edited in the file;
+    * a `property` and a descriptor in a `type()`-made compiled class's namespace whose getter calls an edited helper global;
+    * a `weakref.proxy`/`weakref.ref` (uncacheable);
+    * a bound method of a compiled-class instance with hidden C state (`r10box.Box(v).get`; uncacheable);
+    * a `functools.singledispatch` function whose registered implementation is edited.
+  * **Hypothesis, by reading, of a stale result.** A function held *inside a container* loses `member=True`: `_canon(dict/list/tuple/dataclass state/partial args/_canon_self state)` passes no `member`. A function there whose `__globals__` is not the namespace being walked is then hashed by its code, defaults and closure, but **not by the globals it reads**. So these shapes, each with the helper `h` calling a global `g` of the helper module and `g` edited, are expected to serve `cached 1.0`:
+    * a module-level dict of callables `{"a": h}`;
+    * a tuple `(h,)`;
+    * a dataclass instance with a field holding `h`;
+    * `functools.partial(apply, h)` (`h` as an argument);
+    * a bound method `Holder().run` whose `run` calls `self.fn`, with `self.fn = h` (`_canon_self` state);
+    * an enum member whose value is `functools.partial(h)`.
+
+    If this holds, it is a defect, provided the same shape is not documented. graph.md's first "Still not covered" bullet covers only "reached through an attribute chain". The reproducer is also run on the pure-Python route (the node's own global holding the dict) and at `34215de`, to classify the defect as pre-existing or new.
+  * Hidden `__dict__` (a class whose `__dict__` attribute is a property returning `{}`) is adversarial. If it is stale, it is an observation, not a defect, because it is code that lies about itself.
+* **A2 over-keying hunt.** These values sit in the namespace of a project extension, or of an *unrelated* loaded project extension, while the node reaches `r8cb`. Each is run twice in the same process and in two fresh processes, with nothing edited. Expected cacheable and stable:
+  * `typing` imports (`Any`, `Optional`, `Callable[[float], float]`);
+  * `dataclasses.dataclass`;
+  * `numpy` and `np.float64`;
+  * `math.pi`;
+  * a set of strings;
+  * a `frozenset`.
+
+  **Hypotheses, by reading:**
+  * a sentinel `_MISSING = object()`, and `log = logging.getLogger(__name__)`, are uncacheable;
+  * a `threading.Lock` and an `np.random.default_rng()` are uncacheable;
+  * a memo dict filled at call time changes the key within a process, so the node re-runs in the same session.
+
+  The first two forms are very ordinary in Cython modules. They were cacheable at `34215de`, where data globals were skipped. Now they make **every** node that reaches **any** project extension uncacheable, even when the value sits in an unrelated extension. The expected severity is a **major over-keying finding** if confirmed. The remedy has to name that global in every node's `runtime_state`. Nondeterministic forms are also checked: `id`-based reprs, a `dict` built from a set of strings under different `PYTHONHASHSEED`s, and a timestamp. For the timestamp, key-by-value makes a different key per process, which is by design. It is noted.
+* **A3** The real-Cython script (`_verify_model_r9_cython.py`) runs in a throw-away `uv run --with cython` overlay and must give `executed 2.0` for all 5 shapes. The A1 container shape is repeated in real Cython if A1 confirms it.
+
+**B: R9-3, every loaded project extension keyed.**
+* **B1** The capsule callee is rebuilt: re-run. This is the round-9 reproducer, plus real Cython `cimport`.
+* **B2** Import order and subsets across processes. There are three project extensions; the node reaches the first one. Processes run in sequence against one store:
+  * imports `{1,2,3}`, then `{3,2,1}` (cached);
+  * `{1}` (executed, a one-time re-run);
+  * `{1,2,3}` again (cached);
+  * then `2` rebuilt, with imports `{1,2}` and `{1,2,3}` (executed);
+  * an alias of `1` added in `sys.modules` (same key).
+
+  It passes if no step serves a result computed with a different binary of a loaded extension.
+* **B3** Escapes from the list. `_loaded_extension_modules` takes only `type(m) is ModuleType` and modules still registered. Two probes:
+  * a capsule callee whose module's class is a `ModuleType` subclass;
+  * a callee removed from `sys.modules` after import.
+
+  By reading, both are left out. Any stale result here is a minor defect, given how rare the layout is.
+* **B4** "Computed once per `compute_inputs`" (`_identity_pass`, thread-local). By reading, an extension imported *during* a pass is left out of the keys computed after the cache was filled. That happens consistently in every process, so it is never stale, unless the import order between key computations changes. Probe: a node's `produces` JSON-Schema hook imports a project extension during the pass, with the nodes in both orders. Checked:
+  * key equality across processes;
+  * whether a node reaching an extension imported mid-pass can be served stale after a rebuild.
+* **B5** `executor="process"` (hypothesis, by reading `engine._child_main`). The spawned child recomputes `implementation_identity` and refuses to run if it differs from the parent's `impl_code`. The child imports only the node's module, so its set of loaded project extensions is a subset of the parent's. If the parent loaded any other project extension (another node of the graph, or the driver script), the identities differ, and every process-executor node reaching a project extension **fails**. If confirmed, this is a **major defect (failure)**, new in fix round 9. To decide that, the same graph is run at `34215de`.
+
+**C: R9-4.**
+* The node class's meta-metaclass `MM`, and a third level `MMM`, are reached as `type(type(type(self)))`, with a method edited: re-run.
+* A meta-metaclass is reached through the metaclass's base.
+* The round-9 reproducers stay passing.
+
+**D: R9-5.**
+* `test_graph_fix8.py` and `test_graph_fix9.py` run on both interpreters, and so do `verify_model_r9_keys.py` and the new `verify_model_r10_keys.py`:
+  * uv CPython 3.13.18 (this worktree's venv, where `math` is built in);
+  * pyenv CPython 3.13.7 (`math` is a `.so`), through `PYTHONPATH` onto this venv's site-packages.
+* On 3.13.7 the R9-5 marker's condition is false and the test passes. On 3.13.18 it xfails.
+
+**E: O-R9-a.**
+* The reason names the type, the holder and the name, and suggests `runtime_state`, for each holder kind: a function's global, a module global, a class attribute, an extension namespace and a compiled-class namespace.
+* The `CacheWarning` is emitted exactly once per process over 3 `compute_inputs` calls and 2 engines, for the compiled-code route. None is emitted for a cacheable node, or for the Python-only route (by design).
+* **Secrets:** every `UncacheableNodeError` message in `node.py` is read, and a probe holds a secret `str` and a `SecretStr` next to an uncacheable object. Pass if no value text appears in the reason, the warning or the stored `ResultRecord.uncacheable`.
+
+**F: cost.**
+* Method:
+  * interleaved fresh processes, order alternated;
+  * `34215de` (r8) against `fc24039` (r9), same `_core`;
+  * a 32-node graph of nodes holding `r8cb.f`, with `amod` loaded;
+  * min of 50 `compute_inputs` per process, 12 pairs;
+  * a control graph (no compiled references), plus the first key.
+* Claim: r9/r8 = 1.12–1.21× steady state, and +11 to 14 ms on the first key.
+* Pass if my median ratio lies within 1.06–1.30 and the first-key difference is within +5 to +25 ms (load noise allowed), and the control's median lies within 0.9–1.1.
+* Acceptability is judged against the size of a typical analysis node run.
+
+**G: regression and test integrity.**
+* Every earlier verifier suite passes unchanged.
+* The 3 old xfail marker blocks are byte-identical to `587729b`.
+* `KEY_SCHEMA == …/10`, and `/5`–`/9` records are never served.
+* An AST diff `587729b` → `fc24039` of every changed test file shows exactly what the report lists.
+* `test_graph_fix3.py`'s new assertion is checked against the full reason string. It must still fail if the reason changed type or holder. Mutation check: a reason with another type, or with no annotation, must fail it.
+
+**H: gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh`, exit 0.
