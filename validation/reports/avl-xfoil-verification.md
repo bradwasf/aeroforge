@@ -3313,3 +3313,347 @@ contain marker and reason lines only (no assertion, tolerance or input change). 
 expectation that round-1 to round-3 verifier files are unchanged is re-checked.
 
 **Gate:** `bash scripts/check.sh` exits 0 with the new tests included.
+
+### 20.2 Results
+
+Measured on macOS arm64 with this worktree's AVL 3.52 and XFOIL 6.99 builds. Scratch scripts
+are not committed. Every number below is reproduced by a committed test or was read from a
+command's output. Timing is reported as ratios only (host load average 14–45 during the run).
+
+**R5-1 — Q9: pass. The rule is #20's, byte for byte; two merge-coupling nits.**
+- (a) `mirroring` and the three constants have the same AST source segments as
+  `66e3572:python/aeroforge/solvers/aero/translate.py` (SHA-256 prefixes `0325068b…`,
+  `4fef3be7…`, `999ae20f…`, `b3ac5dcf…`).
+  - **#20 has not moved:** `origin/feat/adapters-aero` is still `66e3572`.
+  - No ref has a later commit touching `translate.py`. The local `feat/adapters-aero` is 2
+    commits ahead (`fa2c754`, `ec42776`: the aero round-4 verifier's report and tests), and
+    neither touches it.
+- (b) `avl.mirroring is translate.mirroring`. The three constants are the same objects.
+- (c) Boundary probes: 14 wings × `symmetric` true/false. The branch's function and #20's
+  function (compiled from the `66e3572` blob) give identical decisions (outcome, flag codes,
+  warning count) on all 28 probes, and every one equals §20.1's table:
+  - in the plane: exactly at tol, and tol − 1 ulp;
+  - rejected: tol + 1 ulp, for the tip or for every section;
+  - −tol is in the plane; −(tol + 1 ulp) is rejected (y < −tol);
+  - 0.05 c_max − 1 ulp is rejected; exactly 0.05 c_max and + 1 ulp are mirrored;
+  - in-plane fins with 2 or 3 sections: written once, with the flag;
+  - in-plane then out of plane, either order: rejected;
+  - `symmetric = False`: always `False`, no flag, no warning.
+
+  There is no band where a near-plane surface is mirrored: in-plane (≤ tol) is written once,
+  tol < max|y| < 0.05 c is rejected, and ≥ 0.05 c is mirrored.
+- End to end: a mirrored fin with tip y = 0.01 c or 0.0499 c raises `SolverInputError`
+  ("…plane of symmetry…") in `aircraft_to_avl`, and in `execute` with the study on and off.
+  A `subprocess.Popen` guard shows that AVL is never started. At 0.05 c the fin is mirrored
+  without a flag.
+- (d) The six Q9 cases and the slotted-flap case are `strict=True`. Their bodies are unchanged:
+  `git diff bb9617a 9029bcb` touches only marker lines. With `--runxfail` each fails for the
+  stated reason and no other:
+  - the three rule cases: `('SolverInputError', False) != (True, False)`;
+  - the two threshold cases and the 2° fin pair: `SolverInputError` "…within 0.0499 m / 0.0349
+    m (< 0.05 × its largest chord)…";
+  - the flap: `['avl.near_coincident_surfaces'] != []`.
+
+  Justified. **Nit Q9-m:** none of the seven markers has `raises=`, so a later regression
+  with any exception type would also be absorbed (the round-4 markers use `raises=`).
+- **Re-pinned** (`verify_avl_xfoil_r5_q9.py`): `ASB_66E3572`, #20's decisions on the 15
+  round-3 rule cases, measured by executing the blob. They differ from `ASB_EE98A56` in
+  exactly the three superseded cases. The 0.0499 c threshold and the 2° fin pair are now
+  covered by the rejection tests. The superseded strict xfails can be deleted at the merge.
+- **Nit Q9-c (merge coupling):**
+  - `EDGE_TOL_REL = IN_PLANE_TOL_REL` ties the overlap inset to #20's in-plane constant. If
+    #20's Q4 fix changes that constant, the overlap detection changes silently. Decouple it
+    as was done for `NEAR_COINCIDENT_REL` (literal 1e-6).
+  - `avl.py` imports `NEAR_PLANE_REL` only for re-export. If #20's Q4 criterion removes or
+    renames it, the import fails at the merge. That failure is loud, but it should be expected.
+
+**R5-2 — The y = 0 fixtures after #18: exactly the three predicted failures.**
+- `git merge-tree` of `9029bcb` with `origin/feat/model-graph` (`0fc58e0`; round 4 saw
+  `8d9a1f4`, so #18 has moved) gives content conflicts in `DECISIONS.md`,
+  `THIRD_PARTY_NOTICES.md` and `pyproject.toml`. The `pyproject.toml` conflict is one comment
+  line.
+- The throwaway merge was made in a nested worktree (`.scratch/merge18`, detached commit
+  `a64c1c9`). It had its own `.venv` and its own AVL/XFOIL builds, with the same SHA-256 as
+  this worktree's. It was never pushed, and it was removed afterwards.
+- All 25 AVL/XFOIL test files, slow tests included, plus my r5 Q9 file: **3 failed, 709
+  passed, 1 skipped, 19 xfailed**. The skip is the usual XFOIL table case.
+  - An earlier run that used this worktree's binaries through `AEROFORGE_TOOLS_DIR` had 13
+    more skips. They were build-tree tests that look for `<repo>/.tools`, so the solvers were
+    built in the merge tree and the suite was rerun.
+- The failures are exactly
+  `verify_avl_xfoil_r2_geometry.py::test_n1a_in_plane_mirrored_surface_rejected_or_unmirrored`
+  and `verify_avl_xfoil_r3_mirroring.py::test_in_plane_fin_equals_the_unmirrored_fin[0.0-False]`
+  / `[0.0-True]`.
+  - Each comes from #18's `ValidationError`: "symmetric surface lies entirely in the symmetry
+    plane (all y = 0)".
+  - The 1e-9 c fixtures pass with #18's `ModelWarning` (14 warnings; pytest does not make them
+    errors).
+- **Disposition (recommended):** at the merge, change `y_tip` from 0.0 to 1e-9 in the r3
+  parametrisation and in the r2 N1a call, or delete those three cases in favour of the r5
+  forms. The r5 forms are:
+  - `test_in_plane_fin_equals_the_unmirrored_fin_post18[False|True]` and
+    `test_n1a_in_plane_mirrored_surface_post18`: 1e-9 c, same assertions, same 1e-12
+    tolerance;
+  - `test_exact_y0_mirrored_fin_rejected_by_the_model_or_written_once`: the y = 0 requirement
+    itself, which accepts #18's rejection.
+
+  All of them pass both before and after the merge. No tolerance changes.
+
+**R5-3 — Exact overlap detection: matches an exact oracle everywhere; the prefilter is sound.
+One new detection gap outside its stated scope (N1g, medium, pre-existing).**
+- Oracle: `tests/r5_overlap_oracle.py` (written for this round; `Fraction` arithmetic, square
+  roots at 60 digits).
+- **Panel pairs:** 60,500 seeded random pairs (perturbed copies, exact edge and vertex
+  contacts, reversed section order, angles 0 … 69°, offsets 0 … 0.2 c, chords down to
+  1e-9 m), about 20,000 of them strictly overlapping. **0 mismatches** in `strict`;
+  separation equal to 1e-9 c; 0 ties.
+- **Whole `surface_overlaps`:** 3,000 random two- and three-surface configurations, mirrored
+  and not, 2–6 sections, against the oracle on all panel pairs with no prefilter.
+  - 71 coincidence raises, 1,561 near pairs, 697 of them un-cored.
+  - **0 mismatches** in raise/no-raise, near pairs, `uncored`, or d (to 1e-9).
+- **Prefilter:** an adversarial search near 0.1 c separation and up to 30° tilt found 2,066
+  skipped near-parallel pairs, 1,079 of them strictly overlapping. The smallest oracle
+  separation among them is **0.117 c** (≥ 0.1 c). §19.12's argument holds: separation =
+  distance along n_a × |n_a·n_b| ≥ (0.1 c / cos 30°) · cos 30°.
+- **Probes** (all pass, implementation = oracle = stated definition):
+  - spanwise, chordwise and T abutment, a shared corner, a collinear partial edge: no
+    overlap;
+  - spanwise overlap widths of 1.0 and 1.9 × (1e-6 × edge): not an overlap; 2.1, 10 and 1000:
+    found. The threshold is the sum of the two insets, as defined;
+  - wide panels crossing at θ along a chordwise line: d = sin θ cos θ exactly. Results:
+    0° → coincide error; 1e-8° and 1e-3° → un-cored; 1° → near-coincident; 10° → nothing;
+  - tip chord 1e-9 m and 1e-12 m, coplanar copy: coincide error;
+  - a 1 µm-wide surface lying on a wing is inset away. That is below the stated resolution,
+    and contrived (observation).
+- **"Near-parallel":** only the 30° cut on the normals decides for slivers. A 0.01-wide sliver
+  crossing a wing has d = 0.005 sin θ, so it is near-coincident at 29.99° and invisible at
+  30.01°. For planar panels a non-parallel crossing can only have a small d if the common area
+  is narrow across the crossing line, since d ≥ that extent × sin θ / 2. This is a line
+  contact, by design: observation **O5**, not a defect.
+- End to end, shallow crossings through mid-span and 0.4 span at 3°, 5° and 8° give no overlap
+  flag (d ≥ 0.105 c). CL is 0.407–0.409, independent of the crossing position. They carry
+  only the generic lattice flag. **No false rejection.**
+- **N1g (medium, pre-existing; new finding).** `surface_overlaps` compares *different*
+  surfaces only. A surface whose own sections fold back over themselves is never checked.
+  - The common case is a section appended at the end instead of inserted, i.e. sections
+    entered out of order: root, tip, mid.
+  - The canonical model accepts it, on this branch and after #18 (only zero y–z separation of
+    consecutive sections is rejected).
+  - Mirrored chord-1 wing, α 5°:
+
+    | sections (y) | CL | CD | reported |
+    |---|---|---|---|
+    | 0, 2, 4 (in order; reference) | 0.4003 | 0.0066 | — |
+    | 0, 4, 2 (out of order) | **0.2249** | **−0.0017** | generic `lattice_unconverged` (study on) / `lattice_not_assessed` (off) |
+    | 0, 1, 4, 2 | 0.2235 | 0.0078 | same |
+    | 0, 2 (reference) | 0.1574 | 0.0040 | — |
+    | 0, 2, 1 (folds back onto the outer half) | **0.0740** | 0.0024 | same |
+    | 0, 2, 1 with the fold 1e-4 m / 1e-2 m above | `SolverError` (bound: CL −90; CL_α 155) | | caught by the bounds |
+
+  - Silent wrong result from a plausible modelling error → **medium** by §18.1.
+  - Fix: run the same exact panel-pair test on the pairs *within* each surface (both halves).
+    Adjacent panels share an edge and are inset apart, so only a fold counts. Before relying
+    on it, check for false positives on single-surface box and C-wings.
+  - The AeroSandbox path (#20) and #18's model were not probed beyond the acceptance check;
+    the owners should be told.
+- **Timing** (stress model: biplane + tail + fin, 11/31/61 sections each; interleaved, 4
+  rounds, min of 9; exact `9029bcb` / sampled `abdae72`):
+
+  | panels | gap | `surface_overlaps` ratio | `aircraft_to_avl` ratio |
+  |---|---|---|---|
+  | 70 | 0.5 c | 0.18–0.21 | 0.28–0.29 |
+  | 210 | 0.5 c | 0.14–0.14 | 0.17–0.18 |
+  | 420 | 0.5 c | **0.11–0.14** | **0.14–0.18** |
+  | 420 | 0.08 c (near-coincident, every pair clipped) | 0.15–0.16 | 0.17–0.18 |
+
+  - §19.12's 169 / 1309 ms is ≈ 0.13: consistent. Pass (< 0.5).
+  - Absolute times were not measured under this load. The "≤ 0.6 ms on every test model"
+    claim is therefore not re-checked.
+
+**R5-4 — Slotted flap: table reproduced; the non-convergence is spanwise and comes from AVL's
+inter-component vortex core; the unlapped case is flagged by the study (no detection gap).**
+- §19.12's table reproduces to the printed digits at all 4 lattices × 6 quantities.
+  - The plain coefficients with and without the flap control are bit-identical.
+  - The "last doubling" row is relative to the finer value (Cm 16.8 %, CL_δflap 12.3 %).
+  - The aft-flap control (Cm 13.6 %, CL_δflap 10.8 %) and the main wing alone (≤ 0.02 %)
+    also reproduce.
+  - The spacing is the default (cosine). My first attempt with uniform spacing
+    (`cspace = sspace = 0`) did not match: "uniform lattice doubling" means "both counts
+    doubled" (wording nit W).
+- **48 × 96:** refused by the adapter, "AVL lattice has 18432 vortices; this AVL build allows
+  5000", as predicted.
+- Extensions within the limits:
+  - The half model (`iYsym = 1`, no YDUPLICATE) equals the YDUPLICATE model to ≤ 1.2e-15
+    relative at 12 × 24, 24 × 48, 12 × 48 and 12 × 96 (lap and aft), and to ≤ 3.4e-15 for the
+    main wing.
+  - Chordwise: 24 → 48 at 48 strips changes Cm by 0.005 % (half model 48 × 48: −0.037356 vs
+    −0.037354). 12 × 24 → 48 × 24 changes it by 0.007 %.
+  - Spanwise (lap; nchord 12; half model above 48):
+
+    | strips per half | 24 | 48 | 96 | 192 |
+    |---|---|---|---|---|
+    | Cm | −0.043644 | −0.037360 | −0.034941 | −0.034107 |
+    | change (rel. to finer) | | 16.8 % | 6.9 % | 2.4 % |
+    | CL_δflap | 1.3843 | 1.5599 | 1.6611 | 1.6995 |
+    | change | | 11.3 % | 6.1 % | 2.3 % |
+    | aft flap, Cm | −0.050013 | −0.044032 | −0.041744 | −0.041000 |
+    | change | | 13.6 % | 5.5 % | 1.8 % |
+
+    The main wing alone is constant to 1e-5 throughout.
+  - **Cause, confirmed.** With AVL's vortex core off (`vortex_core = (0, 0)`), the lapped
+    case converges at once:
+    - Cm −0.033408 / −0.033697 / −0.033837 at 24 / 48 / 96 strips (0.9 %, 0.4 %);
+    - CL_δflap 1.7052 / 1.7068 / 1.7076.
+
+    The default core scales with strip width. The default sequence therefore drifts toward
+    the core-free limit; at 12 × 24 it is 30 % off in Cm and 20 % in CL_δflap. With the
+    core factors raised to (1, 1), the results stop changing with nspan, but at Cm −0.0656:
+    here the converged answer depends on the core model, not just the lattice. This supports §19.12's attribution (flap
+    0.02 c from the main TE and wake, separate components), made more precise: the
+    non-convergence is spanwise (strip width against the 0.02 c gap).
+- Flags with default settings (study on):
+  - lapped: `avl.near_coincident_surfaces` and `avl.lattice_unconverged`, naming Cm, Cm_α,
+    x_np, CL_δflap and others;
+  - **aft, no lap: `avl.lattice_unconverged` with the same key quantities**;
+  - main wing: `lattice_unconverged` for CD terms only.
+
+  Study off: `avl.lattice_not_assessed` everywhere. By §20.1's criterion the unlapped case is
+  **not a detection gap**. There is no overlap to detect, and the study, which is the right
+  detector for discretisation, flags it with default settings. No extra flag is needed.
+- **Re-pin accepted:** a 0.05 c lap at 0.02 c gives a near-coincident warning, is not rejected,
+  and returns a result. **Nit MSG:** for this cored pair (separate COMPONENTs, 0.02 c) the
+  warning text says "the result can be the single-sheet one, NaN or meaningless". That
+  describes d → 0, not slow convergence of the core model at 0.02 c. A distance-dependent
+  message, e.g. one pointing at nspan or the lattice flag above 1e-3 c, would be accurate.
+
+**R5-5 — O4, κ = 2: derivation correct; two wording nits.**
+- The first-order bound holds. With t = x_np − x_ref = −Cm_α c̄/CN_α,
+  δt/t = δCm_α/Cm_α − δCN_α/CN_α. Since |δCN_α| ≤ Σ ε_i |term_i| ≤ ε κ |CN_α|,
+  |δt| ≤ (ε_m + κ ε)|t|.
+- Arithmetic:
+  - κ = 2, ε = ε_m = 1 % → 3 %;
+  - × 0.3 c̄ → 0.9 % c̄;
+  - 89° fin, β 2°: 1 % + 5.58 × 1 % = 6.58 %, × 1.79 m = 0.118 m (§19.4: 6.6 %, 0.12 m);
+  - `NP_COND_MAX` = 0.02 / 0.01 = 2.0 exactly in binary floating point.
+- Measured: κ / x_np_struct / AVL Xnp = 5.58 / 2.040 / 0.7948 (89°, β 2°), 5.64 / 2.042 /
+  0.7908 (85°, β 10°), 275 / 10.74 / 0.3266 (89.9°, β 2°) and 2.22 / 1.211 / 0.8459 (80°,
+  β 10°). All equal §19.4.
+- **Empirical bound** (lattice steps 6 × 12 → 12 × 24 → 24 × 48, ε from the measured term
+  changes):
+  - 89°, β 2°: |Δx_np| 0.0210 / 0.0103 m against the per-term bound 0.0220 / 0.0109 m;
+  - 85°, β 10°: 0.0210 / 0.0104 against 0.0221 / 0.0110;
+  - 89.9°, β 2°: 0.669 / 0.321 against 1.06 / 0.525.
+
+  The bound holds every time and the per-term form is nearly tight. The κ · max ε form is
+  ~24× looser.
+- **Nit O4-w:**
+  - ES23.15 carries 16 significant digits, so the rounding bound is ≤ 5e-16 relative, not
+    1e-16. The stated 3e-16 (κ = 2) and 3e-13 (κ = 2557) become ≤ 1.5e-15 and ≤ 1.3e-12. No
+    conclusion changes.
+  - "A converged study bounds each term to ε = 1 %" overstates the study. It gives an
+    *indicator* (the module's own `NUM_ERR_KIND`), and small quantities are held only to the
+    1e-4 absolute floor. On the 89° fin the CD_α term changes by 5.0 % and then 2.5 % per
+    step, while the CL_α term changes by 0.29 % and 0.15 %. The threshold is still sensible:
+    the per-term bound holds empirically.
+
+**R5-6 — Regression: pass.**
+- All 25 AVL/XFOIL test files, slow tests included (before my r5 files): **642 passed,
+  1 skipped, 19 xfailed**.
+- The xfail set is exactly §19.13's 19:
+  - D4 ×3, D5 ×6, D12, M1, D9;
+  - Q9 ×6;
+  - the slotted flap.
+- The skip is the XFOIL table case.
+- `git diff bb9617a 9029bcb -- 'tests/verify_*'` changes three files, with marker or reason
+  lines only:
+  - `r3_mirroring`: the 6 Q9 markers;
+  - `r4_overlap`: the flap marker, and 15 round-4 markers removed;
+  - `r4_parse_identity`: 3 markers removed.
+
+  No assertion, input or tolerance changed. The round-1 to round-3 verifier files are
+  otherwise untouched.
+
+### 20.3 Expectations that were wrong or incomplete (tolerances not changed)
+- R5-4: I predicted that the chordwise resolution of the 0.02 c gap governs convergence. It
+  does not: chordwise refinement changes Cm by < 0.01 %, and the drift is spanwise, from
+  AVL's strip-width-scaled vortex core. The direction-split runs, the half model beyond the
+  vortex limit and the core-off runs were **added after** that result.
+- R5-4: I first read "uniform lattice doubling" as uniform spacing; it is cosine spacing with
+  both counts doubled (nit W).
+- R5-3: N1g was not in §20.1. The pre-registered probe was a hairpin at 1e-4 m, which the
+  bound catches. The exactly coplanar fold and the out-of-order sections were added after it.
+- R5-3: my first probe tests had two mistakes, both in the test code, not the implementation:
+  a numpy-bool identity check, and d = sin θ instead of sin θ cos θ for a rotated panel.
+  Both were corrected before commit.
+- R5-2: the first merge-tree run used this worktree's binaries through `AEROFORGE_TOOLS_DIR`
+  and had 13 environment skips. Building in the merge tree removed them.
+- R5-1 and R5-5 came out as predicted, including the output-precision nit.
+
+### 20.4 Defects (round 5)
+
+| ID | severity | where | summary | reproducer / test |
+|---|---|---|---|---|
+| N1g | **medium** (pre-existing) | `surface_overlaps` (different surfaces only) | A surface folded back over itself, e.g. sections entered out of order (root, tip, mid), is not checked. AVL gives CL 0.225 / CD −0.0017 against 0.400 / 0.0066 for the same planform, or CL 0.074 against 0.157 for a fold onto the outer half; only the generic lattice flag. #18's model accepts it. | `verify_avl_xfoil_r5_overlap.py::test_n1g_*` (strict xfail ×4): mirrored chord-1 wing with sections at y = 0, 4, 2 |
+| Q9-m | nit | `verify_avl_xfoil_r3_mirroring.py`, `…r4_overlap.py` markers | The 7 superseded strict xfails have no `raises=`, so any exception type is absorbed | by reading |
+| Q9-c | nit | `avl.EDGE_TOL_REL`, `NEAR_PLANE_REL` import | The overlap inset is tied to #20's `IN_PLANE_TOL_REL`, and the re-export import breaks if #20 renames the constant | by reading |
+| MSG | nit | near-coincident warning text | For cored pairs (> 1e-3 c) the text describes d → 0 (single-sheet, NaN), not the actual risk (slow lattice convergence of the core model) | `test_slotted_flap_*` |
+| O4-w | nit | §19.4 text | Output rounding is ≤ 5e-16, not 1e-16; the study is an indicator with a 1e-4 floor, not a 1 % per-term bound | `test_o4_*` |
+| W | nit | §19.12 text | "uniform lattice doubling" reads as uniform spacing; the table uses cosine spacing | `test_slotted_flap_table_reproduces` |
+| O5 | observation | `PARALLEL_MAX_DEG` | Sliver crossings are near-coincident at 29.99° and invisible at 30.01°; a 1 µm sliver is below the inset | `test_near_parallel_cut_is_at_30_degrees`, `test_micron_sliver_*` |
+
+**Closed in this round:**
+- Q9: the rule, its identity and its boundaries;
+- the seven superseded xfails (justified);
+- the y = 0 fixtures, with their post-#18 disposition;
+- exact overlap detection for pairs of surfaces, including the prefilter;
+- the slotted-flap study and its re-pin, with the unlapped case covered by the lattice study;
+- O4 (derivation and numbers);
+- regression.
+
+### 20.5 Pass/fail summary (round 5)
+
+| item | result |
+|---|---|
+| R5-1 (a) source identical to #20 `66e3572`; #20 not moved | **pass** |
+| R5-1 (b) `avl.mirroring is translate.mirroring` | **pass** |
+| R5-1 (c) 28 boundary probes = #20 live = pinned; e2e rejection before AVL | **pass** |
+| R5-1 (d) superseded xfails strict, bodies unchanged, fail for the stated reason | **pass** (nit Q9-m) |
+| R5-2 #18 merge: exactly the 3 predicted failures | **pass**; disposition: re-pin at 1e-9 c + y = 0 rejection check (written, passes both sides) |
+| R5-3 pair fuzz (60,500) and surface fuzz (3,000) against the exact oracle | **pass** (0 mismatches) |
+| R5-3 prefilter (no false negatives; smallest skipped separation 0.117 c) | **pass** |
+| R5-3 probes (contacts, widths, angles, degenerate panels) | **pass** (O5 observation) |
+| R5-3 detection scope: folded single surface | **fail: N1g** (medium, pre-existing) |
+| R5-3 timing at 420 panels (exact/sampled 0.11–0.16) | **pass** |
+| R5-4 table reproduction; 48 × 96 refused; extensions | **pass** (nit W) |
+| R5-4 unlapped aft flap flagged with default settings | **pass** (no detection gap) |
+| R5-4 re-pin as "warned" | **accepted** (nit MSG) |
+| R5-5 O4 derivation, arithmetic, rows, empirical bound | **pass** (nit O4-w) |
+| R5-6 regression (642 passed, 19 justified strict xfails) | **pass** |
+
+### 20.6 Recommended status (AGENTS.md vocabulary)
+- **AVL adapter:** *numerically verified*, as in §14.6, now including:
+  - the shared mirroring rule;
+  - overlap detection between different surfaces (exact; oracle-checked);
+  - the un-cored-band rule and the derivative bounds (round 4).
+
+  Exception: N1g (a self-overlapping surface) until it is fixed. Not *benchmark validated*:
+  the evidence is code-to-code. D9 (the error indicator is not an error bar) stands.
+- **XFOIL adapter:** unchanged from §14.6.
+
+### 20.7 Merge recommendation for PR #34
+**Merge after #18 and #20 once N1g is fixed, or merge with N1g as a tracked release blocker.**
+N1g is pre-existing and outside the scope that round 4 claimed (*separate* surfaces), but it
+is the same failure family as N1c/N1e and meets the same "medium" rule. Its fix is small: run
+the existing exact pair test on the panel pairs within each surface. The rest of the round-4
+addition and follow-up is verified.
+
+Merge steps (in addition to §18.6 M1–M3, which still apply):
+1. **#18:** move the three y = 0 verifier cases to 1e-9 c, or replace them with the r5 forms
+   (§20.2 R5-2). No other AVL/XFOIL test is affected.
+2. **#20:** take #20's `translate.py` unchanged. Then:
+   - delete the 7 superseded strict xfails (re-pinned in `verify_avl_xfoil_r5_q9.py` and
+     `…r5_overlap.py`);
+   - decouple `EDGE_TOL_REL` from `IN_PLANE_TOL_REL` (Q9-c);
+   - check the `NEAR_PLANE_REL` import against #20's Q4 fix.
+3. **Follow-ups (not blocking):** Q9-m (`raises=` on superseded markers if they are kept), MSG,
+   O4-w and W text corrections.
