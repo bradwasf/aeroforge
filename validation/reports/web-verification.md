@@ -1595,3 +1595,331 @@ service.md, web.md, §12–§13 and the "Round 6" section of the PR description.
 | G13 | #36 port note | It applies to 66559df: the conflicts are exactly cli.py, security.py, api.md and DECISIONS.md; with the three cli.py/security.py steps applied, `tests/test_parent_watch.py` passes, and `SHUTDOWN_GRACE_S == 10`, `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` and `PARENT_GONE_GRACE_S == SHUTDOWN_GRACE_S` hold. |
 | G14 | e2e | 30 passed, 1 failed (`workflow.spec.ts`, C22), 1 skipped (B7 `dev`). |
 | G15 | Gate | `scripts/check.sh` with `web/dist` built passes apart from my strict xfails. |
+
+### 14.2 Results
+
+New tests (commit `9406f6c`):
+
+| File | Tests | What |
+|---|---|---|
+| `tests/verify_web_r6_store.py` | 36 passed, 4 xfailed (RW17, RW18 ×3) | RW12 value matrix; RW13 exhaustive oracle and ≥ 64 KiB padding; RW14 symlinks, FIFOs and a swap race; RW15 stand-in `msvcrt`, the no-lock snapshot and real `flock` processes; O12 |
+| `tests/verify_web_r6_reports.py` | 11 passed, 1 xfailed (RW19) | O13: six threads and four processes regenerating at once, crashes between the renames and while building, hidden ids |
+| `tests/verify_web_r6_text.py` | 4 passed, 2 xfailed (RW20, RW21) | O15: `printable`, the `aeroforge` CLI, and a live server sweep |
+| `tests/verify_web_r6_merge.py` | 5 passed, 1 xfailed (M1) | 66559df: the ASTs of the re-sorted tests; SOURCES.md |
+| `tests/verify_web_r6_linux.txt` | container probe (run by hand, below) | O9 against a real Linux kernel; RW14 device nodes |
+
+All 8 strict xfails were run with `--runxfail`. Each fails on its stated assertion:
+- RW17: the file outside the project exists;
+- RW18 ×3: the project is listed with `error: OSError …` (symlink: ELOOP; FIFO and directory: "not a regular file");
+- RW19: `[False] == [True]`;
+- RW20: two rows printed for one project;
+- RW21: raw `ESC ]0;owned BEL ESC [2J`, C1 CSI and bidi bytes in the server's stderr;
+- M1: an "orphaned continuation" line.
+
+**RW12.** A last line chained onto the head never breaks `open`. Nothing on disk changes, and the log is reported. Values tried:
+- `NaN`, `Infinity`, `-Infinity`, `[1,NaN]`;
+- arrays nested 990, 5 000 and 10⁶ deep, and objects nested 5 000 deep;
+- `1e400`, `-1e400`, a 5 000-digit integer;
+- invalid UTF-8, a `\ud800` escape, and UTF-8-encoded surrogates.
+
+The service lists a NaN project as `broken`, not as `error`, and `open_project` works. **Info (fact):** `verify_log` refuses the NaN/Infinity literals, but `1e400` parses to `inf`. A chained middle record holding it verifies, and `events()` yields `inf`. `events()` has no caller in the service.
+
+**RW13.** The exhaustive check covers 1 192 synthetic logs: every sequence of up to three lines drawn from {chained record, record chained onto the head value, unchained record, blank line, junk}, with and without a torn tail, and with the head missing, junk, or naming each line that does not depend on it. Each log is opened and compared with the independent oracle of §14.1 G2. **Every case matches.** The oracle expects 32 advances, 64 quarantines and 1 096 untouched logs, so it is not vacuous. Padding of 70 000 blank lines is never repaired, and a later append does not repair it either, in four placements:
+- before a lone record with no head (the round-5 reproducer);
+- between the head's line and a chained record;
+- after a record;
+- before a torn tail.
+
+**The exactly-one-behind rule now holds as stated.** One consequence: a log that already contains blank lines, which `verify_log` tolerates, is no longer repaired after a crash next to them. It stays reported. This is conservative, and blank lines only come from external edits.
+
+**RW14.** `log.jsonl` and `log.head` were each replaced by a symlink to a file, to a directory and to a missing path, all outside the project. The file case is the round-5 attack: a target whose last line the head names, plus a torn tail. Open, list and append never changed or created anything outside: every path, size, mtime and hash was snapshotted. Appends raise. A FIFO at either name returns at once in a subprocess, open, list and append included, and the append is refused. In the gcc:14 container, as root, character devices (1,3) and (1,5) at a log path are refused by `open_regular` for read, read-write and `append_line` (EINVAL).
+
+**Swap race.** A thread swapped `log.jsonl` between the real file and a symlink to an outside victim, using single `rename(2)` steps so the name always exists. It made more than 100 swaps (asserted) in 4 s while the main thread opened, listed, verified and appended. The victim never changed. Dropping `O_NOFOLLOW` from `os.open` fails 5 tests (V1b).
+
+By reading:
+- `open_regular` opens before it checks, so a device's open has its side effects before the refusal. `O_NOCTTY` is not set. Creating a device needs root, so this is Info.
+- The Windows path checks `islink` and then opens, a check-then-use race. My swap test does not hit that window in 4 s on POSIX (V1c), so this stays a residual by reading. Info, since Windows symlinks need privilege.
+
+**New:**
+- **RW17.** `.lock` is followed. Listing a crafted project with a broken log and a `.lock` symlink to a missing path creates that file. Confirmed live with `AeroForgeService.list_projects()`.
+- **RW18.** A non-regular `log.head` makes the summary raise. `/api/projects` lists the project with `error`, and `GET /api/projects/{p}` answers **500**; `…/revisions` still answers 200.
+
+**RW15.** Checked by reading:
+- `_win_lock` seeks to 0, locks 1 byte with `LK_NBLCK`, and backs off from 5 ms to 100 ms.
+- `_win_unlock` seeks to 0 and unlocks the same byte.
+- The fd is closed on any failure, `KeyboardInterrupt` included.
+- `cross_process` is `fcntl or msvcrt`, and the module globals are read once per acquisition.
+- Locking past EOF is allowed by `LockFile`, so an empty `.lock` works.
+
+Info, by reading:
+- `_win_lock` retries *any* `OSError` forever. An `EBADF` would spin.
+- Windows releases a dead process's byte-range locks "eventually", not at once.
+- (Pre-existing) `os.replace` onto `log.head` fails with a sharing violation while another process holds it open for a lock-free read, because `os.open` gives no `FILE_SHARE_DELETE`. The append is then done and the head not updated, which the next open repairs.
+
+**Stand-in.** The stand-in `msvcrt` uses `lockf` on the byte at the current offset, and `fcntl` is cleared. A holder process appended a record and then held the lock for 0.5 s before updating the head. A second process's `open` waited (≥ 0.4 s), repaired nothing, and found `log_integrity` ok. Every `locking` call was at offset 0 with length 1: `LK_NBLCK`, then `LK_UNLCK`. Changing the length to 2 is caught (V7).
+
+**No lock at all.** With both `fcntl` and `msvcrt` cleared, a process opened, checked and listed the project while another was mid-append (head one behind, and torn). It wrote **nothing**: the whole home snapshot was unchanged, with no `.lock` created. Repairing without the lock is caught (V6).
+
+**Real `flock`.** 4 writer processes × 50 events ran alongside 4 reader processes (open + `log_integrity` in a loop). There was no `log_head_recovered` or `log_tail_quarantined`, all 200 events are present, and the chain verifies. **The readers saw "broken" 0 times** (O10 fixed; round 5 measured 0.29 %). Removing the locked re-check is caught (V5).
+
+**RW16 and the docs.**
+- SECURITY.md, api.md and service.md agree with the engine: finished nodes are stored and reused, unfinished ones are not.
+- The RW12–RW15 and O13 text in service.md and SECURITY.md matches the code, with two exceptions:
+  - service.md says a non-regular `log.head` is "reported", but the summary raises (RW18);
+  - SECURITY.md says "Text from project files is printed with control characters escaped", which RW20 and RW21 qualify.
+
+**O15.**
+- `printable` escapes all of C0 (except tab), DEL, C1 and the 11 listed bidi controls.
+- `aeroforge list` with ESC/BEL/CSI/C1/bidi in a name prints no raw control character.
+- **Live sweep.** The server was started with control characters in:
+  - a project name and a revision message;
+  - a `project.json` whose `format_version` and name do not load;
+  - a project directory's name.
+
+  It requested every GET route in the OpenAPI document for each project, adding `?q=<controls>`. It also sent raw requests whose paths and queries held ESC, BEL and C1 bytes. Start-up warnings, routes and the access log wrote no raw control character: h11 refuses or uvicorn quotes the raw targets.
+
+**New:**
+- **RW21.** Every route of the crafted project (`/api/projects/crafted`, `/model`, `/revisions`, `/requirements`, …) answers **500**, which is pre-existing. uvicorn's error log then prints the traceback, whose `ValueError: unsupported project format_version …` holds the raw sequences. The UI selecting the project is enough to trigger it.
+- **RW20.** `_say` keeps `\n`, so a crafted name prints a forged second row in `aeroforge list`.
+
+Info (facts):
+- `printable` keeps U+061C (a Bidi_Control character) and lone surrogates. On Linux, a non-UTF-8 directory name printed to a strict UTF-8 stdout raises `UnicodeEncodeError`.
+- `printable` keeps the backslash, so an escaped `\x1b` reads like a literal one.
+- `aeroforge export` to stdout writes the data raw. That is by design for an export: JSON escapes C0, but C1 and bidi pass, and CSV is raw.
+
+**O13.**
+- **Six threads.** Six threads × 4 regenerations ran while two readers listed the report and read its three documents through one directory descriptor each. Every consistent read named one author (no mixed set), the final directory is one build, and no hidden directory is left.
+- **Four processes.** Four processes × 3 regenerations ended the same way, with 13 `report_generated` events.
+- **Killed between the two renames.** The report is unlisted, its files answer 404, `.old-*` holds the previous version (author alice), and `.old-*` itself is refused as an id. The next generation lists a complete report and removes `.old-*`.
+- **Killed while building.** The previous version is still listed, complete.
+- **The build is outside the lock.** It completes while another thread holds the project lock; only the swap waits.
+- **Mutations caught:** swapping without the lock (V8) and listing dot directories (V9).
+- **New, RW19.** A listing that races a swap reports a whole report as `complete: false` with both documents "missing". It is reproduced deterministically: the listing pauses after reading `evidence.json`, and the regeneration pauses between its renames. The stress run did not hit it (0 incomplete listings), so it is transient and rare.
+- **Info (facts):**
+  - a `.build-*` directory left by a crash while building is never removed (disk only);
+  - the `.old-{id}-*` glob also removes `.old-{id}-vs-…` leftovers of the comparison report, which only ever get removed anyway.
+
+**O9 (real Linux kernel; gcc:14, `--network none`, container `af-r6-o9`, removed by `--rm`).** For each of 10 default ACLs, the "builder" (uid 1000) created `index.html` and `assets/app.js` the way a rebuild does (`O_CREAT` with 0666, or 0644 for one case; `mkdir` with 0777). Each file was then probed with a forked `setuid` child for a named uid, a member of the new file's group, a member of a named group, and "other". **No false accept:** every principal the kernel let write was predicted.
+
+| Default ACL | Predicted | Kernel let write | Note |
+|---|---|---|---|
+| `group::rwx`, no mask | gid 1000 | group 1000 | exact |
+| `group::r-x`, no mask | — | — | accepted |
+| `group::r-x`, `mask::rwx` | gid 1000 | — | over-prediction; mode 0664 makes the per-request check refuse too |
+| `user:2000:rw-`, `mask::r-x` | — | — | accepted |
+| `user:2000:rw-`, `mask::rw-` | uid 2000, gid 1000 | uid 2000 | |
+| `group:3000:rw-`, `mask::rw-` | gid 3000, gid 1000 | group 3000 | |
+| `other::rwx` | everyone | everyone outside the owning group | |
+| setgid dir, gid 3000, `group::rwx` | gid 3000 | group 3000 | setgid handled |
+| creator mode 0644, `group::rwx` | gid 1000 | — | false refusal |
+| all read-only | — | — | accepted |
+
+Info:
+- When the creator's mode lacks group write, the start-up check refuses a tree that the per-request check would serve. The code assumes 0666, as npm and Vite use.
+- `_check` predicts the new files' group from the **server's** egid (in the container, root's gid 0 appeared in the messages), not the builder's. When they differ, only the start-up prediction is off: the per-request check still judges the real files, so the result fails closed.
+
+**O8, O10–O12, O14, O16–O18.**
+- O10 (above) passes.
+- O11: a FIFO returns.
+- O12: three planted directories are skipped, and the repair writes `…-3`. **Info:** 100 directories still block every later write ("no free quarantine name").
+- O8, O14, O16 and O17 (503 for `deny readsecurity`, a real ACL) and O18 (EINVAL fails closed) pass in the implementer's and round-5 retargeted tests, which run in the gate.
+- The O18 claim checked live on macOS 27.2.1: `acl_get_entry` returns -1/EINVAL at the end of a 1-entry list, so the end and an error cannot be told apart. Leaving it open is justified.
+
+**Items left open (G10).** All three are honestly stated in §13.2 and the PR, but only partly to users:
+- **O18 `acl_get_entry`:** see above.
+- **NFS:** only the `fsutil` docstring says it. service.md and SECURITY.md say repairs need the cross-process lock without saying that NFS may silently not provide one. Info (docs).
+- **F4(b):** the store docstring still says edits are "detected", and no user document says the chain is an unkeyed SHA-256 that anyone who can write the folder can rebuild. Info (docs).
+
+**L1/L2.**
+- `layout.spec.ts` passes in `dev` and `served` (4 of 4).
+- **My own screenshots.** The built UI was served by `aeroforge-server` on 47892, signed in through its launch-link file, with the test-fixture model, at 1600×1000 and 1100×800, on `main_wing`, `htail` and `fuselage`. Results:
+  - for each of 83 rows, the label and the field centres differ by 0.0 px;
+  - no unit select is narrower than its natural width;
+  - no field row overflows its cell;
+  - long control-surface labels (`control_surfaces.aileron.chord_fraction`, …) are ellipsized, with the full path in the title, as designed;
+  - Console: every source is one line box in an 18ch (125 px) column with an ellipsis and a full title; timestamps share one x, sources share one x, and each message starts on its source's row.
+- **Nit:** at 1100 px a long value (`-0.0349065850…`) is cut inside its shrunken input; it is readable on focus.
+- Screenshots: `scratchpad/shots/` (not committed).
+
+**Merge 66559df.**
+- **Auto-merge comparison.** `git merge-tree 741ed2a 93f4696` gives tree `b0f1d76` with conflicts in exactly AGENTS.md, SOURCES.md, THIRD_PARTY_NOTICES.md and pyproject.toml. `git diff b0f1d76 66559df` touches only those four files plus the four dynamics tests.
+- **AGENTS.md:** dropped. feat/web's one change (the `aeroforge-server` comment line) is present in the local `/Users/bwassef/Projects/AeroForge/AGENTS.md`.
+- **pyproject.toml:** main's `python_files` comment kept. Correct.
+- **Notices:** regenerated (Part A 60 crates, Part B 47, Part C 7). The gate's freshness check passes (§14.6).
+- **The four dynamics tests:** each AST is identical to main's; the only change is one blank line between third-party and first-party imports.
+- **SOURCES.md:** no entry id of either side is lost. **New, M1:** the "union" is malformed. The `[SLJ2016]` entry keeps feat/web's one-line use. Main's longer text, which names the 6-DOF equations, the stability→body transform and the inertia convention in `aeroforge-dynamics` that docs/modules/dynamics.md cites `[SLJ2016]` for, is left as a headless continuation after `[MKC2009]` and a blank line.
+
+**#36 port note (head 4ad6e88) against 66559df.**
+- **Conflicts.** `git merge-tree 66559df 4ad6e88` conflicts in exactly cli.py, security.py, docs/api.md and DECISIONS.md (modify/delete), as the note says.
+- **Scratch tree (not a worktree).** The merged tree was exported to a scratch directory, with feat/web's security.py and cli.py and DECISIONS.md deleted. The two cli.py edits were applied at their exact anchors. The parent watch is armed straight after `parse_args`; `server = _Server(…)`, then `parent_watch.attach(server)`, then `server.run(sockets=[sock])`.
+- **Grace contract:**
+  - `SHUTDOWN_GRACE_S = 10`, parsed the way the desktop's Rust test parses it;
+  - `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` is present;
+  - `PARENT_GONE_GRACE_S == 10.0`;
+  - the desktop's `SERVER_SHUTDOWN_GRACE` is `from_secs(10)`.
+
+  **The contract holds.**
+- **Tests on the scratch tree.** Run there (`PYTHONPATH` pointed at the scratch `python/`, confirmed by `aeroforge.__file__`): `test_parent_watch.py`, `test_activity.py`, the server, security and web-fix suites, `verify_desktop_activity.py`, `verify_service_http_security.py`, and the `verify_web_r3/r4/r5` unit, store and reports suites. **698 passed, 1 failed.**
+
+Two gaps in the note (Info, for #36's description; nothing in #28 to fix):
+- **P1:** step 4 says "keep feat/web's text and add the Supervised mode bullet". At 66559df the Supervised-mode bullet merges cleanly; the actual api.md conflict is feat/web's new reports row against #36's three `/api/activity` rows. Taking feat/web's side as written drops those three rows. The correct resolution is feat/web's reports row plus the three activity rows.
+- **P2:** `verify_web_r4_unit.py::test_e5_owner_seam_is_unreachable_from_config_env_or_cli` pins the server CLI's exact option set. It fails once `--exit-with-parent-pipe` and `--parent-pid` are added. The allow-list needs the two options, which do not feed `code_dir`. This is the 1 failure above.
+
+**Mutation checks of my tests** (`scratchpad/mut.py`; each mutation applied alone and the file restored; `git diff --quiet -- python` clean afterwards). Every mutation was caught except as noted:
+
+| Mutation | Caught by |
+|---|---|
+| V1b `O_NOFOLLOW` dropped from `os.open` | 5 (symlinks, swap race) |
+| V2 no regular-file check | 2 |
+| V3 blank last line not refused | 1 (exhaustive) |
+| V4 blank line before the record ignored | 1 (exhaustive) |
+| V5 no locked re-check in `log_integrity` | 1 (real `flock` readers) |
+| V6 repairs without a cross-process lock | 2 |
+| V7 Windows lock of 2 bytes | 1 |
+| V8 report swap without the project lock | 1 |
+| V9 dot directories listed | 2 |
+| V10 C1 not escaped | 2 |
+| V1c `islink`-then-open (the Windows path) on POSIX | **not caught**: the race window is too narrow in 4 s (residual by reading) |
+| V11 `verify_log` accepts NaN | **not caught** by mine: those logs also fail on the head; the implementer's M2 covers it |
+
+**e2e:** `AEROFORGE_E2E_API_PORT=47890 AEROFORGE_E2E_UI_PORT=47891 npm run e2e`, both ports checked free first: **30 passed, 1 failed, 1 skipped** (2.0 min).
+- The failure is `workflow.spec.ts:37` (C22, no analyses plugin: no `node-*`).
+- The skip is B7 in `dev`.
+- The 4 layout runs pass.
+
+### 14.3 Pass/fail against the expectations
+
+| # | Verdict | Evidence / deviation |
+|---|---|---|
+| G1 RW12 | **PASS**; 1e400 Info as expected | |
+| G2 RW13 | **PASS** | 1 192 cases match the oracle |
+| G3 RW14 | **PASS**; **RW17**, **RW18** new (as expected (a), (b)); (c) Info | (b) is worse than expected: `GET /api/projects/{p}` answers 500 |
+| G4 RW15 | **PASS** | Stand-in, no-lock and real-`flock` runs; O10 0 of N. Windows notes are Info |
+| G5 RW16/docs | **PASS** | Two sentences are qualified by RW18 and RW20/RW21 |
+| G6 O15 | **PASS** for the paths named in §13.2; **RW20** (as expected (a)); **RW21** new, not expected | (b) and (c) Info as expected; (d): the access log is clean |
+| G7 O13 | **PASS**; **RW19** new (Info); the two Info facts as expected | |
+| G8 O9 | **PASS**: no false accept | Info: false refusals for creator 0644; the server's egid is used |
+| G9 O8, O10–O12, O14, O16–O18 | **PASS**; the O12 bound Info as expected | |
+| G10 left open | **Honest in the report and PR** | NFS and F4(b) are not in the user docs (Info) |
+| G11 L1/L2 | **PASS** | Specs 4/4; my screenshots at both sizes |
+| G12 merge | **PASS** apart from **M1** (as expected) | |
+| G13 #36 | **Applies; the grace contract holds** | Two note gaps, P1 (api.md) and P2 (E5 option list) |
+| G14 e2e | **PASS** (30/1/1, only C22) | |
+| G15 gate | §14.6 | |
+
+### 14.4 Defects (this round)
+
+No Critical, High or Medium defect is open in #28 at 66559df. RW12 to RW16 are fixed, and so are the required observations O9, O13 and O15, apart from RW21. RW17, RW18, RW19 and RW21 come from the round-6 changes or are exposed by them.
+
+| ID | Sev. | New / pre-existing | Location | Defect | Test (strict xfail) |
+|---|---|---|---|---|---|
+| RW17 | **Low** | New exposure in 741ed2a: O10 made every listing of a broken log take the lock. Explicit writes already did this. | `fsutil.ProjectLock` (`os.open(".lock", O_RDWR \| O_CREAT)`) | `.lock` is opened following symlinks, with `O_CREAT`. Listing a crafted project (any broken log, `.lock` → a path that does not exist) creates that file, empty and mode 0644, outside the project. `aeroforge-server` lists projects at start-up. **Fix:** open `.lock` with `open_regular` (`O_NOFOLLOW`, regular files only). If it is not one, treat the project as unlockable: report only, never repair. | `verify_web_r6_store.py::test_g3_rw17_listing_a_project_never_creates_a_file_outside_it` |
+| RW18 | **Low** | New in 741ed2a: `_log_head` now raises for a non-regular file | `service._log_state` (`p._log_head()` outside any `try` for `OSError`) | A symlinked, FIFO or directory `log.head` makes the summary raise. `/api/projects` lists the project with `error`, `GET /api/projects/{p}` answers 500, and the start-up warning shows the `OSError`. RW12's rule, and service.md's text, say "reported, never fatal". **Fix:** in `_log_state`, treat an `OSError` from `_log_head()` as part of the stamp (e.g. `("bad head", errno)`), and let `log_integrity` report "log.head is not a regular file". | `::test_g3_rw18_a_non_regular_head_is_listed_broken_not_error` [symlink, fifo, dir] |
+| RW19 | Info | New in 741ed2a (the swap) | `report.list_reports` | Listing runs without the lock. If a swap moves the directory aside between reading `evidence.json` and checking the files, a report that was whole before and after is listed `complete: false` with both documents "missing". Transient and rare: 0 times in the stress run. **Fix:** check through a directory fd opened once, or re-check a failure under the project lock, as O10 does. | `verify_web_r6_reports.py::test_g7_rw19_a_listing_during_a_swap_never_calls_a_whole_report_incomplete` |
+| RW20 | **Low** | New in 741ed2a (O15's `_say`) | `cli._say` (`printable(…, newlines=True)` for every line) | A newline in project text survives in one-line records. A crafted `project.json` name prints a forged row in `aeroforge list`, e.g. a fake approved project. **Fix:** `newlines=True` only for the multi-line JSON output; escape newlines inside fields. | `verify_web_r6_text.py::test_g6_rw20_a_project_name_cannot_forge_a_row_in_aeroforge_list` |
+| RW21 | **Low** | O15 incomplete. The 500 is pre-existing. | `server/app.py` error handling; uvicorn's error log | A project whose `project.json` does not load answers 500 on its routes. uvicorn logs the traceback, and its `ValueError` message carries the crafted `format_version` raw (`ESC ]0;…BEL`, `ESC [2J`, C1 CSI, bidi) to the server's terminal on every such request. This is the O15 attack through another path. **Fix:** answer a project that fails to load with a structured error (as `list_projects` already does), not a 500; and/or escape the messages of exceptions raised from project data before they reach a log (`printable` in an exception handler). | `verify_web_r6_text.py::test_g6_live_server_writes_no_raw_control_characters[rw21-crafted-project-json-routes]` |
+| M1 | **Low** (provenance docs) | New in 66559df (the merge) | `SOURCES.md`, Textbooks | The union left main's `[SLJ2016]` text (its use in `aeroforge-dynamics`) as a headless continuation after `[MKC2009]`. The entry no longer records the dynamics use that docs/modules/dynamics.md cites. **Fix:** replace feat/web's one-line `[SLJ2016]` with main's entry, and remove the orphaned lines. | `verify_web_r6_merge.py::test_g12_m1_sources_textbook_entries_are_well_formed_and_keep_main_s_slj2016` |
+
+Port-note gaps for #36 (no test here, because nothing in #28 changes; reproducer: `git merge-tree --write-tree 66559df 4ad6e88`):
+- **P1** (Info): step 4 drops the three `/api/activity` rows from api.md.
+- **P2** (Info): `verify_web_r4_unit` E5's CLI-option allow-list needs `--exit-with-parent-pipe` and `--parent-pid`.
+
+Observations (Info, facts or by reading; no xfail):
+- `1e400` in a middle record verifies (`events()` yields `inf`; no caller).
+- `open_regular` opens a device before refusing it (no `O_NOCTTY`).
+- Windows: `islink` is checked and then the file opened (check-then-use race).
+- Windows: `_win_lock` retries any `OSError` forever.
+- Windows (pre-existing): `os.replace` of `log.head` fails while another process reads it.
+- O12 is bounded at 100 names.
+- `.build-*` directories are never cleaned.
+- The `.old-{id}-*` glob also matches comparison reports.
+- O9 false refusals: a creator mode without group write, and the server's egid used for the new files' group.
+- `printable` keeps U+061C, lone surrogates and the backslash.
+- `aeroforge export` to stdout is raw.
+- NFS and the unkeyed chain are not stated in the user documents.
+- A long value is cut in a shrunken input at 1100 px.
+
+### 14.5 Review of the §13.3 test changes
+
+I did not re-run an AST comparison of the round-5 files. I read `git diff 31866c0 741ed2a -- tests/`.
+- The 5 strict-xfail removals change only the decorator.
+- The retargets marked "(implementer, web-verification.md §13)" keep their setup and assert the fixed behaviour.
+
+Each retarget's fix is independently confirmed above:
+- O10: 0 of N "broken" with real processes;
+- O11: FIFO;
+- O12: skipped directories;
+- O13: threads, processes and crashes;
+- O14: plot-name filter;
+- O16 and O8: dry run;
+- O17: 503;
+- O9: the container.
+
+The container-script change (`check_req` runs the rebuild setup even when start-up refuses) is needed for the later facts and is legitimate. No retarget weakens a security assertion.
+
+### 14.6 Gate
+
+I ran `bash scripts/check.sh` (full) with `web/dist` built, at `9406f6c` (66559df plus my tests; only this report changed afterwards). It ran in the background and I waited for it to finish: **All checks passed, exit 0.**
+
+It covered:
+- cargo fmt and clippy;
+- cargo test: **356 passed, 0 failed, 3 ignored**;
+- `uv sync` and ruff;
+- web `npm ci`, typecheck, lint and unit tests (**22 files, 209 passed**);
+- pytest: **1881 passed, 2 skipped, 8 xfailed** in 226.86 s:
+  - 1881 is the merge commit's 1825 plus my 56 passing tests;
+  - the 2 skips are round 5's opt-in container and browser checks;
+  - the 8 xfails are my strict xfails: RW17, RW18 ×3, RW19, RW20, RW21 and M1;
+- cargo-deny, Python licences, **notices up to date**, and pip-audit ("No known vulnerabilities found");
+- API types, npm licences and the web build.
+
+### 14.7 Merge recommendation
+
+**Merge #28 (66559df).** No Critical, High or Medium defect is open.
+- **RW12–RW16 are fixed and verified adversarially:**
+  - RW13 against an exhaustive oracle (1 192 cases);
+  - RW14 with symlinks, FIFOs, devices and a swap race;
+  - RW15 with a stand-in Windows lock, a no-lock snapshot and real `flock` processes. O10's transient "broken" went from 0.29 % to 0.
+- **The required observations are fixed:**
+  - O9: no false accept against a real Linux kernel;
+  - O13: threads, processes, and crashes at both points;
+  - O15: for every path the round named.
+- **L1/L2 hold** in the specs and in my screenshots at 1600×1000 and 1100×800.
+- **The merge of main is sound** apart from M1.
+
+**Before or right after merging** (all Low, each a few lines):
+- **M1:** restore main's `[SLJ2016]` entry in SOURCES.md. Best fixed in #28 itself, since it is the merge's own text.
+- **RW17:** open `.lock` with `open_regular`.
+- **RW18:** catch `OSError` from `_log_head` in `_log_state`.
+- **RW20:** no `newlines=True` for one-line CLI records.
+- **RW21:** answer an unloadable project with a structured error, not a 500 whose traceback carries project text. This completes O15.
+
+RW19 is Info (a transient "incomplete" in a listing). None of these blocks the merge: each needs a crafted or same-user project folder, or is cosmetic and transient.
+
+**For #36:** its port note applies to 66559df, and the shutdown-grace contract holds (10 s everywhere; test_parent_watch and 698 related tests pass). Fix the two note gaps before using it:
+- **P1:** in api.md keep #36's three `/api/activity` rows next to feat/web's reports row;
+- **P2:** add `--exit-with-parent-pipe` and `--parent-pid` to E5's option allow-list in `verify_web_r4_unit.py`.
+
+The order constraint from §6.6 stands.
+
+### 14.8 Process hygiene
+
+- **What I started:**
+  - Playwright's API and Vite for e2e on 47890/47891 (checked free first);
+  - my screenshot server on 47892 (stopped by its script's `trap`);
+  - live-test servers on free ports in 47880–47899 (stopped in `finally`);
+  - the gate's own suites;
+  - one throw-away `gcc:14` container (`--rm --network none --platform linux/arm64`, name `af-r6-o9`).
+- **Afterwards:**
+  - `lsof -iTCP:47880-47899 -sTCP:LISTEN` is empty;
+  - `docker ps -a` shows no `af-r6-*` container;
+  - the other containers (`af-t2205-*`) and the server on 47610 belong to other sessions and were not touched; 47610 and 47611 were never bound by me.
+- **Environment:**
+  - a fresh `uv sync --all-extras --all-groups`, `npm ci` and `npm run build` in this worktree; nothing was copied;
+  - Chromium was installed by `npm run e2e` into the project-local `web/.cache/ms-playwright`;
+  - this venv's base interpreter is the uv-managed CPython 3.13.18 that lives in `.worktrees/desktop/desktop/.cache/python` (uv's choice; noted because deleting that worktree breaks this venv);
+  - no sudo, no global configuration, no other worktree or container touched;
+  - every CPU-heavy command ran under `.local-tools/cpu-slot.sh`.
+- **#36 trial:** run in a scratch export (`git archive` of the merge-tree result), not in a worktree.
+- **Implementation unchanged.** Mutations V1–V11 were applied one at a time and restored by the script; `git diff --quiet -- python` was clean afterwards.
+- **What changed:** this report, `tests/verify_web_r6_{store,reports,text,merge}.py` and the container probe `tests/verify_web_r6_linux.txt`. AGENTS.md and the other local-state files were read only.
