@@ -1408,7 +1408,7 @@ Disclosed test changes (§14.1) and N3:
 | L2 | Bytecode of the listed source at opt 0/1/2 in all three invalidation modes (incl. unchecked-hash): accepted. Reported: changed constant (same length), changed docstring only, extra statement, opt-2 code under the opt-0 name, other cache tag, `opt-3`, legacy `mod.pyc`, unlisted stem, non-bytecode file, bytecode of a tampered source, sourceless `evil.pyc` beside the sources | **pass** |
 | L3 | FIFO and dangling symlink: reported. **A directory with mode 0300** (traversable, not listable) holding an unlisted library: the library is readable by path, and **nothing is reported**: `os.walk` drops directories it cannot list (`onerror` unset). The old `rglob` walk did the same (checked), so pre-existing | **fail → R5-L1 (minor)** |
 | L4 | A second `.dist-info` under `Some.Pkg`, `SOME_PKG`, `some-pkg`: one package row, needs-review, "2 installed copies". A bare second package directory without `.dist-info` earlier on `sys.path` is not seen (out of scope, like the documented `.pth` case) | **pass** |
-| L5 | GATE_L5_PLACEHOLDER | |
+| L5 | Gate's licence audit on the real environment: 156 packages, 150 pass, 2 accepted-with-conditions (cadquery-ocp, vtk; installed files verified), 2 needs-review (acknowledged: casadi, matplotlib), 2 not installed: unchanged | **pass** |
 | T1 | r3 `test_g7`: its helper `_estimate` makes the three-argument call; the assertion stays an exact equality on the new label. A contradiction between two verifier tests after R4-G4, resolved the only consistent way | **justified** |
 | T2 | E14 "4" → "5": outputs of both nodes changed (A4 wetted area −0.06296 m², mesh hash, new field `total_wetted_area_excluded`); nothing else in the test changed | **justified** |
 | T3 | `exposed_area_reference` and the R2 test replace exactly the ruled step (`step_area`, which both `A_spec` and `A_mesh` contain) by the exposed area; band, settings and cases unchanged. With my exact exposed areas, A3/A4/A9 pass (F5) | **justified** |
@@ -1490,3 +1490,18 @@ until R5-G1 is fixed.
   are CAD-only (no reported number depends on them).
 - Unchanged from §13.6: the 4 RC1 E6 xfails are removed when #20 merges (they test an
   inline replica), together with #20's kink-line expectation.
+
+### 15.8 Gate
+
+`bash scripts/check.sh` (full, including slow tests), run through `cpu-slot.sh` on commit
+`7ba20cd` (this subsection is the only later change) and waited to completion: **exit 0, "All
+checks passed."**
+
+- **pytest:** 1 258 passed, 12 xfailed, 0 failed (32 min 18 s). The xfails are: the three
+  airfoil reference findings R-1, R-2 ×2; the four RC1 E6 tests, unchanged; and the five
+  round-5 strict xfails R5-G1, R5-G2, R5-G3, R5-G4, R5-L1. Each round-5 xfail was run with
+  `--runxfail` and fails on its intended assertion. The kept R4-G2 xfail of §14 is gone: its
+  test, now measuring the mesh's step triangles, passes (K1).
+- **Also passing:** cargo fmt, clippy, cargo test, ruff, cargo deny (advisories, bans,
+  licences, sources ok), the Python licence audit (L5), the notices check, and pip-audit (no
+  known vulnerabilities).
