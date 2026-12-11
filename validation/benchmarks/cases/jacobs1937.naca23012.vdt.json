@@ -1,0 +1,1404 @@
+{
+ "schema": "aeroforge.benchmark-case/2",
+ "id": "jacobs1937.naca23012.vdt",
+ "title": "NACA 23012 section characteristics vs effective Reynolds number, NACA VDT (Report 586 Table I)",
+ "category": "airfoil_2d",
+ "status": "active",
+ "source": {
+  "key": "JACOBS-SHERMAN-R586",
+  "citation": "E. N. Jacobs, A. Sherman, Airfoil Section Characteristics as Affected by Variations of the Reynolds Number, NACA Report No. 586, 1937",
+  "report_number": "NACA-TR-586",
+  "ntrs_id": "19930091662",
+  "url": "https://ntrs.nasa.gov/citations/19930091662",
+  "pdf_url": "https://ntrs.nasa.gov/api/citations/19930091662/downloads/19930091662.pdf",
+  "pdf_sha256": "a48dbddbad04b23525d91feb62b65f8977f91c97d6ac17f0f49d9e57aefa2f70",
+  "accessed": "2026-12-10",
+  "licence": {
+   "status": "US Government work (NASA/NACA); NTRS: public use permitted, public distribution",
+   "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19930091662: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC",
+   "verified_on": "2026-12-10"
+  },
+  "pdf_pages": 46
+ },
+ "related_sources": [
+  {
+   "key": "JACOBS-WARD-PINKERTON-R460",
+   "citation": "E. N. Jacobs, K. E. Ward, R. M. Pinkerton, The Characteristics of 78 Related Airfoil Sections from Tests in the Variable-Density Wind Tunnel, NACA Report No. 460, 1933",
+   "report_number": "NACA-TR-460",
+   "ntrs_id": "19930091108",
+   "url": "https://ntrs.nasa.gov/citations/19930091108",
+   "pdf_url": "https://ntrs.nasa.gov/api/citations/19930091108/downloads/19930091108.pdf",
+   "pdf_sha256": "ed7f7a0c24f95bf62c3a66868765f6f6a2b6430c4bd79299724fb001201c7d41",
+   "pdf_pages": 61,
+   "accessed": "2026-12-10",
+   "licence": {
+    "status": "US Government work (NASA/NACA); NTRS: public use permitted, public distribution",
+    "evidence": "NTRS API record https://ntrs.nasa.gov/api/citations/19930091108: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, distribution = PUBLIC, containsThirdPartyMaterial = false",
+    "verified_on": "2026-12-10"
+   }
+  }
+ ],
+ "test": {
+  "kind": "wind_tunnel_2d",
+  "facility": "NACA variable-density wind tunnel (VDT), tank pressures 1/4 to 20 atm, test Reynolds numbers 40,000 to 3,100,000 (p.2)",
+  "flow_quality": "High free-stream turbulence; turbulence factor 2.64 (from sphere and full-scale-tunnel comparisons, p.20)",
+  "model": "Metal (usually duralumin) rectangular wing of standard 5 by 30 in plan form, i.e. aspect ratio 6 (p.2); section values are derived from these finite-wing tests",
+  "measurement_methods": [
+   "balance forces on finite-aspect-ratio models; tares at corresponding Reynolds numbers (p.2)"
+  ],
+  "corrections": [
+   "finite-aspect-ratio results corrected to infinite aspect ratio by the methods of reference 1 (p.4)",
+   "additional corrections for tunnel turbulence (effective Reynolds number), airfoil-tip shape and limitations of the airfoil-theory corrections; Table I presents these 'fully corrected section characteristics' (p.4)",
+   "profile drag: skin-friction increment deducted for the test-to-effective Reynolds-number change (p.20)",
+   "systematic velocity-measurement errors eliminated and support deflection errors largely removed (appendix, p.4); variation of support interference with Reynolds number NOT taken into account (p.4)"
+  ],
+  "test_period": "May 1934 - September 1935 (p.2)",
+  "location": {
+   "pdf_page": 7,
+   "printed_page": 2,
+   "note": "Tests and models p.2; accuracy and results p.4; turbulence factor p.20"
+  }
+ },
+ "geometry": {
+  "kind": "airfoil",
+  "designation": "NACA 23012",
+  "definition": {
+   "naca": "23012"
+  },
+  "chord_m": 0.127,
+  "span_m": 0.762,
+  "location": {
+   "pdf_page": 7,
+   "printed_page": 2
+  },
+  "notes": [
+   "5 by 30 in finite-wing model; the tabulated values are corrected section characteristics (infinite aspect ratio)"
+  ]
+ },
+ "conventions": {
+  "angle_of_attack": "section angle of attack in degrees (alpha_l0)",
+  "moment_reference": "c_m about the aerodynamic centre (c_ma.c.); a.c. located relative to the quarter-chord point",
+  "axes": "section coefficients",
+  "signs": "c_m positive nose-up (NACA convention; cambered sections tabulate negative c_ma.c.)",
+  "coefficient_reference": "model chord"
+ },
+ "measurements": [
+  {
+   "id": "naca23012.re-8.370e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 8.370 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 8370000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0071,
+     "as_printed": "[fn3].0071",
+     "annotation": "fn3",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "footnote 3: 'From reference 7', not a Report 586 measurement",
+     "note": "footnote 3: 'From reference 7' (value taken from another report, not this test series)"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-8.160e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 8.160 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 8160000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.2,
+     "as_printed": "-1.2",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.2,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' alpha ±0.15 deg (printed p.45, PDF p.47) plus support-interference limits alpha ±0.05 deg (printed p.46, PDF p.48), summed linearly: ±0.20 deg. alpha_l0 is taken with the angle-of-attack limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.1,
+     "as_printed": ".100",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.72,
+     "as_printed": "[A]1.72",
+     "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.08,
+     "as_printed": ".08",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.007,
+     "as_printed": ".0070",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": -0.008,
+     "as_printed": "-.008",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.004,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' C_m,c/4 ±0.003 (printed p.45, PDF p.47) plus support-interference limits C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly: ±0.004. c_m,ac is taken with the C_m,c/4 limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 1.2,
+     "as_printed": "1.2",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 7.0,
+     "as_printed": "7",
+     "resolution": {
+      "value": 0.5,
+      "decimals": 0,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-6.070e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 6.070 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 6070000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.2,
+     "as_printed": "-1.2",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.2,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' alpha ±0.15 deg (printed p.45, PDF p.47) plus support-interference limits alpha ±0.05 deg (printed p.46, PDF p.48), summed linearly: ±0.20 deg. alpha_l0 is taken with the angle-of-attack limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.098,
+     "as_printed": ".098",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.67,
+     "as_printed": "[A]1.67",
+     "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.08,
+     "as_printed": ".08",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0079,
+     "as_printed": ".0079",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": -0.007,
+     "as_printed": "-.007",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.004,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' C_m,c/4 ±0.003 (printed p.45, PDF p.47) plus support-interference limits C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly: ±0.004. c_m,ac is taken with the C_m,c/4 limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 1.3,
+     "as_printed": "1.3",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 7.0,
+     "as_printed": "7",
+     "resolution": {
+      "value": 0.5,
+      "decimals": 0,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-3.400e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 3.400 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 3400000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.2,
+     "as_printed": "-1.2",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.2,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' alpha ±0.15 deg (printed p.45, PDF p.47) plus support-interference limits alpha ±0.05 deg (printed p.46, PDF p.48), summed linearly: ±0.20 deg. alpha_l0 is taken with the angle-of-attack limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.098,
+     "as_printed": ".098",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.53,
+     "as_printed": "[A]1.53",
+     "annotation": "A",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.05,
+     "as_printed": ".05",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.008,
+     "as_printed": ".0080",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": -0.007,
+     "as_printed": "-.007",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.004,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' C_m,c/4 ±0.003 (printed p.45, PDF p.47) plus support-interference limits C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly: ±0.004. c_m,ac is taken with the C_m,c/4 limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 1.3,
+     "as_printed": "1.3",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 5.0,
+     "as_printed": "5",
+     "resolution": {
+      "value": 0.5,
+      "decimals": 0,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-1.760e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 1.760 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 1760000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.2,
+     "as_printed": "-1.2",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.2,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' alpha ±0.15 deg (printed p.45, PDF p.47) plus support-interference limits alpha ±0.05 deg (printed p.46, PDF p.48), summed linearly: ±0.20 deg. alpha_l0 is taken with the angle-of-attack limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.097,
+     "as_printed": ".097",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.41,
+     "as_printed": "[D]1.41",
+     "annotation": "D",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.16,
+     "as_printed": ".16",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.009,
+     "as_printed": ".0090",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": -0.012,
+     "as_printed": "-.012",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "stated",
+      "value": 0.004,
+      "basis": "Stated by NACA Report 460 (Jacobs, Ward & Pinkerton 1933, NTRS 19930091108), PRECISION section: accidental errors 'believed to be within' C_m,c/4 ±0.003 (printed p.45, PDF p.47) plus support-interference limits C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly: ±0.004. c_m,ac is taken with the C_m,c/4 limits. Report 460 is the reference 2 to which Report 586 p.4 refers the accuracy of its highest-Reynolds-number data ('comparable with that of the standard airfoil test data as discussed in reference 2'); the limits are those of the variable-density-tunnel tests of Report 460, applied here because Report 586 cites them for its accuracy. The linear sum of the accidental and support-interference limits is a worst-case bound. Systematic errors beyond these limits are NOT included, in particular the turbulence / effective-Reynolds-number correction (Report 586 p.20) and the tunnel-wall corrections (Report 460 p.46)"
+     },
+     "use": "scored"
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 1.4,
+     "as_printed": "1.4",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 5.0,
+     "as_printed": "5",
+     "resolution": {
+      "value": 0.5,
+      "decimals": 0,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-0.884e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 0.884 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 884000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.2,
+     "as_printed": "-1.2",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "effective Re below 1.7 M: R586 p.4 states only results above R_e 1.7 M are comparable in accuracy with the highest-R tests; usable range per benchmarks-verification.md §4"
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.096,
+     "as_printed": ".096",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.28,
+     "as_printed": "[D]1.28",
+     "annotation": "D",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.28,
+     "as_printed": ".28",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0084,
+     "as_printed": ".0084",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    },
+    {
+     "name": "cm_ac",
+     "label": "c_ma.c.",
+     "quantity": "cm_ac",
+     "unit": "1",
+     "value": -0.01,
+     "as_printed": "-.010",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "effective Re below 1.7 M: R586 p.4 states only results above R_e 1.7 M are comparable in accuracy with the highest-R tests; usable range per benchmarks-verification.md §4"
+    },
+    {
+     "name": "x_ac",
+     "label": "a. c. x (percent c)",
+     "quantity": "x_ac_ahead",
+     "unit": "%c",
+     "value": 2.0,
+     "as_printed": "2.0",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "reference_only",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
+    },
+    {
+     "name": "y_ac",
+     "label": "a. c. y (percent c)",
+     "quantity": "y_ac_above",
+     "unit": "%c",
+     "value": 7.0,
+     "as_printed": "7",
+     "resolution": {
+      "value": 0.5,
+      "decimals": 0,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "not_scored",
+     "use_note": "no solver output for the a.c. height above the chord",
+     "note": "see x_ac"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-0.449e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 0.449 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 449000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.3,
+     "as_printed": "-1.3",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.096,
+     "as_printed": ".096",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.19,
+     "as_printed": "[D]1.19",
+     "annotation": "D",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.12,
+     "as_printed": ".12",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0098,
+     "as_printed": ".0098",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-0.221e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 0.221 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 221000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.6,
+     "as_printed": "-1.6",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+    },
+    {
+     "name": "a0",
+     "label": "a_0",
+     "quantity": "cl_alpha",
+     "unit": "1/deg",
+     "value": 0.109,
+     "as_printed": ".109",
+     "resolution": {
+      "value": 0.0005,
+      "decimals": 3,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.15,
+     "as_printed": "[D]1.15",
+     "annotation": "D",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.37,
+     "as_printed": ".37",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0179,
+     "as_printed": ".0179",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    }
+   ]
+  },
+  {
+   "id": "naca23012.re-0.112e6",
+   "kind": "scalars",
+   "block_label": "N.A.C.A. 23012, R_e = 0.112 millions",
+   "location": {
+    "table": "I",
+    "pdf_page": 44,
+    "printed_page": 39
+   },
+   "conditions": {
+    "reynolds": 112000.0,
+    "reynolds_type": "effective",
+    "turbulence_factor": 2.64,
+    "reynolds_basis": "effective Reynolds number = test Reynolds number x turbulence factor 2.64 (p.20), chord 5 in",
+    "mach_note": "test Mach number not stated on the pages read; the scorer treats the data as incompressible (M = 0)",
+    "transition": {
+     "type": "free",
+     "note": "variable-density tunnel free-stream turbulence; its effect is represented by the effective Reynolds number"
+    }
+   },
+   "values": [
+    {
+     "name": "alpha_l0",
+     "label": "alpha_l0 (deg.)",
+     "quantity": "alpha_l0",
+     "unit": "deg",
+     "value": -1.4,
+     "as_printed": "-1.4",
+     "resolution": {
+      "value": 0.05,
+      "decimals": 1,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cl_max",
+     "label": "c_lmax",
+     "quantity": "cl_max",
+     "unit": "1",
+     "value": 1.0,
+     "as_printed": "[D]1.00",
+     "annotation": "D",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
+    },
+    {
+     "name": "cl_opt",
+     "label": "c_lopt",
+     "quantity": "cl_opt",
+     "unit": "1",
+     "value": 0.2,
+     "as_printed": ".20",
+     "resolution": {
+      "value": 0.005,
+      "decimals": 2,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+    },
+    {
+     "name": "cd0_min",
+     "label": "c_d0min",
+     "quantity": "cd_min",
+     "unit": "1",
+     "value": 0.0182,
+     "as_printed": ".0182",
+     "resolution": {
+      "value": 5e-05,
+      "decimals": 4,
+      "rule": "printed_digits"
+     },
+     "uncertainty": {
+      "kind": "not_stated",
+      "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
+     },
+     "use": "excluded",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "note": "minimum section profile-drag coefficient"
+    }
+   ]
+  }
+ ],
+ "transcription": {
+  "transcriber": "aeroforge-benchmarks-agent (Claude Opus 5.5, AI)",
+  "date": "2026-12-10",
+  "method": "First read: every printed entry of the airfoil's block typed from a 120 dpi render of PDF p.44 and 230/330 dpi crops; row alignment by counting entries per column (page skew moves the right-hand columns about half a row up). No machine OCR check was possible (the text layer of this scan is unusable for the table).",
+  "digitised": false,
+  "first_read_file": "validation/benchmarks/transcription/r586-table1.first-read.txt",
+  "checks": [
+   {
+    "name": "blind second read (30 % sample)",
+    "result": "64/64 sampled Report 586 entries agree (all four airfoil cases)"
+   },
+   {
+    "name": "machine OCR cross-check",
+    "result": "not possible: the PDF text layer and tesseract output for this scan are unusable for the table"
+   }
+  ],
+  "resolutions": [],
+  "second_read_file": "validation/benchmarks/transcription/second-read.json"
+ },
+ "notes": [
+  "Effective-R rows below 0.8 million: the report states drag and moment results become relatively inaccurate and omits c_lopt and the a.c. there (p.4)."
+ ]
+}

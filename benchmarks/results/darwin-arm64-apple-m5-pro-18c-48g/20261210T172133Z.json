@@ -1,0 +1,559 @@
+{
+ "schema_version": 1,
+ "run_id": "42522b7976de42b8b0f5866ae6f5caf0",
+ "timestamp_utc": "2026-12-10T17:21:33Z",
+ "label": "host-footprint",
+ "machine": {
+  "machine_id": "darwin-arm64-apple-m5-pro-18c-48g",
+  "os": "Darwin",
+  "os_release": "27.2.0",
+  "os_version": "27.2.1",
+  "arch": "arm64",
+  "cpu_model": "Apple M5 Pro",
+  "physical_cores": 18,
+  "logical_cores": 18,
+  "ram_bytes": 51539607552,
+  "container": null
+ },
+ "software": {
+  "python": "3.13.7",
+  "python_implementation": "CPython",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "uv": "uv 0.13.12 (093e301bd 2026-12-01 aarch64-apple-darwin)",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "aeroforge_git_commit": "15934cc6c8c983a75d36f2d7ee9d930fc8545372",
+  "git_dirty": true
+ },
+ "load": {
+  "threshold_cores": 18,
+  "threshold_1min": 9.0,
+  "before": [
+   19.19,
+   21.7,
+   22.98
+  ],
+  "after": [
+   17.81,
+   21.37,
+   22.85
+  ],
+  "max_1min_sampled": 19.19,
+  "host_loaded": true,
+  "source": "local",
+  "note": null
+ },
+ "workloads": [
+  {
+   "name": "install.footprint",
+   "category": "install",
+   "description": "Virtual-environment size and install time per extra/group (uv sync --no-editable, warm uv cache)",
+   "params": {
+    "install": "base",
+    "uv_args": [],
+    "mode": "non-editable, warm uv cache"
+   },
+   "size_param": null,
+   "size": null,
+   "size_unit": null,
+   "repetitions": 1,
+   "status": "ok",
+   "samples": [
+    {
+     "wall_s": 0.20342012494802475,
+     "cpu_s": 0.069074,
+     "cpu_time_method": "wait4_rusage",
+     "peak_rss_bytes": 35438592,
+     "peak_rss_sampled_bytes": 28573696,
+     "disk_bytes": 92024335,
+     "exit_code": 0,
+     "status": "ok",
+     "metrics": {},
+     "load_1min_max": 19.19,
+     "error": null
+    }
+   ],
+   "summary": {
+    "wall_s": {
+     "median": 0.20342012494802475,
+     "q1": 0.20342012494802475,
+     "q3": 0.20342012494802475,
+     "iqr": 0.0,
+     "min": 0.20342012494802475,
+     "max": 0.20342012494802475,
+     "n": 1
+    },
+    "cpu_s": {
+     "median": 0.069074,
+     "q1": 0.069074,
+     "q3": 0.069074,
+     "iqr": 0.0,
+     "min": 0.069074,
+     "max": 0.069074,
+     "n": 1
+    },
+    "peak_rss_bytes": {
+     "median": 35438592.0,
+     "q1": 35438592.0,
+     "q3": 35438592.0,
+     "iqr": 0.0,
+     "min": 35438592.0,
+     "max": 35438592.0,
+     "n": 1
+    },
+    "disk_bytes": {
+     "median": 92024335.0,
+     "q1": 92024335.0,
+     "q3": 92024335.0,
+     "iqr": 0.0,
+     "min": 92024335.0,
+     "max": 92024335.0,
+     "n": 1
+    }
+   },
+   "host_loaded": true,
+   "notes": null
+  },
+  {
+   "name": "install.footprint",
+   "category": "install",
+   "description": "Virtual-environment size and install time per extra/group (uv sync --no-editable, warm uv cache)",
+   "params": {
+    "install": "extra-server",
+    "uv_args": [
+     "--extra",
+     "server"
+    ],
+    "mode": "non-editable, warm uv cache"
+   },
+   "size_param": null,
+   "size": null,
+   "size_unit": null,
+   "repetitions": 1,
+   "status": "ok",
+   "samples": [
+    {
+     "wall_s": 0.2239446670282632,
+     "cpu_s": 0.11532899999999999,
+     "cpu_time_method": "wait4_rusage",
+     "peak_rss_bytes": 41680896,
+     "peak_rss_sampled_bytes": 41123840,
+     "disk_bytes": 102354000,
+     "exit_code": 0,
+     "status": "ok",
+     "metrics": {},
+     "load_1min_max": 17.81,
+     "error": null
+    }
+   ],
+   "summary": {
+    "wall_s": {
+     "median": 0.2239446670282632,
+     "q1": 0.2239446670282632,
+     "q3": 0.2239446670282632,
+     "iqr": 0.0,
+     "min": 0.2239446670282632,
+     "max": 0.2239446670282632,
+     "n": 1
+    },
+    "cpu_s": {
+     "median": 0.11532899999999999,
+     "q1": 0.11532899999999999,
+     "q3": 0.11532899999999999,
+     "iqr": 0.0,
+     "min": 0.11532899999999999,
+     "max": 0.11532899999999999,
+     "n": 1
+    },
+    "peak_rss_bytes": {
+     "median": 41680896.0,
+     "q1": 41680896.0,
+     "q3": 41680896.0,
+     "iqr": 0.0,
+     "min": 41680896.0,
+     "max": 41680896.0,
+     "n": 1
+    },
+    "disk_bytes": {
+     "median": 102354000.0,
+     "q1": 102354000.0,
+     "q3": 102354000.0,
+     "iqr": 0.0,
+     "min": 102354000.0,
+     "max": 102354000.0,
+     "n": 1
+    }
+   },
+   "host_loaded": true,
+   "notes": null
+  },
+  {
+   "name": "install.footprint",
+   "category": "install",
+   "description": "Virtual-environment size and install time per extra/group (uv sync --no-editable, warm uv cache)",
+   "params": {
+    "install": "extra-io",
+    "uv_args": [
+     "--extra",
+     "io"
+    ],
+    "mode": "non-editable, warm uv cache"
+   },
+   "size_param": null,
+   "size": null,
+   "size_unit": null,
+   "repetitions": 1,
+   "status": "ok",
+   "samples": [
+    {
+     "wall_s": 0.20082616701256484,
+     "cpu_s": 0.077139,
+     "cpu_time_method": "wait4_rusage",
+     "peak_rss_bytes": 36388864,
+     "peak_rss_sampled_bytes": 33996800,
+     "disk_bytes": 222147296,
+     "exit_code": 0,
+     "status": "ok",
+     "metrics": {},
+     "load_1min_max": 17.81,
+     "error": null
+    }
+   ],
+   "summary": {
+    "wall_s": {
+     "median": 0.20082616701256484,
+     "q1": 0.20082616701256484,
+     "q3": 0.20082616701256484,
+     "iqr": 0.0,
+     "min": 0.20082616701256484,
+     "max": 0.20082616701256484,
+     "n": 1
+    },
+    "cpu_s": {
+     "median": 0.077139,
+     "q1": 0.077139,
+     "q3": 0.077139,
+     "iqr": 0.0,
+     "min": 0.077139,
+     "max": 0.077139,
+     "n": 1
+    },
+    "peak_rss_bytes": {
+     "median": 36388864.0,
+     "q1": 36388864.0,
+     "q3": 36388864.0,
+     "iqr": 0.0,
+     "min": 36388864.0,
+     "max": 36388864.0,
+     "n": 1
+    },
+    "disk_bytes": {
+     "median": 222147296.0,
+     "q1": 222147296.0,
+     "q3": 222147296.0,
+     "iqr": 0.0,
+     "min": 222147296.0,
+     "max": 222147296.0,
+     "n": 1
+    }
+   },
+   "host_loaded": true,
+   "notes": null
+  },
+  {
+   "name": "install.footprint",
+   "category": "install",
+   "description": "Virtual-environment size and install time per extra/group (uv sync --no-editable, warm uv cache)",
+   "params": {
+    "install": "all-extras",
+    "uv_args": [
+     "--all-extras"
+    ],
+    "mode": "non-editable, warm uv cache"
+   },
+   "size_param": null,
+   "size": null,
+   "size_unit": null,
+   "repetitions": 1,
+   "status": "ok",
+   "samples": [
+    {
+     "wall_s": 0.2525053750141524,
+     "cpu_s": 0.12154899999999999,
+     "cpu_time_method": "wait4_rusage",
+     "peak_rss_bytes": 42172416,
+     "peak_rss_sampled_bytes": 39223296,
+     "disk_bytes": 232476913,
+     "exit_code": 0,
+     "status": "ok",
+     "metrics": {},
+     "load_1min_max": 17.81,
+     "error": null
+    }
+   ],
+   "summary": {
+    "wall_s": {
+     "median": 0.2525053750141524,
+     "q1": 0.2525053750141524,
+     "q3": 0.2525053750141524,
+     "iqr": 0.0,
+     "min": 0.2525053750141524,
+     "max": 0.2525053750141524,
+     "n": 1
+    },
+    "cpu_s": {
+     "median": 0.12154899999999999,
+     "q1": 0.12154899999999999,
+     "q3": 0.12154899999999999,
+     "iqr": 0.0,
+     "min": 0.12154899999999999,
+     "max": 0.12154899999999999,
+     "n": 1
+    },
+    "peak_rss_bytes": {
+     "median": 42172416.0,
+     "q1": 42172416.0,
+     "q3": 42172416.0,
+     "iqr": 0.0,
+     "min": 42172416.0,
+     "max": 42172416.0,
+     "n": 1
+    },
+    "disk_bytes": {
+     "median": 232476913.0,
+     "q1": 232476913.0,
+     "q3": 232476913.0,
+     "iqr": 0.0,
+     "min": 232476913.0,
+     "max": 232476913.0,
+     "n": 1
+    }
+   },
+   "host_loaded": true,
+   "notes": null
+  },
+  {
+   "name": "install.footprint",
+   "category": "install",
+   "description": "Virtual-environment size and install time per extra/group (uv sync --no-editable, warm uv cache)",
+   "params": {
+    "install": "group-dev",
+    "uv_args": [
+     "--no-default-groups",
+     "--group",
+     "dev"
+    ],
+    "mode": "non-editable, warm uv cache"
+   },
+   "size_param": null,
+   "size": null,
+   "size_unit": null,
+   "repetitions": 1,
+   "status": "ok",
+   "samples": [
+    {
+     "wall_s": 0.29766220797318965,
+     "cpu_s": 0.252891,
+     "cpu_time_method": "wait4_rusage",
+     "peak_rss_bytes": 46071808,
+     "peak_rss_sampled_bytes": 45285376,
+     "disk_bytes": 288608379,
+     "exit_code": 0,
+     "status": "ok",
+     "metrics": {},
+     "load_1min_max": 17.81,
+     "error": null
+    }
+   ],
+   "summary": {
+    "wall_s": {
+     "median": 0.29766220797318965,
+     "q1": 0.29766220797318965,
+     "q3": 0.29766220797318965,
+     "iqr": 0.0,
+     "min": 0.29766220797318965,
+     "max": 0.29766220797318965,
+     "n": 1
+    },
+    "cpu_s": {
+     "median": 0.252891,
+     "q1": 0.252891,
+     "q3": 0.252891,
+     "iqr": 0.0,
+     "min": 0.252891,
+     "max": 0.252891,
+     "n": 1
+    },
+    "peak_rss_bytes": {
+     "median": 46071808.0,
+     "q1": 46071808.0,
+     "q3": 46071808.0,
+     "iqr": 0.0,
+     "min": 46071808.0,
+     "max": 46071808.0,
+     "n": 1
+    },
+    "disk_bytes": {
+     "median": 288608379.0,
+     "q1": 288608379.0,
+     "q3": 288608379.0,
+     "iqr": 0.0,
+     "min": 288608379.0,
+     "max": 288608379.0,
+     "n": 1
+    }
+   },
+   "host_loaded": true,
+   "notes": null
+  },
+  {
+   "name": "install.footprint",
+   "category": "install",
+   "description": "Virtual-environment size and install time per extra/group (uv sync --no-editable, warm uv cache)",
+   "params": {
+    "install": "group-oracle",
+    "uv_args": [
+     "--no-default-groups",
+     "--group",
+     "oracle"
+    ],
+    "mode": "non-editable, warm uv cache"
+   },
+   "size_param": null,
+   "size": null,
+   "size_unit": null,
+   "repetitions": 1,
+   "status": "ok",
+   "samples": [
+    {
+     "wall_s": 0.3234663749462925,
+     "cpu_s": 0.19873799999999997,
+     "cpu_time_method": "wait4_rusage",
+     "peak_rss_bytes": 44498944,
+     "peak_rss_sampled_bytes": 43483136,
+     "disk_bytes": 388852310,
+     "exit_code": 0,
+     "status": "ok",
+     "metrics": {},
+     "load_1min_max": 17.81,
+     "error": null
+    }
+   ],
+   "summary": {
+    "wall_s": {
+     "median": 0.3234663749462925,
+     "q1": 0.3234663749462925,
+     "q3": 0.3234663749462925,
+     "iqr": 0.0,
+     "min": 0.3234663749462925,
+     "max": 0.3234663749462925,
+     "n": 1
+    },
+    "cpu_s": {
+     "median": 0.19873799999999997,
+     "q1": 0.19873799999999997,
+     "q3": 0.19873799999999997,
+     "iqr": 0.0,
+     "min": 0.19873799999999997,
+     "max": 0.19873799999999997,
+     "n": 1
+    },
+    "peak_rss_bytes": {
+     "median": 44498944.0,
+     "q1": 44498944.0,
+     "q3": 44498944.0,
+     "iqr": 0.0,
+     "min": 44498944.0,
+     "max": 44498944.0,
+     "n": 1
+    },
+    "disk_bytes": {
+     "median": 388852310.0,
+     "q1": 388852310.0,
+     "q3": 388852310.0,
+     "iqr": 0.0,
+     "min": 388852310.0,
+     "max": 388852310.0,
+     "n": 1
+    }
+   },
+   "host_loaded": true,
+   "notes": null
+  },
+  {
+   "name": "install.footprint",
+   "category": "install",
+   "description": "Virtual-environment size and install time per extra/group (uv sync --no-editable, warm uv cache)",
+   "params": {
+    "install": "group-notebooks",
+    "uv_args": [
+     "--no-default-groups",
+     "--group",
+     "notebooks"
+    ],
+    "mode": "non-editable, warm uv cache"
+   },
+   "size_param": null,
+   "size": null,
+   "size_unit": null,
+   "repetitions": 1,
+   "status": "ok",
+   "samples": [
+    {
+     "wall_s": 0.4653747080010362,
+     "cpu_s": 0.45732,
+     "cpu_time_method": "wait4_rusage",
+     "peak_rss_bytes": 47874048,
+     "peak_rss_sampled_bytes": 47710208,
+     "disk_bytes": 293824726,
+     "exit_code": 0,
+     "status": "ok",
+     "metrics": {},
+     "load_1min_max": 17.81,
+     "error": null
+    }
+   ],
+   "summary": {
+    "wall_s": {
+     "median": 0.4653747080010362,
+     "q1": 0.4653747080010362,
+     "q3": 0.4653747080010362,
+     "iqr": 0.0,
+     "min": 0.4653747080010362,
+     "max": 0.4653747080010362,
+     "n": 1
+    },
+    "cpu_s": {
+     "median": 0.45732,
+     "q1": 0.45732,
+     "q3": 0.45732,
+     "iqr": 0.0,
+     "min": 0.45732,
+     "max": 0.45732,
+     "n": 1
+    },
+    "peak_rss_bytes": {
+     "median": 47874048.0,
+     "q1": 47874048.0,
+     "q3": 47874048.0,
+     "iqr": 0.0,
+     "min": 47874048.0,
+     "max": 47874048.0,
+     "n": 1
+    },
+    "disk_bytes": {
+     "median": 293824726.0,
+     "q1": 293824726.0,
+     "q3": 293824726.0,
+     "iqr": 0.0,
+     "min": 293824726.0,
+     "max": 293824726.0,
+     "n": 1
+    }
+   },
+   "host_loaded": true,
+   "notes": null
+  }
+ ]
+}
