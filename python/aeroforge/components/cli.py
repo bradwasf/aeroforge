@@ -245,6 +245,10 @@ def cmd_sources(args: argparse.Namespace) -> int:
         if not args.value or not args.url:
             raise SystemExit("usage: sources add ID URL")
         m.add_source(args.value, args.url)
+    elif args.action == "add-official":
+        from aeroforge.components.distribution import OFFICIAL_INDEX_URL, OFFICIAL_SOURCE_ID
+
+        m.add_source(OFFICIAL_SOURCE_ID, OFFICIAL_INDEX_URL)  # GitHub Releases (D-050)
     elif args.action == "remove":
         m.remove_source(args.value)
     elif args.action == "updates":
@@ -329,7 +333,8 @@ def _add_commands(sub: Any) -> None:
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(cfunc=cmd_gc)
     p = common(sub.add_parser("sources", help="configure remote sources and update checks"))
-    p.add_argument("action", nargs="?", choices=["list", "add", "remove", "updates", "refresh"],
+    p.add_argument("action", nargs="?",
+                   choices=["list", "add", "add-official", "remove", "updates", "refresh"],
                    default="list")
     p.add_argument("value", nargs="?")
     p.add_argument("url", nargs="?")

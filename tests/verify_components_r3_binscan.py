@@ -77,10 +77,6 @@ def test_filtee_forms_are_reported(tmp_path: Path, tag: int, filtee: str) -> Non
     assert any(filtee in p for p in probs), probs
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R3-B1: DT_AUDIT / DT_DEPAUDIT of the main executable name rtld-audit modules that glibc "
-    "(>= 2.32) loads at start-up (gcc:14: constructor ran from /tmp/…/evil/libaudit.so, exit "
-    "98); binscan does not read either tag, so the payload scans clean"))
 @pytest.mark.parametrize("tag", [DT_AUDIT, DT_DEPAUDIT], ids=["DT_AUDIT", "DT_DEPAUDIT"])
 def test_elf_audit_module_is_checked_like_a_needed_entry(tmp_path: Path, tag: int) -> None:
     probs = _problems(tmp_path, {"bin/app": elf(extra=((tag, "/tmp/evil/libaudit.so"),), interp=LIBC)},

@@ -210,6 +210,11 @@ def test_digest_covers_every_step_field_it_claims(tmp_path: Path, ca: ThrowawayC
     assert plan_digest(steps) == base
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "fix round 3 bound components_update to its confirmed plan (orchestrator: 'Bind the update "
+    "action to a confirmed plan, the same way install is'), so the prompt now shows the plan and "
+    "its digest; this pin of the round-3 observation fails by design. Test body unchanged; the "
+    "fixed behaviour is tested in tests/test_components_r3_fixes.py"))
 def test_update_confirmation_displays_no_plan(tmp_path: Path, ca: ThrowawayCA) -> None:
     """Observation (not a claimed property): components_update is confirmed without any plan or
     version in the prompt, so it is not plan-bound; it installs whatever is newest then."""

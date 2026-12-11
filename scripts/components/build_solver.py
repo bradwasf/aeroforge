@@ -58,10 +58,12 @@ from _common import (
 )
 from aeroforge.components.archive import file_sha256
 from aeroforge.components.publish import make_tar_xz
+from linkcheck import check_static_links  # re-exported for tests and tools
 
 RELEASE = WORK / "release"
 BUILD_SCRIPTS = ["scripts/components/build_solver.py", "scripts/components/_common.py",
-                 "scripts/components/ccwrap", "scripts/components/binscan.py"]
+                 "scripts/components/ccwrap", "scripts/components/binscan.py",
+                 "scripts/components/linkcheck.py"]
 
 
 def _gfortran_lib_has(fc: str, name: str, env: dict[str, str] | None = None, docker: list[str] | None = None) -> bool:
@@ -223,7 +225,8 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         facts["static_runtime"]["libquadmath"] = "LGPL-2.1-or-later"
     facts["libquadmath_symbols_present"] = bool(quad)
     facts["static_link_check"] = static_check = check_static_links(
-        arglog, declared, linker="gnu" if linux else "ld64", path_map={"/w": work} if linux else None)
+        arglog, declared, linker="gnu" if linux else "ld64", path_map={"/w": work} if linux else None,
+        require_maps=True)
     static_check["used"] = sorted({*static_check["used"],
                                    *check_compiled_sources(declared, tgz, arglog, nm_text)})
     facts["binary_size"] = exe.stat().st_size
@@ -275,8 +278,9 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         "format": binscan.NOTICES_FORMAT,
         "component": f"{cid} {defn['version']} (revision {defn['revision']})",
         "licence": verdict["expression"],
+        "program_licence": b["program_licence"],
         "licence_files": ["COPYING"],
-        "static_libraries": [{k: s[k] for k in ("name", "licence", "copyright", "licence_files") if k in s}
+        "static_libraries": [{k: s[k] for k in ("name", "licence", "spdx", "copyright", "licence_files") if k in s}
                              for s in used],
         "bundled_libraries": [],
         "corresponding_source": [src_name, gcc_tar.name],
@@ -332,124 +336,6 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
 
 
 GNU_KEYRING = "https://ftp.gnu.org/gnu/gnu-keyring.gpg"
-
-
-# Libraries the C library / libSystem provides as shared objects in every default search path;
-# a -l naming one of them that no explicit -L directory resolves is linked dynamically.
-_OS_SHARED_LIBS = {"c", "m", "dl", "pthread", "rt", "util", "System"}
-# Per directory, in the order each linker tries them (ld64: -search_paths_first, the default
-# since Xcode 4; GNU ld without -Bstatic). The first directory holding any candidate wins.
-_LINKER_SUFFIXES = {"ld64": (".tbd", ".dylib", ".so", ".a"), "gnu": (".so", ".a")}
-
-
-def _link_inputs(argv: list[str]) -> list[str]:
-    """Linker-visible arguments of a driver call: ``-Wl,a,b`` split, ``-l x``/``-L x`` joined."""
-    flat: list[str] = []
-    for a in argv[1:]:
-        flat += a.split(",")[1:] if a.startswith("-Wl,") else [a]
-    out, i = [], 0
-    while i < len(flat):
-        x = flat[i]
-        if x in ("-l", "-L") and i + 1 < len(flat):
-            x, i = x + flat[i + 1], i + 1
-        elif x.startswith("--library="):
-            x = "-l" + x.split("=", 1)[1]
-        elif x.startswith("--library-path="):
-            x = "-L" + x.split("=", 1)[1]
-        out.append(x)
-        i += 1
-    return out
-
-
-def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: str | None = None,
-                       path_map: dict[str, Path] | None = None) -> dict[str, Any]:
-    """Every static library on a link line must be declared by the definition (D8).
-
-    Static linking leaves no trace in the binary, so the build records every compiler call
-    (``ccwrap``, with its working directory) and inspects the link lines (calls without
-    ``-c``/``-E``/``-S``): each ``-static``/``-static-lib*``/``-Bstatic`` flag, each ``.a``
-    archive argument, each GNU ``-l:name.a`` and each ``-lfoo`` that resolves to ``libfoo.a``
-    must match a declared entry (``flag`` or ``archive`` pattern). ``-lfoo`` is resolved as the
-    linker does (R2-L2): the ``-L`` directories in order, the first one holding ``libfoo`` with
-    any of the linker's suffixes wins, a shared library before the archive in that directory
-    (``-Bstatic``/``-static`` force the archive). A ``-l`` no ``-L`` directory resolves is
-    refused unless it names an OS library (``_OS_SHARED_LIBS``): the build cannot tell what the
-    compiler driver's own directories would give. ``path_map`` maps container paths (``/w``)
-    to the host. Returns the declared entries that were used.
-    """
-    linker = linker or ("ld64" if sys.platform == "darwin" else "gnu")
-    suffixes = _LINKER_SUFFIXES[linker]
-    if not arglog.is_file():
-        raise SystemExit("no compiler calls were recorded (ccwrap was bypassed)")
-    links: list[tuple[str | None, list[str]]] = []
-    for ln in arglog.read_text().splitlines():
-        cwd, sep, cmd = ln.partition("\t")
-        cwd, cmd = (cwd, cmd) if sep else (None, ln)
-        argv = cmd.split()
-        if not argv or any(a in ("-c", "-E", "-S", "-M", "-MM") for a in argv[1:]):
-            continue
-        if not any(a.startswith(("-print-", "--version", "-dump")) for a in argv[1:]):
-            links.append((cwd, argv))
-    if not links:
-        raise SystemExit("no link step was recorded")
-
-    def host(d: str, cwd: str | None) -> Path | None:
-        if not posixpath.isabs(d):
-            if cwd is None:
-                return None
-            d = posixpath.join(cwd, d)
-        for prefix, to in (path_map or {}).items():
-            if d == prefix or d.startswith(prefix.rstrip("/") + "/"):
-                return to / posixpath.relpath(d, prefix)
-        return Path(d)
-
-    used: set[str] = set()
-    undeclared: list[str] = []
-    for cwd, argv in links:
-        lib_dirs: list[str] = []
-        static_mode = False
-        for x in _link_inputs(argv):
-            resolved = x
-            static_flag = x == "-static" or x.startswith("-static-lib") or x in ("-Bstatic", "-dn")
-            if x in ("-static", "-Bstatic", "-dn"):
-                static_mode = True
-            elif x in ("-Bdynamic", "-dy", "-call_shared"):
-                static_mode = False
-            archive = x.endswith(".a") and not x.startswith("-")
-            if x.startswith("-L") and len(x) > 2:
-                lib_dirs.append(x[2:])
-            elif x.startswith("-l:"):
-                archive = x.endswith(".a") or static_mode
-            elif x.startswith("-l") and len(x) > 2:
-                name, found = x[2:], None
-                for d in lib_dirs:
-                    hd = host(d, cwd)
-                    if hd is None:
-                        undeclared.append(f"{x} (relative -L{d} with no recorded working directory)")
-                        break
-                    sfx = (".a",) if static_mode else suffixes
-                    hit = next((hd / f"lib{name}{s}" for s in sfx if (hd / f"lib{name}{s}").is_file()), None)
-                    if hit is not None:
-                        found = hit
-                        break
-                if found is not None:
-                    archive, resolved = found.suffix == ".a", str(found)
-                elif static_mode or name not in _OS_SHARED_LIBS:
-                    undeclared.append(f"{x} (not found in -L {lib_dirs}; the linker may take libfoo.a "
-                                      "from the compiler's own directories)")
-                    continue
-            if not (static_flag or archive):
-                continue
-            hit_ = next((s for s in declared if s.get("flag") == x
-                         or ("archive" in s and re.search(s["archive"], resolved))), None)
-            if hit_ is None:
-                undeclared.append(x if resolved == x else f"{x} -> {resolved}")
-            else:
-                used.add(hit_["name"])
-    if undeclared:
-        raise SystemExit("static libraries on the link line are not declared in build.static_libraries "
-                         f"(declare them with their licences): {sorted(set(undeclared))}")
-    return {"link_lines": len(links), "used": sorted(used)}
 
 
 def check_compiled_sources(declared: list[dict[str, Any]], tgz: Path, arglog: Path,

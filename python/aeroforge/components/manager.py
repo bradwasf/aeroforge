@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import ssl
 import subprocess
@@ -895,6 +896,9 @@ class ComponentManager:
                 "licence_acceptance": acceptance,
                 "python": python_info,
                 "installed_at": utcnow(),
+                # unique per install: a remove and reinstall of the same version within one
+                # second writes an otherwise identical record (R3-S2)
+                "install_id": secrets.token_hex(16),
                 "manifest": m.raw,
             }
             atomic_write_json(self.store.record_path(m.id, m.ref), record)
@@ -959,7 +963,7 @@ class ComponentManager:
                           "sha256": src.sha256, "keyset_version": src.keyset.version},
                 "trust_root": "user-provided",
                 "allow_expired": False, "licence_acceptance": None, "python": None,
-                "installed_at": utcnow(), "manifest": m.raw,
+                "installed_at": utcnow(), "install_id": secrets.token_hex(16), "manifest": m.raw,
             }
             atomic_write_json(rp, record)
             self.store.log("external-registered", id=m.id, ref=m.ref, path=str(p), sha256=sha)
@@ -972,10 +976,11 @@ class ComponentManager:
         """Re-hash installed trees (and external files) and run detection smoke tests.
 
         Hashing and smoke tests run without the store lock (they can take minutes). A result
-        other than ``ok`` is confirmed under the lock (R2-S4): if the record was removed or
-        replaced meanwhile by another process, the component is left out instead of being
-        reported ``failed``/``missing``; a file-system error is reported as ``failed``, never
-        raised.
+        other than ``ok`` is confirmed under the lock (R2-S4) by the record's unique
+        ``install_id`` (R3-S2: a remove and reinstall of the same version within one second
+        writes an otherwise identical record): if the component was removed meanwhile by another
+        process it is left out; if it was reinstalled, the new install is checked instead (up to
+        three times). A file-system error is reported as ``failed``, never raised.
         """
         results = []
         try:
@@ -984,10 +989,20 @@ class ComponentManager:
             sources = []
             results.append(VerifyResult("*", "-", "failed", [f"stored index: {e}"]))
         for r in self.installed(cid):
-            res = self._verify_one(r, sources, smoke)
-            if res.status != "ok" and not self._record_unchanged(r):
-                continue  # removed or replaced by another process while it was checked
-            results.append(res)
+            res: VerifyResult | None = None
+            for _ in range(3):
+                res = self._verify_one(r, sources, smoke)
+                if res.status == "ok":
+                    break
+                state, current = self._confirm_record(r)
+                if state == "same":
+                    break
+                if state == "removed":
+                    res = None
+                    break
+                r = current  # reinstalled by another process: check that install
+            if res is not None:
+                results.append(res)
         return results
 
     def _verify_one(self, r: dict[str, Any], sources: list[Any], smoke: bool) -> VerifyResult:
@@ -1039,13 +1054,22 @@ class ComponentManager:
                                else f"{type(e).__name__}: {e}")
         return res
 
-    def _record_unchanged(self, rec: dict[str, Any]) -> bool:
-        """Under the store lock: is ``rec`` still the install record on disk?"""
+    def _confirm_record(self, rec: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Under the store lock: ``("same", rec)`` if ``rec`` is still the install on disk,
+        ``("replaced", current)`` if the same version was installed again, ``("removed", rec)``
+        if it is gone. Install identity is the record's ``install_id`` (records written before
+        it existed compare whole)."""
         try:
             with self.store.locked():
-                return any(x == rec for x in self.installed(rec["id"]))
+                cur = next((x for x in self.installed(rec["id"])
+                            if (x["version"], x["revision"]) == (rec["version"], rec["revision"])), None)
         except (ComponentError, OSError):
-            return True  # cannot tell: keep the (non-ok) result rather than hide it
+            return "same", rec  # cannot tell: keep the (non-ok) result rather than hide it
+        if cur is None:
+            return "removed", rec
+        same = (cur.get("install_id") == rec.get("install_id") if "install_id" in rec or "install_id" in cur
+                else cur == rec)
+        return ("same", rec) if same else ("replaced", cur)
 
     def project_refs(self, *, forget_missing: bool = False) -> set[tuple[str, str]]:
         from aeroforge.components.lockfile import read_lock, registered_projects
@@ -1103,17 +1127,35 @@ class ComponentManager:
         self.store.finish(txn)
         self.store.log("removed", id=r["id"], ref=ref)
 
+    def plan_update(self, cid: str | None = None) -> list[tuple[dict[str, str], list[PlanStep]]]:
+        """The updates :meth:`update` would install now (stored sources, no refresh): each
+        updatable component with its install plan."""
+        return [(u, self.plan_install(u["id"], u["available"])) for u in self.updatable()
+                if not cid or u["id"] == cid]
+
     def update(self, cid: str | None = None, *, accept_licence: Acceptance = False,
                refresh: bool = True,
-               display: Callable[[str, str], None] | None = None) -> list[dict[str, str]]:
-        """Install the newest available version of installed components (side by side)."""
-        if refresh and self.sources_config()["sources"]:
+               display: Callable[[str, str], None] | None = None,
+               expect_plan: str | None = None) -> list[dict[str, str]]:
+        """Install the newest available version of installed components (side by side).
+
+        With ``expect_plan`` (the :func:`plan_digest` of all the steps of :meth:`plan_update`
+        that a confirmation prompt displayed), sources are not refreshed and a different plan is
+        refused with :class:`ConflictError` before anything is installed; each install is then
+        bound to its share of that plan (R2-F1 for updates, round-3 verification).
+        """
+        if expect_plan is None and refresh and self.sources_config()["sources"]:
             self.check_updates()
+        plans = self.plan_update(cid)
+        if expect_plan is not None and plan_digest(s for _, steps in plans for s in steps) != expect_plan:
+            raise ConflictError("the update plan is not the one that was confirmed (a source was "
+                                "refreshed, or something was installed or removed meanwhile); confirm again")
         done = []
-        for u in self.updatable():
-            if cid and u["id"] != cid:
-                continue
-            self.install(u["id"], u["available"], accept_licence=accept_licence, display=display)
+        for u, steps in plans:
+            # dependencies an earlier update of this call installed drop out of this one's plan
+            left = [s for s in steps if not self.store.record_path(s.manifest.id, s.manifest.ref).exists()]
+            self.install(u["id"], u["available"], accept_licence=accept_licence, display=display,
+                         expect_plan=plan_digest(left) if expect_plan is not None else None)
             done.append(u)
         return done
 

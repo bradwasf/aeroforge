@@ -199,7 +199,8 @@ def test_program_header_only_elf_measures_needs_and_interpreter(tmp_path: Path) 
 
 # ---- notices (D8) ----------------------------------------------------------------------------
 def _notices(**over: object) -> bytes:
-    doc = {"format": "aeroforge-notices/1", "licence": "GPL-2.0-or-later", "licence_files": ["COPYING"],
+    doc = {"format": "aeroforge-notices/1", "licence": "GPL-2.0-or-later", "program_licence": "GPL-2.0-or-later",
+           "licence_files": ["COPYING"],
            "static_libraries": [{"name": "libquadmath", "licence": "LGPL-2.1-or-later",
                                  "licence_files": ["licences/gcc/libquadmath-COPYING.LIB"]}],
            "bundled_libraries": [{"path": "lib/libgomp.1.dylib",

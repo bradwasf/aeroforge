@@ -83,6 +83,10 @@ def _install(m: Any, id: str, version: str | None = None, accept_licence: Any = 
     return {k: rec[k] for k in ("id", "version", "revision", "origin", "platform")}
 
 
+def _update(m: Any, id: str | None = None, expect_plan: str | None = None) -> list[dict[str, str]]:
+    return list(m.update(id, expect_plan=expect_plan))
+
+
 def _remove(m: Any, id: str, version: str | None = None, force: bool = False) -> list[str]:
     return list(m.remove(id, version, force=force))
 
@@ -130,7 +134,7 @@ TOOLS: dict[str, ToolSpec] = {t.name: t for t in [
               "required": ["id"], "additionalProperties": False}, _install),
     ToolSpec("components_update", "human", "Install newer versions side by side (human only).",
              {"type": "object", "properties": {"id": _ID}, "additionalProperties": False},
-             lambda m, id=None: m.update(id)),
+             _update),
     ToolSpec("components_remove", "human", "Remove an installed version (human only).",
              {"type": "object", "properties": {"id": _ID, "version": _VER,
                                                "force": {"type": "boolean"}},
@@ -172,7 +176,7 @@ class _Grant:
     digest: str
     expires: float
     accepted_terms: dict[str, str] = field(default_factory=dict)
-    plan_digest: str | None = None  # the install plan the prompt displayed (R2-F1)
+    plan_digest: str | None = None  # the install/update plan the prompt displayed (R2-F1)
 
 
 class ConfirmationBroker:
@@ -181,10 +185,11 @@ class ConfirmationBroker:
     ``prompt(summary) -> bool`` is the host's interactive surface: it must show ``summary``
     (action, arguments, the planned components with sizes, and the full text of every licence
     that would be accepted) to the person at the machine and return their answer. On *yes*
-    :meth:`request` returns a random token bound to the request digest and, for an install, to
-    the digest of the plan displayed (:func:`~aeroforge.components.manager.plan_digest`:
+    :meth:`request` returns a random token bound to the request digest and, for an install or
+    an update, to the digest of the plan displayed (:func:`~aeroforge.components.manager.plan_digest`:
     versions, revisions, artifact hashes, terms hashes); :meth:`consume` accepts it once, before
-    it expires, for exactly that request, and the install then refuses any other plan (R2-F1).
+    it expires, for exactly that request, and the install or update then refuses any other plan
+    (R2-F1; updates since round-3 verification).
     """
 
     def __init__(self, prompt: Callable[[dict[str, Any]], bool], *, ttl_s: float = 300.0,
@@ -237,6 +242,11 @@ def _summary(m: Any, action: str, args: dict[str, Any]) -> tuple[dict[str, Any],
             terms = {st.manifest.id: st.terms_sha256 for st in steps if st.terms_sha256}
         s["licence_terms"] = [{"id": d["id"], "terms": d["terms"], "terms_sha256": d["terms_sha256"]}
                               for d in s["plan"] if d["terms_sha256"]] if terms else []
+    elif action == "update":
+        # what will be installed, from the stored sources (the confirmed update does not refresh)
+        steps = [st for _, sts in m.plan_update(args.get("id")) for st in sts]
+        s["plan"] = [st.as_dict() for st in steps]
+        s["plan_digest"] = plan_digest(steps)
     return s, terms
 
 
@@ -378,10 +388,10 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
         if args.get("accept_licence"):
             # recorded only for the terms the confirmation prompt displayed (VC-11, F-1)
             args["accept_licence"] = grant.accepted_terms if action == "install" else False
-        if action == "install":
+        if action in ("install", "update"):
             # executes only the plan the prompt displayed (R2-F1); a changed plan is a 409
             if grant.plan_digest is None:
-                raise HTTPException(403, "the confirmation carries no install plan; confirm again")
+                raise HTTPException(403, f"the confirmation carries no {action} plan; confirm again")
             return _run(name, args, "human", bound={"expect_plan": grant.plan_digest})
         return _run(name, args, "human")
 

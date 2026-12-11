@@ -5,6 +5,13 @@
 # library on a link line is declared by the component definition (design §7, D8). With
 # AEROFORGE_DROP_M64=1 it also drops -m64, which Xplot11's config.make.gfortranDP passes and
 # aarch64 gcc/gfortran reject (x86 only). It then runs TOOL with the remaining arguments.
+#
+# Log line: CWD<TAB>TOOL ARGS[<TAB>KEY=VALUE]... The working directory comes first: relative -L
+# directories and response files resolve against it (R2-L2). LIBRARY_PATH is recorded when set
+# (the driver searches it invisibly, R3-L1). A link call (no -c/-E/-S/-M/-MM/-fsyntax-only, no
+# -print-*/-dump*/--version/--help, at least one non-option argument) also asks the linker for
+# its map (ld64 -map, GNU ld -Map) and records its path as map=PATH: the map lists every archive
+# member the linker actually loaded, however the archive reached it (R3-L1).
 tool=$1; shift
 for a do
   shift
@@ -12,10 +19,24 @@ for a do
   set -- "$@" "$a"
 done
 if [ -n "${AEROFORGE_ARGLOG:-}" ]; then
-  # One write per call (O_APPEND), so lines from a parallel make do not interleave. The working
-  # directory comes first, tab-separated: relative -L directories resolve against it (R2-L2).
+  link=0
+  for a do
+    case $a in
+      -c|-E|-S|-M|-MM|-fsyntax-only|-print-*|-dump*|--version|--help|-###) link=0; break ;;
+      -*) ;;
+      *) link=1 ;;
+    esac
+  done
   line="$(pwd -P)	$tool"
   for a do line="$line $a"; done
+  if [ -n "${LIBRARY_PATH:-}" ]; then line="$line	LIBRARY_PATH=$LIBRARY_PATH"; fi
+  if [ "$link" = 1 ]; then
+    map="$AEROFORGE_ARGLOG.$$.map"
+    rm -f "$map"
+    line="$line	map=$map"
+    if [ "$(uname -s)" = Darwin ]; then set -- "$@" "-Wl,-map,$map"; else set -- "$@" "-Wl,-Map=$map"; fi
+  fi
+  # One write per call (O_APPEND), so lines from a parallel make do not interleave.
   printf '%s\n' "$line" >> "$AEROFORGE_ARGLOG"
 fi
 exec "$tool" "$@"

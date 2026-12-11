@@ -88,7 +88,6 @@ def _rsp(d: Path, text: str) -> list[str]:
 
 
 @needs_cc
-@pytest.mark.xfail(strict=True, reason=_R3_L1)
 @pytest.mark.parametrize("variant", ["rsp_dash_l", "rsp_archive", "wl_rsp", "archive_named_dot_o",
                                      "os_named_archive_after_L"])
 def test_static_archive_variants_are_refused_unless_declared(tmp_path: Path, variant: str) -> None:
@@ -112,7 +111,6 @@ def test_static_archive_variants_are_refused_unless_declared(tmp_path: Path, var
 
 
 @needs_ld64
-@pytest.mark.xfail(strict=True, reason=_R3_L1)
 @pytest.mark.parametrize("variant", ["filelist", "dylib_that_is_an_archive", "library_path"])
 def test_ld64_static_archive_variants_are_refused_unless_declared(tmp_path: Path, variant: str) -> None:
     _prep(tmp_path)
@@ -132,7 +130,6 @@ def test_ld64_static_archive_variants_are_refused_unless_declared(tmp_path: Path
         check_static_links(log, [])
 
 
-@pytest.mark.xfail(strict=True, reason=_R3_L1)
 @pytest.mark.parametrize("variant", ["so_that_is_an_archive", "wl_library_separate", "xlinker_library",
                                      "linker_script_group"])
 def test_gnu_static_archive_variants_are_refused_unless_declared(tmp_path: Path, variant: str) -> None:
@@ -160,6 +157,13 @@ def test_gnu_static_archive_variants_are_refused_unless_declared(tmp_path: Path,
 # =============================================================================================
 # R2-L1: the expression-coverage rule of binscan.check_notices
 # =============================================================================================
+REASON_R3_L2 = (
+    "R3-L2: the coverage rule matches licence ids by substring and skips the expression's first "
+    "term by position: 'BSD-3-Clause' is 'covered' by an entry whose text merely contains it, "
+    "'GPL-3.0-or-later' by an LGPL-3.0-or-later entry, and 'BSD-3-Clause AND GPL-2.0-or-later' "
+    "never checks BSD-3-Clause")
+
+
 def _notice_problems(expr: str, entries: list[tuple[str, str]]) -> list[str]:
     d = Path(tempfile.mkdtemp())
     try:
@@ -180,15 +184,18 @@ def test_coverage_rule_requires_an_entry_for_a_third_party_licence() -> None:
     assert _notice_problems("GPL-2.0-or-later AND BSD-3-Clause", [("lapack", "BSD-3-Clause")]) == []
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R3-L2: the coverage rule matches licence ids by substring and skips the expression's first "
-    "term by position: 'BSD-3-Clause' is 'covered' by an entry whose text merely contains it, "
-    "'GPL-3.0-or-later' by an LGPL-3.0-or-later entry, and 'BSD-3-Clause AND GPL-2.0-or-later' "
-    "never checks BSD-3-Clause"))
 @pytest.mark.parametrize("expr,entries,uncovered", [
     ("GPL-2.0-or-later AND BSD-3-Clause", [("x", "not BSD-3-Clause; vendor terms")], "BSD-3-Clause"),
     ("GPL-2.0-or-later AND GPL-3.0-or-later", [("y", "LGPL-3.0-or-later")], "GPL-3.0-or-later"),
-    ("BSD-3-Clause AND GPL-2.0-or-later", [("prog", "GPL-2.0-or-later")], "BSD-3-Clause"),
+    pytest.param("BSD-3-Clause AND GPL-2.0-or-later", [("prog", "GPL-2.0-or-later")], "BSD-3-Clause",
+                 marks=pytest.mark.xfail(strict=True, reason=(
+                     "fix round 3: the program's licence is now named explicitly (NOTICES.json "
+                     "program_licence, written by every build); a manifest without it, like this "
+                     "one, is refused with 'program_licence ... is not named', and its first term "
+                     "only stands in for the coverage messages. Kept as the R3-L2 reproducer: "
+                     "the same case with program_licence named is reported exactly "
+                     "(test_components_licence_r2.py::test_coverage_compares_parsed_licence_ids). "
+                     "Original reason: " + REASON_R3_L2))),
 ], ids=["text-contains-id", "lgpl-covers-gpl", "order"])
 def test_coverage_rule_matches_licence_ids_exactly(expr: str, entries: list, uncovered: str) -> None:
     assert any(f"licence {uncovered} " in p for p in _notice_problems(expr, entries))
@@ -229,11 +236,6 @@ def test_reviewed_exceptions_cover_their_stated_cases() -> None:
     assert binscan.apply_exceptions([load], _exceptions())[0] == [load]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R3-W1: exception 3's reason names the optional vendor-solver plugins (MOSEK, Xpress, HSL, "
-    "MadNLP, CONOPT, KNITRO, SNOPT) and the MATLAB bridge, but its pattern accepts any "
-    "casadi conic/nlpsol/linsol plugin and any @rpath library, so a missing IPOPT (the solver "
-    "AeroSandbox and NeuralFoil use) or OSQP would pass check_release"))
 @pytest.mark.parametrize("prob", [
     "site-packages/casadi/libcasadi_nlpsol_ipopt.dylib: @rpath/libipopt.3.dylib does not resolve inside the payload",
     "site-packages/casadi/libcasadi_conic_osqp.dylib: @rpath/libosqp.dylib does not resolve inside the payload",

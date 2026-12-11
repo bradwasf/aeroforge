@@ -120,12 +120,6 @@ def _peak_rss_mib(archive: Path) -> float:
     return float(out.split("peak_rss_mib=")[1])
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R3-S1: tarfile keeps every pax global header ('g') in TarFile.pax_headers for the life "
-    "of the archive and _BoundedTarInfo's chain counter resets at each member, so N members "
-    "each preceded by 8 x 1 MiB global headers with new keys retain ~8N MiB (measured: a "
-    "105 KB .tar.xz with 64 members -> 701 MiB peak RSS; control 34 MiB); bundle import "
-    "extracts the bundle before verifying it"))
 def test_global_pax_headers_do_not_accumulate(tmp_path: Path) -> None:
     control = finish([member("f0")], tmp_path / "c.tar.xz", xz=True)
     bomb = global_bomb(tmp_path / "b.tar.xz", members=24)
@@ -219,12 +213,6 @@ def test_concurrent_processes_raise_no_raw_errors_and_report_no_false_failures(
                 assert (cid, e["version"], e["revision"]) in have, (i, cid, e, have)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R3-S2: verify confirms a non-ok result by comparing the install record under the lock, but "
-    "a remove and reinstall of the same version within one second writes an identical record "
-    "(content-addressed object, installed_at to the second), so the stale 'failed'/'missing' "
-    "result is reported for a component that is installed and intact (ABA; seen with 8 real "
-    "processes in test_concurrent_processes_…)"))
 def test_verify_does_not_report_failed_after_a_concurrent_remove_and_reinstall(
     tmp_path: Path, ca: ThrowawayCA, monkeypatch: pytest.MonkeyPatch
 ) -> None:

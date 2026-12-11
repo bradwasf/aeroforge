@@ -27,9 +27,11 @@ def _log(tmp: Path, *lines: str) -> Path:
 
 
 def _lib(d: Path, *names: str) -> None:
+    """Files with the content the linker judges by (R3-L1): an archive, a text stub or an ELF."""
     d.mkdir(parents=True, exist_ok=True)
     for n in names:
-        (d / n).write_bytes(b"")
+        (d / n).write_bytes(b"!<arch>\n" if n.endswith(".a") else
+                            b"--- !tapi-tbd\n" if n.endswith(".tbd") else b"\x7fELF\x02\x01\x01")
 
 
 @pytest.mark.parametrize(("linker", "files", "static"), [
@@ -73,6 +75,7 @@ def test_bstatic_and_wl_forms(tmp_path: Path, args: str) -> None:
 
 @pytest.mark.parametrize(("arg", "ok"), [("-l:libfoo.a", False), ("-l:libfoo.so.1", True)])
 def test_gnu_colon_form(tmp_path: Path, arg: str, ok: bool) -> None:
+    _lib(tmp_path, "libfoo.a", "libfoo.so.1")
     log = _log(tmp_path, f"gcc -o p a.o -L. {arg}")
     if ok:
         assert build_solver.check_static_links(log, [], linker="gnu")["used"] == []
@@ -131,11 +134,12 @@ def test_compiled_source_must_be_pinned_compiled_and_present(tmp_path: Path) -> 
         build_solver.check_compiled_sources(bad, tgz, log, nm)
 
 
-def _notices(tmp: Path, expr: str, statics: list[dict]) -> list[str]:
+def _notices(tmp: Path, expr: str, statics: list[dict], program: str | None = "GPL-2.0-or-later") -> list[str]:
     (tmp / "COPYING").write_text("x")
     (tmp / "LICENSE").write_text("x")
     (tmp / binscan.NOTICES_FILE).write_text(json.dumps({
         "format": binscan.NOTICES_FORMAT, "licence": expr, "licence_files": ["COPYING"],
+        **({"program_licence": program} if program is not None else {}),
         "static_libraries": statics, "bundled_libraries": []}))
     return binscan.check_notices(tmp, {"COPYING", "LICENSE", binscan.NOTICES_FILE}, [])
 
@@ -150,18 +154,54 @@ def test_every_licence_in_the_expression_needs_a_notice_entry(tmp_path: Path) ->
     assert _notices(tmp_path, "(GPL-2.0-or-later)", []) == []
 
 
+@pytest.mark.parametrize(("expr", "statics", "missing"), [
+    # ids compared exactly, not as substrings (R3-L2)
+    ("GPL-2.0-or-later AND BSD-3-Clause", [("x", "not BSD-3-Clause; vendor terms")], ["BSD-3-Clause"]),
+    ("GPL-2.0-or-later AND GPL-3.0-or-later", [("y", "LGPL-3.0-or-later")], ["GPL-3.0-or-later"]),
+    ("GPL-2.0-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1", [("z", "GPL-3.0-or-later")],
+     ["GPL-3.0-or-later WITH GCC-exception-3.1"]),
+    # the program's own licence is named, not taken from the first position
+    ("BSD-3-Clause AND GPL-2.0-or-later", [], ["BSD-3-Clause"]),
+    # OR: one alternative carried is enough; none carried names the group
+    ("GPL-2.0-or-later AND (MIT OR Apache-2.0)", [("m", "MIT")], []),
+    ("GPL-2.0-or-later AND (MIT OR Apache-2.0)", [], ["(MIT OR Apache-2.0)"]),
+    # prose in "licence" carries nothing; "spdx" states what it carries
+    ("GPL-2.0-or-later AND LGPL-2.1-or-later", [("p", "LGPL-2.0-or-later (distributed under LGPL-2.1-or-later)")],
+     ["LGPL-2.1-or-later"]),
+])
+def test_coverage_compares_parsed_licence_ids(tmp_path: Path, expr: str, statics: list, missing: list) -> None:
+    entries = [{"name": n, "licence": lic, "licence_files": ["LICENSE"]} for n, lic in statics]
+    probs = [p for p in _notices(tmp_path, expr, entries) if "has no notice entry" in p]
+    assert [p.split("licence ", 1)[1].split(" of ", 1)[0] for p in probs] == missing, probs
+
+
+def test_spdx_field_carries_the_ids_and_program_licence_is_required(tmp_path: Path) -> None:
+    prose = {"name": "p", "licence": "LGPL-2.0-or-later (distributed under LGPL-2.1-or-later)",
+             "spdx": "LGPL-2.1-or-later", "licence_files": ["LICENSE"]}
+    assert _notices(tmp_path, "GPL-2.0-or-later AND LGPL-2.1-or-later", [prose]) == []
+    bad = {**prose, "spdx": "LGPL 2.1"}
+    assert any("is not an SPDX expression" in p for p in _notices(tmp_path, "GPL-2.0-or-later", [bad]))
+    assert any("program_licence (the program's own licence) is not named" in p
+               for p in _notices(tmp_path, "GPL-2.0-or-later", [], program=None))
+    assert any("program_licence 'MIT' is not part of" in p
+               for p in _notices(tmp_path, "GPL-2.0-or-later", [], program="MIT"))
+    assert any("is not an SPDX expression" in p for p in _notices(tmp_path, "GPL-2.0-or-later AND", []))
+
+
 @pytest.mark.parametrize("cid", ["xfoil", "avl"])
 def test_every_licence_in_each_solver_expression_is_declared_with_shipped_text(cid: str) -> None:
     """Definition-level form of the payload check: the build cannot produce a NOTICES.json that
-    misses a licence of the component's policy expression."""
+    misses a licence of the component's policy expression (ids compared exactly, R3-L2)."""
     d = json.loads((ROOT / "packaging" / "components" / f"{cid}.json").read_text())
     pol = (ROOT / "licenses" / "policy.toml").read_text()
     m = re.search(rf'name = "{cid}"\nversions = \[[^\]]*\]\nexpression = "([^"]+)"', pol)
     assert m
-    terms = [x.strip(" ()") for x in re.split(r"\s+AND\s+", m.group(1))]
     b = d["build"]
     shipped = {*b["licence_texts"], *b["gcc_licence_texts"], "NOTICE.txt"}
     assert "COPYING" in shipped
-    for lic in terms[1:]:
-        hits = [s for s in b["static_libraries"] if lic in s["licence"]]
+    leaves = binscan.spdx_leaves(binscan.parse_spdx(m.group(1)))
+    assert binscan.spdx_leaves(binscan.parse_spdx(b["program_licence"])) <= leaves
+    for lic in leaves - binscan.spdx_leaves(binscan.parse_spdx(b["program_licence"])):
+        hits = [s for s in b["static_libraries"]
+                if lic in binscan.spdx_leaves(binscan.parse_spdx(s.get("spdx", s["licence"])))]
         assert hits and all(set(s["licence_files"]) <= shipped for s in hits), (cid, lic)

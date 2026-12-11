@@ -15,6 +15,7 @@ import tarfile
 import unicodedata
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
 
 from aeroforge.components.errors import UnsafeArchiveError
 
@@ -113,6 +114,40 @@ def tree_digest(listing: Iterable[tuple[str, int, str]]) -> str:
 _META_TYPES = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
                tarfile.SOLARIS_XHDTYPE)
 _MAX_META_CHAIN = 8  # metadata headers (pax / GNU long name) in a row before one member
+# pax keys tarfile applies to members; everything else a global header sets is dropped (R3-S1)
+_PAX_KEPT = frozenset((*tarfile.PAX_FIELDS, "hdrcharset"))
+
+
+_PAX_LENGTH = re.compile(rb"([0-9]{1,20}) ")
+_PAX_MEMBER_FIELDS = frozenset(f.encode() for f in tarfile.PAX_FIELDS)
+
+
+def _check_global_pax(data: bytes, name: str) -> None:
+    """Validate a pax global header's records (as tarfile's ``_proc_pax`` frames them) and
+    refuse one that sets a member field; nothing of it is kept (R3-S1)."""
+    pos = 0
+    while pos < len(data) and data[pos] != 0:
+        m = _PAX_LENGTH.match(data, pos)
+        length = int(m.group(1)) if m else 0
+        end = m.start(1) + length - 1 if m else 0
+        if m is None or length < 5 or pos + length > len(data) or data[end] != 0x0A:
+            raise UnsafeArchiveError(f"{name}: invalid pax global header")
+        eq = data.find(b"=", m.end(), end)
+        if eq <= m.end():
+            raise UnsafeArchiveError(f"{name}: invalid pax global header")
+        key = data[m.end():eq]
+        if key in _PAX_MEMBER_FIELDS or key.startswith(b"GNU.sparse."):
+            raise UnsafeArchiveError(f"{name}: pax global header sets {key.decode(errors='replace')!r}; "
+                                     "not accepted")
+        pos += length
+
+
+def _prune_pax(x: Any) -> Any:
+    """Drop the pax keys tarfile does not apply to members (from a dict, or a TarInfo's)."""
+    d = x.pax_headers if isinstance(x, tarfile.TarInfo) else x
+    for k in [k for k in d if k not in _PAX_KEPT]:
+        del d[k]
+    return x
 
 
 class _BoundedTarInfo(tarfile.TarInfo):
@@ -127,14 +162,29 @@ class _BoundedTarInfo(tarfile.TarInfo):
     ``MAX_META_BYTES`` and a chain of more than ``_MAX_META_CHAIN`` of them are refused before
     the read (VC-15), and sparse members (never produced by our publisher; their maps are read
     in unbounded loops) are refused outright.
+
+    pax **global** headers (``g``) are merged by ``tarfile`` into ``TarFile.pax_headers``, and
+    every later member gets a copy of that dict in its own ``pax_headers`` (kept in
+    ``TarFile.members``), so with new keys before every member the values piled up (R3-S1: a
+    105 KB ``.tar.xz`` reached 701 MiB). Global headers are therefore read here, not by
+    ``tarfile``: their record framing is checked as ``tarfile`` does, one that sets a field
+    ``tarfile`` applies to members (``tarfile.PAX_FIELDS``: path, size, ...) is refused (our
+    publisher writes none; ``git archive`` writes only ``comment``), and the rest is discarded
+    before the next header is read. As a second guard, every pax dict ``tarfile`` keeps is
+    pruned to the keys it applies to members.
     """
+
+    @classmethod
+    def fromtarfile(cls, tarfile_: tarfile.TarFile) -> tarfile.TarInfo:
+        _prune_pax(tarfile_.pax_headers)
+        return super().fromtarfile(tarfile_)
 
     def _proc_member(self, tarfile_: tarfile.TarFile) -> tarfile.TarInfo:  # type: ignore[override]
         name = Path(str(tarfile_.name or "archive")).name
         if self.type == tarfile.GNUTYPE_SPARSE:
             raise UnsafeArchiveError(f"{name}: sparse tar members are not accepted")
         if self.type not in _META_TYPES:
-            return super()._proc_member(tarfile_)  # type: ignore[misc]
+            return _prune_pax(super()._proc_member(tarfile_))  # type: ignore[misc]
         if self.size > MAX_META_BYTES:
             raise UnsafeArchiveError(
                 f"{name}: tar metadata header of {self.size} bytes exceeds {MAX_META_BYTES}")
@@ -143,7 +193,10 @@ class _BoundedTarInfo(tarfile.TarInfo):
             raise UnsafeArchiveError(f"{name}: more than {_MAX_META_CHAIN} tar metadata headers in a row")
         tarfile_._aeroforge_meta_depth = depth + 1  # type: ignore[attr-defined]
         try:
-            return super()._proc_member(tarfile_)  # type: ignore[misc]
+            if self.type == tarfile.XGLTYPE:
+                _check_global_pax(tarfile_.fileobj.read(self._block(self.size))[:self.size], name)
+                return self.fromtarfile(tarfile_)
+            return _prune_pax(super()._proc_member(tarfile_))  # type: ignore[misc]
         finally:
             tarfile_._aeroforge_meta_depth = depth  # type: ignore[attr-defined]
 

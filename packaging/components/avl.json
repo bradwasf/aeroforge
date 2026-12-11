@@ -66,6 +66,7 @@
     "sha256": "66246b7d3e6736aea46e63fd5e087659474d07edfe2f9b051d085d9b42aaac61"
    }
   },
+  "program_licence": "GPL-2.0-or-later",
   "static_libraries": [
    {
     "name": "Xplot11 plot library (built from the upstream plotlib directory)",
@@ -73,7 +74,8 @@
     "licence": "LGPL-2.0-or-later (distributed under LGPL-2.1-or-later)",
     "licence_files": [
      "COPYING.LIB"
-    ]
+    ],
+    "spdx": "LGPL-2.1-or-later"
    },
    {
     "name": "EISPACK (netlib routines in AVL's eispack directory, part of the AVL distribution)",
@@ -81,7 +83,8 @@
     "licence": "GPL-2.0-or-later: shipped by AVL's authors inside AVL and distributed under AVL's published licence (owner decision D-046)",
     "licence_files": [
      "COPYING"
-    ]
+    ],
+    "spdx": "GPL-2.0-or-later"
    },
    {
     "name": "LAPACK 3.10 and reference BLAS routines (upstream src/matrix-lapacksubs.f, compiled into the program)",
@@ -102,6 +105,7 @@
    {
     "name": "libgfortran",
     "flag": "-static-libgfortran",
+    "archive": "(^|/)libgfortran\\.a$",
     "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
     "licence_files": [
      "licences/gcc/COPYING3",
@@ -111,6 +115,7 @@
    {
     "name": "libgcc",
     "flag": "-static-libgcc",
+    "archive": "(^|/)lib(gcc|gcc_eh|emutls_w)\\.a$",
     "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
     "licence_files": [
      "licences/gcc/COPYING3",
@@ -120,6 +125,7 @@
    {
     "name": "libquadmath",
     "flag": "-static-libquadmath",
+    "archive": "(^|/)libquadmath\\.a$",
     "when": "if-available",
     "licence": "LGPL-2.1-or-later",
     "licence_files": [

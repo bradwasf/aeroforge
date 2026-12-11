@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))
 
 import _common  # noqa: E402
+import binscan  # noqa: E402
 import build_solver  # noqa: E402
 import build_wheelset  # noqa: E402
 import make_index  # noqa: E402
@@ -211,13 +212,19 @@ _DECLARED = [
 
 
 def test_static_link_check_records_declared_and_refuses_undeclared(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    for d in ("src", "plotlib", "eispack"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "plotlib" / "libPlt_gDP.a").write_bytes(b"!<arch>\n")
+    (tmp_path / "eispack" / "libeispack.a").write_bytes(b"!<arch>\n")
     log = tmp_path / "arglog.txt"
-    log.write_text("gfortran -c -O2 a.f\n"
-                   "gfortran -print-file-name=libquadmath.a\n"
-                   "gfortran -o prog a.o ../plotlib/libPlt_gDP.a -static-libgfortran\n")
-    assert build_solver.check_static_links(log, _DECLARED) == {"link_lines": 1, "used": ["libgfortran", "plot"]}
+    log.write_text(f"{src}\tgfortran -c -O2 a.f\n"
+                   f"{src}\tgfortran -print-file-name=libquadmath.a\n"
+                   f"{src}\tgfortran -o prog a.o ../plotlib/libPlt_gDP.a -static-libgfortran\n")
+    assert build_solver.check_static_links(log, _DECLARED) == {"link_lines": 1, "used": ["libgfortran", "plot"],
+                                                               "linker_map_archives": []}
     for extra in ("../eispack/libeispack.a", "-static-libstdc++", "-Wl,-Bstatic", "-static"):
-        log.write_text(f"gfortran -o prog a.o ../plotlib/libPlt_gDP.a {extra}\n")
+        log.write_text(f"{src}\tgfortran -o prog a.o ../plotlib/libPlt_gDP.a {extra}\n")
         with pytest.raises(SystemExit, match=r"not declared in build\.static_libraries"):
             build_solver.check_static_links(log, _DECLARED)
     log.write_text("gfortran -c a.f\n")
@@ -232,9 +239,15 @@ def test_solver_definitions_declare_licence_texts_for_every_static_library() -> 
         b = json.loads((PACKAGING / f"{cid}.json").read_text())["build"]
         shipped = {"COPYING", "COPYING.LIB", "NOTICE.txt", *b["gcc_licence_texts"]}
         shipped |= set(b["licence_texts"])
+        assert binscan.parse_spdx(b["program_licence"]) is not None
         for s in b["static_libraries"]:
-            assert sum(k in s for k in ("flag", "archive", "compiled_source")) == 1, s
+            # a compiled-in source stands alone; a runtime flag also names the archives the
+            # linker map shows for it (R3-L1)
+            assert ("compiled_source" in s) != ("flag" in s or "archive" in s), s
+            assert "archive" in s or "compiled_source" in s, s
             assert s["licence"] and s["licence_files"] and set(s["licence_files"]) <= shipped, s
+            # the ids it carries for the expression-coverage rule (R3-L2)
+            assert binscan.parse_spdx(s.get("spdx", s["licence"])) is not None, s
 
 
 def test_ccwrap_logs_whole_lines_and_drops_m64(tmp_path: Path) -> None:
@@ -248,7 +261,9 @@ def test_ccwrap_logs_whole_lines_and_drops_m64(tmp_path: Path) -> None:
     assert all(p.wait() == 0 for p in procs)
     lines = log.read_text().splitlines()
     assert len(lines) == 40 and all(ln.split("\t")[0] == str(Path.cwd().resolve()) for ln in lines)
-    assert all(len(ln.split("\t", 1)[1].split()) == 19 and "-m64" not in ln for ln in lines)
+    # each line: CWD, the call (19 words, -m64 dropped), and the linker map it asked for (a link)
+    assert all(len(ln.split("\t")[1].split()) == 19 and "-m64" not in ln for ln in lines)
+    assert all(ln.split("\t")[2].startswith(f"map={log}.") for ln in lines)
 
 
 def test_make_index_skips_release_ineligible_fragments(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -62,6 +62,7 @@
     "sha256": "94b03f1a60a7fd5007149530626a895a6ef5a8b9342abfd56860c5f3956f5d23"
    }
   },
+  "program_licence": "GPL-2.0-or-later",
   "static_libraries": [
    {
     "name": "Xplot11 plot library (built from the upstream plotlib directory)",
@@ -69,11 +70,13 @@
     "licence": "LGPL-2.0-or-later (distributed under LGPL-2.1-or-later)",
     "licence_files": [
      "COPYING.LIB"
-    ]
+    ],
+    "spdx": "LGPL-2.1-or-later"
    },
    {
     "name": "libgfortran",
     "flag": "-static-libgfortran",
+    "archive": "(^|/)libgfortran\\.a$",
     "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
     "licence_files": [
      "licences/gcc/COPYING3",
@@ -83,6 +86,7 @@
    {
     "name": "libgcc",
     "flag": "-static-libgcc",
+    "archive": "(^|/)lib(gcc|gcc_eh|emutls_w)\\.a$",
     "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
     "licence_files": [
      "licences/gcc/COPYING3",
@@ -92,6 +96,7 @@
    {
     "name": "libquadmath",
     "flag": "-static-libquadmath",
+    "archive": "(^|/)libquadmath\\.a$",
     "when": "if-available",
     "licence": "LGPL-2.1-or-later",
     "licence_files": [

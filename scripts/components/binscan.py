@@ -37,7 +37,9 @@ Also checked like load paths (round-2 verification, R2-B2/R2-B3): Mach-O
 ``LC_DYLD_ENVIRONMENT`` entries (dyld applies them to a main executable: only ``DYLD_*_PATH``
 variables whose paths stay inside the payload through ``@executable_path``/``@loader_path``
 pass; any other variable or path is a problem) and ELF ``DT_AUXILIARY``/``DT_FILTER`` filtees
-(ld.so loads them like ``DT_NEEDED`` entries, so the same rules apply). ``@executable_path`` in
+and ``DT_AUDIT``/``DT_DEPAUDIT`` audit modules (ld.so loads them like ``DT_NEEDED`` entries, so
+the same rules apply; round-3 verification, R3-B1: glibc >= 2.32 loads an executable's audit
+modules at start-up). ``@executable_path`` in
 a payload without an executable is a problem: dyld resolves it against the host program (R2-B4).
 PE imports by path are canonicalised before the System32 rule (R2-P1).
 
@@ -93,6 +95,7 @@ LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB = 0x1F | LC_REQ_DYLD
 LC_RPATH, LC_VERSION_MIN_MACOSX, LC_BUILD_VERSION = 0x1C | LC_REQ_DYLD, 0x24, 0x32
 LC_DYLD_ENVIRONMENT = 0x27
 DT_AUXILIARY, DT_FILTER = 0x7FFFFFFD, 0x7FFFFFFF
+DT_AUDIT, DT_DEPAUDIT = 0x6FFFFEFC, 0x6FFFFEFB  # rtld-audit modules (glibc >= 2.32 loads them)
 DYLIB_LOADS = {LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB}
 MH_EXECUTE, MH_DYLIB, MH_BUNDLE = 2, 6, 8
 PLATFORM_MACOS = 1
@@ -318,12 +321,14 @@ def _elf(r: _R) -> Binary | None:
                         break
                     dyn_entries.append((tag, val))
     for tag, val in dyn_entries:
-        if tag in (1, 14, 15, 29, DT_AUXILIARY, DT_FILTER):
+        if tag in (1, 14, 15, 29, DT_AUXILIARY, DT_FILTER, DT_AUDIT, DT_DEPAUDIT):
             if strbase is None:
                 raise r.bad("dynamic section without a string table")
             s_ = r.cstr(strbase + val, strend)
             if tag in (1, DT_AUXILIARY, DT_FILTER):  # filtees load like DT_NEEDED (R2-B3)
                 out.needed.append(s_)
+            elif tag in (DT_AUDIT, DT_DEPAUDIT):  # colon-separated audit modules (R3-B1)
+                out.needed += [m for m in s_.split(":") if m] or [s_]
             elif tag == 14:
                 out.install_id = s_
             else:  # DT_RPATH, DT_RUNPATH
@@ -706,11 +711,12 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
     return rep
 
 
-# Problems about the platform (CPU, file format, OS floor) as opposed to relocation: release
+# Problems about the platform (CPU, file format, OS floor, D7 ABI floor of a bundled library) as
+# opposed to relocation: release
 # checks never accept these through a component's declared exceptions (check_release.py).
 PLATFORM_PROBLEM = re.compile(r": built for .*, the payload is for |^(Mach-O|ELF|PE) file in a \S+ payload$"
                               r"|^declared \S+( floor)? \S+ is below the measured |is above the policy maximum"
-                              r"|^native files in a ")
+                              r"|^native files in a |: needs \S+ from bundled .*, which does not define it$")
 
 
 def apply_exceptions(problems: list[str], exceptions: list[dict[str, str]]) -> tuple[list[str], dict[str, int]]:
@@ -730,6 +736,96 @@ def apply_exceptions(problems: list[str], exceptions: list[dict[str, str]]) -> t
         else:
             used[hit] += 1
     return left, used
+
+
+_SPDX_TOKEN = re.compile(r"\s*(\(|\)|[A-Za-z0-9][A-Za-z0-9.+:-]*)")
+SpdxTree = tuple  # ("leaf", "ID[ WITH EXC]") | ("and" | "or", [children])
+
+
+def parse_spdx(expr: str) -> SpdxTree | None:
+    """Parse an SPDX licence expression (AND binds tighter than OR, ``WITH`` exceptions,
+    parentheses); ``None`` if it is not one (prose, empty, unbalanced)."""
+    toks: list[str] = []
+    pos = 0
+    while pos < len(expr):
+        m = _SPDX_TOKEN.match(expr, pos)
+        if not m:
+            if expr[pos:].strip() == "":
+                break
+            return None
+        toks.append(m.group(1))
+        pos = m.end()
+    i = 0
+
+    def peek() -> str | None:
+        return toks[i] if i < len(toks) else None
+
+    def take() -> str:
+        nonlocal i
+        i += 1
+        return toks[i - 1]
+
+    def atom() -> SpdxTree | None:
+        t = peek()
+        if t == "(":
+            take()
+            e = disj()
+            if e is None or peek() != ")":
+                return None
+            take()
+            return e
+        if t is None or t in (")", "AND", "OR", "WITH"):
+            return None
+        lic = take()
+        if peek() == "WITH":
+            take()
+            exc = peek()
+            if exc is None or exc in ("(", ")", "AND", "OR", "WITH"):
+                return None
+            lic = f"{lic} WITH {take()}"
+        return ("leaf", lic)
+
+    def conj() -> SpdxTree | None:
+        parts = [atom()]
+        while peek() == "AND":
+            take()
+            parts.append(atom())
+        if any(p is None for p in parts):
+            return None
+        return parts[0] if len(parts) == 1 else ("and", parts)
+
+    def disj() -> SpdxTree | None:
+        parts = [conj()]
+        while peek() == "OR":
+            take()
+            parts.append(conj())
+        if any(p is None for p in parts):
+            return None
+        return parts[0] if len(parts) == 1 else ("or", parts)
+
+    if not toks:
+        return None
+    tree = disj()
+    return tree if tree is not None and i == len(toks) else None
+
+
+def spdx_leaves(t: SpdxTree | None) -> set[str]:
+    if t is None:
+        return set()
+    return {t[1]} if t[0] == "leaf" else set().union(*(spdx_leaves(c) for c in t[1]))
+
+
+def _spdx_text(t: SpdxTree) -> str:
+    return t[1] if t[0] == "leaf" else "(" + f" {t[0].upper()} ".join(_spdx_text(c) for c in t[1]) + ")"
+
+
+def _uncovered(t: SpdxTree, have: set[str]) -> list[str]:
+    """Parts of the expression no entry carries: every AND operand, one OR alternative."""
+    if t[0] == "leaf":
+        return [] if t[1] in have else [t[1]]
+    if t[0] == "and":
+        return [m for c in t[1] for m in _uncovered(c, have)]
+    return [] if any(not _uncovered(c, have) for c in t[1]) else [_spdx_text(t)]
 
 
 def check_notices(tree: Path, present: set[str], bins: list[Binary]) -> list[str]:
@@ -770,15 +866,38 @@ def check_notices(tree: Path, present: set[str], bins: list[Binary]) -> list[str
     for b in bins:
         if b.library and b.path not in listed:
             probs.append(f"{NOTICES_FILE}: bundled library {b.path} is not listed with its licence")
-    # Every licence in the component's expression after the first (the program's own, noticed by
-    # the component's licence files) belongs to third-party code in the binary, so some entry
-    # must carry it with its licence files (R2-L1: AVL's LAPACK BSD-3-Clause had none).
+    # Every licence in the component's expression belongs either to the program itself (named
+    # explicitly as program_licence) or to third-party code in the binary, which some entry
+    # must carry with its licence files (R2-L1: AVL's LAPACK BSD-3-Clause had none). The
+    # expressions are parsed and licence ids compared exactly (R3-L2): an entry carries the
+    # ids of its "spdx" expression, or of its "licence" if that is an SPDX expression.
     expr = doc.get("licence") if isinstance(doc.get("licence"), str) else ""
-    terms = [x.strip(" ()") for x in re.split(r"\s+AND\s+", expr) if x.strip(" ()")]
-    entries = [s for s in [*statics, *bundled] if isinstance(s, dict) and isinstance(s.get("licence"), str)]
-    for lic in terms[1:]:
-        if not any(lic in s["licence"] for s in entries):
-            probs.append(f"{NOTICES_FILE}: licence {lic} of {expr!r} has no notice entry with its licence files")
+    tree_ = parse_spdx(expr)
+    if expr and tree_ is None:
+        probs.append(f"{NOTICES_FILE}: licence {expr!r} is not an SPDX expression")
+    entries = [s for s in [*statics, *bundled] if isinstance(s, dict)]
+    carried: set[str] = set()
+    for s in entries:
+        spdx = s.get("spdx", s.get("licence"))
+        t = parse_spdx(spdx) if isinstance(spdx, str) else None
+        if t is None and "spdx" in s:
+            probs.append(f"{NOTICES_FILE}: {s.get('name')!r}: spdx {spdx!r} is not an SPDX expression")
+        carried |= spdx_leaves(t)
+    prog = doc.get("program_licence")
+    prog_tree = parse_spdx(prog) if isinstance(prog, str) else None
+    if tree_ is not None:
+        if prog is None:
+            probs.append(f"{NOTICES_FILE}: program_licence (the program's own licence) is not named")
+            # legacy manifests: the first term stands in, so the coverage messages still help
+            first = tree_[1][0] if tree_[0] == "and" else tree_
+            prog_leaves = spdx_leaves(first)
+        elif prog_tree is None or not spdx_leaves(prog_tree) <= spdx_leaves(tree_):
+            probs.append(f"{NOTICES_FILE}: program_licence {prog!r} is not part of {expr!r}")
+            prog_leaves = set()
+        else:
+            prog_leaves = spdx_leaves(prog_tree)
+        for miss in _uncovered(tree_, carried | prog_leaves):
+            probs.append(f"{NOTICES_FILE}: licence {miss} of {expr!r} has no notice entry with its licence files")
     return probs
 
 

@@ -6,6 +6,13 @@ measured build fragments (``packaging/components/built/*.json``). Artifacts are 
 build release dir. The index is validated by the production parser before it is written; it is
 then signed by the maintainer (production) or by ``sign_test.py`` (local tests only).
 
+Artifact URLs (D-050): official releases are GitHub Releases assets of ``bradwasf/aeroforge``
+(``aeroforge.components.distribution``), so each artifact's ``url`` is its release-asset URL
+in the release ``components-<id>-<version>-r<revision>`` and its ``signature`` the name of its
+``.minisig`` next to it. ``--urls relative`` (the default with ``--test``) writes bare names
+resolved against the index URL, for a local test server. ``release-plan.json`` lists, per
+release tag, the assets to upload (design §10.1); nothing is uploaded or tagged here.
+
 Refusals:
 * fragments with a non-installable licence verdict (unless ``--allow-blocked``, which keeps them
   as display-only entries: the client refuses to install them);
@@ -27,6 +34,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import BUILT, PACKAGING, WORK, load_definition
+from aeroforge.components import distribution
 from aeroforge.components.archive import file_sha256
 from aeroforge.components.model import Manifest
 from aeroforge.components.publish import build_index
@@ -36,8 +44,9 @@ STATIC = ("id", "version", "revision", "kind", "name", "summary", "validation_st
           "conflicts", "guidance")
 
 
-def manifest(defn: dict[str, Any], frags: list[dict[str, Any]]) -> dict[str, Any]:
+def manifest(defn: dict[str, Any], frags: list[dict[str, Any]], *, urls: str = "github") -> dict[str, Any]:
     m = {k: defn[k] for k in STATIC if k in defn}
+    tag = distribution.component_tag(defn["id"], defn["version"], defn["revision"])
     lic0 = frags[0]["licence"]
     for f in frags[1:]:
         if (f["licence"]["verdict"], f["licence"]["expression"]) != (lic0["verdict"], lic0["expression"]):
@@ -69,7 +78,8 @@ def manifest(defn: dict[str, Any], frags: list[dict[str, Any]]) -> dict[str, Any
             prev = arts.get(a["name"])
             if prev is not None and prev["sha256"] != a["sha256"]:
                 raise SystemExit(f"{a['name']}: fragments disagree on its SHA-256 (rebuild all platforms)")
-            arts[a["name"]] = {**a, "url": a["name"], "signature": f"{a['name']}.minisig"}
+            url = distribution.asset_url(tag, a["name"]) if urls == "github" else a["name"]
+            arts[a["name"]] = {**a, "url": url, "signature": f"{a['name']}.minisig"}
     m["artifacts"] = sorted(arts.values(), key=lambda a: (a["role"] != "payload", a["name"]))
     payloads = [a for a in m["artifacts"] if a["role"] == "payload"]
     m["requires"] = {"disk_bytes": max(a["installed_size"] for a in payloads)}
@@ -83,7 +93,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--built", type=Path, default=BUILT)
     ap.add_argument("--artifacts", type=Path, default=WORK / "release")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--source", default="aeroforge")
+    ap.add_argument("--source", default=None,
+                    help=f"index source name (default: {distribution.OFFICIAL_SOURCE_ID!r}; 'aeroforge' with --test)")
+    ap.add_argument("--urls", choices=["github", "relative"], default=None,
+                    help="artifact URLs: GitHub release-asset URLs (D-050; the default) or bare names "
+                         "resolved against the index URL (the default with --test)")
     ap.add_argument("--version", type=int, required=True, help="index version (strictly increasing)")
     ap.add_argument("--expires", type=float, default=180, help="days until the index expires")
     ap.add_argument("--keyset-version", type=int, default=1)
@@ -91,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-blocked", action="store_true", help="keep non-installable entries (display only)")
     ap.add_argument("--test", action="store_true", help="accept fragments built against a test policy")
     args = ap.parse_args(argv)
+    urls = args.urls or ("relative" if args.test else "github")
+    source = args.source or ("aeroforge" if args.test else distribution.OFFICIAL_SOURCE_ID)
 
     groups: dict[str, list[dict[str, Any]]] = {}
     for p in sorted(args.built.glob("*.json")):
@@ -118,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         if verdict not in ("pass", "accepted") and not args.allow_blocked:
             print(f"skip {cid}: licence verdict {verdict} (strict semantics; --allow-blocked keeps it display-only)")
             continue
-        m = manifest(load_definition(cid), frags)
+        m = manifest(load_definition(cid), frags, urls=urls)
         Manifest.parse(m)
         for a in m["artifacts"]:
             src = args.artifacts / a["name"]
@@ -129,11 +145,33 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.copyfile(src, dest)
         manifests.append(m)
         print(f"{cid} {m['version']}+{m['revision']}: {len(m['artifacts'])} artifacts, verdict {verdict}")
-    raw = build_index(manifests, source=args.source, version=args.version, expires_days=args.expires,
+    raw = build_index(manifests, source=source, version=args.version, expires_days=args.expires,
                       keyset_version=args.keyset_version)
     (args.out / "index.json").write_bytes(raw)
     print(f"wrote {args.out / 'index.json'} ({len(manifests)} components, unsigned)")
+    plan = release_plan(manifests, args.version, args.keyset_version, urls)
+    (args.out / "release-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
+    print(f"wrote {args.out / 'release-plan.json'} ({len(plan['releases'])} releases; upload is the maintainer's step)")
     return 0
+
+
+def release_plan(manifests: list[dict[str, Any]], index_version: int, keyset_version: int,
+                 urls: str) -> dict[str, Any]:
+    """Which assets go into which GitHub release (D-050, design §10.1). Signatures are made
+    after this script (maintainer, offline); they are listed so the upload is complete."""
+    index_assets = ["index.json", "index.json.minisig"]
+    for v in range(2, keyset_version + 1):
+        index_assets += [f"keyset-{v}.json", f"keyset-{v}.json.minisig"]
+    releases = [{"tag": distribution.INDEX_TAG, "replace_assets": True, "assets": index_assets},
+                {"tag": distribution.index_snapshot_tag(index_version), "replace_assets": False,
+                 "assets": index_assets}]
+    for m in manifests:
+        tag = distribution.component_tag(m["id"], m["version"], m["revision"])
+        names = [a["name"] for a in m["artifacts"] if not a.get("upstream")]
+        releases.append({"tag": tag, "replace_assets": False,
+                         "assets": [x for n in names for x in (n, f"{n}.minisig")]})
+    return {"format": "aeroforge-release-plan/1", "repository": distribution.REPOSITORY,
+            "index_url": distribution.OFFICIAL_INDEX_URL, "urls": urls, "releases": releases}
 
 
 if __name__ == "__main__":
