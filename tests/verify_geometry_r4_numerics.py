@@ -186,33 +186,28 @@ def test_o1_a4_oracle_step_face_is_right_and_the_mesh_limit_is_the_triangulated_
     assert sf["triangulated"] - sf["ruled"] > 5e-6
 
 
-# Implementer, §14: R4-G2 is fixed in the mesh (the step face is D₁ △ D₂, step_face.py), but
-# this test still fails as written: it measures the ruled strip rebuilt from the stored
-# section rings (O.mesh_step_area(m.sections[0].rings, …)), which the fix does not change
-# (the rings are the loft stations; the CAD export lofts them). The marker is left for the
-# verifier; the mesh's own step triangles are checked against the exposed area in
-# tests/test_geometry_step_face.py (A4 0.2808305 m², exact polygon boolean).
+# Round-5 verifier (§15.3, K1; disclosed): R4-G2 is about the reported wetted area, which is
+# the mesh's triangles, so this test now measures the mesh's step triangles (those in the
+# joint plane), not the ruled strip rebuilt from the section rings, against the exact exposed
+# area of the oracle curves (round-5 slab boolean, n = 8 000), and the check is two-sided.
+# The rings, and the CAD export lofted from them, keep the ruled strip: that is R5-G3 in
+# verify_geometry_r5_numerics.py. Passes, so the strict xfail marker is removed.
 @pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect R4-G2 (major; pre-existing since the RC3 step face, 3ea0146): the planar step "
-    "face is meshed as the ruled strip C1(t) -> C2(t) at equal chordwise parameter. Where that "
-    "strip covers part of the mitre plane more than once (rulings across D1 ∩ D2, or folds), its "
-    "area exceeds the exposed area |D1 xor D2| of the joint: +0.063 m² on A4 (0.6 % of A, 42x "
-    "the default-settings area error; also A3 8x, A9 1.5x). Richardson cannot see it (it is in "
-    "the limit surface); the volume is unaffected",
-)
 def test_r4_g2_step_face_area_is_the_exposed_area_within_the_reported_error():
+    import verify_geometry_r5_oracle as O5
+
     secs, sym = V.CASES["A4 kink 150"]
     s = MeshSettings(airfoil_intervals=160, spanwise_subdivisions=16)
     m, _, e = _gated(V._model(secs, sym), s)
-    per = s.spanwise_subdivisions + 1
-    step = O.mesh_step_area(m.sections[0].rings, per - 1, per)
-    exposed = O.exposed_step_area(secs, sym)
-    # tolerance: the reported area error at these settings (the raster error, ~1e-5 m², is
-    # far below the 0.063 m² measured difference)
+    _, joints, _ = V._wing_spec(secs, sym)
+    o, n = joints[1]
+    tri = m.triangles[m.group("w")]
+    step = O5.tri_area(m.vertices, tri[O5.plane_triangles(m.vertices, tri, o, n)])
+    exposed = O5.oracle_exposed_area(secs, sym, k=1, n=8000)
+    # tolerance: the reported area error at these settings (the n = 8 000 polygon is within
+    # 1e-8 m² of the exact exposed area, §15.3)
     assert e.wetted_area is not None
-    assert step - exposed <= e.wetted_area, (step, exposed, e.wetted_area)
+    assert abs(step - exposed) <= e.wetted_area, (step, exposed, e.wetted_area)
 
 
 # ================================================== R4-G3: how an invalid wing is reported

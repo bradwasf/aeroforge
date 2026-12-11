@@ -1333,3 +1333,160 @@ Disclosed test changes (§14.1) and N3:
 | N3 | A12 160/16 slow test | Passes; fails with `91f0a4a`'s loft swapped in (ρ_V ≈ 0.855, ρ_A ≈ 1.38 per §14.2), so it guards the trim-following stations |
 | X1 | The 4 RC1 E6 xfails | Still strict xfail, unchanged |
 | G | Gate | `bash scripts/check.sh` (full, slow tests) exit 0; every xfail strict and justified |
+
+### 15.2 Method
+
+- **Environment.** Fresh `uv sync --all-extras --all-groups` in this worktree; the
+  implementation at `1d19e5a` is unchanged (`git diff 1d19e5a -- python scripts licenses`
+  is empty). Every CPU-heavy run went through the shared `cpu-slot.sh` semaphore.
+- **Exact crossing oracle** (`verify_geometry_r5_oracle.crossing_pairs`): brute-force box
+  overlap, then exact orientation signs (float determinant with a 16 ε × permanent error
+  bound, `Fraction` for every sign inside it) and exact interval overlap on the planes'
+  common line. It shares no code with `mesh.self_intersections` and uses a different
+  criterion (open-interval overlap, not edge-through-interior).
+- **Exact polygon boolean** (`sym_diff_area`): vertical slab decomposition in `Fraction`
+  (vertex abscissae and exact edge crossings as boundaries; even–odd parity per polygon).
+  Checked against shapely (`uv run --with shapely`, throw-away) on 200 random star-polygon
+  pairs: max difference 8.9e-16 m². Exact exposed areas of the r3 oracle curves:
+  `oracle_exposed_area` (n = 4 000 / 8 000 / 16 000 points per curve, extrapolated in n⁻²).
+- **Seeded families** (generators committed in `verify_geometry_r5_oracle.py`,
+  `numpy.random.default_rng(seed)`):
+  - `camber_wing`, seeds 700000–700399: NACA 6–9 % camber, 3–5 sections, cumulative kinks
+    to ±175°, twist steps ±30°, taper 0.3–1.5;
+  - `symmetric_cross_wing`, seeds 710000–710199: symmetric, root LE at y = 0.05 m, inboard
+    dihedral 0–40°, outboard panel turned by 100–175° (114 seeds are rejected by model
+    validation because a section LE has y < 0);
+  - `uturn_tilt_wing(θ)`, θ = 10.00°…12.00° in 0.01° steps (the "seed" is 100 θ): panel 3
+    of a U-turn tilted up toward panel 1 until it passes through it.
+  Runner scripts (observation only, not tests): `validation/scripts/verify_geometry_r5_*.py`
+  (`search`, `stepface`, `cad`, `exposed`, `misc`, `timing`).
+- **Old lofts for comparison:** `f62389f`'s and `91f0a4a`'s `loft.py`, loaded by the scripts
+  from `git show` as separate modules (F4 volumes; N3).
+- **CAD:** `cad.build_solids` in a fresh `python -I` process; face areas and volume with
+  `BRepGProp` **adaptive** integration (eps 1e-9). My first CAD run used the default
+  fixed-order rule and showed CAD volumes 14 % low on A3/A4/A9; that was the known
+  under-integration documented in `tests/test_geometry_cad.py`, not a defect, and is not
+  reported.
+- **Changes to my own method after the first run (disclosed):**
+  - F3 offset: the pre-registered δ = 1e-6 m is larger than the inradius of some step
+    triangles (slivers down to 1.4e-8 m), so the probe point left the triangle (7 "bad" of
+    780 on V.CASES). δ is now min(1e-6 m, 0.01 × inradius); 0 bad.
+  - T-junction oracle: one hit (symcross 710185 at 80/8) was a vertex of a sliver triangle
+    (height 6.7e-10 m, area 5.2e-13 m²) that uses that very edge, not a T-junction; such
+    pairs are now excluded.
+  - The first U-turn family (a third panel running back parallel under the first at a set
+    gap) gave only `mitre_invalid` wings for negative gaps (the connecting panel was shorter
+    than its trims), so it tested nothing; I replaced it with the tilted U-turn.
+- **Changes to earlier tests (disclosed):** `verify_geometry_r4_numerics.py::
+  test_r4_g2_step_face_area_is_the_exposed_area_within_the_reported_error` (§15.3 K1):
+  it now measures the mesh's step triangles against my exact exposed area, two-sided, and
+  its strict xfail is removed. No other earlier test was changed.
+- **Host:** macOS arm64, 18 cores; load average 10–13 during most runs (other agents' jobs).
+
+### 15.3 Results against §15.1
+
+| ID | Result | Verdict |
+|---|---|---|
+| S1 | 3 seeds × 400 adversarial pairs: random, a tilted triangle whose lowest vertex is ±1e-8…±1e-3 m from a face, exact vertex/edge contact, coplanar overlap, needles of width 1e-7…1e-3 m, degenerate triangles. Every exact crossing deeper than 1e-7 m is counted; no non-crossing pair is counted. Contacts (vertex or edge exactly on the face), coplanar overlaps and degenerate triangles: not counted, as the oracle says. A crossing 1.4e-9 m deep is still counted (ε = 1e-9 m) | **pass** |
+| S2 | `_grid_pairs` against brute force (2 seeds, 506 boxes: tiny, six spanning 80 % of the domain, ends exactly on cell boundaries, points): **identical pair sets**. Grid entries on real meshes: ≤ 5.6 per triangle on average, max 1 416 for one triangle (A4 at 320/32: 84 612 triangles, 434 838 entries); example aircraft at 160/16: max 90. The 1e-3 × size cell floor bounds one triangle at 10⁹ entries only for a synthetic soup (one model-sized triangle among µm-sized ones), not reached by any lofted wing I built | **pass**; nit (synthetic worst case) |
+| S3 | **Non-symmetric wings:** tilted U-turn, 201 θ × 2 levels: the mesh first intersects itself between θ = 11.56° and 11.57°; 44 intersecting per level, **all 44 flagged**, count = the oracle's deep pairs every time, no false flag. High camber, 400 wings: 193 `mitre_invalid` per level (not this check's business), 207 judged per level: 8 intersect, **8 flagged**, 0 false positives (the count equals the oracle's crossing pairs; one wing has 1 shallow pair, also counted). **Symmetric wings:** 76 judged per level, **12 intersect across the mirror plane y = 0 and none is flagged** (18–166 crossing pairs each, depth up to 0.05 m). Every one of these pairs is a triangle and its own mirror image: they meet only on y = 0, where each edge crossing lies on the other triangle's boundary edge, so the strict-interior edge test cannot fire. Run on the pair alone, the check also returns 0. Minimal reproducer: one panel, root LE at y = 0.02 m, dihedral 30°, NACA 0012 (the tilted root section reaches y < 0): 74 crossing pairs at 40/4, 142 at 80/8, check 0; the wing reports `closed`, a volume and a gated estimate. Overlap counted twice (winding number ≥ 2, Monte Carlo): reproducer ≈ 1.0e-4 m³ (0.2 × the reported volume error); symcross 710012 ≈ 1.0e-3 m³ (**3.9 ×** the reported volume error). Not found in earlier rounds; the "camber 900997, outboard panel through the mirrored half" case of §14.2 is detected because there the crossings are between *different* triangles | non-symmetric **pass**; symmetric **fail → R5-G1 (major by the §15.1 rule)** |
+| S4 | Bisection on θ: first intersection at θ = 11.574014° (20/2), 11.566656° (40/4 and 80/8), 11.565812° (160/16). At θ = 11.566234° and 80/8, the base mesh is embedded (oracle: 0 pairs) and the refined one is not: the row is `unquantified: refined mesh: the surface intersects itself …`, and the result-level method is `unquantified: w: refined mesh …` (**pass**). But the base volume (0.49314 m³), `watertight = true` and the area in `total_wetted_area` are still reported, and **neither node warns**. At 40/4 the same θ gives an accepted estimate: base, refined and coarse meshes are all embedded, and the 160/16 mesh is not. That is a resolution limit (penetration ≈ 2e-5 m, below the chordal sag), not a defect | estimate **pass**; reporting **minor → R5-G2** |
+| S5 | One model with a valid wing (A3), a self-intersecting wing (U-turn) and a `mitre_invalid` wing, through the graph: both invalid wings `watertight = false` in both nodes, volume and errors None, excluded and named in `total_wetted_area_excluded`; total = the valid wing's area exactly; the result-level method is `unquantified: <first invalid>: …` | **pass** |
+| S6 | §15.4 | reported |
+| F1 | 610 joint comparisons (V.CASES 38, camber 268, symcross 304; 40/4 and 80/8): mesh step triangles against my exact boolean of the same two rings, **max \|difference\| 1.1e-15 m²**. Crafted ring pairs (nested without contact, disjoint, a point on an edge, collinear overlapping edges, identical, crossing): either exact (≤ 1e-12 m²) or `StepFaceError` | **pass** |
+| F2 | Every edge of every wing used exactly twice in opposite directions (0 boundary, 0 inconsistent, 0 non-manifold) on all 187 non-invalid wings × 2 levels; 0 T-junctions near any joint plane. Step faces do contain slivers (min inradius 1.4e-8 m; one triangle 6.7e-10 m high), harmless for area and volume | **pass** |
+| F3 | Winding number at 9 900 step-triangle probes (both sides): outside along +n̂, inside along −n̂, **0 failures** | **pass** |
+| F4 | Same wings lofted with `f62389f`'s loft (the strip): \|ΔV\|/V ≤ **3.6e-14**. Wetted area change = minus the strip's over-cover (A4 −0.06296, A3 −0.01545, A5 −0.2949, A9 −0.00438 m²) | **pass** |
+| F5 | My exact exposed areas of the oracle curves (n → ∞ extrapolation from 4 000 / 8 000 / 16 000 points): A4 **0.2808305487**, A3 **0.1011012004**, A9 **0.0417370639** m²; the implementer's `EXPOSED` (0.280830549, 0.101101200, 0.041737064) agree to ≤ 4e-10 m². The raster at 3000² is 5.1e-6 / 2.0e-6 / 4.8e-6 m² low, at 6000² 1.7e-6 / 7.9e-7 / 2.1e-7 m² low. Gated estimates against the documented surface with my exact exposed step: ρ_A A4 1.0004 / 1.0003 / 1.00001, A3 1.00001 / 1.0001 / 1.000003, A9 0.9999 / 0.99997 / 1.000003 at 40/4 / 80/8 / 160/16; ρ_V 0.9980–0.9998; all `richardson` (accepted) | **pass** (§14.5 reproduced to ±0.0003) |
+| F6 | (a) `step_face` forced to fail on A4: tag `mitre_step_fallback = [1]`, warning, shell closed, volume equal to the step-face volume to 1e-9, `richardson_errors` and both node rows unquantified (`step face at section(s) [1] meshed as the ruled strip …`), total error None, result-level method `unquantified: w: step face …`. (b) crafted rings: as F1. Not reached by any natural wing in my families (0 fallbacks in 610 joints) | **pass** |
+| K1 | The kept xfail measured the ruled strip rebuilt from `sections[0].rings`. R4-G2 is about the reported wetted area, which is the mesh's triangles, so the test now measures the mesh's step triangles against my exact exposed area (n = 8 000), two-sided: A4 at 160/16, step 0.2808168 m², exact 0.2808305 m², \|step − exposed\| = 1.37e-5 m² ≤ 9.8e-5 m² (the reported error). The strict xfail marker is removed; the ring/CAD part becomes R5-G3 | **pass** (test changed, disclosed) |
+| K2 | CAD (`build_solids`, adaptive `BRepGProp`, `BRepCheck` valid on all): step faces A4 **0.3447 m²** against the mesh's 0.2806 / 0.2808 m² at 40/4 / 160/16 (exact 0.28083), i.e. +0.064 m² = **41 ×** / **650 ×** the reported area error; A3 0.1166 vs 0.1010 (+0.0156, 8 × / 128 ×); A9 0.0461 vs 0.0417 (+0.0044, 1.5 × / 24 ×). Whole-solid area exceeds the mesh by the same amount (A4 10.4099 vs 10.3463 m² at 160/16). Volumes agree within the volume error (A4 160/16: 0.582793 vs 0.582667 m³, error 1.1e-4; the B-spline sections are slightly fuller than the facets). Also: the U-turn (`self_intersecting`) and the R5-G1 reproducer are exported as `BRepCheck`-valid solids with no warning | **fail → R5-G3 (minor)**, **R5-G4 (minor)** |
+| G3 | S5; `watertight` equal in both nodes for every component in every model I ran | **pass** |
+| G3b | A total that *excludes* an invalid wing still gets total error None, because that wing's row is unquantified (S5). Documented ("None if any lofted component is unquantified"), conservative | nit (design note) |
+| G4 | Example aircraft, three- vs four-argument call: identical numbers wherever the gate accepts; `lifting_surface` rows `two_level_unchecked`, bodies `richardson` | **pass** |
+| L1 | Chained symlinked directories, a cycle inside the package and one outside it, a link to outside site-packages: the walk ends, every link is named, the unlisted library behind them is reported. The package directory itself replaced by a symlink to a copy with one extra library: the library is reported; the link itself is not named | **pass**; nit (top-level link not named) |
+| L2 | Bytecode of the listed source at opt 0/1/2 in all three invalidation modes (incl. unchecked-hash): accepted. Reported: changed constant (same length), changed docstring only, extra statement, opt-2 code under the opt-0 name, other cache tag, `opt-3`, legacy `mod.pyc`, unlisted stem, non-bytecode file, bytecode of a tampered source, sourceless `evil.pyc` beside the sources | **pass** |
+| L3 | FIFO and dangling symlink: reported. **A directory with mode 0300** (traversable, not listable) holding an unlisted library: the library is readable by path, and **nothing is reported**: `os.walk` drops directories it cannot list (`onerror` unset). The old `rglob` walk did the same (checked), so pre-existing | **fail → R5-L1 (minor)** |
+| L4 | A second `.dist-info` under `Some.Pkg`, `SOME_PKG`, `some-pkg`: one package row, needs-review, "2 installed copies". A bare second package directory without `.dist-info` earlier on `sys.path` is not seen (out of scope, like the documented `.pth` case) | **pass** |
+| L5 | GATE_L5_PLACEHOLDER | |
+| T1 | r3 `test_g7`: its helper `_estimate` makes the three-argument call; the assertion stays an exact equality on the new label. A contradiction between two verifier tests after R4-G4, resolved the only consistent way | **justified** |
+| T2 | E14 "4" → "5": outputs of both nodes changed (A4 wetted area −0.06296 m², mesh hash, new field `total_wetted_area_excluded`); nothing else in the test changed | **justified** |
+| T3 | `exposed_area_reference` and the R2 test replace exactly the ruled step (`step_area`, which both `A_spec` and `A_mesh` contain) by the exposed area; band, settings and cases unchanged. With my exact exposed areas, A3/A4/A9 pass (F5) | **justified** |
+| T4 | A9 observed area orders (40/4 → 80/8 → 160/16) against `A_mesh` with the step swapped: **exact reference 2.0407, 2.1774** (the implementer's 2.041, 2.177 reproduced); 3000² raster 2.0484, **2.2135** (fails the 2.2 limit); 6000² raster 2.0411, 2.1789. A4: 2.004 / 2.009 exact (area-exempt anyway), A3: 2.000 / 2.001. The 3000² failure came from the reference (an error of 4.8e-6 m², 3 % of A9's error at 160/16), not from the mesh: with the exact reference the band [1.8, 2.2] holds. The change from 3000² to 6000² is justified; the margin is thin (0.023 below 2.2), so a future refinement of the reference should use the exact boolean rather than a finer raster | **justified** |
+| N3 | `test_trimmed_extension_converges_to_the_documented_surface`: current ρ_V 1.0004, ρ_A 0.9998; with `91f0a4a`'s loft ρ_V **0.8546**, ρ_A **1.3839**, so the test fails on the old loft and guards the trim-following stations | **pass** |
+| X1 | `tests/verify_geometry_recheck_numerics.py`: the 4 RC1 E6 strict xfails unchanged since `f62389f` (only E14 changed in that file) | **pass** |
+| G | §15.7 | §15.7 |
+
+### 15.4 Cost of the whole-wing check (S6; reported, not decided)
+
+Interleaved, 4 rounds, each figure the minimum of 9 (`build_mesh`) or 5 (gated
+`geometry.properties` work: base + refined + coarse meshes) runs. "Without" monkeypatches the
+check to return 0 in the same process. Host load 10–13. Only ratios are given.
+
+| Case | Check's share of `build_mesh` | `build_mesh` with / without | Check's share of the gated work |
+|---|---|---|---|
+| Example aircraft, 40/4, body 32/1 | 69–73 % (§14.6: 68 %) | 3.3–3.7 × | 72–76 % |
+| Example aircraft, 80/8, body 64/2 | 79–81 % (§14.6: 77 %) | 4.8–5.3 × | 82–83 % |
+| A4, 160/16 | 63–68 % (§14.6: 63 %) | 2.7–3.1 × | 69–70 % |
+
+§14.6 is reproduced. The check is linear in the number of triangles (S2: ≤ 5.6 grid entries per
+triangle), so it costs a constant factor, not a change of complexity, but that factor is
+3–5 × on `build_mesh`. For a single evaluation it is tens of milliseconds. In an optimisation
+or sweep loop it is the dominant cost of geometry, and the graph pays it more often than
+needed: `geometry.properties` rebuilds and re-checks the base mesh that `geometry.mesh`
+already checked, then checks two more levels. Options, for the orchestrator:
+
+1. **Exact prefilter (no loss of soundness):** when the wing has no non-adjacent panel pair
+   whose ε-inflated boxes overlap, and its starboard half stays in y ≥ 0 (see R5-G1), skip
+   the triangle test. That covers every wing of the example aircraft and most real planforms.
+2. **Cache** the verdict by the wing's geometry hash and settings (removes the duplicate
+   base-level check per graph evaluation).
+3. An **opt-out setting** is the weakest option: shell validity is a precondition of every
+   estimate (properties.py), so skipping the check must then make the estimate
+   unquantified, not silently trusted.
+
+My view: (1) together with the R5-G1 fix gives soundness and removes most of the cost, and
+(2) is cheap to add. Making the check optional is not needed.
+
+### 15.5 Defects
+
+| ID | Severity | Introduced | Finding | Test (strict xfail) |
+|---|---|---|---|---|
+| R5-G1 | **major** (§15.1 S3 rule: an invalid shell reports a volume and an estimate) | pre-existing (no round detected it); R4-G1's check does not cover it | A symmetric wing whose halves overlap **across the mirror plane** passes the whole-wing check. Each crossing pair is a triangle and its mirror image; they meet only on y = 0, edge on edge, so the strict-interior edge test never fires. Minimal input: one panel, root LE at y = 0.02 m, dihedral 30°, NACA 0012. 12 of 76 judged wings of my symmetric family; overlap counted twice up to 3.9 × the reported volume error. Fix (cheap): for a symmetric wing, any vertex of the starboard half other than a root on the plane with y < −ε means the halves overlap (the port half is its mirror), so flag `self_intersecting`. | `verify_geometry_r5_numerics.py::test_r5_g1_halves_overlapping_across_the_mirror_plane_get_no_estimate` |
+| R5-G2 | minor (reporting) | `1d19e5a` (R4-G3 reads only the base mesh's tags) | When only a finer level self-intersects, the estimate is correctly unquantified with the reason, but the base volume, `watertight = true` and the area in the total are still reported, with no warning from either node | `…::test_r5_g2_self_intersection_on_another_level_is_warned` |
+| R5-G3 | minor | pre-existing since the RC3 step face; R4-G2 fixed only the mesh | The CAD export lofts the section rings (`ThruSections`, ruled), so at a trimmed joint the STEP solid keeps the over-covering ruled strip: A4 +0.064 m² (41 × / 650 × the reported area error at 40/4 / 160/16). The volume agrees and the solid is valid. The CAD area is not reported anywhere (§14.7 says so), hence minor. Fix: build the step face from `step_face` output (a planar face with the D₁ △ D₂ wires) and sew; or document that STEP areas at kinks are not the wetted area | `…::test_r5_g3_cad_step_face_is_the_mesh_step_face_within_the_reported_error` |
+| R5-G4 | minor | pre-existing (`cad.py` never read mesh validity) | `build_solids` / `write_step` export `self_intersecting` and `mitre_invalid` wings (and R5-G1 wings) as solids `BRepCheck` calls valid, with no warning or error | `…::test_r5_g4_cad_export_of_an_invalid_wing_is_refused_or_warned` |
+| R5-L1 | minor (licence evidence) | pre-existing (the `rglob` walk had it) | `check_installed_record` walks with `os.walk` and no `onerror`, so a directory it cannot list (mode 0300: traversable, not listable) is skipped silently; an unlisted library inside it is readable by path and not reported. Fix: `onerror` that records the directory as a problem | `verify_geometry_r5_licence.py::test_r5_l1_unlistable_directory_inside_the_package_is_reported` |
+| nit | — | `1d19e5a` | Licence walk: a top-level package directory that is itself a symlink is walked and its files verified, but the link is not named | — (observed in `test_l1_top_level_directory_replaced_by_a_symlink_…`) |
+| nit | — | `1d19e5a` | `_grid_pairs`: the 1e-3 × size cell floor allows up to 10⁹ grid entries for one triangle in a synthetic soup (not reached by lofted wings: max 1 416) | — |
+| nit | — | `1d19e5a` | A total that excludes an invalid wing still has total error None because of that wing (documented, conservative) | — |
+| nit | — | `1d19e5a` | Step faces contain slivers (inradius down to 1.4e-8 m, one 6.7e-10 m high); harmless for area and volume, worth knowing for any downstream solver that reads the triangles | — |
+
+### 15.6 Status per component (verifier's view)
+
+| Component | Status |
+|---|---|
+| Whole-wing self-intersection (R4-G1), non-symmetric wings | **sound** against an exact oracle on 3 families (0 misses, 0 false flags, counts exact) |
+| Whole-wing self-intersection, symmetric wings | **open: R5-G1** (mirror-plane overlap not detected) |
+| Exposed step face (R4-G2), mesh | **numerically verified**: exact boolean to 1e-15 m² on 610 joints, watertight, oriented, volume unchanged to 4e-14, ρ_A 0.9999–1.0004 on A3/A4/A9 |
+| CAD export | volumes consistent; **step faces are the strip (R5-G3)**; invalid wings exported silently (R5-G4) |
+| Reporting (R4-G3, R4-G4) | correct on the base level; level-dependent invalidity not warned (R5-G2) |
+| Licence walk (R4-L1) | **fixed** for symlinks and bytecode; unlistable directories (R5-L1, pre-existing) |
+| Disclosed test changes (§14.1) | all four **justified**; K1 test re-pointed to the mesh (by me, disclosed) |
+| N3 | **guards** the trim-following stations (fails on `91f0a4a`) |
+
+Recommended status for the geometry module: **numerically verified** for non-symmetric
+wings and for the step face. Symmetric wings stay **implemented** for the validity claim
+until R5-G1 is fixed.
+
+### 15.7 Merge recommendation
+
+- **R5-G1** is the only major. It is pre-existing, the fix is a few lines (a half-space test
+  for symmetric wings), and it belongs to the same validity guarantee that R4-G1 set out to
+  give. Recommendation: fix it before #27 merges, or merge with R5-G1 documented as a known
+  limitation ("halves overlapping across the mirror plane are not detected") and its strict
+  xfail kept. Everything else in round 4 is verified.
+- R5-G2, R5-G3, R5-G4 and R5-L1 are minor and can follow in a later change; R5-G3 and R5-G4
+  are CAD-only (no reported number depends on them).
+- Unchanged from §13.6: the 4 RC1 E6 xfails are removed when #20 merges (they test an
+  inline replica), together with #20's kink-line expectation.
