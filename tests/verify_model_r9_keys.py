@@ -546,3 +546,22 @@ def test_d2_id_reuse_never_serves_the_dead_objects_identity(tmp_path, mode):
     assert got["served_equals_fresh"] and got["served_differs_from_old"], got
     if mode == "callback":
         assert not got["left"], got
+
+
+# =========================================================================================
+# R9-5: test portability of the implementer's O-R8-d test (test_graph_fix8.py)
+# =========================================================================================
+@pytest.mark.xfail(
+    condition=getattr(__import__("math"), "__file__", None) is None,
+    strict=True,
+    raises=AssertionError,
+    reason="R9-5: test_graph_fix8.py::test_o_r8_d_keyed_heap_types_are_collected_... builds "
+    "classes claiming `math` and asserts they are compiled; that holds only where `math` is "
+    "an extension file (pyenv 3.13.7: lib-dynload/math...so). In the uv-managed CPython "
+    "3.13.18 used by this worktree `math` is built in, so the gate fails there",
+)
+def test_r9_5_a_class_claiming_math_is_compiled_on_this_interpreter():
+    import math
+
+    t = type("T", (), {"__module__": "math", "g": staticmethod(math.sin)})
+    assert node_mod._is_c_type(t)
