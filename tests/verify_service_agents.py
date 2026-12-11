@@ -474,7 +474,10 @@ def test_library_has_no_network_client_outside_the_assistant():
         src = f.read_text(encoding="utf-8")
         for needle in ("httpx", "urllib.request", "requests.", "http.client", "urlopen",
                        "socket.create_connection", "aiohttp", "sentry", "posthog"):
-            if needle in src and not rel.startswith("ai/"):
+            # components/fetch.py (PR #38): the component manager's user-initiated, HTTPS-only
+            # downloads of signed indexes and artifacts; fixed User-Agent, no identifiers
+            # (design §9.3). The one network module outside ai/.
+            if needle in src and not rel.startswith("ai/") and rel != "components/fetch.py":
                 hits.append((rel, needle))
         # "telemetry" is also the engineering word for flight/simulator signal data (control/,
         # estimation/), so only an import of a telemetry module counts (opentelemetry, …).

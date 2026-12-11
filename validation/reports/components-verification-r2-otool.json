@@ -1,0 +1,67 @@
+{
+ "files": 2233,
+ "fat": 1429,
+ "with_rpath": 290,
+ "weak_or_reexport": 0,
+ "disagree": [
+  {
+   "file": "<scratch>/mach/F/lib/fat20.dylib",
+   "field": "not recognised"
+  },
+  {
+   "file": "<scratch>/mach/F/lib/fat40.dylib",
+   "field": "not recognised"
+  },
+  {
+   "file": "<scratch>/mach/T20/lib/fat20.dylib",
+   "field": "not recognised"
+  },
+  {
+   "file": "<scratch>/mach/T40/lib/fat40.dylib",
+   "field": "not recognised"
+  },
+  {
+   "file": ".venv/lib/python3.13/site-packages/debugpy/_vendored/pydevd/pydevd_attach_to_process/attach.dylib",
+   "field": "id",
+   "binscan": [
+    "/Users/runner/work/1/s/src/debugpy/_vendored/pydevd/pydevd_attach_to_process/linux_and_mac/../attach_x86_64.dylib"
+   ],
+   "otool": [
+    "/Users/runner/work/1/s/src/debugpy/_vendored/pydevd/pydevd_attach_to_process/linux_and_mac/../attach_arm64.dylib",
+    "/Users/runner/work/1/s/src/debugpy/_vendored/pydevd/pydevd_attach_to_process/linux_and_mac/../attach_x86_64.dylib"
+   ]
+  }
+ ],
+ "binscan_errors": [
+  "<scratch>/mach/F/lib/fat19.dylib: fat19.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fat2.dylib: fat2.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn10.dylib: fatn10.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn11.dylib: fatn11.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn12.dylib: fatn12.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn13.dylib: fatn13.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn14.dylib: fatn14.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn15.dylib: fatn15.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn16.dylib: fatn16.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn17.dylib: fatn17.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn18.dylib: fatn18.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn2.dylib: fatn2.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn3.dylib: fatn3.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn4.dylib: fatn4.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn5.dylib: fatn5.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn6.dylib: fatn6.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn7.dylib: fatn7.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn8.dylib: fatn8.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/F/lib/fatn9.dylib: fatn9.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/T19/lib/fat19.dylib: fat19.dylib: universal slice 1 is not Mach-O",
+  "<scratch>/mach/T2/lib/fat2.dylib: fat2.dylib: universal slice 1 is not Mach-O"
+ ],
+ "otool_unreadable": 0,
+ "dyld_environment": [
+  "<scratch>/mach/P/bin/app"
+ ],
+ "nondefault_dylinker": [
+  "<scratch>/mach/D/bin/hello: ['dy/dyld']",
+  "<scratch>/mach/D/bin/hello2: ['<scratch>/mach/D/dy/dyld']"
+ ],
+ "n_disagree": 5
+}

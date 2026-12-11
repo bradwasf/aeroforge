@@ -1,0 +1,240 @@
+[
+ {
+  "id": "R2-B1",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_r2_binscan.py::test_verneed_product_is_bounded",
+   "tests/test_components_binscan_r2.py::test_verneed_total_entry_cap_is_exact"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_r2_binscan.py::test_verneed_product_is_bounded\nFAILED tests/test_components_binscan_r2.py::test_verneed_total_entry_cap_is_exact\n2 failed in 5.17s"
+ },
+ {
+  "id": "R2-B2",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_r2_binscan.py::test_dyld_environment_command_is_reported",
+   "tests/test_components_binscan_r2.py::test_dyld_environment_rules"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_binscan_r2.py::test_dyld_environment_rules[DYLD_INSERT_LIBRARIES=@loader_path/../lib/libfoo.dylib-sets DYLD_INSERT_LIBRARIES]\nFAILED tests/test_components_binscan_r2.py::test_dyld_environment_rules[FOO_PATH=@loader_path-sets FOO_PATH]\n10 failed in 0.11s"
+ },
+ {
+  "id": "R2-B3",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_r2_binscan.py::test_elf_filtee_is_checked_like_a_needed_entry"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_r2_binscan.py::test_elf_filtee_is_checked_like_a_needed_entry[libnotbundled.so.1-DT_AUXILIARY]\nFAILED tests/verify_components_r2_binscan.py::test_elf_filtee_is_checked_like_a_needed_entry[libnotbundled.so.1-DT_FILTER]\n4 failed in 0.09s"
+ },
+ {
+  "id": "R2-B4",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_r2_binscan.py::test_executable_path_without_an_executable_is_reported"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r2_binscan.py::test_executable_path_without_an_executable_is_reported\n1 failed in 0.08s"
+ },
+ {
+  "id": "R2-P1",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_r2_binscan.py::test_pe_system32_path_with_dotdot_is_reported",
+   "tests/test_components_binscan_r2.py::test_pe_path_imports_are_canonical_system32_only"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_binscan_r2.py::test_pe_path_imports_are_canonical_system32_only[C:\\\\Windows\\\\System32\\\\\\\\x.dll-False]\nFAILED tests/test_components_binscan_r2.py::test_pe_path_imports_are_canonical_system32_only[C:\\\\Windows\\\\System32\\\\sub\\\\..\\\\x.dll-False]\n5 failed, 5 passed in 0.09s"
+ },
+ {
+  "id": "R2-L1 (notices)",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/test_components_licence_r2.py::test_every_licence_in_the_expression_needs_a_notice_entry"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_licence_r2.py::test_every_licence_in_the_expression_needs_a_notice_entry\n1 failed in 0.10s"
+ },
+ {
+  "id": "R2-L2 (-l)",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r2_licence.py::test_static_archive_found_through_dash_l_is_refused_unless_declared",
+   "tests/test_components_licence_r2.py::test_dash_l_resolves_like_the_linker"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/test_components_licence_r2.py::test_dash_l_resolves_like_the_linker[gnu-files4-True]\nFAILED tests/test_components_licence_r2.py::test_dash_l_resolves_like_the_linker[gnu-files5-True]\n3 failed, 4 passed in 0.29s"
+ },
+ {
+  "id": "R2-L2 (-l:)",
+  "file": "scripts/components/linkcheck.py",
+  "tests": [
+   "tests/verify_components_r2_licence.py::test_gnu_colon_archive_form_is_refused_unless_declared",
+   "tests/test_components_licence_r2.py::test_gnu_colon_form"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_licence_r2.py::test_gnu_colon_form[-l:libfoo.a-False]\n1 failed, 2 passed in 0.15s"
+ },
+ {
+  "id": "R2-S1",
+  "file": "python/aeroforge/components/archive.py",
+  "tests": [
+   "tests/verify_components_r2_store.py::test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r2_store.py::test_pax_size_override_cannot_hide_an_oversized_header_from_the_precheck\n1 failed in 0.14s"
+ },
+ {
+  "id": "R2-S1 chain",
+  "file": "python/aeroforge/components/archive.py",
+  "tests": [
+   "tests/test_components_r2_fixes.py::test_metadata_header_chain_is_bounded"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r2_fixes.py::test_metadata_header_chain_is_bounded\n1 failed in 0.14s"
+ },
+ {
+  "id": "R2-S2",
+  "file": "python/aeroforge/components/archive.py",
+  "tests": [
+   "tests/verify_components_r2_store.py::test_file_then_member_below_it_is_an_unsafe_archive_error"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_r2_store.py::test_file_then_member_below_it_is_an_unsafe_archive_error[names0]\nFAILED tests/verify_components_r2_store.py::test_file_then_member_below_it_is_an_unsafe_archive_error[names1]\n2 failed in 0.19s"
+ },
+ {
+  "id": "R2-S3",
+  "file": "python/aeroforge/components/lockfile.py",
+  "tests": [
+   "tests/verify_components_r2_store.py::test_lock_component_rechecks_the_record_under_the_lock"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r2_store.py::test_lock_component_rechecks_the_record_under_the_lock\n1 failed in 0.68s"
+ },
+ {
+  "id": "R2-S4 status",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_r2_store.py::test_verify_does_not_report_a_concurrently_removed_component_as_failed"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r2_store.py::test_verify_does_not_report_a_concurrently_removed_component_as_failed\n1 failed in 0.69s"
+ },
+ {
+  "id": "R2-S4 OSError",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_r2_store.py::test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_r2_store.py::test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears\n1 failed in 0.70s"
+ },
+ {
+  "id": "R2-T1",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_r2_trust.py::test_refresh_does_not_fetch_an_unbounded_transition_chain",
+   "tests/test_components_r2_fixes.py::test_refresh_stops_at_the_first_bad_link"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r2_fixes.py::test_refresh_stops_at_the_first_bad_link\n1 failed, 1 passed in 1.22s"
+ },
+ {
+  "id": "R2-T1 span",
+  "file": "python/aeroforge/components/keysets.py",
+  "tests": [
+   "tests/test_components_r2_fixes.py::test_refresh_refuses_a_span_longer_than_the_bound_without_fetching"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r2_fixes.py::test_refresh_refuses_a_span_longer_than_the_bound_without_fetching\n1 failed in 0.72s"
+ },
+ {
+  "id": "R2-F1",
+  "file": "python/aeroforge/components/manager.py",
+  "tests": [
+   "tests/verify_components_r2_service.py::test_install_executes_the_plan_the_prompt_displayed",
+   "tests/test_components_r2_fixes.py::test_republished_artifact_with_the_same_version_is_not_installed"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "FAILED tests/verify_components_r2_service.py::test_install_executes_the_plan_the_prompt_displayed\nFAILED tests/test_components_r2_fixes.py::test_republished_artifact_with_the_same_version_is_not_installed\n2 failed, 1 warning in 1.34s"
+ },
+ {
+  "id": "VC-08a count",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case[\\x01\\x00\\x01\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00-4097-implausible version-needs count]\n1 failed, 3 passed in 0.57s"
+ },
+ {
+  "id": "VC-08a aux count",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case[\\x01\\x00\\x01\\x10\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00-1-implausible version-needs aux count]\n1 failed, 3 passed in 0.57s"
+ },
+ {
+  "id": "VC-08a vn_next break",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case[\\x01\\x00\\x01\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00-3-outcome2]\n1 failed, 3 passed in 0.57s"
+ },
+ {
+  "id": "VC-08a vna_next break",
+  "file": "scripts/components/binscan.py",
+  "tests": [
+   "tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case"
+  ],
+  "baseline_pass": true,
+  "pass_with_fix_reverted": false,
+  "verdict": "real guard",
+  "tail": "=========================== short test summary info ============================\nFAILED tests/verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case[\\x01\\x00\\x03\\x00\\x01\\x00\\x00\\x00\\x10\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x0b\\x00\\x00\\x00\\x00\\x00\\x00\\x00-1-outcome3]\n1 failed, 3 passed in 0.57s"
+ }
+]
