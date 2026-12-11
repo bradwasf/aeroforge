@@ -621,6 +621,19 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   the Static Longitudinal and Lateral Characteristics of a Light Single-Engine Low-Wing Airplane*,
   NASA TN D-5857, 1970. https://ntrs.nasa.gov/citations/19700022370 — Used for: tunnel-airplane
   dimensions (pp.2–4). — Verified: text layer read; aircraft identity (Navion) inferred via Suit ref. 9.
+- [TEPER-CR96008] (M2 slice, 2026-12-11) Figure X-1 "NAVION", printed p.100 (PDF p.106): the
+  three-view was rendered (pypdfium2, scale 6) and scaled from b = 33.4 ft to place the tail,
+  fin and fuselage, which no source tabulates (`data/reference/navion/measure_fig_x1.py`,
+  `drawing-measurements.json`, status ESTIMATE; docs/slice/navion-model.md). Table X-A/X-B/X-C/X-D/
+  X-F/X-G values are the comparison data of docs/slice/m2-validation.md, read through
+  source-data.json. — Verified: the PDF SHA-256 is checked against source-data.json before
+  measuring; drawing chords agree with Suit's tabulated planform to +1.0 % and +0.2 %.
+- [14CFR91.151] 14 CFR 91.151, *Fuel requirements for flight in VFR conditions*, paragraph (a)(1).
+  Copy read at https://www.law.cornell.edu/cfr/text/14/91.151 (accessed 2026-12-11; the eCFR
+  page did not load). — Used for: the 30 min day-VFR reserve at normal cruising speed in the
+  `fixed_wing` graph template's mission (python/aeroforge/analyses/nodes/templates.py).
+  — Verified: paragraph (a) read (day: "for at least 30 minutes"; night: 45 minutes); not
+  checked against the official eCFR edition.
 - [HEFFLEY-CR2144] R. K. Heffley, W. F. Jewell, *Aircraft Handling Qualities Data*, NASA CR-2144,
   1972. https://ntrs.nasa.gov/citations/19730003312 — Used for: candidate screening only (no Navion
   section found in text layer). — Verified: text search only.
