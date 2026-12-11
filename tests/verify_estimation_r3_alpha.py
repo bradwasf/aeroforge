@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002, RUF003
 """Round-3 re-check of ba3866f: α is required (report §15, item 1).
 
 Expectations were committed before these tests were run (report §15.1, 1a–1e).

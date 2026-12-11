@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002
 """Re-check 2: is the UKF default α = 1 (b2b8e59) supported by its consistency evidence?
 
 Criteria C1–C4 and the verdict rule are in validation/reports/estimation-verification.md §13.1

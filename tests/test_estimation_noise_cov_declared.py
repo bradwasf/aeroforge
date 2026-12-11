@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Declared-error path of the noise-covariance check (decision D-035) and its error bounds.
 
 * The congruence bound (:func:`congruence_bound`) is checked against the exact rational value of

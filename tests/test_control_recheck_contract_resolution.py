@@ -160,7 +160,13 @@ def test_matplotlib_override_covers_dejavu_and_cites_files_on_this_branch():
     mpl = next(o for o in pol["override"] if o["name"] == "matplotlib")
     for lid in ("Bitstream-Vera", "LicenseRef-Arev-Fonts", "LicenseRef-Public-Domain"):
         assert lid in mpl["expression"] and lid in pol["review"]["ids"]
-    assert "`report` extra" not in mpl["notes"]
+    # The control branch had no `report` extra; since PR #31 merged it exists, so a mention
+    # must name a real extra.
+    if "`report` extra" in mpl["notes"]:
+        extras = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
+            "optional-dependencies"
+        ]
+        assert "report" in extras
     cited = re.findall(r"[\w./-]+\.md", mpl["notes"])
     assert cited and all((ROOT / c).is_file() for c in cited), cited
     ev = (ROOT / "licenses" / "evidence" / "matplotlib-3.11.2.md").read_text()

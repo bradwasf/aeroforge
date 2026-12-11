@@ -1,4 +1,3 @@
-# ruff: noqa: RUF003
 """Statistical verification of the seeded sensor models.
 
 All parameter values below are illustrative test values (not from any datasheet). Every

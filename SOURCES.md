@@ -281,6 +281,14 @@ and how it was verified. Format:
 ## Textbooks
 - [SLJ2016] B. L. Stevens, F. L. Lewis, E. N. Johnson, *Aircraft Control and Simulation*, 3rd ed.,
   Wiley, 2016. — Used for: frame and control-sign conventions (docs/conventions.md).
+- [MKC2009] R. E. Moore, R. B. Kearfott, M. J. Cloud, *Introduction to Interval Analysis*, SIAM,
+  2009. DOI 10.1137/1.9780898717716. — Used for: the method of constraint verdicts
+  (`aeroforge.service.constraint_math`): interval operations and the inclusion property (an
+  interval evaluation encloses the range of the function over the box), outward rounding, and the
+  dependency problem. Cited as the standard reference for the method only; no numerical value is
+  taken from it. — Verified (service fix, 2026-12-10): the implementation is checked against an
+  independent exact oracle (rational evaluation at sample points of the box,
+  `tests/test_constraint_math.py`), not against the book; the book was not re-opened in this task.
 - [ASTROM-MURRAY2021] K. J. Åström, R. M. Murray, *Feedback Systems: An Introduction for Scientists
   and Engineers*, 2nd ed., Princeton University Press, 2021. — Used for: attribution of the PID
   anti-windup structures (back-calculation, conditional integration) in `aeroforge.control.pid`.

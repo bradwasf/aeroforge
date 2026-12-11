@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002
 """Strongly nonlinear range–bearing tracking benchmark where the EKF and UKF must differ.
 
 Scenario (fixed before the first run; illustrative numbers, not a real sensor)

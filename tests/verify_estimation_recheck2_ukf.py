@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002, RUF003
 """Re-check 2 of the UKF weights and sigma points after the R2 fix (``c = α²(n+κ)``) in b2b8e59.
 
 Expectations B1–B3 and their tolerances were written in

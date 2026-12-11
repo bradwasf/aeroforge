@@ -1,4 +1,3 @@
-# ruff: noqa: RUF003
 """Verification of the linear KF, EKF, UKF, Van Loan discretisation and quaternion helpers.
 
 Every reference value is either an analytic derivation stated next to the check or an

@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
+
 """Unscented Kalman filter with the scaled unscented transform (additive noise).
 
 Sigma points and weights (scaled unscented transform as parameterised by Wan & van der Merwe,

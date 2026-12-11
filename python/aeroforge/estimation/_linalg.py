@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002, RUF003  (mathematical notation in docstrings and comments is intentional)
+
 """Numerically careful covariance helpers shared by all filters.
 
 Covariances are symmetrised after every update, and every factorisation goes through

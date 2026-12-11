@@ -44,6 +44,7 @@ from . import _native
 
 __all__ = [
     "RUN_PROVENANCE",
+    "Accuracy",
     "AnalysisNode",
     "CacheWarning",
     "ErrorInfo",
@@ -135,6 +136,28 @@ class ValidityFlag(BaseModel):
     message: str
 
 
+class Accuracy(BaseModel):
+    """Error bars of one output (DECISIONS D-015), reported by the node via
+    :meth:`NodeContext.report_accuracy`.
+
+    Both magnitudes are **absolute half-widths in the output's SI unit** (for array outputs
+    they bound every element). ``None`` means *unquantified* — never zero by default.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    numerical_error: float | None = None
+    """Estimated bound on discretisation/iteration/truncation error; ``None``: unquantified."""
+    numerical_error_method: str = ""
+    """How it was estimated, e.g. ``"Richardson extrapolation, 3 panel densities"``."""
+    model_uncertainty: float | None = None
+    """Model-form uncertainty from benchmark statistics for this solver and regime."""
+    model_uncertainty_source: str = ""
+    """Benchmark set and statistic, e.g. ``"validation/benchmarks/… CL, 95th pct |error|"``."""
+    validity: Literal["validated", "unvalidated"] = "unvalidated"
+    """``validated`` only if the inputs lie inside a benchmark-validated domain."""
+    validity_basis: str = ""
+
+
 class ErrorInfo(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     type: str
@@ -169,6 +192,9 @@ class ResultRecord(BaseModel):
     wall_time_s: float
     warnings: list[str] = []
     validity: list[ValidityFlag] = []
+    accuracy: dict[str, Accuracy] = {}
+    """Error bars per output pointer (``/field`` or ``/list/*/field`` patterns of ``units``).
+    Outputs without an entry have unquantified error and are unvalidated (D-015)."""
     error: ErrorInfo | None = None
     uncacheable: str | None = None
     """Why the node is uncacheable (it always runs and its result is never reused), or None
@@ -3219,6 +3245,7 @@ class NodeContext:
         self._workdir: Path | None = None
         self.warnings: list[str] = []
         self.validity: list[ValidityFlag] = []
+        self.accuracy: dict[str, Accuracy] = {}
 
     # --- model access ---
     def read(self, pointer: str) -> Any:
@@ -3307,6 +3334,38 @@ class NodeContext:
                 )
             )
         return inside
+
+    def report_accuracy(
+        self,
+        output: str,
+        *,
+        numerical_error: float | None = None,
+        numerical_error_method: str = "",
+        model_uncertainty: float | None = None,
+        model_uncertainty_source: str = "",
+        validity: Literal["validated", "unvalidated"] = "unvalidated",
+        validity_basis: str = "",
+    ) -> None:
+        """Attach error bars to output ``output`` (a pointer such as ``"/cl"``; it must be a
+        key of the node's output units map). Magnitudes are absolute, in the output's SI
+        unit, finite and ≥ 0; ``None`` means unquantified (D-015)."""
+        for name, v in (("numerical_error", numerical_error), ("model_uncertainty", model_uncertainty)):
+            if v is not None and not (isinstance(v, int | float) and math.isfinite(v) and v >= 0):
+                raise ValueError(f"{self.name}: {name} for {output!r} must be finite and >= 0")
+        if numerical_error is not None and not numerical_error_method:
+            raise ValueError(f"{self.name}: numerical_error for {output!r} needs a method")
+        if model_uncertainty is not None and not model_uncertainty_source:
+            raise ValueError(f"{self.name}: model_uncertainty for {output!r} needs a source")
+        if validity == "validated" and not validity_basis:
+            raise ValueError(f"{self.name}: a validated output needs a validity_basis")
+        self.accuracy[output] = Accuracy(
+            numerical_error=numerical_error,
+            numerical_error_method=numerical_error_method,
+            model_uncertainty=model_uncertainty,
+            model_uncertainty_source=model_uncertainty_source,
+            validity=validity,
+            validity_basis=validity_basis,
+        )
 
     # --- workspace ---
     @property

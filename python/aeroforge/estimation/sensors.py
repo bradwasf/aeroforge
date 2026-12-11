@@ -1,4 +1,4 @@
-# ruff: noqa: RUF002  (mathematical notation in docstrings is intentional)
+
 """Seeded, deterministic sensor models for estimation studies.
 
 Every model draws from an explicit ``numpy.random.Generator`` (or an integer seed), so the same

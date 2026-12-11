@@ -1,4 +1,3 @@
-# ruff: noqa: RUF002
 """Independent verification of the generic filter equations (KF/EKF/UKF, discretisation).
 
 Written by the verifier without reference to tests/test_estimation_*.py. Every reference is

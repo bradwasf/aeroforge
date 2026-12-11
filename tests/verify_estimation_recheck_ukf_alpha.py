@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001, RUF002
 """UKF α study, regression part (the full study is validation/scripts/ukf_alpha_study.py, whose
 docstring holds the expectations E1–E4 and the decision rule written before the first run).
 
