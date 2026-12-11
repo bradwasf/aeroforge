@@ -3872,3 +3872,198 @@ semaphore: **exit 0**.
 - cargo deny, licence audit, notices and pip-audit: clean.
 
 Only this §21.6 was written after the gate.
+
+## 22. Round-6 re-check (independent verifier, fix round 5 `2d09d08`)
+
+- Verifier: an independent review agent, neither the implementer nor an earlier verifier
+  session. Branch `verify/avl-r6`, created from `origin/feat/avl-xfoil` at `2d09d08`.
+  **No implementation code is changed.**
+- Environment: worktree `.worktrees/recheck-avl6`. `uv sync --all-extras --all-groups` built
+  this worktree's own `.venv`; `scripts/build_avl.sh` and `scripts/build_xfoil.sh` built AVL
+  3.52 and XFOIL 6.99 into its own `.tools/`. Nothing was copied from another worktree. Every
+  CPU-heavy command runs under the shared `cpu-slot.sh` semaphore.
+- Scope: fix round 5 (§21): N1g, the tapered C-wing scale question, Q9-m, Q9-c, MSG, O4-w, W,
+  the #18 merge prep, the cost of the overlap check, regression. Tests:
+  `tests/verify_avl_xfoil_r6_*.py`.
+- Refs at the start: #34 `origin/feat/avl-xfoil` = `2d09d08`; #18 `origin/feat/model-graph`
+  = `fc24039` (§21.4 used `34215de`: #18 has moved); #20 `origin/feat/adapters-aero` =
+  `76b4cd0`, whose `translate.py` is identical to `66e3572`'s (`git diff` empty).
+
+### 22.1 Expectations and tolerances (written before any measurement)
+Before writing this section I read §20 and §21 in full, the PR #34 "Fix round 5" description,
+AGENTS.md, D-046 and D-051..D-054, the diff `223ed27..2d09d08`, `surface_overlaps`,
+`_sheet_distance`, `junction_components`, `tests/_post18_markers.py`, and AVL's `aic.f`
+(core selection, lines 94–105) and `amake.f` (image component, line 736). Nothing had been run
+apart from the environment set-up. Where an expectation turns out to be wrong, §22.3 says so;
+the tolerance is not changed. Severity rules: §18.1, unchanged (a false rejection of a
+plausible configuration or a silent wrong result from a plausible modelling error is
+**medium**; contrived → **low**; a warning on a legitimate configuration is not a defect
+unless its message is wrong).
+
+**Ground truth used throughout ("AVL-broken").** A case is run in AVL at α 5°, β 0, V 30 m/s,
+`convergence = False`, `allow_uncored_overlap = True`, default cosine spacing, at the lattices
+L1 = 6 × 12, L2 = 12 × 24, L3 = 24 × 48 (nchord × nspan). With YDUPLICATE two mirrored surfaces
+need 4 608 vortices at L3 (≤ 5 000). It is **AVL-broken** if any of:
+- B1: AVL or the adapter fails at any lattice (`SolverError`, including the coefficient bound,
+  no force file or a non-finite value);
+- B2: CL ≤ 0 at any lattice (every case has a lifting wing at α 5°);
+- B3: CD ≤ 0 at any lattice (near-field induced drag of a lifting system);
+- B4: |CL3 − CL2| > 0.02 |CL3|, or |CL2 − CL1| > 0.05 |CL3|;
+- B5: |CD3 − CD2| > 0.10 CD3.
+
+Otherwise it is **AVL-converged**. Justification: §21.2's legitimate tapered C-wing changes CL
+by 0.44 % and 0.52 % per step, and a plain wing by < 0.1 %; §21.1's broken folds change CL by
+factors, flip its sign or give negative CD. The thresholds sit between the two by more than a
+factor of 4. Known limitation, stated in advance: an un-cored pair can converge to the wrong
+(single-sheet) answer, which this criterion does not see; the brief fixes AVL convergence as
+the ground truth.
+
+**Flag** (what the adapter reports with default settings, study on, no opt-in): a
+`SolverInputError` in the translation, `avl.near_coincident_surfaces`, or a `SolverError` at
+run time. The generic `avl.lattice_unconverged` is not a detection (§20.4, N1g).
+
+**R6-1 — N1g fuzz (my generator, `numpy.random.default_rng(20261211)`).**
+- Base wings: 3–7 sections with y increasing from 0 to b ∈ [2, 6] m, root chord
+  ∈ [0.5, 2.5] m, taper ∈ [0.2, 1], LE sweep ∈ [−10°, 40°], dihedral ∈ [−5°, 15°], random twist
+  (no geometric effect in AVL), mirrored or not.
+- (a) **Orderings.** Random permutations of the base sections. Expected: every ordering whose
+  y sequence is not monotone raises `SolverInputError` "lies on itself" (all sections lie on
+  one plane, so a fold is coplanar, d = 0); every monotone ordering (in order, and reversed for
+  unmirrored wings) raises nothing and has no overlap flag. Pass: 0 exceptions to this.
+- (b) **Folds.** A base wing plus a folded part at height h = f · c, f log-uniform in
+  [0.005, 0.5], c the chord at the fold, above or below. Two shapes: a hairpin (the next
+  section goes straight back inboard; the folded panel is adjacent to the panel it covers, and
+  covers non-adjacent ones when it reaches past the previous section) and a C-fold (a vertical
+  connector first, so the covered panels are all non-adjacent).
+  - Translation, against the r5 exact oracle (`tests/r5_overlap_oracle.py`, run on all panel
+    pairs of the written half, no prefilter): the coplanar error iff oracle d ≤ 1e-13 C, the
+    flag iff d < 0.1 C, C = the surface's largest chord, `uncored` always. Pass: 0 mismatches.
+  - AVL, on a random subset of ≥ 100 fold cases: a **miss** is an AVL-broken case with no flag.
+    Pass: 0 misses among cases that have a strictly overlapping near-parallel panel pair. An
+    AVL-broken case with no such pair is outside overlap detection and is reported, not counted.
+- (c) **YDUPLICATE and iYsym.** For every fuzz case the decision (raise / flag / d) is the same
+  for the surface mirrored and not mirrored (only the written half is checked). For ≥ 10
+  mirrored fold cases, the half model (`iYsym = 1`, no YDUPLICATE) equals the YDUPLICATE model
+  to ≤ 1e-12 relative in CL and CD at L2 (memory note: ≤ 3e-15 on round 5's cases).
+- (d) **Degenerate cases.** One section; two sections at the same (y, z); a zero-chord tip
+  (triangle) folded; a 1e-9 m-wide sliver panel at a chord step; a fold whose folded panel is
+  1e-6 m wide. Expected: a clean `ValidationError` or `SolverInputError`, or a normal
+  translation; never another exception type. The sliver at a chord step is not flagged.
+- **False positives on legitimate shapes** (translation; AVL only where flagged): box wings
+  (one surface, and four surfaces), C-wings, gull wings, winglets up and down at 60° and 90°
+  with toe-out, kinked wings with 30–120 sections, joined wings (rear wing swept forward to
+  the front wing's tip, one surface and two surfaces, vertical offset 0.1–1 c, stagger
+  1–3 c), canard + wing + fin, conventional + T-tail, twin fins, staggered biplane, tandem.
+  Pass: no flag on any of them unless the case is AVL-broken (then the flag is earned). A
+  flag on an AVL-converged legitimate shape is a false positive: **medium** if the flag is a
+  run-time rejection (un-cored), a nit if it is only a warning, by §18.1.
+  - Prediction: a joined wing entered as one surface whose rear wing passes close to the front
+    wing near the joint is flagged (the overlap region near the joint is short and close). I
+    expect AVL to converge there, which would make it a false positive.
+
+**R6-2 — Scale of the rule: largest chord or local chord.** Same rule (d < 0.1 × scale), two
+scales: **largest** = the surface's largest chord (between surfaces: the larger of the two),
+as implemented; **local** = for each strictly overlapping near-parallel panel pair, the largest
+of the four section chords bounding the two panels. Local flags a case iff some pair has
+separation < 0.1 × its local scale. Because local ≤ largest, local can only remove flags: it
+trades false positives for possible misses. Separations come from the exact oracle; the
+largest-scale decision must equal the implementation's (consistency check).
+- Case set (deterministic grid, fixed now):
+  - S1, tapered C-wing, one surface: root chord C_r ∈ {1, 2} m, taper λ ∈ {1, 0.5, 0.25},
+    half-span 4 m, vertical tip fin of height h = f · c_tip with f ∈ {0.03, 0.06, 0.1, 0.2,
+    0.3}, extension inboard by e ∈ {0.5, 1.5} m: 60 cases.
+  - S2, the same as two surfaces (wing; tip fin + extension), C_r = 2: 30 cases. One AVL
+    COMPONENT through the junction.
+  - S3, tapered hairpin fold (no connector): C_r ∈ {1, 2}, λ ∈ {1, 0.25}, f ∈ {0.02, 0.05,
+    0.1, 0.2, 0.4}, folded back by e ∈ {1, 2} m: 40 cases.
+  - S4, biplane with unequal chords (separate COMPONENTs): lower chord 2, upper chord 0.5,
+    gap f · 0.5 with f ∈ {0.05, 0.1, 0.2, 0.3, 0.5}, upper span 2 or 4 m: 10 cases.
+- Metrics per scale: misses (AVL-broken, not flagged) and false positives (AVL-converged,
+  flagged), counted over all 140 cases and per family.
+- Decision rule (fixed now): recommend **local** iff it adds **no** miss on this set and
+  removes at least one false positive; otherwise keep **largest**. The recommendation covers
+  the within-surface and the between-surface rule; if the two families disagree, it is given
+  per rule. Sensitivity (reported, not used for the decision): local = the smaller of the two
+  panels' largest chords.
+- Prediction: local removes the S1/S2 false positives (§21.2's C-wing at 0.075 C_r is 0.3 of
+  its tip chord) and adds no miss, because AVL's trouble is set by the lattice spacing near the
+  overlap (chord/nchord and strip width), which is local. I hold this loosely: a fold on a
+  small-chord tip of a large wing could break AVL while being ≥ 0.1 local chords apart.
+- The tapered C-wing false positive itself (§21.2) is a **medium** defect if the local scale
+  passes the decision rule (a plausible configuration rejected at run time with a better rule
+  available), otherwise a documented limitation (observation).
+
+**R6-3 — Q9-m.** (a) The seven superseded markers are `strict=True` with `raises=` as §21.3
+states; (b) with `--runxfail` each fails with exactly that exception type; (c) a scratch probe
+confirms pytest's semantics: a strict xfail with `raises=AssertionError` whose test raises
+`TypeError` is reported **failed**. Pass: all three.
+
+**R6-4 — Q9-c.**
+- (a) `EDGE_TOL_REL` is an AST constant `1e-6` (not a name), and `avl` holds no module-level
+  binding of `IN_PLANE_TOL_REL`, `NEAR_PLANE_REL`, `FLAG_IN_PLANE_MIRROR`.
+- (b) No function in `avl.py` uses one of the three as a bare name (a global lookup does not
+  go through the module `__getattr__`, so it would be a run-time `NameError`). AST scan.
+- (c) `from aeroforge.solvers.aero.avl import NEAR_PLANE_REL` works and gives the same object.
+- (d) The subprocess deletion test reproduces.
+- (e) **Simulated rename by #20.** A scratch tree (`git archive` of `2d09d08`) with
+  `translate.py` replaced by `origin/feat/adapters-aero`'s, then with `NEAR_PLANE_REL` renamed
+  in it. Run every AVL/XFOIL test file there. Expected: `avl` imports; the only failures are
+  tests that ask for the old name, each with an `AttributeError` naming it. If #20's file does
+  not import on this branch (it may need #20's other modules), that is merge information and
+  the rename is simulated on this branch's `translate.py` instead.
+
+**R6-5 — MSG.** For each of the three texts, a case that produces it:
+- self (a == b): its own text only for a surface over itself;
+- cored: only when the written AVL file gives the two surfaces different `COMPONENT` indices
+  and d > 1e-3 C;
+- un-cored: it says "They are one AVL COMPONENT". Pass: whenever it is emitted, the written
+  file gives both surfaces the same `COMPONENT` index. Prediction: **this fails** for two
+  surfaces closer than 1e-3 C whose root and tip chord lines do not lie over each other (an X
+  planform: one swept back, one swept forward, crossing at mid-span, near-parallel). Then
+  `junction_components` keeps them apart, AVL applies its core between them (aic.f:101–104),
+  and the text is wrong (nit, contrived).
+- Numbers cited in the texts: equal to §20's measurements (16.8 % → "17 %"; CL 0.2249 →
+  0.225, CD −0.0017, 0.4003 → 0.400, 0.0066).
+- Fact behind "no core within one COMPONENT": aic.f sets RCORE = 1e-4 × strip width within a
+  component, not 0. Expected: an observation on the wording, not a defect.
+
+**R6-6 — O4-w and W.**
+- ES23.15 (aoml.f and the MRF writer) prints 16 significant digits: rounding ≤ 0.5 × 10⁻¹⁵
+  relative to the leading digit = 5e-16. Bound (1 + κ) × 5e-16: 1.5e-15 at κ = 2, 1.279e-12 at
+  κ = 2557 (§19.4: 1.3e-12). Pass if §19.4 states these.
+- Predicted residual nit: §19.4 still says output precision "would reach 1 % only at κ ≈ 1e14".
+  With 5e-16 that is κ ≈ 0.01 / 5e-16 = 2e13.
+- The study's `rel_tol` 0.01 and `abs_floor` 1e-4 in §19.4 equal `CONVERGENCE_DEFAULTS`.
+- W: §19.12's lattices 3 × 6 … 24 × 48 double both counts; the default `cspace = sspace = 1`
+  is cosine (avl_doc). `test_slotted_flap_table_reproduces` (slow) must pass.
+
+**R6-7 — #18 merge prep.**
+- (a) `MODEL_REJECTS_EXACT_Y0` is False here, so the three originals run and pass.
+- (b) A throwaway merge of `origin/feat/model-graph` (`fc24039`) into `2d09d08`, in a nested
+  scratch worktree with its own `.venv` and solver builds; never pushed; removed afterwards.
+  Conflicts (`DECISIONS.md`, `THIRD_PARTY_NOTICES.md`, `pyproject.toml`, per `git merge-tree`)
+  resolved only as far as needed.
+- (c) There: the condition is True; the three originals are reported XFAIL (strict,
+  `raises=ValidationError`); the `_post18` forms and `test_exact_y0_…` pass.
+- (d) The full pytest suite in the merge tree passes (0 failed, 0 errors). Any failure is
+  attributed (to the merge or to #18 alone).
+- Risk I will check: #18 moved after `34215de`. If its `load_aircraft` rejects the probe
+  fixture for another reason (a schema change), the condition stays False and the originals
+  fail; if the probe raises a non-`ValidationError`, collection breaks.
+
+**R6-8 — Cost of the overlap check.** The §19.12 stress layout (biplane + tail + fin, all
+mirrored) with N sections per surface, N = 61, 151, 301, 601 (≈ 420, 1 050, 2 100, 4 200
+panels with both halves), and a worst case with the biplane gap 0.08 c (every overlapping pair
+clipped). `surface_overlaps` and `aircraft_to_avl`, min of 3 runs. Expected: the pair loop is
+O(n²) in Python (time × ~4 per doubling). Pass: growth exponent ≤ 2.3 between successive
+sizes, and `surface_overlaps` ≤ 10 s at ≈ 2 100 panels (≤ 30 s for the worst case). I also
+check what AVL accepts (NSMAX, NSECMAX in ADIMEN.INC) and whether the adapter refuses an
+oversized model before or after the overlap check. Over the limits within what AVL accepts →
+**low** (performance); quadratic but within them → observation.
+
+**R6-9 — Regression.** Every `tests/*avl*` and `tests/*xfoil*` file, slow included, passes or
+is a justified strict xfail; the expected xfail set is §21.6's 19. `git diff 223ed27 2d09d08 --
+'tests/verify_*'` changes marker, import and reason lines only. No tolerance in any earlier
+test is loosened.
+
+**Gate:** `bash scripts/check.sh` exits 0 with the new tests included.
