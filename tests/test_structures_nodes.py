@@ -15,8 +15,9 @@ import numpy as np
 import pytest
 
 from aeroforge.analyses.nodes import NODE_TYPES, SpanLoadNode, SpanLoadOutput, WingBoxNode
+from aeroforge.analyses.nodes import structures as structures_node
 from aeroforge.analyses.nodes.structures import _req_load_factors
-from aeroforge.analyses.structures import typical_material
+from aeroforge.analyses.structures import handbook_material
 from aeroforge.analyses.structures.wingbox import G0
 from aeroforge.graph import AnalysisGraph, AnalysisNode, Engine, NodeContext, NodeSpec
 from aeroforge.model import Aircraft
@@ -58,7 +59,7 @@ def aircraft(requirements: dict | None = None) -> Aircraft:
         }
     )
     d["structures"] = {
-        "materials": {"al2024": typical_material("al2024_t3_sheet")},
+        "materials": {"al2024": handbook_material("al2024_t3_sheet_mil5j_b")},
         "wing_boxes": {
             "main": {
                 "wing": "main_wing", "front_spar": 0.15, "rear_spar": 0.6, "material": "al2024",
@@ -124,12 +125,112 @@ def test_wing_box_node_end_to_end():
     assert any("F_y/√3" in w for w in rec.warnings)
 
 
-def test_wing_box_node_convergence_estimate_is_halved_mesh_difference():
-    r40 = run_box(aircraft(), equivalent_airspeed=60.0, n_elements=16)
-    r20 = run_box(aircraft(), equivalent_airspeed=60.0, n_elements=8, convergence_check=False)
-    m40, m20 = r40.outputs["box_mass_half_wing"], r20.outputs["box_mass_half_wing"]
-    assert m20["numerical_error"] is None
-    assert m40["numerical_error"] == pytest.approx(abs(m40["value"] - m20["value"]), rel=1e-12)
+def _recording_sizer(monkeypatch) -> list:
+    """Record every (bisect flag, result) of the node's size_wing_box calls."""
+    calls: list = []
+    real = structures_node.size_wing_box
+
+    def rec(*a, **k):
+        r = real(*a, **k)
+        calls.append((k["bisect_elements"], r))
+        return r
+
+    monkeypatch.setattr(structures_node, "size_wing_box", rec)
+    return calls
+
+
+def test_wing_box_node_convergence_estimate_is_halved_mesh_difference(monkeypatch):
+    """Issue #86: the estimate is |value(fine) − value(coarse)| where every element of the
+    coarse mesh (uniform elements plus the strip and section breakpoints) is bisected to give
+    the fine one, i.e. an exact halving of every element length."""
+    calls = _recording_sizer(monkeypatch)
+    r16 = run_box(aircraft(), equivalent_airspeed=60.0, n_elements=16)
+    (fb, fine), (cb, coarse) = calls
+    assert (fb, cb) == (True, False)
+    yf, yc = fine.y_nodes, coarse.y_nodes
+    assert len(yf) == 2 * len(yc) - 1 and np.array_equal(yf[::2], yc)
+    hc, hf = np.diff(yc), np.diff(yf)
+    assert np.allclose(hf[0::2], 0.5 * hc, rtol=1e-12) and np.allclose(hf[1::2], 0.5 * hc, rtol=1e-12)
+    m = r16.outputs["box_mass_half_wing"]
+    assert m["value"] == fine.box_mass_half
+    assert m["numerical_error"] == pytest.approx(abs(fine.box_mass_half - coarse.box_mass_half), rel=1e-12)
+    assert r16.outputs["n_elements"] == len(fine.y_mid)
+    # without the check the reported mesh (and value) is the same bisected mesh
+    calls.clear()
+    r16b = run_box(aircraft(), equivalent_airspeed=60.0, n_elements=16, convergence_check=False)
+    assert [b for b, _ in calls] == [True]
+    assert r16b.outputs["box_mass_half_wing"]["numerical_error"] is None
+    assert r16b.outputs["box_mass_half_wing"]["value"] == m["value"]
+
+
+class OffGridSpanLoad(StubSpanLoad):
+    """TEST-ONLY: the stub loading at 31 strip stations that lie off the uniform beam meshes
+    (the review's third case for issue #86)."""
+
+    type_id = "test.offgrid_span_load"
+
+    def run(self, ctx: NodeContext) -> SpanLoadOutput:
+        y = 0.25 + 5.0 * (np.arange(31) + 0.37) / 31
+        ell = np.sqrt(1 - (y / 5.5) ** 2)
+        b = ell / np.trapezoid(ell, y) * S_REF / 2
+        a = 0.01 * (1 - y / 5.5)
+        cl = [0.3, 0.7]
+        return SpanLoadOutput(
+            wing="main_wing", y=y.tolist(), cl_c=[(a + c * b).tolist() for c in cl], CL=cl,
+            dynamic_pressure=[Q, Q], reference_area=S_REF, alpha=[0.0, 0.07], solver="stub",
+        )
+
+
+def test_wing_box_error_estimate_on_off_grid_strips(monkeypatch):
+    """Issue #86 regression: with 31 strip stations off the uniform meshes, halving only the
+    uniform count was not a halving and the true error was 2.0–2.3 × the estimate.
+
+    Truth: first-order Richardson extrapolation 2 v(fine) − v(coarse) of the node's own nested
+    pair at n_elements = 320. Pre-registered (before the run): true ÷ estimate in [0.5, 1.1]
+    at n_elements = 20 for the box mass and the limit+ tip deflection. The estimate is the
+    first-order Richardson estimate of a true halving: asymptotically exact for order 1, and
+    1/(2^p − 1) ≥ 0.5 of the true error for an order p ≤ 1.58 (observed 1.06–1.31, validation
+    report §4); 1.1 admits a locally observed order down to 0.93.
+    """
+    calls = _recording_sizer(monkeypatch)
+
+    def run(**kw):
+        g = AnalysisGraph([NodeSpec("span_load", OffGridSpanLoad),
+                           NodeSpec("wing_box", WingBoxNode,
+                                    settings={"equivalent_airspeed": 60.0, **kw})])
+        rec = Engine(g).run(aircraft()).records["wing_box"]
+        assert rec.status == "ok", rec.error
+        return rec.outputs
+
+    o = run(n_elements=20)
+    calls.clear()
+    run(n_elements=320)
+    (_, fine), (_, coarse) = calls
+    truth_m = 2 * fine.box_mass_half - coarse.box_mass_half
+    truth_d = 2 * fine.cases[0].beam.deflection[-1] - coarse.cases[0].beam.deflection[-1]
+    for est, truth in ((o["box_mass_half_wing"], truth_m), (o["cases"][0]["tip_deflection"], truth_d)):
+        ratio = abs(est["value"] - truth) / est["numerical_error"]
+        print(f"[measure] issue86 off-grid true/estimate {ratio:.4f}")
+        assert 0.5 <= ratio <= 1.1, ratio
+
+
+def test_wing_box_rejects_left_half_mass_items():
+    """Issue #86: a mass item at y < 0 is not mirrored onto the right-half box (which used to
+    let a box listed with both engines carry both)."""
+    d = aircraft().model_dump(mode="json")
+    d["mass"]["items"] = {
+        "eng_r": {"category": "propulsion", "mass": 40.0, "cg": [2.0, 2.0, 0.0],
+                  "basis": "given"},
+        "eng_l": {"category": "propulsion", "mass": 40.0, "cg": [2.0, -2.0, 0.0],
+                  "basis": "given"},
+    }
+    ac = Aircraft.model_validate(d)
+    ok = run_box(ac, equivalent_airspeed=60.0, n_elements=8, convergence_check=False,
+                 mass_items=["eng_r"])
+    assert ok.status == "ok", ok.error
+    bad = run_box(ac, equivalent_airspeed=60.0, n_elements=8, convergence_check=False,
+                  mass_items=["eng_r", "eng_l"])
+    assert bad.status != "ok" and "eng_l" in bad.error.message and "y >= 0" in bad.error.message
 
 
 def test_wing_box_node_requirements_and_settings_errors():

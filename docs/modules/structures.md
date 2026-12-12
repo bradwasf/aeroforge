@@ -116,7 +116,10 @@ B4.1.1-2, Vol. I §B4 pp. 3–4).
   linear to zero at the tip, so it is piecewise linear and integrates exactly.
 - **Inertia relief.** `−n g m'(y)` acts on the box material itself (when `box_mass_relief`),
   on user distributed masses and on point masses (`point_masses`, or `mass_items` placed at
-  their CG). The box mass depends on the sizing, so a fixed-point iteration runs on the
+  their CG). The box is the right half (`y ≥ 0`) under symmetric loading, so the mirror image
+  of every carried mass is implied: a `mass_items` entry at `y < 0` is rejected (issue #86;
+  it used to be mirrored with `|y|`, so a box listed with both engines carried both, doubling
+  the inertia relief, which is unconservative). List the starboard item of a symmetric pair. The box mass depends on the sizing, so a fixed-point iteration runs on the
   per-element mass until the relative change is ≤ 1e-10.
 - **Torque about `x_ref`.** It has three parts:
   - the lift acting at `lift_chord_fraction` (default 0.25) of the local chord;
@@ -142,7 +145,9 @@ Gauss points). The section is taken at the element mid-span.
   - *Ultimate cases* (no failure [14CFR25.305] (b)): `F_tu` in tension, `F_y` in compression.
     [ASM-A1] A1.1.1 p. 3 takes F_cu = F_tu for members not governed by instability; buckling
     is not analysed here, so the compression allowable is not raised above yield.
-  - *Shear:* the von Mises yield `F_y/√3` (0.577 F_y; [ASM-A1] A1.1.2 p. 4) at limit. At
+  - *Shear:* the von Mises yield `F_y/√3` (0.577 F_y) at limit. [ASM-A1] §A1.1.2 p. 4 (TM
+    X-73305 Vol. I) gives the same ratio for the shear proportional limit of ductile
+    materials; applying it to yield is the von Mises criterion. At
     ultimate it is `shear_ultimate_strength` (F_su) if set, otherwise `F_y/√3`, with a warning.
     The canonical Material has no F_su field; the library values in `materials.py` carry one.
 - **Covers and webs.** `t = max(t_min, |q|max/τ_allow)` per wall group (both covers, both webs).
@@ -168,20 +173,28 @@ stations.
 **Spanwise discretisation and its error estimate.** Each element is sized at mid-span for the
 worst load over the element, which makes the scheme first order in the element length:
 - the observed order is 1.06–1.31 (validation report §4);
-- the node also sizes with `n_elements // 2` and reports `|value(n) − value(n/2)|` as the
-  `numerical_error` of the box mass, tip deflection and tip twist;
-- for a first-order scheme this equals the Richardson estimate of the error at `n` (measured
-  ratio 1.13).
+- the beam mesh is a coarse mesh of `m = ⌈n_elements/2⌉` uniform elements plus a node at
+  every load breakpoint (VLM strip centres, section stations, mass stations), with every
+  element then bisected. The node also sizes on the coarse mesh, an exact halving of every
+  element length, and reports `|value(fine) − value(coarse)|` as the `numerical_error` of the
+  box mass, tip deflection and tip twist;
+- for a first-order scheme this is the Richardson estimate of the error of the reported
+  (fine) value. It is indicative, not a bound: measured true ÷ estimate 0.97–1.04 on the
+  three cases of validation report §4 (issue #86). Before #86 the node halved only the uniform
+  count, and the strip nodes stayed in both meshes, so the change was not a halving and the
+  true error reached 2.3 × the estimate.
 
 ## 6. Materials (`materials.py`)
 
-`typical_material(key)` returns a canonical `Material` whose `source` begins with
-"typical:". Values are transcribed from [MIL-HDBK-5J], L direction, B-basis:
+`handbook_material(key)` returns a canonical `Material` whose `source` begins with
+"MIL-HDBK-5J B-basis allowables:". Values are transcribed from [MIL-HDBK-5J], L direction,
+B-basis. The keys say so (issue #86); the earlier keys `al2024_t3_sheet` / `al7075_t6_sheet`
+and the earlier names `typical_material` / `TYPICAL_MATERIALS` remain as aliases:
 
 | key | table | F_tu | F_ty | F_cy | F_su | E | G | w |
 |---|---|---|---|---|---|---|---|---|
-| `al2024_t3_sheet` (0.010–0.128 in) | 3.2.3.0(b1), p. 3-71 | 65 ksi | 48 | 40 | 40 | 10.5e3 ksi | 4.0e3 | 0.100 lb/in³ |
-| `al7075_t6_sheet` (0.040–0.125 in) | 3.7.6.0(b1), p. 3-371 | 80 ksi | 72 | 71 | 48 | 10.3e3 ksi | 3.9e3 | 0.101 lb/in³ |
+| `al2024_t3_sheet_mil5j_b` (0.010–0.128 in) | 3.2.3.0(b1), p. 3-71 | 65 ksi | 48 | 40 | 40 | 10.5e3 ksi | 4.0e3 | 0.100 lb/in³ |
+| `al7075_t6_sheet_mil5j_b` (0.040–0.125 in) | 3.7.6.0(b1), p. 3-371 | 80 ksi | 72 | 71 | 48 | 10.3e3 ksi | 3.9e3 | 0.101 lb/in³ |
 
 `yield_strength = min(F_ty, F_cy)`. MIL-HDBK-5J is superseded (by MMPDS) and public
 (Distribution A). These values are for preliminary sizing only, **not certification
