@@ -231,8 +231,14 @@ base64 (`content_base64`) or UTF-8 `text`.
     staging cost; a successful import adds the importer's own memory, see
     [geometry-import.md](modules/geometry-import.md)). Before the cap and the copy
     reductions the same runs measured 624 MiB and 2050 MiB (4 concurrent).
-  - `message` is limited to 10 000 characters (422). Error messages about an upload name its
-    temporary directory `<upload>`.
+  - **End to end**, a successful import of a 64 MiB binary STL (1 342 175 triangles) raised
+    the live server's peak RSS by **856 MiB** (median of 3 runs, minus a warm-up-only
+    baseline; Apple M5 Pro, 48 GiB, macOS; 971 MiB before #91 released the upload's base64
+    text and bytes as soon as they are staged). Most of it is the importer's own mesh memory.
+    The figure above is the transport-only part.
+  - `message` is limited to 10 000 characters (422), as for `POST …/changes`. Error
+    messages about an upload name its temporary directory `<upload>`, also when the server
+    prints it with forward slashes on Windows (`C:/…`).
 - **Airfoil** `POST /api/airfoils/import`: an `ImportAirfoilRequest` (`text` or
   `content_base64`, `filename?`, `format?`, normalisation and repanel options). Returns
   `{schema: "aeroforge.airfoil_import/1", definition, result}`; nothing is stored (the

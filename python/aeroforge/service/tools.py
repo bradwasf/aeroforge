@@ -191,7 +191,8 @@ class EditArgs(ProjectArg):
 
 
 class ProposeArgs(EditArgs):
-    message: str = Field(min_length=1, description="Why the change is proposed")
+    message: str = Field(min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS,
+                         description="Why the change is proposed")
 
 
 class TargetsArg(RevArg):

@@ -43,12 +43,20 @@ The same rules apply to every file the import reads besides the main file (an AV
 with the approved roots of the main file (for uploads: the staging directory). Importers open
 only regular files, without blocking, so a FIFO is never waited on.
 
-Residual risk (documented in ``docs/modules/geometry-import.md``): the checks run before the
-import reads the file, so a process of the same user that swaps a path component for a
-symbolic link between the check and the read could redirect it; such a process can already
-read that file itself. Importers resolve the files a file references inside the imported
-file's own directory (:func:`aeroforge.io.safety.resolve_reference`), which the checks above
-place inside an approved root, and the read policy re-checks each of them when it is opened.
+Time of check and time of use (documented in ``docs/modules/geometry-import.md``):
+:func:`resolve_import_path` checks the path before the import, but what counts is the read
+policy (:func:`import_read_policy`), which runs on every file *after* it is opened: the
+importer opens the file (without blocking), ``fstat``s the open descriptor, and the policy
+applies the rules above to the path resolved again and requires it to be the same file
+(device and inode) as the open descriptor. A process of the same user that swaps a path
+component for a symbolic link around the open (outside while it opens, back inside while it
+is checked) is therefore refused. What remains is narrower: a swap of a component between
+the policy's resolution and its own ancestor checks (microseconds, and only by a process of
+the same user, which can read that file itself anyway); on a file system that reports no
+inode numbers, and on Windows, the identity comparison is skipped (:func:`_has_identity`). Importers resolve the files a file
+references inside the imported file's own directory
+(:func:`aeroforge.io.safety.resolve_reference`), which the checks above place inside an
+approved root, and the read policy re-checks each of them when it is opened.
 """
 
 from __future__ import annotations
@@ -63,7 +71,7 @@ import tempfile
 import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -101,12 +109,14 @@ MAX_UPLOAD_FILES = 1_000 + 1
 """The main file plus at most ``Limits.max_referenced_files`` files it references."""
 
 MAX_IMPORT_MESSAGE_CHARS = 10_000
-"""Longest revision message an import accepts (HTTP, agent tools, service)."""
+"""Longest revision message an import accepts (HTTP, agent tools, service). ``propose_change``
+uses the same cap (issue #91)."""
 
 UPLOAD_PLACEHOLDER = "<upload>"
 """Stands for the private staging directory in every message about an upload."""
 
-_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:(//|/)")
+# a scheme of two or more characters: a one-letter "scheme" is a Windows drive (C:/x.bin)
+_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]+:(//|/)")
 _BAD_NAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
                      *(f"LPT{i}" for i in range(1, 10))}
@@ -225,6 +235,10 @@ def _decode_all(files: Sequence[UploadedFile], max_bytes: int) -> list[tuple[str
         except _TooLarge:
             raise ImportLimitError(f"the upload exceeds {max_bytes} bytes",
                                    details={"max_bytes": max_bytes}) from None
+        # the decoded bytes replace the request's text: drop it from the model now, so the
+        # base64 str (4/3 of the file) is not held through the import (issue #91; the HTTP
+        # route's request model holds these same objects until the response is sent)
+        f.content_base64 = f.text = None
         left -= len(data)
         out.append((name, data))
     return out
@@ -233,8 +247,13 @@ def _decode_all(files: Sequence[UploadedFile], max_bytes: int) -> list[tuple[str
 @contextmanager
 def staged_uploads(files: Sequence[UploadedFile], *, max_bytes: int) -> Iterator[Path]:
     """Write ``files`` into a fresh private temporary directory and yield the path of the
-    first (the file to import). The directory and everything in it are removed on exit."""
+    first (the file to import). The directory and everything in it are removed on exit.
+
+    The upload is consumed: each file's ``text`` / ``content_base64`` is set to ``None`` as
+    soon as it is decoded, and the decoded bytes are released once written, so neither copy
+    is held while the import runs (issue #91)."""
     decoded = _decode_all(files, max_bytes)
+    first = files[0].name
     try:
         tmp = Path(tempfile.mkdtemp(prefix="aeroforge-upload-"))  # 0700, unique
     except OSError as e:
@@ -242,15 +261,17 @@ def staged_uploads(files: Sequence[UploadedFile], *, max_bytes: int) -> Iterator
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(
             os, "O_BINARY", 0)
-        for name, data in decoded:
+        decoded.reverse()
+        while decoded:  # pop each file as it is written: no bytes outlive their write
+            name, data = decoded.pop()
             try:
                 fd = os.open(tmp / name, flags, 0o600)
             except OSError as e:
                 raise UnavailableError(f"cannot stage the upload: {e.strerror or e}") from None
             with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
-        del decoded
-        yield tmp / files[0].name
+            del data  # (a loop variable would keep the last file's bytes through the import)
+        yield tmp / first
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -396,6 +417,15 @@ def import_read_policy(
             target = Path(path).resolve()
         except (OSError, RuntimeError, ValueError):
             raise UnsafeInputError(f"{Path(path).name}: the file cannot be resolved") from None
+        # ``st`` is the fstat of the descriptor already open: the rules below judge the
+        # resolved path, so it must still name that same file. A component swapped for a
+        # symbolic link around the open (pointing outside while it opened, back inside while
+        # it is checked) is refused here (module docstring, "Residual risk")
+        now = _stat(target)
+        if now is None or (_has_identity(st) and _has_identity(now)
+                           and not os.path.samestat(now, st)):
+            raise UnsafeInputError(
+                f"{target.name}: the file changed while it was being opened; import again")
         try:
             _check_target(target, st, root_stats, home, project_root, PathNotAllowedError,
                           protected)
@@ -405,15 +435,28 @@ def import_read_policy(
     return policy
 
 
-def public_import_message(message: str, staging: Path | None) -> str:
+def _has_identity(st: os.stat_result) -> bool:
+    """Whether ``st`` identifies its file well enough to compare an ``fstat`` with a
+    ``stat``: POSIX only, and only with an inode number (a file system that reports 0 gives
+    nothing to compare). On Windows, ``fstat`` and ``stat`` may report the file ID with
+    different widths (ReFS has 128-bit IDs), which this change could not verify, so the
+    comparison is skipped there rather than refusing good files."""
+    return os.name == "posix" and bool(st.st_ino)
+
+
+def public_import_message(message: str, staging: PurePath | None) -> str:
     """An importer's error message as a service caller may see it: the staging directory of an
-    upload (in every spelling: as given and resolved, ``/`` or ``\\``) becomes
-    ``<upload>``, and hints at importer options a service caller cannot set
-    (``allow_outside_paths``) are removed."""
+    upload (in every spelling: as given and resolved, ``/`` or ``\\`` after it, and a
+    Windows path also written with forward slashes, ``C:/Users/…``) becomes ``<upload>``,
+    and hints at importer options a service caller cannot set (``allow_outside_paths``) are
+    removed."""
     if staging is not None:
         prefixes = {str(staging)}
-        with contextlib.suppress(OSError, RuntimeError, ValueError):
-            prefixes.add(str(staging.resolve()))
+        if isinstance(staging, Path):
+            with contextlib.suppress(OSError, RuntimeError, ValueError):
+                prefixes.add(str(staging.resolve()))
+        # a Windows path as an importer may print it: forward slashes (Path.as_posix)
+        prefixes |= {p.replace("\\", "/") for p in prefixes}
         for p in sorted(prefixes, key=len, reverse=True):
             p = p.rstrip("/\\")
             for sep in ("/", "\\"):

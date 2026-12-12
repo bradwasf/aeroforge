@@ -601,6 +601,10 @@ class AeroForgeService:
         actor = self._actor(by)
         if not message.strip():
             raise InvalidRequestError("a change needs a message")
+        if len(message) > MAX_IMPORT_MESSAGE_CHARS:  # the import's cap (#91)
+            raise InvalidRequestError(
+                f"the revision message is limited to {MAX_IMPORT_MESSAGE_CHARS} characters",
+                details={"max_chars": MAX_IMPORT_MESSAGE_CHARS})
         p = self._open(project_id)
         base_id = self._resolve(p, base)
         base_model = p.model(base_id).to_canonical_dict()
@@ -1012,7 +1016,9 @@ class AeroForgeService:
         Every file the import reads (the main file and each file it references) must pass
         :func:`~aeroforge.service.importing.import_read_policy` with the same roots (for
         uploads: the staging directory). Error messages name an upload's staging directory
-        as ``<upload>`` and never suggest importer options this API does not offer.
+        as ``<upload>`` and never suggest importer options this API does not offer. The
+        stored report of an upload names the stored copies; that of a path import writes the
+        user's home directory as ``~`` (#91).
         """
         from aeroforge.io import import_into_project
         from aeroforge.io.safety import (
@@ -1066,7 +1072,8 @@ class AeroForgeService:
                     out = import_into_project(
                         p, src, author=actor.name, author_kind=actor.kind, message=message,
                         attach_to_head=opts.attach_to_head,
-                        record_stored_paths=uploads is not None, **opts.importer_kwargs())
+                        record_stored_paths=uploads is not None,
+                        redact_home=uploads is None, **opts.importer_kwargs())
             except LimitExceededError as e:
                 raise ImportLimitError(public(e)) from None
             except UnsafeInputError as e:
