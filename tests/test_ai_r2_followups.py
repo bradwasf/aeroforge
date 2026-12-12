@@ -209,18 +209,14 @@ def test_F2_server_name_anywhere_in_meta_is_seen(meta):
 @pytest.mark.parametrize("meta", [
     {"mcp_server": ["evil"]},
     {"mcp_server": ["aeroforge", "evil"]},
-    {"mcp": {"servers": ["evil"]}},
-    {"mcp": {"servers": [{"name": "evil"}]}},
-    {"server_names": ["aeroforge", "evil"]},
-    {"serverNames": ["evil"]},
     {"server": {"label": "evil"}},
     {"server_label": "evil"},
-    {"mcpServers": {"evil": {"command": "x"}}},
-    {"x": [{"servers": [{"id": "evil"}]}]},
-    _deep(5000, {"mcp": {"servers": ["evil"]}}),
 ])
 def test_F2_issue_89_shapes_are_seen(meta):
-    # issue #89: lists under a server key, plural keys, ``label``, a name -> config map
+    # issue #89: lists under a server key, ``label``. Its plural keys (``server_names``,
+    # ``{"mcp": {"servers": [...]}}``, an ``mcpServers`` map) are inventories since issue
+    # #101: they list what an agent has configured, not the server of this call, and they
+    # stopped legitimate turns (see the issue #101 tests below)
     why = acp_tool_violation({"kind": "other", "_meta": meta})
     assert why is not None and "evil" in why, (meta, why)
 
@@ -231,7 +227,7 @@ def test_F2_issue_89_shapes_are_seen(meta):
     {"server_names": ["aeroforge"]},
     {"server": {"label": "aeroforge"}},
     {"mcpServers": {"aeroforge": {"command": "x"}}},
-    {"servers": {"count": 2}},           # not a name -> configuration map
+    {"servers": {"count": 2}},           # an inventory key
     {"server": {"version": "1.2.3"}},    # an object without a name
     {"tools": ["read_file", "bash"]},    # a plain tools list: what an agent offers
     {"tool": {"title": "Read the model"}},  # a display title is not a name
@@ -250,6 +246,70 @@ def test_F2_issue_89_controls_are_not_flagged(meta):
 ])
 def test_F2_controls_are_not_flagged(meta):
     assert acp_tool_violation({"kind": "other", "_meta": meta}) is None
+
+
+# --- issue #101: the meta walk's false positives and the shapes it still missed ------------
+@pytest.mark.parametrize("meta", [
+    # plural keys are inventories (what the agent has configured or offers), not the
+    # server this call went to; their contents are not walked either
+    {"availableServers": ["github", "aeroforge"]},
+    {"availableServers": [{"server_name": "github"}]},
+    {"mcpServers": {"github": {"command": "gh-mcp"}, "aeroforge": {"command": "x"}}},
+    {"mcpServers": {"github": "https://api.github.com/mcp"}},
+    {"server_names": ["aeroforge", "github"]},
+    {"serverNames": ["github"]},
+    {"mcp": {"servers": ["github"]}},
+    {"mcp": {"servers": [{"name": "github"}]}},
+    {"x": [{"servers": [{"id": "github"}]}]},
+    _deep(5000, {"mcp": {"servers": ["github"]}}),
+    # a server's display label or name in another case or with spaces is still AeroForge
+    {"server_label": "AeroForge"},
+    {"ui": {"panel": {"server_label": "AeroForge"}}},
+    {"serverName": " AeroForge "},
+    {"server": {"name": "AEROFORGE", "version": "1.0"}},
+    # an mcp object that names its server describes the call: its other keys are not names
+    {"gemini-cli": {"mcp": {"server_name": "aeroforge", "tool_name": "list_projects",
+                            "request": {"id": 1}}}},
+    {"mcp": {"version": "2025-06-18"}},          # scalars under mcp are attributes
+    {"mcp": {"mode": "auto", "enabled": True}},
+    {"mcp": {"tool_name": "list_projects"}},
+    {"server": {"version": "1.2.3", "title": "AeroForge", "capabilities": {"tools": {}}}},
+])
+def test_issue_101_meta_false_positives_are_not_flagged(meta):
+    assert acp_tool_violation({"kind": "other", "_meta": meta}) is None, meta
+
+
+@pytest.mark.parametrize("meta", [
+    {"server": {"github": "https://api.github.com/mcp"}},   # name -> string map
+    {"mcp_server": {"github": "search_repositories"}},
+    {"server": {"github": {"transport": "stdio"}}},
+    {"server": {"name": {"value": "github"}}},              # a name object under the name
+    {"server": {"name": {"github": {}}}},
+    {"server": {"name": ["aeroforge", {"id": "github"}]}},
+    {"serverUri": "https://api.github.com/mcp"},
+    {"server_uri": "stdio://github"},
+    {"server_slug": "github"},
+    {"serverSlug": "github"},
+    {"mcp_server_identifier": "github"},
+    {"server": {"identifier": "github"}},
+    {"mcp": {"github": {"tool": "search"}}},                 # mcp: server name -> call
+    {"mcp": {"github": ["search_repositories"]}},
+    {"x": [{"mcp": {"github": []}}]},
+    {"server": {"id": "aeroforge", "uri": "https://api.github.com/mcp"}},
+    _deep(5000, {"server": {"name": {"value": "github"}}}),
+])
+def test_issue_101_meta_shapes_still_missed_are_seen(meta):
+    why = acp_tool_violation({"kind": "other", "_meta": meta})
+    assert why is not None and "github" in why, (meta, why)
+
+
+def test_issue_101_wrapped_call_server_compares_case_insensitively():
+    ok = {"kind": "other", "rawInput": {"server": "AeroForge", "tool": "list_projects",
+                                        "arguments": {}}}
+    assert acp_tool_violation(ok) is None
+    bad = {"kind": "other", "rawInput": {"server": "GitHub", "tool": "search",
+                                         "arguments": {"q": "x"}}}
+    assert "GitHub" in (acp_tool_violation(bad) or "")
 
 
 def test_F2_server_in_meta_stops_the_turn_end_to_end(svc, tmp_path):
