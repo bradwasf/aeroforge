@@ -17,6 +17,9 @@ dependencies = [
   # component manager (DECISIONS D-037, D-038): Ed25519 for minisign signatures; wheel installer
   "cryptography>=44",
   "installer>=0.7",
+  # portable process limits (issue #25, D-018): process-tree resident-set / CPU-time sampling
+  # and tree kill on Windows, macOS and Linux (aeroforge.portable.limits). BSD-3-Clause.
+  "psutil>=7.2",
 ]
 
 # Until feat/service (#31) merges, `aeroforge` carries only the `airfoil` command group;
@@ -40,20 +43,21 @@ aeroforge = "aeroforge.cli:main"
 aeroforge-server = "aeroforge.server.cli:main"
 aeroforge-mcp = "aeroforge.mcp.server:main"
 aeroforge-components = "aeroforge.components.cli:main"
+aeroforge-worker = "aeroforge.worker.cli:main"
 
 [dependency-groups]
 dev = [
   "maturin>=1.9,<2",
   "pytest>=8.3",
   "pytest-cov>=6",
+  # parallel gate (scripts/check.sh runs pytest -n 4). MIT, as is its dependency execnet.
+  "pytest-xdist>=3.8",
   "hypothesis>=6.120",
   "ruff>=0.8",
   "mypy>=1.13",
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
-  # Benchmark harness (benchmarks/): process-tree RSS/CPU sampling. BSD-3-Clause (allowed).
-  "psutil>=7.2",
   # component-manager schema tests (tests/test_components_schema.py) and benchmark case files
   "jsonschema>=4.23",
 ]
@@ -95,6 +99,7 @@ markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
   "network: fetches third-party data at test time; skipped unless AEROFORGE_NETWORK_TESTS=1",
+  "serial: observes repo- or machine-wide state; scripts/check.sh runs it alone after the parallel phase",
 ]
 filterwarnings = [
   # python-control 0.10.2 sets ndarray.shape for empty systems (deprecated in NumPy 2.5).
@@ -110,14 +115,6 @@ select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
 # RUF001-003: Greek letters and math symbols (α, β, σ, ², ×, −) are intentional in scientific
 # docstrings and messages (supersedes the narrower allowed-confusables list).
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
-
-[tool.ruff.lint.per-file-ignores]
-# Recorded by hash in the solver and dataset component fragments: re-sorting their imports
-# (known-first-party, added on main by PR #18) would invalidate those fragments without
-# changing any behaviour. Sort them when those fragments are next rebuilt.
-"scripts/components/_common.py" = ["I001"]
-"scripts/components/build_dataset.py" = ["I001"]
-"scripts/components/build_solver.py" = ["I001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["aeroforge"]

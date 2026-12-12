@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import anyio
 import pytest
@@ -31,6 +32,9 @@ from aeroforge.service.plugins import FileImporter
 from aeroforge.service.tools import AgentGateway, AgentPermissions, tool_catalog
 
 EDIT = [{"op": "replace", "path": "/mass/items/pilot/mass", "value": "81 kg"}]
+AVL = Path(__file__).parent / "data" / "geometry_import" / "avl"
+AVL_FILES = [{"name": n, "text": (AVL / n).read_text()}
+             for n in ("trainer.avl", "trainer.mass", "af4415.dat")]
 DANGLING = "ab" * 32
 
 
@@ -70,6 +74,7 @@ def write_calls(rev: str) -> dict[str, dict]:
                                 "settings": {"wing": "main_wing"}},
         "apply_graph_template": {"project": "demo", "template": "toy-fixed-wing"},
         "import_file": {"project": "demo", "path": "wing.toy"},
+        "import_geometry": {"project": "demo", "files": AVL_FILES},
         "revert_to": {"project": "demo", "revision": rev},
     }
 

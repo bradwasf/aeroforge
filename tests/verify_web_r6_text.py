@@ -25,6 +25,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 
 from aeroforge.service import AeroForgeService
 from aeroforge.testing import example_aircraft_dict
@@ -105,14 +106,14 @@ def test_g6_rw20_a_project_name_cannot_forge_a_row_in_aeroforge_list(tmp_path):
 # the live server: every GET route, raw bytes in requests, then scan stdout/stderr
 # =========================================================================================
 def _free_port() -> int:
-    for cand in range(47880, 47900):
+    for cand in worker_ports(47880, 47900):
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", cand))
                 return cand
             except OSError:
                 continue
-    pytest.fail("no free port in 47880-47899")
+    pytest.fail(f"no free port in {describe(worker_ports(47880, 47900))}")
 
 
 def _evil_home(tmp: Path) -> Path:

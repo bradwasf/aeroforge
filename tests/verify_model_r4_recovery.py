@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -174,7 +175,16 @@ def _case_variant(tmp_path: Path) -> tuple[str, str, bool]:
     return "undetected", readable, rq in created
 
 
-CASE_INSENSITIVE = _case_insensitive(Path(__file__).parent)
+def _probe_case_insensitive() -> bool:
+    # A private temporary directory: the file system the tests' projects (under tmp_path) live
+    # on. Probing tests/ itself wrote into the checkout at import time, and pytest-xdist workers
+    # all import this module during collection: one worker's unlink removed another's probe
+    # (FileNotFoundError, then "Different tests were collected between workers").
+    with tempfile.TemporaryDirectory() as d:
+        return _case_insensitive(Path(d))
+
+
+CASE_INSENSITIVE = _probe_case_insensitive()
 
 
 def test_revision_file_without_its_event_is_never_usable(tmp_path):

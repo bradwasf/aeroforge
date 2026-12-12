@@ -14,19 +14,29 @@ AI and no server. It
    default, while an AI agent's import never does; it waits for human review and approval
    (``Project.approve``) like any other proposal;
 5. records a ``geometry_imported`` event in the project log.
+
+Steps 2-4 run under the project lock. If the commit is refused (an unusable lock, a full disk,
+a damaged event log) before the revision file lands, the files this import created are removed
+again: a failed import leaves the project as it was. Once the revision file has landed, its
+stored files are never removed: the revision is committed without moving the head, and the
+head is moved afterwards, outside the clean-up scope. If that move fails, the import's draft
+revision stays (with its files), the error is raised, and the head can be moved later.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from aeroforge.io.api import import_geometry
 from aeroforge.io.common import ImportResult
-from aeroforge.io.safety import GeometryImportError
+from aeroforge.io.report import ImportReport
+from aeroforge.io.safety import GeometryImportError, read_regular
 from aeroforge.io.sniff import REFERENCE_FORMATS, sniff_format
 from aeroforge.project.fsutil import write_once
 from aeroforge.project.store import AuthorKind, PermissionDeniedError, Project, Revision
@@ -61,15 +71,50 @@ class ProjectImport:
         }
 
 
-def _store(root: Path, rel: PurePosixPath, src: Path, sha: str) -> str:
-    data = src.read_bytes()
+def _store(root: Path, rel: PurePosixPath, src: Path, sha: str) -> bool:
+    """Copy ``src`` to ``root/rel`` (content addressed); True if this call created it."""
+    data = read_regular(src)  # regular files only, under the caller's read policy
     if hashlib.sha256(data).hexdigest() != sha:
         raise GeometryImportError(
             f"{src.name}: file changed during the import (SHA-256 mismatch); import again"
         )
-    dest = root / Path(*rel.parts)
-    write_once(dest, data)
-    return rel.as_posix()
+    return write_once(root / Path(*rel.parts), data)
+
+
+def _remove_created(root: Path, created: list[Path]) -> None:
+    """Remove the files a failed import created, then the folders under ``imports/`` that
+    are left empty (best effort: a failure here must not hide the original error)."""
+    dirs: set[Path] = set()
+    for p in created:
+        with contextlib.suppress(OSError):
+            p.unlink()
+        dirs.update(d for d in p.parents if d != root and root in d.parents)
+    for d in sorted(dirs, key=lambda d: len(d.parts), reverse=True):
+        with contextlib.suppress(OSError):
+            d.rmdir()  # only if empty
+
+
+def _relocate(report: ImportReport, old: tuple[str, ...], new: str) -> None:
+    """Replace the directory the files were read from by ``new`` in every text of ``report``
+    (source, entries, warnings, unit and frame notes)."""
+    prefixes = sorted({p.rstrip("/\\") for p in old if p}, key=len, reverse=True)
+
+    def fix(text: str) -> str:
+        for p in prefixes:
+            for sep in ("/", "\\"):
+                text = text.replace(p + sep, new + "/")
+            if text == p:
+                text = new
+        return text
+
+    report.source = fix(report.source)
+    report.warnings = [fix(w) for w in report.warnings]
+    report.entries = [replace(e, item=fix(e.item), location=fix(e.location),
+                              message=fix(e.message)) for e in report.entries]
+    if report.units is not None:
+        report.units = replace(report.units, evidence=fix(report.units.evidence))
+    if report.frame is not None:
+        report.frame = replace(report.frame, notes=fix(report.frame.notes))
 
 
 def import_into_project(
@@ -81,6 +126,7 @@ def import_into_project(
     message: str | None = None,
     attach_to_head: bool = True,
     move_head: bool | None = None,
+    record_stored_paths: bool = False,
     **options: Any,
 ) -> ProjectImport:
     """Import ``path`` into ``project`` and commit the result as a draft revision.
@@ -98,6 +144,11 @@ def import_into_project(
     move_head
         Move the project head to the new revision. Default: yes for a human, never for an AI
         agent (``True`` with ``author_kind="ai_agent"`` raises ``PermissionDeniedError``).
+    record_stored_paths
+        Record the project-relative paths of the stored copies as the provenance paths (of
+        the file and of every file it referenced) instead of the paths they were read from.
+        The service sets it for uploads, which are read from a temporary directory that is
+        deleted after the import, so the stored report names no temporary path.
     **options
         Passed to :func:`aeroforge.io.import_geometry` (``format``, ``units``, ...).
         ``base_model`` is not accepted here (the project head is the base).
@@ -124,7 +175,7 @@ def import_into_project(
 
     root = project.root
     import_rel = PurePosixPath("imports") / prov.sha256
-    stored = [_store(root, import_rel / src.name, src, prov.sha256)]
+    copies = [(import_rel / src.name, src, prov.sha256)]
     base_dir = src.resolve().parent
     for ref in prov.referenced_files:
         rp = Path(ref.path).resolve()
@@ -132,7 +183,13 @@ def import_into_project(
             rel = PurePosixPath(rp.relative_to(base_dir).as_posix())
         except ValueError:  # allowed outside path (allow_outside_paths=True)
             rel = PurePosixPath("external") / f"{ref.sha256}{rp.suffix}"
-        stored.append(_store(root, import_rel / rel, rp, ref.sha256))
+        copies.append((import_rel / rel, rp, ref.sha256))
+    stored = [rel.as_posix() for rel, _, _ in copies]
+    if record_stored_paths:
+        result.report.provenance = replace(prov, path=stored[0], referenced_files=tuple(
+            replace(ref, path=path) for ref, path in zip(
+                prov.referenced_files, stored[1:], strict=True)))
+        _relocate(result.report, (str(src.parent), str(base_dir)), import_rel.as_posix())
 
     model = result.model
     if result.tier == "reference":
@@ -148,24 +205,63 @@ def import_into_project(
     report_doc = result.report.to_dict()
     report_bytes = (json.dumps(report_doc, indent=2, sort_keys=True, default=str) + "\n").encode()
     report_rel = import_rel / f"report-{hashlib.sha256(report_bytes).hexdigest()[:16]}.json"
-    write_once(root / Path(*report_rel.parts), report_bytes)
 
-    rev = project.commit(
-        model,
-        author=author,
-        author_kind=author_kind,
-        message=message or f"Import {src.name} ({prov.format})",
-        update_head=move,
-    )
-    counts = result.report.counts()
-    project.log_event(
-        "geometry_imported",
-        revision=rev.id,
-        source=src.name,
-        format=prov.format,
-        sha256=prov.sha256,
-        tier=result.tier,
-        report=report_rel.as_posix(),
-        counts=counts,
-    )
+    # The copies, the report and the revision are written under the project lock (reentrant;
+    # the store's commit takes it again). If the commit is refused (an unusable lock, a full
+    # disk, a damaged event log) before the revision file lands, the files this call created
+    # are removed again, so a failed import leaves the project as it was; no other writer can
+    # adopt them in between. The revision is committed without moving the head: once its file
+    # has landed (the store logs ``revision_created`` first, then writes the file), its stored
+    # files must stay, whatever is raised afterwards (an error after the write, a
+    # KeyboardInterrupt). The head moves after that, outside the clean-up scope.
+    created: list[Path] = []
+    with project._lock():
+        revs_before = _revision_files(root)
+        try:
+            for rel, path, sha in copies:
+                if _store(root, rel, path, sha):
+                    created.append(root / Path(*rel.parts))
+            if write_once(root / Path(*report_rel.parts), report_bytes):
+                created.append(root / Path(*report_rel.parts))
+            rev = project.commit(
+                model,
+                author=author,
+                author_kind=author_kind,
+                message=message or f"Import {src.name} ({prov.format})",
+                update_head=False,
+            )
+        except BaseException:
+            # under the lock only this call can have added a revision file: if one landed, it
+            # may name the stored files, so they are kept
+            # if either listing failed it is unknown whether one landed: keep them (an
+            # orphaned stored file is harmless; a revision naming deleted files is not)
+            revs_after = _revision_files(root)
+            if revs_before is not None and revs_after is not None and revs_after <= revs_before:
+                _remove_created(root, created)
+            raise
+        counts = result.report.counts()
+        project.log_event(
+            "geometry_imported",
+            revision=rev.id,
+            source=src.name,
+            format=prov.format,
+            sha256=prov.sha256,
+            tier=result.tier,
+            report=report_rel.as_posix(),
+            counts=counts,
+        )
+        if move:
+            # compare-and-swap on the parent, as commit(update_head=True) does
+            project.set_head(rev.id, expected=rev.parent)
     return ProjectImport(rev, result, import_rel.as_posix(), tuple(stored), report_rel.as_posix())
+
+
+def _revision_files(root: Path) -> set[str] | None:
+    """Names in ``<project>/revisions/``: empty if the folder does not exist, ``None`` if it
+    cannot be listed (then the caller cannot tell whether a revision landed)."""
+    try:
+        return set(os.listdir(root / "revisions"))
+    except FileNotFoundError:
+        return set()
+    except OSError:
+        return None

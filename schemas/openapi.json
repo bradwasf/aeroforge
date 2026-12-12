@@ -117,6 +117,35 @@
         "title": "AgentAppliedInfo",
         "type": "object"
       },
+      "AirfoilImportResult": {
+        "additionalProperties": true,
+        "properties": {
+          "definition": {
+            "additionalProperties": true,
+            "description": "The airfoil definition document (contract defined in aeroforge.airfoil)",
+            "title": "Definition",
+            "type": "object"
+          },
+          "result": {
+            "additionalProperties": true,
+            "description": "Diagnostics, normalisation, properties, sha256",
+            "title": "Result",
+            "type": "object"
+          },
+          "schema": {
+            "description": "aeroforge.airfoil_import/1",
+            "title": "Schema",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "definition",
+          "result"
+        ],
+        "title": "AirfoilImportResult",
+        "type": "object"
+      },
       "ApplyTemplate": {
         "additionalProperties": false,
         "properties": {
@@ -1473,6 +1502,14 @@
               }
             ]
           },
+          "nodes_over_limit": {
+            "description": "Nodes whose estimate is over their own limit",
+            "items": {
+              "$ref": "#/components/schemas/NodeOverLimit"
+            },
+            "title": "Nodes Over Limit",
+            "type": "array"
+          },
           "nodes_to_run": {
             "title": "Nodes To Run",
             "type": "integer"
@@ -1527,6 +1564,28 @@
               }
             ],
             "title": "Memory Budget Bytes"
+          },
+          "node_cpu_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Cpu Seconds"
+          },
+          "node_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Memory Bytes"
           }
         },
         "required": [
@@ -1564,6 +1623,32 @@
             ],
             "description": "Peak-memory budget per run; null clears it",
             "title": "Memory Budget Bytes"
+          },
+          "node_cpu_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default CPU-time limit of every node [s], enforced at run time; null clears it",
+            "title": "Node Cpu Seconds"
+          },
+          "node_memory_bytes": {
+            "anyOf": [
+              {
+                "minimum": 67108864.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default resident-memory limit of every node [B], enforced at run time; null clears it",
+            "title": "Node Memory Bytes"
           }
         },
         "title": "ExecutionSettingsUpdate",
@@ -1634,6 +1719,281 @@
           "has_results"
         ],
         "title": "ExperimentSummary",
+        "type": "object"
+      },
+      "GeometryImportRequest": {
+        "additionalProperties": false,
+        "description": "Upload for ``POST /api/projects/{project}/imports``: the file content (base64 or\ntext) plus importer options. Server-side paths are never read for HTTP callers.",
+        "properties": {
+          "attach_to_head": {
+            "default": true,
+            "description": "Reference formats: attach to the head model (else a new model holding only it)",
+            "title": "Attach To Head",
+            "type": "boolean"
+          },
+          "control_kinds": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Control-surface kind by source name",
+            "title": "Control Kinds"
+          },
+          "deflection_limits_deg": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deflection limits (deg) to assume when the file has none",
+            "title": "Deflection Limits Deg"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UploadedFile"
+                },
+                "maxItems": 1001,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file to import first, then the files it references (AVL AFILE airfoils and .mass, XFLR5 foils, glTF buffers) under the names it uses. Required.",
+            "title": "Files"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "vsp3, avl, xflr5, cpacs, step, iges, stl, obj, gltf or glb (default: detected)",
+            "title": "Format"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "enum": [
+                  "structural",
+                  "y_up"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Meshes without a declared frame (default structural)",
+            "title": "Frame"
+          },
+          "mass": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reference geometry: total mass in kg (inertia)",
+            "title": "Mass"
+          },
+          "mass_units": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AVL .mass mass unit when Munit is absent",
+            "title": "Mass Units"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revision message (default 'Import <file> (<format>)')",
+            "title": "Message"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not accepted over HTTP: any value is refused with 403 path_not_allowed",
+            "title": "Path"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length unit when the file declares none (OpenVSP, STL, OBJ, AVL without .mass)",
+            "title": "Units"
+          },
+          "vehicle_class": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Class"
+          }
+        },
+        "title": "GeometryImportRequest",
+        "type": "object"
+      },
+      "GeometryImportResult": {
+        "additionalProperties": true,
+        "properties": {
+          "import_dir": {
+            "description": "Project-relative folder with the stored copies",
+            "title": "Import Dir",
+            "type": "string"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportProvenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "additionalProperties": true,
+            "description": "The import report (counts, entries, units, frame, provenance)",
+            "title": "Report",
+            "type": "object"
+          },
+          "report_file": {
+            "title": "Report File",
+            "type": "string"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/RevisionInfo"
+          },
+          "status": {
+            "const": "draft",
+            "description": "Imports are never approved",
+            "title": "Status",
+            "type": "string"
+          },
+          "stored_files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stored Files",
+            "type": "array"
+          },
+          "tier": {
+            "enum": [
+              "parametric",
+              "reference"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "status",
+          "tier",
+          "import_dir",
+          "stored_files",
+          "report_file",
+          "report",
+          "provenance",
+          "warnings"
+        ],
+        "title": "GeometryImportResult",
         "type": "object"
       },
       "GraphDefinitionResponse": {
@@ -1925,6 +2285,164 @@
         "title": "ImpactResponse",
         "type": "object"
       },
+      "ImportAirfoilRequest": {
+        "additionalProperties": false,
+        "description": "Exactly one of ``text``, ``content_base64`` or ``path`` (``path`` only when the caller\nallows local paths, i.e. the CLI).",
+        "properties": {
+          "content_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content Base64"
+          },
+          "dataset": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dataset"
+          },
+          "decimal_comma": {
+            "default": false,
+            "title": "Decimal Comma",
+            "type": "boolean"
+          },
+          "element": {
+            "default": 1,
+            "maximum": 64,
+            "minimum": 1,
+            "title": "Element",
+            "type": "integer"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Filename"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Format"
+          },
+          "include_coordinates": {
+            "default": true,
+            "title": "Include Coordinates",
+            "type": "boolean"
+          },
+          "normalise": {
+            "default": true,
+            "title": "Normalise",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          },
+          "provenance_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "imported",
+                  "database"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provenance Kind"
+          },
+          "raise_on_error": {
+            "default": true,
+            "title": "Raise On Error",
+            "type": "boolean"
+          },
+          "repanel_points": {
+            "anyOf": [
+              {
+                "maximum": 100000,
+                "minimum": 11,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Repanel Points"
+          },
+          "spacing": {
+            "default": "cosine",
+            "enum": [
+              "cosine",
+              "curvature"
+            ],
+            "title": "Spacing",
+            "type": "string"
+          },
+          "surface_order": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "loop",
+              "split"
+            ],
+            "title": "Surface Order",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "title": "ImportAirfoilRequest",
+        "type": "object"
+      },
       "ImportModel": {
         "additionalProperties": false,
         "properties": {
@@ -1967,6 +2485,57 @@
           "message"
         ],
         "title": "ImportModel",
+        "type": "object"
+      },
+      "ImportProvenance": {
+        "additionalProperties": true,
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "format_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Version"
+          },
+          "importer": {
+            "description": "Importer id and version, e.g. aeroforge.io.avl/1",
+            "title": "Importer",
+            "type": "string"
+          },
+          "referenced_files": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Referenced Files",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "size",
+          "format",
+          "format_version",
+          "importer",
+          "referenced_files"
+        ],
+        "title": "ImportProvenance",
         "type": "object"
       },
       "LaunchCode": {
@@ -2238,6 +2807,32 @@
               }
             ]
           },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node's effective per-node limits, enforced at run time"
+          },
+          "limits_above_default": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node's own graph limits that exceed the execution settings' defaults and were lowered to them: a graph limit may only tighten a default; only a run a human starts with override_budget keeps them",
+            "title": "Limits Above Default"
+          },
           "node": {
             "title": "Node",
             "type": "string"
@@ -2264,6 +2859,83 @@
           "reason"
         ],
         "title": "NodeEstimateEntry",
+        "type": "object"
+      },
+      "NodeLimitsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cpu_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CPU-time limit [s]; null: none",
+            "title": "Cpu Seconds"
+          },
+          "memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Resident-memory limit [B]; null: none",
+            "title": "Memory Bytes"
+          }
+        },
+        "required": [
+          "cpu_seconds",
+          "memory_bytes"
+        ],
+        "title": "NodeLimitsOut",
+        "type": "object"
+      },
+      "NodeOverLimit": {
+        "additionalProperties": true,
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "cpu_time",
+              "memory"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "number"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "s",
+              "B"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "kind",
+          "unit",
+          "estimate",
+          "limit"
+        ],
+        "title": "NodeOverLimit",
         "type": "object"
       },
       "NodeStatus": {
@@ -3948,7 +4620,7 @@
         "properties": {
           "override_budget": {
             "default": false,
-            "description": "Start even if the pre-run estimate exceeds the memory budget",
+            "description": "Start even if the pre-run estimate exceeds the memory budget or a node limit, and keep node limits in the graph that exceed the execution settings' defaults (human sessions only); limits stay enforced",
             "title": "Override Budget",
             "type": "boolean"
           },
@@ -4343,6 +5015,48 @@
         "title": "UndoResult",
         "type": "object"
       },
+      "UploadedFile": {
+        "additionalProperties": false,
+        "description": "One uploaded file: a plain name and its content (exactly one of ``text`` or\n``content_base64``).",
+        "properties": {
+          "content_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Binary content, base64",
+            "title": "Content Base64"
+          },
+          "name": {
+            "description": "File name only, no folders (e.g. 'plane.avl'). Files the main file references must carry the names it uses for them.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTF-8 text content",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "UploadedFile",
+        "type": "object"
+      },
       "ValidityFlag": {
         "additionalProperties": true,
         "properties": {
@@ -4670,6 +5384,118 @@
         "summary": "Drain",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/airfoils/import": {
+      "post": {
+        "description": "Import an airfoil file sent as ``text`` or ``content_base64`` and return its\nairfoil definition, diagnostics and properties. Stores nothing. ``path`` is refused\n(403 ``path_not_allowed``). The body is an ``ImportAirfoilRequest``, validated by the\nservice (422 ``invalid_request``); the airfoil package is imported on first use, not\nat server start, so the server's start-up stays as fast as before (#56).",
+        "operationId": "import_airfoil_api_airfoils_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportAirfoilRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AirfoilImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Import Airfoil",
+        "tags": [
+          "import"
         ]
       }
     },
@@ -8416,6 +9242,262 @@
         "summary": "Impact",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/projects/{project}/imports": {
+      "post": {
+        "description": "Import uploaded geometry (OpenVSP, AVL, XFLR5, CPACS; STEP, IGES, STL, OBJ, glTF as\nreference geometry) as a new **draft** revision. The content is staged in a private\ntemporary directory that is deleted afterwards; the source files and the import report\nare kept in the project store (``imports/<sha256>/``). ``path`` is refused (403\n``path_not_allowed``). Limits: ``AeroForgeService.max_upload_bytes`` decoded bytes in\nall (413 ``limit_exceeded``) and the importers' size and count limits; one large\nupload at a time (503 ``unavailable`` with ``Retry-After`` when another one holds the\nslot for longer than the wait).",
+        "operationId": "import_geometry_api_projects__project__imports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeometryImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeometryImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Import Geometry",
+        "tags": [
+          "import"
+        ]
+      }
+    },
+    "/api/projects/{project}/mesh": {
+      "get": {
+        "description": "Viewport mesh of the revision's geometry (``aeroforge.mesh-payload/1``: structural\nframe, metres; per component base64 little-endian float32 positions and uint32\nindices).",
+        "operationId": "mesh_api_projects__project__mesh_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Revision id or unique prefix (default: head)",
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Revision id or unique prefix (default: head)",
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Mesh Api Projects  Project  Mesh Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Mesh",
+        "tags": [
+          "model"
         ]
       }
     },

@@ -24,12 +24,13 @@ from pathlib import Path
 import pytest
 import verify_desktop_orphans as O
 import verify_desktop_r4 as R4
+from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import EXIT_HOME_IN_USE, REAPER_BOUND_S, SHUTDOWN_GRACE_S
 
 posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX locks and the reaper")
 darwin = pytest.mark.skipif(sys.platform != "darwin", reason="hdiutil disk images")
-MY_PORTS = range(47950, 47990)
+MY_PORTS = worker_ports(47950, 47990)
 REAPER_MARK = "aeroforge reaper"
 
 
@@ -38,7 +39,7 @@ def _port(skip: tuple[int, ...] = ()) -> int:
     for p in MY_PORTS:
         if p not in skip and O._port_free(p):
             return p
-    raise RuntimeError("no free port in 47950-47989")
+    raise RuntimeError(f"no free port in {describe(MY_PORTS)}")
 
 
 class Server:
@@ -126,8 +127,21 @@ def _reaper_of(server_pid: int, timeout: float = 30) -> int:
 
 
 def _all_reapers() -> set[int]:
+    """Every reaper started by this checkout's interpreter. A reaper runs as
+    ``[sys.executable of its service, "-I", "-S", "-c", ...]`` and every service here is started
+    with this process's ``sys.executable``, so a reaper this suite leaves behind always matches.
+    Other checkouts' gates on the same host run reapers of their own (another interpreter), which
+    a machine-wide ``pgrep`` would count as left behind (seen: two reapers of a sibling
+    worktree's gate). This suite's own xdist workers share the interpreter: hence the tests
+    that compare these sets are ``serial``."""
     out = subprocess.run(["pgrep", "-f", REAPER_MARK], capture_output=True, text=True).stdout
-    return {int(x) for x in out.split()}
+    mine = set()
+    for pid in map(int, out.split()):
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True,
+                             text=True).stdout
+        if cmd.startswith(sys.executable + " "):
+            mine.add(pid)
+    return mine
 
 
 def _supervised(tmp: Path, name: str, home: Path, piddir: Path | None = None) -> tuple:
@@ -303,6 +317,10 @@ def test_r5_34_only_the_server_holds_the_home_locks_and_the_reaper_holds_no_sock
 # ======================================================================================
 # D. DV-28: the reaper never outlives its service, never kills anything else
 # ======================================================================================
+# serial: _all_reapers() lists every reaper of this checkout's interpreter. Under pytest-xdist
+# another worker's live services have reapers of their own (verify_desktop_r4,
+# test_home_lock_robust, ...), which would look like a reaper this test left behind.
+@pytest.mark.serial
 @posix
 @pytest.mark.parametrize("how", ["shell_killed", "server_sigterm", "server_sigkill"])
 def test_r5_28_the_reaper_ends_with_its_service_and_kills_nothing(tmp_path, how):
@@ -331,6 +349,10 @@ def test_r5_28_the_reaper_ends_with_its_service_and_kills_nothing(tmp_path, how)
         shell.close()
 
 
+# serial: _all_reapers() lists every reaper of this checkout's interpreter. Under pytest-xdist
+# another worker's live services have reapers of their own (verify_desktop_r4,
+# test_home_lock_robust, ...), which would look like a reaper this test left behind.
+@pytest.mark.serial
 @posix
 def test_r5_28_twenty_cycles_leave_no_reaper_behind(tmp_path):
     before = _all_reapers()

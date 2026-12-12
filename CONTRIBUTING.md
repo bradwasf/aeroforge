@@ -34,6 +34,31 @@ tests, `ruff`, the web UI's type check, lint and tests, licence and advisory che
 pip-audit) and the third-party notices check. Prerequisites are listed in the README
 ("Install from source"). Say in the pull request which platform you ran it on.
 
+### Parallel pytest
+
+The gate's pytest step runs in parallel with [pytest-xdist](https://pytest-xdist.readthedocs.io/):
+
+- `AEROFORGE_PYTEST_WORKERS` sets the number of workers (default `4`); `AEROFORGE_PYTEST_WORKERS=0`
+  restores the single-process run.
+- Each worker runs whole test files (`--dist loadfile`), so a file's tests keep their order and
+  share module-level state exactly as in a serial run.
+- Tests marked `serial` observe the whole checkout or every process on the machine (for example
+  `git status` of the repository, or every reaper process). They run alone, after the parallel
+  phase (`pytest -p no:xdist -m serial`). Use the marker only for that reason, and say why in a
+  comment on the test.
+- Live-server tests take their ports from `tests/_worker_ports.py`: every pytest process (each
+  worker, and the run of any other checkout that has this helper) claims its own *port block*, a
+  disjoint copy of every fixed port range, held with a file lock while the process runs. New
+  live tests use `worker_ports(start, stop)` instead of a bare `range`.
+- The gate uses one core per worker. On a shared host that limits CPU-heavy jobs with a local
+  slot semaphore (such as `.local-tools/cpu-slot.sh`, which is not part of the repository), give
+  the gate as many slots as workers: `CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh
+  scripts/check.sh`, or `CPU_SLOT_COUNT=1` with `AEROFORGE_PYTEST_WORKERS=0`.
+
+A test in the default run must pass both alone and alongside the other workers: use `tmp_path`
+for files, `monkeypatch` for environment variables and process-global state, and `worker_ports`
+for TCP ports; never a fixed path in the repository or the home folder.
+
 ## Every formula and dataset is cited
 
 - Every formula, constant, coefficient and dataset used by the code or its tests must be cited

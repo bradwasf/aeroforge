@@ -43,7 +43,9 @@ Every ``permission.asked`` is answered ``reject``. Protocol facts are from the p
 
 Tool restriction (both): permission rules deny every built-in tool and every other MCP server's
 tools; only ``aeroforge_<tool>`` for AeroForge's own tool names is allowed. The turn is stopped
-as soon as OpenCode reports any other tool. OpenCode still *starts* MCP servers from the user's
+as soon as OpenCode reports any other tool. On 2.x an event for any session but the turn's
+own, or a permission request naming none, also stops it (#53, fail closed); the turn's own
+session events read before its id is known are held, then judged. OpenCode still *starts* MCP servers from the user's
 own OpenCode config (their tools are denied). OpenCode signs in to model providers itself
 (``opencode auth login``); AeroForge cannot tell without reading its credential store, so
 sign-in is reported on first use.
@@ -395,13 +397,39 @@ class OpenCodeDriver(Driver):
             ended.set()
             turn.kill_all()
 
+        held: list[dict[str, Any]] = []  # session events read before our id was known
+        lock = threading.Lock()
+
         def on_event(ev: dict[str, Any]) -> None:
             t = str(ev.get("type") or "")
             data = ev.get("data") if isinstance(ev.get("data"), dict) else {}
             if t == "server.connected":
                 subscribed.set()
                 return
-            if not sid or data.get("sessionID") != sid.get("id"):
+            if "sessionID" not in data:
+                if t.startswith("permission."):  # a permission must name our session
+                    violate("OpenCode asked for a permission outside the turn's session; "
+                            "the turn was stopped.")
+                return  # other server-wide events (no session) carry nothing to judge
+            with lock:
+                if not sid:
+                    held.append(ev)
+                    return
+                on_session_event(t, data)
+
+        def session_known(new_id: str) -> None:
+            with lock:
+                sid["id"] = new_id
+                for ev in held:
+                    on_session_event(str(ev.get("type") or ""), ev["data"])
+                held.clear()
+
+        def on_session_event(t: str, data: dict[str, Any]) -> None:
+            if data.get("sessionID") != sid["id"]:
+                # fail closed (#53): this turn has exactly one session
+                if t == "permission.asked":
+                    reject(data)
+                violate("OpenCode sent an event for another session; the turn was stopped.")
                 return
             if t == "session.text.delta":
                 turn.text(str(data.get("delta") or ""))
@@ -482,7 +510,7 @@ class OpenCodeDriver(Driver):
             new_id = ((r.json() or {}).get("data") or {}).get("id")
             if not isinstance(new_id, str) or not new_id:
                 raise TurnAborted("error", "OpenCode returned no session id.")
-            sid["id"] = new_id
+            session_known(new_id)
             r = http.post(f"/api/session/{sid['id']}/prompt",
                           json={"text": f"{turn.system}\n\n{turn.prompt}"})
             if r.status_code >= 400:

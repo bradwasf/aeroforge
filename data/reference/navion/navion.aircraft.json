@@ -1,0 +1,417 @@
+{
+  "schema_version": 1,
+  "meta": {
+    "name": "Navion (NASA public reference data)",
+    "vehicle_class": "fixed_wing",
+    "data_status": "public_reference",
+    "description": "Ryan/North American Navion built from NASA TN D-6643 (Suit), NASA CR-96008 (Teper) and NASA TN D-5857 (Shivers), with positions scaled from Teper's Fig. X-1 three-view and labelled assumptions (see meta.sources and docs/slice/navion-model.md). Mass case and flight condition: Teper Table X-A.",
+    "sources": [
+      {
+        "citation": "W. T. Suit, NASA TN D-6643, 1972, Table I (printed p.20)",
+        "url": "https://ntrs.nasa.gov/citations/19720011369",
+        "accessed": "2026-12-10",
+        "notes": "Wing S 184 ft^2, AR 6.04, taper 0.54, LE sweep 2.996 deg, dihedral 7.5 deg, incidence +2/-1 deg, NACA 4415R/6410R; tailplane 43 ft^2, AR 4.0, taper 0.67, LE sweep 6 deg, incidence -3 deg, NACA 0012; fin 12.5 ft^2 above the tailplane; elevator 14.1, stabilizer 30.0, aileron 5.4, rudder 6.0 ft^2; propeller 84 in., 2 blades; 285 hp at 2700 rpm. US values with exact factors (source-data.json conventions.Suit_units)."
+      },
+      {
+        "citation": "G. L. Teper, NASA CR-96008 (STI TR-176-1), 1969, Section X: Table X-A and Fig. X-1 (printed pp.100-101)",
+        "url": "https://ntrs.nasa.gov/citations/19690022405",
+        "accessed": "2026-12-10",
+        "notes": "Mass 85.4 slug, CG 29.5 % MAC, Ix 1048, Iy 3000, Iz 3530 slug ft^2, Ixz 0; flight condition h 0, V 176 ft/s; reference S 184 ft^2 (Fig. X-1; the derivatives are normalised with it), c 5.7 ft, b 33.4 ft. Fig. X-1 three-view: positions scaled from the drawing (drawing-measurements.json)."
+      },
+      {
+        "citation": "J. P. Shivers, M. P. Fink, G. M. Ware, NASA TN D-5857, 1970, pp.3-4",
+        "url": "https://ntrs.nasa.gov/citations/19700022370",
+        "accessed": "2026-12-10",
+        "notes": "Maximum take-off weight 2750 lbf."
+      },
+      {
+        "citation": "AeroForge slice assumptions (data/reference/navion/build_model.py)",
+        "notes": "A1-cg-z: CG height: on the propeller thrust line (z = 0). Teper gives no vertical CG; his small-perturbation model has no thrust pitching moment, which this choice reproduces. | A2-fin-offset: The 2 deg fin offset (Suit Table I; Shivers p.4: 'to the left') is not modelled: it changes the lateral trim, not the linear derivatives compared in the slice. | A3-flap: Flaps are not modelled. Suit's flap area (83.6 ft^2) is not consistent with a plain-flap chord fraction of this planform, and every slice condition is flaps up. | A4-airfoils: Suit's 'R' suffix (NACA 4415R/6410R) is undefined in the source; plain NACA 4415 and 6410 are used. Fin sections 'modified NACA 0013.2/0012.04' become NACA 0013/0012 (symmetric: the vortex lattice sees a flat camber line either way). | A5-elevator: Elevator over the full tailplane span with chord fraction S_elevator/(S_stabilizer + S_elevator) = 14.1/(30.0 + 14.1) (Suit Table I areas). | A6-rudder: Rudder over the full fin height above the tailplane with chord fraction S_rudder/S_fin = 6.0/12.5 (Suit Table I areas). | A7-aileron: Aileron span from the drawing (eta 0.659-0.964); chord fraction from Suit's 5.4 ft^2 taken as the area per side (the drawing's hinge line gives the same ~0.24). | A8-propeller: Propeller rotation (right-hand), hub position (at the datum) and solidity (0.05) are not stated in the sources. Solidity is required by the model schema and only drawn (the rotor is shown as a disk); no slice analysis uses it. | A9-bsfc: BSFC 0.45 lb/(hp h): a round planning value, no engine source read. | A10-fuel: 40 US gal usable avgas at 0.72 kg/L, centroid at the wing MAC quarter chord: planning values (FAA TCDS A-782 was not obtained). | A11-engine: Engine rating from Suit's aircraft (N91566, 285 hp at 2700 rpm) combined with Teper's mass case; Teper gives no engine. | A12-wing-root: The trapezoidal wing runs to the centre line (its MAC, 5.684 ft, matches Teper's 5.7 ft to 0.3 %). | A13-mass: One mass item: Teper's airplane at W = 2750 lb, CG 29.5 % MAC, Ix/Iy/Iz from Table X-A (fuel included; tanks are not added again). | A14-fuselage: Fuselage cross-sections are ellipses through the drawing's width and height at each station (the drawing gives the outline only). | A15-requirements: Requirements and constraints are illustrative design targets for the slice, not Navion specification data and not taken from a handling-qualities standard."
+      }
+    ]
+  },
+  "requirements": {
+    "REQ-RANGE": {
+      "kind": "range",
+      "title": "Range with 30 min reserve",
+      "comparator": ">=",
+      "target": "400 nmi",
+      "rationale": "Illustrative design target for the slice (assumption A15)."
+    },
+    "REQ-HQ": {
+      "kind": "other",
+      "title": "Well-damped short period and Dutch roll",
+      "text": "Short-period damping ratio >= 0.3 and Dutch-roll damping ratio >= 0.08.",
+      "rationale": "Illustrative design targets for the slice (assumption A15)."
+    }
+  },
+  "geometry": {
+    "datum": "propeller hub (front-most point of Teper Fig. X-1), on the hub centre line",
+    "reference": {
+      "area": 17.09415936,
+      "span": 10.18032,
+      "chord": 1.73736,
+      "moment_reference": [
+        2.640289978,
+        0.0,
+        0.0
+      ]
+    },
+    "wings": {
+      "wing": {
+        "role": "main_wing",
+        "symmetric": true,
+        "sections": [
+          {
+            "leading_edge": [
+              2.00805367,
+              0.0,
+              -0.557817262
+            ],
+            "chord": 2.184815055,
+            "twist": 0.034906585,
+            "airfoil": "naca4415"
+          },
+          {
+            "leading_edge": [
+              2.273959342,
+              5.080568928,
+              0.111052327
+            ],
+            "chord": 1.17980013,
+            "twist": -0.017453293,
+            "airfoil": "naca6410"
+          }
+        ],
+        "control_surfaces": {
+          "aileron": {
+            "kind": "aileron",
+            "chord_fraction": 0.237591122,
+            "eta_start": 0.65923034,
+            "eta_end": 0.96263246,
+            "deflection_min": -0.3490658503988659,
+            "deflection_max": 0.3490658503988659
+          }
+        }
+      },
+      "htail": {
+        "role": "horizontal_tail",
+        "symmetric": true,
+        "sections": [
+          {
+            "leading_edge": [
+              6.877579391,
+              0.0,
+              0.48829198
+            ],
+            "chord": 1.196830696,
+            "twist": -0.052359878,
+            "airfoil": "naca0012"
+          },
+          {
+            "leading_edge": [
+              7.087651989,
+              1.998707262,
+              0.48829198
+            ],
+            "chord": 0.801876566,
+            "twist": -0.052359878,
+            "airfoil": "naca0012"
+          }
+        ],
+        "control_surfaces": {
+          "elevator": {
+            "kind": "elevator",
+            "chord_fraction": 0.319727891,
+            "eta_start": 0.0,
+            "eta_end": 1.0,
+            "deflection_min": -0.5235987755982988,
+            "deflection_max": 0.3490658503988659
+          }
+        }
+      },
+      "fin": {
+        "role": "vertical_tail",
+        "symmetric": false,
+        "sections": [
+          {
+            "leading_edge": [
+              7.332219117,
+              0.0,
+              0.48829198
+            ],
+            "chord": 1.21608739,
+            "airfoil": "naca0013"
+          },
+          {
+            "leading_edge": [
+              7.811851966,
+              0.0,
+              1.800620748
+            ],
+            "chord": 0.553725219,
+            "airfoil": "naca0012"
+          }
+        ],
+        "control_surfaces": {
+          "rudder": {
+            "kind": "rudder",
+            "chord_fraction": 0.48,
+            "eta_start": 0.0,
+            "eta_end": 1.0,
+            "mirror": "antisymmetric",
+            "deflection_min": -0.2617993877991494,
+            "deflection_max": 0.2617993877991494
+          }
+        }
+      }
+    },
+    "bodies": {
+      "fuselage": {
+        "role": "fuselage",
+        "stations": [
+          {
+            "center": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "width": 0.0,
+            "height": 0.0
+          },
+          {
+            "center": [
+              0.408802588,
+              0.0,
+              -0.130589716
+            ],
+            "width": 0.987939587,
+            "height": 0.919805823
+          },
+          {
+            "center": [
+              1.203696509,
+              0.0,
+              -0.124911902
+            ],
+            "width": 1.200800824,
+            "height": 1.169629626
+          },
+          {
+            "center": [
+              1.771477881,
+              0.0,
+              -0.124911902
+            ],
+            "width": 1.299765117,
+            "height": 1.260474646
+          },
+          {
+            "center": [
+              2.907040625,
+              0.0,
+              0.022711255
+            ],
+            "width": 1.266745476,
+            "height": 1.623854724
+          },
+          {
+            "center": [
+              4.042603369,
+              0.0,
+              -0.068133765
+            ],
+            "width": 1.218799493,
+            "height": 1.317252783
+          },
+          {
+            "center": [
+              4.610384741,
+              0.0,
+              -0.15330097
+            ],
+            "width": 1.149075941,
+            "height": 1.078784607
+          },
+          {
+            "center": [
+              5.178166113,
+              0.0,
+              -0.136267529
+            ],
+            "width": 0.996513086,
+            "height": 0.965228332
+          },
+          {
+            "center": [
+              5.745947485,
+              0.0,
+              -0.122072995
+            ],
+            "width": 0.843212116,
+            "height": 0.857349872
+          },
+          {
+            "center": [
+              6.313728857,
+              0.0,
+              -0.102200647
+            ],
+            "width": 0.684971447,
+            "height": 0.760827038
+          },
+          {
+            "center": [
+              6.881510229,
+              0.0,
+              -0.05393923
+            ],
+            "width": 0.550691153,
+            "height": 0.709726715
+          },
+          {
+            "center": [
+              7.449291601,
+              0.0,
+              0.002838907
+            ],
+            "width": 0.385523552,
+            "height": 0.68701546
+          },
+          {
+            "center": [
+              8.017072973,
+              0.0,
+              0.039744696
+            ],
+            "width": 0.225068536,
+            "height": 0.613203882
+          },
+          {
+            "center": [
+              8.641632482,
+              0.0,
+              -0.164656598
+            ],
+            "width": 0.0,
+            "height": 0.0
+          }
+        ]
+      }
+    },
+    "rotors": {
+      "propeller": {
+        "role": "propeller",
+        "hub": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "spin_axis": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "rotation": "right_hand",
+        "radius": 1.0668,
+        "blade_count": 2,
+        "solidity": 0.05,
+        "powertrain": "engine"
+      }
+    }
+  },
+  "airfoils": {
+    "naca4415": {
+      "naca": "4415"
+    },
+    "naca6410": {
+      "naca": "6410"
+    },
+    "naca0012": {
+      "naca": "0012"
+    },
+    "naca0013": {
+      "naca": "0013"
+    }
+  },
+  "propulsion": {
+    "engines": {
+      "engine": {
+        "type": "piston",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max_power": 212524.463400947,
+        "max_rotation_speed": 282.743338823,
+        "bsfc": 7.6e-08,
+        "fuel_tanks": [
+          "wing_tanks"
+        ]
+      }
+    },
+    "energy": {
+      "fuel_tanks": {
+        "wing_tanks": {
+          "fuel": "avgas_100ll",
+          "usable_volume": 0.151416471,
+          "density": 720.0,
+          "centroid": [
+            2.562108778,
+            0.0,
+            -0.557817262
+          ]
+        }
+      }
+    }
+  },
+  "mass": {
+    "items": {
+      "airplane": {
+        "category": "other",
+        "mass": 1246.319310837,
+        "cg": [
+          2.640289978,
+          0.0,
+          0.0
+        ],
+        "inertia": {
+          "ixx": 1420.897209851,
+          "iyy": 4067.453844994,
+          "izz": 4786.03735761,
+          "ixz": 0.0
+        },
+        "basis": "given",
+        "source": "Teper NASA CR-96008 Table X-A (W 2750 lb, CG 29.5 % MAC); CG height assumption A1"
+      }
+    },
+    "max_takeoff_mass": 1247.3790175
+  },
+  "operating_conditions": {
+    "nominal": {
+      "altitude": 0.0,
+      "true_airspeed": 53.6448
+    }
+  },
+  "constraints": {
+    "C-SP-ZETA": {
+      "expression": "dynamics.short_period_zeta",
+      "comparator": ">=",
+      "bound": 0.3,
+      "requirements": [
+        "REQ-HQ"
+      ],
+      "description": "short-period damping ratio (illustrative target, A15)"
+    },
+    "C-DR-ZETA": {
+      "expression": "dynamics.dutch_roll_zeta",
+      "comparator": ">=",
+      "bound": 0.08,
+      "requirements": [
+        "REQ-HQ"
+      ],
+      "description": "Dutch-roll damping ratio (illustrative target, A15)"
+    }
+  }
+}

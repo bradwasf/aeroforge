@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 import tempfile
 import threading
@@ -277,8 +278,14 @@ def test_xfoil_vs_ladson_tm4074(ladson, metric, re):
 # 6. robustness
 # ---------------------------------------------------------------------------------------------
 def _children(exe: str) -> set[str]:
-    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
-    return {ln for ln in out.splitlines() if ln.strip().endswith(exe)}
+    # Only this process's own children and orphans (PPID 1). A process this test leaks is one
+    # of the two; under pytest-xdist another worker's solver run (same executable, a child
+    # of that worker) is neither, so it is not mistaken for a leak.
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True,
+                         text=True).stdout
+    mine = {str(os.getpid()), "1"}
+    return {ln for ln in out.splitlines()
+            if ln.strip().endswith(exe) and ln.split(None, 2)[1] in mine}
 
 
 LONG = {"alpha": R(np.arange(-10.0, 25.01, 0.25)), "reynolds": 1e5, "npan": 360}

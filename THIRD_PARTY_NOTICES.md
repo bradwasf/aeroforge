@@ -10,7 +10,7 @@ the compliance process are described in `docs/licensing-compliance.md`.
 ## Contents
 
 - [Part A — Rust crates compiled into AeroForge](#part-a) (60 crates)
-- [Part B — Python runtime dependencies](#part-b) (60 packages)
+- [Part B — Python runtime dependencies](#part-b) (61 packages)
 - [Part C — npm packages bundled into the web UI](#part-c) (7 packages)
 - [Part D — source code derived from other projects](#part-d) (2 projects)
 - [Appendix — licence texts](#appendix)
@@ -605,6 +605,7 @@ must include the full-text bundle produced by
 | packaging | 26.4 | extra:aero, extra:cad, extra:control, extra:report, group:dev, group:notebooks, group:oas-oracle, group:oracle | `Apache-2.0 OR BSD-2-Clause` | `BSD-2-Clause` | pass |
 | pandas | 3.1.2 | extra:aero, group:oracle | `BSD-3-Clause` |  | pass |
 | pillow | 13.0.0 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oas-oracle, group:oracle | `MIT-CMU` |  | pass |
+| psutil | 7.2.2 | group:notebooks, runtime | `BSD-3-Clause` |  | pass |
 | pyarrow | 26.0.1 | extra:io | `Apache-2.0` |  | pass |
 | pycparser | 3.12 | group:notebooks, runtime | `BSD-3-Clause` |  | pass |
 | pydantic | 2.14.4 | runtime | `MIT` |  | pass |

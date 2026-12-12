@@ -70,6 +70,7 @@ from _common import (
     la,
     load_definition,
     now_iso,
+    recorded_inputs,
     runtime_python,
     write_fragment,
 )
@@ -323,7 +324,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
             "recipe": {"source_ref": "uv.lock",
                        "description": f"closure of {b['roots']} in uv.lock minus the {runtime_kind} runtime",
                        "files": [{"path": "uv.lock", "sha256": file_sha256(ROOT / "uv.lock")},
-                                 *({"path": p, "sha256": file_sha256(ROOT / p)} for p in (
+                                 *recorded_inputs((
                                      "scripts/components/build_wheelset.py", "scripts/components/_common.py",
                                      "scripts/components/licence_recheck.py",
                                      f"packaging/components/{cid}.json",

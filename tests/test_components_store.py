@@ -203,3 +203,30 @@ def test_newer_store_layout_is_not_touched(tmp_path: Path) -> None:
     with pytest.raises(ComponentError, match="newer"):
         Store(root).ensure()
     assert sorted(p.name for p in root.iterdir()) == ["store.json"]
+
+
+def test_recover_skips_a_scratch_transaction_removed_while_it_is_checked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A scratch transaction's owner removes it outside the store lock, so it can vanish
+    between recover()'s ``.live`` check and the open: recover() must skip it, not raise
+    FileNotFoundError (seen as an intermittent ``install: FileNotFoundError … /.live``)."""
+    import shutil
+
+    from aeroforge.components import store as S
+
+    s = S.Store(tmp_path / "store")
+    s.ensure()
+    with s.locked():
+        txn = s.begin({"op": "scratch", "kind": "t", "pid": os.getpid()})
+    (txn / ".live").touch()
+    real = S._FileLock.__enter__
+
+    def vanish_first(self: S._FileLock) -> S._FileLock:
+        if self.path.name == ".live":
+            shutil.rmtree(self.path.parent)  # the owner finished just now
+        return real(self)
+
+    monkeypatch.setattr(S._FileLock, "__enter__", vanish_first)
+    with s.locked():
+        s.recover()
+    assert not txn.exists()
