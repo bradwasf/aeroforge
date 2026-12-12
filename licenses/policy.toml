@@ -860,6 +860,34 @@ bundle_exclude = [
   { path = "casadi/libcasadi_nlpsol_blocksqp.dylib", reason = "blockSQP plugin: no licence text for blockSQP anywhere in the wheel (never guess a licence); not loaded by AeroForge" },
 ]
 
+[[override]]
+ecosystem = "python"
+name = "jsbsim"
+versions = ["1.3.3"]
+status = "needs-review"
+expression = "LGPL-2.0-or-later AND MIT AND LicenseRef-Public-Domain"
+evidence = """
+jsbsim-1.3.3 wheel (cp313 macOS universal2, sha256 83c78cf1…f6b2, the uv.lock entry), read
+2026-12-11. METADATA has no License field; classifier 'GNU Lesser General Public License v2 or
+later (LGPLv2+)'. dist-info/licenses/COPYING and jsbsim/LICENSE.txt are the same LGPL-2.1 text
+(502 lines). The sdist jsbsim-1.3.3.tar.gz (sha256 7b2b1f5d…f899) source headers say 'GNU
+Lesser General Public License ... either version 2 of the License, or (at your option) any later
+version' (e.g. src/models/FGPropagate.cpp), hence LGPL-2.0-or-later. Bundled into _jsbsim.so:
+GeographicLib (jsbsim/GeographicLib-LICENSE.txt, MIT, Charles Karney), expat
+(jsbsim/libexpat-LICENSE.txt, MIT), SimGear props/easyXML (src/simgear/props/props.cxx 'released
+into the Public Domain'; src/simgear/xml/easyxml.cxx 'placed easyXML into the public domain').
+The wheel also ships 409 aircraft/engine/system/script XML data files; 15 of them carry a
+fileheader <license> naming 'GPL (General Public License)', 'GPL' or 'GPL v2+'. These data files
+are not used by AeroForge's harness (it writes its own aircraft files) and are not included in
+the expression.
+"""
+notes = """
+Oracle group only (T18, validation/reports/jsbsim-crossval.md): imported only by
+validation/scripts/jsbsim_crossval.py and tests/verify_jsbsim_*.py, never by python/aeroforge
+and never bundled. Status stays needs-review, as for casadi: re-review before any runtime or
+distributed use (the shipped aircraft data under GPL would then need a per-file review).
+"""
+
 # --------------------------------------------------------------------------------------------
 # External solver executables (separate programs; never linked into AeroForge; binaries are
 # built locally into the git-ignored .tools/ by scripts/build_*.sh and not redistributed).
