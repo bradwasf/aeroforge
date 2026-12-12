@@ -551,12 +551,10 @@ def apply_controls(
     for (wi, _i, _hp, hc), members in panels.items():
         mirrored = bool(ap.wings[wi].symmetric)
 
-        def is_sym(idx: tuple[int, int, int]) -> bool:
-            w, i, k = idx
-            return not mirrored or bool(ap.wings[w].xsecs[i].control_surfaces[k].symmetric)
-
-        sym = [m for m in members if is_sym(m)]
-        anti = [m for m in members if not is_sym(m)]
+        parity = {m: not mirrored or bool(ap.wings[m[0]].xsecs[m[1]].control_surfaces[m[2]].symmetric)
+                  for m in members}
+        sym = [m for m in members if parity[m]]
+        anti = [m for m in members if not parity[m]]
         s_tot = sum(acc[m] for m in sym)
         a_tot = sum(acc[m] for m in anti)
         starboard = streamwise_deflection(s_tot + a_tot, hc)
