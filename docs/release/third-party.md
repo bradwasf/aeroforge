@@ -80,10 +80,10 @@ copyright and licence text are kept.
 
 ## Files removed for size (#60)
 
-The runtime build also removes, from every third-party package, its upstream test suite and its
-build-only files (headers, Cython sources, C sources of compiled modules, static libraries, type
-stubs, CMake/pkg-config files), and from the interpreter pip, `ensurepip`, its headers and an
-unused shared `libpython` (`docs/release/sizes.md` §2). Licence and notice files are never removed;
+The runtime build also removes, from every third-party package, its upstream test suite, its type
+stubs and the C sources of its own compiled modules, and from the interpreter pip, `ensurepip` and
+an unused shared `libpython` (`docs/release/sizes.md` §2). Headers and everything else a project
+extension module compiles against are kept. Licence and notice files are never removed;
 AeroForge and the packages whose review is pinned to the wheel's files (cadquery-ocp, vtk) are not
 modified. Each removal is listed with its file count, bytes and reason in `RUNTIME.json`, in
 `THIRD_PARTY_NOTICES.md` and in the SBOM `pedigree` of the package.

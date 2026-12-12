@@ -19,18 +19,18 @@ its source's distribution). Bytes are file sizes; MiB = 2^20 bytes.
 
 | Part | Before (bytes) | After (bytes) | Change |
 |---|---:|---:|---:|
-| site-packages | 1,528,924,338 | 1,401,415,556 | −127,508,782 |
-| standard library (`lib/python3.13`) | 23,098,369 | 21,127,591 | −1,970,778 |
-| `bin/` (the statically linked `python3.13` and launchers) | 17,696,107 | 17,693,261 | −2,846 |
+| site-packages | 1,528,924,338 | 1,406,991,083 | −121,933,255 |
+| standard library (`lib/python3.13`) | 23,098,369 | 21,127,839 | −1,970,530 |
+| `bin/` (the statically linked `python3.13` and launchers) | 17,696,107 | 17,695,411 | −696 |
 | `lib/libpython3.13.dylib` | 17,661,424 | 0 | −17,661,424 |
-| `include/`, `lib/pkgconfig/` | 1,831,129 | 0 | −1,831,129 |
-| `share/`, `BUILD`, `RUNTIME.json` | 38,667 | 53,492 | +14,825 |
-| **Runtime total** | **1,589,250,034 (1,515.6 MiB)** | **1,440,289,900 (1,373.6 MiB)** | **−148,960,134 (−142.1 MiB, −9.4 %)** |
+| `include/`, `lib/pkgconfig/` (kept) | 1,831,129 | 1,831,129 | 0 |
+| `share/`, `BUILD`, `RUNTIME.json` | 38,667 | 53,170 | +14,503 |
+| **Runtime total** | **1,589,250,034 (1,515.6 MiB)** | **1,447,698,632 (1,380.6 MiB)** | **−141,551,402 (−135.0 MiB, −8.9 %)** |
 
 The 2026-12-10 runtime (before the `aero`, `cad` and `control` extras were merged) was 478,680
 KiB on disk (§5). The growth is almost entirely the packages only the `cad` extra brings (vtk,
 cadquery-ocp and its proxy: 813.5 MiB after) and those only the `aero` extra brings (CasADi,
-pandas, NeuralFoil, AeroSandbox, seaborn, dill, tqdm, …: 217.9 MiB after).
+pandas, NeuralFoil, AeroSandbox, seaborn, dill, tqdm, …: 217.7 MiB after).
 
 ### 1.1 Largest packages, and why each is there
 
@@ -42,12 +42,12 @@ the package's top-level modules (`grep -E '^\s*(import|from) <module>'`), with e
 |---|---:|---:|---|---|---|---|
 | vtk | 590.4 | 590.4 | cad | cadquery-ocp | 0 | the OCP extension module links VTK: STEP export, STEP/IGES import |
 | cadquery-ocp | 223.0 | 223.0 | cad | — | 2: `geometry/cad.py`, `io/_cad_worker.py` | B-rep lofting and STEP export (`geometry.cad.write_step`, geometry node); STEP/IGES reference-geometry import (`io/reference.read_cad`) |
-| casadi | 166.9 | 166.9 | aero | aerosandbox | 0 | AeroSandbox's numerics backend (`aerosandbox.numpy`); every AeroSandbox adapter |
-| pyarrow | 128.0 | 115.4 | io | — | 1: `service/export.py` | Parquet export of results and experiments (CSV export needs nothing extra) |
-| scipy | 92.4 | 63.3 | runtime | aeroforge, aerosandbox, control | 25 (e.g. `airfoil/checks.py`, `airfoil/families/parsec.py`) | core: airfoil geometry, solvers, control, estimation |
+| casadi | 166.9 | 166.7 | aero | aerosandbox | 0 | AeroSandbox's numerics backend (`aerosandbox.numpy`); every AeroSandbox adapter |
+| pyarrow | 128.0 | 122.1 | io | — | 1: `service/export.py` | Parquet export of results and experiments (CSV export needs nothing extra) |
+| scipy | 92.4 | 63.5 | runtime | aeroforge, aerosandbox, control | 25 (e.g. `airfoil/checks.py`, `airfoil/families/parsec.py`) | core: airfoil geometry, solvers, control, estimation |
 | pandas | 73.1 | 35.8 | aero | aerosandbox, seaborn | 0 | imported by AeroSandbox |
 | matplotlib | 32.6 | 26.6 | report, control, aero, cad | aerosandbox, control, seaborn, vtk | 1: `service/report.py` | report plots; python-control imports `matplotlib.pyplot` on import, so all of `aeroforge.control` |
-| numpy | 31.1 | 16.9 | runtime | (nearly everything) | 74 | core |
+| numpy | 31.1 | 15.6 | runtime | (nearly everything) | 74 | core |
 | fonttools | 21.5 | 13.8 | via matplotlib | matplotlib | 0 | matplotlib text/fonts |
 | pillow | 12.8 | 12.8 | via matplotlib | matplotlib | 0 | matplotlib image output |
 | cryptography | 11.3 | 11.2 | runtime | aeroforge | 1: `components/signing.py` | component manager signatures (Ed25519) |
@@ -75,12 +75,19 @@ Transitive dependencies are the upstream packages' own requirements and are not 
 
 | Removed | Files | Saving | Why it is safe |
 |---|---:|---:|---|
-| upstream test suites (`tests`/`test` directories in third-party packages: scipy 16.3 MiB of sources, pandas 14.6, numpy 6.6, pyarrow 2.5, matplotlib 2.2, control 1.0, …) | 2,640 | 95.0 MiB with the bytecode they no longer get | run only by pytest; no library module imports them (`grep` of every non-test module of the runtime: the only importers are `jsonschema/benchmarks` and `scipy/special/_precompute`, development scripts) |
+| upstream test suites (`tests`/`test` directories in third-party packages: scipy 16.3 MiB of sources, pandas 14.6, numpy 6.6, pyarrow 2.5, matplotlib 2.2, control 1.0, …) | 2,633 | 95.0 MiB with the bytecode they no longer get | run only by pytest; no library module imports them (`grep` of every non-test module of the runtime: the only importers are `jsonschema/benchmarks` and `scipy/special/_precompute`, development scripts) |
 | shared `lib/libpython3.13.dylib` | 1 | 16.8 MiB | python-build-standalone's `python3.13` is statically linked; no native file of the runtime names it in a load command (checked at build time from Mach-O load commands / ELF `DT_NEEDED`; the build keeps it otherwise); the shell runs `bin/python3`, it does not embed Python. Windows keeps `python313.dll` |
-| build-only files: headers, Cython `.pyx/.pxd/.pxi`, C sources next to their compiled module (fontTools 7.6 MiB), static libraries, `.pyi` stubs, CMake/pkg-config files | 780 | 15.1 MiB | read only when compiling against a package or by a type checker; the app has neither. CasADi, cffi and NumPy keep theirs (their run-time APIs can compile code) |
+| C sources of a package's own compiled modules (fontTools 7.6 MiB: `cu2qu.c` beside `cu2qu.*.so`, …) and `.pyi` type stubs (NumPy 1.3, matplotlib 0.4, …) | 375 | 9.9 MiB | nothing compiles against a module's own implementation source, and stubs are read only by type checkers |
 | pip (site-packages, dist-info, launchers) | 517 | 11.2 MiB | the app never runs pip: the runtime is built by uv and components install wheels with `installer` (D-037); RUNTIME.json now lists packages with `importlib.metadata` |
 | `ensurepip` (standard library) | — | 1.9 MiB | only installs pip |
-| interpreter `include/`, `lib/pkgconfig/`, `bin/python3*-config` | 267 | 1.7 MiB | compiling extensions only |
+
+Kept on purpose, although the app itself compiles nothing: everything a **project extension
+module** (a project's own cffi or Cython module, supported by the graph engine,
+`docs/modules/graph.md`) may be compiled against: the interpreter's `include/`, `python3-config`
+and pkg-config files, and the packages' headers, Cython `.pxd`/`.pxi`/`.pyx`, static libraries and
+CMake files. A first version of this branch removed them; the comparison below caught it (184
+tests that build such modules against the runtime failed) and they were restored, which costs
+7,408,732 bytes (7.1 MiB) against that first version (1,440,289,900 bytes, measured the same way).
 
 Never modified: AeroForge itself, licence and notice files (any `LICENSE*`, `COPYING*`, `NOTICE*`
 file or `licenses/` directory), and the packages whose licence review is pinned to the reviewed
@@ -89,10 +96,13 @@ Every removal from a third-party package is listed in `RUNTIME.json`, in the ins
 `THIRD_PARTY_NOTICES.md` ("Modifications of third-party packages", "Files left out of the Python
 distribution") and in the SBOM (`pedigree`).
 
-Evidence of no functional change (2026-12-11): the repository's whole test suite was run with each
-runtime's interpreter (an overlay venv adding only the development tools), and the per-test
-outcomes compared; see the PR for the counts. `tests/test_installer_bundling.py` pins the rules
-(S1, S2).
+Evidence of no functional change (2026-12-11): the repository's whole test suite was run with the
+reduced runtime's interpreter (a `--system-site-packages` venv over the runtime that adds only the
+development tools, so every library is imported from the runtime); every test file with a
+non-passing test was then run with the baseline runtime the same way, and the outcomes compared
+test by test (PR description: counts). Failures common to both are environmental (no `.tools`
+solvers in that checkout, a runtime is not an editable install). `tests/test_installer_bundling.py`
+pins the rules (S1, S2).
 
 ## 3. Licence gate: what a release build does now
 
@@ -119,8 +129,8 @@ Savings are the after-§2 bytes of the packages that only that extra brings (loc
 | Option | Saving (macOS arm64) | Functional impact | Notes |
 |---|---:|---|---|
 | `cad` (cadquery-ocp + vtk) as an on-demand T23 component | 813.5 MiB (vtk 590.4, OCP 223.0, its proxy) | STEP export (`geometry.cad`), the geometry node's STEP output and STEP/IGES reference import need the component; every other workflow (airfoils, aero, dynamics, control, reports, mesh export STL/OBJ/GLB) is unaffected (only 2 files import OCP, both behind `cad_available()` with a typed error) | also removes 2 of the 4 licence blockers from the base installer; the component itself still needs the conditions met (it redistributes the wheels) |
-| `aero` (AeroSandbox, NeuralFoil, CasADi, pandas, seaborn, …) as a component | 217.9 MiB | AeroSandbox VLM/AeroBuildup/LiftingLine and NeuralFoil adapters, and aero databases built with them, need the component; AVL and XFOIL (bundled solvers) and the Rust core keep working | CasADi's review is needed either way; component-manager.md already defines a `neuralfoil` wheel-set component |
-| `io` (pyarrow) as a component | 115.4 MiB | Parquet export needs the component; CSV export unaffected | Apache-2.0, no licence blocker |
+| `aero` (AeroSandbox, NeuralFoil, CasADi, pandas, seaborn, …) as a component | 217.7 MiB | AeroSandbox VLM/AeroBuildup/LiftingLine and NeuralFoil adapters, and aero databases built with them, need the component; AVL and XFOIL (bundled solvers) and the Rust core keep working | CasADi's review is needed either way; component-manager.md already defines a `neuralfoil` wheel-set component |
+| `io` (pyarrow) as a component | 122.1 MiB | Parquet export needs the component; CSV export unaffected | Apache-2.0, no licence blocker |
 | matplotlib (report, control) as a component | 57.8 MiB with its own dependencies (fonttools, Pillow, contourpy, …) | **not acceptable**: python-control imports `matplotlib.pyplot` on import, so control design/analysis (a core workflow) would stop working | resolve the licence review instead |
 | Linux: strip symbols from third-party ELF files | measured in the `manylinux` x86_64 cp313 wheels (uv.lock hashes, read as zip): `.debug_*` 16.3 MiB (fonttools 13.0, Pillow 3.3); `.symtab`+`.strtab` 244.6 MiB, of which vtk 171.2 (RECORD-pinned, cannot be modified), pyarrow 33.1, casadi 26.7, scipy 7.6, cryptography 2.8 | none expected (Debian convention: `strip --strip-unneeded` on shared libraries) | not done: rewrites auditwheel/patchelf-repaired binaries (a known corruption hazard) and was not verified on a Linux runtime here; macOS binaries carry no DWARF (`otool -l`: no `__DWARF` segment) and modifying a signed Mach-O invalidates its signature |
 | pyarrow's versioned duplicates (`libarrow_python*.2600.1.0.dylib`, `.2600.dylib`, `.dylib`, byte-identical) as symlinks | 4.2 MiB | none | not done: wheels cannot hold symlinks, Windows has none, and the Tauri bundler's symlink handling in resources is unverified |

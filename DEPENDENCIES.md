@@ -77,7 +77,7 @@ building; see `licenses/policy.toml` (`ecosystem = "external"`) and docs/modules
 | tokio, serde/serde_json, semver, sha2, base64, url, thiserror, log, bytes | runtime, data, versions, hashing | MIT / Apache-2.0 |
 | tempfile | tests | MIT / Apache-2.0 |
 | @tauri-apps/cli 2.13.0 (npm, project-local) | build, bundling, `tauri signer` | Apache-2.0 OR MIT |
-| python-build-standalone CPython 3.13 (via `uv python install`, checksum-verified) | the bundled Python runtime (without Tcl/Tk, IDLE, its test suite, pip, `ensurepip`, headers and the unused shared `libpython`: `docs/release/sizes.md`) | PSF-2.0 (+ bundled libraries' licences); project MPL-2.0 |
+| python-build-standalone CPython 3.13 (via `uv python install`, checksum-verified) | the bundled Python runtime (without Tcl/Tk, IDLE, its test suite, pip, `ensurepip` and the unused shared `libpython`: `docs/release/sizes.md`) | PSF-2.0 (+ bundled libraries' licences); project MPL-2.0 |
 | XFOIL 6.99, AVL 3.52 (built from the official tarballs, when feat/avl-xfoil is merged) | bundled essential solvers | GPL-2.0-or-later (source shipped in the installer) |
 
 Per-installer inventories and the bundling gate: `desktop/scripts/installer_notices.py`

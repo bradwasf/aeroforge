@@ -11,13 +11,14 @@ B2 With the committed licenses/policy.toml, an installed matplotlib 3.11.2 (``bu
    ``build_runtime.check_bundle`` and ``installer_notices.python_problems``; the message names
    matplotlib and the bundling rule. Before #60, ``installer_notices`` let it through.
 B3 A misspelt ``bundling`` value is a policy load error (fail closed), not a silent clearance.
-S1 ``build_runtime.strip_dev_files`` removes upstream test suites and build-only files with their
-   RECORD lines, keeps licence files, C sources without a compiled sibling, the build files of
-   packages that compile at run time, AeroForge and the skipped (RECORD-pinned) packages, and
-   reports one modification per package and rule.
+S1 ``build_runtime.strip_dev_files`` removes upstream test suites, type stubs and the C sources of
+   compiled modules with their RECORD lines; it keeps licence files, C sources without a compiled
+   sibling, everything a project extension module compiles against (headers, Cython ``.pxd``/
+   ``.pxi``/``.pyx``, static libraries, CMake/pkg-config files; docs/modules/graph.md), AeroForge
+   and the skipped (RECORD-pinned) packages, and reports one modification per package and rule.
 S2 ``build_runtime.needed_libraries`` reads Mach-O load commands and ELF ``DT_NEEDED`` entries,
-   and ``strip_interpreter`` removes pip, headers and an unreferenced ``libpython`` but keeps a
-   ``libpython`` that a native file loads.
+   and ``strip_interpreter`` removes pip and an unreferenced ``libpython`` but keeps the headers
+   and a ``libpython`` that a native file loads.
 """
 
 from __future__ import annotations
@@ -179,15 +180,15 @@ def test_s1_strip_dev_files(tmp_path):
     site = tmp_path / "site-packages"
     removed = {
         "pkg/tests/test_a.py": "t", "pkg/sub/tests/data/x.csv": "1,2",
-        "pkg/test/test_b.py": "t", "pkg/include/pkg.h": "h", "pkg/_core.pyi": "s",
-        "pkg/_fast.pyx": "c", "pkg/_fast.pxd": "c", "pkg/lib/libpkg.a": "a",
-        "pkg/cmake/PkgConfig.cmake": "c", "pkg/lib/pkgconfig/pkg.pc": "p",
-        "pkg/_fast.c": "c",
+        "pkg/test/test_b.py": "t", "pkg/_core.pyi": "s", "pkg/_fast.c": "c",
     }
     kept = {
         "pkg/__init__.py": "x", "pkg/testing.py": "x", "pkg/_fast.cpython-313-darwin.so": "so",
         "pkg/src/helper.c": "no compiled sibling", "pkg/tests/LICENSE": "licence",
-        "pkg/licenses/tests/NOTICE.txt": "n", "pkg/licenses/tests/code.h": "under licenses/",
+        "pkg/licenses/tests/NOTICE.txt": "n",
+        # compiled against by project extension modules
+        "pkg/include/pkg.h": "h", "pkg/_fast.pyx": "c", "pkg/_fast.pxd": "c",
+        "pkg/lib/libpkg.a": "a", "pkg/cmake/PkgConfig.cmake": "c", "pkg/lib/pkgconfig/pkg.pc": "p",
     }
     info = _dist(site, "Pkg", {**removed, **kept})
     _dist(site, "numpy", {"numpy/_core/include/numpy/ndarraytypes.h": "h",
@@ -205,7 +206,7 @@ def test_s1_strip_dev_files(tmp_path):
     assert all(f"{rel}," not in record for rel in removed)
     assert all(f"{rel}," in record for rel in kept)
     assert not (site / "pkg" / "sub").exists(), "directories left empty are pruned"
-    # numpy compiles at run time (f2py): headers kept, test suite removed
+    # headers are kept (project extension modules compile against them), test suites are not
     assert (site / "numpy/_core/include/numpy/ndarraytypes.h").exists()
     assert not (site / "numpy/tests/test_x.py").exists()
     # never modified: AeroForge; skipped: RECORD-pinned packages
@@ -297,9 +298,11 @@ def test_s2_strip_interpreter(tmp_path, loaded):
         (site / "embed.so").write_bytes(_macho(["@rpath/libpython3.13.dylib"]))
     removed = br.strip_interpreter(root, site)
     assert not (site / "pip").exists() and not (site / "pip-26.0.dist-info").exists()
-    assert not any((root / "bin" / f).exists() for f in ("pip", "pip3", "pip3.13", "python3.13-config"))
+    assert not any((root / "bin" / f).exists() for f in ("pip", "pip3", "pip3.13"))
     assert (root / "bin" / "python3.13").exists()
-    assert not (root / "include").exists() and not (root / "lib" / "pkgconfig").exists()
+    assert (root / "include" / "python3.13" / "Python.h").exists()  # project extensions
+    assert (root / "lib" / "pkgconfig" / "python3.pc").exists()
+    assert (root / "bin" / "python3.13-config").exists()
     assert lib.exists() is loaded
     assert any(r["removed"].startswith("pip") for r in removed)
     assert any("libpython" in r["removed"] for r in removed) is not loaded

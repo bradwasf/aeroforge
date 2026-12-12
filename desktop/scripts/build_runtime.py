@@ -21,11 +21,11 @@ test, Docker checks): the blockers are then recorded in ``RUNTIME.json`` and
 
 Size (docs/release/sizes.md): files that no AeroForge code path can use are removed, each
 removal recorded (``package_modifications`` for third-party packages, shown in the installer
-notices; ``interpreter_removals`` for the interpreter): upstream test suites, build-only files
-(headers, Cython sources, C sources of compiled modules, static libraries, type stubs, CMake and
-pkg-config files), pip, and on macOS/Linux the interpreter's headers and a shared ``libpython``
-that nothing loads (the executable is statically linked). No module, solver, model or dataset
-AeroForge runs is removed.
+notices; ``interpreter_removals`` for the interpreter): upstream test suites, type stubs, the C
+sources of compiled modules, pip, and on macOS/Linux a shared ``libpython`` that nothing loads
+(the executable is statically linked). No module, solver, model or dataset AeroForge runs is
+removed, and everything a project extension module compiles against (headers, Cython
+declarations, libraries) is kept.
 
 Writes ``<out>/RUNTIME.json`` (interpreter version, packages and versions, wheel hashes) so a
 release can show exactly what it ships. Everything happens under ``desktop/.cache`` and the
@@ -200,21 +200,15 @@ def strip_package_data(site: Path) -> list[dict]:
 #: Upstream test suites: directories with these names inside a package (``numpy.testing``,
 #: ``pandas._testing`` and ``matplotlib.testing`` are library modules and are kept).
 TEST_DIR_NAMES = frozenset({"tests", "test"})
-#: Read only when compiling against a package or by static type checkers: C/C++ headers, Cython
-#: sources and declarations, static libraries, type stubs, CMake and pkg-config files. The app
-#: has no compiler and runs no type checker.
-BUILD_ONLY_SUFFIXES = frozenset({".h", ".hh", ".hpp", ".hxx", ".pyx", ".pxd", ".pxi", ".a",
-                                 ".pyi", ".cmake", ".pc"})
+#: Type stubs: read only by static type checkers, never by Python at run time.
+STUB_SUFFIXES = frozenset({".pyi"})
 #: C/C++ sources, removed only when the extension module compiled from them sits next to them
-#: (``cu2qu.c`` beside ``cu2qu.cpython-313-darwin.so``); other C sources are kept.
+#: (``cu2qu.c`` beside ``cu2qu.cpython-313-darwin.so``): a package's own implementation source,
+#: which nothing compiles against; other C sources are kept.
+#: Everything a project extension module may be compiled against is KEPT (headers, Cython
+#: ``.pxd``/``.pxi``/``.pyx``, static and import libraries, CMake/pkg-config files, the
+#: interpreter's ``include/``): docs/modules/graph.md supports project cffi/Cython extensions.
 C_SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".cxx")
-#: Packages whose run-time API compiles code against their own headers: they keep their
-#: build-only files (their test suites are still removed).
-KEEP_BUILD_FILES = {
-    "casadi": "code generation and JIT compile against casadi/include",
-    "cffi": "ffi.compile/verify compile against cffi's own headers",
-    "numpy": "numpy.f2py and numpy.get_include() users compile against numpy's headers",
-}
 #: Never modified: AeroForge itself. Packages whose licence review is pinned to the wheel's
 #: own files (``wheels`` with a ``record`` digest in licenses/policy.toml) are skipped too:
 #: the audit requires their installed files to match the reviewed RECORD exactly.
@@ -225,9 +219,9 @@ _EXT_MODULE = re.compile(r"^([^.]+)\..*\.(so|pyd)$|^([^.]+)\.(so|pyd)$")
 
 REASON_TESTS = ("upstream test suite: run only by pytest, imported by no library module "
                 "(docs/release/sizes.md)")
-REASON_BUILD = ("build-only files (headers, Cython sources, C sources of compiled modules, "
-                "static libraries, type stubs, CMake/pkg-config): read only when compiling against "
-                "the package or by type checkers (docs/release/sizes.md)")
+REASON_BUILD = ("type stubs (.pyi, read only by type checkers) and the C sources of the "
+                "package's own compiled modules (nothing compiles against them) "
+                "(docs/release/sizes.md)")
 
 
 def _is_licence_path(rel: str) -> bool:
@@ -260,11 +254,9 @@ def dev_file_rule(rel: str, dist: str, listed: set[str]) -> str | None:
     segs = rel.split("/")
     if TEST_DIR_NAMES & set(segs[:-1]):
         return "tests"
-    if dist in KEEP_BUILD_FILES:
-        return None
     name = segs[-1]
     suffix = os.path.splitext(name)[1].lower()
-    if suffix in BUILD_ONLY_SUFFIXES:
+    if suffix in STUB_SUFFIXES:
         return "build"
     if suffix in C_SOURCE_SUFFIXES:
         stem = name[: -len(suffix)]
@@ -330,7 +322,8 @@ def strip_dev_files(site: Path, licences: dict[str, str] | None = None,
                 "licence": licences.get(key) or "see this package's licence in these notices",
                 "removed": (", ".join(tops[:6]) + (f" and {len(tops) - 6} more test directories"
                                                    if len(tops) > 6 else "")) if tops
-                else "build-only files: " + ", ".join(sorted({os.path.splitext(r)[1] for r, _ in files})),
+                else "type stubs / sources of compiled modules: "
+                + ", ".join(sorted({os.path.splitext(r)[1] for r, _ in files})),
                 "files": len(files), "bytes": sum(sz for _, sz in files),
                 "reason": REASON_TESTS if rule == "tests" else REASON_BUILD,
             })
@@ -440,10 +433,11 @@ def strip_interpreter(root: Path, site: Path) -> list[dict]:
     """Remove interpreter files the app never uses; return what was removed and why.
 
     pip (the runtime installs nothing at run time: components use the ``installer`` package,
-    D-037) everywhere; on macOS/Linux also the C headers, pkg-config files and ``*-config``
-    script (compiling only), and a shared ``libpython`` when no native file of the runtime loads
-    it (python-build-standalone's executable is statically linked on macOS). Windows keeps its
-    interpreter files: ``python.exe`` loads ``python3XY.dll``."""
+    D-037) everywhere; on macOS/Linux also a shared ``libpython`` when no native file of the
+    runtime loads it (python-build-standalone's executable is statically linked on macOS;
+    extension modules, project ones included, do not link it). The headers, pkg-config files and
+    ``python3-config`` are kept: project extension modules may be compiled against them.
+    Windows keeps its interpreter files: ``python.exe`` loads ``python3XY.dll``."""
     removed = []
 
     def drop(paths: list[Path], what: str, reason: str) -> None:
@@ -473,10 +467,6 @@ def strip_interpreter(root: Path, site: Path) -> list[dict]:
          "importlib.metadata")
     if os.name == "nt":
         return removed
-    drop([root / "include", root / "lib" / "pkgconfig", *scripts.glob("python3*-config")],
-         "include/, lib/pkgconfig/, bin/python3*-config",
-         "C headers and build configuration of the interpreter: used only to compile extension "
-         "modules; the app compiles nothing")
     for lib in sorted((root / "lib").glob("libpython3*")):
         if lib.is_symlink() or not lib.is_file():
             continue
