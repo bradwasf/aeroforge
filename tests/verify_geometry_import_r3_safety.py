@@ -104,12 +104,28 @@ def test_r3_b3_compressed_extensions(tmp_path, ext):
     assert opt["outcome"] == "ok" and opt["volume"] == pytest.approx(4 / 3, rel=1e-6), opt
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "#49 superseded the claim: Mesh.topology fell from ~357 to ~33 B per triangle, and the "
+    "documented end-to-end cost (Limits.max_triangles) is now 0.3-0.5 KB. This file measured "
+    "111.9 MiB / 347 140 = 338 B, below the 0.4 KB floor. Body unchanged; replacement: "
+    "test_r3_b3_per_triangle_cost_claim_after_49."))  # fmt: skip
 def test_r3_b3_per_triangle_cost_claim(tmp_path):
     """'≈ 0.6 KB end to end per produced triangle': 0.4–0.9 KB pre-registered. A 1 MB file of
     UNSIGNED_BYTE TRIANGLES (347 140 triangles, no instancing)."""
     row = _b3("tri_ubyte_1.0MB", tmp_path, 1500)
     assert row["outcome"] == "ok", row
     assert 400 <= row["rss_mb"] * MB / row["tris"] <= 900, row
+
+
+def test_r3_b3_per_triangle_cost_claim_after_49(tmp_path):
+    """Replacement after #49 (implementer, not verifier). The claim in
+    ``Limits.max_triangles`` is now '0.3–0.5 KB end to end per produced triangle', measured on
+    OBJ imports (289–486 B). The band is that documented claim, 300–500 B. Disclosure: this
+    file (1 MB of UNSIGNED_BYTE TRIANGLES, 347 140 triangles) had already measured 338 B when
+    this test was written, so the band is not pre-registered for this case."""
+    row = _b3("tri_ubyte_1.0MB", tmp_path, 1500)
+    assert row["outcome"] == "ok", row
+    assert 300 <= row["rss_mb"] * MB / row["tris"] <= 500, row
 
 
 def test_r3_b3_stored_triangle_can_be_one_byte():
