@@ -718,11 +718,18 @@ def _value_key(v: Any, depth: int = 0) -> Any:
     return ["object", type(v).__module__, type(v).__qualname__]
 
 
+#: Class-dict entries that are interpreter bookkeeping, not behaviour. ``__slotnames__`` is a
+#: cache that ``copyreg`` adds to a class the first time one of its instances is copied or
+#: pickled: hashing it made the fingerprint depend on what the process had done before
+#: (found by the parallel gate; ``tests/test_solvers_r5_fixes.py``).
+_CLASS_KEY_SKIP = frozenset({"__dict__", "__weakref__", "__doc__", "__module__", "__qualname__",
+                             "__firstlineno__", "__static_attributes__", "__slotnames__"})
+
+
 def _class_key(cls: type) -> Any:
     return [cls.__module__, cls.__qualname__,
             [[k, _value_key(v)] for k, v in sorted(vars(cls).items())
-             if k not in ("__dict__", "__weakref__", "__doc__", "__module__", "__qualname__",
-                          "__firstlineno__", "__static_attributes__")]]
+             if k not in _CLASS_KEY_SKIP]]
 
 
 def _reachable_modules(roots: Sequence[str]) -> list[str]:
@@ -819,6 +826,11 @@ def kink_stretch(les: Sequence[Any]) -> list[float]:
     out = [1.0] * len(pts)
     for k in range(1, len(pts) - 1):
         c = float(np.dot(_yz_unit(pts[k] - pts[k - 1]), _yz_unit(pts[k + 1] - pts[k])))
+        if 1.0 + c <= 0.0:  # #46: the trace turns back on itself (κ = 180° to round-off)
+            raise SolverInputError(
+                f"lifting surface turns back on itself at section {k}: its leading-edge trace "
+                "reverses direction in the y–z plane (kink 180° to round-off), so the mitre "
+                "section is unbounded. Enter the sections in order along the span")
         out[k] = math.sqrt(2.0 / (1.0 + c))
     return out
 

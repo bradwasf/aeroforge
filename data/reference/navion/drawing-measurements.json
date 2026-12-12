@@ -1,0 +1,48 @@
+{
+  "schema": "aeroforge.navion-drawing-measurements/1",
+  "status": "ESTIMATE: scaled from a drawing without dimension lines; not source data",
+  "source": "TEPER-CR96008 Figure X-1 'NAVION', printed p.100 (PDF p.106); SHA-256 of the PDF as in source-data.json",
+  "render": {"tool": "pypdfium2", "page_pdf": 106, "scale": 6.0, "image_px": [4746, 3660], "threshold": "luminance < 128"},
+  "method": "Pixel rows/columns scanned by measure_fig_x1.py; a line's position is the centre of its dark run. Scale from the top view: tip-to-tip span between line centres (rows 777 and 2570) = 1793 px = b = 33.4 ft (Teper Fig. X-1), i.e. 53.683 px/ft, applied to all three views. Longitudinal datum: the front-most dark pixel of each view (the propeller hub stub): top view x = 2775 px, side view x = 2788 px. Vertical datum: the spinner/hub centre (front view row 3097, side view row 3061).",
+  "scale_checks": [
+    "wing chord at top-view row 1550 (2.30 ft from the centreline): drawing 364 px = 6.781 ft; Suit Table I planform (S 184 ft^2, AR 6.04, taper 0.54) 6.713 ft: +1.0 %",
+    "wing chord at top-view row 800 (16.27 ft from the centreline): drawing 212.5 px = 3.958 ft; Suit planform 3.950 ft: +0.2 %",
+    "fin area above the tailplane, side view (rows 2803-3040): drawing 13.1 ft^2; Suit Table I 12.5 ft^2: +5 %",
+    "tailplane chords in the top view are 2-14 % larger than Suit's planform (AR 4.0, taper 0.67, 43 ft^2); only the leading-edge position at Suit's MAC station is taken from the drawing"
+  ],
+  "view_inconsistency": "The tailplane height above the hub centre is 1.60 ft in the front view but 0.39 ft in the side view (1.2 ft apart). The front view is used because it shows the wing root plane and the tailplane together, so their relative height is measured in one view. Uncertainty of drawing-derived positions: about +-1 ft (0.3 m) vertically and +-0.25 ft (0.08 m) longitudinally (the two views' noses differ by 13 px).",
+  "pixels": {
+    "top_view": {
+      "span_rows_outer": [774, 2573],
+      "centreline_row": 1673.5,
+      "datum_x": 2775,
+      "wing_le": [{"row": 800, "x": 3180.5}, {"row": 1550, "x": 3131.5}],
+      "wing_te": [{"row": 800, "x": 3393.0}, {"row": 1550, "x": 3495.5}],
+      "htail_le": [{"row": 1340, "x": 4034.5}, {"row": 1400, "x": 4022.5}, {"row": 1500, "x": 4005.5}],
+      "aileron_chordwise_lines_rows": [810.5, 1082.5],
+      "flap_inboard_line_row": 1537.5,
+      "fuselage_outline_rows": {"2847": [1595, 1769], "2900": [1588, 1776], "3000": [1574, 1789], "3100": [1565, 1796], "3550": [1568, 1780], "3600": [1574, 1773], "3700": [1588, 1760], "3800": [1601, 1746], "3900": [1616, 1733], "4000": [1626, 1720], "4100": [1643, 1707], "4200": [1656, 1692], "4300": [1669, 1679]}
+    },
+    "side_view": {
+      "datum_x": 2788,
+      "hub_centre_row": 3061,
+      "tailplane_row": 3040,
+      "fin_le": [{"row": 3000, "x": 4094.0}, {"row": 2803, "x": 4166.0}],
+      "fin_te": [{"row": 3040, "x": 4299.0}, {"row": 2812, "x": 4266.0}],
+      "fin_tip_row": 2803,
+      "fuselage_outline_rows": {"2795": [3037, 3085], "2860": [3003, 3165], "3000": [2980, 3186], "3100": [2972, 3194], "3300": [2914, 3200], "3500": [2957, 3189], "3600": [2993, 3183], "3700": [3000, 3170], "3800": [3007, 3158], "3900": [3012, 3146], "4000": [3008, 3133], "4100": [3000, 3121], "4200": [3000, 3108], "4310": [3082, 3098]}
+    },
+    "front_view": {
+      "centreline_col": 1418,
+      "hub_centre_row": 3097,
+      "tailplane_row": 3011,
+      "wing_at_fuselage_side": {"col": 1306, "upper_row": 3160, "lower_row": 3201},
+      "fuselage_half_width_px": 112
+    }
+  },
+  "notes": [
+    "top-view column 4000 upper outline is the tailplane; the fuselage half-width there is taken from the lower outline (1720 - 1673.5 px), mirrored",
+    "side-view columns 4100 and 4200: the upper outline is the fin root line (row 3000)",
+    "side-view column 3300 upper outline is the canopy top"
+  ]
+}

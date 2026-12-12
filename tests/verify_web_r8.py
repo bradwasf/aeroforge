@@ -27,6 +27,7 @@ from pathlib import Path
 
 import anyio
 import pytest
+from _worker_ports import describe, worker_ports
 from fastapi.testclient import TestClient
 
 import aeroforge.project.fsutil as fsutil
@@ -46,7 +47,7 @@ _RAW = re.compile(rb"\x1b|\x07|\xc2[\x80-\x9f]|\xe2\x80\xae")  # ESC, BEL, C1, R
 _RAW_S = re.compile("[\x1b\x07\x80-\x9f‮]")
 TOKEN = "t" * 43
 AUTH = {"Authorization": "Bearer " + TOKEN}
-PORTS = range(47880, 47890)  # this round's ports; 47610/47611 are never bound
+PORTS = worker_ports(47880, 47890)  # this round's ports; 47610/47611 are never bound
 MARK = "QQHEADQQ"  # a unique marker inside crafted heads, to detect an echo
 
 
@@ -145,7 +146,7 @@ def _free_port() -> int:
                 return cand
             except OSError:
                 continue
-    pytest.fail("no free port in 47880-47889")
+    pytest.fail(f"no free port in {describe(PORTS)}")
 
 
 def _req(port: int, method: str, path: str, token: str, body: dict | None = None):

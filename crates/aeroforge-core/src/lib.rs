@@ -22,7 +22,7 @@ pub mod roots;
 pub mod rotation;
 pub mod units;
 
-pub use error::{CoreError, Result};
+pub use error::{CoreError, LeastSquaresStop, Result};
 
 /// 3-vector alias (nalgebra).
 pub type Vec3 = nalgebra::Vector3<f64>;

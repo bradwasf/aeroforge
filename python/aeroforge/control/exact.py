@@ -47,8 +47,14 @@ primitive integer gcd ``h`` divides ``f`` and ``g`` with ``p`` not dividing its 
 coefficient, so ``h mod p`` has the same degree and divides both reductions. Positive real roots
 of each square-free factor are isolated with Descartes' rule of signs [COLLINS-AKRITAS1976] on
 ``(2^-k1, 2^k2)`` (power-of-two Cauchy bounds of the polynomial and of its reversal): that range
-is first split geometrically at powers of two, then octaves with two or more sign variations
-are bisected dyadically (Vincent-Collins-Akritas). Roots are refined by exact bisection. Roots of even multiplicity of ``F`` (``|L|`` touching 1) or of ``H`` with ``R < 0``
+is first split geometrically at powers of two down to single octaves (also where only one
+root remains), then octaves with two or more sign variations are bisected dyadically
+(Vincent-Collins-Akritas). Roots are refined by exact bisection; since every isolating interval
+lies within one octave ``[2^e, 2^(e+1)]``, a relative width ``rel`` takes at most
+``log2(1/rel) + 2`` bisections, and a bracket not refined within that proven cap raises
+:class:`ExactBudgetExceeded` instead of being reported (R6-D1: a silent cap of 4000 bisections
+used to leave the bracket of a root isolated on ``(2^-k1, 2^k2)`` with ``k2 ~ 4140`` loose).
+Roots of even multiplicity of ``F`` (``|L|`` touching 1) or of ``H`` with ``R < 0``
 (``L`` touching the negative real axis), ``F = 0`` identically (all-pass ``|L| = 1``) and
 ``H = 0`` identically (``L`` real on the whole boundary) are *degenerate*: the crossing set
 changes under an arbitrarily small perturbation of the data, so the margin is not a continuous
@@ -106,7 +112,8 @@ all of its exact work -- the exact transfer function (Berkowitz, gcd), the cross
 closed-loop stability and every peak -- under *one* shared wall-time budget
 ``EXACT_TIME_BUDGET`` (:func:`budget`; nested budgets do not extend it). A size guard
 ``EXACT_MAX_BITS`` limits the boundary-polynomial coefficients; bisection loops are capped by
-Mahler's root-separation bound. Exhausting any of them raises :class:`ExactBudgetExceeded`;
+Mahler's root-separation bound or, for refinement to a relative width, by the octave bound
+above (no loop has a silent cap: reaching any cap raises). Exhausting any of them raises :class:`ExactBudgetExceeded`;
 the callers then use the floating-point path *with first-order error estimates only* (no exact
 error evaluation) and flag the result ``unverified`` with ``reason = "exact_budget"``. Once
 the budget has run out, every later exact step of the same call stops at its next check, so a
@@ -340,39 +347,163 @@ def _coprime(f: Poly, g: Poly) -> bool:
     return False
 
 
-def _prem(f: Poly, g: Poly) -> Poly:
-    r = list(f)
-    dg = len(g) - 1
-    lg = g[-1]
-    while r and len(r) - 1 >= dg:
+def _pmod_gcd(f: Poly, g: Poly, prime: int) -> Poly:
+    """Monic ``gcd(f mod p, g mod p)`` (coefficients in ``[0, p)``; ``f mod p != 0``)."""
+    a = _trim([c % prime for c in f])
+    b = _trim([c % prime for c in g])
+    while b:
+        inv = pow(b[-1], prime - 2, prime)
+        db = len(b) - 1
+        while a and len(a) - 1 >= db:
+            q = a[-1] * inv % prime
+            sh = len(a) - 1 - db
+            for i, c in enumerate(b):
+                a[sh + i] = (a[sh + i] - q * c) % prime
+            a = _trim(a)
+        a, b = b, a
+    inv = pow(a[-1], prime - 2, prime)
+    return [c * inv % prime for c in a]
+
+
+#: Primes of the modular gcd (:func:`_modular_gcd`), generated on demand below ``2^62``.
+_GCD_PRIMES: list[int] = []
+_MR_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)
+
+
+def _is_prime(n: int) -> bool:
+    """Miller-Rabin with the first 12 prime bases: deterministic for ``n < 3.18e23`` (beyond every ``n < 2^62`` used here)."""
+    if n < 2:
+        return False
+    for p in _MR_BASES:
+        if n % p == 0:
+            return n == p
+    d, s = n - 1, 0
+    while d % 2 == 0:
+        d //= 2
+        s += 1
+    for a in _MR_BASES:
+        x = pow(a, d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(s - 1):
+            x = x * x % n
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def _gcd_prime(i: int) -> int:
+    """The ``i``-th largest prime below ``2^62`` (cached)."""
+    c = _GCD_PRIMES[-1] - 2 if _GCD_PRIMES else (1 << 62) - 1
+    while len(_GCD_PRIMES) <= i:
+        if _is_prime(c):
+            _GCD_PRIMES.append(c)
+        c -= 2
+    return _GCD_PRIMES[i]
+
+
+def _divides(h: Poly, f: Poly) -> bool:
+    """``h | f`` in ``Z[x]`` for primitive ``h`` (exact trial division, bounded).
+
+    If ``h | f`` the quotient ``q`` (degree ``m``) divides ``f`` in ``Z[x]``, so by Mahler
+    measure ``M(q) <= M(f) <= ||f||_2`` (``M(h) >= |lc h| >= 1``) and ``|q_j| <= C(m, j) M(q)
+    <= 2^m ||f||_2``. A quotient coefficient above that bound proves ``h`` does not divide ``f``,
+    so the trial stops there: a wrong candidate (tried before the modulus is large enough) can
+    no longer grow the remainder to ``deg * bits(M)`` bits, and every row is budget-checked
+    (review of #70, B1: with ``gamma = 1`` such a trial ran 1.4 s without a check).
+    """
+    m = len(f) - len(h)
+    if m < 0:
+        return not _trim(f)
+    qbound = (math.isqrt(sum(c * c for c in f)) + 1) << m
+    try:
+        _div(f, h, qbound=qbound)
+    except ArithmeticError:
+        return False
+    return True
+
+
+def _modular_gcd(a: Poly, b: Poly) -> Poly:
+    """Primitive gcd of primitive ``a``, ``b`` (degree >= 1) by the modular method.
+
+    For a prime ``p`` dividing neither leading coefficient, the primitive integer gcd ``h``
+    reduces to a common divisor of ``a mod p`` and ``b mod p`` of the same degree (``p`` does
+    not divide ``lc(h)``, which divides both leading coefficients), so
+    ``deg gcd_p >= deg h``; with equality ``gcd_p`` is ``h mod p`` up to a unit. With
+    ``gamma = gcd(lc a, lc b)`` (divisible by ``lc h``), ``gamma * monic(gcd_p)`` is therefore
+    the reduction of ``H = (gamma / lc h) h``, an integer polynomial. The residues of the primes
+    of the smallest degree seen are combined by the Chinese remainder theorem (symmetric
+    representatives) and the primitive part of the result is accepted only if it has that
+    degree and divides ``a`` and ``b`` exactly: then it divides ``h``, and
+    ``deg h <= deg gcd_p`` makes it ``h``. Correctness rests on this exact check alone. Only
+    finitely many primes give a too-large degree, so the loop ends; the candidate is tried
+    whenever the number of combined primes doubles, and in any case once the modulus exceeds
+    ``2 gamma 2^k min(||a||_2, ||b||_2)`` (``k = min deg``), a bound on the coefficients of
+    ``H`` (Landau's inequality ``M(h) <= ||a||_2`` with ``|h_j| <= C(k, j) M(h)``), beyond which
+    a modulus of lucky primes reconstructs ``H`` exactly. Each prime is followed by a budget
+    check and costs one reduction of the inputs and a Euclidean algorithm over ``GF(p)``. The
+    trial division of a candidate is bounded by the quotient's Mignotte bound and checks the
+    budget per row (:func:`_divides`), so its integers stay within about
+    ``bits(inputs) + bits(H) + deg`` (R6-D3: the primitive PRS it replaces spent up
+    to 2.7 s in one ``math.gcd`` of million-bit pseudo-remainder coefficients without a check).
+    """
+    gam = math.gcd(a[-1], b[-1])
+    k = min(len(a), len(b)) - 1
+    nrm = min(math.isqrt(sum(c * c for c in a)), math.isqrt(sum(c * c for c in b))) + 1
+    bound_bits = gam.bit_length() + k + nrm.bit_length() + 1
+    dmin = -1
+    M, H, used, next_try = 1, [0], 0, 1
+    i = 0
+    while True:
         _tick()
-        lr = r[-1]
-        sh = len(r) - 1 - dg
-        r = [c * lg for c in r]
-        for i, c in enumerate(g):
-            r[sh + i] -= lr * c
-        r = _trim(r)
-    return r
+        p = _gcd_prime(i)
+        i += 1
+        if a[-1] % p == 0 or b[-1] % p == 0:
+            continue
+        hp = _pmod_gcd(a, b, p)
+        d = len(hp) - 1
+        if d == 0:
+            return [1]
+        if 0 <= dmin < d:
+            continue  # unlucky prime
+        g = gam % p
+        hp = [c * g % p for c in hp]
+        if dmin < 0 or d < dmin:
+            dmin, M, H, used, next_try = d, p, hp, 1, 1
+        else:
+            inv = pow(M % p, p - 2, p)
+            H = [h + M * ((c - h) * inv % p) for h, c in zip(H, hp, strict=True)]
+            M *= p
+            used += 1
+        if used >= next_try or M.bit_length() > bound_bits:
+            next_try = 2 * used
+            cand = _normal([c - M if 2 * c > M else c for c in H])
+            if len(cand) - 1 == dmin and _divides(cand, a) and _divides(cand, b):
+                return cand
 
 
 def _gcd(f: Poly, g: Poly) -> Poly:
-    """Primitive gcd over Z (positive leading coefficient); primitive PRS."""
+    """Primitive gcd over Z (positive leading coefficient); modular method (R6-D3)."""
     a, b = _prim(_trim(f)), _prim(_trim(g))
     if len(a) < len(b):
         a, b = b, a
     if not a:
         return []
-    if b and _coprime(a, b):
+    if not b:
+        return _normal(a)
+    if len(b) == 1 or _coprime(a, b):
         return [1]
-    while b:
-        _tick()
-        r = _prem(a, b)
-        a, b = b, (_prim(r) if r else [])
-    return _normal(a)
+    return _modular_gcd(a, b)
 
 
-def _div(f: Poly, g: Poly) -> Poly:
-    """Exact quotient ``f / g`` for primitive ``g`` dividing ``f`` (Gauss: it is in Z[x])."""
+def _div(f: Poly, g: Poly, qbound: int | None = None) -> Poly:
+    """Exact quotient ``f / g`` for primitive ``g`` dividing ``f`` (Gauss: it is in Z[x]).
+
+    With ``qbound`` (trial division, :func:`_divides`), a quotient coefficient larger than
+    ``qbound`` in magnitude raises :class:`ArithmeticError` (not a divisor), and each row is
+    followed by a budget check."""
     r = list(f)
     dg = len(g) - 1
     q = [0] * max(len(f) - dg, 0)
@@ -381,6 +512,10 @@ def _div(f: Poly, g: Poly) -> Poly:
         c, rem = divmod(r[-1], g[-1])
         if rem:
             raise ArithmeticError("inexact polynomial division")
+        if qbound is not None:
+            if abs(c) > qbound:
+                raise ArithmeticError("quotient coefficient above the divisor bound")
+            _tick()
         q[sh] = c
         for i, gc in enumerate(g):
             r[sh + i] -= c * gc
@@ -543,17 +678,41 @@ class Root:
         else:
             self.hi_n = m
 
+    def refine_cap(self, rel: Fraction) -> int:
+        """Number of bisections that provably reach ``hi - lo <= rel * lo`` (``a > 0``).
+
+        After ``k`` bisections the width is ``w / 2^k`` and ``lo >= a``, so
+        ``k >= log2(w / (rel a))`` suffices. For ``a <= 0`` (not produced by
+        :func:`isolate_positive`) the bound of the first positive left end is unknown; the
+        width's bit length plus that of ``1/rel`` plus 64 is used as a stopping rule.
+        """
+        if self.q is None or self.w == 0:
+            return 0
+        if self.a > 0:
+            r = self.w / (rel * self.a)
+            return max(r.numerator.bit_length() - r.denominator.bit_length() + 2, 0)
+        return _width_bits(self) + (1 / rel).numerator.bit_length() + 64
+
     def refine(self, rel: Fraction) -> Root:
-        """Bisect until ``hi - lo <= rel * lo`` (or the root is found exactly)."""
-        for _ in range(4000):
+        """Bisect until ``hi - lo <= rel * lo`` (or the root is found exactly).
+
+        Bisections are capped by :meth:`refine_cap`, which suffices for every root of
+        :func:`isolate_positive` (its isolating intervals are one octave wide, R6-D1); a
+        bracket still too wide at the cap raises :class:`ExactBudgetExceeded`, so a loose
+        bracket is never reported as an exact result.
+        """
+        cap = self.refine_cap(rel)
+        for _ in range(cap + 1):
             if self.q is None:
-                break
+                return self
             lo = self.lo
             if lo > 0 and self.hi - lo <= rel * lo:
-                break
+                return self
             _tick()
             self.bisect()
-        return self
+        raise ExactBudgetExceeded(
+            f"root bracket [{to_float(self.lo):.6g}, {to_float(self.hi):.6g}] not refined to "
+            f"relative width {to_float(rel):.3g} within the bisection cap ({cap})")
 
 
 def _cauchy_exp(p: Poly) -> int:
@@ -601,12 +760,15 @@ def isolate_positive(p: Poly) -> list[Root]:
         v = _var01(q)
         if v == 0:
             continue
-        if v == 1:
-            out.append(Root(a, b - a, q))
-            continue
         if hi - lo == 1:
-            stack.append((q, a, b - a))
+            if v == 1:
+                out.append(Root(a, b - a, q))
+            else:
+                stack.append((q, a, b - a))
             continue
+        # v >= 1 on more than one octave: keep splitting geometrically, also for v == 1, so
+        # that every isolating interval of this phase is one octave and refinement to a
+        # relative width needs a bounded number of bisections (R6-D1)
         mid = (lo + hi) // 2
         m = _pow2(mid)
         if _sign_at(cur, m) == 0:
@@ -1378,14 +1540,15 @@ def _exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float, max_iter: int) 
         Pg = _sub(_scale(V, lev.numerator), _scale(U, lev.denominator))
         if _var(Pg) == 0:
             break
-        roots = isolate_positive(_strip0(_odd_part(Pg))) if len(Pg) > 1 else []
+        fac = _strip0(_odd_part(Pg)) if len(Pg) > 1 else []
+        roots = isolate_positive(fac) if fac else []
         if not roots:
             break
         if it >= max_iter:
             raise ExactBudgetExceeded(f"peak level-set iteration cap ({max_iter}) reached")
         pts = []
         for i in range(0, len(roots) - 1, 2):
-            pts.append(_between(roots[i], roots[i + 1]))
+            pts.append(_between(roots[i], roots[i + 1], fac))
         if len(roots) % 2:
             pts.append(roots[-1].hi * 2)
         improved = False
@@ -1402,7 +1565,20 @@ def _exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float, max_iter: int) 
     return ExactPeak(val, up, to_w(bx), it)
 
 
-def _between(r0: Root, r1: Root) -> Fraction:
+def _between_cap(r0: Root, r1: Root, f: Poly | None) -> int:
+    """Bisections that provably make both brackets narrower than 1/64 of the gap.
+
+    The gap between two distinct roots of the square-free ``f`` is at least its root
+    separation ``sep >= 2^-_sep_bits(f)`` [MAHLER1964], and the brackets lie outside it, so
+    each bracket must shrink below ``sep / 128``: at most ``_width_bits + _sep_bits + 8``
+    bisections each. Without ``f`` the roots' local polynomials give a stopping rule (not a
+    proof); reaching it raises all the same.
+    """
+    polys = [f] if f is not None else [r.q for r in (r0, r1) if r.q is not None] or [[1]]
+    return 2 * (max(_width_bits(r0), _width_bits(r1)) + _sep_bits(*polys) + 8)
+
+
+def _between(r0: Root, r1: Root, f: Poly | None = None) -> Fraction:
     """Midpoint of the interval between two isolated roots, accurate to 1/64 of its width.
 
     Both brackets are refined until together they are narrower than 1/64 of the gap, so the
@@ -1413,7 +1589,8 @@ def _between(r0: Root, r1: Root) -> Fraction:
     ``log``, not halved at its upper end (R5-D3). Any point strictly inside the gap is a
     valid sample: ``lev V - U < 0`` there.
     """
-    for _ in range(4000):
+    cap = _between_cap(r0, r1, f)
+    for _ in range(cap + 1):
         g = r1.lo - r0.hi
         w0, w1 = r0.hi - r0.lo, r1.hi - r1.lo
         if 64 * (w0 + w1) <= g:
@@ -1423,6 +1600,9 @@ def _between(r0: Root, r1: Root) -> Fraction:
             r0.bisect()
         else:
             r1.bisect()
+    else:
+        raise ExactBudgetExceeded(
+            f"level-set gap between two isolated roots not resolved within {cap} bisections")
     a, b = r0.hi, r1.lo
     if a > 0 and b > 2 * a:
         # sqrt(a b) is in (sqrt(2) a, b / sqrt(2)); its lower bound to 2^-64 stays in (a, b)

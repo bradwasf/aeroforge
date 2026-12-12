@@ -88,7 +88,9 @@ def _code(r) -> str:
     return ((j.get("error") or {}).get("code", "")) if isinstance(j, dict) else ""
 
 
-_PRIVATE = {".lock", "log.jsonl", "log.head"}
+# log.intent (#51): write-ahead bookkeeping like log.head; a refused write may leave its
+# armed intent, which is inert (read only while its line is pending)
+_PRIVATE = {".lock", "log.jsonl", "log.head", "log.intent"}
 
 
 def _state(root: Path, *, dirs: bool = True) -> dict[str, object]:
