@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "b2ba16284e79ce08e74219e064bdedbaa507aa1cb9019f57a46081a8f134b72f",
-   "size": 408796,
-   "tree_sha256": "f214f1ba76a2c3226ecc55fd365d80d36e04c60dbd52953850c1700341e423b2"
+   "sha256": "02e0121b96b48e8860ac5abdd3769162230a669c56ece8fd3af86ae27748690f",
+   "size": 408644,
+   "tree_sha256": "bfc100a22c06a292352977844f2341f7f1558d696edc3477bd04ad82118c67b5"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 1914424,
+   "installed_size": 1924912,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "6a9991f462d1ab69c7cfc7cfd4aa13a4a5489581e6ca695d3a0dbd9285aa9cb2",
-   "size": 1803948,
-   "tree_sha256": "c6de1977ee8462d0edc3f75f4bb8ba8f8f45faf61fb11a4c3a2325457677fed7"
+   "sha256": "b57b1947ef70418ff37b40e73a46ba46d9457e765791f38713854cdecb468e27",
+   "size": 1806720,
+   "tree_sha256": "14b196a8377cac4239a03aa9e02621cf99730bfdf3a847820f3b894455cc4a4c"
   },
   {
    "format": "file",
@@ -40,11 +40,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-11T03:31:20Z",
+ "built_at": "2026-12-12T02:30:05Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "42698bd8f82c37d36c4f594c4c9d8b2a4bf35500881133b465d912e0872387ad",
+  "policy_sha256": "d146c99419e9d22e9d53b313086fb2a6da1b31a8c7033263c106ffb877c9866f",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" avl 3.52 on feat/avl-xfoil (avl3.52.tgz sha256 0b588ece\u2026849b: 83 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause; validation/reports/avl-xfoil-verification.md D6). Owner decision D-046 (\"use the xfoil and avl licenses as your guide, not their source code\"): everything AVL's authors ship inside AVL, including the EISPACK routines and routines whose comments cite Numerical Recipes, is covered by AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE), because AVL's distribution names it and an accurate extra notice never conflicts. The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath (LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary (validation/reports/components.md). Redistribution follows GPL-2.0 \u00a73(a): every payload is published with its source artifact, and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -68,7 +68,7 @@
    "binary_minos": "26.0",
    "binary_sha256": "8b60a41ae9fc6f517b4ba6cc83a79d39c797ba580bd44dec67751f4e315dabfe",
    "binary_size": 1115920,
-   "build_seconds": 5.4,
+   "build_seconds": 6.4,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -85,6 +85,7 @@
    "gcc_version": "16.2.0",
    "ldflags_extra": "-static-libgfortran -static-libgcc -static-libquadmath",
    "libquadmath_symbols_present": true,
+   "linked_binary_sha256": "0892e3d8e6f255bd4694801c76b323866dc8b396a71fb26f8b35ff608483b393",
    "macos_min": "26.0",
    "release_eligible": true,
    "relocation_scan": {
@@ -146,15 +147,15 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "5d9f110149a7d4240c80b81f64f7c317e7928ef2fe0f92d3050abbc4e3257128"
+     "sha256": "32d2456d4375bfaa8ac93ba953fd04f00f60dd148121ae33b557ab6e4047c2c9"
     },
     {
      "path": "scripts/components/_common.py",
-     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
+     "sha256": "b46e9f619359d79636c7446ebabb9757303ed1bd8e1676e52bb7f734c755ee35"
     },
     {
      "path": "scripts/components/ccwrap",
-     "sha256": "322d859ef2b05608703c708746c6f5605af67008e2ceaf292031b395a8ea7daf"
+     "sha256": "2b0159432eec7bd7fda81f43e5a1d4cc2e59453d5f41628429bdb8d3f3a0cfb6"
     },
     {
      "path": "scripts/components/binscan.py",
@@ -162,15 +163,27 @@
     },
     {
      "path": "scripts/components/linkcheck.py",
-     "sha256": "62552d43657d4370dadde61f8878e48c34b866dcbb57759c72e7e062186741e9"
+     "sha256": "f68433366d93cf8888260bfd16509b0c591773febf6148c2a213e321318f6930"
     },
     {
      "path": "packaging/components/avl.json",
-     "sha256": "dc4f040aa28d217e05d1f01f97f0fb0f2526b0e36dd72597c9bc38754f94a50d"
+     "sha256": "af5c78521a351576363f92038ee6c23f590075078d09fc60b3cef8e561b6b267"
+    },
+    {
+     "path": "python/aeroforge/components/publish.py",
+     "sha256": "e4676f1138ec50426d94c8cd456844d59af21a65c40fa38abdc5f0f3915e6870"
+    },
+    {
+     "path": "python/aeroforge/components/archive.py",
+     "sha256": "e05e6b7c0055c9b2d336ba32ab6f11d3be5bb77bebee023c9f35b7536d9539b6"
+    },
+    {
+     "path": "packaging/components/platform-policy.json",
+     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
     }
    ],
    "git_commit": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
-   "source_ref": "origin/feat/avl-xfoil"
+   "source_ref": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02"
   }
  },
  "revision": 1,
