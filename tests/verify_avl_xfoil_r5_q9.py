@@ -201,6 +201,8 @@ def test_near_plane_fin_rejected_in_the_translation(frac):
         aircraft_to_avl(_fin(frac, True), None, dict(DEFAULT_OPTIONS))
 
 
+# needs_avl added 2026-12-11 (version-guard fix): translation needs a supported AVL (3.52).
+@needs_avl
 @pytest.mark.parametrize("convergence", [False, True])
 @pytest.mark.parametrize("frac", [0.01, 0.0499])
 def test_near_plane_fin_rejected_before_avl_runs(frac, convergence, monkeypatch):
