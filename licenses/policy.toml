@@ -298,7 +298,10 @@ a6cba85b…3ff9), is the full Apache License 2.0 text ('Apache License / Version
 reads 'Copyright 2018 MDO Lab / Licensed under the Apache License, Version 2.0'. The licence
 text and the copyright statement agree; the 'BSD-3' field is the outlier and is not supported
 by any file in the wheel. Used only in the oas-oracle dependency group (never distributed).
+bundling = "needs-review" (issue #86): the review above covers pip installation for the oracle
+tests only; redistribution in a bundle has not been reviewed.
 """
+bundling = "needs-review"
 
 # --------------------------------------------------------------------------------------------
 # T22-05 external solver builds (separate programs; scripts/build_su2.sh and
