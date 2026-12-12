@@ -2,7 +2,8 @@
 """Build a solver-binary component (XFOIL, AVL) from the shared recipe (design §10).
 
 The recipe (``scripts/build_<solver>.sh`` and ``patches/``) is taken with ``git archive`` from a
-git ref (default: the definition's ``build.recipe_ref``) into a fresh directory, so it is not
+commit (default: the definition's ``build.recipe_ref``, which must be a full commit id, so a
+moving branch never changes what a build uses; issue #89) into a fresh directory, so it is not
 duplicated on this branch. The upstream tarball is downloaded over HTTPS and verified against
 the SHA-256 pinned in ``packaging/components/<id>.json`` before the recipe sees it.
 
@@ -99,10 +100,10 @@ def _tie_binary(exe: Path, arglog: Path, *, linker: str, path_map: dict[str, Pat
     return sha
 
 
-def _check_commit(commit: str) -> str:
+def _check_commit(commit: str, what: str = "--recipe-commit") -> str:
     """``commit`` if it is a full commit id naming a commit object here (issue #54 F1)."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise SystemExit(f"--recipe-commit takes a full commit id (40 lowercase hex digits), "
+        raise SystemExit(f"{what} takes a full commit id (40 lowercase hex digits), "
                          f"not {commit!r}")
     kind = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-t", commit], capture_output=True,
                           text=True, check=False).stdout.strip()
@@ -258,7 +259,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace, commit: str) -> None:
     facts["libquadmath_symbols_present"] = bool(quad)
     facts["static_link_check"] = static_check = check_static_links(
         arglog, declared, linker="gnu" if linux else "ld64", path_map={"/w": work} if linux else None,
-        require_maps=True, delete_maps=True, require_quoting=True)
+        require_maps=True, delete_maps=True, require_quoting=True, require_rsp_copies=True)
     static_check["used"] = sorted({*static_check["used"],
                                    *check_compiled_sources(declared, tgz, arglog, nm_text)})
     facts["binary_size"] = exe.stat().st_size
@@ -557,8 +558,9 @@ all third-party code compiled into the program with its licence, copyright and l
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--solver", required=True, choices=["xfoil", "avl"])
-    ap.add_argument("--recipe-ref", help="git ref holding the recipe (default: definition build.recipe_ref); "
-                                         "resolved once to a commit for every platform built")
+    ap.add_argument("--recipe-ref", help="git ref holding the recipe, resolved once to a commit for every "
+                                         "platform built (default: the definition's build.recipe_ref, a pinned "
+                                         "full commit id)")
     ap.add_argument("--recipe-commit", metavar="SHA",
                     help="build at this commit (a full commit id) instead of resolving a ref: give every "
                          "platform build of a release the same one (issue #54 F1)")
@@ -587,9 +589,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.recipe_commit:
         commit = _check_commit(args.recipe_commit)
         args.source_ref = commit
-    else:
-        args.source_ref = args.recipe_ref or defn["build"]["recipe_ref"]
+    elif args.recipe_ref:
+        args.source_ref = args.recipe_ref
         commit = _check_commit(git_commit(args.source_ref))
+    else:
+        # the definition pins the commit its fragments record (issue #89): a branch name there
+        # would follow the branch, and a build without options would silently use another recipe
+        commit = args.source_ref = _check_commit(defn["build"]["recipe_ref"],
+                                                 f"{args.solver}.json build.recipe_ref")
     if args.release:
         build(defn, argparse.Namespace(**{**vars(args), "docker": None}), commit)
     build(defn, args, commit)

@@ -810,6 +810,16 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
             conn.close()
 
 
+def _arm_job_cpu_backstop(job: Any, cpu_seconds: float, notes: list[str]) -> None:
+    """Windows counterpart of the node's ``RLIMIT_CPU`` backstop (issue #25; implemented,
+    untested on Windows): the job-wide user-time limit, set when ``start`` arrives, counts
+    from then (the system adds the time already used) and allows the same 1 s grace."""
+    try:
+        job.set_job_cpu_limit(cpu_seconds + 1.0)
+    except OSError as e:
+        notes.append(f"Job Object CPU-time backstop not applied: {e}")
+
+
 def _reaped_cpu() -> float:  # pragma: no cover - runs in the node process
     """User + system time of this process's reaped children [s] (0 where unavailable)."""
     if os.name != "posix":
@@ -878,7 +888,15 @@ def _run_in_process(r: _Running) -> _Outcome:
     proc.start()
     send.close()
     lim = r.payload.limits
-    monitor = TreeMonitor(proc.pid) if lim is not None and proc.pid is not None else None
+    # Windows (issue #25/#90; implemented, untested on Windows): a kill-on-close Job Object
+    # whose accounting counts every descendant, short-lived ones included. None elsewhere.
+    from aeroforge.portable.limits import job_cpu_exceeded, open_tree_job
+
+    job, job_note = open_tree_job(proc) if lim is not None else (None, None)
+    if job_note:
+        r.notes.append(job_note)
+    monitor = (TreeMonitor(proc.pid, job=job)
+               if lim is not None and proc.pid is not None else None)
     baseline: float | None = None  # tree CPU time the engine measured when the node started [s]
     reaped0 = math.inf  # the node process's reported RUSAGE_CHILDREN when it started [s]
     reaped_raw = 0.0  # its latest reported RUSAGE_CHILDREN [s]
@@ -921,6 +939,8 @@ def _run_in_process(r: _Running) -> _Outcome:
                     baseline = monitor.sample().cpu_seconds
                 else:
                     baseline = 0.0
+                if job is not None and lim is not None and lim.cpu_seconds is not None:
+                    _arm_job_cpu_backstop(job, lim.cpu_seconds, r.notes)
             set_reaped()
             return False
         if m[0] == "reaped_cpu":
@@ -947,6 +967,10 @@ def _run_in_process(r: _Running) -> _Outcome:
                 and proc.exitcode == -sigxcpu):
             return ResourceLimitExceeded("cpu_time", lim.cpu_seconds, last_cpu,
                                          "RLIMIT_CPU (SIGXCPU)", subject)
+        if lim is not None and lim.cpu_seconds is not None and job_cpu_exceeded(job,
+                                                                              proc.exitcode):
+            return ResourceLimitExceeded("cpu_time", lim.cpu_seconds, last_cpu,
+                                         "Job Object PerJobUserTimeLimit", subject)
         return RuntimeError(f"node process exited with code {proc.exitcode}")
 
     try:
@@ -1007,6 +1031,8 @@ def _run_in_process(r: _Running) -> _Outcome:
             monitor.kill(include_root=False)
         proc.join()
         recv.close()
+        if job is not None:
+            job.close()  # KILL_ON_JOB_CLOSE: nothing the node started outlives it
     if msg is None:
         raise RuntimeError(f"node process exited with code {proc.exitcode}")
     if msg[0] == "ok":

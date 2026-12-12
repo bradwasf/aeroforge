@@ -39,7 +39,9 @@ variables whose paths stay inside the payload through ``@executable_path``/``@lo
 pass; any other variable or path is a problem) and ELF ``DT_AUXILIARY``/``DT_FILTER`` filtees
 and ``DT_AUDIT``/``DT_DEPAUDIT`` audit modules (ld.so loads them like ``DT_NEEDED`` entries, so
 the same rules apply; round-3 verification, R3-B1: glibc >= 2.32 loads an executable's audit
-modules at start-up). ``@executable_path`` in
+modules at start-up). glibc expands ``$ORIGIN`` in an audit list (measured with real ld.so,
+round-4 verification A4.2), so a ``$ORIGIN/…`` audit module that stays inside the payload and
+names a file there passes; an all-empty list (``:``) loads nothing (O5). ``@executable_path`` in
 a payload without an executable is a problem: dyld resolves it against the host program (R2-B4).
 PE imports by path are canonicalised before the System32 rule (R2-P1).
 
@@ -118,6 +120,7 @@ class Binary:
     needed: list[str] = field(default_factory=list)
     rpaths: list[str] = field(default_factory=list)
     install_id: str | None = None
+    audit: list[str] = field(default_factory=list)  # ELF DT_AUDIT/DT_DEPAUDIT modules (also in needed)
     interpreter: str | None = None
     macos_min: str | None = None
     glibc_min: str | None = None
@@ -328,7 +331,9 @@ def _elf(r: _R) -> Binary | None:
             if tag in (1, DT_AUXILIARY, DT_FILTER):  # filtees load like DT_NEEDED (R2-B3)
                 out.needed.append(s_)
             elif tag in (DT_AUDIT, DT_DEPAUDIT):  # colon-separated audit modules (R3-B1)
-                out.needed += [m for m in s_.split(":") if m] or [s_]
+                mods = [m for m in s_.split(":") if m]  # empty entries load nothing (O5)
+                out.needed += mods
+                out.audit += mods
             elif tag == 14:
                 out.install_id = s_
             else:  # DT_RPATH, DT_RUNPATH
@@ -624,7 +629,14 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
                     origin.append(posixpath.normpath(posixpath.join(here, (m.group(2) or "").lstrip("/"))))
             resolved: dict[str, str] = {}
             for n in b.needed:
-                if "/" in n:
+                m = re.match(r"^\$(ORIGIN|\{ORIGIN\})/(.+)$", n) if n in b.audit else None
+                if m:  # ld.so expands $ORIGIN in audit lists (O5): judged like a run path
+                    inside, ok = _inside(present, here, m.group(2))
+                    if not inside:
+                        problems.append(f"{b.path}: audit module {n} escapes the payload")
+                    elif not ok:
+                        problems.append(f"{b.path}: audit module {n} does not resolve inside the payload")
+                elif "/" in n:
                     problems.append(f"{b.path}: needs {n} by path")
                 elif GLIBC_SONAMES.match(n):
                     continue

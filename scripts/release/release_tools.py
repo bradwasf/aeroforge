@@ -11,6 +11,8 @@ Standard library only, except ``verify-minisig`` (needs ``cryptography``; run it
     release_tools.py verify-sums --dir D                       # SHA256SUMS covers D exactly
     release_tools.py summary --dir D                           # file, size, SHA-256 (verified)
     release_tools.py verify-minisig --file F --sig F.minisig --pubkey P
+    release_tools.py import-dir --dir D --version V --commit SHA [--release]  # a VM build to import
+    release_tools.py remote-tag --tag T --commit SHA [--remote origin]        # tag on origin at SHA
 
 ``versions`` reads the three manifests the release names (``Cargo.toml`` workspace version,
 ``pyproject.toml`` project version in its PEP 440 spelling, ``desktop/src-tauri/tauri.conf.json``)
@@ -18,7 +20,8 @@ itself, independently of ``scripts/version.py``, and also runs ``version.py chec
 covers every other location, the lock files included). Both must agree.
 
 ``gate-log`` accepts only a log written by ``scripts/release/gate.sh``: its header names the
-commit and says the tree was clean and the mode was ``full``; its last line is ``EXIT=0`` and the
+commit and says the tree was clean, the mode was ``full`` and the environment variables that
+change pytest's scope were cleared (``pytest-env: cleared``); its last line is ``EXIT=0`` and the
 gate printed ``All checks passed.``. Any other log is refused, because nothing else ties a gate
 run to a commit.
 """
@@ -144,6 +147,9 @@ def gate_log_errors(text: str, commit: str) -> list[str]:
         errors.append("gate ran on a working tree with uncommitted changes")
     if header.get("mode") != "full":
         errors.append(f"gate mode is {header.get('mode')!r}, not 'full'")
+    if header.get("pytest-env") != "cleared":
+        errors.append("the log does not record that pytest's scope variables (PYTEST_ADDOPTS, ...) "
+                      "were cleared ('# pytest-env: cleared'; write it with the current gate.sh)")
     tail = [line for line in lines if line.strip()]
     if not tail or tail[-1].strip() != "EXIT=0":
         errors.append(f"last line is {tail[-1].strip() if tail else ''!r}, not 'EXIT=0'")
@@ -176,6 +182,65 @@ def import_meta_errors(text: str, version: str, commit: str, release: bool) -> l
         if meta.get("components_bundle") != "yes":
             errors.append("built without the components bundle")
     return errors
+
+
+def import_dir_errors(d: Path, version: str, commit: str, release: bool) -> tuple[str | None, list[str]]:
+    """``(triple, errors)`` for a target build to import (``release.sh --import DIR``): ``DIR``
+    holds ``assets/`` with exactly one ``artifacts-<triple>.json`` and ``meta/`` with that
+    target's ``build-<triple>.txt``, which :func:`import_meta_errors` accepts. ``release.sh`` runs
+    this in its preflight (``--plan`` too), so a stale or dirty VM build is refused before the
+    gate and the builds, and again before it copies the files (issue #83)."""
+    if not (d / "assets").is_dir() or not (d / "meta").is_dir():
+        return None, [f"{d}: needs assets/ and meta/ (build_target.sh --out DIR/assets --meta DIR/meta)"]
+    arts = sorted((d / "assets").glob("artifacts-*.json"))
+    if len(arts) != 1:
+        return None, [f"{d}/assets: needs exactly one artifacts-<target>.json, found "
+                      f"{[a.name for a in arts]}"]
+    triple = arts[0].name[len("artifacts-"):-len(".json")]
+    bt = d / "meta" / f"build-{triple}.txt"
+    if not bt.is_file():
+        return triple, [f"{d}: no meta/build-{triple}.txt"]
+    errors = import_meta_errors(bt.read_text(encoding="utf-8", errors="replace"), version, commit, release)
+    return triple, [f"{d} ({triple}): {e}" for e in errors]
+
+
+# --- the tag on the remote (--publish) ----------------------------------------------------------
+
+
+def remote_tag_commit(tag: str, remote: str = "origin", cwd: Path = REPO_ROOT) -> str | None:
+    """The commit ``tag`` names on ``remote`` (an annotated tag's peeled ``^{}`` entry, else the
+    tag itself), or ``None`` if the remote has no such tag. Raises ``CheckError`` when the remote
+    cannot be listed. Reads only (``git ls-remote``); never creates or pushes a tag."""
+    import os
+
+    ref = f"refs/tags/{tag}"
+    try:
+        out = subprocess.run(["git", "ls-remote", "--tags", remote, ref, ref + "^{}"], cwd=cwd,
+                             capture_output=True, text=True, check=True,
+                             env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        detail = getattr(e, "stderr", "") or str(e)
+        raise CheckError(f"cannot list the tags of {remote}: {detail.strip()}") from None
+    refs = {}
+    for line in out.splitlines():
+        sha, sep, name = line.partition("\t")
+        if sep:
+            refs[name.strip()] = sha.strip()
+    return refs.get(ref + "^{}") or refs.get(ref)
+
+
+def remote_tag_errors(tag: str, commit: str, remote: str = "origin", cwd: Path = REPO_ROOT) -> list[str]:
+    """Why ``tag`` is not on ``remote`` at ``commit`` (empty list: it is). ``release.sh
+    --publish`` checks this in its preflight, before the gate and the builds, and again just
+    before it uploads (issue #83)."""
+    try:
+        found = remote_tag_commit(tag, remote, cwd)
+    except CheckError as e:
+        return [str(e)]
+    if found != commit:
+        return [f"the tag {tag} is not on {remote} at {commit} (found: {found or 'none'}). "
+                f"Push it yourself: git push {remote} {tag}"]
+    return []
 
 
 # --- bundling policy (issue #60) ----------------------------------------------------------------
@@ -332,6 +397,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     im.add_argument("--version", required=True)
     im.add_argument("--commit", required=True)
     im.add_argument("--release", action="store_true", help="a release (not a TEST build)")
+    idr = sub.add_parser("import-dir", help="a target build directory to import matches this release")
+    idr.add_argument("--dir", type=Path, required=True)
+    idr.add_argument("--version", required=True)
+    idr.add_argument("--commit", required=True)
+    idr.add_argument("--release", action="store_true", help="a release (not a TEST build)")
+    rtg = sub.add_parser("remote-tag", help="the tag is on the remote at the commit")
+    rtg.add_argument("--tag", required=True)
+    rtg.add_argument("--commit", required=True)
+    rtg.add_argument("--remote", default="origin")
     b = sub.add_parser("bundling-check", help="issue #60's bundling check is present")
     b.add_argument("--root", type=Path, default=REPO_ROOT)
     s = sub.add_parser("verify-sums", help="SHA256SUMS covers the directory exactly")
@@ -360,6 +434,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         text = args.file.read_text(encoding="utf-8", errors="replace")
         return _report(import_meta_errors(text, args.version, args.commit, args.release),
                        f"{args.file}: build matches {args.version} at {args.commit}")
+    if args.cmd == "import-dir":
+        triple, errors = import_dir_errors(args.dir, args.version, args.commit, args.release)
+        return _report(errors, f"{args.dir}: {triple} build matches {args.version} at {args.commit}")
+    if args.cmd == "remote-tag":
+        return _report(remote_tag_errors(args.tag, args.commit, args.remote, Path.cwd()),
+                       f"{args.tag} is on {args.remote} at {args.commit}")
     if args.cmd == "bundling-check":
         ok, why = bundling_check_status(args.root.resolve())
         print(why)

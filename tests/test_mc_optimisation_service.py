@@ -463,6 +463,87 @@ def test_cancelled_optimisation_is_reported_and_cannot_be_proposed(svc, me, proj
         svc.propose_optimum(project, o["id"], by=me)
 
 
+def test_a_case_cancelled_while_running_is_cancelled_not_failed(svc, me, project):
+    """#96 nit: a case in flight when the experiment is cancelled was recorded as a failed
+    case (``failures: {"cancelled": 1}``, statistics flagged conditional on success). It is
+    now recorded as ``cancelled`` and left out of the statistics: neither a sample nor a
+    failure. The run is incomplete."""
+    e = svc.define_experiment(project, {**MC_CHORD, "name": "cancel", "samples": 6}, by=me)
+    real = svc._engine
+    calls = []
+
+    def engine(*a, **k):
+        eng = real(*a, **k)
+        run = eng.run
+
+        def counted(*ra, **rk):
+            calls.append(1)
+            if len(calls) == 3:  # cancel the job while its third case runs
+                for j in svc.jobs.list():
+                    svc.jobs.cancel(j.id)
+            return run(*ra, **rk)
+
+        eng.run = counted
+        return eng
+
+    svc._engine = engine
+    job = svc.run_experiment(project, e["id"], by=me)
+    svc.jobs.wait(job["id"], 60)
+    res = svc.get_experiment(project, e["id"])["results"]
+    assert [r["status"] for r in res["rows"]] == ["ok", "ok", "cancelled"]
+    assert res["complete"] is False
+    st = res["statistics"]
+    assert st["cancelled_cases"] == [2] and "cancelled while running" in st["note"]
+    out = st["outputs"]["planform.area"]
+    assert (out["n_total"], out["n_ok"], out["n_failed"]) == (2, 2, 0)
+    assert out["failures"] == {} and out["conditional_on_success"] is False
+    assert "warning" not in out
+    again = svc.experiment_statistics(project, e["id"])  # recomputed from the stored rows
+    assert again["cancelled_cases"] == [2]
+    assert again["outputs"]["planform.area"]["n_failed"] == 0
+
+
+def test_agent_study_definitions_are_capped_by_the_user(svc, me, project):
+    """#96 nit: propose-tier ``define_*`` calls could write any number of definition files.
+    An agent may add one only while the project holds fewer than ``max_study_definitions``
+    (experiments and optimisations together; set by the user in config.json, default
+    200). Redefining an existing study writes nothing and is allowed; humans are not
+    limited; a refused call writes nothing."""
+    from aeroforge.service.errors import QuotaExceededError
+    from aeroforge.service.experiments import DEFAULT_MAX_STUDY_DEFINITIONS
+    from aeroforge.service.tools import load_agent_permissions
+
+    gw = AgentGateway(svc, svc.agent("a"), AgentPermissions(tier="propose",
+                                                           max_study_definitions=2))
+    exp = {**MC_CHORD, "samples": 4}
+    a = gw.call("define_experiment", {"project": project, "definition": {**exp, "name": "a"}})
+    gw.call("define_optimisation", {"project": project, "definition": ROSEN_DEF})
+    again = gw.call("define_experiment", {"project": project,
+                                          "definition": {**exp, "name": "a"}})
+    assert again["id"] == a["id"]  # the same study again: nothing new, not refused
+    root = svc.projects_dir / project
+    before = sorted(p.relative_to(root) for p in root.rglob("definition.json"))
+    for tool, d in (("define_experiment", {**exp, "name": "c"}),
+                    ("define_optimisation", {**ROSEN_DEF, "name": "other"})):
+        with pytest.raises(QuotaExceededError) as ei:
+            gw.call(tool, {"project": project, "definition": d})
+        assert "max_study_definitions" in ei.value.message
+        assert ei.value.details == {"max_study_definitions": 2, "definitions": 2}
+    assert sorted(p.relative_to(root) for p in root.rglob("definition.json")) == before
+    assert len([d for d in (root / "experiments").iterdir()]) == 1  # no empty directory left
+    svc.define_experiment(project, {**exp, "name": "human"}, by=me)  # a human: no limit
+    # an agent principal calling the service directly gets the default
+    assert svc._definition_limit(svc._actor(svc.agent("b")), None) == (
+        DEFAULT_MAX_STUDY_DEFINITIONS)
+    assert svc._definition_limit(svc._actor(me), 5) is None
+    # the user sets it in config.json, as the other agent limits
+    (svc.home / "config.json").write_text(json.dumps({"agent": {"max_study_definitions": 7}}))
+    assert load_agent_permissions(svc.home).max_study_definitions == 7
+    assert AgentPermissions().max_study_definitions == DEFAULT_MAX_STUDY_DEFINITIONS == 200
+    assert not any("max_study_definitions" in json.dumps(t.input_schema())
+                   for t in gw.tools())  # no tool can change it
+
+
 def test_an_agent_may_propose_only_an_optimum_with_kkt_satisfied(svc, me, project):
     """PR #93 review: an optimum whose KKT check is not satisfied (here SLSQP stopped after 2
     iterations on Rosenbrock, feasible but far from the optimum) is not proposable by an AI

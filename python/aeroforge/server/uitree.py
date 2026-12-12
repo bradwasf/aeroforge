@@ -111,6 +111,11 @@ def _meta(path: Path, st: os.stat_result) -> tuple[int, int, int]:
 
 
 def _me() -> Principal:
+    """The current user. On Windows (no ``os.getuid``) a placeholder principal: no check runs
+    there (:data:`POSIX`), but :func:`pin_ui_dir` still builds its rules before returning
+    (issue #25; implemented, untested on Windows)."""
+    if not POSIX:
+        return ("user", "current Windows user")
     return ("uid", os.getuid())
 
 

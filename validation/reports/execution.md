@@ -134,9 +134,38 @@ and reported in `limit_notes`.
 | Worker: opens no socket | `test_the_worker_opens_no_socket` | exact |
 | Worker: outputs that fail the node's schema (wrong type, missing or extra field) are not stored (review F1) | `test_remote_outputs_that_fail_the_node_schema_are_not_stored` | exact |
 
+## Windows portability (issue #25, #90; 2026-12-12)
+
+Branch `fix/windows-portability`. Module doc: [docs/platforms.md](../../docs/platforms.md).
+Run on `macOS-27.2.1-arm64-arm-64bit-Mach-O`, CPython 3.13.18, psutil 7.2.2. **No Windows run
+was made.** These checks cover only what can be checked on a POSIX host. The Windows-only tests
+are written and skipped here, and their reason names the VM plan.
+
+`uv run pytest -q -p no:cacheprovider tests/test_windows_portability.py tests/test_windows_only.py
+tests/test_portable_limits.py tests/test_portable_locks.py tests/test_execution_limits.py`:
+
+```
+60 passed, 16 skipped in 47.89s
+```
+
+The 16 skipped tests are all of `tests/test_windows_only.py`.
+
+| Check | Test | Bound |
+|---|---|---|
+| Every `aeroforge` module imports under a simulated Windows interpreter (`sys.platform`/`os.name`, no `fcntl`/`resource`/`pwd`/`grp`/`termios`/`pty`/`tty`, POSIX-only `os`/`signal` names removed); the Windows branches are taken, and `pin_ui_dir` runs | `test_every_module_imports_when_the_platform_looks_like_windows` | 237 of 237 modules; exact. It failed before the `uitree._me()` fix (`AttributeError: module 'os' has no attribute 'getuid'`) |
+| `open_tree_job`: no job outside Windows; on Windows it assigns, or returns a note and closes the job on any failure | `test_open_tree_job_is_windows_only`, `test_open_tree_job_on_windows_assigns_or_explains` | exact |
+| `job_cpu_exceeded` needs a job-wide limit and exit status 1816 | `test_job_cpu_exceeded_needs_the_limit_and_error_not_enough_quota` | exact |
+| Optional limit fields (`PerJobUserTimeLimit`, `JobMemoryLimit`, `ActiveProcessLimit`) and their validation; existing callers get the old keys | `test_job_limit_fields_optional_limits` | exact |
+| `LimitFlags` and information-class values equal winnt.h ([MS-JOBOBJECTS]) | `test_flag_values_match_winnt_h` | exact |
+| Every field offset and size of the three job structures, 64- and 32-bit, equals the hand-derived SDK layout | `test_job_struct_offsets_match_the_sdk_definitions`, `test_job_structs_default_to_the_host_pointer_size` | exact (64-bit: 64/144/48 bytes; 32-bit: 48/112/48) |
+| `TreeMonitor(job=)` takes the job's accounting, ignores a failed query (`nan`, `OSError`) and never decreases | `test_tree_monitor_takes_the_job_bound_and_ignores_failed_queries` | exact |
+| Engine with a stand-in job: the job bound stops a node whose sampled CPU stays low; the backstop is armed at limit + 1 s after the baseline; the job is closed | `test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting` | stopped in < 20 s (node would burn 30 s); measured ≥ 45 s |
+| Engine maps a job-time kill to `ResourceLimitExceeded` (`Job Object PerJobUserTimeLimit`); a node without a job runs and says why | `test_engine_reports_a_job_time_kill_as_a_cpu_limit`, `test_engine_records_why_a_node_has_no_job` | exact (the exit status is a POSIX stand-in, 24) |
+
 ## Not validated
 
-* Windows: everything specific to it (see the top of this report).
+* Windows: everything specific to it (see the top of this report and the Windows
+  portability section). The VM plan is in `docs/platforms.md`.
 * Simulation checkpointing: not implemented (the Rust 6-DOF scenario has no resume API yet).
 * Real analysis nodes do not use `ctx.checkpoint` yet; only the test nodes do.
 * `solver_mismatch` is tested only for a key that names a solver the node does not use. The

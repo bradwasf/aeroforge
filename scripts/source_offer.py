@@ -14,7 +14,17 @@ how AeroForge meets that condition for each such component it ships:
   AeroForge relies on an option with no source condition (``offered`` is the upstream ``OR``
   expression, ``elected`` the option relied on), e.g. FreeType under the FreeType License;
 * ``mechanism = "absent"``: a licence file of the package names copyleft code that this wheel
-  does not contain (``files`` are globs that must match nothing in the installed package).
+  does not contain. ``files`` are globs that must match nothing in the installed package, neither
+  in its RECORD nor on disk (a file planted next to the package counts), and ``pil_features``
+  names ``PIL.features`` that the runtime's Pillow must report as not compiled in (code linked
+  statically into Pillow's extension has no file of its own).
+
+``[[copyleft_inventory]]`` lists, per package and version, the ``component`` of every
+``[[copyleft]]`` entry that package must have (issue #102). Without it one entry for a package
+silenced the copyleft-wording check for the whole package, so deleting a second entry (qpOASES,
+CSparse, Eigen or PIQP's LDL in casadi; Pillow's "absent" entry) went unnoticed. A package with
+any ``[[copyleft]]`` entry or copyleft wording must have exactly one inventory, and its entries
+must be exactly the inventory's components.
 
 Rust crates of the desktop shell whose licence carries the condition are covered without an
 entry: crates.io serves each crate's source as ``<name>-<version>.crate`` and ``Cargo.lock``
@@ -27,8 +37,14 @@ build fails (``desktop/scripts/installer_notices.py``), when
   no ``election`` replaces;
 * its licence texts mention copyleft licences (:data:`MARKERS`) and no entry acknowledges them;
 * an entry's ``files`` do not match the installed package (an offer or election that covers
-  nothing, or an "absent" file that is present);
+  nothing, or an "absent" file that is present in RECORD or on disk, or an "absent" PIL feature
+  that is compiled in or could not be checked);
+* its ``[[copyleft_inventory]]`` is missing, or names a component no entry covers, or an entry
+  covers a component the inventory does not name;
 * a crate has no crates.io source with a checksum, or an npm package carries the condition.
+
+A crate that is a procedural macro (``proc-macro``) runs inside the compiler while the desktop
+shell is built and is not linked into it; it is still offered, and its row says so.
 
 Standard library only (imported by ``installer_notices.py`` and the release tooling).
 """
@@ -36,7 +52,10 @@ Standard library only (imported by ``installer_notices.py`` and the release tool
 from __future__ import annotations
 
 import fnmatch
+import json
+import os
 import re
+import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,6 +113,7 @@ class Entry:
     relink: str = ""
     credit: str = ""
     notices: list[str] = field(default_factory=list)
+    pil_features: list[str] = field(default_factory=list)
 
     def matches(self, name: str, version: str, tags: Iterable[str]) -> bool:
         if la.normalize_name(self.package) != la.normalize_name(name) or version not in self.versions:
@@ -173,6 +193,12 @@ def load_entries(policy: la.Policy) -> list[Entry]:
             raise ValueError(f"{where}: `offered`/`elected` belong to an election")
         if mech == "absent" and not raw.get("files"):
             raise ValueError(f"{where}: an 'absent' entry needs `files` (globs that must match nothing)")
+        feats = raw.get("pil_features", [])
+        if feats and (mech != "absent" or la.normalize_name(raw["package"]) != "pillow"):
+            raise ValueError(f"{where}: `pil_features` belongs to an 'absent' entry of pillow")
+        if not isinstance(feats, list) or not all(isinstance(f, str) and re.fullmatch(r"\w+", f)
+                                                  for f in feats):
+            raise ValueError(f"{where}: `pil_features` must be a list of PIL.features names")
         out.append(Entry(
             ecosystem=raw["ecosystem"], package=raw["package"], versions=list(raw["versions"]),
             component=raw["component"], component_version=str(raw["component_version"]),
@@ -181,7 +207,52 @@ def load_entries(policy: la.Policy) -> list[Entry]:
             sources=sources, offered=raw.get("offered", ""), elected=raw.get("elected", ""),
             relink=" ".join(str(raw.get("relink", "")).split()),
             credit=" ".join(str(raw.get("credit", "")).split()), notices=list(raw.get("notices", [])),
+            pil_features=list(feats),
         ))
+    return out
+
+
+@dataclass
+class Inventory:
+    """A ``[[copyleft_inventory]]`` table: the components a package's entries must cover."""
+
+    ecosystem: str
+    package: str
+    versions: list[str]
+    components: list[str]
+    evidence: str
+    wheel_tags: list[str] = field(default_factory=list)
+
+    def matches(self, name: str, version: str, tags: Iterable[str]) -> bool:
+        if la.normalize_name(self.package) != la.normalize_name(name) or version not in self.versions:
+            return False
+        return not self.wheel_tags or bool(set(self.wheel_tags) & set(tags))
+
+
+def load_inventories(policy: la.Policy) -> list[Inventory]:
+    """The ``[[copyleft_inventory]]`` tables. Malformed ones are a ``ValueError`` (fail closed)."""
+    out = []
+    keys = {"ecosystem", "package", "versions", "components", "evidence", "wheel_tags"}
+    for i, raw in enumerate(policy.raw.get("copyleft_inventory", [])):
+        where = f"[[copyleft_inventory]] #{i + 1} ({raw.get('package')!r})"
+        if set(raw) - keys:
+            raise ValueError(f"{where}: unknown keys {sorted(set(raw) - keys)}")
+        for key in ("ecosystem", "package", "versions", "components", "evidence"):
+            if not raw.get(key):
+                raise ValueError(f"{where}: needs a non-empty {key!r}")
+        if raw["ecosystem"] != "python":
+            raise ValueError(f"{where}: only ecosystem 'python' is recorded here")
+        for key in ("versions", "components", "wheel_tags"):
+            vals = raw.get(key, [])
+            if not isinstance(vals, list) or not all(isinstance(v, str) and v.strip() for v in vals):
+                raise ValueError(f"{where}: `{key}` must be a list of non-blank strings")
+        if "*" in raw["versions"]:
+            raise ValueError(f"{where}: `versions` must be exact version strings")
+        if len(set(raw["components"])) != len(raw["components"]):
+            raise ValueError(f"{where}: a component is listed twice")
+        out.append(Inventory(raw["ecosystem"], raw["package"], list(raw["versions"]),
+                             list(raw["components"]), " ".join(str(raw["evidence"]).split()),
+                             list(raw.get("wheel_tags", []))))
     return out
 
 
@@ -199,6 +270,8 @@ class Package:
     wheel_tags: list[str] = field(default_factory=list)
     texts: dict[str, str] = field(default_factory=dict)  # licence/notice texts, by path
     files: list[str] | None = None  # site-packages-relative paths (None: not available)
+    root: Path | None = None  # the site-packages directory, for the on-disk "absent" check
+    features: dict[str, bool | None] | None = None  # PIL.features asked by "absent" entries
 
 
 @dataclass
@@ -208,6 +281,7 @@ class Crate:
     elected: str | None
     source: str | None  # Cargo.lock `source`
     checksum: str | None  # Cargo.lock `checksum` (SHA-256 of the .crate file)
+    proc_macro: bool = False  # a procedural macro: run by the compiler, not linked
 
 
 @dataclass
@@ -271,6 +345,42 @@ def _globs_hit(globs: list[str], files: list[str]) -> list[str]:
     return [g for g in globs if any(fnmatch.fnmatchcase(f, g) for f in files)]
 
 
+def disk_files(root: Path, globs: list[str]) -> list[str]:
+    """The ``root``-relative paths of every file, symlink or directory on disk under the top
+    directories the ``globs`` name (all of ``root`` if a glob's first segment has a wildcard),
+    whatever RECORD lists. Symlinks are listed, never followed."""
+    tops = {g.split("/", 1)[0] for g in globs}
+    bases = [root] if any(any(c in t for c in "*?[") for t in tops) else [root / t for t in sorted(tops)]
+    out = []
+    for base in bases:
+        if base.is_symlink() or base.is_file():
+            out.append(base.relative_to(root).as_posix())
+            continue
+        for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+            d = Path(dirpath)
+            out += [(d / n).relative_to(root).as_posix() for n in [*dirnames, *filenames]]
+    return out
+
+
+#: Run with the runtime's own interpreter: ``check_feature`` raises on an unknown name and
+#: returns None when Pillow's module for it cannot be imported (both fail the check).
+PIL_PROBE = ("import json, sys\nfrom PIL import features\n"
+             "print(json.dumps({n: features.check_feature(n) for n in sys.argv[1:]}))")
+
+
+def pil_features(python: Path, names: Iterable[str]) -> dict[str, bool | None] | None:
+    """``PIL.features.check_feature(name)`` for each name, as the interpreter ``python`` (the
+    bundled runtime's) sees its Pillow; ``None`` if that cannot be determined."""
+    names = sorted(set(names))
+    try:
+        out = subprocess.run([str(python), "-I", "-c", PIL_PROBE, *names], capture_output=True,
+                             text=True, check=True, timeout=300).stdout
+        got = json.loads(out.strip().splitlines()[-1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+    return got if isinstance(got, dict) and set(got) == set(names) else None
+
+
 def marker_hits(texts: dict[str, str]) -> list[str]:
     """Copyleft wording found in a package's licence texts, as ``"<match> (<file>)"``. Python
     sources that happen to sit in a ``licenses`` directory (e.g. packaging's SPDX id table) are
@@ -286,21 +396,39 @@ def marker_hits(texts: dict[str, str]) -> list[str]:
 
 def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Crate] = (),
              npm: Iterable[tuple[str, str, str | None]] = (), entries: list[Entry] | None = None,
-             ) -> Result:
-    """Check every component of an installer against ``[[copyleft]]`` (see the module docstring)."""
+             inventories: list[Inventory] | None = None) -> Result:
+    """Check every component of an installer against ``[[copyleft]]`` and
+    ``[[copyleft_inventory]]`` (see the module docstring)."""
     entries = load_entries(policy) if entries is None else entries
+    inventories = load_inventories(policy) if inventories is None else inventories
     res = Result()
     for p in packages:
         mine = [e for e in entries if e.matches(p.name, p.version, p.wheel_tags)]
         ref = f"python:{p.name}@{p.version}"
         for e in mine:
+            if e.mechanism == "absent":
+                hit = sorted(set(_globs_hit(e.files, p.files or []))
+                             | set(_globs_hit(e.files, disk_files(p.root, e.files) if p.root else [])))
+                if hit:
+                    res.problems.append(f"{ref}: [[copyleft]] {e.component!r} says it is absent, but "
+                                        f"the package contains {hit}")
+                if p.files is None and p.root is None:
+                    res.problems.append(f"{ref}: [[copyleft]] {e.component!r} says it is absent, but "
+                                        "the package's files could not be read")
+                if e.pil_features:
+                    feats = p.features or {}
+                    for f in e.pil_features:
+                        if f not in feats:
+                            res.problems.append(f"{ref}: [[copyleft]] {e.component!r}: "
+                                                f"PIL.features {f!r} could not be checked in the runtime")
+                        elif feats[f] is not False:
+                            res.problems.append(f"{ref}: [[copyleft]] {e.component!r} says it is absent, "
+                                                f"but PIL.features.check_feature({f!r}) is {feats[f]!r}")
+                continue
             if p.files is None:
                 continue
             hit = _globs_hit(e.files, p.files)
-            if e.mechanism == "absent" and hit:
-                res.problems.append(f"{ref}: [[copyleft]] {e.component!r} says it is absent, but the "
-                                    f"package contains {hit}")
-            elif e.mechanism != "absent" and len(hit) != len(e.files):
+            if len(hit) != len(e.files):
                 res.problems.append(f"{ref}: [[copyleft]] {e.component!r} covers files that are not "
                                     f"installed: {sorted(set(e.files) - set(hit))}")
         expr = policy.canonicalize(la.parse_spdx(p.expression)) if p.expression else None
@@ -324,6 +452,23 @@ def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Cr
                 f"{ref}: its licence texts mention copyleft licences ({'; '.join(hits[:4])}"
                 f"{' ...' if len(hits) > 4 else ''}) and no [[copyleft]] entry in "
                 "licenses/policy.toml says how they are met (offer, election or absent)")
+        invs = [i for i in inventories if i.matches(p.name, p.version, p.wheel_tags)]
+        if len(invs) > 1:
+            res.problems.append(f"{ref}: {len(invs)} [[copyleft_inventory]] tables match it (one expected)")
+        elif not invs and (mine or hits):
+            res.problems.append(
+                f"{ref}: no [[copyleft_inventory]] in licenses/policy.toml lists the copyleft "
+                "components this package must cover, so removing one of its [[copyleft]] entries "
+                "would go unnoticed")
+        elif invs:
+            have = {e.component for e in mine}
+            for c in invs[0].components:
+                if c not in have:
+                    res.problems.append(f"{ref}: [[copyleft_inventory]] lists {c!r}, which no "
+                                        "[[copyleft]] entry for this package covers")
+            for c in sorted(have - set(invs[0].components)):
+                res.problems.append(f"{ref}: [[copyleft]] {c!r} is not in the package's "
+                                    "[[copyleft_inventory]]")
         for e in mine:
             if e.mechanism == "offer":
                 res.offers.append(Offer("python", p.name, p.version, e.component, e.component_version,
@@ -341,8 +486,10 @@ def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Cr
                                 "source and Cargo.lock checksum, so no source archive can be named")
             continue
         f = f"{c.name}-{c.version}.crate"
-        res.offers.append(Offer("rust", c.name, c.version, c.name, c.version, c.elected,
-                                "the `aeroforge-desktop` executable (statically linked)",
+        where = ("not linked into this installer: a procedural macro (proc-macro crate) that the "
+                 "compiler runs while building `aeroforge-desktop`; offered anyway"
+                 if c.proc_macro else "the `aeroforge-desktop` executable (statically linked)")
+        res.offers.append(Offer("rust", c.name, c.version, c.name, c.version, c.elected, where,
                                 [Source(f"https://static.crates.io/crates/{c.name}/{f}", c.checksum, f,
                                         "the crate's source as published on crates.io (SHA-256 = "
                                         "Cargo.lock checksum)")]))
@@ -418,12 +565,15 @@ def render(app_version: str, target: str, res: Result, *, solvers: bool) -> list
           "   offered, and for at least three years after (GPL-3.0 §6(d): \"for as long as needed",
           "   to satisfy these requirements\"). The upstream URLs record where each archive came from.",
           "2. **Written offer.** In addition, for at least three years from the last date on which",
-          "   the AeroForge maintainers distribute this release, they will give anyone who possesses",
-          "   this installer the complete corresponding source of AeroForge and of every component",
-          "   listed above. They provide it either on a durable physical medium customarily used",
-          "   for software interchange, for a price no more than their reasonable cost of",
-          "   physically performing this conveying of source, or by access to copy it from a",
-          "   network server at no charge. These are the terms of a written offer under GPL-3.0",
+          "   the AeroForge maintainers distribute this release, they will give any third party the",
+          "   complete corresponding source of AeroForge and of every component listed above, under",
+          "   the terms of its licence. They provide it either on a durable physical medium",
+          "   customarily used for software interchange, for a charge no more than their cost of",
+          "   physically performing this distribution of source, or by access to copy it from a",
+          "   network server at no charge. The offer is open to any third party, not only to those",
+          "   who received this installer, as GPL-2.0 §3(b) requires (\"to give any third party\");",
+          "   that includes anyone who possesses this installer (GPL-3.0 §6(b)) and the user who",
+          "   received it (LGPL-2.1 §6(c)). These are the terms of a written offer under GPL-3.0",
           "   §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). Ask through the contact named in the",
           "   repository's README.", ""]
     relinks = [o for o in res.offers if o.relink]

@@ -97,7 +97,11 @@ Checklist before publishing:
 4. Verify: `uv run --no-project --with cryptography python desktop/scripts/verify_release.py
    --dir /tmp/vX.Y.Z --version X.Y.Z` — checks every minisign signature against the committed
    public key and that its signed version *equals* X.Y.Z, the manifest URLs, signatures and
-   platform ↔ file names, and `SHA256SUMS`; the template must be gone.
+   platform ↔ file names, and `SHA256SUMS`; the template must be gone. When the draft holds
+   `SHA256SUMS.minisig` (signed by `scripts/release.sh`), add `--sums-pubkey aeroforge-sums.pub`
+   (the published checksum key, docs/release.md "Signing"): it verifies that signature of
+   `SHA256SUMS` and that its trusted comment names this version. Without the option the tool does
+   not check it and says so.
 5. Smoke-install on at least one platform: install over the previous version, check that projects
    open, then look at `licenses/THIRD_PARTY_NOTICES.md` inside the app.
 6. Publish: in the web UI, or `gh release edit vX.Y.Z --draft=false`. For a stable release this is

@@ -240,6 +240,13 @@ def _escape_server_logs(*, handlers: bool = True) -> None:
     Config for uvicorn's handlers, which also catch records propagated from other
     ``uvicorn.*`` loggers. Idempotent; the filter itself is idempotent too, so a record
     filtered twice is unchanged.
+
+    A record on any other ``uvicorn.*`` logger (``uvicorn.protocols.http.h11_impl``, ...) logged
+    before Config propagates to ``uvicorn`` without passing its logger filters (Python applies a
+    logger's filters only to records logged on that logger) and, with no handler anywhere,
+    reaches ``logging.lastResort`` (issue #92). Each call therefore also puts
+    :class:`_UvicornRecordsOnly` on ``lastResort``: it escapes the records of ``uvicorn`` and its
+    children and leaves every other logger's records as they are.
     """
     import logging
 
@@ -251,6 +258,25 @@ def _escape_server_logs(*, handlers: bool = True) -> None:
         for x in (lg, *(lg.handlers if handlers else ())):
             if not any(isinstance(f, PrintableLogFilter) for f in x.filters):
                 x.addFilter(flt)
+    last = logging.lastResort
+    if last is not None and not any(isinstance(f, _UvicornRecordsOnly) for f in last.filters):
+        last.addFilter(_UvicornRecordsOnly())
+
+
+class _UvicornRecordsOnly:
+    """A filter for ``logging.lastResort``, which every logger without a handler shares: it
+    escapes the records of ``uvicorn`` and its child loggers (``PrintableLogFilter``, RW21) and
+    passes every other record unchanged (issue #92)."""
+
+    def __init__(self) -> None:
+        from aeroforge.textsafe import PrintableLogFilter
+
+        self._escape = PrintableLogFilter()
+
+    def filter(self, record: Any) -> bool:
+        if record.name == "uvicorn" or record.name.startswith("uvicorn."):
+            return self._escape.filter(record)
+        return True
 
 
 def main(argv: list[str] | None = None) -> None:
