@@ -811,6 +811,8 @@ trim, linearise and simulate.
 ## 13. Validity domain and limitations
 - Flat, non-rotating Earth. No Coriolis or transport-rate terms, so the model is not suitable for
   long-range navigation or high speed. Gravity is directed along NED down.
+  Measured against JSBSim's rotating WGS-84 Earth (T18, case c3): a 10 s, 490 m fall at 45° N
+  lands 0.17 m east (Coriolis) and 0.16 m higher than AeroForge predicts (weaker effective gravity); see §15.
 - Rigid body with constant mass, CG and inertia. No fuel burn, no flexible modes, no slosh.
 - Aero validity is whatever the table or derivative set declares. Outside it, values are clamped
   and flagged, never extrapolated.
@@ -856,3 +858,28 @@ trim, linearise and simulate.
 dt = 0.01 s. The same bench times one rotor operating point in axial and in edgewise flight
 (`rotor_operating_point_axial`, `rotor_operating_point_edgewise`). Edgewise flight needs the
 edgewise inflow solve of §6. The measured numbers are in `validation/reports/dynamics.md` §9.
+
+## 15. Cross-validation against JSBSim (T18)
+`validation/reports/jsbsim-crossval.md` compares AeroForge trajectories with JSBSim 1.3.3
+(`validation/scripts/jsbsim_crossval.py`; tests `tests/verify_jsbsim_crossval.py`, which skip
+with a named reason when the `oracle` dependency group is not installed). The cases, metrics and
+tolerances were pre-registered before any run. Tolerances come from each tool's measured
+Richardson error, plus the measured residual of JSBSim's flat-matched planet (R = 10¹⁰ m, no
+rotation).
+
+- **Agreement (pass):** constant body force (a1); constant moment on a principal axis of a
+  non-diagonal tensor (a2: products-of-inertia sign mapping confirmed); inverse-square gravity on
+  a non-rotating sphere (c1); flat-planet ballistics (c2); a trimmed GA aircraft with identical
+  derivative aero, elevator step (d1). JSBSim's accelerations at AeroForge's trim agree to
+  4.4e-15 (SI).
+- **Inconclusive under the pre-registered caps:** torque-free intermediate-axis spin (b: attitude,
+  rates, invariants and flip times agree; position tolerance exceeds the cap because of the test
+  planet's gravity gradient) and aileron doublet (d3a: JSBSim's own order-2 error at input kinks
+  pushes the rate tolerance 9 % over the cap). Post-hoc supplements removing those causes pass.
+- **Explained disagreements:** JSBSim's native DRAG/SIDE/LIFT are wind axes; AeroForge's drag is
+  along the stability x axis (§4). At |β| = 0.033 that is a 32 N force difference and 0.096 m in
+  10 s (d3b). Aero data from wind-axis sources must be converted before import. The flat-Earth
+  limitation (§13) is quantified by case c3.
+- JSBSim needs explicit integrator settings to be a useful oracle: its defaults (Euler for
+  rotational rate and attitude) are first order (0.055 rad attitude error in 30 s of case b).
+- No defect was found in the AeroForge dynamics core, and none was changed.
