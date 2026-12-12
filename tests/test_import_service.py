@@ -627,13 +627,25 @@ def test_mcp_airfoil_import(svc, empty, tmp_path):
 
 
 def test_mcp_cli_import_root_flag(monkeypatch, tmp_path):
+    import logging
+
     import aeroforge.mcp.server as srv
 
+    # main() configures process-wide logging (basicConfig, a filter on every root handler);
+    # keep that out of this pytest process, or later tests see a root handler with a filter
+    # (verify_web_r7.py::test_h6_info_aeroforge_loggers_have_no_server_handler)
+    root = logging.getLogger()
+    before = [(h, list(h.filters)) for h in root.handlers]
+    monkeypatch.setattr(logging, "basicConfig", lambda *a, **k: None)
     seen = {}
     monkeypatch.setattr(srv, "enter_agent_context", lambda: None)
     monkeypatch.setattr(srv, "_serve", lambda server: None)
     monkeypatch.setattr(srv, "build_server", lambda gw: seen.setdefault("gw", gw))
-    srv.main(["--home", str(tmp_path / "home"), "--import-root", str(tmp_path)])
+    try:
+        srv.main(["--home", str(tmp_path / "home"), "--import-root", str(tmp_path)])
+    finally:
+        for h, filters in before:
+            h.filters[:] = filters
     assert seen["gw"].permissions.import_roots == [str(tmp_path)]
 
 

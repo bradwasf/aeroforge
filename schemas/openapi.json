@@ -2241,6 +2241,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Content Base64"
           },
           "dataset": {
@@ -2253,6 +2254,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Dataset"
           },
           "decimal_comma": {
@@ -2262,8 +2264,8 @@
           },
           "element": {
             "default": 1,
-            "maximum": 64.0,
-            "minimum": 1.0,
+            "maximum": 64,
+            "minimum": 1,
             "title": "Element",
             "type": "integer"
           },
@@ -2277,6 +2279,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Filename"
           },
           "format": {
@@ -2288,6 +2291,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Format"
           },
           "include_coordinates": {
@@ -2309,6 +2313,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Path"
           },
           "provenance_kind": {
@@ -2324,6 +2329,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Provenance Kind"
           },
           "raise_on_error": {
@@ -2334,14 +2340,15 @@
           "repanel_points": {
             "anyOf": [
               {
-                "maximum": 100000.0,
-                "minimum": 11.0,
+                "maximum": 100000,
+                "minimum": 11,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Repanel Points"
           },
           "spacing": {
@@ -2372,6 +2379,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Text"
           }
         },
@@ -5221,7 +5229,7 @@
     },
     "/api/airfoils/import": {
       "post": {
-        "description": "Import an airfoil file sent as ``text`` or ``content_base64`` and return its\nairfoil definition, diagnostics and properties. Stores nothing. ``path`` is refused\n(403 ``path_not_allowed``).",
+        "description": "Import an airfoil file sent as ``text`` or ``content_base64`` and return its\nairfoil definition, diagnostics and properties. Stores nothing. ``path`` is refused\n(403 ``path_not_allowed``). The body is an ``ImportAirfoilRequest``, validated by the\nservice (422 ``invalid_request``); the airfoil package is imported on first use, not\nat server start, so the server's start-up stays as fast as before (#56).",
         "operationId": "import_airfoil_api_airfoils_import_post",
         "requestBody": {
           "content": {

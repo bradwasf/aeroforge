@@ -22,7 +22,6 @@ from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from aeroforge.airfoil.service import ImportAirfoilRequest
 from aeroforge.project.fsutil import ProjectWriteError
 from aeroforge.project.store import (
     ApprovalIntegrityError,
@@ -474,11 +473,13 @@ def create_app(
 
     @app.post("/api/airfoils/import", response_model=S.AirfoilImportResult, responses=ERR,
               tags=["import"])
-    def import_airfoil(body: ImportAirfoilRequest) -> Any:
+    def import_airfoil(body: Annotated[dict[str, Any], Body()]) -> Any:
         """Import an airfoil file sent as ``text`` or ``content_base64`` and return its
         airfoil definition, diagnostics and properties. Stores nothing. ``path`` is refused
-        (403 ``path_not_allowed``)."""
-        return svc.import_airfoil(body.model_dump(exclude_unset=True), by=me)
+        (403 ``path_not_allowed``). The body is an ``ImportAirfoilRequest``, validated by the
+        service (422 ``invalid_request``); the airfoil package is imported on first use, not
+        at server start, so the server's start-up stays as fast as before (#56)."""
+        return svc.import_airfoil(body, by=me)
 
     @app.post("/api/projects/{project}/revisions/{revision}/approve",
               response_model=S.RevisionInfo, responses=ERR, tags=["revisions"])
@@ -804,6 +805,22 @@ def create_app(
     return app
 
 
+def _airfoil_import_schema(doc: dict[str, Any]) -> None:
+    """Document ``POST /api/airfoils/import``'s body as ``ImportAirfoilRequest``. The route
+    takes a plain JSON object so that the airfoil package is not imported at server start
+    (it is imported here, when the OpenAPI document is first generated)."""
+    from aeroforge.airfoil.service import ImportAirfoilRequest
+
+    op = doc.get("paths", {}).get("/api/airfoils/import", {}).get("post")
+    if op is None:
+        return
+    schemas = doc.setdefault("components", {}).setdefault("schemas", {})
+    schemas["ImportAirfoilRequest"] = ImportAirfoilRequest.model_json_schema(
+        ref_template="#/components/schemas/{model}")
+    op["requestBody"] = {"required": True, "content": {"application/json": {
+        "schema": {"$ref": "#/components/schemas/ImportAirfoilRequest"}}}}
+
+
 def _add_security_scheme(app: FastAPI) -> None:
     """Declare the bearer token in the OpenAPI document (enforced by the guard)."""
     base = app.openapi
@@ -821,6 +838,7 @@ def _add_security_scheme(app: FastAPI) -> None:
             "The WebSocket takes it as subprotocol 'aeroforge.token.<token>'.",
         }
         doc["security"] = [{SECURITY_SCHEME: []}]
+        _airfoil_import_schema(doc)
         for path, ops in doc.get("paths", {}).items():
             if path in PUBLIC_PATHS or path == EXCHANGE_PATH:
                 for op in ops.values():
