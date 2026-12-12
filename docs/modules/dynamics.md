@@ -678,19 +678,23 @@ change of λ (aerodynamic eigenvalues scale roughly with airspeed, density and r
 - a mode inside the stability region allows a third of its radial distance to the boundary,
   `(s* − 1)/3` with `|R(s*·z)| = 1`;
 - an amplified mode allows `ln|R| / (3·|S|)` with the radial sensitivity
-  `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the held growth stays within about a third of
-  the true growth;
+  `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the true growth stays within a third of the
+  held growth (first order);
 - and at most 5 %. Far inside the region (e.g. the GA at dt = 0.01 s, dt·λ ≈ −0.1) the cap
   applies; near the boundary the allowance shrinks (dt·λ = −2.76 for RK4: 0.3 %).
 - **Floor (R5-1, issue #40).** Both rules give 0 at `|R| = 1`, so a run at the exact boundary
   dt re-linearised on 302 of 347 steps (verifier test `r5_t1`, cost ×8–9). The allowance is
   therefore at least `η/|S|`, with `η = ln 2 / (6N)` for a run of `N` steps: a change within it
   moves `ln|R|` by at most `η` per step (first order), so the floor adds at most
-  `N·η = ln 2/6` to the accumulated growth over the whole run, whatever its length. With the
-  rule's relative error of a third, the accumulated exposure `X` lies in
-  `[2E/3 − ln 2/6, 4E/3 + ln 2/6]` for a true growth `E`; since the run is refused at `X > ln 2`,
-  it is not refused before `E = (5/8) ln 2 > ln √2` and is refused by `E = (7/4) ln 2 < ln 4`,
-  inside the per-step oracle's acceptance band (`ln √2`, `ln 4`). The comparison `r > allowed`
+  `N·η = ln 2/6` to the accumulated growth over the whole run, whatever its length. The margin
+  rule bounds the per-step error by a third of the *held* growth `H` (`|T − H| ≤ H/3`, so
+  `H ∈ [3T/4, 3T/2]` for the true `T`), so the accumulated exposure `X = Σ max(H, 0)` lies in
+  `[3E/4 − ln 2/6, 3E/2 + ln 2/6]` for a true growth `E = Σ max(T, 0)`; since the run is
+  refused at `X > ln 2`, it is not refused before `E = (5/9) ln 2 ≈ 0.385 > ln √2` and is
+  refused by `E = (14/9) ln 2 ≈ 1.078 < ln 4`, inside the per-step oracle's acceptance band
+  (`ln √2`, `ln 4`). (Corrected for issue #85 F3: the earlier text took the error as a third of
+  the true growth and stated `(5/8) ln 2` and `(7/4) ln 2`; full derivation in the doc comment
+  of `MONITOR_ABS_GROWTH` in `sim.rs`.) The comparison `r > allowed`
   is unchanged (no hysteresis), so the decision is a deterministic function of the trajectory
   and `N`. Measured (deterministic count, unit test
   `sim::monitor_tests::r5_1_no_thrashing_at_the_boundary_dt`): the trimmed stiff-roll run at the
