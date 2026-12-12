@@ -125,6 +125,24 @@ damping) 5.8 s; LiftingLine (+controls, no damping) 25.0 s.
 | Reference defaults (main-wing S, b, c̄; MAC ¼-chord moment reference with warning) | exact |
 | Named operating conditions: TAS, Mach (round trip 1e-12), ΔISA (lower q), fixed deflections | pass |
 
+## Folded surfaces, near-vertical surfaces and D12 (#46, #62; 2026-12-11)
+Details: docs/modules/aero-adapters.md, sections "Folded and near-vertical surfaces" and
+"D12 panel-convergence study".
+
+| Check | Result |
+|---|---|
+| Folded wing (sections y = 0, 4, 2), fold 0.01 c above, before the fix (`aero46_fold_asb.py`) | VLM CL −1.464, CD −0.148; LL CD −0.543; AB CL 0.696; in order 0.406 / 0.423 / 0.429; no fold flag |
+| Exact fold, before the fix | `ZeroDivisionError` on all three |
+| After: exact fold (N1g cases, both symmetries), every ASB path | `SolverInputError` naming the surface |
+| After: fold 1e-12 / 1e-9 c (180° kink to round-off) | `SolverInputError` (was `ZeroDivisionError`) |
+| After: fold 0.01 / 0.05 c | rejected; with `allow_uncored_overlap` flagged `asb.folded_surface_unverified` |
+| Fold decision equals the AVL translation's (N1g, §22.2 hairpin, C-fold, 0.05 / 0.2 / 0.3 c) | 5 / 5 |
+| Offset fins (y₀ 1 c) through 90° dihedral, asb.vlm and AVL | CL(90°) < 1e-9; CY, Cl at 89.9°, 89.99° equal 90° within 2e-3 / 1e-2; CL(89°) on the cos²Γ law within ×2 |
+| V at y = 0 near 90°: existing rules | mirrored-pair flags (VLM ≥ 86.2°, LL ≥ 38.6°, AB ≥ 13.8°); AVL lattice study unconverged at 89°; band rejection 89.5–89.99°; in-plane single surface at 90° |
+| asb.vlm V convergence, CL change per spanwise doubling at 128 (`aero46_vconv_asb.py`) | 75° +1.05 %, 80° +1.8 %, 85° +3.7 %, 89° −7.8 % (not flagged below 86.2°: reported) |
+| D12 chordwise study (`aero62_d12_study.py`), NACA 2412, spanwise 16 | p ≈ 1; Richardson error 3.2 / 1.73 / 0.92 % at 16 / 32 / 64 |
+| Default chordwise 64 instead of 10 | ×11 time, ×41 matrix memory (>16.9 GB in an existing study test): not adopted; D12 flag reports the needed refinement |
+
 ## Not verified / open
 * No comparison with experiment or with an independent code (AVL is not installed; T13).
 * Mach > 0.3, post-stall, ground effect, propeller slipstream: outside the verified domain.

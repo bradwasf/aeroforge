@@ -1743,7 +1743,7 @@ Info:
 
 **Merge 66559df.**
 - **Auto-merge comparison.** `git merge-tree 741ed2a 93f4696` gives tree `b0f1d76` with conflicts in exactly AGENTS.md, SOURCES.md, THIRD_PARTY_NOTICES.md and pyproject.toml. `git diff b0f1d76 66559df` touches only those four files plus the four dynamics tests.
-- **AGENTS.md:** dropped. feat/web's one change (the `aeroforge-server` comment line) is present in the local `/Users/bwassef/Projects/AeroForge/AGENTS.md`.
+- **AGENTS.md:** dropped. feat/web's one change (the `aeroforge-server` comment line) is present in the local `<repo>/AGENTS.md`.
 - **pyproject.toml:** main's `python_files` comment kept. Correct.
 - **Notices:** regenerated (Part A 60 crates, Part B 47, Part C 7). The gate's freshness check passes (§14.6).
 - **The four dynamics tests:** each AST is identical to main's; the only change is one blank line between third-party and first-party imports.

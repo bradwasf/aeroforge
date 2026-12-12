@@ -82,9 +82,10 @@ class Limits:
     max_vertices: int = 20_000_000
     max_triangles: int = 1_500_000
     """Triangles produced by any reference format (STL, OBJ, glTF/GLB, STEP/IGES tessellation),
-    checked while they are produced. Each costs about 0.45–0.6 KB end to end (mostly
-    ``Mesh.topology`` in ``aeroforge.geometry.mesh``, #27), so the default keeps an import near
-    1 GB. Small files can produce many triangles (an OBJ polygon line about 2.6 B per triangle,
+    checked while they are produced. Each costs about 0.3–0.5 KB end to end (peak RSS of an OBJ
+    import, measured for #49), mostly in ``Mesh.area``, ``Mesh.volume`` and ``mesh_inertia``,
+    which gather (m, 3, 3) vertex coordinates (``Mesh.topology`` takes about 33 B per triangle
+    since #49), so the default keeps an import under about 0.75 GB. Small files can produce many triangles (an OBJ polygon line about 2.6 B per triangle,
     a glTF UNSIGNED_BYTE strip 1 B, instancing more), so the file-size limits do not bound
     this (GI-R3-B3, GI-R3-B6). Raise it explicitly for larger meshes."""
     max_surfaces: int = 1_000
