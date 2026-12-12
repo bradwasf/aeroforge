@@ -112,13 +112,13 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   |---|---|
   | 400 | `bad_host` (missing/repeated `Host`), `bad_request` |
   | 401 | `unauthorized` (missing or wrong token) |
-  | 403 | `forbidden_origin`, `permission_denied` |
+  | 403 | `forbidden_origin`, `permission_denied`, `path_not_allowed` (a server-side file path in an import request: HTTP callers send content only) |
   | 404 | `not_found` |
   | 409 | `conflict` / `over_budget`; `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
-  | 413 | `payload_too_large` |
+  | 413 | `payload_too_large` (request body above the limit, refused before parsing), `limit_exceeded` (an import above the upload size, file count or an importer limit) |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
-  | 422 | `invalid_request`, or FastAPI validation; `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields, or a `head` that names no revision or an unreadable one; or a revision the request needs is unreadable: empty, truncated, not JSON, not its hash, a FIFO or a directory; the message has control characters escaped and never echoes a revision reference). With a dangling or corrupt `head`, listing revisions (unreadable files are skipped) and reports and `PUT …/head` (the repair) still work; `PUT …/head` reads and verifies its target before it writes the head |
+  | 422 | `invalid_request`, or FastAPI validation; `import_failed` (an importer refused the content: malformed or unsupported) and `unsafe_input` (refused for safety: DTDs or entities, a reference leaving the upload, a URL); `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields, or a `head` that names no revision or an unreadable one; or a revision the request needs is unreadable: empty, truncated, not JSON, not its hash, a FIFO or a directory; the message has control characters escaped and never echoes a revision reference). With a dangling or corrupt `head`, listing revisions (unreadable files are skipped) and reports and `PUT …/head` (the repair) still work; `PUT …/head` reads and verifies its target before it writes the head |
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
 - **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.
@@ -141,6 +141,8 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `…/requirements`, `…/revisions`, `…/history`, `…/revisions/{r}` | revisions and traceability |
 | POST | `…/changes` | edits `[{op, path, value}]` (values may carry units, for example `"36 ft"`) → new revision |
 | POST | `…/revisions` | import a full model as a new revision |
+| POST | `…/imports` | import geometry files as a new **draft** revision (201; see [Imports](#imports-56-57)) |
+| POST | `/api/airfoils/import` | import an airfoil file; returns its `AirfoilDefinition`, diagnostics and properties; stores nothing |
 | POST | `…/revisions/{r}/approve` | human approval `{note, set_head, force}` |
 | PUT | `…/head` | move the head `{revision}` |
 | GET | `…/compare?a&b` | diff, invalidated analyses, result deltas, constraint deltas |
@@ -173,6 +175,41 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | WS | `/api/events?project&since` | event stream |
 
 (`…` = `/api/projects/{p}`.)
+
+## Imports (#56, #57)
+HTTP callers send **content only**; a `path` field is always refused with 403
+`path_not_allowed`, so no request can make the server read a local file. Bodies stay
+`application/json` (multipart is answered 415 like any non-JSON body): files travel as
+base64 (`content_base64`) or UTF-8 `text`.
+
+- **Geometry** `POST /api/projects/{p}/imports`:
+  `{files: [{name, content_base64 | text}], format?, units?, mass_units?, frame?, mass?,
+  vehicle_class?, name?, reference_id?, control_kinds?, deflection_limits_deg?,
+  attach_to_head?, message?}`. The first file is imported; the others are the files it
+  references (AVL `AFILE`/`BFILE` and `.mass`, XFLR5 foils, glTF buffers), under the names it
+  uses for them. Names are plain file names (no folders, no leading dot, no reserved or
+  control characters), unique ignoring case and Unicode normalisation.
+  - OpenVSP, AVL, XFLR5 and CPACS become the canonical model; STEP, IGES, STL, OBJ and glTF
+    are attached as reference geometry (STEP/IGES are read in an isolated worker process with
+    a timeout, `Limits.cad_timeout_s`).
+  - The result is a **draft** revision committed through the project store; a human's
+    import moves the head, as in the CLI. The response: `{revision, status: "draft", tier,
+    import_dir, stored_files, report_file, report, provenance: {sha256, size, format,
+    format_version, importer, referenced_files}, warnings}`. The source files and the import
+    report are kept in the project (`imports/<sha256>/`), and a `geometry_imported` log event
+    links the revision to them.
+  - The upload is written to a private temporary directory that is deleted when the import
+    ends, successful or not; nothing of it is kept outside the project store. A refused
+    import leaves the project unchanged.
+  - Limits: at most `AeroForgeService.max_upload_bytes` decoded bytes in all (default 64 MiB,
+    the importers' text-format limit) and 1001 files, else 413 `limit_exceeded`; this route's
+    request-body limit is sized from it (base64 plus 1 MiB) and applies to this route only.
+    The importers' own limits (`aeroforge.io.Limits`: sizes, element, vertex and triangle
+    counts) apply as well. Larger CAD or mesh files are imported with `aeroforge import`.
+- **Airfoil** `POST /api/airfoils/import`: an `ImportAirfoilRequest` (`text` or
+  `content_base64`, `filename?`, `format?`, normalisation and repanel options). Returns
+  `{schema: "aeroforge.airfoil_import/1", definition, result}`; nothing is stored (the
+  canonical model has no airfoil documents yet). Limit: `ImportLimits.max_bytes` (2 MB).
 
 ## Pre-run estimates and budgets
 `POST …/estimate` returns one entry per selected node: `will_run`, then `estimate` (`cpu_seconds`, `peak_memory_bytes`,

@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from aeroforge.service.edits import Edit
+from aeroforge.service.importing import MAX_UPLOAD_FILES, GeometryImportOptions, UploadedFile
 
 Provenance = Literal[
     "ai_hypothesis", "analytical", "solver_output", "experimental_data", "validated", "human_approved"
@@ -190,6 +191,49 @@ class ChangeResult(_M):
     revision: RevisionInfo
     changes: list[Change]
     impacted_nodes: dict[str, list[StaleReason]]
+
+
+class GeometryImportRequest(GeometryImportOptions):
+    """Upload for ``POST /api/projects/{project}/imports``: the file content (base64 or
+    text) plus importer options. Server-side paths are never read for HTTP callers."""
+
+    files: list[UploadedFile] | None = Field(
+        default=None, min_length=1, max_length=MAX_UPLOAD_FILES, description=(
+            "The file to import first, then the files it references (AVL AFILE airfoils and "
+            ".mass, XFLR5 foils, glTF buffers) under the names it uses. Required."))
+    path: str | None = Field(default=None, description=(
+        "Not accepted over HTTP: any value is refused with 403 path_not_allowed"))
+    message: str | None = Field(default=None, min_length=1,
+                                description="Revision message (default 'Import <file> (<format>)')")
+
+
+class ImportProvenance(_M):
+    sha256: str
+    size: int
+    format: str
+    format_version: str | None
+    importer: str = Field(description="Importer id and version, e.g. aeroforge.io.avl/1")
+    referenced_files: list[dict[str, Any]]
+
+
+class GeometryImportResult(_M):
+    revision: RevisionInfo
+    status: Literal["draft"] = Field(description="Imports are never approved")
+    tier: Literal["parametric", "reference"]
+    import_dir: str = Field(description="Project-relative folder with the stored copies")
+    stored_files: list[str]
+    report_file: str
+    report: dict[str, Any] = Field(description="The import report (counts, entries, units, "
+                                   "frame, provenance)")
+    provenance: ImportProvenance | None
+    warnings: list[str]
+
+
+class AirfoilImportResult(_M):
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+    schema_id: str = Field(alias="schema", description="aeroforge.airfoil_import/1")
+    definition: dict[str, Any] = Field(description="AirfoilDefinition (airfoil_definition-1)")
+    result: dict[str, Any] = Field(description="Diagnostics, normalisation, properties, sha256")
 
 
 class ApproveRequest(BaseModel):

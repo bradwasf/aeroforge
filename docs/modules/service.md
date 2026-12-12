@@ -37,6 +37,8 @@ the result records and CSV export keep it whole.
 | `tools.AgentGateway`, `tools.tool_catalog()` | the agent-facing tool layer shared by MCP and the assistant; tiers `read` … `execute` and `agent` (D-049, [mcp.md](../mcp.md#permission-tiers)) |
 | `agent_apply_change`, `agent_commit_model`, `agent_create_project`, `agent_set_graph_definition`, `agent_apply_template`, `agent_set_head` | agent-tier operations (AI principals only): commits move the head and are marked `agent_applied` (`Project.mark_agent_applied`), never approved |
 | `import_file(project, path, by, kind=)` | import a geometry/airfoil file **inside the project folder** with a registered `Plugins.add_importer` importer |
+| `import_geometry(project, by, files=, path=, allow_paths=False, path_roots=, message=, options=)` | import geometry content (or, for agents, a path inside approved directories) as a **draft** revision with provenance ([geometry-import.md](geometry-import.md#integration-service-http-mcp-issue-57)) |
+| `import_airfoil(request, by, allow_paths=False, path_roots=, project=)` | import an airfoil file; returns its `AirfoilDefinition`; stores nothing ([airfoil-import.md](airfoil-import.md#integration)) |
 | `trash_project(project, by=HumanSession)`, `head_of`, `project_exists` | move a project to `<home>/trash/` (human-only; refuses while jobs run) |
 
 Errors are `ServiceError` subclasses carrying `code` and `status`:

@@ -13,7 +13,7 @@ locally installed agent CLIs: [design/ai-agents.md](design/ai-agents.md)) both u
 The MCP server uses the official `mcp` SDK (MIT) and runs over stdio. Install it with `uv sync --extra mcp`, then:
 ```
 uv run aeroforge-mcp [--home DIR] [--tier read|propose|report|execute|agent] \
-                     [--allow-run PATTERN ...] [--agent-name NAME]
+                     [--allow-run PATTERN ...] [--import-root DIR ...] [--agent-name NAME]
 ```
 Example client configuration (Claude Desktop, Claude Code, or any stdio MCP client):
 ```json
@@ -31,8 +31,8 @@ Tiers are cumulative. For external MCP clients the tier comes from `config.json`
 
 | Tier | Tools |
 |---|---|
-| `read` | `list_projects`, `get_project`, `get_model`, `get_model_schema`, `get_requirements`, `get_history`, `list_solvers`, `list_node_types`, `list_templates`, `get_graph`, `graph_status`, `get_results`, `compare_revisions`, `check_constraints`, `impact_preview`, `estimate_run`, `get_run` |
-| `propose` | `propose_change`: creates a draft revision; the head never moves |
+| `read` | `list_projects`, `get_project`, `get_model`, `get_model_schema`, `get_requirements`, `get_history`, `list_solvers`, `list_node_types`, `list_templates`, `get_graph`, `graph_status`, `get_results`, `compare_revisions`, `check_constraints`, `impact_preview`, `estimate_run`, `get_run`, `airfoil_import` (returns the `AirfoilDefinition`; stores nothing) |
+| `propose` | `propose_change` and `import_geometry`: each creates a draft revision; the head never moves |
 | `report` | `generate_report` |
 | `execute` | `run_analyses`, limited to nodes in `run_allowlist` |
 | `agent` (D-049) | autonomous: `create_project` (from scratch, a model or a template), `apply_change` and `set_model` (commit an `agent_applied` revision that becomes the head), `set_graph`, `add_analysis_node`, `remove_analysis_node`, `connect_nodes`, `set_node_parameters`, `apply_graph_template`, `import_file` (geometry/airfoil files **inside the project folder**, through a registered importer), `revert_to` (move the head to an existing revision); `run_analyses` for any node (no allow-list; budget and `over_budget` still apply) |
@@ -51,13 +51,41 @@ Policy is set in `<home>/config.json`; the command-line flags override it:
 ```json
 {
   "agent": {"tier": "execute", "run_allowlist": ["planform", "aero.*"],
-            "projects": ["demo"], "max_wait_s": 300}
+            "projects": ["demo"], "max_wait_s": 300,
+            "import_roots": ["/Users/me/aircraft-files"]}
 }
 ```
 The built-in assistant's settings (`"assistant"`) are described in
 [design/ai-agents.md](design/ai-agents.md#settings); it needs none.
 
 `projects` restricts which projects the agent can see; `null` means all. It applies to every tool: tools taking a `project` are checked before they run, `list_projects` is filtered, and `get_run` reports a run of a disallowed project as `not_found` (exactly like a missing run, so its existence is not disclosed). `list_solvers` and `list_node_types` hold no project data.
+
+### Importing files (`airfoil_import`, `import_geometry`)
+An agent gives either the content (`text` or `content_base64`; `import_geometry` takes
+`files: [{name, text | content_base64}]`, the imported file first, then the files it
+references) or a `path`. A path is read only inside the **approved directories**: the
+project folder (relative paths are taken from it; `airfoil_import` needs its `project`
+argument for that) and the directories the user listed in `import_roots` (`config.json`, or
+`--import-root`, which replaces them). The built-in assistant uses the same `import_roots`
+from `config.json` (an invalid list approves nothing). Agents cannot change the list. A path
+is refused with `path_not_allowed` when:
+- it contains `..`, a NUL byte, or is a URL;
+- after resolving symbolic links it is outside every approved directory. Containment is
+  decided by file identity (device and inode), so another spelling of an approved folder on
+  a case-insensitive file system is recognised, and `/data/approved-evil` is not inside
+  `/data/approved`;
+- a component below the approved directory starts with `.` (hidden files such as `.ssh`,
+  `.env`);
+- it is inside the AeroForge home (other projects, `config.json`) or the server state
+  directory (the API token), except for the importing project's own folder;
+- it is not a regular file (FIFO, device, folder).
+
+Paths outside the approved directories are refused the same way whether or not they exist
+(no existence oracle). Importer options that name other local files or widen the safety rules
+(`allow_outside_paths`, `mass_file`, `airfoil_files`, `limits`) are not offered. Limits and
+error codes are those of the HTTP API ([api.md](api.md#imports-56-57)): `limit_exceeded`,
+`import_failed`, `unsafe_input`, `invalid_request`. `import_geometry` creates a draft authored
+by `ai_agent` at every tier (also `agent`); it never approves and never moves the head.
 
 Every tool has a typed JSON input schema (pydantic, extra keys rejected). Results are returned both
 as JSON text and as `structured_content`. Errors come back as `is_error` results carrying `{"error": {code, message, details}}`.

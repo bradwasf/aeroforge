@@ -23,6 +23,7 @@ import argparse
 import json
 import logging
 import sys
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -115,6 +116,9 @@ def main(argv: list[str] | None = None) -> None:
                     help="override the permission tier from config.json")
     ap.add_argument("--allow-run", action="append", default=None, metavar="PATTERN",
                     help="node name/type pattern run_analyses may execute (repeatable)")
+    ap.add_argument("--import-root", action="append", default=None, metavar="DIR",
+                    help="approve a directory for the import tools' 'path' argument, besides "
+                    "the project folder (repeatable; replaces config.json import_roots)")
     ap.add_argument("--agent-name", default="mcp-agent", help="author name recorded on drafts")
     ap.add_argument("--bridge", metavar="FILE",
                     help="forward to a running AeroForge service (built-in assistant only)")
@@ -140,6 +144,8 @@ def main(argv: list[str] | None = None) -> None:
         update["tier"] = args.tier
     if args.allow_run is not None:
         update["run_allowlist"] = args.allow_run
+    if args.import_root is not None:
+        update["import_roots"] = [str(Path(r).expanduser().absolute()) for r in args.import_root]
     perms = AgentPermissions.model_validate({**perms.model_dump(), **update})
     _serve(build_server(AgentGateway(svc, svc.agent(args.agent_name), perms)))
 

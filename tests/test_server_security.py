@@ -44,6 +44,8 @@ from aeroforge.service import AeroForgeService
 UI = ALLOWED_ORIGINS[0]
 EVIL = "http://evil.example"
 POSIX = os.name != "nt"
+AVL = Path(__file__).parent / "data" / "geometry_import" / "avl"
+AIRFOIL = Path(__file__).parent / "fixtures" / "airfoil_import" / "selig_naca2412.dat"
 
 
 @pytest.fixture(autouse=True)
@@ -503,6 +505,10 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
             {"op": "replace", "path": "/mass/items/pilot/mass", "value": "83 kg"}]},
         "generate_report": {"project": pid},
         "get_model_schema": {}, "list_templates": {}, "get_graph": {"project": pid},
+        "airfoil_import": {"text": AIRFOIL.read_text()},
+        "import_geometry": {"project": pid, "files": [
+            {"name": n, "text": (AVL / n).read_text()}
+            for n in ("trainer.avl", "trainer.mass", "af4415.dat")]},
         "run_analyses": {"project": pid, "wait_s": 60},
     }
     assert set(calls) | {"get_run"} == {t.name for t in g.tools()}
@@ -511,6 +517,20 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
         outs.append(json.dumps(g.call(name, args), default=str))
     run = json.loads(outs[-1])
     outs.append(json.dumps(g.call("get_run", {"run_id": run["id"]}), default=str))
+    # the import tools cannot read the token file, even when the user approved a directory
+    # that contains the state directory (#56, #57)
+    from aeroforge.service.errors import PathNotAllowedError
+
+    g2 = AgentGateway(svc, permissions=AgentPermissions(tier="propose",
+                                                        import_roots=[str(tmp_path)]))
+    tf = str(token_file(47610))
+    for name, args in (("airfoil_import", {"path": tf}),
+                       ("airfoil_import", {"path": tf.upper() if sys.platform == "darwin" else tf}),
+                       ("import_geometry", {"project": pid, "path": tf, "format": "avl"}),
+                       ("airfoil_import", {"project": pid, "path": "../../../state/server/x"})):
+        with pytest.raises(PathNotAllowedError) as ei:
+            g2.call(name, args)
+        outs.append(json.dumps(ei.value.to_dict(), default=str))
     text = "\n".join(outs)
     assert tok not in text and str(state) not in text and "api-token" not in text
 

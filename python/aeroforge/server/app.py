@@ -22,6 +22,7 @@ from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from aeroforge.airfoil.service import ImportAirfoilRequest
 from aeroforge.project.fsutil import ProjectWriteError
 from aeroforge.project.store import (
     ApprovalIntegrityError,
@@ -47,6 +48,7 @@ from aeroforge.server.uitree import PinnedUiDir, UiDirReplacedError, UnsafeUiDir
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ServiceError, from_store_error
 from aeroforge.service.identity import HumanSession
+from aeroforge.service.importing import GeometryImportOptions
 
 __all__ = ["ALLOWED_ORIGINS", "REPORT_HEADERS", "create_app", "ui_csp"]
 
@@ -66,6 +68,14 @@ REPORT_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 SECURITY_SCHEME = "apiToken"
+#: The geometry-import route; its body limit follows ``AeroForgeService.max_upload_bytes``.
+IMPORT_ROUTE = r"/api/projects/[^/]+/imports"
+
+
+def import_body_limit(max_upload_bytes: int, files: int = 1) -> int:
+    """Request-body limit of the import route: the base64 size of ``max_upload_bytes``
+    (4 characters per 3 bytes, padded per file) plus 1 MiB for names, options and JSON."""
+    return 4 * (-(-max_upload_bytes // 3) + files) + 1024 * 1024
 #: Never cache responses that carry a launch code or the token.
 NO_STORE = {"Cache-Control": "no-store"}
 
@@ -293,6 +303,8 @@ def create_app(
         origins=origins,
         max_body_bytes=max_body_bytes,
         serve_ui=ui_path is not None,
+        body_limits=[(IMPORT_ROUTE, max(max_body_bytes,
+                                        import_body_limit(svc.max_upload_bytes)))],
     )
     app.add_middleware(
         CORSMiddleware,
@@ -444,6 +456,29 @@ def create_app(
             project, body.model, message=body.message, by=me, base=body.base,
             move_head=body.move_head,
         )
+
+    # --- imports (#56, #57): content only, never a server-side path --------------------------
+    @app.post("/api/projects/{project}/imports", response_model=S.GeometryImportResult,
+              status_code=201, responses=ERR, tags=["import"])
+    def import_geometry(project: str, body: S.GeometryImportRequest) -> Any:
+        """Import uploaded geometry (OpenVSP, AVL, XFLR5, CPACS; STEP, IGES, STL, OBJ, glTF as
+        reference geometry) as a new **draft** revision. The content is staged in a private
+        temporary directory that is deleted afterwards; the source files and the import report
+        are kept in the project store (``imports/<sha256>/``). ``path`` is refused (403
+        ``path_not_allowed``). Limits: ``AeroForgeService.max_upload_bytes`` decoded bytes in
+        all (413 ``limit_exceeded``) and the importers' size and count limits."""
+        opts = GeometryImportOptions.model_validate(body.model_dump(
+            include=set(GeometryImportOptions.model_fields), exclude_unset=True))
+        return svc.import_geometry(project, by=me, files=body.files, path=body.path,
+                                   message=body.message, options=opts)
+
+    @app.post("/api/airfoils/import", response_model=S.AirfoilImportResult, responses=ERR,
+              tags=["import"])
+    def import_airfoil(body: ImportAirfoilRequest) -> Any:
+        """Import an airfoil file sent as ``text`` or ``content_base64`` and return its
+        AirfoilDefinition, diagnostics and properties. Stores nothing. ``path`` is refused
+        (403 ``path_not_allowed``)."""
+        return svc.import_airfoil(body.model_dump(exclude_unset=True), by=me)
 
     @app.post("/api/projects/{project}/revisions/{revision}/approve",
               response_model=S.RevisionInfo, responses=ERR, tags=["revisions"])

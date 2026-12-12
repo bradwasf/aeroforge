@@ -7,13 +7,14 @@ a provenance class (see :mod:`aeroforge.service.quantities`).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
 import re
 import shutil
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -30,13 +31,17 @@ from aeroforge.service.activity import ActivityRegistry
 from aeroforge.service.edits import Edit, apply_edits, validate_model
 from aeroforge.service.errors import (
     ConflictError,
+    ImportFailedError,
+    ImportLimitError,
     InvalidRequestError,
     NotFoundError,
     OverBudgetError,
+    PathNotAllowedError,
     PermissionDeniedError,
     ProjectUnreadableError,
     ServiceError,
     UnavailableError,
+    UnsafeImportError,
 )
 from aeroforge.service.events import EventBus
 from aeroforge.service.graphdef import (
@@ -51,6 +56,13 @@ from aeroforge.service.identity import (
     HumanSession,
     Principal,
     SessionAuthority,
+)
+from aeroforge.service.importing import (
+    DEFAULT_MAX_UPLOAD_BYTES,
+    GeometryImportOptions,
+    UploadedFile,
+    resolve_import_path,
+    staged_uploads,
 )
 from aeroforge.service.paths import default_home, project_dir, slugify
 from aeroforge.service.plugins import Plugins, discover, node_type_info
@@ -139,6 +151,11 @@ class AeroForgeService:
         :meth:`get_settings`).
     clock
         Timestamp source for revision records (tests and reproducible fixtures).
+    max_upload_bytes
+        Largest total of decoded bytes one content import may carry (default
+        :data:`~aeroforge.service.importing.DEFAULT_MAX_UPLOAD_BYTES`, 64 MiB; at most the
+        importers' ``Limits.max_binary_bytes``). The HTTP API sizes its request-body limit
+        for the import route from it.
     """
 
     def __init__(
@@ -149,7 +166,15 @@ class AeroForgeService:
         max_workers: int | None = None,
         clock: Callable[[], str] | None = None,
         bus: EventBus | None = None,
+        max_upload_bytes: int | None = None,
     ) -> None:
+        if max_upload_bytes is not None:
+            from aeroforge.io.safety import DEFAULT_LIMITS  # only then (imports every importer)
+
+            if not 0 < max_upload_bytes <= DEFAULT_LIMITS.max_binary_bytes:
+                raise ValueError("max_upload_bytes must be in (0, Limits.max_binary_bytes]")
+        self.max_upload_bytes = (DEFAULT_MAX_UPLOAD_BYTES if max_upload_bytes is None
+                                 else int(max_upload_bytes))
         self.home = Path(home) if home is not None else default_home()
         self.projects_dir = self.home / "projects"
         self.plugins = plugins if plugins is not None else discover()
@@ -867,6 +892,145 @@ class AeroForgeService:
         p.log_event("file_imported", importer=importer.name, file=str(target.relative_to(root)),
                     actor_kind=self._actor(by).kind)
         return {"importer": importer.name, "kind": importer.kind, "result": out}
+
+    def _import_roots(self, project: Project | None, roots: Sequence[Path | str]) -> list[Path]:
+        out = [project.root] if project is not None else []
+        return out + [Path(r).expanduser() for r in roots]
+
+    def import_airfoil(
+        self,
+        request: dict[str, Any],
+        *,
+        by: Principal,
+        allow_paths: bool = False,
+        path_roots: Sequence[Path | str] = (),
+        project: str | None = None,
+    ) -> dict[str, Any]:
+        """Import an airfoil file and return its ``AirfoilDefinition`` (contract
+        ``airfoil_definition-1``), diagnostics, properties and the file's SHA-256 (issue #56).
+
+        ``request`` is an :class:`aeroforge.airfoil.service.ImportAirfoilRequest` document.
+        Nothing is written: the canonical model holds no airfoil documents yet (T22-11), so
+        this use-case is read-only for every caller.
+
+        Content (``text`` or ``content_base64``) is accepted from every caller. ``path`` is
+        refused (:class:`~aeroforge.service.errors.PathNotAllowedError`) unless
+        ``allow_paths``; then it must resolve inside ``path_roots`` or, when ``project`` is
+        given, that project's folder (:func:`~aeroforge.service.importing.resolve_import_path`).
+        HTTP callers never pass ``allow_paths``; the agent gateway passes it with the
+        user-approved import directories.
+        """
+        from aeroforge.airfoil.service import AirfoilServiceError, import_airfoil_use_case
+
+        self._actor(by)
+        if not isinstance(request, dict):
+            raise InvalidRequestError("an airfoil import request is a JSON object")
+        req = dict(request)
+        if req.get("path") is not None:
+            if not allow_paths:
+                raise PathNotAllowedError(
+                    "file paths are not accepted from this caller; send the file content "
+                    "('text' or 'content_base64')")
+            p = self._open(project) if project is not None else None
+            req["path"] = str(resolve_import_path(
+                str(req["path"]), self._import_roots(p, path_roots), home=self.home,
+                project_root=None if p is None else p.root))
+        try:
+            return import_airfoil_use_case(req, allow_paths=allow_paths)
+        except AirfoilServiceError as e:
+            details = e.details if isinstance(e.details, dict) else None
+            code = None if details is None else details.get("import_code")
+            if code == "limit_exceeded" or (details is not None and "max_bytes" in details):
+                raise ImportLimitError(e.message, details=e.details) from None
+            if code is not None:
+                raise ImportFailedError(e.message, details=e.details) from None
+            raise InvalidRequestError(e.message, details=e.details) from None
+
+    def import_geometry(
+        self,
+        project_id: str,
+        *,
+        by: Principal,
+        files: Sequence[UploadedFile | dict[str, Any]] | None = None,
+        path: str | None = None,
+        allow_paths: bool = False,
+        path_roots: Sequence[Path | str] = (),
+        message: str | None = None,
+        options: dict[str, Any] | GeometryImportOptions | None = None,
+    ) -> dict[str, Any]:
+        """Import a geometry file into a project as a new **draft** revision (issue #57,
+        D-043): OpenVSP, AVL, XFLR5 and CPACS become the canonical model; STEP, IGES, STL,
+        OBJ and glTF are attached as reference geometry.
+
+        The import goes through :func:`aeroforge.io.import_into_project`: the source files
+        and the import report are stored under ``<project>/imports/<sha256>/`` and the model
+        is committed through the store with a ``geometry_imported`` log event (file SHA-256,
+        format, importer version, report). Nothing is ever approved. A human's import moves
+        the head (as in the CLI); an AI agent's never does.
+
+        Give exactly one of ``files`` (content: the file first, then the files it references,
+        staged in a temporary directory that is deleted afterwards) or ``path`` (only with
+        ``allow_paths``; the file must resolve inside the project folder or ``path_roots``).
+        ``options``: :class:`~aeroforge.service.importing.GeometryImportOptions`.
+        """
+        from aeroforge.io import import_into_project
+        from aeroforge.io.safety import GeometryImportError, LimitExceededError, UnsafeInputError
+
+        actor = self._actor(by)
+        if path is not None and not allow_paths:
+            raise PathNotAllowedError(
+                "file paths are not accepted from this caller; upload the file content")
+        if (files is None) == (path is None):
+            raise InvalidRequestError("give exactly one of 'files' (content) or 'path'")
+        try:
+            opts = (options if isinstance(options, GeometryImportOptions)
+                    else GeometryImportOptions.model_validate(options or {}))
+            uploads = None if files is None else [
+                f if isinstance(f, UploadedFile) else UploadedFile.model_validate(f)
+                for f in files]
+        except ValidationError as e:
+            raise InvalidRequestError("invalid import options", details=e.errors(
+                include_url=False, include_context=False, include_input=False)) from None
+        if message is not None and not message.strip():
+            raise InvalidRequestError("the revision message is empty")
+        p = self._open(project_id)
+        if uploads is not None:
+            source: Any = staged_uploads(uploads, max_bytes=self.max_upload_bytes)
+        else:
+            assert path is not None
+            target = resolve_import_path(path, self._import_roots(p, path_roots),
+                                         home=self.home, project_root=p.root)
+            source = contextlib.nullcontext(target)
+        with source as src:
+            try:
+                out = import_into_project(
+                    p, src, author=actor.name, author_kind=actor.kind, message=message,
+                    attach_to_head=opts.attach_to_head,
+                    record_stored_paths=uploads is not None, **opts.importer_kwargs())
+            except LimitExceededError as e:
+                raise ImportLimitError(printable(str(e))) from None
+            except UnsafeInputError as e:
+                raise UnsafeImportError(printable(str(e))) from None
+            except GeometryImportError as e:
+                raise ImportFailedError(printable(str(e))) from None
+            except P.PermissionDeniedError as e:
+                raise PermissionDeniedError(str(e)) from None
+            except P.HeadConflictError as e:
+                raise ConflictError(str(e)) from None
+        info = _rev_info(p, out.revision, p.head)
+        self.bus.publish("revision.created", project=project_id,
+                         data={"revision": info, "changes": 0})
+        if info["is_head"]:
+            self.bus.publish("head.moved", project=project_id,
+                             data={"revision": info["id"], "by": actor.name,
+                                   "by_kind": actor.kind})
+        prov = out.result.report.provenance
+        return {**out.to_dict(), "revision": info, "provenance": None if prov is None else {
+            "sha256": prov.sha256, "size": prov.size, "format": prov.format,
+            "format_version": prov.format_version, "importer": prov.importer,
+            "referenced_files": [{"reference": r.reference, "sha256": r.sha256}
+                                 for r in prov.referenced_files]},
+            "warnings": list(out.result.report.warnings)}
 
     # =====================================================================================
     # graph definition, node types, solvers

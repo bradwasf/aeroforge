@@ -22,6 +22,8 @@ OS user and, through the user's browser, by any web page. This module closes tho
 * **JSON only**: a request body must be ``application/json`` (**415** otherwise), whatever
   the FastAPI version does with untyped bodies.
 * **Body size**: ``Content-Length`` or the streamed body above ``max_body_bytes`` → **413**.
+  ``body_limits`` raises the limit for specific ``POST`` routes only (the geometry import,
+  whose body carries base64 file content); the token is checked before any body is read.
 * **Launch-code exchange** (:data:`EXCHANGE_PATH`): the one ``POST`` served without a token,
   and only to a request whose ``Origin`` is a UI origin (browsers always send it on ``POST``;
   without an ``Origin`` the token is required as everywhere else). It is how the web UI
@@ -534,6 +536,7 @@ class LocalApiGuard:
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
         public_paths: Iterable[str] = PUBLIC_PATHS,
         serve_ui: bool = False,
+        body_limits: Iterable[tuple[str, int]] = (),
     ) -> None:
         if not token:
             raise ValueError("an API token is required")
@@ -542,6 +545,8 @@ class LocalApiGuard:
         self.hosts = frozenset(h.lower() for h in hosts)
         self.origins = frozenset(origins)
         self.max_body_bytes = int(max_body_bytes)
+        #: ``(full-match path regex, limit)`` for POST routes with larger bodies
+        self.body_limits = [(re.compile(p), int(n)) for p, n in body_limits]
         self.public = frozenset(public_paths)
         #: the built web UI is served from this app: GET/HEAD outside ``/api`` is public
         #: (static files only; they hold no secrets). Still Host-checked.
@@ -603,11 +608,19 @@ class LocalApiGuard:
         else:
             await self.app(scope, receive, send)
 
+    def _body_limit(self, path: str, method: str) -> int:
+        if method == "POST":
+            for pattern, limit in self.body_limits:
+                if pattern.fullmatch(path):
+                    return limit
+        return self.max_body_bytes
+
     async def _http(self, scope: Scope, receive: Receive, send: Send) -> None:
         err = self._host_error(scope)
         if err:
             return await self._reject(send, *err)
         method = scope["method"].upper()
+        limit = self._body_limit(scope["path"], method)
         if method in _BODY_METHODS:
             length = _header(scope, b"content-length")
             if length:
@@ -615,8 +628,8 @@ class LocalApiGuard:
                     declared = int(length[0])
                 except ValueError:
                     return await self._reject(send, 400, "bad_request", "invalid Content-Length")
-                if declared > self.max_body_bytes:
-                    return await self._reject(send, *self._too_large())
+                if declared > limit:
+                    return await self._reject(send, *self._too_large(limit))
         # Origin and token before reading any body: an unauthenticated client never makes the
         # server buffer its upload.
         public = self._is_public(scope["path"], method)
@@ -647,8 +660,8 @@ class LocalApiGuard:
                     return
                 chunk = msg.get("body", b"")
                 size += len(chunk)
-                if size > self.max_body_bytes:
-                    return await self._reject(send, *self._too_large())
+                if size > limit:
+                    return await self._reject(send, *self._too_large(limit))
                 chunks.append(chunk)
                 if not msg.get("more_body", False):
                     break
@@ -674,8 +687,8 @@ class LocalApiGuard:
 
         await self.app(scope, replay, send)
 
-    def _too_large(self) -> tuple[int, str, str]:
-        return 413, "payload_too_large", f"request body exceeds {self.max_body_bytes} bytes"
+    def _too_large(self, limit: int) -> tuple[int, str, str]:
+        return 413, "payload_too_large", f"request body exceeds {limit} bytes"
 
     async def _websocket(self, scope: Scope, receive: Receive, send: Send) -> None:
         err = self._host_error(scope) or self._origin_error(scope)

@@ -183,45 +183,54 @@ All inputs are untrusted:
 | `export_avl` | SURFACE/SECTION (NACA, inline AIRFOIL of at most 299 points), CONTROL (gain, hinge, SgnDup), YDUPLICATE (also for re-joined y ≠ 0 pairs), COMPONENT for wings that join edge to edge, header, `.mass` | bodies and rotors; reference geometry; without hints, default vortex counts; 5-digit NACA sections and cambered NACA sections on surfaces whose AVL top is the canonical bottom, written as 201 coordinates (AVL's camber line from coordinates shifts CL by +0.0050 to +0.0064, +0.77 to +1.09 %, and Cm by −0.0002 to +0.0007 compared with its NACA keyword, measured on four wings); inferred COMPONENT groupings; coordinate lists longer than 299 points, reduced; a YDUPLICATE pair whose halves no longer mirror each other |
 | `export_vsp3` | Wing per canonical wing (x–z symmetry, LE sweep, dihedral, twist about the LE, FourSeries/FiveDigit/FileAirfoil), SS_Control sub-surfaces, Fuselage per body (ellipse, superellipse, rounded rectangle, point), VSPAERO reference | root sections on dihedral panels (OpenVSP keeps the root normal to y); twisted sections at dihedral breaks; control kind, limits and mirror; spline skinning of bodies; rotors, mass, reference geometry |
 
-## Integration notes (ready to apply; not merged)
+## Integration (service, HTTP, MCP; issue #57)
 
-**Service layer (PR #31; not yet done, issue #57).** Add to `AeroForgeService`:
-
-```python
-def import_geometry(self, project_id: str, path: str, *, by: Principal, message: str | None = None,
-                    options: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Import a geometry file as a draft revision (D-043)."""
-    from aeroforge.io import GeometryImportError, import_into_project
-    actor = self._actor(by)
-    p = self._open(project_id)
-    try:
-        out = import_into_project(p, Path(path), author=actor.name, author_kind=actor.kind,
-                                  message=message, **(options or {}))
-    except GeometryImportError as e:
-        raise InvalidRequestError(str(e)) from None
-    except PermissionError as e:
-        raise PermissionDeniedError(str(e)) from None
-    info = _rev_info(p, out.revision, p.head)
-    self.bus.publish("revision.created", project=project_id, data={"revision": info, "changes": 0})
-    return {"revision": info, **out.to_dict()}
-```
-
-**HTTP** (`server/app.py`): add `POST /api/projects/{project}/imports` (multipart: `file`, plus form fields `format`, `units`, `mass`, `frame`, `message`).
-
-- Write the upload to a fresh temporary directory, keeping only the basename.
-- Additional referenced files may be uploaded in the same request, into the same directory.
-- Call `svc.import_geometry(project, tmp/name, by=me, message=..., options={...})` and return the summary.
-- The upload size limit should match `Limits.max_binary_bytes` or a lower server setting.
-- `python-multipart` is needed by FastAPI for form uploads. It is not yet a dependency, so add it to the `server` extra.
-
-**MCP tool** (`service/tools.py`): add `ToolSpec("import_geometry", "propose", ...)`.
-
-- Arguments: `project`, `path` (a file inside a user-approved import directory), `format`, `units`, `mass`, `frame`, `message`.
-- Description: "Import an OpenVSP/AVL/XFLR5/CPACS file as a draft revision, or attach STEP/IGES/STL/OBJ/glTF as reference geometry; returns the import report. Never approves; the head does not move."
-- The gateway must restrict `path` to directories the user configured (`AgentPermissions`). The agent can then not make the server read arbitrary local files.
-
-**CLI** (`aeroforge.cli`): done. `aeroforge.cli:main` mounts the sub-command with
-`add_import_parser(sub)`. The service, HTTP and MCP items above are not yet wired (issue #57).
+- **Service:** `AeroForgeService.import_geometry(project, *, by, files=None, path=None,
+  allow_paths=False, path_roots=(), message=None, options=None)` runs
+  `import_into_project` and publishes `revision.created` (and `head.moved` when a human's
+  import moves the head). It never approves; an AI agent's import never moves the head.
+  `options` is `aeroforge.service.importing.GeometryImportOptions` (`format`, `units`,
+  `mass_units`, `frame`, `mass`, `vehicle_class`, `name`, `reference_id`, `control_kinds`,
+  `deflection_limits_deg`, `attach_to_head`). Options that name local files or widen the
+  safety rules (`allow_outside_paths`, `mass_file`, `airfoil_files`, `limits`) are not
+  offered. Errors are typed: `GeometryImportError` → `import_failed` (422),
+  `UnsafeInputError` → `unsafe_input` (422), `LimitExceededError` → `limit_exceeded` (413),
+  a path the caller may not use → `path_not_allowed` (403).
+- **Content** (`files`): written by `staged_uploads` into a fresh private temporary
+  directory (0700; files 0600, `O_EXCL | O_NOFOLLOW`, plain names only), deleted when the
+  import ends. `import_into_project(record_stored_paths=True)` then records the
+  project-relative stored copies as the provenance paths and rewrites the staging directory
+  out of every text of the report, so the stored report names no temporary path. Total
+  decoded size: `AeroForgeService.max_upload_bytes` (default 64 MiB = `Limits.max_file_bytes`,
+  at most `Limits.max_binary_bytes`); at most 1 + `Limits.max_referenced_files` files.
+- **Atomicity:** `import_into_project` stores the copies and the report and commits under
+  the project lock. If the commit is refused (unusable lock, full disk, damaged event log)
+  the files this import created are removed again, so a refused import leaves the project
+  unchanged (`tests/test_ai_project_errors.py`, `import_geometry` cases).
+- **HTTP** (`POST /api/projects/{project}/imports`): a JSON body with base64 or text
+  content ([api.md](../api.md#imports-56-57)); `path` is always refused. The route's request
+  body limit is the base64 size of `max_upload_bytes` plus 1 MiB; other routes keep
+  `max_body_bytes`. Base64 JSON was chosen over multipart (which would add
+  `python-multipart` to the `server` extra): the request guard accepts only
+  `application/json` bodies as a CSRF layer (`multipart/form-data` is a CORS-safelisted type
+  that a cross-site form can send without a preflight), and the guard buffers the body
+  either way. Measured on the 64 MiB maximum (Apple silicon laptop, TestClient in-process,
+  random bytes refused by the STL reader after decoding): 0.16 s and a 214 MiB peak RSS
+  increase, client copy included. A 1 GiB upload would need about 3.4 GiB this way, so
+  larger CAD or mesh files are imported by path with `aeroforge import`.
+- **MCP / agents** (`import_geometry`, `propose` tier): `files` (content) or `path`, the
+  latter only inside the project folder or the user's `import_roots`
+  ([mcp.md](../mcp.md#importing-files-airfoil_import-import_geometry)). Path checks
+  (`resolve_import_path`): no `..`, NUL or URL; symbolic links resolved first; containment
+  by device and inode (case- and normalisation-insensitive file systems handled; no string
+  prefix confusion); no hidden components; never the AeroForge home (except the importing
+  project's folder) or the server state directory; regular files only. Residual risk: the
+  checks run before the import reads the file, so a process of the same user that swaps a
+  path component for a symbolic link in between could redirect the read; that process can
+  read the file itself anyway. Referenced files resolve inside the imported file's directory
+  (`resolve_reference`), which the checks place inside an approved directory.
+- **CLI** (`aeroforge.cli`): `aeroforge.cli:main` mounts the sub-command with
+  `add_import_parser(sub)`.
 
 ## Web IDE (#28): what the UI needs
 
