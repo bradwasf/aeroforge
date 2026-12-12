@@ -1,7 +1,7 @@
 {
- "date_utc": "2026-12-11T13:02:11Z",
- "git_sha": "7fce2c5b87a84b5d276a30377c5b45eebe8642fa",
- "python": "3.13.7",
+ "date_utc": "2026-12-12T02:43:44Z",
+ "git_sha": "b8331f0efbd17c82426c8100475f3b6fd8f9ee18",
+ "python": "3.13.18",
  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
  "solver_versions": {
   "asb.aerobuildup": "4.2.10",
