@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
+from _live_server import run_server, start_server
 from _worker_ports import describe, worker_ports
 from api_client import BASE_URL, api_client
 from fastapi.testclient import TestClient
@@ -629,11 +630,8 @@ def _start_server(tmp_path: Path, port: int, tag: str) -> subprocess.Popen:
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
     log = (tmp_path / f"server-{tag}.log").open("wb")
-    return subprocess.Popen(
-        [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-         "--port", str(port), "--home", str(tmp_path / "home"), "--no-serve-ui"],
-        stdout=log, stderr=subprocess.STDOUT, env=env, cwd=tmp_path,
-    )
+    return start_server("--port", port, "--home", tmp_path / "home", "--no-serve-ui",
+                        stdout=log, stderr=subprocess.STDOUT, env=env, cwd=tmp_path)
 
 
 def _wait_ready(proc: subprocess.Popen, port: int, tfile: Path) -> str:
@@ -807,9 +805,8 @@ def test_live_server_refuses_a_port_with_a_real_listener(tmp_path):
     try:
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-        r = subprocess.run([sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-                            "--port", str(port), "--home", str(tmp_path / "home")],
-                           capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
+        r = run_server("--port", port, "--home", tmp_path / "home",
+                       capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
     finally:
         holder.close()
     assert r.returncode == 1 and "already in use" in r.stderr

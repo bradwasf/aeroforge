@@ -4,6 +4,20 @@ Module: `validation/benchmarks/` (docs/modules/benchmarks.md). Status claimed: *
 (the database validates; transcriptions are second-read; scoring runs). Human review is still
 needed before these scores set adapter validated domains (D-015 §2).
 
+**Current state (2026-12-12, fix/avl-xfoil-accuracy, #62 round 2).** The committed results are
+the re-score at `9a01481` (fix round of #116; `results/run.json`): `scored 1052 points (+133
+reference-only) for 6 solvers; 6 skips`.
+- All six registered solvers are scored: asb.aerobuildup, asb.liftingline, asb.vlm, avl,
+  neuralfoil and xfoil. **AVL is no longer skipped.** It has been scored on the seven TN 1270
+  wings since #76, through `score.wing_aircraft` and the AVL adapter, against tolerances
+  pre-registered in 4b33521 (§4.5).
+- Every prediction and statistic is identical to the previous committed runs (271a318 and
+  0b61b4c, back to 5bf04ca for AVL and XFOIL).
+- The database now has 15 cases, `15/15 cases valid; 15820 transcribed entries; aircraft: 2,
+  airfoil_2d: 6, wing_3d: 7`. The F-16 TP 1538 tables (#87) are simulation-model input, not
+  measurements, and are recorded as a skip (§4.5 "Skipped").
+- The paragraphs below up to §1 describe the earlier runs and are kept as history.
+
 Environment: macOS arm64, CPython 3.13.7, aerosandbox 4.2.10, neuralfoil 0.3.3. Scores are
 copied from `validation/benchmarks/results/summary.md` and the per-solver JSON files, which
 `uv run --extra aero python validation/benchmarks/score.py` generated on 2026-12-10 at git
@@ -304,6 +318,17 @@ From `summary.md`, pre-stall rows (error = XFOIL − measured):
   (validation/reports/aero62-xfoil-ab.json, aero62-xfoil-ab-sec.json). The remaining Ladson
   failures are all fixed-transition (grit, Table IX) points at α 14.2–19.1° (R_e 2.0–5.95 M),
   each classified `beyond_converged_range`.
+  **#62 round 2 (pre-registered in 8bd1ddb; `validation/reports/aero62r2-xfoil-cluster.json`).**
+  - The 15 failures cluster by fixed transition and by α ≥ 14°, not by Reynolds number. The α
+    threshold was chosen after seeing the data (α ≥ 12° also qualifies). The
+    free-transition polars at the same Re converge everywhere.
+  - On a dense 0.25° sweep with the adapter's full retry ladder, XFOIL converges up to 14.25° /
+    14.0° / 13.75° (Re 2.0 / 3.99 / 5.95 M), with c_l still rising, and nowhere beyond.
+  - So the failures lie beyond XFOIL's convergence boundary, not past an XFOIL stall (round 1
+    misread the last converged point as XFOIL's c_l maximum; docs/modules/avl-xfoil.md).
+  - Standard α continuation is already applied and does not move the boundary. No other
+    retry setting was pre-registered, so none changed. The 9 pre-stall failures remain counted
+    as failures.
 - Post-stall, XFOIL over-predicts c_l by 0.65 on average (n = 8). This is the known limit of
   its viscous-inviscid coupling past stall; those rows must not set validated domains.
 - R586 section characteristics are scored for four datasets: 0012 at R_e 8.45 M and 8.37 M,
@@ -316,7 +341,8 @@ From `summary.md`, pre-stall rows (error = XFOIL − measured):
 
 The tolerances and the acceptance rule were committed before the first AVL wing score
 (docs/modules/benchmarks.md, "AVL scoring and pre-registered acceptance tolerances", commit
-4b33521). The score is the re-score at 5bf04ca (`results/avl.json`, `summary.md`). The wing is
+4b33521). The score is the re-score at 5bf04ca (`results/avl.json`, `summary.md`), unchanged in
+every number at 9a01481. The wing is
 the canonical `Aircraft` from `score.wing_aircraft`: root and construction-tip sections, linear
 chord, twist and camber, AVL default lattice 12 × 24 with its lattice study, M 0.15, Re matched.
 
@@ -355,10 +381,20 @@ is larger than the measured change (α_L0: 0.02° vs 0.005°). The study marks a
 converged when its indicator exceeds 1 % of the value (floor 1e-4) at any angle or is NaN
 (`lattice_error` in `solvers/aero/avl.py`); the scored quantities themselves change by far less than their
 tolerances between 12 × 24 and 32 × 64.
+**#39 round 2.** Against AVL 24 × 96 on these seven wings (unscaled), the coupled indicator
+underestimates the CL_α error by up to 70× (0.014×, wing 2.5-12-44.24; the true error there is
+5.7e-4 /rad, 1.1e-4 relative). No per-direction,
+signed or envelope estimator met the pre-registered selection rule
+(validation/reports/aero62r2-d9-eval.json; docs/modules/avl-xfoil.md). So the indicators
+above are size hints, not error bars. The acceptance verdicts rest on the direct refinement
+just described, not on the indicator.
 
 **Skipped, with recorded reasons:**
 
 - `xfoil` on the remaining R586 datasets of the four Jacobs cases (§4.4).
+- `nguyen1979.f16.tp1538-table3`: simulation-model input data (the F-16-class reference
+  vehicle's aerodynamic tables, #87), not a measurement for scoring a solver; its published
+  comparison values are checked in validation/reports/f16-reference.md.
 - `suit1972.navion.flight-derivatives`: `reference_only`, because no canonical AeroForge Navion
   geometry exists yet.
 

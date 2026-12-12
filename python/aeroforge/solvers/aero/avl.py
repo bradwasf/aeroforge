@@ -2413,7 +2413,11 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
     sequence refined in both directions at once bounds the error. Measured on the tapered-swept
     wing (3x6/6x12/12x24 against 24x96): the indicator still under-estimates CDi_trefftz,
     CY_r and Cl_r by about 5× (validation/reports/avl-xfoil-verification.md, implementer
-    resolution of round 2).
+    resolution of round 2). On seven held-out TN 1270 wings it under-estimates CL_alpha by
+    up to 70× (true error 5.7e-4 /rad, 1.1e-4 relative, wing 2.5-12-44.24) and CD by up
+    to 19×. No per-direction, signed or envelope alternative met the
+    pre-registered selection rule (#39 round 2, docs/modules/avl-xfoil.md,
+    validation/reports/aero62r2-d9-eval.json).
 
     * round-off: if both changes d1 = f1 − f2 and d2 = f2 − f4 are at most
       :data:`ROUND_OFF_REL` × S, with S = max(``scale``, |f1|, |f2|, |f4|), the quantity is
