@@ -23,11 +23,11 @@ import os
 import signal
 import socket
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
+from _live_server import run_server, start_server
 from _worker_ports import describe, worker_ports
 from fastapi.testclient import TestClient
 
@@ -217,9 +217,8 @@ def test_rw8_explicit_ui_dir_is_checked_too(tmp_path):
     with pytest.raises(ValueError):
         create_app(AeroForgeService(tmp_path / "home"), token=TOK_A, port=PORT, ui_dir=dist)
     port = _free_port()
-    r = subprocess.run([sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-                        "--port", str(port), "--ui-dir", str(dist)], capture_output=True,
-                       text=True, env=_env(tmp_path), cwd=tmp_path, timeout=60)
+    r = run_server("--port", port, "--ui-dir", dist, capture_output=True,
+                   text=True, env=_env(tmp_path), cwd=tmp_path, timeout=60)
     assert r.returncode == 2 and "--ui-dir:" in r.stderr and "world-writable" in r.stderr
 
 
@@ -314,10 +313,8 @@ class _Live:
         self.state = tmp / "state" / "server"
         self.tfile = self.state / f"api-token-{self.port}"
         self.log = (tmp / f"server-{self.port}.log").open("wb")
-        self.proc = subprocess.Popen(
-            [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-             "--port", str(self.port), "--home", str(tmp / "home"), *args],
-            stdout=self.log, stderr=subprocess.STDOUT, env=_env(tmp), cwd=tmp)
+        self.proc = start_server("--port", self.port, "--home", tmp / "home", *args,
+                                 stdout=self.log, stderr=subprocess.STDOUT, env=_env(tmp), cwd=tmp)
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             assert self.proc.poll() is None, "server exited early"

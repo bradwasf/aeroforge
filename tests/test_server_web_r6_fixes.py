@@ -26,6 +26,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from _live_server import start_server
 from _worker_ports import describe, worker_ports
 
 import aeroforge.project.fsutil as fsutil
@@ -541,9 +542,8 @@ def test_o15_the_server_start_up_warning_is_escaped(tmp_path):
     port = _free_port()
     env = _env()
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    proc = subprocess.Popen([sys.executable, "-m", "aeroforge.server.cli", "--port", str(port),
-                             "--home", str(home), "--no-serve-ui"], env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = start_server("--port", port, "--home", home, "--no-serve-ui", env=env,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         line = proc.stderr.readline()
         while line and "WARNING" not in line and "Uvicorn running" not in line:

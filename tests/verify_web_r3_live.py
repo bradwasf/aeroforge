@@ -23,12 +23,12 @@ import signal
 import socket
 import stat
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
+from _live_server import run_server, start_server
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import bind_listener, default_ui_dir
@@ -113,13 +113,11 @@ class Server:
         self.tty_out = b""
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         env["AEROFORGE_STATE_DIR"] = str(self.state)
-        cmd = [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-               "--port", str(self.port), "--home", str(tmp / f"home-{tag}"), *args]
+        cmd = ("--port", self.port, "--home", tmp / f"home-{tag}", *args)
         self._master = None
         if tty:
             master, slave = pty.openpty()
-            self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave,
-                                         stderr=slave, env=env, cwd=tmp)
+            self.proc = start_server(*cmd, stdout=slave, stderr=slave, env=env, cwd=tmp)
             os.close(slave)
             self._master = master
             self._reader = threading.Thread(target=self._drain, daemon=True)
@@ -127,8 +125,8 @@ class Server:
             self._fh = None
         else:
             self._fh = self.log.open("wb")
-            self.proc = subprocess.Popen(cmd, stdout=self._fh, stderr=subprocess.STDOUT,
-                                         env=env, cwd=tmp)
+            self.proc = start_server(*cmd, stdout=self._fh, stderr=subprocess.STDOUT,
+                                     env=env, cwd=tmp)
         self.tfile = self.state / "server" / f"api-token-{self.port}"
         self.lfile = self.state / "server" / f"launch-url-{self.port}"
         self.ofile = self.state / "server" / f"ui-origin-{self.port}"
@@ -495,9 +493,8 @@ def test_f10_no_serve_ui_with_ui_dir_exits_2_before_any_state(tmp_path):
     port = _free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    r = subprocess.run([sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-                        "--port", str(port), "--no-serve-ui", "--ui-dir", str(_dist(tmp_path))],
-                       capture_output=True, text=True, env=env, cwd=tmp_path, timeout=60)
+    r = run_server("--port", port, "--no-serve-ui", "--ui-dir", _dist(tmp_path),
+                   capture_output=True, text=True, env=env, cwd=tmp_path, timeout=60)
     assert r.returncode == 2 and "exclude each other" in r.stderr
     assert not (tmp_path / "state").exists()
 
