@@ -1,0 +1,200 @@
+# Validation report: F-16-class reference airplane (NASA TP 1538)
+
+Module: docs/modules/f16-reference.md, `aeroforge.reference.f16_tp1538`, and the dynamics element
+`aero_buildup` (docs/contracts/aero-buildup.md).
+
+Status claimed:
+- Aero build-up: **numerically verified**.
+- Lateral modes: **benchmark validated** for 20 of 24 pre-registered comparisons. The other 4 fail
+  (§4.2).
+- Static margin: fails (§4.3).
+- Deep-stall trims: pass.
+
+Analysis only: flight dynamics and handling. No weapons, targeting, guidance, interception or
+engagement functionality.
+
+Every number in §3–§5 is output of `uv run python data/reference/f16-tp1538/run_validation.py`
+(macOS arm64, CPython 3.13). The tests read the same tolerances from the pre-registered plan.
+
+## 1. Pre-registration
+`data/reference/f16-tp1538/validation-plan.json` was committed (3ee219d) before any compared
+quantity was computed from the model. It fixes:
+- the conditions;
+- the definitions: modes from the lateral 4×4 block of the wind-axis linearisation;
+  1/t½ = −Re λ / ln 2; P = 2π/|Im λ|; the static-margin secant; the deep-stall zero;
+- the tolerances.
+
+Nothing was tuned after the results were seen. The failures are reported with their root causes
+and kept as strict `xfail` tests.
+
+| Comparison | Reference | Tolerance |
+|---|---|---|
+| Dutch-roll period | Fig. 15 (digitised) | 5 % + reading uncertainty (±0.038 s) |
+| Dutch-roll 1/t½ | Fig. 15 | max(10 %, 0.02 1/s) + reading uncertainty (±0.005) |
+| Roll 1/t½ | Fig. 15 | max(10 %, 0.05 1/s) + reading uncertainty (±0.020) |
+| Spiral 1/t½ | Fig. 15 | max(20 %, 0.02 1/s) + reading uncertainty (±0.002) |
+| All SAS-off lateral roots stable, α 5°–30° | TP 1538 text, PDF p.19 | qualitative |
+| Static margin ≈ −4 % | TP 1538 text, PDF p.17 | ±1.5 percentage points |
+| Deep-stall trim 66° (δh −25°), 60° (δh +25°) | TP 1538 text, PDF p.17, Fig. 10 | ±2° |
+| Open-loop stabilator doublet | — | none (demonstration) |
+
+The plan states the rationale for each tolerance.
+
+**Secondary comparison (Stevens & Lewis):** not performed. The book was not available to this
+work; no comparison is claimed and none of its code or tables was used.
+
+## 2. Transcription and model checks (numerically verified)
+**Table III transcription.** 14 782 numbers, recorded in the benchmark case
+`nguyen1979.f16.tp1538-table3` with a first-read record and a seeded blind second read.
+- `validation/benchmarks/validate.py` checks the case.
+- Every first-read/second-read disagreement was resolved against the page images. Two
+  adjudications between a damaged 3 and a 9 were re-checked and corrected.
+- The final values are in the case file and the transcription records.
+
+**Build-up vs Appendix B.** `crates/aeroforge-dynamics/tests/f16_tp1538.rs` evaluates
+`AircraftDynamicsModel::evaluate` at constant atmosphere. It covers every Table III grid point:
+20 α × 7 β, each with 7 combinations of controls, flap, speed brake and rates.
+- The result is compared with the Appendix B sums computed directly from the case JSON.
+- Result: `checked 4410 coefficient values; worst |diff| 3.55e-15`.
+
+**Independent Python evaluator.** `tests/test_f16_tp1538.py` checks the Python evaluator against
+the Rust trims:
+- `evaluate_buildup` is exact on a bilinear toy document.
+- The Rust trims balance to 1e-6 under the Python evaluator, at level flight and in steady turns
+  at 35° and −50° of bank (h = 3000 m).
+
+## 3. Trims used by the Fig. 15 comparison
+1g, wings level, h = 9144 m, flap on its schedule, speed brake 0.
+
+| α (°) | V (m/s) | Mach | δlef (°) | δh (°) | flags |
+|---|---|---|---|---|---|
+| 5 | 185.81 | 0.613 | 5.971 | −0.264 | 4 (`MACH_CLAMPED`, above the declared 0.6 bound; no value changes, since there is no Mach axis) |
+| 10 | 136.32 | 0.450 | 13.970 | −0.518 | 0 |
+| 15 | 110.77 | 0.365 | 21.305 | 0.966 | 0 |
+| 20 | 97.14 | 0.320 | 25.000 | 0.629 | 0 |
+| 25 | 88.29 | 0.291 | 25.000 | −0.070 | 0 |
+| 30 | 78.20 | 0.258 | 25.000 | 1.437 | 0 |
+
+## 4. Results
+### 4.1 Fig. 15 lateral modes without the SAS: 20 of 24 pass
+Model / digitised Fig. 15 (tolerance):
+
+| α (°) | DR period (s) | DR 1/t½ (1/s) | Roll 1/t½ (1/s) | Spiral 1/t½ (1/s) |
+|---|---|---|---|---|
+| 5 | 2.692 / 2.750 (0.175) ✓ | 0.347 / 0.357 (0.041) ✓ | 2.129 / 2.165 (0.237) ✓ | 0.0211 / 0.0171 (0.022) ✓ |
+| 10 | 3.087 / 3.136 (0.195) ✓ | 0.352 / 0.379 (0.043) ✓ | 1.211 / 1.189 (0.139) ✓ | 0.0082 / 0.0269 (0.022) ✓ |
+| 15 | 3.182 / 3.173 (0.197) ✓ | 0.342 / 0.361 (0.041) ✓ | 0.850 / 0.851 (0.105) ✓ | 0.0374 / 0.0564 (0.022) ✓ |
+| 20 | 3.493 / 3.537 (0.215) ✓ | 0.326 / 0.338 (0.039) ✓ | 0.489 / 0.532 (0.074) ✓ | 0.124 / 0.145 (0.031) ✓ |
+| 25 | 3.502 / 3.529 (0.214) ✓ | 0.310 / 0.323 (0.037) ✓ | — / 0.311 ✗ | — / 0.236 ✗ |
+| 30 | 4.155 / 4.002 (0.238) ✓ | 0.147 / 0.172 (0.025) ✓ | — / 0.376 ✗ | — / 0.258 ✗ |
+
+The text claim that all three SAS-off modes are stable up to α = 30° passes: every model root
+has Re λ < 0.
+
+### 4.2 Roll and spiral at α = 25° and 30°: failure and root cause
+At α = 25° and 30° the model has no separate roll and spiral roots. They have coalesced into a
+lightly damped complex pair:
+- α = 25°: λ = −0.1565 ± 0.1032j;
+- α = 30°: λ = −0.1707 ± 0.1174j.
+
+Fig. 15 shows two real roots at both angles. There is nothing to compare 1/t½ against, so the
+four comparisons fail, as their plan rule requires.
+
+**Diagnosis (post hoc, not part of the plan).** Write the two roots as the factor
+`λ² − sλ + p`, with sum `s` and product `p`. The normalised discriminant is `(s² − 4p)/s²`.
+
+| α (°) | s model / Fig. 15 | p model / Fig. 15 | (s² − 4p)/s² model / Fig. 15 |
+|---|---|---|---|
+| 5 | −1.490 / −1.512 | 0.0216 / 0.0178 | +0.961 / +0.969 |
+| 10 | −0.845 / −0.843 | 0.0048 / 0.0154 | +0.973 / +0.913 |
+| 15 | −0.615 / −0.629 | 0.0153 / 0.0231 | +0.838 / +0.767 |
+| 20 | −0.425 / −0.469 | 0.0291 / 0.0371 | +0.354 / +0.327 |
+| 25 | −0.313 / −0.379 | 0.03515 / 0.03528 | −0.435 / +0.019 |
+| 30 | −0.342 / −0.439 | 0.0429 / 0.0466 | −0.473 / +0.035 |
+
+- The **product** agrees to 0.4 % at α = 25° and 8 % at α = 30°.
+- **TP 1538's own pair sits on the edge of coalescence**: normalised discriminant +0.019 and
+  +0.035, so its two real roots are close to merging.
+- The model's **sum (trace) is 17 % (α = 25°) and 22 % (α = 30°) smaller in magnitude**. With
+  the product nearly equal, that small trace deficit is enough to turn the discriminant
+  negative.
+
+So the failure is a modest trace difference amplified by a near-degenerate root pair. It is not
+an error in the transcribed data or in the build-up, which §2 verifies exactly.
+
+**Cause of the trace difference: not determined.** The candidates are details TP 1538 does not
+give:
+- the axes and assumptions of its 3-DOF lateral equations (it states only that they were used);
+- whether its flap was held or scheduled during the perturbation;
+- the trim speed and thrust line;
+- engine angular momentum (He = 216.9 kg·m²/s, not modelled).
+
+Nothing was changed to remove the failure. The four comparisons are strict xfails in
+`tests/test_f16_tp1538.py`. Follow-up: obtain the equation details (for example from the other
+Langley F-16 reports that use these data) and re-run.
+
+### 4.3 Static margin: failure and root cause
+The model gives −0.36 %, against TP 1538's "approximately −4 percent" ± 1.5 points: **FAIL**.
+
+The plan's definition puts the flap on the low-speed schedule, `δlef = 1.38α + 1.45`, so the
+flap moves from 1.45° to 15.25° between α = 0° and 10°.
+- The flap increments `ΔC,lef` are large. Moving the flap across the secant adds a strongly
+  stabilising pitch slope.
+- Post hoc, holding the flap fixed over the same secant gives −3.93 % at 0°, which is inside the
+  tolerance. At 25° it gives −2.37 %, just outside.
+
+The flap treatment in the pre-registered definition is the cause. TP 1538 does not say whether
+its "approximately −4 percent" is with the flap fixed or scheduled. The flap-fixed value at 0°
+agrees with it. The plan is not changed after the fact. The
+test is a strict xfail with this explanation. Follow-up: register a flap-fixed definition in a
+new plan revision if the owner agrees.
+
+### 4.4 Deep-stall trims: pass
+`Cm,t(α) = 0` for α ∈ [40°, 90°], with flap 25°, β = 0 and no rates:
+
+| δh | Model zeros (stability) | Stable trim | TP 1538 | Verdict |
+|---|---|---|---|---|
+| −25° | 65.79° (stable) | 65.79° | 66° ± 2° | PASS |
+| +25° | 45.84° (unstable), 58.57° (stable) | 58.57° | 60° ± 2° | PASS |
+
+TP 1538 describes the δh = +25° trim as "weak but stable", consistent with the nearby unstable
+zero.
+
+### 4.5 Open-loop stabilator doublet (demonstration)
+Conditions: 1g trim at α = 10°, h = 9144 m. The doublet is +1° for 1 s and then −1° for 1 s,
+starting at t = 1 s, integrated with RK4 at dt = 5 ms. Longitudinal roots at the trim:
+
+| Mode | λ (1/s) | |
+|---|---|---|
+| short period, real | −1.5895 | t½ 0.436 s |
+| short period, real | **+0.7874** | **time to double 0.880 s** |
+| phugoid | −0.0140 ± 0.1072j | t½ 49.6 s |
+
+α(t) in degrees:
+
+| t (s) | 0 | 1 | 2 | 3 | 4 | 6 | 8 | 10 |
+|---|---|---|---|---|---|---|---|---|
+| α (°) | 10.0 | 10.0 | 8.81 | 8.02 | 8.07 | 6.39 | 2.00 | −11.76 |
+
+The bare airframe is statically unstable. The doublet triggers a divergence that keeps growing
+after the input ends. This is the expected behaviour without TP 1538's stability augmentation.
+No control law is part of this work. `tests/test_f16_tp1538.py` asserts the positive real root
+and the divergence.
+
+## 5. Summary of disagreements
+
+| Item | Result | Root cause | Status |
+|---|---|---|---|
+| Roll 1/t½, α 25°, 30° | no real root | roll and spiral coalesce; model trace 17–22 % smaller; TP 1538 itself is close to coalescence (§4.2) | strict xfail; cause of the trace difference open |
+| Spiral 1/t½, α 25°, 30° | no real root | same | strict xfail |
+| Static margin | −0.36 % vs −4 % | plan definition moves the flap with α; flap fixed at 0° gives −3.9 % (25°: −2.4 %) (§4.3) | strict xfail |
+| α = 5° trim Mach 0.613 | flag 4 | above the declared 0.6 bound; no value changes | reported |
+
+## 6. Tests
+- `cargo test -p aeroforge-dynamics`:
+  - `aero_buildup` unit tests (7);
+  - `tests/f16_tp1538.rs::model_matches_appendix_b_at_table_iii_grid_points`.
+- `uv run pytest tests/test_f16_tp1538.py`: `32 passed, 5 xfailed`. The 5 xfails are strict and
+  cover §4.2 (×4) and §4.3.
+- The benchmark validator and scorer include the new case. It is `reference_only`, so the scorer
+  skips it.

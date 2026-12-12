@@ -27,6 +27,7 @@ the trait and register it with `AircraftDynamicsModel::push_element`.
 | JSON `type` | Element | Physics |
 |---|---|---|
 | `aero_table` | `AeroTableElement` | contract `aeroforge.aero_table/1` (docs/contracts/aero-table.md) |
+| `aero_buildup` | `AeroBuildupElement` | contract `aeroforge.aero_buildup/1` (docs/contracts/aero-buildup.md): body-axis Σ table × factors (§4) |
 | `derivatives` | `DerivativeElement` | classical linear stability derivatives |
 | `propulsion_table` | `PropulsionElement` | contract `aeroforge.propulsion_table/1` |
 | `rotor` | `RotorElement` | blade element + uniform-inflow momentum theory (Glauert/Johnson inflow), hover, axial and edgewise flight (§6) |
@@ -192,6 +193,25 @@ Cn   = Cn_β β + Cn_p p̂ + Cn_r r̂ + Σ Cn_δ δ
 
 There is no Mach dependence; Mach outside the validity box is flagged. The control derivatives
 are keyed by model control name.
+
+**Tabulated build-up** (`aero_buildup.rs`, contract `aeroforge.aero_buildup/1`,
+docs/contracts/aero-buildup.md). For published simulation models that cannot be written as
+"base + independent increments", each body-axis coefficient is a sum of terms:
+`C = Σ_k T_k(v…)·Π_j f_kj(v)`.
+- Each `T_k` is a multilinear table with 1 to 3 axes.
+- Each factor is affine (`offset + slope·v`) or a 1-D table.
+- The variables are α, β, Mach, `p̂, q̂, r̂` and `control:<name>`.
+
+Behaviour:
+- Clamping, flags, the rate bounds and the low-airspeed cut-off are those of the aero table.
+- A term whose factor product is exactly zero is skipped, so it cannot raise a clamp flag.
+- Forces are `q̄S·[CX, CY, CZ]` along body axes. Moments transfer to the CG as above.
+- Evaluation does no allocation.
+
+The first user is the NASA TP 1538 F-16-class model (docs/modules/f16-reference.md). Its
+Appendix B build-up has `(1 − δlef/25°)` and `δa/20°` factors and the `η(δh)` multiplier on `Cm`.
+`tests/f16_tp1538.rs` reproduces the Appendix B sums at all Table III grid points: 4410 values,
+worst |diff| 3.55e-15.
 
 ## 5. Propulsion table
 For each engine: `T(δt, V, h)` along the unit `thrust_axis_struct` (converted to body axes by D),
@@ -772,6 +792,7 @@ the sim crate.
   "controls": [{"name":"elevator","unit":"rad","min":…,"max":…,"tau":0.05,"rate_max":1.0,
                 "default":0.0,"trim":"free"}, …],
   "elements": [{"type":"aero_table","table":{…contract…},"control_map":{}},
+               {"type":"aero_buildup","name":"aero","table":{…aero_buildup/1…},"control_map":{}},
                {"type":"derivatives","derivatives":{…}},
                {"type":"propulsion_table","table":{…contract…},"throttle_controls":{}},
                {"type":"rotor", …, "mu_max":0.1, "cl_max":1.7},
