@@ -17,6 +17,10 @@ S7  ``[[copyleft_inventory]]`` (issue #102): removing any entry of a package, th
     inside casadi and Pillow's "absent" entry included, fails the check.
 S8  the written offer is to any third party (GPL-2.0 §3(b)); proc-macro crates keep their offer
     and say they are not linked.
+S9  the Linux aarch64 runtime (recorded from a build by ``scripts/release/copyleft_fixture.py``)
+    is covered: casadi's bundled code and its GCC runtime, scipy's two GCC runtimes, numpy's
+    static gfortran functions offered; FreeType elected FTL; scipy's libquadmath and Pillow's
+    libimagequant/FriBiDi absent; dropping any Linux entry uncovers its package.
 """
 
 from __future__ import annotations
@@ -115,9 +119,9 @@ def runtime():
     casadi = next(p for p in pkgs if p.name == "casadi")
     reviewed = {t for e in ENTRIES if e.package == "casadi" for t in e.wheel_tags}
     if not set(casadi.wheel_tags) & reviewed:
-        pytest.skip(f"[[copyleft]] covers the reviewed macOS arm64 wheels only; this environment "
-                    f"has casadi {casadi.wheel_tags} (another platform needs its own inventory, "
-                    "and installer_notices.py refuses its runtime until then)")
+        pytest.skip(f"[[copyleft]] covers the reviewed macOS arm64 and Linux aarch64 wheels only; "
+                    f"this environment has casadi {casadi.wheel_tags} (another platform needs its "
+                    "own inventory, and installer_notices.py refuses its runtime until then)")
     return pkgs, comps
 
 
@@ -153,7 +157,10 @@ def test_s1_piqp_ldl_object_code_is_offered(runtime):
         if "piqp::sparse::LDLt" in out:
             hits.append(lib.relative_to(site).as_posix())
     assert hits, "no PIQP LDLt symbols found: re-inventory casadi's bundled code"
-    ldl = [e for e in ENTRIES if e.package == "casadi" and e.mechanism == "offer"
+    from importlib.metadata import distribution
+
+    tags = la.read_dist_info(distribution("casadi")).wheel_tags
+    ldl = [e for e in ENTRIES if e.matches("casadi", casadi.__version__, tags) and e.mechanism == "offer"
            and e.licence == "LGPL-2.1-or-later" and e.component.startswith("PIQP")]
     assert len(ldl) == 1, [e.component for e in ENTRIES if e.package == "casadi"]
     e = ldl[0]
@@ -173,18 +180,21 @@ def test_s1_dropping_any_entry_uncovers_its_package(runtime):
     entry, were detectable; the code bundled inside casadi (qpOASES, CSparse, Eigen, PIQP's LDL)
     and Pillow's "absent" entry are now caught by the package's [[copyleft_inventory]]."""
     pkgs, _ = runtime
-    installed = {(la.normalize_name(p.name), p.version) for p in pkgs}
     checked = []
     for i, e in enumerate(ENTRIES):
-        if not any((la.normalize_name(e.package), v) in installed for v in e.versions):
-            continue
+        if not any(e.matches(p.name, p.version, p.wheel_tags) for p in pkgs):
+            continue  # an entry for another platform's wheel: S9 checks the Linux ones
         res = so.coverage(POLICY, pkgs, entries=ENTRIES[:i] + ENTRIES[i + 1:])
         assert any(p.startswith(f"python:{e.package}@") for p in res.problems), (e.label, res.problems)
         checked.append((e.package, e.component.split(" ")[0]))
     for must in [("casadi", "qpOASES"), ("casadi", "CSparse"), ("casadi", "Eigen"), ("casadi", "PIQP"),
                  ("pillow", "libimagequant,"), ("pillow", "FreeType"), ("casadi", "CasADi")]:
         assert must in checked, must
-    assert len(checked) == len(ENTRIES)  # every entry belongs to an installed package
+    # every entry for this environment's wheels was checked, and every other entry is for a
+    # wheel tag of another platform
+    mine = [e for e in ENTRIES if any(e.matches(p.name, p.version, p.wheel_tags) for p in pkgs)]
+    assert len(checked) == len(mine)
+    assert all(e.wheel_tags for e in ENTRIES if e not in mine)
 
 
 def test_s1_matplotlib_freetype_is_elected_ftl_in_the_installer(runtime):
@@ -217,7 +227,7 @@ def test_s1_casadi_row_names_all_of_casadis_own_object_code(runtime):
     assert "adaptor" not in row.where
     casadi = next(p for p in pkgs if p.name == "casadi")
     assert {"casadi/libmatlab_ipc.dylib", "casadi/casadi-cli"} <= set(casadi.files)
-    [inv] = [i for i in so.load_inventories(POLICY) if i.package == "casadi"]
+    [inv] = [i for i in so.load_inventories(POLICY) if i.matches("casadi", casadi.version, casadi.wheel_tags)]
     assert "casadi/mockups" in inv.evidence and "MIT" in inv.evidence
 
 
@@ -300,6 +310,25 @@ def test_s3_files_must_match_the_installed_package():
     assert any("says it is absent" in p for p in res.problems)
     res = so.coverage(pol, [_pkg(expression="MIT", texts={"L": "GPL-3.0-or-later"}, files=["libx/a.so"])])
     assert res.problems == [] and res.absent
+
+
+def test_s3_absent_covers_a_named_licence_only_while_its_files_are_absent():
+    """A package's licence can name copyleft code its wheel does not ship (scipy's LICENSE names
+    libquadmath, which the Linux aarch64 wheel lacks): an ``absent`` entry with that licence covers
+    the leaf while none of its globs match, and is a problem once one does."""
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx.libs/libquadmath*"])
+    pkg = dict(expression="BSD-3-Clause AND LGPL-2.1-or-later")
+    assert so.coverage(_policy_with(), [_pkg(**pkg, files=["libx/a.so"])]).problems
+    res = so.coverage(_policy_with(absent), [_pkg(**pkg, files=["libx/a.so"])])
+    assert res.problems == [] and res.absent
+    res = so.coverage(_policy_with(absent), [_pkg(**pkg, files=["libx.libs/libquadmath-1.so.0"])])
+    assert any("says it is absent" in p for p in res.problems)
+    # an absent entry for another licence does not cover the leaf
+    other = _offer(mechanism="absent", sources=[], relink="", licence="GPL-3.0-or-later",
+                   files=["libx.libs/libquadmath*"])
+    assert so.coverage(_policy_with(other), [_pkg(**pkg, files=["libx/a.so"])]).problems
+    # and without the installed file list nothing can be shown absent
+    assert so.coverage(_policy_with(absent), [_pkg(**pkg)]).problems
 
 
 def test_s3_entry_for_another_wheel_does_not_cover():
@@ -408,8 +437,9 @@ def test_s7_the_policys_inventories_match_its_entries():
                 assert e.component in m[0].components, e.label
     for i in invs:
         comps = {e.component for e in ENTRIES if e.package == i.package
-                 and set(e.versions) & set(i.versions)}
-        assert set(i.components) == comps, i.package
+                 and set(e.versions) & set(i.versions)
+                 and (not e.wheel_tags or not i.wheel_tags or set(e.wheel_tags) & set(i.wheel_tags))}
+        assert set(i.components) == comps, (i.package, i.wheel_tags)
 
 
 def test_s7_inventory_catches_a_removed_bundled_component():
@@ -637,3 +667,97 @@ def test_s6_build_target_bundles_the_source_after_the_notices():
     assert notices < bundle and '--out "$out"' in bt[bundle:bundle + 200]
     assert "desktop/notices-out/source-offer.json" in bt[bundle:bundle + 200]
     assert io  # keep the import used by the tar helpers explicit
+
+
+# ---- S9: the Linux aarch64 runtime -------------------------------------------------------------
+LINUX = REPO / "tests" / "data" / "linux-aarch64-runtime-copyleft.json"
+LINUX_TAGS = {"cp311-abi3-manylinux_2_28_aarch64", "cp313-cp313-manylinux_2_27_aarch64",
+              "cp313-cp313-manylinux_2_28_aarch64", "cp313-cp313-manylinux_2_26_aarch64"}
+
+
+def _linux_packages() -> list[so.Package]:
+    raw = json.loads(LINUX.read_text())["packages"]
+    return [so.Package(p["name"], p["version"], p["expression"], p["elected"], p["wheel_tags"],
+                       p["texts"], p["files"], None, p.get("features")) for p in raw]
+
+
+def test_s9_linux_runtime_is_covered():
+    pkgs = _linux_packages()
+    by = {la.normalize_name(p.name): p for p in pkgs}
+    assert LINUX_TAGS & set(by["casadi"].wheel_tags) and "aarch64" in by["scipy"].wheel_tags[0]
+    # the fixture still describes the locked versions
+    lock = tomllib.loads((REPO / "uv.lock").read_text())
+    locked = {la.normalize_name(p["name"]): p["version"] for p in lock["package"]}
+    assert all(locked.get(la.normalize_name(p.name)) == p.version for p in pkgs), [
+        (p.name, p.version) for p in pkgs if locked.get(la.normalize_name(p.name)) != p.version]
+    res = so.coverage(POLICY, pkgs)
+    assert res.problems == []
+    linux = [o for o in res.offers if o.package in {"casadi", "scipy", "numpy"}]
+    offered = {(o.package, o.component.split(" ")[0]) for o in linux}
+    assert {("casadi", "CasADi"), ("casadi", "qpOASES"), ("casadi", "CSparse"), ("casadi", "Eigen"),
+            ("casadi", "PIQP"), ("casadi", "GCC"), ("scipy", "GCC"), ("numpy", "GCC")} <= offered
+    assert sum(1 for o in linux if o.package == "scipy") == 2  # AlmaLinux 8 and CentOS 7 libgfortran
+    assert {(p.name, e.elected) for p, e in res.elections} == {("matplotlib", "FTL"), ("pillow", "FTL")}
+    assert {(p.name, e.component.split(" ")[0]) for p, e in res.absent} >= {("scipy", "libquadmath")}
+    # nothing of the excluded casadi libraries reached the runtime
+    files = set(by["casadi"].files or [])
+    ov = POLICY.find_override("python", "casadi", by["casadi"].version)
+    assert ov is not None
+    excluded = {e["path"] for e in ov.exclusions(by["casadi"].wheel_tags)}
+    assert not files & excluded and "casadi/libcoinmetis.so.2" in excluded
+
+
+def test_s9_dropping_any_linux_entry_uncovers_its_package():
+    """As S1 for the Linux wheels: with the Linux [[copyleft_inventory]] tables, removing ANY one
+    entry for a Linux wheel (casadi's bundled code, scipy's second GCC runtime, Pillow's "absent"
+    entry included) makes its package fail."""
+    pkgs = _linux_packages()
+    checked = []
+    for i, e in enumerate(ENTRIES):
+        if not any(e.matches(p.name, p.version, p.wheel_tags) for p in pkgs):
+            continue
+        res = so.coverage(POLICY, pkgs, entries=ENTRIES[:i] + ENTRIES[i + 1:])
+        assert any(p.startswith(f"python:{e.package}@") for p in res.problems), (e.label, res.problems)
+        checked.append((e.package, e.component.split(" ")[0]))
+    assert len(checked) == 15, checked  # 13 Linux entries + certifi and tqdm (no wheel tags)
+    for must in [("casadi", "qpOASES"), ("casadi", "GCC"), ("pillow", "libimagequant,"),
+                 ("pillow", "FreeType"), ("numpy", "GCC"), ("scipy", "libquadmath")]:
+        assert must in checked, must
+    assert checked.count(("scipy", "GCC")) == 2
+
+
+def test_s9_pillow_absent_entry_checks_pil_features():
+    """Pillow's Linux "absent" entry also asks the runtime's PIL.features (as on macOS): the
+    fixture records libimagequant as not compiled in, and a runtime reporting it fails."""
+    pkgs = _linux_packages()
+    pil = next(p for p in pkgs if p.name == "pillow")
+    assert pil.features == {"libimagequant": False}
+    assert so.coverage(POLICY, pkgs).problems == []
+    pil.features = {"libimagequant": True}
+    assert any("check_feature('libimagequant')" in p for p in so.coverage(POLICY, pkgs).problems)
+    pil.features = None
+    assert any("could not be checked" in p for p in so.coverage(POLICY, pkgs).problems)
+
+
+def test_s9_every_bundled_gcc_runtime_library_is_offered():
+    """casadi's own expression does not name the GCC runtime its OpenBLAS needs, so dropping that
+    entry is not detectable by licence: every GCC runtime library in a Linux wheel must instead
+    match the files of an offer for that package."""
+    import fnmatch
+
+    gcc = ("libgfortran", "libquadmath", "libgomp", "libstdc++", "libgcc_s", "libatomic")
+    seen, used = [], set()
+    for p in _linux_packages():
+        offers = [e for e in ENTRIES if e.mechanism == "offer" and e.matches(p.name, p.version, p.wheel_tags)]
+        for f in p.files or []:
+            if not f.rsplit("/", 1)[-1].startswith(gcc):
+                continue
+            seen.append(f)
+            by = [e for e in offers if any(fnmatch.fnmatchcase(f, g) for g in e.files)]
+            assert by, f
+            used.update(e.label for e in by)
+    assert {f.split("/")[0] for f in seen} == {"casadi", "scipy.libs"}, seen
+    # every GCC runtime offer for a Linux wheel names a file that is shipped
+    gcc_offers = {e.label for e in ENTRIES if e.mechanism == "offer" and set(e.wheel_tags) & LINUX_TAGS
+                  and any(g.rsplit("/", 1)[-1].startswith(gcc) for g in e.files)}
+    assert gcc_offers and gcc_offers <= used, gcc_offers - used

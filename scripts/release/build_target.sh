@@ -50,10 +50,20 @@ done
 [[ -f VERSION && -f desktop/src-tauri/tauri.conf.json ]] || { echo "run from the source root" >&2; exit 2; }
 case "$target" in
   *-apple-darwin) os=macos; : "${bundles:=app,dmg}" ;;
-  *-unknown-linux-gnu) os=linux; : "${bundles:=appimage,deb,rpm}" ;;
+  *-unknown-linux-gnu) os=linux; : "${bundles:=deb,rpm}" ;;
   *-pc-windows-msvc) os=windows; : "${bundles:=nsis}" ;;
   *) echo "unsupported target $target" >&2; exit 2 ;;
 esac
+# No AppImage (measured 2026-12-12, docs/release/third-party.md "Linux AppImage"): Tauri's
+# linuxdeploy step walks every ELF file under usr/lib, which includes the bundled Python runtime.
+# It rewrites the runtime's libraries in place, copies them a second time into usr/lib (the copy of
+# casadi's GCC 14 libgfortran no longer loads: "unsupported version 23130 of Verneed record", and
+# the bundling then fails), and adds the build host's GTK/WebKitGTK stack, which the notices do not
+# inventory.
+if [[ $os == linux && ",$bundles," == *,appimage,* ]]; then
+  echo "build_target.sh: no AppImage for Linux (linuxdeploy rewrites the bundled runtime; see docs/release/third-party.md); use deb,rpm" >&2
+  exit 2
+fi
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 : "${meta:=$out/../meta-$target}"; mkdir -p "$meta"; meta=$(cd "$meta" && pwd)
 version=$(cat VERSION)
@@ -157,6 +167,11 @@ fi
 # (macOS only), not exported, so no other step sees it (issue #83). Export
 # TAURI_BUNDLER_DMG_IGNORE_CI=true (Tauri's own switch) to get the Finder layout when running
 # interactively.
+# The bundler copies the resources over an existing staging tree (the .app, a Linux package's
+# data directory) without deleting what is no longer in desktop/runtime: a file removed from the
+# runtime (licence policy, size) would still ship. Start every build from an empty bundle directory.
+bundle=desktop/src-tauri/target/$target/release/bundle
+rm -rf "$bundle"
 if [[ $os == macos ]]; then
   CI=true APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
 else
@@ -164,7 +179,6 @@ else
 fi
 cleanup; tk=""   # the throwaway private key is not needed after the build
 
-bundle=desktop/src-tauri/target/$target/release/bundle
 step "collect installers and unsigned update artifacts"
 uv run --locked python desktop/scripts/package_updates.py --bundle-dir "$bundle" \
   --target "$target" --version "$version" --out "$out"
@@ -182,14 +196,8 @@ paths=(desktop/runtime "$bundle")
 for f in "desktop/src-tauri/target/$target/release/aeroforge-desktop" "desktop/src-tauri/target/$target/release/aeroforge-desktop.exe"; do
   if [[ -f $f ]]; then paths+=("$f"); fi
 done
-x=""
-if [[ $os == linux ]]; then  # the AppImage's bundled libraries
-  x=$(mktemp -d); ai=$(ls "$PWD/$bundle"/appimage/*.AppImage)
-  (cd "$x" && "$ai" --appimage-extract >/dev/null) && paths+=("$x/squashfs-root")
-fi
 uv run --locked python desktop/scripts/os_floor.py "${paths[@]}" \
   --minimums desktop/platform-minimums.json --json "$out/os-floor-$target.json"
-if [[ -n "$x" ]]; then rm -rf "$x"; fi
 
 step "third-party corresponding source next to the installers (issue #94)"
 srccache=desktop/.cache/third-party-source

@@ -297,6 +297,15 @@ class Override:
     #: ``scripts/components/build_wheelset.py`` remove them; :func:`bundle_blockers` blocks a
     #: bundle that still contains one (fail closed).
     bundle_exclude: list[dict[str, str]] = field(default_factory=list)
+    #: Like ``bundle_exclude``, but for the wheels of one platform only, each ``{wheel_tags,
+    #: path, reason}``: another build of the same version bundles other native libraries, under
+    #: other file names (e.g. casadi's ``.so`` files on Linux, its ``.dylib`` files on macOS).
+    #: Every tag must be one of the override's ``wheels`` (a reviewed wheel). Applied, through
+    #: :meth:`exclusions`, to an installed distribution with one of those ``WHEEL`` tags by
+    #: ``desktop/scripts/build_runtime.py`` and :func:`bundle_blockers`. The component builders
+    #: (``scripts/components``) read ``bundle_exclude`` only, so no component may ship such a
+    #: wheel (``tests/test_bundle_exclusions.py`` refuses a fragment that does).
+    platform_bundle_exclude: list[dict[str, Any]] = field(default_factory=list)
     #: Repository paths of licence texts that the installer notices must add for this package
     #: (texts its wheel does not carry, e.g. for a bundled native library).
     notices: list[str] = field(default_factory=list)
@@ -305,10 +314,20 @@ class Override:
     #: licence grant); the installer notices quote them verbatim.
     package_notices: list[str] = field(default_factory=list)
 
-    def excluded_paths(self, rels: Iterable[str]) -> list[str]:
-        """The members of ``rels`` (site-packages-relative paths) that ``bundle_exclude``
-        covers."""
-        return [r for r in rels if any(bundle_path_match(r, e["path"]) for e in self.bundle_exclude)]
+    def exclusions(self, wheel_tags: Iterable[str] | None = None) -> list[dict[str, str]]:
+        """The ``{path, reason}`` entries an installed distribution with ``wheel_tags`` must not
+        contain: every ``bundle_exclude`` entry and the ``platform_bundle_exclude`` entries of
+        those tags."""
+        tags = set(wheel_tags or ())
+        return [*self.bundle_exclude,
+                *({"path": e["path"], "reason": e["reason"]} for e in self.platform_bundle_exclude
+                  if tags & set(e["wheel_tags"]))]
+
+    def excluded_paths(self, rels: Iterable[str], wheel_tags: Iterable[str] | None = None) -> list[str]:
+        """The members of ``rels`` (site-packages-relative paths) that :meth:`exclusions`
+        covers for a distribution with ``wheel_tags``."""
+        excl = self.exclusions(wheel_tags)
+        return [r for r in rels if any(bundle_path_match(r, e["path"]) for e in excl)]
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
         # ``versions`` is a list of exact strings (type-checked at load): list membership is
@@ -550,6 +569,22 @@ class Policy:
                 raise ValueError(
                     f"override {o['name']!r}: each `bundle_exclude` entry needs exactly a "
                     "relative `path` and a non-blank `reason`"
+                )
+            reviewed = {w.get("tag") for w in o.get("wheels", []) if isinstance(w, dict)}
+            pexcl = o.get("platform_bundle_exclude", [])
+            if not isinstance(pexcl, list) or any(
+                not isinstance(e, dict) or set(e) != {"wheel_tags", "path", "reason"}
+                or not isinstance(e["wheel_tags"], list) or not e["wheel_tags"]
+                or not all(isinstance(t, str) and t in reviewed for t in e["wheel_tags"])
+                or not isinstance(e["path"], str) or not e["path"].strip("/").strip()
+                or e["path"].startswith(("/", "../")) or ".." in e["path"].split("/")
+                or not isinstance(e["reason"], str) or not e["reason"].strip()
+                for e in pexcl
+            ):
+                raise ValueError(
+                    f"override {o['name']!r}: each `platform_bundle_exclude` entry needs exactly "
+                    "`wheel_tags` (tags of the override's `wheels`), a relative `path` and a "
+                    "non-blank `reason`"
                 )
             for key in ("notices", "package_notices"):
                 vals = o.get(key, [])
@@ -1770,7 +1805,8 @@ def audit_environment(
                 ],
             )
         bundle_review = ov is not None and ov.bundling == NEEDS_REVIEW
-        excluded_present = _excluded_present(dist, ov) if ov is not None and ov.bundle_exclude else []
+        excluded_present = (_excluded_present(dist, ov, info.wheel_tags)
+                            if ov is not None and ov.exclusions(info.wheel_tags) else [])
         if bundle_review:
             v.reasons.append(
                 "bundling = needs-review: accepted for pip installation only; redistribution "
@@ -1809,15 +1845,16 @@ def audit_environment(
     }
 
 
-def _excluded_present(dist: Any, ov: Override) -> list[str]:
-    """Paths of ``dist`` covered by ``ov.bundle_exclude`` that are still installed: listed in
-    its RECORD, or present on disk although the RECORD no longer lists them (fail closed)."""
+def _excluded_present(dist: Any, ov: Override, wheel_tags: Iterable[str] | None = None) -> list[str]:
+    """Paths of ``dist`` covered by ``ov.exclusions(wheel_tags)`` that are still installed:
+    listed in its RECORD, or present on disk although the RECORD no longer lists them (fail
+    closed)."""
     listed = [str(f).replace("\\", "/") for f in (dist.files or [])]
-    present = set(ov.excluded_paths(listed))
+    present = set(ov.excluded_paths(listed, wheel_tags))
     base = getattr(dist, "_path", None)
     if base is not None:
         site = Path(base).parent
-        for e in ov.bundle_exclude:
+        for e in ov.exclusions(wheel_tags):
             if (site / e["path"].rstrip("/")).exists():
                 present.add(e["path"].rstrip("/"))
     return sorted(present)
