@@ -319,7 +319,8 @@ From `summary.md`, pre-stall rows (error = XFOIL − measured):
   failures are all fixed-transition (grit, Table IX) points at α 14.2–19.1° (R_e 2.0–5.95 M),
   each classified `beyond_converged_range`.
   **#62 round 2 (pre-registered in 8bd1ddb; `validation/reports/aero62r2-xfoil-cluster.json`).**
-  - The 15 failures cluster by fixed transition and by α ≥ 14°, not by Reynolds number. The
+  - The 15 failures cluster by fixed transition and by α ≥ 14°, not by Reynolds number. The α
+    threshold was chosen after seeing the data (α ≥ 12° also qualifies). The
     free-transition polars at the same Re converge everywhere.
   - On a dense 0.25° sweep with the adapter's full retry ladder, XFOIL converges up to 14.25° /
     14.0° / 13.75° (Re 2.0 / 3.99 / 5.95 M), with c_l still rising, and nowhere beyond.
@@ -381,7 +382,8 @@ converged when its indicator exceeds 1 % of the value (floor 1e-4) at any angle 
 (`lattice_error` in `solvers/aero/avl.py`); the scored quantities themselves change by far less than their
 tolerances between 12 × 24 and 32 × 64.
 **#39 round 2.** Against AVL 24 × 96 on these seven wings (unscaled), the coupled indicator
-underestimates the CL_α error by up to 70× (0.014×, wing 2.5-12-44.24). No per-direction,
+underestimates the CL_α error by up to 70× (0.014×, wing 2.5-12-44.24; the true error there is
+5.7e-4 /rad, 1.1e-4 relative). No per-direction,
 signed or envelope estimator met the pre-registered selection rule
 (validation/reports/aero62r2-d9-eval.json; docs/modules/avl-xfoil.md). So the indicators
 above are size hints, not error bars. The acceptance verdicts rest on the direct refinement

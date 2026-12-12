@@ -1210,42 +1210,53 @@ the changes.
 |---|---|---|---|---|
 | V1 AeroSandbox (cosine, panel-mean normal) | 1.01 / 0.91 | +1.569 % | +1.574 % | −5.07 % |
 | V2 uniform spacing, panel-mean normal | 1.00 / 0.99 | +1.439 % | +1.442 % | −4.50 % |
-| V3 cosine, normal to the slope at the collocation point | −1.0 / 4.3 (non-monotone) | −0.098 % | −0.099 % | +0.055 % |
-| V4 uniform, collocation-point normal | −1.9 / 2.0 (non-monotone) | −0.321 % | −0.323 % | −0.086 % |
+| V3 cosine, normal to the slope at the collocation point † | −1.0 / 4.3 (non-monotone) | −0.098 % | −0.099 % | +0.055 % † |
+| V4 uniform, collocation-point normal † | −1.9 / 2.0 (non-monotone) | −0.321 % | −0.323 % | −0.086 % † |
 
-* **Diagnosis.** Spacing does not change the order: V2 is first order (p 1.00 / 0.99). Taking
-  the normal from the camber slope at the collocation point (V3, V4) removes the first-order
-  term: from 8 panels on, V3 stays within 0.1 % of its limit. So the slow convergence comes from
-  AeroSandbox's boundary condition (the panel-mean slope applied at the ¾ point), as the D12
-  root cause above states. AVL applies the slope at the control point (AVL 3.52 `amake.f`:
-  `ANG = AINC(J) - ATAN(SLOPEC(I))`).
-  * Under the literal rule, the diagnosis reads "not identified". The rule asks V3 or V4 for an
-    observed order ≥ 1.5 at 16 and 32 panels. Their changes are already non-monotone at the
-    1e-4 level, where an observed order is undefined (V3: p(16) = −1.0).
-  * The criterion was badly posed for a sequence that has already converged. That is reported
-    here; the criterion is not edited.
-* **Adoption.** V3 meets criteria (a), (b), (d), (e) and (f):
-  * the D12 test passes;
-  * CL∞ is within 0.39 % of V1's on W1 and W2;
-  * W0 is identical to V1;
-  * the matrix size is unchanged.
+† Recorded data from the pre-registered run; see the post-review note below. V3 and V4 used a
+faulty camber slope, so their rows say nothing about the collocation-slope method itself.
 
-  It fails (c) for the same non-monotonicity. The pre-registered outcome therefore applies:
+* **Diagnosis under the pre-registered rule: not identified.**
+  * Spacing does not change the order: V2 is first order (p 1.00 / 0.99), so "fixable by
+    spacing" does not hold.
+  * "Inherent to AeroSandbox's normal rule" needs V3 or V4 to reach an observed order ≥ 1.5 at
+    16 and 32 panels. They do not (V3 p(16) = −1.0). The rule therefore gives "not identified".
+* **Adoption under the pre-registered rule: none.** V3 fails criterion (c). The outcome:
   * **the default stays V1**;
   * D12 is a documented limitation, measured order p ≈ 1.0 (0.91 at 32 → 64);
   * the strict xfail stays.
-* **Opt-in.** `options["camber_normal"] = "collocation_slope"` gives V3 (`asb3d.CAMBER_NORMAL_OPTIONS`,
-  `collocation_slope_normals`; tests `tests/test_asb_vlm_camber_normal.py`).
-  * Uncambered sections are bit-for-bit unaffected.
-  * The D12 estimate is zero under this rule, so it does not raise the D12 flag.
-  * The linear D12 estimate predicts the exact change within 10 % (tested).
-  * Making it the default is a decision for the orchestrator.
-* **Fine lattices.** At 128 chordwise panels (spanwise 4), every variant tested (V1, V3) moves
-  again: V3 0.34244 → 0.34511 (+0.78 %).
-  * The same happens with NACA 2412 ordinates at 2000 points per side instead of 200: V3
-    0.34244 → 0.34501.
-  * So the 128-panel step is not the camber polygon of the ordinates. Its cause is not
-    established, and 128 stays unused (outside the pre-registered range, n ≤ 64).
+* **Post-review note (PR #116 fix round, 2026-12-12; not pre-registered).** The independent
+  review found that V3/V4's camber slope was wrong.
+  * The slope came from `_camber_bc_angles`: a central difference with h = 1e-6 on AeroSandbox's
+    `local_camber`. That curve is built from the coordinate airfoil's ordinates, and near the
+    leading edge it has a sharp local feature.
+  * First-LE-panel δ on NACA 2412, against the analytic mean line:
+
+    | Chordwise panels | Computed | Analytic |
+    |---|---|---|
+    | 32 | +1.6° | −0.009° |
+    | 64 | −29.8° | −0.002° |
+    | 96 | −55.5° | −0.001° |
+
+  * So V3's non-monotone sequence, its "within 0.1 % of its limit", its +0.055 % at 10
+    panels and its 128-panel jump (0.34244 → 0.34511, the same with 2000-point ordinates) are
+    artefacts of that slope. Its limit is about 0.9 % high.
+  * The round-2 text that called criterion (c) "badly posed for an already-converged sequence"
+    was wrong and is withdrawn.
+  * The opt-in option `camber_normal` that shipped V3 in this PR's first version was removed.
+* **Hypothesis for the follow-up, not a finding.** The reviewer re-ran both rules with the
+  **analytic** NACA 2412 mean line, in the mesh and in the normals (post hoc, not
+  pre-registered).
+  * The collocation-point slope gave CL 0.3395135 / 0.3394825 / 0.3394715 / 0.3394723 /
+    0.339489 at 16 / 32 / 64 / 96 / 128 panels (p(16) 2.16, p(32) 1.50), with no jump at 96 or
+    128.
+  * The panel-mean normal stayed first order (p 1.03 / 1.04 / 1.03 / 1.00 to 128), and the two
+    limits agree to 0.01 %.
+  * This points to the panel-mean normal as the cause of D12's first order. It also suggests
+    that V1's 64 → 128 drift (p 0.43 above) comes from the ordinate-derived camber.
+  * A robust collocation-slope option (analytic mean line for NACA sections, a mesh-consistent
+    slope otherwise, regression at 64/96/128 panels) needs its own pre-registration. It is
+    tracked as a follow-up issue.
 
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |

@@ -1247,19 +1247,6 @@ NONPHYSICAL_CF_FACTOR = 4.0 * math.pi
 FLAG_CAMBER_BC = "asb.vlm_camber_discretisation"
 CAMBER_BC_TOL_CL_REL = 0.01
 CAMBER_BC_TOL_CM = 0.002
-#: #62 round 2 (D12): values of the asb.vlm option ``camber_normal``. ``"panel_mean"`` (the
-#: default) is AeroSandbox's rule, the panel normal from its diagonals. ``"collocation_slope"``
-#: rotates each normal in the section plane to be normal to the camber slope at the panel's
-#: ¾-chord collocation point (the angle :func:`_camber_bc_angles` computes), the boundary
-#: condition AVL uses (AVL 3.52 ``amake.f``: ``ANG = AINC(J) - ATAN(SLOPEC(I))``). Meshing,
-#: vortex and collocation points, kernel and forces are unchanged, and uncambered sections are
-#: untouched (the angle is 0). On the D12 wings it changes CL by +0.098 % from 16 to 32 chordwise
-#: panels instead of +1.57 %, and is 0.055 % from its extrapolated limit at the default 10 panels
-#: instead of 5.1 % (validation/reports/aero62r2-d12-variants.json). It is not the default: the
-#: pre-registered adoption rule (validation/reports/aero62-r2-preregistration.md §1, criterion
-#: (c): an observed order ≥ 1.5 at 16 and 32 panels) is not met, because its changes are already
-#: non-monotone at the 1e-4 level, where an observed order is undefined.
-CAMBER_NORMAL_OPTIONS = ("panel_mean", "collocation_slope")
 
 
 def _vlm_meshed_wings(vlm: Any) -> list[Any]:
@@ -1296,24 +1283,6 @@ def _camber_bc_angles(vlm: Any) -> np.ndarray:
         half = np.concatenate(strips) if strips else np.zeros(0)
         out.append(np.concatenate([half, half]) if w.symmetric else half)
     return np.concatenate(out)
-
-
-def collocation_slope_normals(vlm: Any, normals: np.ndarray, fl: np.ndarray, bl: np.ndarray,
-                              br: np.ndarray, fr: np.ndarray) -> np.ndarray:
-    """#62 round 2: panel normals rotated to the camber slope at the collocation point.
-
-    Each normal ``n`` is rotated in the plane it spans with the panel's chordwise unit vector
-    ``ĉ`` (the mean of the two side edges, made orthogonal to ``n``) by the angle δ of
-    :func:`_camber_bc_angles`: ``n' = cos δ n − sin δ ĉ``. The same rotation, to first order in
-    δ, is the change that :func:`lattice_diagnostics` estimates for the panel-mean rule.
-    """
-    delta = _camber_bc_angles(vlm)
-    if len(delta) != len(normals):
-        raise SolverError(f"camber_normal: {len(delta)} camber angles for {len(normals)} panels")
-    chat = 0.5 * ((bl - fl) + (br - fr))
-    chat -= np.sum(chat * normals, axis=1)[:, None] * normals
-    chat /= np.linalg.norm(chat, axis=1)[:, None]
-    return np.cos(delta)[:, None] * normals - np.sin(delta)[:, None] * chat
 
 
 #: Rows of the influence matrix built per block by :class:`LeanVortexLattice` (each block's
@@ -1399,10 +1368,7 @@ def lean_vortex_lattice_class() -> Any:
     one LU factorisation (LAPACK ``getrf``/``getrs``, as ``np.linalg.solve``), kept as ``_lu``
     with the matrix 1-norm ``_aic_norm1`` for :func:`lattice_diagnostics`. Equivalence with
     AeroSandbox's own ``run()``: ``tests/test_solvers_r5_fixes.py`` (Γ and all six coefficients
-    to 1e-10 relative on the test aircraft). With ``camber_normal = "collocation_slope"`` (an
-    attribute set by the adapter, default ``"panel_mean"``) the normals are replaced by
-    :func:`collocation_slope_normals` before the solve (#62 round 2, D12); that is the only
-    departure from AeroSandbox's algorithm.
+    to 1e-10 relative on the test aircraft).
     """
     global _LEAN_VLM_CLASS
     if _LEAN_VLM_CLASS is not None:
@@ -1411,8 +1377,6 @@ def lean_vortex_lattice_class() -> Any:
     import scipy.linalg as sla
 
     class LeanVortexLattice(asb.VortexLatticeMethod):
-        camber_normal = "panel_mean"
-
         def run(self) -> dict[str, Any]:
             flv, blv, brv, frv, ite = [], [], [], [], []
             for wing in self.airplane.wings:
@@ -1434,8 +1398,6 @@ def lean_vortex_lattice_class() -> Any:
             cross = np.cross(fr - bl, fl - br)
             cross_norm = np.linalg.norm(cross, axis=1)
             normals = cross / cross_norm.reshape(-1, 1)
-            if self.camber_normal == "collocation_slope":
-                normals = collocation_slope_normals(self, normals, fl, bl, br, fr)
             lv = 0.75 * fl + 0.25 * bl
             rv = 0.75 * fr + 0.25 * br
             centers = (lv + rv) / 2
@@ -1533,7 +1495,6 @@ def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float
       mean: δΓ = A⁻¹(−V·δn − (A_δn) Γ) with the same LU factors, forces by Kutta–Joukowski
       with the freestream (δF = ρ Σ δΓ V × l), axes and moment reference as AeroSandbox's,
       coefficients on ``s_ref`` / ``c_ref`` as the adapter's (``coefficients_from_body``).
-      Zero when the lattice was solved with ``camber_normal = "collocation_slope"``.
     """
     import scipy.linalg as sla
     from aerosandbox.aerodynamics.aero_3D.singularities.uniform_strength_horseshoe_singularities import (
@@ -1565,8 +1526,6 @@ def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float
     rcond = float(sla.lapack.dgecon(lu[0], anorm, norm="1")[0])
     out = {"cond": math.inf if rcond <= 0.0 else 1.0 / rcond, "n_panels": float(len(c)),
            "strip_ratio": strip_offset_ratio(vlm), "dCL": 0.0, "dCm": 0.0}
-    if getattr(vlm, "camber_normal", "panel_mean") == "collocation_slope":
-        return out  # the normals already follow the collocation-point slope: no such change
 
     delta = _camber_bc_angles(vlm)
     if len(delta) != len(c) or not np.any(delta):
@@ -1700,13 +1659,9 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             "cambered surfaces converge at first order in the chordwise panel size: AeroSandbox "
             "takes each panel normal from the mean camber slope over the panel but applies it "
             "at the ¾-chord collocation point (D12; NACA 2412, AR 10: CL 5.0 % low at the default "
-            "10 cosine-spaced chordwise panels, 16 and 32 panels 1.6 % apart; uniform spacing "
-            "does not change the order, #62 round 2). The error is estimated per run and flagged "
+            "10 cosine-spaced chordwise panels, 16 and 32 panels 1.6 % apart). The error is estimated per run and flagged "
             f"({FLAG_CAMBER_BC}) above {CAMBER_BC_TOL_CL_REL * 100:g} % of CL or "
-            f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected unless "
-            "options['camber_normal'] = 'collocation_slope' (normal to the camber slope at the "
-            "collocation point, as AVL: 0.055 % from the limit at 10 panels on the D12 wings; "
-            "opt-in, not the default)",
+            f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected",
             "AeroSandbox's VLM has no lattice-convergence option or check; the adapter flags an "
             f"ill-conditioned influence matrix ({FLAG_LATTICE}, κ₁ > {LATTICE_COND_MAX:.0e}) and "
             "raises SolverError for non-finite coefficients or |CL|, |CD|, |CY| > 4π × lifting "
@@ -1719,7 +1674,7 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
 
     def default_options(self) -> dict[str, Any]:
         return {"spanwise_resolution": 10, "chordwise_resolution": 10,
-                "align_trailing_vortices_with_wind": False, "camber_normal": "panel_mean"}
+                "align_trailing_vortices_with_wind": False}
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
         if case.translation_version is not None:  # unfolded tip to tip (N3, Q5)
@@ -1740,10 +1695,6 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
     def _solve(self, ap0, fc, ref, options, *, want_extras):
 
         opp = op_point(fc)
-        normal_rule = options.get("camber_normal", "panel_mean")
-        if normal_rule not in CAMBER_NORMAL_OPTIONS:
-            raise SolverInputError(f"options['camber_normal'] must be one of "
-                                   f"{list(CAMBER_NORMAL_OPTIONS)}, got {normal_rule!r}")
         vlm = lean_vortex_lattice_class()(
             airplane=ap0,
             op_point=opp,
@@ -1752,7 +1703,6 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             chordwise_resolution=int(options["chordwise_resolution"]),
             align_trailing_vortices_with_wind=bool(options["align_trailing_vortices_with_wind"]),
         )
-        vlm.camber_normal = normal_rule
         res = vlm.run()
         out = self._finish(res, fc, ref, opp)
         check_physical(out["coeffs"], float(np.sum(vlm.areas)), ref.S, self.manifest.id)

@@ -16,8 +16,7 @@ validation/reports/avl-xfoil-verification.md):
   tests/test_cross_avl_asb.py, each with its analysis.
 - **Regenerated on branch fix/avl-xfoil-accuracy (#62 round 2, 2026-12-12).** Every value and
   verdict is identical to the previous committed results. Only wall times and load averages
-  changed. The asb.vlm default is unchanged; the D12 option `camber_normal` is opt-in and not
-  used here. The count stays **18 pass, 7 inconclusive, 1 fail of 26**. The one failure,
+  changed. The asb.vlm default is unchanged. The count stays **18 pass, 7 inconclusive, 1 fail of 26**. The one failure,
   tapered Cl_p, has a new isolating experiment (§1.2a item 2). The 17 / 7 / 2 in
   avl-xfoil-verification.md §25 is the earlier state at 1d6e129 (the #34 merge), before #62
   fixed CL_δf (see §26 there).
@@ -235,11 +234,12 @@ documentation, not a parameter of either method.
      - chordwise only (32, 64): Cl_p moves by 9e-5 in total (−0.49401 → −0.49410);
      - spanwise only (32, 64): −0.49401 → −0.49020 → −0.48907, observed order 1.75; |E| at
        16 × 64 is 0.0112, within the 0.0143 tolerance;
-     - the camber normal rule (`camber_normal = "collocation_slope"`, D12) changes L1 / L2 / L4
-       by at most 1.4e-4.
+     - (The JSON also records a camber-rule check made with an opt-in option that was removed
+       after review, because its camber slope was faulty at fine chordwise resolution. That
+       check is not used here.)
 
-     So the failure is AeroSandbox's spanwise discretisation of the swept, tapered wing. It is
-     not the chordwise lattice and not the D12 camber rule. AeroSandbox's spanwise-converged
+     So the failure is AeroSandbox's spanwise discretisation of the swept, tapered wing, not
+     its chordwise lattice. AeroSandbox's spanwise-converged
      value (Richardson from 16 / 32 / 64) is −0.4886, 2.2 % from AVL, inside the 3 %
      tolerance.
 3. **tapered_swept CL_δf** (resolved by #62): |E| was 0.126 > tol 0.123 (10.3 % vs 10 %).

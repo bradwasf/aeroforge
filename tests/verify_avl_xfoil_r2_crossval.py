@@ -170,10 +170,10 @@ _D12 = ("defect D12 (AeroSandbox VLM oracle, feat/adapters-aero domain): on a ca
         "becomes singular at fine lattices (CL 629-8844 at 26-32 per direction), with no "
         "warning; cambered-wing cross-validation verdicts against it are therefore not "
         "evidence either way. #62 round 2 (pre-registered 8bd1ddb, "
-        "validation/reports/aero62r2-d12-variants.json): the cause is AeroSandbox's "
-        "panel-mean camber normal, not the spacing (uniform spacing: 16 -> 32 still 1.44 %); "
-        "the opt-in camber_normal='collocation_slope' meets 1 % (-0.098 %) but not the "
-        "pre-registered adoption rule, so the default and this xfail stay")
+        "validation/reports/aero62r2-d12-variants.json): uniform spacing does not fix it "
+        "(16 -> 32 still 1.44 %); the cause is not identified under the pre-registered rule "
+        "(the collocation-slope variant's camber slope was faulty, see "
+        "docs/modules/aero-adapters.md post-review note), so the default and this xfail stay")
 
 
 @pytest.mark.slow

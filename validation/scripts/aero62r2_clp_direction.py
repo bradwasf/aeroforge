@@ -5,8 +5,12 @@
 """Tapered-wing Cl_p (the one failing AVL <-> AeroSandbox comparison): which refinement moves it.
 
 From the cross-validation L4 lattice (16 x 16 per section panel) refine only the chordwise or only
-the spanwise resolution, and repeat L1/L2/L4 with options['camber_normal'] = 'collocation_slope'
-to test whether the camber boundary condition (D12) is involved.
+the spanwise resolution.
+
+Post-review note (PR #116 fix round): the committed JSON also has a "camber_normal" block. It was
+measured with an opt-in option (commit 1e339f9) that was removed after review, because its camber
+slope was faulty at fine chordwise resolution. That block is recorded data only: it is not used as
+evidence, and this script no longer produces it.
 """
 import json
 import math
@@ -24,22 +28,15 @@ vlm = default_registry().get("asb.vlm")
 fc = FlightCondition(velocity=ca.VELOCITY, alpha=math.radians(ca.ALPHA_DEG))
 
 
-def clp(c, s, rule="panel_mean"):
+def clp(c, s):
     o = execute(vlm, ac, {"conditions": [fc], "derivatives": True,
                           "derivative_vars": ["p"],
-                          "options": {"chordwise_resolution": c, "spanwise_resolution": s,
-                                      "camber_normal": rule}})
+                          "options": {"chordwise_resolution": c, "spanwise_resolution": s}})
     return float(o["Cl_p"][0])
 
 
-out = {"direction": {}, "camber_normal": {}}
+out = {"direction": {}}
 for c, s in ((16, 16), (32, 16), (64, 16), (16, 32), (16, 64)):
     out["direction"][f"c{c}/s{s}"] = clp(c, s)
     print("direction", c, s, out["direction"][f"c{c}/s{s}"], flush=True)
-for lv in ca.LEVELS:
-    m = ca.asb_mesh(lv)
-    for rule in ("panel_mean", "collocation_slope"):
-        v = clp(m["chordwise_resolution"], m["spanwise_resolution"], rule)
-        out["camber_normal"][f"L{lv}/{rule}"] = v
-        print("camber_normal", lv, rule, v, flush=True)
 json.dump(out, open(sys.argv[1], "w"), indent=1)

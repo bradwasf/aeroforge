@@ -576,6 +576,9 @@ Study: `validation/scripts/aero62r2_d9_estimators.py` → `validation/reports/ae
   * `num_err_kind` stays `"indicator"`, the strict xfail stays, and #39 stays open.
 * **E1 is worse on the held-out wings than on the verifier's.** It underestimates CL_α on the
   TN 1270 wing 2.5-12-44.24 by 70× (0.014), and CD on 3.5-8-44.14.7 by 19× (0.052).
+  * In absolute terms the CL_α case is small: the true error is 5.7e-4 /rad, 1.1e-4 of the
+    value. The ratio matters because the indicator is used as an error size, not because that
+    error is large.
   * The AVL benchmark diagnostics (`avl_lattice_indicator`) propagate E1, so their CL_α
     indicator is not a reliable error size on these wings either.
   * The AVL acceptance verdicts do not depend on it: they were checked by direct refinement to
@@ -687,7 +690,8 @@ sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° co
   `beyond_converged_range`.
 * **Clusters** (every failure has the property, at most half of the converged points do):
   * fixed transition (grit-80, Table IX): 28 % of converged points;
-  * α ≥ 14°: 22 % of converged points;
+  * α ≥ 14°: 22 % of converged points. This threshold was chosen after seeing the data and
+    is not part of the pre-registration; α ≥ 12° also qualifies (36 % of converged points);
   * Reynolds number is **not** a cluster: the failures span 2.0, 3.99 and 5.95 M, and the
     free-transition polars at the same Re have none.
 * **Correction to round 1.** Round 1 said XFOIL's own c_l maximum is at 14.25° / 14.0° /
