@@ -9,6 +9,7 @@ import service_toy_plugins as TP
 
 import aeroforge.service.service as service_mod
 from aeroforge.cli import main
+from aeroforge.service.settings import DEFAULT_NODE_TIMEOUT_S
 
 
 @pytest.fixture
@@ -55,7 +56,8 @@ def test_settings_and_estimate_commands(home, capsys):
     capsys.readouterr()
     assert cli(home, "--json", "settings", "--max-workers", "2", "--memory-budget", "1 GiB") == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["execution"] == {"max_workers": 2, "memory_budget_bytes": 1024**3}
+    assert out["execution"] == {"max_workers": 2, "memory_budget_bytes": 1024**3,
+                                "node_timeout_s": DEFAULT_NODE_TIMEOUT_S}
     assert cli(home, "--json", "settings", "--memory-budget", "none") == 0
     assert json.loads(capsys.readouterr().out)["execution"]["memory_budget_bytes"] is None
     assert cli(home, "--json", "estimate", "est") == 0

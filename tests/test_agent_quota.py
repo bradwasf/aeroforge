@@ -207,8 +207,15 @@ def test_the_concurrency_check_is_atomic_with_starting_the_job():
         t.join(30)
     release.set()
     assert len(started) == 1 and len(refused) == 7
-    # a human job with the same name is not counted
-    jm.start("run", "p", "a", {}, lambda job, emit: {}, admit=admit)
+    for j in jm.list():
+        assert j.done.wait(30)
+    # a running human job with the same name is not counted against the agent
+    hold = threading.Event()
+    human = jm.start("run", "p", "a", {}, lambda job, emit: hold.wait(30) and {})
+    agent = jm.start("run", "p", "a", {}, lambda job, emit: {}, actor_kind="ai_agent",
+                     admit=admit)
+    hold.set()
+    assert human.done.wait(30) and agent.done.wait(30)
 
 
 def test_the_assistant_takes_the_quota_from_the_users_policy(svc):
