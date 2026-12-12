@@ -408,11 +408,25 @@ def _git_show(rev: str, path: str) -> bytes:
                           check=True).stdout
 
 
+#: Records of cases added after this re-check (their own transcription files; the re-checked
+#: records must stay byte-identical whatever is added beside them).
+LATER_TRANSCRIPTION_FILES = {"tp1538-table3.first-read.txt", "tp1538-table3.second-read.json"}
+LATER_CASE_IDS = {"nguyen1979.f16.tp1538-table3"}
+
+
+def _pre_fix_names(directory: str) -> set[str]:
+    out = subprocess.run(["git", "ls-tree", "--name-only", f"{PRE_FIX}:{directory}"], cwd=ROOT,
+                         capture_output=True, check=True, text=True).stdout
+    return set(out.split())
+
+
 def test_r8c_transcription_records_are_byte_identical_to_pre_fix():
     tdir = BENCH / "transcription"
-    files = sorted(tdir.iterdir())
-    assert len(files) == 5
-    for f in files:
+    rechecked = _pre_fix_names("validation/benchmarks/transcription")
+    assert len(rechecked) == 5
+    assert {f.name for f in tdir.iterdir()} == rechecked | LATER_TRANSCRIPTION_FILES
+    for name in sorted(rechecked):
+        f = tdir / name
         assert f.read_bytes() == _git_show(PRE_FIX, f.relative_to(ROOT).as_posix()), f.name
 
 
@@ -428,7 +442,11 @@ def _entries(case: dict) -> dict:
 
 def test_r8d_e_values_and_sources_unchanged_by_the_migration():
     n = 0
+    rechecked = {name.removesuffix(".json") for name in _pre_fix_names("validation/benchmarks/cases")}
+    assert set(CASES) == rechecked | LATER_CASE_IDS
     for cid, c in CASES.items():
+        if cid not in rechecked:
+            continue
         path = f"validation/benchmarks/cases/{cid}.json"
         old = json.loads(_git_show(PRE_FIX, path))
         assert old["schema"] == "aeroforge.benchmark-case/1"

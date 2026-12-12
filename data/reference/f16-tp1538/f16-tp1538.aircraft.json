@@ -1,0 +1,46 @@
+{
+ "schema_version": 1,
+ "meta": {
+  "name": "F-16-class reference airplane (NASA TP 1538)",
+  "vehicle_class": "other",
+  "description": "Reference geometry, mass and inertia of the F-16-class airplane simulated in NASA TP 1538. TP 1538 gives no planform, so no wing is defined (vehicle_class 'other'). The flight-dynamics model (Table III aerodynamics, Appendix A actuators) is data/reference/f16-tp1538/f16-tp1538.dynamics.json. Analysis only.",
+  "data_status": "public_reference",
+  "sources": [
+   {
+    "citation": "L. T. Nguyen, M. E. Ogburn, W. P. Gilbert, K. S. Kibler, P. W. Brown, P. L. Deal, Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability, NASA TP 1538, December 1979",
+    "url": "https://ntrs.nasa.gov/citations/19800005879",
+    "accessed": "2026-12-11",
+    "notes": "Table I (PDF p.49): weight 20 500 lb, Ix/Iy/Iz/Ixz 9496/55 814/63 100/982 slug-ft^2, S 300 ft^2, b 30 ft, c-bar 11.32 ft, reference CG 0.35 c-bar; converted with exact factors (data/reference/f16-tp1538/source-data.json).",
+    "sign_conversions": [
+     "none: TP 1538 body axes (x forward, z down) and Ixz = integral of xz dm match the AeroForge body-axis convention; positions are given in the structural frame with the reference CG as datum"
+    ]
+   }
+  ]
+ },
+ "geometry": {
+  "datum": "reference centre of gravity (0.35 c-bar)",
+  "reference": {
+   "area": 27.870912,
+   "span": 9.144,
+   "chord": 3.450336,
+   "moment_reference": [0.0, 0.0, 0.0]
+  }
+ },
+ "mass": {
+  "items": {
+   "airplane": {
+    "category": "other",
+    "mass": 9298.643585,
+    "cg": [0.0, 0.0, 0.0],
+    "inertia": {
+     "ixx": 12874.847237354978,
+     "iyy": 75673.62296816878,
+     "izz": 85552.11253971136,
+     "ixz": 1331.4132252614352
+    },
+    "basis": "given",
+    "source": "NASA TP 1538 Table I (PDF p.49), simulated configuration"
+   }
+  }
+ }
+}

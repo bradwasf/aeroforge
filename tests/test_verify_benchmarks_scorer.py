@@ -23,7 +23,24 @@ sys.path.insert(0, str(ROOT / "validation" / "benchmarks"))
 
 import benchlib as bl  # noqa: E402
 
-CASES = {c["id"]: c for c in bl.load_cases()}
+# Scope: the 14 cases this verification (PR #32, 2026-12-10) covered. Cases added later are
+# outside it: they are listed in LATER_CASES with the checks they do have, so adding a case is a
+# deliberate update here rather than a silent change of what was verified.
+VERIFIED_CASE_IDS = frozenset({
+    "jacobs1937.naca0012.vdt", "jacobs1937.naca23012.vdt", "jacobs1937.naca2412.vdt",
+    "jacobs1937.naca4412.vdt", "ladson1988.naca0012.m015.free", "ladson1988.naca0012.m015.grit80",
+    "neely1947.wing-2.5-10-44.20", "neely1947.wing-2.5-12-44.24", "neely1947.wing-2.5-8-44.16",
+    "neely1947.wing-2.5-8-44.24", "neely1947.wing-3.5-10-44.18.4", "neely1947.wing-3.5-12-44.22.1",
+    "neely1947.wing-3.5-8-44.14.7", "suit1972.navion.flight-derivatives",
+})
+LATER_CASES = {
+    # NASA TP 1538 Table III (feat/military-ref). Not independently verified. Its checks are its
+    # own transcription record (OCR cross-check, blind third and 30 % second reads), the
+    # validator, tests/test_f16_tp1538.py and crates/aeroforge-dynamics/tests/f16_tp1538.rs.
+    "nguyen1979.f16.tp1538-table3": "reference_only aircraft data, not scored by any adapter",
+}
+ALL_CASES = {c["id"]: c for c in bl.load_cases()}
+CASES = {k: c for k, c in ALL_CASES.items() if k in VERIFIED_CASE_IDS}
 
 
 def _points(solver: str) -> list[dict]:
@@ -339,3 +356,8 @@ def test_d6_report_quotes_the_measured_slope_excess():
     report = (ROOT / "validation/reports/benchmarks.md").read_text(encoding="utf-8")
     assert f"{lo:.1f}–{hi:.1f} %" in report
     assert "roughly 4 %" not in report
+
+
+def test_scope_every_case_is_either_verified_here_or_listed_as_later():
+    assert set(ALL_CASES) == VERIFIED_CASE_IDS | set(LATER_CASES)
+    assert len(CASES) == 14 and not VERIFIED_CASE_IDS & set(LATER_CASES)

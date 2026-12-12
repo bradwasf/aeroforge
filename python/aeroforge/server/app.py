@@ -637,6 +637,61 @@ def create_app(
         """Run every case in the background (cancel via ``/api/runs/{id}/cancel``)."""
         return svc.run_experiment(project, experiment, by=me, override_budget=override_budget)
 
+    @app.get("/api/projects/{project}/experiments/{experiment}/statistics",
+             response_model=S.ExperimentStatistics, responses=ERR, tags=["experiments"])
+    def experiment_statistics(
+        project: str,
+        experiment: str,
+        confidence: Annotated[float | None, Query(gt=0, lt=1, description=(
+            "Confidence level of the intervals (default: the definition's, else 0.95)"))] = None,
+        quantiles: Annotated[list[float] | None, Query(description=(
+            "Quantile levels in (0, 1); repeat the parameter for several"))] = None,
+    ) -> Any:
+        """Monte Carlo statistics of a finished random-mode experiment: mean (Student t
+        interval), sample standard deviation, quantiles (distribution-free order-statistic
+        intervals for i.i.d. sampling), min/max, failure counts and convergence history."""
+        return svc.experiment_statistics(project, experiment, confidence=confidence,
+                                         quantiles=quantiles)
+
+    # --- optimisation workspace ---------------------------------------------------------------
+    @app.get("/api/projects/{project}/optimisations",
+             response_model=list[S.OptimisationSummary], responses=ERR, tags=["optimisations"])
+    def optimisations(project: str) -> Any:
+        return svc.list_optimisations(project)
+
+    @app.post("/api/projects/{project}/optimisations", response_model=S.OptimisationOut,
+              status_code=201, responses=ERR, tags=["optimisations"])
+    def define_optimisation(project: str, definition: Annotated[dict[str, Any], Body()]) -> Any:
+        """Store an optimisation study: design variables (model pointers with bounds and
+        units), objective and constraints (graph outputs, unit-checked), driver."""
+        return svc.define_optimisation(project, definition, by=me)
+
+    @app.get("/api/projects/{project}/optimisations/{optimisation}",
+             response_model=S.OptimisationOut, responses=ERR, tags=["optimisations"])
+    def optimisation(project: str, optimisation: str) -> Any:
+        return svc.get_optimisation(project, optimisation)
+
+    @app.post("/api/projects/{project}/optimisations/{optimisation}/runs",
+              response_model=S.RunInfo, status_code=202, responses=ERR, tags=["optimisations"])
+    def run_optimisation(
+        project: str,
+        optimisation: str,
+        override_budget: Annotated[
+            bool, Query(description="Start even if the estimate exceeds the memory budget")
+        ] = False,
+    ) -> Any:
+        """Run the optimisation in the background (cancel via ``/api/runs/{id}/cancel``).
+        No revision is created or changed."""
+        return svc.run_optimisation(project, optimisation, by=me, override_budget=override_budget)
+
+    @app.post("/api/projects/{project}/optimisations/{optimisation}/draft",
+              response_model=S.ProposeOptimumOut, status_code=201, responses=ERR,
+              tags=["optimisations"])
+    def propose_optimum(project: str, optimisation: str, body: S.ProposeOptimumRequest) -> Any:
+        """Offer the feasible optimum as a draft revision on the study's base revision (the
+        head does not move)."""
+        return svc.propose_optimum(project, optimisation, by=me, message=body.message)
+
     # --- export -------------------------------------------------------------------------------
     def _file(data: tuple[bytes, str, str]) -> Response:
         body, media, name = data
