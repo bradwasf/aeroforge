@@ -778,10 +778,12 @@ How the builds work:
 
 Coordination with other branches:
 - The XFOIL and AVL recipes are `scripts/build_xfoil.sh`, `scripts/build_avl.sh` and
-  `patches/` on `feat/avl-xfoil`. `build_solver.py` takes them from a git ref with `git archive`
-  (default `origin/feat/avl-xfoil`; `HEAD` once that branch merges), so they are not duplicated.
-  Their blob hashes are recorded in provenance.
-- The benchmark dataset is taken from `origin/feat/benchmarks` the same way.
+  `patches/` on `feat/avl-xfoil`. `build_solver.py` takes them from a commit with `git archive`,
+  so they are not duplicated. The default is the definition's `build.recipe_ref`, which must be a
+  full commit id (e649fd1, the commit the fragments record; it is on main's history), so a
+  branch that moves never changes what a build uses (issue #89). Moving to another recipe is a
+  definition edit and a rebuild. Their blob hashes are recorded in provenance.
+- The benchmark dataset is taken the same way, from `build.source_ref` (404d5b7).
 
 Catalogue definitions (static metadata, licence evidence, guidance) live in
 `packaging/components/<id>.json`. The measured outputs (sizes, hashes, platform facts) are

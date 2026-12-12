@@ -318,8 +318,10 @@ def test_release_build_resolves_the_ref_once(monkeypatch, tmp_path: Path) -> Non
     monkeypatch.setattr(build_solver, "build",
                         lambda defn, args, commit: built.append((args.docker, commit)))
     monkeypatch.setattr(build_solver, "_check_commit", lambda c: c)
-    assert build_solver.main(["--solver", "avl", "--release", "--docker", "gcc:14"]) == 0
-    assert len(resolved) == 1
+    # an explicit ref: the definition itself pins a commit since issue #89
+    assert build_solver.main(["--solver", "avl", "--release", "--docker", "gcc:14",
+                              "--recipe-ref", "origin/feat/avl-xfoil"]) == 0
+    assert resolved == ["origin/feat/avl-xfoil"]
     assert built == [(None, "a" * 40), ("gcc:14", "a" * 40)]
 
 
