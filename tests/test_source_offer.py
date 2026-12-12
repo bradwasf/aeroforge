@@ -13,6 +13,10 @@ S5  ``installer_notices.main`` fails on an uncovered package and generates the o
     ``source-offer.json``.
 S6  ``scripts/release/third_party_source.py`` verifies every archive and writes a reproducible tar;
     ``build_target.sh`` runs it after the notices step.
+S7  ``[[copyleft_inventory]]`` (issue #102): removing any entry of a package, the code bundled
+    inside casadi and Pillow's "absent" entry included, fails the check.
+S8  the written offer is to any third party (GPL-2.0 §3(b)); proc-macro crates keep their offer
+    and say they are not linked.
 """
 
 from __future__ import annotations
@@ -46,9 +50,20 @@ ENTRIES = so.load_entries(POLICY)
 SHA = "a" * 64
 
 
-def _policy_with(*entries: dict) -> la.Policy:
+def _policy_with(*entries: dict, inventories: list[dict] | None = None) -> la.Policy:
+    """POLICY with these ``[[copyleft]]`` entries and, unless given, one ``[[copyleft_inventory]]``
+    per package listing exactly its entries' components (the S7 tests exercise the inventory)."""
     raw = copy.deepcopy(POLICY.raw)
     raw["copyleft"] = list(entries)
+    if inventories is None:
+        by_pkg: dict[tuple, list[str]] = {}
+        for e in entries:
+            key = (e["package"], tuple(e["versions"]), tuple(e.get("wheel_tags", [])))
+            by_pkg.setdefault(key, []).append(e["component"])
+        inventories = [{"ecosystem": "python", "package": k[0], "versions": list(k[1]),
+                        "wheel_tags": list(k[2]), "components": v, "evidence": "test"}
+                       for k, v in by_pkg.items()]
+    raw["copyleft_inventory"] = inventories
     return la.Policy.from_dict(raw)
 
 
@@ -91,7 +106,7 @@ def _runtime_packages():
                                      if la.normalize_name(p["name"]) in names]}
     dists = [d for d in dists if la.normalize_name(d.metadata["Name"]) in names]
     comps, _ = notices.python_components(POLICY, Path(sys.prefix), (report, dists))
-    return notices.copyleft_packages(report, dists, comps), comps
+    return notices.copyleft_packages(report, dists, comps, ENTRIES, Path(sys.executable)), comps
 
 
 @pytest.fixture(scope="module")
@@ -152,28 +167,24 @@ def test_s1_piqp_ldl_object_code_is_offered(runtime):
     assert "licenses/texts/piqp-0.6.3-LDL_License.txt" in e.notices
 
 
-# Entries whose removal the check must detect: each carries a licence of its package's elected
-# expression, or is the package's only entry for licence texts that name copyleft code. The
-# entries for code bundled inside casadi (qpOASES, CSparse, Eigen, PIQP's LDL) and Pillow's second
-# entry add offer rows but are not individually detectable: casadi's policy expression is the
-# package's own licence, and one entry acknowledges a package's licence texts (the review records
-# the rest; test_s1_piqp_ldl_object_code_is_offered checks the PIQP LDL entry by symbol).
-DETECTABLE = {("casadi", "CasADi"), ("scipy", "GCC"), ("certifi", "certifi"), ("tqdm", "tqdm"),
-              ("matplotlib", "FreeType"), ("numpy", "GCC")}
-
-
-def test_s1_dropping_an_entry_uncovers_its_package(runtime):
-    """The check is not vacuous: without each detectable entry, its package fails."""
+def test_s1_dropping_any_entry_uncovers_its_package(runtime):
+    """The check is not vacuous: without ANY one entry, its package fails. Until issue #102 only
+    the entries carrying a licence of the package's elected expression, or a package's only
+    entry, were detectable; the code bundled inside casadi (qpOASES, CSparse, Eigen, PIQP's LDL)
+    and Pillow's "absent" entry are now caught by the package's [[copyleft_inventory]]."""
     pkgs, _ = runtime
-    seen = set()
+    installed = {(la.normalize_name(p.name), p.version) for p in pkgs}
+    checked = []
     for i, e in enumerate(ENTRIES):
-        key = (e.package, e.component.split(" ")[0])
-        if key not in DETECTABLE:
+        if not any((la.normalize_name(e.package), v) in installed for v in e.versions):
             continue
-        seen.add(key)
         res = so.coverage(POLICY, pkgs, entries=ENTRIES[:i] + ENTRIES[i + 1:])
         assert any(p.startswith(f"python:{e.package}@") for p in res.problems), (e.label, res.problems)
-    assert seen == DETECTABLE
+        checked.append((e.package, e.component.split(" ")[0]))
+    for must in [("casadi", "qpOASES"), ("casadi", "CSparse"), ("casadi", "Eigen"), ("casadi", "PIQP"),
+                 ("pillow", "libimagequant,"), ("pillow", "FreeType"), ("casadi", "CasADi")]:
+        assert must in checked, must
+    assert len(checked) == len(ENTRIES)  # every entry belongs to an installed package
 
 
 def test_s1_matplotlib_freetype_is_elected_ftl_in_the_installer(runtime):
@@ -192,6 +203,22 @@ def test_s1_ftl_text_is_freetypes_own():
     text = (REPO / "licenses/texts/freetype-2.14.3-FTL.TXT").read_text()
     assert text.startswith("                    The FreeType Project LICENSE")
     assert "Redistribution in binary form must provide a  disclaimer" in text
+
+
+def test_s1_casadi_row_names_all_of_casadis_own_object_code(runtime):
+    """Issue #102 (d): CasADi's "In this installer" column also names libmatlab_ipc
+    (casadi/interfaces/matlab_ipc) and casadi-cli (casadi/core/casadi_cli.cpp), CasADi LGPL
+    object code. The *_adaptor libraries are casadi/mockups (MIT) and are not in the row."""
+    pkgs, _ = runtime
+    res = so.coverage(POLICY, pkgs)
+    [row] = [o for o in res.offers if o.package == "casadi" and o.component == "CasADi"]
+    for f in ("`casadi/libmatlab_ipc.dylib`", "`casadi/casadi-cli`", "`casadi/_casadi.so`"):
+        assert f in row.where, row.where
+    assert "adaptor" not in row.where
+    casadi = next(p for p in pkgs if p.name == "casadi")
+    assert {"casadi/libmatlab_ipc.dylib", "casadi/casadi-cli"} <= set(casadi.files)
+    [inv] = [i for i in so.load_inventories(POLICY) if i.package == "casadi"]
+    assert "casadi/mockups" in inv.evidence and "MIT" in inv.evidence
 
 
 # ---- S2: archives agree with the locks -------------------------------------------------------
@@ -299,6 +326,192 @@ def test_s3_desktop_crates_read_cargo_lock():
     assert src == so.CRATES_IO and len(checksum) == 64
 
 
+def test_s3_absent_files_are_checked_on_disk_too(tmp_path):
+    """Issue #102 (c): a file the "absent" entry forbids is refused when it is on disk but not
+    in RECORD (planted, or left by a modified wheel), also as a symlink."""
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx/.dylibs/libgpl*"])
+    pol = _policy_with(absent)
+    root = tmp_path / "site-packages"
+    (root / "libx" / ".dylibs").mkdir(parents=True)
+    (root / "libx" / "a.so").write_bytes(b"x")
+    pkg = _pkg(expression="MIT", texts={"L": "GPL-3.0-or-later"}, files=["libx/a.so"])
+    pkg.root = root
+    assert so.coverage(pol, [pkg]).problems == []
+    (root / "libx" / ".dylibs" / "libgpl.0.dylib").write_bytes(b"planted, not in RECORD")
+    res = so.coverage(pol, [pkg])
+    assert any("says it is absent" in p and "libx/.dylibs/libgpl*" in p for p in res.problems), res.problems
+    (root / "libx" / ".dylibs" / "libgpl.0.dylib").unlink()
+    (root / "libx" / ".dylibs" / "libgpl.1.dylib").symlink_to(root / "libx" / "a.so")
+    assert any("says it is absent" in p for p in so.coverage(pol, [pkg]).problems)
+    # nothing to check at all is not a pass
+    blind = _pkg(expression="MIT", texts={"L": "GPL-3.0-or-later"}, files=None)
+    assert any("could not be read" in p for p in so.coverage(pol, [blind]).problems)
+
+
+def _pillow_absent(**kw) -> dict:
+    e = _offer(package="pillow", component="libimagequant", mechanism="absent", sources=[], relink="",
+               licence="GPL-3.0-or-later", files=["PIL/.dylibs/libimagequant*"],
+               pil_features=["libimagequant"])
+    e.update(kw)
+    return e
+
+
+def test_s3_absent_pil_features_must_be_off(tmp_path):
+    """Issue #102 (c): statically linked code has no file; the runtime's PIL.features must say
+    the absent library is not compiled in, and an unchecked or unknown feature fails."""
+    pol = _policy_with(_pillow_absent())
+
+    def pkg(features):
+        p = _pkg("pillow", "MIT-CMU", texts={"LICENSE": "GPL-3.0-or-later"}, files=["PIL/x.py"])
+        p.root, p.features = tmp_path, features
+        return p
+
+    assert so.coverage(pol, [pkg({"libimagequant": False})]).problems == []
+    for feats, needle in [({"libimagequant": True}, "is True"), ({"libimagequant": None}, "is None"),
+                          ({}, "could not be checked"), (None, "could not be checked")]:
+        res = so.coverage(pol, [pkg(feats)])
+        assert any(needle in p for p in res.problems), (feats, res.problems)
+
+
+def test_s3_pil_features_probe_runs_the_given_interpreter():
+    """The probe the notices build runs with the bundled runtime's interpreter (here this
+    environment's, which has the same Pillow wheel)."""
+    assert so.pil_features(Path(sys.executable), ["libimagequant"]) == {"libimagequant": False}
+    assert so.pil_features(Path(sys.executable), ["no_such_feature"]) is None  # ValueError: refused
+    assert so.pil_features(Path("/nonexistent/python3"), ["libimagequant"]) is None
+    pillow = [e for e in ENTRIES if e.package == "pillow" and e.mechanism == "absent"]
+    assert pillow and pillow[0].pil_features == ["libimagequant"]
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"package": "libx"}, "belongs to an 'absent' entry of pillow"),
+    ({"mechanism": "election", "offered": "FTL OR GPL-2.0-or-later", "elected": "FTL"},
+     "belongs to an 'absent' entry of pillow"),
+    ({"pil_features": ["lib imagequant"]}, "PIL.features names"),
+    ({"pil_features": "libimagequant"}, "PIL.features names"),
+])
+def test_s4_malformed_pil_features_are_load_errors(change, message):
+    with pytest.raises(ValueError, match=message):
+        so.load_entries(_policy_with(_pillow_absent(**change)))
+
+
+# ---- S7: per-package inventories (issue #102 (a)) ----------------------------------------------
+def test_s7_the_policys_inventories_match_its_entries():
+    """Every package with a [[copyleft]] entry has exactly one inventory for the same versions
+    and wheels, naming exactly its entries' components, and no inventory is left over."""
+    invs = so.load_inventories(POLICY)
+    for e in ENTRIES:
+        for v in e.versions:
+            for tag in e.wheel_tags or [""]:
+                m = [i for i in invs if i.matches(e.package, v, [tag])]
+                assert len(m) == 1, (e.label, tag)
+                assert e.component in m[0].components, e.label
+    for i in invs:
+        comps = {e.component for e in ENTRIES if e.package == i.package
+                 and set(e.versions) & set(i.versions)}
+        assert set(i.components) == comps, i.package
+
+
+def test_s7_inventory_catches_a_removed_bundled_component():
+    """The issue's case: two components in one package; removing the second entry (which adds
+    an offer row but no licence of the package's own expression) now fails."""
+    main = _offer(component="libx", licence="LGPL-2.1-or-later")
+    bundled = _offer(component="bundled-ldl", licence="LGPL-2.1-or-later", files=["libx/libldl.dylib"])
+    inv = [{"ecosystem": "python", "package": "libx", "versions": ["1.0"], "components": ["libx", "bundled-ldl"],
+            "evidence": "test"}]
+    files = ["libx/libx.dylib", "libx/libldl.dylib"]
+    assert so.coverage(_policy_with(main, bundled, inventories=inv), [_pkg(files=files)]).problems == []
+    res = so.coverage(_policy_with(main, inventories=inv), [_pkg(files=files)])
+    assert res.problems == ["python:libx@1.0: [[copyleft_inventory]] lists 'bundled-ldl', which no "
+                            "[[copyleft]] entry for this package covers"]
+    # without any inventory the package is refused instead of passing (what the review found)
+    assert so.coverage(_policy_with(main, inventories=[]), [_pkg(files=files)]).problems == [
+        "python:libx@1.0: no [[copyleft_inventory]] in licenses/policy.toml lists the copyleft "
+        "components this package must cover, so removing one of its [[copyleft]] entries would go unnoticed"]
+
+
+def test_s7_inventory_refusals():
+    entry = _offer()
+    inv = {"ecosystem": "python", "package": "libx", "versions": ["1.0"], "components": ["libx"], "evidence": "t"}
+    pkg = _pkg(files=["libx/libx.dylib"])
+    # an entry the inventory does not name
+    other = {**inv, "components": ["something-else"]}
+    res = so.coverage(_policy_with(entry, inventories=[other]), [pkg])
+    assert any("'libx' is not in the package's [[copyleft_inventory]]" in p for p in res.problems)
+    assert any("lists 'something-else'" in p for p in res.problems)
+    # two inventories for one package
+    res = so.coverage(_policy_with(entry, inventories=[inv, inv]), [pkg])
+    assert any("2 [[copyleft_inventory]] tables match" in p for p in res.problems)
+    # an inventory with no entry left (all of a package's entries removed)
+    res = so.coverage(_policy_with(inventories=[inv]), [_pkg(expression="MIT", files=["libx/libx.dylib"])])
+    assert any("lists 'libx'" in p for p in res.problems)
+    # copyleft wording alone needs an inventory too
+    lgpl = {"LICENSE": "GNU LESSER GENERAL PUBLIC LICENSE"}
+    res = so.coverage(_policy_with(inventories=[]), [_pkg("pkg", "MIT", texts=lgpl)])
+    assert any("no [[copyleft_inventory]]" in p for p in res.problems)
+    # another version is not covered by the inventory
+    res = so.coverage(_policy_with(entry, inventories=[{**inv, "versions": ["2.0"]}]), [pkg])
+    assert any("no [[copyleft_inventory]]" in p for p in res.problems)
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"components": []}, "non-empty 'components'"),
+    ({"components": ["a", "a"]}, "listed twice"),
+    ({"versions": ["*"]}, "exact version"),
+    ({"ecosystem": "rust"}, "only ecosystem 'python'"),
+    ({"extra": 1}, "unknown keys"),
+    ({"components": "a"}, "list of non-blank strings"),
+])
+def test_s7_malformed_inventories_are_load_errors(change, message):
+    inv = {"ecosystem": "python", "package": "libx", "versions": ["1.0"], "components": ["libx"],
+           "evidence": "t", **change}
+    with pytest.raises(ValueError, match=message):
+        so.load_inventories(_policy_with(inventories=[inv]))
+
+
+# ---- S8: the offer's wording and rows (issue #102 (b), (e)) ------------------------------------
+def test_s8_written_offer_is_to_any_third_party():
+    """GPL-2.0 §3(b): "Accompany it with a written offer, valid for at least three years, to give
+    any third party ...". The offer cites §3(b), so it must be open to any third party, which
+    also covers GPL-3.0 §6(b) ("anyone who possesses the object code") and LGPL-2.1 §6(c) ("the
+    same user")."""
+    text = "\n".join(so.render("9.9.9", "aarch64-apple-darwin", so.Result(), solvers=False))
+    flat = " ".join(text.split())
+    assert "give any third party the complete corresponding source" in flat
+    assert "GPL-2.0 §3(b)" in flat and "anyone who possesses this installer (GPL-3.0 §6(b))" in flat
+    assert "they will give anyone who possesses" not in flat
+    assert "for a charge no more than their cost of physically performing this distribution" in flat
+
+
+def test_s8_proc_macro_crates_are_offered_and_marked_not_linked():
+    """Issue #102 (e): cssparser-macros is a proc-macro, run by the compiler and not linked into
+    the executable; it keeps its offer row, which says so."""
+    macro = so.Crate("cssparser-macros", "0.6.1", "MPL-2.0", so.CRATES_IO, "c" * 64, proc_macro=True)
+    lib = so.Crate("cssparser", "0.35.0", "MPL-2.0", so.CRATES_IO, "d" * 64)
+    res = so.coverage(_policy_with(), [], [macro, lib])
+    rows = {o.package: o.where for o in res.offers}
+    assert rows["cssparser-macros"].startswith("not linked into this installer: a procedural macro")
+    assert rows["cssparser"] == "the `aeroforge-desktop` executable (statically linked)"
+    notices = _load("desktop/scripts/installer_notices.py", "installer_notices_s8")
+    meta = {"packages": [
+        {"name": "cssparser-macros", "version": "0.6.1", "targets": [{"kind": ["proc-macro"]}]},
+        {"name": "cssparser", "version": "0.35.0", "targets": [{"kind": ["lib"]}]},
+        {"name": "build-dep", "version": "1.0.0", "targets": [{"kind": ["lib"]}, {"kind": ["custom-build"]}]}]}
+    assert notices.proc_macro_crates(meta) == {("cssparser-macros", "0.6.1")}
+
+
+def test_s8_cssparser_macros_in_the_desktop_lock_is_a_proc_macro():
+    """The crate the review named, as cargo metadata reports it for the shipped target."""
+    import shutil
+
+    if shutil.which("cargo") is None:
+        pytest.skip("cargo not available")
+    notices = _load("desktop/scripts/installer_notices.py", "installer_notices_s8b")
+    macros = notices.desktop_proc_macros("aarch64-apple-darwin")
+    assert any(name == "cssparser-macros" for name, _ in macros)
+    assert not any(name == "cssparser" for name, _ in macros)
+
+
 # ---- S4: load errors -------------------------------------------------------------------------
 @pytest.mark.parametrize(("change", "message"), [
     ({"sources": [{"file": "a.tgz", "url": "http://x/a.tgz", "sha256": SHA, "what": "w"}]}, "https URL"),
@@ -347,6 +560,7 @@ def test_s5_installer_notices_fails_on_uncovered_copyleft_and_writes_the_offer(t
                                  "crates.io", {}, {}, [])
     monkeypatch.setattr(notices, "rust_components", lambda policy, target: [crate])
     monkeypatch.setattr(notices.gn, "npm_components", lambda policy: [])
+    monkeypatch.setattr(notices, "desktop_proc_macros", lambda target: set())
     monkeypatch.setattr(notices, "audit_runtime", lambda policy, rt: (report, []))
     monkeypatch.setattr(notices, "python_components", lambda policy, rt, audited=None: ([], []))
     out = tmp_path / "out"
