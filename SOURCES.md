@@ -1411,3 +1411,52 @@ SHA-256 hashes are recorded in the JSON.
 - Megson (*Aircraft Structures for Engineering Students*) and Bruhn (*Analysis and Design of
   Flight Vehicle Structures*) were **not read**: no public full text was available. They are
   therefore not cited. The same results are cited to [ASM-B4], [ASM-B8.3] and [LAGACE-U14/U15].
+
+## Monte Carlo statistics and optimisation sources (M3 mc-optimisation, accessed 2026-12-12)
+- [NIST-EHB-1352] NIST/SEMATECH, *e-Handbook of Statistical Methods*, §1.3.5.2 "Confidence Limits
+  for the Mean". https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm
+  — Used for: the Student t interval `Ȳ ± t(1−α/2, N−1)·s/√N` in
+  `python/aeroforge/service/mc_stats.py`, and its worked example (N = 195, Ȳ = 9.261460,
+  s = 0.022789, printed interval (9.258242, 9.264679)) as validation case M4.
+  — Verified: page read 2026-12-12; formula and definitions quoted; the example recomputes to the
+  printed bounds within print rounding (validation/reports/mc-optimisation.md, M4).
+- [SCIPY-QUANTILE-TEST] SciPy developers, `scipy.stats.quantile_test` docstring and
+  `confidence_interval()`, SciPy 1.18.1 (installed, BSD-3-Clause). Its references:
+  W. J. Conover, *Practical Nonparametric Statistics*, 3rd ed., 1999; H. A. David and
+  H. N. Nagaraja, "Order Statistics in Nonparametric Inference", in *Order Statistics*, Wiley,
+  2005, pp. 159–170, doi:10.1002/0471722162.ch7.
+  — Used for: an oracle for the distribution-free quantile interval ranks (validation M3), and
+  the textbook citations attached to each quantile interval.
+  — Verified: docstring read in the installed package. **Conover and David & Nagaraja were not
+  read**: the binomial coverage argument is derived in docs/modules/mc-optimisation.md and the
+  bounds match SciPy's in all 90 (n, p, confidence) cases (180 bounds).
+- [NUMPY-QUANTILE] NumPy developers, `numpy.quantile` docstring, NumPy 2.5.5 (installed,
+  BSD-3-Clause), citing R. J. Hyndman and Y. Fan, "Sample quantiles in statistical packages",
+  *The American Statistician* 50(4), 361–365, 1996.
+  — Used for: the quantile point estimate, definition 7 (`method="linear"`, NumPy's default).
+  — Verified: docstring read; Hyndman & Fan itself was not read.
+- [SCIPY-QMC] SciPy developers, `scipy.stats.qmc.Sobol` and `scipy.stats.qmc.LatinHypercube`
+  documentation (v1.18.0 pages), https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.qmc.Sobol.html
+  and …/scipy.stats.qmc.LatinHypercube.html.
+  — Used for: the replicated randomised designs (`scramble=True`: LMS + digital shift for Sobol,
+  random placement within cells for LHS); the rule that Sobol sample sizes be powers of 2 ("they
+  lose their balance properties if one uses a sample size that is not a power of 2"); the note
+  that independent scrambled replicates need not be a power of 2 in number.
+  — Verified: pages read 2026-12-12. The unbiasedness of a replicate mean follows from the
+  marginal uniformity of each point (derived in the module doc), not from these pages; Owen's
+  *Monte Carlo theory, methods and examples* (ch. 10, 17) was fetched but could not be read
+  (compressed PDF) and is **not** cited.
+- [OPENMDAO-SELLAR] OpenMDAO developers, "Sellar - A Two-Discipline Problem with a Nonlinear
+  Solver" and "Optimizing the Sellar Problem", OpenMDAO latest docs,
+  https://openmdao.org/newdocs/versions/latest/basic_user_guide/multidisciplinary_optimization/sellar.html
+  and …/sellar_opt.html; and OpenMDAO 3.45.2 (Apache-2.0, `oas-oracle` group only)
+  `openmdao/test_suite/components/sellar_feature.py`, which cites R. S. Sellar, S. M. Batill and
+  J. E. Renaud, "Response Surface Based, Concurrent Subspace Optimization for Multidisciplinary
+  System Design", 34th AIAA Aerospace Sciences Meeting, Reno, 1996.
+  — Used for: the Sellar problem (discipline equations y₁ = z₁² + z₂ + x − 0.2·y₂,
+  y₂ = √y₁ + z₁ + z₂; objective x² + z₂ + y₁ + e^(−y₂); constraints 3.16 − y₁ ≤ 0, y₂ − 24 ≤ 0;
+  bounds [0, 10]) in the test-only node `tests/_optim_nodes.py`, the printed optimum
+  (f = 3.1833939517319023, z₁ = 1.97763888) and an OpenMDAO SLSQP oracle run
+  (`tests/test_optimisation_openmdao_oracle.py`; validation O3).
+  — Verified: pages read 2026-12-12; installed source read. The Sellar, Batill & Renaud paper was
+  **not read**.

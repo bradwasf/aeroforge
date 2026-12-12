@@ -455,6 +455,11 @@ def optimise(problem: Problem, opts: DriverOptions) -> dict[str, Any]:
                     else str(getattr(res, "message", ""))),
         "iterations": None if res is None else int(getattr(res, "nit", 0) or 0),
     }
+    if res is not None and opts.method == "trust-constr" and nc:
+        # SciPy's interior-point method can stop on gtol with this barrier parameter still
+        # well above barrier_tol: the point is then interior by about that much, and the
+        # KKT check may not see the constraints as active (validation O2)
+        term["barrier_parameter"] = float(getattr(res, "barrier_parameter", float("nan")))
     if res is not None and getattr(res, "multipliers", None) is not None and opts.method == "SLSQP":
         # SciPy's SLSQP multipliers, for the scaled problem in normalised variables
         term["driver_multipliers"] = np.asarray(res.multipliers, dtype=np.float64).tolist()

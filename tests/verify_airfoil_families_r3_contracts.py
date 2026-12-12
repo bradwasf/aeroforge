@@ -299,6 +299,8 @@ JSON_WRITERS = {
     "python/aeroforge/server/security.py",
     "python/aeroforge/service/experiments.py",
     "python/aeroforge/service/export.py",
+    # M3 mc-optimisation: optimisations.define writes definition.json (no airfoil contract id)
+    "python/aeroforge/service/optimisations.py",
     "python/aeroforge/service/report.py",
     "python/aeroforge/service/service.py",
     "python/aeroforge/service/settings.py",

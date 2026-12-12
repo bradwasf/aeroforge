@@ -20,8 +20,9 @@ Formulas (derivations in the module doc; references in ``SOURCES.md``):
   ``P(x_(l) ≤ ξ_p ≤ x_(u)) = P(l ≤ B ≤ u − 1)``. The ranks are the narrowest equal-tailed
   choice with ``P(B ≤ l − 1) ≤ α/2`` and ``P(B ≥ u) ≤ α/2``, so the exact coverage
   (reported) is at least the nominal level. For a discrete output the coverage is still at
-  least the stated value. No interval exists when ``n`` is too small: it is then ``None``,
-  with the reason.
+  least the stated value. When ``n`` is too small for one rank, that side is unbounded (a
+  one-sided interval, coverage still at least nominal); with neither rank the bounds are
+  ``None``, with the reason.
 * **Randomised replicates** (Latin hypercube or scrambled Sobol): the estimate is the mean of
   ``R`` independent replicate means; its interval is the Student t interval with ``R − 1``
   degrees of freedom over those replicate means (they are i.i.d. because the replicates are
@@ -71,6 +72,12 @@ Q_METHOD = (
     "P(l ≤ B ≤ u−1), B ~ Binomial(n, p); assumes i.i.d. samples; exact coverage for a "
     "continuous output, at least that for a discrete one"
 )
+T_SOURCE = "NIST/SEMATECH e-Handbook of Statistical Methods, §1.3.5.2 (SOURCES.md [NIST-EHB-1352])"
+Q_SOURCE = (
+    "W. J. Conover, Practical Nonparametric Statistics, 3rd ed., Wiley, 1999; H. A. David and "
+    "H. N. Nagaraja, Order Statistics, Wiley, ch. 7 (as cited by scipy.stats.quantile_test, "
+    "whose ranks this matches; SOURCES.md [SCIPY-QUANTILE-TEST])"
+)
 Q_ESTIMATOR = "sample quantile, Hyndman & Fan (1996) definition 7 (linear interpolation)"
 
 
@@ -84,7 +91,7 @@ def _check_confidence(confidence: float) -> float:
 def t_interval(x: np.ndarray, confidence: float, *, method: str = T_METHOD) -> dict[str, Any]:
     """Student t confidence interval of the mean of ``x`` (1-D, finite).
 
-    Returns ``{"method", "confidence", "lower", "upper", "half_width", "multiplier",
+    Returns ``{"method", "source", "confidence", "lower", "upper", "half_width", "multiplier",
     "dof", "reason"}``; the bounds are ``None`` (with ``reason``) when ``n < 2``. With
     ``s = 0`` the interval has zero width (all samples equal).
     """
@@ -92,7 +99,8 @@ def t_interval(x: np.ndarray, confidence: float, *, method: str = T_METHOD) -> d
 
     c = _check_confidence(confidence)
     n = int(x.size)
-    out: dict[str, Any] = {"method": method, "confidence": c, "lower": None, "upper": None,
+    out: dict[str, Any] = {"method": method, "source": T_SOURCE, "confidence": c,
+                           "lower": None, "upper": None,
                            "half_width": None, "multiplier": None, "dof": n - 1 if n else None,
                            "reason": ""}
     if n < 2:
@@ -112,8 +120,9 @@ def quantile_interval(xs_sorted: np.ndarray, p: float, confidence: float) -> dic
 
     ``l`` (1-based) is the largest rank with ``P(B ≤ l−1) ≤ α/2`` and ``u`` the smallest
     with ``P(B ≥ u) ≤ α/2``, ``B ~ Binomial(n, p)``. The interval is ``[x_(l), x_(u)]`` and
-    its exact coverage ``1 − P(B ≤ l−1) − P(B ≥ u)`` is reported. The bounds are ``None``
-    when no such ranks exist (``n`` too small for this ``p`` and level).
+    its exact coverage ``1 − P(B ≤ l−1) − P(B ≥ u)`` is reported. When ``n`` is too small for
+    one of the ranks, that side is unbounded (``None``, named in ``unbounded``) and its tail
+    term is 0; both are ``None`` only when neither rank exists.
     """
     from scipy import stats
 
@@ -122,7 +131,8 @@ def quantile_interval(xs_sorted: np.ndarray, p: float, confidence: float) -> dic
         raise ValueError(f"quantile level must be in (0, 1), got {p!r}")
     n = int(xs_sorted.size)
     half = (1.0 - c) / 2.0
-    out: dict[str, Any] = {"method": Q_METHOD, "confidence": c, "lower": None, "upper": None,
+    out: dict[str, Any] = {"method": Q_METHOD, "source": Q_SOURCE, "confidence": c,
+                           "lower": None, "upper": None,
                            "lower_rank": None, "upper_rank": None, "coverage": None, "reason": ""}
     if n < 1:
         out["reason"] = "no samples"
@@ -132,17 +142,29 @@ def quantile_interval(xs_sorted: np.ndarray, p: float, confidence: float) -> dic
     upper_tail = stats.binom.sf(k, n, p)   # P(B > k) = P(B ≥ k + 1)
     lo = np.nonzero(lower_tail <= half)[0]
     hi = np.nonzero(upper_tail <= half)[0]
-    if lo.size == 0 or hi.size == 0:
-        out["reason"] = (f"n = {n} is too small for a two-sided {c:g} distribution-free "
-                         f"interval of the {p:g} quantile")
+    if lo.size == 0 and hi.size == 0:
+        out["reason"] = (f"n = {n} is too small for a {c:g} distribution-free interval of the "
+                         f"{p:g} quantile (no rank qualifies on either side)")
         return out
-    j_lo = int(lo[-1])   # l − 1
-    j_hi = int(hi[0])    # u − 1
-    cover = 1.0 - float(lower_tail[j_lo]) - float(upper_tail[j_hi])
+    # a side whose rank does not exist is unbounded (its tail probability is then 0): the
+    # interval is one-sided and its coverage still at least the nominal level
+    j_lo = int(lo[-1]) if lo.size else None   # l − 1
+    j_hi = int(hi[0]) if hi.size else None    # u − 1
+    cover = 1.0 - (float(lower_tail[j_lo]) if j_lo is not None else 0.0) \
+        - (float(upper_tail[j_hi]) if j_hi is not None else 0.0)
     out.update({
-        "lower": float(xs_sorted[j_lo]), "upper": float(xs_sorted[j_hi]),
-        "lower_rank": j_lo + 1, "upper_rank": j_hi + 1, "coverage": cover,
+        "lower": None if j_lo is None else float(xs_sorted[j_lo]),
+        "upper": None if j_hi is None else float(xs_sorted[j_hi]),
+        "lower_rank": None if j_lo is None else j_lo + 1,
+        "upper_rank": None if j_hi is None else j_hi + 1,
+        "coverage": cover,
     })
+    if j_lo is None or j_hi is None:
+        side = "lower" if j_lo is None else "upper"
+        out["unbounded"] = side
+        inf = "-inf" if side == "lower" else "+inf"
+        out["reason"] = (f"n = {n} is too small for a finite {side} bound at this level: the "
+                         f"interval is one-sided ({side} bound {inf})")
     return out
 
 

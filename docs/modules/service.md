@@ -30,10 +30,11 @@ the result records and CSV export keep it whole.
 | `estimate_run(project, revision, targets=)` | pre-run resource estimate and budget check (D-018) |
 | `run_analyses(..., by, wait, timeout, override_budget)` | background job; `graph.*` progress events; cancellable |
 | `get_results`, `check_constraints`, `compare_revisions` | fresh results only, with error bars; uncertainty-aware compliance; diffs |
-| `define/list/get/run_experiment`, `export_*` | sweeps (grid, zip, random); JSON/CSV/Parquet export |
+| `define/list/get/run_experiment`, `export_*`, `experiment_statistics` | sweeps (grid, zip, random; i.i.d., LHS or Sobol replicates); JSON/CSV/Parquet export; Monte Carlo statistics ([mc-optimisation.md](mc-optimisation.md)) |
+| `define/list/get/run_optimisation`, `propose_optimum` | optimisation studies through the graph (SciPy drivers); the optimum only as a draft revision |
 | `generate_report(..., background=)`, `list_reports`, `report_file` | HTML, Markdown and JSON evidence, with optional SVG plots |
 | `get_settings`, `update_settings(changes, by=HumanSession)` | worker count, memory budget, and hardware facts |
-| `get_run`, `list_runs`, `cancel_run`, `wait_run` | jobs of every kind (`run`, `experiment`, `report`) |
+| `get_run`, `list_runs`, `cancel_run`, `wait_run` | jobs of every kind (`run`, `experiment`, `optimisation`, `report`) |
 | `tools.AgentGateway`, `tools.tool_catalog()` | the agent-facing tool layer shared by MCP and the assistant; tiers `read` … `execute` and `agent` (D-049, [mcp.md](../mcp.md#permission-tiers)) |
 | `agent_apply_change`, `agent_commit_model`, `agent_create_project`, `agent_set_graph_definition`, `agent_apply_template`, `agent_set_head` | agent-tier operations (AI principals only): commits move the head and are marked `agent_applied` (`Project.mark_agent_applied`), never approved |
 | `import_file(project, path, by, kind=)` | import a geometry/airfoil file **inside the project folder** with a registered `Plugins.add_importer` importer |
