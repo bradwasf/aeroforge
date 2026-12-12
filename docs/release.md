@@ -55,7 +55,7 @@ installers are last offered. `--dl-cache DIR` may pre-seed the archives in
 | Target | Where | Default |
 |---|---|---|
 | `macos-arm64` (`aarch64-apple-darwin`; app, dmg) | natively, on an Apple-silicon Mac | built |
-| `linux-arm64` (`aarch64-unknown-linux-gnu`; deb, rpm) | in the existing local image `aeroforge-desktop-linux-test:22.04` (desktop/docker/Dockerfile: Ubuntu 22.04, the Linux baseline) through `scripts/release/linux_docker.sh` | built when the image is present; full test-key build and install smoke test pass (2026-12-12) |
+| `linux-arm64` (`aarch64-unknown-linux-gnu`; deb, rpm) | in the existing local image `aeroforge-desktop-linux-test:22.04` (desktop/docker/Dockerfile: Ubuntu 22.04, the Linux baseline) through `scripts/release/linux_docker.sh` | built when the image is present; full test-key build and install smoke test pass (2026-12-12, deb from 7353b40); the merged tree (3175853) was rebuilt cleanly, deb + rpm, without repeating the install smoke test |
 | `linux-x64` (`x86_64-unknown-linux-gnu`) | the same, in a local **amd64** image (`AEROFORGE_RELEASE_LINUX_X64_IMAGE`, default `aeroforge-desktop-linux-test:22.04-amd64`) | built only if that image exists; **blocked** until the x86_64 wheels have their own licence inventory (below) |
 
 **Linux: deb and rpm only.** `build_target.sh` refuses an AppImage for Linux: Tauri's linuxdeploy

@@ -8,7 +8,7 @@ migration, and restores the backup if a step fails (`docs/design/desktop-updater
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | app data (settings, home, backups, logs) | `~/Library/Application Support/org.aeroforge.desktop/` | `%APPDATA%\org.aeroforge.desktop\` | `~/.local/share/org.aeroforge.desktop/` |
-| app (per-user install) | `/Applications/AeroForge.app` or wherever it was dragged | `%LOCALAPPDATA%\AeroForge\` | the AppImage file, or `/usr/bin` for `.deb`/`.rpm` |
+| app (per-user install) | `/Applications/AeroForge.app` or wherever it was dragged | `%LOCALAPPDATA%\AeroForge\` | `/usr/bin` (`.deb`/`.rpm`; there is no AppImage) |
 
 Inside the app data directory: `desktop-settings.json`, `home/` (projects; `datastore.json` holds
 its `data_version`), `backups/desktop-settings/` and `backups/home/`, `logs/`.
@@ -34,8 +34,8 @@ through it. A link to a very large tree makes the backup equally large.
 1. Download the previous version's installer from GitHub Releases and check it against that
    release's `SHA256SUMS`.
 2. Install it: macOS — replace `AeroForge.app`; Windows — uninstall, then run the older
-   `-setup.exe` (an installer does not downgrade in place); Linux — use the older AppImage or
-   package.
+   `-setup.exe` (an installer does not downgrade in place); Linux — install the older `.deb`/`.rpm`
+   (`apt-get install --allow-downgrades ./AeroForge_….deb` or `rpm -U --oldpackage …`).
 3. Start it. If the newer version had migrated your data, the older version **does not touch it**:
    it detects the newer format (downgrade guard) and
    - desktop settings: starts with defaults in memory, read-only, and offers the backup;
