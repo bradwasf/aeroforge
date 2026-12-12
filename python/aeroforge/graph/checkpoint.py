@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import math
+import re
 import struct
 from collections.abc import Callable
 from typing import Any
@@ -102,11 +104,66 @@ def pack(obj: Any) -> Any:
     raise TypeError(f"checkpoint: cannot encode {type(obj).__name__}")
 
 
-def unpack(doc: Any) -> Any:
-    """Inverse of :func:`pack` (``CheckpointError`` on malformed data)."""
+_HEX16 = re.compile(r"[0-9a-f]{16}")
+_BIG_INT = re.compile(r"-?[1-9][0-9]*")
+_SAFE_INT = 2**53
+
+
+def _np_dtype(spec: Any) -> Any:
+    """The dtype a ``$a``/``$s`` value names, only in the form :func:`pack` writes: a
+    numeric or bool dtype (kinds ``b i u f c``) spelt as its little-endian ``str``
+    (``<f8``, ``|u1``, ``|b1``); never a string, void, object, date or subarray dtype
+    (issue #90: ``<U1`` and ``|V8`` were accepted)."""
     import numpy as np
 
-    if doc is None or isinstance(doc, bool | str | int):
+    if not isinstance(spec, str):
+        raise ValueError("a dtype must be a string")
+    dt = np.dtype(spec)
+    if dt.kind not in "biufc" or dt.subdtype is not None or dt.newbyteorder("<").str != spec:
+        raise ValueError(f"dtype {spec!r} is not one pack writes")
+    return dt
+
+
+def _np_bytes(v: Any, keys: frozenset[str], dt: Any, count: int | None) -> bytes:
+    """The raw bytes of a ``$a``/``$s`` value: exactly ``keys``, canonical base64 (what
+    ``base64.b64encode`` writes), and ``count`` items of ``dt``."""
+    if not (isinstance(v, dict) and set(v) == keys):
+        raise ValueError(f"must be an object with exactly the keys {sorted(keys)}")
+    b64 = v["b64"]
+    if not isinstance(b64, str):
+        raise ValueError("b64 must be a string")
+    raw = base64.b64decode(b64, validate=True)
+    if base64.b64encode(raw).decode("ascii") != b64:
+        raise ValueError("b64 is not canonical base64")
+    if count is not None and len(raw) != count * dt.itemsize:
+        raise ValueError(f"{len(raw)} bytes do not hold {count} items of {dt.str}")
+    return raw
+
+
+def _shape(v: Any) -> tuple[int, ...]:
+    shape = v.get("shape") if isinstance(v, dict) else None
+    if not (isinstance(shape, list)
+            and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in shape)):
+        raise ValueError("shape must be a list of non-negative ints")
+    return tuple(shape)
+
+
+def unpack(doc: Any) -> Any:
+    """Inverse of :func:`pack` (``CheckpointError`` on malformed data).
+
+    Only the shapes :func:`pack` writes are accepted (issue #90): a JSON int within
+    ``+-2**53`` (``$i`` holds the canonical decimal of one outside it), ``$f`` as 16
+    lowercase hex digits, ``$t`` and ``$d`` as lists, ``$a``/``$s`` with a dtype in pack's
+    spelling, exactly their keys, a matching byte count and canonical base64. Anything else
+    (``{"$t": "abc"}``, ``{"$i": " 12_3 "}``, ``{"$i": 1.5}``, a ``<U1`` or ``|V8`` array)
+    is refused, so for every accepted document ``pack(unpack(doc)) == doc``."""
+    import numpy as np
+
+    if doc is None or isinstance(doc, bool | str):
+        return doc
+    if isinstance(doc, int):
+        if not -_SAFE_INT <= doc <= _SAFE_INT:
+            raise CheckpointError("checkpoint: an int outside +-2**53 must be stored as $i")
         return doc
     if isinstance(doc, list):
         return [unpack(v) for v in doc]
@@ -115,12 +172,19 @@ def unpack(doc: Any) -> Any:
     (tag, v), = doc.items()
     try:
         if tag == "$f":
-            if not (isinstance(v, str) and len(v) == 16):
-                raise ValueError("a float must be 16 hex digits")
+            if not (isinstance(v, str) and _HEX16.fullmatch(v)):
+                raise ValueError("a float must be 16 lowercase hex digits")
             return struct.unpack(">d", bytes.fromhex(v))[0]
         if tag == "$i":
-            return int(v)
+            if not (isinstance(v, str) and _BIG_INT.fullmatch(v)):
+                raise ValueError("an int must be its canonical decimal string")
+            n = int(v)
+            if -_SAFE_INT <= n <= _SAFE_INT:
+                raise ValueError("an int within +-2**53 is stored as a JSON int")
+            return n
         if tag == "$t":
+            if not isinstance(v, list):
+                raise ValueError("a tuple must be a list")
             return tuple(unpack(x) for x in v)
         if tag == "$d":
             if not isinstance(v, list):
@@ -134,13 +198,14 @@ def unpack(doc: Any) -> Any:
                 out[pair[0]] = unpack(pair[1])
             return out
         if tag == "$a":
-            dt = np.dtype(v["dtype"])
-            raw = base64.b64decode(v["b64"], validate=True)
-            arr = np.frombuffer(raw, dtype=dt).reshape(tuple(v["shape"]))
+            dt = _np_dtype(v.get("dtype") if isinstance(v, dict) else None)
+            shape = _shape(v)
+            raw = _np_bytes(v, frozenset({"dtype", "shape", "b64"}), dt, math.prod(shape))
+            arr = np.frombuffer(raw, dtype=dt).reshape(shape)
             return arr.astype(dt.newbyteorder("="), copy=True)
         if tag == "$s":
-            dt = np.dtype(v["dtype"])
-            raw = base64.b64decode(v["b64"], validate=True)
+            dt = _np_dtype(v.get("dtype") if isinstance(v, dict) else None)
+            raw = _np_bytes(v, frozenset({"dtype", "b64"}), dt, 1)
             return np.frombuffer(raw, dtype=dt).astype(dt.newbyteorder("="))[0]
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         raise CheckpointError(f"checkpoint: malformed {tag} value: {e}") from e

@@ -321,3 +321,71 @@ def test_a_flooded_result_pipe_does_not_suspend_limit_sampling():
     lim = next(e for e in events if e.kind == "failed").detail["limit"]
     assert lim["measured"] is not None and 1.0 < lim["measured"] < 3.0
     assert time.monotonic() - t0 < 30
+
+
+@posix_only
+def test_a_node_that_never_sends_start_is_held_to_its_cpu_limit(monkeypatch):
+    # issue #101: code that runs while the payload is unpickled (a node module imported in
+    # the node process) burns CPU and never lets the wrapper send ``start``. The baseline
+    # stayed None, so the node had no CPU limit: here it would have run to its 20 s timeout.
+    # After the start grace (1 s here) the engine takes its first psutil sample, taken at
+    # spawn, as the baseline: every CPU second since the spawn counts
+    import os
+
+    import _execution_no_start as NS
+
+    monkeypatch.setenv(NS.NO_START_ENV, str(os.getpid()))
+    spec = NodeSpec("n", NS.BurnWithoutStart, settings={"seconds": 0.1},
+                    limits=NodeLimits(cpu_seconds=0.5))
+    eng, events = _engine(spec, default_timeout_s=20, start_grace_s=1.0)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    took = time.monotonic() - t0
+    rec = rep.records["n"]
+    assert rep.outcomes["n"] == "failed"
+    assert rec.error.type == "ResourceLimitExceeded", rec.error
+    assert "CPU time limit of 0.500 s" in rec.error.message
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    # a busy loop on one thread: about 1 s of CPU by the end of the 1 s grace (plus spawn),
+    # checked at the first sample after it; the limit is lower, so it is killed then
+    assert 0.5 < lim["measured"] < 5
+    assert took < 15
+    assert any("no start message" in w for w in rec.warnings), rec.warnings
+    with pytest.raises(ValueError):
+        _engine(spec, start_grace_s=0)
+
+
+@posix_only
+def test_limit_poll_s_paces_sampling_while_the_node_forges_messages(monkeypatch):
+    # issue #90: ``limit_poll_s`` with forged messages. A node floods the pipe with forged
+    # ``start`` (huge and NaN baselines) and ``reaped_cpu`` (negative, NaN, huge) messages
+    # while subprocesses burn CPU. Sampling must keep its ``limit_poll_s`` pace (timed, not
+    # gated on a quiet pipe), the forgeries must not move the baseline or hide CPU, and the
+    # node must be killed within a few sampling periods of crossing the limit.
+    import aeroforge.graph.engine as engine_mod
+
+    calls: list[float] = []
+    real = engine_mod.TreeMonitor.sample
+
+    def counted(self):
+        calls.append(time.monotonic())
+        return real(self)
+
+    monkeypatch.setattr(engine_mod.TreeMonitor, "sample", counted)
+    poll = 0.25
+    spec = NodeSpec("n", E.ForgeFloodThenSpawn, settings={"n": 12, "each_s": 0.3},
+                    limits=NodeLimits(cpu_seconds=1.0))
+    eng, events = _engine(spec, limit_poll_s=poll)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    took = time.monotonic() - t0
+    assert rep.outcomes["n"] == "failed"
+    err = rep.records["n"].error
+    assert err.type == "ResourceLimitExceeded" and "psutil" in err.message, err.message
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    # killed within a few periods of the limit: 1.0 s plus at most ~2 periods of one burner
+    assert lim["measured"] is not None and 1.0 < lim["measured"] < 1.0 + 4 * poll
+    # paced: one sample per period (plus the one at spawn and the one at ``start``), never
+    # one per pipe message (the flood sends thousands per period), and never suspended
+    assert took / poll - 3 <= len(calls) <= took / poll + 4, (len(calls), took)
+    assert took < 30
