@@ -465,6 +465,22 @@ class AeroForgeService:
         head = p.head
         return [_rev_info(p, r, head) for r in p.history(rid)]
 
+    def get_mesh(self, project_id: str, revision: str | None = None) -> dict[str, Any]:
+        """Viewport mesh of a revision's geometry (``aeroforge.geometry.export.mesh_payload``:
+        structural frame, metres, base64 float32 positions / uint32 indices per component),
+        lofted with the default mesh settings. Not cached: it is rebuilt deterministically
+        from the model (``mesh_sha256`` identifies it)."""
+        try:
+            from aeroforge.geometry.export import mesh_payload
+            from aeroforge.geometry.loft import build_geometry_mesh
+        except ModuleNotFoundError as e:  # geometry package absent from this build
+            raise NotFoundError(f"geometry meshing is not installed ({e.name})") from None
+        p = self._open(project_id)
+        rid = self._resolve(p, revision)
+        model = p.model(rid)
+        payload = mesh_payload(build_geometry_mesh(model.geometry, dict(model.airfoils)))
+        return {"revision": rid, **payload}
+
     def get_model(
         self, project_id: str, revision: str | None = None, *, path: str | None = None
     ) -> dict[str, Any]:
