@@ -26,21 +26,24 @@ its source's distribution). Bytes are file sizes; MiB = 2^20 bytes.
 
 | Part | Before (bytes) | After #66 (bytes) | Release (bytes) |
 |---|---:|---:|---:|
-| site-packages | 1,528,924,338 | 1,406,991,083 | 502,759,774 |
-| standard library (`lib/python3.13`) | 23,098,369 | 21,127,839 | 21,126,721 |
-| `bin/` (the statically linked `python3.13` and launchers) | 17,696,107 | 17,695,411 | 17,695,319 |
+| site-packages | 1,528,924,338 | 1,406,991,083 | 504,757,709 |
+| standard library (`lib/python3.13`) | 23,098,369 | 21,127,839 | 21,126,923 |
+| `bin/` (the statically linked `python3.13` and launchers) | 17,696,107 | 17,695,411 | 17,695,827 |
 | `lib/libpython3.13.dylib` | 17,661,424 | 0 | 0 |
 | `include/`, `lib/pkgconfig/` (kept) | 1,831,129 | 1,831,129 | 1,831,129 |
-| `share/`, `BUILD`, `RUNTIME.json` | 38,667 | 53,170 | 103,425 |
-| **Runtime total** | **1,589,250,034 (1,515.6 MiB)** | **1,447,698,632 (1,380.6 MiB)** | **543,516,368 (518.3 MiB)** |
+| `share/`, `BUILD`, `RUNTIME.json` | 38,667 | 53,170 | 103,487 |
+| **Runtime total** | **1,589,250,034 (1,515.6 MiB)** | **1,447,698,632 (1,380.6 MiB)** | **545,515,075 (520.2 MiB)** |
 
-Release against after #66: −904,182,264 bytes (−862.3 MiB, −62.5 %). Of that:
+Release against after #66: −902,183,557 bytes (−860.4 MiB, −62.3 %). Of that:
 - 813.5 MiB is the `cad` extra, which is now a component;
 - 48.2 MiB is casadi's non-free METIS and the solvers that depend on it (§2);
 - 0.7 MiB is matplotlib's AFM metrics without a licence text.
 
-Against before, the release runtime is 65.8 % smaller. The release runtime has 58 packages
-(`RUNTIME.json`).
+Against that, main added 1.9 MiB between the two measurements: psutil (0.8 MiB, a runtime
+dependency since the portable process limits of issue #25) and 1.1 MiB of new `aeroforge` code.
+
+Against before, the release runtime is 65.7 % smaller. The release runtime has 59 packages
+(`RUNTIME.json`; measured on the merge of main at 2026-12-12).
 
 The 2026-12-10 runtime (before the `aero`, `cad` and `control` extras were merged) was 478,680
 KiB on disk (§5). The growth is almost entirely the packages only the `cad` extra brings (vtk,
@@ -67,7 +70,7 @@ the package's top-level modules (`grep -E '^\s*(import|from) <module>'`), with e
 | pillow | 12.8 | 12.8 | 12.8 | via matplotlib | matplotlib | 0 | matplotlib image output |
 | cryptography | 11.3 | 11.2 | 11.2 | runtime | aeroforge | 1: `components/signing.py` | component manager signatures (Ed25519) |
 | pip | 11.2 | 0 | 0 | (interpreter) | — | 0 | nothing (removed, §2) |
-| aeroforge | 10.0 | 10.0 | 10.1 | — | — | — | the product |
+| aeroforge | 10.0 | 10.0 | 11.2 | — | — | — | the product |
 | neuralfoil | 7.3 | 7.3 | 7.3 | aero | aerosandbox | 0 (used through AeroSandbox) | NeuralFoil 2-D polars (`solvers/aero/neuralfoil.py`) |
 | control | 5.0 | 2.5 | 2.5 | control | — | 8 (`control/*.py`) | control design and analysis |
 | pydantic-core, pydantic | 8.6 | 8.6 | 8.6 | runtime | pydantic, fastapi, mcp | 28 | data models, API schemas |
@@ -134,8 +137,8 @@ release runtime may not contain a package that:
 - belongs only to an excluded extra.
 
 **Release build, 2026-12-12: zero blockers.** `build_runtime.py` with no allow flag exits 0
-(518.3 MiB, 58 packages), and `installer_notices.py --runtime ... --target aarch64-apple-darwin`
-exits 0 on it. The notices cover 295 crates, 57 Python packages and 7 npm packages.
+(520.2 MiB, 59 packages), and `installer_notices.py --runtime ... --target aarch64-apple-darwin`
+exits 0 on it. The notices cover 295 crates, 58 Python packages and 7 npm packages.
 
 The four blockers of #66 were cleared like this:
 
@@ -248,4 +251,4 @@ measured 165,695,486 bytes for the update artifact and 513,152,673 bytes install
 
 Not re-measured in #60: the `.dmg`, the update archive and the installed `.app` with the current
 extras. Issue #60 reports 1.65 GB installed and a 407 MB update archive, with `cad` bundled. The
-runtime (§1) is where the size is: 518.3 MiB in the release build, against 1,380.6 MiB in #66.
+runtime (§1) is where the size is: 520.2 MiB in the release build, against 1,380.6 MiB in #66.
