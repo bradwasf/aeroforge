@@ -67,6 +67,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/airfoils/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Airfoil
+         * @description Import an airfoil file sent as ``text`` or ``content_base64`` and return its
+         *     airfoil definition, diagnostics and properties. Stores nothing. ``path`` is refused
+         *     (403 ``path_not_allowed``). The body is an ``ImportAirfoilRequest``, validated by the
+         *     service (422 ``invalid_request``); the airfoil package is imported on first use, not
+         *     at server start, so the server's start-up stays as fast as before (#56).
+         */
+        post: operations["import_airfoil_api_airfoils_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant": {
         parameters: {
             query?: never;
@@ -694,6 +718,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Geometry
+         * @description Import uploaded geometry (OpenVSP, AVL, XFLR5, CPACS; STEP, IGES, STL, OBJ, glTF as
+         *     reference geometry) as a new **draft** revision. The content is staged in a private
+         *     temporary directory that is deleted afterwards; the source files and the import report
+         *     are kept in the project store (``imports/<sha256>/``). ``path`` is refused (403
+         *     ``path_not_allowed``). Limits: ``AeroForgeService.max_upload_bytes`` decoded bytes in
+         *     all (413 ``limit_exceeded``) and the importers' size and count limits; one large
+         *     upload at a time (503 ``unavailable`` with ``Retry-After`` when another one holds the
+         *     slot for longer than the wait).
+         */
+        post: operations["import_geometry_api_projects__project__imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project}/mesh": {
         parameters: {
             query?: never;
@@ -1119,6 +1170,30 @@ export interface components {
             session?: string | null;
             /** Timestamp */
             timestamp: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AirfoilImportResult */
+        AirfoilImportResult: {
+            /**
+             * Definition
+             * @description The airfoil definition document (contract defined in aeroforge.airfoil)
+             */
+            definition: {
+                [key: string]: unknown;
+            };
+            /**
+             * Result
+             * @description Diagnostics, normalisation, properties, sha256
+             */
+            result: {
+                [key: string]: unknown;
+            };
+            /**
+             * Schema
+             * @description aeroforge.airfoil_import/1
+             */
+            schema: string;
         } & {
             [key: string]: unknown;
         };
@@ -1701,6 +1776,118 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * GeometryImportRequest
+         * @description Upload for ``POST /api/projects/{project}/imports``: the file content (base64 or
+         *     text) plus importer options. Server-side paths are never read for HTTP callers.
+         */
+        GeometryImportRequest: {
+            /**
+             * Attach To Head
+             * @description Reference formats: attach to the head model (else a new model holding only it)
+             * @default true
+             */
+            attach_to_head: boolean;
+            /**
+             * Control Kinds
+             * @description Control-surface kind by source name
+             */
+            control_kinds?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Deflection Limits Deg
+             * @description Deflection limits (deg) to assume when the file has none
+             */
+            deflection_limits_deg?: {
+                [key: string]: [
+                    number,
+                    number
+                ];
+            } | null;
+            /**
+             * Files
+             * @description The file to import first, then the files it references (AVL AFILE airfoils and .mass, XFLR5 foils, glTF buffers) under the names it uses. Required.
+             */
+            files?: components["schemas"]["UploadedFile"][] | null;
+            /**
+             * Format
+             * @description vsp3, avl, xflr5, cpacs, step, iges, stl, obj, gltf or glb (default: detected)
+             */
+            format?: string | null;
+            /**
+             * Frame
+             * @description Meshes without a declared frame (default structural)
+             */
+            frame?: ("structural" | "y_up") | null;
+            /**
+             * Mass
+             * @description Reference geometry: total mass in kg (inertia)
+             */
+            mass?: number | null;
+            /**
+             * Mass Units
+             * @description AVL .mass mass unit when Munit is absent
+             */
+            mass_units?: string | null;
+            /**
+             * Message
+             * @description Revision message (default 'Import <file> (<format>)')
+             */
+            message?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Path
+             * @description Not accepted over HTTP: any value is refused with 403 path_not_allowed
+             */
+            path?: string | null;
+            /** Reference Id */
+            reference_id?: string | null;
+            /**
+             * Units
+             * @description Length unit when the file declares none (OpenVSP, STL, OBJ, AVL without .mass)
+             */
+            units?: string | null;
+            /** Vehicle Class */
+            vehicle_class?: string | null;
+        };
+        /** GeometryImportResult */
+        GeometryImportResult: {
+            /**
+             * Import Dir
+             * @description Project-relative folder with the stored copies
+             */
+            import_dir: string;
+            provenance: components["schemas"]["ImportProvenance"] | null;
+            /**
+             * Report
+             * @description The import report (counts, entries, units, frame, provenance)
+             */
+            report: {
+                [key: string]: unknown;
+            };
+            /** Report File */
+            report_file: string;
+            revision: components["schemas"]["RevisionInfo"];
+            /**
+             * Status
+             * @description Imports are never approved
+             * @constant
+             */
+            status: "draft";
+            /** Stored Files */
+            stored_files: string[];
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "parametric" | "reference";
+            /** Warnings */
+            warnings: string[];
+        } & {
+            [key: string]: unknown;
+        };
         /** GraphDefinitionResponse */
         GraphDefinitionResponse: {
             /** Definition */
@@ -1806,6 +1993,92 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ImportAirfoilRequest
+         * @description Exactly one of ``text``, ``content_base64`` or ``path`` (``path`` only when the caller
+         *     allows local paths, i.e. the CLI).
+         */
+        ImportAirfoilRequest: {
+            /**
+             * Content Base64
+             * @default null
+             */
+            content_base64: string | null;
+            /**
+             * Dataset
+             * @default null
+             */
+            dataset: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Decimal Comma
+             * @default false
+             */
+            decimal_comma: boolean;
+            /**
+             * Element
+             * @default 1
+             */
+            element: number;
+            /**
+             * Filename
+             * @default null
+             */
+            filename: string | null;
+            /**
+             * Format
+             * @default null
+             */
+            format: string | null;
+            /**
+             * Include Coordinates
+             * @default true
+             */
+            include_coordinates: boolean;
+            /**
+             * Normalise
+             * @default true
+             */
+            normalise: boolean;
+            /**
+             * Path
+             * @default null
+             */
+            path: string | null;
+            /**
+             * Provenance Kind
+             * @default null
+             */
+            provenance_kind: ("imported" | "database") | null;
+            /**
+             * Raise On Error
+             * @default true
+             */
+            raise_on_error: boolean;
+            /**
+             * Repanel Points
+             * @default null
+             */
+            repanel_points: number | null;
+            /**
+             * Spacing
+             * @default cosine
+             * @enum {string}
+             */
+            spacing: "cosine" | "curvature";
+            /**
+             * Surface Order
+             * @default auto
+             * @enum {string}
+             */
+            surface_order: "auto" | "loop" | "split";
+            /**
+             * Text
+             * @default null
+             */
+            text: string | null;
+        };
         /** ImportModel */
         ImportModel: {
             /**
@@ -1821,6 +2094,28 @@ export interface components {
             };
             /** Move Head */
             move_head?: boolean | null;
+        };
+        /** ImportProvenance */
+        ImportProvenance: {
+            /** Format */
+            format: string;
+            /** Format Version */
+            format_version: string | null;
+            /**
+             * Importer
+             * @description Importer id and version, e.g. aeroforge.io.avl/1
+             */
+            importer: string;
+            /** Referenced Files */
+            referenced_files: {
+                [key: string]: unknown;
+            }[];
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+        } & {
+            [key: string]: unknown;
         };
         /** LaunchCode */
         LaunchCode: {
@@ -2737,6 +3032,28 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * UploadedFile
+         * @description One uploaded file: a plain name and its content (exactly one of ``text`` or
+         *     ``content_base64``).
+         */
+        UploadedFile: {
+            /**
+             * Content Base64
+             * @description Binary content, base64
+             */
+            content_base64?: string | null;
+            /**
+             * Name
+             * @description File name only, no folders (e.g. 'plane.avl'). Files the main file references must carry the names it uses for them.
+             */
+            name: string;
+            /**
+             * Text
+             * @description UTF-8 text content
+             */
+            text?: string | null;
+        };
         /** ValidityFlag */
         ValidityFlag: {
             /** Domain Max */
@@ -2901,6 +3218,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    import_airfoil_api_airfoils_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportAirfoilRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AirfoilImportResult"];
                 };
             };
             /** @description Unauthorized */
@@ -6008,6 +6421,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImpactResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    import_geometry_api_projects__project__imports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeometryImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeometryImportResult"];
                 };
             };
             /** @description Unauthorized */

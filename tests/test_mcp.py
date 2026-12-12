@@ -15,12 +15,13 @@ READ = {
     "list_projects", "get_project", "get_model", "get_requirements", "get_history",
     "list_solvers", "list_node_types", "graph_status", "get_results", "compare_revisions",
     "check_constraints", "impact_preview", "estimate_run", "get_run",
-    "get_model_schema", "list_templates", "get_graph",
+    "get_model_schema", "list_templates", "get_graph", "airfoil_import",
     "list_experiments", "get_experiment", "experiment_statistics", "list_optimisations",
     "get_optimisation",
 }
 #: propose tier: drafts and study definitions (nothing runs, the head never moves)
-PROPOSE = {"propose_change", "define_experiment", "define_optimisation", "propose_optimum"}
+PROPOSE = {"propose_change", "import_geometry", "define_experiment", "define_optimisation",
+           "propose_optimum"}
 #: execute tier: runs, limited to the run allow-list
 EXECUTE = {"run_analyses", "run_experiment", "run_optimisation"}
 AGENT = {

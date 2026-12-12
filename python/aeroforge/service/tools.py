@@ -10,11 +10,12 @@ Permission tiers (cumulative; default ``propose``)::
     read     list_projects, get_project, get_model, get_model_schema, get_requirements,
              get_history, list_solvers, list_node_types, list_templates, get_graph,
              graph_status, get_results, compare_revisions, check_constraints,
-             impact_preview, estimate_run, get_run, list_experiments, get_experiment,
-             experiment_statistics, list_optimisations, get_optimisation
-    propose  + propose_change (a DRAFT; the head does not move), define_experiment,
-             define_optimisation (study definitions; nothing runs), propose_optimum (the
-             optimum of a finished optimisation as a DRAFT)
+             impact_preview, estimate_run, get_run, airfoil_import (stores nothing),
+             list_experiments, get_experiment, experiment_statistics, list_optimisations,
+             get_optimisation
+    propose  + propose_change, import_geometry (DRAFTS; the head does not move),
+             define_experiment, define_optimisation (study definitions; nothing runs),
+             propose_optimum (the optimum of a finished optimisation as a DRAFT)
     report   + generate_report
     execute  + run_analyses, run_experiment, run_optimisation, only for nodes matching
              ``run_allowlist`` (node name or type id, fnmatch patterns); the selected nodes
@@ -28,19 +29,27 @@ Permission tiers (cumulative; default ``propose``)::
              labelled ``agent_applied`` — never ``human_approved``.
 
 Policy file: ``<AEROFORGE_HOME>/config.json`` section ``"agent"`` (see docs/mcp.md). That
-policy is for *external* MCP clients; the built-in assistant sets its tier per chat.
+policy is for *external* MCP clients; the built-in assistant sets its tier per chat and takes
+only ``import_roots`` from it.
+
+File paths: the import tools read a ``path`` only inside the project folder and the
+directories the user approved in ``import_roots``
+(:func:`aeroforge.service.importing.resolve_import_path`: symbolic links resolved, no ``..``,
+no hidden files, never the AeroForge home or the server state directory). Without a path an
+agent sends the content itself.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import functools
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from aeroforge.service.edits import Edit
 from aeroforge.service.errors import (
@@ -52,6 +61,13 @@ from aeroforge.service.errors import (
     from_store_error,
 )
 from aeroforge.service.identity import AgentPrincipal, agent_scope
+from aeroforge.service.importing import (
+    MAX_IMPORT_MESSAGE_CHARS,
+    MAX_UPLOAD_FILES,
+    GeometryImportOptions,
+    UploadedFile,
+    check_root,
+)
 
 if TYPE_CHECKING:
     from aeroforge.service.service import AeroForgeService
@@ -89,6 +105,15 @@ class AgentPermissions(BaseModel):
     """Project ids the agent may access (``None``: all)."""
     max_wait_s: float = Field(default=300.0, gt=0, le=3600)
     """Upper bound for ``run_analyses`` ``wait_s``."""
+    import_roots: list[str] = Field(default_factory=list, max_length=64)
+    """Directories (absolute) the user approved for the import tools' ``path``, besides the
+    project folder. Only the user edits them (``config.json`` or ``aeroforge-mcp
+    --import-root``); no tool changes them."""
+
+    @field_validator("import_roots")
+    @classmethod
+    def _roots(cls, v: list[str]) -> list[str]:
+        return [check_root(r) for r in v]
 
 
 def load_agent_permissions(home: Path) -> AgentPermissions:
@@ -221,6 +246,32 @@ class ImportArgs(ProjectArg):
     kind: str | None = Field(default=None, description="'geometry' or 'airfoil' (optional)")
 
 
+@functools.cache
+def airfoil_import_args() -> type[BaseModel]:
+    """``ImportAirfoilRequest`` plus the project whose folder may hold ``path``. Built on first
+    use: importing the airfoil package costs about 0.3 s, which modules that only import this
+    one (and never list the tools) should not pay."""
+    from aeroforge.airfoil.service import ImportAirfoilRequest
+
+    class AirfoilImportArgs(ImportAirfoilRequest):
+        project: str | None = Field(default=None, description=(
+            "Project whose folder may hold 'path' (optional; nothing is written to it)"))
+
+    return AirfoilImportArgs
+
+
+class ImportGeometryArgs(ProjectArg, GeometryImportOptions):
+    path: str | None = Field(default=None, description=(
+        "File inside the project folder or a user-approved import directory (relative paths "
+        "are relative to the project folder)"))
+    files: list[UploadedFile] | None = Field(
+        default=None, min_length=1, max_length=MAX_UPLOAD_FILES, description=(
+            "Content instead of a path: the file to import first, then the files it "
+            "references (e.g. AVL AFILE airfoils, a .mass file), by the names it uses"))
+    message: str | None = Field(default=None, min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS,
+                                description="Revision message")
+
+
 class RevertArgs(ProjectArg):
     revision: str = Field(description="Existing revision to make the head")
 
@@ -347,13 +398,15 @@ class AgentGateway:
         try:
             args = spec.input_model.model_validate(arguments or {})
         except ValidationError as e:
+            # JSON-safe details: a model validator's ValueError sits in ``ctx`` as an object,
+            # which the MCP SDK cannot serialise (``e.json`` renders it as text)
             raise InvalidRequestError(
-                f"invalid arguments for {name}", details=e.errors(include_url=False)
+                f"invalid arguments for {name}", details=json.loads(e.json(include_url=False))
             ) from None
         # Project allow-list: every tool taking a project is checked here; the only tool
         # addressing project data by another key (get_run) checks the job's project itself;
         # list_projects filters; list_solvers / list_node_types hold no project data.
-        if hasattr(args, "project"):
+        if getattr(args, "project", None) is not None:
             self._project(args.project)
         return spec, args
 
@@ -459,6 +512,20 @@ class AgentGateway:
         wait = min(a.wait_s, self.permissions.max_wait_s)
         return self._svc.run_optimisation(a.project, a.optimisation, by=self.principal,
                                           wait=wait > 0, timeout=wait)
+
+    # --- imports (issues #56, #57) -------------------------------------------------------------
+    def _airfoil_import(self, a: Any) -> dict[str, Any]:
+        req = a.model_dump(exclude={"project"}, exclude_unset=True)
+        return self._svc.import_airfoil(req, by=self.principal, allow_paths=True,
+                                        path_roots=self.permissions.import_roots,
+                                        project=a.project)
+
+    def _import_geometry(self, a: ImportGeometryArgs) -> dict[str, Any]:
+        opts = GeometryImportOptions.model_validate(
+            a.model_dump(include=set(GeometryImportOptions.model_fields), exclude_unset=True))
+        return self._svc.import_geometry(
+            a.project, by=self.principal, files=a.files, path=a.path, allow_paths=True,
+            path_roots=self.permissions.import_roots, message=a.message, options=opts)
 
     # --- agent tier (D-049) ---------------------------------------------------------------
     def _create_project(self, a: CreateProjectArgs) -> dict[str, Any]:
@@ -589,6 +656,15 @@ def tool_catalog() -> list[ToolSpec]:
                  _h(lambda g, a: svc(g).estimate_run(a.project, a.revision, targets=a.targets))),
         ToolSpec("get_run", "read", "Status and progress of an analysis run started earlier.",
                  RunIdArg, _h(lambda g, a: g._get_run(a.run_id))),
+        ToolSpec("airfoil_import", "read",
+                 "Import an airfoil coordinate file (Selig/Lednicer .dat, XFOIL, MSES, CSV, "
+                 "airfoil definition JSON) and return its airfoil definition, diagnostics, "
+                 "properties and the file's SHA-256. Send the content ('text' or "
+                 "'content_base64') or a 'path' inside the project folder or a user-approved "
+                 "import directory. A relative 'path' is taken relative to the project folder "
+                 "when 'project' is given, else to the first approved import directory. "
+                 "Stores nothing.",
+                 airfoil_import_args(), _h(lambda g, a: g._airfoil_import(a))),
         ToolSpec("list_experiments", "read",
                  "Parameter-sweep and Monte Carlo experiments of a project.",
                  ProjectArg, _h(lambda g, a: svc(g).list_experiments(a.project))),
@@ -643,6 +719,13 @@ def tool_catalog() -> list[ToolSpec]:
                  _h(lambda g, a: svc(g).propose_change(
                      a.project, a.edits, message=a.message, by=g.principal, base=a.base)),
                  read_only=False),
+        ToolSpec("import_geometry", "propose",
+                 "Import an OpenVSP/AVL/XFLR5/CPACS file as a DRAFT revision, or attach "
+                 "STEP/IGES/STL/OBJ/glTF as reference geometry; returns the import report "
+                 "(mapped/approximated/assumed/dropped/unsupported items) and provenance. "
+                 "Never approves; the head does not move. Give 'files' (content) or a 'path' "
+                 "inside the project folder or a user-approved import directory.",
+                 ImportGeometryArgs, _h(lambda g, a: g._import_geometry(a)), read_only=False),
         ToolSpec("generate_report", "report",
                  "Generate the engineering report (HTML, Markdown, JSON evidence) for a revision "
                  "or a comparison of two.",

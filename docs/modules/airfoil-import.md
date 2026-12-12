@@ -475,9 +475,15 @@ records `normalisation.source_definition = {generator_family, edits_applied}`.
 
 ## Integration
 - **Service:** `import_airfoil_use_case` returns `{"schema": "aeroforge.airfoil_import/1",
-  "definition", "result"}`. It is not yet registered with the service (#31 is merged; tracked in
-  issue #56). That work must register the use-case as `AeroForgeService.import_airfoil`, expose `POST /api/airfoils/import` and the MCP
-  tool `airfoil_import`, and keep `allow_paths=False` for every remote caller (content only).
+  "definition", "result"}`. It is registered as `AeroForgeService.import_airfoil` (issue #56)
+  and exposed as `POST /api/airfoils/import` ([api.md](../api.md#imports-56-57)) and the
+  read-tier MCP tool `airfoil_import` ([mcp.md](../mcp.md#importing-files-airfoil_import-import_geometry)).
+  The service passes `allow_paths=False` for HTTP callers (content only; a `path` is refused
+  with 403 `path_not_allowed`). Agents may give a `path` only inside the project folder or a
+  user-approved import directory (`aeroforge.service.importing.resolve_import_path`). Errors
+  are typed: `import_failed` (422, the diagnostics in `details`), `limit_exceeded` (413),
+  `invalid_request` (422). The use-case writes no project state (no airfoil document exists
+  in the canonical model before T22-11), so the agent-authority rules for writes do not apply.
 - **CLI:** the `aeroforge` console script (`aeroforge.cli:main`) calls
   `aeroforge.airfoil.cli.register` and `aeroforge.airfoil.cli.dispatch`, so
   `aeroforge airfoil import|formats` runs without a project or service home.
