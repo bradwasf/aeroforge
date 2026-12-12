@@ -1,0 +1,6 @@
+rectangular E1: n=23 finite=22 in[0.5,5]=20 (91%) under=[('CD_q', 0.431), ('Cl_r', 0.434)] over=[] worst-over=3.2
+rectangular E2: n=23 finite=22 in[0.5,5]=21 (95%) under=[('Cl_r', 0.468)] over=[] worst-over=4.1
+rectangular E3: n=23 finite=22 in[0.5,5]=21 (95%) under=[('Cl_r', 0.369)] over=[] worst-over=3.7
+tapered_swept E1: n=34 finite=22 in[0.5,5]=17 (77%) under=[('CY_r', 0.181), ('CDi_trefftz', 0.185), ('Cl_r', 0.265), ('CY_beta', 0.423)] over=[('CD_q', 15.3)] worst-over=15.3
+tapered_swept E2: n=34 finite=17 in[0.5,5]=13 (76%) under=[] over=[('CY_r', 17.1), ('Cl_beta', 5.9), ('CD_alpha', 5.6), ('Cm', 5.4)] worst-over=17.1
+tapered_swept E3: n=34 finite=17 in[0.5,5]=12 (71%) under=[('CY_p', 0.374), ('Cl_p', 0.443)] over=[('CY_r', 16.5), ('Cl_beta', 5.9), ('CD_alpha', 5.6)] worst-over=16.5

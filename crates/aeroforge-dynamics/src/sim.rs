@@ -873,11 +873,22 @@ struct MonitorLinearisation {
 
 /// `ln|R(z)|` of a decaying mode `z = hλ` and the relative radial change of λ it allows
 /// before the next linearisation ([`monitor_linearise`]), at most `MONITOR_REL_CHANGE`.
-fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>) -> (f64, f64) {
+///
+/// `eta` is the absolute per-step growth error tolerated near the stability boundary (R5-1,
+/// [`MONITOR_ABS_GROWTH`]): the allowance is at least `eta / |S|`, with the radial sensitivity
+/// `S = Re(z R'(z)/R(z))`, so a change within it moves `ln|R|` by at most `eta` per step to
+/// first order. `eta = 0` gives the bare margin-scaled rule (R4-1).
+fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>, eta: f64) -> (f64, f64) {
     let (ln_g, zp) = ln_abs_r(method, z);
+    let r = stability_function(method, z);
+    // radial sensitivity d ln|R(s z)|/ds at s = 1 (R' = R − z^p/p!); 0 where R = 0
+    let sens = if r.norm() > 0.0 {
+        (z * (r - zp) / r).re.abs()
+    } else {
+        0.0
+    };
     let a = if ln_g > 0.0 {
-        let r = stability_function(method, z);
-        let s = (z * (r - zp) / r).re.abs();
+        let s = sens;
         if s > 0.0 {
             (ln_g / (MONITOR_MARGIN_SAFETY * s)).min(MONITOR_REL_CHANGE)
         } else {
@@ -900,7 +911,16 @@ fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>) -> (f64, f64) 
             (lo - 1.0) / MONITOR_MARGIN_SAFETY
         }
     };
-    (ln_g, a)
+    // absolute floor (R5-1): without it the allowance is 0 at |R| = 1 and a run at the
+    // boundary dt re-linearises on (almost) every step
+    let floor = if eta > 0.0 && sens > 0.0 {
+        eta / sens
+    } else if eta > 0.0 {
+        MONITOR_REL_CHANGE
+    } else {
+        0.0
+    };
+    (ln_g, a.max(floor).min(MONITOR_REL_CHANGE))
 }
 
 /// Linearise for the monitor: the worst decaying mode and the margin-scaled change allowed
@@ -912,7 +932,10 @@ fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>) -> (f64, f64) 
 ///   a mode still inside at the end of that interval does not constrain);
 /// * an amplified mode may move by `ln|R| / (MONITOR_MARGIN_SAFETY · |S|)` with the radial
 ///   sensitivity `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the held growth is within
-///   about a third of the true growth until the next linearisation.
+///   about a third of the true growth until the next linearisation;
+/// * in either case at least `eta / |S|` (R5-1; `eta` = [`MONITOR_ABS_GROWTH`] / number of
+///   steps), so near `|R| = 1` the held growth may be off by up to `eta` per step.
+#[allow(clippy::too_many_arguments)]
 fn monitor_linearise(
     model: &AircraftDynamicsModel,
     env: &dyn Environment,
@@ -921,6 +944,7 @@ fn monitor_linearise(
     t: f64,
     x: &[f64],
     h: f64,
+    eta: f64,
 ) -> Option<MonitorLinearisation> {
     let eigs = rigid_eigenvalues(model, env, cmd, t, x)?;
     let mut worst: Option<(f64, nalgebra::Complex<f64>)> = None;
@@ -928,7 +952,7 @@ fn monitor_linearise(
     let mut crit: Option<f64> = None;
     for lam in eigs.iter().filter(|l| l.re < 0.0) {
         let z = lam * h;
-        let (ln_g, a) = mode_allowance(method, z);
+        let (ln_g, a) = mode_allowance(method, z, eta);
         if worst.is_none_or(|(w, _)| ln_g > w) {
             worst = Some((ln_g, *lam));
         }
@@ -1013,6 +1037,22 @@ const MONITOR_REL_CHANGE: f64 = 0.05;
 /// Safety factor of the margin-scaled allowance (R4-1): a third of the radial distance to the
 /// stability boundary, or of the change that would alter the held growth by its own size.
 const MONITOR_MARGIN_SAFETY: f64 = 3.0;
+/// Absolute error in the accumulated growth that the allowance floor may cause over a whole
+/// run (R5-1): `ln 2 / 6`, spread evenly over the run's `N` steps (`eta = ln 2/(6N)` per step).
+///
+/// Why this floor is safe. Between linearisations the monitor holds `ln|R|` of the critical
+/// mode; a relative radial change `r` of λ moves the true value by `|S|·r` to first order
+/// (`S` as in [`mode_allowance`]). The margin-scaled rule keeps that error within a third of
+/// the held growth, but it demands `r → 0` as `|R| → 1`, so a run at the boundary dt used to
+/// re-linearise on 302 of 347 steps (verification report §16.5). With the floor `r ≤ eta/|S|`
+/// the error per step is at most `max(ln|R|/3, eta)`, and the floor adds at most `N·eta =
+/// ln 2 / 6` to the accumulated exposure `X` over the whole run, whatever its length. With
+/// the true growth `E`, `X ∈ [2E/3 − ln 2/6, 4E/3 + ln 2/6]`, and the run is refused when
+/// `X > ln 2`: no refusal before `E` reaches `(5/8)·ln 2 > ln √2`, and refusal by the time
+/// `E` reaches `(7/4)·ln 2 < ln 4` — inside the per-step growth oracle's acceptance band
+/// (refusal not before `E = ln √2`, not after `E = ln 4`; report §14.1), with margin for the
+/// second-order terms. The result is a deterministic function of the trajectory and `N`.
+const MONITOR_ABS_GROWTH: f64 = std::f64::consts::LN_2 / 6.0;
 /// Speed floor (m/s) of the air-velocity criterion, so that hover is not re-checked on noise.
 const MONITOR_SPEED_FLOOR: f64 = 1.0;
 /// Position step (m) of the forward differences of the wind field (wind gradient).
@@ -1162,6 +1202,10 @@ struct StabilityMonitor {
     allowed: f64,
     lam_scale: f64,
     exposure: f64,
+    /// Absolute per-step growth tolerance of the allowance floor (R5-1).
+    eta: f64,
+    /// Number of linearisations so far (cost diagnostics and tests).
+    linearisations: usize,
 }
 
 impl StabilityMonitor {
@@ -1173,6 +1217,7 @@ impl StabilityMonitor {
         cmd: &[f64],
         x: &[f64],
         h: f64,
+        n_steps: usize,
     ) -> Self {
         let j = model.inertia();
         let i_max = j[(0, 0)].max(j[(1, 1)]).max(j[(2, 2)]);
@@ -1187,6 +1232,8 @@ impl StabilityMonitor {
             allowed: MONITOR_REL_CHANGE,
             lam_scale: f64::INFINITY,
             exposure: 0.0,
+            eta: MONITOR_ABS_GROWTH / n_steps.max(1) as f64,
+            linearisations: 0,
         };
         m.relinearise(model, env, cmd, 0.0, x, h, 0, m.reference);
         m
@@ -1206,7 +1253,8 @@ impl StabilityMonitor {
     ) {
         self.reference = now;
         self.last_step = step;
-        match monitor_linearise(model, env, self.method, cmd, t, x, h) {
+        self.linearisations += 1;
+        match monitor_linearise(model, env, self.method, cmd, t, x, h, self.eta) {
             Some(l) => {
                 self.ln_g = l.ln_g;
                 self.lam = l.lam;
@@ -1284,6 +1332,17 @@ fn simulate_once(
     x0: &[f64],
     opts: &SimOptions,
 ) -> Result<Telemetry> {
+    simulate_once_counted(model, env, commands, x0, opts).map(|(t, _)| t)
+}
+
+/// [`simulate_once`] and the number of stability-monitor linearisations (0 without monitor).
+fn simulate_once_counted(
+    model: &AircraftDynamicsModel,
+    env: &dyn Environment,
+    commands: &dyn CommandSource,
+    x0: &[f64],
+    opts: &SimOptions,
+) -> Result<(Telemetry, usize)> {
     if x0.len() != model.n_states() || x0.iter().any(|v| !v.is_finite()) {
         return Err(DynamicsError::InvalidInput(format!(
             "initial state must have {} finite entries",
@@ -1339,7 +1398,7 @@ fn simulate_once(
     let mut held = vec![0.0; nc];
     let mut monitor = fixed_method(opts.integrator).filter(|_| n > 0).map(|m| {
         commands.commands(0.0, &mut held);
-        StabilityMonitor::new(model, env, m, &held, &x, opts.dt)
+        StabilityMonitor::new(model, env, m, &held, &x, opts.dt, n)
     });
     for i in 0..n {
         let t = i as f64 * opts.dt;
@@ -1403,7 +1462,7 @@ fn simulate_once(
         }
     }
     let any = rec.flags.iter().fold(0, |a, f| a | f);
-    Ok(Telemetry {
+    let telemetry = Telemetry {
         channels: rec.channels,
         flags: rec.flags,
         any_flags: any,
@@ -1413,7 +1472,8 @@ fn simulate_once(
         stopped_early: stopped,
         error_estimate: None,
         physics_revision: crate::PHYSICS_REVISION,
-    })
+    };
+    Ok((telemetry, monitor.map_or(0, |m| m.linearisations)))
 }
 
 /// Run a scenario.
@@ -1646,25 +1706,123 @@ mod monitor_tests {
         let m = FixedMethod::Rk4;
         // far inside: the cap
         assert_eq!(
-            mode_allowance(m, Complex::new(-0.5, 0.0)).1,
+            mode_allowance(m, Complex::new(-0.5, 0.0), 0.0).1,
             MONITOR_REL_CHANGE
         );
         // near the boundary (M2's z ≈ −2.76): a third of the radial distance
         let z = -2.76;
-        let (ln_g, a) = mode_allowance(m, Complex::new(z, 0.0));
+        let (ln_g, a) = mode_allowance(m, Complex::new(z, 0.0), 0.0);
         assert!(ln_g < 0.0);
         let want = (zb / z - 1.0) / 3.0;
         assert!((a - want).abs() < 1e-8, "{a} vs {want}");
         // amplified: ln|R| / (3 |z R'/R|), checked against a finite difference of ln|R(s z)|
         let z = Complex::new(-2.9, 0.0);
-        let (ln_g, a) = mode_allowance(m, z);
+        let (ln_g, a) = mode_allowance(m, z, 0.0);
         let lnr = |s: f64| stability_function(m, z * s).norm().ln();
         let sens = (lnr(1.0 + 1e-6) - lnr(1.0 - 1e-6)) / 2e-6;
         assert!((ln_g - lnr(1.0)).abs() < 1e-14);
         assert!((a - ln_g / (3.0 * sens.abs())).abs() < 1e-6 * a, "{a}");
         // tiny |z|: ln|R| accurate (no cancellation) and the cap applies
-        let (ln_g, a) = mode_allowance(m, Complex::new(-1e-12, 0.0));
+        let (ln_g, a) = mode_allowance(m, Complex::new(-1e-12, 0.0), 0.0);
         assert!((ln_g + 1e-12).abs() < 1e-20, "{ln_g}");
         assert_eq!(a, MONITOR_REL_CHANGE);
+    }
+
+    /// R5-1: the allowance floor. At the RK4 boundary `|R(z*)| = 1` the bare rule allows no
+    /// change at all; with `eta` it allows `eta/|S|` (S by a central difference of
+    /// `ln|R(s z)|`, independent of `mode_allowance`), and a radial change of that size moves
+    /// `ln|R|` by at most `eta` (to 1e-3 relative: the second-order term is O(a²)).
+    #[test]
+    fn r5_1_allowance_floor_at_the_boundary() {
+        let m = FixedMethod::Rk4;
+        let z = Complex::new(rk4_boundary(), 0.0);
+        let (ln_g0, a0) = mode_allowance(m, z, 0.0);
+        assert!(ln_g0.abs() < 1e-12 && a0 < 1e-9, "{ln_g0} {a0}");
+        let lnr = |s: f64| stability_function(m, z * s).norm().ln();
+        let sens = ((lnr(1.0 + 1e-6) - lnr(1.0 - 1e-6)) / 2e-6).abs();
+        for eta in [1e-3, 1e-5, 1e-7] {
+            let (_, a) = mode_allowance(m, z, eta);
+            assert!((a - eta / sens).abs() <= 1e-6 * a, "{a} vs {}", eta / sens);
+            for s in [1.0 + a, 1.0 - a] {
+                assert!((lnr(s) - lnr(1.0)).abs() <= eta * (1.0 + 1e-3));
+            }
+        }
+        // a complex mode on the boundary: same bound along its ray
+        let theta: f64 = 2.0;
+        let mut r = 2.5;
+        for _ in 0..200 {
+            let zz = Complex::from_polar(r, theta);
+            r *= stability_function(m, zz).norm().powf(-0.2);
+        }
+        let zc = Complex::from_polar(r, theta);
+        let (_, a) = mode_allowance(m, zc, 1e-4);
+        let lnc = |s: f64| stability_function(m, zc * s).norm().ln();
+        assert!((lnc(1.0 + a) - lnc(1.0)).abs() <= 1e-4 * (1.0 + 1e-3));
+        // the floor never exceeds the cap, and far inside the region the cap still applies
+        assert_eq!(mode_allowance(m, z, 10.0).1, MONITOR_REL_CHANGE);
+        assert_eq!(
+            mode_allowance(m, Complex::new(-0.5, 0.0), 1e-4).1,
+            MONITOR_REL_CHANGE
+        );
+    }
+
+    fn stiff_roll_ga() -> AircraftDynamicsModel {
+        let mut s = ga_spec();
+        for e in &mut s.elements {
+            if let ElementSpec::Derivatives { derivatives, .. } = e {
+                derivatives.Cl_p *= 10.0;
+            }
+        }
+        AircraftDynamicsModel::from_spec(s).unwrap()
+    }
+
+    /// R5-1 (verifier test `r5_t1`, made deterministic): a trimmed stiff-roll GA run with RK4
+    /// at the step where the monitor's own linearisation puts the stiffest decaying mode on
+    /// the boundary (`|R(dt·λ)| = 1`), 347 steps, roll-rate perturbation 0.002 rad/s. Before
+    /// the floor it re-linearised on 302 of 347 steps (scratch counter, report §16.5) against 6
+    /// at 0.999 × that dt. Criterion (fixed before running): at most twice the number of
+    /// linearisations of the identical run at 0.999 × dt, and both runs accepted.
+    #[test]
+    fn r5_1_no_thrashing_at_the_boundary_dt() {
+        let m = stiff_roll_ga();
+        let env = StandardEnvironment::default();
+        let tr = trim(&m, &env, &TrimSpec::straight_level(50.0, 1000.0)).unwrap();
+        let (xt, u) = (tr.state.clone(), tr.control_vector(&m));
+        let lam = rigid_eigenvalues(&m, &env, &u, 0.0, &xt)
+            .unwrap()
+            .into_iter()
+            .filter(|l| l.re < 0.0)
+            .max_by(|a, b| a.norm().total_cmp(&b.norm()))
+            .unwrap();
+        let (mut lo, mut hi) = (0.5 / lam.norm(), 3.2 / lam.norm());
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if stability_function(FixedMethod::Rk4, lam * mid).norm() < 1.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let dt_b = lo;
+        let sched = InputSchedule::new(&m, u.clone(), &BTreeMap::new()).unwrap();
+        let mut x0 = xt.clone();
+        x0[10] += 0.002;
+        let count = |dt: f64| {
+            let o = SimOptions {
+                dt,
+                duration: 347.0 * dt,
+                integrator: Integrator::Rk4,
+                output_every: 0,
+                renormalize_quaternion: true,
+                stop_below_altitude: None,
+                error_estimate: false,
+            };
+            simulate_once_counted(&m, &env, &sched, &x0, &o).unwrap().1
+        };
+        let (nb, ni) = (count(dt_b), count(0.999 * dt_b));
+        eprintln!(
+            "[measure] R5-1: linearisations at the boundary dt {dt_b:e}: {nb}; at 0.999 dt: {ni}"
+        );
+        assert!(nb <= 2 * ni, "{nb} vs {ni}");
     }
 }

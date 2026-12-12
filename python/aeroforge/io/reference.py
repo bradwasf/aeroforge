@@ -96,8 +96,8 @@ def _check_counts(nv: int, nt: int, lim: Any, src: str) -> None:
 def _triangle_limit_msg(src: str, lim: Any) -> str:
     return (
         f"{src}: more than {lim.max_triangles} triangles (Limits.max_triangles; each triangle "
-        "costs about 0.45-0.6 KB end to end, mostly in Mesh.topology); raise it explicitly to "
-        "import a larger mesh"
+        "costs about 0.3-0.5 KB end to end, mostly in Mesh.area and Mesh.volume); raise it "
+        "explicitly to import a larger mesh"
     )
 
 

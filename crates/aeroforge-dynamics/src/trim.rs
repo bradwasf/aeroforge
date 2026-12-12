@@ -20,9 +20,10 @@
 //!
 //! Solver: square systems use `aeroforge_core::roots::newton_system` (damped Newton with LM
 //! fallback, central-difference Jacobian). Non-square systems (e.g. more rotors than
-//! equations), and square systems where the core solver fails, use the local
-//! Levenberg–Marquardt least-squares iteration below (the core solver is square-only and does
-//! not return its last iterate); on failure the flags at LM's last iterate are reported, which
+//! equations), and square systems where that solver fails, use the Levenberg–Marquardt
+//! least-squares solver `aeroforge_core::roots::least_squares`, which reports a failure as a
+//! typed error carrying its last iterate; on failure the flags at that last iterate are
+//! reported, which
 //! identifies conditions made infeasible by table clamping or validity limits. Controls are
 //! **not** clamped during the solve; a solution outside a control's position limits is reported
 //! in `saturated` and is an error unless `allow_saturation` is set.
@@ -41,9 +42,12 @@
 use crate::environment::Environment;
 use crate::error::{DynamicsError, Result};
 use crate::model::{AircraftDynamicsModel, Evaluation, TrimRole};
+use aeroforge_core::CoreError;
 use aeroforge_core::Vec3;
 use aeroforge_core::constants::G0;
-use aeroforge_core::roots::{NewtonMethod, NewtonOptions, newton_system};
+use aeroforge_core::roots::{
+    LeastSquaresOptions, NewtonMethod, NewtonOptions, least_squares, newton_system,
+};
 use aeroforge_core::rotation::{
     body_rates_from_euler321_rates, dcm_bn, quat_from_euler321, quat_to_array,
 };
@@ -694,17 +698,17 @@ pub fn trim(
     })
 }
 
-/// Levenberg–Marquardt least squares for `m` residuals in `n = x0.len()` unknowns:
-/// `(JᵀJ + μ diag(JᵀJ) + μ·1e-12 I) δ = −Jᵀr` with central-difference `J`
-/// (`aeroforge_core::numdiff::jacobian`), `μ ← μ/3` on success and `μ ← 4μ` on failure
-/// (Nielsen-style simple schedule). Stops when `‖r‖₂ ≤ tol`.
+/// Why a solve failed: the last iterate of the least-squares solver (or the start), used to
+/// explain the failure.
 struct LmFailure {
     x: Vec<f64>,
     residual: f64,
     iterations: usize,
-    why: &'static str,
+    why: String,
 }
 
+/// `aeroforge_core::roots::least_squares` (issue #26: moved from this module unchanged), with
+/// its typed stop turned into the failure report.
 fn levenberg_marquardt<F: Fn(&[f64], &mut [f64])>(
     f: F,
     x0: &[f64],
@@ -712,67 +716,28 @@ fn levenberg_marquardt<F: Fn(&[f64], &mut [f64])>(
     tol: f64,
     max_iter: usize,
 ) -> std::result::Result<(Vec<f64>, usize), LmFailure> {
-    let n = x0.len();
-    let mut x = x0.to_vec();
-    let mut r = vec![0.0; m];
-    f(&x, &mut r);
-    let mut rn = DVector::from_column_slice(&r).norm();
-    let mut mu = 1e-3;
-    let mut xt = vec![0.0; n];
-    let mut rt = vec![0.0; m];
-    for it in 0..max_iter {
-        if rn <= tol {
-            return Ok((x, it));
-        }
-        let j = aeroforge_core::numdiff::jacobian(&f, &x, m);
-        let rv = DVector::from_column_slice(&r);
-        let jtj = j.transpose() * &j;
-        let g = j.transpose() * rv;
-        let mut improved = false;
-        for _ in 0..30 {
-            let mut a = jtj.clone();
-            for i in 0..n {
-                a[(i, i)] += mu * jtj[(i, i)] + mu * 1e-12 + 1e-300;
-            }
-            let delta = match a.clone().cholesky() {
-                Some(c) => c.solve(&(-&g)),
-                None => {
-                    mu *= 4.0;
-                    continue;
-                }
-            };
-            for i in 0..n {
-                xt[i] = x[i] + delta[i];
-            }
-            f(&xt, &mut rt);
-            let rnt = DVector::from_column_slice(&rt).norm();
-            if rnt.is_finite() && rnt < rn {
-                x.copy_from_slice(&xt);
-                r.copy_from_slice(&rt);
-                rn = rnt;
-                mu = (mu / 3.0).max(1e-15);
-                improved = true;
-                break;
-            }
-            mu *= 4.0;
-        }
-        if !improved {
-            return Err(LmFailure {
-                x,
-                residual: rn,
-                iterations: it,
-                why: "no step reduces the residual",
-            });
-        }
-    }
-    if rn <= tol {
-        Ok((x, max_iter))
-    } else {
-        Err(LmFailure {
-            x,
-            residual: rn,
-            iterations: max_iter,
-            why: "maximum iterations reached",
-        })
+    let opts = LeastSquaresOptions {
+        ftol: tol,
+        max_iter,
+    };
+    match least_squares(f, x0, m, &opts) {
+        Ok(r) => Ok((r.x, r.iterations)),
+        Err(CoreError::LeastSquaresStopped {
+            stop,
+            iterations,
+            residual,
+            last_iterate,
+        }) => Err(LmFailure {
+            x: last_iterate,
+            residual,
+            iterations,
+            why: stop.to_string(),
+        }),
+        Err(e) => Err(LmFailure {
+            x: x0.to_vec(),
+            residual: f64::NAN,
+            iterations: 0,
+            why: e.to_string(),
+        }),
     }
 }

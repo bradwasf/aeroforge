@@ -11,7 +11,7 @@ import dataclasses
 import itertools
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any, ClassVar
 
@@ -255,6 +255,9 @@ class _AsbAdapterBase:
                 f"{self.manifest.id} does not include body rates in its circulation solution "
                 "(AeroSandbox 4.2.10); use asb.vlm or asb.aerobuildup for rotating conditions"
             )
+        user_opts = dict(settings.get("options", {}))
+        if aircraft is not None and tr.folded:
+            check_folded(tr.folded, user_opts, tr_flags, warnings)
         steps = {**DEFAULT_STEPS, **dict(settings.get("steps", {}))}
         if any(not (v > 0) for v in steps.values()):
             raise SolverInputError("finite-difference steps must be > 0")
@@ -271,7 +274,7 @@ class _AsbAdapterBase:
             derivatives=bool(settings.get("derivatives", False)),
             derivative_vars=dvars,
             steps=steps,
-            options={**self.default_options(), **dict(settings.get("options", {}))},
+            options={**self.default_options(), **user_opts},
             warnings=warnings,
             flags=tr_flags,
             translation_version=translation_version,
@@ -753,6 +756,31 @@ def coplanar_wake_flag(ap: Any) -> ResultFlag | None:
 ROOT_ON_PLANE_TOL = 1e-9
 #: N3. A mirrored wing whose root lies on y = 0 with dihedral, and with camber or root twist:
 #: each half's root section crosses y = 0 into the other half (VLM/LiftingLine near-singular).
+#: Structured caveat (status ``unverified``): a surface lies over itself (#46, the AVL path's
+#: N1g/N1h rule) and the user accepted the result with ``options["allow_uncored_overlap"]``.
+FLAG_FOLDED_UNVERIFIED = "asb.folded_surface_unverified"
+
+
+def check_folded(folded: Sequence[str], options: Mapping[str, Any], flags: list[ResultFlag],
+                 warnings: list[str]) -> None:
+    """#46: reject a canonical model with surfaces that lie over themselves (listed by
+    :func:`aeroforge.solvers.aero.translate.aircraft_to_asb`, which also flagged them), or,
+    with ``options["allow_uncored_overlap"]`` (the AVL adapter's opt-in), flag the result
+    ``unverified``. Native ``asb.Airplane`` input is solved as given."""
+    names = ", ".join(repr(w) for w in folded)
+    why = (f"surface(s) {names} lie over themselves (sections entered out of spanwise order): "
+           "AeroSandbox solves both parts as given and returns non-physical results "
+           "(measured, #46: CL −1.46 and CD < 0 from the VLM for a wing whose fold is 0.01 c "
+           "above it)")
+    if not options.get("allow_uncored_overlap", False):
+        raise SolverInputError(
+            f"{why}. Enter the sections in order along the span, or set "
+            "options['allow_uncored_overlap'] = True to accept a result flagged 'unverified'")
+    msg = f"{why}; accepted by options['allow_uncored_overlap']"
+    warnings.append(msg)
+    flags.append(ResultFlag(FLAG_FOLDED_UNVERIFIED, msg, (), status="unverified"))
+
+
 FLAG_MIRRORED_ROOT = "asb.mirrored_root_overlap"
 #: Round-4 Q5: a canonical mirrored root off y = 0 by less than its root section's crossing
 #: (:func:`root_crossing`) is moved onto y = 0 and unfolded (a "warning": the geometry changes
@@ -1550,8 +1578,20 @@ def lattice_flags(diag: Mapping[str, float], cl: float, adapter_id: str) -> list
             "AeroSandbox applies each panel's mean camber slope at its ¾-chord collocation "
             "point, a first-order error in the chordwise panel size (verification D12; "
             "uncambered surfaces converge at second order). The error halves when "
-            "chordwise_resolution doubles.", six))
+            "chordwise_resolution doubles" + _camber_refinement_hint(dcl, dcm, cl) + ".", six))
     return flags
+
+
+def _camber_refinement_hint(dcl: float, dcm: float, cl: float) -> str:
+    """#62: the chordwise refinement factor that the first-order estimate predicts meets the D12
+    tolerance (the default stays 10 panels: 64 costs ~11× the time and ~41× the matrix memory;
+    docs/modules/aero-adapters.md, "D12 panel-convergence study")."""
+    f = max(abs(dcl) / (CAMBER_BC_TOL_CL_REL * abs(cl)) if cl else math.inf,
+            abs(dcm) / CAMBER_BC_TOL_CM)
+    if not math.isfinite(f):
+        return ""
+    return (f"; to meet the tolerance, raise chordwise_resolution about {f:.2g}× (first-order "
+            "estimate; on the D12 wings 64 panels met it, #62)")
 
 
 def check_physical(coeffs: Mapping[str, float], panel_area: float, s_ref: float,
