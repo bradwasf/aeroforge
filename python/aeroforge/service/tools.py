@@ -236,16 +236,18 @@ class CreateProjectArgs(_In):
         default=None, description="Initial canonical aircraft model (see get_model_schema)")
     template: str | None = Field(
         default=None, description="Graph template name, or 'auto' (needs a model)")
-    message: str = Field(default="initial model", min_length=1)
+    message: str = Field(default="initial model", min_length=1,
+                         max_length=MAX_IMPORT_MESSAGE_CHARS)
 
 
 class ApplyArgs(EditArgs):
-    message: str = Field(min_length=1, description="What the change does and why")
+    message: str = Field(min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS,
+                         description="What the change does and why")
 
 
 class SetModelArgs(ProjectArg):
     model: dict[str, Any] = Field(description="Complete canonical aircraft model")
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS)
 
 
 class SetGraphArgs(ProjectArg):
@@ -353,7 +355,7 @@ class RunOptimisationArgs(OptimisationArg):
 
 
 class ProposeOptimumArgs(OptimisationArg):
-    message: str | None = Field(default=None, min_length=1, max_length=10_000,
+    message: str | None = Field(default=None, min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS,
                                 description="Revision message (default: generated)")
 
 
