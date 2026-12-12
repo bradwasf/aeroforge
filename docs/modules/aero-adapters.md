@@ -1197,6 +1197,67 @@ per section panel):
     raises it), so the combined error of a default run is smaller than either part.
   * It is not part of D12's tolerance and is reported, not changed.
 
+### D12 round 2: spacing or boundary condition? (#62, 2026-12-12)
+Question: is the first-order chordwise convergence inherent to AeroSandbox's discretisation, or
+due to a choice the adapter makes (its chordwise spacing)? The variants, the diagnosis rule and the
+adoption rule were committed before any run (`validation/reports/aero62-r2-preregistration.md` §1,
+commit 8bd1ddb). Study: `validation/scripts/aero62r2_d12_variants.py` →
+`validation/reports/aero62r2-d12-variants.json`. W1 is the D12 rectangle, W2 the tapered NACA 2412
+wing, W0 the NACA 0012 control. Spanwise 4 shown; spanwise 16 agrees to ±0.02 in p and ±0.01 % in
+the changes.
+
+| Variant | p(16) / p(32), CL, W1 | 16 → 32, W1 | 16 → 32, W2 | Error at 10 panels, W1 (from its own CL∞) |
+|---|---|---|---|---|
+| V1 AeroSandbox (cosine, panel-mean normal) | 1.01 / 0.91 | +1.569 % | +1.574 % | −5.07 % |
+| V2 uniform spacing, panel-mean normal | 1.00 / 0.99 | +1.439 % | +1.442 % | −4.50 % |
+| V3 cosine, normal to the slope at the collocation point † | −1.0 / 4.3 (non-monotone) | −0.098 % | −0.099 % | +0.055 % † |
+| V4 uniform, collocation-point normal † | −1.9 / 2.0 (non-monotone) | −0.321 % | −0.323 % | −0.086 % † |
+
+† Recorded data from the pre-registered run; see the post-review note below. V3 and V4 used a
+faulty camber slope, so their rows say nothing about the collocation-slope method itself.
+
+* **Diagnosis under the pre-registered rule: not identified.**
+  * Spacing does not change the order: V2 is first order (p 1.00 / 0.99), so "fixable by
+    spacing" does not hold.
+  * "Inherent to AeroSandbox's normal rule" needs V3 or V4 to reach an observed order ≥ 1.5 at
+    16 and 32 panels. They do not (V3 p(16) = −1.0). The rule therefore gives "not identified".
+* **Adoption under the pre-registered rule: none.** V3 fails criterion (c). The outcome:
+  * **the default stays V1**;
+  * D12 is a documented limitation, measured order p ≈ 1.0 (0.91 at 32 → 64);
+  * the strict xfail stays.
+* **Post-review note (PR #116 fix round, 2026-12-12; not pre-registered).** The independent
+  review found that V3/V4's camber slope was wrong.
+  * The slope came from `_camber_bc_angles`: a central difference with h = 1e-6 on AeroSandbox's
+    `local_camber`. That curve is built from the coordinate airfoil's ordinates, and near the
+    leading edge it has a sharp local feature.
+  * First-LE-panel δ on NACA 2412, against the analytic mean line:
+
+    | Chordwise panels | Computed | Analytic |
+    |---|---|---|
+    | 32 | +1.6° | −0.009° |
+    | 64 | −29.8° | −0.002° |
+    | 96 | −55.5° | −0.001° |
+
+  * So V3's non-monotone sequence, its "within 0.1 % of its limit", its +0.055 % at 10
+    panels and its 128-panel jump (0.34244 → 0.34511, the same with 2000-point ordinates) are
+    artefacts of that slope. Its limit is about 0.9 % high.
+  * The round-2 text that called criterion (c) "badly posed for an already-converged sequence"
+    was wrong and is withdrawn.
+  * The opt-in option `camber_normal` that shipped V3 in this PR's first version was removed.
+* **Hypothesis for the follow-up, not a finding.** The reviewer re-ran both rules with the
+  **analytic** NACA 2412 mean line, in the mesh and in the normals (post hoc, not
+  pre-registered).
+  * The collocation-point slope gave CL 0.3395135 / 0.3394825 / 0.3394715 / 0.3394723 /
+    0.339489 at 16 / 32 / 64 / 96 / 128 panels (p(16) 2.16, p(32) 1.50), with no jump at 96 or
+    128.
+  * The panel-mean normal stayed first order (p 1.03 / 1.04 / 1.03 / 1.00 to 128), and the two
+    limits agree to 0.01 %.
+  * This points to the panel-mean normal as the cause of D12's first order. It also suggests
+    that V1's 64 → 128 drift (p 0.43 above) comes from the ordinate-derived camber.
+  * A robust collocation-slope option (analytic mean line for NACA sections, a mesh-consistent
+    slope otherwise, regression at 64/96/128 panels) needs its own pre-registration. It is
+    tracked as a follow-up issue.
+
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |
 |---|---|

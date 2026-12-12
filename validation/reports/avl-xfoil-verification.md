@@ -5000,3 +5000,14 @@ was regenerated at `1d6e129`.
   real registry resolver and `Engine.compute_inputs`.
 - In-process solvers keep the bare banner.
 - The graph key schema is unchanged.
+
+## 26. Note on §25's cross-validation count (#62 round 2, 2026-12-12)
+
+§25's "17 pass, 7 inconclusive, 2 fail" was the count at `1d6e129`, the #34 merge. #76 (#62)
+then found that the cross-validation harness deflected AeroSandbox controls about a streamwise
+axis instead of the hinge axis. With the fix, tapered CL_δf passes (1.0 %, now 1.6 % after the
+#81 harness correction), so the count became 18 / 7 / 1. Regenerated on fix/avl-xfoil-accuracy,
+every value and verdict is unchanged: **18 pass, 7 inconclusive, 1 fail** (tapered Cl_p). That
+failure is AeroSandbox's spanwise discretisation; the evidence is in
+validation/reports/cross-validation-aero.md §1.2a item 2. §25 is left as written; this
+section supersedes its count.

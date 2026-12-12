@@ -14,6 +14,12 @@ validation/reports/avl-xfoil-verification.md):
   allowance (tolerance + both codes' discretisation uncertainty) chosen after a first look at
   the results. The allowance has been removed. The failures are strict xfails in
   tests/test_cross_avl_asb.py, each with its analysis.
+- **Regenerated on branch fix/avl-xfoil-accuracy (#62 round 2, 2026-12-12).** Every value and
+  verdict is identical to the previous committed results. Only wall times and load averages
+  changed. The asb.vlm default is unchanged. The count stays **18 pass, 7 inconclusive, 1 fail of 26**. The one failure,
+  tapered Cl_p, has a new isolating experiment (§1.2a item 2). The 17 / 7 / 2 in
+  avl-xfoil-verification.md §25 is the earlier state at 1d6e129 (the #34 merge), before #62
+  fixed CL_δf (see §26 there).
 - **Regenerated on branch fix/asb-hinge-deflection (#81, 2026-12-12).** Only AeroSandbox
   control rows changed; AVL, XFOIL, NeuralFoil and every non-control AeroSandbox value are
   unchanged and every verdict is unchanged. Two harness corrections, in tests/cross_aero.py:
@@ -221,6 +227,21 @@ documentation, not a parameter of either method.
      the protocol stops at L4. The difference is AeroSandbox's discretisation; the strict xfail
      stays (the rule is applied at L4) and a slow test pins the L8 evidence
      (`test_tapered_cl_p_failure_is_aerosandbox_discretisation`).
+   - **Which direction (#62 round 2, `validation/scripts/aero62r2_clp_direction.py` →
+     `validation/reports/aero62r2-clp-direction.json`; protocol pre-registered in 8bd1ddb §3).**
+     The experiment starts from the L4 lattice (16 × 16 per section panel) and refines one
+     direction at a time:
+     - chordwise only (32, 64): Cl_p moves by 9e-5 in total (−0.49401 → −0.49410);
+     - spanwise only (32, 64): −0.49401 → −0.49020 → −0.48907, observed order 1.75; |E| at
+       16 × 64 is 0.0112, within the 0.0143 tolerance;
+     - (The JSON also records a camber-rule check made with an opt-in option that was removed
+       after review, because its camber slope was faulty at fine chordwise resolution. That
+       check is not used here.)
+
+     So the failure is AeroSandbox's spanwise discretisation of the swept, tapered wing, not
+     its chordwise lattice. AeroSandbox's spanwise-converged
+     value (Richardson from 16 / 32 / 64) is −0.4886, 2.2 % from AVL, inside the 3 %
+     tolerance.
 3. **tapered_swept CL_δf** (resolved by #62): |E| was 0.126 > tol 0.123 (10.3 % vs 10 %).
    Both codes converged at first order (p = 1.2 / 1.7), and the extrapolated values still
    differed by 0.098 (8 %).
