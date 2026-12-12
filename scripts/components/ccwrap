@@ -18,8 +18,16 @@
 # linker actually loaded, however the archive reached it (R3-L1). The map's name carries a
 # random token (mktemp), never the PID, so one link's map cannot stand in for another's (R4-L3).
 # Each response file the call names (@FILE, -Wl,...@FILE..., -Xlinker @FILE) is copied when the
-# call runs, because Ninja deletes it after the command succeeds (issue #54 F3); the field
-# rsp='FILE' 'COPY'... pairs each as written with its copy, and linkcheck reads the copy.
+# call runs, because Ninja deletes it after the command succeeds (issue #54 F3), and so is every
+# response file named inside a copied one, to the depth linkcheck follows (issue #89; a copy's
+# words are read with xargs, whose quoting matches the driver's for any name a build writes);
+# the field rsp='FILE' 'COPY'... pairs each as written with its copy, and linkcheck reads the
+# copy. A build's check refuses a response file without a copy (require_rsp_copies).
+#
+# With a log, ccwrap runs TOOL as a child (not exec) and writes the log line once TOOL exits,
+# with status=N and, for a link that succeeded, out_sha256=HEX: the SHA-256 of its output file
+# (-o FILE, or a.out) at that moment (issue #89, O6). The build ties the shipped binary to that
+# hash, so a binary overwritten after its checked link is refused.
 #
 # Link classification (R4-L1; linkcheck.is_link is the same rule): option values are skipped
 # (-o, -MF, -dumpdir, -dumpbase, -Xlinker, -Xassembler, any -X* option, ...), so "-Xlinker -S"
@@ -78,34 +86,67 @@ if [ -n "${AEROFORGE_ARGLOG:-}" ]; then
   for a do quote "$a"; line="$line $q"; done
   line="$line	quoting=sh"
   if [ -n "${LIBRARY_PATH:-}" ]; then line="$line	LIBRARY_PATH=$LIBRARY_PATH"; fi
-  # response files: copy each now (F3); -Wl, values are split at commas as the driver does
-  rsp=
-  for a do
-    files=
-    case $a in
-      @?*) files=${a#@} ;;
-      -Wl,*)
-        old_ifs=$IFS; IFS=,; set -f
-        for part in ${a#-Wl,}; do case $part in @?*) files="$files${files:+$nl}${part#@}" ;; esac; done
-        IFS=$old_ifs; set +f ;;
-    esac
+  # response files: copy each now (F3), then every response file named inside a copy (#89);
+  # -Wl, values are split at commas as the driver does
+  rsprefs() {  # the response files the words $@ name, one per line
+    for a do
+      case $a in
+        @?*) printf '%s\n' "${a#@}" ;;
+        -Wl,*)
+          old_ifs=$IFS; IFS=,; set -f
+          for part in ${a#-Wl,}; do case $part in @?*) printf '%s\n' "${part#@}" ;; esac; done
+          IFS=$old_ifs; set +f ;;
+      esac
+    done
+  }
+  rsp= seen= queue=$(rsprefs "$@") depth=0
+  while [ -n "$queue" ] && [ "$depth" -lt 16 ]; do  # as deep as linkcheck reads (_MAX_EXPANSION)
+    depth=$((depth + 1)); next=
     old_ifs=$IFS; IFS=$nl; set -f
-    for f in $files; do
+    for f in $queue; do
+      case "$nl$seen$nl" in *"$nl$f$nl"*) continue ;; esac
+      seen="$seen${seen:+$nl}$f"
+      case $f in *"$tab"*) continue ;; esac  # cannot be logged: left without a copy (refused)
       if [ -f "$f" ] && [ -r "$f" ]; then
         copy=$(mktemp "$AEROFORGE_ARGLOG.rsp.XXXXXXXXXX") || { echo "ccwrap: cannot create a response-file copy" >&2; exit 1; }
         cp -- "$f" "$copy" || { echo "ccwrap: cannot copy response file $f" >&2; exit 1; }
         quote "$f"; rsp="$rsp${rsp:+ }$q"; quote "$copy"; rsp="$rsp $q"
+        # words xargs cannot read (an unmatched quote) name no copy: linkcheck refuses them
+        inner=$(IFS=$nl; set +f; xargs printf '%s\n' < "$copy" 2>/dev/null | while IFS= read -r w; do rsprefs "$w"; done)
+        if [ -n "$inner" ]; then next="$next${next:+$nl}$inner"; fi
       fi
     done
     IFS=$old_ifs; set +f
+    queue=$next
   done
   if [ -n "$rsp" ]; then line="$line	rsp=$rsp"; fi
   if [ "$link" = 1 ]; then
     map=$(mktemp "$AEROFORGE_ARGLOG.map.XXXXXXXXXX") || { echo "ccwrap: cannot create a map file" >&2; exit 1; }
     line="$line	map=$map"
+    # the output file, as linkcheck._output_of reads it (-o FILE / -oFILE, the last one wins)
+    out=a.out; take=0
+    for a do
+      if [ "$take" = 1 ]; then out=$a; take=0; continue; fi
+      case $a in -o) take=1 ;; -objc*) ;; -o?*) out=${a#-o} ;; esac
+    done
+    if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum < "$1"; }
+    elif command -v shasum >/dev/null 2>&1; then sha() { shasum -a 256 < "$1"; }
+    else echo "ccwrap: no sha256sum or shasum to record the link's output; not running $tool" >&2; exit 2
+    fi
     if [ "$(uname -s)" = Darwin ]; then set -- "$@" "-Wl,-map,$map"; else set -- "$@" "-Wl,-Map=$map"; fi
   fi
-  # One write per call (O_APPEND), so lines from a parallel make do not interleave.
-  printf '%s\n' "$line" >> "$AEROFORGE_ARGLOG"
+  # Run the tool as a child, then log: the line carries its status and, for a link, the hash
+  # of what it wrote (O6). One write per call (O_APPEND), so lines from a parallel make do not
+  # interleave.
+  "$tool" "$@"; status=$?
+  line="$line	status=$status"
+  if [ "$link" = 1 ] && [ "$status" = 0 ] && [ -f "$out" ]; then
+    h=$(sha "$out") || { echo "ccwrap: cannot hash $out" >&2; exit 1; }
+    h=${h%%[!0-9a-f]*}
+    if [ "${#h}" != 64 ]; then echo "ccwrap: cannot hash $out" >&2; exit 1; fi
+    line="$line	out_sha256=$h"
+  fi
+  printf '%s\n' "$line" >> "$AEROFORGE_ARGLOG" || exit 1
+  exit "$status"
 fi
 exec "$tool" "$@"
