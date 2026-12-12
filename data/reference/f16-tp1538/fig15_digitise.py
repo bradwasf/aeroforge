@@ -99,7 +99,7 @@ def longest_run(v: np.ndarray) -> int:
 def centres(mask: np.ndarray, min_len: int = 2) -> list[float]:
     """Centres of runs of True in a 1-D mask (runs shorter than ``min_len`` dropped)."""
     out, start = [], None
-    for i, m in enumerate(list(mask) + [False]):
+    for i, m in enumerate([*list(mask), False]):
         if m and start is None:
             start = i
         elif not m and start is not None:
@@ -246,10 +246,10 @@ def main(argv: list[str] | None = None) -> int:
         "figure": "Figure 15 (SAS off: hollow squares)",
         "caption": ("Variation of airplane dynamic lateral-directional stability with angle of "
                     "attack for airplane with and without SAS. h = 9144 m (30 000 ft); velocity "
-                    "for 1g; level flight."),  # fmt: skip
+                    "for 1g; level flight."),
         "text": ("PDF p.19 (printed 13): calculated with three-degree-of-freedom linearized "
                  "lateral-directional equations and the Appendix B data; 1/t_1/2 > 0 means a "
-                 "damped (stable) mode; without SAS all three modes are stable up to alpha = 30 deg."),  # fmt: skip
+                 "damped (stable) mode; without SAS all three modes are stable up to alpha = 30 deg."),
         "digitised": True,
         "procedure": "data/reference/f16-tp1538/fig15_digitise.py (module docstring)",
         "render_dpi": DPI,

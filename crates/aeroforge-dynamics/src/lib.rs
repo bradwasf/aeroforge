@@ -2,9 +2,9 @@
 //!
 //! Table-driven rigid-body 6-DOF flight dynamics for any air vehicle: a general rigid body that
 //! sums forces and moments from force elements (contract-v1 aero tables, body-axis coefficient
-//! build-ups (`aero_buildup`), classical stability derivatives, contract-v1 propulsion tables, BEMT rotors, buoyancy), named controls with
-//! first-order actuators, trim, linearisation with modal analysis, and time simulation with
-//! columnar telemetry.
+//! build-ups (`aero_buildup`), classical stability derivatives, contract-v1 propulsion tables,
+//! BEMT rotors, buoyancy), named controls with first-order actuators, trim, linearisation with
+//! modal analysis, and time simulation with columnar telemetry.
 //!
 //! Conventions (binding, docs/conventions.md): SI units, NED inertial (flat Earth), body FRD,
 //! structural frame x-aft/y-right/z-up for geometry, Hamilton scalar-first body→NED quaternion,
