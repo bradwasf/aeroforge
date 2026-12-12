@@ -28,6 +28,7 @@ test can never stop a process it did not start.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import socket
@@ -160,5 +161,6 @@ def stop_tethered(proc: subprocess.Popen, timeout: float = TETHER_GRACE_S + 10) 
     except subprocess.TimeoutExpired:
         # still alive and not reaped, so the group (PGID = the tether's PID) is still ours;
         # after a reap that PID could belong to someone else's group
-        os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):  # it ended right at the timeout
+            os.killpg(proc.pid, signal.SIGKILL)
         proc.wait(10)
