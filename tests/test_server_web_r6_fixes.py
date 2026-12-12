@@ -26,6 +26,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 
 import aeroforge.project.fsutil as fsutil
 import aeroforge.project.store as store
@@ -516,14 +517,14 @@ def test_o15_store_warnings_are_escaped(tmp_path, caplog):
 
 
 def _free_port() -> int:
-    for cand in range(47760, 47780):
+    for cand in worker_ports(47760, 47780):
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", cand))
                 return cand
             except OSError:
                 continue
-    raise AssertionError("no free port in 47760-47779")
+    raise AssertionError(f"no free port in {describe(worker_ports(47760, 47780))}")
 
 
 @posix_only

@@ -74,6 +74,28 @@ def test_q1_q2_fingerprint_is_identical_across_processes():
     assert outs == {implementation_fingerprint(AsbVlmAdapter())}
 
 
+_FRESH_FINGERPRINT = ("from aeroforge.solvers.aero._asb import implementation_fingerprint as f;"
+                      "from aeroforge.solvers.aero.asb3d import AsbVlmAdapter as A;print(f(A()))")
+
+
+def test_copying_a_raw_output_leaves_the_fingerprint_unchanged():
+    """Copying or pickling an instance makes ``copyreg`` cache ``__slotnames__`` in its class's
+    dict. The parallel gate found it: the test above failed whenever an earlier test in the same
+    worker had copied a ``RawOutput`` (an AVL adapter test), because ``_class_key`` hashed that
+    cache and the fingerprint then differed from a fresh interpreter's."""
+    import copy
+
+    from aeroforge.solvers.aero._asb import implementation_fingerprint
+    from aeroforge.solvers.aero.asb3d import AsbVlmAdapter
+    from aeroforge.solvers.base import RawOutput
+
+    fresh = subprocess.run([sys.executable, "-c", _FRESH_FINGERPRINT], capture_output=True,
+                           text=True, check=True).stdout.strip()
+    copy.copy(RawOutput(payload=None, wall_time_s=0.0))
+    assert "__slotnames__" in vars(RawOutput)  # the cache is there ...
+    assert implementation_fingerprint(AsbVlmAdapter()) == fresh  # ... and is not hashed
+
+
 def test_adapter_version_is_4():
     """Round 5: v3 (Q1–Q7); fix round 6: v4 (R5-6 stations, R5-1 core radius change outputs)."""
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION

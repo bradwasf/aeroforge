@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
+from _worker_ports import describe, worker_ports
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
@@ -481,14 +482,14 @@ def test_r16_report_headers_still_present_on_every_report_file_type(good, svc, p
 # live server (R1, R5, R6, R8, R9 at the socket level)
 # =========================================================================================
 def _free_port() -> int:
-    for p in range(47690, 47700):
+    for p in worker_ports(47690, 47700):
         try:
             s = bind_listener(p)
         except OSError:
             continue
         s.close()
         return p
-    raise RuntimeError("no free port in 47690-47699 (not skipping: this check is required)")
+    raise RuntimeError(f"no free port in {describe(worker_ports(47690, 47700))} (not skipping: this check is required)")
 
 
 class Live:
