@@ -49,7 +49,7 @@ from aeroforge.model.quantity import (
     Voltage,
     Volume,
 )
-from aeroforge.model.units import LENGTH, MASS, SPEED, TIME, dimension_name
+from aeroforge.model.units import DIMENSIONLESS, LENGTH, MASS, SPEED, TIME, dimension_name
 
 SCHEMA_VERSION = 1
 """Current canonical-model schema version (see :mod:`aeroforge.model.migrations`)."""
@@ -136,6 +136,8 @@ RequirementKind = Literal[
     "climb_rate",
     "stall_speed",
     "service_ceiling",
+    "limit_load_factor",
+    "ultimate_load_factor",
     "certification_basis",
     "mission",
     "other",
@@ -151,6 +153,10 @@ _REQ_DIM = {
     "climb_rate": SPEED,
     "stall_speed": SPEED,
     "service_ceiling": LENGTH,
+    # load factors n = L/W (dimensionless); comparator ">=" gives a positive design load
+    # factor, "<=" a negative one (structures.wing_box node)
+    "limit_load_factor": DIMENSIONLESS,
+    "ultimate_load_factor": DIMENSIONLESS,
 }
 
 

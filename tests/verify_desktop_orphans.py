@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _worker_ports import worker_ports
 
 from aeroforge.server.parent_watch import PARENT_GONE_GRACE_S
 
@@ -29,7 +30,7 @@ T_ORPHAN = PARENT_GONE_GRACE_S + 5.0
 FAST = 3.0
 STATE_PREFIXES = ("api-token-", "launch-url-", "ui-origin-", "open-ui-")
 #: own port range (test_parent_watch.py uses 47640-47659)
-PORTS = range(47662, 47690)
+PORTS = worker_ports(47662, 47690)
 
 
 # ---------------------------------------------------------------------------------------------

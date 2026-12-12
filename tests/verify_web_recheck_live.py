@@ -27,13 +27,14 @@ import time
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import bind_listener
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 POSIX = os.name != "nt"
-PORTS = range(47720, 47740)
+PORTS = worker_ports(47720, 47740)
 
 
 def _free_port(exclude: tuple[int, ...] = ()) -> int:
@@ -46,7 +47,7 @@ def _free_port(exclude: tuple[int, ...] = ()) -> int:
             continue
         s.close()
         return p
-    pytest.skip("no free port in 47720-47739")
+    pytest.skip(f"no free port in {describe(PORTS)}")
 
 
 def raw(port: int, data: bytes, timeout: float = 10.0) -> bytes:

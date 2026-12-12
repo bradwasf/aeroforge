@@ -108,8 +108,10 @@ test('create → run → edit → stale → re-run → results', async ({ page, 
     for (const q of r.quantities ?? []) {
       if (Array.isArray(q.value)) continue;
       const row = section.getByTestId(`q-${q.path}`);
-      await expect(row.locator('[data-value-si]')).toHaveAttribute('data-value-si', String(q.value));
-      await expect(row.locator('[data-value-si]')).toHaveAttribute('data-unit-si', q.unit);
+      // the value cell (the uncertainty cell carries its own ± bound when a node reports one)
+      const value = row.getByTestId('q-value').locator('[data-value-si]');
+      await expect(value).toHaveAttribute('data-value-si', String(q.value));
+      await expect(value).toHaveAttribute('data-unit-si', q.unit);
       await expect(row.locator('[data-provenance]')).toHaveAttribute('data-provenance', q.provenance);
       checked++;
     }
