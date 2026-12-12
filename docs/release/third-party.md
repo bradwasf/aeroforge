@@ -72,6 +72,13 @@ build** when the installer carries copyleft object code that nothing covers (det
 | XFOIL, AVL | `runtime/tools/` | GPL-2.0-or-later, plotlib LGPL | GPL-2.0 §3(a) | source **in the installer** (`runtime/tools/source/`) |
 | AeroForge | everything else | GPL-3.0-or-later | GPL-3.0 §6 | the tagged commit; covered by the written offer |
 
+The solvers' statically linked GCC runtime is covered by the GCC Runtime Library Exception (the
+solver code is compiled by GCC, an eligible compilation process), and libquadmath's LGPL-2.1 text
+is included with its source in `runtime/tools/source/`. libquadmath is linked only where the
+toolchain has it (macOS arm64 Homebrew GCC, x86_64 GCC). Ubuntu's aarch64 GCC has none, so the
+linux-arm64 solvers do not contain it; `SOLVERS.json` (`gcc_runtime`) records this per binary
+(issue #80).
+
 Each `[[copyleft]]` entry records the evidence (licence files, `nm`/`otool` measurements, the
 build provenance). scipy's GCC runtime carries no version string: scipy v1.18.1's `wheels.yml`
 builds the macOS arm64 Accelerate wheel with the runner's Homebrew `gfortran-13`, and the three
