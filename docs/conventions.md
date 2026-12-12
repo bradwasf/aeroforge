@@ -77,6 +77,36 @@ Defined with the surface geometry only, never with "horizontal" or "vertical":
 - Force coefficients: `CL`, `CD` in the stability/wind frame (lift ⟂ relative wind, drag opposing it),
   `CY` body side force. Moment coefficients `Cl, Cm, Cn` about body axes at the aero reference point.
 
+### Hinge-axis deflection in streamwise-section methods (#81)
+δ is always the rotation about the hinge axis (above). Methods that model a control as a 2-D
+flap of the **streamwise** airfoil section (AeroSandbox AeroBuildup and LiftingLine: the
+section α is shifted by an effectiveness × `ControlSurface.deflection`; the airfoil lies in the
+section plane spanned by the chord and the normal, which contains x) receive the flap angle of
+that section, not δ:
+
+    δ_s = atan2(cos Λ_h · sin δ, cos δ),   i.e.   tan δ_s = cos Λ_h · tan δ
+
+where Λ_h is the hinge sweep in the surface plane (`h = sin Λ_h ĉ + cos Λ_h ŝ`, ĉ the chord
+and ŝ the span direction in the surface, n̂ the normal; cos Λ_h = √(1 − h_x²) for an untwisted
+surface).
+
+Derivation. The flap's in-surface direction normal to the hinge, `e = cos Λ_h ĉ − sin Λ_h ŝ`,
+rotates to `e' = cos δ e − sin δ n̂` (TE along −n̂ for δ > 0). The deflected flap is the plane
+span(h, e'). Its intersection with the section plane span(ĉ, n̂) is `d = a h + b e'` with
+`d·ŝ = 0`, i.e. `a cos Λ_h = b sin Λ_h cos δ`; `b = cos Λ_h`, `a = sin Λ_h cos δ` give
+`d = cos δ ĉ − cos Λ_h sin δ n̂`, the angle above. A trailing edge parallel to the hinge, Δx
+aft of it in the section, ends at `Δx·d`: the section's flap is also shortened, by
+√(cos²δ + cos²Λ_h sin²δ), which a 2-D flap rotation does not represent (second order in δ).
+
+Properties: exact identity for an unswept hinge (Λ_h = 0, any |δ| ≤ 90°); odd in δ; increasing
+on [−90°, 90°] with δ_s(±90°) = ±90°; |δ| > 90° is rejected; δ_s = cos Λ_h δ + O(δ³). AVL
+rotates its panel normals about the hinge vector and linearises about δ = 0 (amake.f:
+Δn = (h × n) δ), whose streamwise component is cos Λ_h δ: the same first-order factor, so
+control derivatives agree in it (tests/test_asb_hinge_deflection.py). The section-plane
+intersection is not the trailing-edge drop angle atan(cos Λ_h sin δ), which equals δ_s only to
+first order and is not the identity for an unswept hinge at finite δ. Commands on one surface
+add as δ (rotations about one axis) before the conversion.
+
 ## 6-DOF state vector (rigid body, 13 states)
 `x = [pN, pE, pD, u, v, w, q0, q1, q2, q3, p, q, r]` — NED position (m), body-axis velocity relative
 to the inertial frame (m/s), body→NED quaternion, body angular rates (rad/s). Actuator and engine

@@ -258,8 +258,11 @@ class ControlTarget:
     """One AeroSandbox control surface driven by a binding.
 
     ``wing_index``/``xsec_index``/``surface_index`` locate it in ``airplane.wings[…].xsecs[…]
-    .control_surfaces[…]`` (stable under ``copy.deepcopy``); ``gain_deg_per_rad`` converts the
-    AeroForge δ [rad] into the AeroSandbox deflection [deg] of this surface.
+    .control_surfaces[…]`` (stable under ``copy.deepcopy``). ``gain_deg_per_rad`` (±180/π)
+    carries the AeroSandbox ↔ AeroForge sign and unit; ``hinge_cos`` is cos Λ_h of the
+    surface's hinge (:func:`hinge_sweep_cos`). The AeroSandbox deflection [deg] for an
+    AeroForge δ [rad] about the hinge is ``degrees(streamwise_deflection(sign(gain)·δ,
+    hinge_cos))`` (:func:`apply_controls`), ``gain · hinge_cos · δ`` to first order.
     """
 
     name: str
@@ -267,16 +270,19 @@ class ControlTarget:
     xsec_index: int
     surface_index: int
     gain_deg_per_rad: float
+    hinge_cos: float = 1.0
 
 
 @dataclass(frozen=True)
 class ControlBinding:
     """Maps one AeroForge control channel to AeroSandbox control surfaces.
 
-    ``asb_deflection_deg = target.gain_deg_per_rad · δ`` for every target, δ in radians
-    (AeroForge sign convention). Gains are ``±180/π``; the sign is inferred per surface from the
-    geometry by :func:`infer_binding`, so a channel may drive surfaces of opposite AeroSandbox
-    sign (e.g. both halves of an explicitly entered wing).
+    δ is a rotation about each surface's hinge axis, in radians (AeroForge sign convention,
+    D-020); :func:`apply_controls` converts it to the AeroSandbox deflection
+    ``degrees(streamwise_deflection(sign(gain)·δ, target.hinge_cos))``. Gains are ``±180/π``;
+    the sign is inferred per surface from the geometry by :func:`infer_binding`, so a channel
+    may drive surfaces of opposite AeroSandbox sign (e.g. both halves of an explicitly entered
+    wing).
     """
 
     role: str
@@ -291,6 +297,17 @@ class ControlBinding:
             g = out.setdefault(t.name, [])
             if t.gain_deg_per_rad not in g:
                 g.append(t.gain_deg_per_rad)
+        return {k: v[0] if len(v) == 1 else v for k, v in out.items()}
+
+    @property
+    def hinge_cos_by_surface(self) -> dict[str, float | list[float]]:
+        """cos Λ_h per AeroSandbox surface name (a list when one name spans several panels
+        whose hinge sweeps differ)."""
+        out: dict[str, list[float]] = {}
+        for t in self.targets:
+            g = out.setdefault(t.name, [])
+            if t.hinge_cos not in g:
+                g.append(t.hinge_cos)
         return {k: v[0] if len(v) == 1 else v for k, v in out.items()}
 
     @property
@@ -313,6 +330,83 @@ def _te_motion_for_positive_asb_deflection(wing: asb.Wing, xsec_index: int) -> n
     i = min(xsec_index, len(wing.xsecs) - 2)
     _, _, z_local = wing._compute_frame_of_section(i)
     return -np.asarray(z_local, dtype=float)
+
+
+#: Largest |hinge-axis deflection| [rad] that :func:`streamwise_deflection` accepts: at 90°
+#: the flap stands normal to the surface; beyond it there is no aft-pointing flap section.
+MAX_HINGE_DEFLECTION = math.pi / 2
+
+
+def hinge_sweep_cos(wing: asb.Wing, xsec_index: int, hinge_point: float) -> float:
+    """cos Λ_h of a control surface's hinge axis on panel ``xsec_index`` → ``xsec_index + 1``.
+
+    Frame: AeroSandbox's own section frame (``Wing._compute_frame_of_section``, the frame
+    AeroBuildup evaluates the section in), orthonormalised: ``n`` = surface normal, ``s`` =
+    the span axis made normal to ``n``, ``c = s × n`` the in-surface chord direction. The
+    airfoil section plane is span(c, n) (AeroSandbox's span axis has no x component, so this is
+    the streamwise section). The hinge points are ``LE + hinge_point·(TE − LE)`` of the two
+    cross-sections, twist included; ``h`` is their difference projected into the surface plane
+    (the part along ``n``, from twist varying along the panel, is dropped; it changes cos Λ_h
+    only at second order). Then ``h = sin Λ_h c + cos Λ_h s`` and the result is
+    ``|h·s| / |h|``: exactly 1.0 when the hinge has no chordwise component (h_x = 0).
+    For the last cross-section the preceding panel is used (AeroSandbox applies a
+    cross-section's surfaces to the panel outboard of it, so that surface is inert).
+    """
+    i = min(xsec_index, len(wing.xsecs) - 2)
+    p = []
+    for k in (i, i + 1):
+        le = np.asarray(wing._compute_xyz_le_of_WingXSec(k), dtype=float)
+        te = np.asarray(wing._compute_xyz_te_of_WingXSec(k), dtype=float)
+        p.append(le + float(hinge_point) * (te - le))
+    _, y_local, z_local = wing._compute_frame_of_section(i)
+    n = np.asarray(z_local, dtype=float)
+    n = n / np.linalg.norm(n)
+    s = np.asarray(y_local, dtype=float)
+    s = s - (s @ n) * n
+    s = s / np.linalg.norm(s)
+    c = np.cross(s, n)
+    h = p[1] - p[0]
+    hc, hs = float(h @ c), float(h @ s)
+    norm = math.hypot(hc, hs)
+    if not norm > 0.0:
+        raise SolverInputError(
+            f"wing {wing.name!r} panel {i}: the hinge line has no extent in the surface plane"
+        )
+    return abs(hs) / norm
+
+
+def streamwise_deflection(delta: float, hinge_cos: float) -> float:
+    """Streamwise-section flap angle [rad] of a rotation ``delta`` [rad] about a hinge axis
+    with cos Λ_h = ``hinge_cos`` (docs/conventions.md, "Hinge-axis deflection in streamwise
+    section methods"):
+
+        δ_s = atan2(cos Λ_h · sin δ, cos δ),   i.e.   tan δ_s = cos Λ_h · tan δ.
+
+    Derivation, in the surface frame of :func:`hinge_sweep_cos` (c chord, s span, n normal;
+    hinge ``h = sin Λ_h c + cos Λ_h s``). The flap's in-surface direction normal to the hinge,
+    ``e = cos Λ_h c − sin Λ_h s``, rotates to ``e' = cos δ e − sin δ n`` (TE along −n for
+    δ > 0, AeroSandbox's "downwards-positive"); the deflected flap is the plane span(h, e').
+    Its intersection with the section plane span(c, n) is ``d = a h + b e'`` with ``d·s = 0``:
+    ``b = cos Λ_h``, ``a = sin Λ_h cos δ`` give ``d = cos δ c − cos Λ_h sin δ n``. So the
+    section's flap leaves the hinge at the angle δ_s above, and the trailing edge (a TE line
+    parallel to the hinge, Δx aft of it) is at ``Δx·d``.
+
+    Properties: odd in δ; exact identity when cos Λ_h = 1 (returned without rounding);
+    increasing on [−90°, 90°] with δ_s(±90°) = ±90°; δ_s = cos Λ_h δ + O(δ³), the factor AVL
+    applies (amake.f rotates the normals about the hinge vector, linearised about δ = 0:
+    Δn = (h × n) δ, whose streamwise component is cos Λ_h δ).
+
+    Raises ``SolverInputError`` for |δ| > 90° (:data:`MAX_HINGE_DEFLECTION`).
+    """
+    d = float(delta)
+    if not abs(d) <= MAX_HINGE_DEFLECTION:
+        raise SolverInputError(
+            f"control deflection {math.degrees(d):.6g}° about the hinge exceeds ±90°; there is "
+            "no aft-pointing flap section to give AeroSandbox"
+        )
+    if hinge_cos == 1.0:
+        return d
+    return math.atan2(float(hinge_cos) * math.sin(d), math.cos(d))
 
 
 def find_surfaces(airplane: asb.Airplane, name: str) -> list[tuple[asb.Wing, int, Any]]:
@@ -408,7 +502,8 @@ def infer_binding(airplane: asb.Airplane, role: str, surface_names: Sequence[str
                     f"direction {want} the {role} channel acts along (|cos| = {abs(proj):.3f} "
                     f"< sin 15°)"
                 )
-            targets.append(ControlTarget(nm, wi, idx, k, math.copysign(180.0 / math.pi, proj)))
+            targets.append(ControlTarget(nm, wi, idx, k, math.copysign(180.0 / math.pi, proj),
+                                         hinge_sweep_cos(wing, idx, float(cs.hinge_point))))
     return ControlBinding(role, tuple(surface_names), tuple(targets))
 
 
@@ -417,20 +512,31 @@ def apply_controls(
 ) -> asb.Airplane:
     """Deep copy of ``airplane`` with control deflections (AeroForge δ [rad]) applied.
 
-    Deflections of bindings that drive the same AeroSandbox surface add (a role command and a
-    per-surface command on the same surface superpose). Surfaces not mentioned keep their
-    current deflection. Unknown keys raise.
+    δ is a rotation about the surface's hinge axis (docs/conventions.md, D-020). AeroBuildup and
+    LiftingLine apply ``ControlSurface.deflection`` as the flap angle of the streamwise airfoil
+    section (aerosandbox 4.2.10 ``Airfoil.get_aero_from_neuralfoil``: a section α shift
+    ``deflection·(1 − x_h^2.75)`` and a drag factor), so each surface receives
+    ``degrees(streamwise_deflection(sign(gain)·δ, hinge_cos))``: on a swept hinge that is
+    smaller than δ (×cos Λ_h to first order), on an unswept one exactly δ.
+
+    Deflections of bindings that drive the same AeroSandbox surface add before the conversion
+    (rotations about one axis add; a role command and a per-surface command on the same surface
+    superpose). Surfaces not mentioned keep their current deflection. Unknown keys raise, and so
+    does a total |δ| above 90°.
     """
     ap = copy.deepcopy(airplane)
     acc: dict[tuple[int, int, int], float] = {}
+    hinge_cos: dict[tuple[int, int, int], float] = {}
     for key, delta in deflections.items():
         if key not in bindings:
             raise SolverInputError(f"no binding for control {key!r}")
         for t in bindings[key].targets:
             idx = (t.wing_index, t.xsec_index, t.surface_index)
-            acc[idx] = acc.get(idx, 0.0) + t.gain_deg_per_rad * float(delta)
-    for (wi, i, k), deg in acc.items():
-        ap.wings[wi].xsecs[i].control_surfaces[k].deflection = deg
+            acc[idx] = acc.get(idx, 0.0) + math.copysign(1.0, t.gain_deg_per_rad) * float(delta)
+            hinge_cos[idx] = t.hinge_cos
+    for (wi, i, k), rad in acc.items():
+        ap.wings[wi].xsecs[i].control_surfaces[k].deflection = math.degrees(
+            streamwise_deflection(rad, hinge_cos[(wi, i, k)]))
     return ap
 
 

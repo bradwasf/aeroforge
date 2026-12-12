@@ -108,9 +108,10 @@ KNOWN_FAILURES = {
     "5000 vortices), so the protocol keeps L4 and the failure stays",
     # ("tapered_swept", "CL_delta_flap") was listed here (|E| 0.126 > tol 0.123, 10.3 % vs 10 %)
     # until #62: the harness rotated the streamwise camber by δ, while AVL and docs/conventions.md
-    # rotate about the swept hinge axis (streamwise slope √(1 − h_x²)·sin δ, h_x = 0.327 here:
-    # 5.8 % more deflection in the emulation). cross_aero.streamwise_deflection_deg applies the
-    # convention; the verdict is now decided by the unchanged rule.
+    # rotate about the swept hinge axis (streamwise flap angle atan2(cos Λ_h sin δ, cos δ),
+    # cos Λ_h = 0.945 here: 5.8 % more deflection in the emulation). The harness applies the
+    # convention with the product's _asb.streamwise_deflection (#81); the verdict is decided by
+    # the unchanged rule.
     # ("wing_tail", "CL_alpha") was listed here (|E| 0.134 > tol 0.102) until main's final #20
     # AeroSandbox VLM was merged (adapter v4, round-6 VLM core radius): its finest-level CL_alpha
     # moved to 5.1897 (AVL 5.1111), |E| 0.0786 <= tol 0.102, verdict "inconclusive" (ASB still

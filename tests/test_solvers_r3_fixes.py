@@ -132,7 +132,8 @@ def test_n2_versions_are_reported_in_run_settings():
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
     from aeroforge.solvers.aero.translate import TRANSLATION_VERSION
 
-    assert ADAPTER_VERSION == 4 and TRANSLATION_VERSION == 4  # adapter v4 (round 6); #46: v4
+    # adapter v4 (round 6); translation #46: v4, #81 (hinge-axis deflection): v5
+    assert ADAPTER_VERSION == 4 and TRANSLATION_VERSION == 5
     out = _native("asb.vlm", _native_wing(), [0.3, 0, 0],
                   options={"spanwise_resolution": 4, "chordwise_resolution": 4})
     assert out.settings["adapter_version"] == ADAPTER_VERSION
