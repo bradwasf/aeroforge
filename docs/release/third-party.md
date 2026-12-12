@@ -54,7 +54,10 @@ The release workflow never passes it. Current blockers and what clears each:
   scripts and the exact compiler flags. Licence texts are in `runtime/tools/licenses/`. Shipping the
   source with the binary satisfies GPL-2.0 §3(a); no written offer is needed for them.
 - **GCC runtime**: covered by the GCC Runtime Library Exception (the solver code is compiled by
-  GCC, an eligible compilation process); libquadmath's LGPL-2.1 text is included.
+  GCC, an eligible compilation process); libquadmath's LGPL-2.1 text is included. libquadmath is
+  linked only where the toolchain has it (macOS arm64 Homebrew GCC, x86_64 GCC). Ubuntu's aarch64
+  GCC has none, so the linux-arm64 solvers do not contain it; `SOLVERS.json` (`gcc_runtime`)
+  records this per binary (issue #80).
 - **AeroForge** itself: the source of each release is the tagged commit of this repository. While
   the repository is private, the notices ("AeroForge source code") also contain a written offer,
   valid for three years, to provide the complete corresponding source on request; once public, the
