@@ -27,7 +27,9 @@ Static runtime flags (``-static``, ``-static-lib*``, ``-Bstatic``) must match a 
 
 from __future__ import annotations
 
+import glob
 import hashlib
+import os
 import posixpath
 import re
 import shlex
@@ -127,15 +129,25 @@ def is_link(argv: list[str]) -> bool:
     return inputs
 
 
-def parse_log(arglog: Path, *, every_call: bool = False) -> list[tuple[str | None, list[str], dict[str, str]]]:
+def parse_log(arglog: Path, *, every_call: bool = False, require_quoting: bool = False,
+              ) -> list[tuple[str | None, list[str], dict[str, str]]]:
     """``(cwd, argv, fields)`` for every recorded link call (with ``every_call``: every call).
 
     ``ccwrap`` writes the arguments shell-quoted and marks the line ``quoting=sh`` (issue #54
     F2), so ``argv`` is exactly the list the tool got; a marked line that does not parse stops
     the check (fail closed). Lines without the mark (older logs, hand-written tests) are split
-    on spaces, as before."""
+    on spaces, as before; with ``require_quoting`` (builds) such a line stops the check.
+
+    The log is split on ``\\n`` only, the one separator ``ccwrap`` refuses inside a line: text
+    mode and ``str.splitlines`` also break at ``\\r``, ``\\v``, ``\\f``, ``\\x1c``-``\\x1e``,
+    ``\\x85``, U+2028 and U+2029, which an argument may hold, and a field such as ``map=`` cut
+    off onto a line of its own would never be read (PR #79 review B1)."""
     links = []
-    for n, ln in enumerate(arglog.read_text().splitlines(), 1):
+    lines = arglog.read_bytes().split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    for n, raw in enumerate(lines, 1):
+        ln = raw.decode("utf-8", "surrogateescape")
         parts = ln.split("\t")
         cwd, cmd, extra = (parts[0], parts[1], parts[2:]) if len(parts) > 1 else (None, ln, [])
         fields = dict(f.split("=", 1) for f in extra if "=" in f)
@@ -145,6 +157,9 @@ def parse_log(arglog: Path, *, every_call: bool = False) -> list[tuple[str | Non
             except ValueError as e:
                 raise SystemExit(f"{arglog} line {n} cannot be read ({e}); the build cannot be "
                                  "checked") from None
+        elif require_quoting:
+            raise SystemExit(f"{arglog} line {n} was not written by ccwrap (no quoting=sh); the "
+                             "build cannot be checked")
         else:
             argv = cmd.split()
         if argv and (every_call or is_link(argv)):
@@ -636,15 +651,19 @@ def linked_outputs(arglog: Path, *, linker: str, path_map: dict[str, Path] | Non
 
 def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: str | None = None,
                        path_map: dict[str, Path] | None = None, require_maps: bool = False,
-                       delete_maps: bool = False) -> dict[str, Any]:
+                       delete_maps: bool = False, require_quoting: bool = False) -> dict[str, Any]:
     """Every static library that reaches a link must be declared by the definition (D8).
 
     Each ``-static``/``-static-lib*``/``-Bstatic`` flag must match a declared ``flag``; each
     archive (by content) the arguments name, and each archive the linker's map says it loaded,
     must match a declared ``archive`` pattern. ``path_map`` maps container paths (``/w``) to the
     host. ``require_maps`` (builds): every link must have a readable, complete linker map of its
-    own (R4-L3: no two links may name one map). ``delete_maps`` (builds): every map file and
-    response-file copy the log names is deleted once read. Returns the number of link lines, the declared entries used
+    own (R4-L3: no two links may name one map), and every non-empty ``ccwrap`` map file on disk
+    (``ARGLOG.map.*``) must be one a checked link names: a map the log does not account for is
+    a link that was never checked (PR #79 review B1), whatever happened to its log line.
+    ``require_quoting`` (builds): every log line must be ``ccwrap``'s quoted form.
+    ``delete_maps`` (builds): every map file and response-file copy the log names (and every
+    unaccounted map) is deleted once read. Returns the number of link lines, the declared entries used
     and the archives the maps list.
     """
     import sys
@@ -654,7 +673,7 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
         raise SystemExit(f"unknown linker {linker}")
     if not arglog.is_file():
         raise SystemExit("no compiler calls were recorded (ccwrap was bypassed)")
-    calls = parse_log(arglog, every_call=True)
+    calls = parse_log(arglog, every_call=True, require_quoting=require_quoting)
     links = _calls_to_check(calls, linker, path_map)
     if not links:
         raise SystemExit("no link step was recorded")
@@ -719,7 +738,22 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
                 undeclared.append(f"{norm} (loaded by the linker, per its map)")
             else:
                 used.add(hit["name"])
+    orphans: list[Path] = []
+    if require_maps:
+        claimed = {os.path.realpath(k) for k in seen_maps}
+        for f in sorted(arglog.parent.glob(glob.escape(arglog.name) + ".map.*")):
+            try:
+                written = f.is_file() and f.stat().st_size > 0
+            except OSError:
+                written = True  # cannot tell: fail closed
+            if os.path.realpath(f) not in claimed:
+                orphans.append(f)
+                if written:
+                    undeclared.append(f"linker map {f.name} is named by no checked link (a link "
+                                      "the log does not account for)")
     if delete_maps:  # and ccwrap's response-file copies
+        for f in orphans:
+            f.unlink(missing_ok=True)
         for cwd, _, fields in calls:
             mp = fields.get("map")
             lk = _Link(linker, cwd, path_map, None)

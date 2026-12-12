@@ -406,3 +406,96 @@ def test_build_refuses_a_binary_no_mapped_link_produced(tmp_path: Path) -> None:
     log.write_text(f"{tmp_path}\tcc -o avl m.o\n")
     with pytest.raises(SystemExit, match="no checked link"):
         build_solver._tie_binary(exe, log, linker="ld64", path_map=None)
+
+
+# =============================================================================================
+# PR #79 review B1: the log is split on newlines only; no map goes unaccounted
+# =============================================================================================
+LINE_BREAKS = ["a\rb", "\r", "x\r", "a\x0bb", "a\x0cb", "a\x1cb", "a\x1db", "a\x1eb",
+               "a\u0085b", "a b", "a b"]
+
+
+def test_ccwrap_log_reads_back_exactly_with_other_line_breaks(tmp_path: Path) -> None:
+    """``ccwrap`` refuses only tab and newline; every other character ``str.splitlines`` breaks
+    at must read back inside its argument, with the line's fields (``map=``) intact."""
+    log = tmp_path / "log"
+    for i, a in enumerate(LINE_BREAKS):
+        assert _wrap(["-o", "p", f"m{i}.o", a, "-lfoo"], log, tmp_path).returncode == 0, a
+    calls = linkcheck.parse_log(log, every_call=True)
+    assert [argv for _, argv, _ in calls] == [["true", "-o", "p", f"m{i}.o", a, "-lfoo"]
+                                            for i, a in enumerate(LINE_BREAKS)]
+    assert all("map" in f and f.get("quoting") == "sh" for _, _, f in calls)
+
+
+def test_a_carriage_return_in_a_response_file_name_keeps_the_map_field(tmp_path: Path) -> None:
+    log = tmp_path / "log"
+    (tmp_path / "rsp\r").write_text("")
+    assert _wrap(["-o", "p", "m.o", "@rsp\r"], log, tmp_path).returncode == 0
+    [(_, argv, fields)] = linkcheck.parse_log(log, every_call=True)
+    assert argv[-1] == "@rsp\r" and "map" in fields
+    assert list(linkcheck.response_copies(fields) or {}) == ["rsp\r"]
+
+
+@needs_ld64
+def test_carriage_return_cannot_hide_a_partial_links_map(tmp_path: Path) -> None:
+    """The reviewer's reproduction with real ld64: a partial link pulls in an undeclared
+    archive and names a response file ending in ``\\r``; the final link only names the object.
+    Before the fix the ``\\r`` cut ``map=`` off the partial link's line and the build passed."""
+    _archive(tmp_path, "libundecl.a")
+    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")
+    subprocess.run(["cc", "-c", "-o", "m.o", "m.c"], cwd=tmp_path, check=True)
+    (tmp_path / "rsp\r").write_text("")
+    log = tmp_path / "arglog.txt"
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    p = _wrap(["-r", "-o", "big.o", "m.o", "-Wl,-force_load,libundecl.a", "-DQ= -c ", "@rsp\r"],
+              log, tmp_path, tool="cc", **env)
+    assert p.returncode == 0, p.stderr
+    p = _wrap(["-o", "prog", "big.o"], log, tmp_path, tool="cc", **env)
+    assert p.returncode == 0, p.stderr
+    with pytest.raises(SystemExit, match="libundecl"):
+        check_static_links(log, [], linker="ld64", require_maps=True, require_quoting=True)
+
+
+_LD64_MAP = ("# Path: p\n# Arch: arm64\n# Object files:\n[  0] linker synthesized\n[  1] m.o\n"
+             "# Sections:\n# Address\tSize\n# Symbols:\n# Address\tSize\n")
+
+
+def _one_link_log(tmp_path: Path) -> Path:
+    log = tmp_path / "arglog.txt"
+    mp = tmp_path / "arglog.txt.map.AAAAAAAAAA"
+    mp.write_text(_LD64_MAP)
+    log.write_text(f"{tmp_path}\t'cc' '-o' 'p' 'm.o'\tquoting=sh\tmap={mp}\n")
+    return log
+
+
+def test_a_written_map_no_log_line_claims_is_refused(tmp_path: Path) -> None:
+    """Belt and braces: whatever happened to a log line, a non-empty ``ccwrap`` map on disk
+    that no checked link names is a link that was never checked."""
+    log = _one_link_log(tmp_path)
+    assert check_static_links(log, [], linker="ld64", require_maps=True)["link_lines"] == 1
+    (tmp_path / "arglog.txt.map.BBBBBBBBBB").write_text(_LD64_MAP)
+    with pytest.raises(SystemExit, match="named by no checked link"):
+        check_static_links(log, [], linker="ld64", require_maps=True)
+    # without require_maps (reports on old logs) nothing on disk is consulted
+    assert check_static_links(log, [], linker="ld64")["link_lines"] == 1
+
+
+def test_an_empty_unclaimed_map_is_accepted_and_deleted(tmp_path: Path) -> None:
+    """Control: ``mktemp`` creates a map for every call that may link; one never written
+    (a compile through a response file) is not a link, and a build deletes it."""
+    log = _one_link_log(tmp_path)
+    empty = tmp_path / "arglog.txt.map.CCCCCCCCCC"
+    empty.write_text("")
+    assert check_static_links(log, [], linker="ld64", require_maps=True,
+                              delete_maps=True)["link_lines"] == 1
+    assert not empty.exists() and not (tmp_path / "arglog.txt.map.AAAAAAAAAA").exists()
+
+
+def test_build_mode_refuses_a_line_ccwrap_did_not_write(tmp_path: Path) -> None:
+    log = _one_link_log(tmp_path)
+    with log.open("a") as fh:
+        fh.write(f"{tmp_path}\tcc -o q m.o\n")
+    with pytest.raises(SystemExit, match="not written by ccwrap"):
+        check_static_links(log, [], linker="ld64", require_maps=True, require_quoting=True)
+    with pytest.raises(SystemExit, match="not written by ccwrap"):
+        linkcheck.parse_log(log, require_quoting=True)

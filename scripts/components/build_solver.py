@@ -258,7 +258,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace, commit: str) -> None:
     facts["libquadmath_symbols_present"] = bool(quad)
     facts["static_link_check"] = static_check = check_static_links(
         arglog, declared, linker="gnu" if linux else "ld64", path_map={"/w": work} if linux else None,
-        require_maps=True, delete_maps=True)
+        require_maps=True, delete_maps=True, require_quoting=True)
     static_check["used"] = sorted({*static_check["used"],
                                    *check_compiled_sources(declared, tgz, arglog, nm_text)})
     facts["binary_size"] = exe.stat().st_size

@@ -379,3 +379,60 @@ def test_opencode_2x_own_session_event_before_its_id_is_known_is_held(svc, fakes
     a = make_assistant(svc, fakes)
     ev = run_chat(a, project="demo")
     assert done(ev)["ok"], ev
+
+
+# =============================================================================================
+# PR #79 review follow-up: a deeply nested line ends the ACP connection instead of killing the
+# reader thread silently
+# =============================================================================================
+class _GatedProc:
+    """A fake agent process: yields its lines once ``go`` is set; writes are discarded."""
+
+    def __init__(self, lines: list[bytes]) -> None:
+        import threading
+
+        self.go = threading.Event()
+        self._lines = lines
+
+    def write_stdin(self, data: bytes) -> None:
+        pass
+
+    def lines(self):  # noqa: ANN201
+        self.go.wait(5)
+        yield from self._lines
+
+
+@pytest.mark.parametrize("bad", [b"[" * 200_000 + b"]" * 200_000,
+                                 b'{"a":' * 200_000 + b"1" + b"}" * 200_000])
+def test_acp_deeply_nested_line_closes_the_connection(bad: bytes) -> None:
+    from aeroforge.ai.providers.acp import AcpClient
+    from aeroforge.ai.providers.base import TurnAborted
+
+    later = (b'{"jsonrpc":"2.0","method":"session/update","params":{"update":'
+             b'{"sessionUpdate":"tool_call","kind":"execute"}}}')
+    proc = _GatedProc([bad, later, b"\n"])
+    seen: list[str] = []
+    client = AcpClient(proc, lambda m, p: seen.append(m), lambda m, p: None)
+    proc.go.set()
+    t0 = time.monotonic()
+    with pytest.raises(TurnAborted) as e:
+        client.request("session/prompt", {}, timeout=30)
+    assert time.monotonic() - t0 < 10  # failed at once, not by timing out
+    assert "timed out" not in str(e.value)
+    assert seen == []  # nothing after the bad line was handled unjudged
+
+
+def test_acp_handler_exception_closes_the_connection() -> None:
+    from aeroforge.ai.providers.acp import AcpClient
+    from aeroforge.ai.providers.base import TurnAborted
+
+    proc = _GatedProc([b'{"jsonrpc":"2.0","method":"session/update","params":{}}'])
+
+    def boom(m: str, p: object) -> None:
+        raise RuntimeError("handler bug")
+
+    client = AcpClient(proc, boom, lambda m, p: None)
+    proc.go.set()
+    with pytest.raises(TurnAborted) as e:
+        client.request("session/prompt", {}, timeout=30)
+    assert "timed out" not in str(e.value)

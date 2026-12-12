@@ -279,9 +279,23 @@ class AcpClient:
         self.proc.write_stdin((json.dumps({"jsonrpc": "2.0", **msg}) + "\n").encode())
 
     def _read(self) -> None:
+        # The connection is marked closed however this thread ends, so a waiting request() fails
+        # at once instead of timing out and no later message goes unjudged: input nested deeply
+        # enough raises RecursionError from json.loads, not ValueError (PR #79 review), and a
+        # handler may raise too. An agent that sends such input ends its turn.
+        try:
+            self._read_loop()
+        finally:
+            with self._cond:
+                self._closed = True
+                self._cond.notify_all()
+
+    def _read_loop(self) -> None:
         for raw in self.proc.lines():
             try:
                 msg = json.loads(raw)
+            except RecursionError:
+                return
             except ValueError:
                 continue
             if not isinstance(msg, dict):
@@ -301,9 +315,6 @@ class AcpClient:
                     except (TypeError, ValueError):
                         continue
                     self._cond.notify_all()
-        with self._cond:
-            self._closed = True
-            self._cond.notify_all()
 
     def request(self, method: str, params: dict[str, Any], timeout: float) -> Any:
         with self._cond:
