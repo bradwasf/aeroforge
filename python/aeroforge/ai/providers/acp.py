@@ -15,12 +15,18 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
 
    * ``kind`` must be absent or ``other`` (ACP's kind for MCP tools; built-ins are ``read``,
      ``edit``, ``delete``, ``move``, ``search``, ``execute``, ``think``, ``fetch`` …);
-   * an MCP server identity the agent reports in the call's ACP meta field (e.g. Gemini
-     CLI's ``["gemini-cli"].mcp.server_name`` there) must be ``aeroforge``;
-   * a non-empty ``rawInput`` must validate against some AeroForge tool's input model (every
-     model forbids unknown fields, so a shell ``{"command": …}`` matches none).
+   * every MCP server identity the agent reports anywhere in the call's ACP meta field (e.g.
+     Gemini CLI's ``["gemini-cli"].mcp.server_name``; any depth, any ``…server`` /
+     ``…server name`` key) must be ``aeroforge`` (#53, R2-F2);
+   * a tool the call names (a ``…tool`` / ``…tool name`` key in the meta field, the ``tool``
+     of a wrapped call, or the name an earlier ``tool_call`` with the same id gave) must be an
+     AeroForge tool, and every name must agree;
+   * a non-empty ``rawInput`` must validate against the named tool's input model, or, when
+     no tool is named, some AeroForge tool's (every model forbids unknown fields, so a shell
+     ``{"command": …}`` matches none) (#53, per-tool input match).
 
-   Anything else stops the turn and kills the agent's process tree.
+   Updates and permission requests for any session but the turn's own also stop the turn
+   (#53, fail closed). Anything else stops the turn and kills the agent's process tree.
 
 **Gemini CLI is fully restricted** (≥ 0.35.0, see :class:`GeminiDriver`): its built-in tools
 are switched off by configuration before it starts. **Antigravity is partial**: it has no switch
@@ -66,11 +72,13 @@ __all__ = [
     "AcpClient",
     "AntigravityDriver",
     "GeminiDriver",
+    "acp_named_tool",
     "acp_tool_violation",
     "gemini_policy_toml",
     "gemini_system_settings",
     "help_flags",
     "parse_antigravity_version",
+    "resolve_tool_name",
 ]
 
 MAX_OUTPUT_CHARS = 128_000
@@ -105,62 +113,153 @@ _SERVER_KEYS = ("server_name", "serverName", "mcp_server", "mcpServer", "server"
 # searching the source for it (tests/verify_web_r4_unit.py, E5); this wire key is unrelated.
 ACP_META_KEY = "_" + "meta"
 _WRAPPED_ARGS = ("arguments", "args", "input")
+_WRAPPED_TOOL = ("tool", "tool_name", "toolName", "name")
+_KEY_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+#: How an agent may qualify an AeroForge tool name with the server's (``mcp_aeroforge_x``,
+#: ``mcp__aeroforge__x``, ``aeroforge__x``, ``aeroforge_x``, ``aeroforge.x``, ``aeroforge/x``,
+#: ``aeroforge:x``). Only a name that is then exactly an AeroForge tool's is accepted.
+_QUALIFIED = re.compile(rf"^(?:mcp_{{1,2}})?{SERVER}(?:__|_|\.|/|:)(.+)$")
 
 
-def _reported_servers(meta: Any, depth: int = 0) -> list[str]:
-    """MCP server names an agent put in a tool call's ACP meta field (nesting up to 4)."""
-    out: list[str] = []
-    if depth > 4 or not isinstance(meta, dict):
-        return out
-    for k, v in meta.items():
-        if k in _SERVER_KEYS and isinstance(v, str):
-            out.append(v)
-        elif isinstance(v, dict):
-            out += _reported_servers(v, depth + 1)
-    return out
+def _key_words(key: str) -> list[str]:
+    """``mcp_server_name`` / ``mcpServerName`` / ``MCP-Server-Name`` → mcp server name."""
+    return [w.lower() for w in _KEY_WORD.findall(key)]
 
 
-def _tool_models() -> list[Any]:
+def _key_role(key: Any) -> str | None:
+    """Whether a meta key names an MCP server (``"server"``) or a tool (``"tool"``), by its
+    last words: ``…server``, ``…server name|id`` (also run together, ``servername``), and
+    ``…tool``, ``…tool name|id``. ``observer`` or ``serverVersion`` are neither."""
+    if not isinstance(key, str):
+        return None
+    w = _key_words(key)
+    if w[-2:-1] in (["server"], ["tool"]) and w[-1] in ("name", "id"):
+        w = w[:-1]
+    if w and w[-1] in ("servername", "serverid"):
+        w[-1] = "server"
+    if w and w[-1] in ("toolname", "toolid"):
+        w[-1] = "tool"
+    return w[-1] if w and w[-1] in ("server", "tool") else None
+
+
+def _reported(meta: Any) -> tuple[list[str], list[str]]:
+    """MCP server names and tool names an agent put anywhere in a tool call's ACP meta field
+    (R2-F2: any depth, dicts and lists, iteratively so no nesting is too deep to see)."""
+    servers: list[str] = []
+    tools: list[str] = []
+    stack = [meta]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, list):
+            stack.extend(v)
+            continue
+        if not isinstance(v, dict):
+            continue
+        for k, x in v.items():
+            role = _key_role(k)
+            if role is not None and isinstance(x, str):
+                (servers if role == "server" else tools).append(x)
+            elif role is not None and isinstance(x, dict):
+                # {"mcp_server": {"name": "github"}}: the object's own name/id is the name
+                for nk in ("name", "id"):
+                    if isinstance(x.get(nk), str):
+                        (servers if role == "server" else tools).append(x[nk])
+            if isinstance(x, (dict, list)):
+                stack.append(x)
+    return servers, tools
+
+
+def _tool_catalog() -> dict[str, Any]:
+    """Every AeroForge tool's input model by name (every tier: the gateway enforces the
+    chat's tier)."""
     from aeroforge.service.tools import tool_catalog
 
-    return [t.input_model for t in tool_catalog()]
+    return {t.name: t.input_model for t in tool_catalog()}
+
+
+def resolve_tool_name(name: str, catalog: dict[str, Any]) -> str | None:
+    """The AeroForge tool a reported name means (exact, or qualified by the server name);
+    ``None`` if it names no AeroForge tool."""
+    if name in catalog:
+        return name
+    m = _QUALIFIED.match(name)
+    return m.group(1) if m and m.group(1) in catalog else None
+
+
+def _fits(raw: Any, model: Any) -> bool:
+    try:
+        model.model_validate(raw)
+        return True
+    except ValidationError:
+        return False
 
 
 def _is_tool_input(raw: Any, models: list[Any]) -> bool:
-    for m in models:
-        try:
-            m.model_validate(raw)
-            return True
-        except ValidationError:
-            continue
-    return False
+    return any(_fits(raw, m) for m in models)
 
 
-def acp_tool_violation(call: dict[str, Any], models: list[Any] | None = None) -> str | None:
+def _call_parts(call: dict[str, Any], catalog: dict[str, Any],
+                ) -> tuple[list[str], list[str], Any, str | None]:
+    """(servers named in meta, tool names, the input to check, a wrapped call's server)."""
+    servers, names = _reported(call.get(ACP_META_KEY))
+    raw = call.get("rawInput")
+    if isinstance(raw, dict) and not _is_tool_input(raw, list(catalog.values())):
+        # some agents wrap MCP calls: {"server": "aeroforge", "tool": ..., "arguments": {...}}
+        server = next((raw[k] for k in _SERVER_KEYS if isinstance(raw.get(k), str)), None)
+        if server == SERVER:
+            names += [raw[k] for k in _WRAPPED_TOOL if isinstance(raw.get(k), str)]
+            inner = next((raw[k] for k in _WRAPPED_ARGS if isinstance(raw.get(k), dict)), None)
+            return servers, names, raw if inner is None else inner, server
+        return servers, names, raw, server
+    return servers, names, raw, None
+
+
+def acp_tool_violation(call: dict[str, Any], catalog: dict[str, Any] | None = None,
+                       named: str | None = None) -> str | None:
     """Why an ACP ``tool_call``/``tool_call_update`` (or a permission request's ``toolCall``)
-    is not an AeroForge MCP tool call, judged by structure only; ``None`` if it may be one."""
+    is not an AeroForge MCP tool call, judged by structure only; ``None`` if it may be one.
+
+    ``catalog`` maps AeroForge tool names to input models (default: every tool). ``named`` is
+    the tool an earlier ``tool_call`` with the same id named (a later update is matched
+    against it). When the call names a tool (in its meta field, or as the ``tool`` of a
+    wrapped MCP call), that name must be an AeroForge tool's, every name must agree, and a
+    non-empty input must fit *that* tool's model; otherwise it must fit some tool's."""
     kind = call.get("kind")
     if kind not in MCP_KINDS:
         return f"the agent started a built-in tool (kind {kind!r})"
-    for name in _reported_servers(call.get(ACP_META_KEY)):
+    catalog = catalog if catalog is not None else _tool_catalog()
+    servers, names, args, wrapped = _call_parts(call, catalog)
+    for name in servers + ([wrapped] if wrapped is not None else []):
         if name != SERVER:
             return f"the agent called another MCP server ({name!r})"
-    raw = call.get("rawInput")
-    if raw is None or raw == {}:
+    tools: set[str] = set()
+    for name in names + ([named] if named is not None else []):
+        tool = resolve_tool_name(name, catalog)
+        if tool is None:
+            return f"the agent called a tool AeroForge does not offer ({name!r})"
+        tools.add(tool)
+    if len(tools) > 1:
+        return f"the agent's tool call names more than one tool ({', '.join(sorted(tools))})"
+    if args is None or args == {}:
         return None
-    if not isinstance(raw, dict):
+    if not isinstance(args, dict):
         return "the agent sent tool input that is not an AeroForge tool's"
-    models = models if models is not None else _tool_models()
-    if _is_tool_input(raw, models):
+    if tools:
+        tool = tools.pop()
+        return None if _fits(args, catalog[tool]) else \
+            f"the agent sent tool input that is not {tool}'s"
+    if _is_tool_input(args, list(catalog.values())):
         return None
-    # some agents wrap MCP calls: {"server": "aeroforge", "tool": ..., "arguments": {...}}
-    server = next((raw[k] for k in _SERVER_KEYS if isinstance(raw.get(k), str)), None)
-    inner = next((raw[k] for k in _WRAPPED_ARGS if isinstance(raw.get(k), dict)), None)
-    if server == SERVER and inner is not None and _is_tool_input(inner, models):
-        return None
-    if server is not None and server != SERVER:
-        return f"the agent called another MCP server ({server!r})"
     return "the agent sent tool input that is not an AeroForge tool's"
+
+
+def acp_named_tool(call: dict[str, Any], catalog: dict[str, Any]) -> str | None:
+    """The AeroForge tool an accepted call names, if any (its later updates must keep it)."""
+    for name in _call_parts(call, catalog)[1]:
+        tool = resolve_tool_name(name, catalog)
+        if tool is not None:
+            return tool
+    return None
 
 
 class AcpClient:
@@ -180,9 +279,23 @@ class AcpClient:
         self.proc.write_stdin((json.dumps({"jsonrpc": "2.0", **msg}) + "\n").encode())
 
     def _read(self) -> None:
+        # The connection is marked closed however this thread ends, so a waiting request() fails
+        # at once instead of timing out and no later message goes unjudged: input nested deeply
+        # enough raises RecursionError from json.loads, not ValueError (PR #79 review), and a
+        # handler may raise too. An agent that sends such input ends its turn.
+        try:
+            self._read_loop()
+        finally:
+            with self._cond:
+                self._closed = True
+                self._cond.notify_all()
+
+    def _read_loop(self) -> None:
         for raw in self.proc.lines():
             try:
                 msg = json.loads(raw)
+            except RecursionError:
+                return
             except ValueError:
                 continue
             if not isinstance(msg, dict):
@@ -202,9 +315,6 @@ class AcpClient:
                     except (TypeError, ValueError):
                         continue
                     self._cond.notify_all()
-        with self._cond:
-            self._closed = True
-            self._cond.notify_all()
 
     def request(self, method: str, params: dict[str, Any], timeout: float) -> Any:
         with self._cond:
@@ -267,15 +377,22 @@ class AcpDriver(Driver):
         out: list[str] = []
         session: dict[str, Any] = {}
         violation: list[str] = []
-        models = _tool_models()  # every tier: the gateway enforces the chat's tier
+        catalog = _tool_catalog()  # every tier: the gateway enforces the chat's tier
+        named: dict[str, str] = {}  # toolCallId -> the AeroForge tool its call named
+        # Updates read before session/new's answer has been stored (Gemini CLI sends commands
+        # right after answering) are held until the id is known, then judged like the rest.
+        held: list[dict[str, Any]] = []
+        lock = threading.Lock()
 
         def stop(why: str) -> None:
             if not violation:
                 violation.append(why)
             proc.kill_tree()
 
-        def on_notify(method: str, params: dict[str, Any]) -> None:
-            if method != "session/update" or params.get("sessionId") != session.get("id"):
+        def on_update(params: dict[str, Any]) -> None:
+            if params.get("sessionId") != session["id"]:
+                # fail closed: this turn has one session; anything else stops it
+                stop("the agent sent an update for another session")
                 return
             up = params.get("update") or {}
             kind = up.get("sessionUpdate")
@@ -289,18 +406,45 @@ class AcpDriver(Driver):
                     out.append(text)
                     turn.text(text)
             elif kind in ("tool_call", "tool_call_update"):
-                why = acp_tool_violation(up, models)
+                cid = str(up.get("toolCallId"))
+                why = acp_tool_violation(up, catalog, named.get(cid))
                 if why:
                     stop(why)
                     return
+                if cid not in named:
+                    tool = acp_named_tool(up, catalog)
+                    if tool is not None:
+                        named[cid] = tool
                 # display only: the bridge records the authoritative call
                 turn.agent_tool_event(str(up.get("title") or up.get("toolCallId") or "tool"),
                                       phase=str(up.get("status") or kind),
                                       detail=up.get("rawInput"))
 
+        def on_notify(method: str, params: dict[str, Any]) -> None:
+            if method != "session/update":
+                return
+            with lock:
+                if "id" not in session:
+                    held.append(params)
+                    return
+                on_update(params)
+
+        def session_known(sid: Any) -> None:
+            with lock:
+                session["id"] = sid
+                for params in held:
+                    on_update(params)
+                held.clear()
+
         def on_request(method: str, params: dict[str, Any]) -> Any:
             if method == "session/request_permission":
-                why = acp_tool_violation(params.get("toolCall") or {}, models)
+                tc = params.get("toolCall") or {}
+                with lock:
+                    if params.get("sessionId") != session.get("id", object()):
+                        why: str | None = "the agent asked a permission for another session"
+                    else:
+                        why = acp_tool_violation(tc, catalog,
+                                                 named.get(str(tc.get("toolCallId"))))
                 if why:
                     # answer first (the tool does not run), then stop the turn shortly after
                     if not violation:
@@ -328,7 +472,10 @@ class AcpDriver(Driver):
                     raise TurnAborted("auth", f"{self.name} is not signed in. Run "
                                       f"`{self.login_command}` in a terminal.") from None
                 raise
-            session["id"] = (res or {}).get("sessionId")
+            sid = (res or {}).get("sessionId")
+            if not isinstance(sid, str) or not sid:
+                raise TurnAborted("error", f"{self.name} returned no session id.")
+            session_known(sid)
             if turn.model:
                 try:
                     rpc.request("session/set_model", {"sessionId": session["id"],

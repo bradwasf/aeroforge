@@ -294,6 +294,10 @@ def test_d046_numerical_recipes_claim_matches_the_build() -> None:
     log = ROOT / ".tools/components-build/avl/macos-aarch64/arglog.txt"
     if not log.is_file():
         pytest.skip("no local AVL build (scripts/components/build_solver.py --solver avl)")
-    words = log.read_text().split()
+    # the logged arguments (shell-quoted since issue #54 F2; parse_log reads either form)
+    import linkcheck
+
+    words = [w for _, argv, _ in linkcheck.parse_log(log, every_call=True) for w in argv]
+    assert words
     assert any(w.endswith("matrix-lapackdp.f") for w in words)
     assert not any(re.search(r"(^|/)matrix\.(f|o)$", w) for w in words)

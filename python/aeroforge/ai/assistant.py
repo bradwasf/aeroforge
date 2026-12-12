@@ -39,7 +39,7 @@ from aeroforge.ai.config import (
     load_config,
     save_config,
 )
-from aeroforge.ai.probe import ProbeCache
+from aeroforge.ai.probe import ProbeCache, fingerprint
 from aeroforge.ai.providers import (
     PREFERENCE_ORDER,
     DetectContext,
@@ -256,6 +256,8 @@ class Assistant:
 
     def _finish_status(self, d: Driver, st: ProviderStatus) -> None:
         ps = self.config.settings_for(d.id)
+        if st.found and st.path:
+            st.binary_fp = _binary_fp(st.path)
         st.enabled = d.enabled_by_default if ps.enabled is None else bool(ps.enabled)
         models = st.models
         default_model = next((m.id for m in models if m.default), models[0].id if models else None)
@@ -372,6 +374,13 @@ class Assistant:
             pid = provider or self.selected(statuses)
             sess = None
         st = statuses.get(pid) if pid else None
+        if st is not None and st.usable and _binary_changed(st):
+            # R2-F1: detection is reused for STATUS_TTL_S; a binary replaced (or a PATH
+            # symlink re-pointed) since then must not run under the old consent or the old
+            # hardening probes. Re-detect now, and judge the provider again.
+            self.refresh()
+            statuses = self.statuses(rescan=False)
+            st = statuses.get(pid)
         if pid is None or st is None or not st.usable:
             yield {"type": "error", "reason": "no_provider",
                    "message": not_ready_message(statuses) if pid is None
@@ -507,6 +516,24 @@ class Assistant:
             s.cancel()
             s.close()
         self.bridge.close()
+
+
+def _binary_fp(path: str) -> str | None:
+    return fingerprint(os.path.realpath(path))
+
+
+def _binary_changed(st: ProviderStatus) -> bool:
+    """Whether the binary a status was detected from is no longer the one at its path (a
+    consent-gated provider also compares its consent-bound install id)."""
+    if st.kind != "cli" or not st.path:
+        return False
+    if st.binary_fp is None or _binary_fp(st.path) != st.binary_fp:
+        return True
+    if st.consent_required:
+        from aeroforge.ai.providers.acp import install_id
+
+        return install_id(st.path) != st.install_id
+    return False
 
 
 def not_ready_message(statuses: Mapping[str, ProviderStatus]) -> str:
