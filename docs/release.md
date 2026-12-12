@@ -55,8 +55,27 @@ installers are last offered. `--dl-cache DIR` may pre-seed the archives in
 | Target | Where | Default |
 |---|---|---|
 | `macos-arm64` (`aarch64-apple-darwin`; app, dmg) | natively, on an Apple-silicon Mac | built |
-| `linux-arm64` (`aarch64-unknown-linux-gnu`; AppImage, deb, rpm) | in the existing local image `aeroforge-desktop-linux-test:22.04` (desktop/docker/Dockerfile: Ubuntu 22.04, the Linux baseline) through `scripts/release/linux_docker.sh` | built when the image is present |
-| `linux-x64` (`x86_64-unknown-linux-gnu`) | the same, in a local **amd64** image (`AEROFORGE_RELEASE_LINUX_X64_IMAGE`, default `aeroforge-desktop-linux-test:22.04-amd64`) | built only if that image exists |
+| `linux-arm64` (`aarch64-unknown-linux-gnu`; deb, rpm) | in the existing local image `aeroforge-desktop-linux-test:22.04` (desktop/docker/Dockerfile: Ubuntu 22.04, the Linux baseline) through `scripts/release/linux_docker.sh` | built when the image is present; full test-key build and install smoke test pass (2026-12-12, deb from 7353b40); the merged tree (3175853) was rebuilt cleanly, deb + rpm, without repeating the install smoke test |
+| `linux-x64` (`x86_64-unknown-linux-gnu`) | the same, in a local **amd64** image (`AEROFORGE_RELEASE_LINUX_X64_IMAGE`, default `aeroforge-desktop-linux-test:22.04-amd64`) | built only if that image exists; **blocked** until the x86_64 wheels have their own licence inventory (below) |
+
+**Linux: deb and rpm only.** `build_target.sh` refuses an AppImage for Linux: Tauri's linuxdeploy
+step rewrites the bundled runtime's libraries and fails on them (details and evidence:
+`docs/release/third-party.md`, "Linux AppImage"). Each `.deb`/`.rpm` is also its own update artifact
+(`linux-<arch>-deb`/`-rpm`). tauri-plugin-updater 2.14.1 installs it with `dpkg -i` / `rpm -U`
+through pkexec or sudo, so a Linux update asks for administrator rights; that update path has not
+been tested end to end on Linux (only the package install and the service, below).
+
+**linux-x64 (measured 2026-12-12).** Docker Desktop runs `--platform linux/amd64` containers
+through Rosetta (`/proc/cpuinfo`: VirtualApple); a shell loop ran 2.3 times slower than natively,
+so the build itself is practical. What blocks it is the licence gate: the x86_64 wheels are other
+builds (the uv.lock wheels, hashes verified) and need their own inventory before
+`build_runtime.py` accepts them. casadi `manylinux2014_x86_64` adds Bonmin, Cbc, Cgl, Clp,
+CoinUtils, Osi (EPL), HiGHS (with METIS, rcm, zstr), SLEQP and trlib, MadNLP, LaceModelica (ANTLR 4,
+TinyXML-2), ONNX Runtime adaptor with protobuf/abseil, a grafted `libquadmath` (LGPL-2.1) and other
+`libgfortran`/`libgomp` builds; scipy has two `libgfortran` and two `libquadmath` builds; numpy,
+Pillow and pyarrow ship other grafted libraries. Each needs `wheels` pins, exclusions or
+`[[copyleft]]` entries as for aarch64, a fixture like `tests/data/linux-aarch64-runtime-copyleft.json`,
+and an amd64 image built from `desktop/docker/Dockerfile`.
 | `macos-x64` (`x86_64-apple-darwin`) | an Intel Mac (the runtime and the Fortran solvers are built for the host's architecture) | not built here |
 | `windows-x64` (`x86_64-pc-windows-msvc`; NSIS, online and offline installers) | the Windows VM, then `--import` (below) | not built here |
 

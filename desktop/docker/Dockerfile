@@ -3,7 +3,7 @@
 # minimum is glibc 2.38 (desktop/platform-minimums.json, the highest floor measured on what we
 # ship); the build host is the newest maintained Ubuntu LTS that is not newer than that floor
 # (24.04 has 2.39; no maintained image has exactly 2.38). The run-tests.sh "OS floor" stage
-# measures the deb and the AppImage against the minimum. Test use only; nothing is published.
+# measures the deb against the minimum (the rpm carries the same files; no AppImage is built). Test use only; nothing is published.
 #   docker build -t aeroforge-desktop-linux-test -f desktop/docker/Dockerfile desktop/docker
 #   git archive HEAD | docker run --rm -i aeroforge-desktop-linux-test /usr/local/bin/run-tests.sh
 FROM ubuntu:22.04

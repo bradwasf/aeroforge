@@ -8,8 +8,9 @@ tauri-plugin-updater 2.14.1 installs (read in its source, ``src/updater.rs``):
 * macOS: ``<App>.app.tar.gz`` — gzip tar whose first path component is ``<App>.app`` (the
   plugin skips it while extracting);
 * Windows: the NSIS ``*-setup.exe`` (also the installer);
-* Linux: the ``.AppImage`` (also the installer), and ``.deb``/``.rpm`` for installs made from
-  those packages (manifest keys ``linux-<arch>-deb`` / ``-rpm``).
+* Linux: ``.deb``/``.rpm`` (manifest keys ``linux-<arch>-deb`` / ``-rpm``; each is also the
+  installer), and the ``.AppImage`` (key ``linux-<arch>``) if the bundle has one: the release build
+  makes none (``scripts/release/build_target.sh``: linuxdeploy rewrites the bundled runtime).
 
 Output: ``<out>/<files>`` plus ``<out>/artifacts-<target>.json`` describing each file
 (platform key, role). Signing, ``latest.json`` and ``SHA256SUMS`` are made later by
@@ -98,13 +99,17 @@ def main() -> int:
         exe = one(list((b / "nsis").glob("*-setup.exe")), "NSIS installer")
         add(exe, f"{PRODUCT}_{v}_{arch}-setup.exe", "update+installer", f"windows-{arch}")
     else:
-        appimage = one(list((b / "appimage").glob("*.AppImage")), "AppImage")
-        add(appimage, f"{PRODUCT}_{v}_{arch}.AppImage", "update+installer", f"linux-{arch}")
+        appimages = list((b / "appimage").glob("*.AppImage"))
+        if appimages:
+            add(one(appimages, "AppImage"), f"{PRODUCT}_{v}_{arch}.AppImage", "update+installer",
+                f"linux-{arch}")
         for kind in ("deb", "rpm"):
             found = list((b / kind).glob(f"*.{kind}"))
             if found:
                 add(one(found, kind), f"{PRODUCT}_{v}_{arch}.{kind}", "update+installer",
                     f"linux-{arch}-{kind}")
+    if not files:
+        raise SystemExit(f"no installer or update artifact for {args.target} in {b}")
     (out / f"artifacts-{args.target}.json").write_text(
         json.dumps({"version": v, "target": args.target, "files": files}, indent=2) + "\n")
     for f in files:
