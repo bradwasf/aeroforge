@@ -77,7 +77,7 @@ the bypass is needed once per manual install, not per update.
 No OS-level gate. Offered integrity paths:
 - `SHA256SUMS` and the minisign signatures on every release (`verify_release.py`);
 - detached GPG signatures the maintainer can add locally (`gpg --detach-sign --armor` on the
-  `.AppImage`, `.deb`, `.rpm`) and upload to the draft;
+  `.deb` and `.rpm`) and upload to the draft;
 - a package repository (apt/rpm) is out of scope until the project is public.
 
 ## Checklist when a certificate arrives

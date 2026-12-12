@@ -139,6 +139,18 @@ def _replace(doc: dict[str, Any], definition: dict[str, Any]) -> None:
     doc.clear()
     doc.update(definition)
 
+
+def _check_message(message: str, empty: str = "a change needs a message") -> None:
+    """Refuse an empty revision message, or one over ``MAX_IMPORT_MESSAGE_CHARS`` (issue #101:
+    every revision message has the cap ``propose_change`` and imports have, #91)."""
+    if not isinstance(message, str) or not message.strip():
+        raise InvalidRequestError(empty)
+    if len(message) > MAX_IMPORT_MESSAGE_CHARS:
+        raise InvalidRequestError(
+            f"the revision message is limited to {MAX_IMPORT_MESSAGE_CHARS} characters",
+            details={"max_chars": MAX_IMPORT_MESSAGE_CHARS})
+
+
 class AeroForgeService:
     """Service facade over projects, revisions, the analysis graph and reports.
 
@@ -425,6 +437,7 @@ class AeroForgeService:
         class (error if none or several match).
         """
         actor = self._actor(by)
+        _check_message(message, "the initial revision message is empty")  # issue #101
         pid = project_id if project_id is not None else slugify(name)
         root = project_dir(self.projects_dir, pid)
         if root.exists():
@@ -589,6 +602,7 @@ class AeroForgeService:
     ) -> dict[str, Any]:
         """Store a full model document as a new draft revision (import / replace)."""
         actor = self._actor(by)
+        _check_message(message)  # issue #101
         p = self._open(project_id)
         aircraft = validate_model(model)
         parent = None if (base is None or p.head is None) else self._resolve(p, base)
@@ -610,12 +624,7 @@ class AeroForgeService:
         changes move the head by default when ``base`` is the head.
         """
         actor = self._actor(by)
-        if not message.strip():
-            raise InvalidRequestError("a change needs a message")
-        if len(message) > MAX_IMPORT_MESSAGE_CHARS:  # the import's cap (#91)
-            raise InvalidRequestError(
-                f"the revision message is limited to {MAX_IMPORT_MESSAGE_CHARS} characters",
-                details={"max_chars": MAX_IMPORT_MESSAGE_CHARS})
+        _check_message(message)  # the import's cap (#91)
         p = self._open(project_id)
         base_id = self._resolve(p, base)
         base_model = p.model(base_id).to_canonical_dict()
@@ -754,8 +763,7 @@ class AeroForgeService:
         becomes the new head. Never approved: a human reviews it later (D-049)."""
         agent = self._require_agent(by, "apply_change")
         actor = self._actor(agent)
-        if not message.strip():
-            raise InvalidRequestError("a change needs a message")
+        _check_message(message)  # issue #101
         p = self._open(project_id)
         head = p.head
         base_id = self._resolve(p, base)
@@ -779,6 +787,7 @@ class AeroForgeService:
         """Replace the whole model (agent tier): a new agent_applied head revision."""
         agent = self._require_agent(by, "commit_model")
         actor = self._actor(agent)
+        _check_message(message)  # issue #101
         p = self._open(project_id)
         aircraft = validate_model(model)
         return self._agent_commit(project_id, p, aircraft, p.head, message, actor, agent, session)
@@ -1057,12 +1066,8 @@ class AeroForgeService:
         except ValidationError as e:
             raise InvalidRequestError("invalid import options", details=e.errors(
                 include_url=False, include_context=False, include_input=False)) from None
-        if message is not None and not message.strip():
-            raise InvalidRequestError("the revision message is empty")
-        if message is not None and len(message) > MAX_IMPORT_MESSAGE_CHARS:
-            raise InvalidRequestError(
-                f"the revision message is limited to {MAX_IMPORT_MESSAGE_CHARS} characters",
-                details={"max_chars": MAX_IMPORT_MESSAGE_CHARS})
+        if message is not None:
+            _check_message(message, "the revision message is empty")
         roots = self._import_roots(p, path_roots)
         if uploads is not None:
             source: Any = staged_uploads(uploads, max_bytes=self.max_upload_bytes)

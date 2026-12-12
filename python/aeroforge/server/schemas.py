@@ -101,7 +101,8 @@ class CreateProject(BaseModel):
     id: str | None = Field(default=None, description="Project id; default: slug of name")
     model: dict[str, Any] | None = Field(default=None, description="Initial aircraft model")
     template: str | None = Field(default=None, description="Graph template name or 'auto'")
-    message: str = "initial model"
+    message: str = Field(default="initial model", min_length=1,
+                         max_length=MAX_IMPORT_MESSAGE_CHARS)
 
 
 class Approval(_M):
@@ -187,7 +188,7 @@ class ProposeChange(BaseModel):
 class ImportModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: dict[str, Any]
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS)
     base: str | None = "head"
     move_head: bool | None = None
 
@@ -762,7 +763,7 @@ class OptimisationSummary(_M):
 
 class ProposeOptimumRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    message: str | None = Field(default=None, min_length=1, max_length=10_000)
+    message: str | None = Field(default=None, min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS)
 
 
 class ProposeOptimumOut(_M):

@@ -39,14 +39,15 @@ stage "installer notices + SBOM" uv run python desktop/scripts/installer_notices
 build_bundles() {
   local tk; tk=$(mktemp -d)
   AEROFORGE_TEST_UPDATER_PUBKEY=$(uv run python desktop/scripts/testkeys.py --dir "$tk") || return 1
-  export AEROFORGE_TEST_UPDATER_PUBKEY APPIMAGE_EXTRACT_AND_RUN=1
-  (cd desktop && npx --no-install tauri build --features throwaway-test-key --bundles deb,appimage \
+  export AEROFORGE_TEST_UPDATER_PUBKEY
+  # deb + rpm, as the release builds them (no AppImage: docs/release/third-party.md)
+  (cd desktop && npx --no-install tauri build --features throwaway-test-key --bundles deb,rpm \
       --config src-tauri/tauri.bundle.conf.json)
   local rc=$?
   rm -rf "$tk"
   return $rc
 }
-stage "tauri bundle (deb, AppImage; throwaway key)" build_bundles
+stage "tauri bundle (deb, rpm; throwaway key)" build_bundles
 bundle=desktop/src-tauri/target/release/bundle
 smoke_deb() {
   local deb; deb=$(ls $bundle/deb/*.deb) || return 1
@@ -64,19 +65,17 @@ stage "deb contents: runtime imports, solvers' libraries, notices" smoke_deb
 measure_floor() {  # D-045: nothing shipped may need a newer glibc than the stated minimum
   local x; x=$(mktemp -d)
   dpkg-deb -x "$(ls $bundle/deb/*.deb)" "$x/deb" || return 1
-  local ai; ai=$(ls $bundle/appimage/*.AppImage) || return 1
-  (cd "$x" && "$OLDPWD/$ai" --appimage-extract >/dev/null) || return 1
   echo "build host glibc $(ldd --version | head -1 | awk '{print $NF}'), WebKitGTK $(pkg-config --modversion webkit2gtk-4.1), GTK $(pkg-config --modversion gtk+-3.0)"
   local max; max=$(python3 -c 'import json;print(json.load(open("desktop/platform-minimums.json"))["glibc"])')
   echo "== deb"; python3 desktop/scripts/os_floor.py "$x/deb" --json /tmp/floor-deb.json --max-glibc "$max"; local a=$?
-  echo "== AppImage (bundled libraries included)"; python3 desktop/scripts/os_floor.py "$x/squashfs-root" --json /tmp/floor-appimage.json --max-glibc "$max"; local b=$?
   echo "== shell binary"; python3 desktop/scripts/os_floor.py desktop/src-tauri/target/release/aeroforge-desktop --max-glibc "$max"
   rm -rf "$x"
-  return $((a | b))
+  return $a
 }
-stage "OS floor of the deb and the AppImage (D-045)" measure_floor
+# the rpm carries the same files as the deb (one Tauri bundle), and the image has no rpm2cpio
+stage "OS floor of the deb (D-045)" measure_floor
 printf '\n==> sizes\n'
-for f in "$bundle"/deb/*.deb "$bundle"/appimage/*.AppImage; do [[ -f $f ]] && stat -c '%s %n' "$f"; done
+for f in "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm; do [[ -f $f ]] && stat -c '%s %n' "$f"; done
 du -sk desktop/runtime desktop/runtime/tools 2>/dev/null
 printf '\n==> summary (%s, glibc %s)\n' "$target" "$(ldd --version | head -1 | awk '{print $NF}')"
 printf '%s\n' "${results[@]}"

@@ -30,7 +30,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 ## 2. Architecture
 
 ```
- AeroForge.app / .exe / AppImage  (Tauri v2 shell, desktop/src-tauri, Rust)
+ AeroForge.app / .exe / .deb / .rpm  (Tauri v2 shell, desktop/src-tauri, Rust)
  ├── startup
  │    1. desktop settings: load → (backup → migrate) or downgrade guard        [Rust, settings.rs]
  │    2. AeroForge home: python -m aeroforge.project.datastore migrate         [Python, datastore.py]
@@ -98,7 +98,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
   tauri-cli `bundle.rs`). Build jobs must not hold the key (T5), so `desktop/scripts/package_updates.py`
   produces the update artifacts in the plugin's expected formats: macOS `.app.tar.gz` with the `.app`
   as the first path component (the plugin skips it on extraction, *source*), the NSIS `-setup.exe`
-  and the `.AppImage` as built. The maintainer signs them on their own machine with
+  and the Linux `.deb`/`.rpm` as built (no AppImage, §3.15). The maintainer signs them on their own machine with
   `scripts/release/sign_release.py` (`tauri signer sign --app-version`; §5.2, D-023).
 - `plugins.updater.pubkey` in `tauri.conf.json` is the empty string, because the plugin requires the
   field. The real key is injected by `build.rs` and set with `Builder::pubkey`; an empty key cannot
@@ -170,8 +170,8 @@ the licence audit (`cargo deny`) on the desktop lock too.
     (`desktop/scripts/promote_beta.py`, which verifies signatures before uploading).
   - The beta channel checks both manifests and offers the higher version, so beta users also get
     stable releases. The version comparator is strict "greater than"; downgrades are never offered.
-- **Assets per release**: installers (`.dmg`, `-setup.exe` NSIS, `.AppImage`, `.deb`, `.rpm`), update
-  artifacts (`.app.tar.gz`, NSIS `-setup.exe`, `.AppImage`) with their `.sig`, `latest.json`,
+- **Assets per release**: installers (`.dmg`, `-setup.exe` NSIS, `.deb`, `.rpm`), update
+  artifacts (`.app.tar.gz`, NSIS `-setup.exe`, `.deb`, `.rpm`) with their `.sig`, `latest.json`,
   `SHA256SUMS`, and release notes from `docs/release/notes/<version>.md`.
 - **Windows installer**: NSIS only. WiX/MSI requires numeric-only pre-release identifiers, which do not
   fit `-beta.N`.
@@ -370,11 +370,14 @@ Each installer contains, and the user installs nothing else by hand:
 Isolation (all platforms): no global changes. The app does not touch the system Python, `PATH`,
 shell files or registry keys other than its own uninstall entry; the runtime is private and started
 with `-I`. Windows: NSIS `installMode: currentUser` (per-user, no administrator), WebView2 via the
-embedded bootstrapper. macOS: drag-to-Applications (or any folder). Linux: AppImage (no install) or
-`.deb`/`.rpm`. **Uninstall removes the app and keeps user data** (`<app data>/home`, settings,
+embedded bootstrapper. macOS: drag-to-Applications (or any folder). Linux: `.deb`/`.rpm`, installed
+system-wide; an update installs the new package with `dpkg -i`/`rpm -U` through pkexec or sudo
+(tauri-plugin-updater 2.14.1), so it asks for administrator rights. That path has not been tested
+end to end on Linux. There is no AppImage: Tauri's linuxdeploy step rewrites the bundled runtime's
+libraries and bundles host libraries the notices do not cover (`docs/release/third-party.md`). **Uninstall removes the app and keeps user data** (`<app data>/home`, settings,
 backups, components): tested as L11 (§6.2).
 
-Offline installer variants: macOS `.dmg`, Linux AppImage/`.deb`/`.rpm` and the Windows installer
+Offline installer variants: macOS `.dmg`, Linux `.deb`/`.rpm` and the Windows installer
 contain everything except, on Windows, the WebView2 runtime, which Windows 10/11 normally provide;
 `*-offline-setup.exe` additionally embeds the WebView2 offline installer (about +127 MB,
 `tauri.windows-offline.conf.json`). Measured sizes: `docs/release/sizes.md`.
@@ -420,7 +423,7 @@ baseline container; Windows: the locked wheels and CPython for `x86_64-pc-window
 | Component | macOS | Linux glibc | Windows |
 |---|---|---|---|
 | Tauri shell | = the stated minimum (Rust's `MACOSX_DEPLOYMENT_TARGET` follows `minimumSystemVersion`) | 2.34 | Windows 10 (Rust ≥ 1.78 `*-windows-msvc` targets) |
-| WebView | system WKWebView | WebKitGTK 4.1 (AppImage: 2.50.4 bundled from the build host, needs 2.35; deb: the system's) | WebView2 ≥ 110: Windows 10 or later |
+| WebView | system WKWebView | WebKitGTK 4.1, the system's (deb/rpm dependency) | WebView2 ≥ 110: Windows 10 or later |
 | CPython 3.13 (python-build-standalone) | 11.0 | ≤ 2.34 | PE fields ≤ 6.2 |
 | Wheels | 11.0 (most), 12.0 (pyarrow), 14.0 (numpy, scipy) | ≤ 2.34; libstdc++ `GLIBCXX_3.4.22` | PE fields ≤ 6.0 |
 | AeroForge native extension | 11.0 | 2.34 | (built on the runner) |
@@ -432,10 +435,9 @@ Consequences, accepted by the owner (D-045): macOS before 26.0 is unsupported, a
 the four Intel Macs that run macOS 26 qualify (it is the last macOS for Intel); Linux needs glibc
 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39, RHEL 10; not Ubuntu 22.04, Debian 12 or
 RHEL 9). The Linux build host stays Ubuntu 22.04 (glibc 2.35): never newer than the floor, so the
-build cannot raise it, and still maintained, which matters because the AppImage bundles the build
-host's WebKitGTK; no maintained image has exactly glibc 2.38 (Ubuntu 24.04 has 2.39; Ubuntu 23.10
+build cannot raise it, and still maintained; no maintained image has exactly glibc 2.38 (Ubuntu 24.04 has 2.39; Ubuntu 23.10
 and Fedora 39 are end-of-life). Enforcement: `build_solvers.py --strict`, the release workflow's
-floor step on every target's output (the AppImage's bundled libraries included), lifecycle L14 on
+floor step on every target's output (on Linux the runtime, the shell and the package payloads), lifecycle L14 on
 fresh macOS builds, and the Linux container's floor stage. Lowering a minimum later means
 rebuilding on older toolchains, never reducing solver fidelity.
 
@@ -511,7 +513,7 @@ Actions minutes are billed.
    |---|---|
    | `aarch64-apple-darwin` | `macos-26` (its Homebrew GCC targets the stated minimum, macOS 26.0) |
    | `x86_64-apple-darwin` | `macos-26-intel`. macOS 26 is the last macOS for Intel Macs, and only four Intel models run it (16-inch MacBook Pro 2019, 13-inch MacBook Pro 2020 with four Thunderbolt 3 ports, 27-inch iMac 2020, Mac Pro 2019), so with the 26.0 minimum the Intel build serves only those; it stays while GitHub offers an Intel runner |
-   | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` (glibc 2.35: the newest maintained image not newer than the glibc 2.38 floor; 24.04 has 2.39, and the images with exactly 2.38 are end-of-life, which matters because the AppImage bundles the build host's WebKitGTK) |
+   | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` (glibc 2.35: the newest maintained image not newer than the glibc 2.38 floor; 24.04 has 2.39, and the images with exactly 2.38 are end-of-life) |
    | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` (same; listed for private repositories) |
    | `x86_64-pc-windows-msvc` | `windows-2022` (builds for the Windows 10 floor) |
 
@@ -627,10 +629,9 @@ installation that is not one of its own test versions.
 
 ### 6.3 Linux in Docker (if available)
 - Container: Ubuntu 22.04 (arm64, the host's architecture; the Linux release baseline, §3.15),
-  built from a Dockerfile in `desktop/docker/`. Its "OS floor" stage measures the deb and the
-  AppImage (bundled libraries included) against the stated glibc minimum.
-- Runs: desktop crate fmt, clippy and tests, and the Python and Rust migration unit tests. If time
-  allows, the AppImage lifecycle under `xvfb-run` with `APPIMAGE_EXTRACT_AND_RUN=1`.
+  built from a Dockerfile in `desktop/docker/`. It bundles a deb and an rpm; its "OS floor" stage
+  measures the deb (the rpm carries the same files) against the stated glibc minimum.
+- Runs: desktop crate fmt, clippy and tests, and the Python and Rust migration unit tests.
 - Only images and containers created by this task are removed.
 
 ### 6.4 Not testable here (run by the workflow, not run by us)
@@ -673,8 +674,8 @@ The lifecycle test is too slow for every gate run (two release builds). It runs 
 - No delta updates.
 - Private repository: no auto-update until the repository is public (R14).
 - Windows and the other architectures are tested only by the workflow, which has not been run.
-- Linux has no lifecycle driver (AppImage self-update under Xvfb); Linux is covered by unit tests
-  in Docker and by the workflow's build.
+- Linux has no lifecycle driver: the deb/rpm self-update (pkexec or sudo) has not been run end to
+  end; Linux is covered by unit tests in Docker, the local test-key build and an install smoke test.
 - Windows ships without XFOIL/AVL until a Windows Fortran build or T23 components exist (guided
   install meanwhile).
 - Linux aarch64: feat/avl-xfoil's XFOIL build passes `-m64` (upstream makefile) and fails with

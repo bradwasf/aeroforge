@@ -541,6 +541,13 @@ package_notices = ["matplotlib/mpl-data/fonts/pdfcorefonts/readme.txt"]
 wheels = [
   # The inventoried wheel (no `record`: the runtime build removes files by design)
   { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "2a8285cea8ef4d92aa041d1c33788bcae82248503300f93f1ca2136b9049452f" },
+  # Linux aarch64 (linux-arm64 installers), reviewed 2026-12-12 in the runtime built in
+  # aeroforge-desktop-linux-test:22.04: the same files as the macOS wheel (RECORD compared)
+  # except that it has no _macosx backend; the same dist-info LICENSE and mpl-data licence files;
+  # its 8 extension modules NEED only glibc, libstdc++ and libgcc_s (readelf -d), and ft2font
+  # carries FreeType 2.14.3 compiled in (ft2font.__freetype_version__ 2.14.3, build type
+  # 'local'; [[copyleft]] election for this tag). fonts/afm is excluded as on macOS.
+  { tag = "cp313-cp313-manylinux_2_26_aarch64", sha256 = "af2661f6ac6bbd1d081996f54fdd9385715c625ace8cec0869055c0cfbf38981" },
 ]
 bundle_exclude = [
   { path = "matplotlib/mpl-data/fonts/afm/", reason = "41 Adobe AFM metric files (p*.afm) with 'All Rights Reserved' and no permission text in the wheel or the sdist, and 5 AMS Computer Modern AFMs whose notice matplotlib files under BaKoMa; read only by the PostScript backend with ps.useafm = True, which AeroForge never enables (SVG reports)" },
@@ -774,6 +781,22 @@ wheels = [
   # The inventoried wheel (no `record`: the runtime build removes files, so the installed
   # RECORD no longer matches the upstream one by design; the tag + uv.lock hash pin the review)
   { tag = "cp311-abi3-macosx_11_0_arm64", sha256 = "7bd66af729e7984789142888607acfbdc1fe12f034a46b249faee3cffe759c1d" },
+  # Linux aarch64 (linux-arm64 installers), inventoried 2026-12-12 in the runtime built in
+  # aeroforge-desktop-linux-test:22.04: every ELF file with readelf -d (SONAME, NEEDED, RUNPATH)
+  # and nm -C, every text under include/licenses/ compared with the macOS wheel's. The casadi
+  # binaries.yml builds it in a dockcross manylinux_2_28-aarch64 image (crosstool-NG 1.27.0,
+  # GCC 14.2.0, .comment of the GCC runtime files) with build_flags_aarch64: no Bonmin, Clp,
+  # Cbc, HiGHS, SLEQP, MadNLP, LaceModelica, ONNX or protobuf, so none of their files or texts.
+  # Extra against the macOS wheel: OpenBLAS (libcasadi-tp-openblas, BSD-3-Clause, texts in
+  # include/licenses/openblas-external) with the GCC runtime libgfortran it needs, libgomp
+  # (needed only by libuno), alpaqa, the WORHP plugin (references the absent vendor library
+  # libworhp.so, like the other commercial-solver plugins); no libc++ (the system libstdc++)
+  # and no CSparse licence text (the installer notices add it, [[copyleft]]). Its .la files,
+  # libuno.a, coinmetis/coinmumps/ipopt .pc files, include/coin-or/, include/fatrop/,
+  # include/uno/ and cmake/fatrop/ have the macOS paths, so bundle_exclude removes them; the
+  # shared libraries have other names and are excluded by platform_bundle_exclude below. The
+  # copyleft object code that stays is covered by the [[copyleft]] entries for this tag.
+  { tag = "cp311-abi3-manylinux_2_28_aarch64", sha256 = "7fd78bd8285ad0e75c0fdb7d5c66407976dd5abceefaec03e7174cd504b48e0e" },
 ]
 bundle_exclude = [
   { path = "casadi/libcoinmetis.2.dylib", reason = "METIS 4.0.3 (include/coin-or/metis/defs.h:15): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
@@ -883,6 +906,67 @@ bundle_exclude = [
   { path = "casadi/libcasadi_nlpsol_fatrop.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
   { path = "casadi/libcasadi_nlpsol_blocksqp.3.7.dylib", reason = "blockSQP plugin: no licence text for blockSQP anywhere in the wheel (never guess a licence); not loaded by AeroForge" },
   { path = "casadi/libcasadi_nlpsol_blocksqp.dylib", reason = "blockSQP plugin: no licence text for blockSQP anywhere in the wheel (never guess a licence); not loaded by AeroForge" },
+]
+platform_bundle_exclude = [
+  # The macOS entries above name .dylib files; the Linux aarch64 wheel bundles the same kinds of
+  # libraries as .so files (inventory: the comment at its `wheels` entry).
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcoinmetis.so", reason = "METIS 4 (exports METIS_EstimateMemory and METIS_NodeNDP, METIS 4 functions that METIS 5 removed; the macOS wheel of the same CMake recipe has defs.h 'METIS 4.0.3'): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcoinmetis.so.2", reason = "METIS 4 (exports METIS_EstimateMemory and METIS_NodeNDP, METIS 4 functions that METIS 5 removed; the macOS wheel of the same CMake recipe has defs.h 'METIS 4.0.3'): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcoinmetis.so.2.0.0", reason = "METIS 4 (exports METIS_EstimateMemory and METIS_NodeNDP, METIS 4 functions that METIS 5 removed; the macOS wheel of the same CMake recipe has defs.h 'METIS 4.0.3'): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcoinmumps.so", reason = "MUMPS 5.8.2 (string '5.8.2') built with -Dmetis4: NEEDED libcoinmetis.so.2 and imports metis_nodend_ (METIS 4 API); CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcoinmumps.so.3", reason = "MUMPS 5.8.2 (string '5.8.2') built with -Dmetis4: NEEDED libcoinmetis.so.2 and imports metis_nodend_ (METIS 4 API); CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcoinmumps.so.3.0.12", reason = "MUMPS 5.8.2 (string '5.8.2') built with -Dmetis4: NEEDED libcoinmetis.so.2 and imports metis_nodend_ (METIS 4 API); CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libipopt.so", reason = "Ipopt 3.14.19 ('This is Ipopt version 3.14.19'): EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; NEEDED libcoinmumps.so.3 and libcoinmetis.so.2" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libipopt.so.3", reason = "Ipopt 3.14.19 ('This is Ipopt version 3.14.19'): EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; NEEDED libcoinmumps.so.3 and libcoinmetis.so.2" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libipopt.so.3.14.19", reason = "Ipopt 3.14.19 ('This is Ipopt version 3.14.19'): EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; NEEDED libcoinmumps.so.3 and libcoinmetis.so.2" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libsipopt.so", reason = "Ipopt 3.14.19 ('This is Ipopt version 3.14.19'): EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; NEEDED libcoinmumps.so.3 and libcoinmetis.so.2" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libsipopt.so.3", reason = "Ipopt 3.14.19 ('This is Ipopt version 3.14.19'): EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; NEEDED libcoinmumps.so.3 and libcoinmetis.so.2" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libsipopt.so.3.14.19", reason = "Ipopt 3.14.19 ('This is Ipopt version 3.14.19'): EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; NEEDED libcoinmumps.so.3 and libcoinmetis.so.2" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libfatrop.so", reason = "fatrop 1.1.8: its ip_algorithm part is EPL-2.0 with no Secondary License designated (include/licenses/fatrop-external/LICENSE-EPL-2.0.txt) and is compiled into libfatrop (nm -C: 54 fatrop::IpAlgorithm symbols)" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libfatrop.so.1.1.8", reason = "fatrop 1.1.8: its ip_algorithm part is EPL-2.0 with no Secondary License designated (include/licenses/fatrop-external/LICENSE-EPL-2.0.txt) and is compiled into libfatrop (nm -C: 54 fatrop::IpAlgorithm symbols)" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libuno.so", reason = "Uno: NEEDED libcoinmumps.so.3 and libcoinmetis.so.2 (MUMPS and METIS 4 at load time); also contains BQPD (T bqpd_), whose grant by the University of Dundee is not shown in the wheel" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libgomp-7eb2fb8b.so.1.0.0", reason = "GCC runtime libgomp (GCC 14.2.0, crosstool-NG 1.27.0, from its .comment), renamed by auditwheel: NEEDED only by the excluded libuno.so (readelf -d of every file of the wheel); no licence text for it in the wheel" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libalpaqa.so", reason = "alpaqa (LGPL-3.0 text in include/licenses/alpaqa-external/LICENSE): casadi's CMakeLists.txt builds it from BUILD_ALPAQA_VERSION 'develop', a moving branch of github.com/jgillis/alpaqa, so the corresponding source of this object code cannot be named; not in the macOS wheel, and AeroForge calls no CasADi NLP solver" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libalpaqa.so.1.0.0", reason = "alpaqa (LGPL-3.0 text in include/licenses/alpaqa-external/LICENSE): casadi's CMakeLists.txt builds it from BUILD_ALPAQA_VERSION 'develop', a moving branch of github.com/jgillis/alpaqa, so the corresponding source of this object code cannot be named; not in the macOS wheel, and AeroForge calls no CasADi NLP solver" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libalpaqa-dl-loader.so", reason = "alpaqa (LGPL-3.0 text in include/licenses/alpaqa-external/LICENSE): casadi's CMakeLists.txt builds it from BUILD_ALPAQA_VERSION 'develop', a moving branch of github.com/jgillis/alpaqa, so the corresponding source of this object code cannot be named; not in the macOS wheel, and AeroForge calls no CasADi NLP solver" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libalpaqa-dl-loader.so.1.0.0", reason = "alpaqa (LGPL-3.0 text in include/licenses/alpaqa-external/LICENSE): casadi's CMakeLists.txt builds it from BUILD_ALPAQA_VERSION 'develop', a moving branch of github.com/jgillis/alpaqa, so the corresponding source of this object code cannot be named; not in the macOS wheel, and AeroForge calls no CasADi NLP solver" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_alpaqa.so", reason = "alpaqa (LGPL-3.0 text in include/licenses/alpaqa-external/LICENSE): casadi's CMakeLists.txt builds it from BUILD_ALPAQA_VERSION 'develop', a moving branch of github.com/jgillis/alpaqa, so the corresponding source of this object code cannot be named; not in the macOS wheel, and AeroForge calls no CasADi NLP solver" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_alpaqa.so.3.7", reason = "alpaqa (LGPL-3.0 text in include/licenses/alpaqa-external/LICENSE): casadi's CMakeLists.txt builds it from BUILD_ALPAQA_VERSION 'develop', a moving branch of github.com/jgillis/alpaqa, so the corresponding source of this object code cannot be named; not in the macOS wheel, and AeroForge calls no CasADi NLP solver" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/cmake/alpaqa/", reason = "alpaqa (LGPL-3.0 text in include/licenses/alpaqa-external/LICENSE): casadi's CMakeLists.txt builds it from BUILD_ALPAQA_VERSION 'develop', a moving branch of github.com/jgillis/alpaqa, so the corresponding source of this object code cannot be named; not in the macOS wheel, and AeroForge calls no CasADi NLP solver" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_ipopt.so", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_ipopt.so.3.7", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_uno.so", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_uno.so.3.7", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_fatrop.so", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_fatrop.so.3.7", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_linsol_mumps.so", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_linsol_mumps.so.3.7", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_conic_fatrop.so", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_conic_fatrop.so.3.7", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (readelf -d NEEDED): nlpsol ipopt/uno/fatrop, linsol mumps, conic fatrop" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_blocksqp.so", reason = "blockSQP plugin: no licence text for blockSQP anywhere in the wheel (never guess a licence); not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_blocksqp.so.3.7", reason = "blockSQP plugin: no licence text for blockSQP anywhere in the wheel (never guess a licence); not loaded by AeroForge" },
+  # Interfaces to commercial solvers: they cannot load without the vendor's library, which no
+  # wheel and no installer of AeroForge contains, and linuxdeploy (AppImage bundling) resolves
+  # every ELF file's NEEDED and stops on them ('ERROR: Could not find dependency: libhsl.so').
+  # The macOS bundle keeps them: nothing there walks NEEDED entries. ldd of the stripped Linux
+  # runtime lists no other unresolved library.
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_linsol_ma27.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libhsl.so (HSL), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_linsol_ma27.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libhsl.so (HSL), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_ccopt.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libMad.so (MadNLP C interface), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_ccopt.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libMad.so (MadNLP C interface), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_snopt.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libsnopt7.so (SNOPT), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_snopt.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libsnopt7.so (SNOPT), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_conopt.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libconopt.so.4 (CONOPT), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_conopt.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libconopt.so.4 (CONOPT), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_conic_mosek.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libmosek64.so (MOSEK), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_conic_mosek.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libmosek64.so (MOSEK), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_conic_xpress.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libxprs.so (FICO Xpress), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_conic_xpress.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libxprs.so (FICO Xpress), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_knitro.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libknitro.so (Artelys Knitro), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_knitro.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libknitro.so (Artelys Knitro), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_worhp.so", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libworhp.so (WORHP), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libcasadi_nlpsol_worhp.so.3.7", reason = "CasADi interface plugin (LGPL-3.0-or-later) to a commercial solver: NEEDED libworhp.so (WORHP), which is in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
+  { wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"], path = "casadi/libmatlab_ipc.so", reason = "CasADi MATLAB IPC helper: NEEDED libmex.so, libmx.so, libut.so and libeng.so (MATLAB), which are in neither the wheel nor AeroForge, so it cannot load; linuxdeploy (AppImage) fails on the unresolved NEEDED; not loaded by AeroForge" },
 ]
 
 [[override]]
@@ -1382,6 +1466,331 @@ for the wheels that bundle OpenBLAS; the macOS 14 arm64 wheel uses Accelerate an
 numpy/.dylibs directory.
 """
 
+# ---- Linux aarch64 wheels (linux-arm64 installers), inventoried 2026-12-12 ---------------------
+# Measured in the runtime that desktop/scripts/build_runtime.py builds in the local image
+# aeroforge-desktop-linux-test:22.04 (Ubuntu 22.04 arm64): every ELF file of the runtime's
+# site-packages with readelf -d (SONAME, NEEDED, RUNPATH), nm -C and readelf -p .comment; the
+# auditwheel SBOMs (dist-info/sboms/auditwheel.cdx.json) and the `<name>-<hash8>` file names that
+# auditwheel gives a grafted library, where hash8 is the first 8 hex digits of the SHA-256 of
+# the original file (checked below against the packages named). The macOS entries above do not
+# match these wheels (wheel_tags); certifi and tqdm (pure Python, untagged) apply to both.
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+component = "CasADi"
+component_version = "3.8.2"
+licence = "LGPL-3.0-or-later"
+mechanism = "offer"
+files = ["casadi/_casadi.so", "casadi/casadi-cli", "casadi/libcasadi.so", "casadi/libcasadi.so.3.7", "casadi/libcasadi_*.so*"]
+sources = [
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+  { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
+]
+relink = "libcasadi.so.3.7 and one libcasadi_<plugin>.so.3.7 per plugin (each with an unversioned copy) are separate files in the runtime's site-packages/casadi/ directory: _casadi.so and casadi-cli find libcasadi.so.3.7 through their RUNPATH $ORIGIN, and CasADi dlopens a plugin from that directory when it is first used; a user can replace any of them with a build from the source above."
+evidence = """
+The same casadi 3.8.2 sources as the macOS entry (sdist hash = uv.lock; commit archive
+downloaded and hashed, 83ae4de4...b6f). Its .github/workflows/binaries.yml builds this wheel
+in the core-dockcross job (target manylinux_2_28-aarch64, image ghcr.io/jgillis/
+manylinux_2_28-aarch64:production) with build_flags plus build_flags_aarch64. Linux wheel
+(2026-12-12): METADATA 'LGPLv3+', include/licenses/casadi/LICENSE/LICENSE.txt the LGPL-3.0
+text; readelf -d: _casadi.so and casadi-cli NEED libcasadi.so.3.7 (RUNPATH $ORIGIN); the
+plugins NEED libcasadi.so.3.7 and, for some, the libraries the next entries cover. Excluded
+files: the casadi override's platform_bundle_exclude.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+component = "qpOASES"
+component_version = "3.2"
+licence = "LGPL-2.1-or-later"
+mechanism = "offer"
+files = ["casadi/libcasadi_conic_qpoases.so", "casadi/libcasadi_conic_qpoases.so.3.7"]
+sources = [
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+  { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
+]
+relink = "qpOASES is compiled into the plugin libcasadi_conic_qpoases.so.3.7 (and its copy libcasadi_conic_qpoases.so), a separate shared library that CasADi dlopens from site-packages/casadi/ when the qpoases solver is requested; it can be replaced with a build from external_packages/qpOASES of the sdist."
+evidence = """
+external_packages/qpOASES/ of the casadi 3.8.2 sdist: LGPL-2.1 text and '\\version 3.2', 'version
+2.1 of the License, or (at your option) any later version' (macOS entry). Linux wheel
+(2026-12-12): include/licenses/qpOASES/LICENSE.txt is in the wheel; nm -C: qpOASES:: symbols in
+libcasadi_conic_qpoases (621 in each copy) and in the excluded blockSQP plugin only.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+component = "CSparse"
+component_version = "2.2.5 (cs.h: 2.2.4)"
+licence = "LGPL-2.1-or-later"
+mechanism = "offer"
+files = ["casadi/libcasadi_linsol_csparse.so", "casadi/libcasadi_linsol_csparse.so.3.7", "casadi/libcasadi_linsol_csparsecholesky.so", "casadi/libcasadi_linsol_csparsecholesky.so.3.7"]
+notices = ["licenses/texts/csparse-2.2.5-License.txt"]
+sources = [
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+  { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
+]
+relink = "CSparse is compiled into the plugins libcasadi_linsol_csparse.so.3.7 and libcasadi_linsol_csparsecholesky.so.3.7 (and their unversioned copies), separate shared libraries dlopened from site-packages/casadi/; they can be replaced with builds from external_packages/CSparse of the sdist."
+evidence = """
+Linux wheel (2026-12-12): nm -C: cs_* functions (T) only in libcasadi_linsol_csparse (40) and
+libcasadi_linsol_csparsecholesky (37). Unlike the macOS wheel it ships no CSparse licence text
+(include/licenses/ has no CSparse/), so the installer notices add
+licenses/texts/csparse-2.2.5-License.txt: external_packages/CSparse/Doc/License.txt of the casadi
+3.8.2 sdist ('version 2.1 of the License, or (at your option) any later version'), byte-identical
+to the macOS wheel's include/licenses/CSparse/Doc/License.txt (sha256 6ae48b59...c4c8).
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+component = "Eigen (header templates compiled into the ProxQP and PIQP plugins)"
+component_version = "3.4.0"
+licence = "MPL-2.0"
+mechanism = "offer"
+files = ["casadi/libcasadi_conic_proxqp.so*", "casadi/libcasadi_conic_piqp.so*", "casadi/libpiqp.so", "casadi/libpiqpc.so"]
+sources = [
+  { file = "eigen-3.4.0.tar.gz", url = "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz", sha256 = "8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72", what = "Eigen 3.4.0, the tag casadi's build clones (CMakeLists.txt BUILD_EIGEN3_VERSION 3.4.0 from gitlab.com/libeigen/eigen; binaries.yml -DWITH_BUILD_EIGEN3=ON)" },
+]
+evidence = """
+Linux wheel (2026-12-12), nm -C: Eigen:: template instances in libcasadi_conic_proxqp (113 in
+each copy), libcasadi_conic_piqp (147 each), libpiqp (202) and libpiqpc (146); also in the
+alpaqa libraries, which are excluded. CMakeLists.txt of the commit archive: BUILD_EIGEN3_VERSION
+"3.4.0". MPL-2.0 §3.2(a), as in the macOS entry; the casadi override's notices add Eigen's
+COPYING.MPL2.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+component = "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)"
+component_version = "PIQP 0.6.3 (LDL: Copyright (c) 2005-2022 Timothy A. Davis)"
+licence = "LGPL-2.1-or-later"
+mechanism = "offer"
+files = ["casadi/libpiqp.so", "casadi/libpiqpc.so", "casadi/libcasadi_conic_piqp.so", "casadi/libcasadi_conic_piqp.so.3.7"]
+notices = ["licenses/texts/piqp-0.6.3-LDL_License.txt"]
+sources = [
+  { file = "piqp-0.6.3.tar.gz", url = "https://github.com/PREDICT-EPFL/piqp/archive/refs/tags/v0.6.3.tar.gz", sha256 = "05c110365256995eef72436ab79855ad33226d8df7aaa8592489bc34531a3d1e", what = "PIQP v0.6.3, the tag casadi's build clones (CMakeLists.txt BUILD_PIQP_VERSION v0.6.3 from github.com/PREDICT-EPFL/piqp): include/piqp/sparse/ldlt.{hpp,tpp}, src/sparse/ldlt.cpp and LDL_License.txt" },
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+]
+relink = "The LDL code is compiled into libpiqp.so, libpiqpc.so and the plugin libcasadi_conic_piqp.so.3.7 (and its copy libcasadi_conic_piqp.so), separate shared libraries in site-packages/casadi/ (the plugin is dlopened when the piqp solver is requested and NEEDS libpiqp.so, found through its RUNPATH $ORIGIN); they can be replaced with builds of the PIQP archive, patched by cmake/patch_piqp.cmake of the casadi sdist."
+evidence = """
+Linux wheel (2026-12-12), nm -C: piqp::sparse::LDLt symbols in libpiqp (10), libpiqpc (7) and
+both copies of libcasadi_conic_piqp (7 each), in no other file. Same PIQP v0.6.3 build recipe
+and LGPL-2.1-or-later LDL licence as the macOS entry (CMakeLists.txt BUILD_PIQP_VERSION v0.6.3,
+cmake/patch_piqp.cmake).
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+component = "GCC runtime library libgfortran (needed by casadi's OpenBLAS)"
+component_version = "14.2.0 (crosstool-NG 1.27.0)"
+licence = "GPL-3.0-or-later WITH GCC-exception-3.1"
+mechanism = "offer"
+files = ["casadi/libgfortran-8de1544a.so.5.0.0"]
+notices = ["licenses/texts/gcc-14.2.0-COPYING3", "licenses/texts/gcc-14.2.0-COPYING.RUNTIME"]
+sources = [
+  { file = "gcc-14.2.0.tar.xz", url = "https://ftpmirror.gnu.org/gcc/gcc-14.2.0/gcc-14.2.0.tar.xz", sha256 = "a7b39bc69cbf9e25826c5a60ab26477001f7c08d85cec04bc0e29cabed6f3cc9", what = "GCC 14.2.0 (libgfortran/, libgcc/; COPYING3 and COPYING.RUNTIME)" },
+  { file = "crosstool-ng-1.27.0.tar.xz", url = "https://github.com/crosstool-ng/crosstool-ng/releases/download/crosstool-ng-1.27.0/crosstool-ng-1.27.0.tar.xz", sha256 = "0506ab98fa0ad6d263a555feeb2c7fff9bc24a434635d4b0cdff9137fe5b4477", what = "crosstool-NG 1.27.0, which built that GCC: the patches it applies to GCC 14.2.0 (packages/gcc/14.2.0/*.patch) and its build scripts" },
+  { file = "dockcross-manylinux_2_28-aarch64-crosstool-ng.config", url = "https://raw.githubusercontent.com/dockcross/dockcross/7633bc2b5efdea84f972e3648e7c6708eda2b44e/manylinux_2_28-aarch64/crosstool-ng.config", sha256 = "a0822f090e26fbca882fde251f5ab7c707808c558b20f18d35d666bb7d7e6008", what = "the crosstool-NG configuration of dockcross's manylinux_2_28-aarch64 image (CT_VERSION 1.27.0, CT_GCC_VERSION 14.2.0, CT_PATCH_BUNDLED); casadi builds in jgillis's fork of that image, whose configuration is not published at a fixed revision" },
+]
+evidence = """
+Linux wheel (2026-12-12): casadi/libgfortran-8de1544a.so.5.0.0 (5413232 bytes, build ID
+0f71e522...f69c) is libgfortran.so.5 grafted by auditwheel; readelf -p .comment: 'GCC:
+(crosstool-NG 1.27.0) 14.2.0'; version nodes up to GFORTRAN_13 (readelf -V). NEEDED by
+libcasadi-tp-openblas.so.0 (casadi's OpenBLAS, BSD-3-Clause), which the qpoases, superscs,
+lapacklu, lapackqr and blas_classic plugins NEED. casadi's binaries.yml builds the aarch64 wheel
+in ghcr.io/jgillis/manylinux_2_28-aarch64:production, a dockcross image; dockcross's
+manylinux_2_28-aarch64/crosstool-ng.config (commit 7633bc2b) selects crosstool-NG 1.27.0, GCC
+14.2.0 and crosstool-NG's bundled patches. The GCC tarball hash equals the one GNU publishes for
+gcc-14.2.0.tar.xz. Licence: GPL-3.0-or-later WITH the GCC Runtime Library Exception 3.1 (the
+libgfortran file headers); the exception lets the library be conveyed with casadi's OpenBLAS
+under terms of choice, and the source is offered as well. The wheel ships no GCC licence text;
+the notices add GCC 14.2.0's COPYING3 and COPYING.RUNTIME.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+component = "GCC runtime library libgfortran (scipy's own Fortran code)"
+component_version = "8.5.0 (AlmaLinux 8 libgfortran 8.5.0-28.el8_10.alma.1)"
+licence = "GPL-3.0-or-later WITH GCC-exception-3.1"
+mechanism = "offer"
+files = ["scipy.libs/libgfortran-e1b7dfc8.so.5.0.0"]
+sources = [
+  { file = "gcc-8.5.0-28.el8_10.alma.1.src.rpm", url = "https://vault.almalinux.org/8.10/BaseOS/Source/Packages/gcc-8.5.0-28.el8_10.alma.1.src.rpm", sha256 = "c94dbbd2cd6d5d01a5a6822ea18f8ce34942c25a80e17b4682d547d5e652dbd0", what = "the AlmaLinux 8 source package that built libgfortran 8.5.0-28.el8_10.alma.1: gcc-8.5.0-20210514.tar.xz, the distribution's patches and gcc.spec" },
+]
+evidence = """
+Linux wheel (2026-12-12): scipy-1.18.1.dist-info/sboms/auditwheel.cdx.json names the grafted
+library 'pkg:rpm/almalinux/libgfortran@8.5.0-28.el8_10.alma.1'. Checked: that RPM
+(libgfortran-8.5.0-28.el8_10.alma.1.aarch64.rpm, sha256 3f5398e8...6f58, from
+repo.almalinux.org) holds /usr/lib64/libgfortran.so.5.0.0 with SHA-256 e1b7dfc8afd407ce...
+(the hash8 in the grafted file name) and build ID fec6afed...4a18, equal to the build ID of
+scipy.libs/libgfortran-e1b7dfc8.so.5.0.0. Its header names the source package
+gcc-8.5.0-28.el8_10.alma.1.src.rpm (downloaded and hashed). NEEDED by scipy's _fblas and
+__odrpack. scipy's LICENSE.txt: 'GCC runtime library', GPL-3.0-or-later WITH
+GCC-exception-3.1, with the licence texts.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+component = "GCC runtime library libgfortran (needed by scipy's OpenBLAS)"
+component_version = "8.3.1 (CentOS 7 libgfortran5 8.3.1-2.1.1.el7)"
+licence = "GPL-3.0-or-later WITH GCC-exception-3.1"
+mechanism = "offer"
+files = ["scipy.libs/libgfortran-daac5196-038a5e3c.so.5.0.0"]
+sources = [
+  { file = "gcc-libraries-8.3.1-2.1.1.el7.src.rpm", url = "https://vault.centos.org/altarch/7.9.2009/os/Source/SPackages/gcc-libraries-8.3.1-2.1.1.el7.src.rpm", sha256 = "cf2a1d2c2e5a56eb2e495c2638e64769b73db07555e1f7ce34cbd9feff6891f5", what = "the CentOS 7 source package that built libgfortran5 8.3.1-2.1.1.el7: gcc-8.3.1-20190223.tar.xz, the distribution's patches and gcc-libraries.spec" },
+]
+evidence = """
+Linux wheel (2026-12-12): scipy.libs/libscipy_openblas-b7e2810b.so NEEDS
+libgfortran-daac5196-038a5e3c.so.5.0.0. Both came from scipy-openblas32 0.3.31.22.0 (scipy
+v1.18.1 requirements/openblas.txt), whose manylinux2014 aarch64 wheel (sha256 3141742f...484f,
+PyPI) holds lib/libscipy_openblas.so with SHA-256 b7e2810b... and
+lib/libgfortran-daac5196.so.5.0.0 with SHA-256 038a5e3c... (the hash8s auditwheel added when
+scipy grafted them). That wheel's sboms/auditwheel.cdx.json names
+'pkg:rpm/centos/libgfortran5@8.3.1-2.1.1.el7'. Checked: libgfortran5-8.3.1-2.1.1.el7.aarch64.rpm
+(sha256 e45d1c81...5028, vault.centos.org) holds /usr/lib64/libgfortran.so.5.0.0 with SHA-256
+daac5196... and build ID 6f2fd255...1db0, the build ID of the scipy file. The RPM header names
+the source package gcc-libraries-8.3.1-2.1.1.el7.src.rpm (downloaded and hashed).
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+component = "libquadmath (GCC runtime)"
+component_version = "named in scipy's LICENSE.txt"
+licence = "LGPL-2.1-or-later"
+mechanism = "absent"
+files = ["scipy.libs/libquadmath*"]
+evidence = """
+scipy-1.18.1.dist-info/LICENSE.txt of this wheel lists 'Name: libquadmath / Files:
+scipy.libs/libquadmath*.so / License: LGPL-2.1-or-later' for the builds that bundle it. GCC does
+not build libquadmath for aarch64 Linux, and this wheel has none: no such file, no ELF file of
+scipy or scipy.libs NEEDS libquadmath (readelf -d), and the two libgfortran builds NEED only
+libz, libm, libgcc_s and libc.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "numpy"
+versions = ["2.5.5"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+component = "GCC runtime code statically linked into numpy's OpenBLAS (three libgfortran functions, libgcc outline-atomics helpers)"
+component_version = "gcc-toolset-14 14.2.1-11.el8_10 (AlmaLinux 8)"
+licence = "GPL-3.0-or-later WITH GCC-exception-3.1"
+mechanism = "offer"
+files = ["numpy.libs/libscipy_openblas64_-1b7162d6.so"]
+sources = [
+  { file = "gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm", url = "https://vault.almalinux.org/8.10/AppStream/Source/Packages/gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm", sha256 = "0131355464ff7b4958d0d668b3166e05c95c9d0bc4af243ff580a10b78b123eb", what = "the AlmaLinux 8 source package of gcc-toolset-14 GCC 14.2.1-11.el8_10, whose libgfortran.a holds the matched functions" },
+  { file = "gcc-8.5.0-28.el8_10.alma.1.src.rpm", url = "https://vault.almalinux.org/8.10/BaseOS/Source/Packages/gcc-8.5.0-28.el8_10.alma.1.src.rpm", sha256 = "c94dbbd2cd6d5d01a5a6822ea18f8ce34942c25a80e17b4682d547d5e652dbd0", what = "the AlmaLinux 8 source package of GCC 8.5.0-28.el8_10.alma.1, the other compiler named in the library's .comment" },
+]
+evidence = """
+Linux wheel (2026-12-12): numpy.libs/libscipy_openblas64_-1b7162d6.so is the
+lib/libscipy_openblas64_.so of scipy-openblas64 0.3.34.237.2 (numpy v2.5.5
+requirements/ci_requirements.txt; manylinux_2_28 aarch64 wheel sha256 00771279...9862 from PyPI;
+file SHA-256 1b7162d6..., the hash8 auditwheel added). It NEEDS no libgfortran but defines three
+libgfortran functions as local symbols (nm): _gfortran_pow_r4_i8 and _gfortran_pow_r8_i8, all 21
+instruction words of each identical to pow_r4_i8.o and pow_r8_i8.o in libgfortran.a of
+gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.aarch64.rpm (sha256 62648cfa...99ff, AlmaLinux 8
+AppStream), and _gfortran_concat_string (140 bytes), libgfortran's string concatenation, which
+matches neither string_intrinsics.o of that archive nor of libgfortran-static-8.5.0-28 (byte
+by byte). It also defines libgcc's aarch64 outline-atomics helpers as local symbols (nm:
+__aarch64_cas8_acq_rel, __aarch64_cas8_rel, __aarch64_ldadd4_acq_rel, __aarch64_swp8_acq_rel and
+the flag __aarch64_have_lse_atomics; libgcc/config/aarch64/lse.S and lse-init.c, GPL-3.0-or-later
+WITH GCC-exception-3.1). readelf -p .comment names only 'GCC: (GNU) 14.2.1 20250110 (Red Hat
+14.2.1-11)' and 'GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-28)', and every object linked in
+contributes its .comment string, so the code was compiled by one of these two GCCs: both source
+packages are offered, and both contain libgfortran and libgcc. For _gfortran_concat_string and the
+atomics helpers the offer is best effort: their bytes were not matched to either build (the
+GCC Runtime Library Exception frees this code from the GPL's conditions for the code it is linked
+into; the offer is made as for the matched functions). numpy's LICENSE.txt: 'GCC runtime library libgfortran / Files:
+numpy.libs/libscipy_openblas*.so / License: GPL-3.0-or-later WITH GCC-exception-3.1'.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "matplotlib"
+versions = ["3.11.2"]
+wheel_tags = ["cp313-cp313-manylinux_2_26_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+component = "FreeType (statically linked into ft2font)"
+component_version = "2.14.3"
+licence = "FTL"
+mechanism = "election"
+offered = "FTL OR GPL-2.0-or-later"
+elected = "FTL"
+files = ["matplotlib/ft2font.cpython-313-aarch64-linux-gnu.so"]
+credit = "Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved. The FreeType License (FTL.TXT of FreeType 2.14.3) is among the licence texts below."
+notices = ["licenses/texts/freetype-2.14.3-FTL.TXT"]
+evidence = """
+Linux wheel (2026-12-12): the same matplotlib-3.11.2.dist-info/LICENSE 'Name: FreeType / Files:
+matplotlib/ft2font.*.so / License: FTL OR GPL-2.0-or-later'; ft2font.__freetype_version__ is
+2.14.3 and __freetype_build_type__ 'local' (compiled in); readelf -d: ft2font NEEDS only
+libstdc++, libm, libgcc_s, libpthread, libc and ld-linux. Same election and credit as the macOS
+entry.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+component = "FreeType (pillow.libs/libfreetype-6d43b1fe.so.6.20.6)"
+component_version = "2.14.3"
+licence = "FTL"
+mechanism = "election"
+offered = "FTL OR GPL-2.0-or-later"
+elected = "FTL"
+files = ["pillow.libs/libfreetype-6d43b1fe.so.6.20.6"]
+credit = "Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved. Pillow's LICENSE quotes FreeType's FTL.TXT."
+notices = ["licenses/texts/freetype-2.14.3-FTL.TXT"]
+evidence = """
+Linux wheel (2026-12-12): pillow-13.0.0.dist-info/sboms/pillow-13.0.0.cdx.json lists FreeType
+2.14.3 under FTL; PIL.features.version('freetype2') is 2.14.3; PIL/_imagingft NEEDS
+libfreetype-6d43b1fe.so.6.20.6 (RUNPATH $ORIGIN/../pillow.libs). Same election as the macOS entry.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+component = "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts"
+component_version = "named in Pillow's LICENSE and SBOM"
+licence = "GPL-3.0-or-later AND LGPL-2.1-or-later AND GPL-2.0-or-later"
+mechanism = "absent"
+files = ["pillow.libs/libimagequant*", "pillow.libs/libfribidi*", "pillow.libs/xz*"]
+pil_features = ["libimagequant"]
+evidence = """
+Linux wheel (2026-12-12): pillow.libs/ holds 18 libraries (libXau, libavif, brotli, FreeType,
+HarfBuzz, libjpeg, lcms2, liblzma, OpenJPEG, libpng, libsharpyuv, libtiff, libwebp(mux/demux),
+libxcb, zstd) and no libimagequant or libfribidi: PIL.features.version('libimagequant') is None
+and no file has a liq_ symbol; FriBiDi is not shipped (fribidi-shim dlopens a system libfribidi
+at run time if one exists). The shipped liblzma is 0BSD (the SBOM's xz entry covers the command
+line tools, which are not shipped). auditwheel's SBOM adds libXau 1.0.9-3.el8 (AlmaLinux, MIT).
+"""
+
 # ---------------------------------------------------------------------------------------------
 # Per-package copyleft inventories (issue #102). source_offer.coverage requires, for every runtime
 # package with a [[copyleft]] entry or copyleft wording in its licence texts, exactly one
@@ -1463,3 +1872,58 @@ versions = ["2.5.5"]
 wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
 components = ["GCC runtime library libgfortran (OpenBLAS builds)"]
 evidence = "numpy-2.5.5.dist-info/licenses/LICENSE.txt names the GCC runtime library of the OpenBLAS wheels (absent in this Accelerate wheel)."
+
+# Linux aarch64 wheels (measured 2026-12-12; the [[copyleft]] entries with these tags above).
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+components = [
+  "CasADi",
+  "qpOASES",
+  "CSparse",
+  "Eigen (header templates compiled into the ProxQP and PIQP plugins)",
+  "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)",
+  "GCC runtime library libgfortran (needed by casadi's OpenBLAS)",
+]
+evidence = "The Linux casadi [[copyleft]] entries: CasADi's own code, qpOASES/CSparse/Eigen/PIQP LDLt by nm -C, and the crosstool-NG GCC 14.2.0 libgfortran its OpenBLAS needs; the libraries removed by platform_bundle_exclude (MUMPS, Ipopt, alpaqa, libgomp, ...) are not shipped."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = [
+  "GCC runtime library libgfortran (scipy's own Fortran code)",
+  "GCC runtime library libgfortran (needed by scipy's OpenBLAS)",
+  "libquadmath (GCC runtime)",
+]
+evidence = "scipy.libs holds two libgfortran builds (AlmaLinux 8 8.5.0-28, CentOS 7 8.3.1-2.1.1); LICENSE.txt also names libquadmath, which the aarch64 wheel does not contain (the [[copyleft]] entries)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "numpy"
+versions = ["2.5.5"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = ["GCC runtime code statically linked into numpy's OpenBLAS (three libgfortran functions, libgcc outline-atomics helpers)"]
+evidence = "numpy.libs/libscipy_openblas64_-1b7162d6.so defines libgfortran functions and libgcc's outline-atomics helpers as local symbols (the [[copyleft]] entry)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "matplotlib"
+versions = ["3.11.2"]
+wheel_tags = ["cp313-cp313-manylinux_2_26_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = ["FreeType (statically linked into ft2font)"]
+evidence = "matplotlib LICENSE: FreeType in ft2font, FTL OR GPL-2.0-or-later (the [[copyleft]] election); the Linux ft2font has FreeType 2.14.3 linked statically."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = [
+  "FreeType (pillow.libs/libfreetype-6d43b1fe.so.6.20.6)",
+  "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts",
+]
+evidence = "Pillow's LICENSE and SBOM: FreeType (shipped, FTL election) and libimagequant/FriBiDi/xz (not shipped: the absent entry, checked by file globs and PIL.features)."
