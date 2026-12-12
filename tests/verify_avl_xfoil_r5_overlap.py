@@ -422,6 +422,8 @@ def test_slotted_flap_table_reproduces(lat):
         assert abs(got - want) <= 0.5 * 10.0 ** -dec, (lat, k, got, want)
 
 
+# needs_avl added 2026-12-11 (version-guard fix): translation needs a supported AVL (3.52).
+@needs_avl
 def test_48x96_exceeds_the_avl_array_limit():
     with pytest.raises(SolverInputError, match="18432 vortices"):
         ADAPTER.translate(_flap_model("lap"), {
