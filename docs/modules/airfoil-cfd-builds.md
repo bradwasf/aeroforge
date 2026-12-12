@@ -155,10 +155,19 @@ keeps the two equal.
   26.0 is what the Homebrew GCC 16.2 runtime needs: every member of `libgfortran.a` and
   `libquadmath.a`, and `libstdc++.6.dylib` and `libgomp.1.dylib`, are minos 26.0. A linker
   warning that an object was built for a newer macOS fails the build.
-- **Linux:** the container's glibc gives GLIBC_2.38 (e.g. `__isoc23_strtol`). SU2 also needs
+- **Linux:** the container's glibc gives GLIBC_2.38 (e.g. `__isoc23_strtol`). What sets it is
+  the build base, not the code: compiling against Ubuntu 24.04's glibc 2.39 headers redirects
+  `strtol`, `sscanf` and their relatives to the C23 `__isoc23_*` entry points, which glibc
+  versions GLIBC_2.38 (`SU2_CFD`, `construct2d`, Open MPI's `libopen-pal.so.80` and the bundled
+  `libstdc++.so.6`; verification round 2, O10). A lower floor would need an older base image;
+  D-045 accepts the measured 2.38. SU2 also needs
   `GLIBCXX_3.4.32` (GCC 13), which older systems' libstdc++ lacks. So `build_su2.sh` copies the
   GCC runtime libraries `SU2_CFD` loads into `<prefix>/lib`: `libstdc++.so.6`, `libgcc_s.so.1`
   and, for omp, `libgomp.so.1`. The binaries find them through RUNPATH `$ORIGIN/../lib`.
+- **Linux runtime needs beyond glibc:** the mpi variant also loads the system's `libz.so.1`
+  (version ZLIB_1.2.0, through Open MPI; verification round 2, O11). It is not bundled: zlib is
+  part of every glibc distribution's base system. A target without it cannot run the mpi
+  variant; serial, omp and `construct2d` do not need it on Linux.
 - **Enforcement:** `build_info.py` measures the whole closure (binaries, bundled libraries,
   non-system dylibs, static runtime archives, the Open MPI tree). The build fails (exit 3) if
   any of these holds:
@@ -271,8 +280,9 @@ the production converter and its far-field and y⁺ policy.
 - **D7** is resolved as follows: the floor is glibc 2.38, by owner decision. The
   `GLIBCXX_3.4.32` need is met by the bundled libstdc++. Ubuntu 22.04, Debian 12 and RHEL 9
   are unsupported (D-045).
-- The verifier's D5 test still xfails as designed: it asks for macOS ≤ 14, the pre-D-045
-  target.
+- The verifier's D5 test (`verify_airfoil_cfd_builds.py`) was re-pinned to the D-045 floor
+  (`D045_MACOS_FLOOR = (26, 0)`) in verification round 2 and passes; a regression test keeps it
+  equal to `AF_DEFAULT_MACOS_MIN` (verification O12).
 
 **Release blockers owned by the T23 component recipes** (verification D6, D9). These block
 distributing binaries, not merging this task; they are not fixed here:
