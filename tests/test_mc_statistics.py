@@ -84,6 +84,26 @@ def test_replicate_summary_uses_replicate_means_only():
     assert "no interval is reported" in single["mean_interval"]["reason"]
 
 
+@pytest.mark.parametrize(("scheme", "design"), [("lhs", "stratification"),
+                                                ("sobol", "balance")])
+def test_replicate_failures_name_the_broken_design_and_equal_weighting(scheme, design):
+    """#96: with failed points an LHS or Sobol replicate's mean comes from its successful
+    points only (stratification or balance broken) and the replicates keep equal weight; the
+    warning names both effects and the replicates concerned, not only "conditional on
+    success"."""
+    vals = [1.0, 3.0, None, 6.0, 5.0, 4.0, None, None]
+    rep = [0, 0, 1, 1, 2, 2, 3, 3]
+    st = mc_stats.replicate_summary(vals, rep, 4, scheme, quantiles=(0.5,))
+    assert st["replicate_means"] == [2.0, 6.0, 4.5]  # replicate 1 from one point of two
+    assert st["replicates_with_failures"] == [1] and st["replicates_without_value"] == [3]
+    w = st["warning"]
+    assert "conditional on success" in w
+    assert design in w and "successful points only" in w and "[1]" in w
+    assert "weighted equally" in w and "[3]" in w
+    clean = mc_stats.replicate_summary([1.0, 3.0, 2.0, 6.0], [0, 0, 1, 1], 2, scheme)
+    assert "warning" not in clean and "replicates_with_failures" not in clean
+
+
 def test_convergence_history_equals_prefix_intervals():
     x = np.random.default_rng(1).normal(size=300)
     hist = mc_stats.convergence_history(x, 0.95)

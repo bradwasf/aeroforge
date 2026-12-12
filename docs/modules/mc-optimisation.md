@@ -63,6 +63,14 @@ H. A. David & H. N. Nagaraja, "Order Statistics in Nonparametric Inference", *Or
 the derivation above is self-contained, and the ranks are checked against SciPy (validation
 M3). Each interval in the output carries this citation in its `source` field.
 
+**Exact ties in the rank selection.** The ranks are chosen by comparing binomial tail
+probabilities with `α/2` with no tolerance. When a tail equals `α/2` exactly in real
+arithmetic (for example `n = 2`, `p = 0.5`, confidence 0.5: both tails are 0.25 = `α/2`),
+floating-point rounding decides whether that rank qualifies. Either way the tie tail is
+`≤ α/2` in exact arithmetic, so the coverage stays at least nominal, and the reported
+`coverage` is that of the ranks actually chosen. The PR #93 review found such ties only
+for `n ≤ 2` (#96: documented, not changed).
+
 **Replicated randomised designs.** Each LHS point and each scrambled Sobol point is marginally
 uniform on the unit cube (the LHS construction places each point uniformly in its cell, with
 cells permuted at random; LMS + digital-shift scrambling makes each point uniform up to the
@@ -75,7 +83,18 @@ pooled points.
 the node's outcome (`failed`, `blocked`, `cancelled`), `no_scalar_output`, or `non_finite`. It is
 never dropped silently. The statistics are over the successful cases. When any case
 failed they are flagged `conditional_on_success`, with a warning that they may be biased if
-failures depend on the inputs.
+failures depend on the inputs. With `lhs`/`sobol` there are two more effects, and the warning
+names both (#96). A replicate with failed points has its mean taken over its successful
+points only, which breaks the design's stratification (LHS: one point per stratum of every
+input) or balance (Sobol). The replicate means are still weighted equally (`1/R` each),
+whatever the number of points behind them. `replicates_with_failures` lists those replicates
+(`replicates_without_value` those with no successful point, which are left out).
+
+**Cancelled runs.** Cases run in index order. When a run is cancelled, the case in flight
+(if its analyses were cut short) is recorded with status `cancelled` and listed in
+`statistics.cancelled_cases`. It is not a sample and not a failure (#96), so the statistics
+use the finished prefix, and the run is `complete: false`. Cases that never started are not
+in the table.
 
 **Convergence history.** The running mean and the interval half-width at up to 40 sample
 counts (or replicate counts), geometrically spaced, plus the last. Each entry is recomputed
@@ -125,7 +144,10 @@ expansion; `ε_F` is the absolute error of one evaluation of `F`):
 The defaults balance the two terms for `ε_F ≈ ε·|F|`, which suits closed-form nodes in double
 precision. Iterative or noisy analyses have a larger `ε_F` and need a larger `relative_step`.
 The result reports `steps_si` and the rounding bound `ε·max|F|/h`, which is a lower bound for
-such analyses.
+such analyses. Because the step is relative to the bound range, very wide bounds give coarse
+gradients: `sin(x)` on `[−5e3, 5e3]` gets the step `H = 6.06e-2` in `x`, and the central
+difference `cos(x)·sin(H)/H` is off by `1 − sin(H)/H ≈ H²/6 ≈ 6.1e-4` at every `x` (2.4e-11
+on `[−1, 1]`).
 
 **Result.** `optimum` (variables with `at_bound`, objective, constraint values, margins and
 `satisfied`), `best_feasible`, `termination` (driver status and message, iterations; SLSQP's own
