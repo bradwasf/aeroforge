@@ -286,6 +286,10 @@ class Store:
                             pass  # owner died: fall through and delete it
                     except ComponentError:
                         continue  # a live scratch transaction of another process
+                    except FileNotFoundError:
+                        # its owner finished and removed it between the check and the open
+                        # (scratch() deletes its transaction outside the store lock)
+                        continue
                 try:
                     j = read_json(txn / "journal.json")
                 except (ManifestError, OSError):
