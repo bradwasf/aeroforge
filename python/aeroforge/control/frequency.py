@@ -337,11 +337,15 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     A matrix whose nonzero entries all have binary exponents within ``+-_SOLVE_SAFE_EXP`` is
     solved as is, so results there are bit-identical to a plain ``np.linalg.solve``. Otherwise
     rows and then columns are scaled by powers of two (``M2 = Dr M Dc``, row and column maxima
-    in ``[1/2, 1)``; the scale exponents are clipped to ``+-1020``) and
-    ``x = Dc 2^k solve(M2, 2^-k Dr R)``, where ``2^-k`` (one per right-hand-side column, formed
-    in exponent arithmetic) brings ``Dr R`` back into ``[1/2, 1)`` when it would leave
-    ``2^+-_SOLVE_SAFE_EXP`` (``k = 0`` otherwise), so a large right-hand side cannot overflow
-    (#85 F1). Power-of-two scalings are exact unless an entry leaves the binary64 range, so
+    in ``[1/2, 1)``; the scale exponents are clipped to ``+-1020``) and ``x = Dc solve(M2,
+    Dr R)``. A right-hand-side column whose scaled entries ``Dr R`` are all normal and within
+    ``2^+-_SOLVE_SAFE_EXP`` (some of them at least ``2^-_SOLVE_SAFE_EXP``) is solved exactly that
+    way, bit-identical to before #85 F1. Any other column is formed in exponent arithmetic
+    and solved in passes (#85 F1): each pass shifts by the least ``2^-k`` that brings the
+    largest remaining entry within ``2^+-_SOLVE_SAFE_EXP``, solves for the entries that stay
+    normal after the shift, and the passes are summed (linearity), so a large right-hand side
+    cannot overflow and a small entry beside it is not flushed to 0. Power-of-two scalings are
+    exact unless an entry leaves the binary64 range, so
     the solution is that of the data handed in. Example: ``M = 1e300 + j w``
     used to give ``x = 0`` (the complex reciprocal of the pivot underflowed), so the peak gain
     of ``2/(1e-300 s + 1)`` was evaluated as 0 everywhere. Raises ``LinAlgError`` like
@@ -374,25 +378,59 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
             rs = pow2_inv(mag[bad].max(axis=2))
             M1 = M[bad] * rs[:, :, None]
             cs = pow2_inv(np.maximum(np.abs(M1.real), np.abs(M1.imag)).max(axis=1))
-            # Dr R is formed in exponent arithmetic: with row scales up to 2^1020, R * rs can
-            # overflow (large right-hand side) or underflow (#85 F1). Each right-hand-side
-            # column is shifted by its own 2^-k so the largest |Dr R| entry is in [1/2, 1),
-            # and the shift is undone on the solution together with Dc (one exact ldexp).
-            # k = 0 whenever Dr R stays within +-_SOLVE_SAFE_EXP, so those results are
-            # unchanged.
-            ers = np.frexp(rs)[1] - 1  # rs = 2^ers exactly
+            M2 = M1 * cs[:, None, :]
             Rb = R[bad]
+            # Main's formula, kept bit for bit (signed zeros included) for every right-hand-
+            # side column whose scaled entries Dr R stay inside the normal binary64 range and
+            # within 2^+-_SOLVE_SAFE_EXP.
+            base = np.linalg.solve(M2, Rb * rs[:, :, None]) * cs[:, :, None]
+            # Other columns (#85 F1): with row scales up to 2^1020, R * rs can overflow (large
+            # right-hand side) or underflow, so Dr R is formed in exponent arithmetic instead.
+            # Each pass takes the largest remaining |Dr R| exponent kmax of a column, shifts by
+            # the least 2^-k that brings it within 2^+-_SOLVE_SAFE_EXP (k = kmax -+ 480, or 0),
+            # and solves for the remaining entries that stay normal after that shift (the
+            # others are zeroed in this pass). By linearity the solutions of the passes sum to
+            # x; an entry below 2^-1021 of the largest one is solved in a later pass instead
+            # of being flushed to 0. Every scaling is an exact ldexp.
+            ers = np.frexp(rs)[1] - 1  # rs = 2^ers exactly
+            ecs = np.frexp(cs)[1] - 1  # cs = 2^ecs exactly
             rmag = np.maximum(np.abs(Rb.real), np.abs(Rb.imag))
             rnz = rmag > 0
-            er = np.frexp(np.where(rnz, rmag, 1.0))[1] + ers[:, :, None]
-            kmax = np.where(rnz, er, -(1 << 30)).max(axis=1)  # (k, m); sentinel for zero columns
-            k = np.where(np.any(rnz, axis=1) & (np.abs(kmax) > _SOLVE_SAFE_EXP), kmax, 0)
-            sh = ers[:, :, None] - k[:, None, :]
-            R2 = np.ldexp(Rb.real, sh) + 1j * np.ldexp(Rb.imag, sh)
-            y = np.linalg.solve(M1 * cs[:, None, :], R2)
-            ecs = np.frexp(cs)[1] - 1  # cs = 2^ecs exactly
-            ox = ecs[:, :, None] + k[:, None, :]
-            out[bad] = np.ldexp(y.real, ox) + 1j * np.ldexp(y.imag, ox)
+            er = np.frexp(np.where(rnz, rmag, 1.0))[1] + ers[:, :, None]  # |Dr R| < 2^er
+            low = -1021  # 2^(er - 1) >= 2^-1022, the smallest normal number
+            out_of_range = rnz & ((er > _SOLVE_SAFE_EXP) | (er < low))
+            all_small = np.all(~rnz | (er < -_SOLVE_SAFE_EXP), axis=1) & np.any(rnz, axis=1)
+            needy = np.any(out_of_range, axis=1) | all_small  # (batch, column)
+            if needy.any():
+                bi, ci = np.nonzero(needy)
+                Rn = Rb[bi, :, ci]  # (pairs, n)
+                ern = er[bi, :, ci]
+                left = rnz[bi, :, ci]
+                sh_r = ers[bi]  # (pairs, n): row scale exponents
+                Mn = M2[bi]
+                ox_c = ecs[bi]  # (pairs, n): column scale exponents
+                xr = np.zeros(Rn.shape)
+                xi = np.zeros(Rn.shape)
+                while left.any():
+                    kmax = np.where(left, ern, -(1 << 30)).max(axis=1)
+                    k = np.where(kmax > _SOLVE_SAFE_EXP, kmax - _SOLVE_SAFE_EXP,
+                                 np.where(kmax < -_SOLVE_SAFE_EXP, kmax + _SOLVE_SAFE_EXP, 0))
+                    k = np.where(left.any(axis=1), k, 0)
+                    take = left & (ern - k[:, None] >= low)
+                    sh = sh_r - k[:, None]
+                    rhs = np.zeros(Rn.shape, complex)
+                    rhs.real = np.where(take, np.ldexp(Rn.real, sh), 0.0)
+                    rhs.imag = np.where(take, np.ldexp(Rn.imag, sh), 0.0)
+                    y = np.linalg.solve(Mn, rhs[:, :, None])[:, :, 0]
+                    ox = ox_c + k[:, None]
+                    xr += np.ldexp(y.real, ox)
+                    xi += np.ldexp(y.imag, ox)
+                    left &= ~take
+                xn = np.empty(Rn.shape, complex)
+                xn.real = xr
+                xn.imag = xi
+                base[bi, :, ci] = xn
+            out[bad] = base
     return out[0] if single else out
 
 
@@ -1487,7 +1525,11 @@ def _identically_zero(r: Realisation) -> bool | None:
                 ex._tick()
                 if sum(x * y for x, y in zip(ci, v, strict=True)):
                     return False
-                v = [sum(a * v[j] for j, a in row) for row in rows]
+                w = []
+                for row in rows:  # the clock is read per row: a step is O(nnz(A_S))
+                    ex._tick()
+                    w.append(sum(a * v[j] for j, a in row))
+                v = w
                 g = math.gcd(*v)
                 if g == 0:
                     return True  # A^k B = 0 on S: every later Markov parameter is zero
