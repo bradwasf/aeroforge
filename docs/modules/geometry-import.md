@@ -9,7 +9,7 @@ Measured results: `validation/reports/geometry-import.md`. Sources: [AVL-DOC], [
 | Tier | Formats | Result |
 |---|---|---|
 | **1 — parametric** | OpenVSP `.vsp3`, AVL `.avl` (+ `.mass`), XFLR5 plane `.xml`, CPACS 3.x `.xml` | A canonical `Aircraft` (wings, bodies, control surfaces, airfoils, reference values, mass items). Full analysis capability. |
-| **2 — reference** | STEP, IGES (optional `cad` extra, OCP), STL (ASCII and binary), OBJ, glTF 2.0 (`.gltf`, `.glb`) | `geometry.reference_geometry[<id>]` attached to a model, plus a triangle mesh. Used for the 3-D view, wetted area, volume and inertia of closed solids (with watertightness checks), and overlay comparison. **Never** converted into aerodynamic surfaces. |
+| **2 — reference** | STEP, IGES (OCP, from the optional `cad` component or, in a checkout, the `cad` extra; without it, `CadImportUnavailableError` offers the install and nothing downloads on its own), STL (ASCII and binary), OBJ, glTF 2.0 (`.gltf`, `.glb`) | `geometry.reference_geometry[<id>]` attached to a model, plus a triangle mesh. Used for the 3-D view, wetted area, volume and inertia of closed solids (with watertightness checks), and overlay comparison. **Never** converted into aerodynamic surfaces. |
 
 Every import returns an `ImportResult`. It contains:
 

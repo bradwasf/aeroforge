@@ -566,11 +566,23 @@ Archives are untrusted until verified, and verified archives are still extracted
   - It records the upstream wheel's PyPI SHA-256, the list of removed files with their hashes,
     and the filtered wheel's SHA-256.
   - A filtered wheel is labelled `modified: true` in provenance.
-- **Policy state on main (2026-12-10; D-042 as amended)**: the `casadi` 3.8.2 override is
-  `needs-review` (D-016 holds the evidence). `matplotlib` 3.11.2 is accepted for pip installation
-  (D-021), with `bundling = "needs-review"`, so it stays `needs-review` in a wheel set. NeuralFoil
-  therefore stays **blocked** until both are resolved in `licenses/policy.toml`. The manager does
-  not change those overrides. It reports the block and its reasons, and the maintainer decides.
+- **Policy state (2026-12-12, issue #60)**: `casadi` 3.8.2 is `resolved` and `matplotlib` 3.11.2
+  is cleared for bundling. A wheel set may carry them only without the paths that the policy's
+  `bundle_exclude` names (casadi: non-free METIS 4.0.3 and the solvers that need it;
+  matplotlib: the AFM metrics without a licence text; docs/licensing-compliance.md §10).
+  `build_wheelset.py` removes those paths with the policy's reason. The judgement checks that the
+  filtered wheel holds none of them and that every path was checked; a path added later forces a
+  rebuild. NeuralFoil is therefore **accepted** and installable.
+- **Wheel facts are licence inputs**: each wheel is judged with its `WHEEL` tags and its `RECORD`
+  digest, so an override's `wheels` pin applies to wheel sets as it does to environments.
+- **Accepted with conditions.** An `accepted-with-conditions` override is accepted in a wheel set
+  only when the definition states how the component meets the conditions
+  (`build.licence_conditions_met`). Otherwise it is `needs-review`.
+- **Notices and source for wheel sets.** A definition may ship a repository directory as
+  `NOTICES/` inside the wheel set (`build.notices`). The client installs it next to
+  `site-packages`, the signed tree digest covers it, and the manifest's `licence.notice_files`
+  points to it. Pinned upstream archives (`build.sources`) are published as a `role: source`
+  artifact. The `cad` component uses both.
 - **GPL binaries ship with corresponding source**: every `solver-binary` artifact with a
   GPL/LGPL/AGPL licence must name a `role: source` artifact in the same manifest. That artifact
   holds the verified upstream tarball, the patches, the build script and the recipe. Index
@@ -835,15 +847,22 @@ Built and measured on this branch on 2026-12-10 (§12 E3–E6). Sizes in bytes.
 | | | linux-aarch64 (glibc ≥ 2.38) | 482 024 | 1 408 016 | |
 | | | source (any) | 1 793 312 | — | |
 | | | toolchain source: shared with `xfoil` | (same files) | — | |
-| `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels | 97 771 520 | 286 988 650 | worst of 18 per-wheel verdicts: **needs-review** (casadi 3.8.2, matplotlib 3.11.2); not installable under the policy as committed |
+| `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels (rebuilt 2026-12-12 without the policy's casadi/matplotlib exclusions) | 78 745 600 | 235 715 413 | worst of 18 per-wheel verdicts: **accepted** |
+| `cad` 8.0.1 r1 (cadquery-ocp 8.0.1.1.0, vtk 9.6.2) | python-wheels, resolved against the installer runtime | macos-aarch64 cp313 (macOS ≥ 11.1): 3 unmodified wheels + `NOTICES/` | 171 304 960 | 852 826 986 | Apache-2.0 AND BSD-3-Clause (**accepted**; cadquery-ocp and vtk accepted-with-conditions, met by the component) |
+| | | source (any): OCCT, ocp-build-system, FreeImage, LibRaw, FreeType, VTK + conda-forge recipes | 113 133 584 | — | |
 | `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound data licence pending-owner) |
 | SU2, JSBSim | — | **not available** | | | not built or verified here (§13) |
 | UIUC coordinates | — | **never bundled** | | | T22's user-initiated per-file fetch with provenance; not a component |
 
 Notes:
-- The NeuralFoil set was installed end to end only from a **test-policy build** (policy from
-  `origin/feat/service`, where matplotlib is accepted, plus casadi marked accepted). Same wheels,
-  different artifact name; it is never published.
+- The NeuralFoil set was first installed end to end only from a **test-policy build**. That
+  build is still kept, now with only matplotlib accepted (`--test-accept matplotlib`); it has the
+  same wheels under a different artifact name and is never published. Since #60 the production
+  build is accepted as well.
+- The `cad` set passes `check_release.py` on the built artifacts, with 2 declared binscan
+  exceptions: delocate's `/DLC/` install names, and the OCCT libraries' `@rpath` VTK references,
+  which resolve through the OCP module's run path. `tests/test_cad_component_absent.py` C6
+  installs it through the client and exports STEP with it.
 - Windows and macOS x86_64 artifacts are not built on this host. Users there get the guided
   path (§8.3; `guidance` in the XFOIL and AVL definitions) until a release build produces them.
 - The macOS floor 26.0 comes from Homebrew's GCC runtime archives (the binaries are now built

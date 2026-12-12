@@ -17,7 +17,7 @@ reviewed). Provenance class of all outputs: `analytical`.
 | `component_properties`, `planform_checks` | wetted area, volume, watertightness; planform vs `aeroforge.model.derived` |
 | `stl_bytes`, `obj_text`, `glb_bytes`, `mesh_payload`, `export_mesh`, `export_geometry` | writers (NumPy only) and the on-demand export operation |
 | `GeometryMeshNode` (`geometry.mesh`), `GeometryPropertiesNode` (`geometry.properties`) | graph nodes |
-| `aeroforge.geometry.cad`: `cad_available`, `build_solids`, `write_step` | optional B-rep/STEP (`cad` extra) |
+| `aeroforge.geometry.cad`: `cad_available`, `build_solids`, `write_step` | optional B-rep/STEP (`cad` component or extra) |
 
 ## Airfoils
 Coordinates are chord-normalised, LE at (0, 0), TE midpoint at (1, 0), `y` up on the upper
@@ -376,7 +376,16 @@ only on the model slices and the settings (on one platform's floating-point libr
 "right"; det = +1). three.js uses the same axes, so the viewport applies the same matrix to
 its root object.
 
-**STEP (optional `cad` extra).** Evaluation 2026-12-10: `cadquery-ocp` 8.0.1.1.0 has macOS
+**STEP (optional `cad` component; developers: `cad` extra).** Since issue #60 (owner decision of
+2026-12-11), the desktop installer does not bundle cadquery-ocp and vtk. Under the T23 rule
+"Never sacrifice engineering functionality or solver fidelity to reduce installer size", STEP
+export stays available, one consented download away: `aeroforge components install cad`
+installs the signed, SHA-256-verified component `cad` (docs/release/sizes.md §4). Without it,
+`write_step` raises `CadUnavailableError`, a typed `aeroforge.optional.ComponentRequiredError`.
+Its message and `offer()` name the feature, the component, its size and the install command, and
+say that nothing is downloaded unless the user asks. `cad_available()` activates an installed
+component from the local store, offline. In a source checkout, `uv sync --extra cad` still
+provides OCP directly. Evaluation 2026-12-10: `cadquery-ocp` 8.0.1.1.0 has macOS
 arm64 (and x86_64, manylinux, Windows) wheels for CPython 3.11–3.14; metadata licence
 Apache-2.0 (bindings); it bundles OpenCASCADE and 77 other libraries without licence files
 in the wheel, and hard-depends on `vtk` (BSD-3-Clause, also with bundled third-party
