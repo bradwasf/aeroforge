@@ -2,8 +2,8 @@
 
 Expectation X1 was committed before running (validation/reports/
 geometry-import-verification.md §1). The expected geometry comes from `_xflr5_surfaces`, the
-verifier's own port of the XFLR5 v6 surface construction. It was written from reading the
-published source, XFLR5 trunk r1506 (GPL; read, nothing copied into the repository):
+verifier's own port of the XFLR5 v6 surface construction. It was translated into Python from
+reading the published source, XFLR5 trunk r1506 (no source text copied):
 - `Wing::computeGeometry` and `Wing::createSurfaces`: the developed span; panel i rotated
   about its inboard LE by Dihedral(i); junction normals as the bisector of the adjacent panel
   normals, (0, 0, 1) at the root; panels shorter than `s_MinPanelSize` = 1e-4 m skipped;
@@ -19,6 +19,12 @@ published source, XFLR5 trunk r1506 (GPL; read, nothing copied into the reposito
   Volume_Mass unscaled.
 
 Fixtures: `tests/data/geometry_import_verify/xflr5/` (see the README there).
+
+Portions derived from XFLR5 (https://sourceforge.net/projects/xflr5/), Copyright (C)
+2005-2016 André Deperrois; the source files used are GPL-2.0-or-later, the project licence is
+GPL-3.0. Ported from SVN trunk r1506: ``xflobjects/objects3d/wing.cpp``, ``surface.cpp``,
+``plane.cpp``, ``xflobjects/xml/xmlplanereader.cpp`` and ``xflgeom/geom3d/vector3d.cpp``
+(THIRD_PARTY_NOTICES.md, Part D).
 """
 
 from __future__ import annotations
