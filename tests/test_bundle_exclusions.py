@@ -19,6 +19,9 @@ E3 On copies of the installed casadi and matplotlib stripped as the runtime buil
 E4 The installer notices quote the licence files the packages ship outside dist-info, the
    ``package_notices`` and the repository ``notices`` texts; a missing ``notices`` file is an
    error (fail closed).
+E5 The policy's ``wheels`` pins are exactly the reviewed wheels: cadquery-ocp 6 and vtk 8 (as
+   verify_geometry_r3_licence L1 counted them before #60), plus the one inventoried macOS arm64
+   wheel each of matplotlib 3.11.2 (cp313) and casadi 3.8.2 (cp311-abi3). Tolerance: exact counts and tags.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -245,3 +249,15 @@ def test_e4_notices_quote_package_and_policy_texts(tmp_path, monkeypatch):
     monkeypatch.setattr(notices, "REPO", tmp_path / "no-repo")
     with pytest.raises(SystemExit, match=re.escape("notices file licenses/texts/llvm-libcxx-LICENSE.TXT is missing")):
         notices.package_licence_files(dist, policy)
+
+
+def test_e5_policy_wheel_pins_are_exactly_the_reviewed_wheels():
+    raw = tomllib.loads((REPO / "licenses" / "policy.toml").read_text(encoding="utf-8"))
+    pins: dict[str, list[str]] = {}
+    for o in raw["override"]:
+        for _ in o["versions"]:
+            pins.setdefault(o["name"], []).extend(w["tag"] for w in o.get("wheels", []))
+    pins = {k: v for k, v in pins.items() if v}
+    assert {k: len(v) for k, v in pins.items()} == {"cadquery-ocp": 6, "vtk": 8, "matplotlib": 1, "casadi": 1}
+    assert pins["matplotlib"] == ["cp313-cp313-macosx_11_0_arm64"]
+    assert pins["casadi"] == ["cp311-abi3-macosx_11_0_arm64"]
