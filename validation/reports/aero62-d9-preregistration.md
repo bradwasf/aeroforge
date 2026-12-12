@@ -1,4 +1,9 @@
 # #39 / D9 selection rule — written 2026-12-11 before any per-direction indicator was computed
+
+> Provenance note (review of #76): this rule was committed in 8ed4af1, in the same commit as its
+> results, so git does not attest that it was written first. The outcome is the status quo (E1 and
+> the strict xfail kept, #39 open), so no conclusion depends on the ordering.
+
 Data: AVL at 12x24 (reported), coupled study 3x6, 6x12; chordwise 3x24, 6x24; spanwise 12x6, 12x12;
 truth 24x96 (the verifier's R2-4 reference). Wings: rectangular (aileron), tapered_swept (flap).
 Candidates:

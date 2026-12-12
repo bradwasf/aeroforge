@@ -1072,12 +1072,13 @@ No result carried a flag about the fold (only the unrelated `*_vtail_cy`, and on
   the verifier's N1g cases, the §22.2 hairpin, a C-fold, folds at 0.05 / 0.2 / 0.3 c).
 * `translate.TRANSLATION_VERSION` 3 → 4 (folded models no longer translate as before).
 
-**Near-vertical surfaces and Y-symmetry.** A mirrored surface against its own image is tested by
-the same rule (`avl.mirror_overlap`): a straight V of dihedral Γ at the plane of symmetry has
-its halves s·sin 2Γ apart at distance s from the root, so the near-area rule fires for
-sin 2Γ ≤ 0.1/0.23, Γ ≥ 77.11° (long surfaces; analytic, pinned by the test). The flag is
-`translate.mirror_near_coincident` (`unverified`, AeroSandbox: no lattice study) and
-`avl.mirror_near_coincident` (`warning`; AVL's lattice study quantifies the error). Measured
+**Near-vertical surfaces and Y-symmetry.** A mirrored surface is **not** checked against its own
+image: no mirror-overlap rule exists (one was tried and dropped). A straight V of dihedral Γ at the
+plane of symmetry has its halves s·sin 2Γ apart at distance s from the root, and no flag is raised
+between Γ = 75° and the existing near-vertical flag at 86.2°. Side force and roll (CY, Cl at β 4°)
+converge at clean first order under spanwise doubling from 45° to 86°; only CL drifts, by 1–4 %
+per doubling, and CL there is about cos²Γ times the in-plane value. AVL's own lattice study flags
+CL as unconverged from 75°. Measured
 (`validation/scripts/aero46_vconv_asb.py`, `validation/reports/aero46-vconv-asb.json`; chord 1,
 half span 3, NACA 0012, α 4°, 8 chordwise, CL at 8 / 16 / 32 / 64 / 128 spanwise panels):
 
@@ -1089,8 +1090,8 @@ half span 3, NACA 0012, α 4°, 8 chordwise, CL at 8 / 16 / 32 / 64 / 128 spanwi
 
 AVL on the same V (4×12 / 8×24 / 16×48 / 16×96): converged at 80° (0.01899 → 0.01900), changes
 1.1 % (85°), 4.5 % (87°), 11 % (88°) and 31 % (89°) between the two finest lattices; its default
-lattice study flags CL unconverged from 75° to 89°. 75–77° is below the rule's reach and drifts
-by about 1 % per doubling on the VLM: reported here, not flagged.
+lattice study flags CL unconverged from 75° to 89°. On the VLM the 75–86° CL drift is
+reported here, not flagged.
 
 The rest of the dihedral range is handled by existing rules, now pinned by the same test file:
 * whole leading edge within 0.05 c of y = 0 (a V at 89.5–89.99°): rejected by the shared
