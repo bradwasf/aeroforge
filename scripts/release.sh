@@ -252,6 +252,7 @@ built=()
 for t in "${build_list[@]+"${build_list[@]}"}"; do
   triple=$(triple_of "$t"); log="$logs/build-$triple.log"
   say "==> $t ($triple): log $log"
+  trap 'say ""; say "build of $t FAILED: see $log"' EXIT
   case "$t" in
     macos-arm64)
       src="$work/$triple/src"; mkdir -p "$src"; tar -xf "$work/src.tar" -C "$src"
@@ -262,6 +263,7 @@ for t in "${build_list[@]+"${build_list[@]}"}"; do
       bash scripts/release/linux_docker.sh --target "$triple" --image "$image" --src-tar "$work/src.tar" \
           --out "$outdir/targets/$triple" --meta "$meta/$triple" ${common[@]+"${common[@]}"} 2>&1 | tee "$log" ;;
   esac
+  trap - EXIT
   built+=("$t ($triple)")
 done
 for d in "${imports[@]+"${imports[@]}"}"; do

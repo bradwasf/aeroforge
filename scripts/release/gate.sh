@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the full local gate (scripts/check.sh) and write a log that names the commit it ran on, so
-# scripts/release.sh can accept it later with --gate-log (docs/release.md).
+# scripts/release.sh can accept it later with --gate-log (docs/release.md). Put LOGFILE outside
+# the repository or in an ignored path (dist/): a new untracked file would change the tree.
 #
 #   scripts/release/gate.sh LOGFILE
 #
@@ -15,8 +16,9 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root" || exit 2
 mkdir -p "$(dirname "$log")"
 commit=$(git rev-parse HEAD) || exit 2
+before=$(git status --porcelain --untracked-files=normal)
 clean=yes
-[[ -z "$(git status --porcelain --untracked-files=normal)" ]] || clean=no
+[[ -z "$before" ]] || clean=no
 {
   echo "# aeroforge release gate"
   echo "# commit: $commit"
@@ -26,8 +28,8 @@ clean=yes
 } > "$log"
 bash scripts/check.sh >> "$log" 2>&1
 rc=$?
-# the tree must still be the same commit and clean afterwards (a gate step must not edit files)
-if [[ "$(git rev-parse HEAD)" != "$commit" ]] || [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+# the same commit and the same working-tree state afterwards (a gate step must not edit files)
+if [[ "$(git rev-parse HEAD)" != "$commit" ]] || [[ "$(git status --porcelain --untracked-files=normal)" != "$before" ]]; then
   echo "gate.sh: HEAD moved or the tree changed while the gate ran" >> "$log"
   [[ $rc -eq 0 ]] && rc=1
 fi
