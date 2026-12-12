@@ -323,6 +323,59 @@ def _balance_exact(A: np.ndarray, B: np.ndarray, C: np.ndarray
     return (A2, B2, C2) if ok else (A, B, C)
 
 
+#: Binary exponent beyond which a pencil entry is rescaled before the complex LU solve.
+#: LAPACK's complex division (Accelerate, reference ``zladiv``-free paths) forms ``|z|^2``,
+#: which overflows for ``|z| > 2^511.5`` and loses precision below ``|z| ~ 2^-511``; 480 leaves
+#: room for pivot growth (R6-D2).
+_SOLVE_SAFE_EXP = 480
+
+
+def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
+    """``np.linalg.solve(M, R)`` (complex; batched ``(k, n, n)`` or single ``(n, n)``), robust
+    to pencils scaled far from 1 (R6-D2).
+
+    A matrix whose nonzero entries all have binary exponents within ``+-_SOLVE_SAFE_EXP`` is
+    solved as is, so results there are bit-identical to a plain ``np.linalg.solve``. Otherwise
+    rows and then columns are scaled by powers of two (``M2 = Dr M Dc``, row and column maxima
+    in ``[1/2, 1)``; the scale exponents are clipped to ``+-1020``) and
+    ``x = Dc solve(M2, Dr R)``. Power-of-two scalings are exact unless an entry leaves the
+    binary64 range, so the solution is that of the data handed in. Example: ``M = 1e300 + j w``
+    used to give ``x = 0`` (the complex reciprocal of the pivot underflowed), so the peak gain
+    of ``2/(1e-300 s + 1)`` was evaluated as 0 everywhere. Raises ``LinAlgError`` like
+    ``np.linalg.solve``.
+    """
+    M = np.asarray(M, complex)
+    single = M.ndim == 2
+    if single:
+        M = M[None]
+        R = np.asarray(R, complex)[None]
+    R = np.broadcast_to(np.asarray(R, complex), (M.shape[0], *np.shape(R)[1:]))
+    with np.errstate(all="ignore"):
+        mag = np.maximum(np.abs(M.real), np.abs(M.imag))
+        nz = mag > 0
+        e = np.frexp(np.where(nz, mag, 1.0))[1]
+    bad = np.any(nz & (np.abs(e) > _SOLVE_SAFE_EXP), axis=(1, 2))
+    if not bad.any():
+        out = np.linalg.solve(M, R)
+    else:
+        out = np.empty(R.shape, complex)
+        ok = ~bad
+        if ok.any():
+            out[ok] = np.linalg.solve(M[ok], R[ok])
+
+        def pow2_inv(v: np.ndarray) -> np.ndarray:
+            ex = np.frexp(np.where(v > 0, v, 1.0))[1]
+            return np.ldexp(1.0, -np.clip(ex, -1020, 1020))
+
+        with np.errstate(all="ignore"):
+            rs = pow2_inv(mag[bad].max(axis=2))
+            M1 = M[bad] * rs[:, :, None]
+            cs = pow2_inv(np.maximum(np.abs(M1.real), np.abs(M1.imag)).max(axis=1))
+            y = np.linalg.solve(M1 * cs[:, None, :], R[bad] * rs[:, :, None])
+            out[bad] = y * cs[:, :, None]
+    return out[0] if single else out
+
+
 def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
              pts: np.ndarray) -> np.ndarray:
     """``C (pI - A)^-1 B + D`` at complex points ``pts`` (batched LU; ``inf`` on a pole)."""
@@ -337,12 +390,12 @@ def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
         p = pts[k:k + chunk]
         M = p[:, None, None] * eye - A
         try:
-            x = np.linalg.solve(M, np.broadcast_to(B.astype(complex), (p.size, n, 1)))
+            x = _csolve(M, np.broadcast_to(B.astype(complex), (p.size, n, 1)))
             out[k:k + chunk] = (C @ x)[:, 0, 0] + D
         except np.linalg.LinAlgError:
             for j, pj in enumerate(p):
                 try:
-                    out[k + j] = (C @ np.linalg.solve(pj * eye - A, B))[0, 0] + D
+                    out[k + j] = (C @ _csolve(pj * eye - A, B))[0, 0] + D
                 except np.linalg.LinAlgError:
                     out[k + j] = complex(math.inf, 0.0)
     return out
@@ -376,8 +429,8 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
     def one(pj: complex) -> tuple[complex, float]:
         try:
             Mj = pj * eye - A
-            xj = np.linalg.solve(Mj, Bc)[:, 0]
-            yj = np.linalg.solve(Mj.T, Ct)[:, 0]
+            xj = _csolve(Mj, Bc)[:, 0]
+            yj = _csolve(Mj.T, Ct)[:, 0]
         except np.linalg.LinAlgError:
             return complex(math.inf, 0.0), math.inf
         gj = complex(C[0] @ xj)
@@ -390,8 +443,8 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
             p = pts[k:k + chunk]
             M = p[:, None, None] * eye - A
             try:
-                x = np.linalg.solve(M, np.broadcast_to(Bc, (p.size, n, 1)))[..., 0]
-                y = np.linalg.solve(M.transpose(0, 2, 1),
+                x = _csolve(M, np.broadcast_to(Bc, (p.size, n, 1)))[..., 0]
+                y = _csolve(M.transpose(0, 2, 1),
                                     np.broadcast_to(Ct, (p.size, n, 1)))[..., 0]
             except np.linalg.LinAlgError:
                 for j, pj in enumerate(p):
@@ -885,10 +938,15 @@ def _bisect_bits(f: Callable[[float], float], a: float, b: float) -> float:
     The midpoint is taken between the bit patterns, which are ordered like the values for
     non-negative floats, so every step halves the number of floats in the bracket: at most 64
     evaluations. The bracket keeps the points where ``f > 0`` equals ``f(a) > 0`` on the
-    left (a NaN compares as not positive); the left end is returned.
+    left (a NaN compares as not positive); the left end is returned. ``a = -0.0`` is treated
+    as ``+0.0``; with a NaN end the other end is returned (N8).
     """
+    if math.isnan(a) or math.isnan(b):
+        # N8: no bracket; return the end that is a number (NaN only if both are NaN)
+        return b if math.isnan(a) else a
     if not (0.0 <= a <= b and math.isfinite(b)):
         return a
+    a = abs(a)  # N8: -0.0 has the sign bit set, so its bit pattern is not ordered with b's
     ia, ib = (int(v) for v in np.array([a, b], float).view(np.int64))
     with np.errstate(all="ignore"):
         side = f(a) > 0
@@ -1332,9 +1390,12 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
     floating-point iteration (module docstring). Raises ``ValueError`` if ``G`` has a pole on
     the stability boundary (the peak is infinite). Runs under the exact budget (a caller's
     budget is shared). After a budget fallback the floating-point search can also raise
-    ``ValueError`` (a pole within ``1e-10`` of the boundary, no Cayley centre, a realisation
-    that is not finite) or ``LinAlgError``; :func:`aeroforge.control.lti.loop_margins` and
-    :func:`aeroforge.control.lti.disk_margin` turn those into the flag ``peak_failed``.
+    ``ValueError`` (a pole on the boundary within the floating-point tolerance ``1e-10``
+    (relative) -- the peak may then be finite but too large to bound, N9 --, no Cayley centre,
+    a realisation that is not finite, or ``|G|`` evaluated as 0 at every sample) or
+    ``LinAlgError`` (a ``ValueError`` subclass), and no other exception (R6-D2);
+    :func:`aeroforge.control.lti.loop_margins` and :func:`aeroforge.control.lti.disk_margin`
+    turn those into the flag ``peak_failed``.
     """
     with ex.budget():
         lp, reason = exact_loop(r)
@@ -1355,7 +1416,13 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
 def _float_hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGain:
     """Floating-point level-set iteration (``n > 20``); bounds are estimates, not proven."""
     if r.n and axis_pole_frequencies(r).size:
-        raise ValueError("system has a pole on the stability boundary: peak gain is infinite")
+        # N9: a floating-point tolerance test, not a proof that the peak is infinite
+        raise ValueError(
+            "floating-point peak search: a controllable and observable eigenvalue of A (or "
+            "the mean of a cluster of eigenvalues, i.e. a numerically split repeated pole) is "
+            f"on the stability boundary within the relative tolerance {_AXIS_TOL:g}; the peak "
+            "gain may be infinite, or finite but too large for the floating-point path to "
+            "bound")
     cf = _continuous_form(r)
     if cf is None:
         raise ValueError("system has poles at (or within 1e-8 of) both z = 1 and z = -1: the "
@@ -1374,9 +1441,17 @@ def _float_hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) ->
     best, best_nu = float(vals[k]), float(cand[k])
     if abs(D) > best:
         best, best_nu = abs(D), math.inf
+    if not best > 0:
+        # The level-set test needs a positive attained sample (it divides by the level).
+        if r.D == 0 and (not np.any(r.B) or not np.any(r.C)):
+            return PeakGain(0.0, 0.0, 0.0, 0, 0.0, False)  # G = 0 identically (exact)
+        raise ValueError("floating-point peak search: |G| evaluated to 0 at every sample, so "
+                         "there is no positive level to start the level-set test (G may be "
+                         "identically zero, or its evaluation underflowed); the peak is not "
+                         "bounded")
     it = 0
     level = math.inf
-    while it < max_iter and best > 0:
+    while it < max_iter:
         it += 1
         gam = best * (1.0 + 2.0 * rtol)
         nus = unit_level_frequencies(A, B / math.sqrt(gam), C / math.sqrt(gam), D / gam,

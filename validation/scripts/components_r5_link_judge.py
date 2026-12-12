@@ -27,11 +27,10 @@ for d in sorted(p for p in out.iterdir() if (p / "expect").is_file()):
     nmap = sum("\tmap=" in ln for ln in lines)
     # shell rule (map requested) vs python rule, per logged call
     parity = []
-    for ln in lines:
-        parts = ln.split("\t")
-        argv = parts[1].split()
-        if ("\tmap=" in ln) != linkcheck.is_link(argv):
-            parity.append(parts[1])
+    # the logged argument lists (shell-quoted since issue #54 F2; parse_log reads either form)
+    for _cwd, argv, fields in linkcheck.parse_log(log, every_call=True) if log.is_file() else []:
+        if ("map" in fields) != linkcheck.is_link(argv):
+            parity.append(" ".join(argv))
     maps = [f.split("=", 1)[1] for ln in lines for f in ln.split("\t")[2:] if f.startswith("map=")]
     try:
         r = linkcheck.check_static_links(

@@ -404,6 +404,13 @@ def opencode2(argv: list[str], sc: dict[str, Any], version: str) -> int:
             if sc.get("foreign_as") == "permission":
                 publish("permission.asked", {"id": "per_1", "sessionID": sid, "action": "bash",
                                              "resources": ["cat /etc/hosts"]})
+            elif sc.get("foreign_as") == "session_text":  # another session's harmless text
+                publish("session.text.delta", {"sessionID": "ses_other",
+                                               "assistantMessageID": "m9", "ordinal": 0,
+                                               "delta": "hi"})
+            elif sc.get("foreign_as") == "session_permission":
+                publish("permission.asked", {"id": "per_9", "sessionID": "ses_other",
+                                             "action": "bash", "resources": ["id"]})
             else:
                 publish("session.tool.input.started", {"sessionID": sid,
                                                        "assistantMessageID": msg,
@@ -492,6 +499,9 @@ def opencode2(argv: list[str], sc: dict[str, Any], version: str) -> int:
             body = self._body()
             if path == "/api/session":
                 log(session_create=body)
+                if sc.get("early_event"):  # our session's event before the create reply
+                    publish("session.updated", {"sessionID": "ses_2x", "title": "t"})
+                    time.sleep(0.2)
                 self._json(200, {"data": {"id": "ses_2x"}})
                 return
             m = re.match(r"^/api/session/([^/]+)/prompt$", path)
@@ -602,6 +612,9 @@ def acp_agent(sc: dict[str, Any]) -> int:
             log(mcp_servers=p["mcpServers"], cwd=p.get("cwd"))
             mcp = Mcp(srv["command"], srv["args"])
             send({"id": rid, "result": {"sessionId": sid}})
+            if sc.get("early_update"):  # as Gemini CLI: commands right after session/new
+                send({"method": "session/update", "params": {"sessionId": sid, "update": {
+                    "sessionUpdate": "available_commands_update", "availableCommands": []}}})
         elif m == "session/set_model":
             send({"id": rid, "result": {}})
         elif m == "session/prompt":
@@ -632,8 +645,23 @@ def acp_agent(sc: dict[str, Any]) -> int:
                 return ok, res
 
             def on_foreign() -> None:
-                update({"sessionUpdate": "tool_call", "toolCallId": "f", "title": "Read /etc/hosts",
-                        "kind": "read", "status": "pending"})
+                how = sc.get("foreign_as")
+                if how == "session_text":  # another session's harmless text
+                    send({"method": "session/update", "params": {
+                        "sessionId": "sess-other", "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "hi"}}}})
+                elif how == "session_permission":  # a valid-looking call, another session
+                    perm = request("session/request_permission", {
+                        "sessionId": "sess-other", "toolCall": {
+                            "toolCallId": "f", "title": "list_projects", "kind": "other",
+                            "rawInput": {}},
+                        "options": [{"optionId": "allow", "name": "Allow",
+                                     "kind": "allow_once"}]})
+                    log(permission=perm)
+                else:
+                    update({"sessionUpdate": "tool_call", "toolCallId": "f",
+                            "title": "Read /etc/hosts", "kind": "read", "status": "pending"})
 
             Runner(client, lambda t: update({"sessionUpdate": "agent_message_chunk",
                                           "content": {"type": "text", "text": t}}),

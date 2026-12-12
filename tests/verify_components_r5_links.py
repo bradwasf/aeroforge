@@ -70,18 +70,14 @@ def test_map_paths_with_parentheses_and_spaces_ld64(tmp_path: Path) -> None:
     lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
     assert len(lines) == 20, p.stdout + p.stderr
     assert not [ln for ln in lines if ln.startswith("LEAK")], p.stdout
-    # -L"dir with space" fails closed (the log joins arguments with spaces): a follow-up, not a leak
-    assert len([ln for ln in lines if ln.startswith("FAILCLOSED")]) == 3, p.stdout
+    # -L"dir with space" failed closed in round 5 (3 cases: the log joined arguments with
+    # spaces). Issue #54 F2 logs them shell-quoted, so every case is now judged correctly.
+    assert not [ln for ln in lines if ln.startswith("FAILCLOSED")], p.stdout
+    assert len([ln for ln in lines if ln.startswith("OK ")]) == 20, p.stdout
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="R5-L1 (Low, follow-up F2): the ccwrap log joins arguments with spaces, so a quoted "
-    "argument holding a standalone -c/-E/-S/-M/--help/--version word makes linkcheck.is_link read "
-    "a mapped link as a compile; with another link in the build, that link's map is never read "
-    "and an undeclared archive passes. Fix: check every logged call whose linker map was written (and log "
-    "arguments unambiguously).",
-)
+# R5-L1 (was a strict xfail): fixed for issue #54 F2, every call whose linker map was written is
+# checked, and ccwrap logs arguments shell-quoted (more cases in test_components_r5_followups.py).
 def test_mapped_link_with_a_quoted_stop_word_is_still_checked(tmp_path: Path) -> None:
     (tmp_path / "und.c").write_text("int und(void){return 1;}\n")
     (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")

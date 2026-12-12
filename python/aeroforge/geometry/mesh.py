@@ -18,11 +18,13 @@ import numpy as np
 
 __all__ = [
     "FRAME",
+    "MAX_TOPOLOGY_VERTICES",
     "UNITS",
     "Component",
     "Marker",
     "Mesh",
     "MeshBuilder",
+    "MeshTopologyLimitError",
     "Polyline",
     "SectionSet",
     "TopologyReport",
@@ -32,6 +34,18 @@ FRAME = "structural"
 """Coordinate frame name (docs/conventions.md): x aft, y right (starboard), z up."""
 FRAME_AXES = "x aft, y right (starboard), z up; origin at the model datum"
 UNITS = "m"
+
+MAX_TOPOLOGY_VERTICES = 2**31
+"""Largest vertex count :meth:`Mesh.topology` accepts: its directed-edge keys
+``2 (lo · n + hi) + 1 ≤ 2 n² − 1`` must fit in int64 (``n ≤ 2³¹``)."""
+
+_TOPOLOGY_BLOCK = 1 << 13
+"""Triangles processed per block in :meth:`Mesh.topology` (bounds its temporaries)."""
+
+
+class MeshTopologyLimitError(ValueError):
+    """The mesh exceeds a documented size limit of :meth:`Mesh.topology`."""
+
 
 ComponentKind = Literal["lifting_surface", "control_surface", "body", "rotor_blade", "rotor_disk"]
 
@@ -263,33 +277,128 @@ class Mesh:
             c = c[mask]
         return float(0.25 * np.sum(np.abs(c @ d)))
 
+    def _selected_triangle_blocks(
+        self, mask: np.ndarray | None
+    ) -> tuple[int, Iterable[np.ndarray]]:
+        """Number of selected triangles and an iterator over them in blocks of at most
+        :data:`_TOPOLOGY_BLOCK` rows, in selection order.
+
+        A boolean mask of one entry per triangle is applied block by block, so no copy of
+        the selection is made; any other index (integer arrays, slices…) selects with NumPy
+        semantics first (a copy of the selected rows, 24 B per triangle).
+        """
+        t = self.triangles
+        sel = None
+        if mask is not None:
+            mk = np.asarray(mask)
+            if mk.dtype == np.bool_ and mk.shape == (len(t),):
+                sel = mk
+            else:
+                t = t[mask]
+        if t.ndim != 2 or t.shape[1] != 3:
+            raise ValueError(f"selected triangles must have shape (m, 3), not {t.shape}")
+        m = len(t) if sel is None else int(np.count_nonzero(sel))
+
+        def blocks() -> Iterable[np.ndarray]:
+            for s in range(0, len(t), _TOPOLOGY_BLOCK):
+                b = t[s : s + _TOPOLOGY_BLOCK]
+                yield b if sel is None else b[sel[s : s + _TOPOLOGY_BLOCK]]
+
+        return m, blocks()
+
     def topology(self, mask: np.ndarray | None = None) -> TopologyReport:
-        """Edge-based closedness / manifoldness / orientation check of selected triangles."""
-        tri = self.triangles if mask is None else self.triangles[mask]
-        m = len(tri)
-        e = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]).astype(np.int64)
-        # each (directed / undirected) edge as one int64 key: 1-D unique is ~10× faster than
-        # np.unique(axis=0) on pairs and gives the same counts (nv² < 2⁶³ for nv < 3e9)
-        nv_all = np.int64(max(len(self.vertices), 1))
-        lo, hi = np.minimum(e[:, 0], e[:, 1]), np.maximum(e[:, 0], e[:, 1])
-        _, cnt = np.unique(lo * nv_all + hi, return_counts=True)
-        _, dcnt = np.unique(e[:, 0] * nv_all + e[:, 1], return_counts=True)
-        deg = (tri[:, 0] == tri[:, 1]) | (tri[:, 1] == tri[:, 2]) | (tri[:, 0] == tri[:, 2])
-        if m:
-            v = self.vertices[tri]
-            area = 0.5 * np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1)
+        """Edge-based closedness / manifoldness / orientation check of selected triangles.
+
+        Every directed edge ``(a, b)`` of a selected triangle becomes one int64 key
+        ``2 (min(a, b) · n + max(a, b)) + [a > b]`` (``n`` = number of vertices), a bijection
+        of ordered vertex pairs; ``key >> 1`` is the undirected edge. One in-place sort puts
+        equal keys, and equal undirected edges, in consecutive runs: a run of length 1 of
+        undirected keys is a boundary edge, a run longer than 2 a non-manifold edge, and a run
+        longer than 1 of full keys an edge traversed twice in the same direction.
+
+        Memory (issue #49): one int64 key per edge and two one-byte run-start flags per edge,
+        about 30 B per selected triangle, plus 1 B per vertex and fixed-size block
+        temporaries (:data:`_TOPOLOGY_BLOCK` triangles); no Python object per edge or face.
+
+        Raises
+        ------
+        MeshTopologyLimitError
+            The mesh has more than :data:`MAX_TOPOLOGY_VERTICES` vertices (the edge keys
+            would overflow int64).
+        IndexError
+            A selected triangle references a vertex index outside ``[0, n_vertices)``, or its
+            indices are not integers.
+        ValueError
+            The selection does not have shape (m, 3).
+        """
+        nv_all = len(self.vertices)
+        if nv_all > MAX_TOPOLOGY_VERTICES:
+            raise MeshTopologyLimitError(
+                f"Mesh.topology supports at most MAX_TOPOLOGY_VERTICES = {MAX_TOPOLOGY_VERTICES} "
+                f"vertices (int64 edge keys); this mesh has {nv_all}"
+            )
+        m, blocks = self._selected_triangle_blocks(mask)
+        n = 3 * m
+        nvk = np.int64(max(nv_all, 1))
+        keys = np.empty(n, np.int64)
+        used = np.zeros(nv_all, np.bool_)
+        n_deg = 0
+        thr = 0.0
+        if m and nv_all:
             scale = float(np.ptp(self.vertices, axis=0).max()) or 1.0
-            deg |= area <= (1e-14 * scale) ** 2
-        nv = len(np.unique(tri)) if m else 0
+            thr = (1e-14 * scale) ** 2
+        off = 0
+        for t in blocks:
+            k = len(t)
+            if not k:
+                continue
+            if not np.issubdtype(t.dtype, np.integer):
+                raise IndexError(f"triangle vertex indices must be integers, not {t.dtype}")
+            lo, hi = int(t.min()), int(t.max())
+            if lo < 0 or hi >= nv_all:
+                raise IndexError(
+                    f"triangle vertex index {lo if lo < 0 else hi} is outside [0, {nv_all})"
+                )
+            t = t.astype(np.int64, copy=False)
+            used[t] = True
+            for j in range(3):
+                p, q = t[:, j], t[:, (j + 1) % 3]
+                out = keys[j * m + off : j * m + off + k]
+                np.minimum(p, q, out=out)
+                out *= nvk
+                out += np.maximum(p, q)
+                out <<= 1
+                out += p > q
+            deg = (t[:, 0] == t[:, 1]) | (t[:, 1] == t[:, 2]) | (t[:, 0] == t[:, 2])
+            v = self.vertices[t]
+            area = 0.5 * np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1)
+            deg |= area <= thr
+            n_deg += int(np.count_nonzero(deg))
+            off += k
+        nv = int(np.count_nonzero(used))
+        del used
+        keys.sort()
+        # run-start flags (True at index 0 and at both sentinels n, n + 1): S for undirected
+        # edges (key >> 1), D for directed edges (the full key)
+        S = np.ones(n + 2, np.bool_)
+        D = np.ones(n + 2, np.bool_)
+        for s in range(1, n, 3 * _TOPOLOGY_BLOCK):
+            e = min(s + 3 * _TOPOLOGY_BLOCK, n)
+            cur, prev = keys[s:e], keys[s - 1 : e - 1]
+            np.not_equal(cur, prev, out=D[s:e])
+            np.not_equal(cur >> 1, prev >> 1, out=S[s:e])
+        del keys
+        first, second, third = S[:n], S[1 : n + 1], S[2:]
+        n_edges = int(np.count_nonzero(first))
         return TopologyReport(
             n_vertices=nv,
-            n_edges=len(cnt),
+            n_edges=n_edges,
             n_triangles=m,
-            boundary_edges=int(np.sum(cnt == 1)),
-            nonmanifold_edges=int(np.sum(cnt > 2)),
-            inconsistent_edges=int(np.sum(dcnt > 1)),
-            degenerate_triangles=int(np.sum(deg)),
-            euler_characteristic=nv - len(cnt) + m,
+            boundary_edges=int(np.count_nonzero(first & second)),
+            nonmanifold_edges=int(np.count_nonzero(first & ~(second | third))),
+            inconsistent_edges=int(np.count_nonzero(D[:n] & ~D[1 : n + 1])),
+            degenerate_triangles=n_deg,
+            euler_characteristic=nv - n_edges + m,
         )
 
     # --- identity ---------------------------------------------------------------------

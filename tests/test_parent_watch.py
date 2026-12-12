@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 
 from aeroforge.server.parent_watch import stop_server_with_parent, watch_parent
 
@@ -71,14 +72,14 @@ def test_the_probe_sees_this_process_parent_alive():
 def _free_port() -> int:
     from aeroforge.server.cli import bind_listener
 
-    for port in range(47640, 47660):
+    for port in worker_ports(47640, 47660):
         try:
             sock = bind_listener(port)
         except OSError:
             continue
         sock.close()
         return port
-    pytest.skip("no free port in 47640-47659")
+    pytest.skip(f"no free port in {describe(worker_ports(47640, 47660))}")
 
 
 def _env(tmp_path: Path) -> dict[str, str]:

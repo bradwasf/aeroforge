@@ -687,6 +687,50 @@ CL_REF, CD_REF, CL_TOL, CD_TOL, RES_MAX, N_IT = 1.0051, 0.03609, 1e-4, 1e-5, -9.
 #   The bound is that achieved floor with the same 0.5-decade allowance as rms[rho]; it was set
 #   in the verification fix round with the floor known.
 STAT_WINDOW, CL_STAT_REL, CD_STAT_REL, RES_NU_MAX = 500, 1e-5, 1e-4, -8.0
+# Remaining-error estimate (verification round 2, R2-1, issue #45). The window range bounds the
+# force *rate*: a geometric approach c(n) = c_inf + A q^n with time constant tau passes it with a
+# remaining error of about bound * tau / 500. The rule is therefore paired with an Aitken
+# (geometric-tail) extrapolation of the window: the means m1, m2, m3 of three consecutive blocks
+# of TAIL_BLOCK rows ending at n satisfy m_k - c_inf = B r^k for any geometric tail (r = q^h), so
+# r = (m3 - m2)/(m2 - m1) and c_inf = m3 + (m3 - m2) r/(1 - r) exactly, and the remaining error
+# is |c(n) - c_inf|. Block means, not single rows, so that round-off noise in the history does not
+# drive the ratio. Cases: 0 < r < 1 (contracting): the estimate above. r <= 0 (the block
+# differences change sign: oscillation or noise): max(|m2 - m1|, |m3 - m2|), the range already
+# bounds the amplitude. r >= 1 (drift that does not contract within the window): no finite
+# extrapolation exists, so the point is rejected unless the drift per block is below
+# TAIL_NOISE * bound; a non-geometric drift that slow needs >= TAIL_BLOCK / TAIL_NOISE (16 600)
+# iterations to move by the bound, which no finite window can exclude (stated limitation).
+TAIL_BLOCK, TAIL_NOISE = STAT_WINDOW // 3, 1e-2
+
+
+def tail_remaining_error(c: np.ndarray, n: int, bound: float) -> float:
+    """Estimated |c(n) - c_inf| from the last 3 * TAIL_BLOCK rows ending at row n (see above);
+    ``inf`` for a non-contracting drift above the noise threshold."""
+    h = TAIL_BLOCK
+    m1, m2, m3 = (float(np.mean(c[n - (3 - k) * h + 1 : n - (2 - k) * h + 1])) for k in range(3))
+    d1, d2 = m2 - m1, m3 - m2
+    if d1 == 0.0 and d2 == 0.0:
+        return abs(float(c[n]) - m3)
+    r = d2 / d1 if d1 != 0.0 else np.inf
+    if 0.0 < r < 1.0:
+        return abs(float(c[n]) - (m3 + d2 * r / (1.0 - r)))
+    if r <= 0.0:
+        return max(abs(d1), abs(d2))
+    return abs(d2) if abs(d2) <= TAIL_NOISE * bound else np.inf
+
+
+def stationarity_met(cl: np.ndarray, cd: np.ndarray, n: int) -> bool:
+    """The convergence rule at row ``n``: (max - min) of cl and cd over the last STAT_WINDOW rows
+    within CL_STAT_REL |cl| and CD_STAT_REL cd (design §7.1), and the tail-extrapolated remaining
+    error within the same relative bounds (R2-1)."""
+    if n + 1 < STAT_WINDOW:
+        return False
+    w = slice(n - STAT_WINDOW + 1, n + 1)
+    for c, rel in ((cl, CL_STAT_REL), (cd, CD_STAT_REL)):
+        bound = rel * abs(float(c[n]))
+        if np.ptp(c[w]) > bound or tail_remaining_error(c, n, bound) > bound:
+            return False
+    return True
 
 
 def _assert_probe_reference_and_converged(hist: list[dict[str, float]]) -> None:
@@ -696,11 +740,16 @@ def _assert_probe_reference_and_converged(hist: list[dict[str, float]]) -> None:
     assert abs(last["CD"] - CD_REF) <= CD_TOL, last["CD"]
     assert last["rms[Rho]"] <= RES_MAX, last["rms[Rho]"]
     assert last["rms[nu]"] <= RES_NU_MAX, last["rms[nu]"]
-    win = hist[-STAT_WINDOW:]
-    cl = [h["CL"] for h in win]
-    cd = [h["CD"] for h in win]
-    assert max(cl) - min(cl) <= CL_STAT_REL * abs(last["CL"]), (min(cl), max(cl))
-    assert max(cd) - min(cd) <= CD_STAT_REL * last["CD"], (min(cd), max(cd))
+    cl = np.array([h["CL"] for h in hist])
+    cd = np.array([h["CD"] for h in hist])
+    w = slice(-STAT_WINDOW, None)
+    assert np.ptp(cl[w]) <= CL_STAT_REL * abs(cl[-1]), (cl[w].min(), cl[w].max())
+    assert np.ptp(cd[w]) <= CD_STAT_REL * cd[-1], (cd[w].min(), cd[w].max())
+    n = len(hist) - 1
+    e_cl = tail_remaining_error(cl, n, CL_STAT_REL * abs(cl[-1]))
+    e_cd = tail_remaining_error(cd, n, CD_STAT_REL * cd[-1])
+    assert e_cl <= CL_STAT_REL * abs(cl[-1]), ("tail-extrapolated cl error", e_cl)
+    assert e_cd <= CD_STAT_REL * cd[-1], ("tail-extrapolated cd error", e_cd)
 
 
 @pytest.mark.slow

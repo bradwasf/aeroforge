@@ -15,11 +15,11 @@
    "size": 97771520
   }
  ],
- "built_at": "2026-12-11T05:51:28Z",
+ "built_at": "2026-12-12T02:31:54Z",
  "component": "neuralfoil",
  "licence": {
   "expression": "Apache-2.0 AND (Apache-2.0 OR BSD-2-Clause) AND BSD-3-Clause AND LGPL-3.0-or-later AND (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain) AND MIT AND MIT-CMU AND (MPL-2.0 AND MIT)",
-  "policy_sha256": "53a200947b0793fe12f2dde496acc434bd3f2b81189dffaf3d3b9e8167b2f043",
+  "policy_sha256": "08ada83e75dc6b263534372b1414e004c69cbaab6768150ff58140fcbd59f9a0",
   "reasons": [
    "AeroSandbox 4.2.10: pass (MIT)",
    "casadi 3.8.2: pass (LGPL-3.0-or-later)",
@@ -703,18 +703,18 @@
    "host": "Darwin 27.2.0 arm64",
    "tools": {
     "installer": "1.1.0",
-    "python": "3.13.7"
+    "python": "3.13.18"
    }
   },
   "facts": {
-   "install_seconds": 1.8,
+   "install_seconds": 2.8,
    "modified_wheels": [
     "aerosandbox-4.2.10-py3-none-any.whl"
    ],
    "removed_bytes": 7191903,
    "removed_files": 2189,
    "smoke_test": "CL=0.8086",
-   "tree_bytes": 286987460,
+   "tree_bytes": 286987516,
    "uncompressed_member_bytes": 286988650,
    "wheels": 18,
    "wheels_compressed_bytes": 96935850
@@ -978,15 +978,15 @@
    "files": [
     {
      "path": "uv.lock",
-     "sha256": "6e7d89aa256499cbe9e6be8ee0d90a0693758e5f081626de070ce6700ae9b0d3"
+     "sha256": "0fdd2fea9819d0032af31294ea24f9f70637853ec56ed4d36ec355496b0cafb7"
     },
     {
      "path": "scripts/components/build_wheelset.py",
-     "sha256": "7e389632645244382815bec0d65405e32775a622389865621721ac42eaad135c"
+     "sha256": "99e5bf9976a62a964b4ab4b07830fe7248279bbe95f318110f766928381e0e47"
     },
     {
      "path": "scripts/components/_common.py",
-     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
+     "sha256": "b46e9f619359d79636c7446ebabb9757303ed1bd8e1676e52bb7f734c755ee35"
     },
     {
      "path": "scripts/components/licence_recheck.py",
@@ -995,6 +995,18 @@
     {
      "path": "packaging/components/neuralfoil.json",
      "sha256": "9d865ba3736ba158df01a3ba1b53fac4db91e80533e37d40fd93a28637e9104f"
+    },
+    {
+     "path": "python/aeroforge/components/publish.py",
+     "sha256": "e4676f1138ec50426d94c8cd456844d59af21a65c40fa38abdc5f0f3915e6870"
+    },
+    {
+     "path": "python/aeroforge/components/archive.py",
+     "sha256": "e05e6b7c0055c9b2d336ba32ab6f11d3be5bb77bebee023c9f35b7536d9539b6"
+    },
+    {
+     "path": "packaging/components/platform-policy.json",
+     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
     }
    ],
    "source_ref": "uv.lock"

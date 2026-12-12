@@ -61,7 +61,9 @@ def _lines(svc) -> int:
 def _snapshot(root: Path) -> dict[str, bytes]:
     """Every file of the project except the lock (bytes by relative path)."""
     return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
-            if p.is_file() and p.name != ".lock"}
+            # log.intent (#51): write-ahead bookkeeping, inert unless its line is pending; a
+            # write refused before its append may leave its armed intent
+            if p.is_file() and p.name not in (".lock", "log.intent")}
 
 
 def _full(*a, **k):

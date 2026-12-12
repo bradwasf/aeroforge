@@ -60,6 +60,7 @@ from scipy.optimize import minimize_scalar
 
 from aeroforge.airfoil import _naca6_data as _data
 from aeroforge.airfoil.types import (
+    MAX_STATIONS,
     NumericalError,
     SectionCoordinates,
     combine_normal,
@@ -237,7 +238,7 @@ class ThicknessForm:
 
         The slope is +inf at x = 0 (round nose) and finite elsewhere.
         """
-        x = np.atleast_1d(np.asarray(x, dtype=float))
+        x = np.atleast_1d(finite_array("x", x))
         if np.any((x < 0.0) | (x > 1.0)):
             raise ValueError("x/c must lie in [0, 1]")
         phi = self._scaled.phi_at(x)
@@ -253,7 +254,8 @@ class ThicknessForm:
         return self.y_rescale * y, self.y_rescale * slope
 
     def upper_curve(self, n: int = 200) -> np.ndarray:
-        """``(n+1, 2)`` points of the upper surface at uniform φ (LE → TE)."""
+        """``(n+1, 2)`` points of the upper surface at uniform φ (LE → TE); n in [1, MAX_STATIONS]."""
+        require_int(1, MAX_STATIONS, n=n)
         phi = np.linspace(0.0, np.pi, n + 1)
         x, y, _, _ = self._scaled.xy(phi)
         return np.column_stack([x, self.y_rescale * y])

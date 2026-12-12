@@ -15,7 +15,6 @@ yield an identical hash. Plots are rendered with a fixed SVG hash salt and no da
 
 from __future__ import annotations
 
-import contextlib
 import decimal
 import hashlib
 import html
@@ -907,7 +906,6 @@ def generate(
     # regenerations of one report cannot interleave their files. A crash while building leaves
     # only the hidden directory (never listed).
     build = reports / f".build-{report_id}-{secrets.token_hex(8)}"
-    old: Path | None = None
     try:
         (build / "plots").mkdir(parents=True)
         for f, svg in svgs.items():
@@ -923,29 +921,18 @@ def generate(
             for stale in reports.glob(f".old-{report_id}-*"):  # left by a crash mid-swap
                 shutil.rmtree(stale, ignore_errors=True)
 
-            def swap() -> None:
-                nonlocal old
-                if os.path.lexists(out):
-                    old = reports / f".old-{report_id}-{secrets.token_hex(8)}"
-                    os.replace(out, old)
-                os.replace(build, out)
-
             # write-ahead (the store's protocol): the event is appended first and the swap
-            # runs inside its announcement window, so a failed append means no swap (RW32)
-            p.log_effect("report_generated", swap, report=report_id, revision=rid,
-                         actor=actor.name)
+            # runs inside its announcement window, so a failed append means no swap (RW32).
+            # The store's swap intent (#51): a crash mid-swap is completed by recovery; a
+            # failed second rename puts the previous report back (RW40) and is recorded.
+            p.swap_logged(build, out, "report_generated", report=report_id, revision=rid,
+                          actor=actor.name)
     except BaseException as e:
-        if old is not None and not os.path.lexists(out):
-            # the swap's second rename failed: put the previous report back (RW40)
-            with contextlib.suppress(OSError):
-                os.replace(old, out)
         shutil.rmtree(build, ignore_errors=True)
         if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
             # a read-only or full reports/: typed, and the job's error names no path (RW31)
             raise as_write_error(e) from None
         raise
-    if old is not None:
-        shutil.rmtree(old, ignore_errors=True)
     svc.bus.publish("report.generated", project=project_id, data={"report": report_id})
     return {
         "id": report_id,

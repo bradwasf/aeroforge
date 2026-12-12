@@ -133,7 +133,10 @@ float TF→SS conversion) is a modelling error, outside this computation.
   as `DBL_MAX`, with bounds `(DBL_MAX, inf)`. `inf` as a reported value is reserved for "does not
   exist": `gain_margin = inf` means no phase crossing, `phase_margin_deg = inf` no gain crossing.
   Example: `1e-310/(s+1)³` has GM = 8e310, reported `gain_margin = DBL_MAX`
-  (`gain_margin_db` = 6165.5), `gain_margin_bounds = (DBL_MAX, inf)`.
+  (`gain_margin_db` = 20·log10(`DBL_MAX`) = 6165.09, N7), `gain_margin_bounds = (DBL_MAX, inf)`.
+  One exception: `ms` / `mt` (and their upper bounds) are `inf` when the closed loop is
+  unstable, because the H-infinity norm of an unstable system is infinite; there `inf` means
+  "unbounded", not "does not exist" (N11).
 - **Transfer functions whose realisation overflows** (R5-D1). `1e300/(1e-300 s + 1)` has finite
   coefficients, but python-control's realisation is monic and has `C = inf`. The exact path needs
   only the coefficients, so such a loop is handled exactly (its gain crossover, near 1e600 rad/s,
@@ -146,10 +149,18 @@ float TF→SS conversion) is a modelling error, outside this computation.
     `exact.EXACT_TIME_BUDGET` = 20 s for all of its exact work: forming the exact transfer
     function (Berkowitz, gcd), the crossing set, closed-loop stability and every peak. Nested
     calls share the outer budget. (Round 5 gave each crossing set and each peak its own 20 s, so
-    `loop_margins` could spend 4 × 20 s.)
+    `loop_margins` could spend 4 × 20 s.) `analysis.analyse` is one public call too: all of its
+    `loop_margins` calls (one per actuator channel) share one budget (N10). `robustness.monte_carlo`
+    runs one `analyse` per sample, each with its own budget, so its exact work is bounded by
+    `n` × (`EXACT_TIME_BUDGET` + 1 s), not by one budget: a shared budget would make which
+    samples are exact depend on the samples before them and on the host load.
   - a size guard `exact.EXACT_MAX_BITS` = 60 000 bits applies to the boundary-polynomial
     coefficients;
-  - bisection loops are capped by Mahler's root-separation bound [MAHLER1964].
+  - bisection loops are capped by Mahler's root-separation bound [MAHLER1964], and refinement
+    of an isolated root to a relative width by a proven octave bound (`log2(1/rel) + 2`
+    bisections; isolating intervals are at most one octave wide). Reaching any cap raises
+    `ExactBudgetExceeded` like the other guards (R6-D1: a silent cap of 4000 bisections used to
+    report `1e300/(5e-324 s² + 1e300 s + 1)` exactly with ω_gc = 2.36e21 rad/s instead of 1).
 
   When any guard is exhausted, `ExactBudgetExceeded` is raised internally. The result then comes
   from the floating-point path and carries the flag `unverified` with `reason = "exact_budget"`

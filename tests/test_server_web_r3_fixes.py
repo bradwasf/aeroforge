@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 from fastapi.testclient import TestClient
 
 from aeroforge.server.app import create_app
@@ -291,14 +292,14 @@ def test_rw8_repointing_a_symlinked_dist_changes_nothing(tmp_path):
 # Live: RW7 (c) served mode accepts only its own origin; (d) bounded graceful shutdown
 # =========================================================================================
 def _free_port() -> int:
-    for p in range(47740, 47760):
+    for p in worker_ports(47740, 47760):
         try:
             s = bind_listener(p)
         except OSError:
             continue
         s.close()
         return p
-    pytest.skip("no free port in 47740-47759")
+    pytest.skip(f"no free port in {describe(worker_ports(47740, 47760))}")
 
 
 def _env(tmp: Path) -> dict[str, str]:

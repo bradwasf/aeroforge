@@ -537,9 +537,8 @@ impl AeroTableElement {
             ],
         );
         let mut co = Coefficients::default();
-        for i in 0..6 {
-            co.c[i] = w.apply(&self.base[i]);
-        }
+        let base: [&[f64]; 6] = std::array::from_fn(|i| self.base[i].as_slice());
+        w.apply_many(&base, &mut co.c[..6]);
         for c in &self.controls {
             let w = c.grid.locate(&[a, m, ctx.controls[c.control]]);
             fl |= grid_flags(
@@ -550,8 +549,11 @@ impl AeroTableElement {
                     flags::CONTROL_TABLE_CLAMPED,
                 ],
             );
+            let data: [&[f64]; 6] = std::array::from_fn(|i| c.data[i].as_slice());
+            let mut d = [0.0; 6];
+            w.apply_many(&data, &mut d);
             for i in 0..6 {
-                co.c[i] += w.apply(&c.data[i]);
+                co.c[i] += d[i];
             }
         }
         if let Some(d) = &self.damping {

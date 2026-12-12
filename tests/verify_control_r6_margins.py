@@ -13,7 +13,8 @@ Tolerances (fixed in §20.1 before any check was run):
 * crossings, margins and peaks against the oracle: as in round 5 (``control_r5_families``),
   exact rational comparisons.
 
-Open defects are strict xfails with a minimal reproducer (R6-D1, R6-D2, R6-D3).
+The defects R6-D1, R6-D2 and R6-D3 were strict xfails with a minimal reproducer; they are
+fixed (issue #48) and the reproducers now pass unchanged.
 """
 
 from __future__ import annotations
@@ -323,18 +324,8 @@ def test_regression_fuzz_subset():
 
 
 # ------------------------------------------------------------------------------------------
-# open defects (strict xfails, minimal reproducers)
+# defects R6-D1, R6-D2, R6-D3 (formerly strict xfails; fixed, issue #48)
 # ------------------------------------------------------------------------------------------
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "defect R6-D1 (medium, pre-existing since 33bdead): exact.Root.refine stops silently "
-        "after 4000 bisections. The isolating interval of the gain-crossing root of "
-        "1e300/(5e-324 s^2 + 1e300 s + 1) is (2^-k1, 2^k2) with k2 ~ 4140 (Cauchy bound), so the "
-        "bracket stays [0.5, 3.3e21] rad/s; omega_gc is reported as its midpoint 2.36e21 (true 1) "
-        "and the delay margin as 6.7e-22 s (true pi/2), with method 'exact', no flag, status ok"
-    ),
-)
 def test_r6_d1_exact_crossing_bracket_is_refined_or_flagged():
     L = ct.tf([1e300], [5e-324, 1e300, 1.0])
     # |D(jw)|^2 = (1 - 5e-324 w^2)^2 + 1e600 w^2 = 1e600 at w^2 = 1 - O(1e-600): w_gc = 1;
@@ -349,17 +340,6 @@ def test_r6_d1_exact_crossing_bracket_is_refined_or_flagged():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ZeroDivisionError,
-    reason=(
-        "defect R6-D2 (low): after a budget fallback lti.peak_gain (and frequency.hinf_norm) "
-        "raise ZeroDivisionError on the valid, stable loop 2/(1e-300 s + 1) (exact peak 2 at "
-        "w = 0): _float_hinf_norm divides by sqrt(lev) with lev = 0. Their docstrings promise "
-        "only ValueError (LinAlgError is a ValueError subclass) / LinAlgError; loop_margins and "
-        "disk_margin turn the same failure into peak_failed"
-    ),
-)
 def test_r6_d2_peak_gain_fallback_raises_only_documented_errors(monkeypatch):
     L = ct.tf([2.0], [1e-300, 1.0])
     # |L(jw)| = 2/|1 + 1e-300 jw| is largest at w = 0: the exact peak is 2
@@ -392,16 +372,6 @@ class _LongStep(Exception):
     pass
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "defect R6-D3 (low): the documented bound 'EXACT_TIME_BUDGET + 1 s per call for n <= 20' "
-        "does not hold. exact._gcd calls _prim (math.gcd of the pseudo-remainder's coefficients, "
-        "up to 1.16 million bits, quadratic) with no budget check: one step takes 2.1-2.7 s CPU. "
-        "Measured (§20.3): loop_margins with the real 20 s budget returns after 21.8-22.7 s on "
-        "9 of 18 such n = 20 loops (worst 22.66 s wall, 22.61 s CPU, host load 7.5)"
-    ),
-)
 def test_r6_d3_no_single_exact_step_exceeds_one_second(monkeypatch):
     # The claim is that every exact step reaches a budget check within (well under) 1 s, so
     # that a call ends within budget + 1 s. Measure the CPU time between consecutive checks

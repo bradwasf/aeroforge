@@ -109,7 +109,58 @@ Licence-tool change found during the `cad` review: vtk's licence text ("Neither 
 was fingerprinted as BSD-2-Clause; it is BSD-3-Clause. The audit diff before/after the
 fingerprint change touched only vtk (and cadquery-ocp through its new override).
 
+## `Mesh.topology` memory (#49; `tests/test_geometry_topology_memory.py`)
+The per-call edge copies, two `np.unique` sorts and the (m, 3, 3) vertex gather were replaced by
+one int64 key per directed edge, one in-place sort and one-byte run-start flags, processed in
+blocks of 8192 triangles (`docs/modules/geometry.md`, Properties). Tolerances fixed before the
+first run: reports equal exactly (integers); traced peak ≤ 60 B per triangle on a
+400 000-triangle torus (derivation in the test's module docstring).
+
+| Check | Reference | Result |
+|---|---|---|
+| Equivalence, in-repo | Counter-of-tuples reference, 150 adversarial meshes × 4 masks × blocks 1/3/7/8192 | identical |
+| Equivalence, development fuzz (not committed) | previous implementation (main 4c52b6f) and the Counter reference; 6000 seeded meshes (tori, random soups; flipped, duplicated, index- and area-degenerate triangles, second components, unreferenced vertices, non-manifold fans, int32 indices) × 4 masks (none, empty, random boolean, integer with repeats) × blocks 1/2/3/7/8192 | 120 000 comparisons identical |
+| Equivalence on every mesh the geometry/import tests build | previous implementation, asserted inside each `Mesh.topology` call (pytest plugin over the 49 `tests/` files that mention topology, build_mesh or reference import) | 1924 calls identical; 1568 tests passed, 1 failed: the superseded cost-claim verifier, see below |
+| Existing RC8 pair-based reference | `tests/test_geometry_recheck_fixes.py` | passes |
+| Peak memory test (400 000-triangle torus) | ≤ 60 B per triangle | 34.4 B (previous implementation: 357.0 B, fails) |
+
+Measured peak memory of one call (macOS arm64, NumPy 2.5.5; fresh process per figure; tracemalloc
+peak and `ru_maxrss` rise), B per triangle, previous → new. Tori share vertices (n ≈ m/2),
+soups have 3 distinct vertices per triangle (n = 3m).
+
+| Mesh | triangles | tracemalloc | RSS rise |
+|---|---|---|---|
+| torus | 99 904 | 357.1 → 41.7 | 444.3 → 38.5 |
+| torus | 399 618 | 357.0 → 34.3 | 441.1 → 36.9 |
+| torus | 1 598 472 | 357.0 → 33.1 | 477.1 → 34.5 |
+| torus | 3 197 920 | 357.0 → 33.1 | 443.6 → 34.7 |
+| soup | 100 000 | 369.1 → 44.2 | 586.5 → 51.3 |
+| soup | 400 000 | 369.0 → 34.4 | 564.2 → 41.0 |
+| soup | 1 600 000 | 369.0 → 33.2 | 567.6 → 34.5 |
+| soup | 3 200 000 | 369.0 → 33.2 | 585.9 → 33.9 |
+
+Wall time, interleaved previous/new calls, minimum of 9 each (host load average 28–31 on 18
+cores), previous → new: torus 26.8 → 14.3 ms (0.1 M), 125.4 → 58.5 ms (0.4 M), 694.4 →
+245.2 ms (1.6 M), 1643.2 → 500.2 ms (3.2 M); soup 71.7 → 17.8 ms, 541.6 → 76.9 ms,
+2372.6 → 328.0 ms, 4827.3 → 603.7 ms.
+
+End to end (peak RSS rise of `import_reference` on generated OBJ files), B per triangle: face-heavy
+(1000 vertices) 0.4 M triangles 489 → 293, 1.4 M 503 → 289; torus 0.2 M 698 → 486, 0.6 M
+686 → 471, 1.4 M 610 → 460. The remaining peak is in `Mesh.area`, `Mesh.volume` and
+`mesh_inertia` (traced peaks above their start, 1.4 M-triangle torus: 267, 203 and 203 MiB;
+`Mesh.topology` 476.7 → 44.7 MiB).
+
+Verifier conflict: `tests/verify_geometry_import_r3_safety.py::test_r3_b3_per_triangle_cost_claim`
+pre-registered 0.4–0.9 KB per triangle for the old "≈ 0.6 KB" claim; after #49 its 1 MB glTF
+case measures 338 B. The body is unchanged and marked strict xfail; the replacement
+`test_r3_b3_per_triangle_cost_claim_after_49` checks the new documented 0.3–0.5 KB claim (band
+not pre-registered for that case: 338 B was known when it was written).
+
 ## Limitations and open items
+- `Mesh.area`, `Mesh.volume` and `aeroforge.io.reference.mesh_inertia` gather (m, 3, 3) vertex
+  coordinates and now set the import peak (about 150–200 B per triangle above the live mesh);
+  see the #49 PR follow-ups. Blocking `volume` changes its summation order, so it cannot stay
+  bit-identical.
 - Independently verified (`validation/reports/geometry-verification.md`); defects D1–D5 fixed
   as listed above. Status per component: see §7 of that report and its resolution section.
 - No benchmark against an external lofting tool (OpenVSP/AeroSandbox meshes) yet; checks are

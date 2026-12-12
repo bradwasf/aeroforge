@@ -1,39 +1,45 @@
-//! Allocation-free multilinear interpolation on rectilinear grids (up to [`MAX_DIM`] axes).
+//! Multilinear interpolation of aero/propulsion tables (up to [`MAX_DIM`] axes): a thin adapter
+//! over `aeroforge_core::interp::RectGrid` (issue #26), which computes the cell weights once
+//! per query and applies them to every coefficient array of the table.
 //!
 //! Data are stored row-major with the **last axis fastest** (aero-table contract v1).
 //! Queries outside an axis range are **clamped to the end point and flagged** — never
-//! extrapolated (contract: "flag and clamp"). An axis of length 1 means the data are constant
-//! along it (any query value is accepted and is *not* flagged).
+//! extrapolated (contract: "flag and clamp"; core `Extrapolation::Clamp`). An axis of length 1
+//! means the data are constant along it (any query value is accepted and is *not* flagged);
+//! such axes are dropped before the core grid is built, which leaves the row-major offsets
+//! unchanged. A NaN coordinate (on an axis of length ≥ 2) is flagged and gives NaN for every
+//! array.
 //!
-//! Algorithm: per axis find `i` with `x_i ≤ x ≤ x_{i+1}` by binary search, weight
+//! Algorithm (core): per axis find `i` with `x_i ≤ x ≤ x_{i+1}` by binary search, weight
 //! `t = (x − x_i)/(x_{i+1} − x_i)`, then `f = Σ_corners Π_k w_k f(corner)` over the `2^n`
-//! corners (tensor-product linear interpolation). Exact for functions that are affine in each
-//! coordinate separately.
-//!
-//! Note (Core-math dependency): `aeroforge_core::interp::GridInterp` was not yet available on
-//! `feat/core-math` when this module was written; this local, allocation-free version is
-//! specialised for the table contract (shared weights for many coefficient arrays).
+//! corners in a fixed order (tensor-product linear interpolation). Exact for functions that are
+//! affine in each coordinate separately. The arithmetic is that of the former local
+//! implementation: the dropped length-1 axes only contributed terms `0·f`, which never change
+//! the sum (it starts at `+0.0`, so it is never `−0.0`), so results are bit-identical.
 use crate::error::{DynamicsError, Result};
+use aeroforge_core::interp::{Extrapolation, GridWeights, RectGrid};
 
 /// Maximum number of grid axes supported.
 pub const MAX_DIM: usize = 3;
-const MAX_CORNERS: usize = 1 << MAX_DIM;
 
 /// A rectilinear grid with strictly increasing axes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Grid {
     axes: Vec<Vec<f64>>,
-    strides: [usize; MAX_DIM],
+    /// Axes of length ≥ 2 (indices into `axes`), in order.
+    kept: Vec<usize>,
+    /// Core grid over the kept axes; `None` when every axis has length 1 (constant data).
+    core: Option<RectGrid>,
     size: usize,
 }
 
 /// Interpolation weights for one query point; reusable across arrays defined on the same grid.
 #[derive(Debug, Clone, Copy)]
 pub struct Weights {
-    idx: [usize; MAX_CORNERS],
-    w: [f64; MAX_CORNERS],
-    n: usize,
-    /// Bit `k` set when axis `k` was clamped (query outside the axis range).
+    /// `None`: constant grid, or a NaN coordinate (`nan`).
+    inner: Option<GridWeights>,
+    nan: bool,
+    /// Bit `k` set when axis `k` was clamped (query outside the axis range) or is NaN.
     pub clamped: u8,
 }
 
@@ -41,7 +47,7 @@ impl Grid {
     /// Build a grid. `name` is used in error messages.
     ///
     /// Errors: more than [`MAX_DIM`] or zero axes, an empty axis, non-finite or not strictly
-    /// increasing values.
+    /// increasing values, or an axis span that overflows f64.
     pub fn new(name: &str, axes: Vec<Vec<f64>>) -> Result<Self> {
         if axes.is_empty() || axes.len() > MAX_DIM {
             return Err(DynamicsError::InvalidModel(format!(
@@ -66,16 +72,22 @@ impl Grid {
                 )));
             }
         }
-        let mut strides = [0usize; MAX_DIM];
-        let mut s = 1usize;
-        for k in (0..axes.len()).rev() {
-            strides[k] = s;
-            s *= axes[k].len();
-        }
+        let kept: Vec<usize> = (0..axes.len()).filter(|&k| axes[k].len() >= 2).collect();
+        let core = if kept.is_empty() {
+            None
+        } else {
+            let ax = kept.iter().map(|&k| axes[k].clone()).collect();
+            Some(
+                RectGrid::new(ax, Extrapolation::Clamp)
+                    .map_err(|e| DynamicsError::InvalidModel(format!("{name}: {e}")))?,
+            )
+        };
+        let size = axes.iter().map(Vec::len).product();
         Ok(Self {
             axes,
-            strides,
-            size: s,
+            kept,
+            core,
+            size,
         })
     }
 
@@ -111,75 +123,63 @@ impl Grid {
         Ok(())
     }
 
-    /// Compute interpolation weights at `x` (`x.len() == ndim()`; extra entries ignored).
+    /// Compute interpolation weights at `x` (`x.len() ≥ ndim()`; extra entries ignored).
     /// Out-of-range coordinates are clamped and flagged in [`Weights::clamped`]; NaN
-    /// coordinates are flagged and propagate NaN weights.
+    /// coordinates are flagged and give NaN results.
     pub fn locate(&self, x: &[f64]) -> Weights {
-        let nd = self.axes.len();
-        let mut lo = [0usize; MAX_DIM];
-        let mut t = [0.0f64; MAX_DIM];
-        let mut clamped = 0u8;
-        for k in 0..nd {
-            let a = &self.axes[k];
-            let xv = x[k];
-            if a.len() == 1 {
-                lo[k] = 0;
-                t[k] = 0.0;
-                continue;
-            }
-            let last = a.len() - 1;
-            if xv.is_nan() {
-                clamped |= 1 << k;
-                lo[k] = 0;
-                t[k] = f64::NAN;
-            } else if xv <= a[0] {
-                if xv < a[0] {
-                    clamped |= 1 << k;
-                }
-                lo[k] = 0;
-                t[k] = 0.0;
-            } else if xv >= a[last] {
-                if xv > a[last] {
-                    clamped |= 1 << k;
-                }
-                lo[k] = last - 1;
-                t[k] = 1.0;
-            } else {
-                // first index with a[i] > xv, minus one
-                let i = a.partition_point(|&v| v <= xv) - 1;
-                lo[k] = i;
-                t[k] = (xv - a[i]) / (a[i + 1] - a[i]);
+        let mut q = [0.0f64; MAX_DIM];
+        let mut nan = false;
+        let mut flags = 0u8;
+        for (i, &k) in self.kept.iter().enumerate() {
+            let (a, v) = (&self.axes[k], x[k]);
+            q[i] = v;
+            if v.is_nan() {
+                nan = true;
+                flags |= 1 << k;
+            } else if v < a[0] || v > a[a.len() - 1] {
+                flags |= 1 << k;
             }
         }
-        let n = 1usize << nd;
-        let mut idx = [0usize; MAX_CORNERS];
-        let mut w = [0.0f64; MAX_CORNERS];
-        for c in 0..n {
-            let mut flat = 0usize;
-            let mut wc = 1.0;
-            for k in 0..nd {
-                let hi = (c >> k) & 1 == 1;
-                let single = self.axes[k].len() == 1;
-                let i = if hi && !single { lo[k] + 1 } else { lo[k] };
-                flat += i * self.strides[k];
-                wc *= if hi { t[k] } else { 1.0 - t[k] };
-            }
-            idx[c] = flat;
-            w[c] = wc;
+        let inner = match (&self.core, nan) {
+            (Some(g), false) => g.locate(&q[..self.kept.len()]).ok(),
+            _ => None,
+        };
+        // the core reports the same clamped axes (bit i for kept axis i), computed above
+        Weights {
+            nan: nan || (self.core.is_some() && inner.is_none()),
+            inner,
+            clamped: flags,
         }
-        Weights { idx, w, n, clamped }
     }
 }
 
 impl Weights {
     /// Interpolated value of `data` (which must have been checked with [`Grid::check_data`]).
+    /// NaN after a NaN coordinate (and if the core reports an error, which checked data cannot
+    /// cause: a wrong length or a non-finite result).
     #[inline]
     pub fn apply(&self, data: &[f64]) -> f64 {
-        let mut s = 0.0;
-        for c in 0..self.n {
-            s += self.w[c] * data[self.idx[c]];
+        match (self.inner, self.nan) {
+            (_, true) => f64::NAN,
+            (Some(w), false) => w.apply(data).unwrap_or(f64::NAN),
+            // all axes of length 1: Σ over the corners as in the general case (+0.0 + f)
+            (None, false) => 0.0 + data[0],
         }
-        s
+    }
+
+    /// [`Weights::apply`] for several arrays (`out[j]` for `data[j]`), corner weights computed
+    /// once; bit-identical to calling `apply` on each.
+    #[inline]
+    pub fn apply_many(&self, data: &[&[f64]], out: &mut [f64]) {
+        match (self.inner, self.nan) {
+            (Some(w), false) if w.apply_many(data, out).is_ok() => {}
+            (None, false) => {
+                for (o, d) in out.iter_mut().zip(data) {
+                    *o = 0.0 + d[0];
+                }
+            }
+            _ => out.fill(f64::NAN),
+        }
     }
 }
 

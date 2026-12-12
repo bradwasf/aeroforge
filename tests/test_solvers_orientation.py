@@ -399,4 +399,4 @@ def test_translation_version_is_in_the_table_hash():
     t = build_aero_table("asb.vlm", ac, alpha=[0.0, 2 * DEG], beta=[0.0], mach=[0.1],
                          damping=False)
     assert f"translate/{TRANSLATION_VERSION}" in t["provenance"]["notes"]
-    assert TRANSLATION_VERSION == 3  # 2: σ = −1 fix (round 1); 3: kink mitre (round-3 N5)
+    assert TRANSLATION_VERSION == 4  # 2: σ = −1 fix; 3: kink mitre (N5); 4: folds (#46)

@@ -314,10 +314,8 @@ def test_R2_4_consent_does_not_follow_a_different_binary_path(svc, tmp_path):
     assert not _ag(a)["consented"]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-F1 (non-blocking): chat() uses detection cached for STATUS_TTL_S (15 s), so a binary "
-    "replaced within that window runs once under the old consent; the install id is not "
-    "re-checked at turn start"))
+# R2-F1 (was a strict xfail): fixed for issue #53, the turn re-checks the binary before launch
+# (more cases in tests/test_ai_r2_followups.py).
 def test_R2_4_turn_rechecks_the_install_id_before_launch(svc, tmp_path):
     a, st = _agy(svc, tmp_path)
     a.grant_consent("antigravity", st["install_id"])
@@ -331,10 +329,8 @@ def test_R2_4_turn_rechecks_the_install_id_before_launch(svc, tmp_path):
 # R2-2 follow-ups pinned cheaply (non-blocking: Gemini's built-ins are off by configuration
 # and Antigravity is consent-gated partial, so these only weaken a detection backstop)
 # =========================================================================================
-@pytest.mark.xfail(strict=True, reason=(
-    "R2-F2 (non-blocking): an MCP server name in the ACP meta field deeper than 4 levels, or "
-    "under a key not in _SERVER_KEYS (e.g. mcp_server_name), is not seen; with kind 'other' "
-    "and no rawInput such a call passes the structural check"))
+# R2-F2 (was a strict xfail): fixed for issue #53, a server name at any depth and under any
+# "...server" / "...server name" key is seen (more cases in tests/test_ai_r2_followups.py).
 @pytest.mark.parametrize("meta", [
     {"a": {"b": {"c": {"d": {"e": {"server_name": "evil"}}}}}},
     {"mcp_server_name": "evil"},
