@@ -649,6 +649,11 @@ def test_r6_gltf_units_conflict_refused(tmp_path):
 
 
 # ----------------------------------------------------------------------------- H1
+@pytest.mark.xfail(strict=True, reason=(
+    "#57 (feat/import-service) wires geometry import into the HTTP API "
+    "(POST /api/projects/{project}/imports) and the MCP tool import_geometry, which this body "
+    "asserts do not exist (the #42 state). Body unchanged; replaced by "
+    "tests/test_import_service.py::test_h1_replacement_slicing_raises_and_import_is_wired"))
 def test_h1_not_implemented_items_raise_and_are_unwired():
     """Wing slicing raises NotImplementedError; no HTTP route or MCP tool for geometry import
     exists in the code (the PR and docs label them as specified but not merged)."""

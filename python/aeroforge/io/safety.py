@@ -17,6 +17,13 @@ defences:
   and similar references resolve only inside the import directory unless the caller passes
   ``allow_outside=True``. URLs (``scheme://`` and ``file:``) are rejected: importers never
   access the network. Symbolic links are resolved before the containment check.
+* **Regular files only** (:func:`read_limited`, :func:`read_regular`): every file an importer
+  reads is opened without blocking and checked with ``fstat`` on the open descriptor, so a
+  FIFO, device or directory is refused (:class:`UnsafeInputError`) and never waited on.
+* **Read policy** (:func:`read_policy`): a caller (the service, for HTTP and agent imports)
+  can install a check that every file read during an import must pass, the main file and every
+  file it references alike (``AFILE``, ``.mass``, glTF buffers, XFLR5 foils). It sees the
+  path and the ``fstat`` of the open descriptor.
 * Nothing embedded in a file is executed: no importer evaluates expressions, scripts, macros
   or plugins found in input (VSP scripts, CPACS tool-specific blocks, glTF extensions are
   reported as unsupported).
@@ -29,9 +36,14 @@ parameter entities, depth and element bombs).
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
+import os
 import re
+import stat
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,6 +59,8 @@ __all__ = [
     "file_sha256",
     "parse_xml",
     "read_limited",
+    "read_policy",
+    "read_regular",
     "resolve_reference",
 ]
 
@@ -116,20 +130,76 @@ DEFAULT_LIMITS = Limits()
 _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:(//|/)")
 
 
+ReadPolicy = Callable[[Path, os.stat_result], None]
+"""``policy(path, st)``: raise :class:`UnsafeInputError` to refuse a file an importer is about
+to read (``st`` is the ``fstat`` of the open descriptor)."""
+
+_READ_POLICY: contextvars.ContextVar[ReadPolicy | None] = contextvars.ContextVar(
+    "aeroforge_io_read_policy", default=None)
+
+
+@contextmanager
+def read_policy(policy: ReadPolicy) -> Iterator[None]:
+    """Apply ``policy`` to every file read through :func:`read_limited` / :func:`read_regular`
+    in this context (thread and task local)."""
+    token = _READ_POLICY.set(policy)
+    try:
+        yield
+    finally:
+        _READ_POLICY.reset(token)
+
+
+_READ_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+
+
+def _open_regular(path: Path) -> tuple[int, os.stat_result]:
+    """Open ``path`` for reading without blocking (a FIFO is not waited on) and check, on the
+    open descriptor, that it is a regular file and passes the active :func:`read_policy`."""
+    try:
+        fd = os.open(path, _READ_FLAGS)
+    except OSError as e:
+        raise GeometryImportError(f"cannot read {path.name}: {e.strerror or e}") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise UnsafeInputError(f"{path.name}: not a regular file; only regular files are read")
+        policy = _READ_POLICY.get()
+        if policy is not None:
+            policy(path, st)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd, st
+
+
 def read_limited(path: Path, limit: int) -> bytes:
     """Read ``path`` refusing files larger than ``limit`` bytes (checked before and while
-    reading, so a file growing during the read is also caught)."""
-    try:
-        size = path.stat().st_size
-    except OSError as e:
-        raise GeometryImportError(f"cannot read {path}: {e.strerror or e}") from None
-    if size > limit:
-        raise LimitExceededError(f"{path.name}: {size} bytes exceeds the limit of {limit} bytes")
-    with path.open("rb") as f:
-        data = f.read(limit + 1)
+    reading, so a file growing during the read is also caught). Only regular files are read
+    (never a FIFO or device, which is not even waited on), and the active
+    :func:`read_policy` must accept the file."""
+    fd, st = _open_regular(path)
+    with os.fdopen(fd, "rb") as f:
+        if st.st_size > limit:
+            raise LimitExceededError(
+                f"{path.name}: {st.st_size} bytes exceeds the limit of {limit} bytes")
+        # read the size the file has, plus one byte to see it grow: ``read(n)`` allocates n
+        # bytes up front, so ``read(limit + 1)`` would reserve the whole limit (1 GiB for
+        # binary formats) for every file and leave the allocator fragmented
+        want = st.st_size + 1
+        data = f.read(want)
+        if len(data) == want and want <= limit:  # it grew while being read: read on, bounded
+            data += f.read(limit + 1 - want)
     if len(data) > limit:
         raise LimitExceededError(f"{path.name}: exceeds the limit of {limit} bytes")
     return data
+
+
+def read_regular(path: Path) -> bytes:
+    """Read all of ``path`` with the checks of :func:`read_limited` but no size limit (for
+    files an importer already read within its limits, e.g. to store a copy)."""
+    fd, _st = _open_regular(path)
+    with os.fdopen(fd, "rb") as f:
+        return f.read()
 
 
 def file_sha256(data: bytes) -> str:

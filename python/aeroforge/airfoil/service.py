@@ -5,13 +5,14 @@
 ``AirfoilDefinition`` (contract ``airfoil_definition-1``), the diagnostics, the normalisation
 record, the properties and the raw-file SHA-256.
 
-Integration note (not yet done, tracked in issue #56): register the use-case
-as ``AeroForgeService.import_airfoil(request)`` (read tier, no project write) and expose it as
-``POST /api/airfoils/import`` and the MCP tool ``airfoil_import``. **Remote callers must send
-content** (``text`` or ``content_base64``) and must never be allowed to pass ``path``: keep
-``allow_paths=False`` there so a client cannot make the server read local files. Map
-:class:`AirfoilServiceError` to ``aeroforge.service.errors.InvalidRequestError`` (same ``code``
-``"invalid_request"``, HTTP 422, ``details`` carried over). Creating a project revision from the
+Integration (issue #56): registered as ``AeroForgeService.import_airfoil(request)`` (read
+tier, no project write) and exposed as ``POST /api/airfoils/import`` and the MCP tool
+``airfoil_import``. **Remote callers send content** (``text`` or ``content_base64``): the
+HTTP API keeps ``allow_paths=False``, so a client cannot make the server read local files;
+agents may give a ``path`` only inside approved directories, which the service checks before
+it calls this function with ``allow_paths=True``. The service maps
+:class:`AirfoilServiceError` to typed errors (``import_failed``, ``limit_exceeded``,
+``invalid_request``, ``details`` carried over). Creating a project revision from the
 definition is the T22-11 ``airfoil_create`` use-case, not this one.
 """
 
