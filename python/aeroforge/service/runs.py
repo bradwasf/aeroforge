@@ -125,7 +125,11 @@ class JobManager:
                 job.state = "cancelled" if job.cancel.is_set() else "completed"
             except JobCancelled:
                 job.state = "cancelled"
-            except Exception as e:
+            except BaseException as e:
+                # a BaseException (SystemExit, KeyboardInterrupt raised by job code: signals
+                # reach only the main thread) used to leave the job ``running`` for ever,
+                # though ``done`` was set (issue #101). This is the thread's outermost frame,
+                # so nothing above it could handle the exception: it is recorded, not re-raised
                 job.state = "failed"
                 job.error = _job_error(e)
                 emit(f"{kind}.error", {"error": job.error, "traceback": traceback.format_exc()})
@@ -181,7 +185,7 @@ class JobManager:
         return [j for j in jobs if not j.done.is_set()]
 
 
-def _job_error(e: Exception) -> str:
+def _job_error(e: BaseException) -> str:
     """``"<type>: <message>"``. A store error or a refused write carries the same message as
     the API's typed answer, which names no path (RW44)."""
     from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error

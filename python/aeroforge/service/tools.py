@@ -23,8 +23,8 @@ Permission tiers (cumulative; default ``propose``)::
              memory budget or node limits (runs over budget are refused with
              ``over_budget``), and every run is held to the agent's compute quota
              (``max_cases_per_run``, ``max_evaluations_per_run``,
-             ``max_concurrent_jobs``; :mod:`aeroforge.service.quota`), refused with
-             ``quota_exceeded``.
+             ``max_nodes_per_run``, ``max_concurrent_jobs``;
+             :mod:`aeroforge.service.quota`), refused with ``quota_exceeded``.
     agent    autonomous (D-049): + create_project, apply_change, set_model, set_graph,
              add_analysis_node, remove_analysis_node, connect_nodes, set_node_parameters,
              apply_graph_template, import_file, revert_to; run_analyses for any node (no
@@ -77,6 +77,7 @@ from aeroforge.service.quota import (
     DEFAULT_MAX_CASES_PER_RUN,
     DEFAULT_MAX_CONCURRENT_JOBS,
     DEFAULT_MAX_EVALUATIONS_PER_RUN,
+    DEFAULT_MAX_NODES_PER_RUN,
     AgentQuota,
 )
 
@@ -92,6 +93,10 @@ __all__ = [
     "load_agent_permissions",
     "tool_catalog",
 ]
+
+#: upper bound of the user's ``max_nodes_per_run`` (the case and evaluation caps have the
+#: server's own study limits as theirs)
+MAX_NODES_PER_RUN_LIMIT = 10_000
 
 Tier = Literal["read", "propose", "report", "execute", "agent"]
 TIERS: dict[str, int] = {"read": 0, "propose": 1, "report": 2, "execute": 3, "agent": 4}
@@ -122,15 +127,24 @@ class AgentPermissions(BaseModel):
     --import-root``); no tool changes them."""
     # compute quota (issue #96; :mod:`aeroforge.service.quota`): set by the user only, in
     # config.json; no tool changes it. A run over it is refused with ``quota_exceeded``.
-    max_cases_per_run: int = Field(default=DEFAULT_MAX_CASES_PER_RUN, ge=1, le=MAX_CASES)
+    # Strict (issue #101): a JSON integer only; ``true`` (-> 1), ``"5"`` and ``5.0`` are
+    # refused, as NodeSpec refuses them for its fields.
+    max_cases_per_run: int = Field(default=DEFAULT_MAX_CASES_PER_RUN, ge=1, le=MAX_CASES,
+                                   strict=True)
     """Most cases one ``run_experiment`` may have (default 1000)."""
     max_evaluations_per_run: int = Field(default=DEFAULT_MAX_EVALUATIONS_PER_RUN, ge=1,
-                                         le=MAX_EVALUATIONS)
+                                         le=MAX_EVALUATIONS, strict=True)
     """Largest ``max_evaluations`` one ``run_optimisation`` may have (default 1000)."""
-    max_concurrent_jobs: int = Field(default=DEFAULT_MAX_CONCURRENT_JOBS, ge=1, le=64)
+    max_concurrent_jobs: int = Field(default=DEFAULT_MAX_CONCURRENT_JOBS, ge=1, le=64,
+                                     strict=True)
     """Most runs (analysis, experiment, optimisation) this agent may have in progress at
     once (default 2)."""
-    max_study_definitions: int = Field(default=DEFAULT_MAX_STUDY_DEFINITIONS, ge=1, le=100_000)
+    max_nodes_per_run: int = Field(default=DEFAULT_MAX_NODES_PER_RUN, ge=1,
+                                   le=MAX_NODES_PER_RUN_LIMIT, strict=True)
+    """Most analysis nodes one graph run may select: a ``run_analyses``, or one case or
+    evaluation of a study (default 100; issue #101)."""
+    max_study_definitions: int = Field(default=DEFAULT_MAX_STUDY_DEFINITIONS, ge=1, le=100_000,
+                                       strict=True)
     """Most study definitions (experiments and optimisations) a project may hold for this
     agent's ``define_*`` calls to add one (issue #96; default 200). Set by the user only, in
     config.json; no tool changes it. Over it: ``quota_exceeded``."""
@@ -138,7 +152,7 @@ class AgentPermissions(BaseModel):
     @property
     def quota(self) -> AgentQuota:
         return AgentQuota(self.max_cases_per_run, self.max_evaluations_per_run,
-                          self.max_concurrent_jobs)
+                          self.max_concurrent_jobs, self.max_nodes_per_run)
 
     @field_validator("import_roots")
     @classmethod
@@ -248,7 +262,7 @@ class AddNodeArgs(ProjectArg):
                                    description="Input role -> upstream node name")
     solver: str | None = None
     timeout_s: float | None = Field(
-        default=None, gt=0, allow_inf_nan=False,
+        default=None, gt=0, allow_inf_nan=False, strict=True,  # no bool or string (#101)
         description="Wall-clock timeout [s]; may only tighten the human's node_timeout_s")
 
 
@@ -268,7 +282,7 @@ class NodeParamsArgs(ProjectArg):
         default_factory=dict, description="Settings to merge (null value removes a key)")
     solver: str | None = Field(default=None, description="Preferred solver id ('' clears)")
     timeout_s: float | None = Field(
-        default=None, gt=0, allow_inf_nan=False,
+        default=None, gt=0, allow_inf_nan=False, strict=True,  # no bool or string (#101)
         description="Wall-clock timeout [s]; may only tighten the human's node_timeout_s")
 
 
