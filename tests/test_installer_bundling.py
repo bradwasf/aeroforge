@@ -494,6 +494,32 @@ def test_f2_main_stops_on_licence_blockers(tmp_path, monkeypatch):
     assert not any("compileall" in c for cmd in calls for c in cmd)
 
 
+def test_f2_main_strips_policy_exclusions_before_the_gate(tmp_path, monkeypatch):
+    """N2: ``main`` removes what licenses/policy.toml ``bundle_exclude`` keeps out of a bundle
+    before the licence gate audits the site, and records it in ``package_modifications``.
+    (The real gate would refuse the runtime; the stubbed gate here records what it saw.)"""
+    br = _load("build_runtime")
+    out, _calls, gate = _fake_build(tmp_path, monkeypatch, br, [], allow=False)
+    site = tmp_path / "pbs" / "python" / "lib" / "python3.13" / "site-packages"
+    casadi = br.la.Policy.load().find_override("python", "casadi", "3.8.2")
+    assert casadi is not None and casadi.bundle_exclude, "casadi 3.8.2 bundle_exclude entries"
+    info = _dist(site, "casadi", {"casadi/__init__.py": "x", "casadi/libcoinmetis.2.dylib": "metis"})
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: casadi\nVersion: 3.8.2\n\nbody\n")
+    info.rename(site / "casadi-3.8.2.dist-info")
+    seen = []
+    gate_fn = br.check_bundle
+    monkeypatch.setattr(br, "check_bundle", lambda s, ex: (
+        seen.append((Path(s) / "casadi" / "libcoinmetis.2.dylib").exists()) or gate_fn(s, ex)))
+    assert br.main() == 0
+    assert seen == [False] and len(gate) == 1, "the METIS library must be gone before the licence gate runs"
+    assert not (out / "lib" / "python3.13" / "site-packages" / "casadi" / "libcoinmetis.2.dylib").exists()
+    assert (out / "lib" / "python3.13" / "site-packages" / "casadi" / "__init__.py").exists()
+    manifest = json.loads((out / "RUNTIME.json").read_text())
+    mods = [m for m in manifest["package_modifications"] if m["package"] == "casadi"]
+    assert [m["removed"] for m in mods] == ["casadi/libcoinmetis.2.dylib"], mods
+    assert mods[0]["reason"].startswith("licenses/policy.toml bundle_exclude: ")
+
+
 def test_f2_main_gate_gets_excluded_extras_and_pip_goes_first(tmp_path, monkeypatch):
     """M9 and the pip ordering: the gate is called with EXCLUDED_EXTRAS (``cad``), the
     requirements export leaves the excluded extra out, and pip is gone before the gate and
