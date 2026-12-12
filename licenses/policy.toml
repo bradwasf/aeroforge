@@ -556,6 +556,18 @@ libraries and 57 vtk libraries (OCP links vtk). No GPL-incompatible or non-free 
 the elections below are made. Caveat recorded by the verifier: libraries were identified from
 upstream sources and recipes at feedstock main (versions matched from strings), not from
 per-version licence files.
+File-by-file inventory (2026-12-11, issue #60; packaging/components/cad/notices/inventory.json,
+PROVENANCE.tsv, texts/): every one of the 79 native files of the cp313 macOS arm64 wheel matched by
+otool/strings and by binary comparison with the conda-forge packages it came from. Corrections to
+the entry above: the wheel holds 52 libTK* OCCT libraries (not 57; 52 + 26 others = 78 in
+OCP/.dylibs); exact versions FreeType 2.12.1 (conda-forge hadb7bae_2, CVE-2022-37434 patch),
+FreeImage 3.18.0 (conda-forge h87663b4_25, 8 patches), LibRaw 0.22.2, Lerc 4.2.0, lcms2 2.19.1,
+libdeflate 1.25, xz 5.8.3, OpenEXR 3.4.15, Imath 3.2.2, jxrlib 1.1, LLVM libc++ 23.1.2. Code
+compiled in that the entry did not list: RapidJSON headers (MIT) in libTKDEGLTF, pybind11 headers
+(BSD-3-Clause) in the OCP module, and OCCT's own embedded third-party code (delabella MIT, a
+Halton sampler MIT, khrplatform.h Khronos MIT-style, FlexLexer.h BSD, Bison parsers GPL-3.0+ WITH
+Bison-exception-2.2, a DejaVu Sans font Bitstream-Vera-style). Patent notices: libwebp PATENTS,
+Lerc NOTICE. No non-free component.
 Platforms (implementer, 2026-12-10; wheels downloaded from the uv.lock URLs into an empty temp
 directory, sha256 checked against uv.lock, read as zip archives only, never installed or run;
 WHEEL 'Tag:' lines and the zip directory's name, size and CRC-32 per native file): the
@@ -582,15 +594,16 @@ wheels = [
   { tag = "cp314-cp314-macosx_11_0_x86_64", sha256 = "df78b55097f7b757466e060e2d5cb9363887b738b4391c4c2bacbd754477ca58", record = "98cd5bc2cd134f1c0a942655720212dbbfcc6c653abe2a6fcb956ee3abdac01b" },
 ]
 conditions = [
-  "Keep `cad` an optional extra that users install from PyPI themselves (uv sync --extra cad); AeroForge artefacts do not redistribute these binaries, and GPL/LGPL obligations attach only to distribution.",
-  "Before any AeroForge bundle (installer, container, frozen app) contains the extra: ship licence and notice texts for all 78 bundled libraries (docs/licensing-compliance.md §9).",
-  "Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1 (not CDDL-1.0); FreeType under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
-  "Provide the corresponding source, or a written offer, for the LGPL/GPL parts: OCCT 8.0.1, LibRaw, FreeImage 3.18.0, FreeType.",
-  "Include the Open CASCADE exception notice: the software makes use of Open CASCADE Technology.",
-  "Review pinned to cadquery-ocp 8.0.1.1.0 and to the wheels listed in `wheels` (macOS arm64/x86_64): any other version or wheel is needs-review in the licence audit until re-reviewed.",
+  "Not in the AeroForge base installer (desktop/scripts/build_runtime.py EXCLUDED_EXTRAS: owner decision 2026-12-11). AeroForge redistributes these binaries only as the on-demand component `cad` (packaging/components/cad.json), which the user installs on request; developers may still use the `cad` extra from PyPI (uv sync --extra cad).",
+  "Whatever redistributes the wheel ships licence and notice texts for every bundled library (packaging/components/cad/notices: NOTICES.md, texts/, inventory.json; the component payload carries it as NOTICES/).",
+  "Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1-only (not CDDL-1.0); FreeType under FTL, with its source published as well (so the GPL-2.0-or-later option's obligations are met too).",
+  "Publish the corresponding source of the LGPL/GPL parts next to the binaries: OCCT 8.0.1 (tag archive and the ocp-build-system scripts), FreeImage 3.18.0 and LibRaw 0.22.2 with their conda-forge recipes and patches, FreeType 2.12.1 (the component's source artifact; archives pinned by SHA-256 in packaging/components/cad.json).",
+  "Include the Open CASCADE exception notice (the software makes use of Open CASCADE Technology), the FreeType credit and the patent notices (NOTICES.md).",
+  "Review pinned to cadquery-ocp 8.0.1.1.0 and to the wheels listed in `wheels` (macOS arm64/x86_64); the file-by-file notices cover only cp313 macOS arm64, so a component for any other wheel needs its own inventory first.",
 ]
 notes = """
-Optional `cad` extra only (aeroforge.geometry.cad, STEP export); not a runtime dependency.
+Optional: the `cad` extra and the on-demand component `cad` (aeroforge.geometry.cad STEP export,
+aeroforge.io.reference STEP/IGES import); never a dependency of the base runtime.
 Verifier recommendation: allow-with-conditions (validation/reports/geometry-verification.md §4).
 """
 
@@ -606,6 +619,7 @@ bundled = """
 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND 0BSD AND Unlicense
 AND LicenseRef-Public-Domain
 AND (LGPL-2.0-or-later OR GL2PS)
+AND MPL-2.0 AND BSL-1.0
 """
 evidence = """
 vtk-9.6.2 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: BSD', classifier 'BSD
@@ -622,6 +636,19 @@ Zlib. Shipped but not loaded: gl2ps LGPL-2.0-or-later OR GL2PS License (verified
 hdf5, libharu, libproj, libxml2, netcdf, ogg/theora, sqlite, cgns, exodusII, ioss, xdmf2, h5hut,
 jsoncpp, vpic, viskores BSD/MIT/Zlib/public domain. Caveat: the loaded third-party libraries
 were identified from upstream knowledge, without per-file notices in the wheel.
+File-by-file inventory (2026-12-11, issue #60; packaging/components/cad/notices/: every one of the
+370 native files of the cp313 macOS arm64 wheel, texts extracted from VTK-9.6.2.tar.gz, sha256
+aed12cec...a1d as published by vtk.org). Corrections: MetaIO is BSD-3-Clause (not Apache-2.0); scn
+is Apache-2.0 AND BSL-1.0 (nanorange); glad is MIT AND Apache-2.0. Not listed before: the Eigen
+3.4.0 headers (MPL-2.0) are compiled into libvtkFiltersCellGrid, libvtkFiltersFlowPaths and
+libvtkFiltersStatistics, so the source of the covered files must be available (the VTK tarball);
+header-only exprtk, fast_float, nlohmann_json, PEGTL (MIT), utfcpp (BSL-1.0), DIY2 and KWIML; the
+Viskores libraries and their thirdparty (BSD-3-Clause-style Viskores licence, LBNL BSD, MIT, Zlib,
+public domain); 41 VTK modules with their own LICENSE/Copyright.txt (Sandia, LANL, U.S.
+Government clauses). HDF5, H5hut, DIY2 and Viskores carry BSD-3-Clause-style texts without an SPDX
+id; they are modelled as BSD-3-Clause and shipped verbatim. Theora carries the On2 patent
+statement. Kitware's wheel build configuration was not examined; each vendored copy's
+README.kitware.md describes build integration and symbol mangling only.
 Platforms (implementer, 2026-12-10; same method as for cadquery-ocp): the macOS arm64 cp312/cp314
 and macOS x86_64 cp312/cp313/cp314 wheels, and the cp313 manylinux2014/manylinux_2_17 x86_64 and
 manylinux_2_28 aarch64 wheels, bundle the same library set (same names, ignoring the platform
@@ -646,11 +673,11 @@ wheels = [
   { tag = "cp313-cp313-manylinux_2_28_aarch64", sha256 = "35e1e9ffb6457f16c37d0e025f7db8619961dffc3e9a85a8e5d358d5099c277c", record = "769f3ff9f25c387425f0251099cc5803ed4315c22f8cefe84180710a5b382184" },
 ]
 conditions = [
-  "Keep vtk reachable only through the optional `cad` extra installed by the user from PyPI; AeroForge artefacts do not redistribute it.",
-  "Before any AeroForge bundle contains it: ship licence and notice texts for the ~35 bundled VTK third-party libraries (the wheel carries only the VTK BSD-3-Clause text; docs/licensing-compliance.md §9).",
-  "Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); FreeType (vtkfreetype) under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
-  "Provide the corresponding source, or a written offer, for gl2ps and FreeType when bundled.",
-  "Review pinned to vtk 9.6.2 and to the wheels listed in `wheels` (macOS arm64/x86_64, Linux cp313): any other version or wheel is needs-review in the licence audit until re-reviewed.",
+  "Not in the AeroForge base installer (EXCLUDED_EXTRAS `cad`, owner decision 2026-12-11). Redistributed only inside the on-demand component `cad` (packaging/components/cad.json), installed on user request.",
+  "Whatever redistributes the wheel ships the notices of VTK and every vendored library (packaging/components/cad/notices; the wheel itself carries only the VTK BSD-3-Clause text).",
+  "Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); vtkfreetype under FTL, with source published.",
+  "Publish VTK-9.6.2.tar.gz (the source of gl2ps, vtkfreetype and the MPL-2.0 Eigen headers) next to the binaries (the component's source artifact).",
+  "Review pinned to vtk 9.6.2 and to the wheels listed in `wheels`; the file-by-file notices cover only cp313 macOS arm64, so a component for any other wheel needs its own inventory first.",
 ]
 notes = """
 Hard dependency of cadquery-ocp (the OCP extension module links vtk). The metadata 'BSD' alone

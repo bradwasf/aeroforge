@@ -22,6 +22,16 @@ Wheel sets are redistributed by AeroForge (the wheels are release assets), so an
 ``bundling = "needs-review"`` (accepted for pip installation, not cleared for redistribution in
 a bundle; ``license_audit.py --strict``) keeps the wheel at ``needs-review``.
 
+Wheel facts that the policy can pin are inputs too, recorded per wheel: the ``WHEEL`` tags
+and the ``RECORD`` digest (an override's ``wheels`` pin), and which of the override's
+``bundle_exclude`` paths were checked against the wheel and found in it. A path added to
+``bundle_exclude`` after the build was not checked, so the fragment must be rebuilt.
+
+An ``accepted-with-conditions`` override (license_audit) is accepted for a wheel set only when the
+component definition states how this component meets the conditions
+(``build.licence_conditions_met``, keyed by distribution name); otherwise the wheel stays at
+``needs-review``.
+
 Test-policy builds (``build_wheelset.py --test-accept``) record the accepted names; they are
 re-judged under the current policy with the same names accepted.
 """
@@ -35,6 +45,7 @@ import re
 import sys
 import tomllib
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +56,23 @@ RANK = {la.PASS: 0, la.ACCEPTED: 1, la.NEEDS_REVIEW: 2, la.VIOLATION: 3}
 REBUILD = "rebuild the fragment"
 BUNDLING_REASON = ("bundling = needs-review: AeroForge redistributes this wheel as a release asset, "
                    "which the policy has not cleared (license_audit.py --strict)")
+CONDITIONS_REASON = ("accepted-with-conditions: the component definition does not state how it meets "
+                     "these conditions (build.licence_conditions_met in packaging/components/<id>.json)")
+
+
+@dataclass
+class WheelInfo(la.DistInfo):
+    """``la.DistInfo`` plus the wheel facts the policy can pin.
+
+    ``record``: (:func:`la.wheel_record_digest`, number of RECORD rows) of the wheel file.
+    ``members``: the wheel's file names (from the wheel itself; never recorded).
+    ``excluded``: from a fragment, ``{"checked": [...], "present": [...]}``: the policy's
+    ``bundle_exclude`` paths the build checked against the wheel, and those it found.
+    """
+
+    record: tuple[str, int] | None = None
+    members: list[str] | None = None
+    excluded: dict[str, list[str]] | None = None
 
 
 # ---- policies ------------------------------------------------------------------------------
@@ -100,12 +128,14 @@ def override_outcome(key: dict[str, str], policy: la.Policy) -> dict[str, Any]:
     return {"verdict": v.status, "expression": v.expression, "reasons": v.reasons}
 
 
-def wheel_dist_info(path: Path) -> la.DistInfo:
-    """The dist-info facts of a wheel file (as ``license_audit`` reads an installed one)."""
+def wheel_dist_info(path: Path) -> WheelInfo:
+    """The dist-info facts of a wheel file (as ``license_audit`` reads an installed one), its
+    ``WHEEL`` tags, its ``RECORD`` digest and its member names."""
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
         di = next(n.split("/", 1)[0] for n in names if n.split("/", 1)[0].endswith(".dist-info"))
         md = email.parser.Parser().parsestr(z.read(f"{di}/METADATA").decode("utf-8", "replace"))
+        wheel = email.parser.Parser().parsestr(z.read(f"{di}/WHEEL").decode("utf-8", "replace"))
         files = {}
         for n in names:
             if not n.startswith(di + "/") or n.endswith("/"):
@@ -113,25 +143,91 @@ def wheel_dist_info(path: Path) -> la.DistInfo:
             rel = n[len(di) + 1:]
             if rel.split("/", 1)[0] == "licenses" or la._LICENSE_FILE_RE.match(rel.rsplit("/", 1)[-1]):
                 files[rel] = z.read(n).decode("utf-8", "replace")
-    return la.DistInfo(name=md["Name"], version=md["Version"], license_expression=md.get("License-Expression"),
-                       license_field=md.get("License"), classifiers=list(md.get_all("Classifier") or []),
-                       license_files=files)
+        # files whose sha256 and size wheel_record_digest checked (RECORD's own row has no hash)
+        n_rows = sum(1 for r in la.record_rows(z.read(f"{di}/RECORD").decode("utf-8")) if r[1])
+    return WheelInfo(name=md["Name"], version=md["Version"], license_expression=md.get("License-Expression"),
+                     license_field=md.get("License"), classifiers=list(md.get_all("Classifier") or []),
+                     license_files=files, wheel_tags=sorted(wheel.get_all("Tag") or []),
+                     record=(la.wheel_record_digest(path), n_rows),
+                     members=[n for n in names if not n.endswith("/")])
 
 
-def licence_inputs(info: la.DistInfo) -> dict[str, Any]:
-    """What ``la.detect`` reads from a distribution (recorded in the fragment)."""
-    return {"license_expression": info.license_expression, "license_field": info.license_field,
-            "classifiers": list(info.classifiers), "license_files": la.primary_license_texts(info)}
+def excluded_facts(info: WheelInfo, policy: la.Policy) -> dict[str, list[str]]:
+    """The policy's ``bundle_exclude`` paths for ``info`` and those the wheel still contains."""
+    ov = policy.find_override("python", info.name, info.version)
+    paths = [e["path"] for e in ov.bundle_exclude] if ov is not None else []
+    members = info.members or []
+    return {"checked": paths,
+            "present": sorted({e for e in paths for m in members if la.bundle_path_match(m, e)})}
 
 
-def wheel_outcome(info: la.DistInfo, policy: la.Policy) -> dict[str, Any]:
-    v = la.judge("python", info.name, info.version, la.detect(info, policy), policy, True)
+def licence_inputs(info: la.DistInfo, policy: la.Policy | None = None) -> dict[str, Any]:
+    """What the judgement reads from a distribution (recorded in the fragment): the dist-info
+    licence facts ``la.detect`` reads and, for a wheel file, its tags, ``RECORD`` digest and the
+    ``bundle_exclude`` check under ``policy``."""
+    out: dict[str, Any] = {
+        "license_expression": info.license_expression, "license_field": info.license_field,
+        "classifiers": list(info.classifiers), "license_files": la.primary_license_texts(info)}
+    if isinstance(info, WheelInfo) and info.record is not None:
+        out["wheel_tags"] = list(info.wheel_tags)
+        out["record_digest"], out["record_files"] = info.record
+        if policy is not None:
+            out["bundle_exclude"] = excluded_facts(info, policy)
+    return out
+
+
+def wheel_outcome(info: la.DistInfo, policy: la.Policy,
+                  conditions_met: dict[str, str] | None = None) -> dict[str, Any]:
+    """Verdict of one redistributed wheel (see the module docstring).
+
+    ``conditions_met``: the definition's ``build.licence_conditions_met``.
+    """
+    record = None
+    if isinstance(info, WheelInfo) and info.record is not None:
+        record = la.RecordCheck(info.record[0], info.record[1], [])
+    v = la.judge("python", info.name, info.version, la.detect(info, policy), policy, True,
+                 info.wheel_tags or None, record)
     status, reasons = v.status, list(v.reasons)
     ov = policy.find_override("python", info.name, info.version)
+
+    def worsen(to: str = la.NEEDS_REVIEW) -> None:
+        nonlocal status
+        if RANK.get(status, RANK[la.NEEDS_REVIEW]) < RANK[to]:
+            status = to
+
+    if status == la.ACCEPTED_WITH_CONDITIONS:
+        met = {la.normalize_name(k): str(h) for k, h in (conditions_met or {}).items()}
+        how = met.get(la.normalize_name(info.name), "").strip()
+        if how:
+            status = la.ACCEPTED
+            reasons.append(f"conditions met by this component: {' '.join(how.split())}")
+        else:
+            status = la.NEEDS_REVIEW
+            reasons.append(CONDITIONS_REASON)
     if ov is not None and ov.bundling == la.NEEDS_REVIEW:
         reasons.append(BUNDLING_REASON)
-        if RANK[status] < RANK[la.NEEDS_REVIEW]:
-            status = la.NEEDS_REVIEW
+        worsen()
+    if ov is not None and ov.bundle_exclude:
+        paths = [e["path"] for e in ov.bundle_exclude]
+        if isinstance(info, WheelInfo) and info.members is not None:
+            facts = excluded_facts(info, policy)
+        elif isinstance(info, WheelInfo) and info.excluded is not None:
+            facts = info.excluded
+        else:
+            facts = {"checked": [], "present": []}
+        unchecked = [p for p in paths if p not in facts.get("checked", [])]
+        present = [p for p in facts.get("present", []) if p in paths]
+        if unchecked:
+            reasons.append(f"licenses/policy.toml bundle_exclude: {len(unchecked)} path(s) were not checked "
+                           f"against this wheel ({', '.join(unchecked[:5])}{' ...' if len(unchecked) > 5 else ''})")
+            worsen()
+        if present:
+            reasons.append(f"licenses/policy.toml bundle_exclude: the wheel still contains {len(present)} "
+                           f"excluded path(s) ({', '.join(present[:5])}{' ...' if len(present) > 5 else ''}); "
+                           "the wheel set must leave them out")
+            worsen()
+        if not unchecked and not present:
+            reasons.append(f"licenses/policy.toml bundle_exclude: all {len(paths)} path(s) checked, none in the wheel")
     return {"name": info.name, "version": info.version, "verdict": status, "expression": v.expression,
             "reasons": reasons}
 
@@ -145,11 +241,21 @@ def wheelset_outcome(wheels: list[dict[str, Any]]) -> dict[str, Any]:
             "reasons": [f"{w['name']} {w['version']}: {w['verdict']} ({w['expression']})" for w in wheels]}
 
 
-def _recorded_info(w: dict[str, Any]) -> la.DistInfo:
+def _recorded_info(w: dict[str, Any]) -> WheelInfo:
     m = w["licence_inputs"]
-    return la.DistInfo(name=w["name"], version=w["version"], license_expression=m["license_expression"],
-                       license_field=m["license_field"], classifiers=list(m["classifiers"]),
-                       license_files=dict(m["license_files"]))
+    return WheelInfo(name=w["name"], version=w["version"], license_expression=m["license_expression"],
+                     license_field=m["license_field"], classifiers=list(m["classifiers"]),
+                     license_files=dict(m["license_files"]), wheel_tags=list(m.get("wheel_tags", [])),
+                     record=(m["record_digest"], m["record_files"]) if "record_digest" in m else None,
+                     excluded=m.get("bundle_exclude"))
+
+
+def conditions_met_of(cid: str | None, packaging: Path = PACKAGING) -> dict[str, str]:
+    """``build.licence_conditions_met`` of the definition of ``cid`` ({} without one)."""
+    p = packaging / f"{cid}.json"
+    if not cid or not p.is_file():
+        return {}
+    return dict(json.loads(p.read_text()).get("build", {}).get("licence_conditions_met", {}))
 
 
 # ---- comparisons ---------------------------------------------------------------------------
@@ -204,8 +310,9 @@ def fragment_drift(frag: dict[str, Any], *, policy_path: Path = POLICY,
         if missing or not lic["wheels"]:
             return [*problems, f"{label}: no recorded licence inputs for {missing or 'any wheel'}; {REBUILD}"]
         now = []
+        met = conditions_met_of(frag.get("component"), packaging)
         for w in lic["wheels"]:
-            o = wheel_outcome(_recorded_info(w), policy)
+            o = wheel_outcome(_recorded_info(w), policy, met)
             problems += differences(f"{label}: {w['name']} {w['version']}", w, o)
             now.append(o)
         if not problems:
@@ -243,8 +350,9 @@ def manifest_drift(man: Any, wheelsets: dict[str, list[la.DistInfo]], *, policy:
         return [f"{label}: no definition {defn_rel} to re-judge the licence against"]
     defn = json.loads(defn_path.read_text())
     if wheelsets:
+        met = dict(defn.get("build", {}).get("licence_conditions_met", {}))
         for name, infos in sorted(wheelsets.items()):
-            now = wheelset_outcome([wheel_outcome(i, policy) for i in infos])
+            now = wheelset_outcome([wheel_outcome(i, policy, met) for i in infos])
             problems += differences(f"{label} {name}", lic, now, none_as="NOASSERTION")
     else:
         key = defn["licence"].get("override")

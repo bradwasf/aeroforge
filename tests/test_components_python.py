@@ -106,6 +106,52 @@ def test_wheel_record_tamper_detected(tmp_path: Path, ca: ThrowawayCA) -> None:
         install_wheelset(stage, tree, max_bytes=10**6)
 
 
+def _notices_stage(tmp_path: Path) -> Path:
+    import hashlib
+    import json
+
+    from components_helpers import make_wheel
+
+    stage = tmp_path / "stage"
+    (stage / "wheels").mkdir(parents=True)
+    whl = make_wheel(stage / "wheels", "afdemo", "0.1.0", "A = 1\n")
+    (stage / "wheelset.json").write_text(json.dumps({
+        "format": "aeroforge.wheelset", "python": {},
+        "wheels": [{"file": whl.name, "name": "afdemo", "version": "0.1.0",
+                    "sha256": hashlib.sha256(whl.read_bytes()).hexdigest(), "size": whl.stat().st_size}]}))
+    (stage / "NOTICES" / "texts").mkdir(parents=True)
+    (stage / "NOTICES" / "NOTICES.md").write_text("# notices\n")
+    (stage / "NOTICES" / "texts" / "LICENSE").write_text("licence text\n")
+    return stage
+
+
+def test_wheelset_notices_are_installed_next_to_site_packages(tmp_path: Path) -> None:
+    """A wheel set's NOTICES/ (build.notices) is copied unchanged into the component tree and
+    counts towards the signed installed size; a link or an oversized set is refused."""
+    from aeroforge.components.errors import UnsafeArchiveError
+    from aeroforge.components.wheels import install_wheelset
+
+    stage = _notices_stage(tmp_path)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    install_wheelset(stage, tree, max_bytes=10**6)
+    assert (tree / "NOTICES" / "NOTICES.md").read_text() == "# notices\n"
+    assert (tree / "NOTICES" / "texts" / "LICENSE").read_text() == "licence text\n"
+    assert (tree / "site-packages" / "afdemo" / "__init__.py").is_file()
+
+    members = sum(i.file_size for i in zipfile.ZipFile(next((stage / "wheels").glob("*.whl"))).infolist())
+    tree2 = tmp_path / "tree2"
+    tree2.mkdir()
+    with pytest.raises(UnsafeArchiveError, match="signed installed size"):
+        install_wheelset(stage, tree2, max_bytes=members + 5)  # the wheel fits, the notices do not
+
+    (stage / "NOTICES" / "link").symlink_to(stage / "wheelset.json")
+    tree3 = tmp_path / "tree3"
+    tree3.mkdir()
+    with pytest.raises(UnsafeArchiveError, match="not a regular file"):
+        install_wheelset(stage, tree3, max_bytes=10**6)
+
+
 def test_project_lock_resolution_and_provenance(tmp_path: Path, ca: ThrowawayCA) -> None:
     pub = Publisher(tmp_path)
     pub.add_solver("fakesolver", "1.0.0")

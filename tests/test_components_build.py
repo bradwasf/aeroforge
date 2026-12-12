@@ -96,6 +96,31 @@ def test_filter_wheel_fails_when_an_excluded_path_is_missing(tmp_path: Path) -> 
         build_wheelset.filter_wheel(src, tmp_path / "o.whl", [{"path": "demo/renamed_db/", "reason": "x"}])
 
 
+def test_policy_excludes_match_whole_paths_and_are_summarised_once(tmp_path: Path) -> None:
+    """licenses/policy.toml ``bundle_exclude`` entries are applied by the wheel-set build with the
+    policy's reason. They match a path or a directory, never a name prefix (unlike definition
+    excludes), and each removed file is counted under the first exclude that removed it."""
+    src = _wheel(tmp_path, {"demo/__init__.py": b"", "demo/libm.dylib": b"m" * 5, "demo/libm.dylib.txt": b"t",
+                            "demo/inc/metis/a.h": b"a", "demo/inc/b.h": b"b"})
+    pol = build_wheelset.la.Policy.from_dict({
+        "allowed": {"permissive": {"ids": ["MIT"]}}, "override": [{
+            "ecosystem": "python", "name": "demo", "versions": ["1.0"], "expression": "MIT",
+            "evidence": "test", "bundle_exclude": [
+                {"path": "demo/libm.dylib", "reason": "non-free"},
+                {"path": "demo/inc/", "reason": "headers"},
+                {"path": "demo/inc/metis/", "reason": "metis headers"}]}]}, lock_path=None)
+    excl = build_wheelset.policy_excludes(pol, "demo", "1.0")
+    assert excl[0]["reason"] == "licenses/policy.toml bundle_exclude: non-free"
+    out = tmp_path / "o" / src.name
+    out.parent.mkdir()
+    removed = build_wheelset.filter_wheel(src, out, excl)
+    assert sorted(r["path"] for r in removed) == ["demo/inc/b.h", "demo/inc/metis/a.h", "demo/libm.dylib"]
+    with zipfile.ZipFile(out) as z:
+        assert "demo/libm.dylib.txt" in z.namelist()
+    summary = {r["path"]: r["files"] for r in build_wheelset._removal_summary(removed, excl)}
+    assert summary == {"demo/libm.dylib": 1, "demo/inc/": 2, "demo/inc/metis/": 0}
+
+
 def test_glibc_floor_from_symbol_versions() -> None:
     dump = "0 DF *UND* 0 (GLIBC_2.17) memcpy\n0 DF *UND* 0 (GLIBC_2.38) __isoc23_strtol\n0 (GLIBC_2.34) x\n"
     assert build_solver._glibc_floor(dump) == "2.38"
@@ -123,7 +148,7 @@ def _fragments() -> dict[str, list[dict]]:
 
 def test_every_definition_has_measured_fragments() -> None:
     defs = {p.stem for p in PACKAGING.glob("*.json")} - {"platform-policy"}  # D5 policy, not a definition
-    assert defs == {"xfoil", "avl", "neuralfoil", "aeroforge-benchmarks"}
+    assert defs == {"xfoil", "avl", "neuralfoil", "aeroforge-benchmarks", "cad"}
     have = {k.split("+")[0] for k in _fragments()}
     assert defs == have
 
@@ -190,18 +215,28 @@ def test_neuralfoil_strict_verdict_and_data_exclusions() -> None:
         assert test[0]["artifacts"][0]["name"].endswith("-testpolicy.wheelset.tar")
 
 
-def test_make_index_skips_blocked_and_test_policy_fragments(tmp_path: Path) -> None:
-    # Production mode: test-policy fragments are ignored and the blocked set is left out;
+def test_make_index_skips_blocked_and_test_policy_fragments(tmp_path: Path,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    # Production mode: test-policy fragments are ignored and a blocked set is left out;
     # artifacts are not needed for this because nothing installable references them.
     built = tmp_path / "built"
     built.mkdir()
-    for p in (PACKAGING / "built").glob("neuralfoil*.json"):
-        (built / p.name).write_bytes(p.read_bytes())
+    test = PACKAGING / "built" / "neuralfoil-macos-aarch64-testpolicy.json"
+    (built / test.name).write_bytes(test.read_bytes())
     rc = make_index.main(["--built", str(built), "--out", str(tmp_path / "out"), "--version", "1",
                           "--artifacts", str(tmp_path)])
     assert rc == 0
-    doc = json.loads((tmp_path / "out" / "index.json").read_text())
-    assert doc["components"] == []
+    assert json.loads((tmp_path / "out" / "index.json").read_text())["components"] == []
+    # Since the casadi and matplotlib reviews (#60) no committed wheel set is blocked, so the skip
+    # is shown with a fragment recorded as needs-review (its licence re-check stubbed out).
+    frag = json.loads((PACKAGING / "built" / "neuralfoil-macos-aarch64.json").read_text())
+    frag["licence"]["verdict"] = "needs-review"
+    (built / "neuralfoil-macos-aarch64.json").write_text(json.dumps(frag))
+    monkeypatch.setattr(make_index.licence_recheck, "fragment_drift", lambda f, **kw: [])
+    rc = make_index.main(["--built", str(built), "--out", str(tmp_path / "out2"), "--version", "1",
+                          "--artifacts", str(tmp_path)])
+    assert rc == 0
+    assert json.loads((tmp_path / "out2" / "index.json").read_text())["components"] == []
 
 
 # ---------------------------------------------------------------------------------------------

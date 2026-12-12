@@ -29,6 +29,9 @@
    "aerosandbox"
   ],
   "python": "3.13",
+  "tree_modules": [
+   "neuralfoil"
+  ],
   "smoke_test": "import aerosandbox as asb; a = asb.Airfoil('naca2412').get_aero_from_neuralfoil(alpha=5.0, Re=1e6); print('CL=%.4f' % float(a['CL'][0] if hasattr(a['CL'], '__len__') else a['CL']))",
   "exclude": {
    "aerosandbox": [
@@ -65,7 +68,7 @@
    },
    {
     "pattern": "^site-packages/casadi/libcasadi_(conic_mosek(\\.3\\.7)?\\.dylib: @rpath/libmosek64|conic_xpress(\\.3\\.7)?\\.dylib: @rpath/libxprs|linsol_ma27(\\.3\\.7)?\\.dylib: @rpath/libhsl|nlpsol_(ccopt|madnlp)(\\.3\\.7)?\\.dylib: @rpath/libMad|nlpsol_conopt(\\.3\\.7)?\\.dylib: @rpath/libconopt\\.4|nlpsol_knitro(\\.3\\.7)?\\.dylib: @rpath/libknitro|nlpsol_snopt(\\.3\\.7)?\\.dylib: @rpath/libsnopt7)\\.dylib does not resolve inside the payload$",
-    "reason": "casadi plugins for optional commercial or separately licensed solvers, each paired with the one vendor library it needs: MOSEK (libmosek64), Xpress (libxprs), HSL MA27 (libhsl), MadNLP and CCOPT (libMad), CONOPT (libconopt.4), KNITRO (libknitro), SNOPT (libsnopt7). casadi loads a plugin only when a user selects that solver; the vendor libraries are not redistributable and not shipped, so without the user's own installation the plugin fails to load and casadi reports the solver unavailable. An @rpath reference is searched in the run paths of every image in the load chain, including the host program's (round-3 verification measured this; CPython has @executable_path/../lib), so a vendor library the user installed there is what loads: that is the intended way to supply these solvers, and nothing AeroForge ships is replaced. Bundled solvers are not covered: a missing IPOPT (used by AeroSandbox and NeuralFoil) or OSQP reference fails the release check (R3-W1)"
+    "reason": "casadi plugins for optional commercial or separately licensed solvers, each paired with the one vendor library it needs: MOSEK (libmosek64), Xpress (libxprs), HSL MA27 (libhsl), MadNLP and CCOPT (libMad), CONOPT (libconopt.4), KNITRO (libknitro), SNOPT (libsnopt7). casadi loads a plugin only when a user selects that solver; the vendor libraries are not redistributable and not shipped, so without the user's own installation the plugin fails to load and casadi reports the solver unavailable. An @rpath reference is searched in the run paths of every image in the load chain, including the host program's (round-3 verification measured this; CPython has @executable_path/../lib), so a vendor library the user installed there is what loads: that is the intended way to supply these solvers, and nothing AeroForge ships is replaced. Solvers the wheel set keeps are not covered: a missing reference of a kept plugin (OSQP, for example) fails the release check (R3-W1). The IPOPT, MUMPS, COIN-OR and other METIS-dependent plugins and libraries are not in the wheel set at all (licenses/policy.toml casadi bundle_exclude: METIS 4.0.3 is not free software), so aerosandbox Opti.solve() reports the 'ipopt' plugin as not found; NeuralFoil does not use it"
    },
    {
     "pattern": "^site-packages/casadi/libmatlab_ipc\\.dylib: @rpath/lib(mex|mx|ut|eng)\\.dylib does not resolve inside the payload$",

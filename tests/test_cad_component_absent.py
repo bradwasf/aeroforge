@@ -21,6 +21,11 @@ C4 A ``cad`` component the user installed (signed index, verified install; throw
    is activated from the local store by ``cad_available()`` with no network access, and the
    STEP/IGES worker child process receives its site directory.
 C5 ``aeroforge components`` is mounted on the umbrella CLI, so the offered command exists.
+C6 The real component (``scripts/components/build_wheelset.py --component cad``; skipped until it
+   is built locally): its test-signed index served over loopback HTTPS installs through the
+   client, NOTICES/ lands in the installed tree as the manifest's ``notice_files`` say, and with
+   the development venv's OCP/vtk hidden and the network refused, ``write_step`` exports a STEP
+   file using the component's OCP.
 """
 
 from __future__ import annotations
@@ -267,3 +272,93 @@ def test_c5_components_cli_is_mounted(tmp_path):
         assert main(["components", "info", "cad"]) == 4  # not in any configured index here
     finally:
         del os.environ["AEROFORGE_COMPONENTS_DIR"]
+
+
+RELEASE = REPO / ".tools" / "components-build" / "release"
+FRAGMENT = REPO / "packaging" / "components" / "built" / "cad-macos-aarch64.json"
+
+
+def _built_cad() -> dict | None:
+    if not FRAGMENT.is_file():
+        return None
+    frag = json.loads(FRAGMENT.read_text())
+    import hashlib
+
+    for a in frag["artifacts"]:
+        p = RELEASE / a["name"]
+        if not p.is_file() or p.stat().st_size != a["size"]:
+            return None
+        h = hashlib.sha256()
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() != a["sha256"]:
+            return None
+    return frag
+
+
+def test_c6_real_cad_component_installs_and_exports_step(tmp_path, ca):
+    frag = _built_cad()
+    if frag is None:
+        pytest.skip("needs the built cad component (scripts/components/build_wheelset.py --component cad)")
+    sys.path.insert(0, str(REPO / "scripts" / "components"))
+    import make_index
+    import sign_test
+
+    from aeroforge.components.manager import ComponentManager
+
+    built, out, store = tmp_path / "built", tmp_path / "out", tmp_path / "store"
+    built.mkdir()
+    (built / FRAGMENT.name).write_bytes(FRAGMENT.read_bytes())
+    assert make_index.main(["--built", str(built), "--artifacts", str(RELEASE), "--out", str(out),
+                            "--version", "1", "--test", "--only", "cad", "--urls", "relative"]) == 0
+    assert sign_test.main([str(out)]) == 0
+    index = json.loads((out / "index.json").read_text())
+    with HttpsServer(out, ca) as srv:
+        m = ComponentManager(store, trust_root=out / "test-trust-root.json", ssl_context=ca.client_context())
+        m.add_source(index["source"], srv.url + "index.json")
+        m.refresh()
+        m.install("cad")
+    (rec,) = [r for r in m.installed() if r["id"] == "cad"]
+    trees = [p for p in store.rglob("NOTICES.md") if p.parent.name == "NOTICES"]
+    assert trees, "NOTICES/NOTICES.md was not installed"
+    notices = trees[0].read_text()
+    assert "Open CASCADE Technology" in notices and "Corresponding source" in notices
+    assert (trees[0].parent / "texts" / "occt-8.0.1" / "OCCT_LGPL_EXCEPTION.txt").is_file()
+    assert rec["manifest"]["licence"]["notice_files"] == ["NOTICES/NOTICES.md"]
+    code = textwrap.dedent(f"""
+        import importlib.abc, importlib.machinery, os, sys
+        STORE = {str(store)!r}
+        HIDDEN = ("OCP", "vtkmodules", "cadquery_ocp", "vtk")
+
+        class StoreOnly(importlib.abc.MetaPathFinder):
+            # hide the development venv's OCP/vtk: only the component's copies may be found
+            def find_spec(self, name, path=None, target=None):
+                if name not in HIDDEN:
+                    return None
+                spec = importlib.machinery.PathFinder.find_spec(
+                    name, [p for p in sys.path if p.startswith(STORE)])
+                if spec is None:
+                    raise ModuleNotFoundError(name)
+                return spec
+
+        sys.meta_path.insert(0, StoreOnly())
+        import socket
+        def refuse(*a, **k):
+            raise OSError("network access refused")
+        socket.socket.connect = refuse
+        socket.create_connection = refuse
+        from aeroforge.geometry import cad
+        from geometry_cases import rect_wing
+        assert cad.cad_available() is True
+        import OCP
+        assert OCP.__file__.startswith(STORE), OCP.__file__
+        p = cad.write_step(rect_wing(2.0, 0.3), {str(tmp_path / "w.step")!r})
+        with open(p) as fh:
+            assert fh.read(13) == "ISO-10303-21;"
+        print("STEP", os.path.getsize(p))
+    """)
+    proc = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=_env(store),
+                          capture_output=True, text=True, timeout=600)
+    assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+    assert "STEP " in proc.stdout
