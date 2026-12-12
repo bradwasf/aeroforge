@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import functools
 import importlib.metadata as im
 import json
 import re
@@ -73,12 +74,35 @@ def site_packages(runtime: Path) -> Path:
     return win if win.is_dir() else next((runtime / "lib").glob("python3.*")) / "site-packages"
 
 
-def rust_components(policy: la.Policy, target: str) -> list[gn.Component]:
+def runtime_python(runtime: Path) -> Path:
+    """The bundled runtime's interpreter (``build_runtime.interpreter``)."""
+    win = runtime / "python.exe"
+    return win if win.is_file() else runtime / "bin" / "python3"
+
+
+@functools.cache
+def desktop_metadata(target: str) -> dict[str, Any]:
+    """``cargo metadata`` of the desktop shell for ``target`` (read once per run)."""
     out = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path",
          str(DESKTOP / "src-tauri" / "Cargo.toml"), "--filter-platform", target],
         check=True, capture_output=True, text=True).stdout
-    meta = json.loads(out)
+    return json.loads(out)
+
+
+def proc_macro_crates(meta: dict[str, Any]) -> set[tuple[str, str]]:
+    """``(name, version)`` of every package whose library target is a ``proc-macro``: the
+    compiler loads it while building, and none of its code is linked into the executable."""
+    return {(p["name"], p["version"]) for p in meta["packages"]
+            if any("proc-macro" in t.get("kind", []) for t in p.get("targets", []))}
+
+
+def desktop_proc_macros(target: str) -> set[tuple[str, str]]:
+    return proc_macro_crates(desktop_metadata(target))
+
+
+def rust_components(policy: la.Policy, target: str) -> list[gn.Component]:
+    meta = desktop_metadata(target)
     by_id = {p["id"]: p for p in meta["packages"]}
     comps = []
     for pid in sorted(gn.distributed_crate_ids(meta), key=lambda i: (by_id[i]["name"], by_id[i]["version"])):
@@ -210,10 +234,14 @@ def installed_files(dist: Any) -> list[str]:
     return out
 
 
-def copyleft_packages(report: dict[str, Any], dists: list[Any],
-                      comps: list[gn.Component]) -> list[so.Package]:
+def copyleft_packages(report: dict[str, Any], dists: list[Any], comps: list[gn.Component],
+                      entries: list[so.Entry] | None = None, python: Path | None = None,
+                      ) -> list[so.Package]:
     """The runtime's distributions as ``source_offer.coverage`` checks them: the policy and
-    elected expressions, wheel tags, the licence texts the notices quote and installed files."""
+    elected expressions, wheel tags, the licence texts the notices quote, installed files, the
+    site-packages directory (the on-disk "absent" check) and, for an "absent" entry's
+    ``pil_features``, what the runtime interpreter ``python`` reports (issue #102). Without
+    ``entries`` and ``python`` those features stay unchecked, which the check refuses."""
     by_name = {la.normalize_name(d.metadata["Name"]): d for d in dists}
     texts = {la.normalize_name(c.name): {**c.licence_files, **c.notice_files} for c in comps}
     out = []
@@ -222,17 +250,24 @@ def copyleft_packages(report: dict[str, Any], dists: list[Any],
             continue
         key = la.normalize_name(p["name"])
         dist = by_name.get(key)
+        tags = la.read_dist_info(dist).wheel_tags if dist is not None else []
+        feats = sorted({f for e in entries or [] if e.matches(p["name"], p["version"], tags)
+                        for f in e.pil_features})
         out.append(so.Package(
-            p["name"], p["version"], p.get("expression"), p.get("elected"),
-            la.read_dist_info(dist).wheel_tags if dist is not None else [],
-            texts.get(key, {}), installed_files(dist) if dist is not None else None))
+            p["name"], p["version"], p.get("expression"), p.get("elected"), tags,
+            texts.get(key, {}), installed_files(dist) if dist is not None else None,
+            Path(dist.locate_file("")) if dist is not None else None,
+            so.pil_features(python, feats) if feats and python is not None else None))
     return out
 
 
-def desktop_crates(rust: list[gn.Component]) -> list[so.Crate]:
-    """The desktop shell's crates with their ``Cargo.lock`` source and checksum."""
+def desktop_crates(rust: list[gn.Component], proc_macros: set[tuple[str, str]] = frozenset()
+                   ) -> list[so.Crate]:
+    """The desktop shell's crates with their ``Cargo.lock`` source and checksum, and whether
+    each is a procedural macro (``proc_macro_crates``)."""
     lock = so.cargo_lock_checksums((DESKTOP / "src-tauri" / "Cargo.lock").read_text())
-    return [so.Crate(c.name, c.version, c.elected or c.declared, *lock.get((c.name, c.version), (None, None)))
+    return [so.Crate(c.name, c.version, c.elected or c.declared, *lock.get((c.name, c.version), (None, None)),
+                     proc_macro=(c.name, c.version) in proc_macros)
             for c in rust]
 
 
@@ -330,8 +365,10 @@ def main() -> int:
     for s in solvers.get("bundled", []):
         if not (runtime / "tools" / "source").is_dir():
             problems.append(f"{s['name']}: no corresponding source next to the binary")
-    offer = so.coverage(policy, copyleft_packages(audited[0], audited[1], python),
-                        desktop_crates(rust), [(c.name, c.version, c.elected or c.declared) for c in npm])
+    offer = so.coverage(policy, copyleft_packages(audited[0], audited[1], python, so.load_entries(policy),
+                                                  runtime_python(runtime)),
+                        desktop_crates(rust, desktop_proc_macros(args.target)),
+                        [(c.name, c.version, c.elected or c.declared) for c in npm])
     problems += offer.problems
 
     py_licence = next(iter(runtime.glob("lib/python3.*/LICENSE.txt")), None) or runtime / "LICENSE.txt"

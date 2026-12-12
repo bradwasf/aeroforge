@@ -45,6 +45,7 @@ import hashlib
 import itertools
 import json
 import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import numpy as np
@@ -59,7 +60,12 @@ from aeroforge.project import Actor
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error
 from aeroforge.service import mc_stats
 from aeroforge.service.edits import apply_edits
-from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
+from aeroforge.service.errors import (
+    InvalidRequestError,
+    NotFoundError,
+    QuotaExceededError,
+    ServiceError,
+)
 from aeroforge.service.paths import validate_id
 from aeroforge.service.quantities import error_bars, scalar_outputs
 
@@ -67,9 +73,19 @@ if TYPE_CHECKING:
     from aeroforge.service.quota import AgentQuota
     from aeroforge.service.service import AeroForgeService
 
-__all__ = ["ExperimentDefinition", "define", "get", "list_all", "run", "statistics"]
+__all__ = ["DEFAULT_MAX_STUDY_DEFINITIONS", "ExperimentDefinition", "check_definition_cap",
+           "define", "get", "list_all", "run", "statistics"]
 
 MAX_CASES = 10_000
+
+DEFAULT_MAX_STUDY_DEFINITIONS = 200
+"""Most study definitions (experiments and optimisations together) a project may hold for an
+AI agent's ``define_experiment`` / ``define_optimisation`` to add one (issue #96). Each
+definition is a file of a few KiB written by a ``propose``-tier tool, which runs nothing; 200
+is far above what a session of defining, running and refining studies needs (the
+repository's tests and validation define at most a handful per project) and keeps what an
+agent can write to a few MB. Only the user changes it (``config.json``, section ``"agent"``,
+``max_study_definitions``); a human's definitions are never limited."""
 
 Distribution = Annotated[NormalDist | UniformDist | TriangularDist, Field(discriminator="kind")]
 
@@ -180,8 +196,29 @@ def _case_seed(seed: int, index: int) -> int:
     return int.from_bytes(h[:8], "big")
 
 
+def check_definition_cap(root: Path, new: Path, limit: int | None) -> None:
+    """Refuse a new study definition directory ``new`` when the project at ``root`` already
+    holds ``limit`` definitions (``experiments/*`` and ``optimisations/*`` together;
+    ``None``: no limit). Redefining an existing study writes nothing new and is never
+    refused. The caller holds the project lock, so the count and the write are one step."""
+    if limit is None or (new / "definition.json").is_file():
+        return
+    n = 0
+    for kind in ("experiments", "optimisations"):
+        d = root / kind
+        if d.is_dir():
+            n += sum(1 for x in d.iterdir() if (x / "definition.json").is_file())
+    if n >= limit:
+        raise QuotaExceededError(
+            f"the project already holds {n} study definitions; an AI agent may add one only "
+            f"while there are fewer than {limit} (max_study_definitions): reuse or redefine "
+            "an existing study, or a human can define it or raise the limit in config.json "
+            "(section \"agent\")", details={"max_study_definitions": limit, "definitions": n})
+
+
 def define(
-    svc: AeroForgeService, project_id: str, definition: dict[str, Any], actor: Actor
+    svc: AeroForgeService, project_id: str, definition: dict[str, Any], actor: Actor,
+    max_definitions: int | None = None,
 ) -> dict[str, Any]:
     try:
         d = ExperimentDefinition.model_validate(definition)
@@ -213,11 +250,13 @@ def define(
     # the outermost directory this call creates (experiments/ itself for the first one)
     made = next((d for d in (path.parent, path) if not d.exists()), None)
     try:
-        path.mkdir(parents=True, exist_ok=True)
-        p.write_logged(  # the write and its event are one step (RW32)
-            {path / "definition.json":
-             (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()},
-            "experiment_defined", experiment=exp_id, actor=actor.name)
+        with p._lock():  # the count and the write are one step (#96)
+            check_definition_cap(p.root, path, max_definitions)
+            path.mkdir(parents=True, exist_ok=True)
+            p.write_logged(  # the write and its event are one step (RW32)
+                {path / "definition.json":
+                 (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()},
+                "experiment_defined", experiment=exp_id, actor=actor.name)
     except OSError as e:
         if made is not None:  # a refused definition leaves no directory (RW39)
             shutil.rmtree(made, ignore_errors=True)
@@ -401,6 +440,7 @@ def run(
     paths, rows = cases(d, base)
     if quota is not None:  # an agent's compute quota (issue #96), before anything runs
         quota.check_cases(len(rows))
+        quota.check_nodes(len(svc._selection(built, targets)))  # each case's graph run (#101)
     units = {pth: unit_at(pth, base) for pth in paths}
     budget = svc._check_budget(
         svc._estimate(p, d.revision, built, targets, assume_stale=True), override_budget
@@ -433,6 +473,14 @@ def run(
                 limits_above_default=override_budget,
             )
             rep = eng.run(md, targets=targets, cancel=job.cancel)
+            if job.cancel.is_set() and "cancelled" in rep.outcomes.values():
+                # stopped by the user while it ran: neither a result nor a failure (#96). It
+                # is kept in the table as "cancelled" and left out of the statistics
+                row["status"] = "cancelled"
+                row["outputs"] = {o: {"value": None, "state": "cancelled"} for o in d.outputs}
+                table.append(row)
+                emit("experiment.case", {"experiment": exp_id, "case": i, "status": "cancelled"})
+                break
             for o in d.outputs:
                 node, out = o.split(".")
                 rec = rep.records.get(node)
@@ -459,12 +507,13 @@ def run(
             table.append(row)
             job.progress.update({"done": i + 1, "total": len(rows)})
             emit("experiment.case", {"experiment": exp_id, "case": i, "status": row["status"]})
+        finished = sum(1 for r in table if r["status"] != "cancelled")
         result = {
             "experiment": exp_id,
             "revision": d.revision,
             "seed": d.seed,
             "mode": d.mode,
-            "complete": len(table) == len(rows),
+            "complete": finished == len(rows),
             "columns": [{"name": pth, "kind": "parameter", "unit": units[pth]} for pth in paths]
             + [{"name": o, "kind": "output"} for o in d.outputs],
             "rows": table,
@@ -472,8 +521,9 @@ def run(
         if d.mode == "random":
             result["statistics"] = _statistics(d, table, len(rows), d.statistics)
         p.write_logged({path / "results.json": (canonical_json(result) + "\n").encode()},
-                       "experiment_run", experiment=exp_id, actor=actor.name, cases=len(table))
-        return {"experiment": exp_id, "cases": len(table), "complete": result["complete"]}
+                       "experiment_run", experiment=exp_id, actor=actor.name, cases=finished)
+        return {"experiment": exp_id, "cases": finished, "complete": result["complete"],
+                "cancelled": len(table) - finished}
 
     job = svc.jobs.start(
         "experiment", project_id, actor.name, {"experiment": exp_id, **budget}, fn,
@@ -510,6 +560,9 @@ def _statistics(d: ExperimentDefinition, table: list[dict[str, Any]], planned: i
     """Per-output Monte Carlo statistics of a random-mode results table."""
     o = opts or StatisticsOptions()
     table = sorted(table, key=lambda r: r["case"])  # case order, whatever the run order
+    # a case cancelled while it ran is not a sample: neither a success nor a failure (#96)
+    cancelled = [r["case"] for r in table if r.get("status") == "cancelled"]
+    table = [r for r in table if r.get("status") != "cancelled"]
     rep = replicate_of(d)
     note = ""
     if rep is not None:
@@ -523,6 +576,9 @@ def _statistics(d: ExperimentDefinition, table: list[dict[str, Any]], planned: i
     elif len(table) < planned:
         note = (f"run incomplete: {len(table)} of {planned} cases; the statistics use the "
                 "cases run (an i.i.d. prefix)")
+    if cancelled:
+        note += (f"{'; ' if note else ''}case(s) {cancelled} were cancelled while running and "
+                 "are not counted (neither successes nor failures)")
     per: dict[str, Any] = {}
     for out in d.outputs:
         vals, why, unit = _output_values(table, out)
@@ -542,6 +598,7 @@ def _statistics(d: ExperimentDefinition, table: list[dict[str, Any]], planned: i
             else f"{d.replicates} independently randomised {d.scheme} replicates: intervals use "
                  "the replicate means only"),
         "note": note,
+        "cancelled_cases": cancelled,
         "outputs": per,
     }
 

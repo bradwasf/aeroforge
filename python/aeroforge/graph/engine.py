@@ -500,6 +500,9 @@ class _Running:
     notes: list[str] = field(default_factory=list)
     """Warnings the engine adds to the node's record (checkpoint resumed or ignored, ...)."""
     limit_poll_s: float = 0.05
+    start_grace_s: float = 10.0
+    """Wall-clock time a limited process node has to send ``start`` before the engine's
+    first sample, taken at spawn, becomes its CPU baseline (issue #101)."""
     remote: Any = None
     """:class:`aeroforge.worker.client.WorkerClient` for ``executor == "remote"``."""
     job: tuple[str, dict[str, Any]] | None = None
@@ -810,6 +813,16 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
             conn.close()
 
 
+def _arm_job_cpu_backstop(job: Any, cpu_seconds: float, notes: list[str]) -> None:
+    """Windows counterpart of the node's ``RLIMIT_CPU`` backstop (issue #25; implemented,
+    untested on Windows): the job-wide user-time limit, set when ``start`` arrives, counts
+    from then (the system adds the time already used) and allows the same 1 s grace."""
+    try:
+        job.set_job_cpu_limit(cpu_seconds + 1.0)
+    except OSError as e:
+        notes.append(f"Job Object CPU-time backstop not applied: {e}")
+
+
 def _reaped_cpu() -> float:  # pragma: no cover - runs in the node process
     """User + system time of this process's reaped children [s] (0 where unavailable)."""
     if os.name != "posix":
@@ -878,7 +891,19 @@ def _run_in_process(r: _Running) -> _Outcome:
     proc.start()
     send.close()
     lim = r.payload.limits
-    monitor = TreeMonitor(proc.pid) if lim is not None and proc.pid is not None else None
+    # Windows (issue #25/#90; implemented, untested on Windows): a kill-on-close Job Object
+    # whose accounting counts every descendant, short-lived ones included. None elsewhere.
+    from aeroforge.portable.limits import job_cpu_exceeded, open_tree_job
+
+    job, job_note = open_tree_job(proc) if lim is not None else (None, None)
+    if job_note:
+        r.notes.append(job_note)
+    monitor = (TreeMonitor(proc.pid, job=job)
+               if lim is not None and proc.pid is not None else None)
+    # the engine's first sample of the node process's tree, taken at spawn: the CPU baseline
+    # of a node that sends no ``start`` within the grace (issue #101)
+    spawn_cpu = monitor.sample().cpu_seconds if monitor is not None else 0.0
+    grace_end = time.monotonic() + r.start_grace_s
     baseline: float | None = None  # tree CPU time the engine measured when the node started [s]
     reaped0 = math.inf  # the node process's reported RUSAGE_CHILDREN when it started [s]
     reaped_raw = 0.0  # its latest reported RUSAGE_CHILDREN [s]
@@ -921,6 +946,8 @@ def _run_in_process(r: _Running) -> _Outcome:
                     baseline = monitor.sample().cpu_seconds
                 else:
                     baseline = 0.0
+                if job is not None and lim is not None and lim.cpu_seconds is not None:
+                    _arm_job_cpu_backstop(job, lim.cpu_seconds, r.notes)
             set_reaped()
             return False
         if m[0] == "reaped_cpu":
@@ -947,6 +974,10 @@ def _run_in_process(r: _Running) -> _Outcome:
                 and proc.exitcode == -sigxcpu):
             return ResourceLimitExceeded("cpu_time", lim.cpu_seconds, last_cpu,
                                          "RLIMIT_CPU (SIGXCPU)", subject)
+        if lim is not None and lim.cpu_seconds is not None and job_cpu_exceeded(job,
+                                                                              proc.exitcode):
+            return ResourceLimitExceeded("cpu_time", lim.cpu_seconds, last_cpu,
+                                         "Job Object PerJobUserTimeLimit", subject)
         return RuntimeError(f"node process exited with code {proc.exitcode}")
 
     try:
@@ -964,6 +995,21 @@ def _run_in_process(r: _Running) -> _Outcome:
                 # (PR #98 review)
             if r.cancel.is_set():
                 raise NodeCancelledError(r.name)
+            if baseline is None and monitor is not None and time.monotonic() >= grace_end:
+                # No ``start`` within the grace: code that ran before the wrapper (a node
+                # module imported while the payload is unpickled) is still running, or
+                # never let the wrapper start. Without a baseline such a node had no CPU
+                # limit at all, only its wall-clock timeout (issue #101). The baseline is
+                # now the engine's sample at spawn, so every CPU second since the spawn
+                # counts (start-up included: the limit over-counts here, never under).
+                # A ``start`` arriving later does not move it.
+                baseline = spawn_cpu
+                monitor.root_reaped_cpu = 0.0
+                r.notes.append(
+                    f"no start message within {r.start_grace_s:g} s of spawning the node "
+                    "process: its CPU time is counted from the spawn, start-up included")
+                if job is not None and lim is not None and lim.cpu_seconds is not None:
+                    _arm_job_cpu_backstop(job, lim.cpu_seconds, r.notes)  # Windows (#25)
             if monitor is not None and lim is not None and time.monotonic() >= next_sample:
                 next_sample = time.monotonic() + r.limit_poll_s
                 smp = monitor.sample()
@@ -1007,6 +1053,8 @@ def _run_in_process(r: _Running) -> _Outcome:
             monitor.kill(include_root=False)
         proc.join()
         recv.close()
+        if job is not None:
+            job.close()  # KILL_ON_JOB_CLOSE: nothing the node started outlives it
     if msg is None:
         raise RuntimeError(f"node process exited with code {proc.exitcode}")
     if msg[0] == "ok":
@@ -1109,6 +1157,15 @@ class Engine:
         ``node_timeout_s``.
     limit_poll_s
         Sampling interval of the per-node limit watchdog [s].
+    start_grace_s
+        Wall-clock time [s] a limited process node has to send its ``start`` message. The
+        CPU baseline is normally the engine's psutil sample when ``start`` arrives (start-up
+        is not counted); a node that sends none within the grace (code that ran while its
+        module was imported never returned) gets the engine's first sample, taken at
+        spawn, as its baseline instead, so it is held to its CPU limit from the spawn on
+        (issue #101). Default 10 s: a limited test node sends ``start`` about 0.2 s after
+        the spawn (tests/test_execution_limits.py), heavier node modules take seconds to
+        import. The CPU such a node uses during the grace is counted, only its check waits.
     remote
         Remote worker client (:class:`aeroforge.worker.client.WorkerClient`) for nodes whose
         :attr:`NodeSpec.remote` is set (experimental).
@@ -1131,12 +1188,16 @@ class Engine:
         allow_limits_above_default: bool = False,
         default_timeout_s: float | None = None,
         limit_poll_s: float = 0.05,
+        start_grace_s: float = 10.0,
         remote: Any = None,
     ) -> None:
         if max_workers < 1:
             raise ValueError("max_workers must be >= 1")
         if not limit_poll_s > 0:
             raise ValueError("limit_poll_s must be > 0")
+        if not (math.isfinite(start_grace_s) and start_grace_s > 0):
+            raise ValueError(f"start_grace_s must be finite and > 0, got {start_grace_s!r}")
+        self.start_grace_s = float(start_grace_s)
         if default_timeout_s is not None and not (
                 math.isfinite(default_timeout_s) and default_timeout_s > 0):
             raise ValueError(f"default_timeout_s must be finite and > 0, got {default_timeout_s!r}")
@@ -1526,6 +1587,7 @@ class Engine:
             on_checkpoint=None if key is None else functools.partial(self._save_checkpoint, key),
             notes=notes,
             limit_poll_s=self.limit_poll_s,
+            start_grace_s=self.start_grace_s,
             remote=self.remote,
         )
         if spec.remote and key is not None:

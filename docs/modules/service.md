@@ -51,7 +51,8 @@ Errors are `ServiceError` subclasses carrying `code` and `status`:
 | `PermissionDeniedError` | 403 | |
 | `ConflictError` | 409 | |
 | `OverBudgetError` | 409 | `over_budget` |
-| `QuotaExceededError` | 429 | `quota_exceeded` (an agent principal's compute quota, `aeroforge.service.quota`) |
+| `QuotaExceededError` | 409 | `quota_exceeded` (an agent principal's compute quota, `aeroforge.service.quota`: a per-run cap or the study-definition cap; retrying cannot succeed) |
+| `ConcurrencyQuotaError` | 429 | `quota_exceeded` (the agent already has `max_concurrent_jobs` runs in progress) |
 | `UnavailableError` | 503 | |
 
 ## Numbers shown to users
@@ -96,11 +97,20 @@ Tests show that an MCP or assistant path cannot approve, change the settings or 
   principal the given quota (the gateway passes its `AgentPermissions.quota`), else the
   default `AgentQuota()`, is enforced; a human session is never limited. Cases
   (`max_cases_per_run`, default 1000) and an optimisation's `max_evaluations`
-  (`max_evaluations_per_run`, default 1000) are checked before anything runs; running jobs
-  per agent name (`max_concurrent_jobs`, default 2) are counted under the job registry's lock
-  (`JobManager.start(admit=...)`), so concurrent starts cannot both pass. Over the quota:
-  `QuotaExceededError`. The quota comes only from the user's `config.json` (`agent` section);
-  see [mcp.md](../mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation).
+  (`max_evaluations_per_run`, default 1000) are checked before anything runs, and so is
+  the number of nodes one graph run selects (`max_nodes_per_run`, default 100, issue #101:
+  a `run_analyses`' targets and their ancestors, or every node without targets; each case
+  or evaluation of a study, its outputs' nodes and their ancestors; cached nodes count).
+  Running jobs per agent name (`max_concurrent_jobs`, default 2) are counted under the job
+  registry's lock (`JobManager.start(admit=...)`), so concurrent starts cannot both pass.
+  Over a per-run cap: `QuotaExceededError` (409, like `over_budget`: retrying cannot
+  succeed); over the concurrency cap: its subclass `ConcurrencyQuotaError` (429). Both have
+  the code `quota_exceeded`. The quota comes only from the user's `config.json` (`agent`
+  section; integers only, `true` or `"5"` is refused); see
+  [mcp.md](../mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation).
+- **Every job ends in a terminal state**: a job function that raises a `BaseException`
+  (`SystemExit`, a `KeyboardInterrupt` raised by job code) ends `failed` with its error,
+  not `running` (issue #101).
 - **Settings** (`<home>/config.json`, section `execution`, written atomically):
   - `max_workers` is 1–256. The default is min(4, CPUs).
   - `memory_budget_bytes` is ≥ 64 MiB, or `null` for no budget.

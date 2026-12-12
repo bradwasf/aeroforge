@@ -1150,12 +1150,21 @@ class ComponentManager:
         if expect_plan is not None and plan_digest(s for _, steps in plans for s in steps) != expect_plan:
             raise ConflictError("the update plan is not the one that was confirmed (a source was "
                                 "refreshed, or something was installed or removed meanwhile); confirm again")
-        done = []
+        done: list[dict[str, str]] = []
         for u, steps in plans:
             # dependencies an earlier update of this call installed drop out of this one's plan
             left = [s for s in steps if not self.store.record_path(s.manifest.id, s.manifest.ref).exists()]
-            self.install(u["id"], u["available"], accept_licence=accept_licence, display=display,
-                         expect_plan=plan_digest(left) if expect_plan is not None else None)
+            try:
+                self.install(u["id"], u["available"], accept_licence=accept_licence, display=display,
+                             expect_plan=plan_digest(left) if expect_plan is not None else None)
+            except ComponentError as e:
+                if done:
+                    # the updates already installed stay (each was confirmed); say which (O2)
+                    e.completed = [dict(x) for x in done]  # type: ignore[attr-defined]
+                    note = ", ".join(f"{x['id']} {x['installed']} -> {x['available']}" for x in done)
+                    e.args = (f"{e.args[0] if e.args else type(e).__name__}; already updated by "
+                              f"this call: {note}", *e.args[1:])
+                raise
             done.append(u)
         return done
 

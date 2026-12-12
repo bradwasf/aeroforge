@@ -1157,3 +1157,55 @@ exact policy SHA-256 makes every unrelated policy edit force a rebuild.
 Component suites (`-k component`): **881 passed, 14 skipped**.
 
 Not done here: O2–O5 (§14).
+
+## 18. Fix round 6 (issues #54 and #89, component builds; `fix/components-r6`)
+
+Already done in #79 (§17) and confirmed here: R5-L1/F2, F1, F3, F4, F5 and the import re-sort.
+- `verify_components_r5_links.py::test_mapped_link_with_a_quoted_stop_word_is_still_checked` is a
+  plain test and passes for the stated reason: the mapped link is checked and `libundecl` is refused.
+- `pyproject.toml` has no I001 per-file ignore, and `ruff check --select I` is clean on
+  `scripts/components/`.
+- `tests/test_components_r5_followups.py` (50) passes.
+
+| Item | Fix | Tests (`tests/test_components_r6_followups.py`) |
+|---|---|---|
+| #89 nested response files | `ccwrap` also copies, when the call runs, every response file named inside a copied one (`@f`, `-Wl,…@f…`, `-Xlinker @f`), up to linkcheck's 16 levels. It reads a copy's words with `xargs` and stops at cycles. Builds pass `require_rsp_copies=True`: every response file read at any depth must be a call-time copy, and one without a copy is refused. | a nested file rewritten after the call is judged from its copy (no map, so the argument check alone); all three nested forms, a quoted name with a space and a cycle are copied; build mode refuses a missing nested copy and a missing top-level copy; a real ld64 link through two deleted response files passes with only the declared archive |
+| #89 O6 | With a log, `ccwrap` runs the tool as a child rather than exec'ing it. The log line is written after the tool exits, with `status=N`. A link that succeeded also records `out_sha256=` of its `-o` output (`a.out` without one), taken at that moment. `linked_outputs` returns only the logged hashes, so a binary overwritten after its link no longer ties, and neither does a mapped line without a hash. | the logged hash and the stdin/stdout passthrough (fake linker); an overwritten binary is refused by `_tie_binary`; a failed link logs `status=3` and ties nothing; a compile records no hash; a mapped legacy line ties nothing; a real ld64 link ties |
+| #89 moved refs | The definitions pin the commits the fragments record: `avl.json`/`xfoil.json` `build.recipe_ref` = e649fd1d…, and `aeroforge-benchmarks.json` `build.source_ref` = 404d5b7c…. Both are on main's history. `build_solver.py` and `build_dataset.py` refuse a definition ref that is not a full commit id. An explicit `--recipe-ref`/`--source-ref` is still resolved once. | definitions equal the fragments' `git_commit`; both commits are ancestors of HEAD; a build without options resolves no ref and builds both platforms at e649fd1; a branch name, `HEAD` or a short id in the definition is refused; the dataset pin |
+| #54 O5 | binscan keeps `DT_AUDIT`/`DT_DEPAUDIT` modules apart. A `$ORIGIN/…` or `${ORIGIN}/…` module is judged like a run path: it passes if it stays inside the payload and names a file there. It is reported if it escapes or does not resolve. Real ld.so expands `$ORIGIN` in audit lists (§B4, glibc 2.41). An all-empty list (`:`, `::`) loads nothing. `$ORIGIN` in `DT_NEEDED` is still reported "by path", because only audit lists were measured. | 6 accepted forms; escaping, missing, `$ORIGINX`, relative and absolute paths refused; empty lists; the `DT_NEEDED` control |
+| #54 O2 | When an update stops after earlier components of the same call were installed, the error (and so the 409 detail) ends with `already updated by this call: ID OLD -> NEW`, and the exception carries `completed`. An error before any install is unchanged. | the round-4 partial-update scenario; the no-install control |
+
+Each test above fails on the code before this round (25 of 34), except the 9 controls: refusals
+that held before and must still hold.
+
+**Not done:**
+- **O3** needs a decision (below).
+- **O4** is a clear fix: count pax and GNU long-name header bytes against a budget tied to the
+  signed installed size. But it edits `python/aeroforge/components/archive.py`, which every
+  fragment records (F5), so the cad fragment would need rebuilding too. Its inputs are not cached
+  on this host: the cadquery-ocp and vtk wheels and 10 upstream source archives. So it cannot be
+  rebuilt offline here.
+
+**Rebuild** (offline, from the SHA-checked download cache; macOS on the host, linux-aarch64 in
+`gcc:14` with `--network none`):
+- AVL and XFOIL were built with `build_solver.py --solver avl|xfoil --release --docker gcc:14`
+  and no ref option, at the pinned e649fd1. All four binaries are **bit-identical**, and
+  `linked_binary_sha256` and the static-link check are unchanged:
+
+  | Build | Binary SHA-256 |
+  |---|---|
+  | AVL macOS | `8b60a41a…` |
+  | AVL Linux | `2161af01…` |
+  | XFOIL macOS | `ac5bcd19…` |
+  | XFOIL Linux | `ab131ca7…` |
+
+  - The new log fields work under dash in `gcc:14`. Every call logged `status=0`, and each
+    build's link logged `out_sha256` equal to the shipped binary's hash (Linux AVL:
+    `2161af01…`).
+  - The recorded recipe files changed: `build_solver.py`, `ccwrap`, `binscan.py`,
+    `linkcheck.py` and the definition. So did the source artifacts that carry them, and the
+    payloads, because NOTICE.txt names the source artifact's hash.
+  - `policy_sha256` (provenance only), `built_at` and `build_seconds` also changed.
+- Benchmarks were built at the pinned 404d5b7. The dataset artifact is **byte-identical**. Only
+  the recorded `build_dataset.py` and definition hashes, `policy_sha256` and `built_at` changed.
+- NeuralFoil (both) and cad: unchanged, since none of the files they record was edited.

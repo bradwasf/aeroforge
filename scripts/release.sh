@@ -10,8 +10,10 @@
 #   1. Preflight: clean tree; the tag exists locally, points at HEAD and matches VERSION, Cargo,
 #      pyproject and tauri (scripts/release/release_tools.py versions + scripts/version.py
 #      check); release notes; the production updater public key; issue #60's bundling check;
-#      THIRD_PARTY_NOTICES.md up to date; the licence audit; the full gate (runs
-#      scripts/release/gate.sh, or --gate-log FILE: a gate.sh log of this exact commit).
+#      THIRD_PARTY_NOTICES.md up to date; the licence audit; each --import directory's build
+#      metadata (release_tools.py import-dir: version, commit, clean tree, components bundle);
+#      with --publish, the tag on origin at HEAD; the full gate (runs scripts/release/gate.sh,
+#      or --gate-log FILE: a gate.sh log of this exact commit).
 #   2. Builds, each from a fresh `git archive` of the tag: macOS arm64 natively; Linux arm64
 #      (and x86_64 when a local amd64 image exists) in the existing Docker image, never pulled.
 #      macOS x86_64 and Windows are not built here: Windows is built on the Windows VM and
@@ -34,8 +36,8 @@
 #      origin (push it yourself); this script never creates or pushes a tag and never publishes
 #      a draft.
 #
-# --plan       run the preflight and print the build plan; build nothing (no gate run either:
-#              without --gate-log the gate is reported as "would run")
+# --plan       run the preflight (imports checked too) and print the build plan; build nothing
+#              (no gate run either: without --gate-log the gate is reported as "would run")
 # --test-key   TEST BUILD in dist/<tag>-test: throwaway updater key, no components bundle needed,
 #              the bundling check may be absent; marked TEST-BUILD-NOT-FOR-RELEASE.txt and
 #              refused by --publish. --no-gate (test builds only) skips the gate.
@@ -152,7 +154,11 @@ say "Preflight"
 check "tools: git, uv, node, npm" bash -c 'command -v git && command -v uv && command -v node && command -v npm'
 # the environment the gate uses (licence audit and notices read the installed packages)
 check "uv sync (all extras and groups, from the lock)" uv sync --locked --all-extras --all-groups --quiet
-if [[ $publish == 1 ]]; then check "tools: gh (publish)" command -v gh; fi
+if [[ $publish == 1 ]]; then
+  check "tools: gh (publish)" command -v gh
+  # before hours of gate and builds, not after them (issue #83); checked again before uploading
+  check "tag $tag is on origin at HEAD (--publish; push it yourself)" py "$TOOLS" remote-tag --tag "$tag" --commit "$commit"
+fi
 check "working tree is clean" bash -c 'test -z "$(git status --porcelain --untracked-files=normal)" || { git status --short | head -20; exit 1; }'
 check "tag $tag exists locally and points at HEAD" bash -c '
   t=$(git rev-parse -q --verify "refs/tags/$1^{commit}") || { echo "no local tag $1 (create it yourself: git tag -s $1 -m \"AeroForge ${1#v}\")"; exit 1; }
@@ -187,8 +193,11 @@ fi
 check "web: npm ci (the notices read web/node_modules)" bash -c 'cd web && npm ci --no-audit --no-fund --silent'
 check "THIRD_PARTY_NOTICES.md is up to date" uv run --locked --quiet python scripts/generate_notices.py --check
 mkdir_out() { mkdir -p "$assets" "$meta" "$logs" "$work"; : > "$outdir/.aeroforge-release-dir"; }
+release_flag=(); [[ $testkey == 0 ]] && release_flag=(--release)
+# the build metadata of each import, before the gate and the builds (--plan too; issue #83)
 for d in "${imports[@]+"${imports[@]}"}"; do
-  check "import $d (assets/ + meta/ from build_target.sh)" bash -c 'test -d "$1/assets" && test -d "$1/meta" && ls "$1"/assets/artifacts-*.json >/dev/null' _ "$d"
+  check "import $d (assets/ + meta/ from build_target.sh, a $mode build of $version at HEAD)" \
+    py "$TOOLS" import-dir --dir "$d" --version "$version" --commit "$commit" ${release_flag[@]+"${release_flag[@]}"}
 done
 if [[ -n "$gate_log" ]]; then
   check "gate log $gate_log: full gate passed on $commit" py "$TOOLS" gate-log --log "$gate_log" --commit "$commit"
@@ -268,13 +277,11 @@ for t in "${build_list[@]+"${build_list[@]}"}"; do
   built+=("$t ($triple)")
 done
 for d in "${imports[@]+"${imports[@]}"}"; do
+  # checked again: the directory may have changed during the gate and the builds
+  py "$TOOLS" import-dir --dir "$d" --version "$version" --commit "$commit" ${release_flag[@]+"${release_flag[@]}"} \
+    || { echo "import $d: refused (above)" >&2; exit 1; }
   a=$(ls "$d"/assets/artifacts-*.json); triple=$(basename "$a" .json); triple=${triple#artifacts-}
   [[ ! -e "$outdir/targets/$triple" ]] || { echo "import $d: $triple was also built here" >&2; exit 1; }
-  bt="$d/meta/build-$triple.txt"
-  [[ -f "$bt" ]] || { echo "import $d: no meta/build-$triple.txt" >&2; exit 1; }
-  release_flag=(); [[ $testkey == 0 ]] && release_flag=(--release)
-  py "$TOOLS" import-meta --file "$bt" --version "$version" --commit "$commit" ${release_flag[@]+"${release_flag[@]}"} \
-    || { echo "import $d: refused (above)" >&2; exit 1; }
   mkdir -p "$outdir/targets/$triple" "$meta/$triple"
   cp -p "$d"/assets/* "$outdir/targets/$triple/"; cp -p "$d"/meta/* "$meta/$triple/"
   built+=("imported $triple from $d")
@@ -400,11 +407,9 @@ hr; say "Publish: DRAFT release on $REPO_SLUG"
 [[ ! -e "$assets/TEST-BUILD-NOT-FOR-RELEASE.txt" ]] || { echo "refusing to publish a TEST build" >&2; exit 1; }
 [[ -r /dev/tty ]] || { echo "--publish needs a terminal for the confirmation" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "gh is not logged in (gh auth login)" >&2; exit 1; }
-# the commit the remote tag names: the peeled entry of an annotated tag, else the tag itself
-peeled=$(git ls-remote --tags origin "refs/tags/$tag^{}" | awk '{print $1}')
-[[ -n "$peeled" ]] || peeled=$(git ls-remote --tags origin "refs/tags/$tag" | awk '{print $1}')
-[[ "$peeled" == "$commit" ]] || {
-  echo "the tag $tag is not on origin at $commit (found: ${peeled:-none}). Push it yourself: git push origin $tag" >&2; exit 1; }
+# again (preflight checked it before the builds): the commit the remote tag names, the peeled
+# entry of an annotated tag, else the tag itself
+py "$TOOLS" remote-tag --tag "$tag" --commit "$commit" || exit 1
 if gh release view "$tag" --repo "$REPO_SLUG" >/dev/null 2>&1; then
   echo "a release for $tag already exists on $REPO_SLUG; nothing uploaded" >&2; exit 1
 fi

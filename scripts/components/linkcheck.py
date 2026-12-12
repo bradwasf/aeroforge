@@ -3,9 +3,10 @@
 Static linking leaves no trace in the binary, so every compiler call of a build goes through
 ``scripts/components/ccwrap``, which logs ``CWD<TAB>'TOOL' 'ARG'...<TAB>quoting=sh[<TAB>KEY=VALUE]...``
 (each argument shell-quoted, so the list read back is the one the tool got, issue #54 F2), copies
-the call's response files (``rsp=``, F3) and, for a link call, asks the linker for its map
-(``map=PATH``). Every call whose map was written is checked. Two independent checks run on each
-link:
+the call's response files and those they name (``rsp=``, F3, issue #89) and, for a link call,
+asks the linker for its map (``map=PATH``) and records the SHA-256 of what the link wrote
+(``out_sha256=``, issue #89 O6). Every call whose map was written is checked. Two independent
+checks run on each link:
 
 1. **The linker's own record** (primary). The map lists every archive member the linker loaded
    (ld64 ``-map`` "# Object files:", GNU ld ``-Map`` "Archive member included ..."), however the
@@ -28,7 +29,6 @@ Static runtime flags (``-static``, ``-static-lib*``, ``-Bstatic``) must match a 
 from __future__ import annotations
 
 import glob
-import hashlib
 import os
 import posixpath
 import re
@@ -331,9 +331,12 @@ class _Link:
     """Reduce one link call to the linker's inputs and judge each by content."""
 
     def __init__(self, linker: str, cwd: str | None, path_map: dict[str, Path] | None,
-                 library_path: str | None, copies: dict[str, str] | None = None) -> None:
+                 library_path: str | None, copies: dict[str, str] | None = None, *,
+                 require_copies: bool = False) -> None:
         self.linker, self.cwd, self.path_map = linker, cwd, path_map or {}
         self.copies = copies or {}  # response file as written -> ccwrap's call-time copy
+        # builds: every response file (at any depth) must be read from ccwrap's call-time copy
+        self.require_copies = require_copies
         self.lib_dirs: list[str] = []
         self.extra_dirs = [d for d in (library_path or "").split(":") if d]
         self.fw_dirs: list[str] = []
@@ -362,6 +365,11 @@ class _Link:
             self.problems.append(f"{what} {ref} nested more than {_MAX_EXPANSION} deep")
             return None
         copy = self.copies.get(ref)
+        if copy is None and self.require_copies and what == "response file":
+            # ccwrap copies every response file it can read, nested ones too (issue #89): one
+            # without a copy was not what the tool read, or was missing when the call ran
+            self.problems.append(f"{what} {ref} has no call-time copy (the link cannot be checked)")
+            return None
         # the copy ccwrap made when the call ran (Ninja deletes the file afterwards, F3); it
         # is what the tool read, even if the file was rewritten since. ccwrap writes absolute
         # copy paths, so a relative one is not followed.
@@ -596,7 +604,8 @@ def _map_written(cwd: str | None, fields: dict[str, str], linker: str,
 
 
 def _calls_to_check(calls: list[tuple[str | None, list[str], dict[str, str]]], linker: str,
-                    path_map: dict[str, Path] | None) -> list[tuple[str | None, list[str], dict[str, str]]]:
+                    path_map: dict[str, Path] | None, *, require_copies: bool = False,
+                    ) -> list[tuple[str | None, list[str], dict[str, str]]]:
     """The link calls. Every call whose linker map was written is one: the linker ran, whatever
     the logged arguments look like (issue #54, R5-L1). Otherwise ``is_link`` on the logged
     arguments, after expanding driver response files (a call whose ``@file`` holds ``-c`` is a
@@ -610,7 +619,8 @@ def _calls_to_check(calls: list[tuple[str | None, list[str], dict[str, str]]], l
         if not is_link(argv):
             continue
         if any(a.startswith("@") and len(a) > 1 for a in argv[1:]):
-            probe = _Link(linker, cwd, path_map, None, response_copies(fields))
+            probe = _Link(linker, cwd, path_map, None, response_copies(fields),
+                          require_copies=require_copies)
             expanded = probe.expand_driver_files(argv[1:])
             if not probe.problems and not is_link([argv[0], *expanded]):
                 continue
@@ -636,22 +646,29 @@ def linked_outputs(arglog: Path, *, linker: str, path_map: dict[str, Path] | Non
                    ) -> dict[str, str]:
     """SHA-256 of each file a checked link wrote (a call whose linker map was written), by
     path; read before the maps are deleted. A build ties its binary to one of them (O6), so a
-    binary linked outside ``ccwrap`` (a recipe ignoring ``$FC``/``$CC``) is refused. It is the
-    output file's content when this runs: an overwrite of that path after the link is not seen.
+    binary linked outside ``ccwrap`` (a recipe ignoring ``$FC``/``$CC``) is refused.
+
+    The hash is the one ``ccwrap`` logged (``out_sha256=``) when the link's tool exited, not the
+    file's content now (issue #89): a binary overwritten after its checked link is not tied. A
+    mapped link with no logged hash (it failed, wrote no file, or the line is not ccwrap's)
+    ties nothing.
     """
     out: dict[str, str] = {}
     for cwd, argv, fields in parse_log(arglog, every_call=True):
         if not _map_written(cwd, fields, linker, path_map):
             continue
+        sha = fields.get("out_sha256", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            continue
         hp = _Link(linker, cwd, path_map, None).host(_output_of(argv))
-        if hp is not None and hp.is_file():
-            out[str(hp)] = hashlib.sha256(hp.read_bytes()).hexdigest()
+        out[str(hp) if hp is not None else _output_of(argv)] = sha
     return out
 
 
 def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: str | None = None,
                        path_map: dict[str, Path] | None = None, require_maps: bool = False,
-                       delete_maps: bool = False, require_quoting: bool = False) -> dict[str, Any]:
+                       delete_maps: bool = False, require_quoting: bool = False,
+                       require_rsp_copies: bool = False) -> dict[str, Any]:
     """Every static library that reaches a link must be declared by the definition (D8).
 
     Each ``-static``/``-static-lib*``/``-Bstatic`` flag must match a declared ``flag``; each
@@ -662,6 +679,8 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
     (``ARGLOG.map.*``) must be one a checked link names: a map the log does not account for is
     a link that was never checked (PR #79 review B1), whatever happened to its log line.
     ``require_quoting`` (builds): every log line must be ``ccwrap``'s quoted form.
+    ``require_rsp_copies`` (builds): every response file a link reads, nested ones included, must
+    be ``ccwrap``'s call-time copy (issue #89), never the file as it is when the check runs.
     ``delete_maps`` (builds): every map file and response-file copy the log names (and every
     unaccounted map) is deleted once read. Returns the number of link lines, the declared entries used
     and the archives the maps list.
@@ -674,7 +693,7 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
     if not arglog.is_file():
         raise SystemExit("no compiler calls were recorded (ccwrap was bypassed)")
     calls = parse_log(arglog, every_call=True, require_quoting=require_quoting)
-    links = _calls_to_check(calls, linker, path_map)
+    links = _calls_to_check(calls, linker, path_map, require_copies=require_rsp_copies)
     if not links:
         raise SystemExit("no link step was recorded")
     seen_maps: set[str] = set()
@@ -688,7 +707,8 @@ def check_static_links(arglog: Path, declared: list[dict[str, Any]], *, linker: 
 
     for cwd, argv, fields in links:
         copies = response_copies(fields)
-        lk = _Link(linker, cwd, path_map, fields.get("LIBRARY_PATH"), copies)
+        lk = _Link(linker, cwd, path_map, fields.get("LIBRARY_PATH"), copies,
+                   require_copies=require_rsp_copies)
         if copies is None:
             undeclared.append(f"response-file copies of {' '.join(argv[:3])} ... cannot be read")
         lk.linker_args(lk.driver(argv[1:]))

@@ -17,9 +17,12 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
      ``edit``, ``delete``, ``move``, ``search``, ``execute``, ``think``, ``fetch`` …);
    * every MCP server identity the agent reports anywhere in the call's ACP meta field (e.g.
      Gemini CLI's ``["gemini-cli"].mcp.server_name``; any depth, any ``…server`` /
-     ``…server name|id|label`` key or its plural, whose value may be a name, a list of
-     names or objects, an object's ``name``/``id``/``label``, or a name → configuration map)
-     must be ``aeroforge`` (#53, R2-F2, #89);
+     ``…server name|id|identifier|label|uri|url|slug`` key, whose value may be a name, a
+     list, an object's name keys, or a name → value map; an ``mcp`` object mapping server
+     names to calls) must be ``aeroforge``, compared without case (#53, R2-F2, #89, #101).
+     Plural keys (``availableServers``, an ``mcpServers`` map) are inventories of what the
+     agent has configured, not the server of the call, and are skipped (#101). The walk is
+     a backstop; the gateway is the real check;
    * a tool the call names (a ``…tool`` / ``…tool name`` key in the meta field, the ``tool``
      of a wrapped call, or the name an earlier ``tool_call`` with the same id gave) must be an
      AeroForge tool, and every name must agree;
@@ -128,57 +131,143 @@ def _key_words(key: str) -> list[str]:
     return [w.lower() for w in _KEY_WORD.findall(key)]
 
 
-#: the keys of an object under a server / tool key that hold its name (``{"server": {"label":
-#: "github"}}``). A tool's ``label`` or ``title`` is agent-written display text, not a name.
-_NAME_KEYS = {"server": ("name", "id", "label"), "tool": ("name", "id")}
+def _joined(key: Any) -> str | None:
+    """A key's words run together (``websiteUrl`` → ``websiteurl``); ``None`` for a non-str."""
+    return "".join(_key_words(key)) if isinstance(key, str) else None
+
+
+#: The words after ``server`` that make a key name the call's MCP server (``server_name``,
+#: ``serverId``, ``serverUri``, ``server_slug``, ``mcp_server_identifier``, …), and inside an
+#: object under a server key, the keys that hold its name (``{"server": {"label": …}}``;
+#: there also ``value``: ``{"server": {"name": {"value": …}}}``). A URI or URL never equals
+#: ``aeroforge``, so it always stops the turn: AeroForge's server is a local stdio process.
+_SERVER_ID_WORDS = ("name", "id", "identifier", "label", "uri", "url", "slug")
+_SERVER_ID_SUBKEYS = frozenset({*_SERVER_ID_WORDS, "value"})
+#: Keys of an object under a server key (or an ``mcp`` object) that describe a server rather
+#: than name one, so a name → value map is not read from them: MCP's ``Implementation``
+#: (``version``, ``title``, ``websiteUrl``, ``icons``) and initialize result
+#: (``capabilities``, ``protocolVersion``, ``instructions``), and ACP's ``McpServer``
+#: configuration (``command``, ``args``, ``env``, ``type``, ``headers``).
+_SERVER_ATTRS = frozenset({"version", "title", "websiteurl", "icons", "capabilities",
+                           "protocolversion", "instructions", "command", "args", "env", "type",
+                           "headers"})
+#: how far into a server key's value names are read (deeper: fail closed)
+_NAME_DEPTH = 16
+_TOO_DEEP = "<a server name nested too deeply to read>"
+#: the keys of an object under a tool key that hold its name. A tool's ``label`` or
+#: ``title`` is agent-written display text, not a name.
+_TOOL_NAME_KEYS = ("name", "id")
 
 
 def _key_role(key: Any) -> tuple[str, bool] | None:
-    """Whether a meta key names an MCP server (``"server"``) or a tool (``"tool"``), by its
-    last words, and whether it names several (``…servers``, ``…server names``): ``…server``,
-    ``…server name|id|label`` (also run together, ``servername``), their plurals, and
-    ``…tool``, ``…tool name|id``. ``observer``, ``serverVersion`` or ``tools`` are neither
-    (a plain ``tools`` list may be what an agent offers, not what it calls)."""
+    """What a meta key names, by its last words, and whether it is an inventory (plural):
+
+    * ``("server", False)``: the call's MCP server: ``…server`` or ``…server`` + one of
+      :data:`_SERVER_ID_WORDS` (also run together, ``servername``);
+    * ``("server", True)``: an *inventory* of servers (``servers``, ``availableServers``,
+      ``mcpServers``, ``server_names``, …): what an agent has configured or offers, not
+      the server one tool call went to, which is one server. Inventories are neither read
+      nor walked into (issue #101: they stopped legitimate turns);
+    * ``("tool", False)``: ``…tool``, ``…tool name|id``. A plain ``tools`` list is not
+      one: it may be what an agent offers, not what it calls;
+    * ``("mcp", False)``: a key that is just ``mcp`` (see :func:`_mcp_map_names`).
+
+    ``observer``, ``serverVersion`` or ``server_url_hint`` are none of these."""
     if not isinstance(key, str):
         return None
     w = _key_words(key)
-    plural = False
-    if w[-2:-1] == ["server"] and w[-1] in ("name", "id", "label", "names", "ids", "labels"):
-        plural = w[-1].endswith("s")
-        w = w[:-1]
-    elif w[-2:-1] == ["tool"] and w[-1] in ("name", "id"):
-        w = w[:-1]
-    if w and w[-1] in ("servers", "servernames", "serverids", "serverlabels"):
-        w[-1], plural = "server", True
-    if w and w[-1] in ("servername", "serverid", "serverlabel"):
-        w[-1] = "server"
-    if w and w[-1] in ("toolname", "toolid"):
-        w[-1] = "tool"
-    return (w[-1], plural) if w and w[-1] in ("server", "tool") else None
+    if w == ["mcp"]:
+        return ("mcp", False)
+    if w and w[-1].startswith("server") and w[-1] not in ("server", "servers"):
+        rest = w[-1][len("server"):]  # run together: servername, serverids, …
+        if rest in _SERVER_ID_WORDS or rest.rstrip("s") in _SERVER_ID_WORDS:
+            w = [*w[:-1], "server", rest]
+    if w and w[-1].startswith("tool") and w[-1][len("tool"):] in ("name", "id"):
+        w = [*w[:-1], "tool", w[-1][len("tool"):]]
+    if w[-2:-1] == ["server"]:
+        if w[-1] in _SERVER_ID_WORDS:
+            return ("server", False)
+        if w[-1].endswith("s") and w[-1][:-1] in _SERVER_ID_WORDS:
+            return ("server", True)
+    if w[-2:-1] == ["tool"] and w[-1] in ("name", "id"):
+        return ("tool", False)
+    if w and w[-1] == "server":
+        return ("server", False)
+    if w and w[-1] == "servers":
+        return ("server", True)
+    if w and w[-1] == "tool":
+        return ("tool", False)
+    return None
 
 
-def _names_under(role: str, plural: bool, x: Any) -> list[str]:
-    """The names a value under a server / tool key gives, looking one level into it (never a
-    walk of arbitrary data): a string; a list of strings or of objects; an object's
-    ``name``/``id`` (and a server's ``label``); and, under a plural key, the keys of a map
-    from name to configuration (``{"mcpServers": {"github": {...}}}``)."""
+def _server_names(x: Any) -> list[str]:
+    """The server names the value of a (singular) server key gives (iteratively, at most
+    :data:`_NAME_DEPTH` levels; deeper fails closed): a string; each item of a list; an
+    object's name keys (:data:`_SERVER_ID_SUBKEYS`), read the same way, so ``{"name":
+    {"value": "github"}}`` gives ``github``; and an object without a name key is a name →
+    value map (``{"server": {"github": "https://…"}}``): its keys are names, except the
+    attribute keys of :data:`_SERVER_ATTRS` (``{"server": {"version": "1.2"}}`` names
+    nothing) and other meta keys. Numbers, booleans and null name nothing."""
+    out: list[str] = []
+    stack: list[tuple[Any, int]] = [(x, 0)]
+    while stack:
+        v, depth = stack.pop()
+        if isinstance(v, str):
+            out.append(v)
+        elif depth >= _NAME_DEPTH and isinstance(v, (list, dict)):
+            out.append(_TOO_DEEP)
+        elif isinstance(v, list):
+            stack.extend((i, depth + 1) for i in v)
+        elif isinstance(v, dict):
+            ids = [k for k in v if _joined(k) in _SERVER_ID_SUBKEYS]
+            if ids:
+                stack.extend((v[k], depth + 1) for k in ids)
+            else:
+                out += [k for k in v if isinstance(k, str) and _key_role(k) is None
+                        and _joined(k) not in _SERVER_ATTRS]
+    return out
+
+
+def _mcp_map_names(x: Any) -> list[str]:
+    """The server names an ``mcp`` object gives as a map from server name to the call
+    (``{"mcp": {"github": {"tool": …}}}``): the keys whose value is an object or a list. An
+    ``mcp`` object that has a server key of its own (Gemini CLI's ``{"mcp": {"server_name":
+    …, "tool_name": …}}``) describes the call and is not a map; scalar values (``version``,
+    a mode) are attributes, and tool keys and :data:`_SERVER_ATTRS` are never names."""
+    if not isinstance(x, dict):
+        return []
+    roles = [_key_role(k) for k in x]
+    if any(r is not None and r[0] == "server" for r in roles):
+        return []
+    return [k for k, v in x.items() if isinstance(k, str) and isinstance(v, (dict, list))
+            and _key_role(k) is None and _joined(k) not in _SERVER_ATTRS]
+
+
+def _tool_names(x: Any) -> list[str]:
+    """The tool names under a tool key, looking one level into it: a string; a list of
+    strings or of objects; an object's ``name``/``id``."""
     out: list[str] = []
     for item in (x if isinstance(x, list) else [x]):
         if isinstance(item, str):
             out.append(item)
         elif isinstance(item, dict):
-            named = [item[k] for k in _NAME_KEYS[role] if isinstance(item.get(k), str)]
-            out += named
-            if not named and plural and not isinstance(x, list):
-                out += [k for k, v in item.items() if isinstance(k, str) and isinstance(v, dict)]
+            out += [item[k] for k in _TOOL_NAME_KEYS if isinstance(item.get(k), str)]
     return out
+
+
+def is_aeroforge_server(name: str) -> bool:
+    """Whether a server name the agent reported is AeroForge's: compared without case and
+    surrounding space (a display label ``"AeroForge"`` is ours; issue #101)."""
+    return name.strip().casefold() == SERVER
 
 
 def _reported(meta: Any) -> tuple[list[str], list[str]]:
     """MCP server names and tool names an agent put anywhere in a tool call's ACP meta field
-    (R2-F2: any depth, dicts and lists, iteratively so no nesting is too deep to see). Under
-    a server or tool key the value may be a name, a list of names or of objects, an object
-    with a name, or (plural keys) a name → configuration map (#89, :func:`_names_under`)."""
+    (R2-F2: any depth, dicts and lists, iteratively so no nesting is too deep to see), by
+    :func:`_key_role`: a server key's value read by :func:`_server_names`, an ``mcp``
+    object by :func:`_mcp_map_names`, a tool key's by :func:`_tool_names`. Inventories
+    (plural server keys) are skipped whole (issue #101). This walk is a backstop: the
+    agent gateway, which runs every AeroForge tool, is the real check."""
     servers: list[str] = []
     tools: list[str] = []
     stack = [meta]
@@ -192,8 +281,15 @@ def _reported(meta: Any) -> tuple[list[str], list[str]]:
         for k, x in v.items():
             r = _key_role(k)
             if r is not None:
-                role, plural = r
-                (servers if role == "server" else tools).extend(_names_under(role, plural, x))
+                role, inventory = r
+                if inventory:
+                    continue  # neither read nor walked into
+                if role == "server":
+                    servers += _server_names(x)
+                elif role == "tool":
+                    tools += _tool_names(x)
+                else:
+                    servers += _mcp_map_names(x)
             if isinstance(x, (dict, list)):
                 stack.append(x)
     return servers, tools
@@ -236,7 +332,7 @@ def _call_parts(call: dict[str, Any], catalog: dict[str, Any],
     if isinstance(raw, dict) and not _is_tool_input(raw, list(catalog.values())):
         # some agents wrap MCP calls: {"server": "aeroforge", "tool": ..., "arguments": {...}}
         server = next((raw[k] for k in _SERVER_KEYS if isinstance(raw.get(k), str)), None)
-        if server == SERVER:
+        if server is not None and is_aeroforge_server(server):
             names += [raw[k] for k in _WRAPPED_TOOL if isinstance(raw.get(k), str)]
             inner = next((raw[k] for k in _WRAPPED_ARGS if isinstance(raw.get(k), dict)), None)
             return servers, names, raw if inner is None else inner, server
@@ -260,7 +356,7 @@ def acp_tool_violation(call: dict[str, Any], catalog: dict[str, Any] | None = No
     catalog = catalog if catalog is not None else _tool_catalog()
     servers, names, args, wrapped = _call_parts(call, catalog)
     for name in servers + ([wrapped] if wrapped is not None else []):
-        if name != SERVER:
+        if not is_aeroforge_server(name):
             return f"the agent called another MCP server ({name!r})"
     tools: set[str] = set()
     for name in names + ([named] if named is not None else []):

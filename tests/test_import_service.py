@@ -20,7 +20,7 @@ from api_client import api_client
 from mcp import Client
 
 from aeroforge.ai.config import Limits as AiLimits
-from aeroforge.ai.session import AgentSession
+from aeroforge.ai.session import AgentSession, InvalidAgentConfigError
 from aeroforge.geometry.cad import cad_available
 from aeroforge.io.safety import Limits
 from aeroforge.mcp.server import build_server
@@ -597,6 +597,62 @@ def test_mcp_geometry_path_scoping(svc, empty, tmp_path):
     assert err and out["error"]["code"] == "path_not_allowed"
 
 
+def test_path_import_report_names_no_absolute_user_path(svc, empty, tmp_path, monkeypatch):
+    """#91 (carried from round 1): the stored report of an import by path wrote the absolute
+    path of the user's file (and of every file it referenced), user name included. The home
+    directory is now written ``~`` (as the release scripts record local paths), in the
+    provenance and in every text of the report; the stored copies are unchanged."""
+    home = tmp_path / "users" / "jdoe"
+    approved = home / "designs"
+    approved.mkdir(parents=True)
+    for n in ("trainer.avl", "trainer.mass", "af4415.dat"):
+        (approved / n).write_bytes((AVL / n).read_bytes())
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    out = svc.import_geometry(empty, by=svc.agent("bot"), path=str(approved / "trainer.avl"),
+                              allow_paths=True, path_roots=[approved])
+    stored = (svc.projects_dir / empty / out["report_file"]).read_text()
+    for text in (stored, json.dumps(out["report"])):
+        assert str(home) not in text and "jdoe" not in text, text
+    report = json.loads(stored)
+    assert report["provenance"]["path"] == "~/designs/trainer.avl"
+    assert {r["path"] for r in report["provenance"]["referenced_files"]} == {
+        "~/designs/trainer.mass", "~/designs/af4415.dat"}
+    assert report["source"].startswith("~/designs/")
+    for rel, n in zip(out["stored_files"], ("trainer.avl", "trainer.mass", "af4415.dat"),
+                      strict=True):
+        assert (svc.projects_dir / empty / rel).read_bytes() == (AVL / n).read_bytes()
+
+
+def test_geometry_imported_is_written_with_its_report_as_one_logged_step(svc, alice, empty,
+                                                                        monkeypatch):
+    """#91 (carried from round 1): the import report and the ``geometry_imported`` event are
+    one write-ahead step (``Project.write_logged``: the report is staged and described in the
+    log intent before the event is appended), not a file written before the commit and an
+    event appended afterwards with ``log_event``."""
+    from aeroforge.project.store import Project
+
+    seen: list[tuple[list[str], str, dict[str, Any]]] = []
+    real = Project.write_logged
+
+    def spy(self, files, event, **data):
+        seen.append(([Path(f).relative_to(self.root).as_posix() for f in files], event, data))
+        return real(self, files, event, **data)
+
+    def no_log_event(self, event, **data):
+        raise AssertionError(f"{event} logged without its effect")
+
+    monkeypatch.setattr(Project, "write_logged", spy)
+    monkeypatch.setattr(Project, "log_event", no_log_event)
+    out = svc.import_geometry(empty, by=alice, files=avl_files())
+    assert [(f, e) for f, e, _ in seen] == [([out["report_file"]], "geometry_imported")]
+    assert seen[0][2]["revision"] == out["revision"]["id"] and seen[0][2]["report"] == (
+        out["report_file"])
+    root = svc.projects_dir / empty
+    assert (root / out["report_file"]).is_file()
+    Project.open(root).verify_log()
+
+
 def test_mcp_geometry_needs_propose_tier_and_allowed_project(svc, empty):
     err, out = call(svc, "import_geometry", {"project": empty, "files": avl_files()}, tier="read")
     assert err and out["error"]["code"] == "permission_denied"
@@ -656,8 +712,8 @@ def test_assistant_sessions_take_import_roots_from_config(svc, tmp_path):
     s = AgentSession(svc, provider="custom", mode="propose", limits=AiLimits())
     assert s.gateway.permissions.import_roots == [str(tmp_path)]
     (svc.home / "config.json").write_text(json.dumps({"agent": {"import_roots": ["relative"]}}))
-    s = AgentSession(svc, provider="custom", mode="propose", limits=AiLimits())
-    assert s.gateway.permissions.import_roots == []  # an invalid policy approves nothing
+    with pytest.raises(InvalidAgentConfigError):  # an invalid policy fails closed (PR #109)
+        AgentSession(svc, provider="custom", mode="propose", limits=AiLimits())
 
 
 def test_gateway_refuses_project_none_only_for_project_tools(svc, empty):
@@ -834,6 +890,44 @@ def test_b3_public_import_message():
         "x; set allow_outside_paths=True for that", None)
 
 
+def test_public_import_message_windows_paths_with_forward_slashes():
+    """#91 nit: an importer may print a Windows staging path with forward slashes
+    (``Path.as_posix``); it is redacted like the backslash spelling."""
+    from pathlib import PureWindowsPath
+
+    from aeroforge.service.importing import public_import_message
+
+    staging = PureWindowsPath(r"C:\Users\x\AppData\Local\Temp\aeroforge-upload-ab12")
+    for spelt in (str(staging), staging.as_posix()):
+        for sep in ("/", "\\"):
+            msg = f"cannot read {spelt}{sep}a.dat: no such file"
+            assert public_import_message(msg, staging) == "cannot read <upload>/a.dat: no such file"
+        assert public_import_message(f"in {spelt}", staging) == "in <upload>"
+
+
+@pytest.mark.parametrize("ref", ["C:/x.bin", "c:/dir/x.bin", "C:\\x.bin"])
+def test_a_drive_letter_is_not_a_url(area, tmp_path, ref):
+    """#91 nit: ``C:/x.bin`` was reported as "is a URL" (the URL pattern took the drive letter
+    for a scheme). A reference with a drive is an absolute path on every OS; an agent path
+    with one is not refused as a URL either. Real URLs still are."""
+    from aeroforge.io.safety import UnsafeInputError, resolve_reference
+    from aeroforge.service.importing import public_import_message
+
+    with pytest.raises(UnsafeInputError) as ei:
+        resolve_reference(tmp_path, ref)
+    assert "absolute path" in str(ei.value) and "URL" not in str(ei.value)
+    assert "URL" not in public_import_message(str(ei.value), None)
+    try:
+        resolve_import_path(ref, [area[0]])
+    except (PathNotAllowedError, NotFoundError) as e:
+        assert "URL" not in e.message, e.message
+    for url in ("http://example.com/a.dat", "s3://bucket/a", "file:/etc/hosts", "ab:/x"):
+        with pytest.raises(UnsafeInputError, match="URL"):
+            resolve_reference(tmp_path, url)
+        with pytest.raises(PathNotAllowedError, match="URL"):
+            resolve_import_path(url, [area[0]])
+
+
 def test_b4_read_limited_does_not_reserve_the_limit(tmp_path):
     """B4: read_limited read ``limit + 1`` bytes, which allocates the whole limit (1 GiB for
     binary formats) for every file, small or not."""
@@ -875,6 +969,32 @@ def test_b4_base64_is_decoded_without_a_copy_of_the_text(private_tmp):
     for bad in ("abc$", "YQ", "YQ==YQ=="):
         with pytest.raises(InvalidRequestError, match="invalid base64"):
             _decode(UploadedFile(name="a", content_base64=bad), 100)
+
+
+def test_staging_releases_the_upload_text_and_bytes_before_the_import(private_tmp):
+    """#91 memory: while the import runs (inside ``staged_uploads``), neither the request's
+    base64 text nor the decoded bytes are still held: the text is dropped from the model as
+    soon as it is decoded and each file's bytes once written (before the fix a successful
+    64 MiB import held the 85 MiB text, and the loop variable kept the last file's bytes)."""
+    import tracemalloc
+
+    from aeroforge.service.importing import UploadedFile, staged_uploads
+
+    raw = os.urandom(8 * 1024 * 1024)
+    # the large file last: the last one written is the one a loop variable would keep
+    files = [UploadedFile(name="a.txt", text="small"),
+             UploadedFile(name="b.bin", content_base64=b64(raw))]
+    tracemalloc.start()
+    try:
+        with staged_uploads(files, max_bytes=len(raw) + 100) as src:
+            held, _peak = tracemalloc.get_traced_memory()
+            assert all(f.content_base64 is None and f.text is None for f in files)
+            assert src.read_text() == "small" and (src.parent / "b.bin").read_bytes() == raw
+    finally:
+        tracemalloc.stop()
+    # 0.1x the file: allocations of the staging itself are a few KiB; a held copy is 1x
+    assert held < 0.1 * len(raw), (held, len(raw))
+    assert leftovers(private_tmp) == []
 
 
 async def _asgi_call(app, path: str, body: bytes, *, declared: bool = True,
@@ -1062,6 +1182,109 @@ def test_a_stalled_large_upload_times_out_and_releases_the_slot():
             _guard(app, large_body_read_s=bad)
 
 
+def _paced_call(g, body: bytes, *, declared: bool, chunk: int, every_s: float,
+                stall_after: int | None = None):
+    """POST ``body`` to ``/big`` in ``chunk``-byte pieces, one every ``every_s`` seconds;
+    with ``stall_after``, the client stops sending after that many pieces."""
+    headers = [(b"host", b"127.0.0.1:47610"), (b"authorization", b"Bearer tok"),
+               (b"content-type", b"application/json")]
+    if declared:
+        headers.append((b"content-length", str(len(body)).encode()))
+    scope = {"type": "http", "method": "POST", "path": "/big", "headers": headers,
+             "query_string": b"", "http_version": "1.1"}
+    parts = [body[i:i + chunk] for i in range(0, len(body), chunk)]
+    sent = [0]
+    out: dict[str, Any] = {"body": b""}
+
+    async def receive():
+        i = sent[0]
+        if (stall_after is not None and i >= stall_after) or i >= len(parts):
+            await anyio.sleep_forever()
+        if i:
+            await anyio.sleep(every_s)
+        sent[0] += 1
+        return {"type": "http.request", "body": parts[i], "more_body": i < len(parts) - 1}
+
+    async def send(m):
+        if m["type"] == "http.response.start":
+            out["status"] = m["status"]
+        else:
+            out["body"] += m.get("body", b"")
+
+    return g(scope, receive, send), out
+
+
+def test_issue_101_the_upload_deadline_scales_with_the_declared_length():
+    """Issue #101: the slotted body-read deadline was a flat total (60 s), whatever the
+    size, so a 64 MiB upload needed at least 1.1 MB/s. It is now the floor
+    (``large_body_read_s``) plus the declared length at the minimum rate
+    (``large_body_min_rate``); a body without a declared length gets the floor plus what it
+    has delivered so far at that rate. Scaled down here: floor 0.3 s, 100 000 B/s."""
+    import time
+
+    async def app(scope, receive, send):
+        msg = await receive()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": str(len(msg["body"])).encode()})
+
+    body = json.dumps({"x": "y" * 199_991}).encode()  # 200 000 bytes: deadline 0.3 + 2.0 s
+    assert len(body) == 200_000
+
+    def guard():
+        return _guard(app, large_body_read_s=0.3, large_body_min_rate=100_000)
+
+    async def main():
+        res: dict[str, Any] = {}
+        # 1.35 s at about 150 000 B/s: past the floor, within floor + length / rate
+        call, out = _paced_call(guard(), body, declared=True, chunk=20_000, every_s=0.15)
+        await call
+        res["paced"] = out
+        # the same body, stalled after half: refused once floor + length / rate has passed
+        t0 = time.monotonic()
+        call, out = _paced_call(guard(), body, declared=True, chunk=20_000, every_s=0.05,
+                                stall_after=5)
+        with anyio.fail_after(10):
+            await call
+        res["stalled"], res["t_stalled"] = out, time.monotonic() - t0
+        # without a declared length: each delivered chunk extends the deadline by its size
+        # at the minimum rate (20 000 B = 0.2 s, sent every 0.15 s), so a steady upload
+        # is served; one that stops is refused at floor + received / rate (0.3 + 1.0 s)
+        call, out = _paced_call(guard(), body, declared=False, chunk=20_000, every_s=0.15)
+        await call
+        res["chunked"] = out
+        t0 = time.monotonic()
+        call, out = _paced_call(guard(), body, declared=False, chunk=20_000, every_s=0.05,
+                                stall_after=5)
+        with anyio.fail_after(10):
+            await call
+        res["chunked_stalled"], res["t_chunked"] = out, time.monotonic() - t0
+        return res
+
+    r = anyio.run(main)
+    assert r["paced"]["status"] == 200 and r["paced"]["body"] == b"200000", r["paced"]
+    assert r["chunked"]["status"] == 200 and r["chunked"]["body"] == b"200000", r["chunked"]
+    st = r["stalled"]
+    assert st["status"] == 408
+    msg = json.loads(st["body"])["error"]["message"]
+    assert "2.3 s" in msg and "100000 bytes/s" in msg, msg
+    assert 2.0 < r["t_stalled"] < 5
+    assert r["chunked_stalled"]["status"] == 408
+    assert 1.1 < r["t_chunked"] < 4
+    for bad in (0, -1, float("inf"), float("nan")):
+        with pytest.raises(ValueError):
+            _guard(app, large_body_min_rate=bad)
+    from aeroforge.server.security import (
+        DEFAULT_LARGE_BODY_MIN_RATE,
+        DEFAULT_LARGE_BODY_READ_S,
+        large_body_deadline_s,
+    )
+
+    # the defaults: a 64 MiB upload (85 MiB of base64 JSON, the import route's limit) has
+    # floor + 85 MiB at 512 KiB/s = 30 + 170 s
+    assert (DEFAULT_LARGE_BODY_READ_S, DEFAULT_LARGE_BODY_MIN_RATE) == (30.0, 512 * 1024)
+    assert large_body_deadline_s(85 * 2**20) == pytest.approx(200.0)
+
+
 def test_live_uvicorn_stalled_upload_gets_408_and_the_next_upload_is_served():
     """Issue #91 against real uvicorn (h11), on a port the OS picks: a client that sends
     headers and part of a large body and then stalls gets 408 and its connection is closed;
@@ -1219,6 +1442,44 @@ def test_hard_link_to_the_token_file_is_refused(area, monkeypatch):
     assert str(state) not in ei.value.message
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX symbolic links and inode identity")
+def test_a_component_swapped_around_the_open_is_refused(area, monkeypatch):
+    """#91 (carried from round 1), time of check and time of use: a folder inside the
+    approved directory is a symbolic link that a same-user process points outside just while
+    the importer opens the file and back inside before the read policy resolves the path. The
+    policy checks the opened descriptor's identity (fstat) against the path it judges, so the
+    outside file is never read (before the fix its content came back)."""
+    from aeroforge.io import safety
+    from aeroforge.io.safety import UnsafeInputError, read_regular
+    from aeroforge.service.importing import import_read_policy
+
+    root, outside = area
+    (root / "real").mkdir()
+    (root / "real" / "secret.dat").write_text("inside")  # same name as the outside file
+    link = root / "sub2"
+    link.symlink_to(root / "real")
+    real_open = os.open
+
+    def swapping_open(path, flags, *a, **kw):
+        if Path(path).name != "secret.dat":
+            return real_open(path, flags, *a, **kw)
+        link.unlink()
+        link.symlink_to(outside)  # outside while it opens ...
+        try:
+            return real_open(path, flags, *a, **kw)
+        finally:
+            link.unlink()
+            link.symlink_to(root / "real")  # ... back inside before it is checked
+
+    monkeypatch.setattr(safety.os, "open", swapping_open)
+    with safety.read_policy(import_read_policy([root])), pytest.raises(UnsafeInputError,
+                                                                       match="changed"):
+        read_regular(link / "secret.dat")
+    monkeypatch.undo()
+    with safety.read_policy(import_read_policy([root])):  # without the swap it is read
+        assert read_regular(link / "secret.dat") == b"inside"
+
+
 def test_hard_linked_files_are_refused_for_path_imports(area):
     root, outside = area
     _hardlink_or_skip(outside / "secret.dat", root / "linked.dat")
@@ -1307,6 +1568,29 @@ def test_import_message_length_is_capped(client, svc, alice, empty):
     assert svc.list_revisions(empty) == []
     ok = "m" * MAX_IMPORT_MESSAGE_CHARS
     assert svc.import_geometry(empty, by=alice, files=avl_files(), message=ok)["revision"]
+
+
+def test_propose_change_message_has_the_import_cap(client, svc, alice):
+    """#91 "consider": ``propose_change`` takes the same 10 000-character message cap as
+    the imports, on the service, the HTTP route and the agent tool (before, any length was
+    stored in the revision and the log)."""
+    from aeroforge.service.importing import MAX_IMPORT_MESSAGE_CHARS
+
+    pid = svc.create_project("Toy", model=TP.model_dict(), template="toy-fixed-wing",
+                             by=alice)["id"]
+    edits = [{"op": "replace", "path": "/mass/items/pilot/mass", "value": "83 kg"}]
+    long = "m" * (MAX_IMPORT_MESSAGE_CHARS + 1)
+    with pytest.raises(InvalidRequestError, match="limited") as ei:
+        svc.propose_change(pid, edits, message=long, by=alice)
+    assert ei.value.details == {"max_chars": MAX_IMPORT_MESSAGE_CHARS}
+    r = client.post(f"/api/projects/{pid}/changes", json={"edits": edits, "message": long})
+    assert r.status_code == 422, r.text
+    err, out = call(svc, "propose_change", {"project": pid, "edits": edits, "message": long},
+                    projects=[pid])
+    assert err and out["error"]["code"] == "invalid_request", out
+    assert len(svc.list_revisions(pid)) == 1  # nothing stored
+    ok = "m" * MAX_IMPORT_MESSAGE_CHARS
+    assert svc.propose_change(pid, edits, message=ok, by=alice)["revision"]["message"] == ok
 
 
 def test_airfoil_import_tool_states_the_relative_path_base(svc):

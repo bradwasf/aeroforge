@@ -298,6 +298,17 @@ class AeroForgeService:
         return quota if quota is not None else AgentQuota()
 
     @staticmethod
+    def _definition_limit(actor: Actor, limit: int | None) -> int | None:
+        """How many study definitions a project may hold for ``actor`` to add one (#96):
+        ``None`` (no limit) for a human; for an agent principal the caller's (the gateway
+        passes the user's policy), else the default."""
+        if actor.kind != "ai_agent":
+            return None
+        from aeroforge.service.experiments import DEFAULT_MAX_STUDY_DEFINITIONS
+
+        return limit if limit is not None else DEFAULT_MAX_STUDY_DEFINITIONS
+
+    @staticmethod
     def _job_kw(actor: Actor, quota: AgentQuota | None) -> dict[str, Any]:
         """``JobManager.start`` keywords: the actor kind and the quota's concurrency check."""
         return {"actor_kind": actor.kind,
@@ -601,6 +612,10 @@ class AeroForgeService:
         actor = self._actor(by)
         if not message.strip():
             raise InvalidRequestError("a change needs a message")
+        if len(message) > MAX_IMPORT_MESSAGE_CHARS:  # the import's cap (#91)
+            raise InvalidRequestError(
+                f"the revision message is limited to {MAX_IMPORT_MESSAGE_CHARS} characters",
+                details={"max_chars": MAX_IMPORT_MESSAGE_CHARS})
         p = self._open(project_id)
         base_id = self._resolve(p, base)
         base_model = p.model(base_id).to_canonical_dict()
@@ -1012,7 +1027,9 @@ class AeroForgeService:
         Every file the import reads (the main file and each file it references) must pass
         :func:`~aeroforge.service.importing.import_read_policy` with the same roots (for
         uploads: the staging directory). Error messages name an upload's staging directory
-        as ``<upload>`` and never suggest importer options this API does not offer.
+        as ``<upload>`` and never suggest importer options this API does not offer. The
+        stored report of an upload names the stored copies; that of a path import writes the
+        user's home directory as ``~`` (#91).
         """
         from aeroforge.io import import_into_project
         from aeroforge.io.safety import (
@@ -1066,7 +1083,8 @@ class AeroForgeService:
                     out = import_into_project(
                         p, src, author=actor.name, author_kind=actor.kind, message=message,
                         attach_to_head=opts.attach_to_head,
-                        record_stored_paths=uploads is not None, **opts.importer_kwargs())
+                        record_stored_paths=uploads is not None,
+                        redact_home=uploads is None, **opts.importer_kwargs())
             except LimitExceededError as e:
                 raise ImportLimitError(public(e)) from None
             except UnsafeInputError as e:
@@ -1530,8 +1548,10 @@ class AeroForgeService:
         estimate is checked against the memory budget first: a run that exceeds it is
         refused (409 ``over_budget``) unless a human session passes ``override_budget``.
         An agent principal is held to ``quota`` (:mod:`aeroforge.service.quota`; default
-        quota if ``None``): over ``max_concurrent_jobs`` the run is refused (429
-        ``quota_exceeded``). With ``wait`` the call blocks up to ``timeout`` seconds.
+        quota if ``None``): a selection (targets and their ancestors) over
+        ``max_nodes_per_run`` is refused (409 ``quota_exceeded``), and so is a run over
+        ``max_concurrent_jobs`` (429). With ``wait`` the call blocks up to ``timeout``
+        seconds.
         """
         actor = (
             self._authority.require_human(by, "override the resource budget")
@@ -1542,8 +1562,10 @@ class AeroForgeService:
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         built = self._graph(p)
-        budget = self._check_budget(self._estimate(p, rid, built, targets), override_budget)
         selected = self._selection(built, targets)
+        if q is not None:  # the agent's per-run node cap (issue #101), before anything runs
+            q.check_nodes(len(selected))
+        budget = self._check_budget(self._estimate(p, rid, built, targets), override_budget)
         model = p.model(rid)
 
         def fn(job: Job, emit: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:
@@ -1802,11 +1824,18 @@ class AeroForgeService:
     # experiments, export, reports (implemented in sibling modules)
     # =====================================================================================
     def define_experiment(
-        self, project_id: str, definition: dict[str, Any], *, by: Principal
+        self, project_id: str, definition: dict[str, Any], *, by: Principal,
+        max_definitions: int | None = None,
     ) -> dict[str, Any]:
+        """Store an experiment definition against a frozen base revision. An agent principal
+        may add one only while the project holds fewer than ``max_definitions`` study
+        definitions (default :data:`~aeroforge.service.experiments.DEFAULT_MAX_STUDY_DEFINITIONS`;
+        the gateway passes the user's ``max_study_definitions``)."""
         from aeroforge.service import experiments
 
-        return experiments.define(self, project_id, definition, self._actor(by))
+        actor = self._actor(by)
+        return experiments.define(self, project_id, definition, actor,
+                                  self._definition_limit(actor, max_definitions))
 
     def list_experiments(self, project_id: str) -> list[dict[str, Any]]:
         from aeroforge.service import experiments
@@ -1864,13 +1893,17 @@ class AeroForgeService:
 
     # --- optimisation workspace (aeroforge.service.optimisations) --------------------------
     def define_optimisation(
-        self, project_id: str, definition: dict[str, Any], *, by: Principal
+        self, project_id: str, definition: dict[str, Any], *, by: Principal,
+        max_definitions: int | None = None,
     ) -> dict[str, Any]:
         """Store an optimisation study (design variables, objective, constraints, driver)
-        against a frozen base revision; checks units and outputs against the graph."""
+        against a frozen base revision; checks units and outputs against the graph. An agent
+        principal is held to ``max_definitions`` as in :meth:`define_experiment`."""
         from aeroforge.service import optimisations
 
-        return optimisations.define(self, project_id, definition, self._actor(by))
+        actor = self._actor(by)
+        return optimisations.define(self, project_id, definition, actor,
+                                    self._definition_limit(actor, max_definitions))
 
     def list_optimisations(self, project_id: str) -> list[dict[str, Any]]:
         from aeroforge.service import optimisations

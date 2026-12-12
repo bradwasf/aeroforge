@@ -15,12 +15,14 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 import verify_desktop_orphans as O
 import verify_desktop_r4 as R4
@@ -32,6 +34,11 @@ posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX locks and the 
 darwin = pytest.mark.skipif(sys.platform != "darwin", reason="hdiutil disk images")
 MY_PORTS = worker_ports(47950, 47990)
 REAPER_MARK = "aeroforge reaper"
+#: Environment variable carrying a per-test token (issue #92). The services a reaper-counting test
+#: starts get it in their environment and their reapers inherit it (``start_reaper`` passes no
+#: ``env``), so :func:`_all_reapers` counts only that test's reapers, also after a leaked one has
+#: been re-parented (its service gone, so PID ancestry no longer leads to it).
+TEST_MARK_VAR = "AEROFORGE_R5_TEST_MARK"
 
 
 # ---------------------------------------------------------------------------------- helpers
@@ -126,28 +133,40 @@ def _reaper_of(server_pid: int, timeout: float = 30) -> int:
     raise AssertionError("no reaper found")
 
 
-def _all_reapers() -> set[int]:
-    """Every reaper started by this checkout's interpreter. A reaper runs as
-    ``[sys.executable of its service, "-I", "-S", "-c", ...]`` and every service here is started
-    with this process's ``sys.executable``, so a reaper this suite leaves behind always matches.
-    Other checkouts' gates on the same host run reapers of their own (another interpreter), which
-    a machine-wide ``pgrep`` would count as left behind (seen: two reapers of a sibling
-    worktree's gate). This suite's own xdist workers share the interpreter: hence the tests
-    that compare these sets are ``serial``."""
+def _new_mark() -> str:
+    """A fresh token for :data:`TEST_MARK_VAR`, unique to one test."""
+    return f"r5-{os.getpid()}-{secrets.token_hex(8)}"
+
+
+def _all_reapers(mark: str) -> set[int]:
+    """Every live reaper whose environment carries ``TEST_MARK_VAR=mark``: the reapers of the
+    services one test started with that token (:func:`_supervised`), wherever they are now.
+
+    Issue #92: this used to be every reaper of this checkout's interpreter (a machine-wide
+    ``pgrep`` filtered by ``sys.executable``), so a reaper of another checkout's gate, or of
+    another test of this one, that started while a test ran counted as left behind by it (seen
+    in full gates: ``{40542} == set()``). Only the counting changed; the tests compare the same
+    sets as before. A reaper that exits or becomes a zombie while it is read is not alive."""
     out = subprocess.run(["pgrep", "-f", REAPER_MARK], capture_output=True, text=True).stdout
     mine = set()
     for pid in map(int, out.split()):
-        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True,
-                             text=True).stdout
-        if cmd.startswith(sys.executable + " "):
+        try:
+            env = psutil.Process(pid).environ()
+        except (psutil.NoSuchProcess, psutil.ZombieProcess, psutil.AccessDenied):
+            continue  # gone, or another user's process (never one of this test's reapers)
+        if env.get(TEST_MARK_VAR) == mark:
             mine.add(pid)
     return mine
 
 
-def _supervised(tmp: Path, name: str, home: Path, piddir: Path | None = None) -> tuple:
+def _supervised(tmp: Path, name: str, home: Path, piddir: Path | None = None,
+                mark: str | None = None) -> tuple:
+    """A supervised server (``R4.Shell``); with ``mark``, its environment (and so its reaper's)
+    carries ``TEST_MARK_VAR=mark`` for :func:`_all_reapers`."""
     port = _port()
     state = tmp / f"state-{name}"
-    shell = R4.Shell(tmp, name, R4._cmd(R4._site(tmp), home, port), R4._env(state, piddir))
+    extra = {TEST_MARK_VAR: mark} if mark is not None else {}
+    shell = R4.Shell(tmp, name, R4._cmd(R4._site(tmp), home, port), R4._env(state, piddir, **extra))
     return shell, state, port
 
 
@@ -317,15 +336,15 @@ def test_r5_34_only_the_server_holds_the_home_locks_and_the_reaper_holds_no_sock
 # ======================================================================================
 # D. DV-28: the reaper never outlives its service, never kills anything else
 # ======================================================================================
-# serial: _all_reapers() lists every reaper of this checkout's interpreter. Under pytest-xdist
-# another worker's live services have reapers of their own (verify_desktop_r4,
-# test_home_lock_robust, ...), which would look like a reaper this test left behind.
+# serial: kept from before issue #92, so the timing bounds below run with the machine as quiet
+# as they always have. _all_reapers(mark) no longer needs it: it counts only this test's reapers.
 @pytest.mark.serial
 @posix
 @pytest.mark.parametrize("how", ["shell_killed", "server_sigterm", "server_sigkill"])
 def test_r5_28_the_reaper_ends_with_its_service_and_kills_nothing(tmp_path, how):
-    before = _all_reapers()
-    shell, state, port = _supervised(tmp_path, "a", tmp_path / "home")
+    mark = _new_mark()
+    before = _all_reapers(mark)
+    shell, state, port = _supervised(tmp_path, "a", tmp_path / "home", mark=mark)
     try:
         O._wait_up(state, port)
         reaper = _reaper_of(shell.server_pid)
@@ -344,21 +363,21 @@ def test_r5_28_the_reaper_ends_with_its_service_and_kills_nothing(tmp_path, how)
         if how != "shell_killed":
             assert shell.p.poll() is None, "the shell stand-in was killed"
         assert "aeroforge reaper:" not in shell.text(), "the reaper killed something"
-        assert _all_reapers() - before == set()
+        assert _all_reapers(mark) - before == set()
     finally:
         shell.close()
 
 
-# serial: _all_reapers() lists every reaper of this checkout's interpreter. Under pytest-xdist
-# another worker's live services have reapers of their own (verify_desktop_r4,
-# test_home_lock_robust, ...), which would look like a reaper this test left behind.
+# serial: kept from before issue #92, so the timing bounds below run with the machine as quiet
+# as they always have. _all_reapers(mark) no longer needs it: it counts only this test's reapers.
 @pytest.mark.serial
 @posix
 def test_r5_28_twenty_cycles_leave_no_reaper_behind(tmp_path):
-    before = _all_reapers()
+    mark = _new_mark()
+    before = _all_reapers(mark)
     seen = []
     for i in range(20):
-        shell, state, port = _supervised(tmp_path, f"c{i}", tmp_path / f"home{i}")
+        shell, state, port = _supervised(tmp_path, f"c{i}", tmp_path / f"home{i}", mark=mark)
         try:
             O._wait_up(state, port)
             seen.append(_reaper_of(shell.server_pid))
@@ -372,7 +391,7 @@ def test_r5_28_twenty_cycles_leave_no_reaper_behind(tmp_path):
     time.sleep(1.5)
     left = [p for p in seen if O._alive(p)]
     print(f"\nR5 20 cycles: reapers seen {len(seen)}, alive afterwards {left}")
-    assert not left and _all_reapers() - before == set()
+    assert not left and _all_reapers(mark) - before == set()
 
 
 @posix

@@ -60,16 +60,16 @@ build** when the installer carries copyleft object code that nothing covers (det
 
 | Component | In | Licence (as used) | Obligation (licence text) | Mechanism |
 |---|---|---|---|---|
-| CasADi 3.8.2 | casadi: `_casadi.so`, `libcasadi.3.7.dylib`, `libcasadi_*.dylib` | LGPL-3.0-or-later | LGPL-3.0 incorporates GPL-3.0; conveying the Library's object code: GPL-3.0 §6 (corresponding source); §4(d) for combined works | **offer**: casadi sdist (uv.lock hash) + tag-commit archive with `binaries.yml` |
+| CasADi 3.8.2 | casadi: `_casadi.so`, `libcasadi.3.7.dylib`, `libcasadi_*.dylib`, `libmatlab_ipc.dylib`, `casadi-cli` (the `*_adaptor` libraries are casadi/mockups, MIT) | LGPL-3.0-or-later | LGPL-3.0 incorporates GPL-3.0; conveying the Library's object code: GPL-3.0 §6 (corresponding source); §4(d) for combined works | **offer**: casadi sdist (uv.lock hash) + tag-commit archive with `binaries.yml` |
 | qpOASES 3.2 | casadi: `libcasadi_conic_qpoases` | LGPL-2.1-or-later | LGPL-2.1 §4: accompany with the source, or equivalent access from the same place | **offer** (casadi sdist, `external_packages/qpOASES`) |
 | CSparse 2.2.5 | casadi: `libcasadi_linsol_csparse*` | LGPL-2.1-or-later | LGPL-2.1 §4 | **offer** (casadi sdist, `external_packages/CSparse`) |
 | Eigen 3.4.0 (templates) | casadi: ProxQP and PIQP plugins, `libpiqp*` | MPL-2.0 | MPL-2.0 §3.2(a): Source Code Form available, recipients told how | **offer** (`eigen-3.4.0.tar.gz`) |
 | PIQP 0.6.3 sparse LDLt (modified SuiteSparse LDL) | casadi: `libpiqp`, `libpiqpc`, `libcasadi_conic_piqp` | LGPL-2.1-or-later | LGPL-2.1 §4 | **offer** (`piqp-0.6.3.tar.gz`; casadi's `cmake/patch_piqp.cmake` from the sdist) |
 | GCC 13.4.0 runtime (Homebrew gcc@13) | scipy: `.dylibs/libquadmath.0`, `libgfortran.5`, `libgcc_s.1.1` | LGPL-2.1-or-later (libquadmath); GPL-3.0-or-later WITH GCC-exception-3.1 | LGPL-2.1 §4 for libquadmath; the Runtime Library Exception §1 frees the rest | **offer** (GCC tarball, Homebrew's two patches and formula) |
 | certifi 2026.11.20, tqdm 4.70.1 | pure Python | MPL-2.0 (tqdm also MIT) | MPL-2.0 §3.1 (source form shipped) | **offer** (sdists, uv.lock hashes) |
-| cssparser, cssparser-macros, dtoa-short, option-ext, selectors | the desktop executable | MPL-2.0 | MPL-2.0 §3.2(a) | **offer**, generated from `Cargo.lock` (crates.io `.crate`, SHA-256 = `checksum`) |
+| cssparser, cssparser-macros, dtoa-short, option-ext, selectors | the desktop executable (cssparser-macros is a proc-macro: run by the compiler, not linked; its row says so) | MPL-2.0 | MPL-2.0 §3.2(a) | **offer**, generated from `Cargo.lock` (crates.io `.crate`, SHA-256 = `checksum`) |
 | FreeType 2.14.3 | matplotlib `ft2font` (static), Pillow `libfreetype.6.dylib` | FTL OR GPL-2.0-or-later | FTL §2: credit in the documentation; no source condition | **election: FTL**, with the FreeType credit and FTL.TXT, as in the cad component |
-| libimagequant, FriBiDi, xz tools (Pillow); libgfortran (numpy) | not in these wheels | GPL/LGPL | none | **absent**, checked: their files must not exist |
+| libimagequant, FriBiDi, xz tools (Pillow); libgfortran (numpy) | not in these wheels | GPL/LGPL | none | **absent**, checked: their files must not exist, in RECORD or on disk, and the runtime's `PIL.features` must report libimagequant not compiled in |
 | XFOIL, AVL | `runtime/tools/` | GPL-2.0-or-later, plotlib LGPL | GPL-2.0 §3(a) | source **in the installer** (`runtime/tools/source/`) |
 | AeroForge | everything else | GPL-3.0-or-later | GPL-3.0 §6 | the tagged commit; covered by the written offer |
 
@@ -100,8 +100,11 @@ arm64_sonoma bottle.
    its installers were last offered, and never delete it while they are offered.
 2. **Written offer**, in the notices: for at least three years from the last distribution of
    the release, the corresponding source of AeroForge and of every listed component is given to
-   anyone who possesses the installer, on a durable medium at cost or from a network server at
-   no charge. These are the terms of GPL-3.0 §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). For a
+   any third party, on a durable medium at cost or from a network server at no charge. These
+   are the terms of GPL-3.0 §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). "Any third party" is
+   GPL-2.0 §3(b)'s wording ("to give any third party"); it includes GPL-3.0 §6(b)'s "anyone who
+   possesses the object code" and LGPL-2.1 §6(c)'s "the same user", so one offer meets all three
+   (issue #102). For a
    download GPL-3.0 §6(b) does not apply by itself, since it is for physical products, so (1) is
    the primary mechanism.
 3. **Relinking (LGPL-3.0 §4(d)(1), LGPL-2.1 §6(b)).** Every LGPL library is a separate shared
@@ -119,14 +122,21 @@ arm64_sonoma bottle.
   ids, the MPL, FreeType's dual licence) with no entry. Python sources in a `licenses` directory
   are code, not licence texts;
 - an entry whose `files` do not match the installed package: an offer or election that covers
-  nothing, or an "absent" file that is present;
+  nothing, or an "absent" file that is present in RECORD or on disk (a planted file counts), or an
+  "absent" `pil_features` name that the runtime's Pillow reports as compiled in (statically linked
+  code has no file) or that cannot be checked;
+- a package with an entry or copyleft wording but no `[[copyleft_inventory]]`, or whose entries
+  differ from its inventory's `components`. The inventory lists every copyleft component of the
+  package, so deleting any one entry (qpOASES, CSparse, Eigen or PIQP's LDL in casadi, Pillow's
+  "absent" entry) fails the build, not only the entries that carry the package's own licence
+  (issue #102);
 - an entry for other wheels. `wheel_tags` pins the macOS arm64 review, and any other platform
   fails until it is inventoried;
 - a source-conditioned crate without a crates.io source and `Cargo.lock` checksum, and any
   source-conditioned npm package.
 
 `tests/test_source_offer.py` runs the same check on this environment's copies of the runtime's
-packages, and shows that removing an entry makes it fail.
+packages, and shows that removing any one entry makes it fail.
 
 **Mechanical vs. stated election.** For matplotlib, the audit's own election still records
 GPL-2.0-or-later. FTL is on the review list, so the preference rank picks the allowed option.

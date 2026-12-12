@@ -302,6 +302,52 @@ class FloodThenSpawn(SpawnBurners):
             stop.set()
 
 
+class ForgeFloodThenSpawn(SpawnBurners):
+    """Hostile node code: a thread floods the result pipe with forged ``start`` (huge and
+    NaN baselines) and ``reaped_cpu`` (negative, NaN, malformed) messages while subprocesses
+    burn CPU (issue #90: a test of ``limit_poll_s`` with forged messages). Every forgery
+    tries to make the engine count *less*; an over-report (a huge ``reaped_cpu``) may make
+    it count more by design, so it is not among them: it would decide the kill itself."""
+
+    type_id = "test.exec.forge_flood_then_spawn"
+    FORGED = (("start", 1e9, 1e9), ("start", float("nan"), float("nan")),
+              ("reaped_cpu", -1e9), ("reaped_cpu", float("nan")), ("reaped_cpu", "x"),
+              ("reaped_cpu",), ("start",))
+
+    def run(self, ctx: NodeContext) -> BurnOut:
+        import gc
+        from multiprocessing.connection import Connection
+
+        conns = [o for o in gc.get_objects()
+                 if isinstance(o, Connection) and o.writable and not o.closed]
+        stop = threading.Event()
+
+        def flood() -> None:
+            while not stop.is_set():
+                for c in conns:
+                    for m in self.FORGED:
+                        with contextlib.suppress(Exception):
+                            c.send(m)
+
+        th = threading.Thread(target=flood, daemon=True)
+        th.start()
+        try:
+            return super().run(ctx)
+        finally:
+            stop.set()
+
+class ExitWith(AnalysisNode):
+    """Ends its process at once with exit status ``code`` and no result (as the OS ends a
+    process it kills for a limit): tests/test_windows_portability.py."""
+
+    type_id = "test.exec.exit_with"
+    version = "1"
+    produces = BurnOut
+
+    def run(self, ctx: NodeContext) -> BurnOut:
+        os._exit(int(ctx.settings["code"]))
+
+
 def plugins():  # type: ignore[no-untyped-def]
     """Plugins for a test worker (``--plugins _execution_nodes:plugins``)."""
     from aeroforge.service import Plugins
