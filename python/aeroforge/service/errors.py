@@ -6,14 +6,18 @@ from typing import Any
 
 __all__ = [
     "ConflictError",
+    "ImportFailedError",
+    "ImportLimitError",
     "InvalidRequestError",
     "NotFoundError",
     "OverBudgetError",
+    "PathNotAllowedError",
     "PermissionDeniedError",
     "ProjectUnreadableError",
     "ProjectUnwritableError",
     "ServiceError",
     "UnavailableError",
+    "UnsafeImportError",
     "from_store_error",
 ]
 
@@ -46,6 +50,34 @@ class InvalidRequestError(ServiceError):
 class PermissionDeniedError(ServiceError):
     code = "permission_denied"
     status = 403
+
+
+class PathNotAllowedError(PermissionDeniedError):
+    """A file path the caller may not use: any path from an HTTP caller (content only), or an
+    agent's path outside the project folder and the user-approved import directories (after
+    resolving symbolic links), with a ``..`` component, or naming a hidden file or folder."""
+
+    code = "path_not_allowed"
+
+
+class ImportFailedError(InvalidRequestError):
+    """The imported content is malformed or unsupported (an importer refused it)."""
+
+    code = "import_failed"
+
+
+class UnsafeImportError(ImportFailedError):
+    """The importer refused the content for safety (DTDs or entities, a reference that leaves
+    the import directory, a URL)."""
+
+    code = "unsafe_input"
+
+
+class ImportLimitError(ImportFailedError):
+    """The upload or the imported content exceeds a size or count limit."""
+
+    code = "limit_exceeded"
+    status = 413
 
 
 class ConflictError(ServiceError):

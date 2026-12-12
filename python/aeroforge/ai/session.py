@@ -43,10 +43,13 @@ from aeroforge.service.tools import (
     TIERS,
     AgentGateway,
     AgentPermissions,
+    load_agent_permissions,
     tool_catalog,
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from aeroforge.service.identity import HumanSession
     from aeroforge.service.service import AeroForgeService
 
@@ -62,6 +65,16 @@ class LimitReachedError(ConflictError):
     """A per-session limit (tool calls, wall time, runs) was reached."""
 
     code = "limit_reached"
+
+
+def _approved_import_roots(home: Path) -> list[str]:
+    """The import directories the user approved in ``<home>/config.json`` (``agent`` section,
+    ``import_roots``); none when the file is absent or its agent section is invalid (the
+    project folder stays the only import directory)."""
+    try:
+        return load_agent_permissions(home).import_roots
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
 
 
 def _changing_tools() -> frozenset[str]:
@@ -108,7 +121,8 @@ class AgentSession:
         self._changing = _changing_tools()
         self.gateway = AgentGateway(
             service, service.agent(agent_name),
-            AgentPermissions(tier=mode, max_wait_s=min(limits.max_wait_s, 3600.0)),  # type: ignore[arg-type]
+            AgentPermissions(tier=mode, max_wait_s=min(limits.max_wait_s, 3600.0),  # type: ignore[arg-type]
+                             import_roots=_approved_import_roots(service.home)),
             session=self.id, observer=self)
 
     # --- turn lifecycle ---------------------------------------------------------------------

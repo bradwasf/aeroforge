@@ -15,7 +15,7 @@ READ = {
     "list_projects", "get_project", "get_model", "get_requirements", "get_history",
     "list_solvers", "list_node_types", "graph_status", "get_results", "compare_revisions",
     "check_constraints", "impact_preview", "estimate_run", "get_run",
-    "get_model_schema", "list_templates", "get_graph",
+    "get_model_schema", "list_templates", "get_graph", "airfoil_import",
 }
 AGENT = {
     "create_project", "apply_change", "set_model", "set_graph", "add_analysis_node",
@@ -52,7 +52,7 @@ def test_tools_per_tier_and_no_approval_tool(svc):
 
     got = {tier: call(svc, tier, script=names) for tier in TIERS}
     assert got["read"] == READ
-    assert got["propose"] == READ | {"propose_change"}
+    assert got["propose"] == READ | {"propose_change", "import_geometry"}
     assert got["report"] == got["propose"] | {"generate_report"}
     assert got["execute"] == got["report"] | {"run_analyses"}
     assert got["agent"] == got["execute"] | AGENT
@@ -251,5 +251,5 @@ def test_mcp_stdio_end_to_end(tmp_path):
             out["projects"] = (await c.call_tool("list_projects", {})).structured_content
 
     anyio.run(main)
-    assert out["tools"] == READ | {"propose_change"}
+    assert out["tools"] == READ | {"propose_change", "import_geometry"}
     assert [p["id"] for p in out["projects"]["result"]] == ["stdio-demo"]

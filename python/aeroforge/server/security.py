@@ -22,6 +22,15 @@ OS user and, through the user's browser, by any web page. This module closes tho
 * **JSON only**: a request body must be ``application/json`` (**415** otherwise), whatever
   the FastAPI version does with untyped bodies.
 * **Body size**: ``Content-Length`` or the streamed body above ``max_body_bytes`` → **413**.
+  ``body_limits`` raises the limit for specific ``POST`` routes only (the geometry import,
+  whose body carries base64 file content); the token is checked before any body is read.
+* **Large bodies, one at a time**: a request to a raised-limit route whose body may exceed
+  ``max_body_bytes`` (declared larger, or not declared) waits for a slot before its body is
+  read: at most ``large_body_concurrency`` (default 1) are buffered and served at once. One
+  that cannot get a slot within ``large_body_wait_s`` (default 10 s) is answered **503**
+  ``unavailable`` with ``Retry-After``. A waiting request holds only what the HTTP server has
+  read ahead (uvicorn pauses reading at 64 KiB), so the cap bounds the memory that uploads
+  take (an import holds its body, the decoded files and the importer's data).
 * **Launch-code exchange** (:data:`EXCHANGE_PATH`): the one ``POST`` served without a token,
   and only to a request whose ``Origin`` is a UI origin (browsers always send it on ``POST``;
   without an ``Origin`` the token is required as everywhere else). It is how the web UI
@@ -39,9 +48,11 @@ enforced; the file relies on the per-user profile ACL of ``%LOCALAPPDATA%``.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
+import io
 import ipaddress
 import json
 import os
@@ -534,14 +545,25 @@ class LocalApiGuard:
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
         public_paths: Iterable[str] = PUBLIC_PATHS,
         serve_ui: bool = False,
+        body_limits: Iterable[tuple[str, int]] = (),
+        large_body_concurrency: int = 1,
+        large_body_wait_s: float = 10.0,
     ) -> None:
         if not token:
             raise ValueError("an API token is required")
+        if large_body_concurrency < 1 or large_body_wait_s < 0:
+            raise ValueError("large_body_concurrency >= 1 and large_body_wait_s >= 0")
         self.app = app
         self._token = token.encode("ascii")
         self.hosts = frozenset(h.lower() for h in hosts)
         self.origins = frozenset(origins)
         self.max_body_bytes = int(max_body_bytes)
+        #: ``(full-match path regex, limit)`` for POST routes with larger bodies
+        self.body_limits = [(re.compile(p), int(n)) for p, n in body_limits]
+        #: requests with large bodies served at once, and how long one waits for a slot
+        self.large_body_concurrency = int(large_body_concurrency)
+        self.large_body_wait_s = float(large_body_wait_s)
+        self._large: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
         self.public = frozenset(public_paths)
         #: the built web UI is served from this app: GET/HEAD outside ``/api`` is public
         #: (static files only; they hold no secrets). Still Host-checked.
@@ -603,20 +625,46 @@ class LocalApiGuard:
         else:
             await self.app(scope, receive, send)
 
+    def _body_limit(self, path: str, method: str) -> tuple[int, bool]:
+        """The body limit of a request, and whether the route raised it."""
+        if method == "POST":
+            for pattern, limit in self.body_limits:
+                if pattern.fullmatch(path):
+                    return limit, True
+        return self.max_body_bytes, False
+
+    def _large_slots(self) -> asyncio.Semaphore:
+        """The large-body semaphore of the running event loop (one per loop: a test client
+        may run the app on several loops)."""
+        loop = asyncio.get_running_loop()
+        if self._large is None or self._large[0] is not loop:
+            self._large = (loop, asyncio.Semaphore(self.large_body_concurrency))
+        return self._large[1]
+
     async def _http(self, scope: Scope, receive: Receive, send: Send) -> None:
         err = self._host_error(scope)
         if err:
             return await self._reject(send, *err)
         method = scope["method"].upper()
+        limit, raised = self._body_limit(scope["path"], method)
+        declared: int | None = None
         if method in _BODY_METHODS:
             length = _header(scope, b"content-length")
+            if length and _header(scope, b"transfer-encoding"):
+                # RFC 9112 §6.1: Transfer-Encoding overrides Content-Length, so the declared
+                # length would not bound the body and a large upload would skip the slot below
+                # (PR #73 re-review). No browser sends both; refuse it.
+                return await self._reject(send, 400, "bad_request",
+                                          "both Content-Length and Transfer-Encoding are set")
             if length:
                 try:
                     declared = int(length[0])
                 except ValueError:
                     return await self._reject(send, 400, "bad_request", "invalid Content-Length")
-                if declared > self.max_body_bytes:
-                    return await self._reject(send, *self._too_large())
+                if declared < 0:
+                    return await self._reject(send, 400, "bad_request", "invalid Content-Length")
+                if declared > limit:
+                    return await self._reject(send, *self._too_large(limit))
         # Origin and token before reading any body: an unauthenticated client never makes the
         # server buffer its upload.
         public = self._is_public(scope["path"], method)
@@ -637,8 +685,63 @@ class LocalApiGuard:
                     "missing or invalid API token (Authorization: Bearer <token>)",
                     {"www-authenticate": 'Bearer realm="aeroforge"'},
                 )
-        body = b""
-        if method in _BODY_METHODS:
+        if method not in _BODY_METHODS:
+            return await self.app(scope, receive, send)
+        large = raised and (declared is None or declared > self.max_body_bytes)
+        if not large:
+            return await self._with_body(scope, receive, send, limit, declared)
+        # before any of the body is read: at most large_body_concurrency large bodies are
+        # buffered and served at once
+        slots = self._large_slots()
+        try:
+            await asyncio.wait_for(slots.acquire(), self.large_body_wait_s)
+        except TimeoutError:
+            retry = max(1, round(self.large_body_wait_s))
+            return await self._reject(
+                send, 503, "unavailable",
+                "another large upload is being processed; retry later",
+                {"retry-after": str(retry)})
+        try:
+            await self._with_body(scope, receive, send, limit, declared)
+        finally:
+            slots.release()
+
+    async def _with_body(
+        self, scope: Scope, receive: Receive, send: Send, limit: int, declared: int | None
+    ) -> None:
+        """Read the whole body (at most ``limit`` bytes), check its media type and hand it to
+        the app; the guard keeps no reference to it while the app runs.
+
+        A body larger than ``max_body_bytes`` with a declared length is written into a
+        ``BytesIO`` preallocated to that length, whose ``getvalue()`` then returns its own
+        buffer as ``bytes`` without copying: one copy of the body in memory, not a list of
+        chunks plus their join (2x), and ``bytes`` rather than a ``bytearray`` (which
+        pydantic's JSON parser copies once more)."""
+        body: bytes
+        if declared is not None and declared > self.max_body_bytes:
+            bio = io.BytesIO()
+            bio.seek(declared - 1)
+            bio.write(b"\0")  # allocates the whole buffer once
+            bio.seek(0)
+            size = 0
+            while True:
+                msg = await receive()
+                if msg["type"] == "http.disconnect":
+                    return
+                chunk = msg.get("body", b"")
+                if size + len(chunk) > declared:
+                    return await self._reject(
+                        send, 400, "bad_request", "request body longer than Content-Length")
+                bio.write(chunk)
+                size += len(chunk)
+                if not msg.get("more_body", False):
+                    break
+            if size != declared:
+                return await self._reject(
+                    send, 400, "bad_request", "request body shorter than Content-Length")
+            body = bio.getvalue()
+            del bio
+        else:
             chunks: list[bytes] = []
             size = 0
             while True:
@@ -647,12 +750,16 @@ class LocalApiGuard:
                     return
                 chunk = msg.get("body", b"")
                 size += len(chunk)
-                if size > self.max_body_bytes:
-                    return await self._reject(send, *self._too_large())
+                if size > limit:
+                    return await self._reject(send, *self._too_large(limit))
+                if declared is not None and size > declared:
+                    return await self._reject(
+                        send, 400, "bad_request", "request body longer than Content-Length")
                 chunks.append(chunk)
                 if not msg.get("more_body", False):
                     break
-            body = b"".join(chunks)
+            body = chunks[0] if len(chunks) == 1 else b"".join(chunks)
+            del chunks
         if body:
             ctype = _header(scope, b"content-type")
             media = ctype[0].split(";", 1)[0].strip().lower() if len(ctype) == 1 else ""
@@ -660,22 +767,18 @@ class LocalApiGuard:
                 return await self._reject(
                     send, 415, "unsupported_media_type", "request bodies must be application/json"
                 )
-        if method not in _BODY_METHODS:
-            return await self.app(scope, receive, send)
-
-        replayed = False
+        pending = [body]
+        del body
 
         async def replay() -> Message:
-            nonlocal replayed
-            if not replayed:
-                replayed = True
-                return {"type": "http.request", "body": body, "more_body": False}
+            if pending:  # handed over once; the guard keeps no reference
+                return {"type": "http.request", "body": pending.pop(), "more_body": False}
             return await receive()
 
         await self.app(scope, replay, send)
 
-    def _too_large(self) -> tuple[int, str, str]:
-        return 413, "payload_too_large", f"request body exceeds {self.max_body_bytes} bytes"
+    def _too_large(self, limit: int) -> tuple[int, str, str]:
+        return 413, "payload_too_large", f"request body exceeds {limit} bytes"
 
     async def _websocket(self, scope: Scope, receive: Receive, send: Send) -> None:
         err = self._host_error(scope) or self._origin_error(scope)
