@@ -76,12 +76,14 @@ the build scripts check every tarball's SHA-256 again before using it.
 ### Issue #60: installer bundling policy
 
 When `scripts/license_audit.py` defines `bundle_blockers()` and `desktop/scripts/installer_notices.py`
-calls it (fix/installer-bundling), every target build fails on a package the licence policy does
-not clear for redistribution. `release.sh` checks that this code is present and **refuses a
-release without it**; a `--test-key` build continues with a warning. Note that on main today
-`installer_notices.py` already refuses the full runtime (cadquery-ocp and vtk:
-accepted-with-conditions; casadi: needs-review), so no release can be built until #60 decides
-which extras the installer carries.
+calls it (merged in #66), every target build fails on a package the licence policy does not clear
+for redistribution. `release.sh` checks that this code is present and **refuses a release without
+it**; a `--test-key` build continues with a warning. With #66 merged the check is present, but
+`build_runtime.py` still bundles every extra (`EXCLUDED_EXTRAS` is empty), so the notices step of
+every target build refuses the runtime (cadquery-ocp and vtk: accepted-with-conditions; casadi:
+needs-review). No release can be built until the owner decides which extras the installer
+carries (issue #60, part 2). The pipeline was exercised past that point only in a throwaway clone
+that excluded the `cad` and `aero` extras (below).
 
 ### Components bundle
 
