@@ -17,6 +17,8 @@ problem: exact data of a CST shape is recovered to rounding.
 
 from __future__ import annotations
 
+import functools
+import math
 from dataclasses import dataclass, field
 from math import comb
 
@@ -26,14 +28,23 @@ from aeroforge.airfoil.types import (
     NumericalError,
     SectionCoordinates,
     finite_array,
+    finite_scalar,
     given,
-    require_finite,
     require_int,
     require_scalar,
     resolve_stations,
 )
 
 SOURCES = ("KULFAN-2008",)
+
+BERNSTEIN_DIRECT_MAX_ORDER = 1000
+"""Largest order evaluated directly as ``K_{i,n} ψ^i (1-ψ)^(n-i)`` with ``K`` a double.
+
+``K_{i,n} <= comb(1000, 500) ≈ 2.7e299`` stays finite (``comb(1030, 515) > 1.8e308`` does not,
+VD-20). While ``ψ^i`` and ``(1-ψ)^(n-i)`` are normal doubles the relative error is at most
+``((n-i)/2 + 4)ε`` (rounding of ``1 - ψ``, raised to the power ``n - i``, dominates); where one of
+them is subnormal the absolute error is at most ``K_{i,n}·2^-1074 <= 1.3e-24``. Higher orders (up
+to ``MAX_COUNT``) use the log form of :func:`bernstein`."""
 
 
 def class_function(psi: np.ndarray | float, n1: float = 0.5, n2: float = 1.0) -> np.ndarray:
@@ -47,13 +58,65 @@ def class_function(psi: np.ndarray | float, n1: float = 0.5, n2: float = 1.0) ->
     return a * b
 
 
+_LOG_MAX = math.log(np.finfo(float).max)
+
+
+@functools.cache
+def _log_binomials(n: int) -> np.ndarray:
+    """``ln K_{i,n}``, i = 0..n, from the exact integers ``K_{i,n}`` (``math.log`` of an int is
+    accurate for any size)."""
+    out = np.empty(n + 1)
+    k = 1
+    for i in range(n + 1):
+        out[i] = math.log(k)
+        k = k * (n - i) // (i + 1)
+    return out
+
+
+def _bernstein_log(psi: np.ndarray, n: int) -> np.ndarray:
+    """``K ψ^i (1-ψ)^(n-i)`` as ``±exp(ln K + i ln|ψ| + (n-i) ln|1-ψ|)``; exact 0/1 at ψ = 0, 1."""
+    i = np.arange(n + 1)
+    x = psi[:, None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        la = np.log(np.abs(x))
+        lb = np.where(x < 1.0, np.log1p(-x), np.log(x - 1.0))
+        lg = _log_binomials(n) + np.where(i == 0, 0.0, i * la) + np.where(i == n, 0.0, (n - i) * lb)
+    if np.any(lg > _LOG_MAX):
+        raise ValueError(
+            f"bernstein: order {n} at psi = {float(psi[np.argmax(np.max(lg, axis=1))])!r} gives "
+            "values beyond the double range (overflow); psi is a chord station in [0, 1]"
+        )
+    sign = np.where((x < 0.0) & (i % 2 == 1), -1.0, 1.0) * np.where(
+        (x > 1.0) & ((n - i) % 2 == 1), -1.0, 1.0
+    )
+    with np.errstate(under="ignore"):
+        return sign * np.exp(lg)  # ψ = 0 or 1: lg = -inf off the end term, exp(-inf) = 0
+
+
+
 def bernstein(psi: np.ndarray | float, order: int) -> np.ndarray:
-    """``(len(psi), order+1)`` matrix of ``K_{i,n} ψ^i (1-ψ)^(n-i)`` ([KULFAN-2008] eq. 7)."""
+    """``(len(psi), order+1)`` matrix of ``K_{i,n} ψ^i (1-ψ)^(n-i)`` ([KULFAN-2008] eq. 7).
+
+    Orders up to :data:`BERNSTEIN_DIRECT_MAX_ORDER` are evaluated directly; higher orders (to
+    ``MAX_COUNT``) as ``exp(ln K_{i,n} + i ln ψ + (n-i) ln(1-ψ))`` with ``ln K`` from exact
+    integers, relative error ≈ (|ln K| + i|ln ψ| + (n-i)|ln(1-ψ)|)·ε (≈ 1e-11 at order 10^4;
+    VD-20). Values beyond the double range (only for ψ far outside [0, 1]) raise ``ValueError``.
+    """
     require_int(0, order=order)
     psi = np.atleast_1d(finite_array("psi", psi))
+    if order > BERNSTEIN_DIRECT_MAX_ORDER:
+        return _bernstein_log(psi, int(order))
     i = np.arange(order + 1)
     k = np.array([comb(order, j) for j in i], dtype=float)
-    return k * psi[:, None] ** i * (1.0 - psi[:, None]) ** (order - i)
+    with np.errstate(over="ignore", invalid="ignore"):
+        out = k * psi[:, None] ** i * (1.0 - psi[:, None]) ** (order - i)
+    if not np.all(np.isfinite(out)):
+        raise ValueError(
+            f"bernstein: order {order} overflows at psi = "
+            f"{float(psi[~np.all(np.isfinite(out), axis=1)][0])!r} (beyond the double range); "
+            "psi is a chord station in [0, 1]"
+        )
+    return out
 
 
 def cst_basis(psi: np.ndarray | float, order: int, n1: float = 0.5, n2: float = 1.0) -> np.ndarray:
@@ -101,12 +164,17 @@ class CSTAirfoil:
     n2: float = 1.0
 
     def __post_init__(self) -> None:
-        require_finite(upper=self.upper, lower=self.lower)
-        require_scalar(te_upper=self.te_upper, te_lower=self.te_lower, n1=self.n1, n2=self.n2)
-        if np.ndim(self.upper) != 1 or np.ndim(self.lower) != 1:
-            raise ValueError("upper and lower must be sequences of weights")
-        if len(self.upper) == 0 or len(self.lower) == 0:
-            raise ValueError("each surface needs at least one weight")
+        # VD-21: validated and stored as floats (tuples of floats for the weights), so Decimal and
+        # Fraction inputs behave exactly like their float everywhere, leading_edge_radius included.
+        for name in ("upper", "lower"):
+            w = finite_array(name, getattr(self, name))
+            if w.ndim != 1:
+                raise ValueError("upper and lower must be sequences of weights")
+            if w.size == 0:
+                raise ValueError("each surface needs at least one weight")
+            object.__setattr__(self, name, tuple(w.tolist()))
+        for name in ("te_upper", "te_lower", "n1", "n2"):
+            object.__setattr__(self, name, finite_scalar(name, getattr(self, name)))
         if self.n1 < 0.0 or self.n2 < 0.0:
             raise ValueError("class-function exponents must be >= 0")
 
@@ -168,6 +236,8 @@ def fit_cst_surface(
     psi = finite_array("psi", psi)
     zeta = finite_array("zeta", zeta)
     require_scalar(n1=n1, n2=n2, **given(te_offset=te_offset))
+    if te_offset is not None:
+        te_offset = finite_scalar("te_offset", te_offset)  # VD-21: compute with the float
     require_int(0, order=order)
     basis = cst_basis(psi, order, n1, n2)
     rhs = zeta.copy()
