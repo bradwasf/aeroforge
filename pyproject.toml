@@ -60,6 +60,10 @@ dev = [
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
   "aerosandbox>=4.2",
+  # JSBSim flight dynamics model: oracle for the 6-DOF cross-validation (T18,
+  # validation/reports/jsbsim-crossval.md). LGPL-2.0-or-later; test-only, never bundled.
+  # Pinned exactly: the report's measured agreement numbers belong to this version.
+  "jsbsim==1.3.3",
 ]
 notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
 
