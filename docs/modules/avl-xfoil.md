@@ -670,10 +670,44 @@ carries:
 * the flag `xfoil.not_converged` (status `unconverged`), which lists the classes.
 
 The grit failures are `beyond_converged_range` in the tabulated sweep (its last converged point
-is still the largest c_l), and the dense continuation shows they are beyond XFOIL's stall. The
+is still the largest c_l). Round 1 read the dense continuation as showing they are beyond XFOIL's
+stall; round 2 (below) found its last converged point is not a maximum. The
 22 remaining section failures are 21 `isolated` (laminar-bubble region and transition jumps)
 and one `post_cl_max`.
 Tests: `tests/test_xfoil_nonconvergence.py`.
+
+### Non-convergence, round 2: where the failures cluster (#62 item 3, 2026-12-12)
+The analysis and the retry rule were committed before the run
+(`validation/reports/aero62-r2-preregistration.md` §2, commit 8bd1ddb). Script:
+`validation/scripts/aero62r2_xfoil_cluster.py` → `validation/reports/aero62r2-xfoil-cluster.json`.
+Every Ladson polar was re-run as the scorer runs it, and its conditions again on a dense 0.25°
+sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° continuation).
+
+* **15 failed c_l points of 144** (9 of them pre-stall by the measured stall), all
+  `beyond_converged_range`.
+* **Clusters** (every failure has the property, at most half of the converged points do):
+  * fixed transition (grit-80, Table IX): 28 % of converged points;
+  * α ≥ 14°: 22 % of converged points;
+  * Reynolds number is **not** a cluster: the failures span 2.0, 3.99 and 5.95 M, and the
+    free-transition polars at the same Re have none.
+* **Correction to round 1.** Round 1 said XFOIL's own c_l maximum is at 14.25° / 14.0° /
+  13.75° and that the failures lie beyond XFOIL's stall. The dense sweep does not support
+  that.
+  * Those angles are the **last converged** points (c_l 1.4635 / 1.5147 / 1.5118).
+  * XFOIL's c_l is still rising there, and nothing converges beyond them, even with the 0.1°
+    continuation.
+  * So the failures lie beyond XFOIL's convergence boundary on these fixed-transition polars;
+    no XFOIL stall has been shown. The measured c_l maximum is at 15.16° / 17.26° / 17.13°.
+* **Retry setting: unchanged.**
+  * The pre-registered clause for points beyond XFOIL's own c_l maximum does not apply, since
+    no maximum is shown.
+  * The standard practice, sequential α continuation from the nearest converged angle, is
+    already the adapter's ladder (0.25°, then 0.1°), and it does not move the boundary.
+  * No other setting was pre-registered. Choosing one now, after the benchmark comparison is
+    known, would not meet the rule.
+  * The 9 pre-stall points stay counted as failures.
+  * A follow-up could pre-register a fixed-transition-specific test (e.g. the trip
+    location's effect on the boundary) on airfoils outside the benchmark set.
 
 ### Model-form uncertainty (D-015 §2; verification defect D4)
 - `Manifest.model_form_uncertainty` holds XFOIL's measured error against Ladson, NASA TM-4074
