@@ -218,7 +218,7 @@ commit 68433fb (JSBSim 1.3.3, AeroForge `PHYSICS_REVISION` 2). It is stored in
 `validation/results/jsbsim-crossval.json`; a second run reproduced that file byte for byte. The
 tables are the script's output, pasted unedited. Machine: Apple M5 Pro, macOS 27.2.1 arm64,
 load average about 10 from other jobs. Total run time about 3.5 s.
-`tests/verify_jsbsim_crossval.py` (36 tests, marker `oracle`) asserts every verdict below.
+`tests/verify_jsbsim_crossval.py` (36 tests: 29 marked `oracle`, 7 helper tests that run without JSBSim) asserts every verdict below.
 
 Table columns: e_max and e_rms are the AeroForge − JSBSim differences on the 0.02 s grid. tol is
 the pre-registered rule of A.4. E_AF and E_JSB are each tool's measured Richardson error of its
@@ -241,7 +241,7 @@ is at round-off). E_planet is the measured flat-planet residual. Units: m, m/s, 
 | d3b | characterisation | **disagreement, as predicted** | wind-axis vs stability-axis drag/side force, O(β) (B.3.5) |
 | c3 | characterisation | predictions met | AeroForge's flat-Earth model-form error quantified (B.3.6) |
 | atm | information | predicted difference | US76 constants of the two tools (B.3.7) |
-| d1-vt, d2-vt, d3a-vt, d3b-vt | supplementary (deviation D-A) | same verdicts as d1, d2, d3a, d3b | harness lag removed (B.3.1) |
+| d1-vt, d2-vt, d3a-vt, d3b-vt | supplementary, post-hoc (deviation D-A) | same verdicts as d1, d2, d3a, d3b | harness lag removed (B.3.1) |
 | b-0g | **post-hoc** supplement | pass | b with gravity off in both tools |
 | d3a-fine | **post-hoc** supplement | pass | d3a with a 4× finer JSBSim ladder |
 
@@ -534,11 +534,11 @@ constant density, so none of this enters the 6-DOF comparison.
   inconclusive cases have identified causes (a free-fall design error, and JSBSim's order-2
   error at input kinks), and post-hoc supplements that remove those causes pass. AeroForge's
   RK4 behaves as a fourth-order method throughout.
-- **Suggested next step for the orchestrator:** pre-register b-0g and d3a-fine (or d3a with the
-  finer ladder) as replacement primary cases. They are already implemented and run in the
-  gate, so re-confirming them would complete the A.5 rule for that scope. Whether to grant
-  *benchmark validated* on the present evidence is the orchestrator's decision; the module also
-  needs the independent review that the *numerically verified* step requires.
+- **Status decision (orchestrator, D-058):** the 6-DOF is **not** promoted to *benchmark
+  validated*. b-0g and d3a-fine were designed after the results were seen, so re-running them
+  cannot complete the A.5 rule. Promotion needs a fresh pre-registration whose cases and
+  tolerances are fixed before any run. The module also still needs the independent review that
+  the *numerically verified* step requires.
 - **Out of scope / not validated here:** rotors, buoyancy, tabulated propulsion beyond constant
   thrust, aero tables (only the derivative element was exercised), the atmosphere, wind, the
   α̇ path (JSBSim's oracle is first order there: d2 passes only with a first-order tolerance),

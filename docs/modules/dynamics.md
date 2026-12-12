@@ -812,7 +812,7 @@ trim, linearise and simulate.
 - Flat, non-rotating Earth. No Coriolis or transport-rate terms, so the model is not suitable for
   long-range navigation or high speed. Gravity is directed along NED down.
   Measured against JSBSim's rotating WGS-84 Earth (T18, case c3): a 10 s, 490 m fall at 45° N
-  lands 0.17 m east (Coriolis) and 0.16 m lower than AeroForge predicts; see §15.
+  lands 0.17 m east (Coriolis) and 0.16 m higher than AeroForge predicts (weaker effective gravity); see §15.
 - Rigid body with constant mass, CG and inertia. No fuel burn, no flexible modes, no slosh.
 - Aero validity is whatever the table or derivative set declares. Outside it, values are clamped
   and flagged, never extrapolated.

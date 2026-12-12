@@ -588,7 +588,7 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   not a project dependency). It computes expm, the Lyapunov solve and quadrature.
   — Verified: every reference is computed at 150 and 200 digits and must agree to 1e-30. Qd is
   computed by two identities (P − ΦPΦᵀ and the block exponential) and σ by two quadrature routes.
-- [JSBSIM-1.3.3] JSBSim Development Team, *JSBSim* 1.3.3 flight dynamics model (PyPI, LGPL-2.1-or-later;
+- [JSBSIM-1.3.3] JSBSim Development Team, *JSBSim* 1.3.3 flight dynamics model (PyPI, LGPL-2.0-or-later;
   bundled GeographicLib/expat MIT, SimGear parts public domain), https://github.com/JSBSim-Team/jsbsim.
   Wheel `jsbsim-1.3.3-cp313-cp313-macosx_10_13_universal2.whl` sha256 83c78cf1a1d310b2df3bdbde9c73ed79155fa4481e970f7a13ddba6f0eaff6b2;
   sdist `jsbsim-1.3.3.tar.gz` sha256 7b2b1f5dc3728f9c5fd98dc95da23c0b12fc31306142373f6d612ebf1a49f899.
