@@ -1157,6 +1157,8 @@
           },
           "message": {
             "default": "initial model",
+            "maxLength": 10000,
+            "minLength": 1,
             "title": "Message",
             "type": "string"
           },
@@ -2545,6 +2547,7 @@
             "title": "Base"
           },
           "message": {
+            "maxLength": 10000,
             "minLength": 1,
             "title": "Message",
             "type": "string"
