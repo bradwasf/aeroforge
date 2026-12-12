@@ -1,0 +1,1082 @@
+{
+ "packages": [
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "AeroSandbox",
+   "texts": {},
+   "version": "4.2.10",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "annotated-doc",
+   "texts": {},
+   "version": "0.0.7",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "annotated-types",
+   "texts": {},
+   "version": "0.8.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "anyio",
+   "texts": {},
+   "version": "4.16.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "attrs",
+   "texts": {},
+   "version": "26.1.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "LGPL-3.0-or-later",
+   "expression": "LGPL-3.0-or-later",
+   "files": [
+    "casadi/_casadi.so",
+    "casadi/casadi-cli",
+    "casadi/libblasfeo.so",
+    "casadi/libblasfeo.so.0",
+    "casadi/libblasfeo.so.0.1.4.2",
+    "casadi/libcasadi-tp-openblas.so",
+    "casadi/libcasadi-tp-openblas.so.0",
+    "casadi/libcasadi-tp-openblas.so.0.3",
+    "casadi/libcasadi.so",
+    "casadi/libcasadi.so.3.7",
+    "casadi/libcasadi_archiver_libzip.so",
+    "casadi/libcasadi_archiver_libzip.so.3.7",
+    "casadi/libcasadi_blas_blasfeo.so",
+    "casadi/libcasadi_blas_blasfeo.so.3.7",
+    "casadi/libcasadi_blas_classic.so",
+    "casadi/libcasadi_blas_classic.so.3.7",
+    "casadi/libcasadi_conic_cplex.so",
+    "casadi/libcasadi_conic_cplex.so.3.7",
+    "casadi/libcasadi_conic_daqp.so",
+    "casadi/libcasadi_conic_daqp.so.3.7",
+    "casadi/libcasadi_conic_gurobi.so",
+    "casadi/libcasadi_conic_gurobi.so.3.7",
+    "casadi/libcasadi_conic_hpipm.so",
+    "casadi/libcasadi_conic_hpipm.so.3.7",
+    "casadi/libcasadi_conic_ipqp.so",
+    "casadi/libcasadi_conic_ipqp.so.3.7",
+    "casadi/libcasadi_conic_nlpsol.so",
+    "casadi/libcasadi_conic_nlpsol.so.3.7",
+    "casadi/libcasadi_conic_osqp.so",
+    "casadi/libcasadi_conic_osqp.so.3.7",
+    "casadi/libcasadi_conic_piqp.so",
+    "casadi/libcasadi_conic_piqp.so.3.7",
+    "casadi/libcasadi_conic_proxqp.so",
+    "casadi/libcasadi_conic_proxqp.so.3.7",
+    "casadi/libcasadi_conic_qpoases.so",
+    "casadi/libcasadi_conic_qpoases.so.3.7",
+    "casadi/libcasadi_conic_qrqp.so",
+    "casadi/libcasadi_conic_qrqp.so.3.7",
+    "casadi/libcasadi_conic_superscs.so",
+    "casadi/libcasadi_conic_superscs.so.3.7",
+    "casadi/libcasadi_filesystem_ghc.so",
+    "casadi/libcasadi_filesystem_ghc.so.3.7",
+    "casadi/libcasadi_importer_shell.so",
+    "casadi/libcasadi_importer_shell.so.3.7",
+    "casadi/libcasadi_integrator_collocation.so",
+    "casadi/libcasadi_integrator_collocation.so.3.7",
+    "casadi/libcasadi_integrator_cvodes.so",
+    "casadi/libcasadi_integrator_cvodes.so.3.7",
+    "casadi/libcasadi_integrator_erk.so",
+    "casadi/libcasadi_integrator_erk.so.3.7",
+    "casadi/libcasadi_integrator_idas.so",
+    "casadi/libcasadi_integrator_idas.so.3.7",
+    "casadi/libcasadi_integrator_rk.so",
+    "casadi/libcasadi_integrator_rk.so.3.7",
+    "casadi/libcasadi_integrator_rosenbrock.so",
+    "casadi/libcasadi_integrator_rosenbrock.so.3.7",
+    "casadi/libcasadi_interpolant_bspline.so",
+    "casadi/libcasadi_interpolant_bspline.so.3.7",
+    "casadi/libcasadi_interpolant_linear.so",
+    "casadi/libcasadi_interpolant_linear.so.3.7",
+    "casadi/libcasadi_linsol_csparse.so",
+    "casadi/libcasadi_linsol_csparse.so.3.7",
+    "casadi/libcasadi_linsol_csparsecholesky.so",
+    "casadi/libcasadi_linsol_csparsecholesky.so.3.7",
+    "casadi/libcasadi_linsol_lapacklu.so",
+    "casadi/libcasadi_linsol_lapacklu.so.3.7",
+    "casadi/libcasadi_linsol_lapackqr.so",
+    "casadi/libcasadi_linsol_lapackqr.so.3.7",
+    "casadi/libcasadi_linsol_ldl.so",
+    "casadi/libcasadi_linsol_ldl.so.3.7",
+    "casadi/libcasadi_linsol_lsqr.so",
+    "casadi/libcasadi_linsol_lsqr.so.3.7",
+    "casadi/libcasadi_linsol_qr.so",
+    "casadi/libcasadi_linsol_qr.so.3.7",
+    "casadi/libcasadi_linsol_symbolicqr.so",
+    "casadi/libcasadi_linsol_symbolicqr.so.3.7",
+    "casadi/libcasadi_linsol_tridiag.so",
+    "casadi/libcasadi_linsol_tridiag.so.3.7",
+    "casadi/libcasadi_nlpsol_ampl.so",
+    "casadi/libcasadi_nlpsol_ampl.so.3.7",
+    "casadi/libcasadi_nlpsol_feasiblesqpmethod.so",
+    "casadi/libcasadi_nlpsol_feasiblesqpmethod.so.3.7",
+    "casadi/libcasadi_nlpsol_qrsqp.so",
+    "casadi/libcasadi_nlpsol_qrsqp.so.3.7",
+    "casadi/libcasadi_nlpsol_scpgen.so",
+    "casadi/libcasadi_nlpsol_scpgen.so.3.7",
+    "casadi/libcasadi_nlpsol_sqpmethod.so",
+    "casadi/libcasadi_nlpsol_sqpmethod.so.3.7",
+    "casadi/libcasadi_rootfinder_bisection.so",
+    "casadi/libcasadi_rootfinder_bisection.so.3.7",
+    "casadi/libcasadi_rootfinder_fast_newton.so",
+    "casadi/libcasadi_rootfinder_fast_newton.so.3.7",
+    "casadi/libcasadi_rootfinder_kinsol.so",
+    "casadi/libcasadi_rootfinder_kinsol.so.3.7",
+    "casadi/libcasadi_rootfinder_newton.so",
+    "casadi/libcasadi_rootfinder_newton.so.3.7",
+    "casadi/libcasadi_rootfinder_nlpsol.so",
+    "casadi/libcasadi_rootfinder_nlpsol.so.3.7",
+    "casadi/libcasadi_sundials_common.so",
+    "casadi/libcasadi_sundials_common.so.3.7",
+    "casadi/libcasadi_xmlfile_tinyxml.so",
+    "casadi/libcasadi_xmlfile_tinyxml.so.3.7",
+    "casadi/libcplex_adaptor.so",
+    "casadi/libdaqp.so",
+    "casadi/libgfortran-8de1544a.so.5.0.0",
+    "casadi/libgurobi_adaptor.so",
+    "casadi/libhpipm.so",
+    "casadi/libosqp.so",
+    "casadi/libpiqp.so",
+    "casadi/libpiqpc.so",
+    "casadi/libz.so",
+    "casadi/libz.so.1",
+    "casadi/libz.so.1.3.1"
+   ],
+   "name": "casadi",
+   "texts": {
+    "AeroForge licenses/texts/eigen-3.4.0-COPYING.MPL2": "GNU General Public License, Version\nMozilla Public License",
+    "AeroForge licenses/texts/gcc-14.2.0-COPYING.RUNTIME": "GNU General Public License, version",
+    "AeroForge licenses/texts/gcc-14.2.0-COPYING3": "GNU Affero General Public License\nGNU GENERAL PUBLIC LICENSE Version",
+    "AeroForge licenses/texts/piqp-0.6.3-LDL_License.txt": "LGPL-2.1",
+    "casadi/include/licenses/alpaqa-external/LICENSE": "GNU LESSER GENERAL PUBLIC LICENSE\nGNU Lesser General Public License",
+    "casadi/include/licenses/casadi/LICENSE/LICENSE.txt": "GNU LESSER GENERAL PUBLIC LICENSE\nGNU Lesser General Public License",
+    "casadi/include/licenses/fatrop-external/LICENSE-EPL-2.0.txt": "GNU General Public License, Version",
+    "casadi/include/licenses/ipopt-external/LICENSE": "GNU General Public License, Version",
+    "casadi/include/licenses/mumps-external/LICENSE": "GNU General Public License, Version",
+    "casadi/include/licenses/proxqp-external/cmake-module/LICENSE": "GNU Lesser General Public License",
+    "casadi/include/licenses/qpOASES/LICENSE.txt": "GNU General Public License, version\nGNU LESSER GENERAL PUBLIC LICENSE"
+   },
+   "version": "3.8.2",
+   "wheel_tags": [
+    "cp311-abi3-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "MPL-2.0",
+   "expression": "MPL-2.0",
+   "files": [
+    "certifi/cacert.pem",
+    "certifi/core.py"
+   ],
+   "name": "certifi",
+   "texts": {
+    "licenses/LICENSE": "Mozilla Public License"
+   },
+   "version": "2026.11.20",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT-0",
+   "expression": "MIT-0",
+   "files": [
+    "_cffi_backend.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "cffi",
+   "texts": {},
+   "version": "2.1.1",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_17_aarch64",
+    "cp313-cp313-manylinux2014_aarch64"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "click",
+   "texts": {},
+   "version": "8.5.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [
+    "contourpy/_contourpy.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "contourpy",
+   "texts": {},
+   "version": "1.4.0",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_26_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "control",
+   "texts": {},
+   "version": "0.10.2",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "Apache-2.0 OR BSD-3-Clause",
+   "files": [
+    "cryptography/hazmat/bindings/_rust.abi3.so"
+   ],
+   "name": "cryptography",
+   "texts": {},
+   "version": "51.0.1",
+   "wheel_tags": [
+    "cp311-abi3-manylinux_2_34_aarch64"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "cycler",
+   "texts": {},
+   "version": "0.12.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "dill",
+   "texts": {},
+   "version": "0.4.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "fastapi",
+   "texts": {},
+   "version": "0.166.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [
+    "fontTools/cu2qu/cu2qu.cpython-313-aarch64-linux-gnu.so",
+    "fontTools/feaLib/lexer.cpython-313-aarch64-linux-gnu.so",
+    "fontTools/misc/bezierTools.cpython-313-aarch64-linux-gnu.so",
+    "fontTools/pens/momentsPen.cpython-313-aarch64-linux-gnu.so",
+    "fontTools/qu2cu/qu2cu.cpython-313-aarch64-linux-gnu.so",
+    "fontTools/varLib/avar/_mapping.cpython-313-aarch64-linux-gnu.so",
+    "fontTools/varLib/iup.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "fonttools",
+   "texts": {},
+   "version": "4.69.1",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_17_aarch64",
+    "cp313-cp313-manylinux2014_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "h11",
+   "texts": {},
+   "version": "0.16.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "httpcore",
+   "texts": {},
+   "version": "1.0.9",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "httpcore2",
+   "texts": {},
+   "version": "2.18.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "httpx",
+   "texts": {},
+   "version": "0.29.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "httpx2",
+   "texts": {},
+   "version": "2.18.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "idna",
+   "texts": {},
+   "version": "3.21",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "installer",
+   "texts": {},
+   "version": "1.1.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "jsonschema",
+   "texts": {},
+   "version": "4.26.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "jsonschema-specifications",
+   "texts": {},
+   "version": "2025.9.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [
+    "kiwisolver/_cext.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "kiwisolver",
+   "texts": {},
+   "version": "1.5.1",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_24_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain",
+   "expression": "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain",
+   "files": [
+    "matplotlib/_c_internal_utils.cpython-313-aarch64-linux-gnu.so",
+    "matplotlib/_image.cpython-313-aarch64-linux-gnu.so",
+    "matplotlib/_path.cpython-313-aarch64-linux-gnu.so",
+    "matplotlib/_qhull.cpython-313-aarch64-linux-gnu.so",
+    "matplotlib/_tri.cpython-313-aarch64-linux-gnu.so",
+    "matplotlib/backends/_backend_agg.cpython-313-aarch64-linux-gnu.so",
+    "matplotlib/backends/_tkagg.cpython-313-aarch64-linux-gnu.so",
+    "matplotlib/ft2font.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "matplotlib",
+   "texts": {
+    "AeroForge licenses/texts/freetype-2.14.3-FTL.TXT": "FTL",
+    "LICENSE": "FTL\nGPL-2.0"
+   },
+   "version": "3.11.2",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_26_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "mcp",
+   "texts": {},
+   "version": "2.3.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "mcp-types",
+   "texts": {},
+   "version": "2.3.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "NeuralFoil",
+   "texts": {},
+   "version": "0.3.3",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+   "expression": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+   "files": [
+    "numpy.libs/libscipy_openblas64_-1b7162d6.so",
+    "numpy/_core/_multiarray_tests.cpython-313-aarch64-linux-gnu.so",
+    "numpy/_core/_multiarray_umath.cpython-313-aarch64-linux-gnu.so",
+    "numpy/_core/_operand_flag_tests.cpython-313-aarch64-linux-gnu.so",
+    "numpy/_core/_rational_tests.cpython-313-aarch64-linux-gnu.so",
+    "numpy/_core/_simd.cpython-313-aarch64-linux-gnu.so",
+    "numpy/_core/_struct_ufunc_tests.cpython-313-aarch64-linux-gnu.so",
+    "numpy/_core/_umath_tests.cpython-313-aarch64-linux-gnu.so",
+    "numpy/fft/_pocketfft_umath.cpython-313-aarch64-linux-gnu.so",
+    "numpy/linalg/_umath_linalg.cpython-313-aarch64-linux-gnu.so",
+    "numpy/linalg/lapack_lite.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/_bounded_integers.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/_common.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/_generator.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/_mt19937.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/_pcg64.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/_philox.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/_sfc64.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/bit_generator.cpython-313-aarch64-linux-gnu.so",
+    "numpy/random/mtrand.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "numpy",
+   "texts": {
+    "licenses/LICENSE.txt": "GNU Affero General Public License\nGNU GENERAL PUBLIC LICENSE Version\nGNU General Public License, version\nGPL-3.0"
+   },
+   "version": "2.5.5",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_27_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "Apache-2.0",
+   "expression": "Apache-2.0",
+   "files": [],
+   "name": "opentelemetry-api",
+   "texts": {},
+   "version": "1.46.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-2-Clause",
+   "expression": "Apache-2.0 OR BSD-2-Clause",
+   "files": [],
+   "name": "packaging",
+   "texts": {},
+   "version": "26.4",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [
+    "pandas/_libs/_cyutility.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/_ujson.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/algos.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/arrays.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/byteswap.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/groupby.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/hashing.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/hashtable.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/index.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/indexing.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/internals.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/interval.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/join.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/lib.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/missing.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/ops.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/ops_dispatch.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/pandas_datetime.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/pandas_parser.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/parsers.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/properties.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/reshape.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/sas.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/sparse.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/testing.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslib.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/base.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/ccalendar.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/conversion.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/dtypes.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/fields.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/nattype.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/np_datetime.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/offsets.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/parsing.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/period.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/strptime.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/timedeltas.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/timestamps.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/timezones.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/tzconversion.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/tslibs/vectorized.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/window/aggregations.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/window/indexers.cpython-313-aarch64-linux-gnu.so",
+    "pandas/_libs/writers.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "pandas",
+   "texts": {},
+   "version": "3.1.2",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_24_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "MIT-CMU",
+   "expression": "MIT-CMU",
+   "files": [
+    "PIL/_avif.cpython-313-aarch64-linux-gnu.so",
+    "PIL/_imaging.cpython-313-aarch64-linux-gnu.so",
+    "PIL/_imagingcms.cpython-313-aarch64-linux-gnu.so",
+    "PIL/_imagingft.cpython-313-aarch64-linux-gnu.so",
+    "PIL/_imagingmath.cpython-313-aarch64-linux-gnu.so",
+    "PIL/_imagingmorph.cpython-313-aarch64-linux-gnu.so",
+    "PIL/_imagingtk.cpython-313-aarch64-linux-gnu.so",
+    "PIL/_webp.cpython-313-aarch64-linux-gnu.so",
+    "pillow.libs/libXau-7926f62a.so.6.0.0",
+    "pillow.libs/libavif-ba04b566.so.16.4.2",
+    "pillow.libs/libbrotlicommon-f79e5820.so.1.2.0",
+    "pillow.libs/libbrotlidec-53ab751a.so.1.2.0",
+    "pillow.libs/libfreetype-6d43b1fe.so.6.20.6",
+    "pillow.libs/libharfbuzz-38f28207.so.0.61450.0",
+    "pillow.libs/libjpeg-80045241.so.62.4.0",
+    "pillow.libs/liblcms2-4345ab8b.so.2.0.19",
+    "pillow.libs/liblzma-dcd007de.so.5.8.4",
+    "pillow.libs/libopenjp2-4495a901.so.2.5.4",
+    "pillow.libs/libpng16-76a95936.so.16.58.0",
+    "pillow.libs/libsharpyuv-5dac68d0.so.0.1.2",
+    "pillow.libs/libtiff-0c352bdc.so.6.3.0",
+    "pillow.libs/libwebp-bac0fc6b.so.7.2.0",
+    "pillow.libs/libwebpdemux-b0a60f8c.so.2.0.17",
+    "pillow.libs/libwebpmux-fec2c160.so.3.1.2",
+    "pillow.libs/libxcb-cbbede0a.so.1.1.0",
+    "pillow.libs/libzstd-79fd2b21.so.1.5.7"
+   ],
+   "name": "pillow",
+   "texts": {
+    "AeroForge licenses/texts/freetype-2.14.3-FTL.TXT": "FTL",
+    "licenses/LICENSE": "FTL\nGNU General Public License version\nGNU Lesser General Public License"
+   },
+   "version": "13.0.0",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_27_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [
+    "psutil/_psutil_linux.abi3.so"
+   ],
+   "name": "psutil",
+   "texts": {},
+   "version": "7.2.2",
+   "wheel_tags": [
+    "cp36-abi3-manylinux_2_17_aarch64",
+    "cp36-abi3-manylinux2014_aarch64",
+    "cp36-abi3-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "Apache-2.0",
+   "expression": "Apache-2.0",
+   "files": [
+    "pyarrow/_acero.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_azurefs.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_compute.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_csv.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_dataset.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_dataset_orc.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_dataset_parquet.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_dataset_parquet_encryption.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_feather.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_flight.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_fs.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_gcsfs.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_hdfs.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_json.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_orc.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_parquet.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_parquet_encryption.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_pyarrow_cpp_tests.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_s3fs.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/_substrait.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/lib.cpython-313-aarch64-linux-gnu.so",
+    "pyarrow/libarrow.so.2600",
+    "pyarrow/libarrow_acero.so.2600",
+    "pyarrow/libarrow_compute.so.2600",
+    "pyarrow/libarrow_dataset.so.2600",
+    "pyarrow/libarrow_flight.so.2600",
+    "pyarrow/libarrow_python.so",
+    "pyarrow/libarrow_python.so.2600",
+    "pyarrow/libarrow_python.so.2600.1.0",
+    "pyarrow/libarrow_python_flight.so",
+    "pyarrow/libarrow_python_flight.so.2600",
+    "pyarrow/libarrow_python_flight.so.2600.1.0",
+    "pyarrow/libarrow_python_parquet_encryption.so",
+    "pyarrow/libarrow_python_parquet_encryption.so.2600",
+    "pyarrow/libarrow_python_parquet_encryption.so.2600.1.0",
+    "pyarrow/libarrow_s3.so.2600",
+    "pyarrow/libarrow_substrait.so.2600",
+    "pyarrow/libparquet.so.2600"
+   ],
+   "name": "pyarrow",
+   "texts": {},
+   "version": "26.0.1",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "pycparser",
+   "texts": {},
+   "version": "3.12",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "pydantic",
+   "texts": {},
+   "version": "2.14.4",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [
+    "pydantic_core/_pydantic_core.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "pydantic_core",
+   "texts": {},
+   "version": "2.50.5",
+   "wheel_tags": [
+    "cp313-cp313-manylinux2014_aarch64",
+    "cp313-cp313-manylinux_2_17_aarch64"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "PyJWT",
+   "texts": {},
+   "version": "2.15.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "pyparsing",
+   "texts": {},
+   "version": "3.3.3",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "python-dateutil",
+   "texts": {},
+   "version": "4.0.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "Apache-2.0",
+   "expression": "Apache-2.0",
+   "files": [],
+   "name": "python-multipart",
+   "texts": {},
+   "version": "0.0.34",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "referencing",
+   "texts": {},
+   "version": "0.37.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [
+    "rpds/rpds.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "rpds-py",
+   "texts": {},
+   "version": "2026.9.1",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_17_aarch64",
+    "cp313-cp313-manylinux2014_aarch64"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later",
+   "expression": "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later",
+   "files": [
+    "scipy.libs/libgfortran-daac5196-038a5e3c.so.5.0.0",
+    "scipy.libs/libgfortran-e1b7dfc8.so.5.0.0",
+    "scipy.libs/libscipy_openblas-b7e2810b.so",
+    "scipy/_cyutility.cpython-313-aarch64-linux-gnu.so",
+    "scipy/_lib/_ccallback_c.cpython-313-aarch64-linux-gnu.so",
+    "scipy/_lib/_fpumode.cpython-313-aarch64-linux-gnu.so",
+    "scipy/_lib/_test_ccallback.cpython-313-aarch64-linux-gnu.so",
+    "scipy/_lib/_test_deprecation_call.cpython-313-aarch64-linux-gnu.so",
+    "scipy/_lib/_test_deprecation_def.cpython-313-aarch64-linux-gnu.so",
+    "scipy/_lib/_uarray/_uarray.cpython-313-aarch64-linux-gnu.so",
+    "scipy/_lib/messagestream.cpython-313-aarch64-linux-gnu.so",
+    "scipy/cluster/hierarchy/_hierarchy.cpython-313-aarch64-linux-gnu.so",
+    "scipy/cluster/hierarchy/_optimal_leaf_ordering.cpython-313-aarch64-linux-gnu.so",
+    "scipy/cluster/vq/_vq.cpython-313-aarch64-linux-gnu.so",
+    "scipy/fft/_duccfft/pyduccfft.cpython-313-aarch64-linux-gnu.so",
+    "scipy/fftpack/convolve.cpython-313-aarch64-linux-gnu.so",
+    "scipy/integrate/_dop.cpython-313-aarch64-linux-gnu.so",
+    "scipy/integrate/_odepack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/integrate/_quadpack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/integrate/_test_multivariate.cpython-313-aarch64-linux-gnu.so",
+    "scipy/integrate/_vode.cpython-313-aarch64-linux-gnu.so",
+    "scipy/interpolate/_dierckx.cpython-313-aarch64-linux-gnu.so",
+    "scipy/interpolate/_fitpack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/interpolate/_interpnd.cpython-313-aarch64-linux-gnu.so",
+    "scipy/interpolate/_ppoly.cpython-313-aarch64-linux-gnu.so",
+    "scipy/interpolate/_rbfinterp_pythran.cpython-313-aarch64-linux-gnu.so",
+    "scipy/interpolate/_rgi_cython.cpython-313-aarch64-linux-gnu.so",
+    "scipy/io/_fast_matrix_market/_fmm_core.cpython-313-aarch64-linux-gnu.so",
+    "scipy/io/matlab/_mio5_utils.cpython-313-aarch64-linux-gnu.so",
+    "scipy/io/matlab/_mio_utils.cpython-313-aarch64-linux-gnu.so",
+    "scipy/io/matlab/_streams.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_batched_linalg.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_cythonized_array_utils.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_decomp_interpolative.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_decomp_update.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_fblas.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_flapack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_internal_matfuncs.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_linalg_pythran.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_matfuncs_sqrtm_triu.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/_solve_toeplitz.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/cython_blas.cpython-313-aarch64-linux-gnu.so",
+    "scipy/linalg/cython_lapack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/ndimage/_ctest.cpython-313-aarch64-linux-gnu.so",
+    "scipy/ndimage/_cytest.cpython-313-aarch64-linux-gnu.so",
+    "scipy/ndimage/_nd_image.cpython-313-aarch64-linux-gnu.so",
+    "scipy/ndimage/_ni_label.cpython-313-aarch64-linux-gnu.so",
+    "scipy/ndimage/_rank_filter_1d.cpython-313-aarch64-linux-gnu.so",
+    "scipy/odr/__odrpack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_bglu_dense.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_direct.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_group_columns.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_highspy/_core.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_highspy/_highs_options.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_lbfgsb.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_lsap.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_lsq/givens_elimination.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_minpack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_moduleTNC.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_pava_pybind.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_slsqplib.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_trlib/_trlib.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/_zeros.cpython-313-aarch64-linux-gnu.so",
+    "scipy/optimize/cython_optimize/_zeros.cpython-313-aarch64-linux-gnu.so",
+    "scipy/signal/_max_len_seq_inner.cpython-313-aarch64-linux-gnu.so",
+    "scipy/signal/_peak_finding_utils.cpython-313-aarch64-linux-gnu.so",
+    "scipy/signal/_sigtools.cpython-313-aarch64-linux-gnu.so",
+    "scipy/signal/_sosfilt.cpython-313-aarch64-linux-gnu.so",
+    "scipy/signal/_spline.cpython-313-aarch64-linux-gnu.so",
+    "scipy/signal/_upfirdn_apply.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/_csparsetools.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/_sparsetools.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/csgraph/_flow.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/csgraph/_matching.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/csgraph/_min_spanning_tree.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/csgraph/_reordering.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/csgraph/_shortest_path.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/csgraph/_tools.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/csgraph/_traversal.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/linalg/_dsolve/_superlu.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-313-aarch64-linux-gnu.so",
+    "scipy/sparse/linalg/_propack.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/_ckdtree.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/_distance_pybind.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/_distance_wrap.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/_hausdorff.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/_qhull.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/_voronoi.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/transform/_rigid_transform_cy.cpython-313-aarch64-linux-gnu.so",
+    "scipy/spatial/transform/_rotation_cy.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_comb.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_ellip_harm_2.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_gufuncs.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_specfun.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_special_ufuncs.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_test_internal.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_ufuncs.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/_ufuncs_cxx.cpython-313-aarch64-linux-gnu.so",
+    "scipy/special/cython_special.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_ansari_swilk_statistics.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_biasedurn.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_levy_stable/levyst.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_qmc_cy.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_qmvnt_cy.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_rcont/rcont.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_sobol.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_stats.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_stats_pythran.cpython-313-aarch64-linux-gnu.so",
+    "scipy/stats/_unuran/unuran_wrapper.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "scipy",
+   "texts": {
+    "LICENSE.txt": "GNU Affero General Public License\nGNU GENERAL PUBLIC LICENSE Version\nGNU General Public License, version\nGPL-3.0\nLGPL-2.1\nlgpl-2.1"
+   },
+   "version": "1.18.1",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_27_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "seaborn",
+   "texts": {},
+   "version": "0.13.2",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "Apache-2.0",
+   "expression": "Apache-2.0",
+   "files": [],
+   "name": "sortedcontainers",
+   "texts": {},
+   "version": "2.4.0",
+   "wheel_tags": [
+    "py2-none-any",
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "sse-starlette",
+   "texts": {},
+   "version": "3.7.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "starlette",
+   "texts": {},
+   "version": "1.10.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MPL-2.0 AND MIT",
+   "expression": "MPL-2.0 AND MIT",
+   "files": [
+    "tqdm/__init__.py",
+    "tqdm/std.py"
+   ],
+   "name": "tqdm",
+   "texts": {
+    "licenses/LICENCE": "MPL-2.0\nMozilla Public Licence\nMozilla Public License"
+   },
+   "version": "4.70.1",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "truststore",
+   "texts": {},
+   "version": "0.10.5",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "PSF-2.0",
+   "expression": "PSF-2.0",
+   "files": [],
+   "name": "typing_extensions",
+   "texts": {},
+   "version": "4.16.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "MIT",
+   "expression": "MIT",
+   "files": [],
+   "name": "typing-inspection",
+   "texts": {},
+   "version": "0.4.5",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "Apache-2.0",
+   "expression": "Apache-2.0",
+   "files": [],
+   "name": "tzdata",
+   "texts": {},
+   "version": "2026.6",
+   "wheel_tags": [
+    "py2-none-any",
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [],
+   "name": "uvicorn",
+   "texts": {},
+   "version": "0.56.0",
+   "wheel_tags": [
+    "py3-none-any"
+   ]
+  },
+  {
+   "elected": "BSD-3-Clause",
+   "expression": "BSD-3-Clause",
+   "files": [
+    "websockets/speedups.cpython-313-aarch64-linux-gnu.so"
+   ],
+   "name": "websockets",
+   "texts": {},
+   "version": "17.4",
+   "wheel_tags": [
+    "cp313-cp313-manylinux_2_17_aarch64",
+    "cp313-cp313-manylinux2014_aarch64",
+    "cp313-cp313-manylinux_2_28_aarch64"
+   ]
+  }
+ ]
+}

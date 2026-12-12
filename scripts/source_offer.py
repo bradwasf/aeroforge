@@ -14,7 +14,9 @@ how AeroForge meets that condition for each such component it ships:
   AeroForge relies on an option with no source condition (``offered`` is the upstream ``OR``
   expression, ``elected`` the option relied on), e.g. FreeType under the FreeType License;
 * ``mechanism = "absent"``: a licence file of the package names copyleft code that this wheel
-  does not contain (``files`` are globs that must match nothing in the installed package).
+  does not contain (``files`` are globs that must match nothing in the installed package). It
+  also covers a source-conditioned licence of the package's expression that it names, e.g.
+  scipy's LGPL-2.1-or-later libquadmath, which the Linux aarch64 wheel does not bundle.
 
 Rust crates of the desktop shell whose licence carries the condition are covered without an
 entry: crates.io serves each crate's source as ``<name>-<version>.crate`` and ``Cargo.lock``
@@ -23,8 +25,8 @@ records its SHA-256 (``checksum``).
 :func:`coverage` is the check: a component in the installer is *uncovered*, and the installer
 build fails (``desktop/scripts/installer_notices.py``), when
 
-* its elected licence expression keeps a source-conditioned licence that no ``offer`` names and
-  no ``election`` replaces;
+* its elected licence expression keeps a source-conditioned licence that no ``offer`` names,
+  no ``election`` replaces and no verified ``absent`` entry names;
 * its licence texts mention copyleft licences (:data:`MARKERS`) and no entry acknowledges them;
 * an entry's ``files`` do not match the installed package (an offer or election that covers
   nothing, or an "absent" file that is present);
@@ -314,7 +316,13 @@ def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Cr
                           and expr is not None and _contains_or(expr, policy.canonicalize(
                               la.parse_spdx(e.offered)).render())
                           and lf.render() in {a.render() for a in la.leaves(la.parse_spdx(e.offered))}]
-            if not offered_by and not elected_by:
+            # copyleft code the package's licence names but this wheel lacks: an "absent" entry
+            # whose licence has this leaf and whose globs match none of the installed files
+            absent_by = [e for e in mine if e.mechanism == "absent" and p.files is not None
+                         and not _globs_hit(e.files, p.files)
+                         and any(x.id == lf.id and x.exception == lf.exception
+                                 for x in la.leaves(la.parse_spdx(e.licence)))]
+            if not offered_by and not elected_by and not absent_by:
                 res.problems.append(
                     f"{ref}: ships {lf.render()} object code that no [[copyleft]] offer or "
                     "licence election in licenses/policy.toml covers")

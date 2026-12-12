@@ -46,7 +46,13 @@ Each failure names the package, its version, the extras that bring it in, and wh
 misspelt `bundling` value is a policy load error, so it cannot clear a package by accident. Test
 builds (lifecycle test, Docker checks) pass `--allow-licence-blockers` to `build_runtime.py`; the
 blockers are then recorded in `RUNTIME.json` and `installer_notices.py` still refuses the runtime.
-The release workflow never passes it. Current blockers and what clears each:
+The release workflow never passes it.
+
+`bundle_exclude` paths apply to every wheel of the override. A wheel built for another platform
+names its files differently, so `platform_bundle_exclude` entries carry `wheel_tags` (a subset of
+the override's pinned `wheels`) and apply only to an installed wheel with one of those tags; both
+the gate and `build_runtime.py` read `Override.exclusions(wheel_tags)`. The recorded component
+recipes never ship such a wheel (`tests/test_bundle_exclusions.py` E6). Current blockers and what clears each:
 `docs/release/sizes.md` §3.
 
 ## Corresponding source (GPL, LGPL, MPL) — issue #94
@@ -85,6 +91,59 @@ build provenance). scipy's GCC runtime carries no version string: scipy v1.18.1'
 builds the macOS arm64 Accelerate wheel with the runner's Homebrew `gfortran-13`, and the three
 dylibs have the same size and identical `__TEXT,__text` sections as the Homebrew gcc@13 13.4.0
 arm64_sonoma bottle.
+
+### Obligations in the base installer (Linux aarch64, measured 2026-12-12)
+
+The Linux wheels are other builds of the same versions, so each gets its own inventory
+(`[[copyleft]]` entries with Linux `wheel_tags`; `tests/data/linux-aarch64-runtime-copyleft.json`,
+recorded from a runtime built in the Ubuntu 22.04 image by `scripts/release/copyleft_fixture.py`,
+keeps it checked on any host, `tests/test_source_offer.py` S7). Measured on the wheels named in
+`uv.lock` (hashes verified), with `readelf -d`, `nm -C`, `.comment` sections, build IDs and the
+auditwheel SBOMs; a grafted library's `-<hash8>` suffix is the first 8 hex digits of the original
+file's SHA-256, which identified each against its distribution package.
+
+| Component | In | Licence (as used) | Mechanism |
+|---|---|---|---|
+| CasADi 3.8.2 | casadi `cp311-abi3-manylinux_2_28_aarch64`: `_casadi.so`, `casadi-cli`, `libcasadi.so.3.7`, `libcasadi_*.so*` | LGPL-3.0-or-later | **offer**, as on macOS (the wheel is built by `binaries.yml` in dockcross `manylinux_2_28-aarch64`) |
+| qpOASES, CSparse 2.2.5, Eigen 3.4.0, PIQP 0.6.3 LDLt | casadi (`nm -C`: 621 qpOASES symbols in `conic_qpoases`; 40/37 `cs_*` in the CSparse plugins; Eigen in the ProxQP/PIQP/alpaqa code; `piqp::sparse::LDLt` in `libpiqp`, `libpiqpc`, `conic_piqp`) | LGPL-2.1-or-later; MPL-2.0 | **offer**, as on macOS; the CSparse licence text (absent from the Linux wheel) comes from the casadi sdist |
+| GCC 14.2.0 runtime (crosstool-NG 1.27.0) | casadi `libgfortran-8de1544a.so.5.0.0`, needed by casadi's OpenBLAS | GPL-3.0-or-later WITH GCC-exception-3.1 | **offer** (GCC 14.2.0 tarball, crosstool-NG 1.27.0, the dockcross config); COPYING3 and COPYING.RUNTIME in the notices |
+| GCC 8.5.0 runtime (AlmaLinux 8, `libgfortran-8.5.0-28.el8_10.alma.1`) | scipy `scipy.libs/libgfortran-e1b7dfc8.so.5.0.0` | GPL-3.0-or-later WITH GCC-exception-3.1 | **offer** (the AlmaLinux source RPM); file SHA-256 and build ID match the binary RPM |
+| GCC 8.3.1 runtime (CentOS 7 `libgfortran5-8.3.1-2.1.1.el7`, via scipy-openblas32 0.3.31.22.0) | scipy `scipy.libs/libgfortran-daac5196-038a5e3c.so.5.0.0` | GPL-3.0-or-later WITH GCC-exception-3.1 | **offer** (the CentOS source RPM); file SHA-256 and build ID match |
+| libquadmath | named in scipy's `LICENSE.txt`, not in the aarch64 wheel (GCC has no libquadmath on aarch64) | LGPL-2.1-or-later | **absent**, checked |
+| static gfortran functions (`_gfortran_pow_r4_i8`, `_gfortran_pow_r8_i8`, `_gfortran_concat_string`) | numpy `numpy.libs/libscipy_openblas64_-1b7162d6.so` (scipy-openblas64 0.3.34.237.2) | GPL-3.0-or-later WITH GCC-exception-3.1 | **offer** (gcc-toolset-14 14.2.1-11 and gcc 8.5.0-28 source RPMs: the pow functions match the former byte for byte; `concat_string` matches neither, and the library's `.comment` names both compilers) |
+| FreeType 2.14.3 | matplotlib `ft2font` (static); Pillow `pillow.libs/libfreetype-6d43b1fe.so.6.20.6` | FTL OR GPL-2.0-or-later | **election: FTL** |
+| libimagequant, FriBiDi, xz tools (Pillow) | listed in Pillow's SBOM, not in the wheel | GPL/LGPL | **absent**, checked |
+
+Removed from the Linux casadi wheel at runtime-build time (`platform_bundle_exclude`, below): the
+same METIS 4 / MUMPS / Ipopt / fatrop / Uno / blockSQP libraries and plugins as on macOS (as `.so`
+files), the GCC 14.2.0 `libgomp` only `libuno` needs, alpaqa (built from the moving `develop`
+branch, so no source archive can be named), and the interfaces to commercial solvers (HSL, MadNLP C,
+SNOPT, CONOPT, MOSEK, Xpress, Knitro, WORHP, MATLAB IPC), which cannot load without the vendor's
+library and on which linuxdeploy stops (`Could not find dependency: libhsl.so`). After this,
+`ldd` finds every library of the runtime.
+
+### Linux AppImage (not built)
+
+Measured 2026-12-12 with Tauri's bundler (linuxdeploy commit 07333c6 and its GTK plugin) on the
+aarch64 build. linuxdeploy treats every ELF file under `usr/lib` as part of the application, and
+the Python runtime is there (`usr/lib/AeroForge/runtime`):
+
+- it changes the runtime's own libraries in place (`casadi/libcasadi-tp-openblas.so.0` in the
+  AppDir no longer has the SHA-256 of `desktop/runtime`'s copy, so `RUNTIME.json` no longer
+  describes what ships);
+- it copies runtime libraries a second time into `usr/lib` (`libcasadi.so.3.7`, every grafted
+  `libgfortran-*`, both scipy-openblas builds, Pillow's `libXau`, …). The copy of casadi's
+  `libgfortran-8de1544a.so.5.0.0` no longer loads ("unsupported version 23130 of Verneed record"),
+  `ldd` fails on it, and the bundling stops (`Failed to run ldd: exited with code 1`);
+- it adds about 150 libraries of the build host (GTK 3, WebKitGTK 4.1, GStreamer, ICU, Kerberos,
+  …; many LGPL), which `installer_notices.py` does not inventory, so the notices and the source
+  offer would not cover them.
+
+Excluding the commercial-solver plugins cleared linuxdeploy's first failure (`Could not find
+dependency: libhsl.so`). The three problems above remain, so `build_target.sh` builds deb and rpm
+only and refuses `--bundles appimage` for Linux. An AppImage needs the runtime outside the tree
+linuxdeploy walks and an inventory (licences and corresponding source) of the bundled system
+libraries.
 
 ### How the source is provided
 

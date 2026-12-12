@@ -193,6 +193,55 @@ def test_build_target_records_provenance_and_release_sh_checks_it() -> None:
     assert 'common=(--commit "$commit")' in rs
 
 
+def test_build_target_bundles_from_an_empty_bundle_directory() -> None:
+    """The bundler copies resources over a leftover AppDir/.app without deleting files that are
+    no longer in desktop/runtime, so a file stripped by the licence policy would still ship (seen
+    on Linux: a stale AppDir kept casadi plugins the runtime build had removed)."""
+    bt = (REPO / "scripts/release/build_target.sh").read_text(encoding="utf-8")
+    clean = bt.index('rm -rf "$bundle"')
+    assert bt.index("bundle=desktop/src-tauri/target/$target/release/bundle") < clean
+    assert clean < bt.index('tauri_build --bundles "$bundles"')
+
+
+@pytest.mark.parametrize("bundles", ["appimage", "deb,appimage,rpm"])
+def test_build_target_refuses_a_linux_appimage(tmp_path: Path, bundles: str) -> None:
+    """linuxdeploy rewrites the bundled runtime's libraries (docs/release/third-party.md), so the
+    Linux release is deb + rpm and an AppImage is refused before anything is built."""
+    r = subprocess.run(["bash", "scripts/release/build_target.sh", "--target", "aarch64-unknown-linux-gnu",
+                        "--out", str(tmp_path / "out"), "--bundles", bundles],
+                       cwd=REPO, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 2 and "no AppImage for Linux" in r.stderr, r.stderr
+    assert not (tmp_path / "out").exists()
+    bt = (REPO / "scripts/release/build_target.sh").read_text(encoding="utf-8")
+    assert 'os=linux; : "${bundles:=deb,rpm}"' in bt
+
+
+def _package_updates(tmp_path: Path, kinds: list[str]) -> subprocess.CompletedProcess:
+    b = tmp_path / "bundle"
+    for kind in kinds:
+        ext = "AppImage" if kind == "appimage" else kind
+        (b / kind).mkdir(parents=True)
+        (b / kind / f"AeroForge_0.1.0_arm64.{ext}").write_bytes(b"x")
+    return subprocess.run([sys.executable, "desktop/scripts/package_updates.py", "--bundle-dir", str(b),
+                           "--target", "aarch64-unknown-linux-gnu", "--version", "0.1.0",
+                           "--out", str(tmp_path / "out")], cwd=REPO, capture_output=True, text=True,
+                          timeout=60)
+
+
+def test_package_updates_linux_deb_and_rpm_without_an_appimage(tmp_path: Path) -> None:
+    r = _package_updates(tmp_path, ["deb", "rpm"])
+    assert r.returncode == 0, r.stderr
+    art = json.loads((tmp_path / "out" / "artifacts-aarch64-unknown-linux-gnu.json").read_text())
+    assert {(f["file"], f["platform"]) for f in art["files"]} == {
+        ("AeroForge_0.1.0_aarch64.deb", "linux-aarch64-deb"),
+        ("AeroForge_0.1.0_aarch64.rpm", "linux-aarch64-rpm")}
+    r = _package_updates(tmp_path / "with-appimage", ["appimage", "deb"])
+    art = json.loads((tmp_path / "with-appimage" / "out" / "artifacts-aarch64-unknown-linux-gnu.json").read_text())
+    assert {f["platform"] for f in art["files"]} == {"linux-aarch64", "linux-aarch64-deb"}
+    r = _package_updates(tmp_path / "empty", [])
+    assert r.returncode != 0 and "no installer or update artifact" in r.stderr
+
+
 def test_build_target_reads_provenance_from_git(tmp_path: Path) -> None:
     """The provenance block, run on its own in a real checkout: clean, dirty and a wrong --commit."""
     bt = (REPO / "scripts/release/build_target.sh").read_text(encoding="utf-8")

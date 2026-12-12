@@ -244,9 +244,10 @@ def strip_package_data(site: Path) -> list[dict]:
 
 
 def strip_policy_exclusions(site: Path, policy: la.Policy | None = None) -> list[dict]:
-    """Remove what licenses/policy.toml ``bundle_exclude`` keeps out of any bundle (content of
-    an upstream wheel that may not be redistributed, or not under GPL-3.0-or-later, and that
-    no AeroForge code path loads), with the RECORD lines and directories left empty.
+    """Remove what licenses/policy.toml ``bundle_exclude`` (and, for the installed wheel's tags,
+    ``platform_bundle_exclude``) keeps out of any bundle (content of an upstream wheel that may
+    not be redistributed, or not under GPL-3.0-or-later, and that no AeroForge code path
+    loads), with the RECORD lines and directories left empty.
 
     One ``package_modifications`` entry per package and policy entry. ``bundle_blockers``
     refuses a runtime that still contains such a path (fail closed)."""
@@ -257,15 +258,16 @@ def strip_policy_exclusions(site: Path, policy: la.Policy | None = None) -> list
     for dist in im.distributions(path=[str(site)]):
         name, version = dist.metadata["Name"], dist.version
         ov = policy.find_override("python", name, version)
-        if ov is None or not ov.bundle_exclude:
+        excl = ov.exclusions(la.read_dist_info(dist).wheel_tags) if ov is not None else []
+        if ov is None or not excl:
             continue
         info = Path(dist._path)  # type: ignore[attr-defined]
         record = info / "RECORD"
         rows = _read_record(record) if record.is_file() else []
         keep = []
-        hits: dict[str, list[tuple[str, int]]] = {e["path"]: [] for e in ov.bundle_exclude}
+        hits: dict[str, list[tuple[str, int]]] = {e["path"]: [] for e in excl}
         for row in rows:
-            e = next((e for e in ov.bundle_exclude if la.bundle_path_match(row[0], e["path"])), None)
+            e = next((e for e in excl if la.bundle_path_match(row[0], e["path"])), None)
             if e is None:
                 keep.append(row)
                 continue
@@ -274,7 +276,7 @@ def strip_policy_exclusions(site: Path, policy: la.Policy | None = None) -> list
             if target.is_file() or target.is_symlink():
                 target.unlink()
             hits[e["path"]].append((row[0], size))
-        for e in ov.bundle_exclude:  # not in RECORD but on disk: remove too (fail closed)
+        for e in excl:  # not in RECORD but on disk: remove too (fail closed)
             t = site / e["path"].rstrip("/")
             if t.exists() or t.is_symlink():
                 n, size = _remove([t])
@@ -282,7 +284,7 @@ def strip_policy_exclusions(site: Path, policy: la.Policy | None = None) -> list
                     hits[e["path"]].append((e["path"], size))
         if rows:
             _write_record(record, keep)
-        for e in ov.bundle_exclude:
+        for e in excl:
             files = hits[e["path"]]
             for rel, _ in files:  # prune directories left empty
                 d = (site / rel).parent
