@@ -50,7 +50,9 @@ class NodeDefinition(BaseModel):
     inputs: dict[str, str] = Field(default_factory=dict)
     solver: str | None = None
     """Preferred solver adapter id for the node's capability."""
-    timeout_s: float | None = Field(default=None, gt=0)
+    timeout_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    """Wall-clock timeout [s]; may only tighten the execution settings' ``node_timeout_s``
+    (lowered to it unless a human session runs with ``override_budget``)."""
     limits: NodeLimitsDefinition | None = None
 
 

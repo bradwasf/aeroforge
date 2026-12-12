@@ -1,0 +1,422 @@
+"""Corresponding source of third-party copyleft object code in the installers (issue #94, item 1).
+
+S1  every copyleft package in the base runtime is covered by a ``[[copyleft]]`` offer or licence
+    election (measured on this environment's copies of the runtime's packages), and the expected
+    mechanisms are the ones recorded: casadi (CasADi, qpOASES, CSparse, Eigen, PIQP's LDL) and
+    scipy's GCC runtime offered, FreeType in matplotlib and Pillow elected FTL.
+S2  the recorded archives agree with the lock files: PyPI sdists with ``uv.lock``; entries name
+    locked versions.
+S3  ``source_offer.coverage`` fails closed: copyleft in an elected expression, copyleft wording in
+    a licence text, files that do not match, another wheel, crates without a checksum, npm.
+S4  malformed ``[[copyleft]]`` entries are load errors.
+S5  ``installer_notices.main`` fails on an uncovered package and generates the offer section and
+    ``source-offer.json``.
+S6  ``scripts/release/third_party_source.py`` verifies every archive and writes a reproducible tar;
+    ``build_target.sh`` runs it after the notices step.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import io
+import json
+import sys
+import tarfile
+import tomllib
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+import license_audit as la  # noqa: E402
+import source_offer as so  # noqa: E402
+
+
+def _load(path: str, name: str):
+    spec = importlib.util.spec_from_file_location(name, REPO / path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+POLICY = la.Policy.load()
+ENTRIES = so.load_entries(POLICY)
+SHA = "a" * 64
+
+
+def _policy_with(*entries: dict) -> la.Policy:
+    raw = copy.deepcopy(POLICY.raw)
+    raw["copyleft"] = list(entries)
+    return la.Policy.from_dict(raw)
+
+
+def _offer(**kw) -> dict:
+    e = {"ecosystem": "python", "package": "libx", "versions": ["1.0"], "component": "libx",
+         "component_version": "1.0", "licence": "LGPL-2.1-or-later", "mechanism": "offer",
+         "files": ["libx/libx.dylib"], "relink": "separate shared library",
+         "sources": [{"file": "libx-1.0.tar.gz", "url": "https://example.org/libx-1.0.tar.gz",
+                      "sha256": SHA, "what": "libx source"}],
+         "evidence": "test"}
+    e.update(kw)
+    return e
+
+
+def _election(**kw) -> dict:
+    e = {"ecosystem": "python", "package": "plot", "versions": ["1.0"], "component": "FreeType",
+         "component_version": "2.14.3", "licence": "FTL", "mechanism": "election",
+         "offered": "FTL OR GPL-2.0-or-later", "elected": "FTL", "files": ["plot/ft.so"],
+         "evidence": "test"}
+    e.update(kw)
+    return e
+
+
+def _pkg(name="libx", expression="LGPL-2.1-or-later", elected=None, texts=None, files=None, tags=()):
+    return so.Package(name, "1.0", expression, elected if elected is not None else expression,
+                      list(tags), texts or {}, files)
+
+
+# ---- S1: the real runtime --------------------------------------------------------------------
+def _runtime_packages():
+    """The base runtime's distributions as installed in this environment (every extra but those
+    build_runtime.EXCLUDED_EXTRAS leaves out), checked exactly as installer_notices checks them."""
+    notices = _load("desktop/scripts/installer_notices.py", "installer_notices_s1")
+    br = _load("desktop/scripts/build_runtime.py", "build_runtime_s1")
+    report, dists = notices.audit_runtime(POLICY, Path(sys.prefix))
+    keep = {"runtime", *(f"extra:{e}" for e in br.runtime_extras())}
+    names = {la.normalize_name(p["name"]) for p in report["packages"]
+             if p["status"] != "not-installed" and keep & set(p["scopes"])}
+    report = {**report, "packages": [p for p in report["packages"]
+                                     if la.normalize_name(p["name"]) in names]}
+    dists = [d for d in dists if la.normalize_name(d.metadata["Name"]) in names]
+    comps, _ = notices.python_components(POLICY, Path(sys.prefix), (report, dists))
+    return notices.copyleft_packages(report, dists, comps), comps
+
+
+@pytest.fixture(scope="module")
+def runtime():
+    pkgs, comps = _runtime_packages()
+    casadi = next(p for p in pkgs if p.name == "casadi")
+    reviewed = {t for e in ENTRIES if e.package == "casadi" for t in e.wheel_tags}
+    if not set(casadi.wheel_tags) & reviewed:
+        pytest.skip(f"[[copyleft]] covers the reviewed macOS arm64 wheels only; this environment "
+                    f"has casadi {casadi.wheel_tags} (another platform needs its own inventory, "
+                    "and installer_notices.py refuses its runtime until then)")
+    return pkgs, comps
+
+
+def test_s1_every_copyleft_package_in_the_runtime_is_covered(runtime):
+    pkgs, _ = runtime
+    res = so.coverage(POLICY, pkgs)
+    assert res.problems == []
+    offered = {(o.package, o.component.split(" ")[0]) for o in res.offers}
+    assert {("casadi", "CasADi"), ("casadi", "qpOASES"), ("casadi", "CSparse"), ("casadi", "Eigen"),
+            ("casadi", "PIQP"), ("scipy", "GCC"), ("certifi", "certifi"), ("tqdm", "tqdm")} <= offered
+    elected = {(p.name, e.elected) for p, e in res.elections}
+    assert elected == {("matplotlib", "FTL"), ("pillow", "FTL")}
+
+
+def test_s1_piqp_ldl_object_code_is_offered(runtime):
+    """PIQP's sparse LDLt is a modified SuiteSparse LDL (LGPL-2.1-or-later, LDL_License.txt in
+    PIQP v0.6.3), not BSD-2 like the rest of PIQP: every casadi library carrying its symbols is
+    covered by an LGPL-2.1-or-later offer whose sources include the PIQP archive, and the notices
+    quote LDL's own licence text."""
+    import fnmatch
+    import shutil
+    import subprocess
+
+    nm = shutil.which("nm")
+    if nm is None:
+        pytest.skip("nm not available")
+    import casadi
+
+    site = Path(casadi.__file__).resolve().parent.parent
+    hits = []
+    for lib in sorted((site / "casadi").glob("*.dylib")):
+        out = subprocess.run([nm, "-C", str(lib)], capture_output=True, text=True, check=False).stdout
+        if "piqp::sparse::LDLt" in out:
+            hits.append(lib.relative_to(site).as_posix())
+    assert hits, "no PIQP LDLt symbols found: re-inventory casadi's bundled code"
+    ldl = [e for e in ENTRIES if e.package == "casadi" and e.mechanism == "offer"
+           and e.licence == "LGPL-2.1-or-later" and e.component.startswith("PIQP")]
+    assert len(ldl) == 1, [e.component for e in ENTRIES if e.package == "casadi"]
+    e = ldl[0]
+    uncovered = [h for h in hits if not any(fnmatch.fnmatchcase(h, g) for g in e.files)]
+    assert uncovered == []
+    assert any(s.file.startswith("piqp-0.6.3") for s in e.sources)
+    assert any(s.file == "casadi-3.8.2.tar.gz" for s in e.sources)  # cmake/patch_piqp.cmake
+    text = (REPO / "licenses/texts/piqp-0.6.3-LDL_License.txt").read_text()
+    assert text.startswith("LDL, Copyright (c) 2005-2022 by Timothy A. Davis.")
+    assert "SPDX-License-Identifier: LGPL-2.1+" in text
+    assert "licenses/texts/piqp-0.6.3-LDL_License.txt" in e.notices
+
+
+# Entries whose removal the check must detect: each carries a licence of its package's elected
+# expression, or is the package's only entry for licence texts that name copyleft code. The
+# entries for code bundled inside casadi (qpOASES, CSparse, Eigen, PIQP's LDL) and Pillow's second
+# entry add offer rows but are not individually detectable: casadi's policy expression is the
+# package's own licence, and one entry acknowledges a package's licence texts (the review records
+# the rest; test_s1_piqp_ldl_object_code_is_offered checks the PIQP LDL entry by symbol).
+DETECTABLE = {("casadi", "CasADi"), ("scipy", "GCC"), ("certifi", "certifi"), ("tqdm", "tqdm"),
+              ("matplotlib", "FreeType"), ("numpy", "GCC")}
+
+
+def test_s1_dropping_an_entry_uncovers_its_package(runtime):
+    """The check is not vacuous: without each detectable entry, its package fails."""
+    pkgs, _ = runtime
+    seen = set()
+    for i, e in enumerate(ENTRIES):
+        key = (e.package, e.component.split(" ")[0])
+        if key not in DETECTABLE:
+            continue
+        seen.add(key)
+        res = so.coverage(POLICY, pkgs, entries=ENTRIES[:i] + ENTRIES[i + 1:])
+        assert any(p.startswith(f"python:{e.package}@") for p in res.problems), (e.label, res.problems)
+    assert seen == DETECTABLE
+
+
+def test_s1_matplotlib_freetype_is_elected_ftl_in_the_installer(runtime):
+    _, comps = runtime
+    mpl = next(c for c in comps if c.name == "matplotlib")
+    leaves = {lf.id for lf in la.leaves(la.parse_spdx(mpl.elected))}
+    assert "FTL" in leaves and "GPL-2.0-or-later" not in leaves
+    assert any(k.endswith("freetype-2.14.3-FTL.TXT") for k in mpl.licence_files)
+    # the audit's own election is unchanged (fragments re-judge it; see the policy note)
+    row = la.judge("python", "matplotlib", "3.11.2",
+                   la.Detection(None, "test", []), POLICY, True, ["cp313-cp313-macosx_11_0_arm64"])
+    assert "GPL-2.0-or-later" in row.elected
+
+
+def test_s1_ftl_text_is_freetypes_own():
+    text = (REPO / "licenses/texts/freetype-2.14.3-FTL.TXT").read_text()
+    assert text.startswith("                    The FreeType Project LICENSE")
+    assert "Redistribution in binary form must provide a  disclaimer" in text
+
+
+# ---- S2: archives agree with the locks -------------------------------------------------------
+def test_s2_pypi_sdists_match_uv_lock_and_entries_name_locked_versions():
+    lock = tomllib.loads((REPO / "uv.lock").read_text())
+    locked = {(la.normalize_name(p["name"]), p["version"]): p for p in lock["package"]}
+    checked = 0
+    for e in ENTRIES:
+        for v in e.versions:
+            assert (la.normalize_name(e.package), v) in locked, e.label
+        for s in e.sources:
+            if s.url.startswith("https://files.pythonhosted.org/") and s.file.endswith(".tar.gz"):
+                sd = locked[(la.normalize_name(e.package), e.versions[0])]["sdist"]
+                assert (sd["url"], sd["hash"]) == (s.url, f"sha256:{s.sha256}"), e.label
+                checked += 1
+    assert checked >= 5  # casadi x3, certifi, tqdm
+
+
+def test_s2_one_file_name_one_archive():
+    res = so.Result(offers=[so.Offer("python", e.package, e.versions[0], e.component, e.component_version,
+                                     e.licence, "", e.sources) for e in ENTRIES if e.mechanism == "offer"])
+    files = [a.file for a in so.archives(res)]
+    assert len(files) == len(set(files)) and "gcc-13.4.0.tar.xz" in files
+
+
+# ---- S3: the check fails closed --------------------------------------------------------------
+def test_s3_copyleft_without_an_entry_fails_and_an_offer_covers_it():
+    pol = _policy_with()
+    assert any("python:libx@1.0: ships LGPL-2.1-or-later" in p
+               for p in so.coverage(pol, [_pkg()]).problems)
+    pol = _policy_with(_offer())
+    res = so.coverage(pol, [_pkg(files=["libx/libx.dylib"])])
+    assert res.problems == [] and res.offers[0].sources[0].sha256 == SHA
+
+
+def test_s3_offer_must_name_the_licence_shipped():
+    pol = _policy_with(_offer(licence="MPL-2.0", relink=""))
+    res = so.coverage(pol, [_pkg(expression="LGPL-2.1-or-later AND MPL-2.0")])
+    assert [p for p in res.problems if "LGPL-2.1-or-later" in p] and not [
+        p for p in res.problems if "ships MPL-2.0" in p]
+
+
+def test_s3_election_covers_only_an_or_the_expression_has():
+    expr = "MIT AND (FTL OR GPL-2.0-or-later)"
+    elected = "MIT AND GPL-2.0-or-later"  # the audit's mechanical choice
+    assert so.coverage(_policy_with(), [_pkg("plot", expr, elected)]).problems
+    assert so.coverage(_policy_with(_election()), [_pkg("plot", expr, elected)]).problems == []
+    # an election for an OR the expression does not have covers nothing
+    other = _election(offered="FTL OR GPL-3.0-or-later")
+    assert so.coverage(_policy_with(other), [_pkg("plot", expr, elected)]).problems
+
+
+def test_s3_redistribution_elected_applies_the_election():
+    pol = _policy_with(_election())
+    ents = so.load_entries(pol)
+    got = so.redistribution_elected(pol, ents, "plot", "1.0", [], "MIT AND (FTL OR GPL-2.0-or-later)",
+                                    "MIT AND GPL-2.0-or-later")
+    assert got == "MIT AND FTL"
+    assert so.redistribution_elected(pol, ents, "other", "1.0", [], "MIT", "MIT") == "MIT"
+
+
+def test_s3_copyleft_wording_needs_an_entry_but_code_does_not_count():
+    lgpl = {"LICENSE": "GNU LESSER GENERAL PUBLIC LICENSE\n Version 2.1"}
+    res = so.coverage(_policy_with(), [_pkg("pkg", "MIT", texts=lgpl)])
+    assert any("licence texts mention copyleft" in p for p in res.problems)
+    spdx_table = {"pkg/licenses/_spdx.py": "'LGPL-2.1-only': {...}"}
+    assert so.coverage(_policy_with(), [_pkg("pkg", "MIT", texts=spdx_table)]).problems == []
+    psf = {"LICENSE": "previously distributed under the GNU General Public License (GPL)"}
+    assert so.coverage(_policy_with(), [_pkg("pkg", "PSF-2.0", texts=psf)]).problems == []
+
+
+def test_s3_files_must_match_the_installed_package():
+    pol = _policy_with(_offer())
+    assert any("not installed" in p for p in so.coverage(pol, [_pkg(files=["libx/other.so"])]).problems)
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx/libgpl*"])
+    pol = _policy_with(absent)
+    res = so.coverage(pol, [_pkg(expression="MIT", texts={"L": "GPL-3.0-or-later"},
+                                 files=["libx/libgpl.dylib"])])
+    assert any("says it is absent" in p for p in res.problems)
+    res = so.coverage(pol, [_pkg(expression="MIT", texts={"L": "GPL-3.0-or-later"}, files=["libx/a.so"])])
+    assert res.problems == [] and res.absent
+
+
+def test_s3_entry_for_another_wheel_does_not_cover():
+    pol = _policy_with(_offer(wheel_tags=["cp313-cp313-macosx_11_0_arm64"]))
+    assert so.coverage(pol, [_pkg(tags=["cp313-cp313-manylinux_2_28_x86_64"])]).problems
+    assert so.coverage(pol, [_pkg(tags=["cp313-cp313-macosx_11_0_arm64"])]).problems == []
+
+
+def test_s3_crates_and_npm():
+    crate = so.Crate("selectors", "0.41.0", "MPL-2.0", so.CRATES_IO, "b" * 64)
+    res = so.coverage(_policy_with(), [], [crate, so.Crate("serde", "1.0.0", "MIT OR Apache-2.0", None, None)])
+    assert res.problems == [] and len(res.offers) == 1
+    s = res.offers[0].sources[0]
+    assert (s.url, s.sha256) == ("https://static.crates.io/crates/selectors/selectors-0.41.0.crate", "b" * 64)
+    res = so.coverage(_policy_with(), [], [so.Crate("x", "1.0.0", "MPL-2.0", "git+https://x", None)])
+    assert any("rust:x@1.0.0" in p for p in res.problems)
+    res = so.coverage(_policy_with(), [], [], [("lib", "1.0.0", "LGPL-3.0-or-later"), ("ok", "1", "MIT")])
+    assert [p for p in res.problems if p.startswith("npm:lib@1.0.0")] and len(res.problems) == 1
+
+
+def test_s3_desktop_crates_read_cargo_lock():
+    lock = so.cargo_lock_checksums((REPO / "desktop/src-tauri/Cargo.lock").read_text())
+    src, checksum = lock[("selectors", "0.41.0")]
+    assert src == so.CRATES_IO and len(checksum) == 64
+
+
+# ---- S4: load errors -------------------------------------------------------------------------
+@pytest.mark.parametrize(("change", "message"), [
+    ({"sources": [{"file": "a.tgz", "url": "http://x/a.tgz", "sha256": SHA, "what": "w"}]}, "https URL"),
+    ({"sources": [{"file": "a.tgz", "url": "https://x/a.tgz", "sha256": "abc", "what": "w"}]}, "64-hex"),
+    ({"sources": [{"file": "d/a.tgz", "url": "https://x/a.tgz", "sha256": SHA, "what": "w"}]}, "plain file name"),
+    ({"sources": []}, "needs `sources`"),
+    ({"relink": ""}, "needs `relink`"),
+    ({"licence": "MIT"}, "source condition"),
+    ({"mechanism": "maybe"}, "mechanism must be"),
+    ({"versions": ["*"]}, "exact version"),
+    ({"versions": "1.0"}, "exact version"),
+    ({"ecosystem": "rust"}, "only ecosystem 'python'"),
+    ({"surprise": 1}, "unknown keys"),
+    ({"evidence": ""}, "non-empty 'evidence'"),
+    ({"files": ["/abs"]}, "relative paths"),
+])
+def test_s4_malformed_offers_are_load_errors(change, message):
+    with pytest.raises(ValueError, match=message):
+        so.load_entries(_policy_with(_offer(**change)))
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"elected": "MIT"}, "one of the options"),
+    ({"offered": "FTL AND GPL-2.0-or-later"}, "upstream OR"),
+    ({"offered": "FTL OR LGPL-2.1-or-later", "elected": "LGPL-2.1-or-later"}, "must not carry"),
+    ({"files": []}, "needs the `files`"),
+    ({"mechanism": "absent"}, "belong to an election"),
+])
+def test_s4_malformed_elections_are_load_errors(change, message):
+    with pytest.raises(ValueError, match=message):
+        so.load_entries(_policy_with(_election(**change)))
+
+
+# ---- S5: installer_notices -------------------------------------------------------------------
+def test_s5_installer_notices_fails_on_uncovered_copyleft_and_writes_the_offer(tmp_path, monkeypatch, capsys):
+    notices = _load("desktop/scripts/installer_notices.py", "installer_notices_s5")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "RUNTIME.json").write_text(json.dumps({
+        "python": "3.13.18", "source": "test", "excluded_extras": {}, "package_modifications": [],
+        "interpreter_removals": []}))
+    report = {"policy_errors": [], "packages": [
+        {"name": "libx", "version": "1.0", "status": la.PASS, "scopes": ["runtime"],
+         "expression": "LGPL-2.1-or-later", "elected": "LGPL-2.1-or-later"}]}
+    crate = notices.gn.Component("rust", "selectors", "0.41.0", "MPL-2.0", "MPL-2.0", la.PASS,
+                                 "crates.io", {}, {}, [])
+    monkeypatch.setattr(notices, "rust_components", lambda policy, target: [crate])
+    monkeypatch.setattr(notices.gn, "npm_components", lambda policy: [])
+    monkeypatch.setattr(notices, "audit_runtime", lambda policy, rt: (report, []))
+    monkeypatch.setattr(notices, "python_components", lambda policy, rt, audited=None: ([], []))
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["installer_notices.py", "--runtime", str(runtime), "--target",
+                                      "aarch64-apple-darwin", "--out", str(out), "--app-version", "9.9.9"])
+    assert notices.main() == 1
+    assert "problem: python:libx@1.0: ships LGPL-2.1-or-later object code" in capsys.readouterr().out
+    text = (out / "THIRD_PARTY_NOTICES.md").read_text()
+    for needle in ("## Corresponding source and written offer", "commit tagged\n`v9.9.9`",
+                   "aeroforge-9.9.9-third-party-source-aarch64-apple-darwin.tar", "GPL-3.0 §6(d)",
+                   "LGPL-2.1 §4", "MPL-2.0 §3.2(a)", "at least three years",
+                   "https://static.crates.io/crates/selectors/selectors-0.41.0.crate"):
+        assert needle in text, needle
+    man = json.loads((out / "source-offer.json").read_text())
+    assert man["bundle"] == "aeroforge-9.9.9-third-party-source-aarch64-apple-darwin.tar"
+    assert [a["file"] for a in man["archives"]] == ["selectors-0.41.0.crate"]
+    # the offer text is generated, not hand-written in the script
+    src = (REPO / "desktop/scripts/installer_notices.py").read_text()
+    assert "this is a written offer" not in src and "so.render(" in src
+
+
+# ---- S6: the release asset -------------------------------------------------------------------
+def _manifest(blobs: dict[str, bytes]) -> dict:
+    import hashlib
+
+    return {"schema": 1, "bundle": "aeroforge-9.9.9-third-party-source-t.tar",
+            "archives": [{"file": n, "url": f"https://example.org/{n}", "sha256": hashlib.sha256(b).hexdigest(),
+                          "what": "w"} for n, b in sorted(blobs.items())]}
+
+
+def test_s6_bundle_verifies_and_is_reproducible(tmp_path):
+    tps = _load("scripts/release/third_party_source.py", "third_party_source_s6")
+    blobs = {"a-1.tar.gz": b"alpha", "b-2.crate": b"beta"}
+    fetched = []
+
+    def fetch(url, dest):
+        fetched.append(url)
+        dest.write_bytes(blobs[url.rsplit("/", 1)[1]])
+
+    man = _manifest(blobs)
+    one = tps.build(man, tmp_path / "o1", tmp_path / "cache", fetch)
+    two = tps.build(man, tmp_path / "o2", tmp_path / "cache", fetch)
+    assert len(fetched) == 2  # the second build used the verified cache
+    assert one.read_bytes() == two.read_bytes()
+    with tarfile.open(one) as tf:
+        names = tf.getnames()
+        sums = tf.extractfile("aeroforge-9.9.9-third-party-source-t/SHA256SUMS").read().decode()
+        assert tf.extractfile("aeroforge-9.9.9-third-party-source-t/b-2.crate").read() == b"beta"
+    assert names == ["aeroforge-9.9.9-third-party-source-t/" + n
+                     for n in ("SHA256SUMS", "SOURCE-OFFER.json", "a-1.tar.gz", "b-2.crate")]
+    assert sums.splitlines()[0].endswith("  a-1.tar.gz")
+
+
+def test_s6_bundle_refuses_a_wrong_archive(tmp_path):
+    tps = _load("scripts/release/third_party_source.py", "third_party_source_s6b")
+    man = _manifest({"a-1.tar.gz": b"alpha"})
+    with pytest.raises(ValueError, match="SHA-256"):
+        tps.build(man, tmp_path / "o", tmp_path / "cache", lambda url, dest: dest.write_bytes(b"tampered"))
+    assert not list((tmp_path / "o").glob("*.tar")) and not list((tmp_path / "cache").iterdir())
+    with pytest.raises(ValueError, match="non-HTTPS"):
+        tps._https_fetch("http://example.org/a", tmp_path / "x")
+    bad = {**man, "archives": [{**man["archives"][0], "file": "../evil"}]}
+    with pytest.raises(ValueError, match="bad archive file name"):
+        tps.build(bad, tmp_path / "o", tmp_path / "cache", lambda url, dest: None)
+
+
+def test_s6_build_target_bundles_the_source_after_the_notices():
+    bt = (REPO / "scripts/release/build_target.sh").read_text()
+    notices = bt.index("desktop/scripts/installer_notices.py")
+    bundle = bt.index("scripts/release/third_party_source.py")
+    assert notices < bundle and '--out "$out"' in bt[bundle:bundle + 200]
+    assert "desktop/notices-out/source-offer.json" in bt[bundle:bundle + 200]
+    assert io  # keep the import used by the tar helpers explicit

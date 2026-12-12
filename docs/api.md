@@ -114,11 +114,13 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 401 | `unauthorized` (missing or wrong token) |
   | 403 | `forbidden_origin`, `permission_denied`, `path_not_allowed` (a server-side file path in an import request: HTTP callers send content only) |
   | 404 | `not_found` |
+  | 408 | `request_timeout` (a large upload did not deliver its body within 60 s of getting the large-body slot; the connection is closed) |
   | 409 | `conflict` / `over_budget`; `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` (request body above the limit, refused before parsing), `limit_exceeded` (an import above the upload size, file count or an importer limit) |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
   | 422 | `invalid_request`, or FastAPI validation; `import_failed` (an importer refused the content: malformed or unsupported) and `unsafe_input` (refused for safety: DTDs or entities, a reference leaving the upload, a URL); `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields, or a `head` that names no revision or an unreadable one; or a revision the request needs is unreadable: empty, truncated, not JSON, not its hash, a FIFO or a directory; the message has control characters escaped and never echoes a revision reference). With a dangling or corrupt `head`, listing revisions (unreadable files are skipped) and reports and `PUT …/head` (the repair) still work; `PUT …/head` reads and verifies its target before it writes the head |
+  | 429 | `quota_exceeded` (agent tool calls only, never HTTP: a run over the agent's compute quota, see [mcp.md](mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation)) |
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
 - **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.
@@ -133,7 +135,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 |---|---|---|
 | GET | `/api/health` | status, version, home, counts of node types, templates and solvers, plugin problems |
 | GET | `/api/session` | `{user, kind: "human"}` |
-| GET / PUT | `/api/settings` | execution settings `{execution: {max_workers, memory_budget_bytes, node_cpu_seconds, node_memory_bytes}}` and `hardware` (CPU count, physical memory, with their sources) |
+| GET / PUT | `/api/settings` | execution settings `{execution: {max_workers, memory_budget_bytes, node_cpu_seconds, node_memory_bytes, node_timeout_s}}` and `hardware` (CPU count, physical memory, with their sources) |
 | GET | `/api/solvers`, `/api/node-types`, `/api/graph-templates` | registries (availability, manifests, output units) |
 | GET / POST | `/api/projects` | list projects; create `{name, id?, model?, template?, message?}`. Each summary has `log_integrity` (`ok`/`broken`) and `log_problem`: the event log's hash-chain check after the crash recovery done on open (RW10, [service.md](modules/service.md)) |
 | GET | `/api/projects/{p}` | summary, head and graph summary |
@@ -217,7 +219,12 @@ base64 (`content_base64`) or UTF-8 `text`.
     then answered 503 `unavailable` with `Retry-After: 10`; retry it then. Smaller uploads
     never wait. A request with both `Content-Length` and `Transfer-Encoding` is refused
     (400), as is a body longer than its `Content-Length`, so a declared length always
-    bounds what is read. The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
+    bounds what is read. A request holding the slot must deliver its whole body within 60 s
+    of getting it (`LocalApiGuard.large_body_read_s`, a total deadline, so a trickle cannot
+    extend it), or it is answered 408 `request_timeout` with `Connection: close` and the
+    slot is released (#91; uvicorn itself has no body-read timeout). A 64 MiB upload over
+    loopback takes about 0.03 s. While a stalled client holds the slot, other large uploads
+    get 503 for at most those 60 s. The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
     server's peak RSS by 298 MiB, and 4 or 8 concurrent ones (served one after another) by
     446–450 MiB (`aeroforge-server` in its own process, random port, Apple silicon laptop;
     random bytes refused by the STL reader after decoding, so this is the transport and
@@ -240,11 +247,14 @@ base64 (`content_base64`) or UTF-8 `text`.
 - `nodes_without_estimate` lists the nodes that could not be estimated.
 - `nodes_over_limit` lists `{node, kind, unit, estimate, limit}` for each node whose estimate is over its own CPU (`cpu_time`, `s`) or memory (`memory`, `B`) limit; any entry makes the status `exceeds`.
 
-A run whose estimate exceeds `memory_budget_bytes`, or has a node over its limit, is refused with 409 `over_budget`, whose `details.estimate` holds the estimate. Passing `override_budget: true` (human sessions only) starts it anyway, and the job records `budget_overridden`. It also keeps any node limit in `graph.json` that exceeds the default per-node limits from the settings. Without it, such a limit is lowered to the default: a graph limit can only tighten a setting, and the estimate lists the lowered fields per node under `limits_above_default`. The per-node limits are still enforced while it runs: a node that exceeds one fails with `ResourceLimitExceeded`, and its `graph.node.failed` event carries `limit: {kind, limit, measured, unit, mechanism}`. Change the budget and the default per-node limits with:
+Each node entry also has `limits` (its effective CPU and memory limits) and `timeout_s`, its effective wall-clock timeout: its own (the node type's, or `timeout_s` in `graph.json`), at most the `node_timeout_s` setting.
+
+A run whose estimate exceeds `memory_budget_bytes`, or has a node over its limit, is refused with 409 `over_budget`, whose `details.estimate` holds the estimate. Passing `override_budget: true` (human sessions only) starts it anyway, and the job records `budget_overridden`. It also keeps any node limit or `timeout_s` in `graph.json` that exceeds the default per-node limits from the settings. Without it, such a limit is lowered to the default: a graph limit can only tighten a setting, and the estimate lists the lowered fields per node under `limits_above_default`. `node_timeout_s` (default 3600 s, one hour: four times the longest timeout a built-in node declares, 900 s) is the wall-clock ceiling of every node, including those that declare no timeout; `null` removes it. `timeout_s` must be finite (`inf`/`NaN` are refused) in `graph.json` and in the setting. A node over its timeout fails with `TimeoutError` (a process node is killed). The engine measures a limited node's CPU baseline itself (psutil) when the node process reports that it started, never trusting the reported value; the CPU limit stays a lower bound. The per-node limits are still enforced while it runs: a node that exceeds one fails with `ResourceLimitExceeded`, and its `graph.node.failed` event carries `limit: {kind, limit, measured, unit, mechanism}`. Change the budget and the default per-node limits with:
 ```
 PUT /api/settings  {"execution": {"max_workers": 8, "memory_budget_bytes": 8589934592}}
 PUT /api/settings  {"execution": {"memory_budget_bytes": null}}     # no budget
 PUT /api/settings  {"execution": {"node_cpu_seconds": 600, "node_memory_bytes": 4294967296}}
+PUT /api/settings  {"execution": {"node_timeout_s": 7200}}          # null: no ceiling
 ```
 
 ## Compliance (D-015)

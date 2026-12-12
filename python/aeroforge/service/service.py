@@ -70,6 +70,7 @@ from aeroforge.service.importing import (
 from aeroforge.service.paths import default_home, project_dir, slugify
 from aeroforge.service.plugins import Plugins, discover, node_type_info
 from aeroforge.service.quantities import error_bars, flatten_outputs, model_units, scalar_outputs
+from aeroforge.service.quota import AgentQuota
 from aeroforge.service.runs import Job, JobManager
 from aeroforge.service.settings import ExecutionSettings, SettingsStore, hardware
 from aeroforge.textsafe import printable
@@ -286,6 +287,21 @@ class AeroForgeService:
 
     def _actor(self, by: Principal) -> Actor:
         return self._authority.verify(by)
+
+    @staticmethod
+    def _quota(actor: Actor, quota: AgentQuota | None) -> AgentQuota | None:
+        """The compute quota of a run ``actor`` starts (issue #96): ``None`` for a human
+        (never limited by it); for an agent principal the caller's (the gateway passes its
+        human-configured policy), else the default quota."""
+        if actor.kind != "ai_agent":
+            return None
+        return quota if quota is not None else AgentQuota()
+
+    @staticmethod
+    def _job_kw(actor: Actor, quota: AgentQuota | None) -> dict[str, Any]:
+        """``JobManager.start`` keywords: the actor kind and the quota's concurrency check."""
+        return {"actor_kind": actor.kind,
+                "admit": None if quota is None else quota.admission(actor.name)}
 
     # =====================================================================================
     # projects
@@ -1200,6 +1216,7 @@ class AeroForgeService:
             on_event=on_event,
             default_limits=self._default_limits(),
             allow_limits_above_default=limits_above_default,
+            default_timeout_s=self._settings.node_timeout_s,
         )
 
     # =====================================================================================
@@ -1434,15 +1451,19 @@ class AeroForgeService:
             spec = built.graph.specs[name]
             est, reason = node_estimate(spec, aircraft, self.plugins.solvers)
             lim, lowered = (spec.limits or NodeLimits()).within(self._default_limits())
+            timeout, t_lowered = spec.timeout_within(self._settings.node_timeout_s)
             entry = {"node": name, "state": st, "will_run": True, "estimate": est,
                      "reason": reason,
                      "limits": {"cpu_seconds": lim.cpu_seconds,
-                                "memory_bytes": lim.memory_bytes}}
-            if lowered:
+                                "memory_bytes": lim.memory_bytes},
+                     "timeout_s": timeout}
+            above: dict[str, Any] = {f: getattr(spec.limits, f) for f in lowered}
+            if t_lowered:
+                above["timeout_s"] = spec.effective_timeout()
+            if above:
                 # the graph asks for more than the human's default: it runs under the
                 # default unless a human session overrides (override_budget)
-                entry["limits_above_default"] = {
-                    f: getattr(spec.limits, f) for f in lowered}
+                entry["limits_above_default"] = above
             nodes.append(entry)
         s = self._settings
         totals = budget_check(
@@ -1500,6 +1521,7 @@ class AeroForgeService:
         wait: bool = False,
         timeout: float | None = None,
         override_budget: bool = False,
+        quota: AgentQuota | None = None,
     ) -> dict[str, Any]:
         """Bring ``targets`` (default: every node) up to date in the background.
 
@@ -1507,13 +1529,16 @@ class AeroForgeService:
         progress is published as ``graph.*`` events; :meth:`cancel_run` cancels. The pre-run
         estimate is checked against the memory budget first: a run that exceeds it is
         refused (409 ``over_budget``) unless a human session passes ``override_budget``.
-        With ``wait`` the call blocks up to ``timeout`` seconds.
+        An agent principal is held to ``quota`` (:mod:`aeroforge.service.quota`; default
+        quota if ``None``): over ``max_concurrent_jobs`` the run is refused (429
+        ``quota_exceeded``). With ``wait`` the call blocks up to ``timeout`` seconds.
         """
         actor = (
             self._authority.require_human(by, "override the resource budget")
             if override_budget
             else self._actor(by)
         )
+        q = self._quota(actor, quota)
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         built = self._graph(p)
@@ -1573,6 +1598,7 @@ class AeroForgeService:
             actor.name,
             {"revision": rid, "targets": targets, **budget},
             fn,
+            **self._job_kw(actor, q),
         )
         if wait:
             self.jobs.wait(job.id, timeout)
@@ -1801,10 +1827,13 @@ class AeroForgeService:
         wait: bool = False,
         timeout: float | None = None,
         override_budget: bool = False,
+        quota: AgentQuota | None = None,
     ) -> dict[str, Any]:
         """Run every case in the background (job kind ``experiment``, cancellable). The
         memory budget is checked against the estimate for the experiment's base revision
-        (every target treated as running); per-case variation is not re-estimated."""
+        (every target treated as running); per-case variation is not re-estimated. An
+        agent principal is held to ``quota`` (cases per run, concurrent runs; default quota
+        if ``None``)."""
         from aeroforge.service import experiments
 
         actor = (
@@ -1813,7 +1842,8 @@ class AeroForgeService:
             else self._actor(by)
         )
         return experiments.run(
-            self, project_id, experiment_id, actor, wait, timeout, override_budget
+            self, project_id, experiment_id, actor, wait, timeout, override_budget,
+            quota=self._quota(actor, quota),
         )
 
     def experiment_statistics(
@@ -1861,11 +1891,14 @@ class AeroForgeService:
         wait: bool = False,
         timeout: float | None = None,
         override_budget: bool = False,
+        quota: AgentQuota | None = None,
     ) -> dict[str, Any]:
         """Run the optimisation in the background (job kind ``optimisation``, cancellable).
         Every evaluation runs through the graph on an in-memory copy of the base model;
         no revision is created or changed. Budget and node limits as for experiments
-        (``override_budget`` needs a human session)."""
+        (``override_budget`` needs a human session). An agent principal is held to
+        ``quota`` (``max_evaluations`` per run, concurrent runs; default quota if
+        ``None``)."""
         from aeroforge.service import optimisations
 
         actor = (
@@ -1874,7 +1907,8 @@ class AeroForgeService:
             else self._actor(by)
         )
         return optimisations.run(
-            self, project_id, optimisation_id, actor, wait, timeout, override_budget
+            self, project_id, optimisation_id, actor, wait, timeout, override_budget,
+            quota=self._quota(actor, quota),
         )
 
     def propose_optimum(

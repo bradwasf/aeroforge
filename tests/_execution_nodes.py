@@ -272,6 +272,36 @@ class ForgeStartThenSpawn(SpawnBurners):
         return super().run(ctx)
 
 
+class FloodThenSpawn(SpawnBurners):
+    """Hostile node code: a thread floods the result pipe with harmless messages while
+    subprocesses burn CPU, so the parent always finds a message waiting (PR #98 review: the
+    limit sampling ran only when the pipe was empty, and the children ran to completion)."""
+
+    type_id = "test.exec.flood_then_spawn"
+
+    def run(self, ctx: NodeContext) -> BurnOut:
+        import gc
+        import threading
+        from multiprocessing.connection import Connection
+
+        conns = [o for o in gc.get_objects()
+                 if isinstance(o, Connection) and o.writable and not o.closed]
+        stop = threading.Event()
+
+        def flood() -> None:
+            while not stop.is_set():
+                for c in conns:
+                    with contextlib.suppress(Exception):
+                        c.send(("reaped_cpu", 0.0))
+
+        th = threading.Thread(target=flood, daemon=True)
+        th.start()
+        try:
+            return super().run(ctx)
+        finally:
+            stop.set()
+
+
 def plugins():  # type: ignore[no-untyped-def]
     """Plugins for a test worker (``--plugins _execution_nodes:plugins``)."""
     from aeroforge.service import Plugins

@@ -51,6 +51,7 @@ Errors are `ServiceError` subclasses carrying `code` and `status`:
 | `PermissionDeniedError` | 403 | |
 | `ConflictError` | 409 | |
 | `OverBudgetError` | 409 | `over_budget` |
+| `QuotaExceededError` | 429 | `quota_exceeded` (an agent principal's compute quota, `aeroforge.service.quota`) |
 | `UnavailableError` | 503 | |
 
 ## Numbers shown to users
@@ -90,10 +91,21 @@ Tests show that an MCP or assistant path cannot approve, change the settings or 
   - Graph runs: the engine stops scheduling and cooperative nodes stop.
   - Experiments: stop between cases.
   - Reports: stop between stages, raising `JobCancelled`.
+- **Agent compute quota** (`aeroforge.service.quota`, issue #96): `run_analyses`,
+  `run_experiment` and `run_optimisation` take `quota: AgentQuota | None`. For an agent
+  principal the given quota (the gateway passes its `AgentPermissions.quota`), else the
+  default `AgentQuota()`, is enforced; a human session is never limited. Cases
+  (`max_cases_per_run`, default 1000) and an optimisation's `max_evaluations`
+  (`max_evaluations_per_run`, default 1000) are checked before anything runs; running jobs
+  per agent name (`max_concurrent_jobs`, default 2) are counted under the job registry's lock
+  (`JobManager.start(admit=...)`), so concurrent starts cannot both pass. Over the quota:
+  `QuotaExceededError`. The quota comes only from the user's `config.json` (`agent` section);
+  see [mcp.md](../mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation).
 - **Settings** (`<home>/config.json`, section `execution`, written atomically):
   - `max_workers` is 1–256. The default is min(4, CPUs).
   - `memory_budget_bytes` is ≥ 64 MiB, or `null` for no budget.
   - `node_cpu_seconds` (> 0) and `node_memory_bytes` (≥ 64 MiB), each `null` by default: the default per-node limits (T19), enforced while each node runs. A node's own `limits` in `graph.json` (`{"cpu_seconds": …, "memory_bytes": …}`, `memory_bytes` ≥ 64 MiB) may only tighten them: a larger value is lowered to the setting (`limits_above_default` in the estimate) unless a human session starts the run with `override_budget`, because `graph.json` is agent-writable and these settings are not. Unset limits are left out of `config.json` and of `get_settings()`, so a configuration written before T19 is unchanged; HTTP returns them as `null`. See [execution.md](execution.md#per-node-limits-nodelimits).
+  - `node_timeout_s` (> 0, finite; default 3600 s, `null` = no ceiling): the wall-clock ceiling of every node's timeout, by the same rule (issue #90). A node without its own timeout gets it; a node type's or `graph.json`'s `timeout_s` may only tighten it unless a human runs with `override_budget`. Left out of `config.json` at its default; `get_settings()` always reports it.
   - The constructor's `max_workers` overrides the setting for one process without saving it.
   - `hardware()` reports the CPU count (`os.process_cpu_count`) and physical memory (`GlobalMemoryStatusEx` on Windows, `sysconf` elsewhere). If the OS does not provide a value, it is `null` with a reason.
 - **Estimates:**

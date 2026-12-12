@@ -11,12 +11,14 @@
 #               x86_64-unknown-linux-gnu | x86_64-pc-windows-msvc
 #   --out       release assets of this target: installers, unsigned update artifacts,
 #               artifacts-<target>.json, sbom-<target>.cdx.json, THIRD_PARTY_NOTICES-<target>.md,
-#               os-floor-<target>.json
+#               os-floor-<target>.json, aeroforge-<version>-third-party-source-<target>.tar (the
+#               corresponding source the notices offer; issue #94)
 #   --meta      build metadata that is not uploaded (RUNTIME.json, SOLVERS.json, logs)
 #   --components-bundle  the owner-signed T23 bundle (`aeroforge components export-bundle`);
 #               required for a release build once the component manager is in the tree
 #   --dl-cache  a directory with verified solver tarballs (<dir>/xfoil/…, <dir>/avl/…); they are
-#               SHA-256-checked again by the build scripts, so a stale file is re-downloaded
+#               SHA-256-checked again by the build scripts, so a stale file is re-downloaded.
+#               <dir>/third-party-source/ may hold the archives source-offer.json names (same rule)
 #   --test-key  TEST BUILD: a throwaway updater key generated here and deleted after the build
 #               (`--features throwaway-test-key`); no components bundle needed. Such a build is
 #               refused by `release.sh --publish`.
@@ -183,6 +185,14 @@ fi
 uv run --locked python desktop/scripts/os_floor.py "${paths[@]}" \
   --minimums desktop/platform-minimums.json --json "$out/os-floor-$target.json"
 if [[ -n "$x" ]]; then rm -rf "$x"; fi
+
+step "third-party corresponding source next to the installers (issue #94)"
+srccache=desktop/.cache/third-party-source
+if [[ -n "$dlcache" && -d "$dlcache/third-party-source" ]]; then
+  mkdir -p "$srccache" && cp -R "$dlcache/third-party-source"/. "$srccache"/   # re-verified by SHA-256
+fi
+uv run --locked python scripts/release/third_party_source.py \
+  --manifest desktop/notices-out/source-offer.json --out "$out" --cache "$srccache"
 
 step "notices and SBOM next to the installers; build metadata"
 cp desktop/notices-out/sbom.cdx.json "$out/sbom-$target.cdx.json"

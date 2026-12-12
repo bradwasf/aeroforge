@@ -143,6 +143,11 @@ built from the upstream sources above.
   (real path, size, mtime, inode): native binaries persist across restarts in
   `<home>/cache/ai-probes/`; launchers (shebang scripts, shims, Windows non-`.exe`) are cached
   in memory for 5 minutes with the PATH in the key; failures retry after 60 s.
+- **Binary re-checks.** A turn compares the binary's fingerprint with the one detection
+  probed before it launches the agent (and re-detects if it changed), and again right after
+  every spawn: a binary swapped between the two is killed before it talks to AeroForge (#53
+  and #89, R2-F1). Spawning from a file descriptor would close that window entirely but is
+  not practical on macOS.
 - **Sign-in** results are cached for 60 s and re-run on Re-scan. Only the CLI's own status
   command is used; AeroForge never reads, prints or copies credential files, and never runs a
   login: a signed-out provider shows its own login command for the user to run.

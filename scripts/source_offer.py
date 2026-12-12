@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""Corresponding source of third-party copyleft object code in an installer (issue #94, item 1).
+
+An installer conveys object code of third-party components whose licences make the source a
+condition of distribution: GPL/LGPL (GPL-3.0 §6, which LGPL-3.0 incorporates; GPL-2.0 §3;
+LGPL-2.1 §4 and §6) and MPL-2.0 (§3.2(a)). ``licenses/policy.toml`` records, in ``[[copyleft]]``,
+how AeroForge meets that condition for each such component it ships:
+
+* ``mechanism = "offer"``: the corresponding source is offered. ``sources`` names each archive
+  by upstream URL and SHA-256. The release attaches a copy of every archive next to the
+  installers (``scripts/release/third_party_source.py``), and the installer notices carry a
+  written offer that also covers them;
+* ``mechanism = "election"``: the component is offered under a choice of licences and
+  AeroForge relies on an option with no source condition (``offered`` is the upstream ``OR``
+  expression, ``elected`` the option relied on), e.g. FreeType under the FreeType License;
+* ``mechanism = "absent"``: a licence file of the package names copyleft code that this wheel
+  does not contain (``files`` are globs that must match nothing in the installed package).
+
+Rust crates of the desktop shell whose licence carries the condition are covered without an
+entry: crates.io serves each crate's source as ``<name>-<version>.crate`` and ``Cargo.lock``
+records its SHA-256 (``checksum``).
+
+:func:`coverage` is the check: a component in the installer is *uncovered*, and the installer
+build fails (``desktop/scripts/installer_notices.py``), when
+
+* its elected licence expression keeps a source-conditioned licence that no ``offer`` names and
+  no ``election`` replaces;
+* its licence texts mention copyleft licences (:data:`MARKERS`) and no entry acknowledges them;
+* an entry's ``files`` do not match the installed package (an offer or election that covers
+  nothing, or an "absent" file that is present);
+* a crate has no crates.io source with a checksum, or an npm package carries the condition.
+
+Standard library only (imported by ``installer_notices.py`` and the release tooling).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import license_audit as la
+
+MECHANISMS = ("offer", "election", "absent")
+
+#: Licence families whose terms make the source a condition of distributing object code.
+SOURCE_CONDITIONED_PREFIXES = ("GPL-", "LGPL-", "AGPL-", "MPL-", "EPL-", "CDDL-", "EUPL-", "CECILL")
+
+#: Copyleft wording in a licence text: an entry must acknowledge any package whose texts match.
+#: Plain "GNU General Public License" is not enough (the PSF licence history mentions it); the
+#: GPL's own heading, the LGPL/AGPL names, SPDX ids, the MPL and FreeType's dual licence are.
+MARKERS = re.compile(
+    r"GNU (?:LESSER|LIBRARY|AFFERO) GENERAL PUBLIC LICEN[CS]E"
+    r"|GNU GENERAL PUBLIC LICEN[CS]E,?\s+version"
+    r"|\b(?:A|L)?GPL-[123]\.[01]"
+    r"|\bMPL-[12]\.[01]|Mozilla Public Licen[cs]e"
+    r"|\bFTL\b",
+    re.IGNORECASE,
+)
+
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+def source_conditioned(lic_id: str) -> bool:
+    return lic_id.startswith(SOURCE_CONDITIONED_PREFIXES)
+
+
+@dataclass(frozen=True)
+class Source:
+    url: str
+    sha256: str
+    file: str
+    what: str
+
+
+@dataclass
+class Entry:
+    ecosystem: str
+    package: str
+    versions: list[str]
+    component: str
+    component_version: str
+    licence: str
+    mechanism: str
+    evidence: str
+    files: list[str] = field(default_factory=list)
+    wheel_tags: list[str] = field(default_factory=list)
+    sources: list[Source] = field(default_factory=list)
+    offered: str = ""
+    elected: str = ""
+    relink: str = ""
+    credit: str = ""
+    notices: list[str] = field(default_factory=list)
+
+    def matches(self, name: str, version: str, tags: Iterable[str]) -> bool:
+        if la.normalize_name(self.package) != la.normalize_name(name) or version not in self.versions:
+            return False
+        return not self.wheel_tags or bool(set(self.wheel_tags) & set(tags))
+
+    @property
+    def label(self) -> str:
+        return f"{self.package} {'/'.join(self.versions)}: {self.component} {self.component_version}"
+
+
+_SHA = re.compile(r"[0-9a-f]{64}")
+
+
+def _rel_ok(p: Any) -> bool:
+    return isinstance(p, str) and bool(p.strip()) and not p.startswith("/") and ".." not in p.split("/")
+
+
+def load_entries(policy: la.Policy) -> list[Entry]:
+    """The ``[[copyleft]]`` entries of the policy. Any malformed entry is a ``ValueError``
+    (fail closed: a typo must not silently drop an offer)."""
+    out = []
+    for i, raw in enumerate(policy.raw.get("copyleft", [])):
+        where = f"[[copyleft]] #{i + 1} ({raw.get('package')!r}, {raw.get('component')!r})"
+        known = {f.name for f in Entry.__dataclass_fields__.values()}
+        if set(raw) - known:
+            raise ValueError(f"{where}: unknown keys {sorted(set(raw) - known)}")
+        for key in ("ecosystem", "package", "versions", "component", "component_version", "licence",
+                    "mechanism", "evidence"):
+            if not raw.get(key):
+                raise ValueError(f"{where}: needs a non-empty {key!r}")
+        if raw["ecosystem"] != "python":
+            raise ValueError(f"{where}: only ecosystem 'python' is recorded here (crates are covered "
+                             "from Cargo.lock)")
+        if not isinstance(raw["versions"], list) or not all(
+                isinstance(v, str) and v.strip() and v != "*" for v in raw["versions"]):
+            raise ValueError(f"{where}: `versions` must be a list of exact version strings")
+        mech = raw["mechanism"]
+        if mech not in MECHANISMS:
+            raise ValueError(f"{where}: mechanism must be one of {MECHANISMS}, got {mech!r}")
+        for key in ("files", "wheel_tags", "notices"):
+            vals = raw.get(key, [])
+            if not isinstance(vals, list) or not all(_rel_ok(v) for v in vals):
+                raise ValueError(f"{where}: `{key}` must be a list of relative paths or tags")
+        lic = policy.canonicalize(la.parse_spdx(raw["licence"]))
+        sources = []
+        for s in raw.get("sources", []):
+            if not isinstance(s, dict) or set(s) != {"url", "sha256", "file", "what"}:
+                raise ValueError(f"{where}: each source needs exactly url, sha256, file and what")
+            if not str(s["url"]).startswith("https://") or not _SHA.fullmatch(str(s["sha256"])):
+                raise ValueError(f"{where}: source {s.get('file')!r} needs an https URL and a 64-hex sha256")
+            if "/" in s["file"] or not s["file"].strip() or not str(s["what"]).strip():
+                raise ValueError(f"{where}: source `file` must be a plain file name and `what` non-blank")
+            sources.append(Source(s["url"], s["sha256"], s["file"], " ".join(str(s["what"]).split())))
+        if mech == "offer":
+            if not sources or not raw.get("files"):
+                raise ValueError(f"{where}: an offer needs `sources` and the `files` it covers")
+            if not any(source_conditioned(lf.id) for lf in la.leaves(lic)):
+                raise ValueError(f"{where}: an offer's licence must carry a source condition")
+            if any(lf.id.startswith("LGPL-") for lf in la.leaves(lic)) and not str(raw.get("relink", "")).strip():
+                raise ValueError(f"{where}: LGPL object code needs `relink` (how a user replaces it)")
+        elif sources:
+            raise ValueError(f"{where}: only an offer has `sources`")
+        if mech == "election":
+            offered = policy.canonicalize(la.parse_spdx(raw.get("offered") or "NONE"))
+            elected = policy.canonicalize(la.parse_spdx(raw.get("elected") or "NONE"))
+            if not (isinstance(offered, la.Op) and offered.op == "OR"):
+                raise ValueError(f"{where}: `offered` must be the upstream OR expression")
+            if elected.render() not in {a.render() for a in offered.args}:
+                raise ValueError(f"{where}: `elected` must be one of the options of `offered`")
+            if any(source_conditioned(lf.id) for lf in la.leaves(elected)):
+                raise ValueError(f"{where}: the elected option must not carry a source condition "
+                                 "(otherwise it is an offer)")
+            if not raw.get("files"):
+                raise ValueError(f"{where}: an election needs the `files` it covers")
+        elif raw.get("offered") or raw.get("elected"):
+            raise ValueError(f"{where}: `offered`/`elected` belong to an election")
+        if mech == "absent" and not raw.get("files"):
+            raise ValueError(f"{where}: an 'absent' entry needs `files` (globs that must match nothing)")
+        out.append(Entry(
+            ecosystem=raw["ecosystem"], package=raw["package"], versions=list(raw["versions"]),
+            component=raw["component"], component_version=str(raw["component_version"]),
+            licence=lic.render(), mechanism=mech, evidence=" ".join(str(raw["evidence"]).split()),
+            files=list(raw.get("files", [])), wheel_tags=list(raw.get("wheel_tags", [])),
+            sources=sources, offered=raw.get("offered", ""), elected=raw.get("elected", ""),
+            relink=" ".join(str(raw.get("relink", "")).split()),
+            credit=" ".join(str(raw.get("credit", "")).split()), notices=list(raw.get("notices", [])),
+        ))
+    return out
+
+
+# ---- what the installer carries ---------------------------------------------------------------
+
+
+@dataclass
+class Package:
+    """A runtime distribution as the check sees it."""
+
+    name: str
+    version: str
+    expression: str | None  # the policy expression (before elections)
+    elected: str | None  # the audit's elected expression
+    wheel_tags: list[str] = field(default_factory=list)
+    texts: dict[str, str] = field(default_factory=dict)  # licence/notice texts, by path
+    files: list[str] | None = None  # site-packages-relative paths (None: not available)
+
+
+@dataclass
+class Crate:
+    name: str
+    version: str
+    elected: str | None
+    source: str | None  # Cargo.lock `source`
+    checksum: str | None  # Cargo.lock `checksum` (SHA-256 of the .crate file)
+
+
+@dataclass
+class Offer:
+    """One row of the generated offer: object code and the archives of its source."""
+
+    ecosystem: str
+    package: str
+    version: str
+    component: str
+    component_version: str
+    licence: str
+    where: str
+    sources: list[Source]
+    relink: str = ""
+
+
+@dataclass
+class Result:
+    offers: list[Offer] = field(default_factory=list)
+    elections: list[tuple[Package, Entry]] = field(default_factory=list)
+    absent: list[tuple[Package, Entry]] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def _contains_or(node: la.Node, target: str) -> bool:
+    if isinstance(node, la.Lic):
+        return False
+    if node.op == "OR" and node.render() == target:
+        return True
+    return any(_contains_or(a, target) for a in node.args)
+
+
+def _replace_or(node: la.Node, target: str, by: la.Node) -> tuple[la.Node, bool]:
+    if isinstance(node, la.Lic):
+        return node, False
+    if node.op == "OR" and node.render() == target:
+        return by, True
+    parts = [_replace_or(a, target, by) for a in node.args]
+    return la.Op(node.op, tuple(n for n, _ in parts)), any(hit for _, hit in parts)
+
+
+def redistribution_elected(policy: la.Policy, entries: list[Entry], name: str, version: str,
+                           tags: Iterable[str], expression: str | None, elected: str | None) -> str | None:
+    """The elected expression an installer states for a package: the audit's ``elected`` with the
+    ``[[copyleft]]`` elections applied (e.g. matplotlib's FreeType under FTL, where the audit's
+    preference rank records GPL-2.0-or-later). Unchanged when no election entry applies to the
+    package's policy expression."""
+    if not expression:
+        return elected
+    node, hit = policy.canonicalize(la.parse_spdx(expression)), False
+    for e in entries:
+        if e.mechanism == "election" and e.matches(name, version, tags):
+            node, h = _replace_or(node, policy.canonicalize(la.parse_spdx(e.offered)).render(),
+                                  policy.canonicalize(la.parse_spdx(e.elected)))
+            hit = hit or h
+    return policy.evaluate(node).elected.render() if hit else elected
+
+
+def _globs_hit(globs: list[str], files: list[str]) -> list[str]:
+    return [g for g in globs if any(fnmatch.fnmatchcase(f, g) for f in files)]
+
+
+def marker_hits(texts: dict[str, str]) -> list[str]:
+    """Copyleft wording found in a package's licence texts, as ``"<match> (<file>)"``. Python
+    sources that happen to sit in a ``licenses`` directory (e.g. packaging's SPDX id table) are
+    code, not licence texts."""
+    hits = []
+    for path, text in sorted(texts.items()):
+        if path.endswith((".py", ".pyi")):
+            continue
+        found = sorted({" ".join(m.group(0).split()) for m in MARKERS.finditer(text)})
+        hits += [f"{h} ({path.rsplit('/', 1)[-1]})" for h in found]
+    return hits
+
+
+def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Crate] = (),
+             npm: Iterable[tuple[str, str, str | None]] = (), entries: list[Entry] | None = None,
+             ) -> Result:
+    """Check every component of an installer against ``[[copyleft]]`` (see the module docstring)."""
+    entries = load_entries(policy) if entries is None else entries
+    res = Result()
+    for p in packages:
+        mine = [e for e in entries if e.matches(p.name, p.version, p.wheel_tags)]
+        ref = f"python:{p.name}@{p.version}"
+        for e in mine:
+            if p.files is None:
+                continue
+            hit = _globs_hit(e.files, p.files)
+            if e.mechanism == "absent" and hit:
+                res.problems.append(f"{ref}: [[copyleft]] {e.component!r} says it is absent, but the "
+                                    f"package contains {hit}")
+            elif e.mechanism != "absent" and len(hit) != len(e.files):
+                res.problems.append(f"{ref}: [[copyleft]] {e.component!r} covers files that are not "
+                                    f"installed: {sorted(set(e.files) - set(hit))}")
+        expr = policy.canonicalize(la.parse_spdx(p.expression)) if p.expression else None
+        for lf in la.leaves(la.parse_spdx(p.elected)) if p.elected else []:
+            if not source_conditioned(lf.id):
+                continue
+            offered_by = [e for e in mine if e.mechanism == "offer"
+                          and any(x.id == lf.id and x.exception == lf.exception
+                                  for x in la.leaves(la.parse_spdx(e.licence)))]
+            elected_by = [e for e in mine if e.mechanism == "election"
+                          and expr is not None and _contains_or(expr, policy.canonicalize(
+                              la.parse_spdx(e.offered)).render())
+                          and lf.render() in {a.render() for a in la.leaves(la.parse_spdx(e.offered))}]
+            if not offered_by and not elected_by:
+                res.problems.append(
+                    f"{ref}: ships {lf.render()} object code that no [[copyleft]] offer or "
+                    "licence election in licenses/policy.toml covers")
+        hits = marker_hits(p.texts)
+        if hits and not mine:
+            res.problems.append(
+                f"{ref}: its licence texts mention copyleft licences ({'; '.join(hits[:4])}"
+                f"{' ...' if len(hits) > 4 else ''}) and no [[copyleft]] entry in "
+                "licenses/policy.toml says how they are met (offer, election or absent)")
+        for e in mine:
+            if e.mechanism == "offer":
+                res.offers.append(Offer("python", p.name, p.version, e.component, e.component_version,
+                                        e.licence, ", ".join(f"`{f}`" for f in e.files), e.sources,
+                                        e.relink))
+            elif e.mechanism == "election":
+                res.elections.append((p, e))
+            else:
+                res.absent.append((p, e))
+    for c in crates:
+        if not c.elected or not any(source_conditioned(lf.id) for lf in la.leaves(la.parse_spdx(c.elected))):
+            continue
+        if c.source != CRATES_IO or not c.checksum or not _SHA.fullmatch(c.checksum):
+            res.problems.append(f"rust:{c.name}@{c.version}: {c.elected} crate without a crates.io "
+                                "source and Cargo.lock checksum, so no source archive can be named")
+            continue
+        f = f"{c.name}-{c.version}.crate"
+        res.offers.append(Offer("rust", c.name, c.version, c.name, c.version, c.elected,
+                                "the `aeroforge-desktop` executable (statically linked)",
+                                [Source(f"https://static.crates.io/crates/{c.name}/{f}", c.checksum, f,
+                                        "the crate's source as published on crates.io (SHA-256 = "
+                                        "Cargo.lock checksum)")]))
+    for name, version, elected in npm:
+        if elected and any(source_conditioned(lf.id) for lf in la.leaves(la.parse_spdx(elected))):
+            res.problems.append(f"npm:{name}@{version}: {elected} in the web bundle; add a source "
+                                "offer for it before shipping (none is generated for npm packages)")
+    return res
+
+
+def cargo_lock_checksums(lock_text: str) -> dict[tuple[str, str], tuple[str | None, str | None]]:
+    """``(name, version) -> (source, checksum)`` from a ``Cargo.lock``."""
+    import tomllib
+
+    data = tomllib.loads(lock_text)
+    return {(p["name"], p["version"]): (p.get("source"), p.get("checksum")) for p in data.get("package", [])}
+
+
+def archives(res: Result) -> list[Source]:
+    """Every distinct archive the offer names, in a stable order (the release attaches them)."""
+    seen: dict[str, Source] = {}
+    for o in res.offers:
+        for s in o.sources:
+            prev = seen.get(s.file)
+            if prev is not None and prev.sha256 != s.sha256:
+                raise ValueError(f"two different archives are named {s.file}")
+            seen.setdefault(s.file, s)
+    return [seen[k] for k in sorted(seen)]
+
+
+# ---- the generated notice ---------------------------------------------------------------------
+
+REPO_URL = "https://github.com/bradwasf/aeroforge"
+
+
+def bundle_name(app_version: str, target: str) -> str:
+    return f"aeroforge-{app_version}-third-party-source-{target}.tar"
+
+
+def render(app_version: str, target: str, res: Result, *, solvers: bool) -> list[str]:
+    """The "Corresponding source and written offer" section of THIRD_PARTY_NOTICES.md."""
+    bundle = bundle_name(app_version, target)
+    L = ["## Corresponding source and written offer", "",
+         "Generated from `[[copyleft]]` in `licenses/policy.toml` and from this installer's contents by",
+         "`desktop/scripts/installer_notices.py`, which fails the build if the installer carries",
+         "copyleft object code that no source offer or licence election covers.", "",
+         "### AeroForge", "",
+         f"AeroForge {app_version} is free software under the GNU General Public License, version 3 or",
+         "later (`LICENSE`). Its complete corresponding source is the commit tagged",
+         f"`v{app_version}` of {REPO_URL}. The written offer below covers it too.", ""]
+    L += ["### Third-party object code whose licence requires its source", "",
+          "Each component below is object code in this installer whose licence makes the",
+          "corresponding source a condition of distribution. Its source is the archives listed,",
+          "identified by SHA-256.", "",
+          "| Component | Version | In this installer | Licence | Corresponding source |",
+          "|---|---|---|---|---|"]
+    for o in res.offers:
+        src = "<br>".join(f"`{s.file}` ({s.url}, SHA-256 `{s.sha256}`): {s.what}" for s in o.sources)
+        pkg = f"{o.package} {o.version}: " if o.ecosystem == "python" else ""
+        L.append(f"| {o.component} | {o.component_version} | {pkg}{o.where} | {o.licence} | {src} |")
+    if not res.offers:
+        L.append("| (none) | | | | |")
+    L += ["", "### How the source is provided", "",
+          "1. **With the release.** Every archive listed above is attached to the same release as",
+          f"   this installer, in `{bundle}`.",
+          "   That file's `SHA256SUMS` lists each archive with the SHA-256 shown here. It can be",
+          "   downloaded from the same place as the installer at no further",
+          "   charge. This is the \"equivalent access to the Corresponding Source in the same way",
+          "   through the same place\" of GPL-3.0 §6(d), which LGPL-3.0 incorporates, and the",
+          "   \"equivalent access to copy the source code from the same place\" of LGPL-2.1 §4.",
+          "   It also makes the Source Code Form available as MPL-2.0 §3.2(a) requires. The",
+          "   AeroForge maintainers keep these copies available for as long as this installer is",
+          "   offered, and for at least three years after (GPL-3.0 §6(d): \"for as long as needed",
+          "   to satisfy these requirements\"). The upstream URLs record where each archive came from.",
+          "2. **Written offer.** In addition, for at least three years from the last date on which",
+          "   the AeroForge maintainers distribute this release, they will give anyone who possesses",
+          "   this installer the complete corresponding source of AeroForge and of every component",
+          "   listed above. They provide it either on a durable physical medium customarily used",
+          "   for software interchange, for a price no more than their reasonable cost of",
+          "   physically performing this conveying of source, or by access to copy it from a",
+          "   network server at no charge. These are the terms of a written offer under GPL-3.0",
+          "   §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). Ask through the contact named in the",
+          "   repository's README.", ""]
+    relinks = [o for o in res.offers if o.relink]
+    if relinks:
+        L += ["### Replacing the LGPL libraries", "",
+              "LGPL-3.0 §4(d)(1) and LGPL-2.1 §6(b): the LGPL code is in separate shared libraries that",
+              "are loaded at run time from the bundled Python runtime, so a user can replace each one",
+              "with a modified, interface-compatible build:", ""]
+        L += [f"- **{o.component} {o.component_version}** ({o.package} {o.version}): {o.relink}" for o in relinks]
+        L.append("")
+    if res.elections:
+        L += ["### Licence elections", "",
+              "Where upstream offers a choice of licences, AeroForge relies on the option below. The",
+              "other options are not relied on.", ""]
+        for p, e in res.elections:
+            line = (f"- **{e.component} {e.component_version}** ({p.name} {p.version}, "
+                    f"{', '.join(f'`{f}`' for f in e.files)}): offered under `{e.offered}`; "
+                    f"AeroForge uses it under **{e.elected}**.")
+            if e.credit:
+                line += f" {e.credit}"
+            L.append(line)
+        L.append("")
+    if res.absent:
+        L += ["### Copyleft code named in a licence file but not in this installer", ""]
+        L += [f"- {p.name} {p.version}: {e.component} ({e.licence}). {e.evidence}" for p, e in res.absent]
+        L.append("")
+    if solvers:
+        L += ["### Bundled solvers", "",
+              "XFOIL and AVL ship with their complete corresponding source in this installation",
+              "(`runtime/tools/source/`), as GPL-2.0 §3(a) allows (see \"Bundled solvers\" below).", ""]
+    return L
+
+
+def manifest(app_version: str, target: str, res: Result) -> dict[str, Any]:
+    """``source-offer.json``: what ``scripts/release/third_party_source.py`` bundles."""
+    return {
+        "schema": 1, "app_version": app_version, "target": target,
+        "bundle": bundle_name(app_version, target),
+        "archives": [{"file": s.file, "url": s.url, "sha256": s.sha256, "what": s.what} for s in archives(res)],
+        "components": [{"ecosystem": o.ecosystem, "package": o.package, "version": o.version,
+                        "component": o.component, "component_version": o.component_version,
+                        "licence": o.licence, "sources": [s.file for s in o.sources]} for o in res.offers],
+    }
+
+
+def entry_notices(entries: list[Entry], name: str, version: str, tags: Iterable[str], repo: Path
+                  ) -> dict[str, str]:
+    """Licence texts that matching entries add to a package's notices (e.g. FreeType's FTL)."""
+    out = {}
+    for e in entries:
+        if e.matches(name, version, tags):
+            for rel in e.notices:
+                fp = repo / rel
+                if not fp.is_file():
+                    raise SystemExit(f"[[copyleft]] {e.component!r}: notices file {rel} is missing")
+                out[f"AeroForge {rel}"] = fp.read_text(encoding="utf-8", errors="replace")
+    return out

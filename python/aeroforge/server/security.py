@@ -31,6 +31,16 @@ OS user and, through the user's browser, by any web page. This module closes tho
   ``unavailable`` with ``Retry-After``. A waiting request holds only what the HTTP server has
   read ahead (uvicorn pauses reading at 64 KiB), so the cap bounds the memory that uploads
   take (an import holds its body, the decoded files and the importer's data).
+* **Body-read deadline for slotted requests** (issue #91): a request holding a large-body
+  slot must deliver its whole body within ``large_body_read_s`` (default 60 s) of getting
+  the slot, or it is answered **408** ``request_timeout`` with ``Connection: close`` and
+  the slot is released. uvicorn has no body-read timeout of its own (its
+  ``timeout_keep_alive`` applies only between requests), so without it a client that sent
+  its headers and stalled (or dribbled bytes) held the only slot for ever. The deadline is
+  total, not per chunk, so a trickle cannot extend it. Worst case, another large upload is
+  refused (503 after its 10 s wait) for ``large_body_read_s``; a 64 MiB upload over
+  loopback takes well under a second (measured in tests/test_import_service.py), so the
+  default leaves wide headroom for slow machines.
 * **Launch-code exchange** (:data:`EXCHANGE_PATH`): the one ``POST`` served without a token,
   and only to a request whose ``Origin`` is a UI origin (browsers always send it on ``POST``;
   without an ``Origin`` the token is required as everywhere else). It is how the web UI
@@ -55,6 +65,7 @@ import hmac
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -68,6 +79,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 __all__ = [
+    "DEFAULT_LARGE_BODY_READ_S",
     "DEFAULT_MAX_BODY_BYTES",
     "EXCHANGE_PATH",
     "LAUNCH_CODE_TTL_S",
@@ -102,6 +114,8 @@ ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 #: Default request-body limit (10 MiB). Model documents are far smaller (kilobytes).
 DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024
+#: seconds a request holding a large-body slot has to deliver its whole body (issue #91)
+DEFAULT_LARGE_BODY_READ_S = 60.0
 #: Paths served without a token (still Host-checked). No project data. The Swagger UI and
 #: ReDoc pages (``/docs``, ``/redoc``) are disabled: FastAPI's defaults load unpinned scripts
 #: from a CDN onto the API origin (verification RS1).
@@ -527,6 +541,23 @@ def _header(scope: Scope, name: bytes) -> list[str]:
     return [v.decode("latin-1") for k, v in scope.get("headers", []) if k.lower() == name]
 
 
+class _BodyReadTimeout(Exception):
+    """A slotted request did not deliver its body before its deadline."""
+
+
+async def _receive_by(receive: Receive, deadline: float | None) -> Message:
+    """``receive()``, or :class:`_BodyReadTimeout` once the loop time passes ``deadline``."""
+    if deadline is None:
+        return await receive()
+    left = deadline - asyncio.get_running_loop().time()
+    if left <= 0:
+        raise _BodyReadTimeout
+    try:
+        return await asyncio.wait_for(receive(), left)
+    except TimeoutError:
+        raise _BodyReadTimeout from None
+
+
 def _error_body(code: str, message: str) -> bytes:
     return json.dumps({"error": {"code": code, "message": message, "details": None}}).encode()
 
@@ -548,11 +579,14 @@ class LocalApiGuard:
         body_limits: Iterable[tuple[str, int]] = (),
         large_body_concurrency: int = 1,
         large_body_wait_s: float = 10.0,
+        large_body_read_s: float = DEFAULT_LARGE_BODY_READ_S,
     ) -> None:
         if not token:
             raise ValueError("an API token is required")
         if large_body_concurrency < 1 or large_body_wait_s < 0:
             raise ValueError("large_body_concurrency >= 1 and large_body_wait_s >= 0")
+        if not (math.isfinite(large_body_read_s) and large_body_read_s > 0):
+            raise ValueError("large_body_read_s must be finite and > 0")
         self.app = app
         self._token = token.encode("ascii")
         self.hosts = frozenset(h.lower() for h in hosts)
@@ -563,6 +597,8 @@ class LocalApiGuard:
         #: requests with large bodies served at once, and how long one waits for a slot
         self.large_body_concurrency = int(large_body_concurrency)
         self.large_body_wait_s = float(large_body_wait_s)
+        #: seconds a slotted request has, from getting the slot, to deliver its whole body
+        self.large_body_read_s = float(large_body_read_s)
         self._large: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
         self.public = frozenset(public_paths)
         #: the built web UI is served from this app: GET/HEAD outside ``/api`` is public
@@ -702,12 +738,28 @@ class LocalApiGuard:
                 "another large upload is being processed; retry later",
                 {"retry-after": str(retry)})
         try:
-            await self._with_body(scope, receive, send, limit, declared)
+            deadline = asyncio.get_running_loop().time() + self.large_body_read_s
+            await self._with_body(scope, receive, send, limit, declared, deadline)
         finally:
             slots.release()
 
     async def _with_body(
-        self, scope: Scope, receive: Receive, send: Send, limit: int, declared: int | None
+        self, scope: Scope, receive: Receive, send: Send, limit: int, declared: int | None,
+        deadline: float | None = None,
+    ) -> None:
+        try:
+            await self._read_body(scope, receive, send, limit, declared, deadline)
+        except _BodyReadTimeout:
+            # the client is still connected but has not sent its body in time: answer and
+            # close, which releases the slot (the caller's ``finally``) (issue #91)
+            await self._reject(
+                send, 408, "request_timeout",
+                f"the request body was not received within {self.large_body_read_s:g} s",
+                {"connection": "close"})
+
+    async def _read_body(
+        self, scope: Scope, receive: Receive, send: Send, limit: int, declared: int | None,
+        deadline: float | None,
     ) -> None:
         """Read the whole body (at most ``limit`` bytes), check its media type and hand it to
         the app; the guard keeps no reference to it while the app runs.
@@ -725,7 +777,7 @@ class LocalApiGuard:
             bio.seek(0)
             size = 0
             while True:
-                msg = await receive()
+                msg = await _receive_by(receive, deadline)
                 if msg["type"] == "http.disconnect":
                     return
                 chunk = msg.get("body", b"")
@@ -745,7 +797,7 @@ class LocalApiGuard:
             chunks: list[bytes] = []
             size = 0
             while True:
-                msg = await receive()
+                msg = await _receive_by(receive, deadline)
                 if msg["type"] == "http.disconnect":
                     return
                 chunk = msg.get("body", b"")

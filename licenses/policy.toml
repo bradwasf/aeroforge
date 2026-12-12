@@ -493,8 +493,14 @@ control-path native-library measurement of validation/reports/control-verificati
 the DejaVu font licence). Findings: matplotlib PSF-style licence; dependency closure
 BSD/MIT/MIT-CMU/Apache; native libraries mapped on the control and report paths measured with
 lsof, all permissive or FreeType FTL-or-GPL-2.0+; Qhull notice-only and not loaded on either
-path; FTL is incompatible only with GPLv2, not GPLv3. Elections: FreeType under
-GPL-2.0-or-later; fonts (OFL-1.1, BaKoMa, Bitstream-Charter, Bitstream-Vera, Arev, public-domain
+path; FTL is incompatible only with GPLv2, not GPLv3. Elections: FreeType (2.14.3, compiled
+into ft2font) under FTL, as for the cad component: no source offer is needed for it, and the
+installers carry the FreeType credit and FTL.TXT (issue #94, the [[copyleft]] election entry at
+the end of this file; until 2026-12-12 this note elected GPL-2.0-or-later, which needs a source
+offer the installer did not make). The audit's mechanical election still records
+GPL-2.0-or-later (FTL is on the review list, so the rank prefers the allowed option); the
+[[copyleft]] entry is the election for redistribution and is checked against this expression.
+Fonts (OFL-1.1, BaKoMa, Bitstream-Charter, Bitstream-Vera, Arev, public-domain
 DejaVu changes) are separate data files shipped by matplotlib's own wheel (aggregation).
 Re-review on any version change.
 Scope of this acceptance: installation of the upstream wheel as a pip dependency (D-021) only.
@@ -1076,4 +1082,295 @@ The outbound licence for AeroForge's own data compilations is pending-owner
 (licenses/data-and-models.md, "AeroForge's own non-code material"). This override follows the
 repository licence candidate; re-evaluate the expression when the owner decides (an open-data
 licence such as CC-BY-4.0 or CC0-1.0 would replace it).
+"""
+
+# --------------------------------------------------------------------------------------------
+# Corresponding source of third-party copyleft object code in the installers (issue #94, item 1).
+# Read by scripts/source_offer.py: desktop/scripts/installer_notices.py generates the
+# "Corresponding source and written offer" section from these entries and fails the build when
+# the installer carries copyleft object code that no entry covers; the release attaches every
+# `sources` archive next to the installers (scripts/release/third_party_source.py).
+#   package/versions/wheel_tags  the runtime distribution (wheel_tags: only those wheels)
+#   component/component_version  the code covered (a bundled library may differ from the package)
+#   licence     its SPDX expression as AeroForge uses it
+#   mechanism   "offer"    source archives in `sources` (https URL, SHA-256, file name, what);
+#                          `relink` (required for LGPL) says how a user replaces the library
+#               "election" `offered` upstream OR, `elected` the option relied on (no source
+#                          condition); `credit` is shown in the notices
+#               "absent"   copyleft code a licence file names but this wheel lacks; `files` are
+#                          globs that must match nothing
+#   files       site-packages-relative globs of the object code (offer/election: each must match)
+#   notices     repository licence texts the installer notices add for the package
+# Desktop shell crates under a source-conditioned licence (MPL-2.0) need no entry: their source is
+# the crates.io archive whose SHA-256 Cargo.lock records (generated).
+# --------------------------------------------------------------------------------------------
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-macosx_11_0_arm64"]
+component = "CasADi"
+component_version = "3.8.2"
+licence = "LGPL-3.0-or-later"
+mechanism = "offer"
+files = ["casadi/_casadi.so", "casadi/libcasadi.3.7.dylib", "casadi/libcasadi_*.dylib"]
+sources = [
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+  { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
+]
+relink = "libcasadi.3.7.dylib and one libcasadi_<plugin>.3.7.dylib per plugin are separate files in the runtime's site-packages/casadi/ directory, loaded through @loader_path (the plugins with dlopen when first used); a user can replace any of them with a build from the source above."
+evidence = """
+casadi-3.8.2 METADATA 'LGPLv3+'; include/licenses/casadi/LICENSE/LICENSE.txt is the LGPL-3.0
+text; casadi/core/casadi_common.hpp 'version 3 of the License, or (at your option) any later
+version' (policy override above). Conveying the Library's own object code falls under GPL-3.0
+§6, which LGPL-3.0 incorporates ('This version of the GNU Lesser General Public License
+incorporates the terms and conditions of version 3 of the GNU General Public License'). Sources
+verified 2026-12-12: the sdist hash equals uv.lock and the GitHub release asset digest; the
+commit archive was downloaded and hashed, and its binaries.yml builds the macOS arm64 wheel
+(core-osx/python-osx jobs). The libraries loaded by AeroForge and every bundle_exclude path are
+listed in the casadi override.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-macosx_11_0_arm64"]
+component = "qpOASES"
+component_version = "3.2"
+licence = "LGPL-2.1-or-later"
+mechanism = "offer"
+files = ["casadi/libcasadi_conic_qpoases.3.7.dylib", "casadi/libcasadi_conic_qpoases.dylib"]
+sources = [
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+  { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
+]
+relink = "qpOASES is compiled into the plugin libcasadi_conic_qpoases.3.7.dylib (and its copy libcasadi_conic_qpoases.dylib), a separate shared library that CasADi dlopens from site-packages/casadi/ when the qpoases solver is requested; it can be replaced with a build from external_packages/qpOASES of the sdist."
+evidence = """
+external_packages/qpOASES/ of the casadi 3.8.2 sdist: LICENSE.txt is the LGPL-2.1 text and
+src/QProblem.cpp says '\\version 3.2' and 'version 2.1 of the License, or (at your option) any
+later version'. nm of the runtime's libraries (2026-12-12): qpOASES symbols (604) only in
+libcasadi_conic_qpoases. LGPL-2.1 §4: object code of the Library must be accompanied by the
+source, or by equivalent access from the same place.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-macosx_11_0_arm64"]
+component = "CSparse"
+component_version = "2.2.5 (cs.h: 2.2.4)"
+licence = "LGPL-2.1-or-later"
+mechanism = "offer"
+files = ["casadi/libcasadi_linsol_csparse.3.7.dylib", "casadi/libcasadi_linsol_csparse.dylib", "casadi/libcasadi_linsol_csparsecholesky.3.7.dylib", "casadi/libcasadi_linsol_csparsecholesky.dylib"]
+sources = [
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+  { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
+]
+relink = "CSparse is compiled into the plugins libcasadi_linsol_csparse.3.7.dylib and libcasadi_linsol_csparsecholesky.3.7.dylib (and their copies without the version), separate shared libraries dlopened from site-packages/casadi/; they can be replaced with builds from external_packages/CSparse of the sdist."
+evidence = """
+external_packages/CSparse/ of the casadi 3.8.2 sdist: Doc/License.txt 'version 2.1 of the
+License, or (at your option) any later version'; Doc/ChangeLog tops at 'version 2.2.5',
+Include/cs.h defines 2.2.4. nm (2026-12-12): cs_* symbols only in the two csparse plugins.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-macosx_11_0_arm64"]
+component = "Eigen (header templates compiled into the ProxQP and PIQP plugins)"
+component_version = "3.4.0"
+licence = "MPL-2.0"
+mechanism = "offer"
+files = ["casadi/libcasadi_conic_proxqp*.dylib", "casadi/libcasadi_conic_piqp*.dylib", "casadi/libpiqp.dylib", "casadi/libpiqpc.dylib"]
+sources = [
+  { file = "eigen-3.4.0.tar.gz", url = "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz", sha256 = "8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72", what = "Eigen 3.4.0, the tag casadi's build clones (CMakeLists.txt BUILD_EIGEN3_VERSION 3.4.0 from gitlab.com/libeigen/eigen; binaries.yml -DWITH_BUILD_EIGEN3=ON)" },
+]
+evidence = """
+nm (2026-12-12): Eigen template instances (N5Eigen...) in libcasadi_conic_proxqp, libcasadi_conic_piqp,
+libpiqp and libpiqpc (and the unversioned copies of the two plugins). Eigen's own files are
+MPL-2.0 (the text the installer notices quote: licenses/texts/eigen-3.4.0-COPYING.MPL2).
+MPL-2.0 §3.2(a): Executable Form requires the Source Code Form to be available and recipients
+told how to obtain it. ProxSuite v0.7.2 and PIQP v0.6.3 themselves are BSD-2-Clause (no source
+condition), except PIQP's modified SuiteSparse LDL, which is LGPL-2.1-or-later (next entry).
+Archive downloaded and hashed 2026-12-12.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-macosx_11_0_arm64"]
+component = "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)"
+component_version = "PIQP 0.6.3 (LDL: Copyright (c) 2005-2022 Timothy A. Davis)"
+licence = "LGPL-2.1-or-later"
+mechanism = "offer"
+files = ["casadi/libpiqp.dylib", "casadi/libpiqpc.dylib", "casadi/libcasadi_conic_piqp.3.7.dylib", "casadi/libcasadi_conic_piqp.dylib"]
+notices = ["licenses/texts/piqp-0.6.3-LDL_License.txt"]
+sources = [
+  { file = "piqp-0.6.3.tar.gz", url = "https://github.com/PREDICT-EPFL/piqp/archive/refs/tags/v0.6.3.tar.gz", sha256 = "05c110365256995eef72436ab79855ad33226d8df7aaa8592489bc34531a3d1e", what = "PIQP v0.6.3, the tag casadi's build clones (CMakeLists.txt BUILD_PIQP_VERSION v0.6.3 from github.com/PREDICT-EPFL/piqp): include/piqp/sparse/ldlt.{hpp,tpp}, src/sparse/ldlt.cpp and LDL_License.txt" },
+  { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
+]
+relink = "The LDL code is compiled into libpiqp.dylib, libpiqpc.dylib and the plugin libcasadi_conic_piqp.3.7.dylib (and its copy libcasadi_conic_piqp.dylib), separate shared libraries in site-packages/casadi/ (the plugin is dlopened when the piqp solver is requested and loads libpiqp through @loader_path); they can be replaced with builds of the PIQP archive, patched by cmake/patch_piqp.cmake of the casadi sdist."
+evidence = """
+PIQP v0.6.3 (archive downloaded and hashed 2026-12-12): include/piqp/sparse/LDL_License.txt is
+'LDL, Copyright (c) 2005-2022 by Timothy A. Davis' with 'SPDX-License-Identifier: LGPL-2.1+' and
+'version 2.1 of the License, or (at your option) any later version'; PIQP's README credits
+'SuiteSparse - LDL (modified version)'. ldlt.hpp's BSD-2-Clause header does not relicense Davis's
+code. nm -C of the runtime's libraries (2026-12-12): piqp::sparse::LDLt<double,int> symbols in
+libpiqp (8), libpiqpc (5) and both copies of libcasadi_conic_piqp (5 each), in no other file.
+casadi's CMakeLists.txt clones PIQP at build time (ExternalProject_Add piqp-external) and applies
+cmake/patch_piqp.cmake (CMake minimum version and zero-initialised bound-index arrays in
+data.tpp; ldlt is unpatched), so the source is the PIQP archive plus that patch from the sdist.
+LGPL-2.1 §4: object code of the Library must be accompanied by the source, or by equivalent
+access from the same place. The casadi override's 'PIQP 0.6.3 BSD-2' describes PIQP's own code;
+that wording is part of the reasons the component fragments record, so it changes at their next
+rebuild (follow-up issue), not here.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
+component = "GCC runtime libraries (libquadmath; libgfortran and libgcc_s)"
+component_version = "13.4.0 (Homebrew gcc@13 13.4.0, bottle rebuild 4, arm64_sonoma)"
+licence = "LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1"
+mechanism = "offer"
+files = ["scipy/.dylibs/libquadmath.0.dylib", "scipy/.dylibs/libgfortran.5.dylib", "scipy/.dylibs/libgcc_s.1.1.dylib"]
+sources = [
+  { file = "gcc-13.4.0.tar.xz", url = "https://ftpmirror.gnu.org/gcc/gcc-13.4.0/gcc-13.4.0.tar.xz", sha256 = "9c4ce6dbb040568fdc545588ac03c5cbc95a8dbf0c7aa490170843afb59ca8f5", what = "GCC 13.4.0 (libquadmath/, libgfortran/, libgcc/)" },
+  { file = "gcc-13.4.0.diff", url = "https://raw.githubusercontent.com/Homebrew/homebrew-core/0f89b6c3b35f520a9c8b0443f1038226b7c34ddf/Patches/gcc/gcc-13.4.0.diff", sha256 = "60b22ae7f5f78b41e12c51d8c6e99ba933a7e124454fe8cdbff7200505167949", what = "Homebrew's patch: Iain Sandoe's gcc-13-branch (Darwin and Apple Silicon support)" },
+  { file = "gcc-12-13-darwin-version-mapping.diff", url = "https://raw.githubusercontent.com/Homebrew/homebrew-core/0f89b6c3b35f520a9c8b0443f1038226b7c34ddf/Patches/gcc/gcc-12-13-darwin-version-mapping.diff", sha256 = "ec8f64ea6571afca8c0427a4b91e7d7cc9af5176fc219ef8a1b5d300280eabc3", what = "Homebrew's macOS patch (Darwin version mapping backport)" },
+  { file = "gcc@13.rb", url = "https://raw.githubusercontent.com/Homebrew/homebrew-core/0f89b6c3b35f520a9c8b0443f1038226b7c34ddf/Formula/g/gcc@13.rb", sha256 = "c5bc2b380ea12273a95baccbe0fa2d3a0a25d724e221718ded2418b19b5c0195", what = "the Homebrew formula that builds it (configure options, patch order); its bottle block lists the compared arm64_sonoma bottle" },
+]
+relink = "libquadmath.0.dylib, libgfortran.5.dylib and libgcc_s.1.1.dylib are separate files in the runtime's site-packages/scipy/.dylibs/, loaded through @loader_path; a user can replace them with builds from the GCC source above."
+evidence = """
+scipy-1.18.1.dist-info/LICENSE.txt: 'GCC runtime library' (libgfortran, libgcc) GPL-3.0-or-later
+WITH GCC-exception-3.1 and libquadmath LGPL-2.1-or-later. Provenance (2026-12-12): scipy
+v1.18.1 .github/workflows/wheels.yml builds the macOS arm64 Accelerate wheel (deployment target
+14.0) with the runner's preinstalled gfortran-13 (Homebrew gcc@13); the three dylibs carry no
+version string, so they were compared with the Homebrew gcc@13 13.4.0 arm64_sonoma bottle
+(sha256 f2db2c23a0aacfde2469ff19581157974a3c4dbacf9ebe4120589b50b3c7f29b): identical file sizes
+and identical __TEXT,__text sections (otool -t) for all three. The GCC tarball hash equals the
+formula's. libquadmath is LGPL-2.1 object code (§4: source or equivalent access from the same
+place). The GCC Runtime Library Exception §1 lets libgfortran and libgcc_s, combined with scipy's
+Fortran code, be conveyed under terms of choice; their source is the same tarball, so it is
+offered too.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "certifi"
+versions = ["2026.11.20"]
+component = "certifi (Mozilla CA bundle and module)"
+component_version = "2026.11.20"
+licence = "MPL-2.0"
+mechanism = "offer"
+files = ["certifi/cacert.pem", "certifi/core.py"]
+sources = [
+  { file = "certifi-2026.11.20.tar.gz", url = "https://files.pythonhosted.org/packages/51/33/4cd27639502f010084bcef7a2036391dd637439901341ce1a530f36f6e51/certifi-2026.11.20.tar.gz", sha256 = "af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e", what = "the certifi sdist (uv.lock hash)" },
+]
+evidence = """
+MPL-2.0 (certifi LICENSE). The wheel is pure Python: the runtime ships certifi's Source Code Form
+(cacert.pem and the .py files; the .pyc files are compiled from them), which MPL-2.0 §3.1 covers
+with the licence text the notices quote. Offered anyway so the bytecode never stands alone.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "tqdm"
+versions = ["4.70.1"]
+component = "tqdm"
+component_version = "4.70.1"
+licence = "MPL-2.0 AND MIT"
+mechanism = "offer"
+files = ["tqdm/__init__.py", "tqdm/std.py"]
+sources = [
+  { file = "tqdm-4.70.1.tar.gz", url = "https://files.pythonhosted.org/packages/0d/ea/b2a5bd54b28a324dae8211928b2d730b6547500342c7e6c6dea08bd0a485/tqdm-4.70.1.tar.gz", sha256 = "cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4", what = "the tqdm sdist (uv.lock hash)" },
+]
+evidence = """
+tqdm LICENCE: MPL-2.0 for most files, MIT for the rest. Pure Python: the runtime ships the
+Source Code Form (MPL-2.0 §3.1). Offered anyway so the bytecode never stands alone.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "matplotlib"
+versions = ["3.11.2"]
+wheel_tags = ["cp313-cp313-macosx_11_0_arm64"]
+component = "FreeType (statically linked into ft2font)"
+component_version = "2.14.3"
+licence = "FTL"
+mechanism = "election"
+offered = "FTL OR GPL-2.0-or-later"
+elected = "FTL"
+files = ["matplotlib/ft2font.cpython-313-darwin.so"]
+credit = "Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved. The FreeType License (FTL.TXT of FreeType 2.14.3) is among the licence texts below."
+notices = ["licenses/texts/freetype-2.14.3-FTL.TXT"]
+evidence = """
+matplotlib-3.11.2.dist-info/LICENSE: 'Name: FreeType / Files: matplotlib/ft2font.*.so / License:
+FTL OR GPL-2.0-or-later'. In the runtime, matplotlib.ft2font.__freetype_version__ is 2.14.3 and
+__freetype_build_type__ 'local' (compiled in; otool -L shows only libSystem and libc++). The
+sdist's subprojects/freetype2.wrap pins freetype-2.14.3.tar.xz, sha256 36bc4f1c...785a5f, the
+archive licenses/texts/freetype-2.14.3-FTL.TXT was extracted from (docs/FTL.TXT, verbatim).
+FTL §2 asks binary redistributions to state in their documentation that the software is based
+in part on the work of the FreeType Team (the credit); the year is that of FreeType 2.14.3's
+headers ('Copyright (C) 1996-2026'). Same election as the cad component (NOTICES.md).
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-macosx_11_0_arm64"]
+component = "FreeType (PIL/.dylibs/libfreetype.6.dylib)"
+component_version = "2.14.3"
+licence = "FTL"
+mechanism = "election"
+offered = "FTL OR GPL-2.0-or-later"
+elected = "FTL"
+files = ["PIL/.dylibs/libfreetype.6.dylib"]
+credit = "Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved. Pillow's LICENSE quotes FreeType's FTL.TXT."
+notices = ["licenses/texts/freetype-2.14.3-FTL.TXT"]
+evidence = """
+pillow-13.0.0.dist-info/licenses/LICENSE 'FREETYPE2' quotes FreeType's dual licence and FTL.TXT;
+its SBOM (dist-info/sboms/pillow-13.0.0.cdx.json) lists FreeType 2.14.3 under FTL, and
+PIL.features.version('freetype2') is 2.14.3 in the runtime. Pillow's own metadata (MIT-CMU)
+does not declare its bundled libraries, so the audit's expression cannot show this election.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-macosx_11_0_arm64"]
+component = "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts"
+component_version = "named in Pillow's LICENSE and SBOM"
+licence = "GPL-3.0-or-later AND LGPL-2.1-or-later AND GPL-2.0-or-later"
+mechanism = "absent"
+files = ["PIL/.dylibs/libimagequant*", "PIL/.dylibs/libfribidi*", "PIL/.dylibs/xz*"]
+evidence = """
+Not in this wheel: PIL.features.check('libimagequant') is False (no liq_ symbol, no library);
+FriBiDi is not shipped (fribidi-shim dlopens a system libfribidi only if one exists; none in the
+wheel); Pillow's LICENSE 'LIBLZMA' section lists XZ Utils' COPYING.GPLv2/GPLv3/LGPLv2.1 for the
+xz command-line tools and scripts, while the shipped liblzma.5.dylib is 0BSD.
+"""
+
+[[copyleft]]
+ecosystem = "python"
+package = "numpy"
+versions = ["2.5.5"]
+wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
+component = "GCC runtime library libgfortran (OpenBLAS builds)"
+component_version = "named in numpy's LICENSE.txt"
+licence = "GPL-3.0-or-later WITH GCC-exception-3.1"
+mechanism = "absent"
+files = ["numpy/.dylibs/*"]
+evidence = """
+numpy-2.5.5.dist-info/licenses/LICENSE.txt lists OpenBLAS, LAPACK and the GCC runtime library
+for the wheels that bundle OpenBLAS; the macOS 14 arm64 wheel uses Accelerate and has no
+numpy/.dylibs directory.
 """

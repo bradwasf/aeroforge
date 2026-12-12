@@ -1699,6 +1699,11 @@ export interface components {
             node_cpu_seconds?: number | null;
             /** Node Memory Bytes */
             node_memory_bytes?: number | null;
+            /**
+             * Node Timeout S
+             * @description Wall-clock timeout ceiling of every node [s]; null: none
+             */
+            node_timeout_s?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -1721,6 +1726,11 @@ export interface components {
              * @description Default resident-memory limit of every node [B], enforced at run time; null clears it
              */
             node_memory_bytes?: number | null;
+            /**
+             * Node Timeout S
+             * @description Wall-clock timeout ceiling of every node [s] (default 3600); a node's own timeout may only tighten it; null removes the ceiling
+             */
+            node_timeout_s?: number | null;
         };
         /** ExperimentOut */
         ExperimentOut: {
@@ -2233,7 +2243,7 @@ export interface components {
             limits?: components["schemas"]["NodeLimitsOut"] | null;
             /**
              * Limits Above Default
-             * @description The node's own graph limits that exceed the execution settings' defaults and were lowered to them: a graph limit may only tighten a default; only a run a human starts with override_budget keeps them
+             * @description The node's own limits (graph limits, or its timeout_s) that exceed the execution settings' defaults and were lowered to them: a node's own limit may only tighten a default; only a run a human starts with override_budget keeps them
              */
             limits_above_default?: {
                 [key: string]: number;
@@ -2247,6 +2257,11 @@ export interface components {
             reason: string;
             /** State */
             state: string;
+            /**
+             * Timeout S
+             * @description The node's effective wall-clock timeout [s] (its own, at most the execution settings' node_timeout_s); null: none
+             */
+            timeout_s?: number | null;
             /** Will Run */
             will_run: boolean;
         } & {

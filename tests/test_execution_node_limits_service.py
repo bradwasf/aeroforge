@@ -176,3 +176,105 @@ def test_run_time_limit_fails_the_node_with_a_typed_error(svc, me, project):
     assert rec["state"] == "failed"
     err = rec["error"]
     assert err["type"] == "ResourceLimitExceeded" and "CPU time limit" in err["message"]
+
+
+# --- node wall-clock timeout (issue #90: the D-065 rule for timeout_s) ----------------------
+CHORD0 = "/geometry/wings/main_wing/sections/0/chord"
+
+
+def _burn_graph(seconds: float, timeout_s: float | None) -> dict:
+    # a CPU limit far above the burn runs the node in its own process: killed at the timeout
+    node = {"name": "burn", "type": E.BurnCPU.type_id, "settings": {"seconds": seconds},
+            "limits": {"cpu_seconds": 500}}
+    if timeout_s is not None:
+        node["timeout_s"] = timeout_s
+    return {**GRAPH, "nodes": [node]}
+
+
+def test_node_timeout_setting_default_validation_and_storage(svc, me):
+    from aeroforge.service.settings import DEFAULT_NODE_TIMEOUT_S
+
+    assert DEFAULT_NODE_TIMEOUT_S == 3600.0
+    assert svc.get_settings()["execution"]["node_timeout_s"] == DEFAULT_NODE_TIMEOUT_S
+    for bad in (float("inf"), float("nan"), 0, -5, "inf"):
+        with pytest.raises(InvalidRequestError):
+            svc.update_settings({"node_timeout_s": bad}, by=me)
+    with pytest.raises(PermissionDeniedError):
+        svc.update_settings({"node_timeout_s": 1e9}, by=svc.agent())
+    svc.update_settings({"max_workers": 2}, by=me)
+    # left out of config.json at its default; an explicit null (no ceiling) is kept
+    assert "node_timeout_s" not in json.loads((svc.home / "config.json").read_text())["execution"]
+    svc.update_settings({"node_timeout_s": None}, by=me)
+    assert json.loads((svc.home / "config.json").read_text())["execution"]["node_timeout_s"] is None
+    assert AeroForgeService(svc.home, plugins=_plugins()).settings.node_timeout_s is None
+    svc.update_settings({"node_timeout_s": 12.5}, by=me)
+    assert AeroForgeService(svc.home, plugins=_plugins()).settings.node_timeout_s == 12.5
+    c = api_client(create_app(svc, session=me))
+    for bad in (0, -1, "inf", "NaN"):
+        assert c.put("/api/settings", json={"execution": {"node_timeout_s": bad}}).status_code == 422
+    assert c.get("/api/settings").json()["execution"]["node_timeout_s"] == 12.5
+
+
+def test_an_agent_cannot_set_a_non_finite_node_timeout(svc, me, project):
+    from aeroforge.service.tools import AgentGateway, AgentPermissions
+
+    gw = AgentGateway(svc, permissions=AgentPermissions(tier="agent"))
+    for bad in ("inf", "Infinity", "nan", float("inf")):
+        with pytest.raises(InvalidRequestError):
+            gw.call("set_graph", {"project": project, "definition": _burn_graph(0.1, bad)})
+        with pytest.raises(InvalidRequestError):
+            gw.call("add_analysis_node", {"project": project, "name": "x", "type": E.BurnCPU.type_id,
+                                 "timeout_s": bad})
+        with pytest.raises(InvalidRequestError):
+            gw.call("set_node_parameters", {"project": project, "name": "costed",
+                                        "timeout_s": bad})
+        with pytest.raises(InvalidRequestError):
+            svc.set_graph_definition(project, _burn_graph(0.1, bad), by=me)
+
+
+def test_an_agent_cannot_raise_a_node_timeout_through_the_graph(svc, me, project):
+    from aeroforge.service.tools import AgentGateway, AgentPermissions
+
+    svc.update_settings({"node_timeout_s": 0.5}, by=me)
+    gw = AgentGateway(svc, permissions=AgentPermissions(tier="agent"))
+    gw.call("set_graph", {"project": project, "definition": _burn_graph(60, 1e9)})
+    est = svc.estimate_run(project)
+    assert est["nodes"][0]["timeout_s"] == 0.5
+    assert est["nodes"][0]["limits_above_default"] == {"timeout_s": 1e9}
+    res = gw.call("run_analyses", {"project": project, "wait_s": 120})
+    assert res["state"] == "completed", res
+    rec = {r["node"]: r for r in svc.get_results(project)["results"]}["burn"]
+    assert rec["state"] == "failed" and rec["error"]["type"] == "TimeoutError"
+    assert "timeout of 0.5 s" in rec["error"]["message"]
+    # a graph value below the ceiling tightens it; a node without one gets the ceiling
+    svc.set_graph_definition(project, _burn_graph(60, 0.25), by=me)
+    est = svc.estimate_run(project)
+    assert est["nodes"][0]["timeout_s"] == 0.25 and "limits_above_default" not in est["nodes"][0]
+    svc.set_graph_definition(project, _burn_graph(60, None), by=me)
+    assert svc.estimate_run(project)["nodes"][0]["timeout_s"] == 0.5
+
+
+def test_a_human_override_keeps_a_graph_timeout_above_the_default(svc, me, project):
+    svc.update_settings({"node_timeout_s": 0.5}, by=me)
+    svc.set_graph_definition(project, _burn_graph(1.0, 120), by=me)
+    job = svc.run_analyses(project, by=me, override_budget=True, wait=True, timeout=120)
+    assert job["state"] == "completed" and job["result"]["executed"] == ["burn"], job
+
+
+def test_experiment_cases_follow_the_node_timeout_rule(svc, me, project):
+    # experiments run each case with the same ceiling; only a human override lifts it
+    svc.update_settings({"node_timeout_s": 0.5}, by=me)
+    svc.set_graph_definition(project, _burn_graph(1.0, 120), by=me)
+    d = {"name": "t", "mode": "random", "seed": 1, "samples": 1, "outputs": ["burn.cpu_s"],
+         "parameters": [{"path": CHORD0, "distribution": {"kind": "normal", "mean": "1.6 m",
+                                                          "std": "0.01 m"}}]}
+    e = svc.define_experiment(project, d, by=me)["id"]
+    job = svc.run_experiment(project, e, by=me, wait=True, timeout=120)
+    assert job["state"] == "completed", job
+    row = svc.get_experiment(project, e)["results"]["rows"][0]
+    assert row["outputs"]["burn.cpu_s"]["value"] is None
+    assert row["outputs"]["burn.cpu_s"]["state"] == "failed"
+    job = svc.run_experiment(project, e, by=me, wait=True, timeout=120, override_budget=True)
+    assert job["state"] == "completed", job
+    row = svc.get_experiment(project, e)["results"]["rows"][0]
+    assert row["outputs"]["burn.cpu_s"]["value"] is not None, row
