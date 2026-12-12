@@ -112,4 +112,7 @@ what the fix needs.
 Report vulnerabilities privately via GitHub Security Advisories on this repository rather than in
 public issues. Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny for both Cargo workspaces, pip-audit). All testing and dependency checking runs locally; the repository has no Dependabot configuration.
 
-Scope note: AeroForge is restricted to civilian and academic aerospace engineering.
+Scope note: AeroForge is for engineering analysis, design, simulation and education. Civil and
+military airframes may be analysed as aircraft. Weapon guidance, targeting, interception, fire
+control, engagement and weapons-effects functionality are excluded without exception (see the
+Scope section of README.md).

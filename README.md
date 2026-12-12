@@ -8,9 +8,10 @@ describes functionality that is not implemented.
 
 ## Scope
 
-AeroForge is for engineering **analysis**, design, simulation and education of air vehicles:
-fixed-wing aircraft, gliders, rotorcraft, multirotor/eVTOL, UAVs and lighter-than-air vehicles.
-Military airframes may be analysed as aircraft. Excluded without exception: weapon guidance,
+AeroForge is for engineering **analysis**, design, simulation and education of air vehicles.
+The current scope is airplanes (civil and military; military airframes are analysed as aircraft)
+and quadcopters. Other vehicle types (helicopters, tiltrotors, eVTOL, lighter-than-air) are
+planned extension points, not implemented. Excluded without exception: weapon guidance,
 targeting, interception, fire control, engagement and weapons-effects functionality. Only public,
 non-proprietary information is used. This is the project's scope and contribution policy; it is
 not a condition of the licence, which adds no field-of-use restrictions.
