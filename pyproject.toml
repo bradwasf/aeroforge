@@ -61,6 +61,12 @@ dev = [
 oracle = [
   "aerosandbox>=4.2",
 ]
+# OpenAeroStruct (Apache-2.0; METADATA says BSD-3, see licenses/policy.toml) as an independent
+# oracle for the wing-box section and beam (tests/test_structures_oas_oracle.py) ONLY: never
+# imported by the library.
+oas-oracle = [
+  "openaerostruct>=2.12.2",
+]
 notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
 
 [tool.maturin]
