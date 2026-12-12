@@ -1586,6 +1586,18 @@
               }
             ],
             "title": "Node Memory Bytes"
+          },
+          "node_timeout_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wall-clock timeout ceiling of every node [s]; null: none",
+            "title": "Node Timeout S"
           }
         },
         "required": [
@@ -1649,6 +1661,19 @@
             ],
             "description": "Default resident-memory limit of every node [B], enforced at run time; null clears it",
             "title": "Node Memory Bytes"
+          },
+          "node_timeout_s": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wall-clock timeout ceiling of every node [s] (default 3600); a node's own timeout may only tighten it; null removes the ceiling",
+            "title": "Node Timeout S"
           }
         },
         "title": "ExecutionSettingsUpdate",
@@ -2883,7 +2908,7 @@
                 "type": "null"
               }
             ],
-            "description": "The node's own graph limits that exceed the execution settings' defaults and were lowered to them: a graph limit may only tighten a default; only a run a human starts with override_budget keeps them",
+            "description": "The node's own limits (graph limits, or its timeout_s) that exceed the execution settings' defaults and were lowered to them: a node's own limit may only tighten a default; only a run a human starts with override_budget keeps them",
             "title": "Limits Above Default"
           },
           "node": {
@@ -2898,6 +2923,18 @@
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "timeout_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node's effective wall-clock timeout [s] (its own, at most the execution settings' node_timeout_s); null: none",
+            "title": "Timeout S"
           },
           "will_run": {
             "title": "Will Run",

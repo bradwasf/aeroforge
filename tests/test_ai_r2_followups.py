@@ -137,6 +137,44 @@ def test_F1_unchanged_binary_inside_the_window_is_not_re_detected(svc, fakes):
     assert fakes.probes("gemini", "version") + fakes.probes("gemini", "help") == probes
 
 
+@pytest.mark.parametrize("cli", ["gemini", "agy"])
+def test_F1_binary_swapped_between_the_check_and_the_spawn_kills_the_agent(
+        svc, fakes, monkeypatch, cli):
+    """Issue #89 (R2-F1 window): the turn re-checks the binary before launch; one replaced
+    after that check but before the spawn is caught right after the spawn, and the agent is
+    killed before any tool call. Before, it ran the whole turn."""
+    import aeroforge.ai.providers.base as base
+
+    fakes.install(cli)
+    fakes.script({"steps": STEPS})
+    a = make_assistant(svc, fakes)
+    provider = "antigravity" if cli == "agy" else "gemini"
+    if cli == "agy":
+        a.grant_consent(provider, _status(a, provider)["install_id"])
+    assert done(run_chat(a))["ok"]  # control: the probed binary runs
+    real = base.AgentProcess
+    started: list = []
+
+    def swap_then_spawn(argv, **kw):
+        f = fakes.bin / cli
+        f.write_text(f.read_text() + "\n# swapped after the pre-launch check\n")
+        p = real(argv, **kw)
+        started.append(p)
+        return p
+
+    monkeypatch.setattr(base, "AgentProcess", swap_then_spawn)
+    ev = run_chat(a)
+    assert not done(ev)["ok"], ev
+    err = errors(ev)[0]
+    assert err["reason"] == "error" and "program changed" in err["message"], ev
+    assert done(ev)["session"]["tool_calls"] == 0, ev
+    assert started
+    deadline = time.monotonic() + 10
+    while any(alive(p.pid) for p in started) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not any(alive(p.pid) for p in started)
+
+
 # =========================================================================================
 # R2-F2: a server name anywhere in the ACP meta field is seen
 # =========================================================================================
@@ -166,6 +204,40 @@ def _deep(n, leaf):
 def test_F2_server_name_anywhere_in_meta_is_seen(meta):
     why = acp_tool_violation({"kind": "other", "_meta": meta})
     assert why is not None and "evil" in why, why
+
+
+@pytest.mark.parametrize("meta", [
+    {"mcp_server": ["evil"]},
+    {"mcp_server": ["aeroforge", "evil"]},
+    {"mcp": {"servers": ["evil"]}},
+    {"mcp": {"servers": [{"name": "evil"}]}},
+    {"server_names": ["aeroforge", "evil"]},
+    {"serverNames": ["evil"]},
+    {"server": {"label": "evil"}},
+    {"server_label": "evil"},
+    {"mcpServers": {"evil": {"command": "x"}}},
+    {"x": [{"servers": [{"id": "evil"}]}]},
+    _deep(5000, {"mcp": {"servers": ["evil"]}}),
+])
+def test_F2_issue_89_shapes_are_seen(meta):
+    # issue #89: lists under a server key, plural keys, ``label``, a name -> config map
+    why = acp_tool_violation({"kind": "other", "_meta": meta})
+    assert why is not None and "evil" in why, (meta, why)
+
+
+@pytest.mark.parametrize("meta", [
+    {"mcp_server": ["aeroforge"]},
+    {"mcp": {"servers": [{"name": "aeroforge", "version": "1"}]}},
+    {"server_names": ["aeroforge"]},
+    {"server": {"label": "aeroforge"}},
+    {"mcpServers": {"aeroforge": {"command": "x"}}},
+    {"servers": {"count": 2}},           # not a name -> configuration map
+    {"server": {"version": "1.2.3"}},    # an object without a name
+    {"tools": ["read_file", "bash"]},    # a plain tools list: what an agent offers
+    {"tool": {"title": "Read the model"}},  # a display title is not a name
+])
+def test_F2_issue_89_controls_are_not_flagged(meta):
+    assert acp_tool_violation({"kind": "other", "_meta": meta}) is None, meta
 
 
 @pytest.mark.parametrize("meta", [

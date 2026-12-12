@@ -981,6 +981,175 @@ def test_b4_large_bodies_are_served_one_at_a_time():
     assert ("/big", bytes, len(big)) in seen
 
 
+def test_a_stalled_large_upload_times_out_and_releases_the_slot():
+    """Issue #91: a slotted request that sends part of its body and stalls is answered 408
+    (Connection: close) once ``large_body_read_s`` has passed, and the slot is released: the
+    next large upload, waiting for the slot, is served. Before, the stalled request held the
+    slot for ever and the waiting one got 503."""
+    import time
+
+    async def app(scope, receive, send):
+        msg = await receive()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": str(len(msg["body"])).encode()})
+
+    big = json.dumps({"x": "y" * 200_000}).encode()
+
+    async def stalled(g):
+        headers = [(b"host", b"127.0.0.1:47610"), (b"authorization", b"Bearer tok"),
+                   (b"content-type", b"application/json"),
+                   (b"content-length", str(len(big)).encode())]
+        scope = {"type": "http", "method": "POST", "path": "/big", "headers": headers,
+                 "query_string": b"", "http_version": "1.1"}
+        msgs = [{"type": "http.request", "body": big[:5000], "more_body": True}]
+        out: dict[str, Any] = {"body": b""}
+
+        async def receive():
+            if msgs:
+                return msgs.pop(0)
+            await anyio.sleep_forever()  # the client never sends the rest
+
+        async def send(m):
+            if m["type"] == "http.response.start":
+                out["status"] = m["status"]
+                out["headers"] = {k.decode(): v.decode() for k, v in m["headers"]}
+            else:
+                out["body"] += m.get("body", b"")
+
+        await g(scope, receive, send)
+        return out
+
+    async def main():
+        res: dict[str, Any] = {}
+        g = _guard(app, large_body_wait_s=5, large_body_read_s=0.5)
+        t0 = time.monotonic()
+        async with anyio.create_task_group() as tg:
+            async def first():
+                res["stalled"] = await stalled(g)
+                res["t_stalled"] = time.monotonic() - t0
+            tg.start_soon(first)
+            await anyio.sleep(0.05)
+            res["next"] = await _asgi_call(g, "/big", big)  # waits for the slot
+        # a slow trickle cannot extend the total deadline
+        trickle = [{"type": "http.request", "body": big[i:i + 10_000], "more_body": True}
+                   for i in range(0, 50_000, 10_000)]
+
+        async def slow_receive():
+            await anyio.sleep(0.2)
+            return trickle.pop(0) if trickle else {"type": "http.request", "body": b"",
+                                                    "more_body": True}
+        out: dict[str, Any] = {}
+
+        async def send(m):
+            out.setdefault("status", m.get("status"))
+        scope = {"type": "http", "method": "POST", "path": "/big", "query_string": b"",
+                 "headers": [(b"host", b"127.0.0.1:47610"), (b"authorization", b"Bearer tok"),
+                             (b"content-type", b"application/json")]}  # no length: slotted
+        with anyio.fail_after(10):
+            await _guard(app, large_body_read_s=0.5)(scope, slow_receive, send)
+        res["trickle"] = out["status"]
+        return res
+
+    r = anyio.run(main)
+    st = r["stalled"]
+    assert st["status"] == 408 and json.loads(st["body"])["error"]["code"] == "request_timeout"
+    assert st["headers"]["connection"] == "close"
+    assert 0.4 < r["t_stalled"] < 5
+    assert r["next"][0] == 200 and r["next"][2] == str(len(big)).encode()
+    assert r["trickle"] == 408
+    for bad in (0, -1, float("inf"), float("nan")):
+        with pytest.raises(ValueError):
+            _guard(app, large_body_read_s=bad)
+
+
+def test_live_uvicorn_stalled_upload_gets_408_and_the_next_upload_is_served():
+    """Issue #91 against real uvicorn (h11), on a port the OS picks: a client that sends
+    headers and part of a large body and then stalls gets 408 and its connection is closed;
+    a second large upload that waits for the slot is served. Also measures how long a
+    64 MiB upload over loopback takes (the basis of the 60 s default)."""
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    from aeroforge.server.security import DEFAULT_LARGE_BODY_READ_S, LocalApiGuard
+
+    async def app(scope, receive, send):
+        if scope["type"] != "http":
+            return
+        msg = await receive()
+        body = str(len(msg["body"])).encode()
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": [(b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    host = f"127.0.0.1:{port}"
+    guard = LocalApiGuard(app, token="tok", hosts=[host], origins=[], max_body_bytes=1000,
+                          body_limits=[("/big", 80 * 2**20)], large_body_wait_s=8,
+                          large_body_read_s=1.0)
+    server = uvicorn.Server(uvicorn.Config(guard, log_level="warning", lifespan="off"))
+    th = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    th.start()
+    try:
+        deadline = time.monotonic() + 20
+        while not server.started:
+            assert time.monotonic() < deadline and th.is_alive(), "uvicorn did not start"
+            time.sleep(0.02)
+
+        def head(n: int) -> bytes:
+            return (f"POST /big HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer tok\r\n"
+                    f"Content-Type: application/json\r\nContent-Length: {n}\r\n\r\n").encode()
+
+        def read_response(c: socket.socket) -> bytes:
+            c.settimeout(15)
+            data = b""
+            while True:
+                chunk = c.recv(65536)
+                if not chunk:
+                    return data  # the server closed the connection
+                data += chunk
+
+        stalled = socket.create_connection(("127.0.0.1", port))
+        stalled.sendall(head(200_000) + b"{" + b"x" * 999)
+        time.sleep(0.1)
+        t0 = time.monotonic()
+        nxt = socket.create_connection(("127.0.0.1", port))
+        body = b'"' + b"y" * 199_998 + b'"'
+        nxt.sendall(head(len(body)) + body)
+        stalled_resp = read_response(stalled)  # returns only once the server closes it
+        nxt.shutdown(socket.SHUT_WR)
+        nxt_resp = read_response(nxt)
+        waited = time.monotonic() - t0
+        stalled.close()
+        nxt.close()
+        assert stalled_resp.startswith(b"HTTP/1.1 408"), stalled_resp[:200]
+        assert b"request_timeout" in stalled_resp
+        assert nxt_resp.startswith(b"HTTP/1.1 200"), nxt_resp[:200]
+        assert nxt_resp.endswith(str(len(body)).encode())
+        assert waited < 8  # served after the stalled one's 1 s deadline, not refused
+
+        # one 64 MiB upload over loopback, timed (the default deadline is 60 s)
+        mib64 = b'"' + b"z" * (64 * 2**20 - 2) + b'"'
+        c = socket.create_connection(("127.0.0.1", port))
+        t1 = time.monotonic()
+        c.sendall(head(len(mib64)) + mib64)
+        c.shutdown(socket.SHUT_WR)
+        resp = read_response(c)
+        took = time.monotonic() - t1
+        c.close()
+        assert resp.startswith(b"HTTP/1.1 200") and resp.endswith(str(len(mib64)).encode())
+        print(f"64 MiB loopback upload through the guard: {took:.3f} s")
+        assert took < DEFAULT_LARGE_BODY_READ_S / 10
+    finally:
+        server.should_exit = True
+        th.join(20)
+
+
 def test_b4_guard_checks_the_declared_length():
     async def app(scope, receive, send):  # pragma: no cover - never reached
         raise AssertionError

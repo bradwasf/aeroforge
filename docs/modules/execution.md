@@ -94,14 +94,28 @@ needs a human session (`require_human`). The service passes that on as
 `Engine(allow_limits_above_default=True)`. The estimate lists such fields per node under
 `limits_above_default`. A graph `memory_bytes` has the same 64 MiB floor as the setting.
 
+**Wall-clock timeouts follow the same rule** (issue #90). `Engine(default_timeout_s=...)` is
+a ceiling for every node's timeout: a node without its own (`NodeSpec.effective_timeout()`:
+the spec's `timeout_s`, else the node type's) gets it, and a node's own timeout may only
+tighten it (`NodeSpec.timeout_within`), unless `allow_limits_above_default`. The service
+passes the human-only setting `node_timeout_s` (default 3600 s: four times the longest
+timeout a built-in node declares, 900 s for `aero.avl_database`). A lowered timeout is noted
+on the record and listed in the estimate. `NodeSpec.timeout_s`, the graph's `timeout_s` and
+the setting must be finite and > 0.
+
 * A node with any limit **runs in its own spawned process**, whatever its `executor`. That
   is what makes it killable and its memory attributable. It has the same key and the same
   outputs as a run without limits (tested). The record notes the isolation.
 * **CPU time** is the user + system time of the node's process tree after the node process
-  started. The interpreter start-up and imports are excluded: the child reports its own CPU
-  time when the node begins, and that value is subtracted. In the child, `RLIMIT_CPU`, set to
-  that baseline + limit + 1 s, is an OS backstop for when sampling lags (POSIX; see the macOS
-  note above).
+  started. The interpreter start-up and imports are excluded: when the engine's wrapper in
+  the node process sends `start` (before any node code runs), the engine samples the tree
+  itself with psutil and subtracts that baseline. It never uses the CPU time the node
+  process reports, which code that runs before the wrapper (the node's module, imported
+  while the payload is unpickled) could forge (issue #90). The CPU the node uses between
+  the message and the sample (about one 20 ms pipe poll) is not counted. Only the reported
+  `RUSAGE_CHILDREN` at start is used, as an offset so start-up children are not counted,
+  and it can only decrease. In the child, `RLIMIT_CPU`, set to its own CPU time at start +
+  limit + 1 s, is an OS backstop for when sampling lags (POSIX; see the macOS note above).
 * **Memory** is the resident set of the node's process tree, its interpreter included
   (≈ 50–150 MB with NumPy loaded).
 * When a limit is exceeded, the whole tree is killed. That includes solver subprocesses in
@@ -176,5 +190,8 @@ See `docs/execution/worker.md`. Status: experimental.
 * The limits contain runaway nodes, not hostile ones. Node code runs as the user with no
   sandbox: it can double-fork a process out of the tree (re-parented before a sample, so
   neither counted nor killed) or raise its own soft RLIMIT_CPU. The parent does refuse to let
-  it reset the CPU baseline: only the engine's first `start` message counts, and its
-  `reaped_cpu` reports can only raise the count.
+  it hide CPU time through the baseline: the engine measures the baseline itself when the
+  first `start` message arrives (a forged earlier one only makes it count more), later
+  `start` messages never move it, and the reported reaped-children offset can only
+  decrease. The reaped-children count itself is reported by the node process, so node code
+  could still under-report it on macOS, where psutil cannot read it.

@@ -64,6 +64,7 @@ from aeroforge.service.paths import validate_id
 from aeroforge.service.quantities import error_bars, scalar_outputs
 
 if TYPE_CHECKING:
+    from aeroforge.service.quota import AgentQuota
     from aeroforge.service.service import AeroForgeService
 
 __all__ = ["ExperimentDefinition", "define", "get", "list_all", "run", "statistics"]
@@ -385,6 +386,8 @@ def run(
     wait: bool,
     timeout: float | None,
     override_budget: bool = False,
+    *,
+    quota: AgentQuota | None = None,
 ) -> dict[str, Any]:
     d, path = _load(svc, project_id, exp_id)
     p = svc._open(project_id)
@@ -396,6 +399,8 @@ def run(
         if t not in built.graph.specs:
             raise InvalidRequestError(f"analysis node {t!r} is not runnable")
     paths, rows = cases(d, base)
+    if quota is not None:  # an agent's compute quota (issue #96), before anything runs
+        quota.check_cases(len(rows))
     units = {pth: unit_at(pth, base) for pth in paths}
     budget = svc._check_budget(
         svc._estimate(p, d.revision, built, targets, assume_stale=True), override_budget
@@ -471,7 +476,8 @@ def run(
         return {"experiment": exp_id, "cases": len(table), "complete": result["complete"]}
 
     job = svc.jobs.start(
-        "experiment", project_id, actor.name, {"experiment": exp_id, **budget}, fn
+        "experiment", project_id, actor.name, {"experiment": exp_id, **budget}, fn,
+        **svc._job_kw(actor, quota),
     )
     if wait:
         svc.jobs.wait(job.id, timeout)

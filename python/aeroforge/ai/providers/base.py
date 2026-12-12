@@ -179,7 +179,8 @@ class TurnContext:
                  bridge_file: Path, tool_names: list[str],
                  emit: Callable[[dict[str, Any]], None], cancelled: threading.Event,
                  deadline: float, gateway: Any = None,
-                 history: list[dict[str, str]] | None = None) -> None:
+                 history: list[dict[str, str]] | None = None,
+                 binary_changed: Callable[[], bool] | None = None) -> None:
         self.prompt = prompt
         self.system = system
         self.model = model
@@ -196,6 +197,9 @@ class TurnContext:
         self.history = list(history or [])
         """Earlier messages of the chat (role/content); CLI drivers get them folded into
         ``prompt``, the custom endpoint sends them as messages."""
+        self.binary_changed = binary_changed
+        """Whether the provider's binary is no longer the one detection probed (#89,
+        R2-F1): checked again right after every spawn, which kills the agent if it is."""
         self.processes: list[AgentProcess] = []
         self._lock = threading.Lock()
 
@@ -219,6 +223,15 @@ class TurnContext:
             self.processes.append(p)
         if self.cancelled.is_set():
             p.kill_tree()
+        if self.binary_changed is not None and self.binary_changed():
+            # R2-F1 (#89): the turn re-checked the binary's fingerprint before launch; one
+            # swapped in between that check and the spawn is caught here, right after it,
+            # and never talks to AeroForge. Spawning from a file descriptor would close the
+            # window entirely, but is not practical on macOS.
+            p.kill_tree()
+            raise TurnAborted("error", "the agent's program changed while it was being "
+                              "started, so it was stopped; send the message again to "
+                              "check the new program")
         return p
 
     def kill_all(self) -> None:

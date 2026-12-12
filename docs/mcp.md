@@ -39,12 +39,33 @@ Tiers are cumulative. For external MCP clients the tier comes from `config.json`
 
 For `run_analyses` below the `agent` tier, the allow-list holds fnmatch patterns on node names or node type ids. The selected nodes **and their ancestors** must all match. A run whose estimate exceeds the user's memory budget is refused (`over_budget`) at every tier, and agents have no override. Every run goes through the normal run queue.
 
+A node's `timeout_s` (in `graph.json`, `add_analysis_node`, `set_node_parameters`) must be finite: `inf` or `NaN` is refused (`invalid_request`). Like the per-node CPU and memory limits, it may only tighten the user's `node_timeout_s` setting (default 3600 s): a larger value is lowered to it and listed under `limits_above_default` in `estimate_run`. Only a human run with `override_budget` keeps it; experiments and optimisations follow the same rule (D-065).
+
+### Compute quota (`run_analyses`, `run_experiment`, `run_optimisation`)
+Every agent is held to a compute quota, enforced by the service for agent principals (a human
+is never limited by it) and refused with `quota_exceeded` before anything runs:
+
+| Policy key | Default | Bounds |
+|---|---|---|
+| `max_cases_per_run` | 1000 | the cases of one `run_experiment` (1–10 000) |
+| `max_evaluations_per_run` | 1000 | the `max_evaluations` of one `run_optimisation` (driver, gradient and KKT evaluations together; 1–10 000) |
+| `max_concurrent_jobs` | 2 | runs (analysis, experiment, optimisation) one agent may have in progress at once (1–64); counted per agent name (`aeroforge-mcp --agent-name`, default `ai-agent`; the built-in assistant's chats share `assistant`) |
+
+The defaults come from what the repository's own studies need: the largest experiment in the
+tests and validation has 400 cases; gradient-based optimisations there need 25–480
+evaluations, and 1000 is a definition's default `max_evaluations`; differential evolution on
+the two-variable Rosenbrock function needed 3765, so it is a human run or needs a raised
+quota. Nothing is shortened to fit: lower `max_evaluations` or the sample count, wait for a
+run to finish (`get_run`), or ask the user. Only the user sets the quota, in `config.json`;
+no tool changes it, and the built-in assistant takes the same three keys from it (an invalid
+`agent` section gives the defaults).
+
 ### External MCP clients vs the built-in assistant
 | | External MCP client (`aeroforge-mcp`) | Built-in assistant (web panel) |
 |---|---|---|
 | Tier | `config.json` `agent.tier` or `--tier`; default `propose` | per chat: **Agent mode on by default** (`agent`), a toggle drops to propose-only |
 | Who chooses | whoever configures the client | the user, in the panel; `assistant.tier` sets the default of new chats |
-| Limits | `max_wait_s` | per chat: tool calls (200), active wall time (60 min), runs (50) — `assistant.limits` |
+| Limits | `max_wait_s`; the compute quota | per chat: tool calls (200), active wall time (60 min), runs (50) — `assistant.limits`; the compute quota from `config.json` `agent` |
 | Undo | revisions and `revert_to`; history is kept | "Undo this agent session" restores every touched project in one call |
 
 Policy is set in `<home>/config.json`; the command-line flags override it:
@@ -52,7 +73,9 @@ Policy is set in `<home>/config.json`; the command-line flags override it:
 {
   "agent": {"tier": "execute", "run_allowlist": ["planform", "aero.*"],
             "projects": ["demo"], "max_wait_s": 300,
-            "import_roots": ["/Users/me/aircraft-files"]}
+            "import_roots": ["/Users/me/aircraft-files"],
+            "max_cases_per_run": 1000, "max_evaluations_per_run": 1000,
+            "max_concurrent_jobs": 2}
 }
 ```
 The built-in assistant's settings (`"assistant"`) are described in
