@@ -265,8 +265,9 @@ def group_or_world_writable(*roots: Path) -> list[str]:
 
 def build_all(work: Path, pubkey: str, key_file: Path, wrong_key: Path) -> dict[str, Path]:
     whl = plugin_wheel(work / "wheel")
+    # test build: never released, so it may carry packages a release bundle may not (#60)
     run([sys.executable, str(HERE / "build_runtime.py"), "--out", str(RUNTIME_DIR),
-         "--extra-package", str(whl)])
+         "--extra-package", str(whl), "--allow-licence-blockers"])
     run([sys.executable, str(HERE / "build_solvers.py"), "--runtime", str(RUNTIME_DIR)])
     run(["npm", "run", "build"], cwd=REPO / "web")  # always: the bundle must match this checkout
     harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as the release workflow does (MH-3)
