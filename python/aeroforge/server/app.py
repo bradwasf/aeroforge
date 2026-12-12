@@ -476,7 +476,7 @@ def create_app(
               tags=["import"])
     def import_airfoil(body: ImportAirfoilRequest) -> Any:
         """Import an airfoil file sent as ``text`` or ``content_base64`` and return its
-        AirfoilDefinition, diagnostics and properties. Stores nothing. ``path`` is refused
+        airfoil definition, diagnostics and properties. Stores nothing. ``path`` is refused
         (403 ``path_not_allowed``)."""
         return svc.import_airfoil(body.model_dump(exclude_unset=True), by=me)
 

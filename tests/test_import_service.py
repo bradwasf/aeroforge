@@ -652,3 +652,21 @@ def test_gateway_refuses_project_none_only_for_project_tools(svc, empty):
     with pytest.raises(PermissionDeniedError):
         gw.call("import_geometry", {"project": "other", "files": avl_files()})
     assert gw.call("airfoil_import", {"text": AIRFOIL.read_text()})["definition"]
+
+
+def test_h1_replacement_slicing_raises_and_import_is_wired(svc, alice):
+    """Replacement for verify_geometry_import_reference.py::test_h1 (strict xfail since #57):
+    wing slicing still raises NotImplementedError; geometry import is now wired, exactly once,
+    into the service, the HTTP API and the agent tools."""
+    from aeroforge.io.reference import slice_wing_sections
+    from aeroforge.service.tools import tool_catalog
+
+    with pytest.raises(NotImplementedError):
+        slice_wing_sections(None, [0.1, 0.2])
+    app = create_app(svc, session=alice)
+    routes = [(r.path, sorted(r.methods)) for r in app.routes if "import" in r.path]
+    assert sorted(routes) == [("/api/airfoils/import", ["POST"]),
+                              ("/api/projects/{project}/imports", ["POST"])]
+    tiers = {t.name: t.tier for t in tool_catalog() if "import" in t.name}
+    assert tiers == {"airfoil_import": "read", "import_geometry": "propose",
+                     "import_file": "agent"}

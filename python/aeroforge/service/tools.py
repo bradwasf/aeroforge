@@ -359,8 +359,10 @@ class AgentGateway:
         try:
             args = spec.input_model.model_validate(arguments or {})
         except ValidationError as e:
+            # JSON-safe details: a model validator's ValueError sits in ``ctx`` as an object,
+            # which the MCP SDK cannot serialise (``e.json`` renders it as text)
             raise InvalidRequestError(
-                f"invalid arguments for {name}", details=e.errors(include_url=False)
+                f"invalid arguments for {name}", details=json.loads(e.json(include_url=False))
             ) from None
         # Project allow-list: every tool taking a project is checked here; the only tool
         # addressing project data by another key (get_run) checks the job's project itself;
@@ -591,7 +593,7 @@ def tool_catalog() -> list[ToolSpec]:
                  RunIdArg, _h(lambda g, a: g._get_run(a.run_id))),
         ToolSpec("airfoil_import", "read",
                  "Import an airfoil coordinate file (Selig/Lednicer .dat, XFOIL, MSES, CSV, "
-                 "AirfoilDefinition JSON) and return its AirfoilDefinition, diagnostics, "
+                 "airfoil definition JSON) and return its airfoil definition, diagnostics, "
                  "properties and the file's SHA-256. Send the content ('text' or "
                  "'content_base64') or a 'path' inside the project folder or a user-approved "
                  "import directory. Stores nothing.",

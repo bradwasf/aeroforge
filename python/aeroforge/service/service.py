@@ -906,8 +906,9 @@ class AeroForgeService:
         path_roots: Sequence[Path | str] = (),
         project: str | None = None,
     ) -> dict[str, Any]:
-        """Import an airfoil file and return its ``AirfoilDefinition`` (contract
-        ``airfoil_definition-1``), diagnostics, properties and the file's SHA-256 (issue #56).
+        """Import an airfoil file and return its airfoil definition document (the contract
+        :mod:`aeroforge.airfoil` defines), diagnostics, properties and the file's SHA-256
+        (issue #56).
 
         ``request`` is an :class:`aeroforge.airfoil.service.ImportAirfoilRequest` document.
         Nothing is written: the canonical model holds no airfoil documents yet (T22-11), so
@@ -977,6 +978,9 @@ class AeroForgeService:
         from aeroforge.io.safety import GeometryImportError, LimitExceededError, UnsafeInputError
 
         actor = self._actor(by)
+        # the project first: a project that does not load answers project_unreadable on every
+        # route, whatever the request holds (RW21, RW26)
+        p = self._open(project_id)
         if path is not None and not allow_paths:
             raise PathNotAllowedError(
                 "file paths are not accepted from this caller; upload the file content")
@@ -993,7 +997,6 @@ class AeroForgeService:
                 include_url=False, include_context=False, include_input=False)) from None
         if message is not None and not message.strip():
             raise InvalidRequestError("the revision message is empty")
-        p = self._open(project_id)
         if uploads is not None:
             source: Any = staged_uploads(uploads, max_bytes=self.max_upload_bytes)
         else:

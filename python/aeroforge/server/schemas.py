@@ -232,7 +232,7 @@ class GeometryImportResult(_M):
 class AirfoilImportResult(_M):
     model_config = ConfigDict(extra="allow", populate_by_name=True)
     schema_id: str = Field(alias="schema", description="aeroforge.airfoil_import/1")
-    definition: dict[str, Any] = Field(description="AirfoilDefinition (airfoil_definition-1)")
+    definition: dict[str, Any] = Field(description="The airfoil definition document (contract defined in aeroforge.airfoil)")
     result: dict[str, Any] = Field(description="Diagnostics, normalisation, properties, sha256")
 
 

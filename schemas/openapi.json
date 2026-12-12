@@ -122,7 +122,7 @@
         "properties": {
           "definition": {
             "additionalProperties": true,
-            "description": "AirfoilDefinition (airfoil_definition-1)",
+            "description": "The airfoil definition document (contract defined in aeroforge.airfoil)",
             "title": "Definition",
             "type": "object"
           },
@@ -5221,7 +5221,7 @@
     },
     "/api/airfoils/import": {
       "post": {
-        "description": "Import an airfoil file sent as ``text`` or ``content_base64`` and return its\nAirfoilDefinition, diagnostics and properties. Stores nothing. ``path`` is refused\n(403 ``path_not_allowed``).",
+        "description": "Import an airfoil file sent as ``text`` or ``content_base64`` and return its\nairfoil definition, diagnostics and properties. Stores nothing. ``path`` is refused\n(403 ``path_not_allowed``).",
         "operationId": "import_airfoil_api_airfoils_import_post",
         "requestBody": {
           "content": {
