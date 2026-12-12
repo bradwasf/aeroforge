@@ -139,6 +139,7 @@ def _replace(doc: dict[str, Any], definition: dict[str, Any]) -> None:
     doc.clear()
     doc.update(definition)
 
+
 def _check_message(message: str, empty: str = "a change needs a message") -> None:
     """Refuse an empty revision message, or one over ``MAX_IMPORT_MESSAGE_CHARS`` (issue #101:
     every revision message has the cap ``propose_change`` and imports have, #91)."""

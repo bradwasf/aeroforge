@@ -80,6 +80,7 @@ limited.
 
 Every revision message is limited to 10 000 characters (`invalid_request`): `propose_change`,
 `apply_change`, `set_model`, `create_project`, `import_geometry` and `propose_optimum` (issue #101).
+A blank message is refused, too.
 
 ### External MCP clients vs the built-in assistant
 | | External MCP client (`aeroforge-mcp`) | Built-in assistant (web panel) |

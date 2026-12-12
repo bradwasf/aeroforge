@@ -270,7 +270,8 @@ base64 (`content_base64`) or UTF-8 `text`.
     text and bytes as soon as they are staged). Most of it is the importer's own mesh memory.
     The figure above is the transport-only part.
   - `message` is limited to 10 000 characters (422), as is every revision message
-    (`POST …/changes`, `POST /api/projects`, `POST …/revisions`; issue #101). Error
+    (`POST …/changes`, `POST /api/projects`, `POST …/revisions`, and `aeroforge import
+    --message`; issue #101); a blank message is refused. Error
     messages about an upload name its temporary directory `<upload>`, also when the server
     prints it with forward slashes on Windows (`C:/…`).
 - **Airfoil** `POST /api/airfoils/import`: an `ImportAirfoilRequest` (`text` or

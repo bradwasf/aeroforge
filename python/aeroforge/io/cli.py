@@ -89,6 +89,14 @@ def run_import(a: argparse.Namespace) -> int:
 
     opts = _options(a)
     revision = None
+    if a.message is not None:
+        from aeroforge.service.importing import MAX_IMPORT_MESSAGE_CHARS
+
+        if not a.message.strip() or len(a.message) > MAX_IMPORT_MESSAGE_CHARS:
+            # the cap every revision message has (issue #101), before anything is read
+            print(f"aeroforge import: error: --message must be 1 to {MAX_IMPORT_MESSAGE_CHARS} "
+                  "characters and not blank", file=sys.stderr)
+            return 2
     try:
         if a.project is not None:
             import getpass
