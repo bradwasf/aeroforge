@@ -45,6 +45,13 @@ class NumericalError:
     unit: str
     method: str
 
+    def __post_init__(self) -> None:
+        # VD-19: an estimate is a finite size >= 0, stored as a float.
+        value = finite_scalar("value", self.value)
+        if value < 0.0:
+            raise ValueError(f"value is the size of an estimate and must be >= 0 (got {value!r})")
+        object.__setattr__(self, "value", value)
+
 
 @dataclass(frozen=True)
 class SectionCoordinates:
@@ -78,6 +85,13 @@ class SectionCoordinates:
     sources: tuple[str, ...] = field(default=())
     warnings: tuple[str, ...] = field(default=())
 
+    def __post_init__(self) -> None:
+        # VD-19: finite float arrays of matching shapes, stored as validated.
+        x, up, lo = _section_arrays(self.stations, self.upper, self.lower)
+        object.__setattr__(self, "stations", x)
+        object.__setattr__(self, "upper", up)
+        object.__setattr__(self, "lower", lo)
+
     @property
     def te_gap(self) -> float:
         """Distance between the upper and lower trailing-edge points (chord units)."""
@@ -92,6 +106,25 @@ MAX_STATIONS = 10_000_000
 """Upper limit on the number of cosine intervals accepted by :func:`resolve_stations`."""
 
 
+def _section_arrays(
+    stations: object, upper: object, lower: object
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``stations`` (n,) and ``upper``, ``lower`` (n, 2) as finite float arrays (VD-19)."""
+    x = finite_array("stations", stations)
+    if x.ndim != 1 or x.size < 2:
+        raise ValueError(f"stations must be a sequence of at least 2 values (got shape {x.shape})")
+    out = [x]
+    for name, value in (("upper", upper), ("lower", lower)):
+        a = finite_array(name, value)
+        if a.shape != (x.size, 2):
+            raise ValueError(
+                f"{name} must be an ({x.size}, 2) array of (x/c, y/c), one row per station "
+                f"(got shape {a.shape})"
+            )
+        out.append(a)
+    return out[0], out[1], out[2]
+
+
 _CONVERSION_ERRORS = (TypeError, ValueError, OverflowError, ArithmeticError)
 
 
@@ -100,24 +133,9 @@ def _short(value: object) -> str:
     return reprlib.repr(value)
 
 
-def finite_array(name: str, value: object) -> np.ndarray:
-    """Validate one numeric input and return it as a float array (the shared check, VD-13/VD-16).
-
-    This is the single validation routine behind :func:`require_finite`,
-    :func:`require_scalar` and :func:`finite_cache`. It raises ``ValueError`` naming ``name``,
-    never ``TypeError``, ``OverflowError`` or a NumPy casting error, when ``value`` is:
-
-    * ``None`` (an optional parameter that may be omitted is filtered by the caller, see
-      :func:`given`);
-    * a string or bytes, including numeric strings such as ``"0.12"`` (a number is required);
-    * a bool, or a complex number (its imaginary part would otherwise be dropped);
-    * not convertible to a double: an integer beyond the double range (``10**400``), a
-      signalling-NaN ``Decimal``, an arbitrary object, a ragged sequence;
-    * NaN or infinite anywhere.
-
-    Scalars, sequences and arrays of real numbers (including ``Decimal``, ``Fraction`` and NumPy
-    scalars) are accepted.
-    """
+def _real_array(name: str, value: object) -> np.ndarray:
+    """:func:`finite_array` without the finiteness check: ``value`` as a float array, NaN and
+    infinities kept (the caller decides which non-finite values are meaningful)."""
     if value is None:
         raise ValueError(f"{name} is required (got None)")
     if isinstance(value, (str, bytes)):
@@ -137,14 +155,50 @@ def finite_array(name: str, value: object) -> np.ndarray:
     if raw.dtype.kind == "O" and any(isinstance(v, (str, bytes, bool, complex)) for v in raw.flat):
         raise ValueError(f"{name} must be real numbers (got {_short(value)})")
     try:
-        arr = raw.astype(float)
+        return raw.astype(float)
     except _CONVERSION_ERRORS as exc:
         raise ValueError(
             f"{name} must be a finite real number (got {_short(value)}: {exc})"
         ) from None
+
+
+def finite_array(name: str, value: object) -> np.ndarray:
+    """Validate one numeric input and return it as a float array (the shared check, VD-13/VD-16).
+
+    This is the single validation routine behind :func:`require_finite`,
+    :func:`require_scalar` and :func:`finite_cache`. It raises ``ValueError`` naming ``name``,
+    never ``TypeError``, ``OverflowError`` or a NumPy casting error, when ``value`` is:
+
+    * ``None`` (an optional parameter that may be omitted is filtered by the caller, see
+      :func:`given`);
+    * a string or bytes, including numeric strings such as ``"0.12"`` (a number is required);
+    * a bool, or a complex number (its imaginary part would otherwise be dropped);
+    * not convertible to a double: an integer beyond the double range (``10**400``), a
+      signalling-NaN ``Decimal``, an arbitrary object, a ragged sequence;
+    * NaN or infinite anywhere.
+
+    Scalars, sequences and arrays of real numbers (including ``Decimal``, ``Fraction`` and NumPy
+    scalars) are accepted. Every value is converted to the nearest double (``float(value)``,
+    correctly rounded for ``Decimal`` and ``Fraction``) and all later arithmetic is in double
+    precision: a ``Decimal`` or ``Fraction`` input gives exactly the result of its ``float``,
+    never extra precision (VD-21).
+    """
+    arr = _real_array(name, value)
     if not np.all(np.isfinite(arr)):
         raise ValueError(f"{name} must be finite (got {_short(value)})")
     return arr
+
+
+def finite_scalar(name: str, value: object) -> float:
+    """:func:`require_scalar` for one value, returning it as a ``float`` (VD-21).
+
+    Records and functions store and compute with this float, never with the raw input, so
+    ``Decimal`` and ``Fraction`` inputs behave exactly like their ``float`` everywhere.
+    """
+    arr = finite_array(name, value)
+    if arr.ndim != 0:
+        raise ValueError(f"{name} must be a single number, not a sequence (got {_short(value)})")
+    return float(arr)
 
 
 def require_finite(**values: float | Iterable[float]) -> None:
@@ -163,13 +217,11 @@ def require_scalar(**values: float) -> None:
     """Raise ``ValueError`` unless every value is one finite real number (VD-16).
 
     As :func:`finite_array`, and the value must be a scalar: a list, tuple or array (even of one
-    element) in a scalar slot is rejected rather than broadcast.
+    element) in a scalar slot is rejected rather than broadcast. Use :func:`finite_scalar` where
+    the value is used afterwards, so that the float, not the raw input, is computed with.
     """
     for name, value in values.items():
-        if finite_array(name, value).ndim != 0:
-            raise ValueError(
-                f"{name} must be a single number, not a sequence (got {_short(value)})"
-            )
+        finite_scalar(name, value)
 
 
 MAX_COUNT = 10_000
@@ -277,7 +329,8 @@ def monotonicity_warnings(
     discontinuous and aerodynamically useless"); the geometry is returned as defined, with a
     warning that states the largest reversal (verification VD-06).
     """
-    sel = np.asarray(stations) >= NOSE_REGION
+    stations, upper, lower = _section_arrays(stations, upper, lower)
+    sel = stations >= NOSE_REGION
     out: list[str] = []
     for side, pts in (("upper", upper), ("lower", lower)):
         x = pts[sel, 0]
@@ -300,10 +353,9 @@ def cosine_stations(n: int) -> np.ndarray:
     Parameters
     ----------
     n
-        Number of intervals, ``n >= 2``.
+        Number of intervals, an integer in ``[2, MAX_STATIONS]``.
     """
-    if n < 2:
-        raise ValueError("need at least 2 intervals")
+    require_int(2, MAX_STATIONS, n=n)
     return 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, n + 1)))
 
 
@@ -316,11 +368,24 @@ def combine_normal(
     ``y_l = y_c - y_t cos δ`` with ``tan δ = dy_c/dx`` ([NACA-R824] eqs. 1-4 p. 4;
     [NASA-TMX3069] p. 5; [NASA-TM4741] p. 9).
 
+    ``x``, ``yt`` and ``yc`` must be finite. ``dyc`` may be ``±inf``: the a-series mean lines
+    have a vertical tangent at x = 0 (and at x = 1 for a = 1), where δ = ±π/2 exactly; NaN is
+    rejected (VD-19). All four are 1-D arrays of the same length.
+
     Returns
     -------
     upper, lower
         ``(n, 2)`` arrays.
     """
+    x, yt, yc = finite_array("x", x), finite_array("yt", yt), finite_array("yc", yc)
+    dyc = _real_array("dyc", dyc)
+    if np.any(np.isnan(dyc)):
+        raise ValueError(f"dyc must not be NaN (got {_short(dyc)})")
+    if x.ndim != 1:
+        raise ValueError(f"x must be a 1-D array of stations (got shape {x.shape})")
+    for name, a in (("yt", yt), ("yc", yc), ("dyc", dyc)):
+        if a.shape != x.shape:
+            raise ValueError(f"{name} must have the shape of x, {x.shape} (got {a.shape})")
     delta = np.arctan(dyc)
     s, c = np.sin(delta), np.cos(delta)
     upper = np.column_stack([x - yt * s, yc + yt * c])

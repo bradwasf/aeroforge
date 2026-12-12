@@ -50,10 +50,13 @@ class BSplineSurface:
     degree: int = 3
 
     def __post_init__(self) -> None:
-        require_finite(control=self.control)
+        c = finite_array("control", self.control)
         require_int(1, degree=self.degree)
-        if np.ndim(self.control) != 1:
+        if c.ndim != 1:
             raise ValueError("control must be a sequence of ordinates")
+        # VD-21: stored as floats, so Decimal/Fraction ordinates behave exactly like their float
+        object.__setattr__(self, "control", tuple(c.tolist()))
+        object.__setattr__(self, "degree", int(self.degree))
         if len(self.control) <= self.degree:
             raise ValueError("need more control points than the degree")
 
