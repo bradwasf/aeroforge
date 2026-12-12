@@ -1809,8 +1809,12 @@ def bundle_blockers(
       AeroForge distributes the package, and no tool here can show that they are met;
     * its override has ``bundling = "needs-review"`` (accepted for pip installation only,
       DECISIONS D-042 amendment);
-    * it belongs only to extras the bundle excludes (``excluded_extras``), so it should not be
-      there at all.
+    * it is not a runtime or extra dependency in ``uv.lock`` (only a dependency group, or not
+      locked at all): the product does not need it, and its verdict was judged with
+      ``distributed = False``, which never cleared it for redistribution;
+    * every runtime/extra scope it has is an extra the bundle excludes (``excluded_extras``), so
+      it should not be there at all. Dependency groups are ignored here: a package of an
+      excluded extra that is also in a group still blocks.
 
     Each entry is ``{name, version, status, scopes, problem}``, where ``problem`` is a one-line
     message naming the package, the rule and what clears it. Policy errors are entries too.
@@ -1847,7 +1851,13 @@ def bundle_blockers(
                 f"{head}: bundling = \"needs-review\" in licenses/policy.toml: accepted for pip "
                 "installation only, redistribution inside an installer is not cleared (D-042)"
             )
-        elif excluded and p["scopes"] and set(p["scopes"]) <= excluded:
+        elif not shipped:
+            problem = (
+                f"{head}: not a runtime or extra dependency of AeroForge in uv.lock (scopes: "
+                f"{', '.join(p['scopes']) or 'none'}); a bundle may carry only what the product "
+                "depends on, and this verdict was judged as not distributed"
+            )
+        elif excluded and set(shipped) <= excluded:
             problem = f"{head}: belongs only to extras this bundle excludes; it must not be installed"
         if problem is not None:
             out.append({"name": name, "version": version, "status": status,

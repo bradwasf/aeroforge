@@ -19,13 +19,33 @@ S1 ``build_runtime.strip_dev_files`` removes upstream test suites, type stubs an
 S2 ``build_runtime.needed_libraries`` reads Mach-O load commands and ELF ``DT_NEEDED`` entries,
    and ``strip_interpreter`` removes pip and an unreferenced ``libpython`` but keeps the headers
    and a ``libpython`` that a native file loads.
+
+#66 review follow-ups (expectations fixed before running; each names the mutation it kills):
+F1 ``bundle_blockers`` blocks a package with no runtime/extra scope (dependency group only, or
+   not in uv.lock), whatever its verdict; the excluded-extras rule compares only runtime/extra
+   scopes, so an excluded-extra package that is also in a group still blocks.
+F2 (M5, M9) ``build_runtime.main`` stops with SystemExit on a licence blocker and writes no
+   RUNTIME.json; the gate receives ``EXCLUDED_EXTRAS`` (which now holds ``cad``) and the
+   requirements export never names an excluded extra. pip is removed before the gate and the
+   size step: it is neither audited nor listed among ``package_modifications``, and is in
+   ``interpreter_removals``, as is ``ensurepip`` (PSF-2.0 §3 summary of changes).
+F3 (M7) ``installer_notices.main`` exits 1 and names the package when ``python_problems`` finds
+   a blocker; its notices carry the PSF §3 summary with every interpreter removal.
+F4 (M8) ``strip_dev_files`` keeps the library modules ``numpy.testing``, ``pandas._testing`` and
+   ``matplotlib.testing``.
+F5 ``_elf_needed`` reads ``PT_DYNAMIC`` from the program headers: section headers stripped still
+   gives the ``DT_NEEDED`` names; no ``PT_DYNAMIC`` is a static file (needs nothing); a dynamic
+   section whose string table cannot be located raises, and ``strip_interpreter`` then keeps
+   ``libpython`` (fail closed).
 """
 
 from __future__ import annotations
 
 import importlib.metadata as im
 import importlib.util
+import json
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -71,6 +91,8 @@ def test_b1_every_blocking_rule_names_the_package():
     assert [b["name"] for b in blockers] == [
         "bad-violation", "bad-review-ack", "bad-review-new", "bad-conditions", "bad-bundling",
         "bad-excluded"]
+    assert [b["name"] for b in la.bundle_blockers(report, excluded_extras=())] == [
+        "bad-violation", "bad-review-ack", "bad-review-new", "bad-conditions", "bad-bundling"]
     by = {b["name"]: b["problem"] for b in blockers}
     for name, problem in by.items():
         assert problem.startswith(f"{name} 1.0 "), problem
@@ -82,6 +104,25 @@ def test_b1_every_blocking_rule_names_the_package():
     assert "excludes" in by["bad-excluded"]
     # without the exclusion the package is fine
     assert "bad-excluded" not in {b["name"] for b in la.bundle_blockers(report)}
+
+
+def test_f1_packages_without_a_runtime_or_extra_scope_block():
+    report = {"policy_errors": [], "packages": [
+        _row("group-only", la.PASS, ["group:dev"]),          # judged distributed = False
+        _row("env-only", la.PASS, ["environment-only"]),     # not in uv.lock at all
+        _row("no-scope", la.PASS, []),
+        _row("excluded-and-group", la.PASS, ["extra:cad", "group:dev"]),
+        _row("excluded-and-kept", la.PASS, ["extra:cad", "extra:report", "group:dev"]),
+        _row("runtime-and-group", la.PASS, ["group:dev", "runtime"]),
+    ]}
+    by = {b["name"]: b["problem"] for b in la.bundle_blockers(report, excluded_extras=["cad"])}
+    assert set(by) == {"group-only", "env-only", "no-scope", "excluded-and-group"}
+    for name in ("group-only", "env-only", "no-scope"):
+        assert "not a runtime or extra dependency" in by[name], by[name]
+    assert "group:dev" in by["group-only"] and "environment-only" in by["env-only"]
+    assert "excludes" in by["excluded-and-group"]
+    # with no exclusion, only the unscoped packages block
+    assert {b["name"] for b in la.bundle_blockers(report)} == {"group-only", "env-only", "no-scope"}
 
 
 def test_b1_policy_errors_block_the_bundle():
@@ -125,6 +166,45 @@ def test_b2_real_policy_matplotlib_blocks_both_installer_tools(tmp_path):
     assert any('bundling = "needs-review"' in p for p in problems)
     # the lifecycle test's own plugin may be exempted, matplotlib may not
     assert notices.python_problems(report, {}, ["some-test-plugin"]) == problems
+
+
+def test_f3_installer_notices_main_fails_on_a_python_blocker(tmp_path, monkeypatch, capsys):
+    """M7: ``main`` must exit 1 and name the package when ``python_problems`` finds a blocker
+    (behaviour, not a grep of the source), and print the PSF §3 summary of changes."""
+    notices = _load("installer_notices")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    removals = [{"removed": "lib/python3.13/ensurepip", "files": 3, "bytes": 30,
+                 "reason": "installs pip"},
+                {"removed": "pip (site-packages/pip, its dist-info and launchers)", "files": 9,
+                 "bytes": 90, "reason": "the app installs nothing with pip"}]
+    (runtime / "RUNTIME.json").write_text(json.dumps({
+        "python": "3.13.18", "source": "test", "excluded_extras": {"cad": "component"},
+        "package_modifications": [], "interpreter_removals": removals}))
+    report = {"policy_errors": [], "packages": [
+        _row("ok-pkg", la.PASS, ["runtime"]),
+        _row("blocked-pkg", la.VIOLATION, ["runtime"]),
+        _row("cad-only", la.PASS, ["extra:cad"]),
+    ]}
+    monkeypatch.setattr(notices, "rust_components", lambda policy, target: [])
+    monkeypatch.setattr(notices.gn, "npm_components", lambda policy: [])
+    monkeypatch.setattr(notices, "audit_runtime", lambda policy, rt: (report, []))
+    monkeypatch.setattr(notices, "python_components", lambda policy, rt, audited=None: ([], []))
+    out = tmp_path / "out"
+    argv = ["installer_notices.py", "--runtime", str(runtime), "--target", "aarch64-apple-darwin",
+            "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert notices.main() == 1
+    printed = capsys.readouterr().out
+    assert "problem: python:blocked-pkg@1.0: blocked-pkg 1.0" in printed
+    assert "problem: python:cad-only@1.0:" in printed and "excludes" in printed
+    assert "ok-pkg" not in printed
+    text = (out / "THIRD_PARTY_NOTICES.md").read_text()
+    assert "## Changes made to the Python distribution" in text and "(§3)" in text
+    assert "`lib/python3.13/ensurepip` (3 files, 30 bytes)" in text
+    # without the blockers the same runtime passes
+    report["packages"] = [_row("ok-pkg", la.PASS, ["runtime"])]
+    assert notices.main() == 0
 
 
 def test_b2_installer_notices_main_uses_the_bundle_rule():
@@ -223,6 +303,27 @@ def test_s1_strip_dev_files(tmp_path):
     assert br.strip_dev_files(site, skip={"vtk"}) == []  # idempotent
 
 
+def test_f4_library_testing_modules_survive(tmp_path):
+    """M8: ``testing``/``_testing`` are library modules (``numpy.testing`` is imported by
+    SciPy and pandas at run time), unlike upstream ``tests`` suites."""
+    br = _load("build_runtime")
+    site = tmp_path / "site-packages"
+    keep = {"numpy/testing/__init__.py": "x", "numpy/testing/_private/utils.py": "x",
+            "pandas/_testing/__init__.py": "x", "pandas/_testing/asserters.py": "x",
+            "matplotlib/testing/__init__.py": "x", "matplotlib/testing/decorators.py": "x"}
+    gone = {"numpy/testing/tests/test_utils.py": "t", "pandas/tests/test_x.py": "t"}
+    _dist(site, "numpy", {k: v for k, v in {**keep, **gone}.items() if k.startswith("numpy")})
+    _dist(site, "pandas", {k: v for k, v in {**keep, **gone}.items() if k.startswith("pandas")})
+    _dist(site, "matplotlib", {k: v for k, v in keep.items() if k.startswith("matplotlib")})
+    br.strip_dev_files(site)
+    for rel in keep:
+        assert (site / rel).is_file(), rel
+    for rel in gone:
+        assert not (site / rel).exists(), rel
+    assert br.dev_file_rule("numpy/testing/__init__.py", "numpy", set()) is None
+    assert br.dev_file_rule("pandas/_testing/__init__.py", "pandas", set()) is None
+
+
 def test_s1_real_policy_pins_are_skipped():
     br = _load("build_runtime")
     assert {"vtk", "cadquery-ocp"} <= br.pinned_record_packages()
@@ -266,8 +367,12 @@ def test_s2_needed_libraries(tmp_path):
     m.write_bytes(_macho(["@rpath/libpython3.13.dylib", "/usr/lib/libSystem.B.dylib"]))
     assert br.needed_libraries(m) == {"@rpath/libpython3.13.dylib", "/usr/lib/libSystem.B.dylib"}
     e = tmp_path / "e.so"
-    e.write_bytes(_elf64(["libpython3.13.so.1.0", "libc.so.6"]))
+    e.write_bytes(_elf64_ph(["libpython3.13.so.1.0", "libc.so.6"]))
     assert br.needed_libraries(e) == {"libpython3.13.so.1.0", "libc.so.6"}
+    # section headers only, no program headers: no loader could load it; fail closed (F5)
+    e.write_bytes(_elf64(["libpython3.13.so.1.0", "libc.so.6"]))
+    with pytest.raises(br.UnreadableBinaryError):
+        br.needed_libraries(e)
     t = tmp_path / "t.py"
     t.write_text("print()")
     assert br.needed_libraries(t) is None
@@ -306,3 +411,161 @@ def test_s2_strip_interpreter(tmp_path, loaded):
     assert lib.exists() is loaded
     assert any(r["removed"].startswith("pip") for r in removed)
     assert any("libpython" in r["removed"] for r in removed) is not loaded
+
+
+# ---------------------------------------------------------------------------------------------
+# F2: build_runtime.main, driven with the external tools replaced (no download, no build)
+# ---------------------------------------------------------------------------------------------
+def _fake_build(tmp_path: Path, monkeypatch, br, blockers: list[str], allow: bool):
+    """Run ``br.main`` against a fake python-build-standalone tree; return (out, calls, gate)."""
+    src = tmp_path / "pbs" / "python"
+    lib = src / "lib" / "python3.13"
+    site = lib / "site-packages"
+    for rel, text in {"ensurepip/__init__.py": "x", "ensurepip/_bundled/pip.whl": "w",
+                      "json/__init__.py": "x"}.items():
+        (lib / rel).parent.mkdir(parents=True, exist_ok=True)
+        (lib / rel).write_text(text)
+    # pip as python-build-standalone ships it, with files the size step would otherwise touch
+    _dist(site, "pip", {"pip/__init__.py": "x", "pip/_vendor/rich/tests/test_x.py": "t",
+                        "pip/_vendor/typing_extensions.pyi": "s"})
+    _dist(site, "Pkg", {"pkg/__init__.py": "x", "pkg/tests/test_a.py": "t"})
+    (src / "bin").mkdir(parents=True)
+    for f in ("python3", "pip3", "pip3.13"):
+        (src / "bin" / f).write_text("#!")
+    calls: list[list[str]] = []
+    gate: list[dict] = []
+
+    def fake_run(cmd, **kw):
+        cmd = [str(c) for c in cmd]
+        calls.append(cmd)
+        if cmd[:2] == ["uv", "export"]:
+            Path(cmd[cmd.index("-o") + 1]).write_text("")
+        elif cmd[:2] == ["uv", "build"]:
+            d = Path(cmd[cmd.index("--out-dir") + 1])
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "aeroforge-0.1.0-cp313-abi3-macosx_11_0_arm64.whl").write_bytes(b"wheel")
+        stdout = "[]" if kw.get("capture_output") else None
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout)
+
+    def fake_gate(site_dir, excluded):
+        gate.append({"excluded": excluded,
+                     "pip": any(Path(site_dir).glob("pip*")),
+                     "pkg_tests": (Path(site_dir) / "pkg" / "tests" / "test_a.py").exists()})
+        return list(blockers), {"pkg": "MIT"}
+
+    (tmp_path / "desktop").mkdir()
+    monkeypatch.setattr(br, "DESKTOP", tmp_path / "desktop")
+    monkeypatch.setattr(br, "run", fake_run)
+    monkeypatch.setattr(br, "find_python", lambda d: src / "bin" / "python3")
+    monkeypatch.setattr(br, "check_bundle", fake_gate)
+    monkeypatch.setattr(br, "pinned_record_packages", lambda: set())
+    out = tmp_path / "runtime"
+    monkeypatch.setattr(sys, "argv", ["build_runtime.py", "--out", str(out),
+                                      *(["--allow-licence-blockers"] if allow else [])])
+    return out, calls, gate
+
+
+def test_f2_main_stops_on_licence_blockers(tmp_path, monkeypatch):
+    """M5: a blocker stops the release build before anything is precompiled or recorded."""
+    br = _load("build_runtime")
+    out, calls, gate = _fake_build(tmp_path, monkeypatch, br, ["vtk 9.6.2 (reached through: cad): x"],
+                                   allow=False)
+    with pytest.raises(SystemExit, match="1 package\\(s\\) may not be bundled"):
+        br.main()
+    assert len(gate) == 1
+    assert not (out / "RUNTIME.json").exists()
+    assert not any("compileall" in c for cmd in calls for c in cmd)
+
+
+def test_f2_main_gate_gets_excluded_extras_and_pip_goes_first(tmp_path, monkeypatch):
+    """M9 and the pip ordering: the gate is called with EXCLUDED_EXTRAS (``cad``), the
+    requirements export leaves the excluded extra out, and pip is gone before the gate and
+    before the size step, so it is recorded only as an interpreter removal."""
+    br = _load("build_runtime")
+    assert "cad" in br.EXCLUDED_EXTRAS and "component" in br.EXCLUDED_EXTRAS["cad"]
+    out, calls, gate = _fake_build(tmp_path, monkeypatch, br, [], allow=False)
+    assert br.main() == 0
+    (g,) = gate
+    assert g["excluded"] == br.EXCLUDED_EXTRAS and g["excluded"]
+    assert g["pip"] is False, "pip must be removed before the licence gate audits the site"
+    assert g["pkg_tests"] is True, "the gate runs before the size step"
+    (export,) = [c for c in calls if c[:2] == ["uv", "export"]]
+    extras = [export[i + 1] for i, c in enumerate(export) if c == "--extra"]
+    assert extras and "cad" not in extras and set(extras) == set(br.runtime_extras())
+    manifest = json.loads((out / "RUNTIME.json").read_text())
+    assert manifest["excluded_extras"] == br.EXCLUDED_EXTRAS
+    assert manifest["bundle_blockers"] == []
+    assert [m["package"] for m in manifest["package_modifications"]] == ["Pkg"]
+    what = [r["removed"] for r in manifest["interpreter_removals"]]
+    assert any(w.startswith("pip ") for w in what), what
+    assert any(w.endswith("ensurepip") for w in what), what
+    ens = next(r for r in manifest["interpreter_removals"] if r["removed"].endswith("ensurepip"))
+    assert ens["files"] == 2 and "pip" in ens["reason"]
+    assert not (out / "lib" / "python3.13" / "ensurepip").exists()
+    assert (out / "lib" / "python3.13" / "json" / "__init__.py").exists()
+
+
+def test_f2_test_builds_record_their_blockers(tmp_path, monkeypatch):
+    br = _load("build_runtime")
+    out, _calls, _gate = _fake_build(tmp_path, monkeypatch, br, ["x 1.0: blocked"], allow=True)
+    assert br.main() == 0
+    assert json.loads((out / "RUNTIME.json").read_text())["bundle_blockers"] == ["x 1.0: blocked"]
+
+
+# ---------------------------------------------------------------------------------------------
+# F5: ELF dependencies from the program headers
+# ---------------------------------------------------------------------------------------------
+def _elf64_ph(needed: list[str], *, with_dynamic: bool = True, map_strtab: bool = True) -> bytes:
+    """A 64-bit little-endian ELF with program headers (PT_LOAD covering the file at vaddr
+    0x400000, PT_DYNAMIC) and NO section headers (e_shoff = e_shnum = 0), as after ``strip``
+    of the section table."""
+    base = 0x400000
+    ph_off, ph_n = 64, 2 if with_dynamic else 1
+    str_off = ph_off + 56 * ph_n
+    dynstr = b"\0" + b"".join(n.encode() + b"\0" for n in needed)
+    dyn_off = str_off + len(dynstr) + (-len(dynstr) % 8)
+    offs, at = [], 1
+    for n in needed:
+        offs.append(at)
+        at += len(n) + 1
+    strtab_vaddr = base + str_off if map_strtab else 0x7FFF0000
+    dynamic = (b"".join(struct.pack("<qQ", 1, o) for o in offs)
+               + struct.pack("<qQ", 5, strtab_vaddr) + struct.pack("<qQ", 0, 0))
+    total = dyn_off + len(dynamic)
+    ident = b"\x7fELF" + bytes([2, 1, 1]) + b"\0" * 9
+    header = ident + struct.pack("<HHIQQQIHHHHHH", 3, 0xB7, 1, 0, ph_off, 0, 0, 64, 56, ph_n, 64, 0, 0)
+    phs = struct.pack("<IIQQQQQQ", 1, 5, 0, base, base, total, total, 0x1000)
+    if with_dynamic:
+        phs += struct.pack("<IIQQQQQQ", 2, 6, dyn_off, base + dyn_off, base + dyn_off,
+                           len(dynamic), len(dynamic), 8)
+    body = dynstr + b"\0" * (dyn_off - str_off - len(dynstr)) + dynamic
+    return header + phs + body
+
+
+def test_f5_elf_needed_reads_program_headers(tmp_path):
+    br = _load("build_runtime")
+    data = _elf64_ph(["libpython3.13.so.1.0", "libc.so.6"])
+    assert struct.unpack_from("<QH", data, 0x28)[0] == 0, "premise: no section headers"
+    assert br._elf_needed(data) == {"libpython3.13.so.1.0", "libc.so.6"}
+    assert br._elf_needed(_elf64_ph([], with_dynamic=False)) == set()  # static
+    with pytest.raises(br.UnreadableBinaryError):
+        br._elf_needed(_elf64_ph(["libc.so.6"], map_strtab=False))
+    with pytest.raises(br.UnreadableBinaryError):
+        br._elf_needed(data[:70])  # truncated inside the program headers
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="interpreter files are kept on Windows")
+@pytest.mark.parametrize("case", ["stripped-loads", "unreadable"])
+def test_f5_libpython_kept_when_a_stripped_or_unreadable_elf_may_load_it(tmp_path, case):
+    br = _load("build_runtime")
+    root = tmp_path / "runtime"
+    site = root / "lib" / "python3.13" / "site-packages"
+    site.mkdir(parents=True)
+    lib = root / "lib" / "libpython3.13.so.1.0"
+    lib.write_bytes(_elf64_ph(["libc.so.6"]))
+    ext = site / "embed.so"
+    ext.write_bytes(_elf64_ph(["libpython3.13.so.1.0"]) if case == "stripped-loads"
+                    else _elf64_ph(["libpython3.13.so.1.0"], map_strtab=False))
+    removed = br.strip_interpreter(root, site)
+    assert lib.exists(), removed
+    assert not any("libpython" in r["removed"] for r in removed)

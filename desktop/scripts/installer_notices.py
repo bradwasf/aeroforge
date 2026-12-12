@@ -129,6 +129,23 @@ def python_problems(report: dict[str, Any], runtime_manifest: dict[str, Any],
             if la.normalize_name(b["name"]) not in allowed]
 
 
+def interpreter_changes(rmanifest: dict[str, Any]) -> list[str]:
+    """The summary of the changes made to Python that the PSF License Agreement asks of a
+    derivative work (§3), from ``RUNTIME.json`` ``interpreter_removals``: every part of the
+    python-build-standalone distribution the runtime build removed (standard-library modules
+    such as ``ensurepip``, Tcl/Tk, pip, an unused ``libpython``), with its reason."""
+    removals = rmanifest.get("interpreter_removals", [])
+    lines = ["## Changes made to the Python distribution", "",
+             "The PSF License Agreement for Python (§3) asks a work based on Python to summarise "
+             "the changes made to Python. The runtime build made no change to any CPython source "
+             "or binary. It precompiled the standard library to bytecode (`.pyc`, unchecked-hash) and "
+             "removed the parts listed below from the python-build-standalone distribution:", ""]
+    lines += ([f"- `{r['removed']}` ({r['files']} files, {r['bytes']} bytes). Reason: {r['reason']}"
+               for r in removals] or ["- Nothing was removed."])
+    lines.append("")
+    return lines
+
+
 def render(sections: list[tuple[str, str, list[gn.Component]]], extra: list[str]) -> str:
     texts: dict[str, str] = {}
     users: dict[str, list[str]] = {}
@@ -253,14 +270,7 @@ def main() -> int:
     extra += ([f"- {m['package']} {m['version']} ({m['licence']}): removed `{m['removed']}` "
                f"({m['files']} files, {m['bytes']} bytes). Reason: {m['reason']}" for m in mods] or ["None."])
     extra.append("")
-    removals = rmanifest.get("interpreter_removals", [])
-    if removals:
-        extra += ["## Files left out of the Python distribution", "",
-                  "Removed from the python-build-standalone interpreter by the runtime build, in "
-                  "addition to Tcl/Tk, IDLE, turtle and CPython's own test suite:", ""]
-        extra += [f"- `{r['removed']}` ({r['files']} files, {r['bytes']} bytes). Reason: {r['reason']}"
-                  for r in removals]
-        extra.append("")
+    extra += interpreter_changes(rmanifest)
     web_lic = REPO / "web" / "dist" / "THIRD_PARTY_LICENSES.md"
     if web_lic.is_file():
         extra += ["## Web IDE bundle licences (as emitted by its build)", "", gn._fence(web_lic.read_text()), ""]
