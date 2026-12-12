@@ -243,9 +243,10 @@ fi
 
 # ---------------------------------------------------------------------------------------------
 hr; say "Builds"
-git archive --format=tar -o "$work/src.tar" "$tag"
+# Archive the commit preflight verified (not the tag name, which could move during a long gate).
+git archive --format=tar -o "$work/src.tar" "$commit"
 dlcache=""; if [[ -d "$ROOT/.tools/dl" ]]; then dlcache="$ROOT/.tools/dl"; fi
-common=(); [[ $testkey == 1 ]] && common+=(--test-key)
+common=(--commit "$commit"); [[ $testkey == 1 ]] && common+=(--test-key)
 [[ -n "$components" ]] && common+=(--components-bundle "$(cd "$(dirname "$components")" && pwd)/$(basename "$components")")
 [[ -n "$dlcache" ]] && common+=(--dl-cache "$dlcache")
 built=()
@@ -271,8 +272,9 @@ for d in "${imports[@]+"${imports[@]}"}"; do
   [[ ! -e "$outdir/targets/$triple" ]] || { echo "import $d: $triple was also built here" >&2; exit 1; }
   bt="$d/meta/build-$triple.txt"
   [[ -f "$bt" ]] || { echo "import $d: no meta/build-$triple.txt" >&2; exit 1; }
-  grep -qx "version=$version" "$bt" || { echo "import $d: built for another version ($(grep '^version=' "$bt"))" >&2; exit 1; }
-  if [[ $testkey == 0 ]] && ! grep -qx "test_key=0" "$bt"; then echo "import $d: a TEST build cannot go into a release" >&2; exit 1; fi
+  release_flag=(); [[ $testkey == 0 ]] && release_flag=(--release)
+  py "$TOOLS" import-meta --file "$bt" --version "$version" --commit "$commit" ${release_flag[@]+"${release_flag[@]}"} \
+    || { echo "import $d: refused (above)" >&2; exit 1; }
   mkdir -p "$outdir/targets/$triple" "$meta/$triple"
   cp -p "$d"/assets/* "$outdir/targets/$triple/"; cp -p "$d"/meta/* "$meta/$triple/"
   built+=("imported $triple from $d")

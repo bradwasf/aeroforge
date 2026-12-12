@@ -137,6 +137,94 @@ def test_gate_log_refusals(kwargs: dict, needle: str) -> None:
     assert errs and any(needle in e for e in errs), errs
 
 
+def test_appended_or_duplicated_gate_logs_are_refused() -> None:
+    """Review of #71: a failing run with a passing run appended, or a duplicated header field,
+    must not pass (gate.sh truncates its log, so these only arise from hand-edited logs)."""
+    failing = _gate_log(exit_line="EXIT=1", body="pytest: 1 failed")
+    assert any("more than one gate header" in e for e in rt.gate_log_errors(failing + _gate_log(), SHA))
+    assert any("EXIT=" in e for e in rt.gate_log_errors(_gate_log(exit_line="EXIT=1\nEXIT=0"), SHA))
+    dup = _gate_log().replace("# mode: full\n", "# mode: full\n# commit: " + SHA + "\n")
+    assert any("more than once" in e for e in rt.gate_log_errors(dup, SHA))
+
+
+def _meta(**over: str) -> str:
+    fields = {"target": "x86_64-pc-windows-msvc", "version": "0.1.0", "test_key": "0",
+              "commit": SHA, "tree_clean": "yes", "components_bundle": "yes", "host": "MINGW64 x86_64"}
+    fields.update(over)
+    return "".join(f"{k}={v}\n" for k, v in fields.items() if v != "<absent>")
+
+
+def test_import_meta_accepts_a_clean_build_of_the_tag() -> None:
+    assert rt.import_meta_errors(_meta(), "0.1.0", SHA, release=True) == []
+    assert rt.import_meta_errors(_meta(tree_clean="archive"), "0.1.0", SHA, release=True) == []
+
+
+@pytest.mark.parametrize(("over", "needle"), [
+    ({"version": "0.0.9"}, "version"),
+    ({"test_key": "1"}, "TEST build"),
+    ({"commit": "f" * 40}, "not the tag's commit"),
+    ({"commit": "<absent>"}, "not the tag's commit"),
+    ({"commit": "unknown"}, "not the tag's commit"),
+    ({"tree_clean": "no"}, "clean tree"),
+    ({"tree_clean": "<absent>"}, "clean tree"),
+    ({"tree_clean": "unknown"}, "clean tree"),
+    ({"components_bundle": "no"}, "components bundle"),
+])
+def test_import_meta_refuses_stale_dirty_or_test_builds_in_a_release(over: dict, needle: str) -> None:
+    """Review of #71 B1: an imported (Windows VM) build must come from the tag's commit, from a
+    clean tree, with the components bundle; before the fix only version and test_key were checked."""
+    errs = rt.import_meta_errors(_meta(**over), "0.1.0", SHA, release=True)
+    assert errs and any(needle in e for e in errs), errs
+
+
+def test_import_meta_in_a_test_build_checks_only_the_version() -> None:
+    loose = _meta(test_key="1", commit="unknown", tree_clean="no", components_bundle="no")
+    assert rt.import_meta_errors(loose, "0.1.0", SHA, release=False) == []
+    assert rt.import_meta_errors(_meta(version="9.9.9"), "0.1.0", SHA, release=False)
+
+
+def test_build_target_records_provenance_and_release_sh_checks_it() -> None:
+    bt = (REPO / "scripts/release/build_target.sh").read_text(encoding="utf-8")
+    assert 'echo "commit=$commit"' in bt and 'echo "tree_clean=$tree_clean"' in bt
+    assert "git status --porcelain" in bt
+    rs = (REPO / "scripts/release.sh").read_text(encoding="utf-8")
+    assert 'import-meta --file "$bt" --version "$version" --commit "$commit"' in rs
+    assert 'git archive --format=tar -o "$work/src.tar" "$commit"' in rs
+    assert 'common=(--commit "$commit")' in rs
+
+
+def test_build_target_reads_provenance_from_git(tmp_path: Path) -> None:
+    """The provenance block, run on its own in a real checkout: clean, dirty and a wrong --commit."""
+    bt = (REPO / "scripts/release/build_target.sh").read_text(encoding="utf-8")
+    start = bt.index("# Provenance, read before anything is built")
+    end = bt.index("\nfi\n", start) + 4
+    block = "set -euo pipefail\ncommit=${1:-}\n" + bt[start:end] + 'echo "$commit $tree_clean"\n'
+    script = tmp_path / "prov.sh"
+    script.write_text(block)
+    repo = tmp_path / "r"
+    repo.mkdir()
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True, env=env)
+    (repo / "f").write_text("x")
+    subprocess.run([*git, "add", "f"], cwd=repo, check=True, env=env)
+    subprocess.run([*git, "commit", "-qm", "c"], cwd=repo, check=True, env=env)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, env=env,
+                          capture_output=True, text=True).stdout.strip()
+    run = lambda *a: subprocess.run(["bash", str(script), *a], cwd=repo, env=env,  # noqa: E731
+                                    capture_output=True, text=True)
+    assert run().stdout.split() == [head, "yes"]
+    (repo / "untracked").write_text("y")
+    assert run().stdout.split() == [head, "no"]
+    bad = run("f" * 40)
+    assert bad.returncode == 2 and "not this checkout's HEAD" in bad.stderr
+    outside = tmp_path / "archive"
+    outside.mkdir()
+    r = subprocess.run(["bash", str(script), SHA], cwd=outside, env={**env, "GIT_CEILING_DIRECTORIES": str(tmp_path)},
+                       capture_output=True, text=True)
+    assert r.stdout.split() == [SHA, "archive"]
+
+
 def test_plain_check_sh_output_is_not_a_release_gate_log() -> None:
     errs = rt.gate_log_errors("==> cargo fmt\nAll checks passed.\nEXIT=0\n", SHA)
     assert len(errs) == 1 and "not a release gate log" in errs[0]

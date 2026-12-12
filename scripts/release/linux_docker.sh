@@ -27,6 +27,7 @@ while [[ $# -gt 0 ]]; do
     --dl-cache) dlcache=$2; shift 2 ;;
     --components-bundle) components=$2; shift 2 ;;
     --test-key) testkey=1; shift ;;
+    --commit) commit=$2; shift 2 ;;
     *) echo "linux_docker.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -51,6 +52,7 @@ srctar=$(cd "$(dirname "$srctar")" && pwd)/$(basename "$srctar")
 name="aeroforge-release-${target}-$$"
 mounts=(-v "$srctar:/in/src.tar:ro" -v "$out:/out" -v "$meta:/meta")
 args=(--target "$target" --out /out --meta /meta)
+if [[ -n "${commit:-}" ]]; then args+=(--commit "$commit"); fi
 if [[ -n "$dlcache" && -d "$dlcache" ]]; then
   mounts+=(-v "$(cd "$dlcache" && pwd):/in/dl:ro"); args+=(--dl-cache /in/dl)
 fi

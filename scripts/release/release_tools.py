@@ -126,12 +126,18 @@ def gate_log_errors(text: str, commit: str) -> list[str]:
         return [f"not a release gate log (first line must be {GATE_HEADER!r}; "
                 "write one with scripts/release/gate.sh)"]
     header: dict[str, str] = {}
+    errors = []
     for line in lines[1:]:
         if not line.startswith("# "):
             break
         key, _, value = line[2:].partition(":")
+        if key.strip() in header:
+            errors.append(f"header field {key.strip()!r} appears more than once")
         header[key.strip()] = value.strip()
-    errors = []
+    if sum(1 for line in lines if line.strip() == GATE_HEADER) != 1:
+        errors.append("more than one gate header (logs appended together)")
+    if sum(1 for line in lines if line.strip().startswith("EXIT=")) != 1:
+        errors.append("not exactly one EXIT= line (logs appended together)")
     if header.get("commit") != commit:
         errors.append(f"gate ran on commit {header.get('commit')!r}, not {commit!r}")
     if header.get("tree-clean") != "yes":
@@ -143,6 +149,32 @@ def gate_log_errors(text: str, commit: str) -> list[str]:
         errors.append(f"last line is {tail[-1].strip() if tail else ''!r}, not 'EXIT=0'")
     if "All checks passed." not in (line.strip() for line in lines):
         errors.append("the gate did not print 'All checks passed.'")
+    return errors
+
+
+def import_meta_errors(text: str, version: str, commit: str, release: bool) -> list[str]:
+    """Why a target build's ``meta/build-<triple>.txt`` may not be imported (empty list: it may).
+
+    The fields are written by ``build_target.sh`` itself, so this catches a stale or dirty build
+    (e.g. on the Windows VM), not a deliberately forged file.
+    """
+    meta: dict[str, str] = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            meta[key.strip()] = value.strip()
+    errors = []
+    if meta.get("version") != version:
+        errors.append(f"built for version {meta.get('version')!r}, not {version!r}")
+    if release:
+        if meta.get("test_key") != "0":
+            errors.append("a TEST build cannot go into a release")
+        if meta.get("commit") != commit:
+            errors.append(f"built from commit {meta.get('commit')!r}, not the tag's commit {commit!r}")
+        if meta.get("tree_clean") not in ("yes", "archive"):
+            errors.append(f"not built from a clean tree (tree_clean={meta.get('tree_clean')!r})")
+        if meta.get("components_bundle") != "yes":
+            errors.append("built without the components bundle")
     return errors
 
 
@@ -295,6 +327,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     g = sub.add_parser("gate-log", help="the log is a passing full gate on the commit")
     g.add_argument("--log", type=Path, required=True)
     g.add_argument("--commit", required=True)
+    im = sub.add_parser("import-meta", help="an imported target build matches this release")
+    im.add_argument("--file", type=Path, required=True)
+    im.add_argument("--version", required=True)
+    im.add_argument("--commit", required=True)
+    im.add_argument("--release", action="store_true", help="a release (not a TEST build)")
     b = sub.add_parser("bundling-check", help="issue #60's bundling check is present")
     b.add_argument("--root", type=Path, default=REPO_ROOT)
     s = sub.add_parser("verify-sums", help="SHA256SUMS covers the directory exactly")
@@ -317,6 +354,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _report([f"no gate log at {args.log}"], "")
         text = args.log.read_text(encoding="utf-8", errors="replace")
         return _report(gate_log_errors(text, args.commit), f"gate log {args.log}: full gate passed on {args.commit}")
+    if args.cmd == "import-meta":
+        if not args.file.is_file():
+            return _report([f"no build metadata at {args.file}"], "")
+        text = args.file.read_text(encoding="utf-8", errors="replace")
+        return _report(import_meta_errors(text, args.version, args.commit, args.release),
+                       f"{args.file}: build matches {args.version} at {args.commit}")
     if args.cmd == "bundling-check":
         ok, why = bundling_check_status(args.root.resolve())
         print(why)

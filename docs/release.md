@@ -164,7 +164,11 @@ The script never starts a VM. The owner starts the Windows 11 VM (UTM) when a Wi
    machine instead.
 5. Copy `C:\aeroforge-win` to the Mac (shared folder or `scp`) and include it in the release:
    `scripts/release.sh --import /path/to/aeroforge-win …`. The import refuses a directory built for
-   another version, a test build (in a release) or a target also built locally.
+   another version, a test build (in a release) or a target also built locally. In a release it
+   also refuses a build whose recorded commit is not the tag's, whose checkout was not clean
+   (`git status --porcelain` non-empty when the build started) or that had no components bundle.
+   These values are recorded by `build_target.sh` itself, so they catch a stale or dirty VM build,
+   not a deliberately forged one.
 6. Shut the VM down.
 
 ## Cutting a release

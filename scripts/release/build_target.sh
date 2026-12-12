@@ -5,7 +5,7 @@
 # Windows VM. These are the build steps of the former .github/workflows/release.yml `build` job.
 #
 #   build_target.sh --target TRIPLE --out DIR [--meta DIR] [--bundles LIST]
-#                   [--components-bundle FILE] [--dl-cache DIR] [--test-key]
+#                   [--components-bundle FILE] [--dl-cache DIR] [--test-key] [--commit SHA]
 #
 #   --target    aarch64-apple-darwin | x86_64-apple-darwin | aarch64-unknown-linux-gnu |
 #               x86_64-unknown-linux-gnu | x86_64-pc-windows-msvc
@@ -20,12 +20,17 @@
 #   --test-key  TEST BUILD: a throwaway updater key generated here and deleted after the build
 #               (`--features throwaway-test-key`); no components bundle needed. Such a build is
 #               refused by `release.sh --publish`.
+#   --commit    the commit this source tree was exported from (release.sh passes it for its
+#               `git archive` exports, recorded with tree_clean=archive). In a git checkout (the
+#               Windows VM) the commit and whether the tree is clean are read from git instead,
+#               before anything is built. `release.sh --import` refuses a release import whose
+#               commit is not the tag's or whose tree was not clean.
 #
 # Must run from the root of the exported source tree. Never reads a signing key: the update
 # artifacts are unsigned (signing is a separate, later step on the owner's machine).
 set -euo pipefail
 
-target="" out="" meta="" bundles="" components="" dlcache="" testkey=0
+target="" out="" meta="" bundles="" components="" dlcache="" testkey=0 commit=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --target) target=$2; shift 2 ;;
@@ -35,6 +40,7 @@ while [[ $# -gt 0 ]]; do
     --components-bundle) components=$2; shift 2 ;;
     --dl-cache) dlcache=$2; shift 2 ;;
     --test-key) testkey=1; shift ;;
+    --commit) commit=$2; shift 2 ;;
     *) echo "build_target.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -49,6 +55,18 @@ esac
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 : "${meta:=$out/../meta-$target}"; mkdir -p "$meta"; meta=$(cd "$meta" && pwd)
 version=$(cat VERSION)
+# Provenance, read before anything is built (build outputs are git-ignored).
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  head=$(git rev-parse HEAD)
+  if [[ -n "$commit" && "$commit" != "$head" ]]; then
+    echo "--commit $commit is not this checkout's HEAD ($head)" >&2; exit 2; fi
+  commit=$head
+  if [[ -z "$(git status --porcelain)" ]]; then tree_clean=yes; else tree_clean=no; fi
+elif [[ -n "$commit" ]]; then
+  tree_clean=archive
+else
+  commit=unknown; tree_clean=unknown
+fi
 export DO_NOT_TRACK=1 NEXT_TELEMETRY_DISABLED=1 UV_NO_PROGRESS=1 CARGO_TERM_COLOR=never
 step() { printf '\n==> [%s] %s\n' "$target" "$*"; }
 
@@ -175,6 +193,8 @@ if [[ -f desktop/runtime/tools/SOLVERS.json ]]; then cp desktop/runtime/tools/SO
   echo "target=$target"
   echo "version=$version"
   echo "test_key=$testkey"
+  echo "commit=$commit"
+  echo "tree_clean=$tree_clean"
   echo "components_bundle=$([[ -f desktop/bundle-extra/components/components.tar ]] && echo yes || echo no)"
   echo "host=$(uname -s) $(uname -m)"
 } > "$meta/build-$target.txt"
