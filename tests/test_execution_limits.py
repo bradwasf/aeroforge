@@ -238,3 +238,70 @@ def test_a_forged_start_message_cannot_reset_the_cpu_baseline():
     assert err.type == "ResourceLimitExceeded" and "CPU time limit of 1.000 s" in err.message
     lim = next(e for e in events if e.kind == "failed").detail["limit"]
     assert 1.0 < lim["measured"] < 3.0
+
+
+def test_a_start_forged_before_the_wrapper_cannot_set_the_cpu_baseline(monkeypatch):
+    # issue #90: a node module imported while the payload is unpickled runs before the
+    # engine's wrapper and can send the first ``start`` itself, claiming a 2e6 s baseline.
+    # The engine took the first ``start`` as the baseline, so 3.6 s of subprocess CPU ran to
+    # completion under a 1.0 s limit; it now measures the baseline itself with psutil
+    import os
+
+    import _execution_forge_at_import as F
+
+    monkeypatch.setenv(F.FORGE_ENV, str(os.getpid()))
+    spec = NodeSpec("n", F.SpawnBurnersAfterImportForgery, settings={"n": 12, "each_s": 0.3},
+                    limits=NodeLimits(cpu_seconds=1.0))
+    eng, events = _engine(spec)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    assert rep.outcomes["n"] == "failed", rep.records["n"].error
+    err = rep.records["n"].error
+    assert err.type == "ResourceLimitExceeded" and "CPU time limit of 1.000 s" in err.message
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    assert 1.0 < lim["measured"] < 3.0
+    assert time.monotonic() - t0 < 30
+
+
+def test_cpu_used_while_importing_the_node_module_is_not_counted(monkeypatch):
+    # no false kill: the engine's baseline is taken when ``start`` arrives, after the node
+    # module (which burns 1.5 s of CPU at import in the node process) has been imported, so
+    # a node using little CPU itself completes under a 1.0 s limit
+    import os
+
+    import _execution_slow_import as S
+
+    monkeypatch.setenv(S.SLOW_ENV, str(os.getpid()))
+    spec = NodeSpec("burn", S.BurnAfterSlowImport, settings={"seconds": 0.2},
+                    limits=NodeLimits(cpu_seconds=1.0))
+    eng, _ = _engine(spec)
+    rep = eng.run({})
+    assert rep.outcomes["burn"] == "executed", rep.records["burn"].error
+
+
+def test_a_node_timeout_only_tightens_the_engine_default():
+    # issue #90 (D-065 rule for timeout_s): a node's own timeout above the ceiling is lowered
+    # (a CPU limit far above the burn runs it in its own process, killed at the timeout)
+    spec = NodeSpec("slow", E.BurnCPU, settings={"seconds": 60}, timeout_s=1e9,
+                    limits=NodeLimits(cpu_seconds=500))
+    eng, _ = _engine(spec, default_timeout_s=0.5)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    assert time.monotonic() - t0 < 30
+    rec = rep.records["slow"]
+    assert rec.error is not None and rec.error.type == "TimeoutError"
+    assert "timeout of 0.5 s" in rec.error.message
+    assert any("timeout_s=1000000000.0 lowered to the default 0.5" in w for w in rec.warnings)
+    # the helper: unset -> default; below -> kept; above -> default unless a human override
+    s = NodeSpec("x", E.BurnCPU)
+    assert s.timeout_within(None) == (None, False)
+    assert s.timeout_within(10.0) == (10.0, False)
+    assert NodeSpec("x", E.BurnCPU, timeout_s=2).timeout_within(10.0) == (2, False)
+    assert NodeSpec("x", E.BurnCPU, timeout_s=20).timeout_within(10.0) == (10.0, True)
+    assert NodeSpec("x", E.BurnCPU, timeout_s=20).timeout_within(
+        10.0, may_exceed=True) == (20, False)
+    for bad in (float("inf"), float("nan"), 0, -1, True):
+        with pytest.raises(ValueError):
+            NodeSpec("x", E.BurnCPU, timeout_s=bad)
+    with pytest.raises(ValueError):
+        _engine(NodeSpec("x", E.BurnCPU), default_timeout_s=float("inf"))

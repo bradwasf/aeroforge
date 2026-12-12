@@ -879,30 +879,56 @@ def _run_in_process(r: _Running) -> _Outcome:
     send.close()
     lim = r.payload.limits
     monitor = TreeMonitor(proc.pid) if lim is not None and proc.pid is not None else None
-    baseline: float | None = None  # node process CPU time when the node started [s]
+    baseline: float | None = None  # tree CPU time the engine measured when the node started [s]
+    reaped0 = math.inf  # the node process's reported RUSAGE_CHILDREN when it started [s]
+    reaped_raw = 0.0  # its latest reported RUSAGE_CHILDREN [s]
     last_cpu: float | None = None
     subject = f"node {r.name!r}"
     msg: Any = None
     next_sample = 0.0
 
+    def reported(m: Any, i: int) -> float:
+        """A CPU time [s] the node process reported; anything not finite and >= 0 is 0."""
+        try:
+            v = float(m[i])
+        except (TypeError, ValueError, IndexError):
+            return 0.0
+        return v if math.isfinite(v) and v >= 0 else 0.0
+
+    def set_reaped() -> None:
+        # the reported reaped-children time counts only from the node's start (no double
+        # counting of start-up children). reaped0 only ever decreases: a forged report can
+        # make the engine count more, never less, than the genuine reports say (issue #90)
+        if monitor is not None and baseline is not None:
+            monitor.root_reaped_cpu = max(0.0, reaped_raw - reaped0)
+
     def take(m: Any) -> bool:
         """Handle one message; True if it is the final one."""
-        nonlocal baseline
+        nonlocal baseline, reaped0, reaped_raw
         if m[0] == "start":
-            # the node's own CPU time plus its reaped children's when the node began. The
-            # engine's wrapper sends it before any node code runs, so only the first one counts:
-            # node code can reach the pipe and must not reset the baseline to hide CPU time
-            # (PR #78 re-review). A value that is not finite and non-negative counts as 0.
+            # The CPU baseline is measured here, in the engine's process, with psutil when the
+            # first ``start`` arrives: never the value the node process reports, which code
+            # that ran before the wrapper (a node module imported while the payload is
+            # unpickled) could forge. Later ``start`` messages never move it (PR #78
+            # re-review, issue #90). The CPU the node uses between the wrapper sending
+            # ``start`` and this sample (one pipe poll, ~20 ms) is not counted: the limit
+            # stays a lower bound. Only the reaped-children part of the report is used, to
+            # leave start-up children out, and it can only lower that offset.
+            reaped0 = min(reaped0, reported(m, 2))
             if baseline is None:
-                try:
-                    b = float(m[1]) + float(m[2])
-                except (TypeError, ValueError, IndexError):
-                    b = 0.0
-                baseline = b if math.isfinite(b) and b >= 0 else 0.0
+                if monitor is not None:
+                    monitor.root_reaped_cpu = 0.0
+                    baseline = monitor.sample().cpu_seconds
+                else:
+                    baseline = 0.0
+            set_reaped()
             return False
         if m[0] == "reaped_cpu":
-            if monitor is not None:
-                monitor.root_reaped_cpu = float(m[1])
+            reaped_raw = reported(m, 1)
+            if baseline is not None:
+                # RUSAGE_CHILDREN never decreases: a genuine report bounds the start value
+                reaped0 = min(reaped0, reaped_raw)
+            set_reaped()
             return False
         if m[0] == "ckpt":
             if r.on_checkpoint is not None:
@@ -1071,7 +1097,14 @@ class Engine:
         Keep a node's own limit even where it exceeds ``default_limits`` (the lowered field is
         otherwise noted on the record). The service sets it only for a run a human session
         approved with ``override_budget``, so a graph edited by an AI agent can never loosen
-        the user's limits.
+        the user's limits. It also keeps a node's own wall-clock timeout above
+        ``default_timeout_s``.
+    default_timeout_s
+        Wall-clock timeout ceiling of every node [s] (finite, > 0; ``None``: none). A node
+        without its own timeout (:meth:`NodeSpec.effective_timeout`) gets it; a node's own
+        timeout may only tighten it (:meth:`NodeSpec.timeout_within`), as for
+        ``default_limits``. The service passes the human-only execution setting
+        ``node_timeout_s``.
     limit_poll_s
         Sampling interval of the per-node limit watchdog [s].
     remote
@@ -1094,6 +1127,7 @@ class Engine:
         model_loader: Callable[[dict[str, Any]], BaseModel] | None = load_aircraft,
         default_limits: NodeLimits | None = None,
         allow_limits_above_default: bool = False,
+        default_timeout_s: float | None = None,
         limit_poll_s: float = 0.05,
         remote: Any = None,
     ) -> None:
@@ -1101,6 +1135,10 @@ class Engine:
             raise ValueError("max_workers must be >= 1")
         if not limit_poll_s > 0:
             raise ValueError("limit_poll_s must be > 0")
+        if default_timeout_s is not None and not (
+                math.isfinite(default_timeout_s) and default_timeout_s > 0):
+            raise ValueError(f"default_timeout_s must be finite and > 0, got {default_timeout_s!r}")
+        self.default_timeout_s = default_timeout_s
         self.default_limits = default_limits
         self.allow_limits_above_default = bool(allow_limits_above_default)
         self.limit_poll_s = limit_poll_s
@@ -1449,6 +1487,12 @@ class Engine:
             notes.append(f"limit {f}={getattr(spec.limits, f)} lowered to the default "
                          f"{getattr(lim, f)}: a node's own limit may only tighten the default "
                          "(raising it needs a human override)")
+        timeout, t_lowered = spec.timeout_within(
+            self.default_timeout_s, may_exceed=self.allow_limits_above_default)
+        if t_lowered:
+            notes.append(f"timeout_s={spec.effective_timeout()} lowered to the default "
+                         f"{timeout}: a node's own timeout may only tighten the default "
+                         "(raising it needs a human override)")
         if isolate and spec.node.executor != "process":
             notes.append("run in its own process to enforce its resource limits "
                          f"(cpu_seconds={lim.cpu_seconds}, memory_bytes={lim.memory_bytes})")
@@ -1474,7 +1518,7 @@ class Engine:
         r = _Running(
             name=name,
             payload=payload,
-            timeout=spec.effective_timeout(),
+            timeout=timeout,
             input_hash=sha256_hex(ni.doc["reads"]),
             executor="remote" if spec.remote else "process" if isolate else "thread",
             on_checkpoint=None if key is None else functools.partial(self._save_checkpoint, key),

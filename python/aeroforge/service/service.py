@@ -1200,6 +1200,7 @@ class AeroForgeService:
             on_event=on_event,
             default_limits=self._default_limits(),
             allow_limits_above_default=limits_above_default,
+            default_timeout_s=self._settings.node_timeout_s,
         )
 
     # =====================================================================================
@@ -1434,15 +1435,19 @@ class AeroForgeService:
             spec = built.graph.specs[name]
             est, reason = node_estimate(spec, aircraft, self.plugins.solvers)
             lim, lowered = (spec.limits or NodeLimits()).within(self._default_limits())
+            timeout, t_lowered = spec.timeout_within(self._settings.node_timeout_s)
             entry = {"node": name, "state": st, "will_run": True, "estimate": est,
                      "reason": reason,
                      "limits": {"cpu_seconds": lim.cpu_seconds,
-                                "memory_bytes": lim.memory_bytes}}
-            if lowered:
+                                "memory_bytes": lim.memory_bytes},
+                     "timeout_s": timeout}
+            above: dict[str, Any] = {f: getattr(spec.limits, f) for f in lowered}
+            if t_lowered:
+                above["timeout_s"] = spec.effective_timeout()
+            if above:
                 # the graph asks for more than the human's default: it runs under the
                 # default unless a human session overrides (override_budget)
-                entry["limits_above_default"] = {
-                    f: getattr(spec.limits, f) for f in lowered}
+                entry["limits_above_default"] = above
             nodes.append(entry)
         s = self._settings
         totals = budget_check(

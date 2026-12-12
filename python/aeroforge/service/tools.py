@@ -216,7 +216,9 @@ class AddNodeArgs(ProjectArg):
     inputs: dict[str, str] = Field(default_factory=dict,
                                    description="Input role -> upstream node name")
     solver: str | None = None
-    timeout_s: float | None = Field(default=None, gt=0)
+    timeout_s: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False,
+        description="Wall-clock timeout [s]; may only tighten the human's node_timeout_s")
 
 
 class NodeNameArg(ProjectArg):
@@ -234,7 +236,9 @@ class NodeParamsArgs(ProjectArg):
     settings: dict[str, Any] = Field(
         default_factory=dict, description="Settings to merge (null value removes a key)")
     solver: str | None = Field(default=None, description="Preferred solver id ('' clears)")
-    timeout_s: float | None = Field(default=None, gt=0)
+    timeout_s: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False,
+        description="Wall-clock timeout [s]; may only tighten the human's node_timeout_s")
 
 
 class TemplateArgs(RevArg):
