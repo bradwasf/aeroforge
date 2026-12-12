@@ -183,6 +183,37 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 
 (`…` = `/api/projects/{p}`.)
 
+## Experiments and optimisations: assumptions (#96)
+Details and derivations: [mc-optimisation.md](modules/mc-optimisation.md).
+
+- **Replay determinism.** Every graph evaluation is cached by input hash. A repeated
+  experiment case costs nothing, and an interrupted optimisation run again retraces the same
+  points, takes the ones already evaluated from the result store and continues (SciPy's
+  drivers expose no state to checkpoint). The resumed result equals an uninterrupted run
+  only if the analyses are **deterministic**: the same inputs (and graph seed) give the same
+  outputs. The drivers themselves are (DE: seeded, one worker, immediate updating). An
+  analysis whose output varies from run to run makes a resumed run follow a different path
+  from the cached points on.
+- **Finite-difference step.** Gradient drivers (SLSQP, trust-constr) and the KKT check use
+  finite differences whose step is a **fraction of each variable's bound range**:
+  `step = relative_step × (upper − lower)`, with `relative_step` = ε^(1/3) ≈ 6.06e-6
+  (central, the default) or ε^(1/2) ≈ 1.49e-8 (forward). Very wide bounds therefore give a
+  coarse step and coarse gradients. For example, `sin(x)` on `[−5e3, 5e3]` gets a step of
+  6.06e-2 in `x`, and the central difference `cos(x)·sin(H)/H` is off by `1 − sin(H)/H ≈
+  H²/6 ≈ 6.1e-4` (relative) at every `x`. On `[−1, 1]` the same rule is off by 2.4e-11.
+  Give tight bounds or set `finite_difference.relative_step`. The result reports the step in
+  SI units per variable (`finite_difference.steps_si`).
+- **Failures in Monte Carlo statistics** are counted by reason and the statistics are
+  conditional on success (`warning`). With `lhs`/`sobol`, a replicate with failed points
+  has its mean taken over its successful points only, which breaks the design's
+  stratification (LHS) or balance (Sobol), and replicates keep equal weight. The warning
+  says so and `replicates_with_failures` lists them. A case in flight when the run is
+  cancelled is recorded with status `cancelled` and listed in `cancelled_cases`. It is not
+  a sample and not a failure, and the run is `complete: false`.
+- **Agents** may add a study definition (`define_experiment`, `define_optimisation`) only
+  while the project holds fewer than the user's `max_study_definitions` (default 200;
+  [mcp.md](mcp.md)). Human requests are not limited.
+
 ## Imports (#56, #57)
 HTTP callers send **content only**; a `path` field is always refused with 403
 `path_not_allowed`, so no request can make the server read a local file. Bodies stay

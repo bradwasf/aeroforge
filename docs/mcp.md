@@ -60,6 +60,20 @@ run to finish (`get_run`), or ask the user. Only the user sets the quota, in `co
 no tool changes it, and the built-in assistant takes the same three keys from it (an invalid
 `agent` section gives the defaults).
 
+### Study definitions (`define_experiment`, `define_optimisation`)
+These `propose`-tier tools run nothing, but each new study writes a definition file into the
+project. An agent may add one only while the project holds fewer than
+`max_study_definitions` definitions (experiments and optimisations together; default 200,
+1–100 000), else `quota_exceeded` and nothing is written. Defining an existing study again
+(the same definition, so the same id) writes nothing new and is always allowed. A
+definition is a few KiB, and the repository's tests and validation define a handful per
+project, so 200 is generous and keeps what an agent can write to a few MB. Only the user
+sets it, in `config.json` (`"agent": {"max_study_definitions": 200}`); humans are not
+limited.
+
+`propose_change` messages are limited to 10 000 characters, as for `import_geometry`
+(`invalid_request`).
+
 ### External MCP clients vs the built-in assistant
 | | External MCP client (`aeroforge-mcp`) | Built-in assistant (web panel) |
 |---|---|---|
@@ -75,7 +89,7 @@ Policy is set in `<home>/config.json`; the command-line flags override it:
             "projects": ["demo"], "max_wait_s": 300,
             "import_roots": ["/Users/me/aircraft-files"],
             "max_cases_per_run": 1000, "max_evaluations_per_run": 1000,
-            "max_concurrent_jobs": 2}
+            "max_concurrent_jobs": 2, "max_study_definitions": 200}
 }
 ```
 The built-in assistant's settings (`"assistant"`) are described in

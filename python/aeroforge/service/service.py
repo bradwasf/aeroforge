@@ -298,6 +298,17 @@ class AeroForgeService:
         return quota if quota is not None else AgentQuota()
 
     @staticmethod
+    def _definition_limit(actor: Actor, limit: int | None) -> int | None:
+        """How many study definitions a project may hold for ``actor`` to add one (#96):
+        ``None`` (no limit) for a human; for an agent principal the caller's (the gateway
+        passes the user's policy), else the default."""
+        if actor.kind != "ai_agent":
+            return None
+        from aeroforge.service.experiments import DEFAULT_MAX_STUDY_DEFINITIONS
+
+        return limit if limit is not None else DEFAULT_MAX_STUDY_DEFINITIONS
+
+    @staticmethod
     def _job_kw(actor: Actor, quota: AgentQuota | None) -> dict[str, Any]:
         """``JobManager.start`` keywords: the actor kind and the quota's concurrency check."""
         return {"actor_kind": actor.kind,
@@ -1809,11 +1820,18 @@ class AeroForgeService:
     # experiments, export, reports (implemented in sibling modules)
     # =====================================================================================
     def define_experiment(
-        self, project_id: str, definition: dict[str, Any], *, by: Principal
+        self, project_id: str, definition: dict[str, Any], *, by: Principal,
+        max_definitions: int | None = None,
     ) -> dict[str, Any]:
+        """Store an experiment definition against a frozen base revision. An agent principal
+        may add one only while the project holds fewer than ``max_definitions`` study
+        definitions (default :data:`~aeroforge.service.experiments.DEFAULT_MAX_STUDY_DEFINITIONS`;
+        the gateway passes the user's ``max_study_definitions``)."""
         from aeroforge.service import experiments
 
-        return experiments.define(self, project_id, definition, self._actor(by))
+        actor = self._actor(by)
+        return experiments.define(self, project_id, definition, actor,
+                                  self._definition_limit(actor, max_definitions))
 
     def list_experiments(self, project_id: str) -> list[dict[str, Any]]:
         from aeroforge.service import experiments
@@ -1871,13 +1889,17 @@ class AeroForgeService:
 
     # --- optimisation workspace (aeroforge.service.optimisations) --------------------------
     def define_optimisation(
-        self, project_id: str, definition: dict[str, Any], *, by: Principal
+        self, project_id: str, definition: dict[str, Any], *, by: Principal,
+        max_definitions: int | None = None,
     ) -> dict[str, Any]:
         """Store an optimisation study (design variables, objective, constraints, driver)
-        against a frozen base revision; checks units and outputs against the graph."""
+        against a frozen base revision; checks units and outputs against the graph. An agent
+        principal is held to ``max_definitions`` as in :meth:`define_experiment`."""
         from aeroforge.service import optimisations
 
-        return optimisations.define(self, project_id, definition, self._actor(by))
+        actor = self._actor(by)
+        return optimisations.define(self, project_id, definition, actor,
+                                    self._definition_limit(actor, max_definitions))
 
     def list_optimisations(self, project_id: str) -> list[dict[str, Any]]:
         from aeroforge.service import optimisations
