@@ -54,9 +54,36 @@ def gateway(svc):
     return AgentGateway(svc, svc.agent("t"), AgentPermissions(tier="agent", run_allowlist=["*"]))
 
 
-def write_calls(rev: str) -> dict[str, dict]:
+#: run tools queue a job: a store failure fails the job in its worker (no traceback)
+RUN_TOOLS = ("run_analyses", "run_experiment", "run_optimisation")
+#: a study the setup defines (and runs, for the optimisation) before the project is broken
+EXPERIMENT = {"name": "mc", "mode": "random", "samples": 3, "outputs": ["planform.area"],
+              "parameters": [{"uncertainty": "U-CHORD"}]}
+OPTIMISATION = {"name": "min area", "objective": {"output": "planform.area"},
+                "design_variables": [{"path": "/geometry/wings/main_wing/sections/1/chord",
+                                      "lower": "1.0 m", "upper": "1.4 m"}],
+                "max_evaluations": 50}
+
+
+def _study_ids(svc) -> tuple[str, str]:
+    """Ids of the setup's experiment and optimisation (read from disk: the project may be
+    broken by then)."""
+    root = svc.projects_dir / "demo"
+    exp = next((d.name for d in sorted((root / "experiments").glob("exp-*"))), "exp-x")
+    opt = next((d.name for d in sorted((root / "optimisations").glob("opt-*"))), "opt-x")
+    return exp, opt
+
+
+def write_calls(rev: str, svc=None) -> dict[str, dict]:
     """One valid call per write tool on project ``demo`` (create_project separately)."""
+    exp, opt = _study_ids(svc) if svc is not None else ("exp-x", "opt-x")
     return {
+        "define_experiment": {"project": "demo", "definition": {**EXPERIMENT, "seed": 9}},
+        "define_optimisation": {"project": "demo",
+                                "definition": {**OPTIMISATION, "name": "again"}},
+        "propose_optimum": {"project": "demo", "optimisation": opt},
+        "run_experiment": {"project": "demo", "experiment": exp, "wait_s": 30},
+        "run_optimisation": {"project": "demo", "optimisation": opt, "wait_s": 30},
         "propose_change": {"project": "demo", "message": "m", "edits": EDIT},
         "generate_report": {"project": "demo"},
         "run_analyses": {"project": "demo", "wait_s": 30},
@@ -99,10 +126,16 @@ BREAK = {"lock": plant_lock, "dangling": dangle_head,
 
 
 def _setup(svc):
-    """A second revision (so revert_to has somewhere to go); returns the first."""
+    """A second revision (so revert_to has somewhere to go), an experiment and a finished
+    optimisation (for the study tools); returns the first revision."""
     first = svc.head_of("demo")
     gateway(svc).call("apply_change", {"project": "demo", "message": "r2", "edits": [
         {"op": "replace", "path": "/mass/items/pilot/mass", "value": "79 kg"}]})
+    me = svc.local_session("alice")
+    svc.define_experiment("demo", EXPERIMENT, by=me)
+    opt = svc.define_optimisation("demo", OPTIMISATION, by=me)["id"]
+    job = svc.run_optimisation("demo", opt, by=me, wait=True, timeout=60)
+    assert job["state"] == "completed", job
     return first
 
 
@@ -112,14 +145,14 @@ def test_write_tool_on_unusable_lock_is_project_unwritable(svc, tool):
     head = svc.head_of("demo")
     plant_lock(svc)
     g = gateway(svc)
-    if tool == "run_analyses":
+    if tool in RUN_TOOLS:
         # a run is queued and fails in its worker under the lock: a failed job, no traceback
-        job = g.call(tool, write_calls(first)[tool])
+        job = g.call(tool, write_calls(first, svc)[tool])
         assert job["state"] == "failed" and job["error"].startswith("LockFileError: ")
         assert "Traceback" not in job["error"]
         return
     with pytest.raises(ProjectUnwritableError) as ei:
-        g.call(tool, write_calls(first)[tool])
+        g.call(tool, write_calls(first, svc)[tool])
     e = ei.value
     assert e.code == "project_unwritable" and e.status == 409
     assert ".lock is unusable" in e.message
@@ -147,7 +180,7 @@ def test_write_tool_on_dangling_head_is_project_unreadable(svc, tool):
     first = _setup(svc)
     dangle_head(svc)
     with pytest.raises(ProjectUnreadableError) as ei:
-        gateway(svc).call(tool, write_calls(first)[tool])
+        gateway(svc).call(tool, write_calls(first, svc)[tool])
     assert ei.value.code == "project_unreadable" and ei.value.status == 422
     assert "head names no revision" in ei.value.message
     assert json.loads((svc.projects_dir / "demo" / "project.json").read_text())["head"] \
@@ -258,7 +291,7 @@ def test_write_tool_on_corrupt_head_revision_is_project_unreadable(svc, tool):
     first = _setup(svc)
     corrupt_head(svc)
     with pytest.raises(ProjectUnreadableError) as ei:
-        gateway(svc).call(tool, write_calls(first)[tool])
+        gateway(svc).call(tool, write_calls(first, svc)[tool])
     assert ei.value.code == "project_unreadable" and ei.value.status == 422
     assert "Traceback" not in ei.value.message and str(svc.projects_dir) not in ei.value.message
 
@@ -273,14 +306,14 @@ def test_write_tool_whose_event_cannot_be_logged_is_project_unwritable_and_undon
     first = _setup(svc)
     root = svc.projects_dir / "demo"
     before = _snapshot(root)
-    call = write_calls(first)[tool]
+    call = write_calls(first, svc)[tool]
 
     def full(*a, **k):
         raise OSError(28, os.strerror(28))
 
     monkeypatch.setattr(store, "append_line", full)
     g = gateway(svc)
-    if tool == "run_analyses":
+    if tool in RUN_TOOLS:
         job = g.call(tool, call)  # queued; the worker fails under the full log
         monkeypatch.undo()
         assert job["state"] == "failed" and "Traceback" not in job["error"]

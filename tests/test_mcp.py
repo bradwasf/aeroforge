@@ -16,7 +16,13 @@ READ = {
     "list_solvers", "list_node_types", "graph_status", "get_results", "compare_revisions",
     "check_constraints", "impact_preview", "estimate_run", "get_run",
     "get_model_schema", "list_templates", "get_graph",
+    "list_experiments", "get_experiment", "experiment_statistics", "list_optimisations",
+    "get_optimisation",
 }
+#: propose tier: drafts and study definitions (nothing runs, the head never moves)
+PROPOSE = {"propose_change", "define_experiment", "define_optimisation", "propose_optimum"}
+#: execute tier: runs, limited to the run allow-list
+EXECUTE = {"run_analyses", "run_experiment", "run_optimisation"}
 AGENT = {
     "create_project", "apply_change", "set_model", "set_graph", "add_analysis_node",
     "remove_analysis_node", "connect_nodes", "set_node_parameters", "apply_graph_template",
@@ -52,9 +58,9 @@ def test_tools_per_tier_and_no_approval_tool(svc):
 
     got = {tier: call(svc, tier, script=names) for tier in TIERS}
     assert got["read"] == READ
-    assert got["propose"] == READ | {"propose_change"}
+    assert got["propose"] == READ | PROPOSE
     assert got["report"] == got["propose"] | {"generate_report"}
-    assert got["execute"] == got["report"] | {"run_analyses"}
+    assert got["execute"] == got["report"] | EXECUTE
     assert got["agent"] == got["execute"] | AGENT
     every = {t.name for t in tool_catalog()}
     # no approval, tier, budget or limit tool exists at any tier (D-049)
@@ -251,5 +257,5 @@ def test_mcp_stdio_end_to_end(tmp_path):
             out["projects"] = (await c.call_tool("list_projects", {})).structured_content
 
     anyio.run(main)
-    assert out["tools"] == READ | {"propose_change"}
+    assert out["tools"] == READ | PROPOSE
     assert [p["id"] for p in out["projects"]["result"]] == ["stdio-demo"]

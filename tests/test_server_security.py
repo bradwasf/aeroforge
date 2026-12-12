@@ -506,12 +506,14 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
         "get_model_schema": {}, "list_templates": {}, "get_graph": {"project": pid},
         "run_analyses": {"project": pid, "wait_s": 60},
     }
-    assert set(calls) | {"get_run"} == {t.name for t in g.tools()}
+    studies = TP.study_tool_outputs(g, pid)
+    assert set(calls) | {"get_run"} | set(studies) == {t.name for t in g.tools()}
     outs = []
     for name, args in calls.items():
         outs.append(json.dumps(g.call(name, args), default=str))
     run = json.loads(outs[-1])
     outs.append(json.dumps(g.call("get_run", {"run_id": run["id"]}), default=str))
+    outs.append(json.dumps(studies, default=str))
     text = "\n".join(outs)
     assert tok not in text and str(state) not in text and "api-token" not in text
 

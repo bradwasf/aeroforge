@@ -75,9 +75,10 @@ def test_r10_every_tool_output_is_free_of_the_token_and_state_dir(env):
         "get_graph": {"project": a},
     }
     agent_tier = {t.name for t in tool_catalog() if t.tier == "agent"}  # D-049, own tests
-    assert set(calls) | {"propose_change", "run_analyses"} | agent_tier == {
+    studies = TP.study_tool_outputs(g, a)
+    assert set(calls) | {"propose_change", "run_analyses"} | set(studies) | agent_tier == {
         t.name for t in tool_catalog()}
-    blob = json.dumps([run, draft], default=str)
+    blob = json.dumps([run, draft, studies], default=str)
     for name, args in calls.items():
         blob += json.dumps(g.call(name, args), default=str)
     # also every report file the agent caused to be written

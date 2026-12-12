@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 __all__ = ["AgentSession", "LimitReachedError", "SessionRegistry"]
 
-RUN_TOOLS = frozenset({"run_analyses", "run_experiment"})
+RUN_TOOLS = frozenset({"run_analyses", "run_experiment", "run_optimisation"})
 """Tools that start analysis runs (counted against ``max_runs``)."""
 JOB_TOOLS = RUN_TOOLS | {"generate_report"}
 MAX_ACTIVITY = 2000

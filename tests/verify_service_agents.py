@@ -104,6 +104,11 @@ HUMAN_ONLY = ("approve", "head", "setting", "graph_definition", "template", "exp
 #: template list is harmless at every tier. Approval, settings, budget, sessions, overrides,
 #: export and the assistant itself stay human-only at every tier.
 D049_ALLOWED = {"list_templates", "apply_graph_template"}
+#: M3 (Monte Carlo and optimisation workspace): experiments became agent tools within the
+#: tiers (read: list/get/statistics; propose: define; execute: run, allow-listed). The other
+#: human-only words stay excluded: no study tool takes an override or a budget argument.
+M3_STUDY_ALLOWED = {"list_experiments", "get_experiment", "experiment_statistics",
+                    "define_experiment", "run_experiment"}
 
 
 @pytest.mark.parametrize("tier", list(TIERS))
@@ -112,7 +117,8 @@ def test_no_human_only_tool_is_listed_at_any_tier(svc, tier):
         return [t.name for t in (await c.list_tools()).tools]
 
     listed = mcp(svc, names, tier=tier)
-    bad = [n for n in listed if n not in D049_ALLOWED and any(h in n for h in HUMAN_ONLY)]
+    bad = [n for n in listed if n not in D049_ALLOWED | M3_STUDY_ALLOWED
+           and any(h in n for h in HUMAN_ONLY)]
     assert not bad, bad
 
 
