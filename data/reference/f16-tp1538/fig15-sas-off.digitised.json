@@ -1,0 +1,467 @@
+{
+ "schema": "aeroforge.digitised-figure/0.1",
+ "source": "NGUYEN-TP1538",
+ "pdf_sha256": "aae0ece64474291368c0b4c816d3ab327c6100329e6eb030c2f4545d0913feb3",
+ "figure": "Figure 15 (SAS off: hollow squares)",
+ "caption": "Variation of airplane dynamic lateral-directional stability with angle of attack for airplane with and without SAS. h = 9144 m (30 000 ft); velocity for 1g; level flight.",
+ "text": "PDF p.19 (printed 13): calculated with three-degree-of-freedom linearized lateral-directional equations and the Appendix B data; 1/t_1/2 > 0 means a damped (stable) mode; without SAS all three modes are stable up to alpha = 30 deg.",
+ "digitised": true,
+ "procedure": "data/reference/f16-tp1538/fig15_digitise.py (module docstring)",
+ "render_dpi": 300,
+ "panels": {
+  "dutch_roll.inv_t_half": {
+   "pdf_page": 114,
+   "printed_page": 108,
+   "panel": "(a) upper",
+   "unit": "1/s",
+   "calibration": {
+    "x_ticks_px": [
+     1035.5,
+     1181.5,
+     1317.0,
+     1462.0,
+     1606.0,
+     1755.5
+    ],
+    "x_tick_values": [
+     5.0,
+     10.0,
+     15.0,
+     20.0,
+     25.0,
+     30.0
+    ],
+    "y_ticks_px": [
+     1066.0,
+     721.0,
+     368.5
+    ],
+    "y_tick_values": [
+     0.5,
+     1.0,
+     1.5
+    ],
+    "x_per_px": 0.03486515299110731,
+    "y_per_px": -0.001433636503776785,
+    "max_residual_x_deg": 0.1468,
+    "max_residual_y": 0.00358
+   },
+   "one_pixel": {
+    "alpha_deg": 0.03487,
+    "value": 0.001434
+   },
+   "reading_uncertainty": 0.00502,
+   "points": [
+    {
+     "alpha_deg": 5.0,
+     "value": 0.357,
+     "alpha_read_deg": 4.847,
+     "pixel": [
+      1030,
+      1167
+     ],
+     "square_side_px": 38,
+     "score": 0.952
+    },
+    {
+     "alpha_deg": 10.0,
+     "value": 0.3785,
+     "alpha_read_deg": 9.902,
+     "pixel": [
+      1175,
+      1152
+     ],
+     "square_side_px": 38,
+     "score": 0.85
+    },
+    {
+     "alpha_deg": 15.0,
+     "value": 0.3613,
+     "alpha_read_deg": 14.888,
+     "pixel": [
+      1318,
+      1164
+     ],
+     "square_side_px": 38,
+     "score": 0.863
+    },
+    {
+     "alpha_deg": 20.0,
+     "value": 0.3384,
+     "alpha_read_deg": 19.874,
+     "pixel": [
+      1461,
+      1180
+     ],
+     "square_side_px": 38,
+     "score": 0.884
+    },
+    {
+     "alpha_deg": 25.0,
+     "value": 0.3226,
+     "alpha_read_deg": 25.034,
+     "pixel": [
+      1609,
+      1191
+     ],
+     "square_side_px": 38,
+     "score": 0.955
+    },
+    {
+     "alpha_deg": 30.0,
+     "value": 0.1721,
+     "alpha_read_deg": 30.159,
+     "pixel": [
+      1756,
+      1296
+     ],
+     "square_side_px": 38,
+     "score": 0.92
+    }
+   ]
+  },
+  "dutch_roll.period": {
+   "pdf_page": 114,
+   "printed_page": 108,
+   "panel": "(a) lower",
+   "unit": "s",
+   "calibration": {
+    "x_ticks_px": [
+     1040.5,
+     1184.0,
+     1330.5,
+     1470.5,
+     1620.0,
+     1765.0
+    ],
+    "x_tick_values": [
+     5.0,
+     10.0,
+     15.0,
+     20.0,
+     25.0,
+     30.0
+    ],
+    "y_ticks_px": [
+     2306.0,
+     2167.5,
+     2025.5,
+     1893.0,
+     1756.5
+    ],
+    "y_tick_values": [
+     1.0,
+     2.0,
+     3.0,
+     4.0,
+     5.0
+    ],
+    "x_per_px": 0.034511662192050374,
+    "y_per_px": -0.007279779385848447,
+    "max_residual_x_deg": 0.1273,
+    "max_residual_y": 0.03058
+   },
+   "one_pixel": {
+    "alpha_deg": 0.03451,
+    "value": 0.00728
+   },
+   "reading_uncertainty": 0.03785,
+   "points": [
+    {
+     "alpha_deg": 5.0,
+     "value": 2.7503,
+     "alpha_read_deg": 4.981,
+     "pixel": [
+      1039,
+      2064
+     ],
+     "square_side_px": 38,
+     "score": 0.771
+    },
+    {
+     "alpha_deg": 10.0,
+     "value": 3.1361,
+     "alpha_read_deg": 9.882,
+     "pixel": [
+      1181,
+      2011
+     ],
+     "square_side_px": 38,
+     "score": 0.746
+    },
+    {
+     "alpha_deg": 15.0,
+     "value": 3.1725,
+     "alpha_read_deg": 14.886,
+     "pixel": [
+      1326,
+      2006
+     ],
+     "square_side_px": 38,
+     "score": 0.669
+    },
+    {
+     "alpha_deg": 20.0,
+     "value": 3.5365,
+     "alpha_read_deg": 19.821,
+     "pixel": [
+      1469,
+      1956
+     ],
+     "square_side_px": 38,
+     "score": 0.892
+    },
+    {
+     "alpha_deg": 25.0,
+     "value": 3.5292,
+     "alpha_read_deg": 24.86,
+     "pixel": [
+      1615,
+      1957
+     ],
+     "square_side_px": 36,
+     "score": 0.871
+    },
+    {
+     "alpha_deg": 30.0,
+     "value": 4.0024,
+     "alpha_read_deg": 29.967,
+     "pixel": [
+      1763,
+      1892
+     ],
+     "square_side_px": 36,
+     "score": 0.692
+    }
+   ]
+  },
+  "roll.inv_t_half": {
+   "pdf_page": 115,
+   "printed_page": 109,
+   "panel": "(b)",
+   "unit": "1/s",
+   "calibration": {
+    "x_ticks_px": [
+     924.0,
+     1087.5,
+     1245.5,
+     1405.0,
+     1568.5,
+     1733.0
+    ],
+    "x_tick_values": [
+     5.0,
+     10.0,
+     15.0,
+     20.0,
+     25.0,
+     30.0
+    ],
+    "y_ticks_px": [
+     1225.5,
+     1072.5,
+     915.5,
+     764.5,
+     608.5,
+     458.0
+    ],
+    "y_tick_values": [
+     1.0,
+     2.0,
+     3.0,
+     4.0,
+     5.0,
+     6.0
+    ],
+    "x_per_px": 0.030985724620167698,
+    "y_per_px": -0.006504789431545721,
+    "max_residual_x_deg": 0.0909,
+    "max_residual_y": 0.01377
+   },
+   "one_pixel": {
+    "alpha_deg": 0.03099,
+    "value": 0.006505
+   },
+   "reading_uncertainty": 0.02027,
+   "points": [
+    {
+     "alpha_deg": 5.0,
+     "value": 2.1649,
+     "alpha_read_deg": 4.85,
+     "pixel": [
+      919,
+      1046
+     ],
+     "square_side_px": 40,
+     "score": 0.939
+    },
+    {
+     "alpha_deg": 10.0,
+     "value": 1.1892,
+     "alpha_read_deg": 9.963,
+     "pixel": [
+      1084,
+      1196
+     ],
+     "square_side_px": 40,
+     "score": 0.897
+    },
+    {
+     "alpha_deg": 15.0,
+     "value": 0.8509,
+     "alpha_read_deg": 14.889,
+     "pixel": [
+      1243,
+      1248
+     ],
+     "square_side_px": 40,
+     "score": 0.949
+    },
+    {
+     "alpha_deg": 20.0,
+     "value": 0.5322,
+     "alpha_read_deg": 19.94,
+     "pixel": [
+      1406,
+      1297
+     ],
+     "square_side_px": 40,
+     "score": 0.958
+    },
+    {
+     "alpha_deg": 25.0,
+     "value": 0.311,
+     "alpha_read_deg": 25.053,
+     "pixel": [
+      1571,
+      1331
+     ],
+     "square_side_px": 40,
+     "score": 0.879
+    },
+    {
+     "alpha_deg": 30.0,
+     "value": 0.3761,
+     "alpha_read_deg": 30.134,
+     "pixel": [
+      1735,
+      1321
+     ],
+     "square_side_px": 40,
+     "score": 0.732
+    }
+   ]
+  },
+  "spiral.inv_t_half": {
+   "pdf_page": 115,
+   "printed_page": 109,
+   "panel": "(c)",
+   "unit": "1/s",
+   "calibration": {
+    "x_ticks_px": [
+     920.5,
+     1083.0,
+     1421.0,
+     1582.0,
+     1746.5
+    ],
+    "x_tick_values": [
+     5.0,
+     10.0,
+     20.0,
+     25.0,
+     30.0
+    ],
+    "y_ticks_px": [
+     2292.0,
+     2143.0,
+     1989.0,
+     1835.0
+    ],
+    "y_tick_values": [
+     0.1,
+     0.2,
+     0.3,
+     0.4
+    ],
+    "x_per_px": 0.030187478792890816,
+    "y_per_px": -0.0006556954133568389,
+    "max_residual_x_deg": 0.1252,
+    "max_residual_y": 0.00131
+   },
+   "one_pixel": {
+    "alpha_deg": 0.03019,
+    "value": 0.000656
+   },
+   "reading_uncertainty": 0.00196,
+   "points": [
+    {
+     "alpha_deg": 5.0,
+     "value": 0.0171,
+     "alpha_read_deg": 5.545,
+     "pixel": [
+      938,
+      2420
+     ],
+     "square_side_px": 38,
+     "score": 0.765
+    },
+    {
+     "alpha_deg": 10.0,
+     "value": 0.0269,
+     "alpha_read_deg": 10.435,
+     "pixel": [
+      1100,
+      2405
+     ],
+     "square_side_px": 38,
+     "score": 0.973
+    },
+    {
+     "alpha_deg": 15.0,
+     "value": 0.0564,
+     "alpha_read_deg": 15.235,
+     "pixel": [
+      1259,
+      2360
+     ],
+     "square_side_px": 38,
+     "score": 0.993
+    },
+    {
+     "alpha_deg": 20.0,
+     "value": 0.1449,
+     "alpha_read_deg": 20.065,
+     "pixel": [
+      1419,
+      2225
+     ],
+     "square_side_px": 40,
+     "score": 0.989
+    },
+    {
+     "alpha_deg": 25.0,
+     "value": 0.2361,
+     "alpha_read_deg": 24.985,
+     "pixel": [
+      1582,
+      2086
+     ],
+     "square_side_px": 40,
+     "score": 0.941
+    },
+    {
+     "alpha_deg": 30.0,
+     "value": 0.2577,
+     "alpha_read_deg": 29.876,
+     "pixel": [
+      1744,
+      2053
+     ],
+     "square_side_px": 40,
+     "score": 0.944
+    }
+   ]
+  }
+ }
+}
