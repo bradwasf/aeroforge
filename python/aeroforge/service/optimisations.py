@@ -297,6 +297,8 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
     base, built, variables, cons, obj_unit = _resolve(svc, p, d)
     targets = sorted({d.objective.output.split(".")[0]}
                      | {c.output.split(".")[0] for c in d.constraints})
+    if quota is not None:  # each evaluation's graph run (issue #101)
+        quota.check_nodes(len(svc._selection(built, targets)))
     budget = svc._check_budget(
         svc._estimate(p, d.revision or "", built, targets, assume_stale=True), override_budget)
     refs = [d.objective.output, *(c.output for c in d.constraints)]

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 __all__ = [
+    "ConcurrencyQuotaError",
     "ConflictError",
     "ImportFailedError",
     "ImportLimitError",
@@ -112,10 +113,18 @@ class ProjectUnwritableError(ConflictError):
 
 
 class QuotaExceededError(ServiceError):
-    """A run would exceed the starting AI agent's compute quota (cases or evaluations per
-    run, or concurrent runs; :mod:`aeroforge.service.quota`). Only agent principals get it."""
+    """A run would exceed the starting AI agent's compute quota (cases, evaluations or nodes
+    per run; :mod:`aeroforge.service.quota`). Only agent principals get it. 409, like
+    ``over_budget``: the same request can never succeed by being retried (issue #101)."""
 
     code = "quota_exceeded"
+    status = 409
+
+
+class ConcurrencyQuotaError(QuotaExceededError):
+    """The agent already has ``max_concurrent_jobs`` runs in progress. 429: the same request
+    succeeds once one of them finishes."""
+
     status = 429
 
 

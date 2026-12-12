@@ -79,7 +79,8 @@ def _user_policy(home: Path) -> AgentPermissions:
 
 
 #: the compute quota fields the assistant takes from the user's policy (issue #96)
-QUOTA_FIELDS = ("max_cases_per_run", "max_evaluations_per_run", "max_concurrent_jobs")
+QUOTA_FIELDS = ("max_cases_per_run", "max_evaluations_per_run", "max_concurrent_jobs",
+                "max_nodes_per_run")
 
 
 def _changing_tools() -> frozenset[str]:
