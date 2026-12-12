@@ -59,6 +59,7 @@ from aeroforge.service.paths import validate_id
 from aeroforge.service.quantities import scalar_outputs
 
 if TYPE_CHECKING:
+    from aeroforge.service.quota import AgentQuota
     from aeroforge.service.service import AeroForgeService
 
 __all__ = ["OptimisationDefinition", "define", "get", "list_all", "propose", "run"]
@@ -287,8 +288,11 @@ def list_all(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
 
 
 def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait: bool,
-        timeout: float | None, override_budget: bool = False) -> dict[str, Any]:
+        timeout: float | None, override_budget: bool = False, *,
+        quota: AgentQuota | None = None) -> dict[str, Any]:
     d, path = _load(svc, project_id, opt_id)
+    if quota is not None:  # an agent's compute quota (issue #96), before anything runs
+        quota.check_evaluations(d.max_evaluations)
     p = svc._open(project_id)
     base, built, variables, cons, obj_unit = _resolve(svc, p, d)
     targets = sorted({d.objective.output.split(".")[0]}
@@ -378,7 +382,8 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
                 "evaluations": out["evaluations"]["total"]}
 
     job = svc.jobs.start("optimisation", project_id, actor.name,
-                         {"optimisation": opt_id, **budget}, fn)
+                         {"optimisation": opt_id, **budget}, fn,
+                         **svc._job_kw(actor, quota))
     if wait:
         svc.jobs.wait(job.id, timeout)
     return job.to_dict()

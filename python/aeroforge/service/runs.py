@@ -7,7 +7,7 @@ import threading
 import time
 import traceback
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -43,6 +43,8 @@ class Job:
     error: str | None = None
     cancel: threading.Event = field(default_factory=threading.Event, repr=False)
     done: threading.Event = field(default_factory=threading.Event, repr=False)
+    actor_kind: str = "human"
+    """``human`` or ``ai_agent`` (for the agent quota's concurrency count; not reported)."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,15 +92,22 @@ class JobManager:
             return self._drain_until is not None and self._clock() < self._drain_until
 
     def start(
-        self, kind: str, project: str, actor: str, params: dict[str, Any], fn: JobFn
+        self, kind: str, project: str, actor: str, params: dict[str, Any], fn: JobFn, *,
+        actor_kind: str = "human", admit: Callable[[Iterable[Job]], None] | None = None,
     ) -> Job:
-        job = Job(id=uuid.uuid4().hex, kind=kind, project=project, actor=actor, params=params)
+        """Register and start a job. ``admit(running_jobs)`` (e.g. the agent quota's
+        concurrency check) runs under the registry lock and may raise to refuse the job, so
+        concurrent starts cannot both pass it."""
+        job = Job(id=uuid.uuid4().hex, kind=kind, project=project, actor=actor, params=params,
+                  actor_kind=actor_kind)
         with self._lock:
             # checked under the same lock that set_draining takes: a job is either registered
             # (and visible to the activity check that follows a drain) or refused
             if self._drain_until is not None and self._clock() < self._drain_until:
                 raise UnavailableError("AeroForge is installing an update; start the run again "
                                        "in a moment")
+            if admit is not None:
+                admit([j for j in self._jobs.values() if not j.done.is_set()])
             self._jobs[job.id] = job
             if len(self._jobs) > self.keep:
                 for jid in [j.id for j in self._jobs.values() if j.done.is_set()][
