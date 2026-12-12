@@ -67,7 +67,11 @@ desktop/
    gone within the bound and the restarted app must start exactly one new service. On macOS
    and Linux a reaper process ends a service that a node holding the Python GIL would keep
    alive (11.5 s after the shell is gone); on Windows the bound needs nodes that release the
-   GIL.
+   GIL. No node process or solver subprocess outlives the service (issue #120). A graceful
+   shutdown kills their trees through job cancellation. If the service itself is killed, the
+   reaper kills the trees the service reported running. On Windows, kill-on-close Job Objects
+   do this (implemented, untested on Windows). See docs/modules/execution.md, "Node processes
+   and the service's lifetime".
 10. One app per data folder. A second launch of AeroForge on the same data folder brings the
    running window to the front and exits, logging "AeroForge is already running with this
    data folder" (with "already in use"); it never starts a second service or uses the first

@@ -59,8 +59,9 @@ two lower bounds:
   `getrusage(RUSAGE_CHILDREN)` over its result pipe (POSIX), which covers every subprocess it
   started and waited for, short ones included.
 
-On Windows a node process with limits runs in a kill-on-close Job Object
-(`open_tree_job`), and `TreeMonitor(job=...)` adds a third lower bound: the job's
+On Windows every node process runs in a kill-on-close Job Object (`open_tree_job`; see
+"Node processes and the service's lifetime" below). For a node with limits,
+`TreeMonitor(job=...)` adds a third lower bound: the job's
 `TotalUserTime + TotalKernelTime`, which counts every process ever in the job, including one that
 started and exited between two samples (issue #90). The job's `PerJobUserTimeLimit`, set when
 `start` arrives to the limit + 1 s, is the Windows backstop. It ends the job with exit status 1816,
@@ -198,6 +199,43 @@ start time and a state to resume from in the Rust scenario API, and, for dopri5,
 controller state. It is listed as a follow-up. Experiments (`service/experiments.py`) already
 resume at case granularity, because each finished case's results are in the content-addressed
 store.
+
+## Node processes and the service's lifetime (issue #120)
+
+No process that runs a node's work outlives the service that started it.
+
+* **Any graceful stop** (the parent's pipe closed or the parent gone, `--exit-with-parent-pipe`;
+  SIGTERM; SIGINT): the shutdown cancels every running job (`JobManager.cancel_all`, DV-20).
+  The engine then kills each process node's whole tree on the same path as a single run's
+  cancellation (`TreeMonitor.kill` / `kill_tree`, solver sessions included). This happens
+  within one 20 ms pipe poll, well inside `SHUTDOWN_GRACE_S`. Tested for the closed pipe and
+  for SIGTERM (`tests/test_shutdown_node_workers.py`).
+* **The service killed** (SIGKILL, a crash, or the reaper ending a service that a node holding
+  the GIL keeps alive, DV-28). The supervised service's reaper (POSIX,
+  `aeroforge.server.parent_watch.start_reaper`) learns of every node process and every solver
+  subprocess as it starts and ends (`aeroforge.portable.limits.process_started` /
+  `process_ended`, reported over the reaper's stdin pipe). When that pipe reaches end-of-file
+  (the service is gone), the reaper kills each tree still reported running. It first stops the
+  root (SIGSTOP), then stops its descendants by parent PID until none is new, then kills them
+  all (SIGKILL). A root is touched only if its start time is still the one read when it was
+  reported, so a recycled PID is never hit. Tested for a process node with a grandchild in its
+  own session, for a solver subprocess of a thread node, and for a GIL-stuck service.
+* **Windows** (implemented, **untested on Windows**, D-073): every node process, with limits or
+  without, is in a kill-on-close Job Object. The engine closes it when the node ends,
+  cancelled ones included, and the system closes it when the service ends, however it ends.
+  Solver subprocesses are in their own kill-on-close jobs (`run_subprocess`). Windows has no
+  reaper.
+
+Gaps:
+
+* The reaper exists only in supervised mode (`--exit-with-parent-pipe`, the desktop app). A
+  service started from a terminal and then killed with SIGKILL leaves its node processes
+  running until they finish.
+* A process started in the moment between its spawn and its report is not covered. The same
+  holds for one whose report did not fit in the pipe, because reports never block a node, and
+  for a descendant re-parented away from the tree before the reaper walks it (a double fork).
+* Processes the service starts for other purposes (the assistant's agent CLIs) are not
+  reported. Their own shutdown handler ends them on a graceful stop only.
 
 ## Remote worker
 
