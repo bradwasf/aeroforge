@@ -7,7 +7,13 @@ from aeroforge.analyses.structures.beam import (
     PointLoad,
     solve_cantilever,
 )
-from aeroforge.analyses.structures.materials import TYPICAL_MATERIALS, typical_material
+from aeroforge.analyses.structures.materials import (
+    HANDBOOK_MATERIALS,
+    MATERIAL_KEY_ALIASES,
+    TYPICAL_MATERIALS,
+    handbook_material,
+    typical_material,
+)
 from aeroforge.analyses.structures.section import CellSection, ShearFlow
 from aeroforge.analyses.structures.wingbox import (
     BoxGeometry,
@@ -22,6 +28,8 @@ from aeroforge.analyses.structures.wingbox import (
 )
 
 __all__ = [
+    "HANDBOOK_MATERIALS",
+    "MATERIAL_KEY_ALIASES",
     "TYPICAL_MATERIALS",
     "BeamResult",
     "BoxGeometry",
@@ -36,6 +44,7 @@ __all__ = [
     "SpanLoadShape",
     "WingBoxResult",
     "box_geometry_from_model",
+    "handbook_material",
     "size_wing_box",
     "solve_cantilever",
     "typical_material",

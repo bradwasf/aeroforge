@@ -51,8 +51,9 @@ __all__ = [
     "size_wing_box",
 ]
 
-#: von Mises shear yield ``τ_y = F_y/√3`` (0.577 F_y; [ASM-A1] A1.1.2 p. 4 gives 0.577 for the
-#: shear proportional limit of ductile materials).
+#: von Mises shear yield ``τ_y = F_y/√3`` (0.577 F_y). [ASM-A1] §A1.1.2 p. 4 (NASA TM X-73305
+#: Vol. I, Section A1, 1 Mar 1965; re-verified for issue #86) gives the same 0.577 for the shear
+#: *proportional limit* of ductile materials; its use for yield is the von Mises criterion.
 VON_MISES_SHEAR = 1.0 / math.sqrt(3.0)
 
 
@@ -339,8 +340,14 @@ class WingBoxResult:
 # --------------------------------------------------------------------------------------------
 # analysis
 # --------------------------------------------------------------------------------------------
-def _mesh(geo: BoxGeometry, n_elements: int, extra: Sequence[float]) -> np.ndarray:
-    """Uniform mesh of ``n_elements`` on the box span plus every load breakpoint inside it."""
+def _mesh(geo: BoxGeometry, n_elements: int, extra: Sequence[float],
+          bisect: bool = False) -> np.ndarray:
+    """Uniform mesh of ``n_elements`` on the box span plus every load breakpoint inside it.
+
+    ``bisect``: then split every element of that mesh at its midpoint, so the result is an
+    exact halving of the mesh without ``bisect`` (every element length divided by 2), whatever
+    the breakpoints. The node's discretisation-error estimate compares the two (issue #86).
+    """
     base = np.linspace(geo.root, geo.tip, n_elements + 1)
     pts = [p for p in (*geo.y, *extra) if geo.root < p < geo.tip]
     y = np.unique(np.concatenate([base, np.asarray(pts, float)]))
@@ -348,6 +355,10 @@ def _mesh(geo: BoxGeometry, n_elements: int, extra: Sequence[float]) -> np.ndarr
     keep = np.concatenate([[True], np.diff(y) > 1e-9 * (geo.tip - geo.root)])
     y = y[keep]
     y[-1] = geo.tip
+    if bisect:
+        mid = 0.5 * (y[:-1] + y[1:])
+        y = np.column_stack([y[:-1], mid]).ravel()
+        y = np.append(y, geo.tip)
     return y
 
 
@@ -378,12 +389,15 @@ def size_wing_box(
     box_mass_relief: bool = True,
     relief_tol: float = 1e-10,
     max_relief_iterations: int = 100,
+    bisect_elements: bool = False,
 ) -> WingBoxResult:
     """Size the box for the envelope of ``cases`` and evaluate every case on the sized box.
 
     ``design_mass`` (kg): aircraft mass whose weight ``n m g`` the whole aircraft lift
     balances in each case. Masses in ``point_masses`` / ``distributed_masses`` are carried by
-    the analysed half-wing box.
+    the analysed half-wing box. The beam mesh is ``n_elements`` uniform elements plus a node at
+    every load breakpoint; ``bisect_elements`` splits each of its elements in two (an exact
+    halving, :func:`_mesh`).
     """
     if not cases:
         raise ValueError("no load cases")
@@ -399,7 +413,7 @@ def size_wing_box(
     for p in point_masses:
         if not (geo.root <= p.y <= geo.tip):
             raise ValueError(f"point mass {p.name!r} at y={p.y} outside the box span")
-    y = _mesh(geo, n_elements, extra)
+    y = _mesh(geo, n_elements, extra, bisect_elements)
     ne = len(y) - 1
     ymid = 0.5 * (y[:-1] + y[1:])
     x_ref = float(geo.at(geo.root, "le_x") + 0.25 * geo.at(geo.root, "chord"))

@@ -337,9 +337,16 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     A matrix whose nonzero entries all have binary exponents within ``+-_SOLVE_SAFE_EXP`` is
     solved as is, so results there are bit-identical to a plain ``np.linalg.solve``. Otherwise
     rows and then columns are scaled by powers of two (``M2 = Dr M Dc``, row and column maxima
-    in ``[1/2, 1)``; the scale exponents are clipped to ``+-1020``) and
-    ``x = Dc solve(M2, Dr R)``. Power-of-two scalings are exact unless an entry leaves the
-    binary64 range, so the solution is that of the data handed in. Example: ``M = 1e300 + j w``
+    in ``[1/2, 1)``; the scale exponents are clipped to ``+-1020``) and ``x = Dc solve(M2,
+    Dr R)``. A right-hand-side column whose scaled entries ``Dr R`` are all normal and within
+    ``2^+-_SOLVE_SAFE_EXP`` (some of them at least ``2^-_SOLVE_SAFE_EXP``) is solved exactly that
+    way, bit-identical to before #85 F1. Any other column is formed in exponent arithmetic
+    and solved in passes (#85 F1): each pass shifts by the least ``2^-k`` that brings the
+    largest remaining entry within ``2^+-_SOLVE_SAFE_EXP``, solves for the entries that stay
+    normal after the shift, and the passes are summed (linearity), so a large right-hand side
+    cannot overflow and a small entry beside it is not flushed to 0. Power-of-two scalings are
+    exact unless an entry leaves the binary64 range, so
+    the solution is that of the data handed in. Example: ``M = 1e300 + j w``
     used to give ``x = 0`` (the complex reciprocal of the pivot underflowed), so the peak gain
     of ``2/(1e-300 s + 1)`` was evaluated as 0 everywhere. Raises ``LinAlgError`` like
     ``np.linalg.solve``.
@@ -371,8 +378,59 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
             rs = pow2_inv(mag[bad].max(axis=2))
             M1 = M[bad] * rs[:, :, None]
             cs = pow2_inv(np.maximum(np.abs(M1.real), np.abs(M1.imag)).max(axis=1))
-            y = np.linalg.solve(M1 * cs[:, None, :], R[bad] * rs[:, :, None])
-            out[bad] = y * cs[:, :, None]
+            M2 = M1 * cs[:, None, :]
+            Rb = R[bad]
+            # Main's formula, kept bit for bit (signed zeros included) for every right-hand-
+            # side column whose scaled entries Dr R stay inside the normal binary64 range and
+            # within 2^+-_SOLVE_SAFE_EXP.
+            base = np.linalg.solve(M2, Rb * rs[:, :, None]) * cs[:, :, None]
+            # Other columns (#85 F1): with row scales up to 2^1020, R * rs can overflow (large
+            # right-hand side) or underflow, so Dr R is formed in exponent arithmetic instead.
+            # Each pass takes the largest remaining |Dr R| exponent kmax of a column, shifts by
+            # the least 2^-k that brings it within 2^+-_SOLVE_SAFE_EXP (k = kmax -+ 480, or 0),
+            # and solves for the remaining entries that stay normal after that shift (the
+            # others are zeroed in this pass). By linearity the solutions of the passes sum to
+            # x; an entry below 2^-1021 of the largest one is solved in a later pass instead
+            # of being flushed to 0. Every scaling is an exact ldexp.
+            ers = np.frexp(rs)[1] - 1  # rs = 2^ers exactly
+            ecs = np.frexp(cs)[1] - 1  # cs = 2^ecs exactly
+            rmag = np.maximum(np.abs(Rb.real), np.abs(Rb.imag))
+            rnz = rmag > 0
+            er = np.frexp(np.where(rnz, rmag, 1.0))[1] + ers[:, :, None]  # |Dr R| < 2^er
+            low = -1021  # 2^(er - 1) >= 2^-1022, the smallest normal number
+            out_of_range = rnz & ((er > _SOLVE_SAFE_EXP) | (er < low))
+            all_small = np.all(~rnz | (er < -_SOLVE_SAFE_EXP), axis=1) & np.any(rnz, axis=1)
+            needy = np.any(out_of_range, axis=1) | all_small  # (batch, column)
+            if needy.any():
+                bi, ci = np.nonzero(needy)
+                Rn = Rb[bi, :, ci]  # (pairs, n)
+                ern = er[bi, :, ci]
+                left = rnz[bi, :, ci]
+                sh_r = ers[bi]  # (pairs, n): row scale exponents
+                Mn = M2[bi]
+                ox_c = ecs[bi]  # (pairs, n): column scale exponents
+                xr = np.zeros(Rn.shape)
+                xi = np.zeros(Rn.shape)
+                while left.any():
+                    kmax = np.where(left, ern, -(1 << 30)).max(axis=1)
+                    k = np.where(kmax > _SOLVE_SAFE_EXP, kmax - _SOLVE_SAFE_EXP,
+                                 np.where(kmax < -_SOLVE_SAFE_EXP, kmax + _SOLVE_SAFE_EXP, 0))
+                    k = np.where(left.any(axis=1), k, 0)
+                    take = left & (ern - k[:, None] >= low)
+                    sh = sh_r - k[:, None]
+                    rhs = np.zeros(Rn.shape, complex)
+                    rhs.real = np.where(take, np.ldexp(Rn.real, sh), 0.0)
+                    rhs.imag = np.where(take, np.ldexp(Rn.imag, sh), 0.0)
+                    y = np.linalg.solve(Mn, rhs[:, :, None])[:, :, 0]
+                    ox = ox_c + k[:, None]
+                    xr += np.ldexp(y.real, ox)
+                    xi += np.ldexp(y.imag, ox)
+                    left &= ~take
+                xn = np.empty(Rn.shape, complex)
+                xn.real = xr
+                xn.imag = xi
+                base[bi, :, ci] = xn
+            out[bad] = base
     return out[0] if single else out
 
 
@@ -1392,7 +1450,9 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
     budget is shared). After a budget fallback the floating-point search can also raise
     ``ValueError`` (a pole on the boundary within the floating-point tolerance ``1e-10``
     (relative) -- the peak may then be finite but too large to bound, N9 --, no Cayley centre,
-    a realisation that is not finite, or ``|G|`` evaluated as 0 at every sample) or
+    a realisation that is not finite, or ``|G|`` evaluated as 0 at every sample while ``G``
+    is not proven identically zero -- a ``G`` proven zero, e.g. only through uncontrollable
+    or unobservable modes, returns a peak of 0, #85 F2) or
     ``LinAlgError`` (a ``ValueError`` subclass), and no other exception (R6-D2);
     :func:`aeroforge.control.lti.loop_margins` and :func:`aeroforge.control.lti.disk_margin`
     turn those into the flag ``peak_failed``.
@@ -1411,6 +1471,74 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
         fpk = _float_hinf_norm(r, rtol, max_iter)
     return PeakGain(fpk.value, fpk.upper, fpk.omega, fpk.iterations, fpk.eval_error, False,
                     reason)
+
+
+def _identically_zero(r: Realisation) -> bool | None:
+    """Whether ``G = C (pI - A)^-1 B + D`` is identically zero, decided exactly (#85 F2).
+
+    ``True`` (proven zero), ``False`` (proven nonzero) or ``None`` (not decided within the
+    exact budget). ``G = 0`` identically if and only if ``D = 0`` and every Markov parameter
+    ``C A^k B`` is zero, ``k = 0 .. n-1`` (Cayley--Hamilton). Only states on a path of the
+    sparsity graph of ``A`` from a nonzero entry of ``B`` to a nonzero entry of ``C`` can
+    contribute (``C A^k B = C_S A_SS^k B_S`` on that set ``S``), so a ``G`` that is zero only
+    through uncontrollable or unobservable modes in a decoupled (block / Kalman-form)
+    realisation is proven zero without arithmetic: ``S`` is empty. Otherwise the Markov
+    parameters of ``(A_SS, B_S, C_S)`` are formed in exact integer arithmetic (binary64 values
+    are dyadic rationals; each Krylov vector is divided by its content, which leaves the zero
+    test unchanged) under the exact budget. A realisation that carries the exact transfer
+    function of another one (``r.tf``) is decided on that transfer function.
+    """
+    if r.tf is not None:
+        return not r.tf.num
+    if r.D != 0:
+        return False
+    A, b, c = np.asarray(r.A), np.asarray(r.B)[:, 0], np.asarray(r.C)[0]
+    nz = A != 0
+    fwd, bwd = set(np.flatnonzero(b).tolist()), set(np.flatnonzero(c).tolist())
+    for seen, adj in ((fwd, nz), (bwd, nz.T)):  # x_i feeds x_j when A[j, i] != 0
+        stack = list(seen)
+        while stack:
+            i = stack.pop()
+            for j in np.flatnonzero(adj[:, i]).tolist():
+                if j not in seen:
+                    seen.add(j)
+                    stack.append(j)
+    S = sorted(fwd & bwd)
+    if not S:
+        return True
+    if not (np.all(np.isfinite(A[np.ix_(S, S)])) and np.all(np.isfinite(b[S]))
+            and np.all(np.isfinite(c[S]))):
+        return None
+
+    def ints(v: np.ndarray) -> list[int]:
+        fr = [Fraction(float(x)) for x in v.ravel()]
+        den = max((f.denominator for f in fr), default=1)  # all powers of two
+        return [int(f * den) for f in fr]
+
+    m = len(S)
+    Ai = ints(A[np.ix_(S, S)])
+    rows = [[(j, Ai[i * m + j]) for j in range(m) if Ai[i * m + j]] for i in range(m)]
+    v, ci = ints(b[S]), ints(c[S])
+    try:
+        with ex.budget():
+            for _ in range(m):
+                ex._tick()
+                if sum(x * y for x, y in zip(ci, v, strict=True)):
+                    return False
+                w = []
+                for row in rows:  # the clock is read per row: a step is O(nnz(A_S))
+                    ex._tick()
+                    w.append(sum(a * v[j] for j, a in row))
+                v = w
+                g = math.gcd(*v)
+                if g == 0:
+                    return True  # A^k B = 0 on S: every later Markov parameter is zero
+                v = [x // g for x in v]
+                if max(abs(x).bit_length() for x in v) > ex.EXACT_MAX_BITS:
+                    return None
+    except ex.ExactBudgetExceeded:
+        return None
+    return True
 
 
 def _float_hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGain:
@@ -1443,12 +1571,15 @@ def _float_hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) ->
         best, best_nu = abs(D), math.inf
     if not best > 0:
         # The level-set test needs a positive attained sample (it divides by the level).
-        if r.D == 0 and (not np.any(r.B) or not np.any(r.C)):
-            return PeakGain(0.0, 0.0, 0.0, 0, 0.0, False)  # G = 0 identically (exact)
+        zero = _identically_zero(r)
+        if zero is True:
+            return PeakGain(0.0, 0.0, 0.0, 0, 0.0, False)  # G = 0 identically (proven)
+        why = ("G is not identically zero, so its evaluation underflowed" if zero is False
+               else "whether G is identically zero could not be decided within the exact "
+                    "budget")
         raise ValueError("floating-point peak search: |G| evaluated to 0 at every sample, so "
-                         "there is no positive level to start the level-set test (G may be "
-                         "identically zero, or its evaluation underflowed); the peak is not "
-                         "bounded")
+                         f"there is no positive level to start the level-set test ({why}); "
+                         "the peak is not bounded")
     it = 0
     level = math.inf
     while it < max_iter:

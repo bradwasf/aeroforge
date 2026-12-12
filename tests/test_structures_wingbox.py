@@ -34,10 +34,17 @@ from aeroforge.analyses.structures import (
     PointMass,
     SpanLoadShape,
     box_geometry_from_model,
+    handbook_material,
     size_wing_box,
     typical_material,
 )
-from aeroforge.analyses.structures.materials import KSI, LB_PER_IN3, TYPICAL_MATERIALS
+from aeroforge.analyses.structures.materials import (
+    HANDBOOK_MATERIALS,
+    KSI,
+    LB_PER_IN3,
+    MATERIAL_KEY_ALIASES,
+    TYPICAL_MATERIALS,
+)
 from aeroforge.analyses.structures.wingbox import G0, VON_MISES_SHEAR, box_section
 from aeroforge.model import Aircraft, Material
 from aeroforge.testing import example_aircraft_dict
@@ -46,7 +53,7 @@ B = 5.0  # half span, m
 S_REF = 15.0
 Q = 2500.0
 MASS = 1000.0
-TM = TYPICAL_MATERIALS["al2024_t3_sheet"]
+TM = HANDBOOK_MATERIALS["al2024_t3_sheet_mil5j_b"]
 MAT = MaterialAllowables(
     TM.density, TM.youngs_modulus, TM.shear_modulus, TM.yield_strength, TM.ultimate_strength,
     TM.shear_ultimate_strength,
@@ -279,15 +286,31 @@ def test_typical_materials_transcribed_values():
     assert KSI == pytest.approx(ksi, rel=1e-12)
     assert LB_PER_IN3 == pytest.approx(lbin3, rel=1e-10)
     for key, ftu, fy, e, g, w in (
-        ("al2024_t3_sheet", 65, 40, 10.5e3, 4.0e3, 0.100),
-        ("al7075_t6_sheet", 80, 71, 10.3e3, 3.9e3, 0.101),
+        ("al2024_t3_sheet_mil5j_b", 65, 40, 10.5e3, 4.0e3, 0.100),
+        ("al7075_t6_sheet_mil5j_b", 80, 71, 10.3e3, 3.9e3, 0.101),
     ):
-        m = Material.model_validate(typical_material(key))
+        m = Material.model_validate(handbook_material(key))
         assert m.ultimate_strength == pytest.approx(ftu * ksi, rel=1e-12)
         assert m.yield_strength == pytest.approx(fy * ksi, rel=1e-12)
         assert m.youngs_modulus == pytest.approx(e * ksi, rel=1e-12)
         assert m.shear_modulus == pytest.approx(g * ksi, rel=1e-12)
         assert m.density == pytest.approx(w * lbin3, rel=1e-10)
-        assert m.source.startswith("typical: ") and "MIL-HDBK-5J" in m.source
+        # issue #86: the values are MIL-HDBK-5J B-basis allowables, and the source says so
+        assert m.source.startswith("MIL-HDBK-5J B-basis allowables: ")
+        assert "typical" not in m.source.lower()
+        assert m.source.count("MIL-HDBK-5J") == 1 and m.source.count("B-basis") == 1
+    with pytest.raises(KeyError):
+        handbook_material("unobtainium")
+
+
+def test_material_key_aliases_keep_the_earlier_names():
+    """Issue #86: the earlier keys and names still resolve, to the same entries."""
+    assert sorted(HANDBOOK_MATERIALS) == ["al2024_t3_sheet_mil5j_b", "al7075_t6_sheet_mil5j_b"]
+    for old, new in (("al2024_t3_sheet", "al2024_t3_sheet_mil5j_b"),
+                     ("al7075_t6_sheet", "al7075_t6_sheet_mil5j_b")):
+        assert MATERIAL_KEY_ALIASES[old] == new
+        assert typical_material(old) == handbook_material(new) == typical_material(new)
+        assert old in TYPICAL_MATERIALS and TYPICAL_MATERIALS[old] is HANDBOOK_MATERIALS[new]
+    assert list(TYPICAL_MATERIALS) == list(HANDBOOK_MATERIALS)  # each entry listed once
     with pytest.raises(KeyError):
         typical_material("unobtainium")

@@ -25,8 +25,11 @@ pub enum CoreError {
     MaxStepsExceeded { t: f64, steps: usize },
     /// A least-squares iteration ([`crate::roots::least_squares`]) stopped before reaching its
     /// tolerance. `last_iterate` is its last accepted iterate (every accepted step lowers
-    /// `‖r‖₂`, so it is the best point found) and `residual` is `‖r(last_iterate)‖₂`. It is
-    /// returned for diagnosis only and is never presented as a solution.
+    /// `‖r‖₂`, so it is the best point found) and `residual` is `‖r(last_iterate)‖₂`, the
+    /// quantity [`crate::roots::LeastSquaresResult::residual_norm`] reports on success (the
+    /// field keeps its name for compatibility; [`CoreError::residual_norm`] reads it under the
+    /// result's name, issue #85 F4). It is returned for diagnosis only and is never presented
+    /// as a solution.
     #[error("least squares stopped: {stop} after {iterations} iterations (residual {residual:e})")]
     LeastSquaresStopped {
         stop: LeastSquaresStop,
@@ -34,6 +37,18 @@ pub enum CoreError {
         residual: f64,
         last_iterate: Vec<f64>,
     },
+}
+
+impl CoreError {
+    /// `‖r‖₂` at the last accepted iterate of a [`CoreError::LeastSquaresStopped`] (its
+    /// `residual` field), named like [`crate::roots::LeastSquaresResult::residual_norm`];
+    /// `None` for every other variant.
+    pub fn residual_norm(&self) -> Option<f64> {
+        match self {
+            CoreError::LeastSquaresStopped { residual, .. } => Some(*residual),
+            _ => None,
+        }
+    }
 }
 
 /// Why [`crate::roots::least_squares`] stopped without converging.

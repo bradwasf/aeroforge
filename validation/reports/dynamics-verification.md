@@ -2061,9 +2061,11 @@ The allowance (`mode_allowance` in `src/sim.rs`), for each decaying mode `z = dt
   M2/M3 cases probe. The bisection uses `ln|R|` computed as `½ ln1p(2 Re w + |w|²)`,
   `w = R − 1`, which stays accurate for |z| → 0 (a naive `ln|R|` returns 0 at z = −10⁻¹⁷ and
   would make the allowance 0);
-- amplified mode: `ln|R| / (3 |Re(z R'(z)/R(z))|)` — the held growth then stays within about
-  a third of the true growth, so a refusal at a held ln 2 means a true growth in
-  ≈ [0.52, 1.04]; measured by the oracle: 0.73–1.15 at refusal;
+- amplified mode: `ln|R| / (3 |Re(z R'(z)/R(z))|)` — the true growth then stays within a
+  third of the held growth (first order), so a refusal at a held ln 2 means a true growth in
+  ≈ [0.46, 0.92] (*corrected for issue #85 F3*: first stated as ≈ [0.52, 1.04], which takes the
+  error as a third of the true growth); measured by the oracle: 0.73–1.15 at refusal (the held
+  exposure at refusal exceeds ln 2 by up to one step's growth, and the bound is first order);
 - at most `MONITOR_REL_CHANGE` = 5 %. Far from the boundary (GA at dt 0.01, |dt·λ| ≤ 0.1) the
   cap applies and the rule behaves like round 3 without the gap.
 
@@ -2785,8 +2787,13 @@ nonzero change of the watched quantities re-linearised. The allowance now has an
 `η/|S|` with `η = ln 2/(6N)` per step for a run of `N` steps (`sim.rs`, `MONITOR_ABS_GROWTH`;
 derivation in its doc comment and in docs/modules/dynamics.md §9): the floor changes the
 accumulated exposure by at most `ln 2/6` over the whole run, which keeps refusals inside the
-§14.1 oracle band (not before `E = (5/8) ln 2 > ln √2`, by `E = (7/4) ln 2 < ln 4`). The
-comparison `r > allowed` is unchanged, so the result is deterministic.
+§14.1 oracle band (not before `E = (5/9) ln 2 ≈ 0.385 > ln √2`, by `E = (14/9) ln 2 ≈ 1.078 <
+ln 4`). *Corrected for issue #85 F3:* this section first stated `(5/8) ln 2` and `(7/4) ln 2`,
+which takes the margin rule's error as a third of the true growth; the rule bounds it by a third
+of the *held* growth, so `X ∈ [3E/4 − ln 2/6, 3E/2 + ln 2/6]` and the band is
+`[5/9, 14/9]·ln 2`, still inside `[ln √2, ln 4]` (unit test
+`sim::monitor_tests::f3_refusal_band_inside_the_oracle_band`). The comparison `r > allowed` is
+unchanged, so the result is deterministic.
 - Deterministic count (unit test `sim::monitor_tests::r5_1_no_thrashing_at_the_boundary_dt`,
   same scenario as R5-T1, boundary dt from the monitor's own linearisation, 2.8795e-2 s):
   **302** linearisations in 347 steps with the floor disabled, **6** with it, 6 at 0.999 × dt.

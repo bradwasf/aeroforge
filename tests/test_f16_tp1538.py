@@ -177,6 +177,63 @@ def test_python_evaluator_balances_rust_trims(model: dict, doc: dict, case: dict
         assert abs(tr.beta) > 1e-6 and min(abs(w) for w in w_b) > 1e-4  # lateral terms exercised
 
 
+def test_rust_element_matches_python_evaluator_at_random_off_grid_points(model: dict, doc: dict) -> None:
+    """Issue #95: the Rust ``aero_buildup`` element against the independent NumPy evaluator at
+    random points off every table grid, in all inputs at once (α over the validity range, β,
+    the three body rates, all five surfaces), not only at trims.
+
+    The Rust side is read from the first telemetry sample of a one-step run started at the
+    point (``initial.type = euler``, throttle 0, so the thrust is exactly 0 and the body force
+    and moment are aerodynamic only); α, β, Mach, q̄, airspeed and the surface positions are the
+    telemetry's own values at that sample. Seed fixed. Tolerance (pre-registered): coefficient
+    difference ≤ 1e-12 (absolute; forces ÷ q̄S, moments ÷ q̄S b or q̄S c̄). Both sides sum the
+    same ~46 multilinear terms of O(1) in binary64 in a different order, so a few hundred ulps
+    at most are expected; the review measured 3e-14 on 12 points.
+    """
+    from aeroforge import dynamics
+
+    rf = model["reference"]
+    S, b, c = rf["S"], rf["b"], rf["cbar"]
+    lim = {k["name"]: (k["min"], k["max"]) for k in model["controls"]}
+    rng = np.random.default_rng(95_1538)
+    worst = 0.0
+    for _ in range(16):
+        alpha = rng.uniform(math.radians(-18.0), math.radians(88.0))
+        beta = rng.uniform(math.radians(-28.0), math.radians(28.0))
+        vt = rng.uniform(70.0, 180.0)
+        alt = rng.uniform(1000.0, 12000.0)
+        ctl = {n: float(rng.uniform(*lim[n]))
+               for n in ("stabilator", "aileron", "rudder", "lef", "speedbrake")}
+        ctl["throttle"] = 0.0
+        hat = rng.uniform(-0.4, 0.4, size=3)  # nondimensional rates, inside nondim_rate_max
+        rates = [hat[0] * 2 * vt / b, hat[1] * 2 * vt / c, hat[2] * 2 * vt / b]
+        vb = vt * np.array([math.cos(alpha) * math.cos(beta), math.sin(beta),
+                            math.sin(alpha) * math.cos(beta)])
+        tel = dynamics.simulate(model, {
+            "schema": "aeroforge.dynamics_scenario/1",
+            "initial": {"type": "euler", "position_ned": [0.0, 0.0, -alt],
+                        "velocity_body": vb.tolist(), "euler": [0.0, 0.0, 0.0],
+                        "rates": rates, "controls": ctl},
+            "dt": 1e-4, "duration": 1e-4, "integrator": {"type": "rk4"},
+        })  # fmt: skip
+        at0 = {k: float(v[0]) for k, v in tel.channels.items()}
+        assert at0["t"] == 0.0 and at0["thrust"] == 0.0
+        assert abs(at0["alpha"] - alpha) < 1e-12 and abs(at0["beta"] - beta) < 1e-12
+        surf = {n: at0.get(f"act_{n}", ctl[n]) for n in ctl if n != "throttle"}
+        vt0 = at0["airspeed"]
+        coef = f16.evaluate_buildup(
+            doc, alpha=at0["alpha"], beta=at0["beta"], controls=surf, mach=at0["mach"],
+            p_hat=rates[0] * b / (2 * vt0), q_hat=rates[1] * c / (2 * vt0),
+            r_hat=rates[2] * b / (2 * vt0))
+        qs = at0["qbar"] * S
+        rust = np.array([at0["Fx"] / qs, at0["Fy"] / qs, at0["Fz"] / qs,
+                         at0["L"] / (qs * b), at0["M"] / (qs * c), at0["N"] / (qs * b)])
+        py = np.array([coef[k] for k in ("CX", "CY", "CZ", "Cl", "Cm", "Cn")])
+        worst = max(worst, float(np.max(np.abs(rust - py))))
+        assert np.max(np.abs(rust - py)) <= 1e-12, (alpha, beta, ctl, hat, rust, py)
+    print(f"[measure] issue95 aero_buildup Rust vs NumPy, 16 random points: max |dC| {worst:.3e}")
+
+
 # ---- pre-registered comparisons (validation-plan.json) --------------------------------------
 _FIG15_KNOWN_FAIL = {
     (25.0, "roll.inv_t_half"), (25.0, "spiral.inv_t_half"),
@@ -200,6 +257,23 @@ def test_fig15_sas_off_lateral_modes(fig15: dict, alpha: float, quantity: str,
     (row,) = [c for c in fig15["cmp"] if c["alpha_deg"] == alpha and c["quantity"] == quantity]
     assert row["model"] is not None, row["note"]
     assert abs(row["model"] - row["fig15"]) <= row["tolerance"], row
+
+
+def test_roll_spiral_coalescence_survives_the_open_3dof_details(model: dict) -> None:
+    """POST HOC (issue #95), changes no verdict: the β-slope convention TP 1538 states for
+    Fig. 12 (secants over β = ±4°) and dropping Ixz both leave the model's roll and spiral
+    roots a complex pair at α 25° and 30°, so neither resolves the four strict xfails above.
+    The ±2° secant reproduces the pre-registered linearisation (β = 0 is a table breakpoint
+    and the central-difference step is tiny): roots equal to 1e-6 relative (finite-difference
+    error of a 1e-7 rad step on a piecewise-linear table, far below the 1e-6 used here).
+    """
+    rv = _script("run_validation")
+    for row in rv.roll_spiral_sensitivity(model):
+        base = np.array(row["base"])
+        assert np.allclose(np.array(row["beta_pm2"]), base, rtol=1e-6, atol=1e-9), row
+        for key in ("base", "beta_pm4", "beta_pm5", "ixz_dropped"):
+            (r1, i1), (r2, i2) = row[key]
+            assert abs(i1) > 0.05 and abs(i2) > 0.05 and abs(r1 - r2) < 1e-9, (row["alpha_deg"], key)
 
 
 def test_fig15_text_all_sas_off_modes_stable_to_alpha_30(fig15: dict) -> None:

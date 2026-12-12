@@ -931,8 +931,8 @@ fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>, eta: f64) -> (
 ///   `s*` is the radial scale at which `|R(s* z)|` reaches 1 (bisection on `[1, 1 + 3·5 %]`;
 ///   a mode still inside at the end of that interval does not constrain);
 /// * an amplified mode may move by `ln|R| / (MONITOR_MARGIN_SAFETY · |S|)` with the radial
-///   sensitivity `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the held growth is within
-///   about a third of the true growth until the next linearisation;
+///   sensitivity `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the true growth stays within
+///   a third of the held growth (to first order) until the next linearisation;
 /// * in either case at least `eta / |S|` (R5-1; `eta` = [`MONITOR_ABS_GROWTH`] / number of
 ///   steps), so near `|R| = 1` the held growth may be off by up to `eta` per step.
 #[allow(clippy::too_many_arguments)]
@@ -1040,18 +1040,26 @@ const MONITOR_MARGIN_SAFETY: f64 = 3.0;
 /// Absolute error in the accumulated growth that the allowance floor may cause over a whole
 /// run (R5-1): `ln 2 / 6`, spread evenly over the run's `N` steps (`eta = ln 2/(6N)` per step).
 ///
-/// Why this floor is safe. Between linearisations the monitor holds `ln|R|` of the critical
-/// mode; a relative radial change `r` of λ moves the true value by `|S|·r` to first order
-/// (`S` as in [`mode_allowance`]). The margin-scaled rule keeps that error within a third of
-/// the held growth, but it demands `r → 0` as `|R| → 1`, so a run at the boundary dt used to
-/// re-linearise on 302 of 347 steps (verification report §16.5). With the floor `r ≤ eta/|S|`
-/// the error per step is at most `max(ln|R|/3, eta)`, and the floor adds at most `N·eta =
-/// ln 2 / 6` to the accumulated exposure `X` over the whole run, whatever its length. With
-/// the true growth `E`, `X ∈ [2E/3 − ln 2/6, 4E/3 + ln 2/6]`, and the run is refused when
-/// `X > ln 2`: no refusal before `E` reaches `(5/8)·ln 2 > ln √2`, and refusal by the time
-/// `E` reaches `(7/4)·ln 2 < ln 4` — inside the per-step growth oracle's acceptance band
-/// (refusal not before `E = ln √2`, not after `E = ln 4`; report §14.1), with margin for the
-/// second-order terms. The result is a deterministic function of the trajectory and `N`.
+/// Why this floor is safe (re-derived for issue #85 F3). Between linearisations the monitor
+/// holds `H = ln|R|` of the critical mode and accumulates the exposure `X = Σ max(H, 0)`; the
+/// oracle's true growth is `E = Σ max(T, 0)` with `T` the true per-step `ln|R|`
+/// (verification report §14.1). A relative radial change `r` of λ moves `ln|R|` by `|S|·r` to
+/// first order (`S` as in [`mode_allowance`]). The margin-scaled rule (`r ≤ H/(3|S|)` for
+/// `H > 0`) bounds the error by a third of the *held* growth, `|T − H| ≤ H/3`, so
+/// `T ∈ [2H/3, 4H/3]`, i.e. `H ∈ [3T/4, 3T/2]`; for `H ≤ 0` it keeps the mode inside the
+/// stability region (`T ≤ 0`, both terms 0). It demands `r → 0` as `|R| → 1`, so a run at the
+/// boundary dt used to re-linearise on 302 of 347 steps (verification report §16.5). With the
+/// floor `r ≤ eta/|S|` a step is held either under the margin rule (as above) or under the
+/// floor, where `|T − H| ≤ eta` and hence `|max(H, 0) − max(T, 0)| ≤ eta`. Summing over the
+/// run (`E ≥ 0` on both kinds of step) and with `N·eta = ln 2 / 6`:
+/// `X ∈ [3E/4 − ln 2/6, 3E/2 + ln 2/6]`. The run is refused when `X > ln 2`: no refusal
+/// before `E` reaches `(2/3)(1 − 1/6)·ln 2 = (5/9)·ln 2 ≈ 0.385 > ln √2 ≈ 0.347`, and refusal
+/// by the time `E` reaches `(4/3)(1 + 1/6)·ln 2 = (14/9)·ln 2 ≈ 1.078 < ln 4 ≈ 1.386` —
+/// inside the per-step growth oracle's acceptance band (refusal not before `E = ln √2`, not
+/// after `E = ln 4`; report §14.1), with margin for the second-order terms. (The earlier text
+/// took the error as a third of the *true* growth and stated `[5/8, 7/4]·ln 2`.) The result
+/// is a deterministic function of the trajectory and `N`; `monitor_tests::
+/// f3_refusal_band_inside_the_oracle_band` recomputes the band from the constants.
 const MONITOR_ABS_GROWTH: f64 = std::f64::consts::LN_2 / 6.0;
 /// Speed floor (m/s) of the air-velocity criterion, so that hover is not re-checked on noise.
 const MONITOR_SPEED_FLOOR: f64 = 1.0;
@@ -1824,5 +1832,37 @@ mod monitor_tests {
             "[measure] R5-1: linearisations at the boundary dt {dt_b:e}: {nb}; at 0.999 dt: {ni}"
         );
         assert!(nb <= 2 * ni, "{nb} vs {ni}");
+    }
+
+    /// Issue #85 F3: the refusal band implied by the allowance constants (derivation in the
+    /// doc comment of `MONITOR_ABS_GROWTH`). With a margin rule that bounds the per-step error
+    /// by `H/k` of the held growth (`k = MONITOR_MARGIN_SAFETY`), `H ∈ [T k/(k+1), T k/(k−1)]`;
+    /// the floor adds at most `F = MONITOR_ABS_GROWTH` in total, so
+    /// `X ∈ [E k/(k+1) − F, E k/(k−1) + F]` and refusal at `X > ln 2` happens for
+    /// `E ∈ [(ln 2 − F)(k−1)/k, (ln 2 + F)(k+1)/k]`. Reference: `[5/9, 14/9]·ln 2` for
+    /// `k = 3`, `F = ln 2/6` (hand derivation), which must lie inside the oracle band
+    /// `[ln √2, ln 4]` (report §14.1). Tolerance: 4 ulp of the band ends (a few roundings).
+    #[test]
+    fn f3_refusal_band_inside_the_oracle_band() {
+        let (k, f, ln2) = (
+            MONITOR_MARGIN_SAFETY,
+            MONITOR_ABS_GROWTH,
+            std::f64::consts::LN_2,
+        );
+        let lo = (ln2 - f) * (k - 1.0) / k;
+        let hi = (ln2 + f) * (k + 1.0) / k;
+        let tol = 4.0 * f64::EPSILON * ln2 * 2.0;
+        assert!((lo - 5.0 / 9.0 * ln2).abs() < tol, "{lo}");
+        assert!((hi - 14.0 / 9.0 * ln2).abs() < tol, "{hi}");
+        assert!(
+            lo > 0.5 * ln2 && hi < 2.0 * ln2,
+            "[{lo}, {hi}] not inside [ln √2, ln 4]"
+        );
+        // the doc comment states the re-derived band, not the superseded [5/8, 7/4]
+        let src = include_str!("sim.rs");
+        let doc = &src[src.find("/// Why this floor is safe").unwrap()
+            ..src.find("const MONITOR_ABS_GROWTH").unwrap()];
+        assert!(doc.contains("(5/9)·ln 2") && doc.contains("(14/9)·ln 2"));
+        assert!(!doc.contains("(5/8)·ln 2") && !doc.contains("(7/4)·ln 2"));
     }
 }
