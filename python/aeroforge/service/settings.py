@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from aeroforge.project.fsutil import atomic_write
 
@@ -111,6 +111,16 @@ class ExecutionSettings(BaseModel):
     node_memory_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
     """Default resident-memory limit of every analysis node [bytes] (the node's process tree,
     its interpreter included), enforced at run time like ``node_cpu_seconds``."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_node_limits(self, handler: Any) -> dict[str, Any]:
+        # Unset per-node limits are left out, so a config.json (and the settings dict) written
+        # without them is unchanged from before they existed; loading fills them with None.
+        out = handler(self)
+        for k in ("node_cpu_seconds", "node_memory_bytes"):
+            if out.get(k) is None:
+                out.pop(k, None)
+        return out
 
 
 class SettingsStore:

@@ -3,11 +3,15 @@ refusal per node (never a downgrade), human-only override, run-time kill in a jo
 
 from __future__ import annotations
 
+import json
+
 import _execution_nodes as E
 import pytest
 import service_toy_plugins as TP
+from api_client import api_client
 from test_execution import GRAPH, TEST_CPU_S, TEST_PEAK_B, MiB, _plugins
 
+from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService, PermissionDeniedError
 from aeroforge.service.errors import InvalidRequestError, OverBudgetError
 
@@ -40,6 +44,37 @@ def test_settings_validate_node_limits(svc, me):
     assert s["execution"]["node_cpu_seconds"] == 2.5
     with pytest.raises(PermissionDeniedError):
         svc.update_settings({"node_cpu_seconds": 99}, by=svc.agent())
+
+
+def test_node_limits_over_http_and_unset_limits_are_not_written(svc, me, project):
+    c = api_client(create_app(svc, session=me))
+    for bad in ({"node_cpu_seconds": 0}, {"node_memory_bytes": 1024}):
+        assert c.put("/api/settings", json={"execution": bad}).status_code == 422
+    r = c.put("/api/settings", json={"execution": {"max_workers": 2}})
+    assert r.status_code == 200
+    ex = r.json()["execution"]
+    assert ex["node_cpu_seconds"] is None and ex["node_memory_bytes"] is None
+    # unset limits are left out of config.json: the file is as it was before they existed
+    cfg = json.loads((svc.home / "config.json").read_text())
+    assert cfg["execution"] == {"max_workers": 2, "memory_budget_bytes": None}
+    r = c.put("/api/settings", json={"execution": {"node_cpu_seconds": 0.25,
+                                                   "node_memory_bytes": 128 * MiB}})
+    assert r.status_code == 200
+    assert c.get("/api/settings").json()["execution"]["node_cpu_seconds"] == 0.25
+    cfg = json.loads((svc.home / "config.json").read_text())
+    assert cfg["execution"]["node_memory_bytes"] == 128 * MiB
+    est = c.post(f"/api/projects/{project}/estimate", json={}).json()
+    by = {n["node"]: n for n in est["nodes"]}
+    assert by["costed"]["limits"] == {"cpu_seconds": 0.25, "memory_bytes": 128 * MiB}
+    assert {(o["node"], o["kind"], o["unit"]) for o in est["totals"]["nodes_over_limit"]} == {
+        (n, k, u) for n in ("costed", "costed2") for k, u in (("cpu_time", "s"), ("memory", "B"))}
+    assert est["totals"]["budget_status"] == "exceeds"
+    r = c.post(f"/api/projects/{project}/runs", json={})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "over_budget"
+    r = c.put("/api/settings", json={"execution": {"node_cpu_seconds": None,
+                                                   "node_memory_bytes": None}})
+    assert r.json()["execution"]["node_cpu_seconds"] is None
+    assert "node_cpu_seconds" not in json.loads((svc.home / "config.json").read_text())["execution"]
 
 
 def test_node_estimate_over_its_limit_is_refused_and_nothing_is_downgraded(svc, me, project):
