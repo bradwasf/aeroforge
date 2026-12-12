@@ -57,6 +57,7 @@ from aeroforge.service.errors import (
 )
 from aeroforge.service.identity import AgentPrincipal, agent_scope
 from aeroforge.service.importing import (
+    MAX_IMPORT_MESSAGE_CHARS,
     MAX_UPLOAD_FILES,
     GeometryImportOptions,
     UploadedFile,
@@ -262,7 +263,8 @@ class ImportGeometryArgs(ProjectArg, GeometryImportOptions):
         default=None, min_length=1, max_length=MAX_UPLOAD_FILES, description=(
             "Content instead of a path: the file to import first, then the files it "
             "references (e.g. AVL AFILE airfoils, a .mass file), by the names it uses"))
-    message: str | None = Field(default=None, min_length=1, description="Revision message")
+    message: str | None = Field(default=None, min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS,
+                                description="Revision message")
 
 
 class RevertArgs(ProjectArg):
@@ -596,7 +598,9 @@ def tool_catalog() -> list[ToolSpec]:
                  "airfoil definition JSON) and return its airfoil definition, diagnostics, "
                  "properties and the file's SHA-256. Send the content ('text' or "
                  "'content_base64') or a 'path' inside the project folder or a user-approved "
-                 "import directory. Stores nothing.",
+                 "import directory. A relative 'path' is taken relative to the project folder "
+                 "when 'project' is given, else to the first approved import directory. "
+                 "Stores nothing.",
                  airfoil_import_args(), _h(lambda g, a: g._airfoil_import(a))),
         ToolSpec("propose_change", "propose",
                  "Propose model edits. Always creates a DRAFT revision authored by ai_agent; the "

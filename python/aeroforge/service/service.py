@@ -59,8 +59,11 @@ from aeroforge.service.identity import (
 )
 from aeroforge.service.importing import (
     DEFAULT_MAX_UPLOAD_BYTES,
+    MAX_IMPORT_MESSAGE_CHARS,
     GeometryImportOptions,
     UploadedFile,
+    import_read_policy,
+    public_import_message,
     resolve_import_path,
     staged_uploads,
 )
@@ -989,9 +992,19 @@ class AeroForgeService:
         staged in a temporary directory that is deleted afterwards) or ``path`` (only with
         ``allow_paths``; the file must resolve inside the project folder or ``path_roots``).
         ``options``: :class:`~aeroforge.service.importing.GeometryImportOptions`.
+
+        Every file the import reads (the main file and each file it references) must pass
+        :func:`~aeroforge.service.importing.import_read_policy` with the same roots (for
+        uploads: the staging directory). Error messages name an upload's staging directory
+        as ``<upload>`` and never suggest importer options this API does not offer.
         """
         from aeroforge.io import import_into_project
-        from aeroforge.io.safety import GeometryImportError, LimitExceededError, UnsafeInputError
+        from aeroforge.io.safety import (
+            GeometryImportError,
+            LimitExceededError,
+            UnsafeInputError,
+            read_policy,
+        )
 
         actor = self._actor(by)
         # the project first: a project that does not load answers project_unreadable on every
@@ -1013,25 +1026,37 @@ class AeroForgeService:
                 include_url=False, include_context=False, include_input=False)) from None
         if message is not None and not message.strip():
             raise InvalidRequestError("the revision message is empty")
+        if message is not None and len(message) > MAX_IMPORT_MESSAGE_CHARS:
+            raise InvalidRequestError(
+                f"the revision message is limited to {MAX_IMPORT_MESSAGE_CHARS} characters",
+                details={"max_chars": MAX_IMPORT_MESSAGE_CHARS})
+        roots = self._import_roots(p, path_roots)
         if uploads is not None:
             source: Any = staged_uploads(uploads, max_bytes=self.max_upload_bytes)
         else:
             assert path is not None
-            target = resolve_import_path(path, self._import_roots(p, path_roots),
-                                         home=self.home, project_root=p.root)
+            target = resolve_import_path(path, roots, home=self.home, project_root=p.root)
             source = contextlib.nullcontext(target)
         with source as src:
+            staging = src.parent if uploads is not None else None
+            policy = import_read_policy([staging] if staging is not None else roots,
+                                        home=self.home, project_root=p.root)
+
+            def public(e: Exception) -> str:
+                return printable(public_import_message(str(e), staging))
+
             try:
-                out = import_into_project(
-                    p, src, author=actor.name, author_kind=actor.kind, message=message,
-                    attach_to_head=opts.attach_to_head,
-                    record_stored_paths=uploads is not None, **opts.importer_kwargs())
+                with read_policy(policy):
+                    out = import_into_project(
+                        p, src, author=actor.name, author_kind=actor.kind, message=message,
+                        attach_to_head=opts.attach_to_head,
+                        record_stored_paths=uploads is not None, **opts.importer_kwargs())
             except LimitExceededError as e:
-                raise ImportLimitError(printable(str(e))) from None
+                raise ImportLimitError(public(e)) from None
             except UnsafeInputError as e:
-                raise UnsafeImportError(printable(str(e))) from None
+                raise UnsafeImportError(public(e)) from None
             except GeometryImportError as e:
-                raise ImportFailedError(printable(str(e))) from None
+                raise ImportFailedError(public(e)) from None
             except P.PermissionDeniedError as e:
                 raise PermissionDeniedError(str(e)) from None
             except P.HeadConflictError as e:

@@ -65,7 +65,8 @@ An agent gives either the content (`text` or `content_base64`; `import_geometry`
 `files: [{name, text | content_base64}]`, the imported file first, then the files it
 references) or a `path`. A path is read only inside the **approved directories**: the
 project folder (relative paths are taken from it; `airfoil_import` needs its `project`
-argument for that) and the directories the user listed in `import_roots` (`config.json`, or
+argument for that, and without it takes a relative path from the first `import_roots` entry)
+and the directories the user listed in `import_roots` (`config.json`, or
 `--import-root`, which replaces them). The built-in assistant uses the same `import_roots`
 from `config.json` (an invalid list approves nothing). Agents cannot change the list. A path
 is refused with `path_not_allowed` when:
@@ -78,7 +79,17 @@ is refused with `path_not_allowed` when:
   `.env`);
 - it is inside the AeroForge home (other projects, `config.json`) or the server state
   directory (the API token), except for the importing project's own folder;
-- it is not a regular file (FIFO, device, folder).
+- it is not a regular file (FIFO, device, folder);
+- it is the same file (device and inode) as a file in the server state directory or the
+  home's `config.json` (a hard link to the token), or it has more than one hard link at all:
+  a hard link can name a file anywhere on the volume without showing it in its path, and such
+  files are rare outside package stores and backups, so the error asks for a plain copy.
+
+The files the imported file references (AVL `AFILE` and `.mass`, glTF buffers, XFLR5 foils)
+follow the same rules when they are opened (hidden components, home and state directory,
+hard links), and importers open only regular files, without blocking: a reference to a FIFO
+is refused at once, never waited on. Such a refusal is `unsafe_input`. The revision `message`
+is limited to 10 000 characters.
 
 Paths outside the approved directories are refused the same way whether or not they exist
 (no existence oracle). Importer options that name other local files or widen the safety rules

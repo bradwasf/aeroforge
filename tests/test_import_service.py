@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
@@ -682,3 +683,436 @@ def test_h1_replacement_slicing_raises_and_import_is_wired(svc, alice):
     tiers = {t.name: t.tier for t in tool_catalog() if "import" in t.name}
     assert tiers == {"airfoil_import": "read", "import_geometry": "propose",
                      "import_file": "agent"}
+
+
+# =========================================================================================
+# review fixes (PR #73, independent review): B1 data loss, B3 staging path, B4 memory,
+# hard links, referenced files, message length
+# =========================================================================================
+REF = D / "reference"
+
+
+def _stored_reference_files(svc, pid, rid) -> list[Path]:
+    proj = svc.projects_dir / pid
+    doc = json.loads((proj / "revisions" / f"{rid}.json").read_text())
+    refs = doc["model"]["geometry"]["reference_geometry"]
+    return [proj / r["file"] for r in refs.values()]
+
+
+def test_b1_head_move_failure_keeps_the_landed_revisions_files(svc, alice, empty, monkeypatch):
+    """B1: the head moves after the revision has landed; a failure there (ENOSPC) must not
+    remove the stored copies the draft revision points at."""
+    import errno
+
+    from aeroforge.project.store import Project
+
+    def full_disk(self, rev_id, *, expected):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(Project, "_set_head", full_disk)
+    files = [{"name": "box.stl", "content_base64": b64((REF / "box_mm_binary.stl").read_bytes())}]
+    with pytest.raises(OSError):
+        svc.import_geometry(empty, by=alice, files=files, options={"units": "mm"})
+    monkeypatch.undo()
+    revs = svc.list_revisions(empty)
+    assert len(revs) == 1 and revs[0]["status"] == "draft" and svc.head_of(empty) is None
+    stored = _stored_reference_files(svc, empty, revs[0]["id"])
+    assert stored and all(p.is_file() for p in stored), stored
+
+
+def test_b1_interrupt_after_the_commit_keeps_the_files(svc, alice, empty, monkeypatch):
+    """B1: anything raised once the revision file is on disk (here a KeyboardInterrupt right
+    after the commit returns) leaves the stored files in place."""
+    from aeroforge.project.store import Project
+
+    real = Project.commit
+
+    def commit_then_interrupt(self, *a, **kw):
+        real(self, *a, **kw)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Project, "commit", commit_then_interrupt)
+    files = [{"name": "box.stl", "content_base64": b64((REF / "box_mm_binary.stl").read_bytes())}]
+    with pytest.raises(KeyboardInterrupt):
+        svc.import_geometry(empty, by=alice, files=files, options={"units": "mm"})
+    monkeypatch.undo()
+    revs = svc.list_revisions(empty)
+    assert len(revs) == 1
+    assert all(p.is_file() for p in _stored_reference_files(svc, empty, revs[0]["id"]))
+
+
+def test_b1_refused_commit_still_cleans_up(svc, alice, empty, monkeypatch):
+    """B1 counterpart: a commit refused before its revision file lands still removes the
+    files the import created."""
+    from aeroforge.project.store import Project
+
+    def refuse(self, *a, **kw):
+        raise OSError("refused before landing")
+
+    monkeypatch.setattr(Project, "commit", refuse)
+    files = [{"name": "box.stl", "content_base64": b64((REF / "box_mm_binary.stl").read_bytes())}]
+    with pytest.raises(OSError):
+        svc.import_geometry(empty, by=alice, files=files, options={"units": "mm"})
+    assert not (svc.projects_dir / empty / "imports").exists()
+
+
+def _escaping_avl(ref: str) -> list[dict[str, str]]:
+    avl = (AVL / "trainer.avl").read_text().replace("af4415.dat", ref)
+    return [{"name": "trainer.avl", "text": avl},
+            {"name": "trainer.mass", "content_base64": b64((AVL / "trainer.mass").read_bytes())}]
+
+
+def _escaping_gltf(uri: str) -> list[dict[str, str]]:
+    doc = json.loads((REF / "box.gltf").read_text())
+    doc["buffers"][0]["uri"] = uri
+    return [{"name": "box.gltf", "text": json.dumps(doc)},
+            {"name": "box.bin", "content_base64": b64((REF / "box.bin").read_bytes())}]
+
+
+@pytest.mark.parametrize(("files", "relative"), [
+    (_escaping_avl("../outside.dat"), True), (_escaping_avl("/etc/hosts"), False),
+    (_escaping_gltf("../box.bin"), True), (_escaping_gltf("/etc/hosts"), False)],
+    ids=["avl-relative", "avl-absolute", "gltf-relative", "gltf-absolute"])
+def test_b3_upload_errors_name_no_staging_path_and_no_option(client, svc, alice, empty,
+                                                             private_tmp, files, relative):
+    """B3: an upload whose references escape gets unsafe_input naming '<upload>', never the
+    server's staging directory, and no hint at allow_outside_paths (not offered here)."""
+    with pytest.raises(UnsafeImportError) as ei:
+        svc.import_geometry(empty, by=alice, files=files, options={"units": "m"})
+    r = client.post(f"/api/projects/{empty}/imports", json={"files": files, "units": "m"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "unsafe_input", r.text
+    for msg in (ei.value.message, r.json()["error"]["message"]):
+        assert str(private_tmp) not in msg and "aeroforge-upload-" not in msg, msg
+        assert str(private_tmp.resolve()) not in msg, msg
+        assert "allow_outside_paths" not in msg, msg
+    if relative:  # the message names the import directory: as <upload>
+        assert "<upload>" in ei.value.message, ei.value.message
+
+
+def test_b3_public_import_message():
+    from aeroforge.service.importing import public_import_message
+
+    staging = Path(tempfile.gettempdir()) / "aeroforge-upload-x"
+    msg = (f"file reference '../a' resolves outside the import directory {staging}; pass "
+           "allow_outside_paths=True to permit it")
+    assert public_import_message(msg, staging) == (
+        "file reference '../a' resolves outside the import directory <upload>")
+    msg = ("file reference '/a' is an absolute path; only files inside the import directory "
+           "are read unless allow_outside_paths=True")
+    assert public_import_message(msg, None) == (
+        "file reference '/a' is an absolute path; only files inside the import directory are read")
+    assert public_import_message(f"cannot read {staging}/a.dat: x", staging) == (
+        "cannot read <upload>/a.dat: x")
+    assert "allow_outside_paths" not in public_import_message(
+        "x; set allow_outside_paths=True for that", None)
+
+
+def test_b4_read_limited_does_not_reserve_the_limit(tmp_path):
+    """B4: read_limited read ``limit + 1`` bytes, which allocates the whole limit (1 GiB for
+    binary formats) for every file, small or not."""
+    import tracemalloc
+
+    from aeroforge.io.safety import LimitExceededError, read_limited
+
+    f = tmp_path / "small.bin"
+    f.write_bytes(b"x" * 100_000)
+    tracemalloc.start()
+    try:
+        assert read_limited(f, 1024**3) == b"x" * 100_000
+        _cur, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 2_000_000, peak
+    with pytest.raises(LimitExceededError):
+        read_limited(f, 99_999)
+    assert read_limited(f, 100_000) == b"x" * 100_000
+
+
+def test_b4_base64_is_decoded_without_a_copy_of_the_text(private_tmp):
+    """B4: base64.b64decode(str) first makes an ASCII bytes copy of the whole text; the upload
+    decoder reads the str in place (peak: the decoded bytes, not text + bytes)."""
+    import tracemalloc
+
+    from aeroforge.service.importing import UploadedFile, _decode
+
+    raw = os.urandom(6 * 1024 * 1024)
+    f = UploadedFile(name="a.bin", content_base64=b64(raw))
+    tracemalloc.start()
+    try:
+        data = _decode(f, len(raw))
+        _cur, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert data == raw
+    assert peak < 1.2 * len(raw), (peak, len(raw))
+    for bad in ("abc$", "YQ", "YQ==YQ=="):
+        with pytest.raises(InvalidRequestError, match="invalid base64"):
+            _decode(UploadedFile(name="a", content_base64=bad), 100)
+
+
+async def _asgi_call(app, path: str, body: bytes, *, declared: bool = True,
+                     chunk: int = 65536) -> tuple[int, dict[str, str], bytes]:
+    headers = [(b"host", b"127.0.0.1:47610"), (b"authorization", b"Bearer tok"),
+               (b"content-type", b"application/json")]
+    if declared:
+        headers.append((b"content-length", str(len(body)).encode()))
+    scope = {"type": "http", "method": "POST", "path": path, "headers": headers,
+             "query_string": b"", "http_version": "1.1"}
+    parts = [body[i:i + chunk] for i in range(0, len(body), chunk)] or [b""]
+    msgs = [{"type": "http.request", "body": p, "more_body": i < len(parts) - 1}
+            for i, p in enumerate(parts)]
+
+    async def receive():
+        if msgs:
+            return msgs.pop(0)
+        await anyio.sleep_forever()
+
+    out: dict[str, Any] = {"body": b""}
+
+    async def send(m):
+        if m["type"] == "http.response.start":
+            out["status"] = m["status"]
+            out["headers"] = {k.decode(): v.decode() for k, v in m["headers"]}
+        elif m["type"] == "http.response.body":
+            out["body"] += m.get("body", b"")
+
+    await app(scope, receive, send)
+    return out["status"], out["headers"], out["body"]
+
+
+def _guard(app, **kw):
+    from aeroforge.server.security import LocalApiGuard
+
+    return LocalApiGuard(app, token="tok", hosts=["127.0.0.1:47610"], origins=[],
+                         max_body_bytes=1000, body_limits=[("/big", 1_000_000)], **kw)
+
+
+def test_b4_large_bodies_are_served_one_at_a_time():
+    """B4: a second large upload waits for the slot (then is served), or gets 503 with
+    Retry-After when the wait runs out; small bodies on the same route never wait."""
+    seen: list[tuple[str, type, int]] = []
+    gate = anyio.Event()
+
+    async def app(scope, receive, send):
+        msg = await receive()
+        seen.append((scope["path"], type(msg["body"]), len(msg["body"])))
+        if len(msg["body"]) > 1000:
+            await gate.wait()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    big = json.dumps({"x": "y" * 200_000}).encode()
+    small = b'{"x": 1}'
+
+    async def main():
+        results: dict[str, tuple] = {}
+        g = _guard(app, large_body_wait_s=0.2)
+        async with anyio.create_task_group() as tg:
+            async def first():
+                results["first"] = await _asgi_call(g, "/big", big)
+            tg.start_soon(first)
+            await anyio.sleep(0.05)
+            results["refused"] = await _asgi_call(g, "/big", big)  # wait runs out
+            results["chunked"] = await _asgi_call(g, "/big", big, declared=False)
+            results["small"] = await _asgi_call(g, "/big", small)  # never waits
+            gate.set()
+        results["after"] = await _asgi_call(g, "/big", big)
+        # with a longer wait, the second one is served once the first is done
+        g2 = _guard(app, large_body_wait_s=5)
+        gate2 = anyio.Event()
+
+        async def app2(scope, receive, send):
+            msg = await receive()
+            if not results.get("released"):
+                results["released"] = True
+                await gate2.wait()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": msg["body"][:2]})
+        g2.app = app2
+        async with anyio.create_task_group() as tg:
+            async def one(k):
+                results[k] = await _asgi_call(g2, "/big", big)
+            tg.start_soon(one, "w1")
+            await anyio.sleep(0.05)
+            tg.start_soon(one, "w2")
+            await anyio.sleep(0.2)
+            assert "w2" not in results  # waiting for the slot
+            gate2.set()
+        return results
+
+    r = anyio.run(main)
+    assert r["first"][0] == 200 and r["after"][0] == 200 and r["small"][0] == 200
+    for k in ("refused", "chunked"):
+        status, headers, body = r[k]
+        assert status == 503 and json.loads(body)["error"]["code"] == "unavailable", r[k]
+        assert int(headers["retry-after"]) >= 1
+    assert r["w1"][0] == 200 and r["w2"][0] == 200
+    # the large body reaches the app whole, as bytes
+    assert ("/big", bytes, len(big)) in seen
+
+
+def test_b4_guard_checks_the_declared_length():
+    async def app(scope, receive, send):  # pragma: no cover - never reached
+        raise AssertionError
+
+    g = _guard(app)
+    big = b"x" * 5000
+
+    async def main():
+        headers = [(b"host", b"127.0.0.1:47610"), (b"authorization", b"Bearer tok"),
+                   (b"content-type", b"application/json"), (b"content-length", b"6000")]
+        scope = {"type": "http", "method": "POST", "path": "/big", "headers": headers,
+                 "query_string": b""}
+        msgs = [{"type": "http.request", "body": big, "more_body": False}]
+        out = {}
+
+        async def receive():
+            return msgs.pop(0)
+
+        async def send(m):
+            out.setdefault("status", m.get("status"))
+
+        await g(scope, receive, send)
+        return out["status"]
+
+    assert anyio.run(main) == 400
+
+
+def test_b4_http_import_body_errors_keep_their_shape(client, empty):
+    """The import route parses its body itself (B4); errors stay FastAPI's 422."""
+    url = f"/api/projects/{empty}/imports"
+    r = client.post(url, content=b"{not json", headers={"content-type": "application/json"})
+    assert r.status_code == 422 and r.json()["detail"][0]["type"] == "json_invalid"
+    assert r.json()["detail"][0]["loc"][0] == "body"
+    r = client.post(url, content=b"", headers={"content-type": "application/json"})
+    assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body"]
+    r = client.post(url, json={"files": avl_files(), "frame": "z_up"})
+    assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body", "frame"]
+    r = client.post(url, json=[1])
+    assert r.status_code == 422
+
+
+def test_b4_openapi_documents_the_import_body(client):
+    doc = client.get("/openapi.json").json()
+    body = doc["paths"]["/api/projects/{project}/imports"]["post"]["requestBody"]
+    assert body["content"]["application/json"]["schema"]["$ref"].endswith("/GeometryImportRequest")
+    schemas = doc["components"]["schemas"]
+    assert "UploadedFile" in schemas and "files" in schemas["GeometryImportRequest"]["properties"]
+
+
+def _hardlink_or_skip(src: Path, dst: Path) -> None:
+    try:
+        os.link(src, dst)
+    except (OSError, NotImplementedError) as e:  # pragma: no cover - FS without hard links
+        pytest.skip(f"no hard links here: {e}")
+
+
+def test_hard_link_to_the_token_file_is_refused(area, monkeypatch):
+    root, _ = area
+    state = root.parent / "state"
+    (state / "server").mkdir(parents=True)
+    tok = state / "server" / "api-token-47610"
+    tok.write_text("tok")
+    monkeypatch.setenv("AEROFORGE_STATE_DIR", str(state))
+    _hardlink_or_skip(tok, root / "wing.dat")
+    with pytest.raises(PathNotAllowedError, match="state or configuration") as ei:
+        resolve_import_path("wing.dat", [root])
+    assert str(state) not in ei.value.message
+
+
+def test_hard_linked_files_are_refused_for_path_imports(area):
+    root, outside = area
+    _hardlink_or_skip(outside / "secret.dat", root / "linked.dat")
+    with pytest.raises(PathNotAllowedError, match="hard link"):
+        resolve_import_path("linked.dat", [root])
+    assert resolve_import_path("sub/wing.dat", [root]) == (root / "sub" / "wing.dat").resolve()
+
+
+def _approved_trainer(root: Path, afile: str) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "trainer.avl").write_text((AVL / "trainer.avl").read_text().replace("af4415.dat", afile))
+    (root / "trainer.mass").write_bytes((AVL / "trainer.mass").read_bytes())
+    return root / "trainer.avl"
+
+
+def test_referenced_files_follow_the_path_rules(svc, empty, tmp_path, monkeypatch):
+    """Files a main file references (AFILE, .mass) obey the agent path rules: no hidden
+    components, never the AeroForge home or the state directory, no hard links."""
+    root = tmp_path / "approved"
+    perms = {"import_roots": [str(tmp_path)]}
+    # hidden folder under the approved root
+    main = _approved_trainer(root, ".private/af4415.dat")
+    (root / ".private").mkdir()
+    (root / ".private" / "af4415.dat").write_bytes((AVL / "af4415.dat").read_bytes())
+    err, out = call(svc, "import_geometry", {"project": empty, "path": str(main)}, **perms)
+    assert err and out["error"]["code"] == "unsafe_input" and "hidden" in out["error"]["message"]
+    # the AeroForge home (tmp_path/home, inside the approved root here): its config.json is
+    # never read through a reference
+    svc.home.mkdir(parents=True, exist_ok=True)
+    (svc.home / "config.json").write_text('{"agent": {}}')
+    main = _approved_trainer(tmp_path / "top", "af4415.dat")
+    (tmp_path / "top" / "home").symlink_to(svc.home, target_is_directory=True)
+    main = _approved_trainer(tmp_path / "top", "home/config.json")
+    err, out = call(svc, "import_geometry", {"project": empty, "path": str(main)}, **perms)
+    assert err and out["error"]["code"] == "unsafe_input", out
+    assert "home" in out["error"]["message"] and str(svc.home) not in out["error"]["message"]
+    # a hard-linked .mass next to the main file
+    root2 = tmp_path / "approved2"
+    main = _approved_trainer(root2, "af4415.dat")
+    (root2 / "af4415.dat").write_bytes((AVL / "af4415.dat").read_bytes())
+    (root2 / "trainer.mass").unlink()
+    (tmp_path / "orig.mass").write_bytes((AVL / "trainer.mass").read_bytes())
+    _hardlink_or_skip(tmp_path / "orig.mass", root2 / "trainer.mass")
+    err, out = call(svc, "import_geometry", {"project": empty, "path": str(main)}, **perms)
+    assert err and out["error"]["code"] == "unsafe_input" and "hard link" in out["error"]["message"]
+    assert svc.list_revisions(empty) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFOs")
+def test_importers_never_open_a_fifo(tmp_path):
+    """A FIFO is refused at once, never waited on (it would block until a writer appears)."""
+    import threading
+
+    from aeroforge.io.safety import UnsafeInputError, read_limited
+
+    os.mkfifo(tmp_path / "pipe.dat")
+    out: dict[str, Any] = {}
+
+    def run():
+        try:
+            read_limited(tmp_path / "pipe.dat", 1000)
+        except Exception as e:
+            out["e"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(10)
+    if t.is_alive():  # unblock the reader so the test process can finish
+        with open(tmp_path / "pipe.dat", "wb"):
+            pass
+        pytest.fail("read_limited blocked on a FIFO")
+    assert isinstance(out.get("e"), UnsafeInputError), out
+
+
+def test_import_message_length_is_capped(client, svc, alice, empty):
+    from aeroforge.service.importing import MAX_IMPORT_MESSAGE_CHARS
+
+    long = "m" * (MAX_IMPORT_MESSAGE_CHARS + 1)
+    with pytest.raises(InvalidRequestError, match="limited"):
+        svc.import_geometry(empty, by=alice, files=avl_files(), message=long)
+    r = client.post(f"/api/projects/{empty}/imports", json={"files": avl_files(), "message": long})
+    assert r.status_code == 422
+    err, out = call(svc, "import_geometry", {"project": empty, "files": avl_files(),
+                                             "message": long})
+    assert err and out["error"]["code"] == "invalid_request"
+    assert svc.list_revisions(empty) == []
+    ok = "m" * MAX_IMPORT_MESSAGE_CHARS
+    assert svc.import_geometry(empty, by=alice, files=avl_files(), message=ok)["revision"]
+
+
+def test_airfoil_import_tool_states_the_relative_path_base(svc):
+    async def tools(c):
+        return {t.name: t for t in (await c.list_tools()).tools}
+
+    desc = mcp(svc, tools, tier="read")["airfoil_import"].description
+    assert "relative to the project folder" in desc and "first approved import directory" in desc

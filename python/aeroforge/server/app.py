@@ -19,8 +19,11 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from aeroforge.project.fsutil import ProjectWriteError
 from aeroforge.project.store import (
@@ -465,18 +468,24 @@ def create_app(
 
     # --- imports (#56, #57): content only, never a server-side path --------------------------
     @app.post("/api/projects/{project}/imports", response_model=S.GeometryImportResult,
-              status_code=201, responses=ERR, tags=["import"])
-    def import_geometry(project: str, body: S.GeometryImportRequest) -> Any:
+              status_code=201, responses=ERR, tags=["import"],
+              openapi_extra={"requestBody": {"required": True, "content": {"application/json": {
+                  "schema": {"$ref": "#/components/schemas/GeometryImportRequest"}}}}})
+    async def import_geometry(project: str, request: Request) -> Any:
         """Import uploaded geometry (OpenVSP, AVL, XFLR5, CPACS; STEP, IGES, STL, OBJ, glTF as
         reference geometry) as a new **draft** revision. The content is staged in a private
         temporary directory that is deleted afterwards; the source files and the import report
         are kept in the project store (``imports/<sha256>/``). ``path`` is refused (403
         ``path_not_allowed``). Limits: ``AeroForgeService.max_upload_bytes`` decoded bytes in
-        all (413 ``limit_exceeded``) and the importers' size and count limits."""
+        all (413 ``limit_exceeded``) and the importers' size and count limits; one large
+        upload at a time (503 ``unavailable`` with ``Retry-After`` when another one holds the
+        slot for longer than the wait)."""
+        body = await _import_request(request)
         opts = GeometryImportOptions.model_validate(body.model_dump(
             include=set(GeometryImportOptions.model_fields), exclude_unset=True))
-        return svc.import_geometry(project, by=me, files=body.files, path=body.path,
-                                   message=body.message, options=opts)
+        return await run_in_threadpool(
+            svc.import_geometry, project, by=me, files=body.files, path=body.path,
+            message=body.message, options=opts)
 
     @app.post("/api/airfoils/import", response_model=S.AirfoilImportResult, responses=ERR,
               tags=["import"])
@@ -812,6 +821,46 @@ def create_app(
     return app
 
 
+async def _import_request(request: Request) -> S.GeometryImportRequest:
+    """Parse ``POST …/imports``'s body with pydantic straight from the received bytes: no
+    cached copy on the request, no intermediate ``str`` of the whole document (as
+    ``json.loads`` makes) and no second copy of the base64 text; the bytes are released as
+    soon as the model is built. Errors are FastAPI's request-validation errors (422)."""
+    chunks = [c async for c in request.stream() if c]
+    data = chunks[0] if len(chunks) == 1 else b"".join(chunks)  # the guard sends one chunk
+    del chunks
+    if not data:
+        raise RequestValidationError([{"type": "missing", "loc": ("body",),
+                                       "msg": "Field required", "input": None}])
+    try:
+        return S.GeometryImportRequest.model_validate_json(data)
+    except ValidationError as e:
+        errors = e.errors(include_url=False)
+        for err in errors:
+            if err.get("type") == "json_invalid":
+                err["input"] = {}
+            err["loc"] = ("body", *err.get("loc", ()))
+    finally:
+        del data
+    raise RequestValidationError(errors)
+
+
+def _geometry_import_schema(doc: dict[str, Any]) -> None:
+    """Document ``POST …/imports``'s body as ``GeometryImportRequest`` (the route parses its
+    body itself, :func:`_import_request`). The schemas come from FastAPI's own generator, on a
+    throw-away app with one route taking the model, so they read as FastAPI would write them."""
+    probe = FastAPI()
+
+    @probe.post("/probe")
+    def _probe(body: S.GeometryImportRequest) -> None:  # pragma: no cover - never called
+        return None
+
+    got = probe.openapi().get("components", {}).get("schemas", {})
+    schemas = doc.setdefault("components", {}).setdefault("schemas", {})
+    for name in ("GeometryImportRequest", "UploadedFile"):
+        schemas[name] = got[name]
+
+
 def _airfoil_import_schema(doc: dict[str, Any]) -> None:
     """Document ``POST /api/airfoils/import``'s body as ``ImportAirfoilRequest``. The route
     takes a plain JSON object so that the airfoil package is not imported at server start
@@ -846,6 +895,7 @@ def _add_security_scheme(app: FastAPI) -> None:
         }
         doc["security"] = [{SECURITY_SCHEME: []}]
         _airfoil_import_schema(doc)
+        _geometry_import_schema(doc)
         for path, ops in doc.get("paths", {}).items():
             if path in PUBLIC_PATHS or path == EXCHANGE_PATH:
                 for op in ops.values():

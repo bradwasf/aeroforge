@@ -482,7 +482,13 @@ def test_launch_url_carries_only_a_launch_code_in_the_fragment():
 
 
 def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypatch):
-    """No MCP/assistant tool output contains the token or the token file's path."""
+    """No MCP/assistant tool output contains the token or the token file's path, nor does any
+    file a tool caused to be written under the home (reports, stored imports and their import
+    reports). Replaces verify_service_recheck_agents.py::test_r10_every_tool_output_is_free_of_
+    the_token_and_state_dir (strict xfail: its tool inventory predates the import tools) and
+    is at least as strict: the same project allow-list, every tool, and the home-wide scan of
+    ``.html/.md/.json/.svg`` files, including ``imports/*/report-*.json``."""
+    from aeroforge.service.errors import NotFoundError, PermissionDeniedError
     from aeroforge.service.tools import AgentGateway, AgentPermissions
 
     state = tmp_path / "state"
@@ -491,7 +497,10 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
     write_token_file(token_file(47610), tok)
     me = svc.local_session("alice")
     pid = svc.create_project("Demo", model=TP.model_dict(), template="toy-fixed-wing", by=me)["id"]
-    g = AgentGateway(svc, permissions=AgentPermissions(tier="execute", run_allowlist=["*"]))
+    other = svc.create_project("Other", model=TP.model_dict(), template="toy-fixed-wing",
+                               by=me)["id"]
+    g = AgentGateway(svc, permissions=AgentPermissions(tier="execute", run_allowlist=["*"],
+                                                       projects=[pid]))
     head = svc.get_revision(pid)["id"]
     calls = {
         "list_projects": {}, "get_project": {"project": pid}, "get_model": {"project": pid},
@@ -532,8 +541,27 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
         with pytest.raises(PathNotAllowedError) as ei:
             g2.call(name, args)
         outs.append(json.dumps(ei.value.to_dict(), default=str))
+    # the allow-list holds for the import tools as for every other project tool
+    for name, args in (("import_geometry", {"project": other, "files": calls["import_geometry"]
+                                            ["files"]}),
+                       ("airfoil_import", {"project": other, "text": AIRFOIL.read_text()})):
+        with pytest.raises((NotFoundError, PermissionDeniedError)):
+            g.call(name, args)
+    assert len(svc.list_revisions(other)) == 1  # nothing imported into it
     text = "\n".join(outs)
     assert tok not in text and str(state) not in text and "api-token" not in text
+    # every report file the agent caused to be written (as r10 scanned), stored import reports
+    # included
+    scanned = []
+    for f in svc.home.rglob("*"):
+        if f.is_file() and f.suffix in (".html", ".md", ".json", ".svg"):
+            scanned.append(f)
+            blob = f.read_text(errors="replace")
+            assert tok not in blob and str(state) not in blob and "api-token-" not in blob, f
+    import_reports = [f for f in scanned if f.parent.parent.name == "imports"
+                      and f.name.startswith("report-")]
+    assert import_reports, "the import tool stored no report to scan"
+    assert any(f.suffix in (".html", ".md") for f in scanned), "no generated report was scanned"
 
 
 # =========================================================================================

@@ -12,7 +12,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from aeroforge.service.edits import Edit
-from aeroforge.service.importing import MAX_UPLOAD_FILES, GeometryImportOptions, UploadedFile
+from aeroforge.service.importing import (
+    MAX_IMPORT_MESSAGE_CHARS,
+    MAX_UPLOAD_FILES,
+    GeometryImportOptions,
+    UploadedFile,
+)
 
 Provenance = Literal[
     "ai_hypothesis", "analytical", "solver_output", "experimental_data", "validated", "human_approved"
@@ -203,7 +208,7 @@ class GeometryImportRequest(GeometryImportOptions):
             ".mass, XFLR5 foils, glTF buffers) under the names it uses. Required."))
     path: str | None = Field(default=None, description=(
         "Not accepted over HTTP: any value is refused with 403 path_not_allowed"))
-    message: str | None = Field(default=None, min_length=1,
+    message: str | None = Field(default=None, min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS,
                                 description="Revision message (default 'Import <file> (<format>)')")
 
 

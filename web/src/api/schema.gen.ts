@@ -712,7 +712,9 @@ export interface paths {
          *     temporary directory that is deleted afterwards; the source files and the import report
          *     are kept in the project store (``imports/<sha256>/``). ``path`` is refused (403
          *     ``path_not_allowed``). Limits: ``AeroForgeService.max_upload_bytes`` decoded bytes in
-         *     all (413 ``limit_exceeded``) and the importers' size and count limits.
+         *     all (413 ``limit_exceeded``) and the importers' size and count limits; one large
+         *     upload at a time (503 ``unavailable`` with ``Retry-After`` when another one holds the
+         *     slot for longer than the wait).
          */
         post: operations["import_geometry_api_projects__project__imports_post"];
         delete?: never;

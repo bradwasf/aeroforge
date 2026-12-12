@@ -1790,6 +1790,7 @@
           "message": {
             "anyOf": [
               {
+                "maxLength": 10000,
                 "minLength": 1,
                 "type": "string"
               },
@@ -9087,7 +9088,7 @@
     },
     "/api/projects/{project}/imports": {
       "post": {
-        "description": "Import uploaded geometry (OpenVSP, AVL, XFLR5, CPACS; STEP, IGES, STL, OBJ, glTF as\nreference geometry) as a new **draft** revision. The content is staged in a private\ntemporary directory that is deleted afterwards; the source files and the import report\nare kept in the project store (``imports/<sha256>/``). ``path`` is refused (403\n``path_not_allowed``). Limits: ``AeroForgeService.max_upload_bytes`` decoded bytes in\nall (413 ``limit_exceeded``) and the importers' size and count limits.",
+        "description": "Import uploaded geometry (OpenVSP, AVL, XFLR5, CPACS; STEP, IGES, STL, OBJ, glTF as\nreference geometry) as a new **draft** revision. The content is staged in a private\ntemporary directory that is deleted afterwards; the source files and the import report\nare kept in the project store (``imports/<sha256>/``). ``path`` is refused (403\n``path_not_allowed``). Limits: ``AeroForgeService.max_upload_bytes`` decoded bytes in\nall (413 ``limit_exceeded``) and the importers' size and count limits; one large\nupload at a time (503 ``unavailable`` with ``Retry-After`` when another one holds the\nslot for longer than the wait).",
         "operationId": "import_geometry_api_projects__project__imports_post",
         "parameters": [
           {

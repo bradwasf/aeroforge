@@ -207,6 +207,19 @@ base64 (`content_base64`) or UTF-8 `text`.
     request-body limit is sized from it (base64 plus 1 MiB) and applies to this route only.
     The importers' own limits (`aeroforge.io.Limits`: sizes, element, vertex and triangle
     counts) apply as well. Larger CAD or mesh files are imported with `aeroforge import`.
+  - **One large upload at a time.** A request to this route whose body may exceed
+    `--max-body-bytes` (declared larger, or sent without `Content-Length`) waits for the
+    server's single large-body slot before any of its body is read, for at most 10 s, and is
+    then answered 503 `unavailable` with `Retry-After: 10`; retry it then. Smaller uploads
+    never wait. The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
+    server's peak RSS by 298 MiB, and 4 or 8 concurrent ones (served one after another) by
+    446–450 MiB (`aeroforge-server` in its own process, random port, Apple silicon laptop;
+    random bytes refused by the STL reader after decoding, so this is the transport and
+    staging cost; a successful import adds the importer's own memory, see
+    [geometry-import.md](modules/geometry-import.md)). Before the cap and the copy
+    reductions the same runs measured 624 MiB and 2050 MiB (4 concurrent).
+  - `message` is limited to 10 000 characters (422). Error messages about an upload name its
+    temporary directory `<upload>`.
 - **Airfoil** `POST /api/airfoils/import`: an `ImportAirfoilRequest` (`text` or
   `content_base64`, `filename?`, `format?`, normalisation and repanel options). Returns
   `{schema: "aeroforge.airfoil_import/1", definition, result}`; nothing is stored (the

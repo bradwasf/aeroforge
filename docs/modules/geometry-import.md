@@ -205,8 +205,14 @@ All inputs are untrusted:
   at most `Limits.max_binary_bytes`); at most 1 + `Limits.max_referenced_files` files.
 - **Atomicity:** `import_into_project` stores the copies and the report and commits under
   the project lock. If the commit is refused (unusable lock, full disk, damaged event log)
-  the files this import created are removed again, so a refused import leaves the project
-  unchanged (`tests/test_ai_project_errors.py`, `import_geometry` cases).
+  before the revision file lands, the files this import created are removed again, so a
+  refused import leaves the project unchanged (`tests/test_ai_project_errors.py`,
+  `import_geometry` cases). The revision is committed without moving the head; once its file
+  has landed its stored files are never removed, whatever is raised afterwards (an error
+  after the write, a `KeyboardInterrupt`). The head moves after that (compare-and-swap on the
+  parent), outside the clean-up scope: if the move fails (a full disk), the error is raised
+  and the draft revision stays complete with its files, ready for a later head move
+  (`tests/test_import_service.py::test_b1_*`).
 - **HTTP** (`POST /api/projects/{project}/imports`): a JSON body with base64 or text
   content ([api.md](../api.md#imports-56-57)); `path` is always refused. The route's request
   body limit is the base64 size of `max_upload_bytes` plus 1 MiB; other routes keep
@@ -214,21 +220,52 @@ All inputs are untrusted:
   `python-multipart` to the `server` extra): the request guard accepts only
   `application/json` bodies as a CSRF layer (`multipart/form-data` is a CORS-safelisted type
   that a cross-site form can send without a preflight), and the guard buffers the body
-  either way. Measured on the 64 MiB maximum (Apple silicon laptop, TestClient in-process,
-  random bytes refused by the STL reader after decoding): 0.16 s and a 214 MiB peak RSS
-  increase, client copy included. A 1 GiB upload would need about 3.4 GiB this way, so
-  larger CAD or mesh files are imported by path with `aeroforge import`.
+  either way.
+- **Upload memory.** The guard serves one large upload at a time (a body that may exceed
+  `max_body_bytes`: `LocalApiGuard(large_body_concurrency=1, large_body_wait_s=10)`); others
+  wait for the slot before their body is read (the HTTP server pauses reading at 64 KiB) and
+  get 503 `unavailable` with `Retry-After` after 10 s. Copies kept to one at each stage: the
+  guard reads a declared body into a preallocated `BytesIO` whose `getvalue()` hands over its
+  buffer as `bytes` without a copy (a list of chunks plus `b"".join` held 2x; a `bytearray`
+  makes pydantic copy it again); the route parses it with
+  `GeometryImportRequest.model_validate_json` (one `str` per file, no intermediate `str` of
+  the document as `json.loads` makes, no cached copy on the request) and drops the bytes;
+  base64 is decoded straight from the `str` (`binascii.a2b_base64`, no ASCII bytes copy);
+  and `read_limited` reads a file's size plus one byte instead of `read(limit + 1)`, which
+  allocated the whole limit (1 GiB for binary formats) for every file and fragmented the
+  allocator, so successive imports kept growing the process. Measured on a live server
+  (`aeroforge-server` in its own process on a random port, Apple silicon laptop, peak RSS
+  from `ru_maxrss`; 64 MiB of random bytes as `.stl`, refused by the STL reader after
+  decoding, so the transport and staging cost): **298 MiB** for one upload (was 624 MiB),
+  **446 MiB** for 4 concurrent and **450 MiB** for 8 (served one after another; was
+  2050 MiB for 4). The earlier 214 MiB figure was measured with the in-process TestClient
+  and does not hold for the real server. A successful import adds the importer's own memory
+  (`Limits.max_triangles` keeps a reference mesh under about 0.75 GB) and one read of each
+  stored copy. A 1 GiB upload would cost several GiB this way, so larger CAD or mesh files
+  are imported by path with `aeroforge import`.
 - **MCP / agents** (`import_geometry`, `propose` tier): `files` (content) or `path`, the
   latter only inside the project folder or the user's `import_roots`
   ([mcp.md](../mcp.md#importing-files-airfoil_import-import_geometry)). Path checks
   (`resolve_import_path`): no `..`, NUL or URL; symbolic links resolved first; containment
   by device and inode (case- and normalisation-insensitive file systems handled; no string
   prefix confusion); no hidden components; never the AeroForge home (except the importing
-  project's folder) or the server state directory; regular files only. Residual risk: the
-  checks run before the import reads the file, so a process of the same user that swaps a
-  path component for a symbolic link in between could redirect the read; that process can
-  read the file itself anyway. Referenced files resolve inside the imported file's directory
-  (`resolve_reference`), which the checks place inside an approved directory.
+  project's folder) or the server state directory; regular files only; never the same file
+  (device and inode) as one in the state directory or the home's `config.json`, and no file
+  with more than one hard link (a hard link can name a file anywhere on the volume; such
+  files are rare outside package stores and backups, so a plain copy is asked for).
+  Residual risk: the checks run before the import reads the file, so a process of the same
+  user that swaps a path component for a symbolic link in between could redirect the read;
+  that process can read the file itself anyway. Referenced files resolve inside the imported
+  file's directory (`resolve_reference`), which the checks place inside an approved
+  directory, and every file the import opens (main file, `AFILE`, `.mass`, glTF buffers,
+  XFLR5 foils) passes the same rules again through `aeroforge.io.safety.read_policy`
+  (`import_read_policy`; for uploads the root is the staging directory). Importers open only
+  regular files, non-blocking and checked with `fstat`, for every caller (CLI too), so a FIFO
+  is refused at once instead of hanging the import.
+- **Error messages** of uploads name the staging directory `<upload>`, and hints at
+  importer options a service caller cannot set (`allow_outside_paths`) are removed
+  (`public_import_message`). The revision `message` is limited to 10 000 characters
+  (`MAX_IMPORT_MESSAGE_CHARS`; HTTP, MCP and the service).
 - **CLI** (`aeroforge.cli`): `aeroforge.cli:main` mounts the sub-command with
   `add_import_parser(sub)`.
 
