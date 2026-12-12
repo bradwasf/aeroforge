@@ -112,8 +112,12 @@ FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
 #: 1: initial; 2: section orientation σ of the geometry module (geometry re-check RC1);
 #: 3: mitre sections at kinks (round-3 N5) and rejection of near-plane mirrored surfaces (N1);
 #: 4: folded surfaces (#46) rejected, or flagged with ``allow_uncored_overlap``;
-#: 5: control deflections are rotations about the hinge axis (D-020), converted to the
-#: streamwise section deflection AeroSandbox applies (``_asb.streamwise_deflection``, #81).
+#: 5: the mapping in this module is unchanged. The bump marks #81 (PR #99), whose change is in
+#: ``_asb.apply_controls``: control deflections are taken as rotations about the hinge axis
+#: (D-020) and converted to the streamwise section deflection AeroSandbox applies
+#: (``_asb.streamwise_deflection``). This version is part of the canonical aero-table inputs
+#: hash, so bumping it invalidates canonical tables built with the old control convention (the
+#: adapter results carry ``_asb.ADAPTER_VERSION`` 5 for the same reason). Reworded for #103.
 TRANSLATION_VERSION = 5
 #: Structured warning code: a surface lies over itself (its sections fold back; #46, the AVL
 #: path's N1g/N1h rule, :func:`aeroforge.solvers.aero.avl.surface_self_overlap`).

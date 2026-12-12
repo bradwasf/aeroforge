@@ -401,3 +401,16 @@ def test_translation_version_is_in_the_table_hash():
     assert f"translate/{TRANSLATION_VERSION}" in t["provenance"]["notes"]
     # 2: σ = −1 fix; 3: kink mitre (N5); 4: folds (#46); 5: hinge-axis deflection (#81)
     assert TRANSLATION_VERSION == 5
+
+
+def test_translation_version_5_note_says_why():
+    """#103: version 5's note must say the change was in ``_asb.apply_controls`` (the mapping
+    in translate.py is unchanged) and why the version was bumped (table invalidation)."""
+    import inspect
+
+    import aeroforge.solvers.aero.translate as tr
+
+    src = inspect.getsource(tr)
+    note = src[src.index("#: 5: "):src.index("TRANSLATION_VERSION = ")]
+    assert "_asb.apply_controls" in note and "unchanged" in note
+    assert "invalidates canonical tables" in note
