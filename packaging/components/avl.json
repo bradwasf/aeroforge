@@ -44,7 +44,7 @@
   "timeout_s": 20
  },
  "build": {
-  "recipe_ref": "origin/feat/avl-xfoil",
+  "recipe_ref": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
   "recipe_paths": [
    "scripts/build_avl.sh",
    "patches/plotlib"

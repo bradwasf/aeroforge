@@ -16,7 +16,7 @@
  "upstream": {"name": "AeroForge benchmarks (feat/benchmarks)", "version": "0.1.0"},
  "entry_points": {"data_root": "benchmarks"},
  "build": {
-  "source_ref": "origin/feat/benchmarks",
+  "source_ref": "404d5b7c385d6aec1a735d23d8b829747ea7b513",
   "include": [
    "validation/benchmarks/README.md",
    "validation/benchmarks/cases",

@@ -127,7 +127,9 @@ class Limits:
 
 DEFAULT_LIMITS = Limits()
 
-_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:(//|/)")
+# a scheme of two or more characters: a one-letter "scheme" is a Windows drive (C:/x.dat)
+_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]+:(//|/)")
+_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 
 
 ReadPolicy = Callable[[Path, os.stat_result], None]
@@ -222,7 +224,8 @@ def resolve_reference(base_dir: Path, ref: str, *, allow_outside: bool = False) 
     if _URL.match(r) or r.lower().startswith("file:"):
         raise UnsafeInputError(f"file reference {ref!r} is a URL; importers never use the network")
     p = Path(r)
-    if p.is_absolute() and not allow_outside:
+    # a Windows drive path (C:/x.dat, C:\x.dat) is absolute on every OS, as on Windows
+    if (p.is_absolute() or _DRIVE.match(r)) and not allow_outside:
         raise UnsafeInputError(
             f"file reference {ref!r} is an absolute path; only files inside the import "
             "directory are read unless allow_outside_paths=True"

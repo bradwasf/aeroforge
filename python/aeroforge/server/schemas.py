@@ -179,7 +179,7 @@ class StaleReason(_M):
 class ProposeChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     edits: list[Edit] = Field(min_length=1)
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS)
     base: str | None = Field(default=None, description="Base revision (default head)")
     move_head: bool | None = None
 
@@ -740,6 +740,8 @@ class ExperimentStatistics(_M):
     confidence: float
     assumption: str
     note: str
+    cancelled_cases: list[int] = Field(default_factory=list, description=(
+        "Cases cancelled while running: not samples, neither successes nor failures"))
     outputs: dict[str, Any]
 
 
