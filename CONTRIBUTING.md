@@ -24,9 +24,10 @@ The pytest step runs in parallel with [pytest-xdist](https://pytest-xdist.readth
   `git status` of the repository or all reaper processes. They run alone, after the parallel
   phase (`pytest -p no:xdist -m serial`). Use the marker only for that reason, and say why in a
   comment on the test.
-- Live-server tests take their ports from `tests/_worker_ports.py`. Each worker gets its own
-  copy of every fixed port range. New live tests must use `worker_ports(start, stop)` instead of
-  a bare `range`.
+- Live-server tests take their ports from `tests/_worker_ports.py`. Every pytest process (each
+  worker, and the pytest run of any other checkout with this helper) claims its own *port block*, a
+  disjoint copy of every fixed port range, held with a file lock for as long as the process
+  runs. New live tests must use `worker_ports(start, stop)` instead of a bare `range`.
 - The gate uses one core per worker. On a shared host that limits CPU-heavy jobs with the local
   slot semaphore (`.local-tools/cpu-slot.sh`, not part of the repository), give the gate as many
   slots as workers: `CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh scripts/check.sh`, and
