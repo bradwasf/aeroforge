@@ -33,10 +33,11 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
-import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+
+from aeroforge.portable import locks as _locks
 
 __all__ = ["HomeInUseError", "HomeLock", "HomeLockUnavailable", "lock_path"]
 
@@ -61,25 +62,10 @@ def lock_path(home: Path) -> Path:
 
 
 def _try_lock(fd: int) -> bool:
-    """True if locked, False if another process holds it; OSError if locks are unsupported."""
-    if sys.platform == "win32":
-        import msvcrt
-
-        try:
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        except OSError as e:
-            if isinstance(e, PermissionError) or e.errno in (errno.EACCES, errno.EDEADLK):
-                return False
-            raise
-        return True
-    import fcntl
-
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return False
-    return True
+    """True if locked, False if another process holds it; OSError if locks are unsupported
+    (:func:`aeroforge.portable.locks.try_lock`: ``flock`` on POSIX, ``msvcrt.locking`` on
+    byte 0 on Windows)."""
+    return _locks.try_lock(fd)
 
 
 def _reason(e: OSError) -> str:

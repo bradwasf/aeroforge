@@ -133,7 +133,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 |---|---|---|
 | GET | `/api/health` | status, version, home, counts of node types, templates and solvers, plugin problems |
 | GET | `/api/session` | `{user, kind: "human"}` |
-| GET / PUT | `/api/settings` | execution settings `{execution: {max_workers, memory_budget_bytes}}` and `hardware` (CPU count, physical memory, with their sources) |
+| GET / PUT | `/api/settings` | execution settings `{execution: {max_workers, memory_budget_bytes, node_cpu_seconds, node_memory_bytes}}` and `hardware` (CPU count, physical memory, with their sources) |
 | GET | `/api/solvers`, `/api/node-types`, `/api/graph-templates` | registries (availability, manifests, output units) |
 | GET / POST | `/api/projects` | list projects; create `{name, id?, model?, template?, message?}`. Each summary has `log_integrity` (`ok`/`broken`) and `log_problem`: the event log's hash-chain check after the crash recovery done on open (RW10, [service.md](modules/service.md)) |
 | GET | `/api/projects/{p}` | summary, head and graph summary |
@@ -234,11 +234,13 @@ base64 (`content_base64`) or UTF-8 `text`.
 - `budget_status` is `no_budget`, `within`, `incomplete` or `exceeds`.
 - `peak_memory_bound_bytes` is the sum of the `max_workers` largest peaks.
 - `nodes_without_estimate` lists the nodes that could not be estimated.
+- `nodes_over_limit` lists `{node, kind, unit, estimate, limit}` for each node whose estimate is over its own CPU (`cpu_time`, `s`) or memory (`memory`, `B`) limit; any entry makes the status `exceeds`.
 
-A run whose estimate exceeds `memory_budget_bytes` is refused with 409 `over_budget`, whose `details.estimate` holds the estimate. Passing `override_budget: true` starts it anyway, and the job records `budget_overridden`. Change the budget with:
+A run whose estimate exceeds `memory_budget_bytes`, or has a node over its limit, is refused with 409 `over_budget`, whose `details.estimate` holds the estimate. Passing `override_budget: true` (human sessions only) starts it anyway, and the job records `budget_overridden`. It also keeps any node limit in `graph.json` that exceeds the default per-node limits from the settings. Without it, such a limit is lowered to the default: a graph limit can only tighten a setting, and the estimate lists the lowered fields per node under `limits_above_default`. The per-node limits are still enforced while it runs: a node that exceeds one fails with `ResourceLimitExceeded`, and its `graph.node.failed` event carries `limit: {kind, limit, measured, unit, mechanism}`. Change the budget and the default per-node limits with:
 ```
 PUT /api/settings  {"execution": {"max_workers": 8, "memory_budget_bytes": 8589934592}}
 PUT /api/settings  {"execution": {"memory_budget_bytes": null}}     # no budget
+PUT /api/settings  {"execution": {"node_cpu_seconds": 600, "node_memory_bytes": 4294967296}}
 ```
 
 ## Compliance (D-015)

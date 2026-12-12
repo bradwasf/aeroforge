@@ -164,6 +164,12 @@ class ResultStore:
             raise ValueError(f"invalid ref name {name!r}")
         atomic_write(self.root / "refs" / f"{name}.json", canonical_json(doc).encode("utf-8"))
 
+    def delete_ref(self, name: str) -> None:
+        """Remove a ref (no error if it does not exist)."""
+        if not _REF.match(name):
+            raise ValueError(f"invalid ref name {name!r}")
+        (self.root / "refs" / f"{name}.json").unlink(missing_ok=True)
+
     def update_ref(
         self, name: str, fn: Callable[[dict[str, Any] | None], dict[str, Any]]
     ) -> dict[str, Any]:

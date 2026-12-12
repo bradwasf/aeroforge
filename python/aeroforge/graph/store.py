@@ -23,6 +23,9 @@ class GraphStore(Protocol):
         self, name: str, fn: Callable[[dict[str, Any] | None], dict[str, Any]]
     ) -> dict[str, Any]: ...
 
+    # optional: ``delete_ref(name)`` (used to drop finished checkpoints; stores without it
+    # get an empty document instead)
+
 
 class MemoryStore:
     """Thread-safe in-memory store (ephemeral sessions and tests)."""
@@ -56,6 +59,10 @@ class MemoryStore:
     def set_ref(self, name: str, doc: dict[str, Any]) -> None:
         with self._lock:
             self._refs[name] = dict(doc)
+
+    def delete_ref(self, name: str) -> None:
+        with self._lock:
+            self._refs.pop(name, None)
 
     def update_ref(
         self, name: str, fn: Callable[[dict[str, Any] | None], dict[str, Any]]

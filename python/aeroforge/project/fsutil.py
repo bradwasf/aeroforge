@@ -54,6 +54,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from aeroforge.portable import locks as _locks
 from aeroforge.textsafe import printable
 
 try:  # POSIX
@@ -278,25 +279,14 @@ class LockFileError(ProjectWriteError):
 
 
 def _lock_fd(fd: int, flock: object, wlock: object) -> None:
-    if flock is not None:
-        flock.flock(fd, flock.LOCK_EX)  # type: ignore[attr-defined]
-    elif wlock is not None:  # pragma: no cover - Windows
-        os.lseek(fd, 0, os.SEEK_SET)
-        while True:
-            try:
-                wlock.locking(fd, wlock.LK_LOCK, 1)  # type: ignore[attr-defined]
-                return
-            except OSError as e:  # LK_LOCK gives up after ~10 s; keep waiting
-                if e.errno not in (errno.EDEADLK, errno.EACCES):  # EDEADLK == EDEADLOCK on Windows
-                    raise
+    """Blocking exclusive lock through :mod:`aeroforge.portable.locks` (``flock`` on POSIX,
+    ``msvcrt.locking`` on byte 0 on Windows); the backends are this module's ``fcntl`` and
+    ``msvcrt`` globals, read by the caller, so tests can replace them."""
+    _locks.lock(fd, flock=flock, wlock=wlock)
 
 
 def _unlock_fd(fd: int, flock: object, wlock: object) -> None:
-    if flock is not None:
-        flock.flock(fd, flock.LOCK_UN)  # type: ignore[attr-defined]
-    elif wlock is not None:  # pragma: no cover - Windows
-        os.lseek(fd, 0, os.SEEK_SET)
-        wlock.locking(fd, wlock.LK_UNLCK, 1)  # type: ignore[attr-defined]
+    _locks.unlock(fd, flock=flock, wlock=wlock)
 
 
 _registry_lock = threading.Lock()
@@ -310,7 +300,7 @@ class ProjectLock:
     @property
     def cross_process(self) -> bool:
         """True if the lock also excludes other processes (``flock`` or ``msvcrt.locking``)."""
-        return fcntl is not None or msvcrt is not None
+        return _locks.cross_process(fcntl, msvcrt)
 
     def __init__(self, root: Path) -> None:
         self._root = root
