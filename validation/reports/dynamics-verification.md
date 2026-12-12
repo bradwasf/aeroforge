@@ -2777,3 +2777,29 @@ Files added or changed by this re-check:
   8 pre-existing `aeroforge-core` defect markers and R5-1;
 - uv sync, ruff, pytest, cargo deny, the licence audit, the notices check and pip-audit all
   passed.
+
+## 17. Implementer resolution of round 5 (issue #40, branch `fix/numerics`; added by the implementer, not by a verifier)
+
+**R5-1 (fixed).** At `|R(dt·λ)| = 1` both margin-scaled rules give a zero allowance, so any
+nonzero change of the watched quantities re-linearised. The allowance now has an absolute floor
+`η/|S|` with `η = ln 2/(6N)` per step for a run of `N` steps (`sim.rs`, `MONITOR_ABS_GROWTH`;
+derivation in its doc comment and in docs/modules/dynamics.md §9): the floor changes the
+accumulated exposure by at most `ln 2/6` over the whole run, which keeps refusals inside the
+§14.1 oracle band (not before `E = (5/8) ln 2 > ln √2`, by `E = (7/4) ln 2 < ln 4`). The
+comparison `r > allowed` is unchanged, so the result is deterministic.
+- Deterministic count (unit test `sim::monitor_tests::r5_1_no_thrashing_at_the_boundary_dt`,
+  same scenario as R5-T1, boundary dt from the monitor's own linearisation, 2.8795e-2 s):
+  **302** linearisations in 347 steps with the floor disabled, **6** with it, 6 at 0.999 × dt.
+- `verify_r5_monitor.rs::r5_t1_no_thrashing_at_the_boundary_dt` is no longer ignored and passes;
+  R5-M1 … R5-M6 (the growth oracle: 0 too late, 0 too early) pass unchanged.
+- Unit test `r5_1_allowance_floor_at_the_boundary`: at the RK4 real-axis boundary the
+  allowance is `η/|S|` (S by a central difference, 1e-6 relative), and a radial change of that
+  size moves `ln|R|` by at most `η (1 + 10^-3)`, also for a complex mode on the boundary.
+
+**Docs nits (fixed).** The dive cost now quotes the round-5 measurement (×5.0–5.6, before the
+floor); "What can still go uncounted" adds sideways eigenvalue motion for Euler/Heun and the
+unwatched spatial gradients of gravity, density and speed of sound.
+
+**Not done (proposals of §16.5).** Tracking the critical mode every step from stored
+eigenvectors, reusing RK4's first stage for the forward differences, and a hover speed floor
+based on rotor induced velocity are optimisations; they are left as follow-ups.
