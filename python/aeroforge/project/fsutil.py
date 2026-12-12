@@ -22,6 +22,18 @@ Guarantees and limits
   (``fstat`` after the open), so a planted symlink, directory or FIFO is reported rather than
   followed or waited on (RW14). ``append_line``, ``truncate_file``, the store's log and
   revision reads and ``ProjectLock`` (for ``.lock``, RW17) use it.
+* Windows sharing (#59 F1; **untested on Windows until the VM run**). Readers do not take
+  the project lock (RW19), and Python opens files without ``FILE_SHARE_DELETE``, so on Windows
+  a reader holding ``log.head`` or ``log.jsonl`` makes a writer's ``os.replace`` fail with a
+  sharing violation, and a reader opening a file that a replace has just put in the
+  delete-pending state gets ``ERROR_ACCESS_DENIED``. Both last only as long as the other
+  side's single open, so :func:`retry_sharing` retries exactly those errors
+  (``PermissionError`` with ``winerror`` 5, 32 or 33, on Windows only) with a short
+  exponential back-off for at most :data:`SHARING_RETRY_S` seconds, then raises the original
+  error. ``atomic_write`` (its rename), :func:`replace`, ``open_regular`` and
+  :func:`read_shared` use it. NTFS replaces a name atomically, so a reader sees the old or the
+  new file, never a torn or missing one; a retry is the documented protocol for this sharing
+  conflict, not a cover for a race. On POSIX nothing is retried.
 * Failures are typed: a ``.lock`` that cannot be opened or locked is :class:`LockFileError`,
   and an ``OSError`` whose errno means "this project cannot be written here" (no permission,
   read-only, full, no locks) raised inside the project lock becomes
@@ -38,7 +50,8 @@ import os
 import stat
 import tempfile
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from aeroforge.textsafe import printable
@@ -53,6 +66,7 @@ except ImportError:
     msvcrt = None  # type: ignore[assignment]
 
 __all__ = [
+    "SHARING_RETRY_S",
     "WRITE_ERRNOS",
     "LockFileError",
     "ProjectLock",
@@ -63,6 +77,9 @@ __all__ = [
     "fsync_dir",
     "open_regular",
     "read_regular",
+    "read_shared",
+    "replace",
+    "retry_sharing",
     "truncate_file",
     "write_once",
 ]
@@ -73,12 +90,59 @@ _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
 
+_WINDOWS = os.name == "nt"  # a module flag, so the retry logic is unit-tested on any OS
+#: Windows errors a concurrent open or replace of the same file causes, for as long as the
+#: other side holds it: ERROR_ACCESS_DENIED (5: a delete-pending file), ERROR_SHARING_VIOLATION
+#: (32) and ERROR_LOCK_VIOLATION (33).
+_SHARING_WINERRORS = frozenset({5, 32, 33})
+#: Longest a sharing conflict is retried. A reader holds a file for one read (well under a
+#: millisecond for log.head; a few ms for a large log.jsonl), so 2 s is generous; a file that
+#: is really inaccessible fails after it.
+SHARING_RETRY_S = 2.0
+
+
+def _sharing_conflict(e: OSError) -> bool:
+    return _WINDOWS and isinstance(e, PermissionError) and \
+        getattr(e, "winerror", None) in _SHARING_WINERRORS
+
+
+def retry_sharing[T](fn: Callable[[], T], *, timeout_s: float | None = None,
+                     sleep: Callable[[float], object] = time.sleep,
+                     clock: Callable[[], float] = time.monotonic) -> T:
+    """``fn()``, retried while it fails with a Windows sharing conflict (see the module
+    notes), with a back-off of 1 ms doubling to 50 ms, for at most ``timeout_s`` (default
+    :data:`SHARING_RETRY_S`) seconds; then the last error is raised. Any other error, and
+    every error on POSIX, is raised at once."""
+    end = clock() + (SHARING_RETRY_S if timeout_s is None else timeout_s)
+    delay = 0.001
+    while True:
+        try:
+            return fn()
+        except OSError as e:
+            if not _sharing_conflict(e) or clock() >= end:
+                raise
+        sleep(delay)
+        delay = min(delay * 2, 0.05)
+
+
+def replace(src: Path | str, dst: Path | str) -> None:
+    """``os.replace`` that waits out a Windows sharing conflict (:func:`retry_sharing`)."""
+    retry_sharing(lambda: os.replace(src, dst))
+
+
+def read_shared(path: Path) -> bytes:
+    """``path.read_bytes()`` that waits out a Windows sharing conflict (for files read
+    without the lock that a writer replaces, such as ``project.json``)."""
+    return retry_sharing(path.read_bytes)
+
+
 def open_regular(path: Path, flags: int, mode: int = 0o644) -> int:
     """``os.open`` that never follows a symlink, never blocks on a FIFO, and returns a
-    descriptor only for a regular file (``OSError`` otherwise)."""
+    descriptor only for a regular file (``OSError`` otherwise). A Windows sharing conflict
+    is waited out (:func:`retry_sharing`)."""
     if not _O_NOFOLLOW and os.path.islink(path):  # pragma: no cover - Windows
         raise OSError(errno.ELOOP, "is a symlink", str(path))
-    fd = os.open(path, flags | _O_NOFOLLOW | _O_NONBLOCK | _O_BINARY, mode)
+    fd = retry_sharing(lambda: os.open(path, flags | _O_NOFOLLOW | _O_NONBLOCK | _O_BINARY, mode))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.EINVAL, "not a regular file", str(path))
@@ -125,7 +189,7 @@ def atomic_write(path: Path, data: bytes) -> None:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        replace(tmp, path)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)

@@ -20,8 +20,18 @@ checked with the repository's licence tooling (``scripts/license_audit.py`` and
 
 Writes ``<out>/THIRD_PARTY_NOTICES.md``, ``<out>/sbom.cdx.json`` (CycloneDX 1.5) and
 ``<out>/LICENSE``; the bundle step ships ``<out>`` as the app's ``licenses/`` resource.
-Exit 1 if any shipped component is a licence ``violation`` or an unacknowledged
-``needs-review``, or if a test-only package is in the runtime.
+Exit 1, naming each package and the rule, if the installer would carry something it may not
+(``license_audit.bundle_blockers``, the same check ``build_runtime.py`` applies when it builds
+the runtime):
+
+* a Rust crate, Python package or npm package whose licence verdict is not ``pass`` or
+  ``accepted`` (``violation``, ``needs-review`` acknowledged or not, ``accepted-with-conditions``);
+* a Python package whose policy override has ``bundling = "needs-review"`` (accepted for pip
+  installation only, D-042 amendment), e.g. matplotlib;
+* a Python package that belongs only to an extra the runtime excludes (``RUNTIME.json``
+  ``excluded_extras``);
+* a test-only package (unless ``--allow-test-packages``, lifecycle test runtimes only), or a
+  bundled solver without its corresponding source.
 
     installer_notices.py --runtime desktop/runtime --target aarch64-apple-darwin --out desktop/notices-out
 """
@@ -79,10 +89,16 @@ def rust_components(policy: la.Policy, target: str) -> list[gn.Component]:
     return comps
 
 
-def python_components(policy: la.Policy, runtime: Path) -> tuple[list[gn.Component], list[str]]:
-    site = site_packages(runtime)
-    dists = list(im.distributions(path=[str(site)]))
-    report = la.audit_environment(policy, REPO, distributions=dists)
+def audit_runtime(policy: la.Policy, runtime: Path) -> tuple[dict[str, Any], list[Any]]:
+    """Licence audit of the runtime's own site-packages (``license_audit.audit_environment``)."""
+    dists = list(im.distributions(path=[str(site_packages(runtime))]))
+    return la.audit_environment(policy, REPO, distributions=dists), dists
+
+
+def python_components(policy: la.Policy, runtime: Path,
+                      audited: tuple[dict[str, Any], list[Any]] | None = None,
+                      ) -> tuple[list[gn.Component], list[str]]:
+    report, dists = audited or audit_runtime(policy, runtime)
     by_name = {la.normalize_name(d.metadata["Name"]): d for d in dists}
     comps, test_only = [], []
     for p in report["packages"]:
@@ -100,6 +116,17 @@ def python_components(policy: la.Policy, runtime: Path) -> tuple[list[gn.Compone
                                   p["status"], "PyPI", lic, notice,
                                   gn.copyright_lines([*lic.values(), *notice.values()])))
     return comps, test_only
+
+
+def python_problems(report: dict[str, Any], runtime_manifest: dict[str, Any],
+                    allowed_test_only: list[str]) -> list[str]:
+    """``license_audit.bundle_blockers`` of the runtime as ``python:<name>@<version>: <why>``
+    lines; ``allowed_test_only`` (lifecycle test plugins) are exempt."""
+    excluded = list(runtime_manifest.get("excluded_extras") or {})
+    allowed = {la.normalize_name(n) for n in allowed_test_only}
+    return [f"python:{b['name']}@{b['version']}: {b['problem']}"
+            for b in la.bundle_blockers(report, excluded)
+            if la.normalize_name(b["name"]) not in allowed]
 
 
 def render(sections: list[tuple[str, str, list[gn.Component]]], extra: list[str]) -> str:
@@ -141,12 +168,15 @@ def sbom(target: str, app_version: str, comps: list[gn.Component], runtime_manif
             "purl": f"pkg:{purl_type[c.ecosystem]}/{c.name}@{c.version}",
             "licenses": [{"expression": c.elected or c.declared}] if (c.elected or c.declared) else [],
         })
-    mods = {m["package"]: m for m in runtime_manifest.get("package_modifications", [])}
+    mods: dict[str, list[dict]] = {}
+    for m in runtime_manifest.get("package_modifications", []):
+        mods.setdefault(la.normalize_name(m["package"]), []).append(m)
     for comp in components:
-        m = mods.get(comp["name"])
-        if m and comp["purl"].startswith("pkg:pypi/"):
+        ms = mods.get(la.normalize_name(comp["name"]))
+        if ms and comp["purl"].startswith("pkg:pypi/"):
             comp["modified"] = True
-            comp["pedigree"] = {"notes": f"Removed {m['removed']} ({m['files']} files): {m['reason']}"}
+            comp["pedigree"] = {"notes": " ".join(
+                f"Removed {m['removed']} ({m['files']} files): {m['reason']}." for m in ms)}
     components.append({"type": "application", "name": "cpython", "version": runtime_manifest.get("python"),
                        "purl": f"pkg:generic/python-build-standalone/cpython@{runtime_manifest.get('python')}",
                        "licenses": [{"expression": "PSF-2.0"}],
@@ -182,10 +212,12 @@ def main() -> int:
     solvers = json.loads(solvers_file.read_text()) if solvers_file.is_file() else {"bundled": []}
 
     rust = rust_components(policy, args.target)
-    python, test_only = python_components(policy, runtime)
+    audited = audit_runtime(policy, runtime)
+    python, test_only = python_components(policy, runtime, audited)
     npm = gn.npm_components(policy) or []
-    problems = [f"{c.ecosystem}:{c.name}@{c.version}: {c.status}" for c in [*rust, *python, *npm]
-                if c.status not in OK and not (c.ecosystem == "python" and c.name in test_only)]
+    problems = [f"{c.ecosystem}:{c.name}@{c.version}: {c.status}" for c in [*rust, *npm]
+                if c.status not in OK]
+    problems += python_problems(audited[0], rmanifest, test_only if args.allow_test_packages else [])
     if test_only and not args.allow_test_packages:
         problems.append(f"test-only packages in the runtime: {test_only}")
     for s in solvers.get("bundled", []):
@@ -221,6 +253,14 @@ def main() -> int:
     extra += ([f"- {m['package']} {m['version']} ({m['licence']}): removed `{m['removed']}` "
                f"({m['files']} files, {m['bytes']} bytes). Reason: {m['reason']}" for m in mods] or ["None."])
     extra.append("")
+    removals = rmanifest.get("interpreter_removals", [])
+    if removals:
+        extra += ["## Files left out of the Python distribution", "",
+                  "Removed from the python-build-standalone interpreter by the runtime build, in "
+                  "addition to Tcl/Tk, IDLE, turtle and CPython's own test suite:", ""]
+        extra += [f"- `{r['removed']}` ({r['files']} files, {r['bytes']} bytes). Reason: {r['reason']}"
+                  for r in removals]
+        extra.append("")
     web_lic = REPO / "web" / "dist" / "THIRD_PARTY_LICENSES.md"
     if web_lic.is_file():
         extra += ["## Web IDE bundle licences (as emitted by its build)", "", gn._fence(web_lic.read_text()), ""]

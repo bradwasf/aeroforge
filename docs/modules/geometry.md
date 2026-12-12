@@ -285,6 +285,16 @@ only on the model slices and the settings (on one platform's floating-point libr
   pass the topology check (every edge shared by exactly two triangles, consistent
   orientation, no degenerate triangles). Euler characteristic V − E + F is reported (2 per
   closed genus-0 shell).
+- Topology check (`Mesh.topology`, #49): each directed edge `(a, b)` is one int64 key
+  `2 (min(a, b)·n + max(a, b)) + [a > b]` (n vertices); one in-place sort makes equal edges
+  consecutive runs, counted with one-byte run-start flags (undirected run of length 1 →
+  boundary, > 2 → non-manifold; directed run > 1 → inconsistent orientation). Memory is about
+  33 B per selected triangle plus 1 B per vertex and fixed block temporaries (was about
+  360 B); 0.4 M-triangle peak is pinned at ≤ 60 B per triangle by
+  `tests/test_geometry_topology_memory.py`. Limits: at most `MAX_TOPOLOGY_VERTICES` = 2³¹
+  vertices (the keys must fit in int64), otherwise `MeshTopologyLimitError` (a
+  `ValueError`); a selected triangle with a vertex index outside `[0, n)` raises `IndexError`
+  (negative indices used to be accepted silently with meaningless counts).
 - Planform: model `span`, `planform_area`, `mean_aerodynamic_chord`, `aspect_ratio` next to
   the span measured on the lofted LE line and the area of the ruled LE–TE surface (equal to
   round-off for untwisted wings). Bodies also report `aeroforge.model.body_volume` (exact

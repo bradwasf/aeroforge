@@ -588,6 +588,25 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   not a project dependency). It computes expm, the Lyapunov solve and quadrature.
   — Verified: every reference is computed at 150 and 200 digits and must agree to 1e-30. Qd is
   computed by two identities (P − ΦPΦᵀ and the block exponential) and σ by two quadrature routes.
+- [JSBSIM-1.3.3] JSBSim Development Team, *JSBSim* 1.3.3 flight dynamics model (PyPI, LGPL-2.0-or-later;
+  bundled GeographicLib/expat MIT, SimGear parts public domain), https://github.com/JSBSim-Team/jsbsim.
+  Wheel `jsbsim-1.3.3-cp313-cp313-macosx_10_13_universal2.whl` sha256 83c78cf1a1d310b2df3bdbde9c73ed79155fa4481e970f7a13ddba6f0eaff6b2;
+  sdist `jsbsim-1.3.3.tar.gz` sha256 7b2b1f5dc3728f9c5fd98dc95da23c0b12fc31306142373f6d612ebf1a49f899.
+  — Used for: the T18 trajectory cross-validation of `aeroforge-dynamics`
+  (`validation/scripts/jsbsim_crossval.py`, `tests/verify_jsbsim_crossval.py`,
+  `validation/reports/jsbsim-crossval.md`). It is pinned in the `oracle` dependency group only and is
+  never imported by the library. Licence override: `licenses/policy.toml`.
+  — Source files read in the sdist (to state the model differences of the report's A.1 and the
+  root causes of B.3): `src/models/FGInertial.cpp` (planet, gravity models), `src/models/FGPropagate.cpp`
+  (integrators, cold start in `InitializeDerivatives`), `src/models/FGMassBalance.cpp` (inertia tensor
+  and the `negated_crossproduct_inertia` sign convention), `src/models/FGAuxiliary.cpp` (α̇ from the
+  previous frame, `vt`, `Tw2b`), `src/models/FGAerodynamics.cpp` (`RunPreFunctions` before the
+  `bi2vel`/`ci2vel` update; DRAG/SIDE/LIFT axes), `src/models/FGExternalForce.cpp`
+  (`<force>`/`<moment>` frames), `src/models/atmosphere/FGStandardAtmosphere.cpp` (US76 constants),
+  `src/FGJSBBase.cpp`/`.h` (unit constants), `src/initialization/FGInitialCondition.cpp`
+  (`ic/psi-true-rad`), `src/FGFDMExec.cpp` (`RunIC`, run order).
+  — Verified: every behaviour the report relies on was also measured (convergence orders, the
+  products-of-inertia mapping in case a2, the IC self-check, the trim acceleration check).
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
   BSD-3-Clause, main branch as fetched 2026-12-10.

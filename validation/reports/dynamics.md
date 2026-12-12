@@ -34,6 +34,11 @@ data.
 **Module status claimed:** *implemented*, with analytic and numerical verification. The claim
 of *numerically verified* requires review by someone other than the implementer.
 
+**Cross-validation against JSBSim 1.3.3 (T18):** see `validation/reports/jsbsim-crossval.md`.
+Six primary checks pass, two are inconclusive under their pre-registered caps (causes identified),
+none fails; one predicted disagreement (wind vs stability axes) and the flat-Earth model-form
+error are quantified there.
+
 ## 1. Rigid body (`tests/rigid_body.rs`)
 
 The body has inertia Ixx, Iyy, Izz = 2, 3, 4 kg·m² and products Ixy = 0.1, Ixz = 0.3, Iyz = −0.05.
