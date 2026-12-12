@@ -65,6 +65,11 @@ the Rust trims:
 - `evaluate_buildup` is exact on a bilinear toy document.
 - The Rust trims balance to 1e-6 under the Python evaluator, at level flight and in steady turns
   at 35° and −50° of bank (h = 3000 m).
+- Issue #95: the Rust element against the Python evaluator at 16 random points off every grid
+  (seed 951538; α −18°…88°, β ±28°, all five surfaces, nondimensional rates ±0.4, read from
+  the first telemetry sample of a one-step run with zero thrust). Pre-registered tolerance
+  1e-12 in every coefficient; measured worst 1.78e-15
+  (`test_rust_element_matches_python_evaluator_at_random_off_grid_points`).
 
 ## 3. Trims used by the Fig. 15 comparison
 1g, wings level, h = 9144 m, flap on its schedule, speed brake 0.
@@ -135,6 +140,43 @@ give:
 Nothing was changed to remove the failure. The four comparisons are strict xfails in
 `tests/test_f16_tp1538.py`. Follow-up: obtain the equation details (for example from the other
 Langley F-16 reports that use these data) and re-run.
+
+**Follow-up (issue #95; post hoc, no verdict changed).** What TP 1538 itself says, read in the
+NTRS PDF (sha256 aae0ece6…feb3, the case file's):
+- Fig. 15 "calculated on the basis of three degree-of-freedom linearized lateral-directional
+  equations and the aerodynamic data of appendix B", "for 1g trim conditions" (PDF p. 19,
+  printed p. 13); the caption adds h = 9144 m, velocity for 1g, level flight (PDF p. 114). The
+  report gives no axes, no derivative method for Fig. 15 and no trim speeds.
+- For Fig. 12, "Cnβ and Clβ were computed by sloping Cn and Cl between β = ±4°" (PDF p. 18,
+  printed p. 12). This is the report's only stated linearisation convention.
+- Appendix B (PDF p. 42) gives the 6-DOF equations: the engine angular momentum He enters only
+  as −He·r in the pitch equation and +He·q in the yaw equation (PDF p. 46: He = 216.9 kg·m²/s).
+
+Candidates ruled out:
+- **Engine angular momentum.** In a 3-DOF lateral set the pitch rate is not a degree of
+  freedom (q ≡ 0), so He·q is zero and He cannot change TP 1538's lateral roots.
+- **Flap held or scheduled.** At α = 20°–30° the schedule saturates at 25° (model trims:
+  δlef = 25.0° at α 25° and 30°), and a constant-α lateral perturbation does not move it, so
+  held and scheduled give the same flap.
+
+Re-run with the open details (`run_validation.py`, `roll_spiral_sensitivity`; test
+`test_roll_spiral_coalescence_survives_the_open_3dof_details`). Roll/spiral pair, re ± im (1/s):
+
+| α | pre-registered (β slope = ±2° secant at the breakpoint) | β slopes over ±4° (Fig. 12 convention) | ±5° | Ixz dropped |
+|---|---|---|---|---|
+| 25° (V 88.29 m/s) | −0.1565 ± 0.1032j | −0.1534 ± 0.0830j | −0.1520 ± 0.0719j | −0.1505 ± 0.1062j |
+| 30° (V 78.20 m/s) | −0.1707 ± 0.1174j | −0.1438 ± 0.0765j | −0.1356 ± 0.0557j | −0.1652 ± 0.1209j |
+
+- The ±2° secant reproduces the pre-registered linearisation exactly (β = 0 is a table
+  breakpoint and the central-difference step is tiny).
+- The ±4° convention moves the pair towards the real axis, but the roots stay complex, and the
+  trace moves further from Fig. 15's (−0.307 and −0.288 against −0.379 and −0.439).
+- Dropping Ixz changes little.
+
+So neither stated nor commonly simplified 3-DOF details explain the coalescence. The cause
+remains **not determined**, and the four comparisons stay strict xfails. What is left is what
+the report does not give: the axes and any further simplifications of its 3-DOF equations, and
+its trim speeds and weight at each α.
 
 ### 4.3 Static margin: failure and root cause
 The model gives −0.36 %, against TP 1538's "approximately −4 percent" ± 1.5 points: **FAIL**.
