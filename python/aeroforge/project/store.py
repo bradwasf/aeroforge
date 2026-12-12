@@ -332,6 +332,21 @@ def _utcnow() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
+
+def _swap_in(staged: Path, target: Path, backup: Path) -> None:
+    """Move ``target`` (if any) to ``backup``, then ``staged`` to ``target``. If the second
+    rename fails, the previous version is put back before the error propagates, so the target
+    is never left missing (review of #68); the staged directory stays for recovery."""
+    if os.path.lexists(target):
+        replace(target, backup)
+    try:
+        replace(staged, target)
+    except BaseException:
+        if not os.path.lexists(target) and os.path.lexists(backup):
+            with contextlib.suppress(OSError):
+                replace(backup, target)
+        raise
+
 class Project:
     """A project directory. Open with :meth:`create` or :meth:`open`."""
 
@@ -924,17 +939,20 @@ class Project:
                   "backup": self._rel(backup), "staged_id": [st.st_dev, st.st_ino]}
 
         def run() -> None:
-            if os.path.lexists(target):
-                replace(target, backup)
-            replace(staged, target)
+            _swap_in(staged, target, backup)
 
         def abort() -> None:
-            if os.path.lexists(staged):  # away first (one rename), so it is never rolled forward
-                gone = staged.parent / f".aborted-{secrets.token_hex(8)}"
-                replace(staged, gone)
-                shutil.rmtree(gone, ignore_errors=True)
-            if not os.path.lexists(target) and os.path.lexists(backup):
-                replace(backup, target)
+            try:
+                if os.path.lexists(staged):  # away first (one rename), so it is never rolled forward
+                    gone = staged.parent / f".aborted-{secrets.token_hex(8)}"
+                    replace(staged, gone)
+                    shutil.rmtree(gone, ignore_errors=True)
+            finally:
+                # Put the previous version back even if moving the staged directory aside
+                # failed (review of #68): the target is never left missing. "Old target plus
+                # staged directory" is a state the next recovery rolls forward.
+                if not os.path.lexists(target) and os.path.lexists(backup):
+                    replace(backup, target)
 
         return _Effect(run=run, intent=intent, abort=abort,
                        cleanup=lambda: shutil.rmtree(backup, ignore_errors=True))
@@ -1627,9 +1645,7 @@ class Project:
                 return "applied", [], lambda: shutil.rmtree(backup, ignore_errors=True)
             if sg is not None and (sg.st_dev, sg.st_ino) == sid:
                 def forward_swap() -> None:
-                    if os.path.lexists(target):
-                        replace(target, backup)
-                    replace(staged, target)
+                    _swap_in(staged, target, backup)
                     shutil.rmtree(backup, ignore_errors=True)
                 return "completed", [], forward_swap
             if sg is not None:

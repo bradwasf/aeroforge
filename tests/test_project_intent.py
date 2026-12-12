@@ -375,6 +375,8 @@ def test_a_failed_swap_whose_abort_fails_too_is_completed_by_the_next_recovery(
             pytest.raises(ProjectWriteError):
         Project.open(root).swap_logged(b, root / "reports" / "r", "report_generated", v=2)
     assert "could not be settled now" in caplog.text and str(tmp_path) not in caplog.text
+    # meanwhile the previous report is visible, never a missing target (review of #68)
+    assert (root / "reports" / "r").is_dir() and _content(root, "swap") == "r1"
     monkeypatch.undo()
     assert Project.open(root).log_integrity() is None
     assert _content(root, "swap") == "r2"
