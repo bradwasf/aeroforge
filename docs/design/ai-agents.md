@@ -217,6 +217,14 @@ and the panel says why.
 - **Never grant, judge by structure.** ACP permission requests are always cancelled (as T3
   Code does), and tool calls are judged by `kind`, reported MCP server and input — never by the
   agent-written title, which an agent can make say anything (AI-D1/D2).
+- **The reported MCP server is a backstop.** Every server identity in a call's ACP meta field
+  (any depth: a `…server` or `…server name|id|identifier|label|uri|url|slug` key, a list, a
+  name object, a name → value map, an `mcp` object mapping server names to calls) must be
+  `aeroforge`, compared without case. Plural keys (`availableServers`, an `mcpServers` map,
+  `server_names`) are inventories of what the agent has configured, not the server of the
+  call, and are skipped: they stopped legitimate turns (#101). An agent could hide another
+  server's call in an inventory or a shape the walk does not know, so the walk only adds
+  to the real check, the gateway, which runs every AeroForge tool under the chat's tier.
 - **Partial-restriction providers run as the user.** Antigravity keeps its own tools and could
   read anything the user can, including the AeroForge API token file — the D-019 residual risk
   in [mcp.md](../mcp.md). That is why it needs the explicit consent; run agents under a

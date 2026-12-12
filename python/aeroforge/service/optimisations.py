@@ -56,6 +56,7 @@ from aeroforge.service import optimiser as O
 from aeroforge.service.edits import apply_edits
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
 from aeroforge.service.experiments import check_definition_cap
+from aeroforge.service.importing import MAX_IMPORT_MESSAGE_CHARS
 from aeroforge.service.paths import validate_id
 from aeroforge.service.quantities import scalar_outputs
 
@@ -300,6 +301,8 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
     base, built, variables, cons, obj_unit = _resolve(svc, p, d)
     targets = sorted({d.objective.output.split(".")[0]}
                      | {c.output.split(".")[0] for c in d.constraints})
+    if quota is not None:  # each evaluation's graph run (issue #101)
+        quota.check_nodes(len(svc._selection(built, targets)))
     budget = svc._check_budget(
         svc._estimate(p, d.revision or "", built, targets, assume_stale=True), override_budget)
     refs = [d.objective.output, *(c.output for c in d.constraints)]
@@ -443,6 +446,6 @@ def propose(svc: AeroForgeService, project_id: str, opt_id: str, *, by: Any,
         f"optimum of {d.name!r} ({opt_id}, {d.driver.method}, status {doc['status']}, KKT "
         f"{doc.get('kkt', {}).get('status')}): " + ", ".join(
             f"{v['name']} = {v['value']:.10g} {v['unit']}" for v in opt["variables"]))
-    out = svc.propose_change(project_id, edits, message=msg[:10_000], by=by, base=d.revision,
+    out = svc.propose_change(project_id, edits, message=msg[:MAX_IMPORT_MESSAGE_CHARS], by=by, base=d.revision,
                              move_head=False)
     return {"optimisation": opt_id, **out}

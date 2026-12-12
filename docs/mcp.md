@@ -39,25 +39,32 @@ Tiers are cumulative. For external MCP clients the tier comes from `config.json`
 
 For `run_analyses` below the `agent` tier, the allow-list holds fnmatch patterns on node names or node type ids. The selected nodes **and their ancestors** must all match. A run whose estimate exceeds the user's memory budget is refused (`over_budget`) at every tier, and agents have no override. Every run goes through the normal run queue.
 
-A node's `timeout_s` (in `graph.json`, `add_analysis_node`, `set_node_parameters`) must be finite: `inf` or `NaN` is refused (`invalid_request`). Like the per-node CPU and memory limits, it may only tighten the user's `node_timeout_s` setting (default 3600 s): a larger value is lowered to it and listed under `limits_above_default` in `estimate_run`. Only a human run with `override_budget` keeps it; experiments and optimisations follow the same rule (D-065).
+A node's `timeout_s` (in `graph.json`, `add_analysis_node`, `set_node_parameters`) must be a finite JSON number: `inf`, `NaN`, `true` or a string such as `"3600"` is refused (`invalid_request`; the same for a node's `limits`). Like the per-node CPU and memory limits, it may only tighten the user's `node_timeout_s` setting (default 3600 s): a larger value is lowered to it and listed under `limits_above_default` in `estimate_run`. Only a human run with `override_budget` keeps it; experiments and optimisations follow the same rule (D-065).
 
 ### Compute quota (`run_analyses`, `run_experiment`, `run_optimisation`)
 Every agent is held to a compute quota, enforced by the service for agent principals (a human
-is never limited by it) and refused with `quota_exceeded` before anything runs:
+is never limited by it) and refused with `quota_exceeded` before anything runs. A per-run cap
+(cases, evaluations, nodes) answers status 409, since the same call can never succeed by being
+retried; only the concurrency cap answers 429, as it clears once a run finishes:
 
 | Policy key | Default | Bounds |
 |---|---|---|
 | `max_cases_per_run` | 1000 | the cases of one `run_experiment` (1–10 000) |
 | `max_evaluations_per_run` | 1000 | the `max_evaluations` of one `run_optimisation` (driver, gradient and KKT evaluations together; 1–10 000) |
+| `max_nodes_per_run` | 100 | the analysis nodes one graph run may select (1–10 000): a `run_analyses`' targets and their ancestors (every node without targets), and each case or evaluation of a `run_experiment` or `run_optimisation`; cached nodes count |
 | `max_concurrent_jobs` | 2 | runs (analysis, experiment, optimisation) one agent may have in progress at once (1–64); counted per agent name (`aeroforge-mcp --agent-name`, default `ai-agent`; the built-in assistant's chats share `assistant`) |
 
 The defaults come from what the repository's own studies need: the largest experiment in the
 tests and validation has 400 cases; gradient-based optimisations there need 25–480
 evaluations, and 1000 is a definition's default `max_evaluations`; differential evolution on
 the two-variable Rosenbrock function needed 3765, so it is a human run or needs a raised
-quota. Nothing is shortened to fit: lower `max_evaluations` or the sample count, wait for a
+quota. The largest built-in graph (the `fixed_wing` template) has 11 nodes; 100 leaves room
+for hand-built graphs. Nodes are a quota of their own rather than counted against
+`max_cases_per_run`: a case is a whole graph run, so counting nodes as cases would refuse
+every graph larger than the case cap. The quota keys take JSON integers only (`true`, `"5"`
+or `5.0` is refused). Nothing is shortened to fit: lower `max_evaluations` or the sample count, wait for a
 run to finish (`get_run`), or ask the user. Only the user sets the quota, in `config.json`;
-no tool changes it, and the built-in assistant takes the same three keys from it (an invalid
+no tool changes it, and the built-in assistant takes the same four keys from it (an invalid
 `agent` section gives the defaults).
 
 ### Study definitions (`define_experiment`, `define_optimisation`)
@@ -71,8 +78,9 @@ project, so 200 is generous and keeps what an agent can write to a few MB. Only 
 sets it, in `config.json` (`"agent": {"max_study_definitions": 200}`); humans are not
 limited.
 
-`propose_change` messages are limited to 10 000 characters, as for `import_geometry`
-(`invalid_request`).
+Every revision message is limited to 10 000 characters (`invalid_request`): `propose_change`,
+`apply_change`, `set_model`, `create_project`, `import_geometry` and `propose_optimum` (issue #101).
+A blank message is refused, too.
 
 ### External MCP clients vs the built-in assistant
 | | External MCP client (`aeroforge-mcp`) | Built-in assistant (web panel) |
@@ -89,7 +97,7 @@ Policy is set in `<home>/config.json`; the command-line flags override it:
             "projects": ["demo"], "max_wait_s": 300,
             "import_roots": ["/Users/me/aircraft-files"],
             "max_cases_per_run": 1000, "max_evaluations_per_run": 1000,
-            "max_concurrent_jobs": 2, "max_study_definitions": 200}
+            "max_nodes_per_run": 100, "max_concurrent_jobs": 2, "max_study_definitions": 200}
 }
 ```
 The built-in assistant's settings (`"assistant"`) are described in
