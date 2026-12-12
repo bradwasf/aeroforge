@@ -734,12 +734,19 @@ if not filtered:
 EVIL = "\\x1b]0;owned\\x07\\x1b[2J\\x9b31m\\u202e"
 
 def probe():  # runs inside the live server, after uvicorn configured and started
+    # "Started" = it answers an HTTP request. A TCP connect is not enough: main() binds and
+    # listens long before it configures uvicorn and installs the filter, so on a loaded host
+    # (the parallel gate) the probe logged before the filter existed and saw raw bytes.
+    import socket
+    port = int(sys.argv[2])
     while not getattr(c, "_probe_go", None):
         time.sleep(0.05)
         try:
-            import socket
-            socket.create_connection(("127.0.0.1", int(sys.argv[2])), 0.2).close()
-            c._probe_go = True
+            with socket.create_connection(("127.0.0.1", port), 2.0) as s:
+                s.sendall(b"GET /api/health HTTP/1.1\\r\\nHost: 127.0.0.1:%d\\r\\n"
+                          b"Connection: close\\r\\n\\r\\n" % port)
+                if s.recv(16).startswith(b"HTTP/1."):
+                    c._probe_go = True
         except OSError:
             pass
     time.sleep(0.5)

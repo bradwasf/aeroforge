@@ -63,7 +63,7 @@ function QuantityRow({ q }: { q: Quantity }) {
       <td className="mono" title={q.path}>
         {q.path.replace(/^\//, '')}
       </td>
-      <td className="num">{Array.isArray(q.value) ? <ArrayValue q={q as Quantity & { value: number[] }} /> : <QuantityText valueSi={q.value} unit={q.unit} />}</td>
+      <td className="num" data-testid="q-value">{Array.isArray(q.value) ? <ArrayValue q={q as Quantity & { value: number[] }} /> : <QuantityText valueSi={q.value} unit={q.unit} />}</td>
       <td>{!Array.isArray(q.value) && <UnitPicker si={q.unit} />}</td>
       <td>
         <Uncertainty q={q} />

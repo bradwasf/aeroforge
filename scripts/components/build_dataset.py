@@ -22,7 +22,6 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (
-    ROOT,
     WORK,
     builder_facts,
     fresh_dir,
@@ -32,9 +31,10 @@ from _common import (
     now_iso,
     override_verdict,
     policy_sha256,
+    recorded_inputs,
     write_fragment,
 )
-from aeroforge.components.archive import file_sha256
+
 from aeroforge.components.publish import make_tar_xz
 
 RELEASE = WORK / "release"
@@ -86,7 +86,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         "licence": {**verdict, "policy_sha256": policy_sha256()},
         "provenance": {
             "recipe": {"source_ref": ref, "git_commit": commit, "files": [
-                *files, *({"path": p, "sha256": file_sha256(ROOT / p)} for p in (
+                *files, *recorded_inputs((
                     "scripts/components/build_dataset.py", "scripts/components/_common.py",
                     f"packaging/components/{cid}.json"))],
                 "description": f"git archive {commit} {' '.join(b['include'])}"},

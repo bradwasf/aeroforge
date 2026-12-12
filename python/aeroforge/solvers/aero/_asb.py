@@ -718,11 +718,18 @@ def _value_key(v: Any, depth: int = 0) -> Any:
     return ["object", type(v).__module__, type(v).__qualname__]
 
 
+#: Class-dict entries that are interpreter bookkeeping, not behaviour. ``__slotnames__`` is a
+#: cache that ``copyreg`` adds to a class the first time one of its instances is copied or
+#: pickled: hashing it made the fingerprint depend on what the process had done before
+#: (found by the parallel gate; ``tests/test_solvers_r5_fixes.py``).
+_CLASS_KEY_SKIP = frozenset({"__dict__", "__weakref__", "__doc__", "__module__", "__qualname__",
+                             "__firstlineno__", "__static_attributes__", "__slotnames__"})
+
+
 def _class_key(cls: type) -> Any:
     return [cls.__module__, cls.__qualname__,
             [[k, _value_key(v)] for k, v in sorted(vars(cls).items())
-             if k not in ("__dict__", "__weakref__", "__doc__", "__module__", "__qualname__",
-                          "__firstlineno__", "__static_attributes__")]]
+             if k not in _CLASS_KEY_SKIP]]
 
 
 def _reachable_modules(roots: Sequence[str]) -> list[str]:

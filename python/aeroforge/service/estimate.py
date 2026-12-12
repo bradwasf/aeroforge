@@ -21,8 +21,17 @@ nodes in parallel, the run's peak memory is bounded by the sum of the ``max_work
 largest per-node peaks. Status ``exceeds`` if that bound (over the nodes with estimates)
 exceeds the budget; ``within`` if every running node has an estimate and the bound fits;
 ``incomplete`` if the known part fits but some nodes have no estimate; ``no_budget`` if no
-budget is set. Runs refuse ``exceeds`` unless a human overrides. Estimates are advisory: no
-OS-level memory limit is applied to in-process nodes yet.
+budget is set.
+
+Per-node limits (``node_cpu_seconds`` / ``node_memory_bytes`` from the execution settings,
+or a node's own ``limits`` in the graph definition): a node whose estimated CPU time or peak
+memory exceeds its limit is listed in ``nodes_over_limit`` and makes the status
+``exceeds`` too, whatever the memory budget. Runs refuse ``exceeds`` unless a human
+overrides. Nothing is ever downgraded to fit: the refusal names the node and the limit, and
+the user raises the limit (or overrides) or changes the problem. An override only lifts the
+pre-run refusal: the per-node limits are still enforced at run time
+(:class:`aeroforge.graph.NodeLimits`), so a node that really exceeds one fails with
+``ResourceLimitExceeded``.
 """
 
 from __future__ import annotations
@@ -122,6 +131,17 @@ def budget_check(
     """Aggregate per-node estimates of the nodes that will run and check the budget."""
     known = [n["estimate"] for n in running if n["estimate"] is not None]
     missing = [n["node"] for n in running if n["estimate"] is None]
+    over_limit: list[dict[str, Any]] = []
+    for n in running:
+        lim, est = n.get("limits") or {}, n["estimate"]
+        if est is None:
+            continue
+        for kind, ekey, lkey, unit in (("cpu_time", "cpu_seconds", "cpu_seconds", "s"),
+                                       ("memory", "peak_memory_bytes", "memory_bytes", "B")):
+            if lim.get(lkey) is not None and est.get(ekey) is not None \
+                    and est[ekey]["value"] > lim[lkey]:
+                over_limit.append({"node": n["node"], "kind": kind, "unit": unit,
+                                   "estimate": est[ekey]["value"], "limit": lim[lkey]})
 
     def total(key: str) -> float | None:
         vals = [e[key]["value"] for e in known if e.get(key) is not None]
@@ -145,10 +165,11 @@ def budget_check(
     summed = "sum of per-node estimates"
     bounded = f"sum of the {max(1, max_workers)} largest per-node peaks (max_workers)"
 
-    if memory_budget_bytes is None:
-        status = "no_budget"
-    elif bound is not None and bound > memory_budget_bytes:
+    if over_limit or (memory_budget_bytes is not None and bound is not None
+                      and bound > memory_budget_bytes):
         status = "exceeds"
+    elif memory_budget_bytes is None:
+        status = "no_budget"
     elif complete:
         status = "within"
     else:
@@ -165,5 +186,6 @@ def budget_check(
         "memory_budget_bytes": None if memory_budget_bytes is None else {
             "value": memory_budget_bytes, "unit": "B", "provenance": "human_approved",
             "basis": "execution settings (set by the user)"},
+        "nodes_over_limit": over_limit,
         "budget_status": status,
     }

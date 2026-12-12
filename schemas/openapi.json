@@ -1473,6 +1473,14 @@
               }
             ]
           },
+          "nodes_over_limit": {
+            "description": "Nodes whose estimate is over their own limit",
+            "items": {
+              "$ref": "#/components/schemas/NodeOverLimit"
+            },
+            "title": "Nodes Over Limit",
+            "type": "array"
+          },
           "nodes_to_run": {
             "title": "Nodes To Run",
             "type": "integer"
@@ -1527,6 +1535,28 @@
               }
             ],
             "title": "Memory Budget Bytes"
+          },
+          "node_cpu_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Cpu Seconds"
+          },
+          "node_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Memory Bytes"
           }
         },
         "required": [
@@ -1564,6 +1594,32 @@
             ],
             "description": "Peak-memory budget per run; null clears it",
             "title": "Memory Budget Bytes"
+          },
+          "node_cpu_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default CPU-time limit of every node [s], enforced at run time; null clears it",
+            "title": "Node Cpu Seconds"
+          },
+          "node_memory_bytes": {
+            "anyOf": [
+              {
+                "minimum": 67108864.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default resident-memory limit of every node [B], enforced at run time; null clears it",
+            "title": "Node Memory Bytes"
           }
         },
         "title": "ExecutionSettingsUpdate",
@@ -2238,6 +2294,32 @@
               }
             ]
           },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node's effective per-node limits, enforced at run time"
+          },
+          "limits_above_default": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node's own graph limits that exceed the execution settings' defaults and were lowered to them: a graph limit may only tighten a default; only a run a human starts with override_budget keeps them",
+            "title": "Limits Above Default"
+          },
           "node": {
             "title": "Node",
             "type": "string"
@@ -2264,6 +2346,83 @@
           "reason"
         ],
         "title": "NodeEstimateEntry",
+        "type": "object"
+      },
+      "NodeLimitsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cpu_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CPU-time limit [s]; null: none",
+            "title": "Cpu Seconds"
+          },
+          "memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Resident-memory limit [B]; null: none",
+            "title": "Memory Bytes"
+          }
+        },
+        "required": [
+          "cpu_seconds",
+          "memory_bytes"
+        ],
+        "title": "NodeLimitsOut",
+        "type": "object"
+      },
+      "NodeOverLimit": {
+        "additionalProperties": true,
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "cpu_time",
+              "memory"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "number"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "s",
+              "B"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "kind",
+          "unit",
+          "estimate",
+          "limit"
+        ],
+        "title": "NodeOverLimit",
         "type": "object"
       },
       "NodeStatus": {
@@ -3948,7 +4107,7 @@
         "properties": {
           "override_budget": {
             "default": false,
-            "description": "Start even if the pre-run estimate exceeds the memory budget",
+            "description": "Start even if the pre-run estimate exceeds the memory budget or a node limit, and keep node limits in the graph that exceed the execution settings' defaults (human sessions only); limits stay enforced",
             "title": "Override Budget",
             "type": "boolean"
           },
@@ -8416,6 +8575,139 @@
         "summary": "Impact",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/projects/{project}/mesh": {
+      "get": {
+        "description": "Viewport mesh of the revision's geometry (``aeroforge.mesh-payload/1``: structural\nframe, metres; per component base64 little-endian float32 positions and uint32\nindices).",
+        "operationId": "mesh_api_projects__project__mesh_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Revision id or unique prefix (default: head)",
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Revision id or unique prefix (default: head)",
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Mesh Api Projects  Project  Mesh Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Mesh",
+        "tags": [
+          "model"
         ]
       }
     },

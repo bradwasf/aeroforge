@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from aeroforge.components.errors import ComponentError, ManifestError
+from aeroforge.portable import locks as _locks
 
 __all__ = [
     "LAYOUT_VERSION",
@@ -143,35 +144,20 @@ class _FileLock:
         deadline = time.monotonic() + self.timeout_s
         while True:
             try:
-                if os.name == "nt":  # pragma: no cover - exercised on Windows only
-                    import msvcrt
-
-                    self.fh.seek(0)
-                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return self
-            except OSError:
-                if time.monotonic() > deadline:
-                    self.fh.close()
-                    raise ComponentError(
-                        f"store is locked by another AeroForge process ({self.path}); "
-                        "try again when it has finished") from None
-                time.sleep(0.05)
+                if _locks.try_lock(self.fh.fileno()):
+                    return self
+            except OSError:  # no lock support here: report it like a held lock, after the wait
+                pass
+            if time.monotonic() > deadline:
+                self.fh.close()
+                raise ComponentError(
+                    f"store is locked by another AeroForge process ({self.path}); "
+                    "try again when it has finished") from None
+            time.sleep(0.05)
 
     def __exit__(self, *exc: object) -> None:
         try:
-            if os.name == "nt":  # pragma: no cover
-                import msvcrt
-
-                self.fh.seek(0)
-                msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
+            _locks.unlock(self.fh.fileno())
         finally:
             self.fh.close()
 

@@ -72,6 +72,9 @@ def test_acp_check_ignores_titles_and_judges_kind_server_and_input():
     meta = {"gemini-cli": {"mcp": {"server_name": "github", "tool_name": "x"}}}
     assert "github" in acp_tool_violation({"kind": "other", "_meta": meta})
     meta["gemini-cli"]["mcp"]["server_name"] = "aeroforge"
+    # issue #53: a named tool must be one AeroForge offers ("x" was accepted before)
+    assert "does not offer" in acp_tool_violation({"kind": "other", "_meta": meta})
+    meta["gemini-cli"]["mcp"]["tool_name"] = "list_projects"
     assert acp_tool_violation({"kind": "other", "_meta": meta}) is None
     # input must be some AeroForge tool's (every input model forbids unknown fields)
     assert acp_tool_violation({"kind": "other", "rawInput": {"command": "cat ~/.ssh/id"}})

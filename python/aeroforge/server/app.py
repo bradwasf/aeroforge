@@ -407,6 +407,13 @@ def create_app(
     def model(project: str, revision: Rev = None, path: str | None = None) -> Any:
         return svc.get_model(project, revision, path=path)
 
+    @app.get("/api/projects/{project}/mesh", responses=ERR, tags=["model"])
+    def mesh(project: str, revision: Rev = None) -> dict[str, Any]:
+        """Viewport mesh of the revision's geometry (``aeroforge.mesh-payload/1``: structural
+        frame, metres; per component base64 little-endian float32 positions and uint32
+        indices)."""
+        return svc.get_mesh(project, revision)
+
     @app.get("/api/projects/{project}/requirements", response_model=S.RequirementsResponse,
              responses=ERR, tags=["model"])
     def requirements(project: str, revision: Rev = None) -> Any:

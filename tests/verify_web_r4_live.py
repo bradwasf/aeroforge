@@ -28,13 +28,14 @@ import time
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import SHUTDOWN_GRACE_S, bind_listener, default_ui_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 POSIX = os.name != "nt"
 posix_only = pytest.mark.skipif(not POSIX, reason="SIGTERM cleanup and modes are POSIX here")
-PORTS = range(47800, 47820)
+PORTS = worker_ports(47800, 47820)
 DEV = "http://127.0.0.1:47611"
 needs_dist = pytest.mark.skipif(default_ui_dir() is None,
                                 reason="web/dist not built or not served by default here")
@@ -50,7 +51,7 @@ def _free_port(exclude: tuple[int, ...] = ()) -> int:
             continue
         s.close()
         return p
-    pytest.skip("no free port in 47800-47819")
+    pytest.skip(f"no free port in {describe(PORTS)}")
 
 
 def req(port: int, method: str, target: str, headers: dict[str, str] | None = None,

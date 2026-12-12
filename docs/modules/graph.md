@@ -850,6 +850,20 @@ code), `uncacheable` (always runs), `settings` (paths), `solver`, `seed`, `other
   what sibling consumers see. Process nodes get copies by pickling.
 * `ctx.workdir` is a per-execution scratch directory under the engine `workdir` (`runs/` for
   projects), created on first use and deleted after success; kept after failure for debugging.
+* **Per-node limits (T19).** `NodeSpec(limits=NodeLimits(cpu_seconds=, memory_bytes=))`,
+  with `Engine(default_limits=)` filling unset fields and capping set ones: a node's own
+  limit can only tighten a default unless `Engine(allow_limits_above_default=True)`. A node
+  with any limit runs in its own
+  spawned process (same key, same outputs), its process tree is sampled every
+  `Engine.limit_poll_s`, and on a breach the tree is killed and the node fails with
+  `aeroforge.portable.ResourceLimitExceeded` (the `failed` event carries `limit`). Limits
+  are not part of the key. The child process now also sends `note`, `start`, `ckpt`
+  and (POSIX, with a CPU limit) `reaped_cpu` messages before its result. See [execution.md](execution.md).
+* **Checkpoints (T19).** A cacheable node gets `ctx.checkpoint` (`None` when uncacheable):
+  state saved under `refs/ckpt.<key>` (deleted with `delete_ref` once the result is stored)
+  and resumed by the next run of the same key, bit-identically for `fold`/`map`.
+* **Remote nodes (experimental).** `NodeSpec(remote=True)` with `Engine(remote=WorkerClient)`
+  runs the node on an `aeroforge-worker`; see [execution/worker.md](../execution/worker.md).
 
 ## Result records
 `ResultRecord`: key, node name/type/version, status, outputs (SI JSON, exact form: produced
@@ -905,8 +919,9 @@ status, and the domain-flag override to `unvalidated`. See
   (`update_ref`: thread lock + advisory `flock` on `results/.lock`).
 * Process-level safety of the filesystem store relies on atomic renames and advisory `flock`
   (POSIX, local filesystems).
-* Resource limits (memory/CPU) for subprocess solvers are the adapter's responsibility; the
-  engine provides `ctx.deadline` and cancellation.
+* Resource limits for subprocess solvers: the adapter's `SubprocessLimits` (portable since
+  T19), and the node's `NodeLimits`, which cover the node's whole process tree, solver
+  subprocesses included.
 * The result store is integrity-checked, not authenticated. Its content hash covers the
   record's exact JSON (key order and the sign of zero included), and every read checks the
   envelope key, the record's own `key` field (inside the hashed content) and the hash

@@ -450,3 +450,33 @@ def test_approval_event_carries_the_full_record(proj):
     assert e["approval_sha256"] == sha256_hex(ap.model_dump())
     on_disk = json.loads((proj.root / "approvals" / f"{r}.json").read_text())
     assert on_disk == ap.model_dump()
+
+
+def test_verified_state_cross_checks_revisions_under_the_lock(proj, monkeypatch):
+    """The m3 cross-check (every revision file has its revision_created event) compares the
+    log entries with a listing of revisions/, so both must come from one instant: a writer
+    that commits right after the reader releases the project lock must not make a healthy
+    project read as truncated. Found by the parallel gate (verify_web_store_merge.py's live
+    races): the check ran after the lock was released."""
+    import contextlib
+
+    reader = _reopen(proj)
+    real_lock = reader._lock
+    committed = []
+
+    class LockThenWriter:
+        cross_process = real_lock.cross_process
+
+        @contextlib.contextmanager
+        def __call__(self):
+            with real_lock():
+                yield
+            if not committed:  # the lock is free: another writer commits now
+                committed.append(_reopen(proj).commit(named("b"), author="bo",
+                                                      author_kind="human", message="m"))
+
+    monkeypatch.setattr(reader, "_lock", LockThenWriter())
+    monkeypatch.setattr(reader, "_consistent_snapshot", lambda: None)  # take the locked path
+    st = reader._verified_state()
+    assert committed, "the writer ran after the lock was released"
+    assert len(st.entries) < len(_reopen(proj)._verified_state().entries)  # it read before it

@@ -1133,3 +1133,27 @@ exact policy SHA-256 makes every unrelated policy edit force a rebuild.
 - **Imports.** `check_release.py`, `make_index.py`, `sign_test.py` and `build_wheelset.py` are
   sorted. The I001 ignore now names only `_common.py`, `build_dataset.py` and
   `build_solver.py`, which the solver and dataset fragments record.
+
+## 17. Round-5 follow-ups (issue #54, `fix/ai-components`)
+
+| Item | Fix | Tests |
+|---|---|---|
+| R5-L1 / F2 | Every call whose linker map was written (a non-empty map file; `mktemp` creates it empty) is checked, whatever its logged arguments look like. `ccwrap` logs each argument shell-quoted and marks the line `quoting=sh`, so `linkcheck.parse_log` reads back the exact argument list. If an argument, the working directory, `LIBRARY_PATH` or the log path holds a tab or newline, the call stops before the tool runs. Unmarked lines are still split on spaces (hand-written test logs). | `test_mapped_link_with_a_quoted_stop_word_is_still_checked` (the strict xfail, now plain); the map-paths script now gives 20 OK and 0 FAILCLOSED (was 3 for `-L"dir with space"`); `tests/test_components_r5_followups.py`: 28 odd arguments read back exactly, quoted stop words, tab/newline refusals, a tampered line, a legacy line, real ld64 `-L` links with spaces |
+| F3 | `ccwrap` copies each response file (`@f`, `-Wl,@f`, `-Xlinker @f`) when the call runs and records `rsp='f' 'copy'`. `linkcheck` reads the copy and deletes it with the maps. A missing file without a copy, a recorded copy that is gone, and a relative copy path are refused. | real ld64 links through a deleted response file in all three forms; the call-time copy wins over a rewritten file |
+| F4 | `libPlt\w*\.a$` and `libeispack\.a$` are anchored as `(^|/)…` | every declared pattern starts with `(^|/)`; `/x/foolibPltz.a`, `/x/foolibeispack.a` and `xlibPlt.a` do not match |
+| F5 | Every fragment records `publish.py`, `archive.py` and `platform-policy.json` (`_common.ARTIFACT_INPUTS`). The fragment gate also checks `python/aeroforge/components/`. | all 7 fragments |
+| F1 | `build_solver.py` resolves the recipe ref once. `--release` builds macOS and then linux-aarch64 at that commit. `--recipe-commit` takes only a full id that names a commit object. | the ref moves between platforms and both builds still get the first commit; 6 malformed ids; a blob id; exclusive options |
+| O6 | The built binary must be the output (`-o`) of a checked, mapped link (macOS: before the rpath edit; recorded as `linked_binary_sha256`). Limit: this compares the output file's content when the check runs, so an overwrite of that path after the link is not seen. | a real ld64 link ties; a binary built outside `ccwrap`, an unmapped link and an empty map do not |
+| Imports | `_common.py`, `build_dataset.py` and `build_solver.py` are sorted. The I001 ignores are removed. | ruff |
+
+**Rebuild** (offline, from the SHA-checked download cache):
+- **AVL and XFOIL**, macOS and `gcc:14` linux/arm64, built with `--release --recipe-commit e649fd1d…`. That is the commit the previous fragments recorded; `origin/feat/avl-xfoil` has since moved to 0622e41.
+  - The four binaries are **bit-identical**: `2161af01…`, `8b60a41a…`, `ab131ca7…`, `ac5bcd19…`.
+  - The link check finds the same archives and the same declarations.
+  - The source artifacts change because they carry the build scripts. The payloads change because NOTICE.txt names the source artifact's hash.
+- **Benchmarks** at `404d5b7c…`, the recorded commit; `origin/feat/benchmarks` has since moved to 36181b9. The only difference is `LICENCE-EVIDENCE.json`'s `source_ref`, which is now the commit instead of the ref name.
+- **NeuralFoil**, both wheel sets: byte-identical `.wheelset.tar`. The recorded build Python is now 3.13.18 (uv) instead of 3.13.7, and `tree_bytes` grew by 56 bytes.
+
+Component suites (`-k component`): **881 passed, 14 skipped**.
+
+Not done here: O2–O5 (§14).
