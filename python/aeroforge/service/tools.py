@@ -21,7 +21,10 @@ Permission tiers (cumulative; default ``propose``)::
              ``run_allowlist`` (node name or type id, fnmatch patterns); the selected nodes
              *and their ancestors* must all match. An agent can never override the user's
              memory budget or node limits (runs over budget are refused with
-             ``over_budget``).
+             ``over_budget``), and every run is held to the agent's compute quota
+             (``max_cases_per_run``, ``max_evaluations_per_run``,
+             ``max_concurrent_jobs``; :mod:`aeroforge.service.quota`), refused with
+             ``quota_exceeded``.
     agent    autonomous (D-049): + create_project, apply_change, set_model, set_graph,
              add_analysis_node, remove_analysis_node, connect_nodes, set_node_parameters,
              apply_graph_template, import_file, revert_to; run_analyses for any node (no
