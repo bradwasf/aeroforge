@@ -39,8 +39,15 @@ dist/<tag>/targets/   per-target outputs before collection
 ```
 
 Each target's assets: the installers, the unsigned update artifact, `sbom-<target>.cdx.json`
-(CycloneDX 1.5, from `installer_notices.py`), `THIRD_PARTY_NOTICES-<target>.md` and
-`os-floor-<target>.json` (D-045 check). Release-wide: `latest.unsigned.json` (or `latest.json` +
+(CycloneDX 1.5, from `installer_notices.py`), `THIRD_PARTY_NOTICES-<target>.md`,
+`os-floor-<target>.json` (D-045 check) and `aeroforge-<version>-third-party-source-<target>.tar`.
+That tar holds the corresponding source of the third-party GPL/LGPL/MPL object code the installer
+carries. Each archive is downloaded and SHA-256-verified by
+`scripts/release/third_party_source.py` from the `source-offer.json` the notices step writes,
+so the release offers the source from the same place as the installers (issue #94;
+docs/release/third-party.md "Corresponding source"). Keep it for at least three years after the
+installers are last offered. `--dl-cache DIR` may pre-seed the archives in
+`DIR/third-party-source/`. Release-wide: `latest.unsigned.json` (or `latest.json` +
 `*.sig` when signed), `RELEASE_NOTES_<version>.md`, `SHA256SUMS`, and `SHA256SUMS.minisig` when signed.
 
 ### Targets

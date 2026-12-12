@@ -121,9 +121,21 @@ images.
 4. **No further restrictions (§10).** Do not add terms (e.g. field-of-use or "civilian use
    only" licence conditions) to the licence itself; scope restrictions belong in project
    governance, not in the licence.
-5. **Third-party copyleft.** LGPL/MPL components keep their own licences; because AeroForge
-   provides complete source, LGPL relinking requirements are met. Statically linked LGPL Rust
-   crates must still be listed with their licence texts (Part A does this).
+5. **Third-party copyleft.** LGPL/MPL components keep their own licences. AeroForge's own
+   source does not cover them: object code of a third-party GPL/LGPL/MPL component needs *its*
+   corresponding source too. Under GPL-3.0 §6, which LGPL-3.0 incorporates, that means the source
+   accompanies the object code, or equivalent access is offered "through the same place" (§6(d)).
+   LGPL-2.1 §4 and MPL-2.0 §3.2(a) say the same. Statically linked LGPL Rust crates must still
+   be listed with their licence texts (Part A does this).
+   For the desktop installers (issue #94, item 1), the installer notices generate the
+   "Corresponding source and written offer" from `[[copyleft]]` in `licenses/policy.toml`. Each
+   entry names the package, version and upstream archives with their SHA-256, and the release
+   attaches those archives as `aeroforge-<version>-third-party-source-<target>.tar`. The notices
+   add a written offer for three years and say how each LGPL library can be replaced. Elections
+   are recorded in the same table, for example FreeType under FTL in matplotlib and Pillow, as for
+   the cad component. The build fails if copyleft object code is uncovered. The obligation table,
+   the cited licence sections and the check: [docs/release/third-party.md](release/third-party.md)
+   ("Corresponding source").
 6. **Network use.** GPLv3 has no network clause; serving AeroForge over HTTP does not trigger
    source obligations. An AGPL dependency would — this is why AGPL is on the review list.
 7. **Project-local CFD programs (SU2, Construct2D; T22-05).** Built from pinned source by
