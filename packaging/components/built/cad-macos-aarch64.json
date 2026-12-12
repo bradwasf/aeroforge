@@ -26,11 +26,11 @@
    "tree_sha256": "e2a7a68f82d641c4547ca2a549a59a4d0269158e37f97e40c77496d429160dee"
   }
  ],
- "built_at": "2026-12-12T06:38:38Z",
+ "built_at": "2026-12-12T16:49:39Z",
  "component": "cad",
  "licence": {
   "expression": "Apache-2.0 AND BSD-3-Clause",
-  "policy_sha256": "4d951e6cc5df59865d485413481e94171874e5e3b6cfd3db45d43031665d75a0",
+  "policy_sha256": "da14d5c0907b9dedc48f287b9decfb55c7cfe4bb8b3cb09bb51204f3c342bb96",
   "reasons": [
    "cadquery-ocp 8.0.1.1.0: accepted (Apache-2.0)",
    "cadquery-ocp-proxy 8.0.1.1.0: pass (Apache-2.0)",
@@ -207,7 +207,7 @@
    }
   },
   "facts": {
-   "install_seconds": 2.7,
+   "install_seconds": 3.9,
    "modified_wheels": [],
    "notices": {
     "bytes": 860120,
@@ -329,15 +329,15 @@
    "files": [
     {
      "path": "uv.lock",
-     "sha256": "0fdd2fea9819d0032af31294ea24f9f70637853ec56ed4d36ec355496b0cafb7"
+     "sha256": "b5b41186340a6a3f66e9c503b08c7cc29e3ba1aa1a56b3af249a640d63a4a55b"
     },
     {
      "path": "scripts/components/build_wheelset.py",
-     "sha256": "00520626665ad716eb960ef6247b224eee6e408894bc1a54dc6828ebb075bc37"
+     "sha256": "aa777ea1f91c2766791660607c6afc85bf4fc6e779c96abd944011d4b9e1fd9b"
     },
     {
      "path": "scripts/components/_common.py",
-     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
+     "sha256": "b46e9f619359d79636c7446ebabb9757303ed1bd8e1676e52bb7f734c755ee35"
     },
     {
      "path": "scripts/components/licence_recheck.py",
@@ -353,7 +353,19 @@
     },
     {
      "path": "pyproject.toml",
-     "sha256": "d517e23eae013d9017627bfd69e139ea5adc746dad53a78bf5ec3098f1b84885"
+     "sha256": "5988539a38bff2c3e0feb9a30349574721a91e30d85246a4a4e580635e64e9c6"
+    },
+    {
+     "path": "python/aeroforge/components/publish.py",
+     "sha256": "e4676f1138ec50426d94c8cd456844d59af21a65c40fa38abdc5f0f3915e6870"
+    },
+    {
+     "path": "python/aeroforge/components/archive.py",
+     "sha256": "e05e6b7c0055c9b2d336ba32ab6f11d3be5bb77bebee023c9f35b7536d9539b6"
+    },
+    {
+     "path": "packaging/components/platform-policy.json",
+     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
     },
     {
      "path": "packaging/components/cad/notices/NOTICES.md",
