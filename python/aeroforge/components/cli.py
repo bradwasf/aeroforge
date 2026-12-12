@@ -357,8 +357,22 @@ def register(subparsers: Any) -> argparse.ArgumentParser:
     return p
 
 
+# Commands that download, install, remove or re-point components, or change where they come
+# from. A process in AI-agent context (``AEROFORGE_AGENT_CONTEXT=1``, set for agent CLIs and
+# their tools) may not run them: the user installs components (T23 consent; PR #82 review).
+AGENT_REFUSED = frozenset({"install", "update", "import-bundle", "register-external", "source",
+                           "sources", "remove", "gc"})
+
+
 def run(args: argparse.Namespace) -> int:
     """Execute parsed arguments; maps :class:`ComponentError` to its exit code."""
+    from aeroforge.project.authority import in_agent_context
+
+    command = getattr(args, "components_command", None) or getattr(args, "command", None)
+    if command in AGENT_REFUSED and in_agent_context():
+        print(f"aeroforge components: {command} is refused in an AI-agent context; the user "
+              "runs it (component installs need the user's consent)", file=sys.stderr)
+        return 2
     try:
         return int(args.cfunc(args))
     except ComponentError as e:

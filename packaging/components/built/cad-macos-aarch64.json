@@ -1,0 +1,995 @@
+{
+ "artifacts": [
+  {
+   "files": 1165,
+   "format": "wheelset.tar",
+   "installed_size": 852826986,
+   "name": "cad-8.0.1-r1-macos-aarch64-cp313.wheelset.tar",
+   "platform": {
+    "arch": "aarch64",
+    "macos_min": "11.1",
+    "os": "macos"
+   },
+   "role": "payload",
+   "sha256": "23c26b53f82ffc47ca1683d5ffb201905d1a318f31dda069f545c1622da5082f",
+   "size": 171304960
+  },
+  {
+   "files": 163,
+   "format": "tar.xz",
+   "installed_size": 115099479,
+   "name": "cad-8.0.1-r1-source.tar.xz",
+   "platform": "any",
+   "role": "source",
+   "sha256": "5ed60ec605661f287064f586f9758234d81d351b20b54e979085c918f8f149a9",
+   "size": 113133584,
+   "tree_sha256": "e2a7a68f82d641c4547ca2a549a59a4d0269158e37f97e40c77496d429160dee"
+  }
+ ],
+ "built_at": "2026-12-12T16:49:39Z",
+ "component": "cad",
+ "licence": {
+  "expression": "Apache-2.0 AND BSD-3-Clause",
+  "policy_sha256": "da14d5c0907b9dedc48f287b9decfb55c7cfe4bb8b3cb09bb51204f3c342bb96",
+  "reasons": [
+   "cadquery-ocp 8.0.1.1.0: accepted (Apache-2.0)",
+   "cadquery-ocp-proxy 8.0.1.1.0: pass (Apache-2.0)",
+   "vtk 9.6.2: accepted (BSD-3-Clause)"
+  ],
+  "verdict": "accepted",
+  "wheels": [
+   {
+    "expression": "Apache-2.0",
+    "licence_inputs": {
+     "bundle_exclude": {
+      "checked": [],
+      "present": []
+     },
+     "classifiers": [
+      "License :: OSI Approved :: Apache Software License"
+     ],
+     "license_expression": null,
+     "license_field": "Apache-2.0",
+     "license_files": {},
+     "record_digest": "092412f4942a221f49dfc7b89a02a36b981adcade0376af9a829c23b59501f3b",
+     "record_files": 420,
+     "wheel_tags": [
+      "cp313-cp313-macosx_11_0_arm64"
+     ]
+    },
+    "name": "cadquery-ocp",
+    "reasons": [
+     "installed files verified against the reviewed wheel (RECORD digest 092412f4942a221f49dfc7b89a02a36b981adcade0376af9a829c23b59501f3b, 420 files, sha256 and size each)",
+     "override: cadquery_ocp-8.0.1.1.0 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: Apache-2.0', classifier 'Apache Software License'; the only licence file is cadquery_ocp/LICENSE (Apache License 2.0 text), which covers the OCP bindings. OCP/.dylibs bundles 78 shared libraries with no licence or notice files in the wheel. Independent verification (validation/reports/ geometry-verification.md \u00a74, 2026-12-10; otool -L, strings for versions, upstream licence texts [FT-LICENSE] [OCCT-EXC], conda-forge recipes [CF-RECIPES], GPL compatibility per [FSF-LICENSES]): OpenCASCADE 8.0.1 libTK* (57 libs) LGPL-2.1-only + Open CASCADE exception 1.0; FreeImage 3.18.0 GPL-2.0-or-later OR GPL-3.0-or-later OR FreeImage Public License; LibRaw LGPL-2.1 OR CDDL-1.0; FreeType FTL OR GPL-2.0-or-later ('any later version can be used also'); libjpeg-turbo 3.2.0 IJG AND BSD-3-Clause AND Zlib; libtiff (HPND-style); libpng 1.6.59 libpng-2.0; zlib 1.3.2 Zlib; OpenEXR 3.4/Imath/Iex/IlmThread, libwebp/sharpyuv/webpmux BSD-3-Clause; zstd 1.5.7 BSD-3-Clause (GPL-2.0 dual); OpenJPEG 2.5.4, OpenJPH 0.31, jxrlib BSD-2-Clause; xz/liblzma 0BSD; Lerc 4 Apache-2.0; lcms2, libdeflate, fmt 12.2 MIT; libc++ Apache-2.0 WITH LLVM-exception. Loaded into the AeroForge process by write_step: all 78 OCP libraries and 57 vtk libraries (OCP links vtk). No GPL-incompatible or non-free component when the elections below are made. Caveat recorded by the verifier: libraries were identified from upstream sources and recipes at feedstock main (versions matched from strings), not from per-version licence files. File-by-file inventory (2026-12-11, issue #60; packaging/components/cad/notices/inventory.json, PROVENANCE.tsv, texts/): every one of the 79 native files of the cp313 macOS arm64 wheel matched by otool/strings and by binary comparison with the conda-forge packages it came from. Corrections to the entry above: the wheel holds 52 libTK* OCCT libraries (not 57; 52 + 26 others = 78 in OCP/.dylibs); exact versions FreeType 2.12.1 (conda-forge hadb7bae_2, CVE-2022-37434 patch), FreeImage 3.18.0 (conda-forge h87663b4_25, 8 patches), LibRaw 0.22.2, Lerc 4.2.0, lcms2 2.19.1, libdeflate 1.25, xz 5.8.3, OpenEXR 3.4.15, Imath 3.2.2, jxrlib 1.1, LLVM libc++ 23.1.2. Code compiled in that the entry did not list: RapidJSON headers (MIT) in libTKDEGLTF, pybind11 headers (BSD-3-Clause) in the OCP module, and OCCT's own embedded third-party code (delabella MIT, a Halton sampler MIT, khrplatform.h Khronos MIT-style, FlexLexer.h BSD, Bison parsers GPL-3.0+ WITH Bison-exception-2.2, a DejaVu Sans font Bitstream-Vera-style). Patent notices: libwebp PATENTS, Lerc NOTICE. No non-free component. Platforms (implementer, 2026-12-10; wheels downloaded from the uv.lock URLs into an empty temp directory, sha256 checked against uv.lock, read as zip archives only, never installed or run; WHEEL 'Tag:' lines and the zip directory's name, size and CRC-32 per native file): the macOS arm64 cp312 and cp314 wheels hold 79 native files each, 78 byte-identical (size and CRC-32) to the reviewed cp313 wheel; only the OCP extension module differs. The macOS x86_64 cp312, cp313 and cp314 wheels bundle libraries with the same file names (which carry the library versions, e.g. libfreeimage-3.18.0, libpng16.16) as the reviewed wheel (78 of 79 byte-identical between the three x86_64 wheels). The only licence file in every wheel is cadquery_ocp/LICENSE. NOT covered (no `wheels` entry, so the audit reports them needs-review): manylinux_2_28 x86_64/aarch64 (78 native files; adds libgomp, jasper, fontconfig, libuuid, bzip2, FreeImage 3.17.0, OpenEXR 2.2 Half/Iex/IexMath/IlmImf/IlmThread/ Imath, fmt 6.2.1, LibRaw 0.19.2 and older jpeg/png/tiff/webp builds; lacks libc++, zstd, libdeflate, Lerc, OpenJPH) and win_amd64 (73 native files; adds the Microsoft Visual C++ runtime msvcp140.dll and vcomp140.dll; library names carry no versions). Those wheels need their own review before acceptance.",
+     "Apache-2.0: allowed (permissive)",
+     "LGPL-2.1-only WITH OCCT-exception-1.0: allowed (weak-copyleft)",
+     "GPL-3.0-or-later: allowed (strong-copyleft)",
+     "elected GPL-3.0-or-later from GPL-2.0-or-later OR GPL-3.0-or-later OR FreeImage",
+     "LGPL-2.1-only: allowed (weak-copyleft)",
+     "elected LGPL-2.1-only from LGPL-2.1-only OR CDDL-1.0",
+     "GPL-2.0-or-later: allowed (strong-copyleft)",
+     "elected GPL-2.0-or-later from FTL OR GPL-2.0-or-later",
+     "IJG: on review list",
+     "libtiff: on review list",
+     "libpng-2.0: on review list",
+     "Zlib: allowed (permissive)",
+     "BSD-3-Clause: allowed (permissive)",
+     "BSD-3-Clause: allowed (permissive)",
+     "elected BSD-3-Clause from BSD-3-Clause OR GPL-2.0-only",
+     "BSD-2-Clause: allowed (permissive)",
+     "0BSD: allowed (permissive)",
+     "Apache-2.0: allowed (permissive)",
+     "MIT: allowed (permissive)",
+     "Apache-2.0 WITH LLVM-exception: allowed (permissive)",
+     "Optional: the `cad` extra and the on-demand component `cad` (aeroforge.geometry.cad STEP export, aeroforge.io.reference STEP/IGES import); never a dependency of the base runtime. Verifier recommendation: allow-with-conditions (validation/reports/geometry-verification.md \u00a74).",
+     "condition: Not in the AeroForge base installer (desktop/scripts/build_runtime.py EXCLUDED_EXTRAS: owner decision 2026-12-11). AeroForge redistributes these binaries only as the on-demand component `cad` (packaging/components/cad.json), which the user installs on request; developers may still use the `cad` extra from PyPI (uv sync --extra cad).",
+     "condition: Whatever redistributes the wheel ships licence and notice texts for every bundled library (packaging/components/cad/notices: NOTICES.md, texts/, inventory.json; the component payload carries it as NOTICES/).",
+     "condition: Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1-only (not CDDL-1.0); FreeType under FTL, with its source published as well (so the GPL-2.0-or-later option's obligations are met too).",
+     "condition: Publish the corresponding source of the LGPL/GPL parts next to the binaries: OCCT 8.0.1 (tag archive and the ocp-build-system scripts), FreeImage 3.18.0 and LibRaw 0.22.2 with their conda-forge recipes and patches, FreeType 2.12.1 (the component's source artifact; archives pinned by SHA-256 in packaging/components/cad.json).",
+     "condition: Include the Open CASCADE exception notice (the software makes use of Open CASCADE Technology), the FreeType credit and the patent notices (NOTICES.md).",
+     "condition: Review pinned to cadquery-ocp 8.0.1.1.0 and to the wheels listed in `wheels` (macOS arm64/x86_64); the file-by-file notices cover only cp313 macOS arm64, so a component for any other wheel needs its own inventory first.",
+     "conditions met by this component: the payload carries NOTICES/ (packaging/components/cad/notices: every bundled library's licence and notice texts, the OCCT exception notice, the FreeType credit, the patent notices and the elections) and the release publishes the corresponding source of OCCT, FreeImage, LibRaw and FreeType (source artifact; archives pinned below) next to the payload in the same signed index; the component is installed only on user request (aeroforge components install cad), never by the base installer"
+    ],
+    "verdict": "accepted",
+    "version": "8.0.1.1.0"
+   },
+   {
+    "expression": "Apache-2.0",
+    "licence_inputs": {
+     "bundle_exclude": {
+      "checked": [],
+      "present": []
+     },
+     "classifiers": [
+      "License :: OSI Approved :: Apache Software License"
+     ],
+     "license_expression": null,
+     "license_field": "Apache-2.0",
+     "license_files": {},
+     "record_digest": "ddab8f3b93f8e902fbddc89fbb5fc6b4c2c48aee70d3d169d4da6f74f0fb5160",
+     "record_files": 4,
+     "wheel_tags": [
+      "py3-none-any"
+     ]
+    },
+    "name": "cadquery-ocp-proxy",
+    "reasons": [
+     "License field 'Apache-2.0' parsed as SPDX",
+     "classifier 'License :: OSI Approved :: Apache Software License'",
+     "Apache-2.0: allowed (permissive)"
+    ],
+    "verdict": "pass",
+    "version": "8.0.1.1.0"
+   },
+   {
+    "expression": "BSD-3-Clause",
+    "licence_inputs": {
+     "bundle_exclude": {
+      "checked": [],
+      "present": []
+     },
+     "classifiers": [
+      "License :: OSI Approved :: BSD License",
+      "Programming Language :: Python",
+      "Programming Language :: C++",
+      "Intended Audience :: Developers",
+      "Intended Audience :: Education",
+      "Intended Audience :: Healthcare Industry",
+      "Intended Audience :: Science/Research",
+      "Topic :: Multimedia :: Graphics",
+      "Topic :: Multimedia :: Graphics :: 3D Modeling",
+      "Topic :: Multimedia :: Graphics :: 3D Rendering",
+      "Topic :: Scientific/Engineering",
+      "Topic :: Scientific/Engineering :: Chemistry",
+      "Topic :: Scientific/Engineering :: Information Analysis",
+      "Topic :: Scientific/Engineering :: Medical Science Apps.",
+      "Topic :: Scientific/Engineering :: Physics",
+      "Topic :: Scientific/Engineering :: Visualization",
+      "Topic :: Software Development :: Libraries",
+      "Operating System :: Microsoft :: Windows",
+      "Operating System :: POSIX",
+      "Operating System :: Unix",
+      "Operating System :: MacOS"
+     ],
+     "license_expression": null,
+     "license_field": "BSD",
+     "license_files": {
+      "licenses/LICENSE": "/*=========================================================================\n\n  Program:   Visualization Toolkit\n  Module:    Copyright.txt\n\nCopyright (c) 1993-2015 Ken Martin, Will Schroeder, Bill Lorensen\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n * Redistributions of source code must retain the above copyright notice,\n   this list of conditions and the following disclaimer.\n\n * Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n * Neither name of Ken Martin, Will Schroeder, or Bill Lorensen nor the names\n   of any contributors may be used to endorse or promote products derived\n   from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS''\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED. IN NO EVENT SHALL THE AUTHORS OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\n=========================================================================*/\n"
+     },
+     "record_digest": "a86618a89fc5f3afc4230baedca5ea5096ce8c1c5a0911f3e1617f0879710e7f",
+     "record_files": 583,
+     "wheel_tags": [
+      "cp313-cp313-macosx_11_0_arm64"
+     ]
+    },
+    "name": "vtk",
+    "reasons": [
+     "installed files verified against the reviewed wheel (RECORD digest a86618a89fc5f3afc4230baedca5ea5096ce8c1c5a0911f3e1617f0879710e7f, 583 files, sha256 and size each)",
+     "override: vtk-9.6.2 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: BSD', classifier 'BSD License'; the only licence file is licenses/LICENSE, the VTK Copyright.txt three-clause BSD text ('Neither name of Ken Martin, Will Schroeder, or Bill Lorensen nor the names of any contributors may be used to endorse or promote ...') = BSD-3-Clause. vtkmodules/.dylibs also bundles VTK's third-party libraries with no notices in the wheel. Independent verification (validation/reports/geometry-verification.md \u00a74, VTK v9.6.2 ThirdParty/ files, gl2ps headers): loaded by the STEP export path (57 libs, via OCP) \u2014 expat, fmt, pugixml, x11 shim MIT; kissfft, kwsys, token, verdict, DICOMParser BSD-3-Clause; lz4 BSD-2-Clause; metaio, scn Apache-2.0; glad MIT/Apache-2.0-style generated code; loguru public domain/Unlicense; lzma 0BSD/public domain; vtkfreetype FTL OR GPL-2.0-or-later; vtkjpeg IJG; vtktiff libtiff; vtkpng libpng-2.0; vtkzlib Zlib. Shipped but not loaded: gl2ps LGPL-2.0-or-later OR GL2PS License (verified in gl2ps.c); hdf5, libharu, libproj, libxml2, netcdf, ogg/theora, sqlite, cgns, exodusII, ioss, xdmf2, h5hut, jsoncpp, vpic, viskores BSD/MIT/Zlib/public domain. Caveat: the loaded third-party libraries were identified from upstream knowledge, without per-file notices in the wheel. File-by-file inventory (2026-12-11, issue #60; packaging/components/cad/notices/: every one of the 370 native files of the cp313 macOS arm64 wheel, texts extracted from VTK-9.6.2.tar.gz, sha256 aed12cec...a1d as published by vtk.org). Corrections: MetaIO is BSD-3-Clause (not Apache-2.0); scn is Apache-2.0 AND BSL-1.0 (nanorange); glad is MIT AND Apache-2.0. Not listed before: the Eigen 3.4.0 headers (MPL-2.0) are compiled into libvtkFiltersCellGrid, libvtkFiltersFlowPaths and libvtkFiltersStatistics, so the source of the covered files must be available (the VTK tarball); header-only exprtk, fast_float, nlohmann_json, PEGTL (MIT), utfcpp (BSL-1.0), DIY2 and KWIML; the Viskores libraries and their thirdparty (BSD-3-Clause-style Viskores licence, LBNL BSD, MIT, Zlib, public domain); 41 VTK modules with their own LICENSE/Copyright.txt (Sandia, LANL, U.S. Government clauses). HDF5, H5hut, DIY2 and Viskores carry BSD-3-Clause-style texts without an SPDX id; they are modelled as BSD-3-Clause and shipped verbatim. Theora carries the On2 patent statement. Kitware's wheel build configuration was not examined; each vendored copy's README.kitware.md describes build integration and symbol mangling only. Platforms (implementer, 2026-12-10; same method as for cadquery-ocp): the macOS arm64 cp312/cp314 and macOS x86_64 cp312/cp313/cp314 wheels, and the cp313 manylinux2014/manylinux_2_17 x86_64 and manylinux_2_28 aarch64 wheels, bundle the same library set (same names, ignoring the platform suffix and the Python ABI in VTK's own Python modules) as the reviewed wheel; the third-party code is VTK's vendored ThirdParty tree of the same 9.6.2 release; the Linux wheels hold every native file under vtkmodules/ (no auditwheel-grafted system libraries). Between macOS wheels of the same architecture the third-party libraries are byte-identical except libvtknetcdf and libvtkioss (same names). The only licence file in every wheel is licenses/LICENSE. NOT covered (needs-review): win_amd64 (adds the Microsoft Visual C++ runtime msvcp140.dll and openxr_loader.dll) and Linux wheels for other interpreters (not inspected).",
+     "BSD-3-Clause: allowed (permissive)",
+     "GPL-2.0-or-later: allowed (strong-copyleft)",
+     "elected GPL-2.0-or-later from FTL OR GPL-2.0-or-later",
+     "IJG: on review list",
+     "libtiff: on review list",
+     "libpng-2.0: on review list",
+     "Zlib: allowed (permissive)",
+     "MIT: allowed (permissive)",
+     "BSD-2-Clause: allowed (permissive)",
+     "BSD-3-Clause: allowed (permissive)",
+     "Apache-2.0: allowed (permissive)",
+     "0BSD: allowed (permissive)",
+     "Unlicense: allowed (permissive)",
+     "LicenseRef-Public-Domain: on review list",
+     "LGPL-2.0-or-later: allowed (weak-copyleft)",
+     "elected LGPL-2.0-or-later from LGPL-2.0-or-later OR GL2PS",
+     "MPL-2.0: allowed (weak-copyleft)",
+     "BSL-1.0: allowed (permissive)",
+     "Hard dependency of cadquery-ocp (the OCP extension module links vtk). The metadata 'BSD' alone hides the bundled third-party code, hence this override.",
+     "condition: Not in the AeroForge base installer (EXCLUDED_EXTRAS `cad`, owner decision 2026-12-11). Redistributed only inside the on-demand component `cad` (packaging/components/cad.json), installed on user request.",
+     "condition: Whatever redistributes the wheel ships the notices of VTK and every vendored library (packaging/components/cad/notices; the wheel itself carries only the VTK BSD-3-Clause text).",
+     "condition: Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); vtkfreetype under FTL, with source published.",
+     "condition: Publish VTK-9.6.2.tar.gz (the source of gl2ps, vtkfreetype and the MPL-2.0 Eigen headers) next to the binaries (the component's source artifact).",
+     "condition: Review pinned to vtk 9.6.2 and to the wheels listed in `wheels`; the file-by-file notices cover only cp313 macOS arm64, so a component for any other wheel needs its own inventory first.",
+     "conditions met by this component: the payload carries NOTICES/ (VTK's per-module notices, the vendored libraries' texts including Eigen MPL-2.0, gl2ps LGPL-2.0, KISS FFT, theora/On2) and the source artifact carries VTK-9.6.2.tar.gz (the source of gl2ps, vtkfreetype and the Eigen headers); installed only on user request"
+    ],
+    "verdict": "accepted",
+    "version": "9.6.2"
+   }
+  ]
+ },
+ "platform_tag": "macos-aarch64",
+ "provenance": {
+  "builder": {
+   "host": "Darwin 27.2.0 arm64",
+   "tools": {
+    "installer": "1.1.0",
+    "python": "3.13.18"
+   }
+  },
+  "facts": {
+   "install_seconds": 3.9,
+   "modified_wheels": [],
+   "notices": {
+    "bytes": 860120,
+    "files": 152
+   },
+   "removed_bytes": 0,
+   "removed_files": 0,
+   "smoke_test": "STEP round trip: 1 root(s), 15377 bytes; VTK 9.6.2",
+   "sources": {
+    "archive": "cad-8.0.1-r1-source.tar.xz",
+    "files": [
+     {
+      "file": "OCCT-V8_0_1.tar.gz",
+      "sha256": "0d6913eae4bcc09a3653ceced6dda1aec11c35a1513d4c06762c9b002092c68a",
+      "size": 45130339,
+      "url": "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V8_0_1.tar.gz"
+     },
+     {
+      "file": "ocp-build-system-v8.0.1.1.0.tar.gz",
+      "sha256": "582c2bac5576663f7f2c19b523503bca03c4bee384839d96f885aa2836d30584",
+      "size": 1406061,
+      "url": "https://github.com/CadQuery/ocp-build-system/archive/refs/tags/v8.0.1.1.0.tar.gz"
+     },
+     {
+      "file": "FreeImage3180.zip",
+      "sha256": "f41379682f9ada94ea7b34fe86bf9ee00935a3147be41b6569c9605a53e438fd",
+      "size": 7415716,
+      "url": "https://downloads.sourceforge.net/freeimage/FreeImage3180.zip"
+     },
+     {
+      "file": "freeimage-3.18.0-h87663b4_25.conda",
+      "sha256": "3223ff0cb9719748f86b1d5644fb60302a9d8c656b568b0821bba673f1eaae65",
+      "size": 367990,
+      "url": "https://conda.anaconda.org/conda-forge/osx-arm64/freeimage-3.18.0-h87663b4_25.conda"
+     },
+     {
+      "file": "LibRaw-0.22.2-github.tar.gz",
+      "sha256": "627928088300ecde6ca91ffd202e189203f04ad61ad12f0fe9dc57b9a7a0fb3c",
+      "size": 610162,
+      "url": "https://github.com/LibRaw/LibRaw/archive/0.22.2.tar.gz"
+     },
+     {
+      "file": "LibRaw-cmake-eb98e4325aef2ce85d2eb031c2ff18640ca616d3.tar.gz",
+      "sha256": "3cd218bf6d1254de86e27269541277fbfc5bae57a9002ce0b46fbe2a97088b43",
+      "size": 14063,
+      "url": "https://github.com/LibRaw/LibRaw-cmake/archive/eb98e4325aef2ce85d2eb031c2ff18640ca616d3.tar.gz"
+     },
+     {
+      "file": "libraw-0.22.2-h2d05ff4_0.conda",
+      "sha256": "e3e654527f10346ca39fe628bb6f81dadf946647e5c081f84703ab654ae15a45",
+      "size": 692346,
+      "url": "https://conda.anaconda.org/conda-forge/osx-arm64/libraw-0.22.2-h2d05ff4_0.conda"
+     },
+     {
+      "file": "freetype-2.12.1.tar.gz",
+      "sha256": "efe71fd4b8246f1b0b1b9bfca13cfff1c9ad85930340c27df469733bbb620938",
+      "size": 3789426,
+      "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.12.1.tar.gz"
+     },
+     {
+      "file": "freetype-2.12.1-hadb7bae_2.conda",
+      "sha256": "791673127e037a2dc0eebe122dc4f904cb3f6e635bb888f42cbe1a76b48748d9",
+      "size": 596430,
+      "url": "https://conda.anaconda.org/conda-forge/osx-arm64/freetype-2.12.1-hadb7bae_2.conda"
+     },
+     {
+      "file": "VTK-9.6.2.tar.gz",
+      "sha256": "aed12cec12a9609179bf66329070266627ca64244a10856a452b2a17ffb04a1d",
+      "size": 54213869,
+      "url": "https://www.vtk.org/files/release/9.6/VTK-9.6.2.tar.gz"
+     }
+    ]
+   },
+   "tree_bytes": 852826912,
+   "uncompressed_member_bytes": 852826986,
+   "wheels": 3,
+   "wheels_compressed_bytes": 170305623
+  },
+  "inputs": [
+   {
+    "file": "cadquery_ocp-8.0.1.1.0-cp313-cp313-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "244d5a60b79a3df5104e898b73ce0e9624844c6c73ebef037fe1b514926e4754",
+    "size": 63340111,
+    "upstream": {
+     "sha256": "244d5a60b79a3df5104e898b73ce0e9624844c6c73ebef037fe1b514926e4754",
+     "size": 63340111,
+     "url": "https://files.pythonhosted.org/packages/b2/83/3cf8b3396ef9691ce580cbaefa0057899627dec68d879162fab286a7a2b0/cadquery_ocp-8.0.1.1.0-cp313-cp313-macosx_11_0_arm64.whl"
+    }
+   },
+   {
+    "file": "cadquery_ocp_proxy-8.0.1.1.0-py3-none-any.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "98c71bb60cfb651afe179b134ab88580fd75384fce0cc6d633f727002cd18abd",
+    "size": 3250,
+    "upstream": {
+     "sha256": "98c71bb60cfb651afe179b134ab88580fd75384fce0cc6d633f727002cd18abd",
+     "size": 3250,
+     "url": "https://files.pythonhosted.org/packages/13/5e/29c3d8c4b290dee82387468a33ac06c663518a167963cdb9ff48e6bbd8f9/cadquery_ocp_proxy-8.0.1.1.0-py3-none-any.whl"
+    }
+   },
+   {
+    "file": "vtk-9.6.2-cp313-cp313-macosx_11_0_arm64.whl",
+    "modified": false,
+    "removed": [],
+    "sha256": "f7055447d36914ed8b39c5738defe467566ef2d7a75ca92a3023aefc269e1f06",
+    "size": 106962262,
+    "upstream": {
+     "sha256": "f7055447d36914ed8b39c5738defe467566ef2d7a75ca92a3023aefc269e1f06",
+     "size": 106962262,
+     "url": "https://files.pythonhosted.org/packages/00/51/5abfa4dc321b864e57bde87be8a328ee97b3aa33cc5e8f736c162fac63cb/vtk-9.6.2-cp313-cp313-macosx_11_0_arm64.whl"
+    }
+   }
+  ],
+  "recipe": {
+   "description": "closure of ['cadquery-ocp'] in uv.lock minus the bundle runtime",
+   "files": [
+    {
+     "path": "uv.lock",
+     "sha256": "b5b41186340a6a3f66e9c503b08c7cc29e3ba1aa1a56b3af249a640d63a4a55b"
+    },
+    {
+     "path": "scripts/components/build_wheelset.py",
+     "sha256": "aa777ea1f91c2766791660607c6afc85bf4fc6e779c96abd944011d4b9e1fd9b"
+    },
+    {
+     "path": "scripts/components/_common.py",
+     "sha256": "b46e9f619359d79636c7446ebabb9757303ed1bd8e1676e52bb7f734c755ee35"
+    },
+    {
+     "path": "scripts/components/licence_recheck.py",
+     "sha256": "46fc2edcc8b777f02d8008ec4efb433f33adec8c800c75fdb13a8a9f349ff665"
+    },
+    {
+     "path": "packaging/components/cad.json",
+     "sha256": "e8bab13ba709f373a041e23a9ccef5feb034c05ad59341452a10c09bfca69ac4"
+    },
+    {
+     "path": "desktop/scripts/build_runtime.py",
+     "sha256": "e73f50eb9eff6d7c2f9eee6b1705cd116c7f71ac5a47cf6695bf99a10ba2d295"
+    },
+    {
+     "path": "pyproject.toml",
+     "sha256": "5988539a38bff2c3e0feb9a30349574721a91e30d85246a4a4e580635e64e9c6"
+    },
+    {
+     "path": "python/aeroforge/components/publish.py",
+     "sha256": "e4676f1138ec50426d94c8cd456844d59af21a65c40fa38abdc5f0f3915e6870"
+    },
+    {
+     "path": "python/aeroforge/components/archive.py",
+     "sha256": "e05e6b7c0055c9b2d336ba32ab6f11d3be5bb77bebee023c9f35b7536d9539b6"
+    },
+    {
+     "path": "packaging/components/platform-policy.json",
+     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
+    },
+    {
+     "path": "packaging/components/cad/notices/NOTICES.md",
+     "sha256": "8c1f6e55711104538e994fdc2d0ed563f1dca400ad030a1026989da06294cd9f"
+    },
+    {
+     "path": "packaging/components/cad/notices/PROVENANCE.tsv",
+     "sha256": "b652ebf4ce30d3b884e44e25b4f48806d34cc6faa6ab68d0e7347c6a237dc85c"
+    },
+    {
+     "path": "packaging/components/cad/notices/inventory.json",
+     "sha256": "3acc09f650eb8986eed7fdfe191cbae5d01f438ded8736383a15b1bec358802e"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/cadquery-ocp-8.0.1.1.0-wheel/LICENSE",
+     "sha256": "a13caea71627202ad33cc4cafafdd18e667e16716488f8d9c568127121fb89fd"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/fmt-12.2.0/LICENSE",
+     "sha256": "a65fcc5a1095fc33cc37e4fff69366e49d7e92f613558a2b95ed1b70e33758b4"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/freeimage-3.18.0/license-fi.txt",
+     "sha256": "0bb9a3123297c73ae6e19c70459fb0e58f313f67ca63176fd43f8e77668b8243"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/freeimage-3.18.0/license-gplv2.txt",
+     "sha256": "d51615a1a47f1ddbb027920d60d3fc30a00e1284c795a47857883e641349fadf"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/freeimage-3.18.0/license-gplv3.txt",
+     "sha256": "084be110e3e8757d8e6945cda1fbc7e5073bbe688dc19b92c0d8440155d8e282"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/freetype-2.12.1/FTL.TXT",
+     "sha256": "08c135755dd589039470f1fdbb400daaabaaa50d0b366d19cebff4d22986baa1"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/freetype-2.12.1/GPLv2.TXT",
+     "sha256": "c4120c6752c910c299e3bd9cb3a46ff262c268303ca2069b61f92f10a5656c18"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/freetype-2.12.1/LICENSE.TXT",
+     "sha256": "c85e842b7ff04d95dab7d68e812773de0f8b67940e5449d35b42c66eb0f619fe"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/imath-3.2.2/LICENSE.md",
+     "sha256": "c20236d3b39fd20eba8e3d1fb3b892a5483df2e7d8d61bf43f165d3fac22f601"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/jxrlib-1.1/JXRGlue.h.header-lines-1-27.txt",
+     "sha256": "4cf28b926c9c9fd054c2218cb034e5c3e30b9113e6997c729a14a3ef53427122"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/jxrlib-1.1/conda-forge-recipe-LICENSE.txt",
+     "sha256": "223d21eac633788ada036025b083079bbd7b7f62ec82379cc45f75d1380931ce"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/kissfft-vtk-20211123-g6f09c27/BSD-3-Clause",
+     "sha256": "4d6bcab46f27d6d0c878e8305d4bdcfe040d52bf6656b9771f04c9fb9902c0ed"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/lcms2-2.19.1/LICENSE",
+     "sha256": "6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/lerc-4.2.0/LICENSE",
+     "sha256": "77a8b761727c75e2167b15bfdf61b2c0bcf8792271228bebe80779106ad00671"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/lerc-4.2.0/NOTICE",
+     "sha256": "f222a70d24e261b9b4b238df4fe9132e669d7776f137753c6cbbc5be4701124d"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libdeflate-1.25/COPYING",
+     "sha256": "4ad69099cb4374836fd27583d9991e2838cd86b6e4666ab26b2d32582c91e73a"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libjpeg-turbo-3.2.0/LICENSE.md",
+     "sha256": "ba6bceebcba0fdd35488477c2cca8c4632ce82c74dbfbc87d886ce6fc4433579"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libjpeg-turbo-3.2.0/README.ijg",
+     "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libpng-1.6.59/LICENSE",
+     "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libraw-0.22.2/COPYRIGHT",
+     "sha256": "574c88f5dd59414cfc896293a63defbc2d525a418ed413d7ab7dcc43cf79c509"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libraw-0.22.2/LICENSE.CDDL",
+     "sha256": "0e3098d2d54a12434715f6679ea408d57da5e8d613c385c58ecc6fe5d30cc81f"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libraw-0.22.2/LICENSE.LGPL",
+     "sha256": "eea173a556abac0370461e57e12aab266894ea6be3874c2be05fd87871f75449"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libtiff-4.7.2/LICENSE.md",
+     "sha256": "0e27c2382d7b8147972bbb746e04059a1152c8d0fda9d03ef1399d1a433c4ade"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libwebp-1.6.0/COPYING",
+     "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/libwebp-1.6.0/PATENTS",
+     "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/llvm-libcxx-23.1.2/LICENSE.TXT",
+     "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/LICENSE_LGPL_21.txt",
+     "sha256": "e237fa56668030e928551ddd60f05df5fe957f75eab874bbd017e085ed722e7c"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/OCCT_LGPL_EXCEPTION.txt",
+     "sha256": "04580a884ea6cea294402649ff7b5cbb167d47462d1340a4ed33e550db10a81b"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/embedded/FlexLexer.h.header-lines-1-40.txt",
+     "sha256": "b4891b5e64cf7b8dd7b5622c1da2473230595c581345ee7ef9f047aefa6d5e00"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/embedded/Font_DejavuSans_Latin_woff.pxx.header-lines-1-51.txt",
+     "sha256": "33f66ec26ad2aca752db087548a211bead5a45b5caf017934575e5b849116785"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/embedded/OpenGl_HaltonSampler.hxx.header-lines-1-25.txt",
+     "sha256": "461670f74b0da1f1e7850825e303c7f5170faafda7b91f73bf5d19e25be48f47"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/embedded/OpenGl_khrplatform.h.header-lines-1-30.txt",
+     "sha256": "611f88634608614c9ee898b9120edb2a8884ae70c1af22c98b7043d8a64cbfaa"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/embedded/delabella.pxx.header-lines-1-30.txt",
+     "sha256": "127c5080e6dde4b184763798b32a67f7fe0605e58eae830e9ffe2e686f78a02a"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/occt-8.0.1/embedded/step.tab.hxx.header-lines-1-45.txt",
+     "sha256": "e9bae47ca4ecf9a4d28a69802a58461688b50a6546c7fcbdfe35eb9364d2b1be"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/openexr-3.4.15/LICENSE.md",
+     "sha256": "84853c91d4c2e0310741d4773469d98bb93e61029608e0ba0882a3fffdf330bd"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/openjpeg-2.5.4/LICENSE",
+     "sha256": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/openjph-0.31.0/LICENSE",
+     "sha256": "5ddf5177863dfc9ab65fa129d587db651241f00e21ed2427b218bea997591f98"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/pybind11-2.13.6/LICENSE",
+     "sha256": "83965b843b98f670d3a85bd041ed4b372c8ec50d7b4a5995a83ac697ba675dcb"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/rapidjson-24b5e7a8/license.txt",
+     "sha256": "a140e5d46fe734a1c78f1a3c3ef207871dd75648be71fdda8e309b23ab8b1f32"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Accelerators/Vtkm/Core/LICENSE",
+     "sha256": "376f7f507577786a6415abbcf0d98e64e755194051366266af4621fc4fcb4333"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Accelerators/Vtkm/DataModel/LICENSE",
+     "sha256": "376f7f507577786a6415abbcf0d98e64e755194051366266af4621fc4fcb4333"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Accelerators/Vtkm/Filters/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Common/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Common/DataModel/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Common/ExecutionModel/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Common/Math/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Copyright.txt",
+     "sha256": "11232448be82e0ea2c2c66219c2e36389f42249894070ee10c549ff182fc08b6"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Extraction/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/General/LICENSE",
+     "sha256": "3b611790735500dff353f358cc97b283521bb334f5404cd6240d7fea315950fa"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Geometry/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Hybrid/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Imaging/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/ParallelImaging/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/ParallelStatistics/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Sources/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Statistics/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Filters/Verdict/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Geovis/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/Export/LICENSE",
+     "sha256": "27f537cfa93d17a11939834d98e5dd91ed61ad8583b054f1bb6bdcd28f3ae290"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/Infovis/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/LANLX3D/LICENSE",
+     "sha256": "0ddd251503507a152197e515e2e55cc8d7089c93c52d4b6160fcf2f35c821a93"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/MINC/Copyright.txt",
+     "sha256": "cc52791b4ea851ff1fccae1c315fd2a843d4c15ed07bf4ee55454056ce0de611"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/NetCDF/LICENSE",
+     "sha256": "53b4cbb06188bf11b6b5d9c936513c262aa38ac6b96c9c8aed62781859a9f947"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/PIO/Copyright.txt",
+     "sha256": "9c7c8dc10168d317e46fa96f1fe1ed1e418b4ea05d783971930f7116e1ef5d62"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/PLY/Copyright.txt",
+     "sha256": "f986802c1b8a0498fdf559c65877b760422468c1bf9ca8243ae959e97f7530c1"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/ParallelLSDyna/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/SQL/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/IO/Xdmf2/LICENSE",
+     "sha256": "6eb134f3c1426a4432ddbf34f81fcad2536234142f15b71306a726a796cf580a"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Imaging/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Infovis/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Infovis/Layout/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Interaction/Style/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Interaction/Widgets/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Rendering/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Rendering/Label/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Rendering/Parallel/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Rendering/Volume/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/cgns/vtkcgns/license.txt",
+     "sha256": "8f3f0ca6bfcd88d7e43d85e4d715132bddce11177f7f6c8f122e42b0493b36c4"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/diy2/vtkdiy2/LICENSE.txt",
+     "sha256": "728b467c7bd03d90a106d036a65724e52959db853e4eefb65c4fbf3e7ac10816"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/eigen/vtkeigen/COPYING.BSD",
+     "sha256": "51928dce36213c5333ba3172e847d735d4c6e9b7ff2722a326c49067155b82eb"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/eigen/vtkeigen/COPYING.MINPACK",
+     "sha256": "37f2b8b54e7bbf107954865cc3cf567385930a1b7031b479909a09968d9db670"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/eigen/vtkeigen/COPYING.MPL2",
+     "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/eigen/vtkeigen/COPYING.README",
+     "sha256": "c83230b770f17ef1386ea1fd3681271dd98aa93646bdbfb5bff3a1b7050fff9d"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/exodusII/vtkexodusII/COPYRIGHT",
+     "sha256": "d5256febd35b763a6f4b96829a6f84da2ca121967ce336142dfe5dc97c567d17"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/expat/vtkexpat/COPYING",
+     "sha256": "122f2c27000472a201d337b9b31f7eb2b52d091b02857061a8880371612d9534"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/exprtk/vtkexprtk/license.txt",
+     "sha256": "195cbc4d3705eb043fbbf53dd4a4d48a516cd3acdf3759a40a418d56a59813cd"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/fast_float/vtkfast_float/LICENSE-MIT",
+     "sha256": "e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/fmt/vtkfmt/LICENSE",
+     "sha256": "07580f2a3b35709ce703d523f447b242f6dfec7582a8c0df102c7fa2849375f8"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/freetype/vtkfreetype/LICENSE.TXT",
+     "sha256": "2e3bbb7d7c5c396368dd0853a790ec29ce5b8647163dde42a0493fb0d6556b2b"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/freetype/vtkfreetype/docs/FTL.TXT",
+     "sha256": "08c135755dd589039470f1fdbb400daaabaaa50d0b366d19cebff4d22986baa1"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/gl2ps/vtkgl2ps/COPYING.GL2PS",
+     "sha256": "57d35babc96d65b6971dee279d40d4271989465da12726a0c9d8456ee6829358"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/gl2ps/vtkgl2ps/COPYING.LGPL",
+     "sha256": "1dfab741fe12676a0a7e8166ad4a74670cb536ddff56b84b36a48fab28a1a110"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/glad/vtkglad/LICENSE",
+     "sha256": "cbb325cd4ac5bd06717ffa34a322b984f9d285e4c67c8ca1b7380d6ef08c2a77"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/h5hut/vtkh5hut/COPYING",
+     "sha256": "479eb2ffa04d8702392ef502dc3a248a34da5169d63ffa9c7c301ec53214f0a2"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/h5hut/vtkh5hut/license.txt",
+     "sha256": "fc0fbb9b729818d1459c9a3f844cde151524d573faa514ca462d73cd807b34e2"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/hdf5/vtkhdf5/COPYING",
+     "sha256": "587b532c4c27b64ecff3192d6189e149231934a00c753a401d4559231af7f7a7"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/hdf5/vtkhdf5/COPYING_LBNL_HDF5",
+     "sha256": "b92bc72a342e6dbfa552439adc80945a42168f6bc4a3d81c3618c3bff780db72"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/ioss/vtkioss/COPYRIGHT",
+     "sha256": "9e56fc077b5d412c6bf159647895325035f51e72bd77c3560f0a394769f70e8b"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/jpeg/vtkjpeg/LICENSE.md",
+     "sha256": "7d8683a7f048e715e08b4cada8b7f0d9a6ab8afad88ed09c1143ef764ecbc0f2"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/jpeg/vtkjpeg/README.ijg",
+     "sha256": "4b7b9f8c03bb8d60270dfd12684e70ab21e4abfd27e73905cd1a7c4cae6f5cdb"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/jsoncpp/vtkjsoncpp/LICENSE",
+     "sha256": "cec0db5f6d7ed6b3a72647bd50aed02e13c3377fd44382b96dc2915534c042ad"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/kissfft/vtkkissfft/COPYING",
+     "sha256": "a2840585f8411be8e6826a31ef15ae65c950bd74a2437a73b013398a934ad0c6"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/libharu/vtklibharu/LICENSE",
+     "sha256": "860e4e6f467a9c02298e36382a581a2fa31b2d1e7755da08f8cc0f2036b6857d"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/libproj/vtklibproj/COPYING",
+     "sha256": "6a8f30793e877d32e3f88b972f0970a051a3b5a26cd057d3993cb51e21c43319"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/libxml2/vtklibxml2/Copyright",
+     "sha256": "c99aae1afe013e50b8b3701e089222b351258043c3025b64053a233fd25b4be7"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/loguru/vtkloguru/LICENSE",
+     "sha256": "55e2d7d11d3125e5881f5024d533e45ef39f5ffb15b37bdcafa2cbc909714af7"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/lz4/vtklz4/lib/LICENSE",
+     "sha256": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/lzma/vtklzma/COPYING",
+     "sha256": "ee3b35b82f7bb0ba5fd9f13ca34ebbe757a59c05bfde5ab9d50ff4188ed33396"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/netcdf/vtknetcdf/COPYRIGHT",
+     "sha256": "58b3a925e82191209929dbf47891f9d661e09d8f8ee753ca90bd3f6a1262ecb7"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/nlohmannjson/vtknlohmannjson/LICENSE.MIT",
+     "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/ogg/vtkogg/COPYING",
+     "sha256": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/pegtl/vtkpegtl/LICENSE",
+     "sha256": "8dd848eff55d8f925ad676daf6cba065c4ef7b85698ae1fbdc6603ae4fa32cba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/png/vtkpng/LICENSE",
+     "sha256": "7317e078e2d3b5d7ba5a6159e650945153262b44b76f6700f8e9edb261c5143e"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/pugixml/vtkpugixml/LICENSE.md",
+     "sha256": "0d0b3772af2fa45628a548a3b34583707ebcc68bb6f83ec48ca273aab4a510f1"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/scn/vtkscn/LICENSE",
+     "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/scn/vtkscn/LICENSE.nanorange",
+     "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/sqlite/vtksqlite/sqlite3.h.header-lines-1-10.txt",
+     "sha256": "d18a5a730e4776a0487cdec51ab38139573711c6387d96745898be4c779bb16e"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/theora/vtktheora/COPYING",
+     "sha256": "8417fad7da775735564e209484a2e011e0fa201e94f01fdbee6e4977e478e6fc"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/theora/vtktheora/LICENSE",
+     "sha256": "654a0238f789f4435c4818f50005b141d013c5a09a31d861efc1d0d67ba975a4"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/tiff/vtktiff/LICENSE.md",
+     "sha256": "0780558a8bfba0af1160ec1ff11ade4f41c0d7deafd6ecfc796b492a788e380d"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/token/vtktoken/license.md",
+     "sha256": "2153f6031e7beb4a69eaf701c061187f134281ef1b52b63eddfaf3c1498e91d2"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/utf8/vtkutf8/LICENSE",
+     "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/verdict/vtkverdict/LICENSE",
+     "sha256": "697863f577faaaa5d6500637a95b329c9bfbf3d2f1500deefc5c052616971811"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/LICENSE.txt",
+     "sha256": "c1a3f1f00dd07c5ec1f634182af2d0cccc7e0d28de8e6312e5a2560c98ced3cc"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/diy/viskoresdiy/LICENSE.txt",
+     "sha256": "728b467c7bd03d90a106d036a65724e52959db853e4eefb65c4fbf3e7ac10816"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/diy/viskoresdiy/include/viskoresdiy/thirdparty/fmt/format.h.header-lines-1-31.txt",
+     "sha256": "61f3c61f5cd6b9d82639658cd3ea016783bc87000f9827edbc776ac8af51acf2"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/diy/viskoresdiy/include/viskoresdiy/thirdparty/itlib/small_vector.hpp.header-lines-1-27.txt",
+     "sha256": "64a90c55e0326c0c8f154b5ac7e249138e0265db7380fc9e6ddead529857ed10"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/diy/viskoresdiy/include/viskoresdiy/thirdparty/thread/fast_mutex.h.header-lines-1-22.txt",
+     "sha256": "d8405f958bdbe6a2559443bc02f7d9ec67f5816656a54f39fbc4c78d40715f06"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/lcl/viskoreslcl/LICENSE.md",
+     "sha256": "37a0cde690312a79918b6fed70f559f8ca04b46cb8a03c3dd9c5b281c613838c"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/lodepng/viskoreslodepng/LICENSE",
+     "sha256": "bdafa318b8e637d600ca1b60545e894881977a16a16b74809c95e805701621e3"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/loguru/viskoresloguru/loguru.hpp.header-lines-1-18.txt",
+     "sha256": "e4b799ce323775794d0af564992511a8f30615ed2183d586f717770d2dd5dabb"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/viskores/vtkviskores/viskores/viskores/thirdparty/optionparser/viskoresoptionparser/optionparser.h.header-lines-1-28.txt",
+     "sha256": "8f25d4def2637545e0f778a6719fd9b61ec9656c6327d89b9fc5d0652c31ff3e"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/vpic/vtkvpic/LICENSE",
+     "sha256": "27f537cfa93d17a11939834d98e5dd91ed61ad8583b054f1bb6bdcd28f3ae290"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/xdmf2/vtkxdmf2/Copyright.txt",
+     "sha256": "a83401d8e4e4e8da2d6901f0c85480f9ca2007d9f4eeb12fc0143e6fda165d47"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/ThirdParty/zlib/vtkzlib/LICENSE",
+     "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Utilities/DICOMParser/Copyright.txt",
+     "sha256": "207ac5fbf0e944b6dc725b1ff9182ef2402763bb39e00f9a7e3bfc90bfb1c2ca"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Utilities/KWIML/vtkkwiml/Copyright.txt",
+     "sha256": "2c1b4faf0e1f1a23a56c657959eb138add74e175b8c8949275f9f54d3a376365"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Utilities/KWSys/vtksys/Copyright.txt",
+     "sha256": "7aa92ae0b86f73f81947d177639556fe7f8ea42a74762ecdf563e3daf7106a40"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Utilities/MetaIO/vtkmetaio/License.txt",
+     "sha256": "de2b1b69404af9ca85e649957a57ea0b0cd2fa89c90ca999954d8ca9fae0c09b"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Views/Core/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2/Views/Infovis/LICENSE",
+     "sha256": "79e00eba197fb5baa8e5d1d76a8bbc7509be8ea07e1e6e11386778ff2cf4c8ba"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/vtk-9.6.2-wheel/LICENSE",
+     "sha256": "11232448be82e0ea2c2c66219c2e36389f42249894070ee10c549ff182fc08b6"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/xz-5.8.3/COPYING",
+     "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/xz-5.8.3/COPYING.0BSD",
+     "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/zlib-1.3.2/LICENSE",
+     "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/zstd-1.5.7/COPYING",
+     "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505"
+    },
+    {
+     "path": "packaging/components/cad/notices/texts/zstd-1.5.7/LICENSE",
+     "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    }
+   ],
+   "source_ref": "uv.lock"
+  }
+ },
+ "requires": {
+  "python": {
+   "abi": "cp313",
+   "implementation": "cpython",
+   "runtime_provides": {
+    "matplotlib": "3.11.2"
+   },
+   "version": "3.13"
+  }
+ },
+ "revision": 1,
+ "test_policy": null,
+ "version": "8.0.1"
+}

@@ -3,8 +3,9 @@
 OpenCASCADE's STEP/IGES readers are large C++ parsers that can crash the process
 (segmentation fault) on malformed input. Untrusted CAD files are therefore never parsed in the
 calling process: :func:`aeroforge.io.reference.read_cad` runs this module as
-``python -I -m aeroforge.io._cad_worker <fmt> <file> <out.npz> <max_vertices> <max_triangles>``
-with a timeout, and turns a crash, a signal or a timeout into a clean import error.
+``python -I -m aeroforge.io._cad_worker <fmt> <file> <out.npz> <max_vertices> <max_triangles>
+[<site dir> ...]`` (the site directories of an activated ``cad`` component) with a timeout,
+and turns a crash, a signal or a timeout into a clean import error.
 
 Output: ``out.npz`` with ``vertices`` (metres, float64, welded) and ``triangles`` (int64), and
 ``out.npz.json`` with ``{"ok": true, "extra": {...}}`` or ``{"ok": false, "error": "..."}``.
@@ -305,6 +306,14 @@ def tessellate(
 
 def main(argv: list[str]) -> int:
     fmt, src, out, max_v, max_t = argv[0], Path(argv[1]), Path(argv[2]), int(argv[3]), int(argv[4])
+    # Site directories of an activated ``cad`` component (the parent's
+    # ``aeroforge.optional.active_site_dirs``): ``-I`` ignores PYTHONPATH, so the parent
+    # passes them explicitly. Directories only; nothing is installed or downloaded here.
+    if argv[5:]:
+        import site
+
+        for d in argv[5:]:
+            site.addsitedir(d)
     meta = Path(str(out) + ".json")
     try:
         v, t, extra = tessellate(src, fmt, max_v, max_t)

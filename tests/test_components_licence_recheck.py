@@ -112,21 +112,77 @@ def test_fragment_gate_uses_the_shared_check(tmp_path: Path, monkeypatch: pytest
 
 
 def test_matplotlib_bundling_review_keeps_the_hosted_wheel_at_needs_review(tmp_path: Path) -> None:
-    """AeroForge hosts the wheels of a set, so ``bundling = "needs-review"`` applies: matplotlib is
-    accepted for pip installation (D-021) but stays needs-review in the component. Clearing the
-    bundling review changes the recorded verdict, so the fragment must be rebuilt."""
+    """AeroForge hosts the wheels of a set, so ``bundling = "needs-review"`` applies. Since the
+    bundling review was resolved (#60) the hosted matplotlib is accepted; putting the review back
+    changes the recorded verdict, so the fragment must be rebuilt."""
     frag = _frag("neuralfoil-macos-aarch64.json")
     mpl = next(w for w in frag["licence"]["wheels"] if w["name"] == "matplotlib")
-    assert mpl["verdict"] == "needs-review" and lr.BUNDLING_REASON in mpl["reasons"]
+    assert mpl["verdict"] == "accepted" and lr.BUNDLING_REASON not in mpl["reasons"]
     text = POLICY_TEXT
     i = text.index('name = "matplotlib"\n')
-    text = text[:i] + text[i:].replace('bundling = "needs-review"\n', "", 1)
+    text = text[:i] + text[i:].replace("accepted = true\n", 'accepted = true\nbundling = "needs-review"\n', 1)
     drift = lr.fragment_drift(frag, policy_path=_write(tmp_path, text))
-    assert any("matplotlib 3.11.2: licence verdict under the current licenses/policy.toml is 'accepted', "
-               "recorded 'needs-review'; rebuild the fragment" in p for p in drift), drift
+    assert any("matplotlib 3.11.2: licence verdict under the current licenses/policy.toml is 'needs-review', "
+               "recorded 'accepted'; rebuild the fragment" in p for p in drift), drift
     # the test-policy build accepts matplotlib for installation tests either way
     assert lr.fragment_drift(_frag("neuralfoil-macos-aarch64-testpolicy.json"),
                              policy_path=_write(tmp_path, text, "p2.toml")) == []
+
+
+def test_bundle_exclude_paths_are_checked_against_each_hosted_wheel(tmp_path: Path) -> None:
+    """A wheel set carries casadi and matplotlib only without the policy's ``bundle_exclude``
+    paths. The build records which paths it checked; a path added later was not checked, so the
+    fragment must be rebuilt. A wheel that still holds an excluded path is needs-review."""
+    frag = _frag("neuralfoil-macos-aarch64.json")
+    cas = next(w for w in frag["licence"]["wheels"] if w["name"] == "casadi")
+    checked = cas["licence_inputs"]["bundle_exclude"]
+    assert len(checked["checked"]) > 100 and checked["present"] == []
+    assert cas["verdict"] == "pass" or cas["verdict"] == "accepted"
+    text = POLICY_TEXT
+    i = text.index('name = "casadi"\n')
+    j = text.index("bundle_exclude = [\n", i) + len("bundle_exclude = [\n")
+    text = text[:j] + '  { path = "casadi/zz_added_later.dylib", reason = "test" },\n' + text[j:]
+    drift = lr.fragment_drift(frag, policy_path=_write(tmp_path, text))
+    assert any("casadi 3.8.2: licence verdict under the current licenses/policy.toml is 'needs-review'" in p
+               for p in drift), drift
+    pol = lr.la.Policy.load(_write(tmp_path, text, "p2.toml"))
+    info = lr._recorded_info(cas)
+    out = lr.wheel_outcome(info, pol)
+    assert out["verdict"] == "needs-review"
+    assert any("1 path(s) were not checked against this wheel (casadi/zz_added_later.dylib)" in r
+               for r in out["reasons"])
+    # the same check on a wheel's own member list: an excluded file still inside blocks
+    info.members, info.excluded = ["casadi/libcoinmetis.dylib", "casadi/__init__.py"], None
+    out = lr.wheel_outcome(info, lr.load_policy())
+    assert out["verdict"] == "needs-review"
+    assert any("the wheel still contains 1 excluded path(s) (casadi/libcoinmetis.dylib" in r for r in out["reasons"])
+
+
+def test_conditional_overrides_need_the_definition_to_say_how_they_are_met(tmp_path: Path) -> None:
+    """cadquery-ocp and vtk are ``accepted-with-conditions``: their wheels are accepted in the
+    ``cad`` set only because cad.json states how the component meets the conditions. Without that
+    statement they are needs-review and the recorded fragment no longer matches."""
+    frag = _frag("cad-macos-aarch64.json")
+    assert frag["licence"]["verdict"] == "accepted"
+    pk = tmp_path / "packaging"
+    pk.mkdir()
+    defn = json.loads((ROOT / "packaging" / "components" / "cad.json").read_text())
+    assert set(defn["build"]["licence_conditions_met"]) == {"cadquery-ocp", "vtk"}
+    del defn["build"]["licence_conditions_met"]["vtk"]
+    (pk / "cad.json").write_text(json.dumps(defn))
+    drift = lr.fragment_drift(frag, packaging=pk)
+    assert any("vtk 9.6.2: licence verdict under the current licenses/policy.toml is 'needs-review', "
+               "recorded 'accepted'" in p for p in drift), drift
+    assert not any("cadquery-ocp" in p for p in drift), drift
+    vtk = next(w for w in frag["licence"]["wheels"] if w["name"] == "vtk")
+    out = lr.wheel_outcome(lr._recorded_info(vtk), lr.load_policy(), {})
+    assert out["verdict"] == "needs-review" and lr.CONDITIONS_REASON in out["reasons"]
+    # the reviewed wheel is pinned by tag and RECORD digest: another build of it is needs-review
+    other = copy.deepcopy(vtk)
+    other["licence_inputs"]["record_digest"] = "0" * 64
+    out = lr.wheel_outcome(lr._recorded_info(other), lr.load_policy(), lr.conditions_met_of("cad"))
+    assert out["verdict"] == "needs-review"
+    assert any("matches no reviewed wheel" in r for r in out["reasons"]), out["reasons"]
 
 
 def test_override_evidence_is_part_of_the_recorded_reasons(tmp_path: Path) -> None:
@@ -156,11 +212,14 @@ def test_missing_inputs_and_unknown_test_policies_are_refused() -> None:
 
 def test_recorded_wheel_inputs_reproduce_the_recorded_verdicts() -> None:
     """Under the policy the build used, the recorded inputs give exactly the recorded licence."""
-    for name in ("neuralfoil-macos-aarch64.json", "neuralfoil-macos-aarch64-testpolicy.json"):
+    base = {"license_expression", "license_field", "classifiers", "license_files"}
+    wheel = {"wheel_tags", "record_digest", "record_files", "bundle_exclude"}
+    for name in ("neuralfoil-macos-aarch64.json", "neuralfoil-macos-aarch64-testpolicy.json",
+                 "cad-macos-aarch64.json"):
         frag = _frag(name)
-        assert all(set(w["licence_inputs"]) == {"license_expression", "license_field", "classifiers", "license_files"}
-                   for w in frag["licence"]["wheels"])
-        now = [lr.wheel_outcome(lr._recorded_info(w), lr.policy_for(frag)) for w in frag["licence"]["wheels"]]
+        assert all(set(w["licence_inputs"]) == base | wheel for w in frag["licence"]["wheels"])
+        met = lr.conditions_met_of(frag["component"])
+        now = [lr.wheel_outcome(lr._recorded_info(w), lr.policy_for(frag), met) for w in frag["licence"]["wheels"]]
         assert lr.wheelset_outcome(now) == {k: frag["licence"][k] for k in ("verdict", "expression", "reasons")}
 
 
@@ -174,15 +233,17 @@ def test_override_outcome_matches_the_build_function() -> None:
 
 
 def test_test_policy_text_accepts_only_the_named_overrides() -> None:
-    t = lr.test_policy_text(POLICY_TEXT, ["casadi", "matplotlib"])
     import tomllib
 
+    # casadi is resolved on its allowed licence (no review-list licence, no `accepted` flag) since
+    # #60: nothing to accept for a test, so naming it is refused like any other such override.
+    with pytest.raises(ValueError, match="neither needs-review nor accepted"):
+        lr.test_policy_text(POLICY_TEXT, ["casadi"])
+    t = lr.test_policy_text(POLICY_TEXT, ["matplotlib"])
     ov = {o["name"]: o for o in tomllib.loads(t)["override"]}
-    assert ov["casadi"].get("status", "resolved") == "resolved" and ov["casadi"]["accepted"]
     assert ov["matplotlib"]["accepted"] and "bundling" not in ov["matplotlib"]
     base = {o["name"]: o for o in tomllib.loads(POLICY_TEXT)["override"]}
-    assert {k: v for k, v in ov.items() if k not in ("casadi", "matplotlib")} == {
-        k: v for k, v in base.items() if k not in ("casadi", "matplotlib")}
+    assert {k: v for k, v in ov.items() if k != "matplotlib"} == {k: v for k, v in base.items() if k != "matplotlib"}
     with pytest.raises(ValueError, match="no python"):
         lr.test_policy_text(POLICY_TEXT, ["no-such-package"])
     with pytest.raises(ValueError, match="neither needs-review nor accepted"):

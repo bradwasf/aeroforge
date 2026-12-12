@@ -2,13 +2,19 @@
 """Build a python-wheels component (``wheelset.tar``) from ``uv.lock`` (design §6, §7, §10).
 
 * The closure of the definition's ``build.roots`` is taken from ``uv.lock`` (markers evaluated
-  for the target), minus the distributions the AeroForge runtime itself provides (the closure of
-  the project's base dependencies), whose exact versions go into ``requires.python.runtime_provides``.
+  for the target), minus the distributions the AeroForge runtime itself provides, whose exact
+  versions go into ``requires.python.runtime_provides``. ``build.runtime`` says which runtime:
+  ``"base"`` (default; the closure of the project's base dependencies) or ``"bundle"`` (the
+  desktop installer's runtime: the locked export of every extra that
+  ``desktop/scripts/build_runtime.py`` bundles, i.e. all but its ``EXCLUDED_EXTRAS``).
 * Each wheel is downloaded from the URL in ``uv.lock`` over HTTPS and verified against the lock's
   SHA-256. Wheel selection uses ``packaging.tags`` for the build host's interpreter.
 * Paths listed under ``build.exclude`` are removed and the wheel's ``RECORD`` is rewritten. A listed
   path that is not found fails the build, so upstream layout changes are noticed. Removed files
-  and both hashes are recorded; the filtered wheel is marked ``modified``.
+  and both hashes are recorded; the filtered wheel is marked ``modified``. The paths that
+  ``licenses/policy.toml`` keeps out of any bundle (``bundle_exclude`` of the wheel's override)
+  are removed the same way, with the policy's reason; the licence judgement then checks that the
+  filtered wheel contains none of them.
 * Every wheel is judged by ``scripts/license_audit.py`` exactly like the environment audit, with
   ``distributed = True`` (``licence_recheck.wheel_outcome``: an override with ``bundling =
   "needs-review"`` keeps the wheel at needs-review, since AeroForge redistributes it). The
@@ -18,8 +24,17 @@
   set under a later policy without the wheels.
 * ``--policy`` evaluates against another policy file. Fragments built that way are marked
   ``test_policy`` and ``make_index.py`` refuses them unless ``--test``.
+* ``build.licence_conditions_met`` states, per distribution, how the component meets the
+  conditions of an ``accepted-with-conditions`` override (``licence_recheck.wheel_outcome``).
+* ``build.notices`` (a repository directory) is shipped inside the wheel set as ``NOTICES/``,
+  which the client installs next to ``site-packages``; every file is recorded by hash.
+* ``build.sources`` (``file``, HTTPS ``url``, ``sha256``, ``what``) are downloaded, verified and
+  published, with the notices and a ``SOURCES.txt``, as the platform-independent ``role: source``
+  artifact ``<id>-<version>-r<rev>-source.tar.xz`` (corresponding source of copyleft code in the
+  wheels).
 * The set is installed into a scratch tree with the production installer and the definition's
   smoke test is run with the host interpreter, with nothing else on ``sys.path`` but the runtime.
+  Each module in ``build.tree_modules`` must then import from the installed tree.
 
 Build hosts only.
 """
@@ -33,8 +48,10 @@ import hashlib
 import io
 import os
 import platform
+import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import tomllib
 import urllib.request
@@ -43,6 +60,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import binscan
 from _common import (
     POLICY,
     ROOT,
@@ -68,7 +86,7 @@ from packaging.tags import sys_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
 from aeroforge.components.archive import file_sha256
-from aeroforge.components.publish import make_wheelset_tar
+from aeroforge.components.publish import make_tar_xz, make_wheelset_tar
 from aeroforge.components.wheels import install_wheelset
 
 RELEASE = WORK / "release"
@@ -129,7 +147,22 @@ def _record_hash(data: bytes) -> str:
     return "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
 
 
-def filter_wheel(src: Path, dest: Path, excludes: list[dict[str, str]]) -> list[dict[str, Any]]:
+def exclude_match(name: str, excludes: list[dict[str, str]]) -> dict[str, str] | None:
+    """The first exclude covering the wheel member ``name``. Definition excludes match by prefix;
+    policy ones (``"policy": True``) by ``license_audit.bundle_path_match``."""
+    for e in excludes:
+        if la.bundle_path_match(name, e["path"]) if e.get("policy") else name.startswith(e["path"]):
+            return e
+    return None
+
+
+def policy_excludes(policy: la.Policy, name: str, version: str) -> list[dict[str, Any]]:
+    ov = policy.find_override("python", name, version)
+    return [{"path": e["path"], "reason": f"licenses/policy.toml bundle_exclude: {e['reason']}", "policy": True}
+            for e in (ov.bundle_exclude if ov is not None else [])]
+
+
+def filter_wheel(src: Path, dest: Path, excludes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Copy ``src`` to ``dest`` without the excluded paths; rewrite RECORD. Returns removed files."""
     removed: list[dict[str, Any]] = []
     hit = {e["path"]: 0 for e in excludes}
@@ -138,11 +171,13 @@ def filter_wheel(src: Path, dest: Path, excludes: list[dict[str, str]]) -> list[
         record_name = next(i.filename for i in infos if i.filename.endswith(".dist-info/RECORD"))
         keep = []
         for i in infos:
-            ex = next((e for e in excludes if i.filename.startswith(e["path"])), None)
+            ex = exclude_match(i.filename, excludes)
             if ex is None:
                 keep.append(i)
                 continue
-            hit[ex["path"]] += 1
+            for e in excludes:  # found = matched by any member (a nested path may follow its parent)
+                if exclude_match(i.filename, [e]) is e:
+                    hit[e["path"]] += 1
             if not i.is_dir():
                 removed.append({"path": i.filename, "size": i.file_size,
                                 "sha256": hashlib.sha256(zin.read(i)).hexdigest(), "reason": ex["reason"]})
@@ -181,7 +216,17 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
 
     env = default_environment()
     wanted = closure(pk, b["roots"], env)
-    runtime = closure(pk, [d["name"] for d in pk["aeroforge"].get("dependencies", [])], env)
+    runtime_kind = b.get("runtime", "base")
+    if runtime_kind == "base":
+        runtime = closure(pk, [d["name"] for d in pk["aeroforge"].get("dependencies", [])], env)
+        runtime_req = None
+    elif runtime_kind == "bundle":
+        runtime_req = bundle_requirements()
+        runtime = set(_pinned(runtime_req))
+        if missing := sorted(n for n, v in _pinned(runtime_req).items() if pk[n]["version"] != v):
+            raise SystemExit(f"uv export and uv.lock disagree on {missing}")
+    else:
+        raise SystemExit(f"build.runtime must be 'base' or 'bundle', not {runtime_kind!r}")
     in_set = sorted(wanted - runtime)
     provides = {}
     for n in in_set:
@@ -194,11 +239,13 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     wheel_dir = work / "wheels"
     wheel_dir.mkdir()
     entries, verdicts = [], []
+    conditions_met = b.get("licence_conditions_met", {})
+    all_excludes: dict[str, list[dict[str, Any]]] = {}
     for n in in_set:
         p = pk[n]
         w = pick_wheel(p)
         up = download(w, WORK / "dl" / "wheels")
-        excl = b.get("exclude", {}).get(n, [])
+        excl = all_excludes[n] = [*b.get("exclude", {}).get(n, []), *policy_excludes(policy, p["name"], p["version"])]
         out_whl = wheel_dir / w["file"]
         removed: list[dict[str, Any]] = []
         if excl:
@@ -206,8 +253,8 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         else:
             out_whl.write_bytes(up.read_bytes())
         info = wheel_dist_info(out_whl)
-        v = wheel_outcome(info, policy)
-        verdicts.append({**v, "licence_inputs": licence_inputs(info)})
+        v = wheel_outcome(info, policy, conditions_met)
+        verdicts.append({**v, "licence_inputs": licence_inputs(info, policy)})
         entries.append({
             "file": w["file"], "name": p["name"], "version": p["version"],
             "sha256": file_sha256(out_whl), "size": out_whl.stat().st_size,
@@ -226,32 +273,44 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     stem = f"{cid}-{defn['version']}-r{defn['revision']}-{plat_tag}-cp{b['python'].replace('.', '')}"
     RELEASE.mkdir(parents=True, exist_ok=True)
     name = f"{stem}{'-testpolicy' if args.policy else ''}.wheelset.tar"
-    tar_facts = make_wheelset_tar(entries, wheel_dir, RELEASE / name, python)
+    make_wheelset_tar(entries, wheel_dir, RELEASE / name, python)
+    notice_files = add_notices(RELEASE / name, b.get("notices"))
+    tar_facts = {"size": (RELEASE / name).stat().st_size, "sha256": file_sha256(RELEASE / name)}
 
     # Install with the production installer and smoke-test with only the runtime + the set.
     tree = fresh_dir(work / "install-test")
     extracted = fresh_dir(work / "extracted")
-    import tarfile
-
     with tarfile.open(RELEASE / name) as tf:
         tf.extractall(extracted, filter="data")
     t0 = time.monotonic()
     install_wheelset(extracted, tree, max_bytes=4 << 30)
+    if notice_files and not (tree / "NOTICES").is_dir():
+        raise SystemExit("the installer did not install NOTICES/ from the wheel set")
     install_s = time.monotonic() - t0
     tree_bytes = sum(f.stat().st_size for f in tree.rglob("*") if f.is_file())
+    # A wheel's platform tag can understate what its bundled libraries need (cadquery-ocp's
+    # macosx_11_0 wheel holds OCCT libraries built for 11.1): the declared floor is the higher
+    # of the tags and the minimum OS the installed Mach-O files record (binscan, as the release
+    # check measures it).
+    measured_floor = binscan.scan(tree).macos_min
     # The client caps the uncompressed wheel members at installed_size (decompression-bomb guard),
     # so installed_size is the larger of the unpacked tree and the members' total.
-    members = sum(i.file_size for e in entries for i in zipfile.ZipFile(wheel_dir / e["file"]).infolist())
+    members = (sum(i.file_size for e in entries for i in zipfile.ZipFile(wheel_dir / e["file"]).infolist())
+               + sum(f["size"] for f in notice_files))
     installed = max(tree_bytes, members)
     files = sum(1 for f in tree.rglob("*") if f.is_file())
     code = f"import sys, site; site.addsitedir({str(tree / 'site-packages')!r}); {b['smoke_test']}"
     smoke_env = {"PATH": "/usr/bin:/bin", "HOME": str(work), "MPLCONFIGDIR": str(work / "mpl")}
-    rt_py = runtime_python(work / "runtime")
-    code += f"; import neuralfoil; assert neuralfoil.__file__.startswith({str(tree)!r}), neuralfoil.__file__"
+    rt_py = runtime_python(work / "runtime") if runtime_req is None else bundle_python(work / "runtime-bundle", runtime_req)
+    for mod in b["tree_modules"]:
+        code += f"; import {mod}; assert {mod}.__file__.startswith({str(tree)!r}), {mod}.__file__"
     proc = subprocess.run([str(rt_py), "-I", "-c", code], capture_output=True, text=True, env=smoke_env,
                           cwd=work, timeout=600, check=False)
     if proc.returncode != 0:
         raise SystemExit(f"smoke test (clean runtime venv) failed:\n{proc.stdout}\n{proc.stderr}")
+    # the smoke test's own result is its last line (native libraries may print to stdout first)
+    smoke = (proc.stdout.strip().splitlines() or [""])[-1].strip()
+    sources = build_sources(defn, b, work) if b.get("sources") else None
     # The smoke test compiled bytecode into the tree; measure the installed size before that.
     frag = {
         "component": cid, "version": defn["version"], "revision": defn["revision"], "platform_tag": plat_tag,
@@ -262,43 +321,143 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
                     **({"test_accept": args.test_accept.split(",")} if args.test_accept else {})},
         "requires": {"python": {**python, "abi": f"cp{b['python'].replace('.', '')}", "runtime_provides": provides}},
         "provenance": {
-            "recipe": {"source_ref": "uv.lock", "description": f"closure of {b['roots']} in uv.lock minus the runtime",
+            "recipe": {"source_ref": "uv.lock",
+                       "description": f"closure of {b['roots']} in uv.lock minus the {runtime_kind} runtime",
                        "files": [{"path": "uv.lock", "sha256": file_sha256(ROOT / "uv.lock")},
                                  *recorded_inputs((
                                      "scripts/components/build_wheelset.py", "scripts/components/_common.py",
                                      "scripts/components/licence_recheck.py",
-                                     f"packaging/components/{cid}.json"))]},
+                                     f"packaging/components/{cid}.json",
+                                     *(["desktop/scripts/build_runtime.py", "pyproject.toml"]
+                                       if runtime_kind == "bundle" else []))),
+                                 *({"path": f["repo_path"], "sha256": f["sha256"]} for f in notice_files)]},
             "builder": builder_facts({"python": sys.version.split()[0], "installer": _ver("installer")}),
             "facts": {"wheels": len(entries), "wheels_compressed_bytes": sum(e["size"] for e in entries),
                       "modified_wheels": [e["file"] for e in entries if e["modified"]],
                       "removed_files": sum(len(e["removed"]) for e in entries),
                       "removed_bytes": sum(r["size"] for e in entries for r in e["removed"]),
-                      "install_seconds": round(install_s, 1), "smoke_test": proc.stdout.strip(),
-                      "tree_bytes": tree_bytes, "uncompressed_member_bytes": members},
+                      "install_seconds": round(install_s, 1), "smoke_test": smoke,
+                      "tree_bytes": tree_bytes, "uncompressed_member_bytes": members,
+                      **({"notices": {"files": len(notice_files), "bytes": sum(f["size"] for f in notice_files)}}
+                         if notice_files else {}),
+                      **({"sources": sources["facts"]} if sources else {})},
             # The full per-file removal list is inside the signed wheelset.json; the manifest
             # (and so the index every update check downloads) carries a summary per path.
             "inputs": [{**{k: e[k] for k in ("file", "sha256", "size", "upstream", "modified")},
-                        "removed": _removal_summary(e["removed"], b.get("exclude", {}).get(canonicalize_name(e["name"]), []))}
+                        "removed": _removal_summary(e["removed"], all_excludes.get(canonicalize_name(e["name"]), []))}
                        for e in entries],
         },
         "artifacts": [{"name": name, "role": "payload",
-                       "platform": {"os": "macos", "arch": "aarch64", "macos_min": _macos_floor(entries)},
+                       "platform": {"os": "macos", "arch": "aarch64", "macos_min": _macos_floor(entries, measured_floor)},
                        "format": "wheelset.tar", "size": tar_facts["size"], "sha256": tar_facts["sha256"],
-                       "installed_size": installed, "files": files}],
+                       "installed_size": installed, "files": files},
+                      *([sources["artifact"]] if sources else [])],
     }
     write_fragment(f"{cid}-{plat_tag}{'-testpolicy' if args.policy else ''}", frag)
     print(f"{cid} {plat_tag}: {len(entries)} wheels, wheelset {tar_facts['size']} B, installed {installed} B "
-          f"({files} files), verdict {worst}; smoke: {proc.stdout.strip()}")
+          f"({files} files), verdict {worst}; smoke: {smoke}")
 
 
-def _removal_summary(removed: list[dict[str, Any]], excludes: list[dict[str, str]]) -> list[dict[str, Any]]:
+def _removal_summary(removed: list[dict[str, Any]], excludes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for ex in excludes:
-        rs = sorted((r for r in removed if r["path"].startswith(ex["path"])), key=lambda r: r["path"])
+        rs = sorted((r for r in removed if exclude_match(r["path"], excludes) is ex), key=lambda r: r["path"])
         listing = "".join(f"{r['path']}\0{r['size']}\0{r['sha256']}\n" for r in rs).encode()
         out.append({"path": ex["path"], "reason": ex["reason"], "files": len(rs),
                     "bytes": sum(r["size"] for r in rs), "listing_sha256": hashlib.sha256(listing).hexdigest()})
     return out
+
+
+def bundle_requirements() -> str:
+    """``uv export`` of the desktop installer's runtime (the extras build_runtime.py bundles)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_runtime", ROOT / "desktop" / "scripts" / "build_runtime.py")
+    assert spec is not None and spec.loader is not None
+    br = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(br)
+    cmd = ["uv", "export", "--frozen", "--no-dev", "--no-emit-project", "--format", "requirements-txt"]
+    for e in br.runtime_extras():
+        cmd += ["--extra", e]
+    return subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def _pinned(req: str) -> dict[str, str]:
+    """``name==version`` lines of a requirements export (markers already resolved by uv)."""
+    out = {}
+    for line in req.splitlines():
+        if line and not line[0].isspace() and not line.startswith("#") and "==" in line:
+            n, v = line.split(" ", 1)[0].split(";", 1)[0].split("==", 1)
+            out[canonicalize_name(n)] = v
+    return out
+
+
+def bundle_python(d: Path, req: str) -> Path:
+    """A clean venv with exactly the installer runtime's locked distributions (no groups)."""
+    py = d / "bin" / "python"
+    if py.exists() and (d / "requirements.txt").is_file() and (d / "requirements.txt").read_text() == req:
+        return py
+    shutil.rmtree(d, ignore_errors=True)
+    subprocess.run(["uv", "venv", "-q", "--python", sys.executable, str(d)], check=True)
+    (d / "requirements.txt").write_text(req)
+    subprocess.run(["uv", "pip", "install", "-q", "--python", str(py), "--require-hashes", "--no-deps",
+                    "-r", str(d / "requirements.txt")], check=True)
+    return py
+
+
+def _tar_add(tf: tarfile.TarFile, arc: str, data: bytes) -> None:
+    ti = tarfile.TarInfo(arc)
+    ti.size, ti.mtime, ti.mode = len(data), 0, 0o644
+    tf.addfile(ti, io.BytesIO(data))
+
+
+def add_notices(tar: Path, rel: str | None) -> list[dict[str, Any]]:
+    """Append the repository directory ``rel`` to the wheel set as ``NOTICES/`` (deterministic)."""
+    if not rel:
+        return []
+    src = ROOT / rel
+    if not src.is_dir():
+        raise SystemExit(f"build.notices: {rel} is not a directory")
+    files = []
+    with tarfile.open(tar, "a", format=tarfile.PAX_FORMAT) as tf:
+        for f in sorted(p for p in src.rglob("*") if p.is_file()):
+            if f.is_symlink():
+                raise SystemExit(f"build.notices: {f} is a symbolic link")
+            data = f.read_bytes()
+            arc = "NOTICES/" + f.relative_to(src).as_posix()
+            _tar_add(tf, arc, data)
+            files.append({"path": arc, "repo_path": f.relative_to(ROOT).as_posix(), "size": len(data),
+                          "sha256": hashlib.sha256(data).hexdigest()})
+    if not files:
+        raise SystemExit(f"build.notices: {rel} is empty")
+    return files
+
+
+def build_sources(defn: dict[str, Any], b: dict[str, Any], work: Path) -> dict[str, Any]:
+    """The ``role: source`` artifact: the pinned ``build.sources``, the notices and SOURCES.txt."""
+    tree = fresh_dir(work / "source-tree")
+    lines = [f"Corresponding source for the AeroForge component {defn['id']} {defn['version']} "
+             f"(revision {defn['revision']}).", "",
+             "Each archive below was downloaded over HTTPS and checked against the SHA-256 recorded in",
+             f"packaging/components/{defn['id']}.json before it was packed. NOTICES/ (also inside the",
+             "wheel set) says which bundled code each archive is the source of.", ""]
+    facts = []
+    for s in b["sources"]:
+        if not s["url"].startswith("https://") or "/" in s["file"] or not s["file"]:
+            raise SystemExit(f"build.sources: {s['file']!r}: HTTPS URL and a plain file name required")
+        f = download({"url": s["url"], "hash": f"sha256:{s['sha256']}", "file": s["file"]}, WORK / "dl" / "sources")
+        shutil.copyfile(f, tree / s["file"])
+        lines += [f"{s['file']}", f"  sha256 {s['sha256']}", f"  from   {s['url']}", f"  {s['what']}", ""]
+        facts.append({"file": s["file"], "sha256": s["sha256"], "size": f.stat().st_size, "url": s["url"]})
+    if b.get("notices"):
+        shutil.copytree(ROOT / b["notices"], tree / "NOTICES")
+    (tree / "SOURCES.txt").write_text("\n".join(lines))
+    name = f"{defn['id']}-{defn['version']}-r{defn['revision']}-source.tar.xz"
+    out = RELEASE / name
+    meta = make_tar_xz(tree, out, preset=1)  # the archives inside are compressed already
+    return {"facts": {"archive": name, "files": facts},
+            "artifact": {"name": name, "role": "source", "platform": "any", "format": "tar.xz",
+                         **{k: meta[k] for k in ("size", "sha256", "installed_size", "tree_sha256", "files")}}}
 
 
 def _test_policy(names: list[str], ref: str | None) -> Path:
@@ -325,9 +484,12 @@ def _ver(dist: str) -> str:
     return md.version(dist)
 
 
-def _macos_floor(entries: list[dict[str, Any]]) -> str:
-    """Highest ``macosx_X_Y`` platform tag among the wheels."""
+def _macos_floor(entries: list[dict[str, Any]], measured: str | None = None) -> str:
+    """Highest ``macosx_X_Y`` platform tag among the wheels, or the ``measured`` floor if higher."""
     best = (11, 0)
+    if measured:
+        major, minor = (int(x) for x in [*measured.split("."), "0"][:2])
+        best = max(best, (major, minor))
     for e in entries:
         for t in parse_wheel_filename(e["file"])[3]:
             if t.platform.startswith("macosx_"):

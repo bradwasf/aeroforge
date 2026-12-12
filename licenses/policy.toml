@@ -467,9 +467,9 @@ also contains project prose, so the automatic fingerprint length limit rejects i
 ecosystem = "python"
 name = "matplotlib"
 versions = ["3.11.2"]
+pinned = true
 status = "resolved"
 accepted = true
-bundling = "needs-review"
 expression = "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain"
 evidence = """
 matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for
@@ -507,7 +507,35 @@ them.
 Also reachable through the optional `cad` extra (cadquery-ocp → vtk → matplotlib, vtk
 `Requires-Dist: matplotlib>=2.0.0`; PR #27). matplotlib is installed but NOT loaded by the
 STEP export path (measured with _dyld_get_image_name; geometry verification §4).
+Bundling review RESOLVED 2026-12-11 (issue #60; replaces `bundling = "needs-review"`). Inventory of
+every non-code file of the cp313 macOS arm64 wheel (RECORD, 604 lines) and of the matplotlib
+3.11.2 sdist (sha256 cec59631…59ea4 = uv.lock, its mpl-data/fonts byte-identical to the wheel's):
+(1) every TrueType font has its licence text in the wheel: DejaVu (14) in
+mpl-data/fonts/ttf/LICENSE_DEJAVU (also name ID 13 of each font), STIX (17) in
+fonts/ttf/LICENSE_STIX and dist-info/LICENSE, Computer Modern/BaKoMa (8) and LastResortHE (1) in
+dist-info/LICENSE; (2) the 14 PDF core-font AFMs (fonts/pdfcorefonts) are covered by Adobe's
+permission paragraph in fonts/pdfcorefonts/readme.txt, which must travel with them
+(`package_notices`); (3) GAP: the 41 Adobe AFMs fonts/afm/p*.afm say only "Copyright ... Adobe
+Systems Incorporated. All Rights Reserved." and no permission text exists in the wheel or the
+sdist (the readme's grant covers only "the 14 PostScript(R) AFM files it accompanies"); 5 of the
+fonts/afm/cm*.afm files carry an AMS "All Rights Reserved" notice that matplotlib files under
+BaKoMa. fonts/afm is therefore kept out of every bundle (`bundle_exclude`). Only the PostScript
+backend with ps.useafm = True draws from it (default False; the core-14 metrics remain in
+pdfcorefonts); AeroForge renders SVG only (service/report.py, svg.fonttype = none) and calls no
+python-control plotting function. tests/test_bundle_exclusions.py builds the font cache, renders
+the report-style SVG with mathtext and imports python-control on a stripped copy.
+The installer notices quote every licence file the wheel ships outside dist-info (LICENSE_DEJAVU,
+LICENSE_STIX, ...) and the pdfcorefonts readme (desktop/scripts/installer_notices.py
+package_licence_files). Re-review on any version change (`pinned`).
 """
+package_notices = ["matplotlib/mpl-data/fonts/pdfcorefonts/readme.txt"]
+wheels = [
+  # The inventoried wheel (no `record`: the runtime build removes files by design)
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "2a8285cea8ef4d92aa041d1c33788bcae82248503300f93f1ca2136b9049452f" },
+]
+bundle_exclude = [
+  { path = "matplotlib/mpl-data/fonts/afm/", reason = "41 Adobe AFM metric files (p*.afm) with 'All Rights Reserved' and no permission text in the wheel or the sdist, and 5 AMS Computer Modern AFMs whose notice matplotlib files under BaKoMa; read only by the PostScript backend with ps.useafm = True, which AeroForge never enables (SVG reports)" },
+]
 
 [[override]]
 ecosystem = "python"
@@ -544,6 +572,18 @@ libraries and 57 vtk libraries (OCP links vtk). No GPL-incompatible or non-free 
 the elections below are made. Caveat recorded by the verifier: libraries were identified from
 upstream sources and recipes at feedstock main (versions matched from strings), not from
 per-version licence files.
+File-by-file inventory (2026-12-11, issue #60; packaging/components/cad/notices/inventory.json,
+PROVENANCE.tsv, texts/): every one of the 79 native files of the cp313 macOS arm64 wheel matched by
+otool/strings and by binary comparison with the conda-forge packages it came from. Corrections to
+the entry above: the wheel holds 52 libTK* OCCT libraries (not 57; 52 + 26 others = 78 in
+OCP/.dylibs); exact versions FreeType 2.12.1 (conda-forge hadb7bae_2, CVE-2022-37434 patch),
+FreeImage 3.18.0 (conda-forge h87663b4_25, 8 patches), LibRaw 0.22.2, Lerc 4.2.0, lcms2 2.19.1,
+libdeflate 1.25, xz 5.8.3, OpenEXR 3.4.15, Imath 3.2.2, jxrlib 1.1, LLVM libc++ 23.1.2. Code
+compiled in that the entry did not list: RapidJSON headers (MIT) in libTKDEGLTF, pybind11 headers
+(BSD-3-Clause) in the OCP module, and OCCT's own embedded third-party code (delabella MIT, a
+Halton sampler MIT, khrplatform.h Khronos MIT-style, FlexLexer.h BSD, Bison parsers GPL-3.0+ WITH
+Bison-exception-2.2, a DejaVu Sans font Bitstream-Vera-style). Patent notices: libwebp PATENTS,
+Lerc NOTICE. No non-free component.
 Platforms (implementer, 2026-12-10; wheels downloaded from the uv.lock URLs into an empty temp
 directory, sha256 checked against uv.lock, read as zip archives only, never installed or run;
 WHEEL 'Tag:' lines and the zip directory's name, size and CRC-32 per native file): the
@@ -570,15 +610,16 @@ wheels = [
   { tag = "cp314-cp314-macosx_11_0_x86_64", sha256 = "df78b55097f7b757466e060e2d5cb9363887b738b4391c4c2bacbd754477ca58", record = "98cd5bc2cd134f1c0a942655720212dbbfcc6c653abe2a6fcb956ee3abdac01b" },
 ]
 conditions = [
-  "Keep `cad` an optional extra that users install from PyPI themselves (uv sync --extra cad); AeroForge artefacts do not redistribute these binaries, and GPL/LGPL obligations attach only to distribution.",
-  "Before any AeroForge bundle (installer, container, frozen app) contains the extra: ship licence and notice texts for all 78 bundled libraries (docs/licensing-compliance.md §9).",
-  "Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1 (not CDDL-1.0); FreeType under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
-  "Provide the corresponding source, or a written offer, for the LGPL/GPL parts: OCCT 8.0.1, LibRaw, FreeImage 3.18.0, FreeType.",
-  "Include the Open CASCADE exception notice: the software makes use of Open CASCADE Technology.",
-  "Review pinned to cadquery-ocp 8.0.1.1.0 and to the wheels listed in `wheels` (macOS arm64/x86_64): any other version or wheel is needs-review in the licence audit until re-reviewed.",
+  "Not in the AeroForge base installer (desktop/scripts/build_runtime.py EXCLUDED_EXTRAS: owner decision 2026-12-11). AeroForge redistributes these binaries only as the on-demand component `cad` (packaging/components/cad.json), which the user installs on request; developers may still use the `cad` extra from PyPI (uv sync --extra cad).",
+  "Whatever redistributes the wheel ships licence and notice texts for every bundled library (packaging/components/cad/notices: NOTICES.md, texts/, inventory.json; the component payload carries it as NOTICES/).",
+  "Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1-only (not CDDL-1.0); FreeType under FTL, with its source published as well (so the GPL-2.0-or-later option's obligations are met too).",
+  "Publish the corresponding source of the LGPL/GPL parts next to the binaries: OCCT 8.0.1 (tag archive and the ocp-build-system scripts), FreeImage 3.18.0 and LibRaw 0.22.2 with their conda-forge recipes and patches, FreeType 2.12.1 (the component's source artifact; archives pinned by SHA-256 in packaging/components/cad.json).",
+  "Include the Open CASCADE exception notice (the software makes use of Open CASCADE Technology), the FreeType credit and the patent notices (NOTICES.md).",
+  "Review pinned to cadquery-ocp 8.0.1.1.0 and to the wheels listed in `wheels` (macOS arm64/x86_64); the file-by-file notices cover only cp313 macOS arm64, so a component for any other wheel needs its own inventory first.",
 ]
 notes = """
-Optional `cad` extra only (aeroforge.geometry.cad, STEP export); not a runtime dependency.
+Optional: the `cad` extra and the on-demand component `cad` (aeroforge.geometry.cad STEP export,
+aeroforge.io.reference STEP/IGES import); never a dependency of the base runtime.
 Verifier recommendation: allow-with-conditions (validation/reports/geometry-verification.md §4).
 """
 
@@ -594,6 +635,7 @@ bundled = """
 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND 0BSD AND Unlicense
 AND LicenseRef-Public-Domain
 AND (LGPL-2.0-or-later OR GL2PS)
+AND MPL-2.0 AND BSL-1.0
 """
 evidence = """
 vtk-9.6.2 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: BSD', classifier 'BSD
@@ -610,6 +652,19 @@ Zlib. Shipped but not loaded: gl2ps LGPL-2.0-or-later OR GL2PS License (verified
 hdf5, libharu, libproj, libxml2, netcdf, ogg/theora, sqlite, cgns, exodusII, ioss, xdmf2, h5hut,
 jsoncpp, vpic, viskores BSD/MIT/Zlib/public domain. Caveat: the loaded third-party libraries
 were identified from upstream knowledge, without per-file notices in the wheel.
+File-by-file inventory (2026-12-11, issue #60; packaging/components/cad/notices/: every one of the
+370 native files of the cp313 macOS arm64 wheel, texts extracted from VTK-9.6.2.tar.gz, sha256
+aed12cec...a1d as published by vtk.org). Corrections: MetaIO is BSD-3-Clause (not Apache-2.0); scn
+is Apache-2.0 AND BSL-1.0 (nanorange); glad is MIT AND Apache-2.0. Not listed before: the Eigen
+3.4.0 headers (MPL-2.0) are compiled into libvtkFiltersCellGrid, libvtkFiltersFlowPaths and
+libvtkFiltersStatistics, so the source of the covered files must be available (the VTK tarball);
+header-only exprtk, fast_float, nlohmann_json, PEGTL (MIT), utfcpp (BSL-1.0), DIY2 and KWIML; the
+Viskores libraries and their thirdparty (BSD-3-Clause-style Viskores licence, LBNL BSD, MIT, Zlib,
+public domain); 41 VTK modules with their own LICENSE/Copyright.txt (Sandia, LANL, U.S.
+Government clauses). HDF5, H5hut, DIY2 and Viskores carry BSD-3-Clause-style texts without an SPDX
+id; they are modelled as BSD-3-Clause and shipped verbatim. Theora carries the On2 patent
+statement. Kitware's wheel build configuration was not examined; each vendored copy's
+README.kitware.md describes build integration and symbol mangling only.
 Platforms (implementer, 2026-12-10; same method as for cadquery-ocp): the macOS arm64 cp312/cp314
 and macOS x86_64 cp312/cp313/cp314 wheels, and the cp313 manylinux2014/manylinux_2_17 x86_64 and
 manylinux_2_28 aarch64 wheels, bundle the same library set (same names, ignoring the platform
@@ -634,11 +689,11 @@ wheels = [
   { tag = "cp313-cp313-manylinux_2_28_aarch64", sha256 = "35e1e9ffb6457f16c37d0e025f7db8619961dffc3e9a85a8e5d358d5099c277c", record = "769f3ff9f25c387425f0251099cc5803ed4315c22f8cefe84180710a5b382184" },
 ]
 conditions = [
-  "Keep vtk reachable only through the optional `cad` extra installed by the user from PyPI; AeroForge artefacts do not redistribute it.",
-  "Before any AeroForge bundle contains it: ship licence and notice texts for the ~35 bundled VTK third-party libraries (the wheel carries only the VTK BSD-3-Clause text; docs/licensing-compliance.md §9).",
-  "Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); FreeType (vtkfreetype) under FTL or GPL-2.0-or-later (tooling elects GPL-2.0-or-later).",
-  "Provide the corresponding source, or a written offer, for gl2ps and FreeType when bundled.",
-  "Review pinned to vtk 9.6.2 and to the wheels listed in `wheels` (macOS arm64/x86_64, Linux cp313): any other version or wheel is needs-review in the licence audit until re-reviewed.",
+  "Not in the AeroForge base installer (EXCLUDED_EXTRAS `cad`, owner decision 2026-12-11). Redistributed only inside the on-demand component `cad` (packaging/components/cad.json), installed on user request.",
+  "Whatever redistributes the wheel ships the notices of VTK and every vendored library (packaging/components/cad/notices; the wheel itself carries only the VTK BSD-3-Clause text).",
+  "Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); vtkfreetype under FTL, with source published.",
+  "Publish VTK-9.6.2.tar.gz (the source of gl2ps, vtkfreetype and the MPL-2.0 Eigen headers) next to the binaries (the component's source artifact).",
+  "Review pinned to vtk 9.6.2 and to the wheels listed in `wheels`; the file-by-file notices cover only cp313 macOS arm64, so a component for any other wheel needs its own inventory first.",
 ]
 notes = """
 Hard dependency of cadquery-ocp (the OCP extension module links vtk). The metadata 'BSD' alone
@@ -649,24 +704,177 @@ hides the bundled third-party code, hence this override.
 ecosystem = "python"
 name = "casadi"
 versions = ["3.8.2"]
-status = "needs-review"
+pinned = true
+status = "resolved"
 expression = "LGPL-3.0-or-later"
 evidence = """
 casadi-3.8.2 METADATA: License 'GNU Lesser General Public License v3 or later (LGPLv3+)',
-classifier 'License :: OSI Approved' only; no dist-info licence files. The wheel bundles
-third-party solver libraries with their own licences under casadi/include/licenses/ (read
-2026-12-10): Ipopt, Cbc, Clp, Cgl, Osi, CoinUtils, Bonmin, MUMPS (coin build), fatrop —
-EPL-2.0; METIS (coin build) — EPL-1.0; qpOASES — LGPL-2.1; plus MIT/BSD/Zlib components.
-Plugins for commercial solvers (CPLEX, Gurobi, Knitro, SNOPT, MOSEK, Xpress, CONOPT, HSL MA27)
-are adaptors that load a user-supplied library at run time; the commercial libraries are not
-bundled.
+classifier 'License :: OSI Approved' only; no dist-info licence files. CasADi itself:
+include/licenses/casadi/LICENSE/LICENSE.txt (LGPL-3.0 text) and the source headers
+(include/casadi/core/casadi_common.hpp lines 10-12: 'version 3 of the License, or (at your
+option) any later version') = LGPL-3.0-or-later. Full review of the macOS arm64 cp313 wheel
+(2026-12-11, issue #60; every native file inventoried with otool -L/-D, nm and strings, every
+text under include/licenses/ read): the wheel also bundles third-party solvers.
+NOT REDISTRIBUTABLE: METIS 4.0.3 in libcoinmetis (include/coin-or/metis/defs.h:15 'METIS 4.0.3
+Copyright 1998, Regents of the University of Minnesota'); include/licenses/metis-external/
+metis-4.0/LICENSE lines 2-10: free use for education and research by non-profit institutions
+and US government agencies only, 'The software may not be sold or redistributed without prior
+approval' (the EPL-1.0 file beside it covers only the COIN-OR ThirdParty-Metis build wrapper;
+the earlier entry 'METIS (coin build) - EPL-1.0' was wrong). MUMPS 5.8.2 is built with -Dmetis4
+and Ipopt, Clp/Cbc/Bonmin, Uno, SLEQP and the cbc/clp executables load it (49 files).
+NOT GPL-3.0-COMPATIBLE as shipped: Ipopt 3.14.19 and the fatrop/MUMPS build files are EPL-2.0
+with Exhibit A left as the blank template (no Secondary License designated); the COIN-OR
+Cbc/Clp/Cgl/Osi/CoinUtils texts are EPL-2.0 without Exhibit A plus EPL-1.0; Bonmin EPL-1.0;
+fatrop's EPL-2.0 ip_algorithm is compiled into libfatrop. MUMPS itself is CeCILL-C (text not in
+the wheel). BQPD is compiled into libuno only. No HSL code (the MA27 plugin dlopens a
+user-supplied libhsl) and no commercial solver library is in the wheel (CPLEX, Gurobi, MOSEK,
+Xpress, KNITRO, SNOPT, CONOPT, MadNLP, MATLAB plugins only reference absent vendor libraries;
+built against the MIT casadi/mockups stubs). blockSQP has no licence text in the wheel.
+REDISTRIBUTABLE with notices (all under include/licenses/, quoted by the installer notices):
+HiGHS 1.13.1 MIT (vendored AMD BSD-3, METIS 5 Apache-2.0, pdqsort Zlib, rcm/zstr/filereaderlp
+MIT), OSQP 1.0.0 + QDLDL Apache-2.0 (AMD BSD-3), ProxSuite 0.7.2 BSD-2 (cereal BSD-3; Eigen 3.4.0
+templates MPL-2.0, text from Eigen's COPYING.MPL2), PIQP 0.6.3 BSD-2, DAQP MIT, HPIPM/BLASFEO
+BSD-2, trlib MIT, SuperSCS MIT, qpOASES LGPL-2.1 (permits GPL-2.0-or-later), SUNDIALS BSD-3,
+CSparse LGPL-2.1-or-later, tinyxml2 Zlib-style, ghc MIT, libzip BSD-3, zlib, bzip2 BSD-style,
+ONNX/abseil Apache-2.0, protobuf BSD-3, utf8_range MIT, LaceModelica MIT, ANTLR4 runtime BSD-3,
+FMI 2.0.2/3.0 headers BSD-2, casadi/mockups MIT; libc++ (always loaded; no text in the wheel,
+version not identifiable): Apache-2.0 WITH LLVM-exception, text from llvm-project
+libcxx/LICENSE.TXT, byte-identical at llvmorg-17.0.6, 19.1.7 and 21.1.0 (sha256 539dd7ae...).
+MEASURED (dyld image list while running AeroForge's NeuralFoil, VLM, AeroBuildup and
+LiftingLine adapters and the aero tables): only _casadi.so, libcasadi.3.7.dylib and
+libc++.1.0.dylib are mapped; plain AeroSandbox calls add CasADi's own bspline-interpolant and
+lsqr plugins (LGPL). Only aerosandbox Opti.solve() loads Ipopt/MUMPS/METIS, and nothing in
+python/aeroforge calls it (tests/test_licence_guard_casadi.py pins the loaded set). All
+adapters ran on a copy with the `bundle_exclude` paths removed; Opti.solve() then fails cleanly
+('Plugin ipopt is not found').
 """
 notes = """
-Reached via aerosandbox (oracle group). If casadi becomes a runtime/extra dependency, review
-whether the EPL-1.0/EPL-2.0 libraries loaded into the same process as GPL-3.0-or-later code
-form one work (EPL-1.0 is GPL-incompatible; EPL-2.0 only via a designated Secondary License,
-which the bundled Ipopt/COIN-OR licence files do not show).
+Resolved 2026-12-11 for the aero extra (via aerosandbox) under GPL-3.0-or-later: casadi
+(LGPL-3.0-or-later) and its remaining bundled libraries are allowed licences. A bundle or wheel
+set may carry casadi ONLY without the `bundle_exclude` paths: build_runtime.py removes them
+and license_audit.bundle_blockers refuses a bundle that still has one
+(tests/test_bundle_exclusions.py). Losing them loses no AeroForge function: nothing in
+python/aeroforge calls a casadi NLP/QP solver plugin (no Opti); a user script calling
+aerosandbox Opti.solve() in the bundled runtime gets "Plugin 'ipopt' is not found" (owner
+follow-up: an optimisation component with a redistributable Ipopt/MUMPS build). Pinned:
+re-review the other platform wheels (only macOS arm64 cp313 was inventoried) and any other
+version before relying on this entry for them.
 """
+notices = ["licenses/texts/llvm-libcxx-LICENSE.TXT", "licenses/texts/eigen-3.4.0-COPYING.MPL2"]
+wheels = [
+  # The inventoried wheel (no `record`: the runtime build removes files, so the installed
+  # RECORD no longer matches the upstream one by design; the tag + uv.lock hash pin the review)
+  { tag = "cp311-abi3-macosx_11_0_arm64", sha256 = "7bd66af729e7984789142888607acfbdc1fe12f034a46b249faee3cffe759c1d" },
+]
+bundle_exclude = [
+  { path = "casadi/libcoinmetis.2.dylib", reason = "METIS 4.0.3 (include/coin-or/metis/defs.h:15): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { path = "casadi/libcoinmetis.dylib", reason = "METIS 4.0.3 (include/coin-or/metis/defs.h:15): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { path = "casadi/libcoinmetis.la", reason = "METIS 4.0.3 (include/coin-or/metis/defs.h:15): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { path = "casadi/include/coin-or/metis/", reason = "METIS 4.0.3 (include/coin-or/metis/defs.h:15): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { path = "casadi/pkgconfig/coinmetis.pc", reason = "METIS 4.0.3 (include/coin-or/metis/defs.h:15): include/licenses/metis-external/metis-4.0/LICENSE says it 'may not be sold or redistributed without prior approval' (non-free; the EPL-1.0 file covers only the COIN-OR build wrapper)" },
+  { path = "casadi/libcoinmumps.3.dylib", reason = "MUMPS 5.8.2 built with -Dmetis4: loads METIS 4.0.3 at load time; CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { path = "casadi/libcoinmumps.dylib", reason = "MUMPS 5.8.2 built with -Dmetis4: loads METIS 4.0.3 at load time; CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { path = "casadi/libcoinmumps.la", reason = "MUMPS 5.8.2 built with -Dmetis4: loads METIS 4.0.3 at load time; CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { path = "casadi/include/coin-or/mumps/", reason = "MUMPS 5.8.2 built with -Dmetis4: loads METIS 4.0.3 at load time; CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { path = "casadi/pkgconfig/coinmumps.pc", reason = "MUMPS 5.8.2 built with -Dmetis4: loads METIS 4.0.3 at load time; CeCILL-C (include/licenses/mumps-external/MUMPS/LICENSE) without the CeCILL-C text in the wheel; EPL-2.0 build glue with no Secondary License designated" },
+  { path = "casadi/libipopt.3.dylib", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/libipopt.dylib", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/libipopt.la", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/libsipopt.3.dylib", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/libsipopt.dylib", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/libsipopt.la", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/include/coin-or/", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/ipopt.pc", reason = "Ipopt 3.14.19: EPL-2.0 (include/licenses/ipopt-external/LICENSE) with Exhibit A left as the blank template, so no Secondary License (GPL) is designated: not GPL-3.0-compatible; also loads MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbc.3.10.12.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbc.3.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbc.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbc.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbcSolver.3.10.12.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbcSolver.3.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbcSolver.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCbcSolver.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCgl.1.10.9.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCgl.1.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCgl.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCgl.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClp.1.14.10.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClp.1.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClp.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClp.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClpSolver.1.14.10.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClpSolver.1.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClpSolver.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libClpSolver.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCoinUtils.3.11.12.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCoinUtils.3.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCoinUtils.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libCoinUtils.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsi.1.13.11.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsi.1.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsi.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsi.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCbc.3.10.12.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCbc.3.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCbc.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCbc.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiClp.1.14.10.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiClp.1.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiClp.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiClp.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCommonTests.1.13.11.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCommonTests.1.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCommonTests.dylib", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libOsiCommonTests.la", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/cbc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/clp", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/cbc.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/cgl.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/clp.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/coinutils.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/osi.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/osi-cbc.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/osi-clp.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/pkgconfig/osi-unittests.pc", reason = "COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils (libraries, cbc/clp executables, pkg-config files): EPL-2.0 without Exhibit A plus EPL-1.0 (include/licenses/*-external/*/LICENSE), not GPL-3.0-compatible; Clp/Cbc load MUMPS and METIS 4.0.3" },
+  { path = "casadi/libbonmin.4.8.9.dylib", reason = "Bonmin 1.8.9: EPL-1.0 (include/licenses/bonmin-external/Bonmin/LICENSE), not GPL-3.0-compatible; loads Ipopt/MUMPS/METIS" },
+  { path = "casadi/libbonmin.4.dylib", reason = "Bonmin 1.8.9: EPL-1.0 (include/licenses/bonmin-external/Bonmin/LICENSE), not GPL-3.0-compatible; loads Ipopt/MUMPS/METIS" },
+  { path = "casadi/libbonmin.dylib", reason = "Bonmin 1.8.9: EPL-1.0 (include/licenses/bonmin-external/Bonmin/LICENSE), not GPL-3.0-compatible; loads Ipopt/MUMPS/METIS" },
+  { path = "casadi/libbonmin.la", reason = "Bonmin 1.8.9: EPL-1.0 (include/licenses/bonmin-external/Bonmin/LICENSE), not GPL-3.0-compatible; loads Ipopt/MUMPS/METIS" },
+  { path = "casadi/pkgconfig/bonmin.pc", reason = "Bonmin 1.8.9: EPL-1.0 (include/licenses/bonmin-external/Bonmin/LICENSE), not GPL-3.0-compatible; loads Ipopt/MUMPS/METIS" },
+  { path = "casadi/libfatrop.1.1.8.dylib", reason = "fatrop 1.1.8: its ip_algorithm part is EPL-2.0 with no Secondary License designated and is compiled into libfatrop (nm: fatrop::IpAlgorithm)" },
+  { path = "casadi/libfatrop.dylib", reason = "fatrop 1.1.8: its ip_algorithm part is EPL-2.0 with no Secondary License designated and is compiled into libfatrop (nm: fatrop::IpAlgorithm)" },
+  { path = "casadi/include/fatrop/", reason = "fatrop 1.1.8: its ip_algorithm part is EPL-2.0 with no Secondary License designated and is compiled into libfatrop (nm: fatrop::IpAlgorithm)" },
+  { path = "casadi/cmake/fatrop/", reason = "fatrop 1.1.8: its ip_algorithm part is EPL-2.0 with no Secondary License designated and is compiled into libfatrop (nm: fatrop::IpAlgorithm)" },
+  { path = "casadi/libuno.dylib", reason = "Uno: loads MUMPS and METIS 4.0.3 at load time; also contains BQPD (T _bqpd_), whose grant by the University of Dundee is not shown in the wheel" },
+  { path = "casadi/libuno.a", reason = "Uno: loads MUMPS and METIS 4.0.3 at load time; also contains BQPD (T _bqpd_), whose grant by the University of Dundee is not shown in the wheel" },
+  { path = "casadi/include/uno/", reason = "Uno: loads MUMPS and METIS 4.0.3 at load time; also contains BQPD (T _bqpd_), whose grant by the University of Dundee is not shown in the wheel" },
+  { path = "casadi/libsleqp.1.0.1.dylib", reason = "SLEQP 1.0.1 (LGPL-3.0, licence acceptable) loads MUMPS and so METIS 4.0.3 at load time" },
+  { path = "casadi/libsleqp.dylib", reason = "SLEQP 1.0.1 (LGPL-3.0, licence acceptable) loads MUMPS and so METIS 4.0.3 at load time" },
+  { path = "casadi/pkgconfig/sleqp.pc", reason = "SLEQP 1.0.1 (LGPL-3.0, licence acceptable) loads MUMPS and so METIS 4.0.3 at load time" },
+  { path = "casadi/cmake/sleqp/", reason = "SLEQP 1.0.1 (LGPL-3.0, licence acceptable) loads MUMPS and so METIS 4.0.3 at load time" },
+  { path = "casadi/libgfortran.5.dylib", reason = "GCC runtime (libgfortran, libquadmath, libgcc_s) with no licence text in the wheel; referenced only by the excluded MUMPS/Ipopt/COIN-OR/Uno libraries" },
+  { path = "casadi/libquadmath.0.dylib", reason = "GCC runtime (libgfortran, libquadmath, libgcc_s) with no licence text in the wheel; referenced only by the excluded MUMPS/Ipopt/COIN-OR/Uno libraries" },
+  { path = "casadi/libgcc_s.1.1.dylib", reason = "GCC runtime (libgfortran, libquadmath, libgcc_s) with no licence text in the wheel; referenced only by the excluded MUMPS/Ipopt/COIN-OR/Uno libraries" },
+  { path = "casadi/libcasadi_nlpsol_ipopt.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_ipopt.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_bonmin.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_bonmin.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_linsol_mumps.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_linsol_mumps.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_conic_clp.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_conic_clp.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_conic_cbc.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_conic_cbc.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_uno.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_uno.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_sleqp.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_sleqp.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_conic_fatrop.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_conic_fatrop.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_fatrop.3.7.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_fatrop.dylib", reason = "CasADi interface plugins (LGPL-3.0-or-later) that link an excluded library at load time (otool -L): nlpsol ipopt/bonmin/uno/sleqp/fatrop, linsol mumps, conic clp/cbc/fatrop" },
+  { path = "casadi/libcasadi_nlpsol_blocksqp.3.7.dylib", reason = "blockSQP plugin: no licence text for blockSQP anywhere in the wheel (never guess a licence); not loaded by AeroForge" },
+  { path = "casadi/libcasadi_nlpsol_blocksqp.dylib", reason = "blockSQP plugin: no licence text for blockSQP anywhere in the wheel (never guess a licence); not loaded by AeroForge" },
+]
 
 [[override]]
 ecosystem = "python"

@@ -56,12 +56,36 @@ import license_audit as la  # noqa: E402
 PYTHON_VERSION = "3.13.18"  # python-build-standalone build offered by the pinned uv
 # Every optional-dependency extra declared in pyproject.toml is bundled ("download, install,
 # start engineering": no feature or solver may need a later pip install). Only extras listed
-# here are left out, each with a reason. Today: none.
-EXCLUDED_EXTRAS: dict[str, str] = {}
+# here are left out, each with a reason and the on-demand component that provides it instead
+# (T23: never sacrifice engineering functionality to reduce installer size; the feature stays
+# one consented download away). docs/release/sizes.md §4 has the functional-impact analysis.
+EXCLUDED_EXTRAS: dict[str, str] = {
+    "cad": (
+        "owner decision 2026-12-11: cadquery-ocp + vtk (813.5 MiB) are the on-demand T23 "
+        "component `cad` (packaging/components/cad.json), installed only when the user asks "
+        "(`aeroforge components install cad`), SHA-256-pinned and signature-verified. Without "
+        "it only STEP export and STEP/IGES import are unavailable, with a typed message that "
+        "offers the installation (aeroforge.optional); every other workflow runs "
+        "offline (tests/test_cad_component_absent.py)"
+    ),
+}
 # Removed from the bundle: GUI toolkit (Tcl/Tk), the test suite and IDLE, none of which
 # AeroForge uses; this also keeps Tcl/Tk's licence out of the distribution. ``ensurepip`` only
-# installs pip, which the runtime does not carry (see strip_interpreter).
+# installs pip, which the runtime does not carry (see strip_pip). Each removal is recorded in
+# ``interpreter_removals`` (PSF License Agreement §3: a summary of the changes made to Python).
 STRIP = ("tkinter", "idlelib", "turtledemo", "test", "turtle.py", "_tkinter", "ensurepip")
+STRIP_REASONS = {
+    "tkinter": "Tcl/Tk GUI toolkit binding: the app has no Tk user interface (also keeps the "
+               "Tcl/Tk licence out of the distribution)",
+    "_tkinter": "Tcl/Tk GUI toolkit binding (extension module): the app has no Tk user interface",
+    "idlelib": "IDLE, the Tk-based editor: not used by the app",
+    "turtledemo": "turtle-graphics demos (Tk): not used by the app",
+    "turtle.py": "turtle graphics (Tk): not used by the app",
+    "test": "CPython's own regression test suite: run only by CPython's developers",
+    "ensurepip": "installs pip, which the runtime does not carry (pip is removed too: the app "
+                 "installs nothing with pip; components install wheels with the `installer` "
+                 "package, D-037)",
+}
 
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -80,23 +104,48 @@ def interpreter(root: Path) -> Path:
     return root / "python.exe" if os.name == "nt" else root / "bin" / "python3"
 
 
-def strip(root: Path) -> None:
+def _remove(paths: list[Path]) -> tuple[int, int]:
+    """Delete ``paths`` (files, symlinks or trees); return (regular files, bytes) removed."""
+    files = size = 0
+    for p in paths:
+        if p.is_dir() and not p.is_symlink():
+            fs = [f for f in p.rglob("*") if f.is_file() and not f.is_symlink()]
+            files += len(fs)
+            size += sum(f.stat().st_size for f in fs)
+            shutil.rmtree(p)
+        elif p.exists() or p.is_symlink():
+            if not p.is_symlink():
+                files += 1
+                size += p.stat().st_size
+            p.unlink()
+    return files, size
+
+
+def strip(root: Path) -> list[dict]:
+    """Remove the :data:`STRIP` parts of the standard library and Tcl/Tk; return one
+    ``interpreter_removals`` entry per part removed (what, files, bytes, reason)."""
+    removed: list[dict] = []
     libs = [root / "Lib"] if os.name == "nt" else list((root / "lib").glob("python3.*"))
     for lib in libs:
         for name in STRIP:
-            p = lib / name
-            if p.is_dir():
-                shutil.rmtree(p)
-            elif p.exists():
-                p.unlink()
-        dyn = lib / "lib-dynload"
-        if dyn.is_dir():
-            for so in dyn.glob("_tkinter*"):
-                so.unlink()
-    for pattern in ("lib/libtcl*", "lib/libtk*", "lib/tcl*", "lib/tk*", "lib/itcl*", "lib/thread*",
-                    "tcl", "DLLs/_tkinter*", "DLLs/tcl*", "DLLs/tk*"):
-        for p in root.glob(pattern):
-            shutil.rmtree(p) if p.is_dir() else p.unlink()
+            paths = [lib / name]
+            if name == "_tkinter":
+                paths += sorted((lib / "lib-dynload").glob("_tkinter*"))
+            paths = [p for p in paths if p.exists() or p.is_symlink()]
+            if not paths:
+                continue
+            files, size = _remove(paths)
+            removed.append({"removed": ", ".join(str(p.relative_to(root)) for p in paths),
+                            "files": files, "bytes": size, "reason": STRIP_REASONS[name]})
+    tcl = [p for pattern in ("lib/libtcl*", "lib/libtk*", "lib/tcl*", "lib/tk*", "lib/itcl*",
+                             "lib/thread*", "tcl", "DLLs/_tkinter*", "DLLs/tcl*", "DLLs/tk*")
+           for p in sorted(root.glob(pattern))]
+    if tcl:
+        files, size = _remove(tcl)
+        removed.append({"removed": "Tcl/Tk libraries and scripts: "
+                        + ", ".join(str(p.relative_to(root)) for p in tcl),
+                        "files": files, "bytes": size, "reason": STRIP_REASONS["tkinter"]})
+    return removed
 
 
 def runtime_extras() -> list[str]:
@@ -191,6 +240,61 @@ def strip_package_data(site: Path) -> list[dict]:
                 _record_drop(record, rel)
             done.append({"package": dist, "version": version, "licence": "MIT (modification permitted)",
                          "removed": rel, "files": len(files), "bytes": size, "reason": reason})
+    return done
+
+
+def strip_policy_exclusions(site: Path, policy: la.Policy | None = None) -> list[dict]:
+    """Remove what licenses/policy.toml ``bundle_exclude`` keeps out of any bundle (content of
+    an upstream wheel that may not be redistributed, or not under GPL-3.0-or-later, and that
+    no AeroForge code path loads), with the RECORD lines and directories left empty.
+
+    One ``package_modifications`` entry per package and policy entry. ``bundle_blockers``
+    refuses a runtime that still contains such a path (fail closed)."""
+    import importlib.metadata as im
+
+    policy = policy or la.Policy.load()
+    done = []
+    for dist in im.distributions(path=[str(site)]):
+        name, version = dist.metadata["Name"], dist.version
+        ov = policy.find_override("python", name, version)
+        if ov is None or not ov.bundle_exclude:
+            continue
+        info = Path(dist._path)  # type: ignore[attr-defined]
+        record = info / "RECORD"
+        rows = _read_record(record) if record.is_file() else []
+        keep = []
+        hits: dict[str, list[tuple[str, int]]] = {e["path"]: [] for e in ov.bundle_exclude}
+        for row in rows:
+            e = next((e for e in ov.bundle_exclude if la.bundle_path_match(row[0], e["path"])), None)
+            if e is None:
+                keep.append(row)
+                continue
+            target = site / row[0]
+            size = target.stat().st_size if target.is_file() and not target.is_symlink() else 0
+            if target.is_file() or target.is_symlink():
+                target.unlink()
+            hits[e["path"]].append((row[0], size))
+        for e in ov.bundle_exclude:  # not in RECORD but on disk: remove too (fail closed)
+            t = site / e["path"].rstrip("/")
+            if t.exists() or t.is_symlink():
+                n, size = _remove([t])
+                if n:  # a directory emptied by the RECORD pass is only tidied up
+                    hits[e["path"]].append((e["path"], size))
+        if rows:
+            _write_record(record, keep)
+        for e in ov.bundle_exclude:
+            files = hits[e["path"]]
+            for rel, _ in files:  # prune directories left empty
+                d = (site / rel).parent
+                while d != site and d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+                    d = d.parent
+            if files:
+                done.append({"package": name, "version": version,
+                             "licence": f"{ov.expression} (see this package's notices)",
+                             "removed": e["path"], "files": len(files),
+                             "bytes": sum(sz for _, sz in files),
+                             "reason": "licenses/policy.toml bundle_exclude: " + " ".join(e["reason"].split())})
     return done
 
 
@@ -367,45 +471,90 @@ def _macho_needed(data: bytes, base: int = 0) -> set[str] | None:
     return out
 
 
+class UnreadableBinaryError(ValueError):
+    """A native file whose dependencies cannot be read; callers must assume the worst."""
+
+
 def _elf_needed(data: bytes) -> set[str] | None:
+    """``DT_NEEDED`` entries of an ELF file, read as the dynamic loader reads them: from the
+    ``PT_DYNAMIC`` program header (section headers are optional and may be stripped), with
+    ``DT_STRTAB`` mapped from its virtual address through the ``PT_LOAD`` segments.
+
+    An ELF file without ``PT_DYNAMIC`` is statically linked and needs nothing. Anything that
+    cannot be parsed raises :class:`UnreadableBinaryError` (fail closed)."""
     if data[:4] != b"\x7fELF":
         return None
-    wide, end = data[4] == 2, "<" if data[5] == 1 else ">"
-    if wide:
-        shoff, = struct.unpack_from(end + "Q", data, 0x28)
-        shentsize, shnum = struct.unpack_from(end + "HH", data, 0x3A)
-        sh_fmt, dyn_fmt = end + "IIQQQQIIQQ", end + "qQ"
-    else:
-        shoff, = struct.unpack_from(end + "I", data, 0x20)
-        shentsize, shnum = struct.unpack_from(end + "HH", data, 0x2E)
-        sh_fmt, dyn_fmt = end + "IIIIIIIIII", end + "iI"
-    sections = [struct.unpack_from(sh_fmt, data, shoff + i * shentsize) for i in range(shnum)]
-    out: set[str] = set()
-    for sh in sections:
-        if sh[1] != 6:  # SHT_DYNAMIC
-            continue
-        off, size, link = sh[4], sh[5], sh[6]
-        strtab = sections[link][4]
+    try:
+        if data[4] not in (1, 2) or data[5] not in (1, 2):
+            raise UnreadableBinaryError("unknown ELF class or byte order")
+        wide, end = data[4] == 2, "<" if data[5] == 1 else ">"
+        if wide:
+            (phoff,) = struct.unpack_from(end + "Q", data, 0x20)
+            phentsize, phnum = struct.unpack_from(end + "HH", data, 0x36)
+            # p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align
+            ph_fmt, dyn_fmt, idx = end + "IIQQQQQQ", end + "qQ", (0, 2, 3, 5)
+        else:
+            (phoff,) = struct.unpack_from(end + "I", data, 0x1C)
+            phentsize, phnum = struct.unpack_from(end + "HH", data, 0x2A)
+            # p_type, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align
+            ph_fmt, dyn_fmt, idx = end + "IIIIIIII", end + "iI", (0, 1, 2, 4)
+        (e_type,) = struct.unpack_from(end + "H", data, 0x10)
+        if phnum == 0 and e_type in (2, 3):  # ET_EXEC / ET_DYN with no program headers
+            raise UnreadableBinaryError("executable or shared object without program headers")
+        if phnum and phentsize < struct.calcsize(ph_fmt):
+            raise UnreadableBinaryError("program header entries too small")
+        segs = []
+        for i in range(phnum):
+            ph = struct.unpack_from(ph_fmt, data, phoff + i * phentsize)
+            segs.append(tuple(ph[j] for j in idx))  # (type, offset, vaddr, filesz)
+        dynamic = [s for s in segs if s[0] == 2]  # PT_DYNAMIC
+        if not dynamic:
+            return set()  # statically linked: the loader maps nothing for it
+        _t, off, _v, size = dynamic[0]
         step = struct.calcsize(dyn_fmt)
+        needed, strtab_vaddr = [], None
         for at in range(off, off + size, step):
             tag, val = struct.unpack_from(dyn_fmt, data, at)
-            if tag == 0:
+            if tag == 0:  # DT_NULL
                 break
             if tag == 1:  # DT_NEEDED
-                out.add(data[strtab + val:].split(b"\0", 1)[0].decode("utf-8", "replace"))
-    return out
+                needed.append(val)
+            elif tag == 5:  # DT_STRTAB (a virtual address)
+                strtab_vaddr = val
+        if not needed:
+            return set()
+        if strtab_vaddr is None:
+            raise UnreadableBinaryError("DT_NEEDED without DT_STRTAB")
+        strtab = next((o + strtab_vaddr - v for t, o, v, fs in segs
+                       if t == 1 and v <= strtab_vaddr < v + fs), None)  # PT_LOAD
+        if strtab is None:
+            raise UnreadableBinaryError("DT_STRTAB is not inside a PT_LOAD segment")
+        out: set[str] = set()
+        for val in needed:
+            if not 0 <= strtab + val < len(data):
+                raise UnreadableBinaryError("DT_NEEDED name outside the file")
+            out.add(data[strtab + val:].split(b"\0", 1)[0].decode("utf-8", "replace"))
+        return out
+    except struct.error as e:
+        raise UnreadableBinaryError(f"truncated ELF file: {e}") from e
 
 
 def needed_libraries(path: Path) -> set[str] | None:
     """Shared libraries a Mach-O or ELF file names in its load commands / ``DT_NEEDED``
-    entries; None when ``path`` is neither (not a native binary)."""
+    entries; None when ``path`` is neither (not a native binary). Raises
+    :class:`UnreadableBinaryError` when a native file cannot be parsed."""
     with path.open("rb") as fh:
         head = fh.read(4)
         if head not in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf", b"\xcf\xfa\xed\xfe",
                         b"\xce\xfa\xed\xfe", b"\x7fELF"):
             return None
         data = head + fh.read()
-    return _elf_needed(data) if head == b"\x7fELF" else _macho_needed(data)
+    if head == b"\x7fELF":
+        return _elf_needed(data)
+    try:
+        return _macho_needed(data)
+    except struct.error as e:
+        raise UnreadableBinaryError(f"truncated Mach-O file: {e}") from e
 
 
 def _libpython_users(root: Path, lib: Path) -> list[str]:
@@ -421,7 +570,11 @@ def _libpython_users(root: Path, lib: Path) -> list[str]:
                 if re.search(r"libpython|LDLIBRARY|INSTSONAME|find_libpython", text):
                     users.append(str(p.relative_to(root)))
             continue
-        needed = needed_libraries(p)
+        try:
+            needed = needed_libraries(p)
+        except UnreadableBinaryError as e:  # fail closed: it may load the library
+            users.append(f"{p.relative_to(root)} (dependencies unreadable: {e})")
+            continue
         if needed and any(os.path.basename(n) == lib.name or
                           os.path.basename(n).startswith(lib.name.split(".")[0] + ".")
                           for n in needed):
@@ -429,42 +582,40 @@ def _libpython_users(root: Path, lib: Path) -> list[str]:
     return users
 
 
+def _drop(removed: list[dict], paths: list[Path], what: str, reason: str) -> None:
+    paths = [p for p in paths if p.exists() or p.is_symlink()]
+    if not paths:
+        return
+    files, size = _remove(paths)
+    removed.append({"removed": what, "files": files, "bytes": size, "reason": reason})
+
+
+def strip_pip(root: Path, site: Path) -> list[dict]:
+    """Remove pip (site-packages, dist-info, launchers); return the ``interpreter_removals``
+    entry. Runs before the licence gate and the size reductions, so pip is neither audited as
+    a bundled package nor listed among the modified ones (#66 review)."""
+    removed: list[dict] = []
+    scripts = root / ("Scripts" if os.name == "nt" else "bin")
+    _drop(removed, [*site.glob("pip"), *site.glob("pip-*.dist-info"), *scripts.glob("pip"),
+                    *scripts.glob("pip3*"), *scripts.glob("pip.exe")],
+          "pip (site-packages/pip, its dist-info and launchers)",
+          "the app installs nothing with pip: the runtime is built by uv, components install "
+          "wheels with the `installer` package (D-037); RUNTIME.json lists packages with "
+          "importlib.metadata")
+    return removed
+
+
 def strip_interpreter(root: Path, site: Path) -> list[dict]:
     """Remove interpreter files the app never uses; return what was removed and why.
 
-    pip (the runtime installs nothing at run time: components use the ``installer`` package,
-    D-037) everywhere; on macOS/Linux also a shared ``libpython`` when no native file of the
-    runtime loads it (python-build-standalone's executable is statically linked on macOS;
-    extension modules, project ones included, do not link it). The headers, pkg-config files and
-    ``python3-config`` are kept: project extension modules may be compiled against them.
-    Windows keeps its interpreter files: ``python.exe`` loads ``python3XY.dll``."""
-    removed = []
-
-    def drop(paths: list[Path], what: str, reason: str) -> None:
-        paths = [p for p in paths if p.exists() or p.is_symlink()]
-        if not paths:
-            return
-        size = files = 0
-        for p in paths:
-            if p.is_dir() and not p.is_symlink():
-                fs = [f for f in p.rglob("*") if f.is_file() and not f.is_symlink()]
-                size += sum(f.stat().st_size for f in fs)
-                files += len(fs)
-                shutil.rmtree(p)
-            else:
-                if not p.is_symlink():
-                    size += p.stat().st_size
-                    files += 1
-                p.unlink()
-        removed.append({"removed": what, "files": files, "bytes": size, "reason": reason})
-
-    scripts = root / ("Scripts" if os.name == "nt" else "bin")
-    drop([*site.glob("pip"), *site.glob("pip-*.dist-info"), *scripts.glob("pip"),
-          *scripts.glob("pip3*"), *scripts.glob("pip.exe")],
-         "pip (site-packages/pip, its dist-info and launchers)",
-         "the app installs nothing with pip: the runtime is built by uv, components install "
-         "wheels with the `installer` package (D-037); RUNTIME.json lists packages with "
-         "importlib.metadata")
+    pip (:func:`strip_pip`; a no-op when it already ran) everywhere; on macOS/Linux also a
+    shared ``libpython`` when no native file of the runtime loads it (python-build-standalone's
+    executable is statically linked on macOS; extension modules, project ones included, do not
+    link it; a native file whose dependencies cannot be read counts as loading it). The
+    headers, pkg-config files and ``python3-config`` are kept: project extension modules may be
+    compiled against them. Windows keeps its interpreter files: ``python.exe`` loads
+    ``python3XY.dll``."""
+    removed = strip_pip(root, site)
     if os.name == "nt":
         return removed
     for lib in sorted((root / "lib").glob("libpython3*")):
@@ -474,11 +625,11 @@ def strip_interpreter(root: Path, site: Path) -> list[dict]:
         if users:
             print(f"keeping {lib.name}: loaded or named by {users[:5]}", flush=True)
             continue
-        drop([lib, *[p for p in (root / "lib").glob("libpython3*") if p.is_symlink()]],
-             f"lib/{lib.name}",
-             "shared copy of the interpreter for programs that embed Python: no native file of "
-             "the runtime loads it (Mach-O load commands / ELF DT_NEEDED checked at build time), "
-             "the executable is statically linked, and the desktop shell runs bin/python3")
+        _drop(removed, [lib, *[p for p in (root / "lib").glob("libpython3*") if p.is_symlink()]],
+              f"lib/{lib.name}",
+              "shared copy of the interpreter for programs that embed Python: no native file of "
+              "the runtime loads it (Mach-O load commands / ELF DT_NEEDED checked at build time), "
+              "the executable is statically linked, and the desktop shell runs bin/python3")
     return removed
 
 
@@ -501,6 +652,13 @@ def pinned_record_packages() -> set[str]:
     policy = la.Policy.load()
     return {la.normalize_name(o.name) for o in policy.overrides
             if o.ecosystem == "python" and any("record" in w for w in o.wheels)}
+
+
+def installed_dist(site: Path, name: str) -> bool:
+    """True if ``site`` still holds a dist-info of distribution ``name`` (normalised)."""
+    key = la.normalize_name(name)
+    return any(la.normalize_name(i.name[:-len(".dist-info")].rsplit("-", 1)[0]) == key
+               for i in site.glob("*.dist-info"))
 
 
 def sha256(p: Path) -> str:
@@ -534,7 +692,7 @@ def main() -> int:
     # uv marks managed interpreters as externally managed; this copy is ours to fill
     for marker in out.rglob("EXTERNALLY-MANAGED"):
         marker.unlink()
-    strip(out)
+    interpreter_removals = strip(out)
 
     # 2. locked dependencies (hashes from uv.lock)
     req = cache / "runtime-requirements.txt"
@@ -558,7 +716,11 @@ def main() -> int:
              str(extra.resolve())])
 
     site = (out / "Lib" / "site-packages") if os.name == "nt" else next((out / "lib").glob("python3.*")) / "site-packages"
+    # pip first: it is not a dependency of AeroForge, so the gate would (rightly) refuse it, and
+    # the size step must not record modifications of a package that is then removed whole
+    interpreter_removals += strip_pip(out, site)
     modifications = strip_package_data(site)
+    modifications += strip_policy_exclusions(site)
 
     # 3b. licence gate for the bundle (same rule as installer_notices.py)
     blockers, licences = check_bundle(site, EXCLUDED_EXTRAS)
@@ -571,7 +733,8 @@ def main() -> int:
 
     # 3c. size: files no code path of the app can use (docs/release/sizes.md)
     modifications += strip_dev_files(site, licences, skip=pinned_record_packages())
-    interpreter_removals = strip_interpreter(out, site)
+    interpreter_removals += strip_interpreter(out, site)
+    modifications = [m for m in modifications if installed_dist(site, m["package"])]
 
     # 4. precompile every module. The shell runs Python with -B (never write bytecode): the
     #    installed bundle must stay byte-identical (code signature, read-only /Applications,

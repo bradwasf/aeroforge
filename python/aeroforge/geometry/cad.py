@@ -1,6 +1,8 @@
 """Optional B-rep lofting and STEP export through OCP (OpenCASCADE bindings).
 
-Install with the ``cad`` extra (``uv sync --extra cad``, package ``cadquery-ocp``,
+Installed app: the on-demand component ``cad`` (``aeroforge components install cad``; owner
+decision 2026-12-11, not part of the base installer; :mod:`aeroforge.optional`).
+Source checkout: the ``cad`` extra (``uv sync --extra cad``, package ``cadquery-ocp``,
 Apache-2.0 bindings to OpenCASCADE Technology, LGPL-2.1 with exception; pulls ``vtk``,
 BSD-3-Clause). Evaluation (2026-12-10): macOS arm64 wheels for CPython 3.11–3.14; installed
 size ≈ 235 MB (OCP) + 590 MB (vtk, a hard dependency of the wheel). ``cadquery`` itself is not
@@ -19,8 +21,10 @@ bodies use polygon wires; zero-size body rings become apex vertices. Rotor disks
 representations) are not exported. The STEP file is written as AP214 in metres in the
 structural frame.
 
-When OCP is not installed, :func:`cad_available` is False and :func:`write_step` raises
-:class:`CadUnavailableError`.
+When OCP is not importable, :func:`cad_available` activates an installed ``cad`` component
+from the local store (never downloads); if there is none it is False and :func:`write_step`
+raises :class:`CadUnavailableError`, a typed
+:class:`~aeroforge.optional.ComponentRequiredError` that offers the installation.
 
 Invalid shells (verification R5-G4): a wing the mesh reports as an invalid shell
 (``self_intersecting`` or ``mitre_invalid``; :func:`~aeroforge.geometry.properties.invalid_shell_reason`)
@@ -33,7 +37,6 @@ through itself or two halves that overlap).
 
 from __future__ import annotations
 
-import importlib.util
 import itertools
 import warnings
 from pathlib import Path
@@ -44,6 +47,7 @@ import numpy as np
 from aeroforge.geometry.loft import MeshSettings, build_mesh
 from aeroforge.geometry.mesh import SectionSet
 from aeroforge.model import Aircraft
+from aeroforge.optional import ComponentRequiredError, ensure_available
 
 __all__ = [
     "CadError",
@@ -74,25 +78,24 @@ class CadStepFaceWarning(UserWarning):
     """A wing's exposed step face could not be built in the B-rep; the ruled strip was used."""
 
 
-class CadUnavailableError(CadError):
-    """The optional ``cad`` extra (OCP) is not installed."""
+class CadUnavailableError(CadError, ComponentRequiredError):
+    """The optional ``cad`` component (OCP) is not installed: names the component and offers
+    its installation (``install_command``, :meth:`offer`); nothing was downloaded."""
+
+    def __init__(self, feature: str = "STEP export") -> None:
+        ComponentRequiredError.__init__(self, "cad", feature)
 
 
 def cad_available() -> bool:
-    """True if the OCP bindings import (a broken native install counts as unavailable)."""
-    if importlib.util.find_spec("OCP") is None:
-        return False
-    try:
-        import OCP.BRepOffsetAPI
-        import OCP.STEPControl  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    """True if the OCP bindings import, from the interpreter or from an installed ``cad``
+    component (activated from the local store; never downloads). A broken native install
+    counts as unavailable."""
+    return ensure_available("cad")
 
 
 def _require() -> None:
     if not cad_available():
-        raise CadUnavailableError("STEP export needs the optional 'cad' extra: uv sync --extra cad")
+        raise CadUnavailableError("STEP export")
 
 
 def _pnt(p: np.ndarray) -> Any:

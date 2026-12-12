@@ -203,12 +203,18 @@ def main(argv: list[str] | None = None) -> int:
                    "the per-user platform directory)")
 
     from aeroforge.airfoil import cli as airfoil_cli
+    from aeroforge.components import cli as components_cli
     from aeroforge.io.cli import add_import_parser
 
     add_import_parser(sub)  # aeroforge import (geometry files)
     airfoil_cli.register(sub)  # aeroforge airfoil import|formats
+    # aeroforge components … (the same grammar as aeroforge-components): the consented install
+    # path that aeroforge.optional's ComponentRequiredError offers, e.g. for the cad component
+    components_cli.register(sub)
 
     a = ap.parse_args(argv)
+    if a.cmd == "components":  # store-only: no service or home directory needed
+        return components_cli.run(a)
     if a.cmd == "ui":
         return _open_ui(a.port, a.state_dir)
     if a.cmd == "import":  # takes a project directory (--project), not a service project id

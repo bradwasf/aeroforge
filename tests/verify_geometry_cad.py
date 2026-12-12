@@ -127,4 +127,9 @@ def test_error_when_ocp_truly_absent():
         """
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert "MSG: STEP export needs the optional 'cad' extra: uv sync --extra cad" in out.stdout
+    # 2026-12-11 (issue #60): the cad extra is an on-demand component in installed apps; the
+    # message offers the consented component install and keeps the checkout route
+    assert "MSG: STEP export needs the optional 'cad' component" in out.stdout
+    assert "aeroforge components install cad" in out.stdout
+    assert "In a source checkout: uv sync --extra cad." in out.stdout
+    assert "nothing is downloaded unless you ask" in out.stdout

@@ -8,24 +8,42 @@ functional-impact analysis. Sizes are measured, never budgeted against functiona
 
 ## 1. Python runtime after the merge wave (issue #60)
 
-Measured 2026-12-11 on macOS 27.2 arm64. Both runtimes were built by
-`desktop/scripts/build_runtime.py` with every `pyproject.toml` extra (`ai`, `aero`, `cad`,
-`control`, `io`, `mcp`, `report`, `server`): **before** from main `22d087d`, **after** from
-branch `fix/installer-bundling` (built with the test-only `--allow-licence-blockers`, because the
-release build now stops on the licence blockers of §3). Measured with
+Measured on macOS 27.2 arm64, all three built by `desktop/scripts/build_runtime.py`:
+
+- **before** (2026-12-11): main `22d087d`, every `pyproject.toml` extra (`ai`, `aero`, `cad`,
+  `control`, `io`, `mcp`, `report`, `server`);
+- **after #66** (2026-12-11): branch `fix/installer-bundling`, every extra, built with the test-only
+  `--allow-licence-blockers` because the build stopped on the four blockers that §3 lists;
+- **release** (2026-12-12): branch `fix/release-blockers`, the **release build with no allow flag**
+  (zero blockers). The `cad` extra is excluded and installed on demand as the component `cad`
+  (§4). casadi and matplotlib ship without the files that `licenses/policy.toml` keeps out of any
+  bundle (§2).
+
+Measured with
 `desktop/scripts/runtime_sizes.py RUNTIME --json OUT`: every regular file counted once, symlinks
 skipped, each file attributed to the distribution whose `RECORD` lists it (a compiled `.pyc` to
 its source's distribution). Bytes are file sizes; MiB = 2^20 bytes.
 
-| Part | Before (bytes) | After (bytes) | Change |
+| Part | Before (bytes) | After #66 (bytes) | Release (bytes) |
 |---|---:|---:|---:|
-| site-packages | 1,528,924,338 | 1,406,991,083 | −121,933,255 |
-| standard library (`lib/python3.13`) | 23,098,369 | 21,127,839 | −1,970,530 |
-| `bin/` (the statically linked `python3.13` and launchers) | 17,696,107 | 17,695,411 | −696 |
-| `lib/libpython3.13.dylib` | 17,661,424 | 0 | −17,661,424 |
-| `include/`, `lib/pkgconfig/` (kept) | 1,831,129 | 1,831,129 | 0 |
-| `share/`, `BUILD`, `RUNTIME.json` | 38,667 | 53,170 | +14,503 |
-| **Runtime total** | **1,589,250,034 (1,515.6 MiB)** | **1,447,698,632 (1,380.6 MiB)** | **−141,551,402 (−135.0 MiB, −8.9 %)** |
+| site-packages | 1,528,924,338 | 1,406,991,083 | 504,757,709 |
+| standard library (`lib/python3.13`) | 23,098,369 | 21,127,839 | 21,126,923 |
+| `bin/` (the statically linked `python3.13` and launchers) | 17,696,107 | 17,695,411 | 17,695,827 |
+| `lib/libpython3.13.dylib` | 17,661,424 | 0 | 0 |
+| `include/`, `lib/pkgconfig/` (kept) | 1,831,129 | 1,831,129 | 1,831,129 |
+| `share/`, `BUILD`, `RUNTIME.json` | 38,667 | 53,170 | 103,487 |
+| **Runtime total** | **1,589,250,034 (1,515.6 MiB)** | **1,447,698,632 (1,380.6 MiB)** | **545,515,075 (520.2 MiB)** |
+
+Release against after #66: −902,183,557 bytes (−860.4 MiB, −62.3 %). Of that:
+- 813.5 MiB is the `cad` extra, which is now a component;
+- 48.2 MiB is casadi's non-free METIS and the solvers that depend on it (§2);
+- 0.7 MiB is matplotlib's AFM metrics without a licence text.
+
+Against that, main added 1.9 MiB between the two measurements: psutil (0.8 MiB, a runtime
+dependency since the portable process limits of issue #25) and 1.1 MiB of new `aeroforge` code.
+
+Against before, the release runtime is 65.7 % smaller. The release runtime has 59 packages
+(`RUNTIME.json`; measured on the merge of main at 2026-12-12).
 
 The 2026-12-10 runtime (before the `aero`, `cad` and `control` extras were merged) was 478,680
 KiB on disk (§5). The growth is almost entirely the packages only the `cad` extra brings (vtk,
@@ -38,29 +56,29 @@ pandas, NeuralFoil, AeroSandbox, seaborn, dill, tqdm, …: 217.7 MiB after).
 installed distributions; the last column counts the files under `python/aeroforge/` that import
 the package's top-level modules (`grep -E '^\s*(import|from) <module>'`), with examples.
 
-| Package | Before MiB | After MiB | Extra | Required by | AeroForge files importing it | Features that need it |
-|---|---:|---:|---|---|---|---|
-| vtk | 590.4 | 590.4 | cad | cadquery-ocp | 0 | the OCP extension module links VTK: STEP export, STEP/IGES import |
-| cadquery-ocp | 223.0 | 223.0 | cad | — | 2: `geometry/cad.py`, `io/_cad_worker.py` | B-rep lofting and STEP export (`geometry.cad.write_step`, geometry node); STEP/IGES reference-geometry import (`io/reference.read_cad`) |
-| casadi | 166.9 | 166.7 | aero | aerosandbox | 0 | AeroSandbox's numerics backend (`aerosandbox.numpy`); every AeroSandbox adapter |
-| pyarrow | 128.0 | 122.1 | io | — | 1: `service/export.py` | Parquet export of results and experiments (CSV export needs nothing extra) |
-| scipy | 92.4 | 63.5 | runtime | aeroforge, aerosandbox, control | 25 (e.g. `airfoil/checks.py`, `airfoil/families/parsec.py`) | core: airfoil geometry, solvers, control, estimation |
-| pandas | 73.1 | 35.8 | aero | aerosandbox, seaborn | 0 | imported by AeroSandbox |
-| matplotlib | 32.6 | 26.6 | report, control, aero, cad | aerosandbox, control, seaborn, vtk | 1: `service/report.py` | report plots; python-control imports `matplotlib.pyplot` on import, so all of `aeroforge.control` |
-| numpy | 31.1 | 15.6 | runtime | (nearly everything) | 74 | core |
-| fonttools | 21.5 | 13.8 | via matplotlib | matplotlib | 0 | matplotlib text/fonts |
-| pillow | 12.8 | 12.8 | via matplotlib | matplotlib | 0 | matplotlib image output |
-| cryptography | 11.3 | 11.2 | runtime | aeroforge | 1: `components/signing.py` | component manager signatures (Ed25519) |
-| pip | 11.2 | 0 | (interpreter) | — | 0 | nothing (removed, §2) |
-| aeroforge | 10.0 | 10.0 | — | — | — | the product |
-| neuralfoil | 7.3 | 7.3 | aero | aerosandbox | 0 (used through AeroSandbox) | NeuralFoil 2-D polars (`solvers/aero/neuralfoil.py`) |
-| control | 5.0 | 2.5 | control | — | 8 (`control/*.py`) | control design and analysis |
-| pydantic-core, pydantic | 8.6 | 8.6 | runtime | pydantic, fastapi, mcp | 28 | data models, API schemas |
-| aerosandbox | 4.7 | 4.6 | aero | neuralfoil | 4: `solvers/aero/_asb.py`, `asb3d.py`, `neuralfoil.py`, `translate.py` | VLM, AeroBuildup, LiftingLine adapters; aero database through them |
-| mcp | 2.4 | 2.4 | mcp | — | 1: `mcp/server.py` | MCP server |
-| seaborn | 2.1 | 2.1 | aero | aerosandbox | 0 | imported by AeroSandbox |
-| websockets | 1.6 | 1.6 | server | — | 0 (uvicorn's WebSocket protocol) | the `/api/events` WebSocket |
-| fastapi | 1.6 | 1.6 | server | — | 2: `server/app.py`, `components/service_api.py` | the local service |
+| Package | Before MiB | After #66 MiB | Release MiB | Extra | Required by | AeroForge files importing it | Features that need it |
+|---|---:|---:|---:|---|---|---|---|
+| vtk | 590.4 | 590.4 | 0 (component `cad`) | cad | cadquery-ocp | 0 | the OCP extension module links VTK: STEP export, STEP/IGES import |
+| cadquery-ocp | 223.0 | 223.0 | 0 (component `cad`) | cad | — | 2: `geometry/cad.py`, `io/_cad_worker.py` | B-rep lofting and STEP export (`geometry.cad.write_step`, geometry node); STEP/IGES reference-geometry import (`io/reference.read_cad`) |
+| casadi | 166.9 | 166.7 | 118.5 | aero | aerosandbox | 0 | AeroSandbox's numerics backend (`aerosandbox.numpy`); every AeroSandbox adapter |
+| pyarrow | 128.0 | 122.1 | 122.1 | io | — | 1: `service/export.py` | Parquet export of results and experiments (CSV export needs nothing extra) |
+| scipy | 92.4 | 63.5 | 63.5 | runtime | aeroforge, aerosandbox, control | 25 (e.g. `airfoil/checks.py`, `airfoil/families/parsec.py`) | core: airfoil geometry, solvers, control, estimation |
+| pandas | 73.1 | 35.8 | 35.8 | aero | aerosandbox, seaborn | 0 | imported by AeroSandbox |
+| matplotlib | 32.6 | 26.6 | 25.9 | report, control, aero, cad | aerosandbox, control, seaborn, vtk | 1: `service/report.py` | report plots; python-control imports `matplotlib.pyplot` on import, so all of `aeroforge.control` |
+| numpy | 31.1 | 15.6 | 15.6 | runtime | (nearly everything) | 74 | core |
+| fonttools | 21.5 | 13.8 | 13.8 | via matplotlib | matplotlib | 0 | matplotlib text/fonts |
+| pillow | 12.8 | 12.8 | 12.8 | via matplotlib | matplotlib | 0 | matplotlib image output |
+| cryptography | 11.3 | 11.2 | 11.2 | runtime | aeroforge | 1: `components/signing.py` | component manager signatures (Ed25519) |
+| pip | 11.2 | 0 | 0 | (interpreter) | — | 0 | nothing (removed, §2) |
+| aeroforge | 10.0 | 10.0 | 11.2 | — | — | — | the product |
+| neuralfoil | 7.3 | 7.3 | 7.3 | aero | aerosandbox | 0 (used through AeroSandbox) | NeuralFoil 2-D polars (`solvers/aero/neuralfoil.py`) |
+| control | 5.0 | 2.5 | 2.5 | control | — | 8 (`control/*.py`) | control design and analysis |
+| pydantic-core, pydantic | 8.6 | 8.6 | 8.6 | runtime | pydantic, fastapi, mcp | 28 | data models, API schemas |
+| aerosandbox | 4.7 | 4.6 | 4.6 | aero | neuralfoil | 4: `solvers/aero/_asb.py`, `asb3d.py`, `neuralfoil.py`, `translate.py` | VLM, AeroBuildup, LiftingLine adapters; aero database through them |
+| mcp | 2.4 | 2.4 | 2.4 | mcp | — | 1: `mcp/server.py` | MCP server |
+| seaborn | 2.1 | 2.1 | 2.1 | aero | aerosandbox | 0 | imported by AeroSandbox |
+| websockets | 1.6 | 1.6 | 1.6 | server | — | 0 (uvicorn's WebSocket protocol) | the `/api/events` WebSocket |
+| fastapi | 1.6 | 1.6 | 1.6 | server | — | 2: `server/app.py`, `components/service_api.py` | the local service |
 
 No declared dependency is dead: every direct dependency in `pyproject.toml` is imported by
 `python/aeroforge` (numpy 74 files, scipy 25, pydantic 28, cryptography 1, installer 1, fastapi 2,
@@ -79,7 +97,9 @@ Transitive dependencies are the upstream packages' own requirements and are not 
 | shared `lib/libpython3.13.dylib` | 1 | 16.8 MiB | python-build-standalone's `python3.13` is statically linked; no native file of the runtime names it in a load command (checked at build time from Mach-O load commands / ELF `DT_NEEDED`; the build keeps it otherwise); the shell runs `bin/python3`, it does not embed Python. Windows keeps `python313.dll` |
 | C sources of a package's own compiled modules (fontTools 7.6 MiB: `cu2qu.c` beside `cu2qu.*.so`, …) and `.pyi` type stubs (NumPy 1.3, matplotlib 0.4, …) | 375 | 9.9 MiB | nothing compiles against a module's own implementation source, and stubs are read only by type checkers |
 | pip (site-packages, dist-info, launchers) | 517 | 11.2 MiB | the app never runs pip: the runtime is built by uv and components install wheels with `installer` (D-037); RUNTIME.json now lists packages with `importlib.metadata` |
-| `ensurepip` (standard library) | — | 1.9 MiB | only installs pip |
+| `ensurepip` (standard library) | 4 | 1.9 MiB | only installs pip (recorded in `interpreter_removals` and in the notices' "Changes made to the Python distribution", PSF-2.0 §3) |
+| casadi: METIS 4.0.3 (`libcoinmetis`, its headers) and what needs it or is EPL-incompatible: MUMPS, Ipopt, the COIN-OR libraries (Cbc, Clp, Cgl, Osi, CoinUtils), Bonmin, fatrop, Uno, SLEQP, the GCC runtimes they bring, their casadi plugins, and the two blockSQP plugins (no licence text) | 314 | 48.2 MiB | **licence, not size**: METIS 4.0.3 says "may not be sold or redistributed without prior approval" (non-free), so it may not ship. 107 `bundle_exclude` entries in `licenses/policy.toml`, with the evidence. AeroForge calls no casadi NLP/QP solver plugin: `tests/test_bundle_exclusions.py` E3 runs the AeroSandbox VLM, AeroBuildup, LiftingLine and NeuralFoil paths on a stripped copy, and checks that no excluded library is loaded. Lost: `aerosandbox.Opti().solve()` in a user script reports "Plugin 'ipopt' is not found" (follow-up: an optimisation component with a redistributable Ipopt build) |
+| matplotlib: `mpl-data/fonts/afm/` (41 Adobe and 5 AMS AFM metric files, "All Rights Reserved" with no permission text in the wheel or the sdist) | 47 | 0.7 MiB | **licence**: no text grants redistribution. They are used only by the PostScript backend with `ps.useafm = True` (default False). AeroForge renders SVG only. E3 builds the font cache, renders a report-style SVG with mathtext and imports python-control on a stripped copy |
 
 Kept on purpose, although the app itself compiles nothing: everything a **project extension
 module** (a project's own cffi or Cython module, supported by the graph engine,
@@ -91,7 +111,9 @@ tests that build such modules against the runtime failed) and they were restored
 
 Never modified: AeroForge itself, licence and notice files (any `LICENSE*`, `COPYING*`, `NOTICE*`
 file or `licenses/` directory), and the packages whose licence review is pinned to the reviewed
-wheel's `RECORD` (cadquery-ocp, vtk), because the audit requires their installed files to match.
+wheel's `RECORD` (cadquery-ocp and vtk, which the component `cad` ships unmodified), because the
+audit requires their installed files to match. casadi and matplotlib are pinned to their reviewed
+wheels by tag only, because the policy's own exclusions modify them.
 Every removal from a third-party package is listed in `RUNTIME.json`, in the installer's
 `THIRD_PARTY_NOTICES.md` ("Modifications of third-party packages", "Files left out of the Python
 distribution") and in the SBOM (`pedigree`).
@@ -106,34 +128,95 @@ pins the rules (S1, S2).
 
 ## 3. Licence gate: what a release build does now
 
-`build_runtime.py` and `installer_notices.py` apply one rule (`license_audit.bundle_blockers`): a
-release runtime may not contain a package whose verdict is `violation`, `needs-review` or
-`accepted-with-conditions`, a package marked `bundling = "needs-review"`, or a package of an
-excluded extra. With every extra bundled, the release build stops on four packages:
+`build_runtime.py` and `installer_notices.py` apply one rule, `license_audit.bundle_blockers`. A
+release runtime may not contain a package that:
+- has the verdict `violation`, `needs-review` or `accepted-with-conditions`;
+- is marked `bundling = "needs-review"`;
+- still holds a path that `licenses/policy.toml` `bundle_exclude` keeps out of any bundle;
+- has no runtime or extra scope in `uv.lock`;
+- belongs only to an excluded extra.
 
-| Package | Extra | Rule | What clears it |
-|---|---|---|---|
-| matplotlib 3.11.2 | report, control (and via aero, cad) | `bundling = "needs-review"` (D-042 amendment): the DejaVu fonts and 41 Adobe AFM files lack licence texts in the wheel | locate and ship the font/AFM licence texts, or strip those files with evidence that the code paths do not use them |
-| casadi 3.8.2 | aero | `needs-review`: EPL-1.0/EPL-2.0 solver libraries in the same process as GPL-3.0-or-later code | licence review (Secondary License designation of the EPL-2.0 parts; EPL-1.0 METIS) |
-| cadquery-ocp 8.0.1.1.0 | cad | `accepted-with-conditions` | ship notices for the 78 bundled libraries, the GPL/LGPL source or offer, the OCCT notice; review the Linux/Windows wheels |
-| vtk 9.6.2 | cad | `accepted-with-conditions` | ship notices for the ~35 bundled libraries, gl2ps/FreeType source or offer; review the Windows wheel |
+**Release build, 2026-12-12: zero blockers.** `build_runtime.py` with no allow flag exits 0
+(520.2 MiB, 59 packages), and `installer_notices.py --runtime ... --target aarch64-apple-darwin`
+exits 0 on it. The notices cover 295 crates, 58 Python packages and 7 npm packages.
 
-Before #60 `installer_notices.py` passed matplotlib (its verdict is `accepted` for pip
-installation). Nothing is excluded silently: `EXCLUDED_EXTRAS` in `build_runtime.py` stays empty
-until the owner decides (§4).
+The four blockers of #66 were cleared like this:
 
-## 4. Larger reductions: options, not implemented
+| Package | Blocker in #66 | Resolution |
+|---|---|---|
+| matplotlib 3.11.2 | `bundling = "needs-review"`: font and AFM licence texts | Every file of the wheel was inventoried. The TrueType fonts' texts are in the wheel (LICENSE_DEJAVU, LICENSE_STIX, dist-info LICENSE), and the notices quote them. The core-14 AFM permission is `pdfcorefonts/readme.txt` (`package_notices`). `fonts/afm/` has no licence text and is excluded (§2). `bundling` was removed and the review pinned to the reviewed wheel. |
+| casadi 3.8.2 | `needs-review` (EPL/LGPL/GPL combination) | Every native file and every bundled licence text was reviewed. METIS 4.0.3 is non-free, so it and everything that needs it or is EPL-incompatible are excluded (§2). What remains is LGPL-3.0-or-later and permissive code, and is `resolved`. The libc++ and Eigen MPL-2.0 texts ship as `notices`. |
+| cadquery-ocp 8.0.1.1.0 | `accepted-with-conditions` | Not in the base installer. It is the on-demand component `cad` (§4), whose payload carries the notices and whose release carries the source. |
+| vtk 9.6.2 | `accepted-with-conditions` | As for cadquery-ocp. |
 
-Savings are the after-§2 bytes of the packages that only that extra brings (lock scopes). Each changes what the installed app can do out of the box, so each needs an owner decision.
+`EXCLUDED_EXTRAS` in `build_runtime.py` holds `cad`, with the owner decision of 2026-12-11 as its
+reason. Nothing else is excluded.
+
+## 4. The `cad` extra is an on-demand component (owner decision 2026-12-11)
+
+T23 rule: "Never sacrifice engineering functionality or solver fidelity to reduce installer
+size". **STEP export and STEP/IGES import are still available, one consented download away.**
+
+- **Base installer.** It no longer carries cadquery-ocp, its proxy or vtk, which saves 813.5 MiB
+  of runtime. Every other workflow runs without them, offline. `tests/test_cad_component_absent.py`
+  C1 runs the core workflows' own test files with OCP, vtk and cadquery_ocp unimportable, an empty
+  component store and every non-loopback connection refused:
+  - airfoils, geometry and mesh export (STL/OBJ/GLB), and STL/glTF import;
+  - the graph's geometry nodes;
+  - the AeroSandbox, NeuralFoil and built-in VLM adapters, and aero databases;
+  - AVL and XFOIL;
+  - dynamics, control and estimation;
+  - projects, the service and reports.
+
+  Only the CAD tests skip.
+- **Without the component.** STEP export raises `CadUnavailableError` and STEP/IGES import raises
+  `CadImportUnavailableError`. Both are typed `ComponentRequiredError`s, never silent. The message
+  names the feature, the component and its measured size, says that nothing is downloaded unless
+  the user asks, and gives the command (`aeroforge components install cad`; in a checkout,
+  `uv sync --extra cad`). `offer()` returns the same as data, with
+  `requires_user_action: true`, for a UI. `aeroforge import part.step` exits 3 and prints the
+  offer. Nothing downloads on its own: C2 checks that the store stays empty.
+- **The component** (`packaging/components/cad.json`). It is a wheel set of the three unmodified
+  upstream wheels, resolved against the installer runtime. It is installed only by
+  `aeroforge components install cad`, from the signed index, and every artifact is verified
+  against its SHA-256 and signature before use. It is activated in process, and the STEP/IGES
+  worker subprocess receives its site directory.
+
+  Measured on macOS arm64:
+  - payload: 171,304,960 bytes (wheel set);
+  - installed: 852,826,986 bytes (813.3 MiB, 1,165 files);
+  - source artifact: 113,133,584 bytes.
+
+  The payload carries `NOTICES/` (packaging/components/cad/notices):
+  - every bundled library's licence and notice texts, mapped file by file for all 449 native
+    files;
+  - the Open CASCADE exception notice;
+  - the FreeType credit;
+  - the patent notices;
+  - the licence elections.
+
+  The release publishes the corresponding source next to the payload (the `role: source`
+  artifact):
+  - OCCT and the CadQuery build scripts;
+  - FreeImage, LibRaw and FreeType with their conda-forge recipes and patches;
+  - VTK, for gl2ps, vtkfreetype and the MPL-2.0 Eigen headers.
+
+  `check_release.py` passes on the built artifacts (signature, binscan with 2 declared exceptions,
+  licence re-judged the same). C6 installs the real component through the client from a
+  test-signed index and exports STEP with it, with the development venv's OCP hidden and the
+  network refused.
+- Developers can still use the `cad` extra (`uv sync --extra cad`). `aero` stays bundled.
+
+Other options, not implemented. Savings are the bytes, after §2, of the packages that only that
+extra brings.
 
 | Option | Saving (macOS arm64) | Functional impact | Notes |
 |---|---:|---|---|
-| `cad` (cadquery-ocp + vtk) as an on-demand T23 component | 813.5 MiB (vtk 590.4, OCP 223.0, its proxy) | STEP export (`geometry.cad`), the geometry node's STEP output and STEP/IGES reference import need the component; every other workflow (airfoils, aero, dynamics, control, reports, mesh export STL/OBJ/GLB) is unaffected (only 2 files import OCP, both behind `cad_available()` with a typed error) | also removes 2 of the 4 licence blockers from the base installer; the component itself still needs the conditions met (it redistributes the wheels) |
-| `aero` (AeroSandbox, NeuralFoil, CasADi, pandas, seaborn, …) as a component | 217.7 MiB | AeroSandbox VLM/AeroBuildup/LiftingLine and NeuralFoil adapters, and aero databases built with them, need the component; AVL and XFOIL (bundled solvers) and the Rust core keep working | CasADi's review is needed either way; component-manager.md already defines a `neuralfoil` wheel-set component |
-| `io` (pyarrow) as a component | 122.1 MiB | Parquet export needs the component; CSV export unaffected | Apache-2.0, no licence blocker |
-| matplotlib (report, control) as a component | 57.8 MiB with its own dependencies (fonttools, Pillow, contourpy, …) | **not acceptable**: python-control imports `matplotlib.pyplot` on import, so control design/analysis (a core workflow) would stop working | resolve the licence review instead |
-| Linux: strip symbols from third-party ELF files | measured in the `manylinux` x86_64 cp313 wheels (uv.lock hashes, read as zip): `.debug_*` 16.3 MiB (fonttools 13.0, Pillow 3.3); `.symtab`+`.strtab` 244.6 MiB, of which vtk 171.2 (RECORD-pinned, cannot be modified), pyarrow 33.1, casadi 26.7, scipy 7.6, cryptography 2.8 | none expected (Debian convention: `strip --strip-unneeded` on shared libraries) | not done: rewrites auditwheel/patchelf-repaired binaries (a known corruption hazard) and was not verified on a Linux runtime here; macOS binaries carry no DWARF (`otool -l`: no `__DWARF` segment) and modifying a signed Mach-O invalidates its signature |
-| pyarrow's versioned duplicates (`libarrow_python*.2600.1.0.dylib`, `.2600.dylib`, `.dylib`, byte-identical) as symlinks | 4.2 MiB | none | not done: wheels cannot hold symlinks, Windows has none, and the Tauri bundler's symlink handling in resources is unverified |
+| `aero` (AeroSandbox, NeuralFoil, CasADi, pandas, seaborn, …) as a component | about 170 MiB after the casadi exclusions | the AeroSandbox VLM/AeroBuildup/LiftingLine and NeuralFoil adapters, and aero databases built with them, would need the component; AVL and XFOIL (bundled solvers) and the Rust core keep working | owner decision: `aero` stays bundled |
+| `io` (pyarrow) as a component | 122.1 MiB | Parquet export would need the component; CSV export is unaffected | Apache-2.0, no licence blocker |
+| matplotlib (report, control) as a component | 57.8 MiB with its own dependencies (fonttools, Pillow, contourpy, …) | **not acceptable**: python-control imports `matplotlib.pyplot` on import, so control design and analysis (a core workflow) would stop working | |
+| Linux: strip symbols from third-party ELF files | measured in the `manylinux` x86_64 cp313 wheels (uv.lock hashes, read as zip): `.debug_*` 16.3 MiB (fonttools 13.0, Pillow 3.3); `.symtab`+`.strtab` 244.6 MiB, of which vtk 171.2 (RECORD-pinned, now in the component), pyarrow 33.1, casadi 26.7, scipy 7.6, cryptography 2.8 | none expected (Debian convention: `strip --strip-unneeded` on shared libraries) | not done: it rewrites auditwheel/patchelf-repaired binaries (a known corruption hazard) and was not verified on a Linux runtime here. macOS binaries carry no DWARF (`otool -l`: no `__DWARF` segment), and modifying a signed Mach-O invalidates its signature |
+| pyarrow's byte-identical versioned duplicates (`libarrow_python*.2600.1.0.dylib`, `.2600.dylib`, `.dylib`) as symlinks | 4.2 MiB | none | not done: wheels cannot hold symlinks, Windows has none, and the Tauri bundler's handling of symlinks in resources is unverified |
 | zstd-compressed update artifacts | — | none | needs updater support |
 
 ## 5. Installer and update sizes, 2026-12-10 (before the merge wave)
@@ -166,6 +249,6 @@ libraries). The Windows offline installer embeds the WebView2 offline installer,
 than the normal installer (Tauri documentation; not measured here). The lifecycle test builds
 measured 165,695,486 bytes for the update artifact and 513,152,673 bytes installed.
 
-Not re-measured in #60: the `.dmg`, update archive and installed `.app` with the current extras
-(issue #60 reports 1.65 GB installed and a 407 MB update archive); a release build cannot be made
-until §3 is resolved, and the runtime (§1) is where the size is.
+Not re-measured in #60: the `.dmg`, the update archive and the installed `.app` with the current
+extras. Issue #60 reports 1.65 GB installed and a 407 MB update archive, with `cad` bundled. The
+runtime (§1) is where the size is: 520.2 MiB in the release build, against 1,380.6 MiB in #66.

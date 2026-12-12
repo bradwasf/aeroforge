@@ -575,7 +575,7 @@ must include the full-text bundle produced by
 | attrs | 26.1.0 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | cadquery-ocp | 8.0.1.1.0 | extra:cad | `Apache-2.0` | `Apache-2.0 AND LGPL-2.1-only WITH OCCT-exception-1.0 AND GPL-3.0-or-later AND LGPL-2.1-only AND GPL-2.0-or-later AND IJG AND libtiff AND libpng-2.0 AND Zlib AND BSD-3-Clause AND BSD-3-Clause AND BSD-2-Clause AND 0BSD AND Apache-2.0 AND MIT AND Apache-2.0 WITH LLVM-exception` | accepted-with-conditions |
 | cadquery-ocp-proxy | 8.0.1.1.0 | extra:cad | `Apache-2.0` |  | pass |
-| casadi | 3.8.2 | extra:aero, group:oracle | `LGPL-3.0-or-later` |  | needs-review |
+| casadi | 3.8.2 | extra:aero, group:oracle | `LGPL-3.0-or-later` |  | pass |
 | certifi | 2026.11.20 | extra:ai, group:dev, group:notebooks, group:oas-oracle | `MPL-2.0` |  | pass |
 | cffi | 2.1.1 | group:notebooks, runtime | `MIT-0` |  | pass |
 | click | 8.5.1 | extra:mcp, extra:server | `BSD-3-Clause` |  | pass |
@@ -596,7 +596,7 @@ must include the full-text bundle produced by
 | jsonschema | 4.26.0 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | jsonschema-specifications | 2025.9.1 | extra:mcp, group:dev, group:notebooks | `MIT` |  | pass |
 | kiwisolver | 1.5.1 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oas-oracle, group:oracle | `BSD-3-Clause` |  | pass |
-| matplotlib | 3.11.2 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oas-oracle, group:oracle | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | accepted (pip install only; bundling needs-review, D-042) |
+| matplotlib | 3.11.2 | extra:aero, extra:cad, extra:control, extra:report, group:notebooks, group:oas-oracle, group:oracle | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | `LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain` | accepted |
 | mcp | 2.3.0 | extra:mcp | `MIT` |  | pass |
 | mcp-types | 2.3.0 | extra:mcp | `MIT` |  | pass |
 | NeuralFoil | 0.3.3 | extra:aero, group:oracle | `MIT` |  | pass |
@@ -627,7 +627,7 @@ must include the full-text bundle produced by
 | typing-inspection | 0.4.5 | runtime | `MIT` |  | pass |
 | tzdata | 2026.6 | extra:aero, extra:cad, extra:control, extra:report, group:dev, group:notebooks, group:oas-oracle, group:oracle | `Apache-2.0` |  | pass |
 | uvicorn | 0.56.0 | extra:mcp, extra:server | `BSD-3-Clause` |  | pass |
-| vtk | 9.6.2 | extra:cad | `BSD-3-Clause` | `BSD-3-Clause AND GPL-2.0-or-later AND IJG AND libtiff AND libpng-2.0 AND Zlib AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND 0BSD AND Unlicense AND LicenseRef-Public-Domain AND LGPL-2.0-or-later` | accepted-with-conditions |
+| vtk | 9.6.2 | extra:cad | `BSD-3-Clause` | `BSD-3-Clause AND GPL-2.0-or-later AND IJG AND libtiff AND libpng-2.0 AND Zlib AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND 0BSD AND Unlicense AND LicenseRef-Public-Domain AND LGPL-2.0-or-later AND MPL-2.0 AND BSL-1.0` | accepted-with-conditions |
 | websockets | 17.4 | extra:server | `BSD-3-Clause` |  | pass |
 | colorama | (lock) | extra:aero, group:dev, group:notebooks, group:oracle | not installed on the generating platform | | not audited here |
 | httpx2-jsfetch | (lock) | extra:mcp | not installed on the generating platform | | not audited here |

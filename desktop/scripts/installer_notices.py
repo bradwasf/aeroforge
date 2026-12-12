@@ -42,6 +42,7 @@ import argparse
 import datetime as _dt
 import importlib.metadata as im
 import json
+import re
 import subprocess
 import sys
 import uuid
@@ -108,14 +109,52 @@ def python_components(policy: la.Policy, runtime: Path,
         if p["scopes"] == ["environment-only"]:
             test_only.append(p["name"])
         info = la.read_dist_info(by_name[key])
-        lic = {k: v for k, v in info.license_files.items() if not gn._NOTICE_NAME.match(Path(k).name)}
-        notice = {k: v for k, v in info.license_files.items() if gn._NOTICE_NAME.match(Path(k).name)}
+        files = {**info.license_files, **package_licence_files(by_name[key], policy)}
+        lic = {k: v for k, v in files.items() if not gn._NOTICE_NAME.match(Path(k).name)}
+        notice = {k: v for k, v in files.items() if gn._NOTICE_NAME.match(Path(k).name)}
         if not lic and info.license_field and "\n" in info.license_field:
             lic["METADATA License field"] = info.license_field
         comps.append(gn.Component("python", p["name"], p["version"], p.get("expression"), p.get("elected"),
                                   p["status"], "PyPI", lic, notice,
                                   gn.copyright_lines([*lic.values(), *notice.values()])))
     return comps, test_only
+
+
+_PKG_LICENCE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)", re.IGNORECASE)
+_PKG_LICENCE_DIRS = frozenset({"license", "licenses", "licence", "licences"})
+
+
+def package_licence_files(dist: Any, policy: la.Policy) -> dict[str, str]:
+    """Licence texts a distribution ships outside its dist-info, keyed by path: every file its
+    RECORD lists whose name starts with LICENSE/LICENCE/COPYING/NOTICE/COPYRIGHT or that lies in
+    a ``licenses`` directory (e.g. matplotlib's ``fonts/ttf/LICENSE_DEJAVU``, casadi's
+    ``include/licenses/*``); the override's ``package_notices`` (in-package files with other
+    names); and its ``notices`` (texts kept in this repository for content the wheel ships
+    without one). A ``notices`` file that is missing is an error (fail closed)."""
+    out: dict[str, str] = {}
+    base = Path(dist.locate_file(""))
+    for f in dist.files or []:
+        rel = str(f).replace("\\", "/")
+        segs = rel.split("/")
+        if ".dist-info/" in rel or rel.startswith("../"):
+            continue
+        if _PKG_LICENCE_FILE.match(segs[-1]) or any(x.lower() in _PKG_LICENCE_DIRS for x in segs[:-1]):
+            fp = base / rel
+            if fp.is_file():
+                out[rel] = fp.read_text(encoding="utf-8", errors="replace")
+    ov = policy.find_override("python", dist.metadata["Name"], dist.version)
+    if ov is not None:
+        for rel in ov.package_notices:
+            fp = base / rel
+            if not fp.is_file():
+                raise SystemExit(f"{dist.metadata['Name']}: package_notices file {rel} is missing")
+            out[rel] = fp.read_text(encoding="utf-8", errors="replace")
+        for rel in ov.notices:
+            fp = REPO / rel
+            if not fp.is_file():
+                raise SystemExit(f"{dist.metadata['Name']}: notices file {rel} is missing")
+            out[f"AeroForge {rel}"] = fp.read_text(encoding="utf-8", errors="replace")
+    return out
 
 
 def python_problems(report: dict[str, Any], runtime_manifest: dict[str, Any],
@@ -127,6 +166,23 @@ def python_problems(report: dict[str, Any], runtime_manifest: dict[str, Any],
     return [f"python:{b['name']}@{b['version']}: {b['problem']}"
             for b in la.bundle_blockers(report, excluded)
             if la.normalize_name(b["name"]) not in allowed]
+
+
+def interpreter_changes(rmanifest: dict[str, Any]) -> list[str]:
+    """The summary of the changes made to Python that the PSF License Agreement asks of a
+    derivative work (§3), from ``RUNTIME.json`` ``interpreter_removals``: every part of the
+    python-build-standalone distribution the runtime build removed (standard-library modules
+    such as ``ensurepip``, Tcl/Tk, pip, an unused ``libpython``), with its reason."""
+    removals = rmanifest.get("interpreter_removals", [])
+    lines = ["## Changes made to the Python distribution", "",
+             "The PSF License Agreement for Python (§3) asks a work based on Python to summarise "
+             "the changes made to Python. The runtime build made no change to any CPython source "
+             "or binary. It precompiled the standard library to bytecode (`.pyc`, unchecked-hash) and "
+             "removed the parts listed below from the python-build-standalone distribution:", ""]
+    lines += ([f"- `{r['removed']}` ({r['files']} files, {r['bytes']} bytes). Reason: {r['reason']}"
+               for r in removals] or ["- Nothing was removed."])
+    lines.append("")
+    return lines
 
 
 def render(sections: list[tuple[str, str, list[gn.Component]]], extra: list[str]) -> str:
@@ -253,14 +309,7 @@ def main() -> int:
     extra += ([f"- {m['package']} {m['version']} ({m['licence']}): removed `{m['removed']}` "
                f"({m['files']} files, {m['bytes']} bytes). Reason: {m['reason']}" for m in mods] or ["None."])
     extra.append("")
-    removals = rmanifest.get("interpreter_removals", [])
-    if removals:
-        extra += ["## Files left out of the Python distribution", "",
-                  "Removed from the python-build-standalone interpreter by the runtime build, in "
-                  "addition to Tcl/Tk, IDLE, turtle and CPython's own test suite:", ""]
-        extra += [f"- `{r['removed']}` ({r['files']} files, {r['bytes']} bytes). Reason: {r['reason']}"
-                  for r in removals]
-        extra.append("")
+    extra += interpreter_changes(rmanifest)
     web_lic = REPO / "web" / "dist" / "THIRD_PARTY_LICENSES.md"
     if web_lic.is_file():
         extra += ["## Web IDE bundle licences (as emitted by its build)", "", gn._fence(web_lic.read_text()), ""]

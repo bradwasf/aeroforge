@@ -73,6 +73,10 @@ def test_l1_expand_tags_handles_compressed_tag_sets():
 # Expectation (L1): there are exactly 14 `wheels` entries (6 cadquery-ocp, 8 vtk), and each one's
 # sha256 is a uv.lock wheel of exactly the pinned version whose file name carries the tag.
 # Tolerance: exact string equality.
+@pytest.mark.xfail(strict=True, reason="premise superseded: issue #60 pins the reviewed wheel of "
+                   "matplotlib and casadi too (two more `wheels` entries); the cadquery-ocp/vtk "
+                   "counts are unchanged; replaced by tests/test_bundle_exclusions.py::"
+                   "test_e5_policy_wheel_pins_are_exactly_the_reviewed_wheels")
 def test_l1_policy_has_the_expected_number_of_wheel_entries():
     entries = _wheel_entries()
     assert len(entries) == 14

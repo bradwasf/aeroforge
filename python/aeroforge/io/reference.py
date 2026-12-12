@@ -53,6 +53,7 @@ from aeroforge.io.safety import (
     resolve_reference,
 )
 from aeroforge.model import Aircraft
+from aeroforge.optional import ComponentRequiredError
 
 __all__ = [
     "GLTF_TO_STRUCTURAL",
@@ -718,6 +719,16 @@ _CAD_UNIT_NAMES = {
 """File-unit names reported by OCP (STEP unit names, IGES global-section unit names)."""
 
 
+class CadImportUnavailableError(GeometryImportError, ComponentRequiredError):
+    """STEP/IGES import needs the optional ``cad`` component, which is not installed (a
+    :class:`GeometryImportError`, so importers report it cleanly, that also offers the
+    installation; nothing was downloaded)."""
+
+    def __init__(self, src: str, fmt: str) -> None:
+        ComponentRequiredError.__init__(self, "cad", f"{fmt.upper()} import")
+        self.args = (f"{src}: {self.message()}",)
+
+
 def read_cad(
     path: Path, fmt: str, src: str, opts: ImportOptions, rep: ImportReport
 ) -> tuple[np.ndarray, np.ndarray, str, dict[str, Any]]:
@@ -728,11 +739,10 @@ def read_cad(
     import tempfile
 
     from aeroforge.geometry.cad import cad_available
+    from aeroforge.optional import active_site_dirs
 
     if not cad_available():
-        raise GeometryImportError(
-            f"{src}: {fmt.upper()} import needs the optional 'cad' extra (OCP): uv sync --extra cad"
-        )
+        raise CadImportUnavailableError(src, fmt)
     lim = opts.limits
     with tempfile.TemporaryDirectory(prefix="aeroforge-cad-") as td:
         out = Path(td) / "mesh.npz"
@@ -746,6 +756,7 @@ def read_cad(
             str(out),
             str(lim.max_vertices),
             str(lim.max_triangles),
+            *active_site_dirs("cad"),  # the -I child sees an activated component too
         ]
         try:
             proc = subprocess.run(

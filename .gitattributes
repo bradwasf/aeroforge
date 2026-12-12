@@ -8,3 +8,6 @@
 # Patches and replacement sources applied to upstream tarballs: byte-exact, never converted.
 *.patch -text
 patches/** -text
+# Verbatim third-party licence and notice texts shipped in components: byte-exact (their SHA-256
+# is recorded in PROVENANCE.tsv and in the component's build fragment), never converted.
+packaging/components/*/notices/** -text

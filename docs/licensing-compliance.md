@@ -199,42 +199,73 @@ conda-forge recipes, and measured which libraries are loaded into the AeroForge 
 dependency, is installed but not loaded. With the elections below, no component is
 GPL-incompatible or non-free.
 
-**1. How it is distributed today.** `cad` stays an optional extra that users install from
-PyPI themselves (`uv sync --extra cad`). AeroForge wheels, sdists and the repository do not
-contain these binaries, and GPL/LGPL obligations attach only to distribution. Nothing further
-is required while this holds.
+**1. How it is distributed (owner decision 2026-12-11, issue #60).**
+- **The base installer.** It does not contain cadquery-ocp or vtk:
+  `desktop/scripts/build_runtime.py` lists `cad` in `EXCLUDED_EXTRAS`, and the licence gate
+  refuses a runtime that still holds a package of an excluded extra.
+- **The component.** AeroForge redistributes the two wheels only as the on-demand T23 component
+  `cad` (`packaging/components/cad.json`; docs/release/sizes.md §4). The user installs it with
+  `aeroforge components install cad`, from the signed index, with every artifact verified
+  against its SHA-256.
+- **Developers.** They may still install the extra from PyPI (`uv sync --extra cad`).
 
-**2. Obligations before AeroForge bundles the extra** (installer, container image, frozen
-app, or any archive that contains the OCP or vtk binaries):
+Under the T23 rule "Never sacrifice engineering functionality or solver fidelity to reduce
+installer size", STEP export and STEP/IGES import stay available, one consented download away.
+Without the component, a typed error offers that download, and nothing downloads on its own.
 
-- *Notices.* Ship the licence and notice texts of **every** bundled library: the 78 OCP
-  libraries (OpenCASCADE 8.0.1 `libTK*`, FreeImage, LibRaw, FreeType, libjpeg-turbo, libtiff,
-  libpng, zlib, OpenEXR/Imath, libwebp, zstd, OpenJPEG, OpenJPH, jxrlib, xz, Lerc, lcms2,
-  libdeflate, fmt, libc++) and the ~35 VTK third-party libraries (expat, fmt, glad, kissfft,
-  loguru, lz4, lzma, metaio, pugixml, scn, kwsys, token, verdict, DICOMParser, vtkfreetype,
-  vtkjpeg, vtktiff, vtkpng, vtkzlib, gl2ps, hdf5, libharu, libproj, libxml2, netcdf,
-  ogg/theora, sqlite, cgns, exodusII, ioss, xdmf2, h5hut, jsoncpp, vpic, viskores). The wheels
-  lack these texts, so BSD/MIT/IJG/libpng notice conditions are otherwise unmet. Obtain them
-  from the upstream source of the exact bundled versions (`strings` on the libraries gives the
-  versions) and add them to the bundle's notice file.
-- *Licence elections* (record them in the bundle's notices):
+**2. How the component meets the obligations.** These are the override `conditions`.
+`build_wheelset.py` accepts the wheels only because `cad.json` states how each condition is met
+(`build.licence_conditions_met`). The obligations hold for anything that contains the OCP or vtk
+binaries.
+
+- *Notices.* `packaging/components/cad/notices/`, shipped inside the wheel set as `NOTICES/` and
+  installed next to `site-packages` (manifest `licence.notice_files`), contains:
+  - `NOTICES.md`;
+  - 149 verbatim licence and notice texts (`texts/`), with the SHA-256 and exact origin of each
+    in `PROVENANCE.tsv`;
+  - `inventory.json`, which maps each of the 449 native files of the macOS arm64 cp313 wheels to
+    its project, version, licence and texts.
+
+  That covers 52 OCCT libraries and 26 other libraries in `OCP/.dylibs`, and VTK with all its
+  vendored libraries and its 41 per-module notices. It also covers code compiled in without a
+  library of its own: RapidJSON and pybind11, OCCT's embedded third-party code, and VTK's
+  header-only Eigen (MPL-2.0), utfcpp and nanorange (BSL-1.0), exprtk, fast_float,
+  nlohmann_json, PEGTL and DIY2.
+- *Licence elections*, recorded in `NOTICES.md`:
 
   | Component | Offered under | AeroForge elects |
   |---|---|---|
   | FreeImage 3.18.0 | GPL-2.0-or-later OR GPL-3.0-or-later OR FreeImage Public Licence | **GPL-3.0-or-later** (the FIPL is MPL-1.1-based and GPL-incompatible) |
-  | LibRaw | LGPL-2.1 OR CDDL-1.0 | **LGPL-2.1** (CDDL is GPL-incompatible) |
-  | gl2ps (VTK) | LGPL-2.0-or-later OR GL2PS Licence | **LGPL-2.0-or-later** |
-  | FreeType (OCP and vtkfreetype) | FTL OR GPLv2 ("any later version can be used also") | **FTL or GPL-2.0-or-later** — both are GPLv3-compatible; the tooling records GPL-2.0-or-later |
+  | LibRaw 0.22.2 | LGPL-2.1-only OR CDDL-1.0 | **LGPL-2.1-only** (CDDL is GPL-incompatible) |
+  | gl2ps 1.4.2 (VTK) | LGPL-2.0-or-later OR GL2PS Licence | **LGPL-2.0-or-later** |
+  | FreeType 2.12.1 (OCP) and 2.13.3 (vtkfreetype) | FTL OR GPL-2.0-or-later | **FTL**, with the FreeType credit. The source is published too, so the GPL option's obligations are met as well. The tooling's mechanical election records GPL-2.0-or-later |
 
-  The FIPL, CDDL and GL2PS options must never be the ones relied on.
-- *Source offer.* Provide the complete corresponding source of the LGPL/GPL parts with the
-  bundle, or a written offer valid for three years (GPLv3 §6, LGPL-2.1 §6): OpenCASCADE 8.0.1,
-  LibRaw, FreeImage 3.18.0, FreeType and gl2ps, at the versions bundled, plus the build
-  scripts needed to relink the LGPL libraries.
-- *OCCT usage notice.* The Open CASCADE exception 1.0 adds permissions on condition of a
-  prominent notice. Include in the bundle's notices and about box: "This software makes use of
-  Open CASCADE Technology (https://dev.opencascade.org), licensed under LGPL-2.1 with the Open
-  CASCADE exception 1.0."
+  The FIPL, CDDL and GL2PS options are never relied on.
+- *Corresponding source.* The component's `role: source` artifact is published next to the
+  payload in the same signed index and fetched with `aeroforge components source cad`. It holds
+  these archives, each downloaded over HTTPS and SHA-256-checked at build time:
+  - the OCCT 8.0.1 tag archive, which includes the build patch;
+  - the CadQuery ocp-build-system scripts;
+  - FreeImage 3.18.0, LibRaw 0.22.2 (with its CMake files) and FreeType 2.12.1;
+  - the conda-forge packages whose binaries the wheel bundles, whose `info/recipe/` holds the
+    build scripts and patches;
+  - VTK 9.6.2, the source of gl2ps, vtkfreetype and the Eigen headers.
+
+  The libraries are shared libraries loaded through `@loader_path`, so they can be replaced.
+- *OCCT usage notice.* `NOTICES.md` opens with it: "This software makes use of, and is based
+  on, facilities provided by the Open CASCADE Technology software". The desktop about box should
+  show it once the desktop UI offers the component (follow-up).
+- *Patent notices.* libwebp `PATENTS`, the LERC `NOTICE` and the theora/On2 statement.
+
+Known limits of the review are listed in `NOTICES.md`:
+- the jxrlib header excerpt, the KISS FFT text from Kitware's fork, and the stand-in GPLv2 and
+  0BSD texts;
+- the unconfirmed pybind11 and RapidJSON patch levels;
+- Kitware's wheel build configuration, which was not examined;
+- FreeType 2.12.1's likely exposure to CVE-2025-27363, which is a security follow-up.
+
+Only macOS arm64 cp313 was inventoried. A component for any other wheel needs its own
+inventory first.
 
 **3. Pinned review (version and wheel).** The `cadquery-ocp` and `vtk` overrides are `pinned`
 to 8.0.1.1.0 and 9.6.2, and to the reviewed wheels (`wheels`: tag and sha256 from `uv.lock`).
@@ -316,3 +347,35 @@ from unrecognised to correct: numpy `ma/LICENSE` to BSD-3-Clause, and pyzmq
 loads. A second override for a pinned package (a `versions = ["*"]` wildcard, an unpinned
 entry, or a duplicate version) is dropped so the pin still applies, and is reported as a
 `policy-error` failure.
+
+## 10. Policy exclusions and notices fields (`bundle_exclude`, `notices`, `package_notices`)
+
+A Python `[[override]]` may say what a bundle must leave out and what it must add:
+
+- `bundle_exclude = [{ path, reason }]`: paths relative to site-packages. A trailing `/` names a
+  directory. These are kept out of **any** bundle or wheel set.
+  - `build_runtime.py` removes them before the gate and records them in `RUNTIME.json` and the
+    notices ("Modifications of third-party packages").
+  - `build_wheelset.py` removes them from the wheel with the policy's reason.
+  - `license_audit.bundle_blockers` and `licence_recheck.wheel_outcome` refuse a bundle or wheel
+    that still holds one. A path added after a wheel set was built was not checked against it,
+    so its fragment must be rebuilt.
+- `notices = [...]`: repository files (`licenses/texts/...`) that the installer notices quote
+  for the package, for texts its wheel lacks.
+- `package_notices = [...]`: files inside the installed package that must travel with it and
+  that the notices quote.
+
+In use (issue #60):
+- **casadi 3.8.2.** 107 exclusions keep out METIS 4.0.3, which is non-free ("may not be sold or
+  redistributed without prior approval"), and everything that needs it or is EPL-incompatible:
+  MUMPS, Ipopt, the COIN-OR libraries, Bonmin, fatrop, Uno, SLEQP, the GCC runtimes and their
+  plugins. They also keep out blockSQP, which has no licence text. The LLVM libc++ and Eigen
+  MPL-2.0 texts are `notices`. What remains is LGPL-3.0-or-later and permissive code. AeroForge
+  calls no casadi solver plugin, so a user's `aerosandbox.Opti().solve()` reports the ipopt
+  plugin as not found.
+- **matplotlib 3.11.2.** `mpl-data/fonts/afm/` is excluded: 41 Adobe and 5 AMS metric files
+  with no permission text. The core-14 AFM readme is a `package_notices` entry.
+
+`tests/test_bundle_exclusions.py` checks that the paths exist in the reviewed wheels, that the
+stripping and the gate behave correctly, and that AeroForge's AeroSandbox, NeuralFoil, report
+and control paths work on stripped copies without loading an excluded library.

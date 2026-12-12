@@ -11,6 +11,10 @@ A ``wheelset.tar`` holds ``wheelset.json`` and ``wheels/*.whl``. ``wheelset.json
 Wheels are installed with pypa ``installer`` into ``<tree>/site-packages`` (scripts into
 ``<tree>/bin``); no package code runs during installation and no bytecode is compiled.
 Each wheel's ``RECORD`` is validated against its contents before installation.
+
+A wheel set may also carry ``NOTICES/``: licence and notice texts for the code its wheels bundle
+(``build.notices`` of the component definition). They are copied to ``<tree>/NOTICES`` unchanged
+and count towards the signed installed size; the signed tree digest covers them.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -30,6 +35,7 @@ __all__ = ["WHEELSET_FORMAT", "install_wheelset", "read_wheelset"]
 
 WHEELSET_FORMAT = "aeroforge.wheelset"
 SITE_DIR = "site-packages"
+NOTICES_DIR = "NOTICES"
 
 
 def read_wheelset(root: Path) -> dict[str, Any]:
@@ -110,4 +116,22 @@ def install_wheelset(extracted: Path, tree: Path, *, max_bytes: int,
                 raise VerificationError(f"wheel {w['file']}: RECORD validation failed: {e}") from e
             install(source, dest, additional_metadata={"INSTALLER": b"aeroforge-components\n"})
         installed.append({"name": w["name"], "version": w["version"]})
+    notices = Path(extracted) / NOTICES_DIR
+    if notices.is_symlink() or (notices.exists() and not notices.is_dir()):
+        raise UnsafeArchiveError(f"wheel set {NOTICES_DIR} is not a directory")
+    if notices.is_dir():
+        for f in sorted(notices.rglob("*")):
+            rel = f.relative_to(extracted).as_posix()
+            check_member_name(rel)
+            if f.is_symlink() or not (f.is_dir() or f.is_file()):
+                raise UnsafeArchiveError(f"wheel set member {rel} is not a regular file")
+            if f.is_dir():
+                continue
+            total += f.stat().st_size
+            if total > max_bytes:
+                raise UnsafeArchiveError(
+                    f"wheel set expands beyond the signed installed size ({max_bytes} bytes)")
+            dest = tree / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dest)
     return installed
