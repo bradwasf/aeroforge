@@ -1,0 +1,45 @@
+{
+ "schema": "aeroforge.f16-tp1538-validation-plan/1",
+ "registered": "2026-12-11. Written and committed before any compared quantity (lateral modes, static margin, deep-stall trim) was computed from the model. The tests read their tolerances from this file.",
+ "model": "aeroforge.reference.f16_tp1538.dynamics_model(): bare airframe (no SAS, no limiters), xcg = 0.35 c-bar, idealised thrust along body x through the CG, no engine gyroscopic term",
+ "comparisons": {
+  "fig15_lateral_modes_sas_off": {
+   "reference": "data/reference/f16-tp1538/fig15-sas-off.digitised.json (TP 1538 Fig. 15, PDF pp.114-115, SAS-off squares)",
+   "condition": "1g wings-level flight at h = 9144 m (US 1976 atmosphere), alpha = 5, 10, 15, 20, 25, 30 deg; speed solved so the trimmed alpha equals the target; leading-edge flap on the steady-state Appendix A schedule (iterated to convergence); speed brake 0",
+   "model_quantity": "eigenvalues of the lateral 4x4 [beta, p, r, phi] sub-matrix of the full wind-axis linearisation at the trim (control positions as inputs, actuators bypassed); 1/t_1/2 = -Re(lambda)/ln 2 (positive = damped, as in TP 1538); Dutch-roll period P = 2 pi/|Im(lambda)|",
+   "rule": "pass if |model - digitised| <= max(rel * |digitised|, abs_floor) + reading_uncertainty (per panel, from the digitisation)",
+   "tolerances": {
+    "dutch_roll.period": {"rel": 0.05, "abs_floor": 0.0},
+    "dutch_roll.inv_t_half": {"rel": 0.10, "abs_floor": 0.02},
+    "roll.inv_t_half": {"rel": 0.10, "abs_floor": 0.05},
+    "spiral.inv_t_half": {"rel": 0.20, "abs_floor": 0.02}
+   },
+   "rationale": "Same aerodynamic data and the same kind of computation (linearised lateral-directional equations at 1g trims), so differences should come only from (a) reading the plotted points (covered by reading_uncertainty), (b) details of TP 1538's three-degree-of-freedom equations that the report does not give (axes, constant-alpha assumption, how the flap was treated), and (c) trim details (thrust line, engine angular momentum). The values are of the same order as the Navion mode comparison (3-15 %, crates/aeroforge-dynamics/tests/navion.rs) but wider, because these are read from hand-faired plots rather than printed numbers. The spiral root is a near-cancellation (Navion precedent 15 %), hence 20 % with a 0.02 1/s floor for its near-zero values at alpha = 5-10 deg."
+  },
+  "fig15_text_stability": {
+   "reference": "TP 1538 text, PDF p.19 (printed 13): 'The data for the airplane without SAS show that all three modes are stable for values of alpha up to 30 deg.'",
+   "rule": "every SAS-off Dutch-roll, roll and spiral root of the model has Re(lambda) < 0 at alpha = 5-30 deg",
+   "note": "Qualitative; reported alongside the quantitative comparison."
+  },
+  "static_margin": {
+   "reference": "TP 1538 text, PDF p.17 (printed 11): 'Static margin at low angles of attack is approximately -4 percent' (nominal CG 0.35 c-bar, low speeds)",
+   "definition": "SM = -(Cm,t(10 deg) - Cm,t(0 deg)) / (CL(10 deg) - CL(0 deg)) with CL = CX sin(alpha) - CZ cos(alpha); beta = 0, delta_h = 0, no rates, speed brake 0, xcg = 0.35, flap on the low-speed limit of the schedule (qbar/p_s -> 0: delta_lef = clamp(1.38 alpha + 1.45, 0, 25) deg); coefficients from the build-up document",
+   "value": -0.04,
+   "tolerance": 0.015,
+   "rationale": "The text gives one significant figure ('approximately'). The secant over 0-10 deg and the flap treatment are our definition, which TP 1538 does not specify; +-1.5 percentage points covers both."
+  },
+  "deep_stall_trim": {
+   "reference": "TP 1538 text, PDF p.17 (printed 11), describing Fig. 10 (PDF p.109): 'the airplane will trim at alpha = 66 deg with full nose-up stabilator deflection (delta_h = -25 deg)' and 'even with the stabilators deflected for full nose-down control, the airplane exhibits a weak but stable trim point at alpha = 60 deg'",
+   "definition": "zero of Cm,t(alpha) for alpha in [40, 90] deg with dCm,t/dalpha < 0 (stable); beta = 0, no rates, speed brake 0, xcg = 0.35, flap at 25 deg (the schedule's limit at these alpha), delta_h = -25 deg and +25 deg respectively; coefficients from the build-up document",
+   "cases": {"dh_-25": {"delta_h_deg": -25.0, "alpha_deg": 66.0}, "dh_+25": {"delta_h_deg": 25.0, "alpha_deg": 60.0}},
+   "tolerance_deg": 2.0,
+   "rationale": "The text values are whole degrees read from Fig. 10, a plot with 20 deg major divisions. Table III steps by 10 deg at alpha >= 60 deg, so the interpolation alone can move a zero crossing by about a degree."
+  },
+  "open_loop_doublet": {
+   "rule": "no tolerance. This is a demonstration: a stabilator doublet from a 1g trim at h = 9144 m, alpha = 10 deg, with the response reported as computed, including any divergence of the statically unstable bare airframe"
+  }
+ },
+ "secondary": {
+  "stevens_lewis": "Stevens, Lewis & Johnson, Aircraft Control and Simulation (Wiley), whose F-16 model is based on the same NASA data, was not available to this work. No comparison with it was made, and none is claimed."
+ }
+}

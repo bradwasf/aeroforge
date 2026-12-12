@@ -668,6 +668,22 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   Octocopter for Aerodynamic and Power Consumption Modeling*, NASA/TM-20240013453.
   https://ntrs.nasa.gov/citations/20240013453 — Used for: GAMMA vehicle description. — Verified: text
   layer pp.9–10.
+- [NGUYEN-TP1538] L. T. Nguyen, M. E. Ogburn, W. P. Gilbert, K. S. Kibler, P. W. Brown, P. L. Deal,
+  *Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed
+  Longitudinal Static Stability*, NASA TP 1538 (L-12854), 1979.
+  https://ntrs.nasa.gov/citations/19800005879 (PDF sha256 aae0ece6…feb3, 233 pages, accessed
+  2026-12-11). Licence: US Government work; NTRS API copyright.determinationType
+  GOV_PUBLIC_USE_PERMITTED, distribution PUBLIC. — Used for: the F-16-class military reference
+  vehicle (ROADMAP M3, analysis only): Table I mass/inertia/reference geometry (PDF p.49),
+  Table III aerodynamic data (64 tables, PDF pp.51–97), Appendix A actuator and leading-edge-flap
+  schedule (PDF pp.40–41), Appendix B equations of motion and coefficient build-up (PDF pp.42–46),
+  symbols and sign conventions (PDF pp.8–13), and the published comparison data: static margin
+  (text p.11), Fig. 10 deep-stall trims, Fig. 12 static lateral-directional derivatives and
+  Fig. 15 lateral-directional modes. — Verified: Table III read visually by eight reader agents,
+  cross-checked cell by cell against two OCR engines, every flagged cell blind-re-read and
+  adjudicated, plus a 30 % blind second read (validation/benchmarks/cases/
+  nguyen1979.f16.tp1538-table3.json, validation/reports/f16-reference.md); Table I and the
+  appendices read from page images (data/reference/f16-tp1538/source-data.json).
 
 ## Solver sources (accessed 2026-12-10)
 - [AVL-3.52] M. Drela, H. Youngren, AVL 3.52 source, https://web.mit.edu/drela/Public/web/avl/

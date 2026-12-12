@@ -1,0 +1,357 @@
+{
+ "schema": "aeroforge.reference-source-data/0.1",
+ "aircraft": "F-16-class fighter with relaxed longitudinal static stability, as modelled in the NASA Langley Differential Maneuvering Simulator study of NASA TP 1538 (low-speed, high-angle-of-attack aerodynamic data)",
+ "compiled": "2026-12-11",
+ "compiled_by": "AeroForge implementation agent (Claude Opus 5.5, AI); requires human review before use as a validation reference",
+ "scope": "Analysis only: rigid-body flight dynamics and handling. TP 1538 also describes an air-combat tracking task; nothing from it is used.",
+ "conventions": {
+  "as_printed": "Values in 'values' are SI converted from the U.S. Customary figures with exact factors (TP 1538 Symbols, PDF p.8: 'The measurements and calculations were made in U.S. Customary Units'); 'as_printed' keeps the printed SI (U.S.) pair.",
+  "axes": "Body axes X forward, Y right, Z down (Fig. 1, Symbols); CX, CY, CZ are body-axis force coefficients; Cl, Cm, Cn body-axis moment coefficients about the 0.35c-bar reference centre of gravity",
+  "angles": "alpha = atan(w/u), beta = asin(v/V), both in degrees in Table III (Appendix B, PDF p.42; Symbols PDF p.11)",
+  "controls": "delta_h > 0 airplane nose-down; delta_a > 0 left roll; delta_d > 0 left roll; delta_r > 0 left yaw; delta_lef > 0 leading edge down; delta_sb speed-brake deflection (Symbols, PDF pp.11-12). These are the AeroForge conventions (docs/conventions.md), so no sign change is needed.",
+  "rates": "Rate derivatives multiply c-bar q/(2V) and b p/(2V), b r/(2V) with rates in rad/s (Appendix B build-up, PDF pp.43-45; Symbols PDF p.12)",
+  "lef_subscript": "'lef' denotes the increment produced by full retraction of the leading-edge flaps from 25 deg to 0 deg (Symbols, printed p.6, PDF p.12): the base tables are at delta_lef = 25 deg and the '.lef' tables at delta_lef = 0 deg, consistent with the (1 - delta_lef/25) weights in Appendix B",
+  "beta_increments": "Delta Cn_beta(alpha) and Delta Cl_beta(alpha) multiply beta in degrees (Appendix B, PDF p.45), so they are per degree"
+ },
+ "aero_buildup": {
+  "location": "Appendix B 'Aerodynamic Data', printed pp.37-40 (PDF pp.43-46)",
+  "data_ranges": "Static data -20 <= alpha <= 90 deg, -30 <= beta <= 30 deg; dynamic (rate) data at beta = 0 over the same alpha range (PDF p.43). Leading-edge-flap data only to alpha = 45 deg (Table III '.lef' tables).",
+  "equations": "Reproduced as the term list of the aero_buildup document built by python/aeroforge/reference/f16_tp1538.py; see docs/modules/f16-reference.md for the term-by-term mapping",
+  "unused_tables": [
+   "Delta Cn,delta_a(alpha) (Table III, PDF p.87) appears in Table III but in none of the Appendix B equations; it is transcribed but not used"
+  ]
+ },
+ "lef_schedule": {
+  "as_printed": "delta_lef = 1.38 (2s + 7.25)/(s + 7.25) alpha - 9.05 qbar/p_s + 1.45; maximum flap deflection 25 deg",
+  "location": "Appendix A, printed p.34 (PDF p.40)",
+  "steady_state": "s -> 0: delta_lef = 1.38 alpha - 9.05 qbar/p_s + 1.45 (deg), limited to [0, 25] (lower limit inferred, see limit.delta_lef)"
+ },
+ "sources": {
+  "NGUYEN-TP1538": {
+   "citation": "L. T. Nguyen, M. E. Ogburn, W. P. Gilbert, K. S. Kibler, P. W. Brown, P. L. Deal, Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability, NASA TP 1538 (L-12854), December 1979",
+   "url": "https://ntrs.nasa.gov/citations/19800005879",
+   "pdf_url": "https://ntrs.nasa.gov/api/citations/19800005879/downloads/19800005879.pdf",
+   "pdf_sha256": "aae0ece64474291368c0b4c816d3ab327c6100329e6eb030c2f4545d0913feb3",
+   "pdf_pages": 233,
+   "accessed": "2026-12-11"
+  }
+ },
+ "tables": {
+  "aerodynamic_data": "validation/benchmarks/cases/nguyen1979.f16.tp1538-table3.json (Table III, 64 datasets, transcribed and checked; see its transcription block)"
+ },
+ "not_obtained": [
+  "Engine model (Table VI thrust table and Fig. 66 throttle gearing) is not used: the AeroForge model applies an idealised thrust along body X through the CG with a linear throttle map (docs/modules/f16-reference.md).",
+  "Stevens & Lewis, Aircraft Control and Simulation (Wiley) reuses these data; the book is copyrighted and was not available to this work, so no comparison with its published trim/linearisation tables was made.",
+  "No planform or section geometry is given in TP 1538 (Fig. 2 is a three-view with overall dimensions only)."
+ ],
+ "values": [
+  {
+   "id": "mass.weight",
+   "value": 9298.643585,
+   "unit": "kg",
+   "as_printed": "91 188 (20 500)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "20 500 lb x 0.45359237 kg/lb (exact); the printed 91 188 N is 20 500 lbf x 4.448222 N/lbf",
+   "note": "Weight in N (lb); the mass used is the U.S. value since measurements and calculations were made in U.S. Customary Units (Symbols, PDF p.8)"
+  },
+  {
+   "id": "mass.Ixx",
+   "value": 12874.847237354978,
+   "unit": "kg*m^2",
+   "as_printed": "12 875 (9496)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "slug-ft^2 x 1.355817948 (exact factor from lb, ft, g_n)"
+  },
+  {
+   "id": "mass.Iyy",
+   "value": 75673.62296816878,
+   "unit": "kg*m^2",
+   "as_printed": "75 674 (55 814)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "slug-ft^2 x 1.355817948"
+  },
+  {
+   "id": "mass.Izz",
+   "value": 85552.11253971136,
+   "unit": "kg*m^2",
+   "as_printed": "85 552 (63 100)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "slug-ft^2 x 1.355817948"
+  },
+  {
+   "id": "mass.Ixz",
+   "value": 1331.4132252614352,
+   "unit": "kg*m^2",
+   "as_printed": "1331 (982)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "slug-ft^2 x 1.355817948",
+   "note": "Sign not printed; Appendix B (PDF p.42) uses +Ixz in p-dot = ... + (Ixz/Ix)(r-dot + pq) and r-dot = ... + (Ixz/Iz)(p-dot - qr), i.e. the standard body-axis form with Ixz = +982 slug-ft^2 (product of inertia defined with a minus sign in the inertia tensor)"
+  },
+  {
+   "id": "wing.span",
+   "value": 9.144,
+   "unit": "m",
+   "as_printed": "9.144 (30)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "reference_geometry",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "30 ft x 0.3048 (exact)"
+  },
+  {
+   "id": "wing.area",
+   "value": 27.870912,
+   "unit": "m^2",
+   "as_printed": "27.87 (300)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "reference_geometry",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "300 ft^2 x 0.09290304 (exact)"
+  },
+  {
+   "id": "wing.mac",
+   "value": 3.450336,
+   "unit": "m",
+   "as_printed": "3.45 (11.32)",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "reference_geometry",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "11.32 ft x 0.3048 (exact)"
+  },
+  {
+   "id": "cg.reference",
+   "value": 0.35,
+   "unit": "fraction of MAC",
+   "as_printed": "0.35c-bar",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "note": "Aerodynamic moment coefficients in Table III are referenced to 0.35c-bar (Appendix B, printed p.40, PDF p.46)"
+  },
+  {
+   "id": "limit.delta_h",
+   "value": 25,
+   "unit": "deg",
+   "as_printed": "+-25",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "note": "symmetric stabilator; positive nose-down"
+  },
+  {
+   "id": "limit.delta_d",
+   "value": 5.375,
+   "unit": "deg",
+   "as_printed": "+-5.375",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "note": "differential tail per surface; Appendix A (PDF p.41) prints +-5.38"
+  },
+  {
+   "id": "limit.delta_a",
+   "value": 21.5,
+   "unit": "deg",
+   "as_printed": "+-21.5",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "note": "ailerons (flaperons)"
+  },
+  {
+   "id": "limit.delta_r",
+   "value": 30,
+   "unit": "deg",
+   "as_printed": "+-30",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "limit.delta_lef",
+   "value": 25,
+   "unit": "deg",
+   "as_printed": "25",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "note": "Only the maximum is printed. The lower limit 0 deg is inferred: Table III spans delta_lef 0 (the '.lef' tables) to 25 deg (base tables); see lef_schedule"
+  },
+  {
+   "id": "limit.delta_sb",
+   "value": 60,
+   "unit": "deg",
+   "as_printed": "60",
+   "source": "NGUYEN-TP1538",
+   "location": "Table I, printed p.43 (PDF p.49)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "engine.angular_momentum",
+   "value": 216.93087173302405,
+   "unit": "kg*m^2/s",
+   "as_printed": "216.9 kg-m^2/sec (160 slug-ft^2/sec)",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix B 'Engine Simulation', printed p.40 (PDF p.46)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "conversion": "slug-ft^2/s x 1.355817948",
+   "note": "Gyroscopic terms printed as '- H_e r' in the q-dot equation and '+ H_e q' in the r-dot equation (Appendix B, PDF p.42); dimensionally these must be H_e r / I_Y and H_e q / I_Z (the printed form omits the inertia), which is how a reader would implement them. Not represented in the AeroForge model (no gyroscopic element); see docs/modules/f16-reference.md"
+  },
+  {
+   "id": "actuator.stabilator",
+   "value": 0.0495,
+   "unit": "s",
+   "as_printed": "first-order lag of 0.0495 sec, with a rate limit of 60 deg/sec",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.34 (PDF p.40)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "actuator.lef",
+   "value": 0.136,
+   "unit": "s",
+   "as_printed": "first-order lag of 0.136 sec, with a rate limit of 25 deg/sec",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.34 (PDF p.40)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "actuator.aileron_differential_tail",
+   "value": 0.0495,
+   "unit": "s",
+   "as_printed": "0.0495-sec first-order lags, with rate limits of 60 deg/sec for the differential tail and 80 deg/sec for the ailerons",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.35 (PDF p.41)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "actuator.rudder",
+   "value": 0.0495,
+   "unit": "s",
+   "as_printed": "0.0495-sec first-order lag with a rate limit of 120 deg/sec",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.35 (PDF p.41)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "rate_limit.stabilator",
+   "value": 60,
+   "unit": "deg/s",
+   "as_printed": "a rate limit of 60 deg/sec",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.34 (PDF p.40)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "rate_limit.lef",
+   "value": 25,
+   "unit": "deg/s",
+   "as_printed": "a rate limit of 25 deg/sec",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.34 (PDF p.40)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "rate_limit.aileron",
+   "value": 80,
+   "unit": "deg/s",
+   "as_printed": "80 deg/sec for the ailerons",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.35 (PDF p.41)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "rate_limit.differential_tail",
+   "value": 60,
+   "unit": "deg/s",
+   "as_printed": "rate limits of 60 deg/sec for the differential tail",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.35 (PDF p.41)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "rate_limit.rudder",
+   "value": 120,
+   "unit": "deg/s",
+   "as_printed": "a rate limit of 120 deg/sec",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.35 (PDF p.41)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "roll_control.ratio",
+   "value": 4.0,
+   "unit": "-",
+   "as_printed": "a ratio of 4 deg of delta_a per 1 deg of delta_d",
+   "source": "NGUYEN-TP1538",
+   "location": "Appendix A, printed p.35 (PDF p.41)",
+   "nature": "simulation_input",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "geometry.span_with_rails",
+   "value": 9.45,
+   "unit": "m",
+   "as_printed": "9.45",
+   "source": "NGUYEN-TP1538",
+   "location": "Figure 2, printed p.95 (PDF p.101)",
+   "nature": "illustration",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page",
+   "note": "Three-view dimension (includes wingtip missile rails); not the reference span (Table I 9.144 m)"
+  },
+  {
+   "id": "geometry.length",
+   "value": 15.09,
+   "unit": "m",
+   "as_printed": "15.09",
+   "source": "NGUYEN-TP1538",
+   "location": "Figure 2, printed p.95 (PDF p.101)",
+   "nature": "illustration",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  },
+  {
+   "id": "geometry.height",
+   "value": 5.01,
+   "unit": "m",
+   "as_printed": "5.01",
+   "source": "NGUYEN-TP1538",
+   "location": "Figure 2, printed p.95 (PDF p.101)",
+   "nature": "illustration",
+   "transcription_confidence": "high: read from the rendered page image (220 dpi); clean typeset page"
+  }
+ ]
+}
