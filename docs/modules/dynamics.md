@@ -128,14 +128,15 @@ the triangle inequality. Helpers:
 function signatures: base (α, β, M), controls (α, M, δ), damping (α, M). Storage is row-major
 with the last axis fastest.
 
-**Interpolation** (`interp.rs`) is multilinear on rectilinear grids. The weights are computed
-once per grid and shared by all six coefficient arrays, and the evaluation does no allocation.
-It is exact for functions that are affine in each coordinate. Points outside an axis are clamped
-to the end value and flagged; nothing is extrapolated. An axis of length 1 means "constant along
-that axis".
-
-`aeroforge_core::interp::GridInterp` exists, but it interpolates one array per call and returns a
-`Result`. The local version shares the weights across arrays, which matters in the hot loop.
+**Interpolation** (`interp.rs`) is multilinear on rectilinear grids: an adapter over
+`aeroforge_core::interp::RectGrid` with `Clamp` extrapolation (issue #26). The cell weights are
+computed once per grid and shared by all six coefficient arrays (`GridWeights::apply_many`), and
+the evaluation does no allocation. It is exact for functions that are affine in each coordinate.
+Points outside an axis are clamped to the end value and flagged; nothing is extrapolated. An axis
+of length 1 means "constant along that axis" (it is dropped before the core grid is built, which
+leaves the row-major offsets unchanged); a NaN coordinate is flagged and gives NaN. The results
+are bit-identical to the former local implementation (test `tests/core_grid_port.rs`, 60 000
+queries including length-1 axes, knots, out-of-range, infinite and NaN coordinates).
 
 **Validity.** α, β and Mach are clamped to the element's `validity` box for coefficient lookup,
 and the sample is flagged. The force transform always uses the true α.
@@ -472,11 +473,13 @@ O(α²/2 + |αβ|).
 
 - Square systems use `aeroforge_core::roots::newton_system`, a damped Newton method with an LM
   fallback.
-- Non-square systems use a local Levenberg–Marquardt least-squares solver; the core solver is
-  square-only. This case arises, for example, with more rotor speeds than equations; the result
-  is then flagged `underdetermined`.
-- The local LM is also the fallback when the core solver fails, because it returns its last
-  iterate. The flags at that iterate explain infeasible conditions, such as `propulsion_clamped`.
+- Non-square systems use the Levenberg–Marquardt least-squares solver
+  `aeroforge_core::roots::least_squares` (issue #26; formerly a local copy here, moved unchanged:
+  bit-identical, test `tests/core_lsq_port.rs`). This case arises, for example, with more rotor
+  speeds than equations; the result is then flagged `underdetermined`.
+- It is also the fallback when the square solver fails, because a failure is a typed error that
+  carries its last iterate (never reported as converged). The flags at that iterate explain
+  infeasible conditions, such as `propulsion_clamped`.
 
 **Seeds (O3).** The solvers are local. If the solve fails from the requested α seed
 (`initial_alpha`, default 0.05 rad), it is repeated from the fallback seeds
