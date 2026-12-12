@@ -319,7 +319,8 @@ def run(
                     "unit": units[pth],
                 }
             eng = svc._engine(
-                p, built, graph_id=f"exp.{exp_id}", base_seed=_case_seed(d.seed, i)
+                p, built, graph_id=f"exp.{exp_id}", base_seed=_case_seed(d.seed, i),
+                limits_above_default=override_budget,
             )
             rep = eng.run(md, targets=targets, cancel=job.cancel)
             for o in d.outputs:

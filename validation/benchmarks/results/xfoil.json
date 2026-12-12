@@ -2,8 +2,8 @@
  "solver": "xfoil",
  "solver_version": "6.99",
  "run": {
-  "date_utc": "2026-12-12T16:14:42Z",
-  "git_sha": "3df0b47a05206f895c27cc7ff37ec04df6978aaa",
+  "date_utc": "2026-12-12T16:24:21Z",
+  "git_sha": "06dc9e84b2d77fee735a6bb923da0e764247e0b2",
   "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
@@ -45,10 +45,6 @@
     "solver": "xfoil",
     "case": "jacobs1937.naca4412.vdt",
     "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (-3.75 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "case": "nguyen1979.f16.tp1538-table3",
-    "reason": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are checked in validation/reports/f16-reference.md."
    },
    {
     "case": "suit1972.navion.flight-derivatives",

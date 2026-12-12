@@ -43,6 +43,8 @@ yet.
 | Benchmark dataset and scorer | implemented | | [report](validation/reports/benchmarks-verification.md) |
 | Canonical aircraft model | numerically verified | | [report](validation/reports/model-graph-verification.md) |
 | Analysis graph | implemented | | [report](validation/reports/model-graph-verification.md) |
+| Execution layer (per-node CPU and memory limits, checkpoint and resume, portable locks) | implemented | The Windows paths (Job Objects, `msvcrt` locks) are untested on Windows. Per-node CPU time is a measured lower bound. | [report](validation/reports/execution.md) |
+| Remote compute worker | experimental | | [report](validation/reports/execution.md), [docs](docs/execution/worker.md) |
 | Project store (revisions, event log) | numerically verified | The Windows lock path is untested. | [report](validation/reports/model-graph-verification.md) |
 | Service (HTTP API, MCP server) | numerically verified | | [report](validation/reports/service-verification.md) |
 | Web IDE | implemented | | [report](validation/reports/web-verification.md) |
