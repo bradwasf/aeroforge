@@ -44,6 +44,7 @@ yet.
 | Canonical aircraft model | numerically verified | | [report](validation/reports/model-graph-verification.md) |
 | Analysis graph | implemented | | [report](validation/reports/model-graph-verification.md) |
 | Execution layer (per-node CPU and memory limits, checkpoint and resume, portable locks) | implemented | The Windows paths (Job Objects, `msvcrt` locks) are untested on Windows. Per-node CPU time is a measured lower bound. | [report](validation/reports/execution.md) |
+| Monte Carlo statistics and optimisation workspace (t and order-statistic intervals, LHS/Sobol replicates, SciPy drivers through the graph) | implemented | Analytic and oracle cases by the implementer (Sellar cross-checked with OpenMDAO); trust-constr's KKT check fails one pre-registered case. No web panel yet. | [report](validation/reports/mc-optimisation.md) |
 | Remote compute worker | experimental | | [report](validation/reports/execution.md), [docs](docs/execution/worker.md) |
 | Project store (revisions, event log) | numerically verified | The Windows lock path is untested. | [report](validation/reports/model-graph-verification.md) |
 | Service (HTTP API, MCP server) | numerically verified | | [report](validation/reports/service-verification.md) |

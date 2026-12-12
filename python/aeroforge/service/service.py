@@ -1816,6 +1816,78 @@ class AeroForgeService:
             self, project_id, experiment_id, actor, wait, timeout, override_budget
         )
 
+    def experiment_statistics(
+        self, project_id: str, experiment_id: str, *, confidence: float | None = None,
+        quantiles: list[float] | None = None,
+    ) -> dict[str, Any]:
+        """Monte Carlo statistics of a finished random-mode experiment, recomputed from its
+        stored results (optionally at another confidence level or other quantile levels);
+        see :mod:`aeroforge.service.mc_stats`."""
+        from aeroforge.service import experiments
+
+        opts: dict[str, Any] = {}
+        if confidence is not None:
+            opts["confidence"] = confidence
+        if quantiles is not None:
+            opts["quantiles"] = quantiles
+        return experiments.statistics(self, project_id, experiment_id, opts)
+
+    # --- optimisation workspace (aeroforge.service.optimisations) --------------------------
+    def define_optimisation(
+        self, project_id: str, definition: dict[str, Any], *, by: Principal
+    ) -> dict[str, Any]:
+        """Store an optimisation study (design variables, objective, constraints, driver)
+        against a frozen base revision; checks units and outputs against the graph."""
+        from aeroforge.service import optimisations
+
+        return optimisations.define(self, project_id, definition, self._actor(by))
+
+    def list_optimisations(self, project_id: str) -> list[dict[str, Any]]:
+        from aeroforge.service import optimisations
+
+        return optimisations.list_all(self, project_id)
+
+    def get_optimisation(self, project_id: str, optimisation_id: str) -> dict[str, Any]:
+        from aeroforge.service import optimisations
+
+        return optimisations.get(self, project_id, optimisation_id)
+
+    def run_optimisation(
+        self,
+        project_id: str,
+        optimisation_id: str,
+        *,
+        by: Principal,
+        wait: bool = False,
+        timeout: float | None = None,
+        override_budget: bool = False,
+    ) -> dict[str, Any]:
+        """Run the optimisation in the background (job kind ``optimisation``, cancellable).
+        Every evaluation runs through the graph on an in-memory copy of the base model;
+        no revision is created or changed. Budget and node limits as for experiments
+        (``override_budget`` needs a human session)."""
+        from aeroforge.service import optimisations
+
+        actor = (
+            self._authority.require_human(by, "override the resource budget")
+            if override_budget
+            else self._actor(by)
+        )
+        return optimisations.run(
+            self, project_id, optimisation_id, actor, wait, timeout, override_budget
+        )
+
+    def propose_optimum(
+        self, project_id: str, optimisation_id: str, *, by: Principal, message: str | None = None
+    ) -> dict[str, Any]:
+        """Offer a finished optimisation's feasible optimum as a **draft** revision on its
+        base revision. The head never moves; a human approves it like any draft."""
+        from aeroforge.service import optimisations
+
+        human = self._actor(by).kind == "human"
+        return optimisations.propose(self, project_id, optimisation_id, by=by, message=message,
+                                     human=human)
+
     def export_model(self, project_id: str, revision: str | None = None) -> tuple[bytes, str, str]:
         from aeroforge.service import export
 

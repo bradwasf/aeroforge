@@ -719,6 +719,45 @@ class ExperimentSummary(_M):
     has_results: bool
 
 
+class ExperimentStatistics(_M):
+    """Monte Carlo statistics of a random-mode experiment (``aeroforge.service.mc_stats``)."""
+
+    experiment: str
+    scheme: str
+    replicates: int | None
+    confidence: float
+    assumption: str
+    note: str
+    outputs: dict[str, Any]
+
+
+class OptimisationOut(_M):
+    id: str
+    definition: dict[str, Any]
+    results: dict[str, Any] | None
+
+
+class OptimisationSummary(_M):
+    id: str
+    name: str
+    revision: str
+    method: str
+    has_results: bool
+    status: str | None
+
+
+class ProposeOptimumRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str | None = Field(default=None, min_length=1, max_length=10_000)
+
+
+class ProposeOptimumOut(_M):
+    optimisation: str
+    revision: dict[str, Any]
+    changes: list[dict[str, Any]]
+    impacted_nodes: dict[str, Any]
+
+
 class ReportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: str | None = None
