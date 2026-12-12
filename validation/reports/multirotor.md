@@ -78,8 +78,8 @@ tolerances.
 | A5 | rank 4; ‖BB⁺ − I‖ 1.0e-15; closed form 2.6e-13 rel.; moments kept by the cap to 4.8e-18 N·m; LP bound 0 rel. | 1e-12 each; 1e-9 | pass |
 | A5f (additional) | attainable-set volume vs the zonotope formula Σ\|det\| over column triples: 2.2e-16 | 1e-10, fixed in the test before its first run; not part of the pre-registration | pass |
 | A6 | thrust vs weight 0; trim command vs analytic inverse **1.34e-7**; attitude 0 | 1e-9; 1e-6; 1e-9 rad | pass (see note) |
-| A7 | 3.8e-6 of max\|p\| | 2 % | pass |
-| A8 | 5.4e-6 of the step | 5 % | pass |
+| A7 | 9.1e-6 of max\|p\| (first run, old inertia reading: 3.8e-6; §1.4) | 2 % | pass |
+| A8 | 1.6e-5 of the step (first run, old inertia reading: 5.4e-6; §1.4) | 5 % | pass |
 
 **Note on A6, a failed first run.** On its first run A6 failed: the trim command was 1.35e-6
 from the analytic inverse, against a tolerance of 1e-6. The cause is the discretisation, not
@@ -137,6 +137,13 @@ There are no data to compare against (B8).
   Thrust at high command, and therefore the thrust limit `thrust_max` used by the allocation
   node, may be underestimated by up to about 20 %.
 
+**B1's "≥ 10 g" cut (added in review; §0 is unchanged).** The pre-registration (commit 8b5269f)
+records no reason for excluding rows below 10 g total thrust, and none was found elsewhere. Three
+table rows inside Förster's ω range fall below it. The validation script now evaluates them for
+information, without counting them: 1.6 g at 4485 rpm, −26.1 %; 4.8 g, +11.8 %; 7.9 g, +5.3 %.
+Only the 1.6 g row would exceed 20 %. Including it would not change the outcome, because B1
+already fails.
+
 **B5 caveat: this is not an independent check of the shaft-power chain.**
 - η and the avionics power are derived from the Bitcraze table's electrical power at the hover
   thrust (pre-registration §0.3).
@@ -159,3 +166,49 @@ There are no data to compare against (B8).
 | Crazyflie installed thrust map (Förster eq. 3.3/3.4) as a predictor of thrust vs rpm | — (fails B1) | B1, B2 |
 
 Nothing here is claimed as benchmark validated.
+
+### 1.4 Review fixes (2026-12-12): inertia reading
+
+The independent review found that Förster's eq. 2.18 had been misread. Both findings were
+confirmed by re-running his App. C.1.4 solve from his printed inputs
+(`validation/scripts/foerster_inertia_solve.py`), which reproduces eq. 2.18 to every printed digit.
+- **Sign.** Eq. 2.1 defines the printed matrix as the inertia tensor (off-diagonals `−I_ij`).
+  The solve gives the products `∫xy, ∫yz, ∫xz dm` = −0.830806, −1.800197, −0.718277 ×10⁻⁶ kg·m²
+  in Förster's frame, the negatives of the printed entries. They had been taken as printed.
+- **Axes.** Förster's x is the pitch axis and his y the roll axis (Fig. 2.4, p. 8). They had
+  been taken as the firmware's x forward, y left.
+- **Assumption (labelled):** Förster's +y points forward. The thesis does not say which end
+  of the roll axis is the nose. The opposite choice flips the signs of `Ixz` and `Iyz`.
+- **Inconsistency in the source:** App. C.1.7 uses the xy-axis direction (−1, 1, 0), and
+  App. C.1.4 uses (1, 1, 0)/√2. With (−1, 1, 0), `Ixy` changes sign (test
+  `test_c17_axis_direction_flips_only_ixy`). AeroForge follows App. C.1.4.
+
+Inertia in body FRD axes as given to the dynamics core (×10⁻⁶ kg·m², products `∫xy dm`):
+
+| | Ixx | Iyy | Izz | Ixy | Ixz | Iyz |
+|---|---|---|---|---|---|---|
+| before (first run) | 16.571710 | 16.655602 | 29.261652 | −0.830806 | −0.718277 | +1.800197 |
+| after | 16.655602 | 16.571710 | 29.261652 | −0.830806 | +1.800197 | +0.718277 |
+
+Angular-acceleration response to a unit moment, `J⁻¹ e_j`. The entries are off-axis components
+divided by the on-axis one. The values are in the `inertia` section of the results file, which is
+informational and has no tolerance:
+
+| | roll→pitch | roll→yaw | pitch→roll | pitch→yaw | yaw→roll | yaw→pitch |
+|---|---|---|---|---|---|---|
+| before | −0.053 | −0.028 | −0.053 | +0.063 | −0.049 | +0.110 |
+| after | −0.048 | +0.060 | −0.048 | +0.022 | +0.106 | +0.038 |
+
+- The on-axis responses change by less than 0.2 %: roll +0.002 %, pitch −0.11 %, yaw −0.05 %.
+- The roll→yaw and yaw→roll couplings change sign and roughly double.
+- The pitch→yaw and yaw→pitch couplings shrink by about two-thirds.
+
+**Re-run of every check** (script output `validation/results/multirotor-crazyflie2.json`,
+regenerated from code):
+- A7 and A8 still pass. A7 is 9.1e-6 against 2 %, and A8 is 1.6e-5 against 5 %. Both compare
+  the model with its own linearisation, so they are insensitive to the inertia values.
+- The closed-loop roll step is unchanged to 3 significant figures: peak 2.12°, 2.11° at 1 s.
+- A1–A6 and B1–B6 are identical to the first run, because no B check uses the inertia.
+- The results file now also records:
+  - the B5 caveat (§1.2);
+  - B1's excluded sub-10 g rows (§1.2), for information only.

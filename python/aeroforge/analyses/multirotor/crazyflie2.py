@@ -20,12 +20,27 @@ Installed rotor (Förster 2015, measured on the vehicle)
     second series; Ω = 0 below cmd 1000, p. 29), ``τ(f) = c1 f + c0`` (N·m, eq. 3.5); shaft power
     ``τ Ω``. These are published least-squares fits over cmd ∈ [0, 64000], not raw points.
 
-Inertia
-    Förster's matrix entries (eq. 2.18) are the products of inertia of his eq. 2.2 (products
-    positive, ``I_Oa = … − 2 I_xy u_x u_y …``), solved in App. C.1.4 as ``b = A\\y`` with
-    ``I_xy = b(4)``; the printed matrix shows them unsigned in the off-diagonal positions. They
-    are taken as ``∫xy dm`` etc. in the Crazyflie frame (**interpretation**, see the report).
-    Converted: structural ``ixy = +I_xy, ixz = −I_xz, iyz = −I_yz``.
+Inertia (Förster eqs. 2.1, 2.2, 2.18; reproduced in validation/scripts/foerster_inertia_solve.py)
+    * **Sign.** The printed matrix (eq. 2.18) is the inertia *tensor* of eq. 2.1, whose
+      off-diagonal entries are ``−I_ij``. Re-running his App. C.1.4 solve (eq. 2.2, products
+      positive) from his printed inputs gives the diagonal to all printed digits and
+      ``∫xy dm, ∫yz dm, ∫xz dm = −(printed entries)`` in his frame.
+    * **Axes.** Förster's body frame (Fig. 2.4, printed p. 8): "x corresponds to the pitch, y to
+      the roll and z to the yaw axis"; z is up (App. C.1.7 puts the mass centre 17.425 mm above
+      the ground plane) and the frame is right-handed. His x is lateral and his y longitudinal,
+      so it is *not* the firmware frame.
+    * **Assumption (labelled): Förster's +y points forward**, hence his +x points right. Neither
+      his text nor his figures say which end of the roll axis is the nose. The map is
+      ``x_CF = y_F, y_CF = −x_F, z_CF = z_F`` (``FOERSTER_TO_FIRMWARE``). If +y_F pointed aft,
+      ``∫xz`` and ``∫yz`` in the firmware frame would change sign; ``∫xy`` and the moments
+      would not.
+    * **Inconsistency in the source (stated, not resolved).** App. C.1.7 computes the "xy"
+      mounting-axis distance with the direction (−1, 1, 0), while the solve uses
+      u_xy = (1, 1, 0)/√2. With (−1, 1, 0) the sign of ``∫xy dm`` flips. The solve that
+      produced the published matrix is followed.
+    * Result in the firmware frame: ``Ixx = I_yy,F``, ``Iyy = I_xx,F``; products
+      ``∫xy = +0.830806``, ``∫xz = −1.800197``, ``∫yz = +0.718277`` (×10⁻⁶ kg·m²). Structural
+      and FRD values follow by the frame flips above.
 
 Assumptions (labelled, with basis)
     * Rotor hubs in the CG plane (z = 0): hub heights are not published; thrust is parallel to
@@ -55,12 +70,14 @@ __all__ = [
     "ARM_LENGTH",
     "CMD_FULL",
     "CMD_MEASURED_MAX",
+    "FOERSTER_TO_FIRMWARE",
     "MOTORS",
     "bitcraze_2015_table",
     "canonical_model",
     "command_from_thrust",
     "electrical_derivation",
     "inertia_body_frd",
+    "inertia_firmware_frame",
     "installed_rotor_map",
     "mass",
     "motor_time_constant",
@@ -219,31 +236,56 @@ def rotor_drag() -> RotorDrag:
     )
 
 
+#: Förster's body frame → Crazyflie firmware frame: row i is firmware axis i in Förster
+#: components. **Assumption:** Förster's +y (roll axis) points forward, so his +x (pitch axis)
+#: points right (right-handed, z up): ``x_CF = y_F``, ``y_CF = −x_F``, ``z_CF = z_F``.
+FOERSTER_TO_FIRMWARE: tuple[tuple[float, float, float], ...] = (
+    (0.0, 1.0, 0.0),
+    (-1.0, 0.0, 0.0),
+    (0.0, 0.0, 1.0),
+)
+_FIRMWARE_TO_FRD = (1.0, -1.0, -1.0)  # x_b = x, y_b = −y, z_b = −z
+_FIRMWARE_TO_STRUCTURAL = (-1.0, -1.0, 1.0)  # x_s = −x, y_s = −y, z_s = z
+
+
+def _products(t: np.ndarray) -> dict[str, float]:
+    """Moments and positive products (``∫xy dm`` …) of an inertia tensor ``t``."""
+    return {
+        "ixx": float(t[0, 0]),
+        "iyy": float(t[1, 1]),
+        "izz": float(t[2, 2]),
+        "ixy": float(-t[0, 1]),
+        "ixz": float(-t[0, 2]),
+        "iyz": float(-t[1, 2]),
+    }
+
+
+def _tensor_firmware() -> np.ndarray:
+    # eq. 2.18 is the tensor of eq. 2.1 (off-diagonals −I_ij), in Förster's frame
+    t_f = np.array(_v("inertia_tensor")["value"], float)
+    r = np.array(FOERSTER_TO_FIRMWARE)
+    return r @ t_f @ r.T
+
+
+def inertia_firmware_frame() -> dict[str, float]:
+    """Inertia about the CG in the firmware frame (x forward, y left, z up), products positive
+    (``∫xy dm``). Depends on the forward-direction assumption of ``FOERSTER_TO_FIRMWARE``."""
+    return _products(_tensor_firmware())
+
+
+def _flipped(signs: tuple[float, float, float]) -> dict[str, float]:
+    d = np.diag(signs)
+    return _products(d @ _tensor_firmware() @ d)
+
+
 def inertia_body_frd() -> dict[str, float]:
     """Inertia about the CG in body FRD axes, products positive (``∫xy dm``)."""
-    m = _v("inertia_tensor")["value"]
-    # CF frame (x fwd, y left, z up) -> FRD (x, -y, -z): ∫xy -> -, ∫xz -> -, ∫yz -> +
-    return {
-        "ixx": m[0][0],
-        "iyy": m[1][1],
-        "izz": m[2][2],
-        "ixy": -m[0][1],
-        "ixz": -m[0][2],
-        "iyz": m[1][2],
-    }
+    return _flipped(_FIRMWARE_TO_FRD)
 
 
 def _inertia_structural() -> dict[str, float]:
-    m = _v("inertia_tensor")["value"]
-    # CF frame -> structural (−x, −y, z): ∫xy -> +, ∫xz -> −, ∫yz -> −
-    return {
-        "ixx": m[0][0],
-        "iyy": m[1][1],
-        "izz": m[2][2],
-        "ixy": m[0][1],
-        "ixz": -m[0][2],
-        "iyz": -m[1][2],
-    }
+    """Inertia about the CG in structural axes (x aft, y right, z up), products positive."""
+    return _flipped(_FIRMWARE_TO_STRUCTURAL)
 
 
 def rotor_layout(torque_per_thrust: float | None = None) -> list[RotorLayout]:
@@ -368,7 +410,10 @@ def canonical_model() -> dict[str, Any]:
                     "cg": [0.0, 0.0, 0.0],
                     "inertia": _inertia_structural(),
                     "basis": "given",
-                    "source": "Förster 2015 App. A (mass 28.0 g, inertia eq. 2.18)",
+                    "source": (
+                        "Förster 2015 App. A (mass 28.0 g); inertia eq. 2.18 read as the "
+                        "eq. 2.1 tensor, Förster +y assumed forward (crazyflie2.py)"
+                    ),
                 }
             },
             "max_takeoff_mass": mass(),

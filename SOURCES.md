@@ -1280,7 +1280,13 @@ SHA-256 hashes are recorded in the JSON.
   Bachelor thesis, ETH Zurich, IDSC (IDSC-RD-MDH-04), 2015. https://doi.org/10.3929/ethz-b-000214143
   (PDF SHA-256 2dbcaa712a4eea2e645510ad4f638a0926eb75c7ea03ea34ec2f046860a15116)
   — Used for:
-  - mass 28.0 g (App. A p. 57) and the inertia tensor (eq. 2.18 p. 20);
+  - mass 28.0 g (App. A p. 57) and the inertia tensor (eq. 2.18 p. 20). The printed matrix is the
+    eq. 2.1 tensor (off-diagonals −I_ij), so the products ∫ij dm are the negatives of the printed
+    entries; re-running App. C.1.4 reproduces it (validation/scripts/foerster_inertia_solve.py).
+    Förster's axes are not the firmware's: x is the pitch axis and y the roll axis (Fig. 2.4,
+    p. 8). **Assumption:** his +y points forward. Inconsistency in the source: App. C.1.7 uses
+    the xy-axis direction (−1, 1, 0), App. C.1.4 uses (1, 1, 0); the sign of ∫xy dm depends on
+    which is right;
   - thrust vs command (eq. 3.3 p. 27), ω vs command (eq. 3.4 p. 28) and torque vs thrust (eq. 3.5 p. 29);
   - the motor transfer function H2(z) (eqs. 3.16–3.17 pp. 34–35);
   - rotor drag K_aero (eq. 4.2 p. 39, eq. 4.8 p. 48).
@@ -1306,7 +1312,11 @@ SHA-256 hashes are recorded in the JSON.
   https://www.bitcraze.io/documentation/hardware/crazyflie_2_0/crazyflie_2_0-datasheet.pdf
   (SHA-256 c93e80fb70c073c39d86714ee5aabdad08e368377706029c184b980bc596f7d4)
   — Used for: takeoff weight 27 g and size (§8 p. 2), battery 240 mAh (§10 p. 3), and the
-  flight time of 7 min (§5 p. 2; validation B5). — Verified: read in the PDF.
+  flight time of 7 min (§5 p. 2; validation B5). B5 is not an independent check of the
+  shaft-power chain: η and the avionics power come from the Bitcraze table, so the model's
+  electrical power reduces to the table's measured V·I at 28.0 g and Förster's shaft power
+  cancels; B5 checks only battery energy / measured hover power against the datasheet.
+  — Verified: read in the PDF.
 - [BITCRAZE-DS-250MAH] Bitcraze AB, *Datasheet 250mAh LiPo battery*, Rev 1, 2022, and *Datasheet
   250mAh LiPo battery including 500mA USB charger*, Rev 2, 2021.
   https://www.bitcraze.io/documentation/hardware/250mah_battery/250mah_battery-datasheet.pdf
@@ -1318,8 +1328,8 @@ SHA-256 hashes are recorded in the JSON.
   *UIUC Propeller Database*, Vol. 2 (R. W. Deters), University of Illinois at Urbana-Champaign.
   https://m-selig.ae.illinois.edu/props/volume-2/propDB-volume-2.html
   — Used for:
-  - the Crazyflie Nano Quadcopter tractor (1.85 in), specimens 1 and 2: blade geometry (the
-    canonical rotor stations);
+  - the Crazyflie Nano Quadcopter tractor (1.85 in), specimen 1: blade geometry (the canonical
+    rotor stations);
   - their static C_T and C_P vs rpm (isolated map; validation B2).
 
   — Verified: data files read; SHA-256 hashes are in the JSON. The site states no licence

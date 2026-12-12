@@ -101,7 +101,7 @@
   },
   {
    "id": "A7",
-   "value": 3.778200848810468e-06,
+   "value": 9.122654087473085e-06,
    "tolerance": 0.02,
    "pass": true,
    "what": "open-loop roll step vs analytic lag response, max diff / max |p|",
@@ -109,13 +109,13 @@
   },
   {
    "id": "A8",
-   "value": 5.366464953466463e-06,
+   "value": 1.5592631284055486e-05,
    "tolerance": 0.05,
    "pass": true,
    "what": "closed-loop roll step: nonlinear vs linearised, max |\u0394\u03c6| / step",
    "flags": [],
-   "phi_final_deg": 2.1148630737383223,
-   "phi_max_deg": 2.116196435787111,
+   "phi_final_deg": 2.1148395176150667,
+   "phi_max_deg": 2.116167515713541,
    "t_90_s": 0.2980000000000002,
    "cmd_min": 35770.47823698464,
    "cmd_max": 38785.490236984646
@@ -202,7 +202,28 @@
      "rel": -0.21190070831669938
     }
    ],
-   "n": 12
+   "n": 12,
+   "excluded_below_10g": [
+    {
+     "rpm": 4485.0,
+     "data_N": 0.00392266,
+     "model_N": 0.00289984336053781,
+     "rel": -0.2607456775407988
+    },
+    {
+     "rpm": 7570.0,
+     "data_N": 0.011767979999999999,
+     "model_N": 0.013157049995013697,
+     "rel": 0.11803809957305322
+    },
+    {
+     "rpm": 9374.0,
+     "data_N": 0.019368133750000002,
+     "model_N": 0.020394969738855757,
+     "rel": 0.05301677498255364
+    }
+   ],
+   "note": "rows below 10 g total thrust are excluded by the pre-registration, which records no reason for the cut; they are listed for information and do not count"
   },
   {
    "id": "B2-thrust",
@@ -440,7 +461,8 @@
    "datasheet_s": 420.0,
    "efficiency": 0.4862971714894169,
    "electrical_power_W": 7.607492034464538,
-   "avionics_W": 0.9623999999999999
+   "avionics_W": 0.9623999999999999,
+   "caveat": "not an independent check of the shaft-power chain: efficiency and avionics power are derived from the Bitcraze table, so P_el = P_shaft/eta + P_av reduces to the table's measured V*I at 28.0 g and F\u00f6rster's shaft power cancels; B5 checks battery energy / measured hover power against the datasheet"
   },
   {
    "id": "B6",
@@ -451,5 +473,54 @@
    "dc_gain": 2.375125543342655e-06,
    "slope": 2.31081e-06
   }
- ]
+ ],
+ "inertia": {
+  "body_frd_kg_m2": {
+   "ixx": 1.6655602e-05,
+   "iyy": 1.657171e-05,
+   "izz": 2.9261652e-05,
+   "ixy": -8.30806e-07,
+   "ixz": 1.800197e-06,
+   "iyz": 7.18277e-07
+  },
+  "firmware_frame_kg_m2": {
+   "ixx": 1.6655602e-05,
+   "iyy": 1.657171e-05,
+   "izz": 2.9261652e-05,
+   "ixy": 8.30806e-07,
+   "ixz": -1.800197e-06,
+   "iyz": 7.18277e-07
+  },
+  "axis_map_foerster_to_firmware": [
+   [
+    0.0,
+    1.0,
+    0.0
+   ],
+   [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "assumption": "F\u00f6rster +y forward (crazyflie2.py, FOERSTER_TO_FIRMWARE)",
+  "coupling": {
+   "roll->pitch": -0.04751802377947032,
+   "roll->yaw": 0.060354278577086265,
+   "pitch->roll": -0.047544521610824765,
+   "pitch->yaw": 0.02162172849399474,
+   "yaw->roll": 0.10618708167114571,
+   "yaw->pitch": 0.038019983177663745
+  },
+  "primary_response_per_N_m": {
+   "roll": 60578.6197781223,
+   "pitch": 60544.85769584277,
+   "yaw": 34431.48485073846
+  }
+ }
 }

@@ -51,13 +51,12 @@
    "licence": "manufacturer datasheet; specification values used as cited facts"
   },
   "UIUC-PROPDB-V2": {
-   "citation": "J. B. Brandt, R. W. Deters, G. K. Ananda, O. D. Dantsker, M. S. Selig (accessed 2026-12-11), UIUC Propeller Database, Vols 1-4, University of Illinois at Urbana-Champaign, Department of Aerospace Engineering; Volume 2 (R. W. Deters, version 1 5/27/15): 'Crazyflie Nano Quadcopter, Tractor (1.85 in)', specimens 1 and 2",
+   "citation": "J. B. Brandt, R. W. Deters, G. K. Ananda, O. D. Dantsker, M. S. Selig (accessed 2026-12-11), UIUC Propeller Database, Vols 1-4, University of Illinois at Urbana-Champaign, Department of Aerospace Engineering; Volume 2 (R. W. Deters, version 1 5/27/15): 'Crazyflie Nano Quadcopter, Tractor (1.85 in)', specimens 1 (geometry and static data) and 2 (static data)",
    "url": "https://m-selig.ae.illinois.edu/props/volume-2/propDB-volume-2.html",
    "accessed": "2026-12-11",
    "files_sha256": {
     "data/cfnq_45t1_geom.txt": "acc7e44168b75473b0e93f004963ee444840c013dab6f84fcabe39744ab56cf0",
     "data/cfnq_45t1_static_1320rd.txt": "962d051aea28c92598217b218de3a852035e2915d8bb6dba52da190300ac7cbc",
-    "data/cfnq_45t2_geom.txt": "87f9d122fe12017fa68e105b0c9e0632a466a3dc6e83e1823a1a3d77572ba162",
     "data/cfnq_45t2_static_1321rd.txt": "e756c655b2df16d9d56b625435c41622cf6d32faa2ba7578b00606a6a549df59"
    },
    "licence": "no licence stated on the site; the site gives a recommended citation (used above). Numeric measurements used as cited facts; see licenses/data-and-models.md (needs-review).",
@@ -101,7 +100,11 @@
    "unit": "kg*m^2",
    "source": "FOERSTER2015",
    "where": "eq. (2.18)-(2.19), p. 20; App. A p. 57",
-   "notes": "Matrix entries exactly as printed, Crazyflie body frame (x forward, y left, z up, origin at the mass centre). Förster does not state the sign convention of the off-diagonal entries; see crazyflie2.py for how they are used."
+   "frame": "Förster's body frame, NOT the firmware frame: 'The x axis corresponds to the pitch, y to the roll and z to the yaw axis' (Fig. 2.4 caption, printed p. 8, PDF p. 18); z up (App. C.1.7 puts the mass centre at +17.425 mm above the ground plane); right-handed (Fig. 2.4); origin at the mass centre. x is lateral, y longitudinal.",
+   "sign_convention": "Eq. 2.1 (p. 3) defines the matrix as the inertia tensor [[Ixx, -Ixy, -Ixz], [-Iyx, Iyy, -Iyz], [-Izx, -Izy, Izz]], with I_ij the products of eq. 2.2 (I_Oa = ... - 2 Ixy ux uy ..., i.e. I_ij = integral of i*j dm). Re-running App. C.1.4 (b = A\\y, eq. 2.2 form) from the printed inputs reproduces eq. 2.18 to all printed digits with Ixy, Iyz, Ixz = -0.830806, -1.800197, -0.718277 (x 10^-6 kg m^2): the products are the NEGATIVES of the printed off-diagonal entries (validation/scripts/foerster_inertia_solve.py).",
+   "axis_map_assumption": "ASSUMPTION: Förster's +y points forward (so +x points right). The thesis does not say which end of the roll axis is the nose. Firmware frame (x forward, y left, z up): x_CF = y_F, y_CF = -x_F, z_CF = z_F. If +y_F pointed aft, the firmware-frame products of x-z and y-z would change sign; the moments and the x-y product would not.",
+   "source_inconsistency": "App. C.1.7 computes the 'xy' mounting-axis distance with direction (-1, 1, 0), while the App. C.1.4 solve uses u_xy = (1, 1, 0)/sqrt(2). Solving with (-1, 1, 0) flips the sign of Ixy only. The solve that produced the published matrix is followed; the sign of Ixy is therefore as uncertain as this choice.",
+   "notes": "Matrix entries exactly as printed (eq. 2.18). The conversion to firmware, structural and FRD axes is in crazyflie2.py (FOERSTER_TO_FIRMWARE)."
   },
   "cg_height": {
    "as_printed": "mass center lies 17.425 mm above the ground",
@@ -549,107 +552,6 @@
    ],
    "source": "UIUC-PROPDB-V2",
    "where": "data/cfnq_45t1_geom.txt"
-  },
-  "uiuc_tractor_2_geometry": {
-   "columns": [
-    "r_over_R",
-    "c_over_R",
-    "beta_deg"
-   ],
-   "rows": [
-    [
-     0.15,
-     0.2459,
-     30.19
-    ],
-    [
-     0.2,
-     0.2643,
-     27.493
-    ],
-    [
-     0.25,
-     0.2811,
-     25.277
-    ],
-    [
-     0.3,
-     0.2994,
-     23.377
-    ],
-    [
-     0.35,
-     0.319,
-     21.761
-    ],
-    [
-     0.4,
-     0.3383,
-     20.248
-    ],
-    [
-     0.45,
-     0.3554,
-     19.033
-    ],
-    [
-     0.5,
-     0.3684,
-     18.069
-    ],
-    [
-     0.55,
-     0.3783,
-     17.326
-    ],
-    [
-     0.6,
-     0.3854,
-     16.815
-    ],
-    [
-     0.65,
-     0.3895,
-     16.472
-    ],
-    [
-     0.7,
-     0.3896,
-     16.17
-    ],
-    [
-     0.75,
-     0.3871,
-     15.799
-    ],
-    [
-     0.8,
-     0.3778,
-     15.492
-    ],
-    [
-     0.85,
-     0.3563,
-     15.496
-    ],
-    [
-     0.9,
-     0.3151,
-     15.955
-    ],
-    [
-     0.95,
-     0.2326,
-     15.875
-    ],
-    [
-     1.0,
-     0.0587,
-     11.256
-    ]
-   ],
-   "source": "UIUC-PROPDB-V2",
-   "where": "data/cfnq_45t2_geom.txt"
   },
   "uiuc_tractor_1_static": {
    "columns": [

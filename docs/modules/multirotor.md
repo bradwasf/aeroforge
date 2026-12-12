@@ -77,7 +77,8 @@ Reference-vehicle maps:
 - **installed** (on the vehicle): Förster 2015 eqs. 3.3 and 3.4, thrust and ω against motor
   command, sampled every 2000 counts from 2000 to 64000. That is 4415–28551 rpm at the UIUC
   true diameter of 1.85 in, evaluated at ISA sea-level density;
-- **isolated propeller**: UIUC Vol. 2, Crazyflie tractor specimens 1 and 2.
+- **isolated propeller**: UIUC Vol. 2, Crazyflie tractor specimens 1 and 2 (static data;
+  the blade geometry is specimen 1's only).
 
 ## 3. Hover (`hover.py`)
 
@@ -141,7 +142,10 @@ N; body FRD, thrust up):
 **Saturation strategies:**
 - `clip`;
 - `firmware_cap`: the Crazyflie `powerDistributionCap`. It subtracts the top rotor's excess
-  from all rotors, which keeps the moments of a balanced layout exactly;
+  from all rotors, which keeps the moments of a balanced layout exactly. AeroForge subtracts in
+  thrust units (N). That matches the firmware's force-torque mode, whose motor values are
+  proportional to thrust (`f/THRUST_MAX · 65535`); in legacy mode the firmware caps in command
+  counts, which are not proportional to thrust (Förster eq. 3.3);
 - `yaw_first`: sacrifice yaw first, then roll/pitch. Each step uses the largest feasible
   scale, in closed form.
 
@@ -159,7 +163,7 @@ The allocation node takes `c` as the central-difference slope of the rotor map a
 | Item | Value | Source |
 |---|---|---|
 | mass | 28.0 g | Förster App. A p. 57 |
-| inertia (about CG) | eq. 2.18 p. 20; products read as `∫xy dm` (Förster eq. 2.2 and App. C.1.4) and transformed to structural and FRD axes | Förster |
+| inertia (about CG) | eq. 2.18 p. 20, read as the eq. 2.1 tensor: products `∫xy dm` = −(printed entries), checked by re-running App. C.1.4 (`validation/scripts/foerster_inertia_solve.py`). Förster's x is the pitch axis and y the roll axis (Fig. 2.4, p. 8), so `Ixx_CF = I_yy,F` and `Iyy_CF = I_xx,F` | Förster |
 | thrust, ω, torque vs command | eqs. 3.3, 3.4, 3.5 | Förster |
 | motor lag | H2(z), pole 0.9695404 at 500 Hz ⇒ τ = 64.7 ms | Förster eqs. 3.16–3.17 |
 | rotor drag | K = diag(−9.1785, −9.1785, −10.311)·10⁻⁷ kg/rad | Förster eq. 4.8 |
@@ -167,6 +171,26 @@ The allocation node takes `c` as the central-difference slope of the rotor map a
 | PID gains, mixer, cap | stock values | firmware |
 | battery | 240 mAh × 3.7 V, usable fraction 1.0 (**assumption**) | datasheets |
 | propeller geometry | UIUC tractor 1 stations | UIUC Vol. 2 |
+
+**Inertia in AeroForge axes** (×10⁻⁶ kg·m², products `∫xy dm`):
+
+| frame | Ixx | Iyy | Izz | Ixy | Ixz | Iyz |
+|---|---|---|---|---|---|---|
+| firmware (x fwd, y left, z up) | 16.655602 | 16.571710 | 29.261652 | +0.830806 | −1.800197 | +0.718277 |
+| body FRD (dynamics core) | 16.655602 | 16.571710 | 29.261652 | −0.830806 | +1.800197 | +0.718277 |
+| structural (x aft, y right, z up) | 16.655602 | 16.571710 | 29.261652 | +0.830806 | +1.800197 | −0.718277 |
+
+- **Assumption:** Förster's +y points forward, so his +x points right
+  (`x_CF = y_F`, `y_CF = −x_F`, `z_CF = z_F`). The thesis does not say which end of the roll
+  axis is the nose. If +y_F pointed aft, `Ixz` and `Iyz` would change sign; the moments and
+  `Ixy` would not.
+- **Inconsistency in the source:** App. C.1.7 computes the "xy" mounting-axis distance with the
+  direction (−1, 1, 0), while the solve in App. C.1.4 uses (1, 1, 0)/√2. With (−1, 1, 0) the
+  sign of `Ixy` flips. AeroForge follows the solve that produced the published matrix.
+- The products are 4–11 % of Ixx, so they matter mainly for cross-axis coupling. Compared with
+  the earlier reading (products taken as printed, x forward), the primary angular response to a
+  unit moment moves by < 0.2 % per axis, while the roll→yaw and yaw→roll couplings change sign
+  and roughly double (validation/reports/multirotor.md §1.4).
 
 **Assumptions** (also stated in the canonical model's `meta`):
 - rotor hubs lie in the CG plane;

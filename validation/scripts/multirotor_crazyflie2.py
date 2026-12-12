@@ -216,21 +216,21 @@ def validation() -> list[dict[str, object]]:
     tab = cf.bitcraze_2015_table()
     rm = cf.installed_rotor_map()
     # B1
-    rows = []
+    rows, excluded = [], []
     for t_tot, rpm in zip(tab["thrust_total"], tab["rpm"], strict=True):
-        if t_tot < 0.010 * G0 or not (rm.rpm_min <= rpm <= rm.rpm_max):
+        if not (rm.rpm_min <= rpm <= rm.rpm_max):
             continue
         om = rpm * math.pi / 30
         a1, a0 = cf.source_data()["values"]["omega_vs_command"]["coefficients"]
         t_model = cf.thrust_from_command((om - a0) / a1)
-        rows.append(
-            {
-                "rpm": float(rpm),
-                "data_N": float(t_tot / 4),
-                "model_N": t_model,
-                "rel": t_model / (t_tot / 4) - 1,
-            }
-        )
+        row = {
+            "rpm": float(rpm),
+            "data_N": float(t_tot / 4),
+            "model_N": t_model,
+            "rel": t_model / (t_tot / 4) - 1,
+        }
+        # pre-registered cut: total thrust >= 10 g (no reason was recorded, report §1.2)
+        (excluded if t_tot < 0.010 * G0 else rows).append(row)
     worst = max(abs(r["rel"]) for r in rows)
     out.append(
         _row(
@@ -240,6 +240,11 @@ def validation() -> list[dict[str, object]]:
             "Förster thrust at Bitcraze rpm vs table thrust/4, max |rel|",
             rows=rows,
             n=len(rows),
+            excluded_below_10g=excluded,
+            note=(
+                "rows below 10 g total thrust are excluded by the pre-registration, which records "
+                "no reason for the cut; they are listed for information and do not count"
+            ),
         )
     )
     # B2
@@ -319,6 +324,12 @@ def validation() -> list[dict[str, object]]:
             efficiency=e["efficiency"],
             electrical_power_W=e["electrical_power"],
             avionics_W=e["avionics_power"],
+            caveat=(
+                "not an independent check of the shaft-power chain: efficiency and avionics "
+                "power are derived from the Bitcraze table, so P_el = P_shaft/eta + P_av "
+                "reduces to the table's measured V*I at 28.0 g and Förster's shaft power "
+                "cancels; B5 checks battery energy / measured hover power against the datasheet"
+            ),
         )
     )
     # B6
@@ -339,14 +350,43 @@ def validation() -> list[dict[str, object]]:
     return out
 
 
+def inertia() -> dict[str, object]:
+    """Informational (no tolerance): the inertia used by the 6-DOF and its cross-axis coupling,
+    ``J⁻¹ e_j`` normalised by its own-axis entry (angular-acceleration response to a unit
+    moment about body FRD axis j)."""
+    i = cf.inertia_body_frd()
+    j = np.array(
+        [
+            [i["ixx"], -i["ixy"], -i["ixz"]],
+            [-i["ixy"], i["iyy"], -i["iyz"]],
+            [-i["ixz"], -i["iyz"], i["izz"]],
+        ]
+    )
+    ji = np.linalg.inv(j)
+    axes = ("roll", "pitch", "yaw")
+    return {
+        "body_frd_kg_m2": i,
+        "firmware_frame_kg_m2": cf.inertia_firmware_frame(),
+        "axis_map_foerster_to_firmware": [list(r) for r in cf.FOERSTER_TO_FIRMWARE],
+        "assumption": "Förster +y forward (crazyflie2.py, FOERSTER_TO_FIRMWARE)",
+        "coupling": {
+            f"{axes[c]}->{axes[r]}": float(ji[r, c] / ji[c, c])
+            for c in range(3)
+            for r in range(3)
+            if r != c
+        },
+        "primary_response_per_N_m": {axes[c]: float(ji[c, c]) for c in range(3)},
+    }
+
+
 def main() -> None:
     dest = (
         Path(sys.argv[1])
         if len(sys.argv) > 1
         else ROOT / "validation/results/multirotor-crazyflie2.json"
     )
-    res = {"verification": verification(), "validation": validation()}
-    for sec in res.values():
+    res = {"verification": verification(), "validation": validation(), "inertia": inertia()}
+    for sec in (res["verification"], res["validation"]):
         for r in sec:
             print(
                 f"{r['id']:10s} {'PASS' if r['pass'] else 'FAIL'}  {r['value']:.3e} (tol {r['tolerance']:g})  {r['what']}"
