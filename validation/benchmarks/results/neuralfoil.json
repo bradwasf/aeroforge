@@ -2,8 +2,8 @@
  "solver": "neuralfoil",
  "solver_version": "0.3.3",
  "run": {
-  "date_utc": "2026-12-12T15:00:45Z",
-  "git_sha": "7d53e0b3e607a43683f6bf0bd29981aed3daca22",
+  "date_utc": "2026-12-12T16:24:21Z",
+  "git_sha": "06dc9e84b2d77fee735a6bb923da0e764247e0b2",
   "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {

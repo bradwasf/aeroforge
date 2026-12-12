@@ -8,8 +8,8 @@ point) so that resumed and uninterrupted runs can be compared bit for bit.
 
 from __future__ import annotations
 
-import os
 import contextlib
+import os
 import subprocess
 import sys
 import threading
