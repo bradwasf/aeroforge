@@ -200,10 +200,11 @@ def test_e4_fact_the_broken_chain_is_permanent_and_invisible_to_the_service(tmp_
     # checks the chain (log_integrity in project summaries; was: only store.py used it).
     assert "log_error" not in out and "log_error_after" not in out, out
     # Main merge (#18 write-ahead log): the report_generated record is appended before the
-    # swap (the effect runs inside the announcement window), so an exit between the append
-    # and the swap leaves the record, rolled forward on open, and no report directory
-    # (was: the swap came first and the report was listed).
-    assert out["open_ok"] and out["reports"] == [], out
+    # swap (the effect runs inside the announcement window). #51: the swap is described by
+    # an intent, so an exit between the append and the swap is completed on open from the
+    # staged directory and the report is listed whole (#18 alone left the record and no
+    # report directory; before #18 the swap came first and the report was listed).
+    assert out["open_ok"] and len(out["reports"]) == 1 and out["tmp"] == [], out
     import re
 
     pkg = ROOT / "python" / "aeroforge"
