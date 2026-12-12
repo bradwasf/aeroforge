@@ -347,12 +347,17 @@ def build_aero_table(
                 f"{role}: AVL control variables {surfaces[role]} = delta in degrees, AVL "
                 f"section gains {[signs[n] for n in surfaces[role]]} (sign from hinge geometry)")
         elif gain is not None:
-            g = ", ".join(f"{n}: {v:+.6f}" if isinstance(v, float)
-                          else f"{n}: {', '.join(f'{x:+.6f}' for x in v)}"
-                          for n, v in gain.items())
+            def _fmt(d: Mapping[str, Any]) -> str:
+                return ", ".join(f"{n}: {v:+.6f}" if isinstance(v, float)
+                                 else f"{n}: {', '.join(f'{x:+.6f}' for x in v)}"
+                                 for n, v in d.items())
+            hc = out.settings.get("control_hinge_cos", {}).get(role, {})
             notes.append(
-                f"{role}: AeroSandbox surfaces driven with deflection_deg = gain * delta_rad, "
-                f"gain per surface {{{g}}} (sign inferred from geometry)"
+                f"{role}: AeroSandbox surfaces driven with deflection_deg = "
+                "degrees(atan2(hinge_cos * sin(sign(gain) * delta_rad), cos(delta_rad))) "
+                "(delta about the hinge axis, deflection in the streamwise section), "
+                f"gain per surface {{{_fmt(gain)}}} (sign inferred from geometry), "
+                f"hinge_cos per surface {{{_fmt(hc)}}}"
             )
 
     # ---- damping f(alpha, mach) at beta = 0 ----------------------------------------------------

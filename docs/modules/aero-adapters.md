@@ -127,6 +127,31 @@ outcome: Cm_δe < 0, Cl_δa < 0, Cn_δr < 0, CY_δr > 0, through both the native
 canonical paths, plus twin, canted and V-tail fins and two-half wings
 (tests/test_solvers_control_channels.py).
 
+**Hinge-axis δ → streamwise deflection** (#81; docs/conventions.md, "Hinge-axis deflection
+in streamwise-section methods"). What AeroSandbox 4.2.10 does with `ControlSurface.deflection`
+(read from its source): AeroBuildup (`aero_buildup.py`, `wing_aero`) and LiftingLine
+(`lifting_line.py`) pass the panel's surfaces (those of its inboard cross-section; LiftingLine
+copies them onto its subdivided strips) to `Airfoil.get_aero_from_neuralfoil`, which
+(`kulfan_airfoil.py`) adds `deflection · (1 − x_h^2.7514)` to the section α (an XFOIL-fitted
+effectiveness of a 2-D flap rotated by `deflection`) and multiplies the section CD by a Hoerner
+factor. No geometry is rotated. The section α is the angle between the local velocity and the
+section surface, for an airfoil in the plane spanned by the section's chord and normal
+(`Wing._compute_frame_of_section`; that plane contains x). So `deflection` is the flap angle of
+the streamwise section. The VLM (`vortex_lattice_method.py`) ignores control surfaces
+(asb.vlm rejects deflections). AeroForge's δ is a rotation about the hinge axis (D-020), so
+`apply_controls` sets `deflection = degrees(atan2(cos Λ_h sin δ', cos δ'))` with
+δ' = sign(gain)·δ. cos Λ_h comes from `hinge_sweep_cos`, computed from AeroSandbox's own
+geometry: the hinge points are LE + x_h·(TE − LE), twist included, projected into the surface
+plane of the section frame. It is exactly 1.0 for a hinge with no chordwise component, so
+unswept hinges are bitwise unchanged. Commands on one surface add before the conversion, a
+mixed panel is converted on each half's physical angle (below), and a physical |δ| > 90° is
+rejected. Before #81 δ was passed directly. On a swept hinge that overstated
+every AeroBuildup/LiftingLine control derivative by 1/cos Λ_h: 5.8 % on the tapered fixture
+(cos Λ_h = 0.9452), 1.7 % for the `conventional` fixture's rudder (0.9832). The result settings record
+`control_hinge_cos[key][surface]`. Test against AVL: the ratio of hinge-axis to streamwise
+CL_δf agrees with AVL's (hinge line vs hinge vector ⟂ x) to 0.13 % for both methods
+(pre-registered ≤ 0.5 %; tests/test_asb_hinge_deflection.py).
+
 **Mixed surfaces.** `ruddervator` = elevator + rudder channels, `elevon` = elevator + aileron
 channels. Each panel carries two co-located AeroSandbox surfaces `<id>:<channel>` with the
 channel's parity; role commands drive both (e.g. `elevator` deflects every elevator and the
@@ -134,6 +159,12 @@ elevator channel of every ruddervator/elevon), `<id>:<channel>` addresses one. A
 the effective-α shifts of co-located surfaces (exact superposition of δ) but multiplies their
 drag factors (kulfan_airfoil.py), so a run commanding both channels of one surface warns that
 section profile drag is approximate. Single-channel commands (all table increments) are exact.
+The hinge-axis conversion of a mixed panel uses its physical angle on each half: with S the
+symmetric-channel and A the antisymmetric-channel command, the starboard flap is at S + A and
+the port flap at S − A (AeroSandbox negates a `symmetric=False` surface on the mirrored half),
+so the two surfaces receive (conv(S+A) ± conv(S−A))/2. Converting each channel and adding
+would be off at third order (−1.2 % at 20° + 20°, cos Λ_h = 0.945); the ±90° limit applies to
+S ± A.
 
 ## Canonical model → AeroSandbox (`translate.aircraft_to_asb`)
 Wings → `asb.Wing` (sections 1:1, `twist` rad → deg; both define twist LE-up about the local

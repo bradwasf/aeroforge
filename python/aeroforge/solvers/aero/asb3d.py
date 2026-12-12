@@ -390,6 +390,11 @@ class _AsbAdapterBase:
                 "control_gains_deg_per_rad": {
                     k: b.gains_by_surface for k, b in case.bindings.items()
                 },
+                # cos Λ_h of each surface's hinge: δ about the hinge → streamwise section
+                # deflection (_asb.streamwise_deflection, #81)
+                "control_hinge_cos": {
+                    k: b.hinge_cos_by_surface for k, b in case.bindings.items()
+                },
                 "reference": {
                     "S": case.reference.S,
                     "b": case.reference.b,

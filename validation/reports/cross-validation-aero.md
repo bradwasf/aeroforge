@@ -6,7 +6,7 @@ validation/reports/avl-xfoil-verification.md):
   wing Cl_p (3.4 % vs 3 %), an AeroSandbox discretisation error (§1.2a item 2). CL_δf failed
   (10.3 % vs 10 %) until #62: the cause was this study's AeroSandbox deflection, which rotated
   the camber about a streamwise axis instead of the swept hinge line; with the hinge-axis
-  deflection it passes at 1.0 % (§1.2a item 3). §1.2a also analyses wing + tail CL_α, which
+  deflection it passes at 1.6 % (§1.2a item 3). §1.2a also analyses wing + tail CL_α, which
   failed (2.6 % vs 2 %) until #20's final adapter was merged. 18 pass with both codes
   converged at the finest lattice, and 7 are **inconclusive**: within tolerance, but at least
   one code is not converged there.
@@ -14,6 +14,26 @@ validation/reports/avl-xfoil-verification.md):
   allowance (tolerance + both codes' discretisation uncertainty) chosen after a first look at
   the results. The allowance has been removed. The failures are strict xfails in
   tests/test_cross_avl_asb.py, each with its analysis.
+- **Regenerated on branch fix/asb-hinge-deflection (#81, 2026-12-12).** Only AeroSandbox
+  control rows changed; AVL, XFOIL, NeuralFoil and every non-control AeroSandbox value are
+  unchanged and every verdict is unchanged. Two harness corrections, in tests/cross_aero.py:
+  - The streamwise camber rotation is now the product's `_asb.streamwise_deflection`,
+    δ_s = atan2(cos Λ_h sin δ, cos δ). This is the angle of the deflected flap's section, not
+    the trailing-edge drop angle atan(cos Λ_h sin δ) that #62 used. The two agree to first
+    order; at the harness's ±1° they differ by a factor 1/cos 1° = 1.000152, which moved every
+    control derivative by 1.5e-4, also on unswept hinges. cos Λ_h now comes from
+    AeroSandbox's twisted hinge points; it differed from AVL's untwisted ones by 1.7e-4 on the
+    tapered flap.
+  - Defect fixed. From #62, cos Λ_h was evaluated on every subdivided strip. Strips of one
+    panel then got deflections differing in the last digits (up to 14 distinct values on the
+    fin at L4). `_rebuild` treated each as a change of deflection and inserted interior sliver
+    strips, so the deflected lattice differed from the protocol's. One value per original
+    panel (as the product's `apply_controls` uses) removes them. Most of the change comes
+    from this.
+  - Changes at L1 / L2 / L4: tapered CL_δf 1.0982 / 1.2252 / 1.2415 → 1.1084 / 1.2409 / 1.2486
+    (|E| 0.0122 → 0.0193, tol 0.123, pass); wing + tail Cn_δr −0.09233 / −0.09627 / −0.09779 →
+    −0.09371 / −0.09719 / −0.09836 (pass); wing + tail Cl_δa L4 −0.35442 → −0.35482
+    (inconclusive); the other control rows by ≤ 0.03 %.
 - **Regenerated on branch fix/aero-geometry (#62, 2026-12-11).** Only control rows and three
   XFOIL sweeps changed: the AeroSandbox control deflection now acts about the hinge axis
   (tests/cross_aero.py `streamwise_deflection_deg`), and XFOIL's second retry recovers three
@@ -114,8 +134,8 @@ documentation, not a parameter of either method.
 | x_np_struct | 0.24381 / 0.24379 / 0.24381 | 0.24532 / 0.24448 / 0.24411 | — / 1.1 | 0.000301 | 0.02 | yes / yes | — | yes | pass |
 | CL | 0.16868 / 0.16877 / 0.16883 | 0.17415 / 0.17176 / 0.17035 | 0.52 / 0.76 | 0.00152 | — | — | -0.000636 | no | — |
 | Cm_alpha | 0.02983 / 0.029949 / 0.029901 | 0.023298 / 0.027085 / 0.028705 | — / 1.2 | -0.0012 | — | — | — | no | — |
-| Cl_delta_aileron | -0.28616 / -0.312 / -0.32544 | -0.3013 / -0.32409 / -0.33408 | 0.94 / 1.2 | -0.00864 | 0.0325 | yes / yes | -0.00185 | yes | pass |
-| Cn_delta_aileron | -0.0041212 / -0.0044823 / -0.0046533 | -0.0044886 / -0.0047253 / -0.0048185 | 1.1 / 1.3 | -0.000165 | 0.000465 | — | -7.18e-05 | no | — |
+| Cl_delta_aileron | -0.28616 / -0.312 / -0.32544 | -0.30135 / -0.32414 / -0.33414 | 0.94 / 1.2 | -0.00869 | 0.0325 | yes / yes | -0.00191 | yes | pass |
+| Cn_delta_aileron | -0.0041212 / -0.0044823 / -0.0046533 | -0.0044893 / -0.004726 / -0.0048192 | 1.1 / 1.3 | -0.000166 | 0.000465 | — | -7.26e-05 | no | — |
 
 ### tapered_swept (c̄ = 1.244 m; AVL vortices per level [96, 384, 1536])
 
@@ -130,8 +150,8 @@ documentation, not a parameter of either method.
 | x_np_struct | 1.3531 / 1.3546 / 1.3553 | 1.3788 / 1.3714 / 1.3675 | 1 / 0.93 | 0.0122 | 0.0249 | yes / yes | 0.00723 | yes | pass |
 | CL | 0.26649 / 0.26456 / 0.26488 | 0.22694 / 0.24669 / 0.25611 | — / 1.1 | -0.00877 | — | — | — | no | — |
 | Cm_alpha | -0.020792 / -0.026205 / -0.028892 | -0.11723 / -0.088783 / -0.074065 | 1 / 0.95 | -0.0452 | — | — | -0.0267 | no | — |
-| CL_delta_flap | 1.0279 / 1.1682 / 1.2294 | 1.0982 / 1.2252 / 1.2415 | 1.2 / 3 | 0.0122 | 0.123 | yes / yes | -0.0326 | yes | pass |
-| Cm_delta_flap | -0.08814 / -0.086601 / -0.087459 | -0.055024 / -0.059136 / -0.089581 | — / -2.9 | -0.00212 | 0.00875 | yes / no | — | yes | inconclusive |
+| CL_delta_flap | 1.0279 / 1.1682 / 1.2294 | 1.1084 / 1.2409 / 1.2486 | 1.2 / 4.1 | 0.0193 | 0.123 | yes / yes | — | yes | pass |
+| Cm_delta_flap | -0.08814 / -0.086601 / -0.087459 | -0.052987 / -0.058615 / -0.089665 | — / -2.5 | -0.00221 | 0.00875 | yes / no | — | yes | inconclusive |
 
 ### wing_tail (c̄ = 1.323 m; AVL vortices per level [240, 960, 3840])
 
@@ -147,12 +167,12 @@ documentation, not a parameter of either method.
 | x_np_struct | 0.79791 / 0.81781 / 0.83593 | 0.87145 / 0.86103 / 0.85666 | 0.14 / 1.3 | 0.0207 | 0.0265 | no / yes | — | yes | inconclusive |
 | CL | 0.33674 / 0.33623 / 0.3382 | 0.31396 / 0.32936 / 0.33666 | — / 1.1 | -0.00153 | — | — | — | no | — |
 | Cm_alpha | -2.092 / -2.1803 / -2.2612 | -2.4979 / -2.4161 / -2.3772 | 0.12 / 1.1 | -0.116 | — | — | — | no | — |
-| CL_delta_elevator | 0.56722 / 0.60568 / 0.6247 | 0.60699 / 0.6324 / 0.64219 | 1 / 1.4 | 0.0175 | 0.0625 | yes / yes | 0.00502 | yes | pass |
-| Cm_delta_elevator | -1.8569 / -1.9798 / -2.0396 | -1.9796 / -2.0636 / -2.0936 | 1 / 1.5 | -0.054 | 0.204 | yes / yes | -0.0139 | yes | pass |
-| Cl_delta_aileron | -0.29266 / -0.32109 / -0.33755 | -0.31978 / -0.34354 / -0.35442 | 0.79 / 1.1 | -0.0169 | 0.0338 | no / yes | -0.00339 | yes | inconclusive |
-| Cn_delta_aileron | 0.00060031 / -0.0022073 / -0.0035649 | -0.0060168 / -0.0055418 / -0.0048932 | 1 / -0.45 | -0.00133 | 0.000356 | — | — | no | — |
-| Cl_delta_rudder | 0.010553 / 0.011269 / 0.011614 | 0.011906 / 0.012143 / 0.012151 | 1.1 / 4.8 | 0.000537 | 0.00116 | — | — | no | — |
-| Cn_delta_rudder | -0.085816 / -0.093011 / -0.096071 | -0.092334 / -0.096275 / -0.097787 | 1.2 / 1.4 | -0.00172 | 0.00961 | yes / yes | -0.000397 | yes | pass |
+| CL_delta_elevator | 0.56722 / 0.60568 / 0.6247 | 0.60708 / 0.63268 / 0.64238 | 1 / 1.4 | 0.0177 | 0.0625 | yes / yes | 0.00498 | yes | pass |
+| Cm_delta_elevator | -1.8569 / -1.9798 / -2.0396 | -1.9799 / -2.0645 / -2.0942 | 1 / 1.5 | -0.0546 | 0.204 | yes / yes | -0.0139 | yes | pass |
+| Cl_delta_aileron | -0.29266 / -0.32109 / -0.33755 | -0.31982 / -0.34359 / -0.35482 | 0.79 / 1.1 | -0.0173 | 0.0338 | no / yes | -0.00465 | yes | inconclusive |
+| Cn_delta_aileron | 0.00060031 / -0.0022073 / -0.0035649 | -0.0060178 / -0.0055426 / -0.0049138 | 1 / -0.4 | -0.00135 | 0.000356 | — | — | no | — |
+| Cl_delta_rudder | 0.010553 / 0.011269 / 0.011614 | 0.012134 / 0.012296 / 0.012241 | 1.1 / — | 0.000626 | 0.00116 | — | — | no | — |
+| Cn_delta_rudder | -0.085816 / -0.093011 / -0.096071 | -0.093712 / -0.097193 / -0.098358 | 1.2 / 1.6 | -0.00229 | 0.00961 | yes / yes | -0.00061 | yes | pass |
 
 ### 1.2a Failures under the pre-registered rule (analysis)
 1. **wing_tail CL_α** (history: this failed until #20's final adapter was merged; it is now
@@ -207,15 +227,18 @@ documentation, not a parameter of either method.
    - **Root cause: a convention mismatch in this study's harness, not a method difference.**
      AVL and docs/conventions.md rotate a control about its hinge axis. The AeroSandbox
      emulation rotated the camber line in the streamwise section by δ. About a swept hinge
-     with unit vector h, a rotation δ tilts the streamwise section by
-     atan(√(1 − h_x²) · sin δ) (derivation in the tests/cross_aero.py docstring).
+     with unit vector h, a rotation δ gives the streamwise section a flap angle
+     δ_s = atan2(cos Λ_h sin δ, cos δ), cos Λ_h = √(1 − h_x²) for an untwisted surface
+     (derivation in docs/conventions.md, "Hinge-axis deflection in streamwise-section
+     methods"; #62 used atan(√(1 − h_x²) · sin δ), equal to first order, corrected by #81).
    - Check, with AVL alone (`validation/scripts/aero62_flap_hinge.py`): AVL's CL_δf with
      its hinge vector replaced by the streamwise-perpendicular (0, cos Γ, sin Γ) is 1.0886 /
      1.2372 / 1.3020 at L1/L2/L4. The hinge-line values (1.0279 / 1.1682 / 1.2294) divided by
      these give 0.94421 at every level. √(1 − h_x²) for the flap's hinge line
      (h = [0.3265, 0.9429, 0.0659]) is 0.94519, a 0.1 % match.
-   - With the harness converting δ to the streamwise deflection, AeroSandbox L4 is 1.2415
-     against AVL 1.2294: |E| 0.0122 (1.0 %), pass. The strict xfail is removed.
+   - With the harness converting δ to the streamwise deflection, AeroSandbox L4 is 1.2486
+     against AVL 1.2294: |E| 0.0193 (1.6 %), pass. The strict xfail is removed. (#62 reported
+     1.2415 and 1.0 %, with the interior-sliver defect fixed in #81; see the status notes.)
 
 ### 1.3 Method differences that explain the residual gaps
 1. **Camber, incidence and deflection.**
