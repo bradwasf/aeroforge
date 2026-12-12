@@ -126,6 +126,11 @@ def monte_carlo(plant_fn: Callable[[Mapping[str, float]], LinearModel],
 
     Unstable samples get zero margins (``gm_db = pm_deg = delay = disk_alpha = 0``). The
     flags of every sample are kept (:attr:`UncertaintyResult.flags`, ``status``).
+
+    Each sample's :func:`aeroforge.control.analysis.analyse` has its own exact-arithmetic
+    budget (N10), so the exact work of the whole call is bounded by
+    ``n * (EXACT_TIME_BUDGET + 1 s)``, not by one budget; a shared budget would make whether a
+    sample is computed exactly depend on the samples before it and on the host load.
     """
     if n < 1:
         raise ValueError("n must be >= 1")
