@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "4618c655b40bd6fc08cf8b4748eaa17ca1a28abe7fc4f753d9ff999bf0a52529",
-   "size": 482796,
-   "tree_sha256": "41f0918cd66523c58e0df81f929e4e8060b0c79f6c603843128b23f0a30cdf1e"
+   "sha256": "e63e9f3533858bfd03bbeb7aacb3d41e74d277c7df5f40a91837c9f2024959ab",
+   "size": 482744,
+   "tree_sha256": "f703087122e4b74898de7207981cde16183b416250acd95bf987f4416a030b93"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 1924912,
+   "installed_size": 1926848,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "b57b1947ef70418ff37b40e73a46ba46d9457e765791f38713854cdecb468e27",
-   "size": 1806720,
-   "tree_sha256": "14b196a8377cac4239a03aa9e02621cf99730bfdf3a847820f3b894455cc4a4c"
+   "sha256": "daa3a21972c8235b781476c45df9274159fc34aa31a116241bfe931adf089112",
+   "size": 1807304,
+   "tree_sha256": "bc7ff72bb6b580f2245a86ba649e89945824ab6e36158d8090abef6ee1bac299"
   },
   {
    "format": "file",
@@ -41,11 +41,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-12T02:30:31Z",
+ "built_at": "2026-12-12T15:45:52Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "d146c99419e9d22e9d53b313086fb2a6da1b31a8c7033263c106ffb877c9866f",
+  "policy_sha256": "5c28e65c63d025d307073e20761e9f50afd517177ca3a8e62f68a5cf6bb216df",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" avl 3.52 on feat/avl-xfoil (avl3.52.tgz sha256 0b588ece\u2026849b: 83 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause; validation/reports/avl-xfoil-verification.md D6). Owner decision D-046 (\"use the xfoil and avl licenses as your guide, not their source code\"): everything AVL's authors ship inside AVL, including the EISPACK routines and routines whose comments cite Numerical Recipes, is covered by AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE), because AVL's distribution names it and an accurate extra notice never conflicts. The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath (LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary (validation/reports/components.md). Redistribution follows GPL-2.0 \u00a73(a): every payload is published with its source artifact, and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -70,13 +70,13 @@
   "facts": {
    "binary_sha256": "2161af01420be8216af629a4a46f25f48b71bb80c9774d0f0940485cb3f9e867",
    "binary_size": 1296080,
-   "build_seconds": 20.7,
+   "build_seconds": 7.4,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffffade29000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffadd30000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffadb70000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffadde0000)"
+    "linux-vdso.so.1 (0x0000ffff9b5f7000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff9b500000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff9b340000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffff9b5b0000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -141,7 +141,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "32d2456d4375bfaa8ac93ba953fd04f00f60dd148121ae33b557ab6e4047c2c9"
+     "sha256": "b20c1032a0e32fbc5cbe0d4e6ee9c273368beb95c0d1b5191d93067ff4d672fb"
     },
     {
      "path": "scripts/components/_common.py",
@@ -157,7 +157,7 @@
     },
     {
      "path": "scripts/components/linkcheck.py",
-     "sha256": "f68433366d93cf8888260bfd16509b0c591773febf6148c2a213e321318f6930"
+     "sha256": "d24103178030ebe99203796a70e913cee10ea39d3675a172b1b970a47c420a5e"
     },
     {
      "path": "packaging/components/avl.json",
