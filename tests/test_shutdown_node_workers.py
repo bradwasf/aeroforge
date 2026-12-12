@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import signal
 import subprocess
 import sys
@@ -42,9 +41,10 @@ from pathlib import Path
 import psutil
 import pytest
 import verify_desktop_orphans as O
+from _live_server import ENTRY, free_port, start_server
 
 from aeroforge.portable import limits as L
-from aeroforge.server.cli import REAPER_BOUND_S, SHUTDOWN_GRACE_S, bind_listener
+from aeroforge.server.cli import REAPER_BOUND_S, SHUTDOWN_GRACE_S
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and the reaper")
 
@@ -128,15 +128,6 @@ def _site(tmp: Path) -> Path:
     return d
 
 
-def _os_port() -> int:
-    """A port the OS assigned (bound to port 0, then released)."""
-    sock = bind_listener(0)
-    try:
-        return sock.getsockname()[1]
-    finally:
-        sock.close()
-
-
 def _api(port: int, token: str, method: str, path: str, body: object) -> dict:
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}{path}", method=method, data=json.dumps(body).encode(),
@@ -146,25 +137,23 @@ def _api(port: int, token: str, method: str, path: str, body: object) -> dict:
 
 
 class Server:
-    """A supervised server (``--exit-with-parent-pipe --parent-pid <this process>``) whose
-    stdin pipe this test holds, running a job of the given nodes."""
+    """A supervised server (``tests/_live_server.start_server``: ``--exit-with-parent-pipe
+    --parent-pid <this process>``) whose stdin pipe this test holds, running a job of the
+    given nodes."""
 
     def __init__(self, tmp: Path, nodes: list[str], *, max_workers: int = 2, **env: str) -> None:
         self.state, self.home, self.piddir = tmp / "state", tmp / "home", tmp / "pids"
         self.piddir.mkdir()
-        self.port = _os_port()
+        self.port = free_port()
         e = O._env(self.state)
         e["T120_PIDDIR"] = str(self.piddir)
         e.update(env)
         self.log = tmp / "server.log"
         with self.log.open("wb") as f:
-            self.p = subprocess.Popen(
-                [sys.executable, "-c", f"import sys; sys.path.insert(0, {str(_site(tmp))!r}); "
-                 "from aeroforge.server.cli import main; main()",
-                 "--port", str(self.port), "--home", str(self.home), "--no-serve-ui",
-                 "--workers", str(max_workers),
-                 "--exit-with-parent-pipe", "--parent-pid", str(os.getpid())],
-                stdin=subprocess.PIPE, stdout=f, stderr=subprocess.STDOUT, env=e, cwd=tmp)
+            self.p = start_server(
+                "--port", self.port, "--home", self.home, "--no-serve-ui",
+                "--workers", max_workers, stdout=f, stderr=subprocess.STDOUT, env=e, cwd=tmp,
+                code=f"import sys; sys.path.insert(0, {str(_site(tmp))!r}); {ENTRY}")
         self.proc = psutil.Process(self.p.pid)
         self.tree: list[psutil.Process] = []
         O._wait_up(self.state, self.port)
@@ -305,13 +294,19 @@ def test_a_server_the_reaper_kills_leaves_no_node_process(server):
 # the reaper itself, without a server: only what is registered and still running is killed
 # ======================================================================================
 FAKE_SERVER = r"""
-import os, subprocess, sys, time
+import os, subprocess, sys, threading, time
 from aeroforge.portable import limits as L
 from aeroforge.server.parent_watch import start_reaper
 start_reaper(600)
+def until_eof():  # ends with this test, like a supervised server
+    while os.read(0, 4096):
+        pass
+    os._exit(0)
+threading.Thread(target=until_eof, daemon=True).start()
+# bounded: the spared pair outlives this process on purpose and the test kills it
 sleeper = [sys.executable, "-c", "import subprocess, sys, time; "
-           "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], "
-           "start_new_session=True); print(c.pid, flush=True); time.sleep(600)"]
+           "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
+           "start_new_session=True); print(c.pid, flush=True); time.sleep(60)"]
 quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
              text=True)
 kept = subprocess.Popen(sleeper, **quiet)
@@ -321,7 +316,7 @@ L.process_started(spared.pid)
 L.process_ended(spared.pid)  # reported ended: the reaper must leave it alone
 print(kept.pid, kept.stdout.readline().strip(), spared.pid, spared.stdout.readline().strip(),
       flush=True)
-time.sleep(600)
+time.sleep(60)
 """
 
 
