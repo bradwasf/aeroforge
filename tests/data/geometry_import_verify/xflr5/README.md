@@ -3,7 +3,8 @@ verifier; not real aircraft. `vfoil.dat` is the analytic 4412-like foil also use
 OpenVSP checks. Expected geometry is computed in `tests/verify_geometry_import_xflr5.py` by an
 independent port of the XFLR5 v6 surface construction (Wing::createSurfaces,
 Surface::setTwist, Plane::createSurfaces, Plane CoG), written from reading the published
-source; no XFLR5 code or files are copied here.
+source; no XFLR5 source text or files are copied here. The port is attributed in
+`licenses/ported-sources.toml` (THIRD_PARTY_NOTICES.md, Part D).
 
 - `verify.xml`: mm / g; main wing with root dihedral, a zero-length foil switch, dihedral
   breaks with twist, tilt; elevator with dihedral and tilt; single fin with dihedral, twist,
