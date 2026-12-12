@@ -165,6 +165,12 @@ def test_t7_t8_neuralfoil_rerun_reproduces_stored_predictions_and_slopes():
     assert slope / 0.098 == pytest.approx(1.164, abs=2e-3)  # the ~15 % bias vs R586 a0
 
 
+@pytest.mark.xfail(strict=True, reason="superseded by #62 (AVL wing scoring): this test encodes "
+                   "the state before the scorer could build canonical-model wings, when every "
+                   "TN 1270 wing was skipped for avl. #62 scores them (results/avl.json), so "
+                   "avl is no longer in run.json skipped and the test must keep failing. The "
+                   "skip records are checked by "
+                   "test_t5_skips_recorded_and_avl_scored_after_62")
 def test_t5_skipped_solvers_and_cases_are_recorded():
     run = json.loads((RES / "run.json").read_text(encoding="utf-8"))
     skipped = {s.get("solver") or s.get("case") for s in run["skipped"]}
@@ -172,6 +178,26 @@ def test_t5_skipped_solvers_and_cases_are_recorded():
     assert all(s["reason"] for s in run["skipped"])
     summary = (RES / "summary.md").read_text(encoding="utf-8")
     assert "`avl`" in summary and "`xfoil`" in summary and "suit1972" in summary
+
+
+def test_t5_skips_recorded_and_avl_scored_after_62():
+    """Replacement for test_t5_skipped_solvers_and_cases_are_recorded after #62: the remaining skips
+    (xfoil on incomplete R586 sweeps, the reference-only Navion case) are recorded with reasons,
+    and AVL is scored on all seven TN 1270 wings against the pre-registered tolerances instead of
+    being skipped."""
+    run = json.loads((RES / "run.json").read_text(encoding="utf-8"))
+    skipped = {s.get("solver") or s.get("case") for s in run["skipped"]}
+    assert {"xfoil", "suit1972.navion.flight-derivatives"} <= skipped
+    assert "avl" not in skipped
+    assert all(s["reason"] for s in run["skipped"])
+    avl = json.loads((RES / "avl.json").read_text(encoding="utf-8"))
+    wings = {p["case"] for p in avl["points"]}
+    assert len(wings) == 7 and all(w.startswith("neely1947.wing-") for w in wings)
+    acc = avl["diagnostics"]["acceptance"]
+    assert acc["status"] == "pre-registered"
+    assert all(acc[q]["n"] == 7 for q in ("CL_alpha", "alpha_L0", "Cm_L0", "dCm_dCL_L0"))
+    summary = (RES / "summary.md").read_text(encoding="utf-8")
+    assert "## avl (" in summary and "`xfoil`" in summary and "suit1972" in summary
 
 
 # ---- defects ----------------------------------------------------------------------------------

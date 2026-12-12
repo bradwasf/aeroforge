@@ -18,6 +18,8 @@ htmlcov/
 # Node
 web/node_modules/
 web/dist/
+# Local release pipeline output (scripts/release.sh; docs/release.md)
+/dist/
 # Project-local runtime data
 /.aeroforge/
 /.aeroforge.lock

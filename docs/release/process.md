@@ -1,5 +1,10 @@
 # Release process (maintainer)
 
+> **Superseded for building:** releases are now built, checked and (optionally) signed on the
+> owner's machine with `scripts/release.sh` ([../release.md](../release.md)), which replaces the
+> workflow described below. The workflow file is kept until the owner decides whether to delete
+> it. The signing, approval, beta-channel and download-count sections below still apply.
+
 The workflow is `.github/workflows/release.yml`. It runs **only** when the maintainer pushes a
 version tag, or starts it by hand (`workflow_dispatch`: verify, build and lifecycle tests only; it
 never signs or creates a release). Actions minutes may be billed for this private repository; no
