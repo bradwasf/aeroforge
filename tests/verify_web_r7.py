@@ -24,6 +24,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from _live_server import start_server
 from fastapi.testclient import TestClient
 
 from aeroforge.project.fsutil import ProjectLock
@@ -793,10 +794,8 @@ def test_h6_live_server_logs_are_escaped_and_the_filter_survives_startup(tmp_pat
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
     out_f = open(tmp_path / "stdout", "wb")
     err_f = open(tmp_path / "stderr", "wb")
-    proc = subprocess.Popen([sys.executable, "-c", _SERVER, "1" if filtered else "0",
-                             "--port", str(port),
-                             "--home", str(home), "--no-serve-ui"], env=env,
-                            stdout=out_f, stderr=err_f)
+    proc = start_server("1" if filtered else "0", "--port", port, "--home", home,
+                        "--no-serve-ui", code=_SERVER, env=env, stdout=out_f, stderr=err_f)
     codes = {}
     try:
         tfile = tmp_path / "state" / "server" / f"api-token-{port}"

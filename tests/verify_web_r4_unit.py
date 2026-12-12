@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pytest
+from _live_server import start_tethered, stop_tethered
 from fastapi.testclient import TestClient
 
 from aeroforge.server import security, uitree
@@ -644,15 +645,15 @@ def test_e2_fact_a_fifo_at_the_origin_path_blocks_aeroforge_ui(tmp_path):
     os.mkfifo(launch_origin_file(tfile))
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["BROWSER"] = "true"
-    p = subprocess.Popen([sys.executable, "-c", "import sys; from aeroforge.cli import main; "
-                          "sys.exit(main())", "ui", "--port", str(PORT), "--state-dir", str(st)],
-                         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # tethered: a client blocked on the FIFO forever must not outlive this process
+    p = start_tethered([sys.executable, "-c", "import sys; from aeroforge.cli import main; "
+                        "sys.exit(main())", "ui", "--port", PORT, "--state-dir", st],
+                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         with pytest.raises(subprocess.TimeoutExpired):
             p.wait(5)
     finally:
-        p.kill()
-        p.wait(10)
+        stop_tethered(p)
 
 
 # =========================================================================================

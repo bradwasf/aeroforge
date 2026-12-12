@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _live_server import run_server
 
 from aeroforge.project import datastore as DS
 
@@ -213,10 +214,8 @@ def test_server_refuses_a_newer_home(tmp_path):
         {"format": DS.FORMAT, "data_version": DS.CURRENT_DATA_VERSION + 1, "written_by": "x"}))
     env = {**os.environ, "AEROFORGE_STATE_DIR": str(tmp_path / "state")}
     # the guard runs before the port is bound and before a token is minted
-    p = subprocess.run([sys.executable, "-c",
-                        "import sys; from aeroforge.server.cli import main; "
-                        f"main(['--home', {str(home)!r}, '--port', '47699'])"],
-                       capture_output=True, text=True, timeout=60, env=env)
+    p = run_server("--home", home, "--port", "47699",
+                   capture_output=True, text=True, timeout=60, env=env)
     assert p.returncode == 3, p.stderr
     assert "newer than" in p.stderr
     assert not (tmp_path / "state").exists(), "no token may be minted for a refused home"

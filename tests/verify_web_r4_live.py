@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _live_server import start_server
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import SHUTDOWN_GRACE_S, bind_listener, default_ui_dir
@@ -89,10 +90,8 @@ class Server:
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         env["AEROFORGE_STATE_DIR"] = str(self.state)
         self._fh = self.log.open("wb")
-        self.proc = subprocess.Popen(
-            [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-             "--port", str(self.port), "--home", str(tmp / f"home-{tag}"), *args],
-            stdout=self._fh, stderr=subprocess.STDOUT, env=env, cwd=tmp)
+        self.proc = start_server("--port", self.port, "--home", tmp / f"home-{tag}", *args,
+                                 stdout=self._fh, stderr=subprocess.STDOUT, env=env, cwd=tmp)
         self.sdir = self.state / "server"
         self.tfile = self.sdir / f"api-token-{self.port}"
         self.ofile = self.sdir / f"ui-origin-{self.port}"
@@ -322,11 +321,10 @@ def test_r4_desktop_launch_shape_starts_serves_and_cleans_up(tmp_path):
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         log = tmp_path / "desk.log"
         fh = log.open("wb")
-        proc = subprocess.Popen(
-            [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-             "--port", str(port), "--home", str(tmp_path / "desk-home"), "--state-dir", str(st),
-             "--ui-dir", str(web), "--ui-origin", f"http://127.0.0.1:{port}"],
-            stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT, env=env, cwd=tmp_path)
+        proc = start_server(
+            "--port", port, "--home", tmp_path / "desk-home", "--state-dir", st,
+            "--ui-dir", web, "--ui-origin", f"http://127.0.0.1:{port}",
+            stdout=fh, stderr=subprocess.STDOUT, env=env, cwd=tmp_path)
         tfile = st / "server" / f"api-token-{port}"
         deadline = time.monotonic() + 60
         while not tfile.exists() and proc.poll() is None and time.monotonic() < deadline:
