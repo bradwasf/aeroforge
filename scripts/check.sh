@@ -23,7 +23,7 @@ pytest_steps() {
     return
   fi
   step "pytest ($w workers: not serial${m:+ and ($m)})"
-  uv run pytest -q -n "$w" --dist loadfile -m "not serial${m:+ and ($m)}"
+  uv run pytest -q -n "$w" --dist loadfile -m "not serial${m:+ and ($m)}" || return
   step "pytest (alone: serial${m:+ and ($m)})"
   rc=0; uv run pytest -q -p no:xdist -m "serial${m:+ and ($m)}" || rc=$?
   (( rc == 0 || rc == 5 )) || return "$rc"  # 5: no test selected (e.g. every serial test is slow)
