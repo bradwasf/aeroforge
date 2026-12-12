@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Checks used by the local release pipeline ``scripts/release.sh`` (docs/release.md).
+
+Standard library only, except ``verify-minisig`` (needs ``cryptography``; run it with
+``uv run --no-project --with cryptography``). Every subcommand prints what it found and exits
+0 when the check passes, 1 when it fails and 2 on a usage error.
+
+    release_tools.py versions --tag v0.2.0 [--root R]         # tag == Cargo == pyproject == tauri
+    release_tools.py gate-log --log F --commit SHA             # a passing full gate on SHA
+    release_tools.py bundling-check [--root R]                 # issue #60's check is present
+    release_tools.py verify-sums --dir D                       # SHA256SUMS covers D exactly
+    release_tools.py summary --dir D                           # file, size, SHA-256 (verified)
+    release_tools.py verify-minisig --file F --sig F.minisig --pubkey P
+
+``versions`` reads the three manifests the release names (``Cargo.toml`` workspace version,
+``pyproject.toml`` project version in its PEP 440 spelling, ``desktop/src-tauri/tauri.conf.json``)
+itself, independently of ``scripts/version.py``, and also runs ``version.py check`` (which
+covers every other location, the lock files included). Both must agree.
+
+``gate-log`` accepts only a log written by ``scripts/release/gate.sh``: its header names the
+commit and says the tree was clean and the mode was ``full``; its last line is ``EXIT=0`` and the
+gate printed ``All checks passed.``. Any other log is refused, because nothing else ties a gate
+run to a commit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from collections.abc import Sequence
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SUMS = "SHA256SUMS"
+SUMS_SIG = "SHA256SUMS.minisig"
+# The SemVer forms accepted by scripts/version.py (pre-releases: -alpha.N, -beta.N, -rc.N only)
+SEMVER_RE = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$"
+)
+_PEP440_PRE = {"alpha": "a", "beta": "b", "rc": "rc"}
+# sha256sum's text format: 64 lowercase hex digits, two spaces (or space + "*" for binary mode),
+# then a plain file name. Release assets live in one flat directory, so a name with a "/" (or a
+# "." / ".." name) is refused rather than resolved.
+SUMS_LINE_RE = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
+GATE_HEADER = "# aeroforge release gate"
+
+
+class CheckError(Exception):
+    """A release check failed; the message says what and where."""
+
+
+# --- version consistency --------------------------------------------------------------------
+
+
+def pep440(semver: str) -> str:
+    """SemVer → PEP 440 (``1.2.0-beta.3`` → ``1.2.0b3``); raises CheckError for other forms."""
+    m = SEMVER_RE.match(semver)
+    if not m:
+        raise CheckError(f"{semver!r} is not an accepted version (MAJOR.MINOR.PATCH[-alpha|beta|rc.N])")
+    major, minor, patch, label, num = m.groups()
+    base = f"{major}.{minor}.{patch}"
+    return base if label is None else f"{base}{_PEP440_PRE[label]}{num}"
+
+
+def manifest_versions(root: Path) -> dict[str, str]:
+    """The version each release manifest states, read directly from the files."""
+    out: dict[str, str] = {}
+    out["VERSION"] = (root / "VERSION").read_text(encoding="utf-8").strip()
+    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    out["Cargo.toml"] = str(cargo.get("workspace", {}).get("package", {}).get("version", ""))
+    py = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    out["pyproject.toml"] = str(py.get("project", {}).get("version", ""))
+    tauri = json.loads((root / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    out["desktop/src-tauri/tauri.conf.json"] = str(tauri.get("version", ""))
+    return out
+
+
+def version_errors(root: Path, tag: str) -> list[str]:
+    """Every way ``tag`` disagrees with the manifests (empty list: consistent)."""
+    errors: list[str] = []
+    try:
+        found = manifest_versions(root)
+    except (OSError, ValueError, tomllib.TOMLDecodeError) as e:
+        return [f"cannot read the version manifests: {e}"]
+    version = found["VERSION"]
+    try:
+        want_py = pep440(version)
+    except CheckError as e:
+        return [f"VERSION: {e}"]
+    if tag != f"v{version}":
+        errors.append(f"tag {tag!r} does not match VERSION {version!r} (expected 'v{version}')")
+    for name in ("Cargo.toml", "desktop/src-tauri/tauri.conf.json"):
+        if found[name] != version:
+            errors.append(f"{name}: version {found[name]!r} != VERSION {version!r}")
+    if found["pyproject.toml"] != want_py:
+        errors.append(f"pyproject.toml: version {found['pyproject.toml']!r} != {want_py!r} "
+                      f"(PEP 440 spelling of {version!r})")
+    return errors
+
+
+def version_py_errors(root: Path) -> list[str]:
+    """``scripts/version.py check`` (every location, lock files included) on ``root``."""
+    script = root / "scripts" / "version.py"
+    p = subprocess.run([sys.executable, "-I", str(script), "--root", str(root), "check"],
+                       capture_output=True, text=True)
+    if p.returncode == 0:
+        return []
+    return [line for line in (p.stderr + p.stdout).splitlines() if line.strip()] or [
+        f"version.py check exited {p.returncode}"]
+
+
+# --- gate log --------------------------------------------------------------------------------
+
+
+def gate_log_errors(text: str, commit: str) -> list[str]:
+    """Why ``text`` is not a passing full gate log for ``commit`` (empty list: it is)."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != GATE_HEADER:
+        return [f"not a release gate log (first line must be {GATE_HEADER!r}; "
+                "write one with scripts/release/gate.sh)"]
+    header: dict[str, str] = {}
+    for line in lines[1:]:
+        if not line.startswith("# "):
+            break
+        key, _, value = line[2:].partition(":")
+        header[key.strip()] = value.strip()
+    errors = []
+    if header.get("commit") != commit:
+        errors.append(f"gate ran on commit {header.get('commit')!r}, not {commit!r}")
+    if header.get("tree-clean") != "yes":
+        errors.append("gate ran on a working tree with uncommitted changes")
+    if header.get("mode") != "full":
+        errors.append(f"gate mode is {header.get('mode')!r}, not 'full'")
+    tail = [line for line in lines if line.strip()]
+    if not tail or tail[-1].strip() != "EXIT=0":
+        errors.append(f"last line is {tail[-1].strip() if tail else ''!r}, not 'EXIT=0'")
+    if "All checks passed." not in (line.strip() for line in lines):
+        errors.append("the gate did not print 'All checks passed.'")
+    return errors
+
+
+# --- bundling policy (issue #60) ----------------------------------------------------------------
+
+
+def _defines(path: Path, name: str) -> bool:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return any(isinstance(n, ast.FunctionDef) and n.name == name for n in tree.body)
+
+
+def _calls(path: Path, name: str) -> bool:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call):
+            f = n.func
+            if (isinstance(f, ast.Attribute) and f.attr == name) or (isinstance(f, ast.Name) and f.id == name):
+                return True
+    return False
+
+
+def bundling_check_status(root: Path) -> tuple[bool, str]:
+    """Whether issue #60's installer bundling check is in this tree, and how it was found.
+
+    The check is ``license_audit.bundle_blockers`` (fix/installer-bundling), applied by
+    ``desktop/scripts/installer_notices.py`` for every target: present means the function is
+    defined and installer_notices calls it, so each target build fails on a package the policy
+    does not clear for bundling.
+    """
+    la = root / "scripts" / "license_audit.py"
+    notices = root / "desktop" / "scripts" / "installer_notices.py"
+    if not la.is_file() or not notices.is_file():
+        return False, "scripts/license_audit.py or desktop/scripts/installer_notices.py is missing"
+    if not _defines(la, "bundle_blockers"):
+        return False, "scripts/license_audit.py has no bundle_blockers() (issue #60 not merged)"
+    if not _calls(notices, "bundle_blockers"):
+        return False, "installer_notices.py does not call bundle_blockers() (issue #60 not merged)"
+    return True, "license_audit.bundle_blockers() is defined and installer_notices.py applies it"
+
+
+# --- checksums -------------------------------------------------------------------------------
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def parse_sums(text: str) -> dict[str, str]:
+    """``SHA256SUMS`` text → {name: hex digest}. Raises CheckError on any malformed line."""
+    out: dict[str, str] = {}
+    for i, line in enumerate(text.splitlines(), 1):
+        m = SUMS_LINE_RE.match(line)
+        if not m:
+            raise CheckError(f"{SUMS} line {i} is malformed: {line!r}")
+        digest, name = m.groups()
+        if "/" in name or "\\" in name or name in (".", "..") or name != name.strip():
+            raise CheckError(f"{SUMS} line {i}: {name!r} is not a plain file name")
+        if name in out:
+            raise CheckError(f"{SUMS} line {i}: {name!r} is listed twice")
+        out[name] = digest
+    if not out:
+        raise CheckError(f"{SUMS} is empty")
+    return out
+
+
+def sums_errors(d: Path) -> list[str]:
+    """Every file of ``d`` (except SHA256SUMS and its signature) is listed and matches, and every
+    listed file exists. Subdirectories are refused: release assets are one flat directory."""
+    sums = d / SUMS
+    if not sums.is_file():
+        return [f"no {SUMS} in {d}"]
+    try:
+        listed = parse_sums(sums.read_text(encoding="utf-8"))
+    except (CheckError, UnicodeDecodeError) as e:
+        return [str(e)]
+    errors = []
+    present = set()
+    for p in sorted(d.iterdir()):
+        if p.is_symlink() or not p.is_file():
+            errors.append(f"{p.name}: not a regular file (assets must be plain files)")
+            continue
+        if p.name in (SUMS, SUMS_SIG):
+            continue
+        present.add(p.name)
+        if p.name not in listed:
+            errors.append(f"{p.name}: not listed in {SUMS}")
+        elif sha256_file(p) != listed[p.name]:
+            errors.append(f"{p.name}: SHA-256 differs from {SUMS}")
+    for name in sorted(set(listed) - present):
+        errors.append(f"{name}: listed in {SUMS} but not in {d}")
+    return errors
+
+
+def summary_lines(d: Path) -> list[str]:
+    """``<sha256>  <size>  <name>`` for every asset, after ``sums_errors`` found nothing."""
+    errors = sums_errors(d)
+    if errors:
+        raise CheckError("; ".join(errors))
+    listed = parse_sums((d / SUMS).read_text(encoding="utf-8"))
+    out = [f"{digest}  {(d / name).stat().st_size:>12}  {name}" for name, digest in sorted(listed.items())]
+    for extra in (SUMS, SUMS_SIG):
+        if (d / extra).is_file():
+            out.append(f"{sha256_file(d / extra)}  {(d / extra).stat().st_size:>12}  {extra}")
+    return out
+
+
+# --- minisign signature of SHA256SUMS ------------------------------------------------------------
+
+
+def verify_minisig(data: bytes, sig_text: str, pub_text: str) -> str:
+    """Verify a minisign signature (``.minisig`` text) with a minisign public key (``.pub`` text).
+
+    Uses the project's independent minisign verifier ``desktop/scripts/verify_release.py``
+    (Ed25519, legacy ``Ed`` and pre-hashed ``ED``, trusted comment included), which takes the
+    Tauri spelling: the base64 of the files' text. Returns the trusted comment.
+    """
+    sys.path.insert(0, str(REPO_ROOT / "desktop" / "scripts"))
+    try:
+        import verify_release as vr  # needs cryptography: imported only by this subcommand
+    finally:
+        sys.path.pop(0)
+    try:
+        key_id, pk = vr.load_pubkey(base64.b64encode(pub_text.encode()).decode())
+        return vr.verify_sig(data, base64.b64encode(sig_text.encode()).decode(), key_id, pk)
+    except (ValueError, IndexError) as e:
+        raise CheckError(f"signature check failed: {e}") from None
+
+
+# --- CLI ------------------------------------------------------------------------------------------
+
+
+def _report(errors: list[str], ok: str) -> int:
+    for e in errors:
+        print(f"FAIL: {e}", file=sys.stderr)
+    if not errors:
+        print(ok)
+    return 1 if errors else 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    v = sub.add_parser("versions", help="tag matches VERSION, Cargo, pyproject and tauri")
+    v.add_argument("--tag", required=True)
+    v.add_argument("--root", type=Path, default=REPO_ROOT)
+    g = sub.add_parser("gate-log", help="the log is a passing full gate on the commit")
+    g.add_argument("--log", type=Path, required=True)
+    g.add_argument("--commit", required=True)
+    b = sub.add_parser("bundling-check", help="issue #60's bundling check is present")
+    b.add_argument("--root", type=Path, default=REPO_ROOT)
+    s = sub.add_parser("verify-sums", help="SHA256SUMS covers the directory exactly")
+    s.add_argument("--dir", type=Path, required=True)
+    m = sub.add_parser("summary", help="verified file list with sizes and SHA-256")
+    m.add_argument("--dir", type=Path, required=True)
+    k = sub.add_parser("verify-minisig", help="check a minisign signature")
+    k.add_argument("--file", type=Path, required=True)
+    k.add_argument("--sig", type=Path, required=True)
+    k.add_argument("--pubkey", type=Path, required=True)
+    args = ap.parse_args(argv)
+
+    if args.cmd == "versions":
+        root = args.root.resolve()
+        errors = version_errors(root, args.tag) + version_py_errors(root)
+        found = manifest_versions(root) if not errors else {}
+        return _report(errors, f"{args.tag}: " + ", ".join(f"{k}={v}" for k, v in found.items()))
+    if args.cmd == "gate-log":
+        if not args.log.is_file():
+            return _report([f"no gate log at {args.log}"], "")
+        text = args.log.read_text(encoding="utf-8", errors="replace")
+        return _report(gate_log_errors(text, args.commit), f"gate log {args.log}: full gate passed on {args.commit}")
+    if args.cmd == "bundling-check":
+        ok, why = bundling_check_status(args.root.resolve())
+        print(why)
+        return 0 if ok else 1
+    if args.cmd == "verify-sums":
+        return _report(sums_errors(args.dir), f"{SUMS}: every file in {args.dir} is listed and matches")
+    if args.cmd == "summary":
+        try:
+            print("\n".join(summary_lines(args.dir)))
+        except CheckError as e:
+            return _report([str(e)], "")
+        return 0
+    if args.cmd == "verify-minisig":
+        try:
+            trusted = verify_minisig(args.file.read_bytes(), args.sig.read_text(encoding="utf-8"),
+                                     args.pubkey.read_text(encoding="utf-8"))
+        except (CheckError, OSError, UnicodeDecodeError) as e:
+            return _report([str(e)], "")
+        print(f"{args.sig.name}: valid signature of {args.file.name} by {args.pubkey}; "
+              f"trusted comment: {trusted}")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

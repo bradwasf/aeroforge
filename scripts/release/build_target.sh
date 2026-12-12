@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Build one release target on THIS machine (docs/release.md). Called by scripts/release.sh, which
+# runs it in a fresh `git archive` export of the tagged commit: natively for macOS, inside the
+# existing Linux image for Linux (scripts/release/linux_docker.sh), and by hand in Git Bash on the
+# Windows VM. These are the build steps of the former .github/workflows/release.yml `build` job.
+#
+#   build_target.sh --target TRIPLE --out DIR [--meta DIR] [--bundles LIST]
+#                   [--components-bundle FILE] [--dl-cache DIR] [--test-key]
+#
+#   --target    aarch64-apple-darwin | x86_64-apple-darwin | aarch64-unknown-linux-gnu |
+#               x86_64-unknown-linux-gnu | x86_64-pc-windows-msvc
+#   --out       release assets of this target: installers, unsigned update artifacts,
+#               artifacts-<target>.json, sbom-<target>.cdx.json, THIRD_PARTY_NOTICES-<target>.md,
+#               os-floor-<target>.json
+#   --meta      build metadata that is not uploaded (RUNTIME.json, SOLVERS.json, logs)
+#   --components-bundle  the owner-signed T23 bundle (`aeroforge components export-bundle`);
+#               required for a release build once the component manager is in the tree
+#   --dl-cache  a directory with verified solver tarballs (<dir>/xfoil/…, <dir>/avl/…); they are
+#               SHA-256-checked again by the build scripts, so a stale file is re-downloaded
+#   --test-key  TEST BUILD: a throwaway updater key generated here and deleted after the build
+#               (`--features throwaway-test-key`); no components bundle needed. Such a build is
+#               refused by `release.sh --publish`.
+#
+# Must run from the root of the exported source tree. Never reads a signing key: the update
+# artifacts are unsigned (signing is a separate, later step on the owner's machine).
+set -euo pipefail
+
+target="" out="" meta="" bundles="" components="" dlcache="" testkey=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --target) target=$2; shift 2 ;;
+    --out) out=$2; shift 2 ;;
+    --meta) meta=$2; shift 2 ;;
+    --bundles) bundles=$2; shift 2 ;;
+    --components-bundle) components=$2; shift 2 ;;
+    --dl-cache) dlcache=$2; shift 2 ;;
+    --test-key) testkey=1; shift ;;
+    *) echo "build_target.sh: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[[ -n "$target" && -n "$out" ]] || { echo "usage: build_target.sh --target TRIPLE --out DIR ..." >&2; exit 2; }
+[[ -f VERSION && -f desktop/src-tauri/tauri.conf.json ]] || { echo "run from the source root" >&2; exit 2; }
+case "$target" in
+  *-apple-darwin) os=macos; : "${bundles:=app,dmg}" ;;
+  *-unknown-linux-gnu) os=linux; : "${bundles:=appimage,deb,rpm}" ;;
+  *-pc-windows-msvc) os=windows; : "${bundles:=nsis}" ;;
+  *) echo "unsupported target $target" >&2; exit 2 ;;
+esac
+mkdir -p "$out"; out=$(cd "$out" && pwd)
+: "${meta:=$out/../meta-$target}"; mkdir -p "$meta"; meta=$(cd "$meta" && pwd)
+version=$(cat VERSION)
+export DO_NOT_TRACK=1 NEXT_TELEMETRY_DISABLED=1 UV_NO_PROGRESS=1 CARGO_TERM_COLOR=never
+step() { printf '\n==> [%s] %s\n' "$target" "$*"; }
+
+step "version $version, bundles $bundles$([[ $testkey == 1 ]] && echo ', TEST BUILD (throwaway updater key)')"
+uv run --locked python scripts/version.py check
+if [[ $testkey == 0 ]]; then
+  # build.rs refuses a release build without the production updater public key; say so first
+  test -s desktop/updater/pubkey.txt || {
+    echo "desktop/updater/pubkey.txt is missing: the owner commits the production updater public key first (docs/release/key-management.md)" >&2
+    exit 1; }
+fi
+
+# Generated directories are rebuilt from scratch (a fresh export has none; be explicit anyway).
+rm -rf desktop/runtime desktop/notices-out desktop/bundle-extra web/dist
+
+step "web IDE bundle"
+(cd web && npm ci --no-audit --no-fund && npm run build)
+step "Tauri CLI (project-local)"
+(cd desktop && npm ci --no-audit --no-fund)
+step "Python runtime"
+uv run --locked python desktop/scripts/build_runtime.py --out desktop/runtime
+
+if [[ $os != windows ]]; then
+  step "essential solvers (XFOIL, AVL) with their source and licences"
+  if [[ -n "$dlcache" && -d "$dlcache" ]]; then
+    mkdir -p desktop/.cache/solver-tools/dl
+    cp -R "$dlcache"/. desktop/.cache/solver-tools/dl/   # re-verified by SHA-256 when used
+  fi
+  uv run --locked python desktop/scripts/build_solvers.py --runtime desktop/runtime --strict --require
+else
+  echo "Windows: no bundled solvers (guided install until T23 components ship them; docs/install/solvers.md)"
+fi
+
+step "third-party notices, licence and bundling-policy check, SBOM"
+uv run --locked python desktop/scripts/installer_notices.py --runtime desktop/runtime \
+  --target "$target" --out desktop/notices-out
+
+step "release runtime has no test-only packages"
+uv run --locked python - <<'EOF'
+import json, sys
+r = json.load(open("desktop/runtime/RUNTIME.json"))
+sys.exit(f"test packages in runtime: {r['test_only_extra_packages']}" if r["test_only_extra_packages"] else 0)
+EOF
+
+step "components bundle (T23)"
+config='{}'
+if [[ -n "$components" ]]; then
+  uv run --locked python desktop/scripts/components_bundle.py --out desktop/bundle-extra --bundle "$components"
+elif [[ $testkey == 1 ]]; then
+  echo "TEST BUILD: no components bundle given; this installer carries none (a release build refuses that)"
+else
+  uv run --locked python desktop/scripts/components_bundle.py --out desktop/bundle-extra
+fi
+if [[ -f desktop/bundle-extra/components/components.tar ]]; then
+  config='{"bundle":{"resources":{"../bundle-extra/components/":"components/"}}}'
+fi
+
+if [[ $os != windows ]]; then
+  step "bundled files are no more writable than the shell (MH-3)"
+  for d in desktop/runtime web/dist desktop/notices-out desktop/bundle-extra; do
+    if [[ -e "$d" ]]; then chmod -R go-w "$d"; fi
+  done
+  writable=$(find desktop/runtime web/dist ! -type l \( -perm -g+w -o -perm -o+w \) | head -5)
+  [[ -z "$writable" ]] || { echo "still group/other-writable: $writable" >&2; exit 1; }
+fi
+
+tauri_build() {  # tauri_build <extra args...>
+  local feats=()
+  if [[ $testkey == 1 ]]; then feats=(--features throwaway-test-key); fi
+  (cd desktop && npx --no-install tauri build --target "$target" ${feats[@]+"${feats[@]}"} \
+     --config src-tauri/tauri.bundle.conf.json --config "$config" "$@")
+}
+step "app and installers (unsigned; ad-hoc signature on macOS)"
+tk=""
+cleanup() { if [[ -n "$tk" ]]; then rm -rf "$tk"; fi; }
+trap cleanup EXIT
+if [[ $testkey == 1 ]]; then
+  tk=$(mktemp -d)
+  AEROFORGE_TEST_UPDATER_PUBKEY=$(uv run --locked python desktop/scripts/testkeys.py --dir "$tk")
+  export AEROFORGE_TEST_UPDATER_PUBKEY
+fi
+APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
+cleanup; tk=""   # the throwaway private key is not needed after the build
+
+bundle=desktop/src-tauri/target/$target/release/bundle
+step "collect installers and unsigned update artifacts"
+uv run --locked python desktop/scripts/package_updates.py --bundle-dir "$bundle" \
+  --target "$target" --version "$version" --out "$out"
+
+if [[ $os == windows ]]; then
+  step "Windows offline installer variant (WebView2 runtime embedded)"
+  rm -rf "$bundle/nsis"
+  tauri_build --bundles nsis --config src-tauri/tauri.windows-offline.conf.json
+  exe=$(ls "$bundle"/nsis/*-setup.exe)
+  cp "$exe" "$out/AeroForge_${version}_${target%%-*}-offline-setup.exe"
+fi
+
+step "nothing shipped needs a newer OS than the stated minimums (D-045)"
+paths=(desktop/runtime "$bundle")
+for f in "desktop/src-tauri/target/$target/release/aeroforge-desktop" "desktop/src-tauri/target/$target/release/aeroforge-desktop.exe"; do
+  if [[ -f $f ]]; then paths+=("$f"); fi
+done
+x=""
+if [[ $os == linux ]]; then  # the AppImage's bundled libraries
+  x=$(mktemp -d); ai=$(ls "$PWD/$bundle"/appimage/*.AppImage)
+  (cd "$x" && "$ai" --appimage-extract >/dev/null) && paths+=("$x/squashfs-root")
+fi
+uv run --locked python desktop/scripts/os_floor.py "${paths[@]}" \
+  --minimums desktop/platform-minimums.json --json "$out/os-floor-$target.json"
+if [[ -n "$x" ]]; then rm -rf "$x"; fi
+
+step "notices and SBOM next to the installers; build metadata"
+cp desktop/notices-out/sbom.cdx.json "$out/sbom-$target.cdx.json"
+cp desktop/notices-out/THIRD_PARTY_NOTICES.md "$out/THIRD_PARTY_NOTICES-$target.md"
+cp desktop/runtime/RUNTIME.json "$meta/RUNTIME-$target.json"
+if [[ -f desktop/runtime/tools/SOLVERS.json ]]; then cp desktop/runtime/tools/SOLVERS.json "$meta/SOLVERS-$target.json"; fi
+{
+  echo "target=$target"
+  echo "version=$version"
+  echo "test_key=$testkey"
+  echo "components_bundle=$([[ -f desktop/bundle-extra/components/components.tar ]] && echo yes || echo no)"
+  echo "host=$(uname -s) $(uname -m)"
+} > "$meta/build-$target.txt"
+du -h "$out"/* || true
+step "done"
