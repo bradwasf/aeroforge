@@ -298,6 +298,7 @@ def test_typical_materials_transcribed_values():
         # issue #86: the values are MIL-HDBK-5J B-basis allowables, and the source says so
         assert m.source.startswith("MIL-HDBK-5J B-basis allowables: ")
         assert "typical" not in m.source.lower()
+        assert m.source.count("MIL-HDBK-5J") == 1 and m.source.count("B-basis") == 1
     with pytest.raises(KeyError):
         handbook_material("unobtainium")
 

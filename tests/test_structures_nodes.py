@@ -233,6 +233,30 @@ def test_wing_box_rejects_left_half_mass_items():
     assert bad.status != "ok" and "eng_l" in bad.error.message and "y >= 0" in bad.error.message
 
 
+def test_wing_box_halves_centreline_mass_items():
+    """An item at y = 0 lies on the plane of symmetry: the half-wing box carries half of it.
+
+    Carried whole, its implied mirror image would count it twice (double inertia relief,
+    unconservative). Reference: the same box with a 15 kg ``point_masses`` entry at y = 0
+    (half-model input, taken as given); results must agree exactly.
+    """
+    d = aircraft().model_dump(mode="json")
+    assert d["geometry"]["wings"]["main_wing"]["sections"][0]["leading_edge"][1] == 0  # root y = 0
+    d["mass"]["items"] = {
+        "tank_c": {"category": "fuel", "mass": 30.0, "cg": [1.5, 0.0, 0.0], "basis": "given"},
+    }
+    ac = Aircraft.model_validate(d)
+    kw = {"equivalent_airspeed": 60.0, "n_elements": 8, "convergence_check": False}
+    item = run_box(ac, mass_items=["tank_c"], **kw)
+    assert item.status == "ok", item.error
+    half = run_box(ac, point_masses=[{"y": 0.0, "mass": 15.0, "x": 1.5, "name": "tank_c"}], **kw)
+    whole = run_box(ac, point_masses=[{"y": 0.0, "mass": 30.0, "x": 1.5, "name": "tank_c"}], **kw)
+    reliefs = [[c["relief_half_wing"] for c in r.outputs["cases"]] for r in (item, half, whole)]
+    assert reliefs[0] == reliefs[1]
+    assert reliefs[0] != reliefs[2]
+    assert any("tank_c" in w and "centreline" in w for w in item.warnings)
+
+
 def test_wing_box_node_requirements_and_settings_errors():
     rec = run_box(aircraft({}), equivalent_airspeed=60.0)
     assert rec.status != "ok" and "limit_load_factor" in rec.error.message

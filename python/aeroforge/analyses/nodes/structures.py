@@ -205,7 +205,9 @@ class WingBoxSettings(Frozen):
     """Ids in ``/mass/items`` carried by the box as point masses at their CG (y = span
     station, x = chordwise position); they must lie inside the box span. Items at y < 0 (left
     half) are rejected: the box is the right half under symmetric loading, whose mirror image
-    is implied, so list the starboard item of a symmetric pair (issue #86)."""
+    is implied, so list the starboard item of a symmetric pair (issue #86). An item at y = 0
+    (on the plane of symmetry) is carried with half its mass, the share of the right half,
+    with a warning. ``point_masses`` are half-model values and are taken as given."""
     box_mass_relief: bool = True
     root_y: float | None = None
     """Span station of the box root (clamped), m (default: the wing's first section)."""
@@ -418,7 +420,15 @@ class WingBoxNode(AnalysisNode):
                     f"mass item {iid!r} is at y = {y_it:g} m (left half): the wing box is the "
                     "right half (y >= 0) under symmetric loading and already implies the "
                     "mirror image of each item it carries; list the starboard (y >= 0) item")
-            pms.append(PointMass(y_it, float(it["mass"]), float(it["cg"][0]), iid))
+            m_it = float(it["mass"])
+            if y_it == 0.0:
+                # An item on the plane of symmetry is one item, not a mirrored pair: half of
+                # its mass belongs to each half wing, so the right-half box carries half of it
+                # (the full mass, mirrored, would double its inertia relief: unconservative).
+                m_it *= 0.5
+                ctx.warn(f"mass item {iid!r} is on the centreline (y = 0): the half-wing box "
+                         f"carries half of its mass ({m_it:g} kg)")
+            pms.append(PointMass(y_it, m_it, float(it["cg"][0]), iid))
         dms = [DistributedMass(d.y_start, d.y_end, d.mass_per_span, d.x, d.name)
                for d in st.distributed_masses]
         if not shape.decomposition()[2]:

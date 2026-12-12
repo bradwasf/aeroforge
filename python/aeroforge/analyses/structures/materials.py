@@ -94,8 +94,8 @@ class HandbookMaterial:
             "yield_strength": self.yield_strength,
             "ultimate_strength": self.ultimate_strength,
             "source": (
-                f"MIL-HDBK-5J {self.basis} allowables: {self.name}, MIL-HDBK-5J (2003) "
-                f"{self.table}, {self.basis}, L direction; yield = min(Fty {self.fty_ksi:g}, Fcy {self.fcy_ksi:g}) ksi; "
+                f"MIL-HDBK-5J {self.basis} allowables: {self.name}; 2003 edition, "
+                f"{self.table}, L direction; yield = min(Fty {self.fty_ksi:g}, Fcy {self.fcy_ksi:g}) ksi; "
                 f"Ftu {self.ftu_ksi:g} ksi; E {self.e_msi:g}e3 ksi; G {self.g_msi:g}e3 ksi; "
                 f"w {self.density_lb_in3:g} lb/in^3. Preliminary-sizing values from a "
                 "superseded public handbook, not certification allowables."
