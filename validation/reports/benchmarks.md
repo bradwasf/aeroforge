@@ -5,7 +5,7 @@ Module: `validation/benchmarks/` (docs/modules/benchmarks.md). Status claimed: *
 needed before these scores set adapter validated domains (D-015 §2).
 
 **Current state (2026-12-12, fix/avl-xfoil-accuracy, #62 round 2).** The committed results are
-the re-score at `a8b4e51` (commit `7382342`; `results/run.json`): `scored 1052 points (+133
+the re-score at `9a01481` (fix round of #116; `results/run.json`): `scored 1052 points (+133
 reference-only) for 6 solvers; 6 skips`.
 - All six registered solvers are scored: asb.aerobuildup, asb.liftingline, asb.vlm, avl,
   neuralfoil and xfoil. **AVL is no longer skipped.** It has been scored on the seven TN 1270
@@ -342,7 +342,7 @@ From `summary.md`, pre-stall rows (error = XFOIL − measured):
 The tolerances and the acceptance rule were committed before the first AVL wing score
 (docs/modules/benchmarks.md, "AVL scoring and pre-registered acceptance tolerances", commit
 4b33521). The score is the re-score at 5bf04ca (`results/avl.json`, `summary.md`), unchanged in
-every number at a8b4e51. The wing is
+every number at 9a01481. The wing is
 the canonical `Aircraft` from `score.wing_aircraft`: root and construction-tip sections, linear
 chord, twist and camber, AVL default lattice 12 × 24 with its lattice study, M 0.15, Re matched.
 
