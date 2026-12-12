@@ -6,6 +6,7 @@ import dataclasses
 import functools
 import hashlib
 import logging
+import math
 import multiprocessing
 import os
 import secrets
@@ -888,8 +889,16 @@ def _run_in_process(r: _Running) -> _Outcome:
         """Handle one message; True if it is the final one."""
         nonlocal baseline
         if m[0] == "start":
-            # the node's own CPU time plus its reaped children's when the node began
-            baseline = float(m[1]) + float(m[2])
+            # the node's own CPU time plus its reaped children's when the node began. The
+            # engine's wrapper sends it before any node code runs, so only the first one counts:
+            # node code can reach the pipe and must not reset the baseline to hide CPU time
+            # (PR #78 re-review). A value that is not finite and non-negative counts as 0.
+            if baseline is None:
+                try:
+                    b = float(m[1]) + float(m[2])
+                except (TypeError, ValueError, IndexError):
+                    b = 0.0
+                baseline = b if math.isfinite(b) and b >= 0 else 0.0
             return False
         if m[0] == "reaped_cpu":
             if monitor is not None:

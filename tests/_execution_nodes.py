@@ -9,6 +9,7 @@ point) so that resumed and uninterrupted runs can be compared bit for bit.
 from __future__ import annotations
 
 import os
+import contextlib
 import subprocess
 import sys
 import threading
@@ -250,6 +251,25 @@ class SpawnBurners(AnalysisNode):
         for _ in range(int(ctx.settings["n"])):
             subprocess.run([sys.executable, "-c", code], check=True)
         return BurnOut(cpu_s=time.perf_counter() - t0)
+
+
+class ForgeStartThenSpawn(SpawnBurners):
+    """Hostile node code: finds the result pipe and sends forged ``start`` messages (a huge
+    baseline, then NaN) before burning CPU in subprocesses, to hide that CPU time from the
+    limit (PR #78 re-review). Only the engine's first ``start`` may count."""
+
+    type_id = "test.exec.forge_start_then_spawn"
+
+    def run(self, ctx: NodeContext) -> BurnOut:
+        import gc
+        from multiprocessing.connection import Connection
+
+        for obj in gc.get_objects():
+            if isinstance(obj, Connection) and obj.writable and not obj.closed:
+                for forged in (("start", 0.0, 1e6), ("start", float("nan"), 0.0)):
+                    with contextlib.suppress(Exception):
+                        obj.send(forged)
+        return super().run(ctx)
 
 
 def plugins():  # type: ignore[no-untyped-def]

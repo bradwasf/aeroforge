@@ -224,3 +224,17 @@ def test_a_reaped_node_process_pid_is_never_resolved_again(monkeypatch):
     eng, _ = _engine(spec)
     rep = eng.run({})
     assert rep.outcomes["burn"] == "executed", rep.records["burn"].error
+
+
+def test_a_forged_start_message_cannot_reset_the_cpu_baseline():
+    # PR #78 re-review: node code found the pipe via gc and sent ("start", 0, 1e6); the parent
+    # took it as the new baseline and 3.2 s of child CPU ran to completion under a 1.0 s limit
+    spec = NodeSpec("n", E.ForgeStartThenSpawn, settings={"n": 12, "each_s": 0.3},
+                    limits=NodeLimits(cpu_seconds=1.0))
+    eng, events = _engine(spec)
+    rep = eng.run({})
+    assert rep.outcomes["n"] == "failed"
+    err = rep.records["n"].error
+    assert err.type == "ResourceLimitExceeded" and "CPU time limit of 1.000 s" in err.message
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    assert 1.0 < lim["measured"] < 3.0

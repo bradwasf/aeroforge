@@ -173,3 +173,8 @@ See `docs/execution/worker.md`. Status: experimental.
   a descendant is not counted.
 * A descendant re-parented before the first sample is not killed by `TreeMonitor.kill` (POSIX:
   solver subprocesses stay children of the node process while it lives).
+* The limits contain runaway nodes, not hostile ones. Node code runs as the user with no
+  sandbox: it can double-fork a process out of the tree (re-parented before a sample, so
+  neither counted nor killed) or raise its own soft RLIMIT_CPU. The parent does refuse to let
+  it reset the CPU baseline: only the engine's first `start` message counts, and its
+  `reaped_cpu` reports can only raise the count.
