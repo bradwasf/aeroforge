@@ -8,19 +8,22 @@ AI and no server. It
 2. stores a byte-exact copy of the file and of every file it referenced under
    ``<project>/imports/<sha256>/`` (content addressed; the hash is re-checked after copying,
    so a file that changed during the import is rejected);
-3. stores the import report (JSON) next to it;
-4. commits the model as a new **draft** revision on the head. Imports are never approved
+3. commits the model as a new **draft** revision on the head. Imports are never approved
    here. As in the service layer (feat/service), a human's import moves the project head by
    default, while an AI agent's import never does; it waits for human review and approval
    (``Project.approve``) like any other proposal;
-5. records a ``geometry_imported`` event in the project log.
+4. stores the import report (JSON) next to the copies;
+5. records a ``geometry_imported`` event in the project log (4 and 5 are one write-ahead
+   step).
 
-Steps 2-4 run under the project lock. If the commit is refused (an unusable lock, a full disk,
+Steps 2-5 run under the project lock. If the commit is refused (an unusable lock, a full disk,
 a damaged event log) before the revision file lands, the files this import created are removed
 again: a failed import leaves the project as it was. Once the revision file has landed, its
-stored files are never removed: the revision is committed without moving the head, and the
-head is moved afterwards, outside the clean-up scope. If that move fails, the import's draft
-revision stays (with its files), the error is raised, and the head can be moved later.
+stored files are never removed: the revision is committed without moving the head. The report
+and the ``geometry_imported`` event are then written as one write-ahead step
+(:meth:`Project.write_logged`), and the head is moved afterwards, outside the clean-up scope.
+If either fails, the import's draft revision stays (with its files), the error is raised, and
+the head can be moved later.
 """
 
 from __future__ import annotations
@@ -94,9 +97,9 @@ def _remove_created(root: Path, created: list[Path]) -> None:
             d.rmdir()  # only if empty
 
 
-def _relocate(report: ImportReport, old: tuple[str, ...], new: str) -> None:
-    """Replace the directory the files were read from by ``new`` in every text of ``report``
-    (source, entries, warnings, unit and frame notes)."""
+def _prefix_fix(old: tuple[str, ...], new: str) -> Any:
+    """A function replacing the directories ``old`` (followed by ``/`` or ``\\``, or the whole
+    text) by ``new`` in a text."""
     prefixes = sorted({p.rstrip("/\\") for p in old if p}, key=len, reverse=True)
 
     def fix(text: str) -> str:
@@ -107,6 +110,19 @@ def _relocate(report: ImportReport, old: tuple[str, ...], new: str) -> None:
                 text = new
         return text
 
+    return fix
+
+
+def _relocate(report: ImportReport, old: tuple[str, ...], new: str, *,
+              provenance: bool = False) -> None:
+    """Replace the directory the files were read from by ``new`` in every text of ``report``
+    (source, entries, warnings, unit and frame notes; with ``provenance`` also the provenance
+    paths of the file and of the files it referenced)."""
+    fix = _prefix_fix(old, new)
+    if provenance and report.provenance is not None:
+        prov = report.provenance
+        report.provenance = replace(prov, path=fix(prov.path), referenced_files=tuple(
+            replace(ref, path=fix(ref.path)) for ref in prov.referenced_files))
     report.source = fix(report.source)
     report.warnings = [fix(w) for w in report.warnings]
     report.entries = [replace(e, item=fix(e.item), location=fix(e.location),
@@ -115,6 +131,19 @@ def _relocate(report: ImportReport, old: tuple[str, ...], new: str) -> None:
         report.units = replace(report.units, evidence=fix(report.units.evidence))
     if report.frame is not None:
         report.frame = replace(report.frame, notes=fix(report.frame.notes))
+
+
+def _home_prefixes() -> tuple[str, ...]:
+    """The user's home directory, as given and resolved (empty if it cannot be determined or
+    is a file-system root, which would rewrite every absolute path)."""
+    try:
+        home = Path.home()
+    except (KeyError, RuntimeError, OSError):
+        return ()
+    out = {str(home)}
+    with contextlib.suppress(OSError, RuntimeError, ValueError):
+        out.add(str(home.resolve()))
+    return tuple(p for p in out if Path(p).parent != Path(p))
 
 
 def import_into_project(
@@ -127,6 +156,7 @@ def import_into_project(
     attach_to_head: bool = True,
     move_head: bool | None = None,
     record_stored_paths: bool = False,
+    redact_home: bool = False,
     **options: Any,
 ) -> ProjectImport:
     """Import ``path`` into ``project`` and commit the result as a draft revision.
@@ -149,6 +179,11 @@ def import_into_project(
         the file and of every file it referenced) instead of the paths they were read from.
         The service sets it for uploads, which are read from a temporary directory that is
         deleted after the import, so the stored report names no temporary path.
+    redact_home
+        Write the user's home directory as ``~`` in every path of the stored report (as
+        the release scripts record local paths: ``~/data/plane.avl``), so it names no user
+        account. The service sets it for imports by path (agents), whose report would
+        otherwise keep the absolute path of the user's file.
     **options
         Passed to :func:`aeroforge.io.import_geometry` (``format``, ``units``, ...).
         ``base_model`` is not accepted here (the project head is the base).
@@ -190,6 +225,8 @@ def import_into_project(
             replace(ref, path=path) for ref, path in zip(
                 prov.referenced_files, stored[1:], strict=True)))
         _relocate(result.report, (str(src.parent), str(base_dir)), import_rel.as_posix())
+    elif redact_home:
+        _relocate(result.report, _home_prefixes(), "~", provenance=True)
 
     model = result.model
     if result.tier == "reference":
@@ -206,14 +243,18 @@ def import_into_project(
     report_bytes = (json.dumps(report_doc, indent=2, sort_keys=True, default=str) + "\n").encode()
     report_rel = import_rel / f"report-{hashlib.sha256(report_bytes).hexdigest()[:16]}.json"
 
-    # The copies, the report and the revision are written under the project lock (reentrant;
-    # the store's commit takes it again). If the commit is refused (an unusable lock, a full
-    # disk, a damaged event log) before the revision file lands, the files this call created
-    # are removed again, so a failed import leaves the project as it was; no other writer can
+    # The copies and the revision are written under the project lock (reentrant; the store's
+    # commit takes it again). If the commit is refused (an unusable lock, a full disk, a
+    # damaged event log) before the revision file lands, the files this call created are
+    # removed again, so a failed import leaves the project as it was; no other writer can
     # adopt them in between. The revision is committed without moving the head: once its file
     # has landed (the store logs ``revision_created`` first, then writes the file), its stored
     # files must stay, whatever is raised afterwards (an error after the write, a
-    # KeyboardInterrupt). The head moves after that, outside the clean-up scope.
+    # KeyboardInterrupt). The report and the ``geometry_imported`` event that names it are
+    # then one write-ahead step (``write_logged``, #91): the report is staged and described
+    # in the log intent before the event is appended, so recovery completes it after a crash
+    # and a failure is recorded as not applied, never an event without its report. The head
+    # moves last, outside the clean-up scope.
     created: list[Path] = []
     with project._lock():
         revs_before = _revision_files(root)
@@ -221,8 +262,6 @@ def import_into_project(
             for rel, path, sha in copies:
                 if _store(root, rel, path, sha):
                     created.append(root / Path(*rel.parts))
-            if write_once(root / Path(*report_rel.parts), report_bytes):
-                created.append(root / Path(*report_rel.parts))
             rev = project.commit(
                 model,
                 author=author,
@@ -240,7 +279,8 @@ def import_into_project(
                 _remove_created(root, created)
             raise
         counts = result.report.counts()
-        project.log_event(
+        project.write_logged(
+            {root / Path(*report_rel.parts): report_bytes},
             "geometry_imported",
             revision=rev.id,
             source=src.name,

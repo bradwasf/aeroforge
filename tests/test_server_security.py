@@ -487,26 +487,33 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
     reports). Replaces verify_service_recheck_agents.py::test_r10_every_tool_output_is_free_of_
     the_token_and_state_dir (strict xfail: its tool inventory predates the import tools) and
     is at least as strict: the same project allow-list, every tool, and the home-wide scan of
-    ``.html/.md/.json/.svg`` files, including ``imports/*/report-*.json``."""
+    ``.html/.md/.json/.svg`` files, including ``imports/*/report-*.json``. As r10 did, the
+    token is the one ``create_app`` mints in process (so a leak of the server's own token is
+    caught, not only of a planted string), and ``compare_revisions`` compares the head with
+    an agent's draft, so its diff, impact and result deltas are not empty (#91)."""
     from aeroforge.service.errors import NotFoundError, PermissionDeniedError
     from aeroforge.service.tools import AgentGateway, AgentPermissions
 
     state = tmp_path / "state"
     monkeypatch.setenv("AEROFORGE_STATE_DIR", str(state))
-    tok = "TOKEN-" + "z" * 40
-    write_token_file(token_file(47610), tok)
     me = svc.local_session("alice")
+    tok = create_app(svc, session=me).state.api_token  # minted in process, as r10 did
+    write_token_file(token_file(47610), tok)
     pid = svc.create_project("Demo", model=TP.model_dict(), template="toy-fixed-wing", by=me)["id"]
     other = svc.create_project("Other", model=TP.model_dict(), template="toy-fixed-wing",
                                by=me)["id"]
     g = AgentGateway(svc, permissions=AgentPermissions(tier="execute", run_allowlist=["*"],
                                                        projects=[pid]))
     head = svc.get_revision(pid)["id"]
+    draft = g.call("propose_change", {"project": pid, "message": "draft", "edits": [
+        {"op": "replace", "path": "/mass/items/pilot/mass", "value": "90 kg"}]})
+    assert draft["revision"]["id"] != head
     calls = {
         "list_projects": {}, "get_project": {"project": pid}, "get_model": {"project": pid},
         "get_requirements": {"project": pid}, "get_history": {"project": pid},
         "list_solvers": {}, "list_node_types": {}, "graph_status": {"project": pid},
-        "get_results": {"project": pid}, "compare_revisions": {"project": pid, "a": head, "b": head},
+        "get_results": {"project": pid},
+        "compare_revisions": {"project": pid, "a": head, "b": draft["revision"]["id"]},
         "check_constraints": {"project": pid}, "estimate_run": {"project": pid},
         "impact_preview": {"project": pid, "edits": [{"op": "replace",
                                                       "path": "/mass/items/pilot/mass",
@@ -523,9 +530,12 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
     }
     studies = TP.study_tool_outputs(g, pid)
     assert set(calls) | {"get_run"} | set(studies) == {t.name for t in g.tools()}
-    outs = []
+    outs = [json.dumps(draft, default=str)]
     for name, args in calls.items():
-        outs.append(json.dumps(g.call(name, args), default=str))
+        res = g.call(name, args)
+        if name == "compare_revisions":  # a real comparison: the draft changed the model
+            assert res["changes"], res
+        outs.append(json.dumps(res, default=str))
     run = json.loads(outs[-1])
     outs.append(json.dumps(g.call("get_run", {"run_id": run["id"]}), default=str))
     outs.append(json.dumps(studies, default=str))
