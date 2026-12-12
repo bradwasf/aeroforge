@@ -481,6 +481,9 @@ def test_s8_written_offer_is_to_any_third_party():
     assert "GPL-2.0 §3(b)" in flat and "anyone who possesses this installer (GPL-3.0 §6(b))" in flat
     assert "they will give anyone who possesses" not in flat
     assert "for a charge no more than their cost of physically performing this distribution" in flat
+    # the wording quoted, from a verbatim GPL-2.0 text in the repository
+    gpl2 = (REPO / "packaging/components/cad/notices/texts/freeimage-3.18.0/license-gplv2.txt").read_text()
+    assert "to give any third party, for a charge no more than your cost" in " ".join(gpl2.split())
 
 
 def test_s8_proc_macro_crates_are_offered_and_marked_not_linked():
