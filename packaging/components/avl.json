@@ -70,7 +70,7 @@
   "static_libraries": [
    {
     "name": "Xplot11 plot library (built from the upstream plotlib directory)",
-    "archive": "libPlt\\w*\\.a$",
+    "archive": "(^|/)libPlt\\w*\\.a$",
     "licence": "LGPL-2.0-or-later (distributed under LGPL-2.1-or-later)",
     "licence_files": [
      "COPYING.LIB"
@@ -79,7 +79,7 @@
    },
    {
     "name": "EISPACK (netlib routines in AVL's eispack directory, part of the AVL distribution)",
-    "archive": "libeispack\\.a$",
+    "archive": "(^|/)libeispack\\.a$",
     "licence": "GPL-2.0-or-later: shipped by AVL's authors inside AVL and distributed under AVL's published licence (owner decision D-046)",
     "licence_files": [
      "COPYING"

@@ -53,12 +53,18 @@ from _common import (
     out,
     override_verdict,
     policy_sha256,
+    recorded_inputs,
     run,
     write_fragment,
 )
+from linkcheck import (  # re-exported for tests and tools
+    check_static_links,
+    linked_outputs,
+    parse_log,
+)
+
 from aeroforge.components.archive import file_sha256
 from aeroforge.components.publish import make_tar_xz
-from linkcheck import check_static_links  # re-exported for tests and tools
 
 RELEASE = WORK / "release"
 BUILD_SCRIPTS = ["scripts/components/build_solver.py", "scripts/components/_common.py",
@@ -83,10 +89,32 @@ def _glibc_floor(symbol_dump: str) -> str:
     return ".".join(str(x) for x in max(vers)) if vers else "0"
 
 
-def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
+def _tie_binary(exe: Path, arglog: Path, *, linker: str, path_map: dict[str, Path] | None) -> str:
+    """The SHA-256 of ``exe`` if it is the output of a checked (mapped) link in the compiler
+    log (O6): a binary linked outside ``ccwrap`` was never checked for undeclared archives."""
+    sha = file_sha256(exe)
+    if sha not in linked_outputs(arglog, linker=linker, path_map=path_map).values():
+        raise SystemExit(f"{exe.name}: no checked link in the compiler log produced this binary "
+                         "(was it linked without $FC/$CC, outside ccwrap?)")
+    return sha
+
+
+def _check_commit(commit: str) -> str:
+    """``commit`` if it is a full commit id naming a commit object here (issue #54 F1)."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise SystemExit(f"--recipe-commit takes a full commit id (40 lowercase hex digits), "
+                         f"not {commit!r}")
+    kind = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-t", commit], capture_output=True,
+                          text=True, check=False).stdout.strip()
+    if kind != "commit":
+        raise SystemExit(f"{commit} is not a commit in this repository ({kind or 'unknown'})")
+    return commit
+
+
+def build(defn: dict[str, Any], args: argparse.Namespace, commit: str) -> None:
+    """Build one platform at the recipe ``commit``, resolved once by :func:`main` (F1)."""
     cid, b = defn["id"], defn["build"]
-    ref = args.recipe_ref or b["recipe_ref"]
-    commit = git_commit(ref)
+    ref = args.source_ref
     linux = args.docker is not None
     plat_tag = "linux-aarch64" if linux else f"macos-{'aarch64' if platform.machine() == 'arm64' else platform.machine()}"
     if not linux and sys.platform != "darwin":
@@ -154,6 +182,8 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
                  "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check"}
         banner = (work / "banner.txt").read_text()
         plat: dict[str, Any] = {"os": "linux", "arch": "aarch64", "libc": "glibc", "libc_min": glibc_min}
+        facts["linked_binary_sha256"] = _tie_binary(work / "tools" / b["binary"], arglog, linker="gnu",
+                                                    path_map={"/w": work})
     else:
         fc = shutil.which(os.environ.get("FC", "gfortran"))
         if not fc:
@@ -170,6 +200,7 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
         run(["bash", str(recipe / b["script"])], env=env, cwd=work)
         seconds = time.monotonic() - t0
         exe = work / "tools" / b["binary"]
+        linked_sha = _tie_binary(exe, arglog, linker="ld64", path_map=None)  # before the edits below
         # The gfortran driver adds LC_RPATHs into its Homebrew Cellar. Nothing is loaded through
         # them (the runtime is static), but a relocatable payload must not point into the build
         # machine: delete them and re-sign ad hoc (arm64 needs a valid signature).
@@ -197,7 +228,8 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
                  "macos": out(["sw_vers", "-productVersion"]).strip()}
         facts = {"dynamic_libraries": [ln.strip() for ln in out(["otool", "-L", str(exe)]).splitlines()[1:]],
                  "binary_minos": minos.group(1) if minos else None, "runtime_minos": runtime_minos,
-                 "ldflags_extra": env["LDFLAGS_EXTRA"], "deleted_rpaths": deleted_rpaths}
+                 "ldflags_extra": env["LDFLAGS_EXTRA"], "deleted_rpaths": deleted_rpaths,
+                 "linked_binary_sha256": linked_sha}
         floor = max([args.macos_min, *([minos.group(1)] if minos else []), *runtime_minos.values()],
                     key=lambda v: tuple(int(x) for x in v.split(".")))
         facts["macos_min"] = floor
@@ -305,8 +337,8 @@ def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     pay_facts = make_tar_xz(tree, RELEASE / pay_name)
 
     # the build scripts and the definition, so a stale fragment is noticed (round 4, O1)
-    script_files = [{"path": rel, "sha256": file_sha256(ROOT / rel)}
-                    for rel in (*BUILD_SCRIPTS, f"packaging/components/{cid}.json")]
+    # (and the artifact writers and platform policy, issue #54 F5)
+    script_files = recorded_inputs((*BUILD_SCRIPTS, f"packaging/components/{cid}.json"))
     frag = {
         "component": cid,
         "version": defn["version"],
@@ -348,7 +380,7 @@ def check_compiled_sources(declared: list[dict[str, Any]], tgz: Path, arglog: Pa
     declared symbols must be defined in the binary; returns the names of those entries.
     """
     used = []
-    calls = arglog.read_text().splitlines() if arglog.is_file() else []
+    compiled = _compiled_basenames(arglog)
     for s in declared:
         cs = s.get("compiled_source")
         if cs is None:
@@ -359,7 +391,7 @@ def check_compiled_sources(declared: list[dict[str, Any]], tgz: Path, arglog: Pa
         if data is None or hashlib.sha256(data).hexdigest() != cs["sha256"]:
             raise SystemExit(f"{s['name']}: {cs['upstream_member']} not in {tgz.name} with the pinned SHA-256")
         base = posixpath.basename(cs["upstream_member"])
-        if not any(posixpath.basename(a) == base for ln in calls for a in ln.split()):
+        if base not in compiled:
             raise SystemExit(f"{s['name']}: {base} was not compiled (no recorded compiler call)")
         defined = set(re.findall(r"\s[TtDdBbSs]\s_?(\S+)$", nm_text, re.M))
         missing = [x for x in cs["symbols"] if x not in defined]
@@ -367,6 +399,13 @@ def check_compiled_sources(declared: list[dict[str, Any]], tgz: Path, arglog: Pa
             raise SystemExit(f"{s['name']}: symbols {missing} are not defined in the binary")
         used.append(s["name"])
     return used
+
+
+def _compiled_basenames(arglog: Path) -> set[str]:
+    """Base names of every argument of every recorded compiler call (as the tool got them)."""
+    if not arglog.is_file():
+        return set()
+    return {posixpath.basename(a) for _, argv, _ in parse_log(arglog, every_call=True) for a in argv}
 
 
 def gcc_licence_texts(gcc_tar: Path, spec: dict[str, dict[str, str]]) -> dict[str, Path]:
@@ -455,7 +494,7 @@ upstream/{up['url'].rsplit('/', 1)[1]}
     {up['name']} {up['version']} as published at {up['url']}
     SHA-256 {up['sha256']} (verified before the build)
 recipe/
-    {', '.join(b['recipe_paths'])} from AeroForge commit {commit} ({ref}),
+    {', '.join(b['recipe_paths'])} from AeroForge commit {commit}{f' ({ref})' if ref != commit else ''},
     and the packaging scripts {', '.join(BUILD_SCRIPTS)}.
 
 To rebuild (macOS, Homebrew GCC gfortran):
@@ -518,7 +557,14 @@ all third-party code compiled into the program with its licence, copyright and l
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--solver", required=True, choices=["xfoil", "avl"])
-    ap.add_argument("--recipe-ref", help="git ref holding the recipe (default: definition build.recipe_ref)")
+    ap.add_argument("--recipe-ref", help="git ref holding the recipe (default: definition build.recipe_ref); "
+                                         "resolved once to a commit for every platform built")
+    ap.add_argument("--recipe-commit", metavar="SHA",
+                    help="build at this commit (a full commit id) instead of resolving a ref: give every "
+                         "platform build of a release the same one (issue #54 F1)")
+    ap.add_argument("--release", action="store_true",
+                    help="build macOS on this host and linux-aarch64 in --docker IMAGE, both at the one "
+                         "commit resolved at the start (a ref that moves meanwhile changes nothing)")
     ap.add_argument("--docker", metavar="IMAGE",
                     help="build for linux-aarch64 in this image (must provide gfortran, make, patch; e.g. gcc:14)")
     ap.add_argument("--macos-min", default=binscan.load_policy(binscan.POLICY_FILE)["max_floor"]["macos"],
@@ -533,7 +579,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-blocked", action="store_true",
                     help="build even if the licence verdict is not installable (entry is display-only)")
     args = ap.parse_args(argv)
-    build(load_definition(args.solver), args)
+    if args.recipe_ref and args.recipe_commit:
+        ap.error("give --recipe-ref or --recipe-commit, not both")
+    if args.release and not args.docker:
+        raise SystemExit("--release builds linux-aarch64 too: give --docker IMAGE")
+    defn = load_definition(args.solver)
+    if args.recipe_commit:
+        commit = _check_commit(args.recipe_commit)
+        args.source_ref = commit
+    else:
+        args.source_ref = args.recipe_ref or defn["build"]["recipe_ref"]
+        commit = _check_commit(git_commit(args.source_ref))
+    if args.release:
+        build(defn, argparse.Namespace(**{**vars(args), "docker": None}), commit)
+    build(defn, args, commit)
     return 0
 
 

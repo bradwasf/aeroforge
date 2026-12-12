@@ -264,9 +264,13 @@ def test_ccwrap_logs_whole_lines_and_drops_m64(tmp_path: Path) -> None:
     assert all(p.wait() == 0 for p in procs)
     lines = log.read_text().splitlines()
     assert len(lines) == 40 and all(ln.split("\t")[0] == str(Path.cwd().resolve()) for ln in lines)
-    # each line: CWD, the call (19 words, -m64 dropped), and the linker map it asked for (a link)
-    assert all(len(ln.split("\t")[1].split()) == 19 and "-m64" not in ln for ln in lines)
-    assert all(ln.split("\t")[2].startswith(f"map={log}.") for ln in lines)
+    # each line: CWD, the call (19 words, -m64 dropped; shell-quoted since issue #54 F2), and the
+    # linker map it asked for (a link)
+    import linkcheck
+
+    calls = linkcheck.parse_log(log, every_call=True)
+    assert len(calls) == 40 and all(len(argv) == 19 and "-m64" not in argv for _, argv, _ in calls)
+    assert all(f["quoting"] == "sh" and f["map"].startswith(f"{log}.map.") for _, _, f in calls)
 
 
 def test_make_index_skips_release_ineligible_fragments(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -349,7 +353,8 @@ def test_committed_floor_measurement_agrees_with_the_policy() -> None:
 # ---------------------------------------------------------------------------------------
 # Committed fragments match the sources they were built from (round-4 verification, O1)
 # ---------------------------------------------------------------------------------------
-_FRAGMENT_SOURCES = ("scripts/components/", "packaging/components/")
+# issue #54 F5: fragments also record the artifact writers (publish.py, archive.py)
+_FRAGMENT_SOURCES = ("scripts/components/", "packaging/components/", "python/aeroforge/components/")
 
 
 def _lock_packages() -> dict[str, list[str]]:

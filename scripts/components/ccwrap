@@ -6,12 +6,20 @@
 # AEROFORGE_DROP_M64=1 it also drops -m64, which Xplot11's config.make.gfortranDP passes and
 # aarch64 gcc/gfortran reject (x86 only). It then runs TOOL with the remaining arguments.
 #
-# Log line: CWD<TAB>TOOL ARGS[<TAB>KEY=VALUE]... The working directory comes first: relative -L
+# Log line: CWD<TAB>'TOOL' 'ARG'...<TAB>quoting=sh[<TAB>KEY=VALUE]... Each argument is
+# shell-quoted (single quotes; a ' inside is written '\''), so linkcheck reads back exactly the
+# argument list the tool got (issue #54 F2: a space-joined log let a quoted argument such as
+# -DUSAGE="try --help" read as several words). No log line can carry a tab or a newline, so an
+# argument, the working directory, LIBRARY_PATH or the log path holding one stops the call
+# before the tool runs (fail closed). The working directory comes first: relative -L
 # directories and response files resolve against it (R2-L2). LIBRARY_PATH is recorded when set
 # (the driver searches it invisibly, R3-L1). A link call also asks the linker for its map (ld64
 # -map, GNU ld -Map) and records its path as map=PATH: the map lists every archive member the
 # linker actually loaded, however the archive reached it (R3-L1). The map's name carries a
 # random token (mktemp), never the PID, so one link's map cannot stand in for another's (R4-L3).
+# Each response file the call names (@FILE, -Wl,...@FILE..., -Xlinker @FILE) is copied when the
+# call runs, because Ninja deletes it after the command succeeds (issue #54 F3); the field
+# rsp='FILE' 'COPY'... pairs each as written with its copy, and linkcheck reads the copy.
 #
 # Link classification (R4-L1; linkcheck.is_link is the same rule): option values are skipped
 # (-o, -MF, -dumpdir, -dumpbase, -Xlinker, -Xassembler, any -X* option, ...), so "-Xlinker -S"
@@ -26,6 +34,24 @@ for a do
   set -- "$@" "$a"
 done
 if [ -n "${AEROFORGE_ARGLOG:-}" ]; then
+  tab=$(printf '\t'); nl='
+'
+  refuse() { echo "ccwrap: $1 holds a tab or newline, which the static-link log cannot record; not running $tool" >&2; exit 2; }
+  # $q: $1 shell-quoted
+  quote() {
+    q= r=$1
+    while :; do
+      case $r in
+        *\'*) q="$q${r%%\'*}'\\''"; r=${r#*\'} ;;
+        *) q="'$q$r'"; return ;;
+      esac
+    done
+  }
+  cwd=$(pwd -P; echo x); cwd=${cwd%x}; cwd=${cwd%"$nl"}
+  case $cwd in *"$tab"*|*"$nl"*) refuse "the working directory" ;; esac
+  case ${LIBRARY_PATH:-} in *"$tab"*|*"$nl"*) refuse LIBRARY_PATH ;; esac
+  case $AEROFORGE_ARGLOG in *"$tab"*|*"$nl"*) refuse AEROFORGE_ARGLOG ;; esac
+  for a in "$tool" "$@"; do case $a in *"$tab"*|*"$nl"*) refuse "an argument" ;; esac; done
   link=0; stop=0; skip=0; valin=0
   for a do
     if [ "$skip" = 1 ]; then
@@ -48,9 +74,32 @@ if [ -n "${AEROFORGE_ARGLOG:-}" ]; then
     esac
   done
   if [ "$stop" = 1 ]; then link=0; fi
-  line="$(pwd -P)	$tool"
-  for a do line="$line $a"; done
+  quote "$tool"; line="$cwd	$q"
+  for a do quote "$a"; line="$line $q"; done
+  line="$line	quoting=sh"
   if [ -n "${LIBRARY_PATH:-}" ]; then line="$line	LIBRARY_PATH=$LIBRARY_PATH"; fi
+  # response files: copy each now (F3); -Wl, values are split at commas as the driver does
+  rsp=
+  for a do
+    files=
+    case $a in
+      @?*) files=${a#@} ;;
+      -Wl,*)
+        old_ifs=$IFS; IFS=,; set -f
+        for part in ${a#-Wl,}; do case $part in @?*) files="$files${files:+$nl}${part#@}" ;; esac; done
+        IFS=$old_ifs; set +f ;;
+    esac
+    old_ifs=$IFS; IFS=$nl; set -f
+    for f in $files; do
+      if [ -f "$f" ] && [ -r "$f" ]; then
+        copy=$(mktemp "$AEROFORGE_ARGLOG.rsp.XXXXXXXXXX") || { echo "ccwrap: cannot create a response-file copy" >&2; exit 1; }
+        cp -- "$f" "$copy" || { echo "ccwrap: cannot copy response file $f" >&2; exit 1; }
+        quote "$f"; rsp="$rsp${rsp:+ }$q"; quote "$copy"; rsp="$rsp $q"
+      fi
+    done
+    IFS=$old_ifs; set +f
+  done
+  if [ -n "$rsp" ]; then line="$line	rsp=$rsp"; fi
   if [ "$link" = 1 ]; then
     map=$(mktemp "$AEROFORGE_ARGLOG.map.XXXXXXXXXX") || { echo "ccwrap: cannot create a map file" >&2; exit 1; }
     line="$line	map=$map"

@@ -101,13 +101,5 @@ select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
 # docstrings and messages (supersedes the narrower allowed-confusables list).
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
 
-[tool.ruff.lint.per-file-ignores]
-# Recorded by hash in the solver and dataset component fragments: re-sorting their imports
-# (known-first-party, added on main by PR #18) would invalidate those fragments without
-# changing any behaviour. Sort them when those fragments are next rebuilt.
-"scripts/components/_common.py" = ["I001"]
-"scripts/components/build_dataset.py" = ["I001"]
-"scripts/components/build_solver.py" = ["I001"]
-
 [tool.ruff.lint.isort]
 known-first-party = ["aeroforge"]
