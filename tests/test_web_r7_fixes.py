@@ -238,7 +238,8 @@ def test_rw21_records_before_logging_is_configured_or_on_new_handlers_are_escape
     ``uvicorn.*`` record logged in between had no handler, reached ``logging.lastResort`` and
     was written raw: a handler-only filter never saw it (the H6 live-test failure). The filter
     is on the loggers too, so that record, and one through a handler created after the
-    installation, are escaped."""
+    installation, are escaped. That early call leaves the handlers then on those loggers,
+    which are not uvicorn's, alone."""
     import uvicorn
 
     from aeroforge.server.cli import _escape_server_logs
@@ -251,7 +252,10 @@ def test_rw21_records_before_logging_is_configured_or_on_new_handlers_are_escape
     out = io.StringIO()
     raw = logging.StreamHandler(out)  # no filter of its own, like lastResort
     monkeypatch.setattr(logging, "lastResort", raw)
-    _escape_server_logs()  # what main does before it binds the port
+    foreign = logging.NullHandler()  # e.g. pytest's, attached to non-propagating loggers
+    logging.getLogger("uvicorn.access").addHandler(foreign)
+    _escape_server_logs(handlers=False)  # what main does before it binds the port
+    assert not foreign.filters  # not uvicorn's handler: left alone
     logging.getLogger("uvicorn.error").error("early %s", "a\nFORGED" + EVIL)
     uvicorn.Config(lambda *a: None, log_level="info")  # dictConfig: new handlers
     logging.getLogger("uvicorn").handlers = [raw]  # a handler made after installation

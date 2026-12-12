@@ -225,18 +225,21 @@ def _lingering_node_threads(deadline: float) -> list[str]:
     return left
 
 
-def _escape_server_logs() -> None:
+def _escape_server_logs(*, handlers: bool = True) -> None:
     """Escape control characters in everything uvicorn logs, tracebacks of unhandled errors
     included (RW21; ``aeroforge.textsafe.PrintableLogFilter``).
 
-    The filter goes on uvicorn's loggers themselves as well as on their handlers. A logger's
-    filters see every record logged on it whatever handles it: uvicorn's handlers, handlers
-    a later ``dictConfig`` puts in their place (it replaces handlers, never a logger's
-    filters), or ``logging.lastResort`` when no handler exists yet. ``main`` calls this
-    before it binds the port, so a record logged while the service starts, before
-    ``uvicorn.Config`` configures logging, is escaped too; it calls it again after Config
-    for the handlers, which also catch records propagated from other ``uvicorn.*`` loggers.
-    Idempotent; the filter itself is idempotent too, so a record filtered twice is unchanged.
+    The filter goes on uvicorn's loggers themselves and, with ``handlers``, on their
+    handlers. A logger's filters see every record logged on it whatever handles it:
+    uvicorn's handlers, handlers a later ``dictConfig`` puts in their place (it replaces
+    handlers, never a logger's filters), or ``logging.lastResort`` when no handler exists
+    yet. ``main`` calls this with ``handlers=False`` before it binds the port, so a record
+    logged while the service starts, before ``uvicorn.Config`` configures logging, is
+    escaped too; a handler on these loggers then is not uvicorn's (in-process, e.g. a host's
+    or pytest's, shared with other loggers) and is left alone. It calls it again after
+    Config for uvicorn's handlers, which also catch records propagated from other
+    ``uvicorn.*`` loggers. Idempotent; the filter itself is idempotent too, so a record
+    filtered twice is unchanged.
     """
     import logging
 
@@ -245,7 +248,7 @@ def _escape_server_logs() -> None:
     flt = PrintableLogFilter()
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi"):
         lg = logging.getLogger(name)
-        for x in (lg, *lg.handlers):
+        for x in (lg, *(lg.handlers if handlers else ())):
             if not any(isinstance(f, PrintableLogFilter) for f in x.filters):
                 x.addFilter(flt)
 
@@ -292,7 +295,7 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     if args.parent_pid is not None and not args.exit_with_parent_pipe:
         ap.error("--parent-pid needs --exit-with-parent-pipe")
-    _escape_server_logs()  # on the loggers, before anything can log on them (RW21)
+    _escape_server_logs(handlers=False)  # on the loggers, before anything logs (RW21)
     parent_watch = None
     if args.exit_with_parent_pipe:  # armed before anything slow (DV-13)
         from aeroforge.server.parent_watch import ParentWatch, start_reaper

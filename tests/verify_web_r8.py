@@ -166,7 +166,7 @@ import aeroforge.server.cli as c
 from aeroforge.service import AeroForgeService
 filtered = sys.argv.pop(1) == "1"
 if not filtered:
-    c._escape_server_logs = lambda: None  # positive control: the test must see raw bytes
+    c._escape_server_logs = lambda **_: None  # positive control: the test must see raw bytes
 EVIL = "\\x1b]0;owned\\x07\\x1b[2J\\x9b31m\\u202e"
 
 def boom(self, project_id):
