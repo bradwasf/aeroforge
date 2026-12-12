@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 import verify_desktop_orphans as O
+from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import EXIT_HOME_IN_USE, HOME_LOCK_WAIT_S, SHUTDOWN_GRACE_S
 from aeroforge.server.parent_watch import PARENT_GONE_GRACE_S
@@ -43,7 +44,7 @@ BOUND = 1.0 + SHUTDOWN_GRACE_S + 2.0
 FAST = 3.0  # cooperative / process nodes: well inside the bound
 assert PARENT_GONE_GRACE_S == SHUTDOWN_GRACE_S == 10
 assert HOME_LOCK_WAIT_S == 20 and EXIT_HOME_IN_USE == 4
-MY_PORTS = range(47900, 47940)
+MY_PORTS = worker_ports(47900, 47940)
 
 PLUGIN = '''
 import os, signal, time
@@ -162,7 +163,7 @@ def _port() -> int:
     for p in MY_PORTS:
         if O._port_free(p):
             return p
-    raise RuntimeError("no free port in 47900-47939")
+    raise RuntimeError(f"no free port in {describe(MY_PORTS)}")
 
 
 def _ports(n: int) -> list[int]:

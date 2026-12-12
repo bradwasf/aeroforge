@@ -1339,6 +1339,13 @@ class Project:
                 raise PermissionError("no cross-process lock")
             with self._lock():
                 st = self._recover_log()
+                # Under the lock: the entries and the listing of revisions/ come from one
+                # instant. Checked after the lock was released, a writer could log and write
+                # new revisions in between, and a healthy project read as truncated ("N
+                # revision file(s) have no revision_created event"; found by the parallel
+                # gate in verify_web_store_merge.py's live races).
+                self._check_revisions_logged(st.entries)
+                return st
         except (PermissionError, ProjectWriteError):  # read-only, planted .lock (RW22, RW31)
             st = self._scan_log()
             actions = self._plan_recovery(st)  # raises on real damage

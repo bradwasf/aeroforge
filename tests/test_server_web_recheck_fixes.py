@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 from fastapi.testclient import TestClient
 
 from aeroforge.server.app import create_app
@@ -374,14 +375,14 @@ def test_rw2_launch_link_file_is_owner_only_and_replaces_a_planted_symlink(tmp_p
 
 
 def _free_port() -> int:
-    for p in range(47680, 47700):
+    for p in worker_ports(47680, 47700):
         try:
             s = bind_listener(p)
         except OSError:
             continue
         s.close()
         return p
-    pytest.fail("no free port in 47680-47699")
+    pytest.fail(f"no free port in {describe(worker_ports(47680, 47700))}")
 
 
 def _start(tmp_path: Path, port: int, *args: str, stdout) -> subprocess.Popen:

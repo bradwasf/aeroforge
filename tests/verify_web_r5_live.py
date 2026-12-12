@@ -22,6 +22,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from _worker_ports import describe, worker_ports
 
 from aeroforge.project import store
 from aeroforge.service import AeroForgeService
@@ -32,14 +33,14 @@ POSIX = os.name != "nt"
 
 
 def _free_port() -> int:
-    for cand in range(47880, 47900):
+    for cand in worker_ports(47880, 47900):
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", cand))
                 return cand
             except OSError:
                 continue
-    pytest.fail("no free port in 47880-47899")
+    pytest.fail(f"no free port in {describe(worker_ports(47880, 47900))}")
 
 
 def _home(tmp: Path) -> Path:
