@@ -216,6 +216,15 @@ def debian_copyright(libgfortran: Path, fc_major: str, doc: Path = Path("/usr/sh
     return None
 
 
+def _public_path(source: str) -> str:
+    """A licence source as recorded in the shipped SOLVERS.json: a path under the builder's
+    home directory is written relative to ``~`` so no user name reaches a release."""
+    home = str(Path.home())
+    if source == home or source.startswith(home + "/"):
+        return "~" + source[len(home):]
+    return source
+
+
 def compiler_licences(fc: str, common: Path = Path("/usr/share/common-licenses"),
                       doc: Path = Path("/usr/share/doc")) -> dict[str, tuple[str, bytes]]:
     """GPL-2.0, LGPL-2.1 and GCC Runtime Library Exception texts from the toolchain used:
@@ -348,7 +357,7 @@ def main() -> int:
     licence_sources: dict[str, str] = {}
     for dst, (source, data) in compiler_licences(fc).items():
         (lic_out / dst).write_bytes(data)
-        licence_sources[dst] = source
+        licence_sources[dst] = _public_path(source)
     shutil.copy2(REPO / "LICENSE", lic_out / "GPL-3.0.txt")
     licence_sources["GPL-3.0.txt"] = "LICENSE (this repository)"
     if (lic_out / "LGPL-2.0.txt").is_file():

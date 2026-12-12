@@ -295,3 +295,10 @@ def test_strict_build_in_the_linux_image(tmp_path):
             assert q.startswith("not linked: this toolchain has no libquadmath"), q
     assert m["build"]["licence_sources"]["GCC-exception-3.1.txt"].endswith(
         "copyright (section 'GCC RUNTIME LIBRARY EXCEPTION')")
+
+
+def test_licence_sources_never_record_the_home_directory(monkeypatch, tmp_path):
+    monkeypatch.setattr(bs.Path, "home", staticmethod(lambda: tmp_path))
+    assert bs._public_path(f"{tmp_path}/brew/gcc/COPYING.RUNTIME") == "~/brew/gcc/COPYING.RUNTIME"
+    assert bs._public_path("/usr/share/common-licenses/GPL-2") == "/usr/share/common-licenses/GPL-2"
+    assert bs._public_path(f"{tmp_path}x/other") == f"{tmp_path}x/other"
