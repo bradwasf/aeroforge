@@ -834,7 +834,9 @@ Downloaded files were treated as untrusted data.
   https://sourceforge.net/projects/xflr5/files/Guidelines.pdf/download). — Used for: `explane`
   element names, units block, developed-span/dihedral/twist semantics, fin and
   double/symmetric fin construction, point and volume masses. — Verified: read for semantics
-  only (element names, enum strings); no code copied.
+  only (element names, enum strings); no code copied into the importer. The verifier test
+  `tests/verify_geometry_import_xflr5.py` contains a Python port of the surface construction
+  (test code only), attributed in `licenses/ported-sources.toml`.
 - [CPACS] DLR, *CPACS* 3.5.1 schema `schema/cpacs_schema.xsd` and example
   `examples/simpleAircraft.xml` (Apache-2.0), https://github.com/DLR-SL/CPACS/tree/v3.5.1 —
   Used for: document structure, units (SI, degrees), transformation order (scaling → rotation →

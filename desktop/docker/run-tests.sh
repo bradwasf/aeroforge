@@ -25,7 +25,9 @@ stage "python: desktop-related tests" uv run pytest -q tests/test_activity.py te
   tests/test_verify_release.py tests/test_server_security.py
 stage "version consistency" uv run python scripts/version.py check
 stage "no telemetry" uv run python scripts/check_no_telemetry.py
-stage "runtime build" uv run python desktop/scripts/build_runtime.py --out desktop/runtime
+# test build: the bundle licence blockers are recorded, and the notices stage below still fails
+# on them (#60), so the later stages can run
+stage "runtime build" uv run python desktop/scripts/build_runtime.py --out desktop/runtime --allow-licence-blockers
 if [[ -d /solvers/scripts ]]; then
   stage "solvers build (strict: glibc-only dependencies)" \
     uv run python desktop/scripts/build_solvers.py --runtime desktop/runtime --scripts-root /solvers --strict --require
