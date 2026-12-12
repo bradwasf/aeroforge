@@ -521,8 +521,16 @@ def apply_controls(
 
     Deflections of bindings that drive the same AeroSandbox surface add before the conversion
     (rotations about one axis add; a role command and a per-surface command on the same surface
-    superpose). Surfaces not mentioned keep their current deflection. Unknown keys raise, and so
-    does a total |δ| above 90°.
+    superpose). Co-located surfaces (same wing, section, hinge point and hinge: the two channels
+    of an elevon or ruddervator panel) are one physical flap, so the conversion is applied to
+    its physical angle on each side, not per channel: AeroSandbox adds the co-located
+    deflections (``kulfan_airfoil.py``) and negates a ``symmetric=False`` surface on the
+    mirrored half (``aero_buildup.py``, ``lifting_line.py``), so with S the sum of the
+    symmetric channels and A of the antisymmetric ones the starboard flap is at S + A and the
+    port flap at S − A; the symmetric surfaces together receive
+    ``(conv(S+A) + conv(S−A))/2`` and the antisymmetric ones ``(conv(S+A) − conv(S−A))/2``
+    (each set shared in proportion to its commands). Surfaces not mentioned keep their current
+    deflection. Unknown keys raise, and so does a physical |δ| above 90° on either side.
     """
     ap = copy.deepcopy(airplane)
     acc: dict[tuple[int, int, int], float] = {}
@@ -534,9 +542,34 @@ def apply_controls(
             idx = (t.wing_index, t.xsec_index, t.surface_index)
             acc[idx] = acc.get(idx, 0.0) + math.copysign(1.0, t.gain_deg_per_rad) * float(delta)
             hinge_cos[idx] = t.hinge_cos
-    for (wi, i, k), rad in acc.items():
-        ap.wings[wi].xsecs[i].control_surfaces[k].deflection = math.degrees(
-            streamwise_deflection(rad, hinge_cos[(wi, i, k)]))
+    # one physical flap per (wing, section, hinge point, hinge)
+    panels: dict[tuple[int, int, float, float], list[tuple[int, int, int]]] = {}
+    for idx in acc:
+        wi, i, k = idx
+        cs = ap.wings[wi].xsecs[i].control_surfaces[k]
+        panels.setdefault((wi, i, float(cs.hinge_point), hinge_cos[idx]), []).append(idx)
+    for (wi, _i, _hp, hc), members in panels.items():
+        mirrored = bool(ap.wings[wi].symmetric)
+
+        def is_sym(idx: tuple[int, int, int]) -> bool:
+            w, i, k = idx
+            return not mirrored or bool(ap.wings[w].xsecs[i].control_surfaces[k].symmetric)
+
+        sym = [m for m in members if is_sym(m)]
+        anti = [m for m in members if not is_sym(m)]
+        s_tot = sum(acc[m] for m in sym)
+        a_tot = sum(acc[m] for m in anti)
+        starboard = streamwise_deflection(s_tot + a_tot, hc)
+        port = streamwise_deflection(s_tot - a_tot, hc) if mirrored else starboard
+        for group, total, target in ((sym, s_tot, (starboard + port) / 2),
+                                     (anti, a_tot, (starboard - port) / 2)):
+            for m in group:
+                if len(group) == 1:
+                    share = target  # exact, no rescaling round-off
+                else:
+                    share = acc[m] * (target / total) if total != 0 else acc[m]
+                w, i, k = m
+                ap.wings[w].xsecs[i].control_surfaces[k].deflection = math.degrees(share)
     return ap
 
 
@@ -626,8 +659,10 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: wider coplanar-wake band); 3: round-5 fixes Q1–Q7 (fingerprint scope, error-based
 #: near-plane criterion, sliver-free kink stations, scale-aware root weld, coplanar band on
 #: the reference chord); 4: fix round 6 (R5-6 host stations at junctions, R5-1 lattice-scaled
-#: vortex core; flags R5-2 … R5-7).
-ADAPTER_VERSION = 4
+#: vortex core; flags R5-2 … R5-7); 5: #81 hinge-axis deflection (``apply_controls`` converts
+#: δ about the hinge to the streamwise section angle; mixed panels on their physical angle),
+#: which changes AeroBuildup/LiftingLine outputs for native input with swept-hinge controls.
+ADAPTER_VERSION = 5
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
 #: an imported module, function or class) is added transitively (round-4 Q2: e.g.

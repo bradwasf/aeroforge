@@ -34,6 +34,8 @@ from aeroforge.solvers import execute
 from aeroforge.solvers.aero import avl as avlmod
 from aeroforge.solvers.aero._asb import (
     MAX_HINGE_DEFLECTION,
+    ControlBinding,
+    ControlTarget,
     FlightCondition,
     apply_controls,
     hinge_sweep_cos,
@@ -212,6 +214,66 @@ def test_apply_controls_superposes_before_converting():
         math.degrees(streamwise_deflection(R(45.0), t.hinge_cos)), rel=1e-14)
     with pytest.raises(SolverInputError, match="90"):
         apply_controls(ap0, bnd, {"flap": R(50.0), "flp": R(45.0)})
+
+
+def _elevon_setup(mirrored: bool = True, sweep_deg: float = 40.0):
+    """One swept panel with two co-located AeroSandbox surfaces, an elevator channel
+    (symmetric=True) and an aileron channel (symmetric=False): an elevon."""
+    af = asb.Airfoil("naca0012")
+    lam = R(sweep_deg)
+    surfaces = [asb.ControlSurface(name="e", symmetric=True, hinge_point=0.75),
+                asb.ControlSurface(name="a", symmetric=False, hinge_point=0.75)]
+    w = asb.Wing(symmetric=mirrored, xsecs=[
+        asb.WingXSec(xyz_le=np.zeros(3), chord=1.0, airfoil=af, control_surfaces=surfaces),
+        asb.WingXSec(xyz_le=np.array([5 * math.tan(lam), 5.0, 0.0]), chord=1.0, airfoil=af)])
+    c = hinge_sweep_cos(w, 0, 0.75)
+    g = 180.0 / math.pi
+    bnd = {"elevator": ControlBinding("elevator", ("e",), (ControlTarget("e", 0, 0, 0, g, c),)),
+           "aileron": ControlBinding("aileron", ("a",), (ControlTarget("a", 0, 0, 1, g, c),))}
+    return asb.Airplane(wings=[w]), bnd, c
+
+
+def test_apply_controls_converts_a_mixed_panel_on_its_physical_angle():
+    # AeroSandbox adds co-located deflections and negates a symmetric=False surface on the
+    # mirrored half, so the starboard flap is at d_e + d_a and the port flap at d_e − d_a. Each
+    # is one rotation about the hinge (δe ± δa) and must be converted as such; converting the
+    # channels and adding is wrong at third order (review of #99).
+    ap0, bnd, c = _elevon_setup()
+    assert c == pytest.approx(math.cos(R(40.0)), abs=1e-12)
+    for de, da in ((5.0, 5.0), (10.0, 10.0), (20.0, 20.0), (-15.0, 25.0), (30.0, -8.0)):
+        ap = apply_controls(ap0, bnd, {"elevator": R(de), "aileron": R(da)})
+        xs = ap.wings[0].xsecs[0].control_surfaces
+        d_e, d_a = xs[0].deflection, xs[1].deflection
+        stbd = math.degrees(streamwise_deflection(R(de + da), c))
+        port = math.degrees(streamwise_deflection(R(de - da), c))
+        assert d_e + d_a == pytest.approx(stbd, rel=1e-13, abs=1e-13)
+        assert d_e - d_a == pytest.approx(port, rel=1e-13, abs=1e-13)
+    # not vacuous: the per-channel sum is off by ≈ 1 % at 20° + 20°
+    per_channel = 2 * math.degrees(streamwise_deflection(R(20.0), c))
+    exact = math.degrees(streamwise_deflection(R(40.0), c))
+    assert abs(per_channel / exact - 1) > 5e-3
+    # a single channel is converted exactly as before (no rescaling round-off)
+    ap = apply_controls(ap0, bnd, {"elevator": R(12.0)})
+    assert ap.wings[0].xsecs[0].control_surfaces[0].deflection == math.degrees(
+        streamwise_deflection(R(12.0), c))
+    assert ap.wings[0].xsecs[0].control_surfaces[1].deflection == 0.0
+
+
+def test_apply_controls_mixed_panel_limit_is_on_the_physical_angle():
+    ap0, bnd, _ = _elevon_setup()
+    apply_controls(ap0, bnd, {"elevator": R(50.0), "aileron": R(40.0)})  # 90° starboard: allowed
+    for de, da in ((50.0, 45.0), (50.0, -45.0)):  # 95° on one side, each channel below 90°
+        with pytest.raises(SolverInputError, match="90"):
+            apply_controls(ap0, bnd, {"elevator": R(de), "aileron": R(da)})
+
+
+def test_apply_controls_mixed_panel_on_an_unmirrored_wing_adds_both_channels():
+    # Without a mirrored half the parity flag has no effect: one flap at δe + δa.
+    ap0, bnd, c = _elevon_setup(mirrored=False)
+    ap = apply_controls(ap0, bnd, {"elevator": R(18.0), "aileron": R(-30.0)})
+    xs = ap.wings[0].xsecs[0].control_surfaces
+    assert xs[0].deflection + xs[1].deflection == pytest.approx(
+        math.degrees(streamwise_deflection(R(-12.0), c)), rel=1e-13)
 
 
 def test_apply_controls_is_unchanged_for_an_unswept_hinge():

@@ -143,8 +143,9 @@ the streamwise section. The VLM (`vortex_lattice_method.py`) ignores control sur
 δ' = sign(gain)·δ. cos Λ_h comes from `hinge_sweep_cos`, computed from AeroSandbox's own
 geometry: the hinge points are LE + x_h·(TE − LE), twist included, projected into the surface
 plane of the section frame. It is exactly 1.0 for a hinge with no chordwise component, so
-unswept hinges are bitwise unchanged. Commands on one surface add before the conversion, and
-|δ| > 90° is rejected. Before #81 δ was passed directly. On a swept hinge that overstated
+unswept hinges are bitwise unchanged. Commands on one surface add before the conversion, a
+mixed panel is converted on each half's physical angle (below), and a physical |δ| > 90° is
+rejected. Before #81 δ was passed directly. On a swept hinge that overstated
 every AeroBuildup/LiftingLine control derivative by 1/cos Λ_h: 5.8 % on the tapered fixture
 (cos Λ_h = 0.9452), 1.7 % for the `conventional` fixture's rudder (0.9832). The result settings record
 `control_hinge_cos[key][surface]`. Test against AVL: the ratio of hinge-axis to streamwise
@@ -158,6 +159,12 @@ elevator channel of every ruddervator/elevon), `<id>:<channel>` addresses one. A
 the effective-α shifts of co-located surfaces (exact superposition of δ) but multiplies their
 drag factors (kulfan_airfoil.py), so a run commanding both channels of one surface warns that
 section profile drag is approximate. Single-channel commands (all table increments) are exact.
+The hinge-axis conversion of a mixed panel uses its physical angle on each half: with S the
+symmetric-channel and A the antisymmetric-channel command, the starboard flap is at S + A and
+the port flap at S − A (AeroSandbox negates a `symmetric=False` surface on the mirrored half),
+so the two surfaces receive (conv(S+A) ± conv(S−A))/2. Converting each channel and adding
+would be off at third order (−1.2 % at 20° + 20°, cos Λ_h = 0.945); the ±90° limit applies to
+S ± A.
 
 ## Canonical model → AeroSandbox (`translate.aircraft_to_asb`)
 Wings → `asb.Wing` (sections 1:1, `twist` rad → deg; both define twist LE-up about the local

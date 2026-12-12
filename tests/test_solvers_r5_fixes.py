@@ -96,11 +96,12 @@ def test_copying_a_raw_output_leaves_the_fingerprint_unchanged():
     assert implementation_fingerprint(AsbVlmAdapter()) == fresh  # ... and is not hashed
 
 
-def test_adapter_version_is_4():
-    """Round 5: v3 (Q1–Q7); fix round 6: v4 (R5-6 stations, R5-1 core radius change outputs)."""
+def test_adapter_version_is_5():
+    """Round 5: v3 (Q1–Q7); fix round 6: v4 (R5-6 stations, R5-1 core radius change outputs);
+    #81: v5 (hinge-axis deflection changes swept-hinge control outputs for native input)."""
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
 
-    assert ADAPTER_VERSION == 4
+    assert ADAPTER_VERSION == 5
 
 
 # ============================================================================ lean VLM

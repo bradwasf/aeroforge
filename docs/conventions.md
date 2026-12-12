@@ -105,7 +105,10 @@ rotates its panel normals about the hinge vector and linearises about δ = 0 (am
 control derivatives agree in it (tests/test_asb_hinge_deflection.py). The section-plane
 intersection is not the trailing-edge drop angle atan(cos Λ_h sin δ), which equals δ_s only to
 first order and is not the identity for an unswept hinge at finite δ. Commands on one surface
-add as δ (rotations about one axis) before the conversion.
+add as δ (rotations about one axis) before the conversion. On a mixed panel (elevon,
+ruddervator: two co-located AeroSandbox surfaces, one per channel) the conversion is applied to
+the physical flap angle of each half, δe ± δa, not per channel. The hinge component along the
+surface normal (from twist) is dropped, a second-order effect (`hinge_sweep_cos`).
 
 ## 6-DOF state vector (rigid body, 13 states)
 `x = [pN, pE, pD, u, v, w, q0, q1, q2, q3, p, q, r]` — NED position (m), body-axis velocity relative
