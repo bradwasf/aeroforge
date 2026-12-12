@@ -42745,7 +42745,7 @@
   "method": "First read: every cell typed from 300 dpi renders of the native 1-bit scan (pages printed upside down rotated 180 deg) and the readers' own zoomed crops, without OCR. Machine cross-check: two OCR engines (tesseract 5 and RapidOCR) aligned cell by cell to the first read (Needleman-Wunsch per column); OCR output never used as data. Third read: every cell not confirmed by at least one engine (digits and sign) re-read blind from an unlabelled crop by three further reader agents; every disagreement adjudicated by the implementation agent on full column strips and 6x crops, with same-page glyph templates, alpha/beta trends, beta (anti)symmetry and the neighbouring delta_h tables as tie-breakers where the glyph alone was ambiguous.",
   "digitised": false,
   "first_read_file": "validation/benchmarks/transcription/tp1538-table3.first-read.txt",
-  "second_read_file": "validation/benchmarks/transcription/second-read.json",
+  "second_read_file": "validation/benchmarks/transcription/tp1538-table3.second-read.json",
   "checks": [
    {
     "name": "machine OCR cross-check",
