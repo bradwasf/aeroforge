@@ -338,7 +338,9 @@ Until one of these runs in the release workflow and passes the same smoke tests,
   (verification B4). T22-09 must enforce the far-field, y⁺ and grid-triplet policy
   (design §4.4.3).
 - SU2 convergence on these smoke cases is iteration-capped and judged by force stationarity
-  plus achieved residuals. The SA residual stalls at about −8.5 because of the ν̃ positivity
+  (a 500-iteration window paired with an Aitken estimate of the remaining error; the estimate
+  ran about 10 % low on the 113×33 history, so it is not a guarantee, and it can flip back to
+  "not met" on long converged histories, report §3.4) plus achieved residuals. The SA residual stalls at about −8.5 because of the ν̃ positivity
   clip (report §3.4). T22-09's point states (D-028) must handle that.
 - Build and run timings in the report were measured on a host loaded by other agents' work and
   are labelled as such (D-018). They are not cost-model data.

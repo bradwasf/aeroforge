@@ -102,7 +102,7 @@ to `MAX_COUNT` = 10⁴, and the arithmetic now supports the whole range:
   (`BERNSTEIN_DIRECT_MAX_ORDER`; results unchanged), and above that as
   `exp(ln K_{i,n} + i ln ψ + (n−i) ln(1−ψ))`, with `ln K` from the exact integer `K_{i,n}` and
   `log1p` for ln(1−ψ); exact 1 and 0 at ψ = 0 and 1. The relative error is about
-  (|ln K| + i|ln ψ| + (n−i)|ln(1−ψ)|)·ε: measured against exact rationals at most 5.7×10⁻¹³ at
+  (|ln K| + i|ln ψ| + (n−i)|ln(1−ψ)|)·ε: measured against exact rationals at most 5.7×10⁻¹³ on the test sample (full rows up to 1.34×10⁻¹², still inside the bound) at
   n = 10⁴ (0.10 of the stated bound), and Σ_i B_i differs from 1 by at most 6.3×10⁻¹³.
   Before, `float(math.comb(n, i))` overflowed from n = 1030.
 * `parsec.basis(x, k)` evaluates `c_j x^(j−1/2−k)`, `c_j = Π_{m<k}(j − 1/2 − m)`, directly and

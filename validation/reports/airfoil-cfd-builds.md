@@ -248,7 +248,11 @@ non-contracting histories see the comment there). Measured on the serial 113×33
 On this history the single-mode estimate is 10 % low at its first pass (the tail is not exactly
 geometric), so the pairing reduces the accepted error from 2.2× to 1.1× the bound rather than
 guaranteeing it. On synthetic geometric histories (τ = 10³ … 3×10⁴) the first pass has a true
-error of 0.9996–0.99999 of the bound. cd is far inside its bound throughout (estimate ≤ 0.13).
+error of 0.9996–0.99999 of the bound. cd is far inside its bound up to 5 000 iterations (estimate
+≤ 0.13). On a long, converged history the rule can flip back to "not met": rounding of the logged
+values drives the block-mean ratio r toward 1 and the r/(1 − r) term blows up (on the 15 000-iteration
+run, 92 rows between 8 654 and 14 556; cl estimate up to 54 513× the bound at a true error of 0.0002×).
+It only errs towards "not converged". T22-09 must guard r → 1 before using the rule.
 
 ### 3.5 External evidence: SU2 on the TMR 897×257 grid vs TMR (verification D1)
 TMR's SA validation page tabulates the NACA 0012 at M 0.15, Re 6×10⁶, α 10° on the 897×257 grid.
