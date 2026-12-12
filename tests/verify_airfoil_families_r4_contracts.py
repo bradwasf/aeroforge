@@ -64,10 +64,10 @@ def test_R4_V2_route_table_covers_every_public_numeric_callable() -> None:
         assert names - EXCLUDED == COVERED[mod], mod
 
 
-# Measured at 0a201d4 (first run): 136 routes x 14-16 bad values = 2124 probes; 300 are not "ok"
-# (ValueError naming the slot), all in these 20 routes of 12 callables, none of which round 3
-# changed. Every other route (116, including all 22 round-3 VD-16 routes) is clean.
-NOT_OK = {
+# Measured at 0a201d4 (first run): 136 routes x 14-16 bad values = 2124 probes; 300 were not
+# "ok" (ValueError naming the slot), all in these 20 routes of 12 callables (VD-19). Every other
+# route (116, including all 22 round-3 VD-16 routes) was clean. Kept for the record:
+NOT_OK_AT_0A201D4 = {
     "monotonicity_warnings.stations": 16, "monotonicity_warnings.upper": 16,
     "monotonicity_warnings.lower": 16, "cosine_stations.n": 9, "combine_normal.x": 16,
     "combine_normal.yt": 16, "combine_normal.yc": 16, "combine_normal.dyc": 16,
@@ -77,20 +77,28 @@ NOT_OK = {
     "FourDigitModified.half_thickness.x": 15, "k2_over_k1.p": 16, "k2_over_k1.m": 16,
     "te_blend_weight.s": 14, "recover_parameters.coefficients": 16,
 }  # fmt: skip
-KINDS = {"leak": 127, "accepted": 101, "unnamed": 37, "nonfinite": 35}
+KINDS_AT_0A201D4 = {"leak": 127, "accepted": 101, "unnamed": 37, "nonfinite": 35}
+assert sum(NOT_OK_AT_0A201D4.values()) == sum(KINDS_AT_0A201D4.values()) == 300
+
+# VD-19 fixed (issue #43): the 12 callables validate through finite_array / finite_scalar /
+# require_int. VD-21 added the public finite_scalar (route finite_scalar.x, 16 probes), so the
+# matrix is 137 routes, 2140 probes, and every probe must now be "ok".
+# combine_normal.dyc accepts ±inf in an array of the stations' shape by design (the a-series mean
+# lines' vertical tangents, δ = ±π/2); the matrix's inf_in probe has the wrong length and is
+# rejected by the shape check, and test_airfoil_families_vd19_vd21 covers the ±inf case.
 
 
 def test_R4_V2_extended_probe_matrix_measured() -> None:
     res = matrix()
-    assert len(res) == len(ROUTES) == 136
-    assert sum(len(o) for o in res.values()) == 2124
+    assert len(res) == len(ROUTES) == 137
+    assert sum(len(o) for o in res.values()) == 2140
     not_ok = {r: sum(v != "ok" for v in o.values()) for r, o in res.items()}
-    assert {r: n for r, n in not_ok.items() if n} == NOT_OK
+    assert {r: n for r, n in not_ok.items() if n} == {}
     kinds = Counter(v.split(":")[0] for o in res.values() for v in o.values() if v != "ok")
-    assert dict(kinds) == KINDS
+    assert dict(kinds) == {}
 
 
-# VD-19 (Minor): the PR says "every public numeric function in aeroforge.airfoil validates
+# VD-19 (Minor, fixed for #43): the PR says "every public numeric function in aeroforge.airfoil validates
 # through" finite_array, and report §14.2 "every public generator, mean-line, basis and fit
 # function". These public callables were not converted (300 of 2124 probes, NOT_OK above). One
 # minimal reproducer each; the expected behaviour is a ValueError naming the parameter.
@@ -115,7 +123,6 @@ VD19 = {
 }  # fmt: skip
 
 
-@pytest.mark.xfail(strict=True, reason="VD-19 (Minor): public helpers outside finite_array")
 @pytest.mark.parametrize("case", sorted(VD19))
 def test_VD19_public_helpers_raise_value_error_naming_the_parameter(case: str) -> None:
     slot, call = VD19[case]
@@ -146,19 +153,17 @@ def test_R4_V3_other_real_types_give_the_float_result_in_the_generators() -> Non
 PU = (0.35, 0.062, -0.45, 0.0012, -0.18, 0.0145)
 
 
-@pytest.mark.xfail(strict=True, reason="VD-21 (Minor): Decimal/Fraction accepted, then TypeError")
 @pytest.mark.parametrize("i", range(1, 6))
 def test_VD21_parsec_decimal_parameters_evaluate(i: int) -> None:
-    """finite_array accepts Decimal and Fraction (module doc §1, report §14.2), and the
-    constructor's require_scalar passes them, but ParsecSurface.coefficients builds an object
-    array from the raw fields, so evaluation raises UFuncTypeError (z_crest ... slope_te) or
-    TypeError (le_radius). x_crest (i = 0) works."""
+    """VD-21 (fixed for #44). finite_array accepts Decimal and Fraction (module doc §1, report
+    §14.2), and the constructor's require_scalar passed them, but ParsecSurface.coefficients
+    built an object array from the raw fields, so evaluation raised UFuncTypeError (z_crest ...
+    slope_te) or TypeError (le_radius). The fields are now stored as floats."""
     p = list(PU)
     p[i] = Decimal(str(PU[i]))
     assert pa.ParsecSurface(*p)(0.5) == pytest.approx(pa.ParsecSurface(*PU)(0.5), rel=1e-15)
 
 
-@pytest.mark.xfail(strict=True, reason="VD-21 (Minor): Decimal/Fraction accepted, then TypeError")
 @pytest.mark.parametrize("v", (Decimal("0.001"), Fraction(1, 1000)), ids=("Decimal", "Fraction"))
 def test_VD21_fit_cst_surface_decimal_te_offset(v) -> None:
     got = cst.fit_cst_surface(X, X, 2, te_offset=v)
@@ -182,11 +187,11 @@ def test_R4_V4_station_counts_are_not_limited_by_max_count() -> None:
             fn(10_001, 3)
 
 
-@pytest.mark.xfail(strict=True, reason="VD-20 (Minor): CST order 1030..1e4 raises OverflowError")
 @pytest.mark.parametrize("order", (1030, 10_000))
 def test_VD20_cst_orders_inside_the_cap_are_valid_or_value_error(order: int) -> None:
-    """require_int admits orders up to MAX_COUNT = 1e4, but bernstein converts math.comb(order, i)
-    to float, which overflows from order 1030 (comb(1030, 515) > 1.8e308): OverflowError."""
+    """VD-20 (fixed for #44). require_int admits orders up to MAX_COUNT = 1e4, but bernstein
+    converted math.comb(order, i) to float, which overflows from order 1030 (comb(1030, 515) >
+    1.8e308): OverflowError. Orders above 1000 now use the log form with exact ln K."""
     try:
         b = cst.bernstein(X, order)
     except ValueError:
@@ -194,9 +199,9 @@ def test_VD20_cst_orders_inside_the_cap_are_valid_or_value_error(order: int) -> 
     assert np.all(np.isfinite(b))
 
 
-@pytest.mark.xfail(strict=True, reason="VD-20 (Minor): parsec.basis returns inf inside the cap")
 def test_VD20_parsec_basis_high_derivative_is_finite_or_value_error() -> None:
-    """basis(x, derivative=400) is accepted by require_int and returns inf (silent non-finite)."""
+    """VD-20 (fixed for #44). basis(x, derivative=400) returned inf (silent non-finite); the
+    true values (~10^1384 at x = 0.05) are beyond the double range, so it now raises."""
     try:
         with np.errstate(over="ignore", invalid="ignore"):
             b = pa.basis(X, 400)

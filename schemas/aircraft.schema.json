@@ -4089,6 +4089,8 @@
             "climb_rate",
             "stall_speed",
             "service_ceiling",
+            "limit_load_factor",
+            "ultimate_load_factor",
             "certification_basis",
             "mission",
             "other"
