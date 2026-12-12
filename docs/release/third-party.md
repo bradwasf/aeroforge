@@ -64,6 +64,7 @@ build** when the installer carries copyleft object code that nothing covers (det
 | qpOASES 3.2 | casadi: `libcasadi_conic_qpoases` | LGPL-2.1-or-later | LGPL-2.1 §4: accompany with the source, or equivalent access from the same place | **offer** (casadi sdist, `external_packages/qpOASES`) |
 | CSparse 2.2.5 | casadi: `libcasadi_linsol_csparse*` | LGPL-2.1-or-later | LGPL-2.1 §4 | **offer** (casadi sdist, `external_packages/CSparse`) |
 | Eigen 3.4.0 (templates) | casadi: ProxQP and PIQP plugins, `libpiqp*` | MPL-2.0 | MPL-2.0 §3.2(a): Source Code Form available, recipients told how | **offer** (`eigen-3.4.0.tar.gz`) |
+| PIQP 0.6.3 sparse LDLt (modified SuiteSparse LDL) | casadi: `libpiqp`, `libpiqpc`, `libcasadi_conic_piqp` | LGPL-2.1-or-later | LGPL-2.1 §4 | **offer** (`piqp-0.6.3.tar.gz`; casadi's `cmake/patch_piqp.cmake` from the sdist) |
 | GCC 13.4.0 runtime (Homebrew gcc@13) | scipy: `.dylibs/libquadmath.0`, `libgfortran.5`, `libgcc_s.1.1` | LGPL-2.1-or-later (libquadmath); GPL-3.0-or-later WITH GCC-exception-3.1 | LGPL-2.1 §4 for libquadmath; the Runtime Library Exception §1 frees the rest | **offer** (GCC tarball, Homebrew's two patches and formula) |
 | certifi 2026.11.20, tqdm 4.70.1 | pure Python | MPL-2.0 (tqdm also MIT) | MPL-2.0 §3.1 (source form shipped) | **offer** (sdists, uv.lock hashes) |
 | cssparser, cssparser-macros, dtoa-short, option-ext, selectors | the desktop executable | MPL-2.0 | MPL-2.0 §3.2(a) | **offer**, generated from `Cargo.lock` (crates.io `.crate`, SHA-256 = `checksum`) |

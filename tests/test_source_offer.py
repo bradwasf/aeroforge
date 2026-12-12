@@ -2,8 +2,8 @@
 
 S1  every copyleft package in the base runtime is covered by a ``[[copyleft]]`` offer or licence
     election (measured on this environment's copies of the runtime's packages), and the expected
-    mechanisms are the ones recorded: casadi (CasADi, qpOASES, CSparse, Eigen) and scipy's GCC
-    runtime offered, FreeType in matplotlib and Pillow elected FTL.
+    mechanisms are the ones recorded: casadi (CasADi, qpOASES, CSparse, Eigen, PIQP's LDL) and
+    scipy's GCC runtime offered, FreeType in matplotlib and Pillow elected FTL.
 S2  the recorded archives agree with the lock files: PyPI sdists with ``uv.lock``; entries name
     locked versions.
 S3  ``source_offer.coverage`` fails closed: copyleft in an elected expression, copyleft wording in
@@ -112,16 +112,52 @@ def test_s1_every_copyleft_package_in_the_runtime_is_covered(runtime):
     assert res.problems == []
     offered = {(o.package, o.component.split(" ")[0]) for o in res.offers}
     assert {("casadi", "CasADi"), ("casadi", "qpOASES"), ("casadi", "CSparse"), ("casadi", "Eigen"),
-            ("scipy", "GCC"), ("certifi", "certifi"), ("tqdm", "tqdm")} <= offered
+            ("casadi", "PIQP"), ("scipy", "GCC"), ("certifi", "certifi"), ("tqdm", "tqdm")} <= offered
     elected = {(p.name, e.elected) for p, e in res.elections}
     assert elected == {("matplotlib", "FTL"), ("pillow", "FTL")}
 
 
+def test_s1_piqp_ldl_object_code_is_offered(runtime):
+    """PIQP's sparse LDLt is a modified SuiteSparse LDL (LGPL-2.1-or-later, LDL_License.txt in
+    PIQP v0.6.3), not BSD-2 like the rest of PIQP: every casadi library carrying its symbols is
+    covered by an LGPL-2.1-or-later offer whose sources include the PIQP archive, and the notices
+    quote LDL's own licence text."""
+    import fnmatch
+    import shutil
+    import subprocess
+
+    nm = shutil.which("nm")
+    if nm is None:
+        pytest.skip("nm not available")
+    import casadi  # noqa: PLC0415
+
+    site = Path(casadi.__file__).resolve().parent.parent
+    hits = []
+    for lib in sorted((site / "casadi").glob("*.dylib")):
+        out = subprocess.run([nm, "-C", str(lib)], capture_output=True, text=True, check=False).stdout
+        if "piqp::sparse::LDLt" in out:
+            hits.append(lib.relative_to(site).as_posix())
+    assert hits, "no PIQP LDLt symbols found: re-inventory casadi's bundled code"
+    ldl = [e for e in ENTRIES if e.package == "casadi" and e.mechanism == "offer"
+           and e.licence == "LGPL-2.1-or-later" and e.component.startswith("PIQP")]
+    assert len(ldl) == 1, [e.component for e in ENTRIES if e.package == "casadi"]
+    e = ldl[0]
+    uncovered = [h for h in hits if not any(fnmatch.fnmatchcase(h, g) for g in e.files)]
+    assert uncovered == []
+    assert any(s.file.startswith("piqp-0.6.3") for s in e.sources)
+    assert any(s.file == "casadi-3.8.2.tar.gz" for s in e.sources)  # cmake/patch_piqp.cmake
+    text = (REPO / "licenses/texts/piqp-0.6.3-LDL_License.txt").read_text()
+    assert text.startswith("LDL, Copyright (c) 2005-2022 by Timothy A. Davis.")
+    assert "SPDX-License-Identifier: LGPL-2.1+" in text
+    assert "licenses/texts/piqp-0.6.3-LDL_License.txt" in e.notices
+
+
 # Entries whose removal the check must detect: each carries a licence of its package's elected
 # expression, or is the package's only entry for licence texts that name copyleft code. The
-# entries for code bundled inside casadi (qpOASES, CSparse, Eigen) and Pillow's second entry add
-# offer rows but are not individually detectable: casadi's policy expression is the package's own
-# licence, and one entry acknowledges a package's licence texts (the review records the rest).
+# entries for code bundled inside casadi (qpOASES, CSparse, Eigen, PIQP's LDL) and Pillow's second
+# entry add offer rows but are not individually detectable: casadi's policy expression is the
+# package's own licence, and one entry acknowledges a package's licence texts (the review records
+# the rest; test_s1_piqp_ldl_object_code_is_offered checks the PIQP LDL entry by symbol).
 DETECTABLE = {("casadi", "CasADi"), ("scipy", "GCC"), ("certifi", "certifi"), ("tqdm", "tqdm"),
               ("matplotlib", "FreeType"), ("numpy", "GCC")}
 
