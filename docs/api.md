@@ -139,6 +139,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `/api/projects/{p}` | summary, head and graph summary |
 | GET | `…/model?revision&path` | canonical model plus `units` (JSON pointer → unit) and `provenance` |
 | GET | `…/requirements`, `…/revisions`, `…/history`, `…/revisions/{r}` | revisions and traceability |
+| GET | `…/mesh?revision` | viewport mesh of the revision's geometry (`aeroforge.mesh-payload/1`: structural frame, metres, base64 float32 positions and uint32 indices per component; rebuilt on request, identified by `mesh_sha256`; 404 if the geometry package is absent) |
 | POST | `…/changes` | edits `[{op, path, value}]` (values may carry units, for example `"36 ft"`) → new revision |
 | POST | `…/revisions` | import a full model as a new revision |
 | POST | `…/imports` | import geometry files as a new **draft** revision (201; see [Imports](#imports-56-57)) |

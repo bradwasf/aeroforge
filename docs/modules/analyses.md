@@ -14,6 +14,8 @@ analyses/
   fixed_wing/         polar fit, constraint analysis, point/envelope performance, mission,
                       field lengths, Raymer GA component weights, static stability
   rotorcraft/         momentum theory: hover, axial climb, edgewise induced power, multirotor endurance
+  multirotor/         quadcopter hover/endurance/forward flight/allocation, Crazyflie 2.0 reference,
+                      6-DOF model (docs/modules/multirotor.md)
   nodes/              graph node types (NODE_TYPES)
 ```
 
@@ -385,12 +387,42 @@ point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM)
 | `performance.envelope` | 4 | MTOM, reference geometry, propulsion | `polar` | per-altitude speeds, ceilings, glide |
 | `performance.mission` | 4 | MTOM, /requirements, reference geometry, propulsion | `polar` | segment results, range/endurance, payload–range, requirement checks |
 | `stability.static` | 4 | /geometry/wings/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
+| `aero.sweep` | 1 | /meta, /geometry/reference, /geometry/wings/*, /geometry/bodies/*, /airfoils/*, /operating_conditions/{condition} | — | α-sweep in the `aero_sweep` contract, from the resolved `aero_coefficients` adapter (AeroBuildup in the template) |
+| `aero.derivatives` | 1 | as `aero.sweep` | `mass` | trim (α, δe) for L = W and Cm = 0 about the case CG, then body-axis stability and control derivatives at the trim from the resolved `aero_derivatives` adapter (AVL in the template), with `lattice_converged` from the adapter's discretisation study; numerical error left unquantified, because AVL's per-quantity values are indicators, not bounds (R3-3) |
+| `stability.dynamic` | 1 | /geometry/wings/*/control_surfaces/* | `derivatives`, `polar`, `propulsion`, `mass` | 6-DOF trim, linearisation and modes through `aeroforge.dynamics` (Rust core) |
+| `simulation.six_dof` | 1 | as `stability.dynamic` | as `stability.dynamic` | RK4 time history from the trim with one doublet input, and summaries |
 
 **`aero_sweep` contract.** The input is an α-sweep with `alpha`, `CL`, `CD`, `Cm`,
-`moment_ref_x`, `reference_area` and `mac`. No graph node that wraps the aero adapters
-(`aeroforge.solvers`) exists yet, so the tests use a **test-only** analytic stub
-(`tests/analyses_stub_aero.py`). Bridging the graph to the solver adapters is integration work
-for the graph and adapters owners.
+`moment_ref_x`, `reference_area` and `mac`. `aero.sweep` produces it from the solver adapters
+(`aeroforge.solvers`). The unit tests of the downstream nodes still use the **test-only**
+analytic stub (`tests/analyses_stub_aero.py`), so they run without a solver.
+
+**Solver nodes (M2).** `aero.sweep` and `aero.derivatives` contain no aerodynamics:
+- They build a reduced model view: reference, wings, bodies without engines, airfoils, and the
+  operating condition.
+- They call `aeroforge.solvers.registry.execute` with the node's deadline and cancellation.
+- They forward the adapter's warnings and flags, and its domain warnings as domain flags.
+
+`stability.dynamic` and `simulation.six_dof` contain no flight mechanics. They assemble the
+`aeroforge.dynamics` derivative model:
+- **Derivatives.** From `aero.derivatives`. The drag comes from the polar, mapped exactly into
+  CD0, CD_α and CD_δ about the derivatives' CL₀, CL_α and CL_δ.
+- **Propulsion.** The thrust table from `propulsion.table`.
+- **Mass.** The mass case, CG and inertia from `mass.buildup`. The node refuses a mass case
+  whose CG differs from the one the derivatives were computed about.
+- **Controls.** Limits are the intersection of the deflection limits of each role's surfaces.
+
+The α̇ derivatives are set to 0 with a warning: the lattice is quasi-steady. Derivations and
+the Navion comparison: `docs/slice/m2-validation.md`.
+
+**`fixed_wing` graph template.** `aeroforge.analyses.nodes.register` registers the node types,
+the geometry nodes and this template, which `template="auto"` selects for
+`meta.vehicle_class = fixed_wing`. Its node list, inclusion rules and fixed choices are in the
+docstring of `aeroforge/analyses/nodes/templates.py`. The fixed choices include:
+- C_Lmax = 1.4, an unsourced planning assumption;
+- the AVL lattice;
+- the envelope speed bound;
+- the 30 min reserve, per 14 CFR 91.151(a)(1).
 
 **Propulsion modelling in nodes.** Nodes model propulsion only when every powered propeller is
 identical and piston or electric. They report the assumptions they use, as warnings:
@@ -419,10 +451,12 @@ identical and piston or electric. They report the assumptions they use, as warni
   statistic. Monte Carlo propagation is done only in the mass node.
 - **Domain checks.** Mach and Reynolds number are checked only against ranges the polar's
   settings state. C_L along climb and descent segments is checked at the segment ends only.
-- **Dynamics.** No dynamic-stability node: feat/dynamics has not landed on main.
+- **Dynamics.** `stability.dynamic` uses quasi-steady derivatives: Cm_α̇ = CL_α̇ = 0. It
+  needs I_xy = I_yz = 0. AVL does not model bodies, so a fuselage's contribution to Cm_α, CY_β
+  and the yaw derivatives is missing from the derivatives.
 - **Navion.** The reference data has no engine power curve, propeller map, drag polar or
-  performance data, and no tail arm or fuselage geometry from which to derive aerodynamics. As a
-  result, only the inertia estimate and the neutral point (from published derivatives) are
-  compared; see validation/reports/analyses.md. Any Navion example that needs those inputs must
-  use clearly labelled assumptions.
+  performance data. The tail arm and fuselage geometry are scaled from Teper's Fig. X-1. The
+  M2 slice model (`data/reference/navion/`, `docs/slice/navion-model.md`) labels every
+  scaled or assumed input (A1–A15). Its comparison with the published derivatives and modes is
+  `docs/slice/m2-validation.md` Part 2: 15 of 26 comparable quantities agree.
 - **Atmosphere.** The 0–32 km stand-in is pending the `aeroforge-atmos` Python bindings.

@@ -60,6 +60,7 @@ R: dict[str, tuple[str, object]] = {
     "finite_array.x": ("array", lambda v: ty.finite_array("x", v)),
     "require_finite.x": ("array", lambda v: ty.require_finite(x=v)),
     "require_scalar.x": ("scalar", lambda v: ty.require_scalar(x=v)),
+    "finite_scalar.x": ("scalar", lambda v: ty.finite_scalar("x", v)),  # added with VD-21 (#44)
     "require_int.n": ("count", lambda v: ty.require_int(0, n=v)),
     "resolve_stations.stations": ("array", ty.resolve_stations),
     "resolve_stations[count].stations": ("count", ty.resolve_stations),
@@ -207,7 +208,7 @@ ROUTES = R
 # records FourDigitModified / ThicknessForm, which the generators construct (their numeric fields
 # are covered through four_digit_modified and thickness_form).
 COVERED = {
-    "types": {"finite_array", "require_finite", "require_scalar", "require_int",
+    "types": {"finite_array", "finite_scalar", "require_finite", "require_scalar", "require_int",
               "resolve_stations", "monotonicity_warnings", "cosine_stations", "combine_normal",
               "NumericalError", "SectionCoordinates"},
     "naca6": {"thickness_form", "ThicknessForm", "mean_line_a", "mean_line_6a_modified",

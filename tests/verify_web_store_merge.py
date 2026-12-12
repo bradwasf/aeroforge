@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from aeroforge.project import Project
+from aeroforge.project import LogIntegrityError, Project
 from aeroforge.testing import example_aircraft_dict
 
 CHILD = str(Path(__file__).with_name("_verify_web_store_child.py"))
@@ -362,11 +362,13 @@ _ODD = {
 
 
 @pytest.mark.parametrize("kind", list(_ODD))
-def test_c7_info_announced_non_canonical_line_adoption(tmp_path, kind):
-    """Info (fact, not a merge regression): web's RW13 content checks protected the repair of
-    an *unannounced* line; under main only announced lines are adopted. This records whether
-    main adopts an announced line the store could never have written (not canonical JSON).
-    A crash cannot produce one; only someone who can write log.head can."""
+def test_c7_announced_non_canonical_line_is_never_adopted(tmp_path, kind):
+    """Was an info test (#59 F2): web's RW13 content checks protected the repair of an
+    *unannounced* line; under main only announced lines are adopted, and main adopted an
+    announced line the store could never have written (7 of these 8 kinds; only NaN was
+    refused). A crash cannot produce one; only someone who can write log.head can. Since
+    #59 F2 a pending line is adopted only if it is byte-equal to its canonical form, so every
+    kind is refused, the files are left untouched and writes fail closed."""
     p = _proj(tmp_path)
     tip = (p.root / "log.head").read_text().split()[0]
     line = _ODD[kind] % {"h": tip, "p": p.project_id}
@@ -374,6 +376,11 @@ def test_c7_info_announced_non_canonical_line_adoption(tmp_path, kind):
     (p.root / "log.head").write_text(f"{tip} {hashlib.sha256(raw).hexdigest()}\n")
     with open(p.root / "log.jsonl", "ab") as f:
         f.write(raw + b"\n")
+    before = ((p.root / "log.jsonl").read_bytes(), (p.root / "log.head").read_bytes())
     q = Project.open(p.root)
     problem = q.log_integrity()
     print("C7", kind, "adopted" if problem is None else f"refused: {problem[:60]}")
+    assert problem is not None and ("not adopted" in problem or "not valid JSON" in problem)
+    assert ((p.root / "log.jsonl").read_bytes(), (p.root / "log.head").read_bytes()) == before
+    with pytest.raises(LogIntegrityError):
+        q.log_event("e", actor="alice")

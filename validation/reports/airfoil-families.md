@@ -728,3 +728,37 @@ The proposed D-031 amendment is in the PR #35 description.
 * Round-3 verifier suites: 107 passed (was 92 passed, 15 xfailed).
 * The report script output is unchanged apart from timing.
 
+## 15. Implementer resolution of round-4 verification (issues #43, #44)
+
+Round 4 (verify/airfoil-families-r4 f02122a, Part E) left three Minor findings as strict xfails:
+VD-19 (13), VD-20 (3) and VD-21 (7). All 23 markers are removed; the tests now pass.
+
+| Finding | Root cause | Fix | Evidence |
+|---|---|---|---|
+| VD-19 | 12 public helpers and records did not go through `finite_array` | each validates through `finite_array`, `finite_scalar` or `require_int`; domain checks where the formula needs them (`k2_over_k1`: m in (0, 1); `te_blend_weight`: s ≥ 0; `basis`: x ≥ 0) | probe matrix: 300 of 2 124 not ok at 0a201d4 → 0 of 2 140 (137 routes incl. `finite_scalar`) |
+| VD-20 CST | `float(math.comb(n, i))` overflows from n = 1030 | log form above n = 1000 with exact `ln K` | exact-rational oracle, n = 1001, 1030, 2500, 10⁴: max relative error 1.5×10⁻¹³, 1.4×10⁻¹³, 1.6×10⁻¹³, 5.7×10⁻¹³ (≤ 0.24 of each entry's bound 4(S+1)ε); Σ B − 1 ≤ 6.3×10⁻¹³ |
+| VD-20 PARSEC | `basis(x, 400)` returned ∞ | overflowing/underflowing entries recomputed in log form; a true value beyond the double range raises | exact-rational oracle at x = r², r ∈ {1/2, 3/4, 2, 2⁻²⁰, 7/8}, k ∈ {0 … 10⁴} (13 orders): 36 of 65 cases representable, max relative error 1.1×10⁻¹³; the other 29 raise `ValueError` |
+| VD-21 | records kept the raw `Decimal`/`Fraction`; `fit_cst_surface` multiplied the array by the raw `te_offset` | `finite_scalar` returns the float; records store floats | every scalar route (60) × {Decimal, Fraction}: result bit-identical to the float call, stored types included |
+
+Tolerances were derived before the runs (comments in `tests/test_airfoil_families_vd19_vd21.py`):
+the log form's relative error is at most 2(S + 1)ε with S = |ln K| + i|ln ψ| + (n−i)|ln(1−ψ)|
+(rounded logs, products and sums, and exp turning an absolute argument error into a relative one),
+and the tests allow 4(S + 1)ε. The direct Bernstein path (n ≤ 1000) is bounded by
+((n−i)/2 + 3.5)ε while both powers are normal doubles, the rounding of 1 − ψ raised to the power
+n − i dominating; this is a property of the unchanged code, now stated.
+
+Verifier tests changed beyond removing a marker:
+
+* `verify_airfoil_families_r4_routes.py`: route `finite_scalar.x` added and `finite_scalar` in
+  `COVERED["types"]` (a new public function; the coverage test requires it).
+* `verify_airfoil_families_r4_contracts.py::test_R4_V2_extended_probe_matrix_measured`: the
+  measured defect table is kept as `NOT_OK_AT_0A201D4` / `KINDS_AT_0A201D4`; the test now requires
+  137 routes, 2 140 probes and no probe that is not ok.
+
+Design note: `combine_normal` accepts `dyc = ±∞` (the generators pass the a-series mean lines'
+vertical tangents; δ = ±π/2 exactly) and rejects NaN. The matrix's `inf_in` probe for `dyc` has
+the wrong length and is rejected by the shape check.
+
+Not addressed: N-14 (optional note; on 37 of 90 sections with L = L_min, x′ falls up to 0.15 %
+below the verifier's 10⁻³·(1 − 10⁻⁶) rule while staying > 0, so the surfaces remain monotone).
+

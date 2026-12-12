@@ -542,6 +542,9 @@ def _snapshot(d: Path) -> set[str]:
     return {str(p.relative_to(d)) for p in d.rglob("*")}
 
 
+# serial: compares `git status --ignored` of the whole checkout before and after; under
+# pytest-xdist other workers' tests write ignored files there (e.g. .hypothesis/) meanwhile.
+@pytest.mark.serial
 def test_A6_7_generators_write_nothing(tmp_path: Path) -> None:
     def status() -> str:
         return subprocess.run(
