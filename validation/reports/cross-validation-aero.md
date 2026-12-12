@@ -2,15 +2,24 @@
 
 Status (revised after independent verification, defect D5 of
 validation/reports/avl-xfoil-verification.md):
-- **AVL ↔ AeroSandbox: 2 of 26 asserted comparisons fail** the pre-registered rule: tapered
-  wing Cl_p (3.4 % vs 3 %) and CL_δf (10.3 % vs 10 %). §1.2a analyses them, and also wing +
-  tail CL_α, which failed (2.6 % vs 2 %) until #20's final adapter was merged. 17 pass with
-  both codes converged at the finest lattice, and 7 are **inconclusive**: within tolerance,
-  but at least one code is not converged there.
+- **AVL ↔ AeroSandbox: 1 of 26 asserted comparisons fails** the pre-registered rule: tapered
+  wing Cl_p (3.4 % vs 3 %), an AeroSandbox discretisation error (§1.2a item 2). CL_δf failed
+  (10.3 % vs 10 %) until #62: the cause was this study's AeroSandbox deflection, which rotated
+  the camber about a streamwise axis instead of the swept hinge line; with the hinge-axis
+  deflection it passes at 1.0 % (§1.2a item 3). §1.2a also analyses wing + tail CL_α, which
+  failed (2.6 % vs 2 %) until #20's final adapter was merged. 18 pass with both codes
+  converged at the finest lattice, and 7 are **inconclusive**: within tolerance, but at least
+  one code is not converged there.
 - An earlier version of this report said "all asserted comparisons pass". That relied on an
   allowance (tolerance + both codes' discretisation uncertainty) chosen after a first look at
   the results. The allowance has been removed. The failures are strict xfails in
   tests/test_cross_avl_asb.py, each with its analysis.
+- **Regenerated on branch fix/aero-geometry (#62, 2026-12-11).** Only control rows and three
+  XFOIL sweeps changed: the AeroSandbox control deflection now acts about the hinge axis
+  (tests/cross_aero.py `streamwise_deflection_deg`), and XFOIL's second retry recovers three
+  points (§2.2). AVL, NeuralFoil and every non-control AeroSandbox value are unchanged.
+  Tapered CL_δf: AeroSandbox L1/L2/L4 1.1726 / 1.3127 / 1.3556 → 1.0982 / 1.2252 / 1.2415
+  (verdict fail → pass); wing + tail Cn_δr −0.10003 → −0.09779 at L4.
 - **Regenerated at 1d6e129 after #20's final adapter merged** (AeroSandbox adapter v4,
   f9d9337). AVL, XFOIL and NeuralFoil values are unchanged; only AeroSandbox VLM values moved.
   Largest changes at L4:
@@ -24,9 +33,10 @@ validation/reports/avl-xfoil-verification.md):
 - **XFOIL ↔ NeuralFoil: all asserted comparisons pass** (tests/test_cross_xfoil_neuralfoil.py).
 
 Every number below was produced by `uv run python validation/scripts/cross_validation_aero.py`
-(last run 2026-12-11 at 1d6e129) and is stored in `validation/results/cross-validation-aero.json`. The tables are
+(last run 2026-12-11 on branch fix/aero-geometry, #62) and is stored in
+`validation/results/cross-validation-aero.json`. The tables are
 that script's output, pasted unedited. Machine: Apple M5 Pro (18 cores), macOS 27.2.1 arm64,
-load average about 6 from other jobs during the last run (total wall time 32 s). Re-running after the
+load average about 9.5 from other jobs during the last run (total wall time 37 s). Re-running after the
 XFOIL coordinate normalisation (D2) and the AVL changes (D1, D3, RC1) reproduced every AVL,
 AeroSandbox, XFOIL and NeuralFoil value of the previous run exactly. None of the comparison
 fixtures has a −y single surface, a ventral fin, mirrored rudders, or coordinates that need
@@ -104,8 +114,8 @@ documentation, not a parameter of either method.
 | x_np_struct | 0.24381 / 0.24379 / 0.24381 | 0.24532 / 0.24448 / 0.24411 | — / 1.1 | 0.000301 | 0.02 | yes / yes | — | yes | pass |
 | CL | 0.16868 / 0.16877 / 0.16883 | 0.17415 / 0.17176 / 0.17035 | 0.52 / 0.76 | 0.00152 | — | — | -0.000636 | no | — |
 | Cm_alpha | 0.02983 / 0.029949 / 0.029901 | 0.023298 / 0.027085 / 0.028705 | — / 1.2 | -0.0012 | — | — | — | no | — |
-| Cl_delta_aileron | -0.28616 / -0.312 / -0.32544 | -0.30135 / -0.32414 / -0.33414 | 0.94 / 1.2 | -0.00869 | 0.0325 | yes / yes | -0.00191 | yes | pass |
-| Cn_delta_aileron | -0.0041212 / -0.0044823 / -0.0046533 | -0.0044893 / -0.004726 / -0.0048192 | 1.1 / 1.3 | -0.000166 | 0.000465 | — | -7.26e-05 | no | — |
+| Cl_delta_aileron | -0.28616 / -0.312 / -0.32544 | -0.3013 / -0.32409 / -0.33408 | 0.94 / 1.2 | -0.00864 | 0.0325 | yes / yes | -0.00185 | yes | pass |
+| Cn_delta_aileron | -0.0041212 / -0.0044823 / -0.0046533 | -0.0044886 / -0.0047253 / -0.0048185 | 1.1 / 1.3 | -0.000165 | 0.000465 | — | -7.18e-05 | no | — |
 
 ### tapered_swept (c̄ = 1.244 m; AVL vortices per level [96, 384, 1536])
 
@@ -120,8 +130,8 @@ documentation, not a parameter of either method.
 | x_np_struct | 1.3531 / 1.3546 / 1.3553 | 1.3788 / 1.3714 / 1.3675 | 1 / 0.93 | 0.0122 | 0.0249 | yes / yes | 0.00723 | yes | pass |
 | CL | 0.26649 / 0.26456 / 0.26488 | 0.22694 / 0.24669 / 0.25611 | — / 1.1 | -0.00877 | — | — | — | no | — |
 | Cm_alpha | -0.020792 / -0.026205 / -0.028892 | -0.11723 / -0.088783 / -0.074065 | 1 / 0.95 | -0.0452 | — | — | -0.0267 | no | — |
-| CL_delta_flap | 1.0279 / 1.1682 / 1.2294 | 1.1726 / 1.3127 / 1.3556 | 1.2 / 1.7 | 0.126 | 0.123 | yes / yes | 0.098 | yes | FAIL |
-| Cm_delta_flap | -0.08814 / -0.086601 / -0.087459 | -0.056065 / -0.062021 / -0.091321 | — / -2.3 | -0.00386 | 0.00875 | yes / no | — | yes | inconclusive |
+| CL_delta_flap | 1.0279 / 1.1682 / 1.2294 | 1.0982 / 1.2252 / 1.2415 | 1.2 / 3 | 0.0122 | 0.123 | yes / yes | -0.0326 | yes | pass |
+| Cm_delta_flap | -0.08814 / -0.086601 / -0.087459 | -0.055024 / -0.059136 / -0.089581 | — / -2.9 | -0.00212 | 0.00875 | yes / no | — | yes | inconclusive |
 
 ### wing_tail (c̄ = 1.323 m; AVL vortices per level [240, 960, 3840])
 
@@ -137,12 +147,12 @@ documentation, not a parameter of either method.
 | x_np_struct | 0.79791 / 0.81781 / 0.83593 | 0.87145 / 0.86103 / 0.85666 | 0.14 / 1.3 | 0.0207 | 0.0265 | no / yes | — | yes | inconclusive |
 | CL | 0.33674 / 0.33623 / 0.3382 | 0.31396 / 0.32936 / 0.33666 | — / 1.1 | -0.00153 | — | — | — | no | — |
 | Cm_alpha | -2.092 / -2.1803 / -2.2612 | -2.4979 / -2.4161 / -2.3772 | 0.12 / 1.1 | -0.116 | — | — | — | no | — |
-| CL_delta_elevator | 0.56722 / 0.60568 / 0.6247 | 0.60712 / 0.63272 / 0.64242 | 1 / 1.4 | 0.0177 | 0.0625 | yes / yes | 0.00502 | yes | pass |
-| Cm_delta_elevator | -1.8569 / -1.9798 / -2.0396 | -1.98 / -2.0647 / -2.0943 | 1 / 1.5 | -0.0547 | 0.204 | yes / yes | -0.014 | yes | pass |
-| Cl_delta_aileron | -0.29266 / -0.32109 / -0.33755 | -0.31997 / -0.34375 / -0.35498 | 0.79 / 1.1 | -0.0174 | 0.0338 | no / yes | -0.00482 | yes | inconclusive |
-| Cn_delta_aileron | 0.00060031 / -0.0022073 / -0.0035649 | -0.0060205 / -0.0055451 / -0.004916 | 1 / -0.4 | -0.00135 | 0.000356 | — | — | no | — |
-| Cl_delta_rudder | 0.010553 / 0.011269 / 0.011614 | 0.012342 / 0.012506 / 0.01245 | 1.1 / — | 0.000835 | 0.00116 | — | — | no | — |
-| Cn_delta_rudder | -0.085816 / -0.093011 / -0.096071 | -0.095313 / -0.098852 / -0.10003 | 1.2 / 1.6 | -0.00396 | 0.00961 | yes / yes | -0.00228 | yes | pass |
+| CL_delta_elevator | 0.56722 / 0.60568 / 0.6247 | 0.60699 / 0.6324 / 0.64219 | 1 / 1.4 | 0.0175 | 0.0625 | yes / yes | 0.00502 | yes | pass |
+| Cm_delta_elevator | -1.8569 / -1.9798 / -2.0396 | -1.9796 / -2.0636 / -2.0936 | 1 / 1.5 | -0.054 | 0.204 | yes / yes | -0.0139 | yes | pass |
+| Cl_delta_aileron | -0.29266 / -0.32109 / -0.33755 | -0.31978 / -0.34354 / -0.35442 | 0.79 / 1.1 | -0.0169 | 0.0338 | no / yes | -0.00339 | yes | inconclusive |
+| Cn_delta_aileron | 0.00060031 / -0.0022073 / -0.0035649 | -0.0060168 / -0.0055418 / -0.0048932 | 1 / -0.45 | -0.00133 | 0.000356 | — | — | no | — |
+| Cl_delta_rudder | 0.010553 / 0.011269 / 0.011614 | 0.011906 / 0.012143 / 0.012151 | 1.1 / 4.8 | 0.000537 | 0.00116 | — | — | no | — |
+| Cn_delta_rudder | -0.085816 / -0.093011 / -0.096071 | -0.092334 / -0.096275 / -0.097787 | 1.2 / 1.4 | -0.00172 | 0.00961 | yes / yes | -0.000397 | yes | pass |
 
 ### 1.2a Failures under the pre-registered rule (analysis)
 1. **wing_tail CL_α** (history: this failed until #20's final adapter was merged; it is now
@@ -183,13 +193,29 @@ documentation, not a parameter of either method.
 2. **tapered_swept Cl_p**: |E| = 0.0161 > tol 0.0143 (3.4 % vs 3 %). AVL is converged
    (−0.4779). AeroSandbox is still converging from the more-damped side at p = 0.85, and its
    extrapolated value differs from AVL's by 0.0049 (1.0 %). The failure is at the finest
-   AeroSandbox lattice it can afford, not evidence of a method difference beyond the
-   tolerance.
-3. **tapered_swept CL_δf**: |E| = 0.126 > tol 0.123 (10.3 % vs 10 %). Both codes converge at
-   first order (p = 1.2 / 1.7) because the hinge line falls between chordwise vortices. The
-   extrapolated values still differ by 0.098 (8 %), so the gap is mainly the difference
-   between AVL's normal-rotation deflection and the AeroSandbox camber emulation (item 1).
-   That emulation is a construction of this study (§5).
+   lattice of the protocol, not evidence of a method difference beyond the tolerance.
+   - **Root cause confirmed (#62, `validation/scripts/aero62_clp_l8.py`).** One level finer
+     (L8, 32 × 32 per section) AeroSandbox gives −0.49025 (L1/L2/L4/L8 −0.51967 / −0.50314 /
+     −0.49401 / −0.49025), |E| 0.0123 ≤ tol 0.0143. Its Richardson limit from L2/L4/L8
+     (p 1.28) is −0.4876, 2.0 % from AVL. AVL cannot run L8 (6144 vortices > NVMAX 5000), so
+     the protocol stops at L4. The difference is AeroSandbox's discretisation; the strict xfail
+     stays (the rule is applied at L4) and a slow test pins the L8 evidence
+     (`test_tapered_cl_p_failure_is_aerosandbox_discretisation`).
+3. **tapered_swept CL_δf** (resolved by #62): |E| was 0.126 > tol 0.123 (10.3 % vs 10 %).
+   Both codes converged at first order (p = 1.2 / 1.7), and the extrapolated values still
+   differed by 0.098 (8 %).
+   - **Root cause: a convention mismatch in this study's harness, not a method difference.**
+     AVL and docs/conventions.md rotate a control about its hinge axis. The AeroSandbox
+     emulation rotated the camber line in the streamwise section by δ. About a swept hinge
+     with unit vector h, a rotation δ tilts the streamwise section by
+     atan(√(1 − h_x²) · sin δ) (derivation in the tests/cross_aero.py docstring).
+   - Check, with AVL alone (`validation/scripts/aero62_flap_hinge.py`): AVL's CL_δf with
+     its hinge vector replaced by the streamwise-perpendicular (0, cos Γ, sin Γ) is 1.0886 /
+     1.2372 / 1.3020 at L1/L2/L4. The hinge-line values (1.0279 / 1.1682 / 1.2294) divided by
+     these give 0.94421 at every level. √(1 − h_x²) for the flap's hinge line
+     (h = [0.3265, 0.9429, 0.0659]) is 0.94519, a 0.1 % match.
+   - With the harness converting δ to the streamwise deflection, AeroSandbox L4 is 1.2415
+     against AVL 1.2294: |E| 0.0122 (1.0 %), pass. The strict xfail is removed.
 
 ### 1.3 Method differences that explain the residual gaps
 1. **Camber, incidence and deflection.**
@@ -312,13 +338,13 @@ documentation, not a parameter of either method.
 | 0012 | 3e+06 | 6.366 / 6.331 | 0.00 / 0.02 | 0.0003 / 0.0006 | 0.00531 / 0.005299 | 0.00598 / 0.006102 | 0.00713 / 0.007125 | 1.653 (18.5) / 1.528 (16) | — | pass |
 | 0012 | 6e+06 | 6.451 / 6.415 | 0.00 / 0.02 | -0.0001 / 0.0003 | 0.00526 / 0.005291 | 0.005761 / 0.005848 | 0.006479 / 0.006439 | 1.792* (20) / 1.589 (16.5) | — | pass |
 | 2412 | 1e+06 | 6.603 / 6.497 | -2.08 / -2.12 | -0.0527 / -0.0525 | 0.005765 / 0.00579 | 0.00559 / 0.005602 | 0.006381 / 0.006421 | 1.531 (16) / 1.490 (15) | 6 | pass |
-| 2412 | 3e+06 | 6.325 / 6.302 | -2.18 / -2.20 | -0.0521 / -0.0525 | 0.005538 / 0.005554 | 0.005144 / 0.005166 | 0.005256 / 0.005342 | 1.763 (18.5) / 1.649 (16) | 1 | pass |
+| 2412 | 3e+06 | 6.325 / 6.302 | -2.18 / -2.20 | -0.0521 / -0.0525 | 0.005538 / 0.005554 | 0.00514 / 0.005166 | 0.005256 / 0.005342 | 1.763 (18.5) / 1.649 (16) | — | pass |
 | 2412 | 6e+06 | 6.445 / 6.395 | -2.16 / -2.18 | -0.0530 / -0.0532 | 0.005326 / 0.005354 | 0.005112 / 0.005208 | 0.005365 / 0.005333 | 1.884 (19.5) / 1.715 (16) | — | pass |
 | 4412 | 1e+06 | 6.325 / 6.281 | -4.29 / -4.33 | -0.1029 / -0.1030 | 0.007396 / 0.007409 | 0.007056 / 0.007096 | 0.005974 / 0.006014 | 1.627 (15) / 1.594 (14.5) | -1 | pass |
 | 4412 | 3e+06 | 6.457 / 6.375 | -4.25 / -4.31 | -0.1045 / -0.1047 | 0.006197 / 0.006257 | 0.006082 / 0.006134 | 0.005945 / 0.005919 | 1.826 (18) / 1.739 (15.5) | 2.5 | pass |
 | 4412 | 6e+06 | 6.488 / 6.436 | -4.25 / -4.30 | -0.1053 / -0.1056 | 0.005756 / 0.005786 | 0.005633 / 0.005645 | 0.005568 / 0.005573 | 1.938 (19) / 1.808 (15.5) | — | pass |
-| 23012 | 1e+06 | 6.226 / 6.204 | -1.18 / -1.20 | -0.0087 / -0.0086 | 0.006271 / 0.006126 | 0.007275 / 0.007056 | 0.008195 / 0.008078 | 1.575 (16) / 1.523 (15) | 1, 2, 19.5 | pass |
-| 23012 | 3e+06 | 6.252 / 6.228 | -1.20 / -1.21 | -0.0098 / -0.0098 | 0.005892 / 0.005719 | 0.005726 / 0.005602 | 0.00618 / 0.006128 | 1.739 (18) / 1.622 (16) | -5 | pass |
+| 23012 | 1e+06 | 6.205 / 6.204 | -1.18 / -1.20 | -0.0083 / -0.0086 | 0.006271 / 0.006126 | 0.007275 / 0.007056 | 0.008195 / 0.008078 | 1.575 (16) / 1.523 (15) | 1, 19.5 | pass |
+| 23012 | 3e+06 | 6.252 / 6.228 | -1.20 / -1.21 | -0.0098 / -0.0098 | 0.005892 / 0.005719 | 0.005726 / 0.005602 | 0.00618 / 0.006128 | 1.739 (18) / 1.622 (16) | — | pass |
 | 23012 | 6e+06 | 6.403 / 6.359 | -1.19 / -1.20 | -0.0107 / -0.0108 | 0.005825 / 0.005847 | 0.005289 / 0.005248 | 0.005497 / 0.00548 | 1.836 (18.5) / 1.676 (16) | — | pass |
 
 ### 2.2 Findings
@@ -338,7 +364,13 @@ documentation, not a parameter of either method.
   - 2412 Re 1e6 at 6°; 2412 Re 3e6 at 1°; 4412 Re 1e6 at −1°; 4412 Re 3e6 at 2.5°;
     23012 Re 1e6 at 1°, 2°, 19.5°; 23012 Re 3e6 at −5°.
   - The retry pass, which approaches the point from a converged neighbour in 0.25° steps,
-    did not recover them, so they are NaN.
+    did not recover them, so they were NaN.
+  - **#62 (2026-12-11):** the second, 0.1° retry recovers 2412 Re 3e6 at 1°, 23012 Re 1e6 at
+    2° and 23012 Re 3e6 at −5° (table above, regenerated). Every point that converged before
+    is unchanged, except the fitted quantities of the sweeps that gained a point (23012 Re 1e6:
+    cl_α 6.226 → 6.205, cm 0.0087 → 0.0083 in magnitude; 2412 Re 3e6: cd@0.4 0.005144 →
+    0.00514). The remaining failures are typed (`nonconvergence`, `xfoil.not_converged`;
+    docs/modules/avl-xfoil.md).
   - With XFOIL's own `NACA` keyword instead of the stored ordinates, the 2412 Re 3e6 sweep
     converges at every point. The stored 160-point ordinates, re-paneled, are slightly less
     smooth.
@@ -413,8 +445,8 @@ The columns are the PPAR node counts 80/160/320, with the observed order p.
   - Max fit error: CPU 22 % (AVL) and 29 % (XFOIL); memory 24 % and 6 %; disk 12 % and 7 %.
   - AVL memory grows ≈ 87 bytes·N² (≈ 2.2 GB at its N = 5000 array limit, extrapolated).
 - **Cross-validation timings** (wall, level 4, this run):
-  - AVL: 0.8 s (single wings), 8.2 s (wing_tail, N = 3840, with derivatives);
-  - AeroSandbox VLM: 0.8–2.4 s;
+  - AVL: 0.9 s (single wings), 8.9 s (wing_tail, N = 3840, with derivatives);
+  - AeroSandbox VLM: 0.9–2.9 s;
   - XFOIL: 53-point viscous sweep 0.55 s on average;
   - NeuralFoil: same sweep 1.8 ms.
 

@@ -161,7 +161,9 @@ def _fake_wing_run(calls):
 
     def run(_sid, view, st):
         v = st["conditions"][0]["velocity"]
-        re = v * view["airplane"].c_ref / nu
+        c_ref = (view["airplane"].c_ref if "airplane" in view  # AVL: canonical model
+                 else view["aircraft"].geometry.reference.chord)
+        re = v * c_ref / nu
         calls.append((re, v / a_snd))
         al = np.degrees([c["alpha"] for c in st["conditions"]])
         cl = 0.08 * (al + 3.0)
@@ -270,3 +272,45 @@ def test_neuralfoil_scores_a_real_polar():
     at0 = [p for p in pts if p["quantity"] == "cl" and p["alpha_deg"] == 0.0]
     assert at0 and all(abs(p["predicted"]) < 0.02 for p in at0)
     assert {p["tags"]["stall"] for p in pts} <= {"pre_stall", "post_stall"}
+
+
+def test_canonical_wing_reproduces_the_case_geometry():
+    """#62: the canonical two-section wing used for AVL has the case's leading
+    edges, chords, twist, reference and NACA 4-digit ordinates at the printed thicknesses."""
+    pytest.importorskip("aerosandbox")
+    case = bl.load_case(bl.CASES_DIR / "neely1947.wing-2.5-8-44.16.json")
+    ac = score.wing_aircraft(case)
+    g = case["geometry"]
+    (w,) = ac.geometry.wings.values()
+    assert w.symmetric and w.role == "main_wing" and len(w.sections) == 2
+    for sec, src in zip(w.sections, (g["sections"][0], g["sections"][-1]), strict=True):
+        assert list(sec.leading_edge) == pytest.approx([src["x_le_m"], src["y_m"], src["z_le_m"]])
+        assert sec.chord == pytest.approx(src["chord_m"])
+        assert sec.twist == pytest.approx(math.radians(src["twist_deg"]))
+        xy = np.asarray(ac.airfoils[sec.airfoil].coordinates)
+        t = float(src["airfoil"]["naca"][2:]) / 100
+        # thickness of a NACA 4-digit section: max over x of upper − lower ≈ t (to the sampling)
+        assert len(xy) <= 2 * score.AVL_AIRFOIL_POINTS_PER_SIDE + 1  # AVL AIRFOIL ≤ 299 points
+        assert float(xy[:, 1].max() - xy[:, 1].min()) == pytest.approx(t, rel=0.15)
+    ref = g["reference"]
+    assert ac.geometry.reference.area == pytest.approx(ref["area_m2"])
+    assert ac.geometry.reference.chord == pytest.approx(ref["chord_m"])
+
+
+def test_acceptance_applies_the_pre_registered_tolerances():
+    pts = [{"quantity": "CL_alpha", "case": "a", "measured": 0.08, "predicted": 0.087,
+            "error": 0.007},
+           {"quantity": "CL_alpha", "case": "b", "measured": 0.08, "predicted": 0.09,
+            "error": 0.01},
+           {"quantity": "alpha_L0", "case": "a", "measured": -3.4, "predicted": -3.8,
+            "error": -0.4},
+           {"quantity": "Cm_L0", "case": "a", "measured": -0.09, "predicted": float("nan"),
+            "error": float("nan")}]
+    acc = score.acceptance(pts)
+    assert acc["CL_alpha"]["n_within"] == 1 and not acc["CL_alpha"]["all_within"]
+    assert acc["CL_alpha"]["cases"][0]["tol"] == pytest.approx(0.008)  # 10 % of measured
+    assert acc["alpha_L0"]["all_within"]  # 0.4° ≤ 0.5°
+    assert not acc["Cm_L0"]["all_within"]  # NaN is never within
+    assert "dCm_dCL_L0" not in acc
+    assert score.ACCEPTANCE_TOL == {"CL_alpha": ("rel", 0.10), "alpha_L0": ("abs", 0.5),
+                                    "Cm_L0": ("abs", 0.025), "dCm_dCL_L0": ("abs", 0.03)}
