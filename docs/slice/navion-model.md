@@ -40,8 +40,9 @@ The script checks the PDF's SHA-256 against `source-data.json` before measuring.
 - **Exact source data stays exact.** Suit's areas, aspect ratios, taper ratios, sweep,
   dihedral and incidences are kept exactly. The drawing supplies only positions and shape
   ratios.
-- **Known inconsistency.** The tailplane height above the wing differs between views: 1.6 ft
-  in the side view, 0.39 ft in the front view. The front view is used. The uncertainty is
+- **Known inconsistency.** The tailplane height above the hub centre differs between views:
+  1.60 ft in the front view (86 px at 53.683 px/ft), 0.39 ft in the side view. The front view
+  is used (z = 0.488 m). The uncertainty is
   about ±0.3 m vertically and ±0.08 m longitudinally.
 - **Derived check.** The wing-to-tail quarter-chord arm is 4.668 m (15.31 ft).
 

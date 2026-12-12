@@ -1,7 +1,8 @@
 """Build the canonical AeroForge model of the Navion (``navion.aircraft.json``).
 
 Run ``uv run python data/reference/navion/build_model.py`` to regenerate the JSON. The test
-``tests/test_m2_navion_model.py`` checks that the committed file equals this script's output.
+``tests/test_m2_navion_slice.py::test_committed_model_is_the_builder_output`` checks that the
+committed file equals this script's output.
 
 Every number comes from one of three places, recorded in ``meta.sources``:
 

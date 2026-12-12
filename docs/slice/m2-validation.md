@@ -309,8 +309,8 @@ Notes:
 - **Implemented.** The slice runs end to end through the four surfaces, and its numerical
   checks N1–N4 pass.
 - **Not benchmark validated.** Against the published Navion data, 15 of 26 comparable
-  quantities are inside the pre-registered bands. Most of the 11 disagreements trace to two
-  known model limits:
+  quantities are inside the pre-registered bands. Most of the 11 disagreements are attributed
+  (a hypothesis, not verified) to two known model limits:
   - no fuselage in the lattice;
   - inviscid control effectiveness.
 
