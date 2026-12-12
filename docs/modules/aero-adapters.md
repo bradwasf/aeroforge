@@ -1197,6 +1197,56 @@ per section panel):
     raises it), so the combined error of a default run is smaller than either part.
   * It is not part of D12's tolerance and is reported, not changed.
 
+### D12 round 2: spacing or boundary condition? (#62, 2026-12-12)
+Question: is the first-order chordwise convergence inherent to AeroSandbox's discretisation, or
+due to a choice the adapter makes (its chordwise spacing)? The variants, the diagnosis rule and the
+adoption rule were committed before any run (`validation/reports/aero62-r2-preregistration.md` §1,
+commit 8bd1ddb). Study: `validation/scripts/aero62r2_d12_variants.py` →
+`validation/reports/aero62r2-d12-variants.json`. W1 is the D12 rectangle, W2 the tapered NACA 2412
+wing, W0 the NACA 0012 control. Spanwise 4 shown; spanwise 16 agrees to ±0.02 in p and ±0.01 % in
+the changes.
+
+| Variant | p(16) / p(32), CL, W1 | 16 → 32, W1 | 16 → 32, W2 | Error at 10 panels, W1 (from its own CL∞) |
+|---|---|---|---|---|
+| V1 AeroSandbox (cosine, panel-mean normal) | 1.01 / 0.91 | +1.569 % | +1.574 % | −5.07 % |
+| V2 uniform spacing, panel-mean normal | 1.00 / 0.99 | +1.439 % | +1.442 % | −4.50 % |
+| V3 cosine, normal to the slope at the collocation point | −1.0 / 4.3 (non-monotone) | −0.098 % | −0.099 % | +0.055 % |
+| V4 uniform, collocation-point normal | −1.9 / 2.0 (non-monotone) | −0.321 % | −0.323 % | −0.086 % |
+
+* **Diagnosis.** Spacing does not change the order: V2 is first order (p 1.00 / 0.99). Taking
+  the normal from the camber slope at the collocation point (V3, V4) removes the first-order
+  term: from 8 panels on, V3 stays within 0.1 % of its limit. So the slow convergence comes from
+  AeroSandbox's boundary condition (the panel-mean slope applied at the ¾ point), as the D12
+  root cause above states. AVL applies the slope at the control point (AVL 3.52 `amake.f`:
+  `ANG = AINC(J) - ATAN(SLOPEC(I))`).
+  * Under the literal rule, the diagnosis reads "not identified". The rule asks V3 or V4 for an
+    observed order ≥ 1.5 at 16 and 32 panels. Their changes are already non-monotone at the
+    1e-4 level, where an observed order is undefined (V3: p(16) = −1.0).
+  * The criterion was badly posed for a sequence that has already converged. That is reported
+    here; the criterion is not edited.
+* **Adoption.** V3 meets criteria (a), (b), (d), (e) and (f):
+  * the D12 test passes;
+  * CL∞ is within 0.39 % of V1's on W1 and W2;
+  * W0 is identical to V1;
+  * the matrix size is unchanged.
+
+  It fails (c) for the same non-monotonicity. The pre-registered outcome therefore applies:
+  * **the default stays V1**;
+  * D12 is a documented limitation, measured order p ≈ 1.0 (0.91 at 32 → 64);
+  * the strict xfail stays.
+* **Opt-in.** `options["camber_normal"] = "collocation_slope"` gives V3 (`asb3d.CAMBER_NORMAL_OPTIONS`,
+  `collocation_slope_normals`; tests `tests/test_asb_vlm_camber_normal.py`).
+  * Uncambered sections are bit-for-bit unaffected.
+  * The D12 estimate is zero under this rule, so it does not raise the D12 flag.
+  * The linear D12 estimate predicts the exact change within 10 % (tested).
+  * Making it the default is a decision for the orchestrator.
+* **Fine lattices.** At 128 chordwise panels (spanwise 4), every variant tested (V1, V3) moves
+  again: V3 0.34244 → 0.34511 (+0.78 %).
+  * The same happens with NACA 2412 ordinates at 2000 points per side instead of 200: V3
+    0.34244 → 0.34501.
+  * So the 128-panel step is not the camber polygon of the ordinates. Its cause is not
+    established, and 128 stays unused (outside the pre-registered range, n ≤ 64).
+
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |
 |---|---|

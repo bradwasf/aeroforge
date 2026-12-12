@@ -539,6 +539,54 @@ AVL scorer records each derived quantity's propagated indicator and the `lattice
 state (`validation/benchmarks/results/run.json`, "avl_lattice_indicator"; summary table "AVL
 lattice error indicator").
 
+### #39 round 2: six estimators, with a held-out set (2026-12-12)
+The round-1 rule above was committed together with its results (8ed4af1). Round 2 was
+pre-registered on its own, before any run (`validation/reports/aero62-r2-preregistration.md` §4,
+commit 8bd1ddb):
+* six candidates;
+* a held-out set B, the seven TN 1270 wings as `score.wing_aircraft` builds them, which no one
+  had evaluated; the truth there is AVL 24 × 96, and no measured value is used;
+* a selection rule: first never underestimate, then the smallest overestimate; otherwise the
+  [0.5, 5] fraction.
+
+New candidates:
+* E4 / E5: per-direction errors added **with their signs** (an additive model, in which the
+  cancellation #39 describes is explicit), with the `lattice_error` rules (E4) or Richardson
+  (E5);
+* E6: the envelope max(E1, E4).
+
+Study: `validation/scripts/aero62r2_d9_estimators.py` → `validation/reports/aero62r2-d9-lattices.json`,
+`aero62r2-d9-eval.json`.
+
+| Candidate | Worst ratio, set A | Worst ratio, set B (held out) | NaN rectangular / tapered | NaN, B | Lowest [0.5, 5] fraction | Worst over |
+|---|---|---|---|---|---|---|
+| E1 coupled (current) | 0.181 (CY_r, tapered) | **0.014** (CL_α, 2.5-12-44.24) | 1 / 12 | 2–4 | 52 % | 58.1 |
+| E2 per direction, magnitudes, `lattice_error` | 0.468 (Cl_r, rectangular) | 1.13 (none under 1) | 1 / 17 | 6–11 | 47 % | 59.5 |
+| E3 per direction, magnitudes, Richardson | 0.369 (Cl_r, rectangular) | 0.637 (Cn_β, 2.5-8-44.24) | 1 / 17 | 6–11 | 53 % | 50.6 |
+| E4 per direction, signed, `lattice_error` | 0.468 (Cl_r, rectangular) | 0.056 (CD_α, 2.5-12-44.24) | 1 / 17 | 6–11 | 53 % | 27.4 |
+| E5 per direction, signed, Richardson | 0.235 (Cl_p, tapered) | 0.501 (CD, 2.5-12-44.24) | 1 / 17 | 6–11 | 60 % | 27.4 |
+| E6 max(E1, E4) | 0.468 (Cl_r, rectangular) | 0.932 (CD, 2.5-8-44.16) | 2 / 19 | 6–11 | 47 % | 58.1 |
+
+* **Outcome by the pre-registered rule: no candidate qualifies in step 1 or step 2, so E1
+  stays.**
+  * Every per-direction candidate fails the NaN condition: on the tapered wing it leaves 17
+    quantities without an estimate, against E1's 12 + 3.4 allowed, and 6–11 on B against
+    2–4 + 2.5.
+  * They also fail on the rectangular wing's Cl_r (0.47× at best).
+  * `num_err_kind` stays `"indicator"`, the strict xfail stays, and #39 stays open.
+* **E1 is worse on the held-out wings than on the verifier's.** It underestimates CL_α on the
+  TN 1270 wing 2.5-12-44.24 by 70× (0.014), and CD on 3.5-8-44.14.7 by 19× (0.052).
+  * The AVL benchmark diagnostics (`avl_lattice_indicator`) propagate E1, so their CL_α
+    indicator is not a reliable error size on these wings either.
+  * The AVL acceptance verdicts do not depend on it: they were checked by direct refinement to
+    24 × 48 and 32 × 64 (`aero62-avl-wing-lattice.json`, benchmarks.md §4.5).
+* **E2 is the closest to a bound.** Over the nine wings its only ratios below 1 are Cl_r 0.468
+  (rectangular) and CY_p 0.944 (tapered). It overestimates by up to 60× and leaves more
+  quantities without an estimate than E1 (0 on the rectangular wing, 5 on the tapered one,
+  4–9 on B). A follow-up could test whether a different NaN
+  policy (e.g. the larger last change when the order is below 0.5) keeps its coverage. That
+  would need its own pre-registration on new wings.
+
 ## XFOIL adapter
 **Input.**
 - `execute(XfoilAdapter(), airfoil, settings)`. The airfoil is `{"naca": "2412" | "23012"}`
