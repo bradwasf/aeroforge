@@ -93,7 +93,26 @@ Known limits:
   last comparison and the unlink would lose it; the state directory is 0700, so no other user
   can.
 
+## Supported versions
+
+AeroForge is pre-1.0 (version 0.1.0; nothing has been released yet). Security fixes are made on
+the `main` branch and ship in the next release. There are no maintained release branches and no
+backports: once releases exist, only the latest 0.x release is supported, and users of an older
+one should update. Before 1.0, a security fix may change behaviour or interfaces where that is
+what the fix needs.
+
+| Version | Supported |
+|---|---|
+| `main` | yes |
+| latest 0.x release (none yet) | yes |
+| older 0.x releases | no |
+
+## Reporting a vulnerability
+
 Report vulnerabilities privately via GitHub Security Advisories on this repository rather than in
 public issues. Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny for both Cargo workspaces, pip-audit). All testing and dependency checking runs locally; the repository has no Dependabot configuration.
 
-Scope note: AeroForge is restricted to civilian and academic aerospace engineering.
+Scope note: AeroForge is for engineering analysis, design, simulation and education. Civil and
+military airframes may be analysed as aircraft. Weapon guidance, targeting, interception, fire
+control, engagement and weapons-effects functionality are excluded without exception (see the
+Scope section of README.md).

@@ -436,7 +436,7 @@ def _ocp_write(path: Path, shape_name: str, fmt: str, unit: str = "M"):
         check=True, capture_output=True, timeout=120, cwd=path.parent,
     )  # fmt: skip
     txt = path.read_bytes()
-    assert b"bwassef" not in txt and Path.home().name.encode() not in txt
+    assert Path.home().name.encode() not in txt
 
 
 EXACT = {
