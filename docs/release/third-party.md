@@ -24,8 +24,28 @@ distributions, 7 npm packages, CPython, the solvers — and no violation or unac
 | solvers | XFOIL 6.99, AVL 3.52 (M. Drela, H. Youngren) with the statically linked GCC runtime (libgfortran, libgcc, libquadmath) | GPL-2.0-or-later; plotlib LGPL-2.0-or-later; GCC runtime GPL-3.0 with the GCC Runtime Library Exception, libquadmath LGPL-2.1 | `runtime/tools/SOLVERS.json` |
 
 AeroForge is GPL-3.0-or-later (D-016), so GPL-2.0-*or-later* solvers and LGPL libraries combine
-with it; permissive licences are compatible. Everything the policy marks as needing review must be
-acknowledged in `licenses/policy.toml` with a reason, or the build fails.
+with it; permissive licences are compatible.
+
+## Bundling gate (#60)
+
+An installer redistributes every package in its runtime, so the bundle rule is stricter than the
+repository audit (`license_audit.bundle_blockers`, applied by both `build_runtime.py`, which stops
+before compiling the runtime, and `installer_notices.py`, which fails the release step). A bundle
+may not contain a package whose verdict is:
+
+- `violation`, or `needs-review` (acknowledged in the policy or not);
+- `accepted-with-conditions` (the conditions bind when AeroForge redistributes the package, and no
+  tool here can show they are met);
+- `accepted`/`pass` but whose override has `bundling = "needs-review"` (accepted for pip
+  installation only, D-042 amendment: matplotlib). Before #60 the notices step let this through;
+- any verdict, if the package belongs only to an extra listed in `build_runtime.EXCLUDED_EXTRAS`.
+
+Each failure names the package, its version, the extras that bring it in, and what clears it. A
+misspelt `bundling` value is a policy load error, so it cannot clear a package by accident. Test
+builds (lifecycle test, Docker checks) pass `--allow-licence-blockers` to `build_runtime.py`; the
+blockers are then recorded in `RUNTIME.json` and `installer_notices.py` still refuses the runtime.
+The release workflow never passes it. Current blockers and what clears each:
+`docs/release/sizes.md` §3.
 
 ## GPL corresponding source
 
@@ -58,7 +78,18 @@ The removal is recorded as a modification of the MIT-licensed package in `RUNTIM
 and in the SBOM (component `pedigree`/properties). MIT permits modification; the AeroSandbox
 copyright and licence text are kept.
 
+## Files removed for size (#60)
+
+The runtime build also removes, from every third-party package, its upstream test suite, its type
+stubs and the C sources of its own compiled modules, and from the interpreter pip, `ensurepip` and
+an unused shared `libpython` (`docs/release/sizes.md` §2). Headers and everything else a project
+extension module compiles against are kept. Licence and notice files are never removed;
+AeroForge and the packages whose review is pinned to the wheel's files (cadquery-ocp, vtk) are not
+modified. Each removal is listed with its file count, bytes and reason in `RUNTIME.json`, in
+`THIRD_PARTY_NOTICES.md` and in the SBOM `pedigree` of the package.
+
 ## What the installers never contain
 
 Test keys, the lifecycle test plugin or any test-only package (the notices step and the workflow
-both refuse a runtime with test packages), development tools, or the UIUC coordinate files.
+both refuse a runtime with test packages), development tools (pip included), third-party test
+suites, or the UIUC coordinate files.

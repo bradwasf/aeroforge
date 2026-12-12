@@ -474,6 +474,12 @@ class Policy:
                 raise ValueError(f"override {o['name']!r}: unknown status {status!r}")
             if o.get("bundled"):
                 parse_spdx(o["bundled"])
+            if o.get("bundling", "") not in ("", NEEDS_REVIEW):
+                # fail closed: a misspelt value must not silently clear a package for bundling
+                raise ValueError(
+                    f"override {o['name']!r}: `bundling` must be {NEEDS_REVIEW!r} (or absent), "
+                    f"got {o['bundling']!r}"
+                )
             if status == ACCEPTED_WITH_CONDITIONS:
                 missing = [k for k in ("bundled", "conditions") if not o.get(k)]
                 if missing or not o.get("pinned") or "*" in o["versions"]:
@@ -1787,6 +1793,65 @@ def failures(report: dict[str, Any], strict: bool) -> list[dict[str, Any]]:
             out.append(p)
         elif strict and p["distributed"] and p.get("bundle_review"):
             out.append(p)  # release build: a bundle may not carry it (D-042 amendment)
+    return out
+
+
+def bundle_blockers(
+    report: dict[str, Any], excluded_extras: Iterable[str] = ()
+) -> list[dict[str, Any]]:
+    """Packages of an audited *bundle* (an installer's own site-packages) that it may not carry.
+
+    Every installed package of a bundle is redistributed by AeroForge, whatever its lock scope,
+    so this is stricter than :func:`failures`: a package blocks the bundle when
+
+    * its verdict is ``violation`` or ``needs-review`` (acknowledged or not);
+    * its verdict is ``accepted-with-conditions``: the conditions recorded so far bind when
+      AeroForge distributes the package, and no tool here can show that they are met;
+    * its override has ``bundling = "needs-review"`` (accepted for pip installation only,
+      DECISIONS D-042 amendment);
+    * it belongs only to extras the bundle excludes (``excluded_extras``), so it should not be
+      there at all.
+
+    Each entry is ``{name, version, status, scopes, problem}``, where ``problem`` is a one-line
+    message naming the package, the rule and what clears it. Policy errors are entries too.
+    """
+    out: list[dict[str, Any]] = [
+        {"name": "licenses/policy.toml", "version": None, "status": "policy-error",
+         "scopes": [], "problem": f"licenses/policy.toml: policy error: {e}"}
+        for e in report.get("policy_errors", [])
+    ]
+    excluded = {f"extra:{e}" for e in excluded_extras}
+    for p in report["packages"]:
+        if p["status"] == "not-installed":
+            continue
+        name, version, status = p["name"], p["version"], p["status"]
+        shipped = [s for s in p["scopes"] if s == "runtime" or s.startswith("extra:")]
+        via = ", ".join(s.removeprefix("extra:") for s in shipped or p["scopes"]) or "no lock scope"
+        head = f"{name} {version} (reached through: {via})"
+        problem = None
+        if status == VIOLATION:
+            problem = f"{head}: licence violation under licenses/policy.toml; it cannot be shipped"
+        elif status == NEEDS_REVIEW:
+            problem = (
+                f"{head}: licence needs-review ({'acknowledged' if p.get('acknowledged') else 'new'})"
+                " in licenses/policy.toml; a bundle may carry it only after the review resolves it"
+            )
+        elif status == ACCEPTED_WITH_CONDITIONS:
+            problem = (
+                f"{head}: accepted-with-conditions in licenses/policy.toml; its conditions bind "
+                "when AeroForge redistributes it and are not shown to be met for a bundle: "
+                + " | ".join(p.get("conditions") or ["(none recorded)"])
+            )
+        elif p.get("bundle_review"):
+            problem = (
+                f"{head}: bundling = \"needs-review\" in licenses/policy.toml: accepted for pip "
+                "installation only, redistribution inside an installer is not cleared (D-042)"
+            )
+        elif excluded and p["scopes"] and set(p["scopes"]) <= excluded:
+            problem = f"{head}: belongs only to extras this bundle excludes; it must not be installed"
+        if problem is not None:
+            out.append({"name": name, "version": version, "status": status,
+                        "scopes": p["scopes"], "problem": problem})
     return out
 
 
