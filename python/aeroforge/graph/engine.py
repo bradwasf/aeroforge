@@ -765,7 +765,16 @@ def _execute_payload(
     )
 
 
-def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # pragma: no cover
+def _child_main(conn: Any, p: _Payload, deadline: float | None,
+                poll_s: float = 0.05) -> None:  # pragma: no cover
+    lock = threading.Lock()  # the CPU reporter thread sends on the same pipe
+    stop = threading.Event()
+
+    def send(m: Any) -> None:
+        with lock:
+            if not conn.closed:
+                conn.send(m)
+
     try:
         # a spawned child re-imports the node class from disk: refuse to run code that
         # differs from what the cache key describes (source edited after the parent imported)
@@ -785,14 +794,38 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None) -> None:  # prag
             # time since it started, so the node's budget is added to what start-up used
             for note in apply_rlimits(time.process_time() + p.limits.cpu_seconds, None,
                                       cpu_grace_s=1.0):
-                conn.send(("note", note))
-        conn.send(("start", time.process_time()))
-        conn.send(("ok", *_execute_payload(p, None, deadline,
-                                           lambda doc: conn.send(("ckpt", doc)))))
+                send(("note", note))
+            # the CPU time of this process's reaped children (RUSAGE_CHILDREN), which psutil
+            # cannot read from outside on macOS: the parent adds it to its tree sample
+            threading.Thread(target=_report_reaped_cpu, args=(send, stop, poll_s),
+                             daemon=True, name="aeroforge-cpu-report").start()
+        send(("start", time.process_time(), _reaped_cpu()))
+        send(("ok", *_execute_payload(p, None, deadline, lambda doc: send(("ckpt", doc)))))
     except BaseException as e:
-        conn.send(("err", type(e).__name__, str(e), traceback.format_exc()))
+        send(("err", type(e).__name__, str(e), traceback.format_exc()))
     finally:
-        conn.close()
+        stop.set()
+        with lock:
+            conn.close()
+
+
+def _reaped_cpu() -> float:  # pragma: no cover - runs in the node process
+    """User + system time of this process's reaped children [s] (0 where unavailable)."""
+    if os.name != "posix":
+        return 0.0
+    import resource
+
+    ru = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return float(ru.ru_utime + ru.ru_stime)
+
+
+def _report_reaped_cpu(send: Callable[[Any], None], stop: threading.Event,
+                       poll_s: float) -> None:  # pragma: no cover - runs in the node process
+    while not stop.wait(poll_s):
+        try:
+            send(("reaped_cpu", _reaped_cpu()))
+        except (OSError, ValueError):  # the pipe is closed: the run is over
+            return
 
 
 def _identity_mismatch_cause(
@@ -837,7 +870,7 @@ def _run_in_process(r: _Running) -> _Outcome:
     recv, send = mp.Pipe(duplex=False)
     proc = mp.Process(
         target=_child_main,
-        args=(send, r.payload, r.deadline),
+        args=(send, r.payload, r.deadline, r.limit_poll_s),
         daemon=True,
         name=f"aeroforge-node-{r.name}",
     )
@@ -855,7 +888,12 @@ def _run_in_process(r: _Running) -> _Outcome:
         """Handle one message; True if it is the final one."""
         nonlocal baseline
         if m[0] == "start":
-            baseline = float(m[1])
+            # the node's own CPU time plus its reaped children's when the node began
+            baseline = float(m[1]) + float(m[2])
+            return False
+        if m[0] == "reaped_cpu":
+            if monitor is not None:
+                monitor.root_reaped_cpu = float(m[1])
             return False
         if m[0] == "ckpt":
             if r.on_checkpoint is not None:
@@ -916,13 +954,20 @@ def _run_in_process(r: _Running) -> _Outcome:
     finally:
         if proc.is_alive():
             # the node process and everything it started (solver subprocesses run in their
-            # own sessions, so killing the node process alone would orphan them)
-            kill_tree(proc.pid, known=monitor.descendants() if monitor is not None else None)
+            # own sessions, so killing the node process alone would orphan them). Unreaped
+            # here, so its PID is still its own
+            if monitor is not None:
+                monitor.kill()
+            else:
+                kill_tree(proc.pid)
             proc.join(2.0)
             if proc.is_alive():  # pragma: no cover
                 proc.kill()
         elif monitor is not None:
-            kill_tree(proc.pid, known=monitor.descendants(), include_root=False)
+            # is_alive() has reaped the node process: its PID may already be reused, so only
+            # the process the monitor holds (identity-checked) and the descendants it has
+            # seen are killed, never the tree of whatever has that PID now (review B4)
+            monitor.kill(include_root=False)
         proc.join()
         recv.close()
     if msg is None:
@@ -946,7 +991,27 @@ def _run_remote(r: _Running) -> _Outcome:
         raise NodeExecutionError(str(err.get("type")), str(err.get("message")),
                                  f"remote worker result {resp['result_id']}")
     note = f"computed by a remote worker: result {resp['result_id']}"
-    return res["outputs"], [note, *res["warnings"]], res["validity"], res["accuracy"]
+    # the worker's outputs pass the node's own schema like a local result (review F1), and
+    # must already be in the stored form that schema produces: the record keeps the
+    # verified bytes, never a different value
+    try:
+        outputs = _validate_outputs(r.payload.node, res["outputs"])
+    except Exception as e:
+        raise NodeExecutionError(
+            type(e).__name__,
+            f"the remote worker's outputs fail {r.payload.node.produces.__name__}: {e}",
+            f"remote worker result {resp['result_id']}") from e
+    if exact_json(outputs) != exact_json(res["outputs"]):
+        raise NodeExecutionError(
+            "OutputRoundTripError",
+            f"the remote worker's outputs are not in the form {r.payload.node.produces.__name__} "
+            "produces (validating them changed them)",
+            f"remote worker result {resp['result_id']}")
+    unknown = sorted(set(res["accuracy"]) - set(r.payload.node._units))
+    if unknown:
+        raise NodeExecutionError("ValueError", f"accuracy reported for unknown outputs {unknown}",
+                                 f"remote worker result {resp['result_id']}")
+    return outputs, [note, *res["warnings"]], res["validity"], res["accuracy"]
 
 
 def _worker(r: _Running, executor: str) -> _Outcome:
@@ -989,9 +1054,15 @@ class Engine:
         Validates mapping inputs (default :func:`aeroforge.model.load_aircraft`); ``None``
         accepts mappings as already-canonical documents.
     default_limits
-        Per-node CPU-time / memory limits applied where a node's :attr:`NodeSpec.limits`
-        leaves a field unset (:class:`~aeroforge.graph.node.NodeLimits`). A node with any
-        limit runs in its own process.
+        Per-node CPU-time / memory limits (:class:`~aeroforge.graph.node.NodeLimits`):
+        applied where a node's :attr:`NodeSpec.limits` leaves a field unset, and a ceiling
+        for the fields it sets (a node's own limit can only tighten a default; see
+        :meth:`NodeLimits.within`). A node with any limit runs in its own process.
+    allow_limits_above_default
+        Keep a node's own limit even where it exceeds ``default_limits`` (the lowered field is
+        otherwise noted on the record). The service sets it only for a run a human session
+        approved with ``override_budget``, so a graph edited by an AI agent can never loosen
+        the user's limits.
     limit_poll_s
         Sampling interval of the per-node limit watchdog [s].
     remote
@@ -1013,6 +1084,7 @@ class Engine:
         poll_interval: float = 0.005,
         model_loader: Callable[[dict[str, Any]], BaseModel] | None = load_aircraft,
         default_limits: NodeLimits | None = None,
+        allow_limits_above_default: bool = False,
         limit_poll_s: float = 0.05,
         remote: Any = None,
     ) -> None:
@@ -1021,6 +1093,7 @@ class Engine:
         if not limit_poll_s > 0:
             raise ValueError("limit_poll_s must be > 0")
         self.default_limits = default_limits
+        self.allow_limits_above_default = bool(allow_limits_above_default)
         self.limit_poll_s = limit_poll_s
         self.remote = remote
         self.graph = graph
@@ -1359,9 +1432,14 @@ class Engine:
         self, pool: ThreadPoolExecutor, name: str, ni: NodeInputs, outputs: dict[str, BaseModel]
     ) -> _Running:
         spec = self.graph.specs[name]
-        lim = (spec.limits or NodeLimits()).over(self.default_limits)
+        lim, lowered = (spec.limits or NodeLimits()).within(
+            self.default_limits, may_exceed=self.allow_limits_above_default)
         isolate = not spec.remote and (spec.node.executor == "process" or not lim.empty)
         notes: list[str] = []
+        for f in lowered:
+            notes.append(f"limit {f}={getattr(spec.limits, f)} lowered to the default "
+                         f"{getattr(lim, f)}: a node's own limit may only tighten the default "
+                         "(raising it needs a human override)")
         if isolate and spec.node.executor != "process":
             notes.append("run in its own process to enforce its resource limits "
                          f"(cpu_seconds={lim.cpu_seconds}, memory_bytes={lim.memory_bytes})")

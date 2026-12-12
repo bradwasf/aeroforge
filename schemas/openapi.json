@@ -2305,6 +2305,21 @@
             ],
             "description": "The node's effective per-node limits, enforced at run time"
           },
+          "limits_above_default": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The node's own graph limits that exceed the execution settings' defaults and were lowered to them: a graph limit may only tighten a default; only a run a human starts with override_budget keeps them",
+            "title": "Limits Above Default"
+          },
           "node": {
             "title": "Node",
             "type": "string"
@@ -4092,7 +4107,7 @@
         "properties": {
           "override_budget": {
             "default": false,
-            "description": "Start even if the pre-run estimate exceeds the memory budget",
+            "description": "Start even if the pre-run estimate exceeds the memory budget or a node limit, and keep node limits in the graph that exceed the execution settings' defaults (human sessions only); limits stay enforced",
             "title": "Override Budget",
             "type": "boolean"
           },

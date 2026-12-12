@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from aeroforge.graph import AnalysisGraph, GraphError, NodeLimits, NodeSpec
 from aeroforge.service.errors import InvalidRequestError
 from aeroforge.service.plugins import NodeTypeRegistry
+from aeroforge.service.settings import MIN_MEMORY_BUDGET
 
 __all__ = ["BuiltGraph", "GraphDefinition", "NodeDefinition", "NodeLimitsDefinition",
            "build_graph"]
@@ -31,11 +32,14 @@ FORMAT = "aeroforge-graph"
 
 class NodeLimitsDefinition(BaseModel):
     """Per-node run-time limits (:class:`aeroforge.graph.NodeLimits`); unset fields fall back
-    to the execution settings' ``node_cpu_seconds`` / ``node_memory_bytes``."""
+    to the execution settings' ``node_cpu_seconds`` / ``node_memory_bytes``. A set field may
+    only tighten that default: a larger value is lowered to it unless a human session
+    starts the run with ``override_budget`` (graph.json is agent-writable, the settings are
+    not). ``memory_bytes`` has the settings' 64 MiB floor."""
 
     model_config = ConfigDict(extra="forbid")
     cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    memory_bytes: int | None = Field(default=None, gt=0)
+    memory_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
 
 
 class NodeDefinition(BaseModel):

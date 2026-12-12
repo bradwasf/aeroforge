@@ -76,7 +76,8 @@ def test_documents_verify_and_tampering_is_detected():
     doc = make_doc(key, 3, {"acc": 1.25})
     assert verify_doc(json.loads(json.dumps(doc)), key) == (3, {"acc": 1.25})
     bad = json.loads(json.dumps(doc))
-    bad["state"]["$d"]["acc"]["$f"] = "4004000000000000"  # 2.5
+    assert bad["state"]["$d"][0][0] == "acc"
+    bad["state"]["$d"][0][1]["$f"] = "4004000000000000"  # 2.5
     for d, k in ((bad, key), (doc, "b" * 64), ({**doc, "schema": "x"}, key),
                  ({**doc, "seq": 0}, key), ({**doc, "seq": True}, key), ([], key)):
         with pytest.raises(CheckpointError):
@@ -135,7 +136,8 @@ def test_corrupt_checkpoint_is_ignored_with_a_warning():
     store = MemoryStore()
     doc = make_doc(fresh.key, 4, {"done": 100, "acc": {"k": 100, "mean": 0.0, "m2": 0.0,
                                                        "first": np.zeros(0)}})
-    doc["state"]["$d"]["done"] = 120  # tampered: digest no longer matches
+    assert doc["state"]["$d"][0][0] == "done"
+    doc["state"]["$d"][0][1] = 120  # tampered: digest no longer matches
     store.set_ref(ref_name(fresh.key), doc)
     r = _run(store, spec).records["n"]
     assert any("checkpoint ignored" in w and "SHA-256" in w for w in r.warnings)
@@ -221,3 +223,58 @@ def test_kill_9_of_a_node_process_then_resume_is_bit_identical(tmp_path):
     r2 = _run(store, spec, **lim).records["n"]
     assert r2.status == "ok" and any(w.startswith("resumed from checkpoint") for w in r2.warnings)
     _same(r2, fresh)
+
+
+# --- dict order survives the result store (review B3) ----------------------------------------
+def test_dict_order_round_trips_through_the_result_store(tmp_path):
+    # the result store writes refs with sorted keys: a dict stored as a JSON object would
+    # come back in sorted order, so dicts are stored as [key, value] pairs
+    store = ResultStore(tmp_path / "rs")
+    key = "a" * 64
+    state = {"b": 1.0, "a": {"z": 2, "y": [3, {"q": 4, "p": 5}]}}
+    store.set_ref(ref_name(key), make_doc(key, 1, state))
+    seq, back = verify_doc(store.get_ref(ref_name(key)), key)
+    assert seq == 1 and list(back) == ["b", "a"]
+    assert list(back["a"]) == ["z", "y"] and list(back["a"]["y"][1]) == ["q", "p"]
+    assert exact_json(pack(back)) == exact_json(pack(state))
+
+
+def test_malformed_dict_pairs_are_refused():
+    for bad in ({"$d": {"a": 1}}, {"$d": [["a"]]}, {"$d": [[1, 2]]},
+                {"$d": [["a", 1], ["a", 2]]}):
+        with pytest.raises(CheckpointError):
+            unpack(bad)
+
+
+def test_dict_fold_resumed_through_the_result_store_matches_uninterrupted(tmp_path, monkeypatch):
+    # DictFoldNode's sum depends on its dict's iteration order (0.0 in insertion order, 1.0
+    # in sorted order): the resumed run must give the uninterrupted result under the same key
+    def run(store_dir):
+        g = AnalysisGraph([NodeSpec("n", E.DictFoldNode)])
+        return Engine(g, ResultStore(store_dir), model_loader=None).run({})
+
+    ref = run(tmp_path / "ref").records["n"]
+    assert ref.outputs["total"] == 0.0
+    monkeypatch.setattr(E, "CRASH", [3])  # saved after items 0, 1, 2; crashes at item 3
+    r1 = run(tmp_path / "res")
+    assert r1.outcomes["n"] == "failed"
+    monkeypatch.setattr(E, "CRASH", [None])
+    r2 = run(tmp_path / "res").records["n"]
+    assert "resumed from checkpoint 3" in r2.warnings
+    assert r2.key == ref.key
+    assert r2.outputs["total"].hex() == ref.outputs["total"].hex()
+
+
+def test_checkpoint_in_the_earlier_encoding_is_ignored_with_a_warning(tmp_path):
+    g = AnalysisGraph([NodeSpec("n", E.DictFoldNode)])
+    ref = Engine(g, MemoryStore(), model_loader=None).run({}).records["n"]
+    store = ResultStore(tmp_path / "rs")
+    # aeroforge.checkpoint/1: the state's dict as a JSON object (sorted by the store)
+    old = {"$d": {"done": 3, "acc": {"$d": {"z": {"$f": "3ff0000000000000"}}}}}
+    from aeroforge.graph.checkpoint import _digest
+
+    store.set_ref(ref_name(ref.key), {"schema": "aeroforge.checkpoint/1", "key": ref.key,
+                                      "seq": 3, "state": old, "sha256": _digest(old)})
+    r = Engine(g, store, model_loader=None).run({}).records["n"]
+    assert any("checkpoint ignored" in w and "aeroforge.checkpoint/1" in w for w in r.warnings)
+    assert r.outputs["total"].hex() == ref.outputs["total"].hex()

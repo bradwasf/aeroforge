@@ -106,8 +106,10 @@ class ExecutionSettings(BaseModel):
     node_cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     """Default CPU-time limit of every analysis node [s] (user + system time of the node's
     process tree), enforced at run time: a node over it is killed and fails with
-    ``ResourceLimitExceeded``. A node's own ``limits`` in the graph definition take
-    precedence. ``None``: no limit. A node with any limit runs in its own process."""
+    ``ResourceLimitExceeded``. A node's own ``limits`` in the graph definition may only
+    tighten it (graph.json is agent-writable; this setting is human-only): a larger graph
+    value is lowered to this one unless a human session starts the run with
+    ``override_budget``. ``None``: no limit. A node with any limit runs in its own process."""
     node_memory_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
     """Default resident-memory limit of every analysis node [bytes] (the node's process tree,
     its interpreter included), enforced at run time like ``node_cpu_seconds``."""

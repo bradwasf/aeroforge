@@ -176,3 +176,95 @@ def test_runner_rss_watchdog_sees_a_grandchild_that_left_the_group(tmp_path):
     leftovers = [p for p in psutil.process_iter(["cmdline"])
                  if str(ready) in " ".join(p.info["cmdline"] or [])]
     assert all(p.status() == psutil.STATUS_ZOMBIE for p in leftovers if p.is_running()), leftovers
+
+
+# --- CPU time of exited descendants (review B2) ----------------------------------------------
+BURNERS = textwrap.dedent("""
+    import subprocess, sys
+    code = ("import time\\nt = time.process_time()\\n"
+            "while time.process_time() - t < 0.3:\\n    pass\\n")
+    for _ in range(int(sys.argv[1])):
+        subprocess.run([sys.executable, "-c", code], check=True)
+""")
+
+
+def test_tree_monitor_keeps_the_cpu_time_of_descendants_that_exited():
+    # a parent running 4 sequential children of 0.3 s CPU each: psutil reports no
+    # children_user/children_system on macOS/Windows, so only the per-PID tracking keeps the
+    # time of the children that have exited. Lower bound: each child loses at most what it
+    # used after its last sample (one 0.05 s period here); 0.6 s of the 1.2 s is required
+    m = None
+    proc = subprocess.Popen([PY, "-c", BURNERS, "4"])
+    try:
+        m = L.TreeMonitor(proc.pid)
+        while proc.poll() is None:
+            m.sample()
+            time.sleep(0.05)
+        assert proc.returncode == 0
+        s = m.sample()
+        assert s.cpu_seconds >= 0.6, s
+        assert s.cpu_seconds == m.cpu_max
+    finally:
+        proc.kill()
+
+
+def test_tree_monitor_uses_the_roots_own_reaped_children_report():
+    proc = subprocess.Popen([PY, "-c", "import time; time.sleep(30)"])
+    try:
+        m = L.TreeMonitor(proc.pid)
+        assert m.sample().cpu_seconds < 5
+        m.root_reaped_cpu = 7.5  # what the root reports from getrusage(RUSAGE_CHILDREN)
+        assert m.sample().cpu_seconds >= 7.5
+        m.root_reaped_cpu = 0.0
+        assert m.sample().cpu_seconds >= 7.5  # never decreases
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+# --- a reaped PID is never resolved again (review B4) -----------------------------------------
+@posix_only
+def test_monitor_kill_after_reap_spares_the_tree_of_a_reused_pid(tmp_path, monkeypatch):
+    """The monitored process exits and is reaped; its PID then belongs to an unrelated
+    process ``b`` with a child (simulated: ``psutil.Process(old pid)`` resolves to ``b``).
+    Re-resolving the PID (``kill_tree(pid)``) would kill ``b``'s child; the monitor holds the
+    original process, sees that it is gone, and kills nothing of ``b``'s."""
+    import psutil
+
+    a = subprocess.Popen([PY, "-c", "pass"])
+    m = L.TreeMonitor(a.pid)
+    a.wait()  # reaped: a.pid is free for reuse
+    ready = tmp_path / "ready"
+    b = subprocess.Popen([PY, "-c", TREE, str(ready), str(1 * MiB)])
+    try:
+        _wait_file(ready, b)
+        b_child = psutil.Process(b.pid).children()[0]
+        real = psutil.Process
+
+        class Reused(real):  # psutil.Process(a.pid) now finds b
+            def __init__(self, pid=None):
+                super().__init__(b.pid if pid == a.pid else pid)
+
+        monkeypatch.setattr(psutil, "Process", Reused)
+        assert not m._root.is_running()  # identity check: not the process it held
+        m.kill(include_root=False)
+        m.kill()
+        time.sleep(0.2)
+        assert b_child.is_running() and b.poll() is None
+        assert m.descendants() == [] and m.sample().processes == 0
+        # what re-resolving the PID does, which the engine no longer does after a reap
+        L.kill_tree(a.pid, include_root=False)
+        end = time.monotonic() + 10
+        while time.monotonic() < end:  # killed: a zombie of b (b never waits) or gone
+            try:
+                if b_child.status() == psutil.STATUS_ZOMBIE:
+                    break
+            except psutil.NoSuchProcess:
+                break
+            time.sleep(0.02)
+        else:
+            pytest.fail("b's child was not killed")
+    finally:
+        monkeypatch.undo()
+        L.kill_tree(b.pid)
+        b.wait()

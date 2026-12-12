@@ -203,6 +203,55 @@ class ScaleNode(AnalysisNode):
         return ScaleOut(twice_mean=2.0 * ctx.input("mc").mean)
 
 
+class FoldOut(BaseModel):
+    total: U
+
+
+class DictFoldNode(AnalysisNode):
+    """Folds into a dict built in non-sorted key order, then sums its values in iteration
+    order: the sum depends on that order (1 + 1e16 - 1e16 + 0 is 0.0, while sorted keys
+    give -1e16 + 0 + 1e16 + 1 = 1.0), so a resumed dict must keep it (review B3)."""
+
+    type_id = "test.exec.dict_fold"
+    version = "1"
+    produces = FoldOut
+    runtime_state = RUNTIME_STATE
+
+    ITEMS = (("z", 1.0), ("m", 1e16), ("a", -1e16), ("b", 0.0))
+
+    def run(self, ctx: NodeContext) -> FoldOut:
+        def step(acc: dict[str, float], i: int) -> dict[str, float]:
+            if CRASH[0] is not None and i == CRASH[0]:
+                raise RuntimeError("injected crash")
+            k, v = self.ITEMS[i]
+            return {**acc, k: v}
+
+        acc = ctx.checkpoint.fold(len(self.ITEMS), step, {}, every=1)
+        t = 0.0
+        for v in acc.values():
+            t += v
+        return FoldOut(total=t)
+
+
+class SpawnBurners(AnalysisNode):
+    """Runs ``n`` subprocesses one after another, each burning ``each_s`` seconds of CPU
+    time and exiting: their CPU time must count towards the node's limit even though each
+    has exited (and been reaped) before most samples (review B2)."""
+
+    type_id = "test.exec.spawn_burners"
+    version = "1"
+    produces = BurnOut
+
+    def run(self, ctx: NodeContext) -> BurnOut:
+        code = ("import time\nt = time.process_time()\n"
+                f"while time.process_time() - t < {float(ctx.settings['each_s'])!r}:\n"
+                "    pass\n")
+        t0 = time.perf_counter()
+        for _ in range(int(ctx.settings["n"])):
+            subprocess.run([sys.executable, "-c", code], check=True)
+        return BurnOut(cpu_s=time.perf_counter() - t0)
+
+
 def plugins():  # type: ignore[no-untyped-def]
     """Plugins for a test worker (``--plugins _execution_nodes:plugins``)."""
     from aeroforge.service import Plugins

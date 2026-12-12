@@ -90,7 +90,7 @@ Tests show that an MCP or assistant path cannot approve, change the settings or 
 - **Settings** (`<home>/config.json`, section `execution`, written atomically):
   - `max_workers` is 1–256. The default is min(4, CPUs).
   - `memory_budget_bytes` is ≥ 64 MiB, or `null` for no budget.
-  - `node_cpu_seconds` (> 0) and `node_memory_bytes` (≥ 64 MiB), each `null` by default: the default per-node limits (T19), enforced while each node runs. A node's own `limits` in `graph.json` (`{"cpu_seconds": …, "memory_bytes": …}`) take precedence. Unset limits are left out of `config.json` and of `get_settings()`, so a configuration written before T19 is unchanged; HTTP returns them as `null`. See [execution.md](execution.md#per-node-limits-nodelimits).
+  - `node_cpu_seconds` (> 0) and `node_memory_bytes` (≥ 64 MiB), each `null` by default: the default per-node limits (T19), enforced while each node runs. A node's own `limits` in `graph.json` (`{"cpu_seconds": …, "memory_bytes": …}`, `memory_bytes` ≥ 64 MiB) may only tighten them: a larger value is lowered to the setting (`limits_above_default` in the estimate) unless a human session starts the run with `override_budget`, because `graph.json` is agent-writable and these settings are not. Unset limits are left out of `config.json` and of `get_settings()`, so a configuration written before T19 is unchanged; HTTP returns them as `null`. See [execution.md](execution.md#per-node-limits-nodelimits).
   - The constructor's `max_workers` overrides the setting for one process without saving it.
   - `hardware()` reports the CPU count (`os.process_cpu_count`) and physical memory (`GlobalMemoryStatusEx` on Windows, `sysconf` elsewhere). If the OS does not provide a value, it is `null` with a reason.
 - **Estimates:**

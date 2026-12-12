@@ -851,12 +851,14 @@ code), `uncacheable` (always runs), `settings` (paths), `solver`, `seed`, `other
 * `ctx.workdir` is a per-execution scratch directory under the engine `workdir` (`runs/` for
   projects), created on first use and deleted after success; kept after failure for debugging.
 * **Per-node limits (T19).** `NodeSpec(limits=NodeLimits(cpu_seconds=, memory_bytes=))`,
-  with `Engine(default_limits=)` filling unset fields. A node with any limit runs in its own
+  with `Engine(default_limits=)` filling unset fields and capping set ones: a node's own
+  limit can only tighten a default unless `Engine(allow_limits_above_default=True)`. A node
+  with any limit runs in its own
   spawned process (same key, same outputs), its process tree is sampled every
   `Engine.limit_poll_s`, and on a breach the tree is killed and the node fails with
   `aeroforge.portable.ResourceLimitExceeded` (the `failed` event carries `limit`). Limits
-  are not part of the key. The child process now also sends `note`, `start` and `ckpt`
-  messages before its result. See [execution.md](execution.md).
+  are not part of the key. The child process now also sends `note`, `start`, `ckpt`
+  and (POSIX, with a CPU limit) `reaped_cpu` messages before its result. See [execution.md](execution.md).
 * **Checkpoints (T19).** A cacheable node gets `ctx.checkpoint` (`None` when uncacheable):
   state saved under `refs/ckpt.<key>` (deleted with `delete_ref` once the result is stored)
   and resumed by the next run of the same key, bit-identically for `fold`/`map`.

@@ -51,17 +51,21 @@ event's `limit` detail.
 |---|---|---|---|---|
 | `BurnCPU` (user-time loop, 60 s of work), sampling every 0.05 s | CPU 0.5 s | `ResourceLimitExceeded`; measured > 0.5 s and < 5 s (test bound) | 0.5147, 0.5201, 0.5538 s; wall 0.73, 0.72, 0.75 s | psutil process-tree sampling |
 | same, sampling disabled (`limit_poll_s=3600`) | CPU 0.5 s | `ResourceLimitExceeded` from the OS backstop (RLIMIT_CPU = baseline + limit + 1 s) | killed by SIGXCPU in all 3; wall 2.04, 2.04, 2.06 s | `RLIMIT_CPU (SIGXCPU)` |
-| `EatMemory` 600 MiB held 30 s | RSS 400 MiB | `ResourceLimitExceeded`; measured > 400 MiB | 660.97, 661.28, 660.63 MiB; wall 0.33, 0.31, 0.31 s | psutil process-tree sampling |
+| `EatMemory` 600 MiB held 30 s | RSS 400 MiB | `ResourceLimitExceeded`; measured > 400 MiB | 660.97, 661.28, 660.63 MiB; wall 0.33, 0.31, 0.31 s. Re-run 2026-12-12 (5 runs, load ≈ 14): 660.95, 574.06, 661.02, 570.11, 552.53 MiB | psutil process-tree sampling |
+| `SpawnBurners`: 15 sequential subprocesses × 0.3 s CPU (2026-12-12, after review B2) | CPU 1.0 s | `ResourceLimitExceeded`; measured ∈ (1, 3) s | 1.0044, 1.0493, 1.0514 s; wall 1.22, 1.26, 1.27 s (before the fix it ran to completion with 5.12 s of child CPU) | psutil process-tree sampling + the node process's `RUSAGE_CHILDREN` |
 | `MonteCarloNode` n = 50 | CPU 60 s, RSS 2048 MiB | executes normally | `{'m': 'executed'}`, wall 0.24 s | — |
 
 Reading the numbers:
 
 * CPU overshoot past the limit was 0.015–0.054 s. That is within one 0.05 s sampling period
   plus the time to kill. The bound the test fixes is 5 s.
-* The memory node allocates its 600 MiB in one step before the first sample. The measured
-  661 MiB is that allocation plus the interpreter with NumPy (≈ 60 MiB). A limit stops a
-  node soon after it is crossed; it does not stop one allocation that crosses it. This is
-  documented as a limitation.
+* The memory node allocates 600 MiB and touches one byte per 4 KiB page in a loop, so its
+  resident set grows gradually. It is killed at the first sample after the resident set
+  crosses 400 MiB. The measured values are 552–661 MiB in these runs, and the independent
+  review saw 450–661 MiB. 661 MiB is the whole allocation plus the interpreter with NumPy
+  (≈ 60 MiB): all of it was touched within one sampling period. The overshoot is what the
+  node touches in one period (0.05 s) plus the time to kill it. A limit does not stop an
+  allocation that crosses it within one period. This is documented as a limitation.
 * The backstop fires after baseline + 0.5 s + 1 s of user time. With the spawn start-up, that
   gives the ≈ 2 s wall time.
 * No result was stored in any failed case (`test_cpu_limit_kills_the_node_with_a_typed_failure`
@@ -94,11 +98,19 @@ and reported in `limit_notes`.
 | Node limits: memory breach | `test_memory_limit_kills_the_node` | measured > 400 MiB; wall < 25 s |
 | Node limits: a grandchild in its own session counts and is killed | `test_memory_of_a_grandchild_in_its_own_session_counts_and_it_is_killed` | exact (process gone or zombie) |
 | Node limits: within limits, same key and bit-identical outputs as without limits | `test_within_limits_same_outputs_and_key_as_unlimited` | `exact_json` equality |
-| Node limits: engine defaults apply; node fields take precedence | `test_engine_default_limits_apply_and_node_fields_override` | exact |
+| Node limits: engine defaults fill unset fields; a node field may only tighten a default | `test_engine_default_limits_fill_unset_fields_and_node_fields_only_tighten`, `test_a_node_limit_above_the_default_is_lowered_to_it` | exact |
+| Node limits: `allow_limits_above_default` keeps a larger node field | `test_allow_limits_above_default_keeps_the_nodes_own_limit` | exact |
+| Node limits: CPU time of sequential subprocesses that exited counts (review B2) | `test_cpu_of_sequential_subprocesses_that_exited_counts` | measured ∈ (1, 3) s; wall < 30 s |
+| Node limits: the PID of a reaped node process is never resolved again (review B4) | `test_a_reaped_node_process_pid_is_never_resolved_again` | exact |
+| Limits: per-PID tracking keeps the CPU time of exited descendants | `test_tree_monitor_keeps_the_cpu_time_of_descendants_that_exited` | ≥ 0.6 s of 1.2 s (lower bound) |
+| Limits: the root's own `RUSAGE_CHILDREN` report is used, never decreases | `test_tree_monitor_uses_the_roots_own_reaped_children_report` | exact |
+| Limits: after a reap, `TreeMonitor.kill` spares the tree of a reused PID (simulated) | `test_monitor_kill_after_reap_spares_the_tree_of_a_reused_pid` | exact |
 | Node limits: cancellation kills a limited node promptly | `test_cancel_kills_a_limited_node_promptly` | wall < 20 s |
 | Service: settings validate node limits | `test_settings_validate_node_limits` | exact |
 | Service: an estimate over a node's limit is refused; nothing is downgraded (settings unchanged) | `test_node_estimate_over_its_limit_is_refused_and_nothing_is_downgraded` | exact |
-| Service: `graph.json` limits take precedence; a human override runs | `test_graph_definition_limits_take_precedence_and_override_runs` | exact |
+| Service: `graph.json` limits only tighten the settings; a human override keeps a larger one | `test_graph_limits_only_tighten_the_default_and_a_human_override_keeps_them` | exact |
+| Service: an agent cannot raise a node limit through the graph (review B1) | `test_an_agent_cannot_raise_a_node_limit_through_the_graph` | exact |
+| Service: a graph `memory_bytes` has the 64 MiB floor | `test_graph_memory_limit_has_the_settings_floor` | exact |
 | Service: run-time breach → failed node, typed error | `test_run_time_limit_fails_the_node_with_a_typed_error` | exact |
 | Checkpoint: float round trip bit-exact (NaN payloads, ±0, subnormals; hypothesis) | `test_float_round_trip_is_bit_exact` | bytes equal |
 | Checkpoint: arrays, scalars, tuples, dicts, big ints round-trip exactly | `test_values_round_trip_exactly` | bytes equal |
@@ -107,6 +119,9 @@ and reported in `limit_notes`.
 | Checkpoint: crash then resume is bit-identical (Monte Carlo `fold` and sweep `map`) | `test_crash_then_resume_is_bit_identical` | `exact_json` + float hex equality; checkpoint deleted after |
 | Checkpoint: a corrupt checkpoint is ignored with a warning | `test_corrupt_checkpoint_is_ignored_with_a_warning` | exact |
 | Checkpoint: uncacheable nodes get none | `test_uncacheable_nodes_get_no_checkpoint` | exact |
+| Checkpoint: dict order round-trips through the result store (review B3) | `test_dict_order_round_trips_through_the_result_store`, `test_malformed_dict_pairs_are_refused` | exact |
+| Checkpoint: an order-dependent dict fold resumed through the result store equals the uninterrupted run | `test_dict_fold_resumed_through_the_result_store_matches_uninterrupted` | float hex equality |
+| Checkpoint: a checkpoint in the earlier encoding is ignored with a warning | `test_checkpoint_in_the_earlier_encoding_is_ignored_with_a_warning` | exact |
 | Checkpoint: `kill -9` of the engine process, then resume, is bit-identical | `test_kill_9_of_the_engine_process_then_resume_is_bit_identical` | `exact_json` equality |
 | Checkpoint: `kill -9` of a node process, then resume, is bit-identical | `test_kill_9_of_a_node_process_then_resume_is_bit_identical` | `exact_json` equality |
 | Worker: remote results equal local results | `test_remote_nodes_give_the_local_results` | `exact_json` equality |
@@ -117,6 +132,7 @@ and reported in `limit_notes`.
 | Worker: a tampering relay is detected end to end | `test_a_tampering_relay_is_detected_end_to_end` | exact |
 | Worker: cancellation, failures | `test_cancel_stops_the_worker`, `test_a_failing_node_gives_a_failure_result` | exact |
 | Worker: opens no socket | `test_the_worker_opens_no_socket` | exact |
+| Worker: outputs that fail the node's schema (wrong type, missing or extra field) are not stored (review F1) | `test_remote_outputs_that_fail_the_node_schema_are_not_stored` | exact |
 
 ## Not validated
 

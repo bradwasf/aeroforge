@@ -3291,8 +3291,9 @@ class NodeLimits:
 
     A node with any limit runs in its own spawned process (as ``executor = "process"``),
     whatever its ``executor``, so the limit can be enforced and the node killed; the
-    engine samples the process tree with psutil and also sets ``RLIMIT_CPU`` (POSIX) or a
-    Job Object time limit (Windows) as a backstop. Exceeding a limit fails the node with
+    engine samples the process tree with psutil and, on POSIX, also sets ``RLIMIT_CPU`` in
+    the node process as a backstop. On Windows there is no OS backstop: the engine does not
+    put node processes in a Job Object, so psutil sampling alone enforces the limits. Exceeding a limit fails the node with
     :class:`~aeroforge.portable.limits.ResourceLimitExceeded` (a typed failure record);
     outputs are never truncated and nothing is retried at lower fidelity. Limits are not part
     of the cache key: they decide whether a result is produced, never what it is.
@@ -3323,13 +3324,40 @@ class NodeLimits:
         return self.cpu_seconds is None and self.memory_bytes is None
 
     def over(self, default: NodeLimits | None) -> NodeLimits:
-        """These limits, with each unset field taken from ``default``."""
+        """These limits, with each unset field taken from ``default`` (a set field wins even
+        when it is larger: use :meth:`within` where ``default`` is a ceiling)."""
         if default is None:
             return self
         return NodeLimits(
             self.cpu_seconds if self.cpu_seconds is not None else default.cpu_seconds,
             self.memory_bytes if self.memory_bytes is not None else default.memory_bytes,
         )
+
+    def within(
+        self, default: NodeLimits | None, *, may_exceed: bool = False
+    ) -> tuple[NodeLimits, tuple[str, ...]]:
+        """The effective limits of a node whose own limits are these, under ``default``.
+
+        Per field: unset here takes ``default``'s; set here with ``default`` unset is kept;
+        set in both is ``min(own, default)``, so a node's own limit can only **tighten** the
+        default, unless ``may_exceed`` (a human approved the run, e.g. the service's
+        ``override_budget``), when the node's own value is kept. Returns the effective limits
+        and the names of the fields that were lowered to the default.
+        """
+        if default is None:
+            return self, ()
+        lowered: list[str] = []
+        vals: dict[str, Any] = {}
+        for f in ("cpu_seconds", "memory_bytes"):
+            own, dflt = getattr(self, f), getattr(default, f)
+            if own is None:
+                vals[f] = dflt
+            elif dflt is None or own <= dflt or may_exceed:
+                vals[f] = own
+            else:
+                vals[f] = dflt
+                lowered.append(f)
+        return NodeLimits(**vals), tuple(lowered)
 
 
 @dataclass(frozen=True)
@@ -3347,7 +3375,8 @@ class NodeSpec:
     """Overrides ``node.timeout_s``."""
     limits: NodeLimits | None = None
     """Per-node CPU-time / memory limits (fields left ``None`` fall back to the engine's
-    ``default_limits``)."""
+    ``default_limits``; a field above the default is lowered to it unless the engine was
+    built with ``allow_limits_above_default``, see :meth:`NodeLimits.within`)."""
     remote: bool = False
     """Run on the engine's remote worker (``Engine(remote=...)``, :mod:`aeroforge.worker`;
     experimental). The result is verified (content id, MAC, spec, key) and its outputs

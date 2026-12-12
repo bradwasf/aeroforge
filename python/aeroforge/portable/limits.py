@@ -192,8 +192,8 @@ def apply_rlimits(cpu_seconds: float | None, address_space_bytes: int | None,
 # --------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class TreeSample:
-    """One sample of a process tree: summed resident set [bytes] and CPU time [s]
-    (user + system, including reaped children), and the number of processes seen."""
+    """One sample of a process tree: summed resident set [bytes], CPU time [s] (user +
+    system, a lower bound: see :class:`TreeMonitor`) and the number of processes seen."""
 
     rss_bytes: int
     cpu_seconds: float
@@ -203,17 +203,34 @@ class TreeSample:
 class TreeMonitor:
     """Samples a process and its descendants with psutil.
 
-    CPU time of the tree is the sum over live processes of ``user + system`` plus the
-    ``children_user + children_system`` the OS reports for reaped children, and never
-    decreases between samples (a descendant that exits unreaped takes its time with it; the
-    largest sum seen is kept). Without psutil, :meth:`sample` returns the direct child's
-    resident set from ``fallback_rss(pid)`` and CPU time 0 with ``processes == 0``.
+    **CPU time** of the tree is a lower bound of the user + system time it has used, and
+    never decreases between samples. It is the larger of two lower bounds:
+
+    * *sampled*: the sum over live processes of their own ``user + system``, plus, for every
+      process that has disappeared since it was last sampled (tracked by PID and creation
+      time, so a recycled PID is a new process), its CPU time at that last sample. A
+      process loses at most what it used after its last sample (one sampling period); a
+      process that starts and exits between two samples is not counted at all.
+    * *reaped*: the sum over live processes of ``user + system + children_user +
+      children_system`` (``RUSAGE_CHILDREN`` accounting: the exact time of every reaped
+      descendant). psutil reports the children fields only on Linux; on macOS and Windows
+      they are 0. Where the root process reports its own ``RUSAGE_CHILDREN`` (the engine's
+      node process does, on POSIX: :attr:`root_reaped_cpu`), that value is used for the root.
+
+    Without psutil, :meth:`sample` returns the direct child's resident set from
+    ``fallback_rss(pid)`` and CPU time 0 with ``processes == 0``.
+
+    The monitor holds a psutil ``Process`` for ``pid`` from the start: :meth:`kill` only
+    touches the tree of that process, never of an unrelated one that later got its PID.
     """
 
     def __init__(self, pid: int, *, fallback_rss: Callable[[int], int | None] | None = None):
         self.pid = pid
         self.peak_rss = 0
         self.cpu_max = 0.0
+        #: ``RUSAGE_CHILDREN`` user + system time [s] the root process reported for its own
+        #: reaped children (``None``: not reported); see the class docstring
+        self.root_reaped_cpu: float | None = None
         self._fallback = fallback_rss
         try:
             import psutil
@@ -226,15 +243,24 @@ class TreeMonitor:
             self._psutil = sys.modules.get("psutil")
             self._root = None
         self._seen: dict[int, Any] = {}
+        self._last_own: dict[tuple[int, float], float] = {}  # (pid, create time) -> CPU [s]
+        self._gone_own = 0.0  # last sampled CPU time of processes that disappeared [s]
 
     @property
     def psutil(self) -> bool:
         return self._psutil is not None
 
+    def _root_alive(self) -> bool:
+        """The held root is still the same process (psutil compares creation times)."""
+        try:
+            return self._root is not None and bool(self._root.is_running())
+        except Exception:
+            return False
+
     def _procs(self) -> list[Any]:
         ps = self._psutil
         root = self._root
-        if root is None:
+        if root is None or not self._root_alive():
             return []
         try:
             kids = root.children(recursive=True)
@@ -252,21 +278,40 @@ class TreeMonitor:
             return TreeSample(rss or 0, 0.0, 0)
         ps = self._psutil
         rss = 0
-        cpu = 0.0
+        own_live = 0.0
+        reaped_live = 0.0
         n = 0
+        present: set[tuple[int, float]] = set()
         for p in self._procs():
+            try:
+                ident = (p.pid, float(p.create_time()))
+            except (ps.NoSuchProcess, ps.AccessDenied, ps.ZombieProcess):
+                continue
             try:
                 with p.oneshot():
                     m = p.memory_info().rss
                     t = p.cpu_times()
-            except (ps.NoSuchProcess, ps.AccessDenied, ps.ZombieProcess):
+            except ps.AccessDenied:
+                if ident in self._last_own:  # still there, unreadable now: keep its last value
+                    present.add(ident)
+                    own_live += self._last_own[ident]
                 continue
+            except (ps.NoSuchProcess, ps.ZombieProcess):
+                continue  # exited: accounted below from its last sample
+            own = float(t.user + t.system)
+            kids = float(getattr(t, "children_user", 0.0) + getattr(t, "children_system", 0.0))
+            if p is self._root and self.root_reaped_cpu is not None:
+                kids = max(kids, self.root_reaped_cpu)
+            present.add(ident)
+            self._last_own[ident] = own
             rss += int(m)
-            cpu += float(t.user + t.system + getattr(t, "children_user", 0.0)
-                         + getattr(t, "children_system", 0.0))
+            own_live += own
+            reaped_live += own + kids
             n += 1
+        for ident in [i for i in self._last_own if i not in present]:
+            self._gone_own += self._last_own.pop(ident)
         self.peak_rss = max(self.peak_rss, rss)
-        self.cpu_max = max(self.cpu_max, cpu)
+        self.cpu_max = max(self.cpu_max, own_live + self._gone_own, reaped_live)
         return TreeSample(rss, self.cpu_max, n)
 
     def descendants(self) -> list[Any]:
@@ -276,14 +321,40 @@ class TreeMonitor:
             self._procs()
         return list(self._seen.values())
 
+    def kill(self, *, include_root: bool = True) -> None:
+        """Kill the monitored tree, children first: the current descendants of the held root
+        process (only while it is still the same process: after it has exited and been
+        reaped, its PID may belong to an unrelated process) and every descendant seen
+        earlier. Each ``kill()`` re-checks that process's creation time, so a recycled PID is
+        never signalled."""
+        if self._psutil is None:
+            return
+        victims = {p.pid: p for p in self.descendants()}
+        if include_root and self._root is not None:
+            victims.pop(self._root.pid, None)
+            _kill_all(self._psutil, [*victims.values(), self._root])
+        else:
+            _kill_all(self._psutil, list(victims.values()))
+
+
+def _kill_all(psutil: Any, procs: list[Any]) -> None:
+    for p in procs:
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            p.kill()
+
 
 def kill_tree(pid: int, *, known: list[Any] | None = None, include_root: bool = True) -> None:
     """Kill ``pid``'s descendants (and ``pid``) with psutil, children first.
 
+    ``pid`` must be a process the caller has **not reaped** (a live child, or a zombie still
+    holding its PID): it is resolved here, and a reaped PID may already belong to an
+    unrelated process. To kill the tree of a process that may have been reaped, use
+    :meth:`TreeMonitor.kill`, which holds the process from when it was started.
     ``known`` adds descendants seen earlier (a child whose parent already exited is
-    re-parented and no longer found by ``children()``). psutil checks each process's
-    creation time before signalling, so a recycled PID is never hit. Without psutil nothing
-    but ``pid`` itself is killed (``os.kill``/``TerminateProcess`` by the caller's runner).
+    re-parented and no longer found by ``children()``). psutil re-checks each process's
+    creation time before signalling it, so a recycled PID among those is never hit. Without
+    psutil nothing but ``pid`` itself is killed (``os.kill``/``TerminateProcess`` by the
+    caller's runner).
     """
     try:
         import psutil
@@ -304,9 +375,7 @@ def kill_tree(pid: int, *, known: list[Any] | None = None, include_root: bool = 
     victims = list(procs.values())
     if include_root and root is not None:
         victims.append(root)
-    for p in victims:
-        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-            p.kill()
+    _kill_all(psutil, victims)
 
 
 # --------------------------------------------------------------------------------------------

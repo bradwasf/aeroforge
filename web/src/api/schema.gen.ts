@@ -1787,6 +1787,13 @@ export interface components {
             estimate: components["schemas"]["NodeEstimate"] | null;
             /** @description The node's effective per-node limits, enforced at run time */
             limits?: components["schemas"]["NodeLimitsOut"] | null;
+            /**
+             * Limits Above Default
+             * @description The node's own graph limits that exceed the execution settings' defaults and were lowered to them: a graph limit may only tighten a default; only a run a human starts with override_budget keeps them
+             */
+            limits_above_default?: {
+                [key: string]: number;
+            } | null;
             /** Node */
             node: string;
             /**
@@ -2356,7 +2363,7 @@ export interface components {
         RunRequest: {
             /**
              * Override Budget
-             * @description Start even if the pre-run estimate exceeds the memory budget
+             * @description Start even if the pre-run estimate exceeds the memory budget or a node limit, and keep node limits in the graph that exceed the execution settings' defaults (human sessions only); limits stay enforced
              * @default false
              */
             override_budget: boolean;

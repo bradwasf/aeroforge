@@ -29,8 +29,11 @@ folds items into an accumulator in index order, saving every ``every`` items. Bo
 the same sequence of floating-point operations whether or not the run was interrupted.
 
 Encoded values: ``None``, ``bool``, ``int``, ``str``, ``float``, ``list``, ``tuple``,
-``dict`` with ``str`` keys, ``numpy.ndarray`` (numeric or bool dtypes) and NumPy scalars.
-Anything else raises ``TypeError`` at :meth:`Checkpoint.save`.
+``dict`` with ``str`` keys (stored as ``[key, value]`` pairs, so a resumed dict iterates in
+the order it was built: the result store writes JSON objects with sorted keys),
+``numpy.ndarray`` (numeric or bool dtypes) and NumPy scalars. Anything else raises
+``TypeError`` at :meth:`Checkpoint.save`. A checkpoint in the earlier
+``aeroforge.checkpoint/1`` encoding (dicts as JSON objects) is ignored with a warning.
 """
 
 from __future__ import annotations
@@ -46,7 +49,10 @@ from aeroforge.model.canonical import canonical_json
 __all__ = ["SCHEMA", "Checkpoint", "CheckpointError", "make_doc", "pack", "ref_name", "unpack",
            "verify_doc"]
 
-SCHEMA = "aeroforge.checkpoint/1"
+SCHEMA = "aeroforge.checkpoint/2"
+#: earlier encoding: dicts as JSON objects, whose key order the result store does not keep
+#: (it writes sorted keys); such a checkpoint is ignored with a warning (they are transient)
+_OLD_SCHEMAS = frozenset({"aeroforge.checkpoint/1"})
 
 
 class CheckpointError(ValueError):
@@ -89,7 +95,10 @@ def pack(obj: Any) -> Any:
     if isinstance(obj, dict):
         if not all(isinstance(k, str) for k in obj):
             raise TypeError("checkpoint: dict keys must be str")
-        return {"$d": {k: pack(v) for k, v in obj.items()}}
+        # a list of [key, value] pairs, not a JSON object: JSON writers (the result store
+        # writes sorted keys) need not keep an object's key order, and a resumed node must
+        # iterate its dict in the order it built it (review B3)
+        return {"$d": [[k, pack(v)] for k, v in obj.items()]}
     raise TypeError(f"checkpoint: cannot encode {type(obj).__name__}")
 
 
@@ -114,7 +123,16 @@ def unpack(doc: Any) -> Any:
         if tag == "$t":
             return tuple(unpack(x) for x in v)
         if tag == "$d":
-            return {k: unpack(x) for k, x in v.items()}
+            if not isinstance(v, list):
+                raise ValueError("a dict must be a list of [key, value] pairs")
+            out: dict[str, Any] = {}
+            for pair in v:
+                if not (isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str)):
+                    raise ValueError("a dict item must be a [str, value] pair")
+                if pair[0] in out:
+                    raise ValueError(f"duplicate dict key {pair[0]!r}")
+                out[pair[0]] = unpack(pair[1])
+            return out
         if tag == "$a":
             dt = np.dtype(v["dtype"])
             raw = base64.b64decode(v["b64"], validate=True)
@@ -142,8 +160,11 @@ def make_doc(key: str, seq: int, state: Any) -> dict[str, Any]:
 def verify_doc(doc: Any, key: str) -> tuple[int, Any]:
     """``(seq, state)`` of a stored checkpoint for ``key``; ``CheckpointError`` if it does
     not verify."""
+    if isinstance(doc, dict) and doc.get("schema") in _OLD_SCHEMAS:
+        raise CheckpointError(f"written in the earlier encoding {doc['schema']} (dict order "
+                              f"not kept); this version reads {SCHEMA} only")
     if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
-        raise CheckpointError("not an aeroforge.checkpoint/1 document")
+        raise CheckpointError(f"not an {SCHEMA} document")
     if doc.get("key") != key:
         raise CheckpointError("checkpoint belongs to another cache key")
     seq = doc.get("seq")

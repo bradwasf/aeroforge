@@ -128,11 +128,48 @@ def test_within_limits_same_outputs_and_key_as_unlimited():
     assert any("own process to enforce its resource limits" in w for w in rb.warnings)
 
 
-def test_engine_default_limits_apply_and_node_fields_override():
+def test_engine_default_limits_fill_unset_fields_and_node_fields_only_tighten():
+    # memory: the node's own 4096 MiB tightens the 8192 MiB default; CPU: unset, default
     spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 60},
                     limits=NodeLimits(memory_bytes=4096 * MiB))
     eng, events = _engine(spec, default_limits=NodeLimits(cpu_seconds=0.5,
-                                                          memory_bytes=1 * MiB))
+                                                          memory_bytes=8192 * MiB))
+    rep = eng.run({})
+    err = rep.records["burn"].error
+    assert err.type == "ResourceLimitExceeded" and "CPU time" in err.message
+    started = next(e for e in events if e.kind == "started")
+    assert started.detail["limits"] == {"cpu_seconds": 0.5, "memory_bytes": 4096 * MiB}
+
+
+def test_a_node_limit_above_the_default_is_lowered_to_it():
+    # review B1: a node's own limit may only tighten the default; 60 s is lowered to 0.5 s
+    spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 60},
+                    limits=NodeLimits(cpu_seconds=60, memory_bytes=4096 * MiB))
+    eng, events = _engine(spec, default_limits=NodeLimits(cpu_seconds=0.5,
+                                                          memory_bytes=8192 * MiB))
+    t0 = time.monotonic()
+    rep = eng.run({})
+    assert time.monotonic() - t0 < 30
+    rec = rep.records["burn"]
+    assert rec.error.type == "ResourceLimitExceeded" and "0.500 s" in rec.error.message
+    started = next(e for e in events if e.kind == "started")
+    assert started.detail["limits"] == {"cpu_seconds": 0.5, "memory_bytes": 4096 * MiB}
+    assert any("cpu_seconds=60 lowered to the default 0.5" in w for w in rec.warnings)
+    assert NodeLimits(cpu_seconds=60).within(NodeLimits(cpu_seconds=0.5)) == (
+        NodeLimits(cpu_seconds=0.5), ("cpu_seconds",))
+    assert NodeLimits(cpu_seconds=60).within(NodeLimits(cpu_seconds=0.5), may_exceed=True) == (
+        NodeLimits(cpu_seconds=60), ())
+    assert NodeLimits(cpu_seconds=60).within(None) == (NodeLimits(cpu_seconds=60), ())
+    assert NodeLimits(cpu_seconds=60).within(NodeLimits(memory_bytes=MiB)) == (
+        NodeLimits(60, MiB), ())
+
+
+def test_allow_limits_above_default_keeps_the_nodes_own_limit():
+    spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 60},
+                    limits=NodeLimits(memory_bytes=4096 * MiB))
+    eng, events = _engine(spec, default_limits=NodeLimits(cpu_seconds=0.5,
+                                                          memory_bytes=1 * MiB),
+                          allow_limits_above_default=True)
     rep = eng.run({})
     err = rep.records["burn"].error
     assert err.type == "ResourceLimitExceeded" and "CPU time" in err.message
@@ -153,3 +190,37 @@ def test_cancel_kills_a_limited_node_promptly():
     assert rep.outcomes["burn"] == "cancelled" and time.monotonic() - t0 < 20
 
 
+
+
+def test_cpu_of_sequential_subprocesses_that_exited_counts():
+    # review B2: 15 subprocesses of 0.3 s CPU each, run one after another under a 1.0 s
+    # limit. Each has exited (and been reaped) before most samples; on macOS/Windows psutil
+    # reports no children_user/children_system, so without per-PID tracking (and the node
+    # process's own RUSAGE_CHILDREN report) the node ran to completion with 5.1 s of CPU
+    spec = NodeSpec("n", E.SpawnBurners, settings={"n": 15, "each_s": 0.3},
+                    limits=NodeLimits(cpu_seconds=1.0))
+    eng, events = _engine(spec)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    assert rep.outcomes["n"] == "failed"
+    err = rep.records["n"].error
+    assert err.type == "ResourceLimitExceeded" and "CPU time limit of 1.000 s" in err.message
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    assert 1.0 < lim["measured"] < 3.0
+    assert time.monotonic() - t0 < 30
+
+
+def test_a_reaped_node_process_pid_is_never_resolved_again(monkeypatch):
+    # review B4: after a limited node finishes, is_alive() has reaped its process; the engine
+    # must not resolve that PID again (it may belong to an unrelated process by then)
+    import aeroforge.graph.engine as engine_mod
+
+    def refuse(pid, **kw):
+        raise AssertionError(f"kill_tree({pid}) re-resolved the PID of a reaped process")
+
+    monkeypatch.setattr(engine_mod, "kill_tree", refuse)
+    spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 0.05},
+                    limits=NodeLimits(cpu_seconds=30))
+    eng, _ = _engine(spec)
+    rep = eng.run({})
+    assert rep.outcomes["burn"] == "executed", rep.records["burn"].error

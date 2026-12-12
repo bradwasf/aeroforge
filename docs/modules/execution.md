@@ -41,11 +41,35 @@ other module calls `flock`, `msvcrt.locking` or `setrlimit` directly.
 | address space | `RLIMIT_AS` | refused by the kernel; reported in `limit_notes` | Job Object `ProcessMemoryLimit` (committed memory, not address space) |
 | resident set | psutil process-tree sampling | psutil process-tree sampling | psutil process-tree sampling (working sets) |
 
-`TreeMonitor` sums the resident set and the CPU time (user + system, plus reaped children)
-of a process and all its descendants. That includes descendants that left the process group
-(`setsid`), which the old `ps -o rss= -p <child>` watchdog could not see. `kill_tree` kills
-descendants first, then the root. psutil checks each process's creation time before
-signalling it, so a recycled PID is never hit. Without psutil, the resident-set watchdog falls
+`TreeMonitor` sums the resident set and the CPU time of a process and all its descendants.
+That includes descendants that left the process group (`setsid`), which the old
+`ps -o rss= -p <child>` watchdog could not see.
+
+**The CPU time is a lower bound** (user + system), and it never decreases. It is the larger of
+two lower bounds:
+
+* *Sampled.* The CPU time of each live process, plus, for each process that has disappeared,
+  its CPU time at its last sample. Processes are tracked by PID and creation time, so a
+  recycled PID counts as a new process. A process loses at most what it used after its last
+  sample, which is one sampling period. A process that starts and exits between two samples
+  is not counted by this bound.
+* *Reaped* (`RUSAGE_CHILDREN` accounting). Each live process's own time plus the exact time
+  of its reaped descendants. psutil reports this for other processes only on Linux; on macOS
+  and Windows it reports 0. The engine's node process therefore reports its own
+  `getrusage(RUSAGE_CHILDREN)` over its result pipe (POSIX), which covers every subprocess it
+  started and waited for, short ones included.
+
+On Windows only the sampled bound applies. Before this was fixed, psutil's zero children
+fields on macOS meant that 15 sequential 0.3 s subprocesses ran to completion under a 1.0 s
+limit, using 5.1 s of CPU. They are now stopped at 1.00–1.05 s
+(`test_cpu_of_sequential_subprocesses_that_exited_counts`).
+
+`TreeMonitor.kill()` kills descendants first, then the root. It holds a psutil `Process` for
+the root from the start, so after the root has exited and been reaped it walks no tree at
+the root's old PID, which may belong to an unrelated process by then. It still kills the
+descendants it has already seen. psutil re-checks each process's creation time before
+signalling it, so a recycled PID is never hit. `kill_tree(pid)` resolves `pid` afresh, so it
+is only for a PID the caller has not reaped. Without psutil, the resident-set watchdog falls
 back to sampling the direct child (`ps`/`tasklist`) and says so.
 
 Sampling is periodic. A process can overshoot a resident-set limit between two samples, and
@@ -60,6 +84,15 @@ harness.
 `Engine(default_limits=...)` filling the fields a node leaves unset. In the service, the
 defaults come from the execution settings (`node_cpu_seconds`, `node_memory_bytes`), and a
 node's own `limits` come from `graph.json`.
+
+**A node's own limit can only tighten the default.** The effective value of each field is
+`min(default, node)` (`NodeLimits.within`). A larger node value is lowered to the default,
+and the record says so. The execution settings can be changed only by a human session.
+`graph.json` can also be written by an AI agent (`set_graph`), so an agent can never loosen a
+limit. A human keeps a larger graph limit by starting the run with `override_budget`, which
+needs a human session (`require_human`). The service passes that on as
+`Engine(allow_limits_above_default=True)`. The estimate lists such fields per node under
+`limits_above_default`. A graph `memory_bytes` has the same 64 MiB floor as the setting.
 
 * A node with any limit **runs in its own spawned process**, whatever its `executor`. That
   is what makes it killable and its memory attributable. It has the same key and the same
@@ -102,7 +135,11 @@ one computation, so a checkpoint could never be resumed.
   is ignored with a warning, and the node starts over. The checkpoint is deleted once the
   result is stored. It is kept after a failure, cancellation, timeout or kill.
 * **Exact encoding**: every float is stored as its IEEE 754 bit pattern, and NumPy arrays and
-  scalars as raw little-endian bytes with dtype and shape. NaN payloads, signed zeros and
+  scalars as raw little-endian bytes with dtype and shape. A dict is stored as a list of
+  `[key, value]` pairs, not as a JSON object. The result store writes objects with sorted
+  keys, so a resumed dict would otherwise iterate in a different order, and an
+  order-dependent sum could change under the same cache key. A checkpoint in the earlier
+  `aeroforge.checkpoint/1` encoding is ignored with a warning. NaN payloads, signed zeros and
   subnormals therefore survive (`float.hex` would lose NaN payloads; a property test found
   that).
 * `fold(n, step, init, every=k)` and `map(n, fn, every=k)` run items in index order and save
@@ -129,6 +166,10 @@ See `docs/execution/worker.md`. Status: experimental.
   per-node limits rely on psutil sampling there, with no OS backstop.
 * The engine's per-node limits sample every `Engine.limit_poll_s` (0.05 s by default), so the
   overshoot is bounded by what the node does in that time.
-* A grandchild that exits before it is sampled is not counted. A descendant re-parented
-  before the first sample is not killed by `kill_tree` (POSIX: solver subprocesses stay
-  children of the node process while it lives).
+* CPU time is a lower bound (see above). A process sampled at least once loses at most one
+  sampling period. A descendant that starts and exits between two samples counts only
+  through `RUSAGE_CHILDREN`, and only when the process that reaped it is live and reports
+  it. That is the node process itself on POSIX, and any process on Linux. On Windows such
+  a descendant is not counted.
+* A descendant re-parented before the first sample is not killed by `TreeMonitor.kill` (POSIX:
+  solver subprocesses stay children of the node process while it lives).

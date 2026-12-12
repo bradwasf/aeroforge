@@ -302,3 +302,39 @@ def test_the_worker_opens_no_socket(tmp_path, monkeypatch):
     src = "".join(p.read_text() for p in (Path(E.__file__).parents[1] / "python" / "aeroforge"
                                           / "worker").glob("*.py"))
     assert "import socket" not in src
+
+
+# --- outputs from a worker are validated by the node's schema (review F1) ---------------------
+class _FakeRemote:
+    """A remote client returning a canned (already 'verified') result."""
+
+    def __init__(self, outputs, accuracy=None):
+        self.outputs, self.accuracy = outputs, accuracy or {}
+
+    def submit(self, *job, cancel=None):
+        return {"result_id": "f" * 64,
+                "result": {"status": "ok", "outputs": self.outputs, "warnings": [],
+                           "validity": [], "accuracy": self.accuracy}}
+
+
+@pytest.mark.parametrize("tamper,why", [
+    (lambda o: {**o, "mean": "not a number"}, "fail MCOut"),
+    (lambda o: {k: v for k, v in o.items() if k != "variance"}, "fail MCOut"),
+    (lambda o: {**o, "extra": 1.0}, "not in the form MCOut produces"),
+], ids=["wrong_type", "missing_field", "extra_field"])
+def test_remote_outputs_that_fail_the_node_schema_are_not_stored(tamper, why):
+    local = Engine(_graph(False), MemoryStore(), model_loader=None, base_seed=3).run({})
+    good = local.records["mc"].outputs
+    assert list(good) == ["n", "mean", "variance", "first"]  # the schema tampered with here
+    store = MemoryStore()
+    g = AnalysisGraph([NodeSpec("mc", E.MonteCarloNode, settings=MC, remote=True)])
+    rep = Engine(g, store, model_loader=None, base_seed=3,
+                 remote=_FakeRemote(tamper(dict(good)))).run({})
+    assert rep.outcomes["mc"] == "failed", rep.records["mc"].outputs
+    assert why in rep.records["mc"].error.message
+    assert store.get(rep.records["mc"].key) is None
+    # the genuine outputs pass
+    ok = Engine(g, MemoryStore(), model_loader=None, base_seed=3,
+                remote=_FakeRemote(good)).run({})
+    assert ok.outcomes["mc"] == "executed"
+    assert exact_json(ok.records["mc"].outputs) == exact_json(good)

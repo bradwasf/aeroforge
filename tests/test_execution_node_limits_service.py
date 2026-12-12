@@ -98,20 +98,71 @@ def test_node_estimate_over_its_limit_is_refused_and_nothing_is_downgraded(svc, 
         svc.run_analyses(project, targets=["costed"], by=svc.agent(), override_budget=True)
 
 
-def test_graph_definition_limits_take_precedence_and_override_runs(svc, me, project):
+def test_graph_limits_only_tighten_the_default_and_a_human_override_keeps_them(svc, me, project):
     svc.update_settings({"node_cpu_seconds": 0.25}, by=me)
     g = {**GRAPH, "nodes": [dict(n) for n in GRAPH["nodes"]]}
-    g["nodes"][0]["limits"] = {"cpu_seconds": 30}
+    g["nodes"][0]["limits"] = {"cpu_seconds": 30}   # above the 0.25 s default: lowered
+    g["nodes"][1]["limits"] = {"cpu_seconds": 0.1}  # below it: tightens
     svc.set_graph_definition(project, g, by=me)
-    t = svc.estimate_run(project, targets=["costed"])["totals"]
-    assert t["nodes_over_limit"] == [] and t["budget_status"] == "no_budget"
-    t2 = svc.estimate_run(project, targets=["costed2"])["totals"]  # 1.0 s > 0.25 s default
-    assert [o["node"] for o in t2["nodes_over_limit"]] == ["costed2"]
-    job = svc.run_analyses(project, targets=["costed2"], by=me, override_budget=True,
+    est = svc.estimate_run(project)
+    by = {n["node"]: n for n in est["nodes"]}
+    assert by["costed"]["limits"]["cpu_seconds"] == 0.25
+    assert by["costed"]["limits_above_default"] == {"cpu_seconds": 30}
+    assert by["costed2"]["limits"]["cpu_seconds"] == 0.1
+    assert "limits_above_default" not in by["costed2"]
+    assert {o["node"] for o in est["totals"]["nodes_over_limit"]} == {"costed", "costed2"}
+    with pytest.raises(OverBudgetError):
+        svc.run_analyses(project, targets=["costed"], by=me)
+    # a human override keeps the graph's 30 s (the toy node needs far less CPU than its
+    # fake estimate: it completes within the limit)
+    job = svc.run_analyses(project, targets=["costed"], by=me, override_budget=True,
                            wait=True, timeout=120)
-    # the toy node needs far less CPU than its fake estimate: it completes within the limit
     assert job["state"] == "completed" and job["params"]["budget_overridden"] is True
-    assert job["result"]["executed"] == ["costed2"]
+    assert job["result"]["executed"] == ["costed"]
+    rec = {r["node"]: r for r in svc.get_results(project)["results"]}["costed"]
+    assert not any("lowered to the default" in w for w in rec["warnings"])
+    assert any("own process to enforce" in w and "cpu_seconds=30" in w for w in rec["warnings"])
+
+
+def test_an_agent_cannot_raise_a_node_limit_through_the_graph(svc, me, project):
+    # review B1: the settings' node limits are human-only; graph.json is agent-writable.
+    # An agent writing huge graph limits must not lift the human's 0.5 s default
+    from aeroforge.service.tools import AgentGateway, AgentPermissions
+
+    svc.update_settings({"node_cpu_seconds": 0.5, "node_memory_bytes": 4096 * MiB}, by=me)
+    g = {**GRAPH, "nodes": [{"name": "burn", "type": E.BurnCPU.type_id,
+                             "settings": {"seconds": 2}}]}
+    svc.set_graph_definition(project, g, by=me)
+    gw = AgentGateway(svc, permissions=AgentPermissions(tier="agent"))
+    g2 = {**g, "nodes": [{**g["nodes"][0], "limits": {"cpu_seconds": 1e9,
+                                                       "memory_bytes": 2**50}}]}
+    gw.call("set_graph", {"project": project, "definition": g2})
+    assert svc.get_graph_definition(project)["definition"]["nodes"][0]["limits"] == {
+        "cpu_seconds": 1e9, "memory_bytes": 2**50}
+    est = svc.estimate_run(project)
+    assert est["nodes"][0]["limits"] == {"cpu_seconds": 0.5, "memory_bytes": 4096 * MiB}
+    assert est["nodes"][0]["limits_above_default"] == {"cpu_seconds": 1e9,
+                                                        "memory_bytes": 2**50}
+    res = gw.call("run_analyses", {"project": project, "wait_s": 120})
+    assert res["state"] == "completed", res
+    rec = {r["node"]: r for r in svc.get_results(project)["results"]}["burn"]
+    assert rec["state"] == "failed"
+    assert rec["error"]["type"] == "ResourceLimitExceeded"
+    assert "CPU time limit of 0.500 s" in rec["error"]["message"]
+    # and the agent cannot ask for the human override
+    with pytest.raises(PermissionDeniedError):
+        svc.run_analyses(project, by=svc.agent(), override_budget=True)
+
+
+def test_graph_memory_limit_has_the_settings_floor(svc, me, project):
+    # review F6: the same 64 MiB floor as node_memory_bytes in the settings
+    g = {**GRAPH, "nodes": [{"name": "burn", "type": E.BurnCPU.type_id,
+                             "settings": {"seconds": 0.1},
+                             "limits": {"memory_bytes": 64 * MiB - 1}}]}
+    with pytest.raises(InvalidRequestError):
+        svc.set_graph_definition(project, g, by=me)
+    g["nodes"][0]["limits"]["memory_bytes"] = 64 * MiB
+    svc.set_graph_definition(project, g, by=me)
 
 
 def test_run_time_limit_fails_the_node_with_a_typed_error(svc, me, project):

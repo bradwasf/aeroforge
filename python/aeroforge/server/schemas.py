@@ -478,7 +478,9 @@ class RunRequest(BaseModel):
     targets: list[str] | None = Field(default=None, description="Node names; default all")
     override_budget: bool = Field(
         default=False,
-        description="Start even if the pre-run estimate exceeds the memory budget",
+        description="Start even if the pre-run estimate exceeds the memory budget or a "
+                    "node limit, and keep node limits in the graph that exceed the execution "
+                    "settings' defaults (human sessions only); limits stay enforced",
     )
 
 
@@ -517,6 +519,11 @@ class NodeEstimateEntry(_M):
     reason: str = Field(description="Why there is no estimate ('no estimate available: …')")
     limits: NodeLimitsOut | None = Field(
         default=None, description="The node's effective per-node limits, enforced at run time")
+    limits_above_default: dict[str, float] | None = Field(
+        default=None,
+        description="The node's own graph limits that exceed the execution settings' "
+                    "defaults and were lowered to them: a graph limit may only tighten a "
+                    "default; only a run a human starts with override_budget keeps them")
 
 
 class NodeOverLimit(_M):

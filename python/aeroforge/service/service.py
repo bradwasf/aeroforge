@@ -977,7 +977,11 @@ class AeroForgeService:
         on_event: Callable[[GraphEvent], None] | None = None,
         graph_id: str = "default",
         base_seed: int | None = None,
+        limits_above_default: bool = False,
     ) -> Engine:
+        # the execution settings' node limits are human-only; graph.json is agent-writable,
+        # so a node's own limit may only tighten them unless a human approved the run
+        # (``override_budget``, which ``require_human`` gates) (review B1)
         return Engine.for_project(
             p,
             built.graph,
@@ -987,6 +991,7 @@ class AeroForgeService:
             graph_id=graph_id,
             on_event=on_event,
             default_limits=self._default_limits(),
+            allow_limits_above_default=limits_above_default,
         )
 
     # =====================================================================================
@@ -1220,11 +1225,17 @@ class AeroForgeService:
                 continue
             spec = built.graph.specs[name]
             est, reason = node_estimate(spec, aircraft, self.plugins.solvers)
-            lim = (spec.limits or NodeLimits()).over(self._default_limits())
-            nodes.append({"node": name, "state": st, "will_run": True, "estimate": est,
-                          "reason": reason,
-                          "limits": {"cpu_seconds": lim.cpu_seconds,
-                                     "memory_bytes": lim.memory_bytes}})
+            lim, lowered = (spec.limits or NodeLimits()).within(self._default_limits())
+            entry = {"node": name, "state": st, "will_run": True, "estimate": est,
+                     "reason": reason,
+                     "limits": {"cpu_seconds": lim.cpu_seconds,
+                                "memory_bytes": lim.memory_bytes}}
+            if lowered:
+                # the graph asks for more than the human's default: it runs under the
+                # default unless a human session overrides (override_budget)
+                entry["limits_above_default"] = {
+                    f: getattr(spec.limits, f) for f in lowered}
+            nodes.append(entry)
         s = self._settings
         totals = budget_check(
             [n for n in nodes if n["will_run"]], s.max_workers, s.memory_budget_bytes
@@ -1324,7 +1335,8 @@ class AeroForgeService:
                     },
                 )
 
-            eng = self._engine(p, built, on_event=on_event)
+            eng = self._engine(p, built, on_event=on_event,
+                               limits_above_default=override_budget)
             report = eng.run(model, targets=targets, cancel=job.cancel)
             summary = {
                 "revision": rid,
