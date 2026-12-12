@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from aeroforge.project.fsutil import atomic_write
 
@@ -103,6 +103,26 @@ class ExecutionSettings(BaseModel):
     """Peak-memory budget per run. ``None``: no budget. A run whose pre-run estimate exceeds
     it is refused unless the user overrides; nodes without an estimate cannot be checked
     (reported as such)."""
+    node_cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    """Default CPU-time limit of every analysis node [s] (user + system time of the node's
+    process tree), enforced at run time: a node over it is killed and fails with
+    ``ResourceLimitExceeded``. A node's own ``limits`` in the graph definition may only
+    tighten it (graph.json is agent-writable; this setting is human-only): a larger graph
+    value is lowered to this one unless a human session starts the run with
+    ``override_budget``. ``None``: no limit. A node with any limit runs in its own process."""
+    node_memory_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
+    """Default resident-memory limit of every analysis node [bytes] (the node's process tree,
+    its interpreter included), enforced at run time like ``node_cpu_seconds``."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_node_limits(self, handler: Any) -> dict[str, Any]:
+        # Unset per-node limits are left out, so a config.json (and the settings dict) written
+        # without them is unchanged from before they existed; loading fills them with None.
+        out = handler(self)
+        for k in ("node_cpu_seconds", "node_memory_bytes"):
+            if out.get(k) is None:
+                out.pop(k, None)
+        return out
 
 
 class SettingsStore:

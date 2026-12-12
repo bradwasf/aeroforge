@@ -17,6 +17,9 @@ dependencies = [
   # component manager (DECISIONS D-037, D-038): Ed25519 for minisign signatures; wheel installer
   "cryptography>=44",
   "installer>=0.7",
+  # portable process limits (issue #25, D-018): process-tree resident-set / CPU-time sampling
+  # and tree kill on Windows, macOS and Linux (aeroforge.portable.limits). BSD-3-Clause.
+  "psutil>=7.2",
 ]
 
 # Until feat/service (#31) merges, `aeroforge` carries only the `airfoil` command group;
@@ -40,6 +43,7 @@ aeroforge = "aeroforge.cli:main"
 aeroforge-server = "aeroforge.server.cli:main"
 aeroforge-mcp = "aeroforge.mcp.server:main"
 aeroforge-components = "aeroforge.components.cli:main"
+aeroforge-worker = "aeroforge.worker.cli:main"
 
 [dependency-groups]
 dev = [
@@ -54,8 +58,6 @@ dev = [
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
-  # Benchmark harness (benchmarks/): process-tree RSS/CPU sampling. BSD-3-Clause (allowed).
-  "psutil>=7.2",
   # component-manager schema tests (tests/test_components_schema.py) and benchmark case files
   "jsonschema>=4.23",
 ]

@@ -478,7 +478,9 @@ class RunRequest(BaseModel):
     targets: list[str] | None = Field(default=None, description="Node names; default all")
     override_budget: bool = Field(
         default=False,
-        description="Start even if the pre-run estimate exceeds the memory budget",
+        description="Start even if the pre-run estimate exceeds the memory budget or a "
+                    "node limit, and keep node limits in the graph that exceed the execution "
+                    "settings' defaults (human sessions only); limits stay enforced",
     )
 
 
@@ -504,12 +506,32 @@ class NodeEstimate(_M):
     parallel_efficiency: EstimateQuantity | None
 
 
+class NodeLimitsOut(_M):
+    cpu_seconds: float | None = Field(description="CPU-time limit [s]; null: none")
+    memory_bytes: int | None = Field(description="Resident-memory limit [B]; null: none")
+
+
 class NodeEstimateEntry(_M):
     node: str
     state: str
     will_run: bool
     estimate: NodeEstimate | None
     reason: str = Field(description="Why there is no estimate ('no estimate available: …')")
+    limits: NodeLimitsOut | None = Field(
+        default=None, description="The node's effective per-node limits, enforced at run time")
+    limits_above_default: dict[str, float] | None = Field(
+        default=None,
+        description="The node's own graph limits that exceed the execution settings' "
+                    "defaults and were lowered to them: a graph limit may only tighten a "
+                    "default; only a run a human starts with override_budget keeps them")
+
+
+class NodeOverLimit(_M):
+    node: str
+    kind: Literal["cpu_time", "memory"]
+    unit: Literal["s", "B"]
+    estimate: float
+    limit: float
 
 
 class EstimateTotals(_M):
@@ -522,6 +544,8 @@ class EstimateTotals(_M):
     known_peak_memory_bound_bytes: EstimateQuantity | None
     max_workers: int
     memory_budget_bytes: EstimateQuantity | None
+    nodes_over_limit: list[NodeOverLimit] = Field(
+        default_factory=list, description="Nodes whose estimate is over their own limit")
     budget_status: Literal["no_budget", "within", "incomplete", "exceeds"]
 
 
@@ -534,6 +558,8 @@ class EstimateResponse(_M):
 class ExecutionSettingsOut(_M):
     max_workers: int
     memory_budget_bytes: int | None
+    node_cpu_seconds: float | None = None
+    node_memory_bytes: int | None = None
 
 
 class Hardware(_M):
@@ -554,6 +580,15 @@ class ExecutionSettingsUpdate(BaseModel):
     max_workers: int | None = Field(default=None, ge=1, le=256)
     memory_budget_bytes: int | None = Field(
         default=None, ge=64 * 1024**2, description="Peak-memory budget per run; null clears it"
+    )
+    node_cpu_seconds: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False,
+        description="Default CPU-time limit of every node [s], enforced at run time; null clears it",
+    )
+    node_memory_bytes: int | None = Field(
+        default=None, ge=64 * 1024**2,
+        description="Default resident-memory limit of every node [B], enforced at run time; "
+        "null clears it",
     )
 
 

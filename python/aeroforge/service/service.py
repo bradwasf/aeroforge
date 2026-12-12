@@ -21,7 +21,7 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from aeroforge import project as P
-from aeroforge.graph import Engine, GraphEvent, ResultRecord
+from aeroforge.graph import Engine, GraphEvent, NodeLimits, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.project import Actor, Project
@@ -993,7 +993,11 @@ class AeroForgeService:
         on_event: Callable[[GraphEvent], None] | None = None,
         graph_id: str = "default",
         base_seed: int | None = None,
+        limits_above_default: bool = False,
     ) -> Engine:
+        # the execution settings' node limits are human-only; graph.json is agent-writable,
+        # so a node's own limit may only tighten them unless a human approved the run
+        # (``override_budget``, which ``require_human`` gates) (review B1)
         return Engine.for_project(
             p,
             built.graph,
@@ -1002,6 +1006,8 @@ class AeroForgeService:
             max_workers=self.max_workers,
             graph_id=graph_id,
             on_event=on_event,
+            default_limits=self._default_limits(),
+            allow_limits_above_default=limits_above_default,
         )
 
     # =====================================================================================
@@ -1233,9 +1239,19 @@ class AeroForgeService:
                 nodes.append({"node": name, "state": st, "will_run": False, "estimate": None,
                               "reason": "fresh result in the store: will not run"})
                 continue
-            est, reason = node_estimate(built.graph.specs[name], aircraft, self.plugins.solvers)
-            nodes.append({"node": name, "state": st, "will_run": True, "estimate": est,
-                          "reason": reason})
+            spec = built.graph.specs[name]
+            est, reason = node_estimate(spec, aircraft, self.plugins.solvers)
+            lim, lowered = (spec.limits or NodeLimits()).within(self._default_limits())
+            entry = {"node": name, "state": st, "will_run": True, "estimate": est,
+                     "reason": reason,
+                     "limits": {"cpu_seconds": lim.cpu_seconds,
+                                "memory_bytes": lim.memory_bytes}}
+            if lowered:
+                # the graph asks for more than the human's default: it runs under the
+                # default unless a human session overrides (override_budget)
+                entry["limits_above_default"] = {
+                    f: getattr(spec.limits, f) for f in lowered}
+            nodes.append(entry)
         s = self._settings
         totals = budget_check(
             [n for n in nodes if n["will_run"]], s.max_workers, s.memory_budget_bytes
@@ -1252,14 +1268,27 @@ class AeroForgeService:
         rid = self._resolve(p, revision)
         return self._estimate(p, rid, self._graph(p), targets)
 
+    def _default_limits(self) -> NodeLimits:
+        s = self._settings
+        return NodeLimits(s.node_cpu_seconds, s.node_memory_bytes)
+
     def _check_budget(self, estimate: dict[str, Any], override: bool) -> dict[str, Any]:
         budget = estimate["totals"]
         if budget["budget_status"] == "exceeds" and not override:
+            why = []
+            known = budget["known_peak_memory_bound_bytes"]
+            mb = budget["memory_budget_bytes"]
+            if mb is not None and known is not None and known["value"] > mb["value"]:
+                why.append("the estimated peak memory exceeds the memory budget "
+                           f"({known['value']:.0f} B > {mb['value']} B); raise the budget "
+                           "or lower max_workers")
+            for o in budget.get("nodes_over_limit", []):
+                what = "CPU time" if o["kind"] == "cpu_time" else "peak memory"
+                why.append(f"node {o['node']!r}: estimated {what} {o['estimate']:.6g} "
+                           f"{o['unit']} exceeds its limit {o['limit']:.6g} {o['unit']}; "
+                           "raise the node limit")
             raise OverBudgetError(
-                "the estimated peak memory exceeds the memory budget "
-                f"({budget['known_peak_memory_bound_bytes']['value']:.0f} B > "
-                f"{budget['memory_budget_bytes']['value']} B); raise the budget, lower "
-                "max_workers, or override",
+                "; ".join(why) + " (or override: limits stay enforced while it runs)",
                 details={"estimate": estimate},
             )
         return {
@@ -1322,7 +1351,8 @@ class AeroForgeService:
                     },
                 )
 
-            eng = self._engine(p, built, on_event=on_event)
+            eng = self._engine(p, built, on_event=on_event,
+                               limits_above_default=override_budget)
             report = eng.run(model, targets=targets, cancel=job.cancel)
             summary = {
                 "revision": rid,

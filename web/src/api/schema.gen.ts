@@ -1498,6 +1498,11 @@ export interface components {
             /** Max Workers */
             max_workers: number;
             memory_budget_bytes: components["schemas"]["EstimateQuantity"] | null;
+            /**
+             * Nodes Over Limit
+             * @description Nodes whose estimate is over their own limit
+             */
+            nodes_over_limit?: components["schemas"]["NodeOverLimit"][];
             /** Nodes To Run */
             nodes_to_run: number;
             /** Nodes Without Estimate */
@@ -1512,6 +1517,10 @@ export interface components {
             max_workers: number;
             /** Memory Budget Bytes */
             memory_budget_bytes: number | null;
+            /** Node Cpu Seconds */
+            node_cpu_seconds?: number | null;
+            /** Node Memory Bytes */
+            node_memory_bytes?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -1524,6 +1533,16 @@ export interface components {
              * @description Peak-memory budget per run; null clears it
              */
             memory_budget_bytes?: number | null;
+            /**
+             * Node Cpu Seconds
+             * @description Default CPU-time limit of every node [s], enforced at run time; null clears it
+             */
+            node_cpu_seconds?: number | null;
+            /**
+             * Node Memory Bytes
+             * @description Default resident-memory limit of every node [B], enforced at run time; null clears it
+             */
+            node_memory_bytes?: number | null;
         };
         /** ExperimentOut */
         ExperimentOut: {
@@ -1788,6 +1807,15 @@ export interface components {
         /** NodeEstimateEntry */
         NodeEstimateEntry: {
             estimate: components["schemas"]["NodeEstimate"] | null;
+            /** @description The node's effective per-node limits, enforced at run time */
+            limits?: components["schemas"]["NodeLimitsOut"] | null;
+            /**
+             * Limits Above Default
+             * @description The node's own graph limits that exceed the execution settings' defaults and were lowered to them: a graph limit may only tighten a default; only a run a human starts with override_budget keeps them
+             */
+            limits_above_default?: {
+                [key: string]: number;
+            } | null;
             /** Node */
             node: string;
             /**
@@ -1799,6 +1827,42 @@ export interface components {
             state: string;
             /** Will Run */
             will_run: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NodeLimitsOut */
+        NodeLimitsOut: {
+            /**
+             * Cpu Seconds
+             * @description CPU-time limit [s]; null: none
+             */
+            cpu_seconds: number | null;
+            /**
+             * Memory Bytes
+             * @description Resident-memory limit [B]; null: none
+             */
+            memory_bytes: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NodeOverLimit */
+        NodeOverLimit: {
+            /** Estimate */
+            estimate: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cpu_time" | "memory";
+            /** Limit */
+            limit: number;
+            /** Node */
+            node: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "s" | "B";
         } & {
             [key: string]: unknown;
         };
@@ -2321,7 +2385,7 @@ export interface components {
         RunRequest: {
             /**
              * Override Budget
-             * @description Start even if the pre-run estimate exceeds the memory budget
+             * @description Start even if the pre-run estimate exceeds the memory budget or a node limit, and keep node limits in the graph that exceed the execution settings' defaults (human sessions only); limits stay enforced
              * @default false
              */
             override_budget: boolean;

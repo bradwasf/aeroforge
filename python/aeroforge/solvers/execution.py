@@ -10,10 +10,12 @@ by POSIX semantics on Linux):
   rejects** ``RLIMIT_AS``, ``RLIMIT_DATA`` and ``RLIMIT_RSS`` with
   ``ValueError('current limit exceeds maximum limit')`` (observed); the child therefore
   cannot be memory-capped by rlimit. The runner reports this in
-  :attr:`SubprocessResult.limit_notes` and, if ``max_rss_bytes`` is given, falls back to a
-  **poll-based RSS watchdog** (``ps -o rss=`` every ``poll_interval_s``) that kills the
-  process group when the child's resident set exceeds the limit. The watchdog samples only
-  the direct child and can overshoot between samples.
+  :attr:`SubprocessResult.limit_notes`; use ``max_rss_bytes`` there.
+* ``max_rss_bytes`` → a **poll-based resident-set watchdog** (every ``max(poll_interval_s,
+  0.1)`` s) that kills the run when the summed resident set of the child **and its
+  descendants** exceeds the limit (psutil, :class:`aeroforge.portable.limits.TreeMonitor`;
+  without psutil the direct child only, via ``ps -o rss=`` or ``tasklist``). It can
+  overshoot between samples; :attr:`SubprocessResult.peak_rss_bytes` is the largest sample.
 * Wall-clock ``timeout_s`` and cooperative cancellation are enforced by the parent, which
   kills the whole process group (``start_new_session=True`` → ``os.killpg``) with ``SIGTERM``
   and, after ``kill_grace_s``, ``SIGKILL``. Input given as ``stdin_text`` is written from a
@@ -21,11 +23,14 @@ by POSIX semantics on Linux):
 * Processes left in the group when the leader exits **normally** are killed too (``SIGKILL``)
   before the call returns; the leader is reaped only afterwards, so the group ID cannot have
   been recycled (see "Process-tree control" below).
-* Windows (no host available to test it; code path written to the Win32 API documentation):
-  the child joins a Job Object with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`` and the job is
-  terminated on every exit path, after a ``CTRL_BREAK_EVENT`` grace period on timeout or
-  cancellation; ``cpu_seconds``, ``address_space_bytes`` and the ``ps``-based
-  RSS watchdog are POSIX-only and reported in ``limit_notes`` when requested.
+* Windows (**untested on Windows until the VM run**; code path written to the Win32 API
+  documentation): the child joins a Job Object (:class:`aeroforge.portable.limits.WinJob`)
+  with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``; ``cpu_seconds`` becomes the job's
+  ``PerProcessUserTimeLimit`` (user-mode time only, unlike ``RLIMIT_CPU``'s user + system)
+  and ``address_space_bytes`` its ``ProcessMemoryLimit`` (committed private memory, not
+  address space: allocations beyond it fail inside the solver). ``max_rss_bytes`` uses the
+  same psutil watchdog as POSIX (working sets). The job is terminated on every exit path,
+  after a ``CTRL_BREAK_EVENT`` grace period on timeout or cancellation.
 * Executables are found with their ``PATHEXT`` suffix first on Windows (``avl.exe``), see
   :func:`find_executable`.
 
@@ -50,6 +55,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aeroforge.portable.limits import TreeMonitor, WinJob, apply_rlimits, kill_tree, plan_limits
 from aeroforge.solvers.base import SolverCancelledError, SolverTimeoutError
 
 
@@ -275,34 +281,39 @@ class SubprocessResult:
     cancelled: bool = False
     rss_exceeded: bool = False
     limit_notes: list[str] = field(default_factory=list)
+    cpu_limit_hit: bool = False
+    """Windows: the Job Object's per-process user-time limit explains the abnormal end
+    (POSIX reports ``SIGXCPU`` instead, see :attr:`cpu_exceeded`)."""
+    peak_rss_bytes: int | None = None
+    """Largest sampled resident set of the process tree [bytes]; ``None`` if not sampled."""
 
     @property
     def killed_by_signal(self) -> int | None:
         rc = self.returncode
         return -rc if rc is not None and rc < 0 else None
 
+    @property
+    def cpu_exceeded(self) -> bool:
+        """True if the CPU-time limit ended the run (``SIGXCPU`` from ``RLIMIT_CPU`` on
+        POSIX; the Job Object time limit on Windows)."""
+        sigxcpu = getattr(signal, "SIGXCPU", None)
+        return self.cpu_limit_hit or (sigxcpu is not None and self.killed_by_signal == sigxcpu)
+
 
 def _make_preexec(cpu_seconds: int | None, address_space_bytes: int | None, notes_w: int):
     """Build a ``preexec_fn`` applying rlimits in the child; failures are written to fd ``notes_w``.
 
     ``preexec_fn`` runs between fork and exec and must avoid locks; it only calls
-    ``resource.setrlimit`` and ``os.write``. ``notes_w`` is close-on-exec (``os.pipe`` default),
-    and CPython closes inherited fds only after ``preexec_fn`` runs, so the write succeeds and
-    the descriptor does not leak into the solver.
+    ``resource.setrlimit`` (:func:`aeroforge.portable.limits.apply_rlimits`) and ``os.write``.
+    ``notes_w`` is close-on-exec (``os.pipe`` default), and CPython closes inherited fds only
+    after ``preexec_fn`` runs, so the write succeeds and the descriptor does not leak into the
+    solver.
     """
-    import resource
+    import resource  # noqa: F401 - imported here, before fork, not in the child
 
     def preexec() -> None:
-        for kind, label, val in (
-            (resource.RLIMIT_CPU, "RLIMIT_CPU", cpu_seconds),
-            (resource.RLIMIT_AS, "RLIMIT_AS", address_space_bytes),
-        ):
-            if val is None:
-                continue
-            try:
-                resource.setrlimit(kind, (int(val), int(val)))
-            except (ValueError, OSError) as e:
-                os.write(notes_w, f"{label} not applied: {e}\n".encode())
+        for note in apply_rlimits(cpu_seconds, address_space_bytes):
+            os.write(notes_w, f"{note}\n".encode())
 
     return preexec
 
@@ -310,8 +321,7 @@ def _make_preexec(cpu_seconds: int | None, address_space_bytes: int | None, note
 def _rss_bytes(pid: int) -> int | None:
     try:
         if _IS_WINDOWS:
-            # Parser kept for a Windows RSS watchdog (#34 round-2 note W1); the Windows runner
-            # below does not poll RSS yet and says so in ``limit_notes``.
+            # Fallback of the Windows RSS watchdog when psutil is missing (#34 round-2 W1).
             out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                                  capture_output=True, text=True, timeout=5).stdout.strip()
             # "avl.exe","1234","Console","1","12,345 K". The group separator is the locale's:
@@ -384,69 +394,7 @@ def _terminate_group(proc: subprocess.Popen[str], grace_s: float) -> None:
     _killpg(proc.pid, signal.SIGKILL)
 
 
-class _WinJob:  # pragma: no cover - exercised only on Windows
-    """Minimal Win32 Job Object wrapper (ctypes) for tree termination."""
-
-    def __init__(self) -> None:
-        import ctypes
-        from ctypes import wintypes
-
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        self._k32 = k32
-        k32.CreateJobObjectW.restype = wintypes.HANDLE
-        k32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
-        k32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
-                                                wintypes.DWORD)
-        k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-        k32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
-        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
-
-        class IO_COUNTERS(ctypes.Structure):
-            _fields_ = [(n, ctypes.c_ulonglong) for n in (
-                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-        class BASIC(ctypes.Structure):
-            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong),
-                        ("PerJobUserTimeLimit", ctypes.c_longlong),
-                        ("LimitFlags", wintypes.DWORD),
-                        ("MinimumWorkingSetSize", ctypes.c_size_t),
-                        ("MaximumWorkingSetSize", ctypes.c_size_t),
-                        ("ActiveProcessLimit", wintypes.DWORD),
-                        ("Affinity", ctypes.c_size_t),
-                        ("PriorityClass", wintypes.DWORD),
-                        ("SchedulingClass", wintypes.DWORD)]
-
-        class EXTENDED(ctypes.Structure):
-            _fields_ = [("BasicLimitInformation", BASIC), ("IoInfo", IO_COUNTERS),
-                        ("ProcessMemoryLimit", ctypes.c_size_t),
-                        ("JobMemoryLimit", ctypes.c_size_t),
-                        ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
-
-        h = k32.CreateJobObjectW(None, None)
-        if not h:
-            raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
-        info = EXTENDED()
-        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not k32.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
-            k32.CloseHandle(h)  # 9 = JobObjectExtendedLimitInformation
-            raise OSError(ctypes.get_last_error(), "SetInformationJobObject failed")
-        self.handle = h
-
-    def assign(self, proc: subprocess.Popen[str]) -> None:
-        import ctypes
-
-        if not self._k32.AssignProcessToJobObject(self.handle, int(proc._handle)):  # type: ignore[attr-defined]
-            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
-
-    def terminate(self) -> None:
-        self._k32.TerminateJobObject(self.handle, 1)
-
-    def close(self) -> None:
-        if self.handle:
-            self._k32.CloseHandle(self.handle)  # KILL_ON_JOB_CLOSE: kills any remaining member
-            self.handle = None
+_WinJob = WinJob  # former name (tests and older adapters)
 
 
 def _feed_stdin(proc: subprocess.Popen[str], text: str) -> threading.Thread:
@@ -491,8 +439,9 @@ def run_subprocess(
     even while the child is not reading.
 
     On every exit path — normal exit, timeout, cancellation, RSS limit — processes the child left
-    behind in its group (POSIX) or job (Windows) are killed before the call returns; processes
-    that left the group themselves (``setsid``) are not tracked.
+    behind in its group (POSIX) or job (Windows) are killed before the call returns. With
+    ``max_rss_bytes`` set (psutil watchdog), descendants that left the group themselves
+    (``setsid``) and were seen by a sample are killed too; otherwise they are not tracked.
 
     Returns a :class:`SubprocessResult`; it does not raise on non-zero exit, timeout or cancel —
     the adapter decides how to map those (typically to :class:`SolverTimeoutError` /
@@ -505,11 +454,15 @@ def run_subprocess(
     if sys.platform == "win32":  # pragma: no cover - no Windows host in the test environment
         return _run_subprocess_windows(argv, cwd, limits, cancel, stdin_text, env,
                                        poll_interval_s, kill_grace_s)
+    plan = plan_limits(sys.platform, cpu_seconds=limits.cpu_seconds,
+                       address_space_bytes=limits.address_space_bytes,
+                       max_rss_bytes=limits.max_rss_bytes)
     notes_r, notes_w = os.pipe()
     out_path, err_path = cwd / "stdout.txt", cwd / "stderr.txt"
     t0 = time.monotonic()
     timed_out = cancelled = rss_exceeded = False
     feeder: threading.Thread | None = None
+    monitor: TreeMonitor | None = None
     with open(out_path, "w") as fo, open(err_path, "w") as fe:
         proc = subprocess.Popen(
             argv,
@@ -524,6 +477,8 @@ def run_subprocess(
         )
         os.close(notes_w)
         try:
+            if plan.rss is not None:
+                monitor = TreeMonitor(proc.pid, fallback_rss=_rss_bytes)
             if stdin_text is not None:
                 feeder = _feed_stdin(proc, stdin_text)
             next_rss_check = t0
@@ -537,10 +492,10 @@ def run_subprocess(
                     timed_out = True
                     _terminate_group(proc, kill_grace_s)
                     break
-                if limits.max_rss_bytes is not None and now >= next_rss_check:
+                if monitor is not None and limits.max_rss_bytes is not None \
+                        and now >= next_rss_check:
                     next_rss_check = now + max(poll_interval_s, 0.1)
-                    rss = _rss_bytes(proc.pid)
-                    if rss is not None and rss > limits.max_rss_bytes:
+                    if monitor.sample().rss_bytes > limits.max_rss_bytes:
                         rss_exceeded = True
                         _terminate_group(proc, kill_grace_s)
                         break
@@ -551,6 +506,8 @@ def run_subprocess(
             if not _leader_exited(proc.pid):  # exception path: make sure it goes down
                 _terminate_group(proc, kill_grace_s)
             _killpg(proc.pid, signal.SIGKILL)
+            if monitor is not None:  # descendants that left the group (setsid), if seen
+                kill_tree(proc.pid, known=monitor.descendants(), include_root=False)
             proc.wait()
             if feeder is not None:
                 feeder.join(timeout=1.0)
@@ -566,7 +523,8 @@ def run_subprocess(
         timed_out=timed_out,
         cancelled=cancelled,
         rss_exceeded=rss_exceeded,
-        limit_notes=notes,
+        limit_notes=[*plan.notes, *notes],
+        peak_rss_bytes=monitor.peak_rss if monitor is not None else None,
     )
 
 
@@ -580,8 +538,9 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     poll_interval_s: float,
     kill_grace_s: float,
 ) -> SubprocessResult:
-    """Windows variant: Job Object for tree kill; rlimits and the ``ps`` RSS watchdog are POSIX
-    only and are reported in ``limit_notes`` when requested.
+    """Windows variant (**untested on Windows until the VM run**): a Job Object kills the
+    tree and carries the CPU-time and committed-memory limits; the resident-set watchdog is
+    the psutil process-tree sampler (``tasklist`` for the direct child without psutil).
 
     On timeout or cancellation the child's process group first gets ``CTRL_BREAK_EVENT`` and
     ``kill_grace_s`` to exit (console processes only), then the job is terminated; a child that
@@ -596,18 +555,20 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     ``subprocess``. Untested resume code risks leaving a child suspended until the timeout, so
     the race is documented instead; solvers do not spawn children that early in practice.
     """
-    notes: list[str] = []
-    if limits.cpu_seconds is not None:
-        notes.append("RLIMIT_CPU not applied: POSIX only (Windows)")
+    plan = plan_limits("win32", cpu_seconds=limits.cpu_seconds,
+                       address_space_bytes=limits.address_space_bytes,
+                       max_rss_bytes=limits.max_rss_bytes)
+    notes: list[str] = list(plan.notes)
     if limits.address_space_bytes is not None:
-        notes.append("RLIMIT_AS not applied: POSIX only (Windows)")
-    if limits.max_rss_bytes is not None:
-        notes.append("RSS watchdog not applied: uses ps (POSIX only)")
+        notes.append("address_space_bytes applied as the Job Object ProcessMemoryLimit "
+                     "(committed private memory; allocations beyond it fail in the solver)")
     out_path, err_path = cwd / "stdout.txt", cwd / "stderr.txt"
     t0 = time.monotonic()
-    timed_out = cancelled = False
-    job = _WinJob()
+    timed_out = cancelled = rss_exceeded = cpu_hit = False
+    job = WinJob(limits.cpu_seconds, limits.address_space_bytes)
     feeder: threading.Thread | None = None
+    monitor: TreeMonitor | None = None
+    next_rss_check = t0
     try:
         with open(out_path, "w") as fo, open(err_path, "w") as fe:
             proc = subprocess.Popen(
@@ -623,7 +584,10 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
             try:
                 job.assign(proc)
             except OSError as e:
-                notes.append(f"job object not applied ({e}); only the direct child is killed")
+                notes.append(f"job object not applied ({e}); only the direct child is killed "
+                             "and the CPU-time and memory limits are not enforced")
+            if plan.rss is not None:
+                monitor = TreeMonitor(proc.pid, fallback_rss=_rss_bytes)
             if stdin_text is not None:
                 feeder = _feed_stdin(proc, stdin_text)
             while True:
@@ -635,9 +599,16 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
                 if cancel.cancelled:
                     cancelled = True
                     break
-                if limits.timeout_s is not None and time.monotonic() - t0 > limits.timeout_s:
+                now = time.monotonic()
+                if limits.timeout_s is not None and now - t0 > limits.timeout_s:
                     timed_out = True
                     break
+                if monitor is not None and limits.max_rss_bytes is not None \
+                        and now >= next_rss_check:
+                    next_rss_check = now + max(poll_interval_s, 0.1)
+                    if monitor.sample().rss_bytes > limits.max_rss_bytes:
+                        rss_exceeded = True  # no graceful phase, as on POSIX after SIGTERM
+                        break
             if (timed_out or cancelled) and proc.poll() is None:
                 # Graceful phase, as SIGTERM → grace → SIGKILL on POSIX: CTRL_BREAK_EVENT goes
                 # to the child's process group (CREATE_NEW_PROCESS_GROUP above). Windows
@@ -664,6 +635,8 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
                              "after TerminateJobObject + TerminateProcess; exit status unknown")
             if feeder is not None:
                 feeder.join(timeout=1.0)
+            if not (timed_out or cancelled or rss_exceeded) and proc.returncode not in (0, None):
+                cpu_hit = job.cpu_limit_hit()
     finally:
         job.close()
     return SubprocessResult(
@@ -674,5 +647,8 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
         wall_time_s=time.monotonic() - t0,
         timed_out=timed_out,
         cancelled=cancelled,
+        rss_exceeded=rss_exceeded,
         limit_notes=notes,
+        cpu_limit_hit=cpu_hit,
+        peak_rss_bytes=monitor.peak_rss if monitor is not None else None,
     )
