@@ -46,6 +46,8 @@ dev = [
   "maturin>=1.9,<2",
   "pytest>=8.3",
   "pytest-cov>=6",
+  # parallel gate (scripts/check.sh runs pytest -n 4). MIT, as is its dependency execnet.
+  "pytest-xdist>=3.8",
   "hypothesis>=6.120",
   "ruff>=0.8",
   "mypy>=1.13",
@@ -60,6 +62,16 @@ dev = [
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
   "aerosandbox>=4.2",
+  # JSBSim flight dynamics model: oracle for the 6-DOF cross-validation (T18,
+  # validation/reports/jsbsim-crossval.md). LGPL-2.0-or-later; test-only, never bundled.
+  # Pinned exactly: the report's measured agreement numbers belong to this version.
+  "jsbsim==1.3.3",
+]
+# OpenAeroStruct (Apache-2.0; METADATA says BSD-3, see licenses/policy.toml) as an independent
+# oracle for the wing-box section and beam (tests/test_structures_oas_oracle.py) ONLY: never
+# imported by the library.
+oas-oracle = [
+  "openaerostruct>=2.12.2",
 ]
 notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
 
@@ -85,6 +97,7 @@ markers = [
   "oracle: cross-check against an independent third-party implementation",
   "slow: long-running validation (Monte Carlo, convergence studies)",
   "network: fetches third-party data at test time; skipped unless AEROFORGE_NETWORK_TESTS=1",
+  "serial: observes repo- or machine-wide state; scripts/check.sh runs it alone after the parallel phase",
 ]
 filterwarnings = [
   # python-control 0.10.2 sets ndarray.shape for empty systems (deprecated in NumPy 2.5).

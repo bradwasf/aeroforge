@@ -3,8 +3,14 @@
 For the maintainer. Design and decisions: `docs/design/desktop-updater.md`, DECISIONS D-022
 (desktop and updater architecture) and D-023 (release approval and keys).
 
+**Releases are built locally with `scripts/release.sh` ([../release.md](../release.md)).** It
+supersedes `.github/workflows/release.yml`, which is kept until the owner decides whether to delete
+it; where the documents below describe "the workflow", the local script now performs the same
+build steps on the owner's machine.
+
 | Document | Contents |
 |---|---|
+| [../release.md](../release.md) | **the local release pipeline**: preflight, builds (macOS arm64 native, Linux in Docker, Windows on the VM), artifacts, signing with owner-supplied keys, draft publishing |
 | [process.md](process.md) | cutting a release: version bump, tag, the workflow (unsigned draft, no secrets), signing on the maintainer's machine (`scripts/release/sign_release.py`), checking and publishing the draft, beta channel, download counts |
 | [key-management.md](key-management.md) | the updater (minisign) key: offline generation, encrypted backups, local-only use (never a GitHub secret), rotation, compromise |
 | [code-signing.md](code-signing.md) | Apple, Windows (SignPath and alternatives) and Linux signing, on the maintainer's machine once certificates exist; what users see while builds are unsigned |

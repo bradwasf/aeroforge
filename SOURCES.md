@@ -588,6 +588,25 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   not a project dependency). It computes expm, the Lyapunov solve and quadrature.
   — Verified: every reference is computed at 150 and 200 digits and must agree to 1e-30. Qd is
   computed by two identities (P − ΦPΦᵀ and the block exponential) and σ by two quadrature routes.
+- [JSBSIM-1.3.3] JSBSim Development Team, *JSBSim* 1.3.3 flight dynamics model (PyPI, LGPL-2.0-or-later;
+  bundled GeographicLib/expat MIT, SimGear parts public domain), https://github.com/JSBSim-Team/jsbsim.
+  Wheel `jsbsim-1.3.3-cp313-cp313-macosx_10_13_universal2.whl` sha256 83c78cf1a1d310b2df3bdbde9c73ed79155fa4481e970f7a13ddba6f0eaff6b2;
+  sdist `jsbsim-1.3.3.tar.gz` sha256 7b2b1f5dc3728f9c5fd98dc95da23c0b12fc31306142373f6d612ebf1a49f899.
+  — Used for: the T18 trajectory cross-validation of `aeroforge-dynamics`
+  (`validation/scripts/jsbsim_crossval.py`, `tests/verify_jsbsim_crossval.py`,
+  `validation/reports/jsbsim-crossval.md`). It is pinned in the `oracle` dependency group only and is
+  never imported by the library. Licence override: `licenses/policy.toml`.
+  — Source files read in the sdist (to state the model differences of the report's A.1 and the
+  root causes of B.3): `src/models/FGInertial.cpp` (planet, gravity models), `src/models/FGPropagate.cpp`
+  (integrators, cold start in `InitializeDerivatives`), `src/models/FGMassBalance.cpp` (inertia tensor
+  and the `negated_crossproduct_inertia` sign convention), `src/models/FGAuxiliary.cpp` (α̇ from the
+  previous frame, `vt`, `Tw2b`), `src/models/FGAerodynamics.cpp` (`RunPreFunctions` before the
+  `bi2vel`/`ci2vel` update; DRAG/SIDE/LIFT axes), `src/models/FGExternalForce.cpp`
+  (`<force>`/`<moment>` frames), `src/models/atmosphere/FGStandardAtmosphere.cpp` (US76 constants),
+  `src/FGJSBBase.cpp`/`.h` (unit constants), `src/initialization/FGInitialCondition.cpp`
+  (`ic/psi-true-rad`), `src/FGFDMExec.cpp` (`RunIC`, run order).
+  — Verified: every behaviour the report relies on was also measured (convergence orders, the
+  products-of-inertia mapping in case a2, the IC self-check, the trim acceleration check).
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
   BSD-3-Clause, main branch as fetched 2026-12-10.
@@ -1264,3 +1283,67 @@ because the OCR text is poor.
   7c2cf31a0923bcca36527eecdcb5a29928a1a3eb93399c0418b04b287396c1df): reflexed mean-line equations
   and Table I (printed p. 522) read and transcribed.
 - [NACA-R460]: 4-digit thickness coefficients used through [NASA-TM4741] p. 3 (as printed there).
+
+## Preliminary structures sources (M3, accessed 2026-12-11)
+- [ASM-B8.3] NASA Marshall Space Flight Center, *Astronautic Structures Manual, Volume II*,
+  NASA TM X-73306, August 1975, Section B8.3.0 "Torsion of thin-walled closed sections" (dated
+  31 Dec 1967). https://ntrs.nasa.gov/citations/19760071126 (PDF sha256 9177eb94…857d).
+  — Used for: Bredt–Batho `q = M_t/(2A)`, `τ = M_t/(2At)` (pp. 2, 4, 6); `K = 4A²/∮ds/t`,
+  `φ = M_t L/(GK)` (p. 10); the elastic, no-buckling limitation (p. 4); Example Problem 1
+  (pp. 20–21, PDF pp. 368–369) as a verification case (`section.py`, `beam.py`,
+  tests/test_structures_section.py). — Verified: pages read in the PDF; the example
+  reproduced to the printed digits (validation/reports/structures.md §1).
+- [ASM-B4] NASA MSFC, *Astronautic Structures Manual, Volume I*, NASA TM X-73305, August 1975,
+  Section B4 "Beams". https://ntrs.nasa.gov/citations/19760071125 (PDF sha256
+  432967ac…b417). — Used for: Table B4.1.1.1 (§B4 p. 1, 21 Apr 1961: `M = EI y''`,
+  `V = dM/dx`, `w = dV/dx` and the assumptions); Table B4.1.1-2 cantilever cases (p. 3, 9 Jul
+  1964: end load `y_max = −WL³/3EI`, slope `WL²/2EI`, intermediate load; p. 4, 21 Apr 1961:
+  uniform load `−WL³/8EI` with W = wL, slope `WL²/6EI`, partial uniform load); B4.5.0 p. 1
+  (flexure formula valid only within the proportional limit); B4.5.1.4 p. 9 (principal axes,
+  `tan 2θ = 2Ixy/(Iy − Ix)`). — Verified: pages read in the PDF.
+- [ASM-A1] NASA TM X-73305 (as [ASM-B4]), Section A1 "Material properties". — Used for: A1.1.2
+  p. 4 (1 Mar 1965): shear proportional limit ≈ 0.577 × the tensile one, `G = E/(2(1+ν))`;
+  A1.1.1 p. 3: F_cu taken as F_tu unless governed by instability (the shear and compression
+  allowables of `wingbox.py`). — Verified: pages read in the PDF.
+- [LAGACE-U14] P. A. Lagace, *Unit 14: Behavior of General (including Unsymmetric
+  Cross-section) Beams*, MIT OCW 16.20 Structural Mechanics, Fall 2002 (notes © 2001).
+  https://ocw.mit.edu/courses/16-20-structural-mechanics-fall-2002/pages/lecture-notes/ (PDF
+  sha256 c2282efe…42cf). — Used for: stress resultants (p. 4); unsymmetric bending stress and
+  curvature with Iyz (pp. 19–21); shear deflection `GA dw_s/dx = −S` with `EI w_B'' = M`
+  (pp. 25–26); limitations (p. 30). — Verified: pages read in the PDF.
+- [LAGACE-U15] P. A. Lagace, *Unit 15: Shearing and Torsion (and Bending) of Shell Beams*, MIT
+  OCW 16.20, Fall 2002 (URL as [LAGACE-U14]; PDF sha256 96220366…bd28). — Used for: centroid and
+  boom inertias (p. 9); joint equilibrium `q_out − q_in = −A dσ/dx` (pp. 14–15); the symmetric
+  case (pp. 16–17); pure-shear/pure-twist decomposition, torque equivalence, the no-twist
+  (shear-centre) condition `∮q/t ds = 0` and `∫τ ds = 2AG dα/dx` (pp. 18–23, p. 21); shear
+  stiffness `∮q²/t ds` (p. 29); `J = 4A²/∮ds/t` (p. 30); elastic axis and the 10–20 % shear
+  deflection remark (pp. 31–32). — Verified: pages read in the PDF.
+- [MIL-HDBK-5J] U.S. Department of Defense, *MIL-HDBK-5J: Metallic Materials and Elements for
+  Aerospace Vehicle Structures*, 31 January 2003 (Distribution A; superseded by MMPDS).
+  https://everyspec.com/MIL-HDBK/MIL-HDBK-0001-0099/MIL_HDBK_5J_139/ (PDF sha256
+  b267551e…2715). — Used for: the "typical" 2024-T3 sheet (Table 3.2.3.0(b1), p. 3-71,
+  0.010–0.128 in) and 7075-T6 sheet (Table 3.7.6.0(b1), p. 3-371, 0.040–0.125 in) values, L
+  direction, B-basis (`materials.py`). — Verified: tables read in the PDF; values transcribed
+  and checked by tests/test_structures_wingbox.py. Not certification allowables.
+- [14CFR25.303] 14 CFR 25.303 "Factor of safety" (1.5 unless otherwise specified), eCFR,
+  version 2026-12-01. https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-25/subpart-C/section-25.303
+  — Used for: the default ultimate = 1.5 × limit load factor. — Verified: read via the eCFR
+  versioner API (2026-12-11).
+- [14CFR25.305] 14 CFR 25.305 "Strength and deformation", (a) limit loads without detrimental
+  permanent deformation, (b) ultimate loads without failure, eCFR, version 2026-12-01.
+  https://www.ecfr.gov/current/title-14/chapter-I/subchapter-C/part-25/subpart-C/section-25.305
+  — Used for: yield allowables at limit and ultimate allowables at ultimate. — Verified: read
+  via the eCFR versioner API (2026-12-11). The Part 25 rules are used as a generic convention:
+  the example aircraft's own certification basis (e.g. Part 23) was not checked.
+- [OAS-2.12.2] mdolab/OpenAeroStruct 2.12.2 (Apache-2.0; see licenses/policy.toml),
+  `openaerostruct/structures/section_properties_wingbox.py`, `section_properties_tube.py`,
+  `local_stiff.py`, `fem.py`, `compute_nodes.py`; with OpenMDAO 3.45.2 (Apache-2.0). Wheel
+  openaerostruct-2.12.2-py3-none-any.whl (uv.lock sha256 0ca77ba7…d1e7). — Used for: an
+  independent oracle for the section properties and the beam (tests/test_structures_oas_oracle.py,
+  oas-oracle dependency group only). — Verified: source read in the installed wheel; the
+  wingbox section's thick-wall bookkeeping (skins over the full chordwise length, spars
+  between the skins) is documented in validation/reports/structures.md §5. Chauhan et al.,
+  cited by the OAS docstring for the wingbox model, was **not read**.
+- Megson (*Aircraft Structures for Engineering Students*) and Bruhn (*Analysis and Design of
+  Flight Vehicle Structures*) were **not read**: no public full text was available. They are
+  therefore not cited. The same results are cited to [ASM-B4], [ASM-B8.3] and [LAGACE-U14/U15].

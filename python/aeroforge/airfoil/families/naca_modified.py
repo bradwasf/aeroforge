@@ -43,6 +43,7 @@ from aeroforge.airfoil.types import (
     cosine_stations,  # noqa: F401  (part of this module's namespace; used by callers)
     finite_array,
     finite_cache,
+    finite_scalar,
     given,
     monotonicity_warnings,
     require_scalar,
@@ -72,10 +73,11 @@ def a0_from_le_index(index: float) -> float:
     ``a0 = 0.2969 I/6`` for ``0 <= I < 9``; ``I = 9`` is ``0.2969 sqrt(3)`` (three times the normal
     radius). Values between 8 and 9 (exclusive) have no published meaning and raise.
     """
+    index = finite_scalar("index", index)
     if index == 9:
         return A0_NORMAL * math.sqrt(3.0)
     if not (0.0 <= index <= 8.0):
-        raise ValueError("leading-edge index must be in [0, 8] or exactly 9")
+        raise ValueError(f"leading-edge index must be in [0, 8] or exactly 9 (got {index!r})")
     return A0_NORMAL * index / 6.0
 
 
@@ -106,7 +108,7 @@ class FourDigitModified:
 
     def half_thickness(self, x: np.ndarray | float) -> tuple[np.ndarray, np.ndarray]:
         """Ordinate y_t and slope dy_t/dx at x/c in [0, 1] (slope +inf at x = 0 if a0 > 0)."""
-        x = np.atleast_1d(np.asarray(x, dtype=float))
+        x = np.atleast_1d(finite_array("x", x))
         if np.any((x < 0.0) | (x > 1.0)):
             raise ValueError("x/c must lie in [0, 1]")
         a0, a1, a2, a3 = self.a
@@ -271,7 +273,17 @@ R537_TABLE_I_REFLEXED: dict[int, tuple[float, float, float]] = {
 
 
 def k2_over_k1(p: float, m: float) -> float:
-    """``[3(m-p)^2 - m^3]/(1-m)^3`` ([NACA-R537] p. 522; p = max-camber position, m = junction)."""
+    """``[3(m-p)^2 - m^3]/(1-m)^3`` ([NACA-R537] p. 522; p = max-camber position, m = junction).
+
+    Both are chord stations: ``0 <= p <= 1`` and ``0 < m < 1`` (the junction is interior; the
+    expression has a pole at m = 1). In that domain the result is finite: ``1 - m >= 2^-53``
+    as a double, so the denominator is at least 2^-159.
+    """
+    p, m = finite_scalar("p", p), finite_scalar("m", m)
+    if not (0.0 <= p <= 1.0):
+        raise ValueError(f"p (position of maximum camber) must be in [0, 1] (got {p!r})")
+    if not (0.0 < m < 1.0):
+        raise ValueError(f"m (junction of the two cubics) must be in (0, 1) (got {m!r})")
     return (3.0 * (m - p) ** 2 - m**3) / (1.0 - m) ** 3
 
 
@@ -390,8 +402,11 @@ def te_blend_weight(s: np.ndarray | float) -> tuple[np.ndarray, np.ndarray]:
     blended direction angle ``w δ`` joins the normal-combination angle δ with continuous first and
     second derivatives. The surfaces therefore have continuous slope and curvature at
     ``x = 1 - L``; the earlier linear weight had a corner there (2.19° on 16-212, VD-11).
+    ``s`` must be finite and ``>= 0`` (x <= 1); anything else raises ``ValueError`` (VD-19).
     """
-    s = np.atleast_1d(np.asarray(s, dtype=float))
+    s = np.atleast_1d(finite_array("s", s))
+    if np.any(s < 0.0):
+        raise ValueError(f"s = (1 - x)/L must be >= 0 (got min {float(s.min())!r})")
     inside = s < 1.0
     sc = np.clip(s, 0.0, 1.0)
     w = np.where(inside, sc**3 * (10.0 + sc * (-15.0 + 6.0 * sc)), 1.0)

@@ -128,14 +128,15 @@ the triangle inequality. Helpers:
 function signatures: base (α, β, M), controls (α, M, δ), damping (α, M). Storage is row-major
 with the last axis fastest.
 
-**Interpolation** (`interp.rs`) is multilinear on rectilinear grids. The weights are computed
-once per grid and shared by all six coefficient arrays, and the evaluation does no allocation.
-It is exact for functions that are affine in each coordinate. Points outside an axis are clamped
-to the end value and flagged; nothing is extrapolated. An axis of length 1 means "constant along
-that axis".
-
-`aeroforge_core::interp::GridInterp` exists, but it interpolates one array per call and returns a
-`Result`. The local version shares the weights across arrays, which matters in the hot loop.
+**Interpolation** (`interp.rs`) is multilinear on rectilinear grids: an adapter over
+`aeroforge_core::interp::RectGrid` with `Clamp` extrapolation (issue #26). The cell weights are
+computed once per grid and shared by all six coefficient arrays (`GridWeights::apply_many`), and
+the evaluation does no allocation. It is exact for functions that are affine in each coordinate.
+Points outside an axis are clamped to the end value and flagged; nothing is extrapolated. An axis
+of length 1 means "constant along that axis" (it is dropped before the core grid is built, which
+leaves the row-major offsets unchanged); a NaN coordinate is flagged and gives NaN. The results
+are bit-identical to the former local implementation (test `tests/core_grid_port.rs`, 60 000
+queries including length-1 axes, knots, out-of-range, infinite and NaN coordinates).
 
 **Validity.** α, β and Mach are clamped to the element's `validity` box for coefficient lookup,
 and the sample is flagged. The force transform always uses the true α.
@@ -472,11 +473,13 @@ O(α²/2 + |αβ|).
 
 - Square systems use `aeroforge_core::roots::newton_system`, a damped Newton method with an LM
   fallback.
-- Non-square systems use a local Levenberg–Marquardt least-squares solver; the core solver is
-  square-only. This case arises, for example, with more rotor speeds than equations; the result
-  is then flagged `underdetermined`.
-- The local LM is also the fallback when the core solver fails, because it returns its last
-  iterate. The flags at that iterate explain infeasible conditions, such as `propulsion_clamped`.
+- Non-square systems use the Levenberg–Marquardt least-squares solver
+  `aeroforge_core::roots::least_squares` (issue #26; formerly a local copy here, moved unchanged:
+  bit-identical, test `tests/core_lsq_port.rs`). This case arises, for example, with more rotor
+  speeds than equations; the result is then flagged `underdetermined`.
+- It is also the fallback when the square solver fails, because a failure is a typed error that
+  carries its last iterate (never reported as converged). The flags at that iterate explain
+  infeasible conditions, such as `propulsion_clamped`.
 
 **Seeds (O3).** The solvers are local. If the solve fails from the requested α seed
 (`initial_alpha`, default 0.05 rad), it is repeated from the fallback seeds
@@ -658,8 +661,21 @@ change of λ (aerodynamic eigenvalues scale roughly with airspeed, density and r
   `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the held growth stays within about a third of
   the true growth;
 - and at most 5 %. Far inside the region (e.g. the GA at dt = 0.01 s, dt·λ ≈ −0.1) the cap
-  applies; near the boundary the allowance shrinks (dt·λ = −2.76 for RK4: 0.3 %), so a run
-  that approaches the boundary is re-linearised almost every step. The evaluation of this
+  applies; near the boundary the allowance shrinks (dt·λ = −2.76 for RK4: 0.3 %).
+- **Floor (R5-1, issue #40).** Both rules give 0 at `|R| = 1`, so a run at the exact boundary
+  dt re-linearised on 302 of 347 steps (verifier test `r5_t1`, cost ×8–9). The allowance is
+  therefore at least `η/|S|`, with `η = ln 2 / (6N)` for a run of `N` steps: a change within it
+  moves `ln|R|` by at most `η` per step (first order), so the floor adds at most
+  `N·η = ln 2/6` to the accumulated growth over the whole run, whatever its length. With the
+  rule's relative error of a third, the accumulated exposure `X` lies in
+  `[2E/3 − ln 2/6, 4E/3 + ln 2/6]` for a true growth `E`; since the run is refused at `X > ln 2`,
+  it is not refused before `E = (5/8) ln 2 > ln √2` and is refused by `E = (7/4) ln 2 < ln 4`,
+  inside the per-step oracle's acceptance band (`ln √2`, `ln 4`). The comparison `r > allowed`
+  is unchanged (no hysteresis), so the decision is a deterministic function of the trajectory
+  and `N`. Measured (deterministic count, unit test
+  `sim::monitor_tests::r5_1_no_thrashing_at_the_boundary_dt`): the trimmed stiff-roll run at the
+  boundary dt now re-linearises 6 times in 347 steps, as at 0.999 × that dt (302 before). Long
+  runs at the exact boundary re-linearise more often, since `η` shrinks as `1/N`. The evaluation of this
   rule against the verifier's per-step growth oracle (approach (a)), of an immediate
   re-linearisation only when the predicted |R| exceeds 1 (approach (b), which cannot see the
   4.5 % sub-threshold step of R4-M2), and of both together is in the verification report §15.
@@ -691,10 +707,16 @@ under-counted when
 - an eigenvalue moves **faster than the summed relative change** `r` of the watched quantities
   (the rule assumes `|Δλ|/|λ| ≲ r`, true for eigenvalues ∝ V, ρV, √ρ·V or Ω, but not near a
   table breakpoint or a flag/clamp switch where a derivative jumps);
+- for **Euler and Heun**, a mode moves **sideways** (its angle changes at fixed |λ|): it can
+  leave the stability region with no radial change, and the one-third rule gives no protection
+  against that; only the 64-step re-check does (round-5 verifier, verification report §16);
 - the Jacobian depends on something **not watched**: other time-varying environment
   parameters, custom force elements with their own time or state dependence, or position
-  dependence other than wind, gravity and atmosphere. These are caught only by the 64-step
-  re-check; growth before it is not counted, and a run that ends before it is accepted;
+  dependence other than wind, gravity and atmosphere. The **spatial gradients** of gravity,
+  density and speed of sound are not watched either (they enter the Jacobian's position
+  columns; this matters only for custom, e.g. layered, environments). These are caught only by
+  the 64-step re-check; growth before it is not counted, and a run that ends before it is
+  accepted;
 - a disturbance is **shorter than one step** (the monitor samples at step starts).
 
 The contract itself is linear: it bounds the numerical amplification of decaying modes, not
@@ -711,7 +733,8 @@ margins the rule resolves. Measured run time against the same code with the moni
 (interleaved minimum-of-9 timings, host load ≈ 15, verification report §15): ×1.13–1.40 on a
 trimmed 60 s GA run, ×1.36–1.54 on a GA manoeuvre, ×1.71–2.24 on a 10 s gust run, ×0.93–1.24
 on a quad hover and ×1.36–1.44 with quad doublets; the stiff-roll dive near the stability
-boundary (re-linearised almost every step by design) costs ×3.7–4.6 on a 0.1 ms run. Short runs
+boundary (re-linearised almost every step by design) costs ×5.0–5.6 (round-5 verifier, report
+§16.5, measured before the R5-1 floor; this section previously said ×3.7–4.6). Short runs
 also pay the fixed cost of the initial linearisation. The eigenvalues use a bounded
 Schur iteration (`Schur::try_new`, 100·13 sweeps).
 nalgebra's unbounded `complex_eigenvalues` did not converge on a torque-free Jacobian met during
@@ -811,6 +834,8 @@ trim, linearise and simulate.
 ## 13. Validity domain and limitations
 - Flat, non-rotating Earth. No Coriolis or transport-rate terms, so the model is not suitable for
   long-range navigation or high speed. Gravity is directed along NED down.
+  Measured against JSBSim's rotating WGS-84 Earth (T18, case c3): a 10 s, 490 m fall at 45° N
+  lands 0.17 m east (Coriolis) and 0.16 m higher than AeroForge predicts (weaker effective gravity); see §15.
 - Rigid body with constant mass, CG and inertia. No fuel burn, no flexible modes, no slosh.
 - Aero validity is whatever the table or derivative set declares. Outside it, values are clamped
   and flagged, never extrapolated.
@@ -856,3 +881,28 @@ trim, linearise and simulate.
 dt = 0.01 s. The same bench times one rotor operating point in axial and in edgewise flight
 (`rotor_operating_point_axial`, `rotor_operating_point_edgewise`). Edgewise flight needs the
 edgewise inflow solve of §6. The measured numbers are in `validation/reports/dynamics.md` §9.
+
+## 15. Cross-validation against JSBSim (T18)
+`validation/reports/jsbsim-crossval.md` compares AeroForge trajectories with JSBSim 1.3.3
+(`validation/scripts/jsbsim_crossval.py`; tests `tests/verify_jsbsim_crossval.py`, which skip
+with a named reason when the `oracle` dependency group is not installed). The cases, metrics and
+tolerances were pre-registered before any run. Tolerances come from each tool's measured
+Richardson error, plus the measured residual of JSBSim's flat-matched planet (R = 10¹⁰ m, no
+rotation).
+
+- **Agreement (pass):** constant body force (a1); constant moment on a principal axis of a
+  non-diagonal tensor (a2: products-of-inertia sign mapping confirmed); inverse-square gravity on
+  a non-rotating sphere (c1); flat-planet ballistics (c2); a trimmed GA aircraft with identical
+  derivative aero, elevator step (d1). JSBSim's accelerations at AeroForge's trim agree to
+  4.4e-15 (SI).
+- **Inconclusive under the pre-registered caps:** torque-free intermediate-axis spin (b: attitude,
+  rates, invariants and flip times agree; position tolerance exceeds the cap because of the test
+  planet's gravity gradient) and aileron doublet (d3a: JSBSim's own order-2 error at input kinks
+  pushes the rate tolerance 9 % over the cap). Post-hoc supplements removing those causes pass.
+- **Explained disagreements:** JSBSim's native DRAG/SIDE/LIFT are wind axes; AeroForge's drag is
+  along the stability x axis (§4). At |β| = 0.033 that is a 32 N force difference and 0.096 m in
+  10 s (d3b). Aero data from wind-axis sources must be converted before import. The flat-Earth
+  limitation (§13) is quantified by case c3.
+- JSBSim needs explicit integrator settings to be a useful oracle: its defaults (Euler for
+  rotational rate and attitude) are first order (0.055 rad attitude error in 30 s of case b).
+- No defect was found in the AeroForge dynamics core, and none was changed.

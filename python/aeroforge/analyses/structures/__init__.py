@@ -1,0 +1,42 @@
+"""Preliminary structures: thin-walled wing-box sections, cantilever beam loads and
+deflections, and wing-box sizing (``docs/modules/structures.md``)."""
+
+from aeroforge.analyses.structures.beam import (
+    BeamResult,
+    ElementStiffness,
+    PointLoad,
+    solve_cantilever,
+)
+from aeroforge.analyses.structures.materials import TYPICAL_MATERIALS, typical_material
+from aeroforge.analyses.structures.section import CellSection, ShearFlow
+from aeroforge.analyses.structures.wingbox import (
+    BoxGeometry,
+    DistributedMass,
+    LoadCase,
+    MaterialAllowables,
+    PointMass,
+    SpanLoadShape,
+    WingBoxResult,
+    box_geometry_from_model,
+    size_wing_box,
+)
+
+__all__ = [
+    "TYPICAL_MATERIALS",
+    "BeamResult",
+    "BoxGeometry",
+    "CellSection",
+    "DistributedMass",
+    "ElementStiffness",
+    "LoadCase",
+    "MaterialAllowables",
+    "PointLoad",
+    "PointMass",
+    "ShearFlow",
+    "SpanLoadShape",
+    "WingBoxResult",
+    "box_geometry_from_model",
+    "size_wing_box",
+    "solve_cantilever",
+    "typical_material",
+]

@@ -7,7 +7,11 @@ its own documented defaults except for the lattice / panel density being studied
 AeroSandbox's VLM does not model control deflections (asb.vlm rejects them). To compare
 control derivatives, the deflection is applied the way a thin-surface VLM sees it — as a
 change of the mean camber line aft of the hinge — with ``asb.Airfoil.add_control_surface``
-on the cross-sections that bound the deflected strips. The wing is first subdivided into
+on the cross-sections that bound the deflected strips. A deflection δ about a hinge axis
+``h`` (docs/conventions.md) is a streamwise camber rotation of atan(√(1 − h_x²)·sin δ)
+(:func:`streamwise_deflection_deg`; until #62 the harness rotated the streamwise camber by δ
+itself, which on a swept hinge is a larger deflection than AVL's). The wing is first
+subdivided into
 strips with AeroSandbox's own ``Wing.subdivide_sections`` (cosine spacing, exactly what its
 VLM does internally) and then solved with ``spanwise_resolution=1``, so the strips are the
 ones the undeflected run uses. AeroSandbox blends camber linearly between cross-sections; to
@@ -117,6 +121,31 @@ def _rebuild(asb: Any, xsecs: list[Any], panel_defl: list[float], hinge: list[fl
     return out
 
 
+def streamwise_deflection_deg(xs0: Any, xs1: Any, hinge_x: float | None,
+                              delta_deg: float) -> float:
+    """Camber rotation in the streamwise section [deg] equivalent to a rotation of
+    ``delta_deg`` about the panel's hinge axis (#62 item 4, cross-validation root cause).
+
+    docs/conventions.md (D-020) defines a deflection as a rotation about the hinge axis ``h``;
+    AVL applies it so (its default hinge vector is the hinge line, avl_doc ``CONTROL``). A
+    point at streamwise distance Δx aft of the hinge lies Δx·√(1 − h_x²) from the axis in the
+    surface plane, so the rotation moves it normal to the surface by Δx·√(1 − h_x²)·sin δ: the
+    streamwise camber slope changes by atan(√(1 − h_x²)·sin δ), not by δ. The hinge points are
+    the leading edge + x/c_h·c along x, exactly as the AVL adapter places them
+    (``aircraft_to_avl``), so both codes see the same hinge axis. Checked against AVL itself:
+    AVL's CL_δf on the tapered wing with the hinge vector set perpendicular to x in the wing
+    plane over its default (hinge line) is 1.0591 at all three lattices; 1/√(1 − h_x²) = 1.0580
+    (validation/reports/cross-validation-aero.md §1.2a)."""
+    if hinge_x is None:
+        return float(delta_deg)
+    p0 = np.asarray(xs0.xyz_le, float) + np.array([hinge_x * xs0.chord, 0.0, 0.0])
+    p1 = np.asarray(xs1.xyz_le, float) + np.array([hinge_x * xs1.chord, 0.0, 0.0])
+    h = p1 - p0
+    h = h / np.linalg.norm(h)
+    return math.degrees(math.atan(math.sqrt(max(1.0 - h[0] ** 2, 0.0))
+                                  * math.sin(math.radians(delta_deg))))
+
+
 def deflected_airplane(airplane: Any, deflections: Mapping[str, float], subdivide: int) -> Any:
     """Copy of ``airplane`` with control deflections {AeroSandbox surface name: degrees,
     AeroSandbox sign} applied as camber changes, every wing pre-subdivided into ``subdivide``
@@ -139,6 +168,10 @@ def deflected_airplane(airplane: Any, deflections: Mapping[str, float], subdivid
                     defl[i] = float(deflections[cs.name])
                     anti[i] = not cs.symmetric
                     hinge[i] = float(cs.hinge_point)
+        for i in range(n):
+            if defl[i] != 0.0:
+                defl[i] = streamwise_deflection_deg(w.xsecs[i], w.xsecs[i + 1], hinge[i],
+                                                    defl[i])
         if not any(defl):
             w2 = copy.deepcopy(w)
             for xs in w2.xsecs:

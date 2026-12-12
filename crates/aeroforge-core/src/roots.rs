@@ -218,6 +218,149 @@ where
     solve_system(&mut f, &mut j, 0, x0, opts)
 }
 
+/// Options for [`least_squares`].
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LeastSquaresOptions {
+    /// Converged when `‖r‖₂ ≤ ftol` (residual units).
+    pub ftol: f64,
+    /// Maximum number of Jacobian evaluations (outer iterations).
+    pub max_iter: usize,
+}
+
+impl Default for LeastSquaresOptions {
+    fn default() -> Self {
+        Self {
+            ftol: 1e-10,
+            max_iter: 100,
+        }
+    }
+}
+
+/// Converged result of [`least_squares`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct LeastSquaresResult {
+    /// Solution (`‖r(x)‖₂ ≤ ftol`).
+    pub x: Vec<f64>,
+    /// Outer iterations (Jacobian evaluations).
+    pub iterations: usize,
+    /// `‖r(x)‖₂`.
+    pub residual_norm: f64,
+}
+
+/// Levenberg–Marquardt least squares for `m` residuals in `n = x0.len()` unknowns (`m` may
+/// differ from `n`: over- and under-determined systems), with a central-difference Jacobian
+/// ([`numdiff::jacobian`]).
+///
+/// Step: `(JᵀJ + μ diag(JᵀJ) + (μ·10⁻¹² + 10⁻³⁰⁰) I) δ = −Jᵀr` (Cholesky; Marquardt scaling,
+/// the small identity term keeps the system positive definite where a column of `J` is zero),
+/// accepted only if `‖r(x + δ)‖₂ < ‖r(x)‖₂`. Damping schedule: `μ₀ = 10⁻³`, `μ ← max(μ/3,
+/// 10⁻¹⁵)` after an accepted step, `μ ← 4μ` after a rejected one, at most 30 trials per
+/// iteration. Converged when `‖r‖₂ ≤ ftol` (nalgebra's Euclidean norm).
+///
+/// The solver never presents a non-converged point as a solution: stopping early is the error
+/// [`CoreError::LeastSquaresStopped`] with the reason ([`crate::LeastSquaresStop`]), the
+/// iteration count, the residual norm and the **last iterate** (the best point found, since
+/// every accepted step lowers `‖r‖₂`), e.g. for a caller that explains the failure from the
+/// state there. Reasons: `max_iter` reached; no step lowers `‖r‖₂` within 30 trials (a local
+/// minimum of `‖r‖₂` above `ftol`, such as an inconsistent system); a non-finite residual at
+/// `x0` (iterations 0, last iterate `x0`).
+///
+/// Errors: `InvalidInput` for an empty or non-finite `x0`, `m == 0`, `ftol ≤ 0` or NaN, or
+/// `max_iter == 0`; `LeastSquaresStopped` as above.
+pub fn least_squares<F: Fn(&[f64], &mut [f64])>(
+    f: F,
+    x0: &[f64],
+    m: usize,
+    opts: &LeastSquaresOptions,
+) -> Result<LeastSquaresResult> {
+    let n = x0.len();
+    if n == 0
+        || m == 0
+        || x0.iter().any(|v| !v.is_finite())
+        || opts.ftol.is_nan()
+        || opts.ftol <= 0.0
+        || opts.max_iter == 0
+    {
+        return Err(CoreError::InvalidInput(
+            "least_squares needs non-empty finite x0, m > 0, ftol > 0, max_iter > 0".into(),
+        ));
+    }
+    let stopped = |stop, iterations, residual, x: Vec<f64>| CoreError::LeastSquaresStopped {
+        stop,
+        iterations,
+        residual,
+        last_iterate: x,
+    };
+    let mut x = x0.to_vec();
+    let mut r = vec![0.0; m];
+    f(&x, &mut r);
+    let mut rn = DVector::from_column_slice(&r).norm();
+    if !rn.is_finite() {
+        return Err(stopped(crate::LeastSquaresStop::NonFiniteStart, 0, rn, x));
+    }
+    let mut mu = 1e-3;
+    let mut xt = vec![0.0; n];
+    let mut rt = vec![0.0; m];
+    for it in 0..opts.max_iter {
+        if rn <= opts.ftol {
+            return Ok(LeastSquaresResult {
+                x,
+                iterations: it,
+                residual_norm: rn,
+            });
+        }
+        let j = numdiff::jacobian(&f, &x, m);
+        let rv = DVector::from_column_slice(&r);
+        let jtj = j.transpose() * &j;
+        let g = j.transpose() * rv;
+        let mut improved = false;
+        for _ in 0..30 {
+            let mut a = jtj.clone();
+            for i in 0..n {
+                a[(i, i)] += mu * jtj[(i, i)] + mu * 1e-12 + 1e-300;
+            }
+            let delta = match a.clone().cholesky() {
+                Some(c) => c.solve(&(-&g)),
+                None => {
+                    mu *= 4.0;
+                    continue;
+                }
+            };
+            for i in 0..n {
+                xt[i] = x[i] + delta[i];
+            }
+            f(&xt, &mut rt);
+            let rnt = DVector::from_column_slice(&rt).norm();
+            if rnt.is_finite() && rnt < rn {
+                x.copy_from_slice(&xt);
+                r.copy_from_slice(&rt);
+                rn = rnt;
+                mu = (mu / 3.0).max(1e-15);
+                improved = true;
+                break;
+            }
+            mu *= 4.0;
+        }
+        if !improved {
+            return Err(stopped(crate::LeastSquaresStop::NoDescent, it, rn, x));
+        }
+    }
+    if rn <= opts.ftol {
+        Ok(LeastSquaresResult {
+            x,
+            iterations: opts.max_iter,
+            residual_norm: rn,
+        })
+    } else {
+        Err(stopped(
+            crate::LeastSquaresStop::MaxIterations,
+            opts.max_iter,
+            rn,
+            x,
+        ))
+    }
+}
+
 fn norm2(v: &[f64]) -> f64 {
     v.iter().map(|x| x * x).sum::<f64>().sqrt()
 }

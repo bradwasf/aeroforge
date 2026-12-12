@@ -13,9 +13,12 @@
 | ``stability.static`` | ``aero_sweep``, ``mass`` | wings, reference | solver_output |
 | ``stability.dynamic`` | ``derivatives``, ``polar``, ``propulsion``, ``mass`` | control surfaces | solver_output |
 | ``simulation.six_dof`` | as ``stability.dynamic`` | control surfaces | solver_output |
+| ``aero.span_load`` | — | meta, wings, bodies, reference, airfoils (solver ``span_loading``) | solver_output |
+| ``structures.wing_box`` | ``span_load`` | structures, wings, airfoils, requirements, mass | analytical |
 
 ``aero_sweep`` is any upstream node whose output has the fields of
-:class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` (e.g. ``aero.sweep``).
+:class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` (e.g. ``aero.sweep``);
+``span_load`` likewise for :class:`~aeroforge.analyses.nodes.structures.SpanLoadOutput`.
 
 The service discovers this package through :func:`register`, which also registers the geometry
 node types (``geometry.mesh``, ``geometry.properties``) and the ``fixed_wing`` graph template
@@ -32,6 +35,7 @@ from aeroforge.analyses.nodes.performance import EnvelopeNode, MissionNode
 from aeroforge.analyses.nodes.propulsion import PropulsionTableNode
 from aeroforge.analyses.nodes.sizing import ConstraintAnalysisNode
 from aeroforge.analyses.nodes.stability import StaticStabilityNode
+from aeroforge.analyses.nodes.structures import SpanLoadNode, SpanLoadOutput, WingBoxNode
 from aeroforge.analyses.nodes.templates import fixed_wing_template
 
 NODE_TYPES = (
@@ -46,6 +50,8 @@ NODE_TYPES = (
     StaticStabilityNode,
     DynamicStabilityNode,
     Simulation6DofNode,
+    SpanLoadNode,
+    WingBoxNode,
 )
 
 
@@ -86,7 +92,10 @@ __all__ = [
     "MissionNode",
     "PropulsionTableNode",
     "Simulation6DofNode",
+    "SpanLoadNode",
+    "SpanLoadOutput",
     "StaticStabilityNode",
+    "WingBoxNode",
     "fixed_wing_template",
     "register",
 ]

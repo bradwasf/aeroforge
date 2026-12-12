@@ -70,6 +70,7 @@ dev = [
     { name = "psutil" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pytest-xdist" },
     { name = "ruff" },
 ]
 notebooks = [
@@ -78,8 +79,12 @@ notebooks = [
     { name = "matplotlib" },
     { name = "nbconvert" },
 ]
+oas-oracle = [
+    { name = "openaerostruct" },
+]
 oracle = [
     { name = "aerosandbox" },
+    { name = "jsbsim" },
 ]
 
 [package.metadata]
@@ -116,6 +121,7 @@ dev = [
     { name = "psutil", specifier = ">=7.2" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-cov", specifier = ">=6" },
+    { name = "pytest-xdist", specifier = ">=3.8" },
     { name = "ruff", specifier = ">=0.8" },
 ]
 notebooks = [
@@ -124,7 +130,11 @@ notebooks = [
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "nbconvert", specifier = ">=7.16" },
 ]
-oracle = [{ name = "aerosandbox", specifier = ">=4.2" }]
+oas-oracle = [{ name = "openaerostruct", specifier = ">=2.12.2" }]
+oracle = [
+    { name = "aerosandbox", specifier = ">=4.2" },
+    { name = "jsbsim", specifier = "==1.3.3" },
+]
 
 [[package]]
 name = "aerosandbox"
@@ -1110,6 +1120,15 @@ wheels = [
 ]
 
 [[package]]
+name = "execnet"
+version = "2.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/89/780e11f9588d9e7128a3f87788354c7946a9cbb1401ad38a48c4db9a4f07/execnet-2.1.2.tar.gz", hash = "sha256:63d83bfdd9a23e35b9c6a3261412324f964c2ec8dcd8d3c6916ee9373e0befcd", size = 166622, upload-time = "2025-11-12T09:56:37.75Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/84/02fc1827e8cdded4aa65baef11296a9bbe595c474f0d6d758af082d849fd/execnet-2.1.2-py3-none-any.whl", hash = "sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec", size = 40708, upload-time = "2025-11-12T09:56:36.333Z" },
+]
+
+[[package]]
 name = "executing"
 version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1500,6 +1519,37 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/df/bf/f7da0350254c0ed7c72f3e33cef02e048281fec7ecec5f032d4aac52226b/jinja2-3.1.6.tar.gz", hash = "sha256:0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d", size = 245115, upload-time = "2025-03-05T20:05:02.478Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl", hash = "sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67", size = 134899, upload-time = "2025-03-05T20:05:00.369Z" },
+]
+
+[[package]]
+name = "jsbsim"
+version = "1.3.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/65/27/c6f559211725522466543c8ee493eb374776eb654c2ac25523223078f9f3/jsbsim-1.3.3.tar.gz", hash = "sha256:7b2b1f5dc3728f9c5fd98dc95da23c0b12fc31306142373f6d612ebf1a49f899", size = 1298492, upload-time = "2026-10-16T00:47:46.23Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ac/5a/610f605f4d184caaf2188b6a43d3e1b111dbf0f695f19ee77cd9d773150b/jsbsim-1.3.3-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:c0cb5900bce638f12b83012d2f0cb3490315db835927a2b80e586a0d7f012636", size = 2748078, upload-time = "2026-10-16T00:47:02.829Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/af/477888ebede3bdf214d0f3a16f10c3f05e64bfc9863c94fc33e5ec783ff5/jsbsim-1.3.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:24a5df2fa606baabe16bf2b4faf12aeac41153c8226cb7d70e1e7950a2616dbb", size = 2126311, upload-time = "2026-10-16T00:47:04.657Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/ab/cc0607bb2bf3732a68d3086a4f08ae1857bcf39ef2d8bb6184096cbb7bc5/jsbsim-1.3.3-cp312-cp312-win_amd64.whl", hash = "sha256:daea12e65c9aaf8b3440332ec7920077e3eab367958caa7799fd4d46bdedbc54", size = 2267792, upload-time = "2026-10-16T00:47:06.579Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/58/6dab436ec3fa8e49950b6d826ce38bb5a9d2c989912159077b2af08f28ab/jsbsim-1.3.3-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:83c78cf1a1d310b2df3bdbde9c73ed79155fa4481e970f7a13ddba6f0eaff6b2", size = 2747808, upload-time = "2026-10-16T00:47:08.699Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/21/479397a12c01a48cfe45e83887b5ca5a94bb9191cda67441c1419a1a6ebc/jsbsim-1.3.3-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3a933792b350f2c2e75783ea746daa026dd59a160101682fdd32654faa7a5a6f", size = 2125566, upload-time = "2026-10-16T00:47:10.651Z" },
+    { url = "https://files.pythonhosted.org/packages/35/db/3a775308f6286b54bef46d6d659aa7778f0c43ca76181e81dac12a6cb07e/jsbsim-1.3.3-cp313-cp313-win_amd64.whl", hash = "sha256:5357141def84dc656d218f3fe360c093dbb6993b3ba9893024230d6621a4d67f", size = 2267521, upload-time = "2026-10-16T00:47:12.367Z" },
+    { url = "https://files.pythonhosted.org/packages/97/30/49d7fee89fa9fe108eb6ec4a91d0c25eaca0372e20d8ba7f05a2bfc4974e/jsbsim-1.3.3-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:f6fbbcdb1ecbc4b82215733526848d540dfeb246cd6ed212bc80eaca124e830f", size = 2748811, upload-time = "2026-10-16T00:47:13.953Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/92/65ef6dd16f7afb84567cc65bad4b2ac00aa86ad872129d52eeabeb35be24/jsbsim-1.3.3-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7e74b573b862b4d35fb4272bdfd4e4cc2601d4b63d4f92076570a801babad830", size = 2126472, upload-time = "2026-10-16T00:47:15.525Z" },
+    { url = "https://files.pythonhosted.org/packages/31/f8/002ba57e4b283df2064582ac8570c9886cb3c83c7ce07934bb6ac6b84d69/jsbsim-1.3.3-cp314-cp314-win_amd64.whl", hash = "sha256:fe3cbbdae7190ec8a857272bb25612f0c4240c9d779d548f8699052b3520306d", size = 2310960, upload-time = "2026-10-16T00:47:17.171Z" },
+    { url = "https://files.pythonhosted.org/packages/03/70/fbeb73c6c5d6c2fdc6b4eebc44ee0704484a58c0b26e804593e6c7d7672c/jsbsim-1.3.3-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:4f84da07aeb2fd3d838439bb869120c32e3923b37a1fecad2a58dc3bf1f0bcee", size = 2774856, upload-time = "2026-10-16T00:47:18.919Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/9c/83304f407d01441123526f0017eb2e6eac26020471e3c0c5e518009455de/jsbsim-1.3.3-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4bbc5b0b360a31002390beb86f2c13314e54ed47a21f2bbc5fa891bae8921b8c", size = 2120360, upload-time = "2026-10-16T00:47:21.28Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/d8/16a2898f773fc5c280f24dfcb5ba7bd148fd03ce64c8ab4a8f965fb80edf/jsbsim-1.3.3-cp314-cp314t-win_amd64.whl", hash = "sha256:ff4d877c02843c3ccb0765ca7b6ec6277a2c3672b6dbd36d6c53fb1c5231d339", size = 2336257, upload-time = "2026-10-16T00:47:22.916Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/0f/b1823fb449168f950972fd8f3ad5afc9bcb25990ed2a9b54ce91c22ad450/jsbsim-1.3.3-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:bb8963dfd9ba0c75b0931458e113a2310f62e68327751d6d7cc142df0baee6d8", size = 2748654, upload-time = "2026-10-16T00:47:24.591Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/9c/9f341de86883e0c231b6d893b68a2b02fbc2709de3de35ca9c44df0ab349/jsbsim-1.3.3-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ac5be3b6132acd5be68c88e50f0305d01c2883d02157020f636634bacaf2fe66", size = 2126669, upload-time = "2026-10-16T00:47:26.534Z" },
+    { url = "https://files.pythonhosted.org/packages/81/34/d5cb309d36363cc9b1b941a611674b1fb4e210fb87623a91e68d3d07a295/jsbsim-1.3.3-cp315-cp315-win_amd64.whl", hash = "sha256:0ecd3cb60660721f45f95abdc8cc52967e165d95a4caef3da791aadb254afc05", size = 2310770, upload-time = "2026-10-16T00:47:28.156Z" },
+    { url = "https://files.pythonhosted.org/packages/93/dc/d1adb22c15e38586d28fcdc2e4e13cbcf1dda6b943e497198ad0c83f7515/jsbsim-1.3.3-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:5789792440689e2f2e81dc154381058a8f39a46cb2b027e08b092dd8ed72a717", size = 2773749, upload-time = "2026-10-16T00:47:30.023Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/1d/c40eb48b5f00060cd89985ae90fb3c236ee6a4fd274fccf92f251ebadf13/jsbsim-1.3.3-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:83c132c5c077d070140ef43553a318d157557391f8ff01e530e8beee3203c233", size = 2120943, upload-time = "2026-10-16T00:47:31.878Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/b4/9cb8e2ec54502501d6c9205bc5e0369cbc520621a30e370c4c03696a1935/jsbsim-1.3.3-cp315-cp315t-win_amd64.whl", hash = "sha256:91f998a12b3f1c16d9818ec4bc280646cc1e165d79e64c3b08c9f4f85eb78f53", size = 2335002, upload-time = "2026-10-16T00:47:33.969Z" },
+    { url = "https://files.pythonhosted.org/packages/97/ce/2ae0ad7e7fdf2b096b4af8da7d4b3bbd8c6819ac352a5b8ad90d21df613b/jsbsim-1.3.3-pp312-pypy312_pp80-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:614279ca54adc1f634515d8bfc22517ee3ba2e64b375a709a9fe563ad83c534a", size = 2118705, upload-time = "2026-10-16T00:47:42.436Z" },
+    { url = "https://files.pythonhosted.org/packages/00/be/1ce0cf822408ef60dfde7bdbc27d66bae65dec2b19fd999a5c37077f4b2e/jsbsim-1.3.3-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:e52f4091e45b6bdf1d4916a70e93a5cc1cdb7f5fcf8d751923aacfe264b5c2d4", size = 2306126, upload-time = "2026-10-16T00:47:44.659Z" },
 ]
 
 [[package]]
@@ -2552,6 +2602,15 @@ wheels = [
 ]
 
 [[package]]
+name = "networkx"
+version = "3.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/dc/76/3af777226b63a5e64a6b36b1ec5855c14e2b94a37096d4760e595fc43511/networkx-3.7.tar.gz", hash = "sha256:fd77a511bd90f39f3d016351345b52cf5319b813bdca01de3f755d3cca62e96a", size = 1866482, upload-time = "2026-09-21T16:45:16.974Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7e/cd/fe58041e9011f307c490e3e17dd48cc516448f7c698a3f2d9d9d65d7e6a8/networkx-3.7-py3-none-any.whl", hash = "sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0", size = 2142205, upload-time = "2026-09-21T16:45:14.609Z" },
+]
+
+[[package]]
 name = "neuralfoil"
 version = "0.3.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2647,6 +2706,36 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/99/3a/ab02c902cb380d0b950eccda4f0b67ac4f66ba490c98756d38adc4b3ccb5/numpy-2.5.5-cp315-cp315t-win32.whl", hash = "sha256:b5d08742de581c9eb61102768ccca125a2982913de399611b56981a07278de74", size = 6344124, upload-time = "2026-11-15T21:32:22.058Z" },
     { url = "https://files.pythonhosted.org/packages/fd/49/b04b1f12231e6fbcf26fd5e7949f629530e11c46a6fcd91923f61b017243/numpy-2.5.5-cp315-cp315t-win_amd64.whl", hash = "sha256:410eab02c6718cb42d06ccbb8604659f3522d2ce06ae70cacd5042092659f5af", size = 12898288, upload-time = "2026-11-15T21:32:23.871Z" },
     { url = "https://files.pythonhosted.org/packages/36/7b/935a5896b0bd441c6dd6da81f39bc5ebf8d5da891b7dcff768e1e1c088b5/numpy-2.5.5-cp315-cp315t-win_arm64.whl", hash = "sha256:b6ecbc1ff292c6799067d8064a4dd35cd25ba9d1a24aa41dd635d701691a49b5", size = 10891314, upload-time = "2026-11-15T21:32:26.357Z" },
+]
+
+[[package]]
+name = "openaerostruct"
+version = "2.12.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "openmdao" },
+    { name = "scipy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/55/25/ef0e5a5e9051beb99a7e900d3caf097c7412fbf8bd11fa85f4bb9b642fdd/openaerostruct-2.12.2-py3-none-any.whl", hash = "sha256:0ca77ba702ec362b9caeb2a4acc9a83c5941279abf33fe25d05edd16152dd1e7", size = 236092, upload-time = "2026-12-02T02:33:49.221Z" },
+]
+
+[[package]]
+name = "openmdao"
+version = "3.45.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "networkx" },
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "requests" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d0/c4/760211945460f8aca3f96aaad89ec2b96081a39c0ed4711065ec7951bf7a/openmdao-3.45.2.tar.gz", hash = "sha256:aa5d138be9adca8b86960d565de7a155da152e4c113bd0a2ea80dae1b36b2a1a", size = 13248190, upload-time = "2026-10-27T21:02:28.81Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/18/8f/a4709085791e9e1f8e457e5c57eb610b6c0021042338568e7c4997d1b32f/openmdao-3.45.2-py3-none-any.whl", hash = "sha256:2c24a08d3a33ad590a094ce8be8dd6fc75d9af4a66ccd9b59a5e8aec49e33fa1", size = 13926453, upload-time = "2026-10-27T21:02:17.107Z" },
 ]
 
 [[package]]
@@ -3251,6 +3340,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b1/51/a849f96e117386044471c8ec2bd6cfebacda285da9525c9106aeb28da671/pytest_cov-7.1.0.tar.gz", hash = "sha256:30674f2b5f6351aa09702a9c8c364f6a01c27aae0c1366ae8016160d1efc56b2", size = 55592, upload-time = "2026-03-21T20:11:16.284Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9d/7a/d968e294073affff457b041c2be9868a40c1c71f4a35fcc1e45e5493067b/pytest_cov-7.1.0-py3-none-any.whl", hash = "sha256:a0461110b7865f9a271aa1b51e516c9a95de9d696734a2f71e3e78f46e1d4678", size = 22876, upload-time = "2026-03-21T20:11:14.438Z" },
+]
+
+[[package]]
+name = "pytest-xdist"
+version = "3.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "execnet" },
+    { name = "pluggy" },
+    { name = "pytest" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c4/b3/4ffa3bf16345aa32a161d0cc68de837fb9a01824e37d855d6bedbe5ee57c/pytest_xdist-3.9.0.tar.gz", hash = "sha256:be6fc4abb8221993f209b7b10ff02a00c98c42b14cf891b917bd56910ac2d1c8", size = 95780, upload-time = "2026-12-11T10:54:03.92Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/9e/9993bf7c539a34201a31328348358bab41816f938a448eb59f25b31a2f73/pytest_xdist-3.9.0-py3-none-any.whl", hash = "sha256:e382b84c0dbd00d6183b03ca2e10a1f39778e0fadc9f36a50096417bbb577186", size = 48406, upload-time = "2026-12-11T10:54:02.553Z" },
 ]
 
 [[package]]

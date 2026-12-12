@@ -710,9 +710,10 @@ fn r5_m6_run_at_the_suggested_dt() {
 /// 0.999 × that dt: 6, the 64-step rule only). Criterion (fixed before running, §16.1 E: one
 /// re-linearisation per step expected): the run at the boundary dt may cost at most 3× the
 /// identical run at 0.999 × that dt (same number of steps). Measured by the minimum of 9 runs
-/// each, interleaved; the scratch A/B timing found ×8.2–9.0 (new/new, §16.5).
+/// each, interleaved; the scratch A/B timing found ×8.2–9.0 (new/new, §16.5). Defect R5-1 is
+/// fixed (issue #40: absolute floor of the allowance, `sim.rs` `MONITOR_ABS_GROWTH`); the
+/// deterministic counterpart is `sim::monitor_tests::r5_1_no_thrashing_at_the_boundary_dt`.
 #[test]
-#[ignore = "defect R5-1: margin-scaled allowance has no floor; at the boundary dt every step re-linearises (cost ×8–9 on a trimmed run); see report §16.5 and §16.7"]
 fn r5_t1_no_thrashing_at_the_boundary_dt() {
     let m = stiff_roll_ga();
     let (xt, u) = trimmed(&m);
