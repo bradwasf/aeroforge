@@ -114,13 +114,13 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 401 | `unauthorized` (missing or wrong token) |
   | 403 | `forbidden_origin`, `permission_denied`, `path_not_allowed` (a server-side file path in an import request: HTTP callers send content only) |
   | 404 | `not_found` |
-  | 408 | `request_timeout` (a large upload did not deliver its body within 60 s of getting the large-body slot; the connection is closed) |
-  | 409 | `conflict` / `over_budget`; `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
+  | 408 | `request_timeout` (a large upload did not deliver its body within 30 s plus its length at 512 KiB/s of getting the large-body slot; the connection is closed) |
+  | 409 | `conflict` / `over_budget`; `quota_exceeded` (agent tool calls only: a run over a per-run cap of the agent's compute quota, or an agent `define_*` over `max_study_definitions`); `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` (request body above the limit, refused before parsing), `limit_exceeded` (an import above the upload size, file count or an importer limit) |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
   | 422 | `invalid_request`, or FastAPI validation; `import_failed` (an importer refused the content: malformed or unsupported) and `unsafe_input` (refused for safety: DTDs or entities, a reference leaving the upload, a URL); `project_unreadable` (the project's `project.json` does not load: unsupported format version, invalid JSON or fields, or a `head` that names no revision or an unreadable one; or a revision the request needs is unreadable: empty, truncated, not JSON, not its hash, a FIFO or a directory; the message has control characters escaped and never echoes a revision reference). With a dangling or corrupt `head`, listing revisions (unreadable files are skipped) and reports and `PUT …/head` (the repair) still work; `PUT …/head` reads and verifies its target before it writes the head |
-  | 429 | `quota_exceeded` (agent tool calls only, never HTTP: a run over the agent's compute quota, see [mcp.md](mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation)) |
+  | 429 | `quota_exceeded` (agent tool calls only, never HTTP: the agent already has `max_concurrent_jobs` runs in progress; a run over a per-run cap of the agent's compute quota, cases, evaluations or nodes, is 409 `quota_exceeded`, since retrying cannot succeed; see [mcp.md](mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation)) |
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
 - **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.
@@ -250,12 +250,14 @@ base64 (`content_base64`) or UTF-8 `text`.
     then answered 503 `unavailable` with `Retry-After: 10`; retry it then. Smaller uploads
     never wait. A request with both `Content-Length` and `Transfer-Encoding` is refused
     (400), as is a body longer than its `Content-Length`, so a declared length always
-    bounds what is read. A request holding the slot must deliver its whole body within 60 s
-    of getting it (`LocalApiGuard.large_body_read_s`, a total deadline, so a trickle cannot
-    extend it), or it is answered 408 `request_timeout` with `Connection: close` and the
-    slot is released (#91; uvicorn itself has no body-read timeout). A 64 MiB upload over
+    bounds what is read. A request holding the slot must deliver its whole body within 30 s
+    plus its `Content-Length` at 512 KiB/s of getting it (`LocalApiGuard.large_body_read_s`
+    and `large_body_min_rate`; #91, #101), or it is answered 408 `request_timeout` with
+    `Connection: close` and the slot is released (uvicorn itself has no body-read timeout).
+    A body without `Content-Length` gets 30 s plus what it has delivered so far at
+    512 KiB/s. A trickle slower than that cannot extend the deadline. A 64 MiB upload over
     loopback takes about 0.03 s. While a stalled client holds the slot, other large uploads
-    get 503 for at most those 60 s. The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
+    get 503 for at most its deadline: about 203 s for the largest import body (86.3 MiB of JSON for a 64 MiB file: 30 s + 86.3 MiB at 512 KiB/s). The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
     server's peak RSS by 298 MiB, and 4 or 8 concurrent ones (served one after another) by
     446–450 MiB (`aeroforge-server` in its own process, random port, Apple silicon laptop;
     random bytes refused by the STL reader after decoding, so this is the transport and

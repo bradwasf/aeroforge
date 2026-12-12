@@ -51,7 +51,7 @@ from aeroforge.ai.providers import (
     default_drivers,
 )
 from aeroforge.ai.providers.custom import CustomDriver
-from aeroforge.ai.session import AgentSession, SessionRegistry
+from aeroforge.ai.session import AgentSession, InvalidAgentConfigError, SessionRegistry
 from aeroforge.project.authority import AGENT_CONTEXT_ENV
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
 from aeroforge.service.tools import PREAMBLE
@@ -389,9 +389,15 @@ class Assistant:
             yield {"type": "done", "ok": False}
             return
         if sess is None:
-            sess = self.sessions.add(AgentSession(
-                self.svc, provider=pid, mode=mode or self.config.tier,
-                limits=self.config.limits, agent_name=self.agent_name))
+            try:
+                new_sess = AgentSession(
+                    self.svc, provider=pid, mode=mode or self.config.tier,
+                    limits=self.config.limits, agent_name=self.agent_name)
+            except InvalidAgentConfigError as e:  # fail closed: no session on a bad policy
+                yield {"type": "error", "reason": e.code, "message": str(e)}
+                yield {"type": "done", "ok": False}
+                return
+            sess = self.sessions.add(new_sess)
         sess.provider = pid
         yield from self._turn(sess, self.drivers[pid], st, message.strip(), project,
                               model or st.model, effort or st.effort)

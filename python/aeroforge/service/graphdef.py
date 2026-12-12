@@ -38,8 +38,9 @@ class NodeLimitsDefinition(BaseModel):
     not). ``memory_bytes`` has the settings' 64 MiB floor."""
 
     model_config = ConfigDict(extra="forbid")
-    cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    memory_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
+    # strict (issue #101): a JSON number only, never ``true`` or ``"600"``, as NodeLimits
+    cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False, strict=True)
+    memory_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET, strict=True)
 
 
 class NodeDefinition(BaseModel):
@@ -50,8 +51,9 @@ class NodeDefinition(BaseModel):
     inputs: dict[str, str] = Field(default_factory=dict)
     solver: str | None = None
     """Preferred solver adapter id for the node's capability."""
-    timeout_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    """Wall-clock timeout [s]; may only tighten the execution settings' ``node_timeout_s``
+    timeout_s: float | None = Field(default=None, gt=0, allow_inf_nan=False, strict=True)
+    """Wall-clock timeout [s] (a JSON number: ``true`` or ``"3600"`` is refused, issue #101,
+    as :class:`~aeroforge.graph.NodeSpec` refuses them); may only tighten the execution settings' ``node_timeout_s``
     (lowered to it unless a human session runs with ``override_budget``)."""
     limits: NodeLimitsDefinition | None = None
 

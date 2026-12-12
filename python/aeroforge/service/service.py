@@ -1548,8 +1548,10 @@ class AeroForgeService:
         estimate is checked against the memory budget first: a run that exceeds it is
         refused (409 ``over_budget``) unless a human session passes ``override_budget``.
         An agent principal is held to ``quota`` (:mod:`aeroforge.service.quota`; default
-        quota if ``None``): over ``max_concurrent_jobs`` the run is refused (429
-        ``quota_exceeded``). With ``wait`` the call blocks up to ``timeout`` seconds.
+        quota if ``None``): a selection (targets and their ancestors) over
+        ``max_nodes_per_run`` is refused (409 ``quota_exceeded``), and so is a run over
+        ``max_concurrent_jobs`` (429). With ``wait`` the call blocks up to ``timeout``
+        seconds.
         """
         actor = (
             self._authority.require_human(by, "override the resource budget")
@@ -1560,8 +1562,10 @@ class AeroForgeService:
         p = self._open(project_id)
         rid = self._resolve(p, revision)
         built = self._graph(p)
-        budget = self._check_budget(self._estimate(p, rid, built, targets), override_budget)
         selected = self._selection(built, targets)
+        if q is not None:  # the agent's per-run node cap (issue #101), before anything runs
+            q.check_nodes(len(selected))
+        budget = self._check_budget(self._estimate(p, rid, built, targets), override_budget)
         model = p.model(rid)
 
         def fn(job: Job, emit: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:

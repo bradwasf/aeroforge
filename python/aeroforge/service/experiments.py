@@ -440,6 +440,7 @@ def run(
     paths, rows = cases(d, base)
     if quota is not None:  # an agent's compute quota (issue #96), before anything runs
         quota.check_cases(len(rows))
+        quota.check_nodes(len(svc._selection(built, targets)))  # each case's graph run (#101)
     units = {pth: unit_at(pth, base) for pth in paths}
     budget = svc._check_budget(
         svc._estimate(p, d.revision, built, targets, assume_stale=True), override_budget

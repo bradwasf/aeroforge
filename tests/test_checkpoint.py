@@ -246,6 +246,115 @@ def test_malformed_dict_pairs_are_refused():
             unpack(bad)
 
 
+# --- unpack refuses every shape pack never writes (issue #90) ---------------------------
+def _b64(raw: bytes) -> str:
+    import base64
+
+    return base64.b64encode(raw).decode("ascii")
+
+
+F8 = _b64(np.float64(1.5).tobytes())
+NEVER_PACKED = [
+    # the cases the PR #78 review named
+    {"$t": "abc"},                                   # became ('a', 'b', 'c')
+    {"$i": 1.5},                                     # became 1
+    {"$i": " 12_3 "},                                # became 123
+    {"$a": {"dtype": "<U1", "shape": [1], "b64": _b64("a".encode("utf-32-le"))}},
+    {"$a": {"dtype": "|V8", "shape": [1], "b64": F8}},
+    {"$s": {"dtype": "<U1", "b64": _b64("a".encode("utf-32-le"))}},
+    {"$s": {"dtype": "|V8", "b64": F8}},
+    # ints: pack writes a JSON int within +-2**53, "$i" (canonical decimal) outside
+    {"$i": "12"}, {"$i": str(2**53)}, {"$i": "+" + str(2**60)}, {"$i": "0" + str(2**60)},
+    {"$i": str(2**60) + " "}, {"$i": True}, {"$i": 2**60}, {"$i": "-0"},
+    2**53 + 1, -(2**53) - 1,
+    # floats: 16 lowercase hex digits only
+    {"$f": "3FF8000000000000"}, {"$f": "3ff800000000000 "}, {"$f": "0x3ff80000000000"},
+    {"$f": 1.5}, 1.5,
+    # tuples and dicts: lists only
+    {"$t": {"a": 1}}, {"$t": None},
+    # arrays and scalars: little-endian numeric or bool dtypes in pack's spelling, exact
+    # keys, a shape of non-negative ints that matches the bytes, canonical base64
+    {"$a": {"dtype": ">f8", "shape": [1], "b64": F8}},
+    {"$a": {"dtype": "float64", "shape": [1], "b64": F8}},
+    {"$a": {"dtype": "<M8[s]", "shape": [1], "b64": F8}},
+    {"$a": {"dtype": "|O", "shape": [1], "b64": F8}},
+    {"$a": {"dtype": "(2,)<f8", "shape": [1], "b64": _b64(b"\0" * 16)}},
+    {"$a": {"dtype": "<f8", "shape": [2], "b64": F8}},
+    {"$a": {"dtype": "<f8", "shape": [True], "b64": F8}},
+    {"$a": {"dtype": "<f8", "shape": [1.0], "b64": F8}},
+    {"$a": {"dtype": "<f8", "shape": [-1], "b64": F8}},
+    {"$a": {"dtype": "<f8", "shape": 1, "b64": F8}},
+    {"$a": {"dtype": "<f8", "shape": [1], "b64": F8, "extra": 1}},
+    {"$a": {"dtype": "<f8", "shape": [1], "b64": F8.rstrip("=") + "=="}},
+    {"$a": {"dtype": "<f8", "shape": [1], "b64": " " + F8}},
+    {"$a": {"dtype": "<f8", "shape": [1]}},
+    {"$a": ["<f8", [1], F8]},
+    {"$s": {"dtype": "<f8", "b64": _b64(b"\0" * 16)}},
+    {"$s": {"dtype": "<f8", "b64": F8, "shape": []}},
+    {"$s": {"dtype": ">i4", "b64": _b64(b"\0" * 4)}},
+    # a bool scalar is byte 0 or 1 (PR #109 review: byte 2 unpacked to True, repacked as 1)
+    {"$s": {"dtype": "|b1", "b64": _b64(b"\x02")}}, {"$s": {"dtype": "|b1", "b64": _b64(b"\xff")}},
+]
+
+
+@pytest.mark.parametrize("doc", NEVER_PACKED, ids=lambda d: json.dumps(d)[:60])
+def test_unpack_refuses_every_shape_pack_never_writes(doc):
+    with pytest.raises(CheckpointError):
+        unpack(doc)
+    with pytest.raises(CheckpointError):  # nested, too
+        unpack([{"$d": [["k", doc]]}])
+
+
+_DTYPES = ["<f8", "<f4", "<f2", "<i8", "<i4", "|i1", "<u2", "|u1", "|b1", "<c16", "<c8"]
+_scalars = st.one_of(
+    st.none(), st.booleans(), st.text(max_size=8),
+    st.integers(min_value=-(2**80), max_value=2**80),
+    st.floats(allow_nan=True, allow_infinity=True, allow_subnormal=True),
+    st.sampled_from(_DTYPES).flatmap(
+        lambda dt: st.binary(min_size=np.dtype(dt).itemsize, max_size=np.dtype(dt).itemsize)
+        .map(lambda b, dt=dt: np.frombuffer(b, dtype=dt)[0])),
+)
+_arrays = st.tuples(st.sampled_from([*_DTYPES, ">f8", ">i4", ">c16"]),
+                    st.lists(st.integers(0, 3), max_size=3), st.randoms()).map(
+    lambda t: np.frombuffer(
+        bytes(t[2].getrandbits(8) for _ in range(int(np.prod(t[1])) * np.dtype(t[0]).itemsize)),
+        dtype=t[0]).reshape(t[1]))
+_values = st.recursive(
+    st.one_of(_scalars, _arrays),
+    lambda kids: st.one_of(st.lists(kids, max_size=4), st.tuples(kids, kids),
+                           st.dictionaries(st.text(max_size=4), kids, max_size=4)),
+    max_leaves=12)
+
+
+def _canon(v):
+    """A comparable form, bit-exact for floats and NumPy values (NaN payloads included)."""
+    if isinstance(v, np.ndarray):
+        le = v.dtype.newbyteorder("<")
+        return ("a", le.str, v.shape, np.ascontiguousarray(v, dtype=le).tobytes())
+    if isinstance(v, np.generic):
+        return ("s", type(v).__name__, v.dtype.newbyteorder("<").str,
+                np.asarray(v, dtype=v.dtype.newbyteorder("<")).tobytes())
+    if isinstance(v, float):
+        return ("f", np.float64(v).tobytes())
+    if isinstance(v, tuple):
+        return ("t", tuple(_canon(x) for x in v))
+    if isinstance(v, list):
+        return ("l", [_canon(x) for x in v])
+    if isinstance(v, dict):
+        return ("d", [(k, _canon(x)) for k, x in v.items()])
+    return (type(v).__name__, v)
+
+
+@given(_values)
+def test_unpack_inverts_pack_on_every_encodable_value(v):
+    # property: unpack(pack(x)) == x, bit for bit and in dict order, and pack is canonical
+    # (repacking the result gives the same document), also through JSON text
+    doc = pack(v)
+    back = unpack(json.loads(json.dumps(doc)))
+    assert _canon(back) == _canon(v)
+    assert exact_json(pack(back)) == exact_json(doc)
+
+
 def test_dict_fold_resumed_through_the_result_store_matches_uninterrupted(tmp_path, monkeypatch):
     # DictFoldNode's sum depends on its dict's iteration order (0.0 in insertion order, 1.0
     # in sorted order): the resumed run must give the uninterrupted result under the same key
@@ -278,3 +387,13 @@ def test_checkpoint_in_the_earlier_encoding_is_ignored_with_a_warning(tmp_path):
     r = Engine(g, store, model_loader=None).run({}).records["n"]
     assert any("checkpoint ignored" in w and "aeroforge.checkpoint/1" in w for w in r.warnings)
     assert r.outputs["total"].hex() == ref.outputs["total"].hex()
+
+
+def test_bool_scalars_and_arrays_round_trip_document_for_document():
+    # PR #109 review: pack(unpack(doc)) == doc for every document unpack accepts. A bool
+    # scalar of byte 0 or 1 does; a bool array keeps its raw bytes both ways (byte 2 too)
+    for byte in (b"\x00", b"\x01"):
+        doc = {"$s": {"dtype": "|b1", "b64": _b64(byte)}}
+        assert pack(unpack(doc)) == doc
+    doc = {"$a": {"dtype": "|b1", "shape": [3], "b64": _b64(b"\x00\x01\x02")}}
+    assert pack(unpack(doc)) == doc

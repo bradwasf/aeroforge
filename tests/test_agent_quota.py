@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from test_mc_optimisation_service import MC_CHORD, MIN_AREA
 
 from aeroforge.ai.config import Limits
-from aeroforge.ai.session import AgentSession
+from aeroforge.ai.session import AgentSession, InvalidAgentConfigError
 from aeroforge.graph import AnalysisNode, NodeContext
 from aeroforge.model.quantity import Q
 from aeroforge.service import AeroForgeService, InvalidRequestError
@@ -102,7 +102,8 @@ def test_defaults_and_policy_validation():
 
 
 def test_no_tool_can_change_the_quota():
-    fields = {"max_cases_per_run", "max_evaluations_per_run", "max_concurrent_jobs", "quota"}
+    fields = {"max_cases_per_run", "max_evaluations_per_run", "max_concurrent_jobs",
+              "max_nodes_per_run", "max_study_definitions", "quota"}
     for t in tool_catalog():
         assert not fields & set(t.input_model.model_fields), t.name
 
@@ -113,7 +114,8 @@ def test_experiment_cases_over_the_quota_are_refused_before_anything_runs(svc, m
                                         "definition": {**MC_CHORD, "samples": 6}})["id"]
     with pytest.raises(QuotaExceededError) as ei:
         gw.call("run_experiment", {"project": project, "experiment": big, "wait_s": 60})
-    assert ei.value.code == "quota_exceeded" and ei.value.status == 429
+    # 409 since issue #101 (429 before): a per-run cap is not cleared by retrying
+    assert ei.value.code == "quota_exceeded" and ei.value.status == 409
     assert "6 cases" in ei.value.message and "max_cases_per_run" in ei.value.message
     assert svc.list_runs(project) == []  # refused before any job started
     assert svc.get_experiment(project, big)["results"] is None
@@ -224,10 +226,126 @@ def test_the_assistant_takes_the_quota_from_the_users_policy(svc):
         "max_cases_per_run": 7, "max_evaluations_per_run": 8, "max_concurrent_jobs": 1}}))
     s = AgentSession(svc, provider="custom", mode="agent", limits=Limits())
     assert s.gateway.permissions.quota == AgentQuota(7, 8, 1)
-    (svc.home / "config.json").write_text(json.dumps({"agent": {"max_cases_per_run": 0}}))
+    # an invalid policy fails closed (PR #109 review): the defaults would loosen the limit
+    # the user meant ("3" as a string became 1000); no session starts until it is fixed
+    for bad in ({"max_cases_per_run": 0}, {"max_cases_per_run": "3"},
+                {"max_nodes_per_run": True}, {"max_study_definitions": 1.5}):
+        (svc.home / "config.json").write_text(json.dumps({"agent": bad}))
+        with pytest.raises(InvalidAgentConfigError, match="agent"):
+            AgentSession(svc, provider="custom", mode="agent", limits=Limits())
+    (svc.home / "config.json").write_text("{not json")
+    with pytest.raises(InvalidAgentConfigError):
+        AgentSession(svc, provider="custom", mode="agent", limits=Limits())
+    (svc.home / "config.json").unlink()  # absent: the defaults
     s = AgentSession(svc, provider="custom", mode="agent", limits=Limits())
-    assert s.gateway.permissions.quota == AgentQuota()  # invalid policy: the defaults
+    assert s.gateway.permissions.quota == AgentQuota()
     # an agent cannot pass a quota in a tool call (inputs forbid unknown fields)
     gw = AgentGateway(svc, svc.agent(), AgentPermissions(tier="execute", run_allowlist=["*"]))
     with pytest.raises(InvalidRequestError):
         gw.call("run_analyses", {"project": "x", "max_concurrent_jobs": 99})
+
+
+# --- issue #101 -------------------------------------------------------------------------
+def _wide_graph(n: int) -> dict:
+    return {"nodes": [{"name": f"p{i}", "type": "test.planform", "settings": {"wing": "main_wing"}}
+                      for i in range(n)]}
+
+
+def test_issue_101_an_agent_tier_400_node_graph_is_held_to_the_node_quota(svc, me):
+    # PR #98 review: an agent-tier agent wrote a 400-node graph and ran all 400 nodes in one
+    # run_analyses with max_cases_per_run=3; the graph size was outside the quota
+    gw = AgentGateway(svc, svc.agent("a"),
+                      AgentPermissions(tier="agent", max_cases_per_run=3))
+    pid = gw.call("create_project", {"name": "Wide", "model": TP.model_dict()})["id"]
+    gw.call("set_graph", {"project": pid, "definition": _wide_graph(400)})
+    with pytest.raises(QuotaExceededError) as ei:
+        gw.call("run_analyses", {"project": pid, "wait_s": 60})
+    assert ei.value.code == "quota_exceeded" and ei.value.status == 409
+    assert "400 nodes" in ei.value.message and "max_nodes_per_run" in ei.value.message
+    assert svc.list_runs(pid) == []  # refused before any job started
+    # a selection within the cap runs; so does the whole graph under a raised cap
+    job = gw.call("run_analyses", {"project": pid, "targets": [f"p{i}" for i in range(50)],
+                                   "wait_s": 60})
+    assert job["state"] == "completed", job
+    big = AgentGateway(svc, svc.agent("b"),
+                       AgentPermissions(tier="agent", max_nodes_per_run=400))
+    assert big.call("run_analyses", {"project": pid, "wait_s": 120})["state"] == "completed"
+    # a human is never limited by it
+    assert svc.run_analyses(pid, by=me, wait=True, timeout=120)["state"] == "completed"
+
+
+def test_issue_101_the_node_quota_also_bounds_each_graph_run_of_a_study(svc, me, project):
+    # an experiment case or an optimisation evaluation runs the graph: its selection (the
+    # outputs' nodes and their ancestors) is held to the same per-run node cap
+    gw = _executor(svc, max_nodes_per_run=1)
+    e = gw.call("define_experiment", {"project": project,
+                                      "definition": {**MC_CHORD, "samples": 2,
+                                                     "outputs": ["loading.wing_loading"]}})["id"]
+    with pytest.raises(QuotaExceededError) as ei:
+        gw.call("run_experiment", {"project": project, "experiment": e, "wait_s": 0})
+    assert "max_nodes_per_run" in ei.value.message and ei.value.status == 409
+    o = gw.call("define_optimisation", {"project": project,
+                                        "definition": {**MIN_AREA, "max_evaluations": 20}})
+    with pytest.raises(QuotaExceededError) as ei:
+        gw.call("run_optimisation", {"project": project, "optimisation": o["id"]})
+    assert "max_nodes_per_run" in ei.value.message
+    assert svc.list_runs(project) == []
+
+
+def test_issue_101_per_run_caps_answer_409_and_only_concurrency_answers_429(svc, me, project):
+    # a per-run cap can never be met by retrying the same request (409, like over_budget);
+    # the concurrency cap can (429)
+    gw = _executor(svc, max_evaluations_per_run=10, max_concurrent_jobs=1)
+    o = gw.call("define_optimisation", {"project": project,
+                                        "definition": {**MIN_AREA, "max_evaluations": 11}})
+    with pytest.raises(QuotaExceededError) as ei:
+        gw.call("run_optimisation", {"project": project, "optimisation": o["id"]})
+    assert ei.value.status == 409
+    first = gw.call("run_analyses", {"project": project, "targets": ["gate"], "wait_s": 0})
+    with pytest.raises(QuotaExceededError) as ei:
+        gw.call("run_analyses", {"project": project, "targets": ["planform"], "wait_s": 0})
+    assert ei.value.status == 429 and ei.value.code == "quota_exceeded"
+    GATE.set()
+    assert svc.wait_run(first["id"], 60)["state"] == "completed"
+
+
+@pytest.mark.parametrize("field", ["max_cases_per_run", "max_evaluations_per_run",
+                                   "max_concurrent_jobs", "max_nodes_per_run"])
+@pytest.mark.parametrize("bad", [True, "5", 5.0])
+def test_issue_101_quota_fields_refuse_bool_numeric_strings_and_floats(field, bad):
+    # PR #98 review: true became 1 and "5" became 5
+    with pytest.raises(ValueError):
+        AgentPermissions(**{field: bad})
+    with pytest.raises(ValueError):
+        AgentPermissions.model_validate_json(json.dumps({field: bad}))
+    assert getattr(AgentPermissions.model_validate_json(json.dumps({field: 2})), field) == 2
+
+
+@pytest.mark.parametrize("bad", [True, "3600", " 12 "])
+def test_issue_101_timeout_s_refuses_bool_and_numeric_strings(svc, me, project, bad):
+    # PR #98 review: timeout_s: true became 1.0 and "3600" was accepted
+    node = {"name": "t", "type": "test.planform", "settings": {"wing": "main_wing"},
+            "timeout_s": bad}
+    with pytest.raises(InvalidRequestError):
+        svc.set_graph_definition(project, {"nodes": [node]}, by=me)
+    gw = AgentGateway(svc, svc.agent("a"), AgentPermissions(tier="agent"))
+    with pytest.raises(InvalidRequestError):
+        gw.call("add_analysis_node", {"project": project, "name": "t", "type": "test.planform",
+                                      "settings": {"wing": "main_wing"}, "timeout_s": bad})
+    with pytest.raises(InvalidRequestError):
+        gw.call("set_node_parameters", {"project": project, "name": "planform",
+                                        "timeout_s": bad})
+    for ok in (30, 2.5):  # a JSON number, int or float, is accepted
+        svc.set_graph_definition(project, {"nodes": [{**node, "timeout_s": ok}]}, by=me)
+
+
+def test_issue_101_a_job_raising_base_exception_ends_failed_not_running():
+    jm = JobManager(EventBus())
+
+    def boom(job, emit):
+        raise SystemExit(3)  # a BaseException, not an Exception
+
+    job = jm.start("run", "p", "a", {}, boom)
+    assert job.done.wait(30)
+    assert job.state == "failed" and job.finished is not None
+    assert job.error == "SystemExit: 3"
