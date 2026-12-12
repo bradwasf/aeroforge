@@ -21,6 +21,7 @@ ACP fake); nothing reaches a real agent CLI, a model or the network.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
 
 import pytest
 import service_toy_plugins as TP
@@ -397,7 +398,7 @@ class _GatedProc:
     def write_stdin(self, data: bytes) -> None:
         pass
 
-    def lines(self):  # noqa: ANN201
+    def lines(self) -> Iterator[bytes]:
         self.go.wait(5)
         yield from self._lines
 
