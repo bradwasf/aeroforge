@@ -8,7 +8,9 @@ The results ship **inside the app** as `licenses/` and are attached to each rele
 - `THIRD_PARTY_NOTICES.md` — every component, its version, licence and check result, and the
   licence texts;
 - `sbom.cdx.json` — CycloneDX 1.5 SBOM with package URLs;
-- `LICENSE` — AeroForge's own licence (GPL-3.0-or-later).
+- `LICENSE` — AeroForge's own licence (GPL-3.0-or-later);
+- `source-offer.json` — the source archives the notices offer (not shipped in the app; the release
+  turns it into `aeroforge-<version>-third-party-source-<target>.tar`, see below).
 
 Measured for aarch64-apple-darwin (2026-12-10): 346 components — 288 Rust crates, 48 Python
 distributions, 7 npm packages, CPython, the solvers — and no violation or unacknowledged review.
@@ -47,23 +49,91 @@ blockers are then recorded in `RUNTIME.json` and `installer_notices.py` still re
 The release workflow never passes it. Current blockers and what clears each:
 `docs/release/sizes.md` §3.
 
-## GPL corresponding source
+## Corresponding source (GPL, LGPL, MPL) — issue #94
 
-- **XFOIL and AVL** ship with their complete corresponding source **in the same installer**
-  (`runtime/tools/source/`): the upstream tarballs (SHA-256 verified), every patch, the build
-  scripts and the exact compiler flags. Licence texts are in `runtime/tools/licenses/`. Shipping the
-  source with the binary satisfies GPL-2.0 §3(a); no written offer is needed for them.
-- **GCC runtime**: covered by the GCC Runtime Library Exception (the solver code is compiled by
-  GCC, an eligible compilation process); libquadmath's LGPL-2.1 text is included. libquadmath is
-  linked only where the toolchain has it (macOS arm64 Homebrew GCC, x86_64 GCC). Ubuntu's aarch64
-  GCC has none, so the linux-arm64 solvers do not contain it; `SOLVERS.json` (`gcc_runtime`)
-  records this per binary (issue #80).
-- **AeroForge** itself: the source of each release is the tagged commit of this repository. While
-  the repository is private, the notices ("AeroForge source code") also contain a written offer,
-  valid for three years, to provide the complete corresponding source on request; once public, the
-  tag is the source.
-- **Python packages** are shipped as installed wheels with their licence files; none is
-  GPL-only in a way that requires more than the texts (checked by the policy).
+The notices section **"Corresponding source and written offer"** is generated, never hand-written:
+`desktop/scripts/installer_notices.py` builds it with `scripts/source_offer.py` from
+`[[copyleft]]` in `licenses/policy.toml` and from the installer's own contents, and **fails the
+build** when the installer carries copyleft object code that nothing covers (details below).
+
+### Obligations in the base installer (macOS arm64, measured 2026-12-12)
+
+| Component | In | Licence (as used) | Obligation (licence text) | Mechanism |
+|---|---|---|---|---|
+| CasADi 3.8.2 | casadi: `_casadi.so`, `libcasadi.3.7.dylib`, `libcasadi_*.dylib` | LGPL-3.0-or-later | LGPL-3.0 incorporates GPL-3.0; conveying the Library's object code: GPL-3.0 §6 (corresponding source); §4(d) for combined works | **offer**: casadi sdist (uv.lock hash) + tag-commit archive with `binaries.yml` |
+| qpOASES 3.2 | casadi: `libcasadi_conic_qpoases` | LGPL-2.1-or-later | LGPL-2.1 §4: accompany with the source, or equivalent access from the same place | **offer** (casadi sdist, `external_packages/qpOASES`) |
+| CSparse 2.2.5 | casadi: `libcasadi_linsol_csparse*` | LGPL-2.1-or-later | LGPL-2.1 §4 | **offer** (casadi sdist, `external_packages/CSparse`) |
+| Eigen 3.4.0 (templates) | casadi: ProxQP and PIQP plugins, `libpiqp*` | MPL-2.0 | MPL-2.0 §3.2(a): Source Code Form available, recipients told how | **offer** (`eigen-3.4.0.tar.gz`) |
+| PIQP 0.6.3 sparse LDLt (modified SuiteSparse LDL) | casadi: `libpiqp`, `libpiqpc`, `libcasadi_conic_piqp` | LGPL-2.1-or-later | LGPL-2.1 §4 | **offer** (`piqp-0.6.3.tar.gz`; casadi's `cmake/patch_piqp.cmake` from the sdist) |
+| GCC 13.4.0 runtime (Homebrew gcc@13) | scipy: `.dylibs/libquadmath.0`, `libgfortran.5`, `libgcc_s.1.1` | LGPL-2.1-or-later (libquadmath); GPL-3.0-or-later WITH GCC-exception-3.1 | LGPL-2.1 §4 for libquadmath; the Runtime Library Exception §1 frees the rest | **offer** (GCC tarball, Homebrew's two patches and formula) |
+| certifi 2026.11.20, tqdm 4.70.1 | pure Python | MPL-2.0 (tqdm also MIT) | MPL-2.0 §3.1 (source form shipped) | **offer** (sdists, uv.lock hashes) |
+| cssparser, cssparser-macros, dtoa-short, option-ext, selectors | the desktop executable | MPL-2.0 | MPL-2.0 §3.2(a) | **offer**, generated from `Cargo.lock` (crates.io `.crate`, SHA-256 = `checksum`) |
+| FreeType 2.14.3 | matplotlib `ft2font` (static), Pillow `libfreetype.6.dylib` | FTL OR GPL-2.0-or-later | FTL §2: credit in the documentation; no source condition | **election: FTL**, with the FreeType credit and FTL.TXT, as in the cad component |
+| libimagequant, FriBiDi, xz tools (Pillow); libgfortran (numpy) | not in these wheels | GPL/LGPL | none | **absent**, checked: their files must not exist |
+| XFOIL, AVL | `runtime/tools/` | GPL-2.0-or-later, plotlib LGPL | GPL-2.0 §3(a) | source **in the installer** (`runtime/tools/source/`) |
+| AeroForge | everything else | GPL-3.0-or-later | GPL-3.0 §6 | the tagged commit; covered by the written offer |
+
+The solvers' statically linked GCC runtime is covered by the GCC Runtime Library Exception (the
+solver code is compiled by GCC, an eligible compilation process), and libquadmath's LGPL-2.1 text
+is included with its source in `runtime/tools/source/`. libquadmath is linked only where the
+toolchain has it (macOS arm64 Homebrew GCC, x86_64 GCC). Ubuntu's aarch64 GCC has none, so the
+linux-arm64 solvers do not contain it; `SOLVERS.json` (`gcc_runtime`) records this per binary
+(issue #80).
+
+Each `[[copyleft]]` entry records the evidence (licence files, `nm`/`otool` measurements, the
+build provenance). scipy's GCC runtime carries no version string: scipy v1.18.1's `wheels.yml`
+builds the macOS arm64 Accelerate wheel with the runner's Homebrew `gfortran-13`, and the three
+dylibs have the same size and identical `__TEXT,__text` sections as the Homebrew gcc@13 13.4.0
+arm64_sonoma bottle.
+
+### How the source is provided
+
+1. **With the release.** `scripts/release/build_target.sh` runs
+   `scripts/release/third_party_source.py` after the notices step. It downloads every archive in
+   `source-offer.json` over HTTPS (or takes it from the cache), refuses any whose SHA-256 differs,
+   and writes `aeroforge-<version>-third-party-source-<target>.tar` (the archives, `SHA256SUMS`,
+   `SOURCE-OFFER.json`; reproducible) next to the installers. The release's `SHA256SUMS` covers it
+   and `--publish` uploads it with them. That is "equivalent access … through the same place"
+   (GPL-3.0 §6(d); LGPL-2.1 §4, second paragraph) and makes the Source Code Form available
+   (MPL-2.0 §3.2(a)). GPL-3.0 §6(d) also requires keeping it available "for as long as needed to
+   satisfy these requirements": keep each release's source asset for at least three years after
+   its installers were last offered, and never delete it while they are offered.
+2. **Written offer**, in the notices: for at least three years from the last distribution of
+   the release, the corresponding source of AeroForge and of every listed component is given to
+   anyone who possesses the installer, on a durable medium at cost or from a network server at
+   no charge. These are the terms of GPL-3.0 §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). For a
+   download GPL-3.0 §6(b) does not apply by itself, since it is for physical products, so (1) is
+   the primary mechanism.
+3. **Relinking (LGPL-3.0 §4(d)(1), LGPL-2.1 §6(b)).** Every LGPL library is a separate shared
+   library loaded at run time from the bundled runtime (`site-packages/casadi/`,
+   `site-packages/scipy/.dylibs/`), so a user can replace it with a modified build. The notices
+   say so per library. The hardened-runtime signing of a release must keep that possible
+   (issue #94, item 8).
+
+### What the check refuses (`source_offer.coverage`)
+
+- a runtime package whose elected licence expression keeps a GPL/LGPL/AGPL/MPL/EPL/CDDL licence that
+  no `offer` names and no `election` replaces. The election must replace an `OR` that the
+  package's policy expression really has;
+- a package whose licence texts name copyleft licences (the GPL heading, LGPL/AGPL names, SPDX
+  ids, the MPL, FreeType's dual licence) with no entry. Python sources in a `licenses` directory
+  are code, not licence texts;
+- an entry whose `files` do not match the installed package: an offer or election that covers
+  nothing, or an "absent" file that is present;
+- an entry for other wheels. `wheel_tags` pins the macOS arm64 review, and any other platform
+  fails until it is inventoried;
+- a source-conditioned crate without a crates.io source and `Cargo.lock` checksum, and any
+  source-conditioned npm package.
+
+`tests/test_source_offer.py` runs the same check on this environment's copies of the runtime's
+packages, and shows that removing an entry makes it fail.
+
+**Mechanical vs. stated election.** For matplotlib, the audit's own election still records
+GPL-2.0-or-later. FTL is on the review list, so the preference rank picks the allowed option.
+Component fragments re-judge with the audit, so changing that would mean rebuilding them. The
+installer notices and SBOM state FTL (`source_offer.redistribution_elected`), the election that
+`[[copyleft]]` records and the check verifies. The cad component documents its FreeType election
+the same way.
 
 ## Modification of a third-party package (AeroSandbox)
 
