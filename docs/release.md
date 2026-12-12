@@ -19,9 +19,9 @@ scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import D
 
 | Step | What happens | Stops the run when |
 |---|---|---|
-| 1. Preflight | `uv sync` (all extras and groups, from the lock); clean working tree; the tag exists **locally** and points at `HEAD`; the tag equals `v` + `VERSION` and VERSION = `Cargo.toml` = `pyproject.toml` (PEP 440 spelling) = `tauri.conf.json` (read directly by `scripts/release/release_tools.py versions`), plus `scripts/version.py check` (every other location, lock files included); `docs/release/notes/<version>.md`; `desktop/updater/pubkey.txt`; issue #60's bundling check; a components bundle when the component manager is in the tree; `THIRD_PARTY_NOTICES.md` up to date (`generate_notices.py --check`); key paths exist if given | anything fails (all failures are listed first) |
+| 1. Preflight | `uv sync` (all extras and groups, from the lock); clean working tree; the tag exists **locally** and points at `HEAD`; the tag equals `v` + `VERSION` and VERSION = `Cargo.toml` = `pyproject.toml` (PEP 440 spelling) = `tauri.conf.json` (read directly by `scripts/release/release_tools.py versions`), plus `scripts/version.py check` (every other location, lock files included); `docs/release/notes/<version>.md`; `desktop/updater/pubkey.txt`; issue #60's bundling check; a components bundle when the component manager is in the tree; `THIRD_PARTY_NOTICES.md` up to date (`generate_notices.py --check`); key paths exist if given; each `--import` directory's build metadata (`release_tools.py import-dir`: version, the tag's commit, clean tree, components bundle), also with `--plan`; with `--publish`, the tag on `origin` at `HEAD` (`release_tools.py remote-tag`, checked again before the upload) | anything fails (all failures are listed first) |
 | 2. Licence report | `scripts/license_audit.py --output dist/<tag>/meta/python-licenses.json` | the audit fails |
-| 3. Gate | the full `scripts/check.sh`, run through `scripts/release/gate.sh` (log in `dist/<tag>/logs/gate.log`), or `--gate-log FILE` | the gate fails, or the log is not a passing full gate of this exact commit |
+| 3. Gate | the full `scripts/check.sh`, run through `scripts/release/gate.sh` (log in `dist/<tag>/logs/gate.log`), or `--gate-log FILE`. `gate.sh` clears `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTEST_DISABLE_PLUGIN_AUTOLOAD`, which change what pytest runs, and its log says so (`# pytest-env: cleared`) | the gate fails, or the log is not a passing full gate of this exact commit |
 | 4. Builds | each target from a fresh `git archive` of the tag, with `scripts/release/build_target.sh` (the build steps of the old workflow) | a build fails (its log is named) |
 | 5. Artifacts | per-target outputs collected into `dist/<tag>/assets`; `make_release.py --unsigned` writes `latest.unsigned.json`, the notes copy and `SHA256SUMS`; `release_tools.py verify-sums` re-checks that `SHA256SUMS` covers the directory exactly | two targets produce the same file name, or the sums do not verify |
 | 6. Source SBOMs | `scripts/generate_sbom.sh` into `dist/<tag>/meta/sbom-source` if `cargo-cyclonedx` is installed; otherwise a warning (the per-installer SBOMs are in the assets either way) | — |
@@ -61,7 +61,9 @@ installers are last offered. `--dl-cache DIR` may pre-seed the archives in
 **Linux: deb and rpm only.** `build_target.sh` refuses an AppImage for Linux: Tauri's linuxdeploy
 step rewrites the bundled runtime's libraries and fails on them (details and evidence:
 `docs/release/third-party.md`, "Linux AppImage"). Each `.deb`/`.rpm` is also its own update artifact
-(`linux-<arch>-deb`/`-rpm`).
+(`linux-<arch>-deb`/`-rpm`). tauri-plugin-updater 2.14.1 installs it with `dpkg -i` / `rpm -U`
+through pkexec or sudo, so a Linux update asks for administrator rights; that update path has not
+been tested end to end on Linux (only the package install and the service, below).
 
 **linux-x64 (measured 2026-12-12).** Docker Desktop runs `--platform linux/amd64` containers
 through Rosetta (`/proc/cpuinfo`: VirtualApple); a shell loop ran 2.3 times slower than natively,
@@ -227,7 +229,8 @@ The script never starts a VM. The owner starts the Windows 11 VM (UTM) when a Wi
 5. Build: `scripts/release.sh [--gate-log …] [--import /path/to/aeroforge-win]`, with the signing
    variables set if you sign now. Read `dist/vX.Y.Z/meta/REPORT.txt`.
 6. Publish a draft (owner only, below), then follow release/process.md "Approval": download the
-   draft into a new directory, `verify_release.py`, smoke-install, publish by hand.
+   draft into a new directory, `verify_release.py` (with `--sums-pubkey aeroforge-sums.pub` when
+   `SHA256SUMS.minisig` is there), smoke-install, publish by hand.
 
 ## Publishing (`--publish`, owner only)
 

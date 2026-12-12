@@ -7,7 +7,7 @@ with their measured results are in `validation/reports/execution.md`.
 | Part | Module | Status |
 |---|---|---|
 | Portable file locks | `aeroforge.portable.locks` | implemented (POSIX); **Windows branch untested on Windows until the VM run** (dispatch-tested with a POSIX stand-in) |
-| Portable process limits | `aeroforge.portable.limits`, `aeroforge.solvers.execution` | implemented (POSIX); **Windows Job Object paths untested on Windows until the VM run** (dispatch, limit fields and structure layouts tested) |
+| Portable process limits | `aeroforge.portable.limits`, `aeroforge.solvers.execution` | implemented (POSIX); **Windows Job Object paths implemented, untested on Windows until the VM run** (dispatch, limit fields, every structure offset and the engine wiring tested; `docs/platforms.md`) |
 | Per-node CPU/memory limits | `aeroforge.graph` (`NodeLimits`), service settings | implemented |
 | Pre-run per-node refusal | `aeroforge.service.estimate` | implemented |
 | Checkpointing | `aeroforge.graph.checkpoint` | implemented (framework; adoption by analysis nodes is a follow-up) |
@@ -59,7 +59,13 @@ two lower bounds:
   `getrusage(RUSAGE_CHILDREN)` over its result pipe (POSIX), which covers every subprocess it
   started and waited for, short ones included.
 
-On Windows only the sampled bound applies. Before this was fixed, psutil's zero children
+On Windows a node process with limits runs in a kill-on-close Job Object
+(`open_tree_job`), and `TreeMonitor(job=...)` adds a third lower bound: the job's
+`TotalUserTime + TotalKernelTime`, which counts every process ever in the job, including one that
+started and exited between two samples (issue #90). The job's `PerJobUserTimeLimit`, set when
+`start` arrives to the limit + 1 s, is the Windows backstop. It ends the job with exit status 1816,
+reported as `Job Object PerJobUserTimeLimit`. Implemented, **untested on Windows**; see
+`docs/platforms.md` for where this differs from POSIX. Before this was fixed, psutil's zero children
 fields on macOS meant that 15 sequential 0.3 s subprocesses ran to completion under a 1.0 s
 limit, using 5.1 s of CPU. They are now stopped at 1.00–1.05 s
 (`test_cpu_of_sequential_subprocesses_that_exited_counts`).
@@ -176,15 +182,16 @@ See `docs/execution/worker.md`. Status: experimental.
 
 ## Known limitations
 
-* Windows: every Job Object and `msvcrt` path is untested on Windows until the VM run. The
-  per-node limits rely on psutil sampling there, with no OS backstop.
+* Windows: every Job Object and `msvcrt` path is untested on Windows until the VM run
+  (`docs/platforms.md`, `scripts/windows/run_tests.ps1`). A process a node starts in the few
+  milliseconds before its process is assigned to the job is outside the job.
 * The engine's per-node limits sample every `Engine.limit_poll_s` (0.05 s by default), so the
   overshoot is bounded by what the node does in that time.
 * CPU time is a lower bound (see above). A process sampled at least once loses at most one
   sampling period. A descendant that starts and exits between two samples counts only
   through `RUSAGE_CHILDREN`, and only when the process that reaped it is live and reports
-  it. That is the node process itself on POSIX, and any process on Linux. On Windows such
-  a descendant is not counted.
+  it. That is the node process itself on POSIX, and any process on Linux. On Windows the
+  node's Job Object counts it (untested on Windows).
 * A descendant re-parented before the first sample is not killed by `TreeMonitor.kill` (POSIX:
   solver subprocesses stay children of the node process while it lives).
 * The limits contain runaway nodes, not hostile ones. Node code runs as the user with no

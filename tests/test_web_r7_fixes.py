@@ -270,6 +270,38 @@ def test_rw21_records_before_logging_is_configured_or_on_new_handlers_are_escape
     assert not any(ch in text for ch in "\x1b\x07\x9b‮"), text
 
 
+def test_rw21_child_uvicorn_records_before_config_reaching_last_resort_are_escaped(monkeypatch):
+    """Issue #92: a record on a child ``uvicorn.*`` logger that is not in the filtered list
+    (here ``uvicorn.protocols.http.h11_impl``) logged before ``uvicorn.Config`` propagates to
+    ``uvicorn`` without its logger filters and, with no handler anywhere, reaches
+    ``logging.lastResort``. The early call puts a filter there that escapes ``uvicorn`` records
+    only: another logger's record reaching ``lastResort`` is left as it was."""
+    from aeroforge.server.cli import _escape_server_logs
+
+    names = ("uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi", "uvicorn.protocols",
+             "uvicorn.protocols.http", "uvicorn.protocols.http.h11_impl", "r92.other")
+    for name in names:
+        lg = logging.getLogger(name)
+        monkeypatch.setattr(lg, "filters", [])
+        monkeypatch.setattr(lg, "handlers", [])
+        monkeypatch.setattr(lg, "propagate", name not in ("uvicorn", "r92.other"))  # stop at the top
+    out = io.StringIO()
+    raw = logging.StreamHandler(out)  # no filter of its own, like lastResort
+    raw.setLevel(logging.WARNING)
+    monkeypatch.setattr(logging, "lastResort", raw)
+    _escape_server_logs(handlers=False)  # what main does before it binds the port
+    _escape_server_logs(handlers=False)  # idempotent: one filter on lastResort
+    assert len(raw.filters) == 1
+    logging.getLogger("uvicorn.protocols.http.h11_impl").warning("child %s", "a\nFORGED" + EVIL)
+    logging.getLogger("uvicorn").warning("top " + EVIL)
+    logging.getLogger("r92.other").warning("other %s", "kept\x07")
+    lines = out.getvalue().splitlines()
+    assert lines[0] == "child a\\x0aFORGED\\x1b]0;owned\\x07\\x1b[2J\\x9b31m\\u202e", lines
+    assert lines[1].startswith("top \\x1b]0;owned") and "\x1b" not in lines[1]
+    assert lines[2] == "other kept\x07"  # not a uvicorn record: unchanged
+    assert len(lines) == 3
+
+
 # =========================================================================================
 # RW19: listing re-checks under the lock; a real gap stays reported
 # =========================================================================================

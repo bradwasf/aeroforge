@@ -1197,7 +1197,7 @@ component = "CasADi"
 component_version = "3.8.2"
 licence = "LGPL-3.0-or-later"
 mechanism = "offer"
-files = ["casadi/_casadi.so", "casadi/libcasadi.3.7.dylib", "casadi/libcasadi_*.dylib"]
+files = ["casadi/_casadi.so", "casadi/libcasadi.3.7.dylib", "casadi/libcasadi_*.dylib", "casadi/libmatlab_ipc.dylib", "casadi/casadi-cli"]
 sources = [
   { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
   { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
@@ -1436,6 +1436,10 @@ component_version = "named in Pillow's LICENSE and SBOM"
 licence = "GPL-3.0-or-later AND LGPL-2.1-or-later AND GPL-2.0-or-later"
 mechanism = "absent"
 files = ["PIL/.dylibs/libimagequant*", "PIL/.dylibs/libfribidi*", "PIL/.dylibs/xz*"]
+# libimagequant could also be linked statically into PIL._imaging (no file of its own): the
+# runtime's PIL.features.check_feature must say it is not compiled in (issue #102). FriBiDi is not
+# checked this way: Pillow's fribidi-shim reports a system libfribidi it finds at run time.
+pil_features = ["libimagequant"]
 evidence = """
 Not in this wheel: PIL.features.check('libimagequant') is False (no liq_ symbol, no library);
 FriBiDi is not shipped (fribidi-shim dlopens a system libfribidi only if one exists; none in the
@@ -1690,7 +1694,7 @@ ecosystem = "python"
 package = "numpy"
 versions = ["2.5.5"]
 wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
-component = "GCC runtime library libgfortran (three functions statically linked into numpy's OpenBLAS)"
+component = "GCC runtime code statically linked into numpy's OpenBLAS (three libgfortran functions, libgcc outline-atomics helpers)"
 component_version = "gcc-toolset-14 14.2.1-11.el8_10 (AlmaLinux 8)"
 licence = "GPL-3.0-or-later WITH GCC-exception-3.1"
 mechanism = "offer"
@@ -1709,10 +1713,16 @@ instruction words of each identical to pow_r4_i8.o and pow_r8_i8.o in libgfortra
 gcc-toolset-14-gcc-gfortran-14.2.1-11.el8_10.aarch64.rpm (sha256 62648cfa...99ff, AlmaLinux 8
 AppStream), and _gfortran_concat_string (140 bytes), libgfortran's string concatenation, which
 matches neither string_intrinsics.o of that archive nor of libgfortran-static-8.5.0-28 (byte
-by byte). readelf -p .comment names only 'GCC: (GNU) 14.2.1 20250110 (Red Hat 14.2.1-11)' and
-'GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-28)', and every object linked in contributes its
-.comment string, so the code was compiled by one of these two GCCs: both source packages are
-offered. numpy's LICENSE.txt: 'GCC runtime library libgfortran / Files:
+by byte). It also defines libgcc's aarch64 outline-atomics helpers as local symbols (nm:
+__aarch64_cas8_acq_rel, __aarch64_cas8_rel, __aarch64_ldadd4_acq_rel, __aarch64_swp8_acq_rel and
+the flag __aarch64_have_lse_atomics; libgcc/config/aarch64/lse.S and lse-init.c, GPL-3.0-or-later
+WITH GCC-exception-3.1). readelf -p .comment names only 'GCC: (GNU) 14.2.1 20250110 (Red Hat
+14.2.1-11)' and 'GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-28)', and every object linked in
+contributes its .comment string, so the code was compiled by one of these two GCCs: both source
+packages are offered, and both contain libgfortran and libgcc. For _gfortran_concat_string and the
+atomics helpers the offer is best effort: their bytes were not matched to either build (the
+GCC Runtime Library Exception frees this code from the GPL's conditions for the code it is linked
+into; the offer is made as for the matched functions). numpy's LICENSE.txt: 'GCC runtime library libgfortran / Files:
 numpy.libs/libscipy_openblas*.so / License: GPL-3.0-or-later WITH GCC-exception-3.1'.
 """
 
@@ -1768,6 +1778,7 @@ component_version = "named in Pillow's LICENSE and SBOM"
 licence = "GPL-3.0-or-later AND LGPL-2.1-or-later AND GPL-2.0-or-later"
 mechanism = "absent"
 files = ["pillow.libs/libimagequant*", "pillow.libs/libfribidi*", "pillow.libs/xz*"]
+pil_features = ["libimagequant"]
 evidence = """
 Linux wheel (2026-12-12): pillow.libs/ holds 18 libraries (libXau, libavif, brotli, FreeType,
 HarfBuzz, libjpeg, lcms2, liblzma, OpenJPEG, libpng, libsharpyuv, libtiff, libwebp(mux/demux),
@@ -1776,3 +1787,140 @@ and no file has a liq_ symbol; FriBiDi is not shipped (fribidi-shim dlopens a sy
 at run time if one exists). The shipped liblzma is 0BSD (the SBOM's xz entry covers the command
 line tools, which are not shipped). auditwheel's SBOM adds libXau 1.0.9-3.el8 (AlmaLinux, MIT).
 """
+
+# ---------------------------------------------------------------------------------------------
+# Per-package copyleft inventories (issue #102). source_offer.coverage requires, for every runtime
+# package with a [[copyleft]] entry or copyleft wording in its licence texts, exactly one
+# matching inventory, and that package's [[copyleft]] entries must be exactly these components.
+# Removing any entry above (qpOASES, CSparse, Eigen, PIQP's LDL, Pillow's "absent" entry, ...)
+# therefore fails the installer notices build. Each list was taken from the entries above, which
+# record the inventory evidence; re-review it with them on any version change.
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-macosx_11_0_arm64"]
+components = [
+  "CasADi",
+  "qpOASES",
+  "CSparse",
+  "Eigen (header templates compiled into the ProxQP and PIQP plugins)",
+  "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)",
+]
+evidence = """
+The source-conditioned code the casadi override's wheel review found that stays in the bundle:
+CasADi itself (LGPL-3.0-or-later: _casadi.so, libcasadi, its plugins, libmatlab_ipc built from
+casadi/interfaces/matlab_ipc and the casadi-cli executable from casadi/core/casadi_cli.cpp, all
+with CasADi's LGPL header in the 3.8.2 sdist), qpOASES and CSparse (LGPL-2.1-or-later), Eigen
+templates (MPL-2.0) and PIQP's LDL (LGPL-2.1-or-later). Not CasADi object code (2026-12-12):
+libcplex_adaptor, libgurobi_adaptor and libonnxruntime_adaptor are built by casadi's
+CMakeLists.txt from the separate github.com/casadi/mockups repository (ExternalProject
+mockups-external; its cplex/, gurobi/ and onnxruntime/ CMakeLists.txt set LIBRARY_NAME
+cplex_adaptor, gurobi_adaptor and onnxruntime_adaptor), which is MIT
+(include/licenses/mockups-external/LICENSE); no source condition.
+"""
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
+components = ["GCC runtime libraries (libquadmath; libgfortran and libgcc_s)"]
+evidence = "scipy-1.18.1.dist-info/LICENSE.txt names the GCC runtime library and libquadmath (the [[copyleft]] entry)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "certifi"
+versions = ["2026.11.20"]
+components = ["certifi (Mozilla CA bundle and module)"]
+evidence = "MPL-2.0 (certifi LICENSE); pure Python."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "tqdm"
+versions = ["4.70.1"]
+components = ["tqdm"]
+evidence = "tqdm LICENCE: MPL-2.0 and MIT; pure Python."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "matplotlib"
+versions = ["3.11.2"]
+wheel_tags = ["cp313-cp313-macosx_11_0_arm64"]
+components = ["FreeType (statically linked into ft2font)"]
+evidence = "matplotlib-3.11.2.dist-info/LICENSE: FreeType in ft2font, FTL OR GPL-2.0-or-later (the [[copyleft]] election)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-macosx_11_0_arm64"]
+components = [
+  "FreeType (PIL/.dylibs/libfreetype.6.dylib)",
+  "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts",
+]
+evidence = "pillow-13.0.0.dist-info/licenses/LICENSE and its SBOM: FreeType (elected FTL) and libimagequant, FriBiDi and xz's GPL/LGPL parts (absent)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "numpy"
+versions = ["2.5.5"]
+wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
+components = ["GCC runtime library libgfortran (OpenBLAS builds)"]
+evidence = "numpy-2.5.5.dist-info/licenses/LICENSE.txt names the GCC runtime library of the OpenBLAS wheels (absent in this Accelerate wheel)."
+
+# Linux aarch64 wheels (measured 2026-12-12; the [[copyleft]] entries with these tags above).
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-manylinux_2_28_aarch64"]
+components = [
+  "CasADi",
+  "qpOASES",
+  "CSparse",
+  "Eigen (header templates compiled into the ProxQP and PIQP plugins)",
+  "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)",
+  "GCC runtime library libgfortran (needed by casadi's OpenBLAS)",
+]
+evidence = "The Linux casadi [[copyleft]] entries: CasADi's own code, qpOASES/CSparse/Eigen/PIQP LDLt by nm -C, and the crosstool-NG GCC 14.2.0 libgfortran its OpenBLAS needs; the libraries removed by platform_bundle_exclude (MUMPS, Ipopt, alpaqa, libgomp, ...) are not shipped."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = [
+  "GCC runtime library libgfortran (scipy's own Fortran code)",
+  "GCC runtime library libgfortran (needed by scipy's OpenBLAS)",
+  "libquadmath (GCC runtime)",
+]
+evidence = "scipy.libs holds two libgfortran builds (AlmaLinux 8 8.5.0-28, CentOS 7 8.3.1-2.1.1); LICENSE.txt also names libquadmath, which the aarch64 wheel does not contain (the [[copyleft]] entries)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "numpy"
+versions = ["2.5.5"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = ["GCC runtime code statically linked into numpy's OpenBLAS (three libgfortran functions, libgcc outline-atomics helpers)"]
+evidence = "numpy.libs/libscipy_openblas64_-1b7162d6.so defines libgfortran functions and libgcc's outline-atomics helpers as local symbols (the [[copyleft]] entry)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "matplotlib"
+versions = ["3.11.2"]
+wheel_tags = ["cp313-cp313-manylinux_2_26_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = ["FreeType (statically linked into ft2font)"]
+evidence = "matplotlib LICENSE: FreeType in ft2font, FTL OR GPL-2.0-or-later (the [[copyleft]] election); the Linux ft2font has FreeType 2.14.3 linked statically."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_aarch64"]
+components = [
+  "FreeType (pillow.libs/libfreetype-6d43b1fe.so.6.20.6)",
+  "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts",
+]
+evidence = "Pillow's LICENSE and SBOM: FreeType (shipped, FTL election) and libimagequant/FriBiDi/xz (not shipped: the absent entry, checked by file globs and PIL.features)."

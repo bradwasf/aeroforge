@@ -4,7 +4,8 @@
 ``source_offer.coverage`` sees each runtime distribution as a ``Package``: expressions, wheel
 tags, licence texts and installed files. This writes that view of a runtime built on another
 platform, reduced to what the check reads: every file a ``[[copyleft]]`` glob matches plus the
-shared libraries, and of the licence texts only the copyleft wording ``marker_hits`` finds. The
+shared libraries, of the licence texts only the copyleft wording ``marker_hits`` finds, and the
+``PIL.features`` an "absent" entry asks for, as the runtime's interpreter reports them. The
 test then runs the same check on the host, so the Linux inventory stays covered without a Linux
 build.
 
@@ -50,14 +51,16 @@ def main() -> int:
     audited = notices.audit_runtime(policy, args.runtime.resolve())
     python, _ = notices.python_components(policy, args.runtime.resolve(), audited)
     out = []
-    for p in notices.copyleft_packages(audited[0], audited[1], python):
+    interpreter = args.runtime.resolve() / "bin" / "python3"
+    for p in notices.copyleft_packages(audited[0], audited[1], python, entries, interpreter):
         globs = [g for e in entries if e.package == la.normalize_name(p.name) for g in e.files]
         files = None if p.files is None else sorted(
             f for f in p.files if _shared(f) or any(fnmatch.fnmatchcase(f, g) for g in globs))
         texts = {path: "\n".join(h.rsplit(" (", 1)[0] for h in so.marker_hits({path: t}))
                  for path, t in sorted(p.texts.items()) if so.marker_hits({path: t})}
         out.append({"name": p.name, "version": p.version, "expression": p.expression,
-                    "elected": p.elected, "wheel_tags": p.wheel_tags, "texts": texts, "files": files})
+                    "elected": p.elected, "wheel_tags": p.wheel_tags, "texts": texts, "files": files,
+                    "features": p.features})
     args.out.write_text(json.dumps({"packages": out}, indent=1, sort_keys=True) + "\n")
     print(f"{args.out}: {len(out)} packages")
     return 0

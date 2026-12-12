@@ -1476,3 +1476,23 @@ SHA-256 hashes are recorded in the JSON.
   (`tests/test_optimisation_openmdao_oracle.py`; validation O3).
   — Verified: pages read 2026-12-12; installed source read. The Sellar, Batill & Renaud paper was
   **not read**.
+
+## Platform portability (issue #25, accessed 2026-12-12)
+- [MS-JOBOBJECTS] Microsoft, Win32 API documentation on Microsoft Learn: "JOBOBJECT_BASIC_LIMIT_INFORMATION
+  structure (winnt.h)", "JOBOBJECT_EXTENDED_LIMIT_INFORMATION structure (winnt.h)",
+  "JOBOBJECT_BASIC_ACCOUNTING_INFORMATION structure (winnt.h)", "IO_COUNTERS structure (winnt.h)",
+  "JOBOBJECT_END_OF_JOB_TIME_INFORMATION structure (winnt.h)", "AssignProcessToJobObject function
+  (jobapi2.h)", "Nested Jobs", "Job Objects".
+  https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information
+  (and the sibling pages under …/api/winnt/, …/api/jobapi2/ and …/procthread/).
+  — Used for: the ctypes field lists of the three job structures and `IO_COUNTERS`
+  (`aeroforge.portable.limits._job_structs`); the `LimitFlags` values (PROCESS_TIME 0x2, JOB_TIME
+  0x4, ACTIVE_PROCESS 0x8, PROCESS_MEMORY 0x100, JOB_MEMORY 0x200, KILL_ON_JOB_CLOSE 0x2000);
+  `PerJobUserTimeLimit` adding the job's current user time when set, and the default end-of-job
+  action terminating every process with `ERROR_NOT_ENOUGH_QUOTA`; `TotalUserTime`/`TotalKernelTime`
+  including terminated processes; automatic job membership of child processes; nested jobs from
+  Windows 8 / Server 2012 with accounting aggregated into parent jobs (`docs/platforms.md`).
+  — Verified: pages read 2026-12-12. The structure offsets in
+  `tests/test_windows_portability.py` were worked out by hand from these field lists with
+  natural alignment and match the ctypes layouts. **Not verified on Windows**: no Windows host
+  has run this code.

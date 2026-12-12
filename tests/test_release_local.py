@@ -116,8 +116,9 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 def _gate_log(commit: str = SHA, clean: str = "yes", mode: str = "full", body: str = "All checks passed.",
-              exit_line: str = "EXIT=0") -> str:
+              exit_line: str = "EXIT=0", pytest_env: str = "cleared") -> str:
     return (f"# aeroforge release gate\n# commit: {commit}\n# tree-clean: {clean}\n# mode: {mode}\n"
+            f"# pytest-env: {pytest_env}\n# pytest-env-was-set: none\n"
             f"# started: 2026-12-11T00:00:00Z\n\n==> cargo fmt\n{body}\n{exit_line}\n")
 
 
@@ -131,6 +132,8 @@ def test_passing_gate_log_is_accepted() -> None:
     ({"mode": "fast"}, "not 'full'"),
     ({"exit_line": "EXIT=1"}, "EXIT=0"),
     ({"body": "pytest: 1 failed"}, "All checks passed"),
+    # a log from a gate.sh that did not clear PYTEST_ADDOPTS & co. (issue #83)
+    ({"pytest_env": "kept"}, "pytest's scope variables"),
 ])
 def test_gate_log_refusals(kwargs: dict, needle: str) -> None:
     errs = rt.gate_log_errors(_gate_log(**kwargs), SHA)
@@ -183,12 +186,142 @@ def test_import_meta_in_a_test_build_checks_only_the_version() -> None:
     assert rt.import_meta_errors(_meta(version="9.9.9"), "0.1.0", SHA, release=False)
 
 
+# --- import directories (release.sh --import; issue #83) -----------------------------------------
+
+
+def _import_dir(root: Path, triple: str = "x86_64-pc-windows-msvc", **over: str) -> Path:
+    (root / "assets").mkdir(parents=True)
+    (root / "meta").mkdir()
+    (root / "assets" / f"artifacts-{triple}.json").write_text("{}")
+    (root / "meta" / f"build-{triple}.txt").write_text(_meta(target=triple, **over))
+    return root
+
+
+def test_import_dir_accepts_a_clean_build_of_the_tag(tmp_path: Path) -> None:
+    d = _import_dir(tmp_path / "win")
+    assert rt.import_dir_errors(d, "0.1.0", SHA, release=True) == ("x86_64-pc-windows-msvc", [])
+    assert rt.main(["import-dir", "--dir", str(d), "--version", "0.1.0", "--commit", SHA, "--release"]) == 0
+
+
+@pytest.mark.parametrize(("setup", "needle"), [
+    (lambda d: None, "built from commit"),  # stale: another commit
+    (lambda d: (d / "meta" / "build-x86_64-pc-windows-msvc.txt").unlink(), "no meta/build-"),
+    (lambda d: (d / "assets" / "artifacts-aarch64-apple-darwin.json").write_text("{}"), "exactly one"),
+    (lambda d: (d / "assets" / "artifacts-x86_64-pc-windows-msvc.json").unlink(), "exactly one"),
+    (lambda d: shutil.rmtree(d / "meta"), "needs assets/ and meta/"),
+])
+def test_import_dir_refusals(tmp_path: Path, setup, needle: str) -> None:
+    d = _import_dir(tmp_path / "win", commit="f" * 40 if needle == "built from commit" else SHA)
+    setup(d)
+    _, errs = rt.import_dir_errors(d, "0.1.0", SHA, release=True)
+    assert errs and any(needle in e for e in errs), errs
+    assert rt.main(["import-dir", "--dir", str(d), "--version", "0.1.0", "--commit", SHA, "--release"]) == 1
+
+
+def _release_sh_preflight() -> list[str]:
+    """release.sh's code lines from the start to the end of its preflight (the --plan exit)."""
+    code = _code_lines(REPO / "scripts/release.sh")
+    end = next(i for i, ln in enumerate(code) if "--plan: preflight passed" in ln)
+    return code[:end]
+
+
+def test_release_sh_checks_imports_and_the_remote_tag_in_preflight() -> None:
+    """Issue #83: --plan (which exits after the preflight) runs import-meta on every --import
+    directory, and --publish checks the tag on origin before the gate and the builds; both are
+    checked again later (the import before copying, the tag before uploading)."""
+    pre = _release_sh_preflight()
+    imports = [ln for ln in pre if '"$TOOLS" import-dir' in ln]
+    assert len(imports) == 1 and "--release" not in imports[0]  # passed through release_flag
+    loop = next(i for i, ln in enumerate(pre) if '"$TOOLS" import-dir' in ln)
+    assert any('for d in "${imports[@]+' in ln for ln in pre[loop - 3:loop])
+    assert any("release_flag=(--release)" in ln and "$testkey == 0" in ln for ln in pre)
+    tags = [i for i, ln in enumerate(pre) if '"$TOOLS" remote-tag' in ln]
+    assert len(tags) == 1
+    opener = max(i for i, ln in enumerate(pre[:tags[0]]) if ln.strip().startswith("if "))
+    assert pre[opener].strip() == "if [[ $publish == 1 ]]; then", pre[opener]
+    code = _code_lines(REPO / "scripts/release.sh")
+    later = code[len(pre):]
+    assert sum('"$TOOLS" import-dir' in ln for ln in later) == 1
+    assert sum('"$TOOLS" remote-tag' in ln for ln in later) == 1
+    assert not any("ls-remote" in ln for ln in code)  # one implementation: release_tools.py
+
+
+# --- the tag on origin (release.sh --publish; issue #83) ----------------------------------------
+
+
+def _commit(repo: Path, msg: str) -> str:
+    (repo / "f.txt").write_text(msg)
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", msg)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def clone(tmp_path: Path) -> Path:
+    """A clone of a throwaway local bare repository as its origin (no network)."""
+    bare = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", str(bare))
+    work = tmp_path / "work"
+    _git(tmp_path, "clone", "-q", str(bare), str(work))
+    return work
+
+
+def test_remote_tag_lightweight_and_annotated(clone: Path) -> None:
+    first = _commit(clone, "one")
+    _git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")
+    assert any("not on origin" in e and "found: none" in e for e in rt.remote_tag_errors("v1.0.0", first, cwd=clone))
+    _git(clone, "tag", "v1.0.0")
+    assert rt.remote_tag_errors("v1.0.0", first, cwd=clone) != []  # local only
+    _git(clone, "push", "-q", "origin", "v1.0.0")
+    assert rt.remote_tag_errors("v1.0.0", first, cwd=clone) == []
+    second = _commit(clone, "two")
+    _git(clone, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "tag", "-a", "v1.1.0", "-m", "x")
+    _git(clone, "push", "-q", "origin", "v1.1.0")
+    assert rt.remote_tag_commit("v1.1.0", cwd=clone) == second  # the peeled commit, not the tag object
+    assert rt.remote_tag_errors("v1.1.0", second, cwd=clone) == []
+    errs = rt.remote_tag_errors("v1.0.0", second, cwd=clone)  # the tag names another commit
+    assert errs and f"found: {first}" in errs[0]
+    # a prefix of another tag's name is not that tag
+    assert rt.remote_tag_commit("v1.1", cwd=clone) is None
+
+
+def test_remote_tag_unreachable_remote_is_an_error(clone: Path) -> None:
+    _git(clone, "remote", "set-url", "origin", str(clone.parent / "missing.git"))
+    errs = rt.remote_tag_errors("v1.0.0", SHA, cwd=clone)
+    assert errs and "cannot list the tags of origin" in errs[0]
+
+
+# --- build_target.sh: CI=true only on the tauri build line (issue #83) ---------------------------
+
+
+def test_build_target_sets_ci_only_inline_on_the_macos_tauri_build() -> None:
+    code = _code_lines(REPO / "scripts/release/build_target.sh")
+    assert not any(re.search(r"\bexport\b[^#]*\bCI\b", ln) for ln in code)
+    ci = [ln.strip() for ln in code if re.search(r"(^|\s)CI=", ln)]
+    assert ci == ['CI=true APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"'], ci
+    i = next(i for i, ln in enumerate(code) if ln.strip() == ci[0])
+    assert code[i - 1].strip() == "if [[ $os == macos ]]; then"
+    assert code[i + 1].strip() == "else"
+    assert code[i + 2].strip() == 'APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"'
+
+
+def test_inline_assignment_reaches_the_function_and_no_later_step() -> None:
+    """The bash semantics the line relies on (bash 3.2 included): an assignment before a function
+    call is in its children's environment and gone afterwards."""
+    script = ('set -euo pipefail; f() { (env | grep -c "^CI_PROBE=true$"); }; '
+              'CI_PROBE=true f; echo "after=${CI_PROBE-unset}"')
+    env = {k: v for k, v in os.environ.items() if k != "CI_PROBE"}
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True, env=env).stdout
+    assert out.split() == ["1", "after=unset"]
+
+
 def test_build_target_records_provenance_and_release_sh_checks_it() -> None:
     bt = (REPO / "scripts/release/build_target.sh").read_text(encoding="utf-8")
     assert 'echo "commit=$commit"' in bt and 'echo "tree_clean=$tree_clean"' in bt
     assert "git status --porcelain" in bt
     rs = (REPO / "scripts/release.sh").read_text(encoding="utf-8")
-    assert 'import-meta --file "$bt" --version "$version" --commit "$commit"' in rs
+    # import-dir runs import_meta_errors on DIR/meta/build-<triple>.txt (test_import_dir_*)
+    assert rs.count('import-dir --dir "$d" --version "$version" --commit "$commit"') == 2
     assert 'git archive --format=tar -o "$work/src.tar" "$commit"' in rs
     assert 'common=(--commit "$commit")' in rs
 
@@ -312,6 +445,36 @@ def test_gate_sh_log_round_trip(gate_repo: Path) -> None:
     assert rc == 0
     assert rt.gate_log_errors(text, head) == []
     assert rt.gate_log_errors(text, "0" * 40) != []
+
+
+def test_gate_sh_clears_the_variables_that_change_pytests_scope(gate_repo: Path) -> None:
+    """Issue #83: PYTEST_ADDOPTS (e.g. ``-k nothing``), PYTEST_PLUGINS and
+    PYTEST_DISABLE_PLUGIN_AUTOLOAD set by the caller must not reach check.sh, and the log records
+    that they were cleared and which were set (names only, never values)."""
+    (gate_repo / "scripts" / "check.sh").write_text(
+        '#!/usr/bin/env bash\n'
+        'for v in PYTEST_ADDOPTS PYTEST_PLUGINS PYTEST_DISABLE_PLUGIN_AUTOLOAD; do\n'
+        '  if [[ -n "${!v+x}" ]]; then echo "LEAKED $v"; fi\n'
+        'done\n'
+        'echo "All checks passed."\n')
+    _git(gate_repo, "add", "-A")
+    _git(gate_repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "env")
+    env = {**os.environ, "PYTEST_ADDOPTS": "-k secret-selection", "PYTEST_PLUGINS": "evil_plugin",
+           "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    log = gate_repo / "logs" / "gate.log"
+    p = subprocess.run(["bash", str(gate_repo / "scripts/release/gate.sh"), str(log)], cwd=gate_repo,
+                       capture_output=True, text=True, env=env)
+    text = log.read_text()
+    assert p.returncode == 0 and "LEAKED" not in text, text
+    assert "# pytest-env: cleared\n" in text
+    assert "# pytest-env-was-set: PYTEST_ADDOPTS PYTEST_PLUGINS PYTEST_DISABLE_PLUGIN_AUTOLOAD\n" in text
+    assert "secret-selection" not in text and "evil_plugin" not in text
+    assert rt.gate_log_errors(text, _git(gate_repo, "rev-parse", "HEAD")) == []
+    # nothing set: recorded as none
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    subprocess.run(["bash", str(gate_repo / "scripts/release/gate.sh"), str(log)], cwd=gate_repo,
+                   capture_output=True, text=True, env=clean_env, check=True)
+    assert "# pytest-env-was-set: none\n" in log.read_text()
 
 
 def test_gate_sh_records_a_dirty_tree(gate_repo: Path) -> None:
