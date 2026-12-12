@@ -283,3 +283,33 @@ def test_n11_ms_is_inf_for_an_unstable_closed_loop_and_documented():
     m = _quiet(lti.loop_margins, ct.tf([-2.0], [1.0, 1.0]))
     assert m.ms == math.inf
     assert "N11" in (lti.Margins.__doc__ or "")
+
+
+def test_r6_d3_wrong_candidate_trial_division_is_bounded_and_checked(monkeypatch):
+    """Review of #70, B1: with gamma = gcd(lc a, lc b) = 1 a wrong candidate (tried before the
+    modulus is large enough) divides exactly at every leading coefficient, so the old unbounded
+    trial division grew its remainder to deg * bits(M) and ran 1.2-1.9 s without a budget check
+    (degree 40, 59k-bit coefficients, inside EXACT_MAX_BITS). The Mignotte-bounded trial must stop
+    early; the gcd stays exact, and no gap between budget checks exceeds 1 s of CPU."""
+    import time
+
+    rng = random.Random(11)
+
+    def rp(deg: int, bits: int) -> list[int]:  # monic: gamma = 1, lc(candidate) = 1
+        return [rng.randint(-(1 << bits), 1 << bits) for _ in range(deg)] + [1]
+
+    h = rp(12, 59000)
+    a, b = ex._mul(h, rp(28, 8)), ex._mul(h, rp(27, 8))
+    assert len(a) - 1 == 40 and ex._bits(a, b) <= ex.EXACT_MAX_BITS
+    last, worst = [time.process_time()], [0.0]
+
+    def tick() -> None:
+        now = time.process_time()
+        worst[0] = max(worst[0], now - last[0])
+        last[0] = now
+
+    monkeypatch.setattr(ex, "_tick", tick)
+    g = ex._gcd(a, b)
+    worst[0] = max(worst[0], time.process_time() - last[0])
+    assert g == ex._normal(h)
+    assert worst[0] < 1.0, f"{worst[0]:.2f} s CPU between budget checks"

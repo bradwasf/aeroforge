@@ -405,9 +405,21 @@ def _gcd_prime(i: int) -> int:
 
 
 def _divides(h: Poly, f: Poly) -> bool:
-    """``h | f`` in ``Z[x]`` for primitive ``h`` (exact division)."""
+    """``h | f`` in ``Z[x]`` for primitive ``h`` (exact trial division, bounded).
+
+    If ``h | f`` the quotient ``q`` (degree ``m``) divides ``f`` in ``Z[x]``, so by Mahler
+    measure ``M(q) <= M(f) <= ||f||_2`` (``M(h) >= |lc h| >= 1``) and ``|q_j| <= C(m, j) M(q)
+    <= 2^m ||f||_2``. A quotient coefficient above that bound proves ``h`` does not divide ``f``,
+    so the trial stops there: a wrong candidate (tried before the modulus is large enough) can
+    no longer grow the remainder to ``deg * bits(M)`` bits, and every row is budget-checked
+    (review of #70, B1: with ``gamma = 1`` such a trial ran 1.4 s without a check).
+    """
+    m = len(f) - len(h)
+    if m < 0:
+        return not _trim(f)
+    qbound = (math.isqrt(sum(c * c for c in f)) + 1) << m
     try:
-        _div(f, h)
+        _div(f, h, qbound=qbound)
     except ArithmeticError:
         return False
     return True
@@ -431,8 +443,10 @@ def _modular_gcd(a: Poly, b: Poly) -> Poly:
     ``2 gamma 2^k min(||a||_2, ||b||_2)`` (``k = min deg``), a bound on the coefficients of
     ``H`` (Landau's inequality ``M(h) <= ||a||_2`` with ``|h_j| <= C(k, j) M(h)``), beyond which
     a modulus of lucky primes reconstructs ``H`` exactly. Each prime is followed by a budget
-    check and costs one reduction of the inputs and a Euclidean algorithm over ``GF(p)``; no
-    integer is larger than the inputs or ``H`` (R6-D3: the primitive PRS it replaces spent up
+    check and costs one reduction of the inputs and a Euclidean algorithm over ``GF(p)``. The
+    trial division of a candidate is bounded by the quotient's Mignotte bound and checks the
+    budget per row (:func:`_divides`), so its integers stay within about
+    ``bits(inputs) + bits(H) + deg`` (R6-D3: the primitive PRS it replaces spent up
     to 2.7 s in one ``math.gcd`` of million-bit pseudo-remainder coefficients without a check).
     """
     gam = math.gcd(a[-1], b[-1])
@@ -484,8 +498,12 @@ def _gcd(f: Poly, g: Poly) -> Poly:
     return _modular_gcd(a, b)
 
 
-def _div(f: Poly, g: Poly) -> Poly:
-    """Exact quotient ``f / g`` for primitive ``g`` dividing ``f`` (Gauss: it is in Z[x])."""
+def _div(f: Poly, g: Poly, qbound: int | None = None) -> Poly:
+    """Exact quotient ``f / g`` for primitive ``g`` dividing ``f`` (Gauss: it is in Z[x]).
+
+    With ``qbound`` (trial division, :func:`_divides`), a quotient coefficient larger than
+    ``qbound`` in magnitude raises :class:`ArithmeticError` (not a divisor), and each row is
+    followed by a budget check."""
     r = list(f)
     dg = len(g) - 1
     q = [0] * max(len(f) - dg, 0)
@@ -494,6 +512,10 @@ def _div(f: Poly, g: Poly) -> Poly:
         c, rem = divmod(r[-1], g[-1])
         if rem:
             raise ArithmeticError("inexact polynomial division")
+        if qbound is not None:
+            if abs(c) > qbound:
+                raise ArithmeticError("quotient coefficient above the divisor bound")
+            _tick()
         q[sh] = c
         for i, gc in enumerate(g):
             r[sh + i] -= c * gc
