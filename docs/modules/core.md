@@ -221,6 +221,21 @@ supported.
     stationary point of ‖r‖ that is not a root (test: x² + 1 = 0), or when `max_iter` is reached.
   * Limitations: square systems only. Globalisation is local (a line search, or LM), so the
     solver can stop at a local minimum of ‖r‖. There is no bound handling.
+* `least_squares` (issue #26; moved from the dynamics trim solver unchanged, bit-identical,
+  test `aeroforge-dynamics/tests/core_lsq_port.rs`): Levenberg–Marquardt for `m` residuals in
+  `n` unknowns, over- or under-determined. Step `(JᵀJ + μ diag(JᵀJ) + (μ·10⁻¹² + 10⁻³⁰⁰) I) δ =
+  −Jᵀr` (Cholesky, central-difference J), accepted only if it lowers ‖r‖₂; μ₀ = 10⁻³, μ ÷3
+  (≥ 10⁻¹⁵) on success, ×4 on a rejected trial, at most 30 trials per iteration. Converged when
+  `‖r‖₂ ≤ ftol`. A stop before that is never presented as a solution: it is the error
+  `LeastSquaresStopped` with the reason (`MaxIterations`, `NoDescent` — no trial lowers ‖r‖, e.g.
+  the minimiser of an inconsistent system —, or `NonFiniteStart`), the iteration count, the
+  residual norm and the **last iterate**, the best point found (every accepted step lowers
+  ‖r‖₂), for callers that explain the failure from the state there (trim reports the flags at
+  it). Verification (`aeroforge-core/tests/least_squares_grid_weights.rs`): consistent over- and
+  under-determined systems converge; `r = (x − 1, x − 3)` stops with last iterate 2 (the
+  analytic minimiser) and residual ≥ √2; Rosenbrock with 2 iterations stops with
+  `MaxIterations` and a lower residual than the start; the reported residual equals
+  ‖r(last iterate)‖₂ bit for bit.
 
 ## 6. Interpolation (`interp.rs`)
 
@@ -258,6 +273,17 @@ With `Linear` extrapolation an infinite query, or a result that overflows, retur
 (multilinear extension of the end cell).
 Verification: exact reproduction of an arbitrary trilinear function, inside the grid and under
 linear extrapolation, on 2 000 random points of a non-uniform 4×3×5 grid.
+
+**Several arrays on one grid** (issue #26): `RectGrid` holds the axes and the extrapolation mode
+only; `RectGrid::locate(q)` (or `GridInterp::weights(q)`) returns the cell location
+`GridWeights` (per-axis interval index and local coordinate, and a mask of the coordinates that
+were outside their axis), and `GridWeights::apply(values)` / `apply_many(arrays, out)` evaluate
+any number of arrays of the grid's size with it, computing each corner weight once.
+`GridInterp::eval` itself is `locate` + `apply`, and every array is summed in the same fixed
+corner order, so all three are **bit-identical** (test: 400 random grids with N = 1…8, 1–5
+arrays, queries on knots, inside and outside, in all three extrapolation modes; > 5 000
+comparisons of `f64::to_bits`). The dynamics tables use it (one locate per table, six
+coefficient arrays).
 
 ### 6.4 Serialisation
 Both types serialise only their defining data and re-validate on deserialisation, recomputing
