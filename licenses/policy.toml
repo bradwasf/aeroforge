@@ -1113,7 +1113,7 @@ component = "CasADi"
 component_version = "3.8.2"
 licence = "LGPL-3.0-or-later"
 mechanism = "offer"
-files = ["casadi/_casadi.so", "casadi/libcasadi.3.7.dylib", "casadi/libcasadi_*.dylib"]
+files = ["casadi/_casadi.so", "casadi/libcasadi.3.7.dylib", "casadi/libcasadi_*.dylib", "casadi/libmatlab_ipc.dylib", "casadi/casadi-cli"]
 sources = [
   { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
   { file = "casadi-a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", url = "https://github.com/casadi/casadi/archive/a5852c23b2100296cee23b81227fcaa3bef43f04.tar.gz", sha256 = "83ae4de463094d0ee33b5566f7a49c069cdfd956cc3650454657762eb9d60b6f", what = "the repository at tag 3.8.2 (commit a5852c23): adds .github/workflows/binaries.yml and misc/create_wheel_local.py, the scripts that built the wheel (CMake flags, e.g. -DWITH_QPOASES=ON -DWITH_BUILD_EIGEN3=ON -DWITH_BUILD_PROXQP=ON -DWITH_BUILD_PIQP=ON)" },
@@ -1352,6 +1352,10 @@ component_version = "named in Pillow's LICENSE and SBOM"
 licence = "GPL-3.0-or-later AND LGPL-2.1-or-later AND GPL-2.0-or-later"
 mechanism = "absent"
 files = ["PIL/.dylibs/libimagequant*", "PIL/.dylibs/libfribidi*", "PIL/.dylibs/xz*"]
+# libimagequant could also be linked statically into PIL._imaging (no file of its own): the
+# runtime's PIL.features.check_feature must say it is not compiled in (issue #102). FriBiDi is not
+# checked this way: Pillow's fribidi-shim reports a system libfribidi it finds at run time.
+pil_features = ["libimagequant"]
 evidence = """
 Not in this wheel: PIL.features.check('libimagequant') is False (no liq_ symbol, no library);
 FriBiDi is not shipped (fribidi-shim dlopens a system libfribidi only if one exists; none in the
@@ -1374,3 +1378,85 @@ numpy-2.5.5.dist-info/licenses/LICENSE.txt lists OpenBLAS, LAPACK and the GCC ru
 for the wheels that bundle OpenBLAS; the macOS 14 arm64 wheel uses Accelerate and has no
 numpy/.dylibs directory.
 """
+
+# ---------------------------------------------------------------------------------------------
+# Per-package copyleft inventories (issue #102). source_offer.coverage requires, for every runtime
+# package with a [[copyleft]] entry or copyleft wording in its licence texts, exactly one
+# matching inventory, and that package's [[copyleft]] entries must be exactly these components.
+# Removing any entry above (qpOASES, CSparse, Eigen, PIQP's LDL, Pillow's "absent" entry, ...)
+# therefore fails the installer notices build. Each list was taken from the entries above, which
+# record the inventory evidence; re-review it with them on any version change.
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "casadi"
+versions = ["3.8.2"]
+wheel_tags = ["cp311-abi3-macosx_11_0_arm64"]
+components = [
+  "CasADi",
+  "qpOASES",
+  "CSparse",
+  "Eigen (header templates compiled into the ProxQP and PIQP plugins)",
+  "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)",
+]
+evidence = """
+The source-conditioned code the casadi override's wheel review found that stays in the bundle:
+CasADi itself (LGPL-3.0-or-later: _casadi.so, libcasadi, its plugins, libmatlab_ipc built from
+casadi/interfaces/matlab_ipc and the casadi-cli executable from casadi/core/casadi_cli.cpp, all
+with CasADi's LGPL header in the 3.8.2 sdist), qpOASES and CSparse (LGPL-2.1-or-later), Eigen
+templates (MPL-2.0) and PIQP's LDL (LGPL-2.1-or-later). Not CasADi object code (2026-12-12):
+libcplex_adaptor, libgurobi_adaptor and libonnxruntime_adaptor are built by casadi's
+CMakeLists.txt from the separate github.com/casadi/mockups repository (ExternalProject
+mockups-external; its cplex/, gurobi/ and onnxruntime/ CMakeLists.txt set LIBRARY_NAME
+cplex_adaptor, gurobi_adaptor and onnxruntime_adaptor), which is MIT
+(include/licenses/mockups-external/LICENSE); no source condition.
+"""
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "scipy"
+versions = ["1.18.1"]
+wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
+components = ["GCC runtime libraries (libquadmath; libgfortran and libgcc_s)"]
+evidence = "scipy-1.18.1.dist-info/LICENSE.txt names the GCC runtime library and libquadmath (the [[copyleft]] entry)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "certifi"
+versions = ["2026.11.20"]
+components = ["certifi (Mozilla CA bundle and module)"]
+evidence = "MPL-2.0 (certifi LICENSE); pure Python."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "tqdm"
+versions = ["4.70.1"]
+components = ["tqdm"]
+evidence = "tqdm LICENCE: MPL-2.0 and MIT; pure Python."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "matplotlib"
+versions = ["3.11.2"]
+wheel_tags = ["cp313-cp313-macosx_11_0_arm64"]
+components = ["FreeType (statically linked into ft2font)"]
+evidence = "matplotlib-3.11.2.dist-info/LICENSE: FreeType in ft2font, FTL OR GPL-2.0-or-later (the [[copyleft]] election)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "pillow"
+versions = ["13.0.0"]
+wheel_tags = ["cp313-cp313-macosx_11_0_arm64"]
+components = [
+  "FreeType (PIL/.dylibs/libfreetype.6.dylib)",
+  "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts",
+]
+evidence = "pillow-13.0.0.dist-info/licenses/LICENSE and its SBOM: FreeType (elected FTL) and libimagequant, FriBiDi and xz's GPL/LGPL parts (absent)."
+
+[[copyleft_inventory]]
+ecosystem = "python"
+package = "numpy"
+versions = ["2.5.5"]
+wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
+components = ["GCC runtime library libgfortran (OpenBLAS builds)"]
+evidence = "numpy-2.5.5.dist-info/licenses/LICENSE.txt names the GCC runtime library of the OpenBLAS wheels (absent in this Accelerate wheel)."

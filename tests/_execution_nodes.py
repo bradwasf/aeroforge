@@ -336,6 +336,17 @@ class ForgeFloodThenSpawn(SpawnBurners):
         finally:
             stop.set()
 
+class ExitWith(AnalysisNode):
+    """Ends its process at once with exit status ``code`` and no result (as the OS ends a
+    process it kills for a limit): tests/test_windows_portability.py."""
+
+    type_id = "test.exec.exit_with"
+    version = "1"
+    produces = BurnOut
+
+    def run(self, ctx: NodeContext) -> BurnOut:
+        os._exit(int(ctx.settings["code"]))
+
 
 def plugins():  # type: ignore[no-untyped-def]
     """Plugins for a test worker (``--plugins _execution_nodes:plugins``)."""

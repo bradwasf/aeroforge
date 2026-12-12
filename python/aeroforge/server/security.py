@@ -45,7 +45,7 @@ OS user and, through the user's browser, by any web page. This module closes tho
   slower than the minimum rate cannot extend the deadline. Until #101 the deadline was a
   flat 60 s whatever the size, so a 64 MiB upload needed at least 1.1 MB/s. Worst case,
   another large upload is refused (503 after its 10 s wait) for the deadline of the largest
-  body the route accepts: 30 + 170 s for the import route's 85 MiB of JSON (a 64 MiB
+  body the route accepts: 30 + 173 s for the import route's 86.3 MiB of JSON (a 64 MiB
   file). A 64 MiB upload over loopback takes well under a second (measured in
   tests/test_import_service.py), thousands of times faster than the minimum rate.
 * **Launch-code exchange** (:data:`EXCHANGE_PATH`): the one ``POST`` served without a token,
@@ -129,7 +129,7 @@ DEFAULT_LARGE_BODY_READ_S = 30.0
 #: the minimum mean rate [bytes/s] a slotted request must deliver its body at, after the
 #: floor (issue #101). 512 KiB/s is about 4000x slower than a measured loopback upload
 #: (64 MiB in about 0.03 s) and still bounds the slot's hold for the largest import body
-#: (85 MiB of JSON) to 200 s
+#: (86.3 MiB of JSON for a 64 MiB file) to about 203 s
 DEFAULT_LARGE_BODY_MIN_RATE = 512 * 1024
 
 

@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -33,6 +34,7 @@ from aeroforge.ai.config import Limits
 from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
 from aeroforge.service.errors import (
     ConflictError,
+    InvalidRequestError,
     NotFoundError,
     ProjectUnreadableError,
     ProjectUnwritableError,
@@ -48,8 +50,6 @@ from aeroforge.service.tools import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from aeroforge.service.identity import HumanSession
     from aeroforge.service.service import AeroForgeService
 
@@ -67,15 +67,29 @@ class LimitReachedError(ConflictError):
     code = "limit_reached"
 
 
+class InvalidAgentConfigError(InvalidRequestError):
+    """The user's ``config.json`` exists but cannot be read, or its ``agent`` section is
+    invalid: no assistant session starts until it is fixed."""
+
+    code = "invalid_config"
+
+
 def _user_policy(home: Path) -> AgentPermissions:
     """The user's agent policy in ``<home>/config.json`` (``agent`` section): its approved
     ``import_roots`` and compute quota. The defaults (no import directory besides the
-    project folder; the default quota) when the file is absent or its agent section is
-    invalid."""
+    project folder; the default quota) only when the file is absent.
+
+    An unreadable file or an invalid ``agent`` section fails closed (PR #109 review): the
+    defaults would silently *loosen* a quota the user wrote in a form the strict fields
+    refuse (``"max_cases_per_run": "3"`` would become 1000). ``aeroforge-mcp`` refuses to
+    start for the same reason."""
     try:
         return load_agent_permissions(home)
-    except (OSError, ValueError, AttributeError, TypeError):
-        return AgentPermissions()
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        raise InvalidAgentConfigError(
+            f"{Path(home) / 'config.json'}: the 'agent' section cannot be used ({e}). Fix it; "
+            "no assistant session starts with an unreadable or invalid agent policy, because "
+            "falling back to the defaults could loosen the limits you set.") from e
 
 
 #: the compute quota fields the assistant takes from the user's policy (issue #96)

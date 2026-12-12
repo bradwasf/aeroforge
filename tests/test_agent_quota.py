@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from test_mc_optimisation_service import MC_CHORD, MIN_AREA
 
 from aeroforge.ai.config import Limits
-from aeroforge.ai.session import AgentSession
+from aeroforge.ai.session import AgentSession, InvalidAgentConfigError
 from aeroforge.graph import AnalysisNode, NodeContext
 from aeroforge.model.quantity import Q
 from aeroforge.service import AeroForgeService, InvalidRequestError
@@ -102,7 +102,8 @@ def test_defaults_and_policy_validation():
 
 
 def test_no_tool_can_change_the_quota():
-    fields = {"max_cases_per_run", "max_evaluations_per_run", "max_concurrent_jobs", "quota"}
+    fields = {"max_cases_per_run", "max_evaluations_per_run", "max_concurrent_jobs",
+              "max_nodes_per_run", "max_study_definitions", "quota"}
     for t in tool_catalog():
         assert not fields & set(t.input_model.model_fields), t.name
 
@@ -225,9 +226,19 @@ def test_the_assistant_takes_the_quota_from_the_users_policy(svc):
         "max_cases_per_run": 7, "max_evaluations_per_run": 8, "max_concurrent_jobs": 1}}))
     s = AgentSession(svc, provider="custom", mode="agent", limits=Limits())
     assert s.gateway.permissions.quota == AgentQuota(7, 8, 1)
-    (svc.home / "config.json").write_text(json.dumps({"agent": {"max_cases_per_run": 0}}))
+    # an invalid policy fails closed (PR #109 review): the defaults would loosen the limit
+    # the user meant ("3" as a string became 1000); no session starts until it is fixed
+    for bad in ({"max_cases_per_run": 0}, {"max_cases_per_run": "3"},
+                {"max_nodes_per_run": True}, {"max_study_definitions": 1.5}):
+        (svc.home / "config.json").write_text(json.dumps({"agent": bad}))
+        with pytest.raises(InvalidAgentConfigError, match="agent"):
+            AgentSession(svc, provider="custom", mode="agent", limits=Limits())
+    (svc.home / "config.json").write_text("{not json")
+    with pytest.raises(InvalidAgentConfigError):
+        AgentSession(svc, provider="custom", mode="agent", limits=Limits())
+    (svc.home / "config.json").unlink()  # absent: the defaults
     s = AgentSession(svc, provider="custom", mode="agent", limits=Limits())
-    assert s.gateway.permissions.quota == AgentQuota()  # invalid policy: the defaults
+    assert s.gateway.permissions.quota == AgentQuota()
     # an agent cannot pass a quota in a tool call (inputs forbid unknown fields)
     gw = AgentGateway(svc, svc.agent(), AgentPermissions(tier="execute", run_allowlist=["*"]))
     with pytest.raises(InvalidRequestError):

@@ -292,6 +292,8 @@ NEVER_PACKED = [
     {"$s": {"dtype": "<f8", "b64": _b64(b"\0" * 16)}},
     {"$s": {"dtype": "<f8", "b64": F8, "shape": []}},
     {"$s": {"dtype": ">i4", "b64": _b64(b"\0" * 4)}},
+    # a bool scalar is byte 0 or 1 (PR #109 review: byte 2 unpacked to True, repacked as 1)
+    {"$s": {"dtype": "|b1", "b64": _b64(b"\x02")}}, {"$s": {"dtype": "|b1", "b64": _b64(b"\xff")}},
 ]
 
 
@@ -385,3 +387,13 @@ def test_checkpoint_in_the_earlier_encoding_is_ignored_with_a_warning(tmp_path):
     r = Engine(g, store, model_loader=None).run({}).records["n"]
     assert any("checkpoint ignored" in w and "aeroforge.checkpoint/1" in w for w in r.warnings)
     assert r.outputs["total"].hex() == ref.outputs["total"].hex()
+
+
+def test_bool_scalars_and_arrays_round_trip_document_for_document():
+    # PR #109 review: pack(unpack(doc)) == doc for every document unpack accepts. A bool
+    # scalar of byte 0 or 1 does; a bool array keeps its raw bytes both ways (byte 2 too)
+    for byte in (b"\x00", b"\x01"):
+        doc = {"$s": {"dtype": "|b1", "b64": _b64(byte)}}
+        assert pack(unpack(doc)) == doc
+    doc = {"$a": {"dtype": "|b1", "shape": [3], "b64": _b64(b"\x00\x01\x02")}}
+    assert pack(unpack(doc)) == doc

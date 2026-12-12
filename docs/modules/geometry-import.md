@@ -200,7 +200,11 @@ All inputs are untrusted:
   directory (0700; files 0600, `O_EXCL | O_NOFOLLOW`, plain names only), deleted when the
   import ends. `import_into_project(record_stored_paths=True)` then records the
   project-relative stored copies as the provenance paths and rewrites the staging directory
-  out of every text of the report, so the stored report names no temporary path. Total
+  out of every text of the report, so the stored report names no temporary path. For an
+  import by path (agents), `import_into_project(redact_home=True)` writes the user's home
+  directory as `~` in the provenance paths and every text of the report
+  (`~/designs/plane.avl`), as the release scripts record local paths, so the stored report
+  names no user account (#91). Total
   decoded size: `AeroForgeService.max_upload_bytes` (default 64 MiB = `Limits.max_file_bytes`,
   at most `Limits.max_binary_bytes`); at most 1 + `Limits.max_referenced_files` files.
 - **Atomicity:** `import_into_project` stores the copies and the report and commits under
@@ -212,7 +216,11 @@ All inputs are untrusted:
   after the write, a `KeyboardInterrupt`). The head moves after that (compare-and-swap on the
   parent), outside the clean-up scope: if the move fails (a full disk), the error is raised
   and the draft revision stays complete with its files, ready for a later head move
-  (`tests/test_import_service.py::test_b1_*`).
+  (`tests/test_import_service.py::test_b1_*`). The report and the `geometry_imported` event
+  are written as one write-ahead step after the commit (`Project.write_logged`, #91): the
+  report is staged and described in the log intent before the event is appended, so a crash
+  is completed by recovery and a failure is recorded as not applied, never an event without
+  its report.
 - **HTTP** (`POST /api/projects/{project}/imports`): a JSON body with base64 or text
   content ([api.md](../api.md#imports-56-57)); `path` is always refused. The route's request
   body limit is the base64 size of `max_upload_bytes` plus 1 MiB; other routes keep
@@ -237,7 +245,10 @@ All inputs are untrusted:
   base64 is decoded straight from the `str` (`binascii.a2b_base64`, no ASCII bytes copy);
   and `read_limited` reads a file's size plus one byte instead of `read(limit + 1)`, which
   allocated the whole limit (1 GiB for binary formats) for every file and fragmented the
-  allocator, so successive imports kept growing the process. Measured on a live server
+  allocator, so successive imports kept growing the process. `staged_uploads` consumes the
+  upload: each file's base64 text is dropped from the request model as soon as it is
+  decoded, and each file's bytes once written, so neither is held while the importer runs
+  (#91). Measured on a live server
   (`aeroforge-server` in its own process on a random port, Apple silicon laptop, peak RSS
   from `ru_maxrss`; 64 MiB of random bytes as `.stl`, refused by the STL reader after
   decoding, so the transport and staging cost): **298 MiB** for one upload (was 624 MiB),
@@ -245,7 +256,14 @@ All inputs are untrusted:
   2050 MiB for 4). The earlier 214 MiB figure was measured with the in-process TestClient
   and does not hold for the real server. A successful import adds the importer's own memory
   (`Limits.max_triangles` keeps a reference mesh under about 0.75 GB) and one read of each
-  stored copy. A 1 GiB upload would cost several GiB this way, so larger CAD or mesh files
+  stored copy. End to end, one successful import of a 64 MiB binary STL (1 342 175
+  triangles, 67 108 834 bytes, 85 MiB of JSON) raised the live server's peak RSS by
+  **856 MiB** (971 MiB before the upload text and bytes were released early; the issue's
+  reviewer measured about 977 MiB). Conditions: `aeroforge-server` in its own process on a
+  random port, Apple M5 Pro, 48 GiB, macOS; peak RSS is the server's `ru_maxrss` from
+  `wait4` after it exits; increase = median over 3 runs of (warm-up import + this import)
+  minus median over 3 runs of (warm-up import only, 128 MiB). The 298 MiB above is the
+  transport and staging part. A 1 GiB upload would cost several GiB this way, so larger CAD or mesh files
   are imported by path with `aeroforge import`.
 - **MCP / agents** (`import_geometry`, `propose` tier): `files` (content) or `path`, the
   latter only inside the project folder or the user's `import_roots`
@@ -257,13 +275,22 @@ All inputs are untrusted:
   (device and inode) as one in the state directory or the home's `config.json`, and no file
   with more than one hard link (a hard link can name a file anywhere on the volume; such
   files are rare outside package stores and backups, so a plain copy is asked for).
-  Residual risk: the checks run before the import reads the file, so a process of the same
-  user that swaps a path component for a symbolic link in between could redirect the read;
-  that process can read the file itself anyway. Referenced files resolve inside the imported
-  file's directory (`resolve_reference`), which the checks place inside an approved
-  directory, and every file the import opens (main file, `AFILE`, `.mass`, glTF buffers,
-  XFLR5 foils) passes the same rules again through `aeroforge.io.safety.read_policy`
-  (`import_read_policy`; for uploads the root is the staging directory). Importers open only
+  Time of check and time of use (#91): `resolve_import_path` is only a first check. Every
+  file the import opens (main file, `AFILE`, `.mass`, glTF buffers, XFLR5 foils) passes the
+  same rules again through `aeroforge.io.safety.read_policy` (`import_read_policy`; for
+  uploads the root is the staging directory), and that check runs after the open, on the
+  open descriptor. The importer opens the file without blocking and `fstat`s the descriptor.
+  The policy then resolves the path again, applies the rules to it, and requires it to name
+  the same file (device and inode) as the descriptor. A same-user process that swaps a
+  component for a symbolic link around the open (outside while it opens, back inside while
+  it is checked) is refused ("the file changed while it was being opened"). What remains is
+  a swap between the policy's own resolution and its ancestor checks: microseconds, by a
+  process that can read the file itself anyway. The identity comparison runs on POSIX. On
+  Windows it is skipped, because `fstat` and `stat` may report file IDs of different widths
+  there (ReFS), which this change could not verify. Referenced files resolve inside the
+  imported file's directory (`resolve_reference`), which the checks place inside an approved
+  directory. A reference with a Windows drive (`C:/x.dat`) is an absolute path on every OS
+  and is refused as one (it used to be reported as "a URL"). Importers open only
   regular files, non-blocking and checked with `fstat`, for every caller (CLI too), so a FIFO
   is refused at once instead of hanging the import.
 - **Error messages** of uploads name the staging directory `<upload>`, and hints at

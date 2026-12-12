@@ -26,11 +26,20 @@ When psutil cannot be imported, resident-set sampling falls back to the direct c
 Sampling is periodic: a process can overshoot a resident-set limit between two samples,
 and the measured peak is the largest *sampled* value, not the true peak.
 
-**Windows status.** The Job Object paths (:class:`WinJob`) are written to the Win32
-documentation (``SetInformationJobObject`` with ``JOBOBJECT_EXTENDED_LIMIT_INFORMATION``,
+**Windows status: implemented, untested on Windows.** The Job Object paths
+(:class:`WinJob`, :func:`open_tree_job`) are written to the Win32 documentation
+(``SetInformationJobObject`` with ``JOBOBJECT_EXTENDED_LIMIT_INFORMATION``,
 ``QueryInformationJobObject`` with ``JobObjectBasicAccountingInformation``) and **have not
-been run on Windows** (no Windows host until the VM run). On other hosts only their dispatch
-(:func:`plan_limits`) and the structure layouts are tested.
+been run on Windows** (no Windows host until the VM run, ``docs/platforms.md``). On other
+hosts only their dispatch (:func:`plan_limits`), the limit fields (:func:`job_limit_fields`),
+the structure layouts and the monitor's use of job accounting (with a stand-in job) are
+tested. ``tests/test_windows_only.py`` holds the checks the VM run must pass.
+
+**Job accounting (Windows).** A process tree in a Job Object (:class:`TreeMonitor` with
+``job=``) also gets the job's ``TotalUserTime + TotalKernelTime``: the exact CPU time of every
+process ever in the job, including one that started and exited between two samples
+(issue #90). It is a third lower bound next to the sampled and reaped ones, so a monitor with
+a job never reports less than one without.
 """
 
 from __future__ import annotations
@@ -50,7 +59,10 @@ __all__ = [
     "TreeSample",
     "WinJob",
     "apply_rlimits",
+    "job_cpu_exceeded",
+    "job_limit_fields",
     "kill_tree",
+    "open_tree_job",
     "plan_limits",
     "psutil_available",
 ]
@@ -220,12 +232,22 @@ class TreeMonitor:
     Without psutil, :meth:`sample` returns the direct child's resident set from
     ``fallback_rss(pid)`` and CPU time 0 with ``processes == 0``.
 
+    * *job* (Windows, ``job`` given): the Job Object's accounting, ``TotalUserTime +
+      TotalKernelTime`` of every process that has been in the job, terminated ones included
+      (:meth:`WinJob.cpu_seconds_used`). Exact for processes inside the job; a process
+      created in the instant before :meth:`WinJob.assign` is outside it. A query that fails
+      (``nan``) is ignored. Implemented, untested on Windows.
+
     The monitor holds a psutil ``Process`` for ``pid`` from the start: :meth:`kill` only
     touches the tree of that process, never of an unrelated one that later got its PID.
     """
 
-    def __init__(self, pid: int, *, fallback_rss: Callable[[int], int | None] | None = None):
+    def __init__(self, pid: int, *, fallback_rss: Callable[[int], int | None] | None = None,
+                 job: Any = None):
         self.pid = pid
+        #: a :class:`WinJob` (or anything with ``cpu_seconds_used() -> float``) holding the
+        #: tree, whose accounting is a lower bound of its CPU time; ``None`` elsewhere
+        self.job = job
         self.peak_rss = 0
         self.cpu_max = 0.0
         #: ``RUSAGE_CHILDREN`` user + system time [s] the root process reported for its own
@@ -311,8 +333,19 @@ class TreeMonitor:
         for ident in [i for i in self._last_own if i not in present]:
             self._gone_own += self._last_own.pop(ident)
         self.peak_rss = max(self.peak_rss, rss)
-        self.cpu_max = max(self.cpu_max, own_live + self._gone_own, reaped_live)
+        self.cpu_max = max(self.cpu_max, own_live + self._gone_own, reaped_live,
+                           self._job_cpu())
         return TreeSample(rss, self.cpu_max, n)
+
+    def _job_cpu(self) -> float:
+        """The job's accounted CPU time [s]; 0 without a job or when the query fails."""
+        if self.job is None:
+            return 0.0
+        try:
+            v = float(self.job.cpu_seconds_used())
+        except (OSError, ValueError, TypeError):
+            return 0.0
+        return v if math.isfinite(v) and v >= 0 else 0.0
 
     def descendants(self) -> list[Any]:
         """Every descendant seen so far (psutil ``Process`` objects), for :func:`kill_tree`:
@@ -381,44 +414,86 @@ def kill_tree(pid: int, *, known: list[Any] | None = None, include_root: bool = 
 # --------------------------------------------------------------------------------------------
 # Windows Job Objects
 # --------------------------------------------------------------------------------------------
+# LimitFlags values of JOBOBJECT_BASIC_LIMIT_INFORMATION (winnt.h; Microsoft Learn,
+# "JOBOBJECT_BASIC_LIMIT_INFORMATION structure (winnt.h)",
+# https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information)
 JOB_OBJECT_LIMIT_PROCESS_TIME = 0x00000002
+JOB_OBJECT_LIMIT_JOB_TIME = 0x00000004
+JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
 JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
+JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JobObjectBasicAccountingInformation = 1
 JobObjectExtendedLimitInformation = 9
+#: ``ERROR_NOT_ENOUGH_QUOTA``: the exit status of a process the system ends for a job's
+#: user-time limit (end-of-job action ``JOB_OBJECT_TERMINATE_AT_END_OF_JOB``, the default)
+ERROR_NOT_ENOUGH_QUOTA = 1816
 #: 100-nanosecond ticks per second (``LARGE_INTEGER`` times of the Job Object API)
 TICKS_PER_S = 10_000_000
 
 
-def job_limit_fields(cpu_seconds: float | None, memory_bytes: int | None) -> dict[str, int]:
+def _ticks(name: str, seconds: float) -> int:
+    if not (seconds > 0 and math.isfinite(seconds)):
+        raise ValueError(f"{name} must be finite and > 0, got {seconds!r}")
+    return math.ceil(seconds * TICKS_PER_S)
+
+
+def _positive_int(name: str, v: int) -> int:
+    if isinstance(v, bool) or int(v) != v or v <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {v!r}")
+    return int(v)
+
+
+def job_limit_fields(cpu_seconds: float | None, memory_bytes: int | None, *,
+                     job_cpu_seconds: float | None = None,
+                     job_memory_bytes: int | None = None,
+                     active_processes: int | None = None) -> dict[str, int]:
     """``LimitFlags`` and limit fields for ``JOBOBJECT_EXTENDED_LIMIT_INFORMATION``.
 
     Always ``KILL_ON_JOB_CLOSE`` (tree kill); ``PROCESS_TIME`` with
     ``PerProcessUserTimeLimit`` in 100-ns ticks (rounded up); ``PROCESS_MEMORY`` with
-    ``ProcessMemoryLimit`` in bytes. Pure: tested on every host.
+    ``ProcessMemoryLimit`` in bytes. Optional, keyword-only (their keys appear only when
+    given): ``JOB_TIME`` with ``PerJobUserTimeLimit`` (user time of the whole job, terminated
+    processes included; the system adds the user time the job's processes already have when
+    it is set), ``JOB_MEMORY`` with ``JobMemoryLimit`` (committed memory of all processes
+    together) and ``ACTIVE_PROCESS`` with ``ActiveProcessLimit`` (a process that would exceed
+    it is terminated). Pure: tested on every host.
     """
     flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     out = {"PerProcessUserTimeLimit": 0, "ProcessMemoryLimit": 0}
     if cpu_seconds is not None:
-        if not (cpu_seconds > 0 and math.isfinite(cpu_seconds)):
-            raise ValueError(f"cpu_seconds must be finite and > 0, got {cpu_seconds!r}")
         flags |= JOB_OBJECT_LIMIT_PROCESS_TIME
-        out["PerProcessUserTimeLimit"] = math.ceil(cpu_seconds * TICKS_PER_S)
+        out["PerProcessUserTimeLimit"] = _ticks("cpu_seconds", cpu_seconds)
     if memory_bytes is not None:
         if memory_bytes <= 0:
             raise ValueError(f"memory_bytes must be > 0, got {memory_bytes!r}")
         flags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY
         out["ProcessMemoryLimit"] = int(memory_bytes)
+    if job_cpu_seconds is not None:
+        flags |= JOB_OBJECT_LIMIT_JOB_TIME
+        out["PerJobUserTimeLimit"] = _ticks("job_cpu_seconds", job_cpu_seconds)
+    if job_memory_bytes is not None:
+        flags |= JOB_OBJECT_LIMIT_JOB_MEMORY
+        out["JobMemoryLimit"] = _positive_int("job_memory_bytes", job_memory_bytes)
+    if active_processes is not None:
+        flags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        out["ActiveProcessLimit"] = _positive_int("active_processes", active_processes)
     out["LimitFlags"] = flags
     return out
 
 
-def _job_structs() -> tuple[type, type, type]:
-    """ctypes layouts of the Win32 job structures (defined from ``ctypes`` types only, so
-    their sizes can be checked on any 64-bit host)."""
+def _job_structs(size_t: Any = None) -> tuple[type, type, type]:
+    """ctypes layouts of the Win32 job structures, defined from ``ctypes`` types only so
+    their layouts can be checked on any host (``tests/test_windows_portability.py`` checks
+    every offset against the winnt.h definitions on Microsoft Learn).
+
+    ``size_t`` is the type of ``SIZE_T``/``ULONG_PTR`` (default ``ctypes.c_size_t``, the
+    host's); tests pass ``ctypes.c_uint32`` to check the 32-bit layout. ``LARGE_INTEGER`` is
+    ``c_longlong`` (8-byte aligned on x86, x64 and arm64 Windows alike)."""
     import ctypes
 
     DWORD = ctypes.c_uint32
+    SIZE_T = ctypes.c_size_t if size_t is None else size_t
 
     class IO_COUNTERS(ctypes.Structure):
         _fields_ = [(n, ctypes.c_ulonglong) for n in (
@@ -429,19 +504,19 @@ def _job_structs() -> tuple[type, type, type]:
         _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong),
                     ("PerJobUserTimeLimit", ctypes.c_longlong),
                     ("LimitFlags", DWORD),
-                    ("MinimumWorkingSetSize", ctypes.c_size_t),
-                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("MinimumWorkingSetSize", SIZE_T),
+                    ("MaximumWorkingSetSize", SIZE_T),
                     ("ActiveProcessLimit", DWORD),
-                    ("Affinity", ctypes.c_size_t),
+                    ("Affinity", SIZE_T),
                     ("PriorityClass", DWORD),
                     ("SchedulingClass", DWORD)]
 
     class EXTENDED(ctypes.Structure):
         _fields_ = [("BasicLimitInformation", BASIC), ("IoInfo", IO_COUNTERS),
-                    ("ProcessMemoryLimit", ctypes.c_size_t),
-                    ("JobMemoryLimit", ctypes.c_size_t),
-                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+                    ("ProcessMemoryLimit", SIZE_T),
+                    ("JobMemoryLimit", SIZE_T),
+                    ("PeakProcessMemoryUsed", SIZE_T),
+                    ("PeakJobMemoryUsed", SIZE_T)]
 
     class ACCOUNTING(ctypes.Structure):
         _fields_ = [("TotalUserTime", ctypes.c_longlong),
@@ -457,10 +532,17 @@ def _job_structs() -> tuple[type, type, type]:
 
 
 class WinJob:  # pragma: no cover - exercised only on Windows (untested until the VM run)
-    """Win32 Job Object: tree termination plus optional per-process CPU-time and committed
-    memory limits (:func:`job_limit_fields`)."""
+    """Win32 Job Object: tree termination (``KILL_ON_JOB_CLOSE``) plus optional limits
+    (:func:`job_limit_fields`): per-process user time and committed memory, and, keyword-only,
+    job-wide user time, job-wide committed memory and the number of active processes.
 
-    def __init__(self, cpu_seconds: float | None = None, memory_bytes: int | None = None):
+    Children a member creates with ``CreateProcess`` join the job (and every job above it)
+    automatically; jobs nest on Windows 8 / Server 2012 and later, so a solver job created
+    inside a node's job is a child job of it. Implemented, untested on Windows."""
+
+    def __init__(self, cpu_seconds: float | None = None, memory_bytes: int | None = None, *,
+                 job_cpu_seconds: float | None = None, job_memory_bytes: int | None = None,
+                 active_processes: int | None = None):
         import ctypes
         from ctypes import wintypes
 
@@ -477,21 +559,58 @@ class WinJob:  # pragma: no cover - exercised only on Windows (untested until th
         k32.CloseHandle.argtypes = (wintypes.HANDLE,)
         _basic, extended, accounting = _job_structs()
         self._extended, self._accounting = extended, accounting
+        self.handle = None
         h = k32.CreateJobObjectW(None, None)
         if not h:
             raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
-        f = job_limit_fields(cpu_seconds, memory_bytes)
-        info = extended()
-        info.BasicLimitInformation.LimitFlags = f["LimitFlags"]
-        info.BasicLimitInformation.PerProcessUserTimeLimit = f["PerProcessUserTimeLimit"]
-        info.ProcessMemoryLimit = f["ProcessMemoryLimit"]
-        if not k32.SetInformationJobObject(h, JobObjectExtendedLimitInformation,
-                                           ctypes.byref(info), ctypes.sizeof(info)):
-            err = ctypes.get_last_error()
-            k32.CloseHandle(h)
-            raise OSError(err, "SetInformationJobObject failed")
         self.handle = h
         self.cpu_seconds, self.memory_bytes = cpu_seconds, memory_bytes
+        self._limits = {"cpu_seconds": cpu_seconds, "memory_bytes": memory_bytes,
+                        "job_cpu_seconds": job_cpu_seconds,
+                        "job_memory_bytes": job_memory_bytes,
+                        "active_processes": active_processes}
+        try:
+            self._apply()
+        except OSError:
+            self.close()
+            raise
+
+    @property
+    def job_cpu_seconds(self) -> float | None:
+        return self._limits["job_cpu_seconds"]
+
+    def _apply(self) -> None:
+        import ctypes
+
+        lim = self._limits
+        f = job_limit_fields(lim["cpu_seconds"], lim["memory_bytes"],
+                             job_cpu_seconds=lim["job_cpu_seconds"],
+                             job_memory_bytes=lim["job_memory_bytes"],
+                             active_processes=lim["active_processes"])
+        info = self._extended()
+        b = info.BasicLimitInformation
+        b.LimitFlags = f["LimitFlags"]
+        b.PerProcessUserTimeLimit = f["PerProcessUserTimeLimit"]
+        b.PerJobUserTimeLimit = f.get("PerJobUserTimeLimit", 0)
+        b.ActiveProcessLimit = f.get("ActiveProcessLimit", 0)
+        info.ProcessMemoryLimit = f["ProcessMemoryLimit"]
+        info.JobMemoryLimit = f.get("JobMemoryLimit", 0)
+        if not self._k32.SetInformationJobObject(self.handle, JobObjectExtendedLimitInformation,
+                                                 ctypes.byref(info), ctypes.sizeof(info)):
+            raise OSError(ctypes.get_last_error(), "SetInformationJobObject failed")
+
+    def set_job_cpu_limit(self, seconds: float) -> None:
+        """Set ``PerJobUserTimeLimit`` now. The system adds the user time the job's processes
+        already have, so the limit counts from this call (like ``RLIMIT_CPU`` set to the
+        process's own CPU time + budget); when it is reached every process in the job is
+        terminated with exit status ``ERROR_NOT_ENOUGH_QUOTA``. User time only."""
+        old = self._limits["job_cpu_seconds"]
+        self._limits["job_cpu_seconds"] = seconds
+        try:
+            self._apply()
+        except OSError:
+            self._limits["job_cpu_seconds"] = old
+            raise
 
     def assign_handle(self, process_handle: int) -> None:
         import ctypes
@@ -510,21 +629,34 @@ class WinJob:  # pragma: no cover - exercised only on Windows (untested until th
         self.assign_handle(h)
 
     def accounting(self) -> dict[str, float]:
-        """Total user and kernel CPU time of every process ever in the job [s], and the peak
-        committed memory of any one process [bytes] (``nan`` when the query fails)."""
+        """Total user and kernel CPU time of every process ever in the job [s] (terminated
+        ones and those of child jobs included), the number of processes ever in it, and the
+        peak committed memory of any one process and of the job [bytes] (``nan`` when the
+        query fails)."""
         import ctypes
 
         acc = self._accounting()
         ext = self._extended()
-        out = {"user_s": math.nan, "kernel_s": math.nan, "peak_process_memory_bytes": math.nan}
+        out = {"user_s": math.nan, "kernel_s": math.nan, "total_processes": math.nan,
+               "peak_process_memory_bytes": math.nan, "peak_job_memory_bytes": math.nan}
+        if self.handle is None:
+            return out
         if self._k32.QueryInformationJobObject(self.handle, JobObjectBasicAccountingInformation,
                                                ctypes.byref(acc), ctypes.sizeof(acc), None):
             out["user_s"] = acc.TotalUserTime / TICKS_PER_S
             out["kernel_s"] = acc.TotalKernelTime / TICKS_PER_S
+            out["total_processes"] = float(acc.TotalProcesses)
         if self._k32.QueryInformationJobObject(self.handle, JobObjectExtendedLimitInformation,
                                                ctypes.byref(ext), ctypes.sizeof(ext), None):
             out["peak_process_memory_bytes"] = float(ext.PeakProcessMemoryUsed)
+            out["peak_job_memory_bytes"] = float(ext.PeakJobMemoryUsed)
         return out
+
+    def cpu_seconds_used(self) -> float:
+        """User + kernel CPU time of every process ever in the job [s] (``nan`` if the query
+        fails): the *job* lower bound of :class:`TreeMonitor`."""
+        a = self.accounting()
+        return a["user_s"] + a["kernel_s"]
 
     def cpu_limit_hit(self) -> bool:
         """Whether the per-process user-time limit can explain a process's death: the job's
@@ -536,9 +668,50 @@ class WinJob:  # pragma: no cover - exercised only on Windows (untested until th
         return self.accounting()["user_s"] >= self.cpu_seconds
 
     def terminate(self) -> None:
-        self._k32.TerminateJobObject(self.handle, 1)
+        if self.handle:
+            self._k32.TerminateJobObject(self.handle, 1)
 
     def close(self) -> None:
         if self.handle:
             self._k32.CloseHandle(self.handle)  # KILL_ON_JOB_CLOSE: kills any remaining member
             self.handle = None
+
+
+def open_tree_job(proc: Any, *, platform: str | None = None,
+                  factory: Callable[[], Any] | None = None) -> tuple[Any, str | None]:
+    """Windows: put a just-started process (``multiprocessing.Process`` or ``Popen``) and
+    everything it will start into a new kill-on-close Job Object, for exact CPU accounting
+    (:class:`TreeMonitor` ``job=``) and tree termination. Returns ``(job, None)``, or
+    ``(None, note)`` when the job cannot be made or the process cannot be assigned (the
+    caller then relies on psutil sampling alone and records the note). Elsewhere returns
+    ``(None, None)``: POSIX uses ``RUSAGE_CHILDREN`` and process groups instead.
+
+    A process the child creates before the assignment (the few milliseconds after
+    ``CreateProcess``) is outside the job: the same documented gap as the solver runner.
+    ``platform``/``factory`` are seams for tests on any host. Implemented, untested on
+    Windows."""
+    if (sys.platform if platform is None else platform) != "win32":
+        return None, None
+    make = WinJob if factory is None else factory
+    # any failure (not only OSError): the job is an extra bound on top of sampling, and the
+    # caller has started the process outside its own try/finally, so this must not raise
+    try:
+        job = make()
+    except Exception as e:
+        return None, f"no Job Object for the node process ({e}): CPU time is sampled only"
+    try:
+        job.assign(proc)
+    except Exception as e:
+        job.close()
+        return None, (f"node process not assigned to a Job Object ({e}): CPU time is sampled "
+                      "only")
+    return job, None
+
+
+def job_cpu_exceeded(job: Any, exitcode: int | None) -> bool:
+    """True if a process in ``job`` was ended by the job-wide user-time limit
+    (:meth:`WinJob.set_job_cpu_limit`): a limit is set and the exit status is
+    ``ERROR_NOT_ENOUGH_QUOTA``, which the system sets for that termination (Windows'
+    counterpart of POSIX ``-SIGXCPU``). Pure; tested with a stand-in job."""
+    return (job is not None and getattr(job, "job_cpu_seconds", None) is not None
+            and exitcode == ERROR_NOT_ENOUGH_QUOTA)

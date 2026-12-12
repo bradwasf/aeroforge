@@ -63,7 +63,7 @@ from aeroforge.service.errors import (
     ServiceError,
     from_store_error,
 )
-from aeroforge.service.experiments import MAX_CASES
+from aeroforge.service.experiments import DEFAULT_MAX_STUDY_DEFINITIONS, MAX_CASES
 from aeroforge.service.identity import AgentPrincipal, agent_scope
 from aeroforge.service.importing import (
     MAX_IMPORT_MESSAGE_CHARS,
@@ -143,6 +143,11 @@ class AgentPermissions(BaseModel):
                                    le=MAX_NODES_PER_RUN_LIMIT, strict=True)
     """Most analysis nodes one graph run may select: a ``run_analyses``, or one case or
     evaluation of a study (default 100; issue #101)."""
+    max_study_definitions: int = Field(default=DEFAULT_MAX_STUDY_DEFINITIONS, ge=1, le=100_000,
+                                       strict=True)
+    """Most study definitions (experiments and optimisations) a project may hold for this
+    agent's ``define_*`` calls to add one (issue #96; default 200). Set by the user only, in
+    config.json; no tool changes it. Over it: ``quota_exceeded``."""
 
     @property
     def quota(self) -> AgentQuota:
@@ -204,7 +209,8 @@ class EditArgs(ProjectArg):
 
 
 class ProposeArgs(EditArgs):
-    message: str = Field(min_length=1, description="Why the change is proposed")
+    message: str = Field(min_length=1, max_length=MAX_IMPORT_MESSAGE_CHARS,
+                         description="Why the change is proposed")
 
 
 class TargetsArg(RevArg):
@@ -739,8 +745,9 @@ def tool_catalog() -> list[ToolSpec]:
                  "mode with scheme iid, lhs or sobol). Stores the definition only; nothing "
                  "runs and the model is not changed.",
                  DefineStudyArgs,
-                 _h(lambda g, a: svc(g).define_experiment(a.project, a.definition,
-                                                          by=g.principal)),
+                 _h(lambda g, a: svc(g).define_experiment(
+                     a.project, a.definition, by=g.principal,
+                     max_definitions=g.permissions.max_study_definitions)),
                  read_only=False),
         ToolSpec("define_optimisation", "propose",
                  "Define an optimisation study: design variables (model pointers with bounds "
@@ -748,8 +755,9 @@ def tool_catalog() -> list[ToolSpec]:
                  "unit-checked), driver (SLSQP, trust-constr, COBYLA, differential_evolution). "
                  "Stores the definition only; nothing runs and the model is not changed.",
                  DefineStudyArgs,
-                 _h(lambda g, a: svc(g).define_optimisation(a.project, a.definition,
-                                                            by=g.principal)),
+                 _h(lambda g, a: svc(g).define_optimisation(
+                     a.project, a.definition, by=g.principal,
+                     max_definitions=g.permissions.max_study_definitions)),
                  read_only=False),
         ToolSpec("propose_optimum", "propose",
                  "Offer the feasible optimum of a finished optimisation as a DRAFT revision "

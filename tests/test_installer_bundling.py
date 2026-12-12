@@ -205,6 +205,7 @@ def test_f3_installer_notices_main_fails_on_a_python_blocker(tmp_path, monkeypat
     ]}
     monkeypatch.setattr(notices, "rust_components", lambda policy, target: [])
     monkeypatch.setattr(notices.gn, "npm_components", lambda policy: [])
+    monkeypatch.setattr(notices, "desktop_proc_macros", lambda target: set())
     monkeypatch.setattr(notices, "audit_runtime", lambda policy, rt: (report, []))
     monkeypatch.setattr(notices, "python_components", lambda policy, rt, audited=None: ([], []))
     out = tmp_path / "out"

@@ -1,0 +1,171 @@
+<#
+.SYNOPSIS
+  AeroForge Windows test run (issue #25, #90 Windows items): the script of the owner-approved
+  Windows VM session described in docs/platforms.md ("Windows test plan").
+
+.DESCRIPTION
+  Run from the repository root of a clean checkout, in Windows PowerShell 5.1 or PowerShell 7:
+
+      powershell -ExecutionPolicy Bypass -File scripts\windows\run_tests.ps1
+
+  Steps (each writes JUnit XML and a log into -OutDir):
+    0. Record the machine: Windows build, CPU count, uv, Python, Rust.
+    1. Install the locked environment: uv sync --locked --all-extras --all-groups.
+       This also builds the Rust extension (needs the Rust toolchain of rust-toolchain.toml
+       and the MSVC C++ build tools). uv downloads the pinned Python when none is found.
+    2. GATE: the Windows-only tests (pytest -m windows_only, tests/test_windows_only.py).
+       Fails if any test fails, errors or is SKIPPED, or if fewer than -MinWindowsTests ran.
+    3. GATE: the portable-code tests that also run on POSIX (Job Object fields and layouts,
+       lock dispatch, process limits, parent watch, simulated-Windows imports).
+    4. REPORT: the whole suite, pytest -m "not slow and not network". Its failures are
+       listed for triage (many POSIX-only tests are not yet marked); they make the exit
+       code non-zero but do not stop the report.
+
+  No solver is used: there are no AVL or XFOIL builds for Windows yet. AEROFORGE_TOOLS_DIR
+  points at an empty folder so no solver is found, and solver tests skip with their reason.
+
+  Nothing is installed system-wide. Missing prerequisites are reported and the run stops.
+  No network access is needed after step 1.
+
+.PARAMETER OutDir
+  Folder for logs and JUnit XML (default: .\windows-test-results\<UTC timestamp>).
+.PARAMETER SkipSuite
+  Run steps 0-3 only.
+.PARAMETER MinWindowsTests
+  The number of tests tests/test_windows_only.py must run (default 16, its count when this
+  script was written). Lower it only together with that file.
+#>
+[CmdletBinding()]
+param(
+  [string]$OutDir = "",
+  [switch]$SkipSuite,
+  [int]$MinWindowsTests = 16
+)
+
+# "Continue", not "Stop": Windows PowerShell 5.1 turns a native command's stderr under 2>&1
+# into terminating errors under "Stop". Every native call checks $LASTEXITCODE instead.
+$ErrorActionPreference = "Continue"
+Set-StrictMode -Version 3.0
+
+if ([System.Environment]::OSVersion.Platform -ne "Win32NT") {
+  Write-Error "run_tests.ps1 is for Windows; on macOS/Linux use scripts/check.sh"
+  exit 2
+}
+if (-not (Test-Path "pyproject.toml") -or -not (Test-Path "Cargo.toml")) {
+  Write-Error "run from the AeroForge repository root (pyproject.toml and Cargo.toml)"
+  exit 2
+}
+
+if ($OutDir -eq "") {
+  $stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+  $OutDir = Join-Path "windows-test-results" $stamp
+}
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
+$summary = Join-Path $OutDir "summary.txt"
+"AeroForge Windows test run, $((Get-Date).ToUniversalTime().ToString('u'))" | Set-Content $summary
+
+function Note([string]$line) {
+  Write-Host $line
+  Add-Content -Path $summary -Value $line
+}
+
+function Need([string]$cmd, [string]$hint) {
+  if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
+    Note "MISSING: $cmd ($hint)"
+    return $false
+  }
+  return $true
+}
+
+# Read a pytest JUnit file: tests, failures, errors, skipped (summed over test suites).
+function Read-JUnit([string]$path) {
+  $r = @{ tests = 0; failures = 0; errors = 0; skipped = 0 }
+  if (-not (Test-Path $path)) { return $null }
+  [xml]$x = Get-Content -Raw -Path $path
+  foreach ($s in $x.SelectNodes("//testsuite")) {
+    foreach ($k in @("tests", "failures", "errors", "skipped")) {
+      $r[$k] += [int]$s.GetAttribute($k)
+    }
+  }
+  return $r
+}
+
+function Run-Pytest([string]$name, [string[]]$pytestArgs) {
+  $xml = Join-Path $OutDir "$name.xml"
+  $log = Join-Path $OutDir "$name.log"
+  $all = @("run", "--locked", "pytest", "-p", "no:cacheprovider", "-ra",
+           "--junitxml=$xml") + $pytestArgs
+  Note "`n== $name : uv $($all -join ' ')"
+  & uv @all 2>&1 | Tee-Object -FilePath $log | Out-Host
+  $code = $LASTEXITCODE
+  $j = Read-JUnit $xml
+  if ($null -eq $j) {
+    Note "$name : no JUnit file (exit $code)"
+  } else {
+    Note ("{0} : exit {1}; tests {2}, failures {3}, errors {4}, skipped {5}" -f `
+          $name, $code, $j.tests, $j.failures, $j.errors, $j.skipped)
+  }
+  return @{ code = $code; junit = $j }
+}
+
+# --- 0. machine --------------------------------------------------------------------------------
+$ok = (Need "uv" "https://docs.astral.sh/uv/ ; per-user install") -and `
+      (Need "cargo" "Rust via rustup; the channel in rust-toolchain.toml is installed on first use") -and `
+      (Need "git" "Git for Windows")
+if (-not $ok) { Note "prerequisites missing: stopped"; exit 2 }
+
+$os = Get-CimInstance Win32_OperatingSystem
+Note ("Windows: {0} build {1} ({2})" -f $os.Caption, $os.BuildNumber, $env:PROCESSOR_ARCHITECTURE)
+Note ("logical CPUs: {0}" -f [Environment]::ProcessorCount)
+Note ("uv: {0}" -f (& uv --version))
+Note ("rustc: {0}" -f (& rustc --version))
+Note ("commit: {0}" -f (& git rev-parse HEAD))
+
+# --- 1. locked environment ---------------------------------------------------------------------
+Note "`n== install: uv sync --locked --all-extras --all-groups"
+& uv sync --locked --all-extras --all-groups 2>&1 | Tee-Object -FilePath (Join-Path $OutDir "install.log") | Out-Host
+if ($LASTEXITCODE -ne 0) { Note "install failed (exit $LASTEXITCODE): stopped"; exit 1 }
+Note ("python: {0}" -f (& uv run --locked python -c "import platform, sys; print(sys.version.split()[0], platform.platform())"))
+Note ("psutil: {0}" -f (& uv run --locked python -c "import psutil; print(psutil.__version__)"))
+
+# no solver may be found: an empty tools folder
+$tools = Join-Path $OutDir "empty-tools"
+New-Item -ItemType Directory -Force -Path $tools | Out-Null
+$env:AEROFORGE_TOOLS_DIR = $tools
+$env:PYTHONUTF8 = "1"
+
+$failed = @()
+
+# --- 2. GATE: Windows-only tests ---------------------------------------------------------------
+$w = Run-Pytest "windows-only" @("-m", "windows_only", "tests/test_windows_only.py")
+if ($null -eq $w.junit -or $w.code -ne 0 -or $w.junit.failures -ne 0 -or $w.junit.errors -ne 0) {
+  $failed += "windows-only: failures"
+}
+if ($null -ne $w.junit -and $w.junit.skipped -ne 0) {
+  $failed += "windows-only: $($w.junit.skipped) skipped (none may be skipped on Windows)"
+}
+if ($null -ne $w.junit -and $w.junit.tests -lt $MinWindowsTests) {
+  $failed += "windows-only: only $($w.junit.tests) tests ran (expected >= $MinWindowsTests)"
+}
+
+# --- 3. GATE: portable-code tests --------------------------------------------------------------
+$p = Run-Pytest "portable" @(
+  "tests/test_windows_portability.py", "tests/test_portable_limits.py",
+  "tests/test_portable_locks.py", "tests/test_execution_limits.py",
+  "tests/test_parent_watch.py")
+if ($p.code -ne 0) { $failed += "portable: failures" }
+
+# --- 4. REPORT: whole suite --------------------------------------------------------------------
+if (-not $SkipSuite) {
+  $s = Run-Pytest "suite" @("-q", "-m", "not slow and not network", "tests")
+  if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+}
+
+Note "`n== result"
+if ($failed.Count -eq 0) {
+  Note "ALL GATES PASSED"
+  exit 0
+}
+foreach ($f in $failed) { Note "FAILED: $f" }
+exit 1

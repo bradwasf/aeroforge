@@ -206,6 +206,12 @@ def unpack(doc: Any) -> Any:
         if tag == "$s":
             dt = _np_dtype(v.get("dtype") if isinstance(v, dict) else None)
             raw = _np_bytes(v, frozenset({"dtype", "b64"}), dt, 1)
+            if dt.kind == "b" and raw not in (b"\x00", b"\x01"):
+                # a NumPy bool scalar is True or False, which pack writes as byte 1 or 0;
+                # any other byte would unpack to True and repack as 1 (PR #109 review:
+                # pack(unpack(doc)) == doc for every accepted doc). An array keeps its raw
+                # bytes both ways, so "$a" needs no such check.
+                raise ValueError("a bool scalar must be byte 0 or 1")
             return np.frombuffer(raw, dtype=dt).astype(dt.newbyteorder("="))[0]
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         raise CheckpointError(f"checkpoint: malformed {tag} value: {e}") from e

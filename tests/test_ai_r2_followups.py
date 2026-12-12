@@ -569,3 +569,18 @@ def test_acp_handler_exception_closes_the_connection() -> None:
     with pytest.raises(TurnAborted) as e:
         client.request("session/prompt", {}, timeout=30)
     assert "timed out" not in str(e.value)
+
+
+# =========================================================================================
+# PR #109 review: an invalid agent policy fails closed in the assistant
+# =========================================================================================
+def test_invalid_agent_policy_starts_no_session_and_no_agent(svc, tmp_path):
+    a, logf = _acp_assistant(svc, tmp_path, [MSG])
+    (svc.home / "config.json").write_text('{"agent": {"max_cases_per_run": "3"}}')
+    ev = list(a.chat("hi"))
+    assert not done(ev)["ok"]
+    assert [e["reason"] for e in errors(ev)] == ["invalid_config"], ev
+    assert "config.json" in errors(ev)[0]["message"]
+    assert a.sessions.all() == []
+    assert not any(e.get("type") == "session" for e in ev), ev
+    assert not logf.exists() or not logf.read_text().strip()  # the fake agent never ran

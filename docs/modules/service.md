@@ -51,7 +51,8 @@ Errors are `ServiceError` subclasses carrying `code` and `status`:
 | `PermissionDeniedError` | 403 | |
 | `ConflictError` | 409 | |
 | `OverBudgetError` | 409 | `over_budget` |
-| `QuotaExceededError` | 429 | `quota_exceeded` (an agent principal's compute quota, `aeroforge.service.quota`) |
+| `QuotaExceededError` | 409 | `quota_exceeded` (an agent principal's compute quota, `aeroforge.service.quota`: a per-run cap or the study-definition cap; retrying cannot succeed) |
+| `ConcurrencyQuotaError` | 429 | `quota_exceeded` (the agent already has `max_concurrent_jobs` runs in progress) |
 | `UnavailableError` | 503 | |
 
 ## Numbers shown to users

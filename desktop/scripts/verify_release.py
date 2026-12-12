@@ -12,12 +12,19 @@ Independent of the Tauri CLI and of the signing step. Checks:
   platform key names the file built for it (``darwin-aarch64`` →
   ``AeroForge_<version>_aarch64.app.tar.gz``, ``linux-x86_64-deb`` → ``…_x86_64.deb``);
 * ``SHA256SUMS`` matches every file it lists, and lists every other file in the directory
-  (except its own minisign signature ``SHA256SUMS.minisig``, from ``scripts/release.sh``).
+  (except its own minisign signature ``SHA256SUMS.minisig``, from ``scripts/release.sh``);
+* with ``--sums-pubkey FILE`` (the owner's minisign public key, a ``minisign -G`` ``.pub`` file):
+  ``SHA256SUMS.minisig`` exists, is a valid minisign signature of ``SHA256SUMS`` by that key
+  (the same verifier as the ``.sig`` files), and its trusted comment is the one
+  ``scripts/release.sh`` writes for this version, ``aeroforge v<version> commit <sha> file
+  SHA256SUMS`` (the version compared exactly). Without it the signature is not checked, and the
+  tool says so when one is present (issue #83).
 
 Used by ``scripts/release/sign_release.py`` before it uploads anything, by the maintainer on a
 freshly downloaded draft before publishing, and by ``promote_beta.py``. Needs ``cryptography`` (in uv.lock): ``uv run python desktop/scripts/...``.
 
     verify_release.py --dir dist --version 0.2.0 [--base-url URL] [--pubkey FILE]
+                      [--sums-pubkey aeroforge-sums.pub]
 """
 
 from __future__ import annotations
@@ -100,7 +107,35 @@ def platform_mismatch(key: str, name: str, version: str) -> str | None:
     return None
 
 
-def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str) -> list[str]:
+SUMS_SIG = "SHA256SUMS.minisig"
+
+
+def sums_signature_errors(d: Path, version: str, sums_pub_text: str) -> list[str]:
+    """Why ``SHA256SUMS.minisig`` in ``d`` is not a signature of ``SHA256SUMS`` for ``version`` by
+    the minisign public key ``sums_pub_text`` (the ``.pub`` file's text). Empty if it is.
+
+    ``scripts/release.sh`` signs with the trusted comment ``aeroforge <tag> commit <sha> file
+    SHA256SUMS`` and the tag is ``v<version>`` (``release_tools.py versions``): the comment's
+    whitespace-separated fields are compared exactly, so a signature made for another release
+    (or for another file) is refused even though the key is right."""
+    sig, sums = d / SUMS_SIG, d / "SHA256SUMS"
+    if not sig.is_file():
+        return [f"{SUMS_SIG} is missing (--sums-pubkey was given)"]
+    if not sums.is_file():
+        return []  # reported by verify_dir
+    try:
+        key_id, pk = load_pubkey(base64.b64encode(sums_pub_text.encode()).decode())
+        trusted = verify_sig(sums.read_bytes(), base64.b64encode(sig.read_bytes()).decode(), key_id, pk)
+    except (OSError, ValueError, IndexError, UnicodeDecodeError) as e:
+        return [f"{SUMS_SIG}: {e}"]
+    f = trusted.split()
+    if len(f) != 6 or f[0] != "aeroforge" or f[1] != f"v{version}" or f[2] != "commit" or f[4:] != ["file", "SHA256SUMS"]:
+        return [f"{SUMS_SIG}: trusted comment is not 'aeroforge v{version} commit <sha> file SHA256SUMS': {trusted!r}"]
+    return []
+
+
+def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str,
+               sums_pub_text: str | None = None) -> list[str]:
     errors: list[str] = []
     key_id, pk = load_pubkey(pubkey_text)
     sigs = {}
@@ -145,22 +180,30 @@ def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str) -> list[s
     unlisted -= listed | {"SHA256SUMS", "SHA256SUMS.minisig"}
     if unlisted:
         errors.append(f"SHA256SUMS does not cover: {sorted(unlisted)}")
+    if sums_pub_text is not None:
+        errors += sums_signature_errors(d, version, sums_pub_text)
     return errors
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", type=Path, required=True)
     ap.add_argument("--version", required=True)
     ap.add_argument("--base-url", help=f"expected URL prefix (default {DEFAULT_BASE}v<version>/)")
     ap.add_argument("--pubkey", type=Path, default=REPO / "desktop" / "updater" / "pubkey.txt")
-    args = ap.parse_args()
+    ap.add_argument("--sums-pubkey", type=Path, default=None,
+                    help="the owner's minisign public key (.pub): also verify SHA256SUMS.minisig")
+    args = ap.parse_args(argv)
     base = args.base_url or f"{DEFAULT_BASE}v{args.version}/"
-    errors = verify_dir(args.dir, args.version, base, args.pubkey.read_text())
+    sums_pub = args.sums_pubkey.read_text() if args.sums_pubkey is not None else None
+    errors = verify_dir(args.dir, args.version, base, args.pubkey.read_text(), sums_pub)
     for e in errors:
         print(f"FAIL {e}", file=sys.stderr)
     if not errors:
-        print(f"OK: {args.dir} verifies for {args.version} against {args.pubkey}")
+        print(f"OK: {args.dir} verifies for {args.version} against {args.pubkey}"
+              + (f" and {SUMS_SIG} against {args.sums_pubkey}" if sums_pub is not None else ""))
+        if sums_pub is None and (args.dir / SUMS_SIG).exists():
+            print(f"NOTE: {SUMS_SIG} was NOT checked; pass --sums-pubkey FILE to verify it")
     return 1 if errors else 0
 
 

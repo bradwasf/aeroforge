@@ -152,11 +152,16 @@ if [[ $testkey == 1 ]]; then
 fi
 # macOS: tauri-bundler's bundle_dmg.sh lays out the dmg window by scripting Finder (AppleScript),
 # which times out without a logged-in GUI session or Automation permission (-1712, -1743). With
-# CI set the bundler passes --skip-jenkins and skips only that cosmetic step, which is what the
-# former GitHub workflow got from its runner's CI=true. Export TAURI_BUNDLER_DMG_IGNORE_CI=true
-# (Tauri's own switch) to get the Finder layout when running interactively.
-if [[ $os == macos ]]; then export CI="${CI:-true}"; fi
-APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
+# CI=true the bundler passes --skip-jenkins and skips only that cosmetic step, which is what the
+# former GitHub workflow got from its runner's CI=true. CI=true is set on this one command line
+# (macOS only), not exported, so no other step sees it (issue #83). Export
+# TAURI_BUNDLER_DMG_IGNORE_CI=true (Tauri's own switch) to get the Finder layout when running
+# interactively.
+if [[ $os == macos ]]; then
+  CI=true APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
+else
+  APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
+fi
 cleanup; tk=""   # the throwaway private key is not needed after the build
 
 bundle=desktop/src-tauri/target/$target/release/bundle

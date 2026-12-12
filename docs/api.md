@@ -115,7 +115,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 403 | `forbidden_origin`, `permission_denied`, `path_not_allowed` (a server-side file path in an import request: HTTP callers send content only) |
   | 404 | `not_found` |
   | 408 | `request_timeout` (a large upload did not deliver its body within 30 s plus its length at 512 KiB/s of getting the large-body slot; the connection is closed) |
-  | 409 | `conflict` / `over_budget`; `quota_exceeded` (agent tool calls only: a run over a per-run cap of the agent's compute quota); `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
+  | 409 | `conflict` / `over_budget`; `quota_exceeded` (agent tool calls only: a run over a per-run cap of the agent's compute quota, or an agent `define_*` over `max_study_definitions`); `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` (request body above the limit, refused before parsing), `limit_exceeded` (an import above the upload size, file count or an importer limit) |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
@@ -183,6 +183,37 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 
 (`…` = `/api/projects/{p}`.)
 
+## Experiments and optimisations: assumptions (#96)
+Details and derivations: [mc-optimisation.md](modules/mc-optimisation.md).
+
+- **Replay determinism.** Every graph evaluation is cached by input hash. A repeated
+  experiment case costs nothing, and an interrupted optimisation run again retraces the same
+  points, takes the ones already evaluated from the result store and continues (SciPy's
+  drivers expose no state to checkpoint). The resumed result equals an uninterrupted run
+  only if the analyses are **deterministic**: the same inputs (and graph seed) give the same
+  outputs. The drivers themselves are (DE: seeded, one worker, immediate updating). An
+  analysis whose output varies from run to run makes a resumed run follow a different path
+  from the cached points on.
+- **Finite-difference step.** Gradient drivers (SLSQP, trust-constr) and the KKT check use
+  finite differences whose step is a **fraction of each variable's bound range**:
+  `step = relative_step × (upper − lower)`, with `relative_step` = ε^(1/3) ≈ 6.06e-6
+  (central, the default) or ε^(1/2) ≈ 1.49e-8 (forward). Very wide bounds therefore give a
+  coarse step and coarse gradients. For example, `sin(x)` on `[−5e3, 5e3]` gets a step of
+  6.06e-2 in `x`, and the central difference `cos(x)·sin(H)/H` is off by `1 − sin(H)/H ≈
+  H²/6 ≈ 6.1e-4` (relative) at every `x`. On `[−1, 1]` the same rule is off by 2.4e-11.
+  Give tight bounds or set `finite_difference.relative_step`. The result reports the step in
+  SI units per variable (`finite_difference.steps_si`).
+- **Failures in Monte Carlo statistics** are counted by reason and the statistics are
+  conditional on success (`warning`). With `lhs`/`sobol`, a replicate with failed points
+  has its mean taken over its successful points only, which breaks the design's
+  stratification (LHS) or balance (Sobol), and replicates keep equal weight. The warning
+  says so and `replicates_with_failures` lists them. A case in flight when the run is
+  cancelled is recorded with status `cancelled` and listed in `cancelled_cases`. It is not
+  a sample and not a failure, and the run is `complete: false`.
+- **Agents** may add a study definition (`define_experiment`, `define_optimisation`) only
+  while the project holds fewer than the user's `max_study_definitions` (default 200;
+  [mcp.md](mcp.md)). Human requests are not limited.
+
 ## Imports (#56, #57)
 HTTP callers send **content only**; a `path` field is always refused with 403
 `path_not_allowed`, so no request can make the server read a local file. Bodies stay
@@ -226,15 +257,21 @@ base64 (`content_base64`) or UTF-8 `text`.
     A body without `Content-Length` gets 30 s plus what it has delivered so far at
     512 KiB/s. A trickle slower than that cannot extend the deadline. A 64 MiB upload over
     loopback takes about 0.03 s. While a stalled client holds the slot, other large uploads
-    get 503 for at most its deadline: 200 s for the largest import body (85 MiB of JSON). The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
+    get 503 for at most its deadline: about 203 s for the largest import body (86.3 MiB of JSON for a 64 MiB file: 30 s + 86.3 MiB at 512 KiB/s). The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
     server's peak RSS by 298 MiB, and 4 or 8 concurrent ones (served one after another) by
     446–450 MiB (`aeroforge-server` in its own process, random port, Apple silicon laptop;
     random bytes refused by the STL reader after decoding, so this is the transport and
     staging cost; a successful import adds the importer's own memory, see
     [geometry-import.md](modules/geometry-import.md)). Before the cap and the copy
     reductions the same runs measured 624 MiB and 2050 MiB (4 concurrent).
-  - `message` is limited to 10 000 characters (422). Error messages about an upload name its
-    temporary directory `<upload>`.
+  - **End to end**, a successful import of a 64 MiB binary STL (1 342 175 triangles) raised
+    the live server's peak RSS by **856 MiB** (median of 3 runs, minus a warm-up-only
+    baseline; Apple M5 Pro, 48 GiB, macOS; 971 MiB before #91 released the upload's base64
+    text and bytes as soon as they are staged). Most of it is the importer's own mesh memory.
+    The figure above is the transport-only part.
+  - `message` is limited to 10 000 characters (422), as for `POST …/changes`. Error
+    messages about an upload name its temporary directory `<upload>`, also when the server
+    prints it with forward slashes on Windows (`C:/…`).
 - **Airfoil** `POST /api/airfoils/import`: an `ImportAirfoilRequest` (`text` or
   `content_base64`, `filename?`, `format?`, normalisation and repanel options). Returns
   `{schema: "aeroforge.airfoil_import/1", definition, result}`; nothing is stored (the
