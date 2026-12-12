@@ -53,6 +53,16 @@ Each target's assets: the installers, the unsigned update artifact, `sbom-<targe
 | `macos-x64` (`x86_64-apple-darwin`) | an Intel Mac (the runtime and the Fortran solvers are built for the host's architecture) | not built here |
 | `windows-x64` (`x86_64-pc-windows-msvc`; NSIS, online and offline installers) | the Windows VM, then `--import` (below) | not built here |
 
+**Known blocker for Linux (measured 2026-12-11, in the existing arm64 image):** the solver step
+`desktop/scripts/build_solvers.py --strict` cannot pass on Ubuntu 22.04 yet. (1) It always links
+with `-static-libquadmath`; GCC 11 on aarch64 has no libquadmath and rejects the flag
+(`gfortran: error: unrecognized command-line option '-static-libquadmath'`). (2) It looks for
+the GPL, LGPL-2.1 and GCC Runtime Library Exception texts next to the compiler (the Homebrew
+layout); Ubuntu keeps no `COPYING.RUNTIME` there, so the licence-text check would fail next.
+Neither was ever run before: the old workflow's Linux jobs never ran. Until `build_solvers.py` is
+fixed, build with `--targets macos-arm64`. The Docker part works: the container starts, the runtime
+builds inside it, and the run stops at the solver step with that message.
+
 Docker rules: the image is used as it is, never pulled (`--pull never`) and never rebuilt by the
 script. Each Linux build starts one new container, `aeroforge-release-<target>-<pid>`, with `--rm`,
 and removes only that container on interrupt; no other container is touched. The build inside it
