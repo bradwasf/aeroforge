@@ -6,10 +6,11 @@ B1 ``license_audit.bundle_blockers`` blocks every package an installer may not c
    it: ``violation``, ``needs-review`` (acknowledged or new), ``accepted-with-conditions``,
    ``bundling = "needs-review"``, and a package that belongs only to an excluded extra.
    ``pass``/``accepted`` packages and packages not installed pass.
-B2 With the committed licenses/policy.toml, an installed matplotlib 3.11.2 (``bundling =
-   "needs-review"``, D-042 amendment) blocks the bundle in both tools that build installers:
-   ``build_runtime.check_bundle`` and ``installer_notices.python_problems``; the message names
-   matplotlib and the bundling rule. Before #60, ``installer_notices`` let it through.
+B2 With the committed licenses/policy.toml, an installed matplotlib 3.11.2 that still holds
+   its unlicensed AFM metrics (``bundle_exclude``; the 2026-12-11 review replaced ``bundling =
+   "needs-review"``) blocks the bundle in both tools that build installers:
+   ``build_runtime.check_bundle`` and ``installer_notices.python_problems``; the copy stripped by
+   ``strip_policy_exclusions`` passes both. Before #60, ``installer_notices`` let it through.
 B3 A misspelt ``bundling`` value is a policy load error (fail closed), not a silent clearance.
 S1 ``build_runtime.strip_dev_files`` removes upstream test suites, type stubs and the C sources of
    compiled modules with their RECORD lines; it keeps licence files, C sources without a compiled
@@ -144,28 +145,44 @@ def _fake_site(tmp_path: Path, name: str, version: str, metadata_extra: str = ""
 
 
 def test_b2_real_policy_matplotlib_blocks_both_installer_tools(tmp_path):
+    """matplotlib 3.11.2 with its unlicensed AFM metrics (fonts/afm, `bundle_exclude` since the
+    2026-12-11 review that replaced `bundling = "needs-review"`) blocks both tools; the copy
+    stripped as the runtime build strips it passes."""
     real = la.Policy.load()
     ov = real.find_override("python", "matplotlib", "3.11.2")
-    assert ov is not None and ov.bundling == la.NEEDS_REVIEW, "premise: D-042 amendment"
+    assert ov is not None and ov.bundle_exclude, "premise: fonts/afm is excluded from bundles"
     site = _fake_site(tmp_path, "matplotlib", "3.11.2")
-    report = la.audit_environment(real, REPO, distributions=[im.PathDistribution(
-        site / "matplotlib-3.11.2.dist-info")])
-    (row,) = [p for p in report["packages"] if p["name"] == "matplotlib"]
-    # accepted for pip installation, which is exactly what used to slip through the notices
-    assert row["status"] == la.ACCEPTED and row["bundle_review"]
+    info = site / "matplotlib-3.11.2.dist-info"
+    (info / "WHEEL").write_text("Wheel-Version: 1.0\nTag: cp313-cp313-macosx_11_0_arm64\n")
+    afm = site / "matplotlib" / "mpl-data" / "fonts" / "afm" / "pagd8a.afm"
+    afm.parent.mkdir(parents=True)
+    afm.write_text("StartFontMetrics 2.0\nComment Copyright Adobe. All Rights Reserved.\n")
+    (info / "RECORD").write_text("matplotlib/mpl-data/fonts/afm/pagd8a.afm,,\n"
+                                 "matplotlib-3.11.2.dist-info/METADATA,,\n"
+                                 "matplotlib-3.11.2.dist-info/WHEEL,,\n")
+
+    def audit():
+        return la.audit_environment(real, REPO, distributions=[im.PathDistribution(info)])
+
+    (row,) = [p for p in audit()["packages"] if p["name"] == "matplotlib"]
+    assert row["status"] == la.ACCEPTED and row["bundle_exclude_present"]
 
     br = _load("build_runtime")
     blockers, licences = br.check_bundle(site, {})
     mpl = [b for b in blockers if b.startswith("matplotlib 3.11.2")]
-    assert len(mpl) == 1 and 'bundling = "needs-review"' in mpl[0], blockers
+    assert len(mpl) == 1 and "bundle_exclude" in mpl[0], blockers
     assert licences["matplotlib"]
 
     notices = _load("installer_notices")
-    problems = notices.python_problems(report, {"excluded_extras": {}}, [])
+    problems = notices.python_problems(audit(), {"excluded_extras": {}}, [])
     assert [p for p in problems if p.startswith("python:matplotlib@3.11.2: ")], problems
-    assert any('bundling = "needs-review"' in p for p in problems)
     # the lifecycle test's own plugin may be exempted, matplotlib may not
-    assert notices.python_problems(report, {}, ["some-test-plugin"]) == problems
+    assert notices.python_problems(audit(), {}, ["some-test-plugin"]) == problems
+
+    assert br.strip_policy_exclusions(site, real)
+    assert not afm.exists()
+    assert not [b for b in br.check_bundle(site, {})[0] if b.startswith("matplotlib")]
+    assert not [p for p in notices.python_problems(audit(), {}, []) if "matplotlib" in p]
 
 
 def test_f3_installer_notices_main_fails_on_a_python_blocker(tmp_path, monkeypatch, capsys):

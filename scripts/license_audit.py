@@ -290,6 +290,25 @@ class Override:
     #: "" or "needs-review": redistribution inside a desktop/installer bundle is not cleared
     #: (``--strict`` fails); installation as a pip dependency is unaffected
     bundling: str = ""
+    #: Paths (relative to site-packages; a trailing ``/`` names a directory) that an AeroForge
+    #: bundle or wheel set must not contain, each ``{path, reason}``: third-party content of
+    #: the upstream wheel that may not be redistributed (or not under GPL-3.0-or-later) and
+    #: that no AeroForge code path loads. ``desktop/scripts/build_runtime.py`` and
+    #: ``scripts/components/build_wheelset.py`` remove them; :func:`bundle_blockers` blocks a
+    #: bundle that still contains one (fail closed).
+    bundle_exclude: list[dict[str, str]] = field(default_factory=list)
+    #: Repository paths of licence texts that the installer notices must add for this package
+    #: (texts its wheel does not carry, e.g. for a bundled native library).
+    notices: list[str] = field(default_factory=list)
+    #: Paths (relative to site-packages) of notice files inside the installed package whose
+    #: names the generic licence-file rule does not catch (e.g. a ``readme.txt`` that holds a
+    #: licence grant); the installer notices quote them verbatim.
+    package_notices: list[str] = field(default_factory=list)
+
+    def excluded_paths(self, rels: Iterable[str]) -> list[str]:
+        """The members of ``rels`` (site-packages-relative paths) that ``bundle_exclude``
+        covers."""
+        return [r for r in rels if any(bundle_path_match(r, e["path"]) for e in self.bundle_exclude)]
 
     def matches(self, ecosystem: str, name: str, version: str) -> bool:
         # ``versions`` is a list of exact strings (type-checked at load): list membership is
@@ -303,6 +322,14 @@ class Override:
     @property
     def key(self) -> tuple[str, str]:
         return (self.ecosystem, normalize_name(self.name))
+
+
+def bundle_path_match(rel: str, pattern: str) -> bool:
+    """True if the site-packages-relative path ``rel`` is ``pattern`` or lies inside it
+    (``pattern`` ending in ``/``, or naming a directory)."""
+    rel = rel.replace("\\", "/")
+    p = pattern.rstrip("/")
+    return rel == p or rel.startswith(p + "/")
 
 
 def _versions_error(o: dict[str, Any]) -> str | None:
@@ -512,6 +539,25 @@ class Policy:
                     )
             if o.get("wheels") and not o.get("pinned"):
                 raise ValueError(f"override {o['name']!r}: `wheels` requires `pinned = true`")
+            excl = o.get("bundle_exclude", [])
+            if not isinstance(excl, list) or any(
+                not isinstance(e, dict) or set(e) != {"path", "reason"}
+                or not isinstance(e["path"], str) or not e["path"].strip("/").strip()
+                or e["path"].startswith(("/", "../")) or ".." in e["path"].split("/")
+                or not isinstance(e["reason"], str) or not e["reason"].strip()
+                for e in excl
+            ):
+                raise ValueError(
+                    f"override {o['name']!r}: each `bundle_exclude` entry needs exactly a "
+                    "relative `path` and a non-blank `reason`"
+                )
+            for key in ("notices", "package_notices"):
+                vals = o.get(key, [])
+                if not isinstance(vals, list) or any(
+                    not isinstance(v, str) or not v.strip() or v.startswith("/")
+                    or ".." in v.split("/") for v in vals
+                ):
+                    raise ValueError(f"override {o['name']!r}: `{key}` must be relative paths")
             overrides.append(Override(**o))
         # a package with a malformed entry gets no override at all (no entry of it may apply
         # without the others' conditions)
@@ -1724,6 +1770,7 @@ def audit_environment(
                 ],
             )
         bundle_review = ov is not None and ov.bundling == NEEDS_REVIEW
+        excluded_present = _excluded_present(dist, ov) if ov is not None and ov.bundle_exclude else []
         if bundle_review:
             v.reasons.append(
                 "bundling = needs-review: accepted for pip installation only; redistribution "
@@ -1745,6 +1792,7 @@ def audit_environment(
                 "bundled": v.bundled,
                 "conditions": v.conditions,
                 "bundle_review": bundle_review,
+                "bundle_exclude_present": excluded_present,
                 "license_files": sorted(info.license_files),
                 "wheel_tags": info.wheel_tags,
                 "record_digest": record.digest if record else None,
@@ -1759,6 +1807,20 @@ def audit_environment(
         "summary": summarize(packages),
         "packages": packages,
     }
+
+
+def _excluded_present(dist: Any, ov: Override) -> list[str]:
+    """Paths of ``dist`` covered by ``ov.bundle_exclude`` that are still installed: listed in
+    its RECORD, or present on disk although the RECORD no longer lists them (fail closed)."""
+    listed = [str(f).replace("\\", "/") for f in (dist.files or [])]
+    present = set(ov.excluded_paths(listed))
+    base = getattr(dist, "_path", None)
+    if base is not None:
+        site = Path(base).parent
+        for e in ov.bundle_exclude:
+            if (site / e["path"].rstrip("/")).exists():
+                present.add(e["path"].rstrip("/"))
+    return sorted(present)
 
 
 def summarize(packages: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1809,6 +1871,8 @@ def bundle_blockers(
       AeroForge distributes the package, and no tool here can show that they are met;
     * its override has ``bundling = "needs-review"`` (accepted for pip installation only,
       DECISIONS D-042 amendment);
+    * it still contains files its override's ``bundle_exclude`` lists (content that may not
+      be redistributed in a bundle; ``build_runtime.py`` removes it);
     * it is not a runtime or extra dependency in ``uv.lock`` (only a dependency group, or not
       locked at all): the product does not need it, and its verdict was judged with
       ``distributed = False``, which never cleared it for redistribution;
@@ -1850,6 +1914,13 @@ def bundle_blockers(
             problem = (
                 f"{head}: bundling = \"needs-review\" in licenses/policy.toml: accepted for pip "
                 "installation only, redistribution inside an installer is not cleared (D-042)"
+            )
+        elif p.get("bundle_exclude_present"):
+            files = p["bundle_exclude_present"]
+            problem = (
+                f"{head}: contains {len(files)} path(s) that licenses/policy.toml `bundle_exclude` "
+                f"keeps out of any bundle (e.g. {', '.join(files[:3])}); build the runtime with "
+                "desktop/scripts/build_runtime.py, which removes them"
             )
         elif not shipped:
             problem = (

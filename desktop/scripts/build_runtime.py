@@ -65,7 +65,7 @@ EXCLUDED_EXTRAS: dict[str, str] = {
         "component `cad` (packaging/components/cad.json), installed only when the user asks "
         "(`aeroforge components install cad`), SHA-256-pinned and signature-verified. Without "
         "it only STEP export and STEP/IGES import are unavailable, with a typed message that "
-        "offers the installation (aeroforge.components.optional); every other workflow runs "
+        "offers the installation (aeroforge.optional); every other workflow runs "
         "offline (tests/test_cad_component_absent.py)"
     ),
 }
@@ -240,6 +240,61 @@ def strip_package_data(site: Path) -> list[dict]:
                 _record_drop(record, rel)
             done.append({"package": dist, "version": version, "licence": "MIT (modification permitted)",
                          "removed": rel, "files": len(files), "bytes": size, "reason": reason})
+    return done
+
+
+def strip_policy_exclusions(site: Path, policy: la.Policy | None = None) -> list[dict]:
+    """Remove what licenses/policy.toml ``bundle_exclude`` keeps out of any bundle (content of
+    an upstream wheel that may not be redistributed, or not under GPL-3.0-or-later, and that
+    no AeroForge code path loads), with the RECORD lines and directories left empty.
+
+    One ``package_modifications`` entry per package and policy entry. ``bundle_blockers``
+    refuses a runtime that still contains such a path (fail closed)."""
+    import importlib.metadata as im
+
+    policy = policy or la.Policy.load()
+    done = []
+    for dist in im.distributions(path=[str(site)]):
+        name, version = dist.metadata["Name"], dist.version
+        ov = policy.find_override("python", name, version)
+        if ov is None or not ov.bundle_exclude:
+            continue
+        info = Path(dist._path)  # type: ignore[attr-defined]
+        record = info / "RECORD"
+        rows = _read_record(record) if record.is_file() else []
+        keep = []
+        hits: dict[str, list[tuple[str, int]]] = {e["path"]: [] for e in ov.bundle_exclude}
+        for row in rows:
+            e = next((e for e in ov.bundle_exclude if la.bundle_path_match(row[0], e["path"])), None)
+            if e is None:
+                keep.append(row)
+                continue
+            target = site / row[0]
+            size = target.stat().st_size if target.is_file() and not target.is_symlink() else 0
+            if target.is_file() or target.is_symlink():
+                target.unlink()
+            hits[e["path"]].append((row[0], size))
+        for e in ov.bundle_exclude:  # not in RECORD but on disk: remove too (fail closed)
+            t = site / e["path"].rstrip("/")
+            if t.exists() or t.is_symlink():
+                n, size = _remove([t])
+                if n:  # a directory emptied by the RECORD pass is only tidied up
+                    hits[e["path"]].append((e["path"], size))
+        if rows:
+            _write_record(record, keep)
+        for e in ov.bundle_exclude:
+            files = hits[e["path"]]
+            for rel, _ in files:  # prune directories left empty
+                d = (site / rel).parent
+                while d != site and d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+                    d = d.parent
+            if files:
+                done.append({"package": name, "version": version,
+                             "licence": f"{ov.expression} (see this package's notices)",
+                             "removed": e["path"], "files": len(files),
+                             "bytes": sum(sz for _, sz in files),
+                             "reason": "licenses/policy.toml bundle_exclude: " + " ".join(e["reason"].split())})
     return done
 
 
@@ -665,6 +720,7 @@ def main() -> int:
     # the size step must not record modifications of a package that is then removed whole
     interpreter_removals += strip_pip(out, site)
     modifications = strip_package_data(site)
+    modifications += strip_policy_exclusions(site)
 
     # 3b. licence gate for the bundle (same rule as installer_notices.py)
     blockers, licences = check_bundle(site, EXCLUDED_EXTRAS)

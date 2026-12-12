@@ -42,6 +42,7 @@ import argparse
 import datetime as _dt
 import importlib.metadata as im
 import json
+import re
 import subprocess
 import sys
 import uuid
@@ -108,14 +109,52 @@ def python_components(policy: la.Policy, runtime: Path,
         if p["scopes"] == ["environment-only"]:
             test_only.append(p["name"])
         info = la.read_dist_info(by_name[key])
-        lic = {k: v for k, v in info.license_files.items() if not gn._NOTICE_NAME.match(Path(k).name)}
-        notice = {k: v for k, v in info.license_files.items() if gn._NOTICE_NAME.match(Path(k).name)}
+        files = {**info.license_files, **package_licence_files(by_name[key], policy)}
+        lic = {k: v for k, v in files.items() if not gn._NOTICE_NAME.match(Path(k).name)}
+        notice = {k: v for k, v in files.items() if gn._NOTICE_NAME.match(Path(k).name)}
         if not lic and info.license_field and "\n" in info.license_field:
             lic["METADATA License field"] = info.license_field
         comps.append(gn.Component("python", p["name"], p["version"], p.get("expression"), p.get("elected"),
                                   p["status"], "PyPI", lic, notice,
                                   gn.copyright_lines([*lic.values(), *notice.values()])))
     return comps, test_only
+
+
+_PKG_LICENCE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)", re.IGNORECASE)
+_PKG_LICENCE_DIRS = frozenset({"license", "licenses", "licence", "licences"})
+
+
+def package_licence_files(dist: Any, policy: la.Policy) -> dict[str, str]:
+    """Licence texts a distribution ships outside its dist-info, keyed by path: every file its
+    RECORD lists whose name starts with LICENSE/LICENCE/COPYING/NOTICE/COPYRIGHT or that lies in
+    a ``licenses`` directory (e.g. matplotlib's ``fonts/ttf/LICENSE_DEJAVU``, casadi's
+    ``include/licenses/*``); the override's ``package_notices`` (in-package files with other
+    names); and its ``notices`` (texts kept in this repository for content the wheel ships
+    without one). A ``notices`` file that is missing is an error (fail closed)."""
+    out: dict[str, str] = {}
+    base = Path(dist.locate_file(""))
+    for f in dist.files or []:
+        rel = str(f).replace("\\", "/")
+        segs = rel.split("/")
+        if ".dist-info/" in rel or rel.startswith("../"):
+            continue
+        if _PKG_LICENCE_FILE.match(segs[-1]) or any(x.lower() in _PKG_LICENCE_DIRS for x in segs[:-1]):
+            fp = base / rel
+            if fp.is_file():
+                out[rel] = fp.read_text(encoding="utf-8", errors="replace")
+    ov = policy.find_override("python", dist.metadata["Name"], dist.version)
+    if ov is not None:
+        for rel in ov.package_notices:
+            fp = base / rel
+            if not fp.is_file():
+                raise SystemExit(f"{dist.metadata['Name']}: package_notices file {rel} is missing")
+            out[rel] = fp.read_text(encoding="utf-8", errors="replace")
+        for rel in ov.notices:
+            fp = REPO / rel
+            if not fp.is_file():
+                raise SystemExit(f"{dist.metadata['Name']}: notices file {rel} is missing")
+            out[f"AeroForge {rel}"] = fp.read_text(encoding="utf-8", errors="replace")
+    return out
 
 
 def python_problems(report: dict[str, Any], runtime_manifest: dict[str, Any],

@@ -338,9 +338,11 @@ def test_bundling_needs_review_blocks_only_strict_release_audits(policy: la.Poli
     }
     assert la.failures(report, strict=False) == []
     assert [p["name"] for p in la.failures(report, strict=True)] == ["some-pkg"]
+    # matplotlib's bundling review was resolved on 2026-12-11 (issue #60): its unlicensed AFM
+    # metrics are kept out of bundles by `bundle_exclude` instead (tests/test_bundle_exclusions.py)
     real = la.Policy.load(la.DEFAULT_POLICY)
     (ov,) = [o for o in real.overrides if o.name == "matplotlib"]
-    assert ov.accepted and ov.bundling == "needs-review"
+    assert ov.accepted and ov.bundling == "" and ov.bundle_exclude
 
 
 def test_override_requires_evidence(policy: la.Policy) -> None:
@@ -689,9 +691,12 @@ def test_wheel_hash_must_be_the_locked_wheel_of_that_tag(policy: la.Policy) -> N
 
 
 def test_every_real_wheel_pin_carries_a_record_digest(policy: la.Policy) -> None:
+    """A wheel pin compares the installed files with the reviewed wheel's RECORD, except for a
+    package the policy itself requires bundles to modify (`bundle_exclude`): there the build
+    removes files by design, so only the tag and the uv.lock hash can pin the review."""
     for o in policy.overrides:
         for w in o.wheels:
-            assert "record" in w, (o.name, w["tag"])
+            assert "record" in w or o.bundle_exclude, (o.name, w["tag"])
 
 
 def _make_wheel(tmp: Path, files: dict[str, bytes]) -> Path:
