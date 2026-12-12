@@ -12,7 +12,7 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
 dependencies = [
   "numpy>=2.1",
-  "scipy>=1.14",
+  "scipy>=1.15",  # qmc.LatinHypercube/Sobol(rng=), differential_evolution(rng=) (SPEC-007)
   "pydantic>=2.9",
   # component manager (DECISIONS D-037, D-038): Ed25519 for minisign signatures; wheel installer
   "cryptography>=44",

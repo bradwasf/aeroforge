@@ -521,12 +521,14 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
             for n in ("trainer.avl", "trainer.mass", "af4415.dat")]},
         "run_analyses": {"project": pid, "wait_s": 60},
     }
-    assert set(calls) | {"get_run"} == {t.name for t in g.tools()}
+    studies = TP.study_tool_outputs(g, pid)
+    assert set(calls) | {"get_run"} | set(studies) == {t.name for t in g.tools()}
     outs = []
     for name, args in calls.items():
         outs.append(json.dumps(g.call(name, args), default=str))
     run = json.loads(outs[-1])
     outs.append(json.dumps(g.call("get_run", {"run_id": run["id"]}), default=str))
+    outs.append(json.dumps(studies, default=str))
     # the import tools cannot read the token file, even when the user approved a directory
     # that contains the state directory (#56, #57)
     from aeroforge.service.errors import PathNotAllowedError

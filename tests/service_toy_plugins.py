@@ -137,3 +137,35 @@ def model_dict() -> dict[str, Any]:
         },
     }
     return d
+
+
+# study tools (experiments, optimisations): one valid call of each, in dependency order
+STUDY_EXPERIMENT = {"name": "mc", "mode": "random", "samples": 3, "outputs": ["planform.area"],
+                    "parameters": [{"uncertainty": "U-CHORD"}]}
+STUDY_OPTIMISATION = {"name": "min area", "objective": {"output": "planform.area"},
+                      "design_variables": [{"path": "/geometry/wings/main_wing/sections/1/chord",
+                                            "lower": "1.0 m", "upper": "1.4 m"}],
+                      "max_evaluations": 50}
+
+
+def study_tool_outputs(g, project: str) -> dict[str, object]:
+    """Call every experiment/optimisation tool once through gateway ``g``; outputs by name."""
+    out: dict[str, object] = {}
+    out["define_experiment"] = e = g.call("define_experiment",
+                                          {"project": project, "definition": STUDY_EXPERIMENT})
+    out["run_experiment"] = g.call("run_experiment", {"project": project, "experiment": e["id"],
+                                                      "wait_s": 60})
+    out["list_experiments"] = g.call("list_experiments", {"project": project})
+    out["get_experiment"] = g.call("get_experiment", {"project": project, "experiment": e["id"]})
+    out["experiment_statistics"] = g.call("experiment_statistics",
+                                          {"project": project, "experiment": e["id"]})
+    out["define_optimisation"] = o = g.call("define_optimisation",
+                                            {"project": project, "definition": STUDY_OPTIMISATION})
+    out["run_optimisation"] = g.call("run_optimisation",
+                                     {"project": project, "optimisation": o["id"], "wait_s": 60})
+    out["list_optimisations"] = g.call("list_optimisations", {"project": project})
+    out["get_optimisation"] = g.call("get_optimisation",
+                                     {"project": project, "optimisation": o["id"]})
+    out["propose_optimum"] = g.call("propose_optimum",
+                                    {"project": project, "optimisation": o["id"]})
+    return out

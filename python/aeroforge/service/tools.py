@@ -10,13 +10,18 @@ Permission tiers (cumulative; default ``propose``)::
     read     list_projects, get_project, get_model, get_model_schema, get_requirements,
              get_history, list_solvers, list_node_types, list_templates, get_graph,
              graph_status, get_results, compare_revisions, check_constraints,
-             impact_preview, estimate_run, get_run, airfoil_import (stores nothing)
-    propose  + propose_change, import_geometry (DRAFTS; the head does not move)
+             impact_preview, estimate_run, get_run, airfoil_import (stores nothing),
+             list_experiments, get_experiment, experiment_statistics, list_optimisations,
+             get_optimisation
+    propose  + propose_change, import_geometry (DRAFTS; the head does not move),
+             define_experiment, define_optimisation (study definitions; nothing runs),
+             propose_optimum (the optimum of a finished optimisation as a DRAFT)
     report   + generate_report
-    execute  + run_analyses, only for nodes matching ``run_allowlist`` (node name or type
-             id, fnmatch patterns); the selected nodes *and their ancestors* must all match.
-             An agent can never override the user's memory budget (runs over budget are
-             refused with ``over_budget``).
+    execute  + run_analyses, run_experiment, run_optimisation, only for nodes matching
+             ``run_allowlist`` (node name or type id, fnmatch patterns); the selected nodes
+             *and their ancestors* must all match. An agent can never override the user's
+             memory budget or node limits (runs over budget are refused with
+             ``over_budget``).
     agent    autonomous (D-049): + create_project, apply_change, set_model, set_graph,
              add_analysis_node, remove_analysis_node, connect_nodes, set_node_parameters,
              apply_graph_template, import_file, revert_to; run_analyses for any node (no
@@ -271,6 +276,38 @@ class RevertArgs(ProjectArg):
     revision: str = Field(description="Existing revision to make the head")
 
 
+class ExperimentArg(ProjectArg):
+    experiment: str = Field(description="Experiment id (exp-…)")
+
+
+class StatisticsArgs(ExperimentArg):
+    confidence: float | None = Field(default=None, gt=0, lt=1,
+                                     description="Interval confidence level (default 0.95)")
+    quantiles: list[float] | None = Field(default=None, max_length=50,
+                                          description="Quantile levels in (0, 1)")
+
+
+class DefineStudyArgs(ProjectArg):
+    definition: dict[str, Any] = Field(description="Study definition (see docs/api.md)")
+
+
+class RunExperimentArgs(ExperimentArg):
+    wait_s: float = Field(default=60, ge=0, description="Seconds to wait for completion")
+
+
+class OptimisationArg(ProjectArg):
+    optimisation: str = Field(description="Optimisation id (opt-…)")
+
+
+class RunOptimisationArgs(OptimisationArg):
+    wait_s: float = Field(default=60, ge=0, description="Seconds to wait for completion")
+
+
+class ProposeOptimumArgs(OptimisationArg):
+    message: str | None = Field(default=None, min_length=1, max_length=10_000,
+                                description="Revision message (default: generated)")
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
@@ -417,38 +454,64 @@ class AgentGateway:
             raise NotFoundError(f"no run {run_id!r}")
         return job
 
+    def _check_allowlist(self, project: str, targets: list[str] | None, tool: str) -> None:
+        """Below the agent tier, every node a run would execute (``targets`` and their
+        ancestors; all nodes for ``None``) must match the run allow-list."""
+        if self.autonomous:
+            return
+        svc = self._svc
+        graph = svc.get_graph_definition(project)
+        types = {n["name"]: n["type"] for n in graph["definition"]["nodes"]}
+        built = svc._graph(svc._open(project))
+        selected = (
+            set(built.graph.order)
+            if targets is None
+            else set(targets) | built.graph.ancestors([t for t in targets if t in built.graph.specs])
+        )
+        allow = self.permissions.run_allowlist
+        denied = sorted(
+            n
+            for n in selected
+            if not any(fnmatch.fnmatchcase(n, p) or fnmatch.fnmatchcase(types.get(n, ""), p)
+                       for p in allow)
+        )
+        if not allow or denied:
+            raise PermissionDeniedError(
+                f"{tool}: node(s) not in the agent run allow-list: "
+                + (", ".join(denied) if denied else "(allow-list is empty)")
+            )
+
     def _run(self, a: RunArgs) -> dict[str, Any]:
         svc = self._svc
         graph = svc.get_graph_definition(a.project)
         names = [n["name"] for n in graph["definition"]["nodes"]]
-        types = {n["name"]: n["type"] for n in graph["definition"]["nodes"]}
         if a.targets is not None:
             unknown = sorted(set(a.targets) - set(names))
             if unknown:
                 raise NotFoundError(f"unknown analysis node(s) {unknown}")
-        built = svc._graph(svc._open(a.project))
-        selected = (
-            set(built.graph.order)
-            if a.targets is None
-            else set(a.targets) | built.graph.ancestors([t for t in a.targets if t in built.graph.specs])
-        )
-        allow = self.permissions.run_allowlist
-        denied = [] if self.autonomous else sorted(
-            n
-            for n in selected
-            if not any(fnmatch.fnmatchcase(n, p) or fnmatch.fnmatchcase(types[n], p) for p in allow)
-        )
-        if not self.autonomous and (not allow or denied):
-            raise PermissionDeniedError(
-                "run_analyses: node(s) not in the agent run allow-list: "
-                + (", ".join(denied) if denied else "(allow-list is empty)")
-            )
+        self._check_allowlist(a.project, a.targets, "run_analyses")
         wait = min(a.wait_s, self.permissions.max_wait_s)
         job = svc.run_analyses(
             a.project, a.revision, targets=a.targets, by=self.principal, wait=wait > 0, timeout=wait
         )
         return job
 
+    def _run_experiment(self, a: RunExperimentArgs) -> dict[str, Any]:
+        d = self._svc.get_experiment(a.project, a.experiment)["definition"]
+        self._check_allowlist(a.project, sorted({o.split(".")[0] for o in d["outputs"]}),
+                              "run_experiment")
+        wait = min(a.wait_s, self.permissions.max_wait_s)
+        return self._svc.run_experiment(a.project, a.experiment, by=self.principal,
+                                        wait=wait > 0, timeout=wait)
+
+    def _run_optimisation(self, a: RunOptimisationArgs) -> dict[str, Any]:
+        d = self._svc.get_optimisation(a.project, a.optimisation)["definition"]
+        outs = [d["objective"]["output"], *(c["output"] for c in d["constraints"])]
+        self._check_allowlist(a.project, sorted({o.split(".")[0] for o in outs}),
+                              "run_optimisation")
+        wait = min(a.wait_s, self.permissions.max_wait_s)
+        return self._svc.run_optimisation(a.project, a.optimisation, by=self.principal,
+                                          wait=wait > 0, timeout=wait)
 
     # --- imports (issues #56, #57) -------------------------------------------------------------
     def _airfoil_import(self, a: Any) -> dict[str, Any]:
@@ -602,6 +665,53 @@ def tool_catalog() -> list[ToolSpec]:
                  "when 'project' is given, else to the first approved import directory. "
                  "Stores nothing.",
                  airfoil_import_args(), _h(lambda g, a: g._airfoil_import(a))),
+        ToolSpec("list_experiments", "read",
+                 "Parameter-sweep and Monte Carlo experiments of a project.",
+                 ProjectArg, _h(lambda g, a: svc(g).list_experiments(a.project))),
+        ToolSpec("get_experiment", "read",
+                 "An experiment's definition and results (per-case parameters and outputs with "
+                 "unit, provenance and result key; random mode adds Monte Carlo statistics).",
+                 ExperimentArg, _h(lambda g, a: svc(g).get_experiment(a.project, a.experiment))),
+        ToolSpec("experiment_statistics", "read",
+                 "Monte Carlo statistics of a finished random-mode experiment per output: mean "
+                 "with a Student t interval, sample standard deviation, quantiles with "
+                 "distribution-free order-statistic intervals (i.i.d. sampling only), min/max, "
+                 "failed-case counts and the convergence history. Quote intervals with their "
+                 "method and assumption.",
+                 StatisticsArgs,
+                 _h(lambda g, a: svc(g).experiment_statistics(
+                     a.project, a.experiment, confidence=a.confidence, quantiles=a.quantiles))),
+        ToolSpec("list_optimisations", "read", "Optimisation studies of a project.",
+                 ProjectArg, _h(lambda g, a: svc(g).list_optimisations(a.project))),
+        ToolSpec("get_optimisation", "read",
+                 "An optimisation's definition and results: optimum, constraint values and "
+                 "margins, KKT check, termination status, evaluation count and history.",
+                 OptimisationArg,
+                 _h(lambda g, a: svc(g).get_optimisation(a.project, a.optimisation))),
+        ToolSpec("define_experiment", "propose",
+                 "Define a parameter sweep or Monte Carlo experiment (grid/zip/random; random "
+                 "mode with scheme iid, lhs or sobol). Stores the definition only; nothing "
+                 "runs and the model is not changed.",
+                 DefineStudyArgs,
+                 _h(lambda g, a: svc(g).define_experiment(a.project, a.definition,
+                                                          by=g.principal)),
+                 read_only=False),
+        ToolSpec("define_optimisation", "propose",
+                 "Define an optimisation study: design variables (model pointers with bounds "
+                 "and units), objective and constraints (graph outputs node.output, "
+                 "unit-checked), driver (SLSQP, trust-constr, COBYLA, differential_evolution). "
+                 "Stores the definition only; nothing runs and the model is not changed.",
+                 DefineStudyArgs,
+                 _h(lambda g, a: svc(g).define_optimisation(a.project, a.definition,
+                                                            by=g.principal)),
+                 read_only=False),
+        ToolSpec("propose_optimum", "propose",
+                 "Offer the feasible optimum of a finished optimisation as a DRAFT revision "
+                 "authored by ai_agent; the head does not move and a human must approve it.",
+                 ProposeOptimumArgs,
+                 _h(lambda g, a: svc(g).propose_optimum(a.project, a.optimisation,
+                                                        by=g.principal, message=a.message)),
+                 read_only=False),
         ToolSpec("propose_change", "propose",
                  "Propose model edits. Always creates a DRAFT revision authored by ai_agent; the "
                  "project head does not move and a human must review and approve it.",
@@ -628,6 +738,17 @@ def tool_catalog() -> list[ToolSpec]:
                  "through the service's run queue and memory budget. Below the 'agent' tier "
                  "only nodes in the configured allow-list may run.",
                  RunArgs, _h(lambda g, a: g._run(a)), read_only=False),
+        ToolSpec("run_experiment", "execute",
+                 "Run an experiment's cases through the analysis graph (cached, within the "
+                 "user's budget). Below the 'agent' tier the output nodes and their ancestors "
+                 "must be in the run allow-list.",
+                 RunExperimentArgs, _h(lambda g, a: g._run_experiment(a)), read_only=False),
+        ToolSpec("run_optimisation", "execute",
+                 "Run an optimisation: every evaluation goes through the analysis graph on an "
+                 "in-memory copy of the base model (no revision changes), within the user's "
+                 "budget. Below the 'agent' tier the objective/constraint nodes and their "
+                 "ancestors must be in the run allow-list.",
+                 RunOptimisationArgs, _h(lambda g, a: g._run_optimisation(a)), read_only=False),
         # --- agent tier (autonomous, D-049) ---------------------------------------------
         ToolSpec("create_project", "agent",
                  "Create a project, optionally with an initial canonical model and a graph "

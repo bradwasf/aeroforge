@@ -122,7 +122,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
 - **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.
-- **Long work never blocks a request:** `POST …/runs`, `POST …/experiments/{id}/runs` and `POST …/reports` return **202** with a job (`RunInfo`):
+- **Long work never blocks a request:** `POST …/runs`, `POST …/experiments/{id}/runs`, `POST …/optimisations/{id}/runs` and `POST …/reports` return **202** with a job (`RunInfo`):
   - Progress streams on `/api/events`.
   - Poll with `GET /api/runs/{id}`.
   - Cancel with `POST /api/runs/{id}/cancel`.
@@ -155,9 +155,13 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `/api/runs/{id}`; POST `/api/runs/{id}/cancel` | job status and cancellation (all job kinds) |
 | GET | `…/results?revision&nodes` | fresh results with quantities, error bars, solver, input hash and seed |
 | GET | `…/compliance?revision` | requirements and constraints: met, violated or indeterminate within uncertainty (see [Compliance](#compliance-d-015)) |
-| GET / POST | `…/experiments`; GET `…/experiments/{e}` | define and list sweeps |
+| GET / POST | `…/experiments`; GET `…/experiments/{e}` | define and list sweeps. Random mode takes `scheme` (`iid` default, `lhs`, `sobol`), `replicates` (lhs/sobol only; `samples` a multiple of it; Sobol points per replicate a power of 2) and `statistics` `{confidence, quantiles}` ([mc-optimisation.md](modules/mc-optimisation.md)) |
 | POST | `…/experiments/{e}/runs?override_budget` | run a sweep → 202 job |
 | GET | `…/experiments/{e}/export?format=json\|csv\|parquet` | experiment table |
+| GET | `…/experiments/{e}/statistics?confidence&quantiles` | Monte Carlo statistics of a finished random-mode run, per output: mean, sample s.d., min/max, quantiles with distribution-free intervals (iid only), a labelled Student t interval of the mean, failures by reason, convergence history (repeat `quantiles` for several) |
+| GET / POST | `…/optimisations`; GET `…/optimisations/{o}` | define and list optimisation studies `{name, revision?, design_variables: [{path, lower, upper, initial?}], objective: {output, sense, ref?}, constraints: [{output, comparator, bound, ref?}], driver: {method, maxiter, tol, popsize, seed, rhobeg}, finite_difference: {scheme, relative_step?}, max_evaluations, constraint_tolerance, kkt_check, kkt_tolerance, seed}`; values may carry units; GET returns the definition and the last result |
+| POST | `…/optimisations/{o}/runs?override_budget` | run a study → 202 job (`kind: optimisation`); never writes a revision |
+| POST | `…/optimisations/{o}/draft` | offer the feasible optimum of the last finished run as a **draft** revision `{message?}` → 201; the head never moves |
 | GET | `…/export/model`, `…/export/results?format` | downloads (Parquet needs extra `io`; without it the response is 503) |
 | POST | `…/reports` | generate a report `{revision?, compare_to?}` → 202 job; `result` = `{id, files, content_sha256, …}` |
 | GET | `…/reports`, `…/reports/{id}/{file}` | list reports (a report is built aside and swapped in whole, so a regeneration cut short leaves the previous version; `complete: false` and `missing: [files]` flag a report damaged afterwards, whose missing files answer 404: generate it again); fetch an allow-listed file (served with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`). `report.html` also embeds `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`, so the exported file runs no script and loads nothing when opened from disk. The inline styles are the page's own `<style>` and matplotlib's SVG attributes. |
@@ -262,6 +266,7 @@ is `{seq, ts, type, project, run_id, data}`. The types are:
 | `run.started`, `run.completed`, `run.failed`, `run.cancelled`, `run.error` | job lifecycle |
 | `graph.started`, `graph.cached`, `graph.finished`, `graph.failed`, `graph.blocked`, `graph.cancelled`, `graph.unavailable`, `graph.stale` | `{node, key, detail, done, total, revision}` |
 | `experiment.*`, `experiment.case` | experiment jobs |
+| `optimisation.evaluation` | `{optimisation, evaluation}` per graph evaluation of an optimisation job |
 | `report.*`, `report.progress` (`{stage}`), `report.generated` | report jobs |
 | `project.created`, `revision.created`, `revision.approved`, `head.moved`, `graph.changed`, `settings.updated` | state changes |
 

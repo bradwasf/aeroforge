@@ -31,10 +31,10 @@ Tiers are cumulative. For external MCP clients the tier comes from `config.json`
 
 | Tier | Tools |
 |---|---|
-| `read` | `list_projects`, `get_project`, `get_model`, `get_model_schema`, `get_requirements`, `get_history`, `list_solvers`, `list_node_types`, `list_templates`, `get_graph`, `graph_status`, `get_results`, `compare_revisions`, `check_constraints`, `impact_preview`, `estimate_run`, `get_run`, `airfoil_import` (returns the `AirfoilDefinition`; stores nothing) |
-| `propose` | `propose_change` and `import_geometry`: each creates a draft revision; the head never moves |
+| `read` | `list_projects`, `get_project`, `get_model`, `get_model_schema`, `get_requirements`, `get_history`, `list_solvers`, `list_node_types`, `list_templates`, `get_graph`, `graph_status`, `get_results`, `compare_revisions`, `check_constraints`, `impact_preview`, `estimate_run`, `get_run`, `airfoil_import` (returns the `AirfoilDefinition`; stores nothing), `list_experiments`, `get_experiment`, `experiment_statistics`, `list_optimisations`, `get_optimisation` |
+| `propose` | `propose_change` and `import_geometry`: each creates a draft revision; the head never moves. `define_experiment`, `define_optimisation` (study definitions; no revision). `propose_optimum`: the optimum of a finished run as a draft revision (agents: only with KKT `satisfied` and no failed evaluation). Re-running an interrupted optimisation replays cached evaluations, which assumes the analyses are deterministic |
 | `report` | `generate_report` |
-| `execute` | `run_analyses`, limited to nodes in `run_allowlist` |
+| `execute` | `run_analyses`, `run_experiment` and `run_optimisation`, limited to nodes in `run_allowlist` (for studies: the nodes of the study's outputs) |
 | `agent` (D-049) | autonomous: `create_project` (from scratch, a model or a template), `apply_change` and `set_model` (commit an `agent_applied` revision that becomes the head), `set_graph`, `add_analysis_node`, `remove_analysis_node`, `connect_nodes`, `set_node_parameters`, `apply_graph_template`, `import_file` (geometry/airfoil files **inside the project folder**, through a registered importer), `revert_to` (move the head to an existing revision); `run_analyses` for any node (no allow-list; budget and `over_budget` still apply) |
 
 For `run_analyses` below the `agent` tier, the allow-list holds fnmatch patterns on node names or node type ids. The selected nodes **and their ancestors** must all match. A run whose estimate exceeds the user's memory budget is refused (`over_budget`) at every tier, and agents have no override. Every run goes through the normal run queue.
