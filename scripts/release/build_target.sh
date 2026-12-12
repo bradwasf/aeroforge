@@ -130,6 +130,12 @@ if [[ $testkey == 1 ]]; then
   AEROFORGE_TEST_UPDATER_PUBKEY=$(uv run --locked python desktop/scripts/testkeys.py --dir "$tk")
   export AEROFORGE_TEST_UPDATER_PUBKEY
 fi
+# macOS: tauri-bundler's bundle_dmg.sh lays out the dmg window by scripting Finder (AppleScript),
+# which times out without a logged-in GUI session or Automation permission (-1712, -1743). With
+# CI set the bundler passes --skip-jenkins and skips only that cosmetic step, which is what the
+# former GitHub workflow got from its runner's CI=true. Export TAURI_BUNDLER_DMG_IGNORE_CI=true
+# (Tauri's own switch) to get the Finder layout when running interactively.
+if [[ $os == macos ]]; then export CI="${CI:-true}"; fi
 APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
 cleanup; tk=""   # the throwaway private key is not needed after the build
 

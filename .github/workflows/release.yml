@@ -1,3 +1,6 @@
+# SUPERSEDED by the local pipeline scripts/release.sh (docs/release.md): releases are built on the
+# owner's machine. This file is kept, unchanged in behaviour, pending the owner's decision.
+#
 # Desktop release pipeline (docs/design/desktop-updater.md §5; DECISIONS D-022, D-023).
 #
 # NOT a CI workflow: development has no hosted CI (D-017). This runs only on a version tag pushed
