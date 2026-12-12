@@ -10,7 +10,7 @@ They are **B-basis design allowables of a cancelled handbook, used here as typic
 preliminary sizing**: not certification allowables (those come from the current MMPDS or
 from test). Strengths are the longitudinal (L) grain direction, the direction of spanwise
 skins and caps. Conversions use the exact definitions in :mod:`aeroforge.model.units`
-(1 ksi = 1000 psi, 1 lb/in³ = 0.45359237 kg / 0.0254³ m³).
+(1 ksi = 1000 psi).
 
 The canonical :class:`~aeroforge.model.Material` has one ``yield_strength``: the library sets
 it to ``min(F_ty, F_cy)`` (L), so that the single yield value is safe in both tension and

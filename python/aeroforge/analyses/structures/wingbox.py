@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from aeroforge.analyses._atmosphere import G0
 from aeroforge.analyses.structures.beam import (
     BeamResult,
     ElementStiffness,
@@ -50,7 +51,6 @@ __all__ = [
     "size_wing_box",
 ]
 
-G0 = 9.80665
 #: von Mises shear yield ``τ_y = F_y/√3`` (0.577 F_y; [ASM-A1] A1.1.2 p. 4 gives 0.577 for the
 #: shear proportional limit of ductile materials).
 VON_MISES_SHEAR = 1.0 / math.sqrt(3.0)
