@@ -109,8 +109,9 @@ MAX_UPLOAD_FILES = 1_000 + 1
 """The main file plus at most ``Limits.max_referenced_files`` files it references."""
 
 MAX_IMPORT_MESSAGE_CHARS = 10_000
-"""Longest revision message an import accepts (HTTP, agent tools, service). ``propose_change``
-uses the same cap (issue #91)."""
+"""Longest revision message an import accepts (HTTP, agent tools, service). Every other
+revision message has the same cap: ``propose_change`` (issue #91), and project creation,
+model replacement and agent ``apply_change`` / ``set_model`` (issue #101)."""
 
 UPLOAD_PLACEHOLDER = "<upload>"
 """Stands for the private staging directory in every message about an upload."""
