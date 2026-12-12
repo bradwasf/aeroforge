@@ -1,0 +1,162 @@
+{
+ "case": {
+  "schema": "aeroforge.benchmark-case/2",
+  "id": "nguyen1979.f16.tp1538-table3",
+  "title": "F-16-class fighter low-speed aerodynamic data used in simulation (NASA TP 1538 Table III)",
+  "category": "aircraft",
+  "status": "reference_only",
+  "status_note": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are checked in validation/reports/f16-reference.md.",
+  "source": {
+   "key": "NGUYEN-TP1538",
+   "citation": "L. T. Nguyen, M. E. Ogburn, W. P. Gilbert, K. S. Kibler, P. W. Brown, P. L. Deal, Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability, NASA TP 1538, Langley Research Center, December 1979",
+   "report_number": "NASA-TP-1538 (L-12854)",
+   "ntrs_id": "19800005879",
+   "url": "https://ntrs.nasa.gov/citations/19800005879",
+   "pdf_url": "https://ntrs.nasa.gov/api/citations/19800005879/downloads/19800005879.pdf",
+   "pdf_sha256": "aae0ece64474291368c0b4c816d3ab327c6100329e6eb030c2f4545d0913feb3",
+   "pdf_pages": 233,
+   "accessed": "2026-12-11",
+   "licence": {
+    "status": "US Government work (NASA); NTRS: public use permitted, public distribution",
+    "evidence": "NTRS API citation 19800005879: copyright.determinationType GOV_PUBLIC_USE_PERMITTED, distribution PUBLIC",
+    "verified_on": "2026-12-11"
+   }
+  },
+  "test": {
+   "kind": "wind_tunnel_3d",
+   "facility": "Low-speed static and dynamic (forced-oscillation) wind-tunnel tests of subscale models of the F-16 in facilities at the NASA Ames and Langley Research Centers (Appendix B, printed p.37); assembled by the authors into the data set used on the Langley Differential Maneuvering Simulator",
+   "model": "Subscale F-16 models; model scales and test Reynolds numbers are not stated in TP 1538",
+   "corrections": [],
+   "location": {
+    "pdf_page": 43,
+    "printed_page": 37,
+    "note": "Appendix B 'Aerodynamic Data'"
+   }
+  },
+  "geometry": {
+   "kind": "aircraft",
+   "reference_data": "data/reference/f16-tp1538/source-data.json",
+   "canonical_model": "data/reference/f16-tp1538/f16-tp1538.aircraft.json",
+   "notes": [
+    "Reference geometry (S, b, c-bar) and mass properties from Table I (PDF p.49); TP 1538 gives no planform."
+   ]
+  },
+  "conventions": {
+   "angle_of_attack": "alpha and beta in degrees; alpha = atan(w/u), beta = asin(v/V) (Appendix B, PDF p.42)",
+   "moment_reference": "0.35c-bar reference centre of gravity (Appendix B, printed p.40)",
+   "axes": "body axes (Fig. 1): CX, CY, CZ along +X (forward), +Y (right), +Z (down); Cl, Cm, Cn about the body axes",
+   "signs": "delta_h > 0 nose-down, delta_a > 0 left roll, delta_r > 0 left yaw, delta_lef > 0 leading edge down (Symbols, PDF pp.11-12)",
+   "coefficient_reference": "S = 300 ft^2, b = 30 ft, c-bar = 11.32 ft (Table I)"
+  },
+  "notes": [
+   "Base tables are at leading-edge flap 25 deg; '.lef' tables are with the flap retracted to 0 deg (Symbols PDF p.12: 'increment ... produced by retraction of leading-edge flaps from 25 deg to 0 deg'; Appendix B weights (1 - delta_lef/25)).",
+   "Rate derivatives (CXq ... Clp) are per radian of the nondimensional rate (c-bar q/2V, b p/2V, b r/2V).",
+   "Dataset ids: '<coefficient>.dh=<deg>' for the stabilator-deflection tables, '.lef' for flap-retracted tables, '.da=20' / '.dr=30' for full aileron / rudder tables, 'd' prefix for printed increments (Delta)."
+  ]
+ },
+ "dataset_conditions": {
+  "default": "Table III as printed (see block_label); delta_lef = 25 deg unless the dataset id contains '.lef'"
+ },
+ "dataset_notes": {
+  "dCnda": [
+   "Delta Cn,delta_a(alpha) appears in Table III but in none of the Appendix B build-up equations (PDF pp.43-46); transcribed for completeness, not used by the AeroForge model.",
+   "Typewritten table on ruled form paper (PDF p.87); the rules are not minus signs."
+  ],
+  "dCnbeta": [
+   "Typewritten table on ruled form paper (PDF p.87). Multiplies beta in degrees (Appendix B, PDF p.45), hence 1/deg."
+  ],
+  "dClbeta": [
+   "Typewritten table on ruled form paper (PDF p.96). Multiplies beta in degrees (Appendix B, PDF p.45), hence 1/deg."
+  ],
+  "eta.dh": [
+   "Horizontal stabilator effectiveness factor eta(delta_h), multiplies Cm(alpha,beta,delta_h) (Appendix B, PDF p.44). Values printed with two decimals."
+  ],
+  "dCm.ds": [
+   "Delta Cm,ds(alpha, delta_h): deep-stall pitching-moment increment; columns are delta_h in degrees as printed in the header (-25.0, -10, 0, 10, 15, 20, 25)."
+  ],
+  "dCZq.lef": [
+   "alpha = -15 deg reads 15.16000 while alpha = -20 and -10 deg read 15.10000; the printed glyph is unambiguous (see transcription.resolutions) and is kept as printed."
+  ]
+ },
+ "transcription": {
+  "transcriber": "eight first-reader agents (Claude Opus 5.5 sub-agents, AI), one page range each, coordinated by the implementation agent",
+  "date": "2026-12-11",
+  "method": "First read: every cell typed from 300 dpi renders of the native 1-bit scan (pages printed upside down rotated 180 deg) and the readers' own zoomed crops, without OCR. Machine cross-check: two OCR engines (tesseract 5 and RapidOCR) aligned cell by cell to the first read (Needleman-Wunsch per column); OCR output never used as data. Third read: every cell not confirmed by at least one engine (digits and sign) re-read blind from an unlabelled crop by three further reader agents; every disagreement adjudicated by the implementation agent on full column strips and 6x crops, with same-page glyph templates, alpha/beta trends, beta (anti)symmetry and the neighbouring delta_h tables as tie-breakers where the glyph alone was ambiguous.",
+  "digitised": false,
+  "first_read_file": "validation/benchmarks/transcription/tp1538-table3.first-read.txt",
+  "second_read_file": "validation/benchmarks/transcription/second-read.json",
+  "checks": [
+   {
+    "name": "machine OCR cross-check",
+    "result": "14782 cells: 12540 confirmed by at least one engine (digits and sign), 2242 flagged for a third read",
+    "detail": "tesseract 5 (digits whitelist) and RapidOCR (no angle classifier) on the 300 dpi renders; flags: OCR sign loss, merged columns, skewed rows"
+   },
+   {
+    "name": "blind third read of every flagged cell",
+    "result": "2242 cells: 2056 identical to the first read; 186 disagreements adjudicated: 174 first read confirmed (mostly crop misplacement on skewed pages or OCR-style glyph confusions), 8 uncertain first reads confirmed, 4 first reads corrected (see resolutions)"
+   },
+   {
+    "name": "blind 30 % second read (seed 20261210)",
+    "result": "4435 sampled cells read by eight further blind reader agents: 4433 agree with the case, 2 disagreements resolved for the first read (second-read slips; see second_read_file). The second read also exposed one wrong adjudication: Cl.dh=0 alpha -10 beta +15 had been changed to -.01950 after the third read; glyph template comparison (this printer's damaged 3 is a solid blob with a down-right tail, its 9 a round loop with a hole) restored the first read -.01350, which the beta antisymmetry (+.01340 at beta -15) supports. The only other value cell adjudicated on a 3/8/9 question, re-examined the same way, changed CX.lef alpha -10 beta +15 from -.02290 to the third read's -.02230."
+   },
+   {
+    "name": "structure",
+    "result": "pass: all 63 alpha-tabulated datasets use the same alpha breakpoints (-20..90 deg, 20 rows; '.lef' tables -20..45 deg, 14 rows); every alpha-beta table has 19 beta columns -30..30 deg"
+   },
+   {
+    "name": "zero asymmetry at beta = 0 (text, printed p.26)",
+    "result": "pass: CY, CY.lef, Cn (3 delta_h), Cn.lef, Cl (3 delta_h), Cl.lef are 0.00000 at beta = 0 in every row, as TP 1538 states the model had no aerodynamic asymmetries"
+   }
+  ],
+  "resolutions": [
+   {
+    "entry": "dCZq.lef/r2/value",
+    "resolution": "first read '15.10000'; corrected as '15.16000'. third read: fourth significant glyph is the printer's hooked-top 6 (closed lower loop), unlike the arch-topped 0s of the alpha -20/-10 rows; blind third read and both OCR engines also give 15.16000"
+   },
+   {
+    "entry": "CX.lef/r3/value_beta_p15",
+    "resolution": "first read '-.02290'; corrected as '-.02230'. glyph template comparison: the doubtful glyph is this printer's damaged 3 (solid blob with a down-right tail and no counter), unlike the same page's 9s, which are round loops with a clear hole; blind third read gives -.02230"
+   },
+   {
+    "entry": "Cl.da=20.lef/r1/value_beta_m8",
+    "resolution": "first read '-.02280'; corrected as '-.02780'. third read: glyph after '02' is a 7 (hooked top, diagonal stem, no base stroke) while the preceding 2 has a flat base; blind third read agrees"
+   },
+   {
+    "entry": "CX.dh=25/r11/value_beta_p15",
+    "resolution": "first read '.04250?'; corrected as '.04350'. third read: a dashed strike line crosses the lower half; the visible top of the doubtful glyph is flat like this printer's 3, not the round hook of its 2; blind third read gives .04350; residual ambiguity .04250 (both fit the alpha/beta trends)"
+   },
+   {
+    "entry": "CZ.dh=-10/r8/value_beta_p2",
+    "resolution": "first read '-.98000?'; confirmed as '-.98000'. third read and glyph template comparison: damaged 8 (open top loop over a two-legged lower arch, like the same page's 8s in -.28900/-.78400), whereas a 3 has no left leg; -.93000 would break the row -.977,-.980,?,-.978,-.977 and the beta-mirror -.977"
+   },
+   {
+    "entry": "CZ.dh=0/r1/value_beta_m10",
+    "resolution": "first read '1.23900?'; confirmed as '1.23900'. third read: flat-topped 3; row 1.203,1.215,?,1.201 rules out 1.299; blind third read agrees"
+   },
+   {
+    "entry": "Cm.dh=10/r11/value_beta_p15",
+    "resolution": "first read '-.15980?'; confirmed as '-.15980'. third read and glyph template comparison: the fourth glyph has the arch-with-crossbar shape of the same page's 8s (-.18360), not the plain arch of its 0s; blind third read agrees; the blind second read's -.15900 is rejected"
+   },
+   {
+    "entry": "CY.da=20.lef/r2/value_beta_p30",
+    "resolution": "first read '-.40020?'; confirmed as '-.40020'. third read: a ruling line runs through the row, giving the 0 a crossbar (A-like); alpha column -.3926,?,-.4408 and row -.2952,-.3362,? support -.40020 over -.48020"
+   },
+   {
+    "entry": "Cn.da=20.lef/r3/value_beta_m30",
+    "resolution": "first read '-.07750?'; confirmed as '-.07750'. third read: column strip reads -.07750; blind third read agrees"
+   },
+   {
+    "entry": "Cn.lef/r2/value_beta_p2",
+    "resolution": "first read '.00570?'; confirmed as '.00570'. third read: flat-topped 5; antisymmetry with beta=-2 (-.00580) and the column .00370,?,.00690 support .00570"
+   },
+   {
+    "entry": "Cl.dh=-25/r11/value_beta_p15",
+    "resolution": "first read '-.03080?'; confirmed as '-.03080'. third read: strike line through the digits; third glyph has the arch top of 0, fourth the closed small top loop of 8; row -.0194,-.0225,?,-.0350 is monotone with -.0308"
+   },
+   {
+    "entry": "Cl.dh=25/r12/value_beta_m6",
+    "resolution": "first read '-.00820?'; confirmed as '-.00820'. third read: third decimal glyph is this printer's A-shaped 8, distinct from the oval 0s either side"
+   }
+  ]
+ }
+}
