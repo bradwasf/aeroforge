@@ -281,9 +281,9 @@ per surface). Its own Richardson indicator shows some lateral quantities oscilla
 than converging:
 - The slice uses 16 × 32. It had the fewest unconverged quantities: 27 against 35 at 12 × 24.
 - Between lattices the compared derivatives move by 1–3 %, small against every band above.
-- The `aero.derivatives` node reports `lattice_converged = false` and attaches AVL's
-  per-quantity error indicator to each result as `numerical_error`. The result is not
-  presented as converged.
+- The `aero.derivatives` node reports `lattice_converged = false`, warns, and leaves the
+  numerical error of the derivatives **unquantified**. AVL's per-quantity values are
+  indicators, not bounds (verifier R3-3), so they are not shown as error bars.
 
 ### Pipeline numerical checks (N1–N4)
 

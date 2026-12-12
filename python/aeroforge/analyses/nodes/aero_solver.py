@@ -264,7 +264,7 @@ class DerivativeSettings(Frozen):
     """Mass case of the ``mass`` input: weight to trim and the moment reference (its CG)."""
     convergence: bool = True
     """Run the adapter's discretisation study at the trim point (AVL: lattice halved twice)
-    and report its error indicators."""
+    and report whether it converged (``lattice_converged``)."""
     options: dict[str, Any] = Field(default_factory=dict)
     """Adapter-specific options passed through (AVL: ``nchord``, ``nspan``, …)."""
 
@@ -464,14 +464,13 @@ class AeroDerivativesNode(AnalysisNode):
                 conv = bool(conv[0])
             except (TypeError, IndexError):
                 conv = bool(conv)
-        method = (
-            f"{out.adapter_id} discretisation-error indicator (lattice refined twice, "
-            "ratio 2; an indicator, not a bound)"
-        )
-        for f, k in (*DERIVATIVE_KEYS, *CONTROL_KEYS, ("CL_trim", "CL"), ("Cm_trim", "Cm")):
-            e = _scalar(v, f"{k}_num_err")
-            if e is not None and math.isfinite(e):
-                ctx.report_accuracy(f"/{f}", numerical_error=abs(e), numerical_error_method=method)
+        # The adapter's per-quantity discretisation indicators are indicators, not bounds (R3-3):
+        # nothing here turns them into an error bar, so the numerical error stays unquantified.
+        if conv is False:
+            ctx.warn(
+                f"{out.adapter_id} discretisation study did not converge at the trim point "
+                "(lattice_converged = false); numerical error of the derivatives is unquantified"
+            )
         return DerivativesOutput(
             condition=cond.name,
             airspeed=cond.velocity,

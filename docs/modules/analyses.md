@@ -386,7 +386,7 @@ point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM)
 | `performance.mission` | 4 | MTOM, /requirements, reference geometry, propulsion | `polar` | segment results, range/endurance, payload–range, requirement checks |
 | `stability.static` | 4 | /geometry/wings/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
 | `aero.sweep` | 1 | /meta, /geometry/reference, /geometry/wings/*, /geometry/bodies/*, /airfoils/*, /operating_conditions/{condition} | — | α-sweep in the `aero_sweep` contract, from the resolved `aero_coefficients` adapter (AeroBuildup in the template) |
-| `aero.derivatives` | 1 | as `aero.sweep` | `mass` | trim (α, δe) for L = W and Cm = 0 about the case CG, then body-axis stability and control derivatives at the trim from the resolved `aero_derivatives` adapter (AVL in the template), with AVL's per-quantity error indicator as `numerical_error` |
+| `aero.derivatives` | 1 | as `aero.sweep` | `mass` | trim (α, δe) for L = W and Cm = 0 about the case CG, then body-axis stability and control derivatives at the trim from the resolved `aero_derivatives` adapter (AVL in the template), with `lattice_converged` from the adapter's discretisation study; numerical error left unquantified, because AVL's per-quantity values are indicators, not bounds (R3-3) |
 | `stability.dynamic` | 1 | /geometry/wings/*/control_surfaces/* | `derivatives`, `polar`, `propulsion`, `mass` | 6-DOF trim, linearisation and modes through `aeroforge.dynamics` (Rust core) |
 | `simulation.six_dof` | 1 | as `stability.dynamic` | as `stability.dynamic` | RK4 time history from the trim with one doublet input, and summaries |
 
