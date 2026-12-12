@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "c15362449eee3c949112203855cf0a1230694979d021aa57d9e6e2be759aff3d",
-   "size": 478328,
-   "tree_sha256": "18595f3fbe11d44d567cdd759a93eae412305495e07c3248167eff80eedd3330"
+   "sha256": "62b0064aa8e89f57377f09ef028950abb159bcfb9e3992d77219bcfc1d35a59d",
+   "size": 478324,
+   "tree_sha256": "bd655f7bf6062ec818daaee89f7afd00bae6371f2982f7cd523a67c93a0d7373"
   },
   {
    "files": 11,
    "format": "tar.xz",
-   "installed_size": 4662275,
+   "installed_size": 4674699,
    "name": "xfoil-6.99.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "2f3e73853bbf5c60e2555112bd0e8ccdc64f44a4634204b11ad629c75b418933",
-   "size": 4526752,
-   "tree_sha256": "a020ff8c49d2a7416fbc5ccd8d27369efaa21240cdb4271cd2ff43830421d121"
+   "sha256": "377332dae67f44ffdae2212612d64f86ea85dea64eda2fbff6dff9558a745dae",
+   "size": 4530804,
+   "tree_sha256": "9e940681dabc10f1ffb6136369162595ef782f33dcae2f09198b011bb3f5d86a"
   },
   {
    "format": "file",
@@ -41,11 +41,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-11T03:27:23Z",
+ "built_at": "2026-12-12T15:46:06Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "42698bd8f82c37d36c4f594c4c9d8b2a4bf35500881133b465d912e0872387ad",
+  "policy_sha256": "5c28e65c63d025d307073e20761e9f50afd517177ca3a8e62f68a5cf6bb216df",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" xfoil 6.99 on feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064\u2026be40: 49 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later with plotlib/GPL-library; validation/reports/avl-xfoil-verification.md D6). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose \u00a71 permits distributing the resulting Target Code under terms of our choice. The macOS build also links libquadmath (LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py, validation/reports/components.md); the Linux aarch64 toolchain has no libquadmath. The GCC release tarball of the toolchain used (GNU-signature checked) is published next to each binary as a toolchain source artifact and exported with it. Redistribution follows GPL-2.0 \u00a73(a): every payload is published with a source artifact (upstream tarball verified by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB. Owner decision D-046: everything XFOIL's authors ship inside XFOIL, including src/sort.f HSORT, whose comment cites Numerical Recipes, is covered by XFOIL's published licence.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -69,13 +69,13 @@
   "facts": {
    "binary_sha256": "ab131ca77b9c7c58afb075fa066b8f210c8af71e73772a0d1d40ccd8c93f5f0b",
    "binary_size": 1292280,
-   "build_seconds": 3.8,
+   "build_seconds": 3.6,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffff92ecd000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff92dd0000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff92c10000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffff92e80000)"
+    "linux-vdso.so.1 (0x0000ffff8945c000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff89370000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff891b0000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffff89420000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -86,6 +86,7 @@
    "glibc_min": "2.38",
    "ldflags_extra": "-static-libgfortran -static-libgcc",
    "libquadmath_symbols_present": false,
+   "linked_binary_sha256": "ab131ca77b9c7c58afb075fa066b8f210c8af71e73772a0d1d40ccd8c93f5f0b",
    "release_eligible": true,
    "relocation_scan": {
     "cpus": [
@@ -141,15 +142,15 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "5d9f110149a7d4240c80b81f64f7c317e7928ef2fe0f92d3050abbc4e3257128"
+     "sha256": "b20c1032a0e32fbc5cbe0d4e6ee9c273368beb95c0d1b5191d93067ff4d672fb"
     },
     {
      "path": "scripts/components/_common.py",
-     "sha256": "c107a6ac8b2032b4c15df1917b3e012d741f7aa79ef2f30c5bd059ad6ce9f7a2"
+     "sha256": "b46e9f619359d79636c7446ebabb9757303ed1bd8e1676e52bb7f734c755ee35"
     },
     {
      "path": "scripts/components/ccwrap",
-     "sha256": "322d859ef2b05608703c708746c6f5605af67008e2ceaf292031b395a8ea7daf"
+     "sha256": "2b0159432eec7bd7fda81f43e5a1d4cc2e59453d5f41628429bdb8d3f3a0cfb6"
     },
     {
      "path": "scripts/components/binscan.py",
@@ -157,15 +158,27 @@
     },
     {
      "path": "scripts/components/linkcheck.py",
-     "sha256": "62552d43657d4370dadde61f8878e48c34b866dcbb57759c72e7e062186741e9"
+     "sha256": "d24103178030ebe99203796a70e913cee10ea39d3675a172b1b970a47c420a5e"
     },
     {
      "path": "packaging/components/xfoil.json",
-     "sha256": "b66081bb3a5810f6d510153433ccdcd3599563a04aaa7c1573ab52edfb7258a0"
+     "sha256": "3af0f4057973179a1744b7e866c3c0f17a27f7e82922d5afea91afda080df7e2"
+    },
+    {
+     "path": "python/aeroforge/components/publish.py",
+     "sha256": "e4676f1138ec50426d94c8cd456844d59af21a65c40fa38abdc5f0f3915e6870"
+    },
+    {
+     "path": "python/aeroforge/components/archive.py",
+     "sha256": "e05e6b7c0055c9b2d336ba32ab6f11d3be5bb77bebee023c9f35b7536d9539b6"
+    },
+    {
+     "path": "packaging/components/platform-policy.json",
+     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
     }
    ],
    "git_commit": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
-   "source_ref": "origin/feat/avl-xfoil"
+   "source_ref": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02"
   }
  },
  "revision": 1,

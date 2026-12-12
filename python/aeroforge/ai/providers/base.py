@@ -92,6 +92,9 @@ class ProviderStatus:
     """Short id of the installed binary (path, size, mtime, inode); consent is tied to it."""
     help_flags: str | None = None
     """Long flags the CLI's ``--help`` lists (hardening checks; internal)."""
+    binary_fp: str | None = None
+    """Fingerprint of the binary detection probed (real path, size, mtime, inode; internal):
+    a turn re-checks it before launch and re-detects if it changed (#53, R2-F1)."""
     api: str | None = None
     """Which of the provider's wire protocols the driver speaks to this version (OpenCode:
     ``"1"`` or ``"2"``)."""
@@ -99,6 +102,7 @@ class ProviderStatus:
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d.pop("help_flags", None)  # internal
+        d.pop("binary_fp", None)  # internal
         return d
 
 

@@ -15,6 +15,13 @@
 | ``simulation.six_dof`` | as ``stability.dynamic`` | control surfaces | solver_output |
 | ``aero.span_load`` | — | meta, wings, bodies, reference, airfoils (solver ``span_loading``) | solver_output |
 | ``structures.wing_box`` | ``span_load`` | structures, wings, airfoils, requirements, mass | analytical |
+| ``multirotor.hover`` | — | MTOM, rotors | analytical |
+| ``multirotor.endurance`` | ``hover`` | rotors, engines, energy | analytical |
+| ``multirotor.forward_flight`` | — | MTOM, rotors | analytical |
+| ``multirotor.allocation`` | — | mass, rotors | analytical |
+
+The multirotor nodes take the measured static rotor map as a setting
+(:mod:`aeroforge.analyses.nodes.multirotor`).
 
 ``aero_sweep`` is any upstream node whose output has the fields of
 :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` (e.g. ``aero.sweep``);
@@ -31,6 +38,12 @@ from aeroforge.analyses.nodes.aero import AeroSweepOutput, DragPolarNode
 from aeroforge.analyses.nodes.aero_solver import AeroDerivativesNode, AeroSweepNode
 from aeroforge.analyses.nodes.flight_dynamics import DynamicStabilityNode, Simulation6DofNode
 from aeroforge.analyses.nodes.mass import MassBuildupNode
+from aeroforge.analyses.nodes.multirotor import (
+    MultirotorAllocationNode,
+    MultirotorEnduranceNode,
+    MultirotorForwardFlightNode,
+    MultirotorHoverNode,
+)
 from aeroforge.analyses.nodes.performance import EnvelopeNode, MissionNode
 from aeroforge.analyses.nodes.propulsion import PropulsionTableNode
 from aeroforge.analyses.nodes.sizing import ConstraintAnalysisNode
@@ -52,6 +65,10 @@ NODE_TYPES = (
     Simulation6DofNode,
     SpanLoadNode,
     WingBoxNode,
+    MultirotorHoverNode,
+    MultirotorEnduranceNode,
+    MultirotorForwardFlightNode,
+    MultirotorAllocationNode,
 )
 
 
@@ -90,6 +107,10 @@ __all__ = [
     "EnvelopeNode",
     "MassBuildupNode",
     "MissionNode",
+    "MultirotorAllocationNode",
+    "MultirotorEnduranceNode",
+    "MultirotorForwardFlightNode",
+    "MultirotorHoverNode",
     "PropulsionTableNode",
     "Simulation6DofNode",
     "SpanLoadNode",

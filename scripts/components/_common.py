@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import license_audit as la  # noqa: E402
+
 from aeroforge.components.archive import file_sha256  # noqa: E402
 
 PACKAGING = ROOT / "packaging" / "components"
@@ -49,6 +50,19 @@ def fresh_dir(path: Path) -> Path:
     shutil.rmtree(path, ignore_errors=True)
     path.mkdir(parents=True)
     return path
+
+
+#: Inputs every fragment records besides its own build script and definition (issue #54 F5):
+#: the tar writer and the archive helpers decide the artifact bytes, and the platform policy
+#: decides ``release_eligible``. An edit to any of them makes the fragment gate ask for a rebuild.
+ARTIFACT_INPUTS = ("python/aeroforge/components/publish.py",
+                   "python/aeroforge/components/archive.py",
+                   "packaging/components/platform-policy.json")
+
+
+def recorded_inputs(paths: list[str] | tuple[str, ...]) -> list[dict[str, str]]:
+    """``{"path", "sha256"}`` of ``paths`` and of :data:`ARTIFACT_INPUTS` (for a fragment)."""
+    return [{"path": p, "sha256": file_sha256(ROOT / p)} for p in (*paths, *ARTIFACT_INPUTS)]
 
 
 def git_commit(ref: str) -> str:
