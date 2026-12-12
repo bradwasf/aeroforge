@@ -1062,6 +1062,109 @@ def test_a_stalled_large_upload_times_out_and_releases_the_slot():
             _guard(app, large_body_read_s=bad)
 
 
+def _paced_call(g, body: bytes, *, declared: bool, chunk: int, every_s: float,
+                stall_after: int | None = None):
+    """POST ``body`` to ``/big`` in ``chunk``-byte pieces, one every ``every_s`` seconds;
+    with ``stall_after``, the client stops sending after that many pieces."""
+    headers = [(b"host", b"127.0.0.1:47610"), (b"authorization", b"Bearer tok"),
+               (b"content-type", b"application/json")]
+    if declared:
+        headers.append((b"content-length", str(len(body)).encode()))
+    scope = {"type": "http", "method": "POST", "path": "/big", "headers": headers,
+             "query_string": b"", "http_version": "1.1"}
+    parts = [body[i:i + chunk] for i in range(0, len(body), chunk)]
+    sent = [0]
+    out: dict[str, Any] = {"body": b""}
+
+    async def receive():
+        i = sent[0]
+        if (stall_after is not None and i >= stall_after) or i >= len(parts):
+            await anyio.sleep_forever()
+        if i:
+            await anyio.sleep(every_s)
+        sent[0] += 1
+        return {"type": "http.request", "body": parts[i], "more_body": i < len(parts) - 1}
+
+    async def send(m):
+        if m["type"] == "http.response.start":
+            out["status"] = m["status"]
+        else:
+            out["body"] += m.get("body", b"")
+
+    return g(scope, receive, send), out
+
+
+def test_issue_101_the_upload_deadline_scales_with_the_declared_length():
+    """Issue #101: the slotted body-read deadline was a flat total (60 s), whatever the
+    size, so a 64 MiB upload needed at least 1.1 MB/s. It is now the floor
+    (``large_body_read_s``) plus the declared length at the minimum rate
+    (``large_body_min_rate``); a body without a declared length gets the floor plus what it
+    has delivered so far at that rate. Scaled down here: floor 0.3 s, 100 000 B/s."""
+    import time
+
+    async def app(scope, receive, send):
+        msg = await receive()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": str(len(msg["body"])).encode()})
+
+    body = json.dumps({"x": "y" * 199_991}).encode()  # 200 000 bytes: deadline 0.3 + 2.0 s
+    assert len(body) == 200_000
+
+    def guard():
+        return _guard(app, large_body_read_s=0.3, large_body_min_rate=100_000)
+
+    async def main():
+        res: dict[str, Any] = {}
+        # 1.35 s at about 150 000 B/s: past the floor, within floor + length / rate
+        call, out = _paced_call(guard(), body, declared=True, chunk=20_000, every_s=0.15)
+        await call
+        res["paced"] = out
+        # the same body, stalled after half: refused once floor + length / rate has passed
+        t0 = time.monotonic()
+        call, out = _paced_call(guard(), body, declared=True, chunk=20_000, every_s=0.05,
+                                stall_after=5)
+        with anyio.fail_after(10):
+            await call
+        res["stalled"], res["t_stalled"] = out, time.monotonic() - t0
+        # without a declared length: each delivered chunk extends the deadline by its size
+        # at the minimum rate (20 000 B = 0.2 s, sent every 0.15 s), so a steady upload
+        # is served; one that stops is refused at floor + received / rate (0.3 + 1.0 s)
+        call, out = _paced_call(guard(), body, declared=False, chunk=20_000, every_s=0.15)
+        await call
+        res["chunked"] = out
+        t0 = time.monotonic()
+        call, out = _paced_call(guard(), body, declared=False, chunk=20_000, every_s=0.05,
+                                stall_after=5)
+        with anyio.fail_after(10):
+            await call
+        res["chunked_stalled"], res["t_chunked"] = out, time.monotonic() - t0
+        return res
+
+    r = anyio.run(main)
+    assert r["paced"]["status"] == 200 and r["paced"]["body"] == b"200000", r["paced"]
+    assert r["chunked"]["status"] == 200 and r["chunked"]["body"] == b"200000", r["chunked"]
+    st = r["stalled"]
+    assert st["status"] == 408
+    msg = json.loads(st["body"])["error"]["message"]
+    assert "2.3 s" in msg and "100000 bytes/s" in msg, msg
+    assert 2.0 < r["t_stalled"] < 5
+    assert r["chunked_stalled"]["status"] == 408
+    assert 1.1 < r["t_chunked"] < 4
+    for bad in (0, -1, float("inf"), float("nan")):
+        with pytest.raises(ValueError):
+            _guard(app, large_body_min_rate=bad)
+    from aeroforge.server.security import (
+        DEFAULT_LARGE_BODY_MIN_RATE,
+        DEFAULT_LARGE_BODY_READ_S,
+        large_body_deadline_s,
+    )
+
+    # the defaults: a 64 MiB upload (85 MiB of base64 JSON, the import route's limit) has
+    # floor + 85 MiB at 512 KiB/s = 30 + 170 s
+    assert (DEFAULT_LARGE_BODY_READ_S, DEFAULT_LARGE_BODY_MIN_RATE) == (30.0, 512 * 1024)
+    assert large_body_deadline_s(85 * 2**20) == pytest.approx(200.0)
+
+
 def test_live_uvicorn_stalled_upload_gets_408_and_the_next_upload_is_served():
     """Issue #91 against real uvicorn (h11), on a port the OS picks: a client that sends
     headers and part of a large body and then stalls gets 408 and its connection is closed;

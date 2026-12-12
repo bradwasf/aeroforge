@@ -225,7 +225,8 @@ All inputs are untrusted:
   `max_body_bytes`: `LocalApiGuard(large_body_concurrency=1, large_body_wait_s=10)`); others
   wait for the slot before their body is read (the HTTP server pauses reading at 64 KiB) and
   get 503 `unavailable` with `Retry-After` after 10 s. The request holding the slot must
-  deliver its whole body within `large_body_read_s` (60 s) of getting it, or it gets 408
+  deliver its whole body within `large_body_read_s` (30 s) plus its length at
+  `large_body_min_rate` (512 KiB/s) of getting it (issue #101), or it gets 408
   `request_timeout` with `Connection: close` and the slot is released (issue #91: uvicorn has
   no body-read timeout, so a stalled client used to hold the slot for ever). Copies kept to one at each stage: the
   guard reads a declared body into a preallocated `BytesIO` whose `getvalue()` hands over its
