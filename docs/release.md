@@ -53,15 +53,35 @@ Each target's assets: the installers, the unsigned update artifact, `sbom-<targe
 | `macos-x64` (`x86_64-apple-darwin`) | an Intel Mac (the runtime and the Fortran solvers are built for the host's architecture) | not built here |
 | `windows-x64` (`x86_64-pc-windows-msvc`; NSIS, online and offline installers) | the Windows VM, then `--import` (below) | not built here |
 
-**Known blocker for Linux (measured 2026-12-11, in the existing arm64 image):** the solver step
-`desktop/scripts/build_solvers.py --strict` cannot pass on Ubuntu 22.04 yet. (1) It always links
-with `-static-libquadmath`; GCC 11 on aarch64 has no libquadmath and rejects the flag
-(`gfortran: error: unrecognized command-line option '-static-libquadmath'`). (2) It looks for
-the GPL, LGPL-2.1 and GCC Runtime Library Exception texts next to the compiler (the Homebrew
-layout); Ubuntu keeps no `COPYING.RUNTIME` there, so the licence-text check would fail next.
-Neither was ever run before: the old workflow's Linux jobs never ran. Until `build_solvers.py` is
-fixed, build with `--targets macos-arm64`. The Docker part works: the container starts, the runtime
-builds inside it, and the run stops at the solver step with that message.
+**Linux solver step (issue #80, fixed 2026-12-12):** `desktop/scripts/build_solvers.py --strict`
+used to fail on Ubuntu 22.04 aarch64. It always passed `-static-libquadmath`, which GCC 11 on
+aarch64 rejects because it has no libquadmath. It also looked for the licence texts only next
+to the compiler (the Homebrew layout). Now:
+
+- `-static-libquadmath` is passed only where the compiler has `libquadmath.a`
+  (`gfortran -print-file-name`).
+- `SOLVERS.json` records, for each binary, what happens to libgfortran, libgcc and libquadmath.
+  This comes from the binary's measured dependencies (`readelf -d` NEEDED and `ldd` on Linux,
+  `otool -L` on macOS). A GCC runtime library linked dynamically fails `--strict`.
+- On Debian and Ubuntu the GPL-2 and LGPL-2.1 texts come from `/usr/share/common-licenses`. The
+  GCC Runtime Library Exception 3.1 is taken word for word from its section in the copyright file
+  of the package that installed `libgfortran.a`. In the arm64 image that is
+  `/usr/share/doc/libgfortran-11-dev/copyright`, a link to `gcc-11-base`'s.
+- Every licence text is checked to be the licence its file name says.
+
+What this was tested with:
+
+- **`linux-arm64`, solver step:** passes. `build_solvers.py --strict --require` ran in one
+  `--rm --network none` container of `aeroforge-desktop-linux-test:22.04` (GNU Fortran 11.4.0,
+  glibc 2.35). AVL and XFOIL need only `libm.so.6`, `libc.so.6` and `ld-linux-aarch64.so.1`
+  (measured glibc floor 2.34). libgfortran and libgcc are static. libquadmath is recorded as not
+  linked, because this toolchain has none. The opt-in test
+  `tests/test_build_solvers_platform.py::test_strict_build_in_the_linux_image`
+  (`AEROFORGE_VERIFY_DOCKER=1`) repeats this run.
+- **`linux-arm64`, full target:** the rest of the `linux-arm64` target build (web, Tauri bundles,
+  notices) was not re-run for #80.
+- **`linux-x64`:** not run, because there is no local amd64 image. Its libquadmath path
+  (`-static-libquadmath` when `libquadmath.a` exists) is covered only by unit tests.
 
 Docker rules: the image is used as it is, never pulled (`--pull never`) and never rebuilt by the
 script. Each Linux build starts one new container, `aeroforge-release-<target>-<pid>`, with `--rm`,

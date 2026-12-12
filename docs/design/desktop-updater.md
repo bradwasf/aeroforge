@@ -343,8 +343,9 @@ Each installer contains, and the user installs nothing else by hand:
 - the essential solvers: AeroSandbox and NeuralFoil (Python, in the runtime), and **XFOIL 6.99 and
   AVL 3.52** once feat/avl-xfoil (their build scripts and adapters) is merged:
   `desktop/scripts/build_solvers.py` builds them with the project's scripts, links the Fortran
-  runtime statically (`-static-libgfortran -static-libgcc -static-libquadmath`; the binaries then
-  depend only on the OS C library, checked with `otool -L`/`ldd`), and places them in
+  runtime statically (`-static-libgfortran -static-libgcc`, plus `-static-libquadmath` where the
+  toolchain has libquadmath, i.e. not aarch64 Linux, issue #80; the binaries then depend only on
+  the OS C library, checked with `otool -L` / `readelf -d` and `ldd`), and places them in
   `<runtime>/tools/bin`, found by the service through `AEROFORGE_TOOLS_DIR` (set by the shell).
   On macOS they target the app's minimum, macOS 26.0: Homebrew's GCC runtime archives
   `libgfortran.a` and `libquadmath.a`, which are linked statically, are built for macOS 26.0
