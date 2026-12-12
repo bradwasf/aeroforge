@@ -382,8 +382,9 @@ def test_later_cases_t3_table_locators_agree_with_the_spot_checked_pages():
         for table, dss in by_table.items():
             spots = LATER_TABLE_SPOT_PAGES[(c["source"]["key"], table)]
             for pdf_page, (printed, ids) in spots.items():
-                here = {ds["id"] for ds in dss if ds["location"]["pdf_page"] == pdf_page}
-                assert ids <= here, (c["id"], pdf_page, here)
+                here = [ds for ds in dss if ds["location"]["pdf_page"] == pdf_page]
+                assert ids <= {ds["id"] for ds in here}, (c["id"], pdf_page)
+                assert all(int(ds["location"]["printed_page"]) == printed for ds in here)
             offsets = {pdf - pr for pdf, (pr, _) in spots.items()}
             assert len(offsets) == 1, offsets
             (off,) = offsets
