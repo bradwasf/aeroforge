@@ -46,3 +46,17 @@ what = "Antigravity CLI detection and ACP launch, cancelling every permission re
 file = "python/aeroforge/ai/models.json"
 from = ["apps/server/src/provider/model-manifest.json"]
 what = "model ids, display names and effort options (current models only)"
+
+[[project]]
+name = "XFLR5"
+url = "https://svn.code.sf.net/p/xflr5/code/trunk/xflr5/xflr5v6/"
+commit = "SVN trunk r1506"
+license = "GPL-2.0-or-later"
+copyright = "Copyright (C) 2005-2016 André Deperrois (years as in the file headers; surface.cpp and plane.cpp state none)"
+license_file = "licenses/texts/xflr5-GPL-3.0.txt"
+statement = "The source files used are GPL-2.0-or-later (file headers); the project's License.txt, reproduced below, is GPL-3.0. Test code only: the port computes expected geometry for the XFLR5 importer's verification tests and is not part of the aeroforge package. Translated into Python from reading the source; no source text copied."
+
+[[project.port]]
+file = "tests/verify_geometry_import_xflr5.py"
+from = ["xflobjects/objects3d/wing.cpp", "xflobjects/objects3d/surface.cpp", "xflobjects/objects3d/plane.cpp", "xflobjects/xml/xmlplanereader.cpp", "xflgeom/geom3d/vector3d.cpp"]
+what = "verifier oracle: Wing::computeGeometry/createSurfaces (developed span, dihedral, junction normals, minimum panel size), Surface::setTwist, wing and fin placement, Vector3d rotations, plane CoG and unit scaling (also imported by tests/verify_geometry_import_r2_xflr5.py)"
