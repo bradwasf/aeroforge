@@ -233,6 +233,39 @@ def test_rw21_server_installs_the_filter_on_uvicorn_handlers():
                           for h in hs)
 
 
+def test_rw21_records_before_logging_is_configured_or_on_new_handlers_are_escaped(monkeypatch):
+    """The live server binds its port before ``uvicorn.Config`` configures logging. A
+    ``uvicorn.*`` record logged in between had no handler, reached ``logging.lastResort`` and
+    was written raw: a handler-only filter never saw it (the H6 live-test failure). The filter
+    is on the loggers too, so that record, and one through a handler created after the
+    installation, are escaped."""
+    import uvicorn
+
+    from aeroforge.server.cli import _escape_server_logs
+
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "uvicorn.asgi"):
+        lg = logging.getLogger(name)
+        monkeypatch.setattr(lg, "filters", [])
+        monkeypatch.setattr(lg, "handlers", [])
+        monkeypatch.setattr(lg, "propagate", name != "uvicorn")  # nothing reaches pytest's
+    out = io.StringIO()
+    raw = logging.StreamHandler(out)  # no filter of its own, like lastResort
+    monkeypatch.setattr(logging, "lastResort", raw)
+    _escape_server_logs()  # what main does before it binds the port
+    logging.getLogger("uvicorn.error").error("early %s", "a\nFORGED" + EVIL)
+    uvicorn.Config(lambda *a: None, log_level="info")  # dictConfig: new handlers
+    logging.getLogger("uvicorn").handlers = [raw]  # a handler made after installation
+    logging.getLogger("uvicorn.access").handlers = [raw]
+    logging.getLogger("uvicorn.error").error("late %s", "b\nFORGED" + EVIL)
+    logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET",
+                                             "/x" + EVIL, "1.1", 200)
+    text = out.getvalue()
+    assert text.count("\n") == 3, text  # one line each: no forged line
+    assert "early a\\x0aFORGED\\x1b]0;owned\\x07" in text and "late b\\x0aFORGED" in text
+    assert "/x\\x1b]0;owned\\x07" in text
+    assert not any(ch in text for ch in "\x1b\x07\x9b‮"), text
+
+
 # =========================================================================================
 # RW19: listing re-checks under the lock; a real gap stays reported
 # =========================================================================================

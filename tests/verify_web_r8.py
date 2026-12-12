@@ -46,7 +46,6 @@ _RAW = re.compile(rb"\x1b|\x07|\xc2[\x80-\x9f]|\xe2\x80\xae")  # ESC, BEL, C1, R
 _RAW_S = re.compile("[\x1b\x07\x80-\x9f‮]")
 TOKEN = "t" * 43
 AUTH = {"Authorization": "Bearer " + TOKEN}
-PORTS = range(47880, 47890)  # this round's ports; 47610/47611 are never bound
 MARK = "QQHEADQQ"  # a unique marker inside crafted heads, to detect an echo
 
 
@@ -138,14 +137,11 @@ def _sweep(c: TestClient, rid: str, rep: str) -> dict[str, tuple[int, str, str]]
 # E1: the RW22 retarget. A real request-triggered 500, logged by uvicorn itself, live.
 # =========================================================================================
 def _free_port() -> int:
-    for cand in PORTS:
-        with socket.socket() as s:
-            try:
-                s.bind(("127.0.0.1", cand))
-                return cand
-            except OSError:
-                continue
-    pytest.fail("no free port in 47880-47889")
+    """A port the OS picks (never 47610/47611): a fixed range ran dry when other sessions
+    or this test's own recent connections (TIME_WAIT) held its ports."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def _req(port: int, method: str, path: str, token: str, body: dict | None = None):
