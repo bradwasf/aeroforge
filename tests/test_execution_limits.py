@@ -305,3 +305,19 @@ def test_a_node_timeout_only_tightens_the_engine_default():
             NodeSpec("x", E.BurnCPU, timeout_s=bad)
     with pytest.raises(ValueError):
         _engine(NodeSpec("x", E.BurnCPU), default_timeout_s=float("inf"))
+
+
+def test_a_flooded_result_pipe_does_not_suspend_limit_sampling():
+    # PR #98 review: sampling ran only when recv.poll found the pipe empty; a node whose
+    # thread kept sending messages had measured=None and its children ran to completion
+    spec = NodeSpec("n", E.FloodThenSpawn, settings={"n": 12, "each_s": 0.3},
+                    limits=NodeLimits(cpu_seconds=1.0))
+    eng, events = _engine(spec)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    assert rep.outcomes["n"] == "failed"
+    err = rep.records["n"].error
+    assert err.type == "ResourceLimitExceeded" and "psutil" in err.message, err.message
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    assert lim["measured"] is not None and 1.0 < lim["measured"] < 3.0
+    assert time.monotonic() - t0 < 30

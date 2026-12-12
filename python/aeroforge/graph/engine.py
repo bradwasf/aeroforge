@@ -959,7 +959,9 @@ def _run_in_process(r: _Running) -> _Outcome:
                 if take(m):
                     msg = m
                     break
-                continue
+                # no ``continue``: cancellation and the limit sampling below are timed, not
+                # gated on a quiet pipe, so a node that floods messages cannot suspend them
+                # (PR #98 review)
             if r.cancel.is_set():
                 raise NodeCancelledError(r.name)
             if monitor is not None and lim is not None and time.monotonic() >= next_sample:
