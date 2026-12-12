@@ -620,6 +620,8 @@ def canonical_aircraft(source: str | Path | Mapping[str, Any] | None = None) -> 
     dynamics model (:func:`dynamics_model`). The datum is the 0.35c̄ reference CG.
     """
     sv = source_values(source)
+    # The citation URL is read from the source record, not written into package code.
+    src = _read(source, source_data_path())["sources"]["NGUYEN-TP1538"]
     return {
         "schema_version": 1,
         "meta": {
@@ -634,8 +636,8 @@ def canonical_aircraft(source: str | Path | Mapping[str, Any] | None = None) -> 
             "data_status": "public_reference",
             "sources": [{
                 "citation": CITATION,
-                "url": "https://ntrs.nasa.gov/citations/19800005879",
-                "accessed": "2026-12-11",
+                "url": src["url"],
+                "accessed": src["accessed"],
                 "notes": ("Table I (PDF p.49): weight 20 500 lb, Ix/Iy/Iz/Ixz 9496/55 814/63 100/982 "
                           "slug-ft^2, S 300 ft^2, b 30 ft, c-bar 11.32 ft, reference CG 0.35 c-bar; "
                           "converted with exact factors (data/reference/f16-tp1538/source-data.json)."),
