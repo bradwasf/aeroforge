@@ -339,12 +339,38 @@ struct GridSpec {
 /// Axis rules, value layout (row-major, last axis fastest) and arithmetic are those of
 /// [`GridInterp`], which evaluates through this type: [`GridWeights::apply`] and
 /// [`GridWeights::apply_many`] are bit-identical to [`GridInterp::eval`] on each array.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Serialises as `{"axes": [...], "extrapolation": ...}` (issue #85 F4); deserialising
+/// re-validates through [`RectGrid::new`], so an invalid grid is rejected, never built.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RectGridSpec", into = "RectGridSpec")]
 pub struct RectGrid {
     axes: Vec<Vec<f64>>,
     extrapolation: Extrapolation,
     strides: Vec<usize>,
     size: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+struct RectGridSpec {
+    axes: Vec<Vec<f64>>,
+    extrapolation: Extrapolation,
+}
+
+impl TryFrom<RectGridSpec> for RectGrid {
+    type Error = CoreError;
+    fn try_from(s: RectGridSpec) -> Result<Self> {
+        RectGrid::new(s.axes, s.extrapolation)
+    }
+}
+
+impl From<RectGrid> for RectGridSpec {
+    fn from(g: RectGrid) -> Self {
+        RectGridSpec {
+            axes: g.axes,
+            extrapolation: g.extrapolation,
+        }
+    }
 }
 
 impl RectGrid {
@@ -648,7 +674,15 @@ impl GridInterp {
     /// its axis with `Extrapolation::Error`, is infinite with `Extrapolation::Linear`, or the
     /// result is not finite (overflow).
     pub fn eval(&self, q: &[f64]) -> Result<f64> {
-        self.grid.locate(q)?.apply(&self.values)
+        // The non-finite-result error names the query point (issue #85 F4; allocation only on
+        // that error path).
+        self.grid
+            .locate(q)?
+            .apply(&self.values)
+            .map_err(|e| match e {
+                CoreError::OutOfDomain(m) => CoreError::OutOfDomain(format!("{m} at query {q:?}")),
+                e => e,
+            })
     }
 }
 
