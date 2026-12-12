@@ -98,12 +98,19 @@ def _rows():
 
 
 #: Comparisons that fail the pre-registered rule (verification defect D5). They stay failures;
-#: the analysis is in validation/reports/cross-validation-aero.md §1.5.
+#: the analysis is in validation/reports/cross-validation-aero.md §1.2a.
 KNOWN_FAILURES = {
-    ("tapered_swept", "Cl_p"): "|E| 0.0161 > tol 0.0143 (3.4 % vs 3 %): both codes still "
-    "converging at level 4 (p 0.85 / 0.85); the extrapolated values differ by 0.0049",
-    ("tapered_swept", "CL_delta_flap"): "|E| 0.126 > tol 0.123 (10.3 % vs 10 %): first-order "
-    "hinge-line convergence in both codes (p 1.2 / 1.7); extrapolated values differ by 0.098",
+    ("tapered_swept", "Cl_p"): "|E| 0.0161 > tol 0.0143 (3.4 % vs 3 %) at level 4. Root cause "
+    "(#62): AeroSandbox's lattice is not converged at the protocol's finest level (L1/L2/L4/L8 "
+    "-0.5197/-0.5031/-0.4940/-0.4902, observed order 0.86 then 1.28); at L8 |E| = 0.0123 <= tol "
+    "and its L2/L4/L8 Richardson limit is 2.0 % from AVL "
+    "(test_tapered_cl_p_failure_is_aerosandbox_discretisation). AVL cannot run L8 (6144 > NVMAX "
+    "5000 vortices), so the protocol keeps L4 and the failure stays",
+    # ("tapered_swept", "CL_delta_flap") was listed here (|E| 0.126 > tol 0.123, 10.3 % vs 10 %)
+    # until #62: the harness rotated the streamwise camber by δ, while AVL and docs/conventions.md
+    # rotate about the swept hinge axis (streamwise slope √(1 − h_x²)·sin δ, h_x = 0.327 here:
+    # 5.8 % more deflection in the emulation). cross_aero.streamwise_deflection_deg applies the
+    # convention; the verdict is now decided by the unchanged rule.
     # ("wing_tail", "CL_alpha") was listed here (|E| 0.134 > tol 0.102) until main's final #20
     # AeroSandbox VLM was merged (adapter v4, round-6 VLM core radius): its finest-level CL_alpha
     # moved to 5.1897 (AVL 5.1111), |E| 0.0786 <= tol 0.102, verdict "inconclusive" (ASB still
@@ -150,3 +157,30 @@ def test_avl_tail_component_makes_fin_lift_mesh_converged():
     assert abs(vals[1] / vals[0] - 1.0) < 5e-3
     assert aircraft_to_avl(ac).surfaces[1].component == aircraft_to_avl(ac).surfaces[2].component
     assert math.isfinite(vals[1])
+
+
+@pytest.mark.slow
+def test_tapered_cl_p_failure_is_aerosandbox_discretisation():
+    # #62 item 4, root cause of the remaining KNOWN_FAILURES entry (expectations written before
+    # this ran): one level finer than the protocol (L8, 32 x 32 per section panel), AeroSandbox's
+    # Cl_p (i) keeps converging monotonically towards AVL, (ii) is within the pre-registered
+    # tolerance of AVL's L4 value (AVL is converged there: L1/L2/L4 change 0.03 %), and (iii) its
+    # L2/L4/L8 Richardson limit (0.5 <= p <= 4) is within the same tolerance of AVL.
+    import aerosandbox  # noqa: F401  (needs the aero extra, as the module)
+
+    from aeroforge.solvers import execute
+    from aeroforge.solvers.aero._asb import FlightCondition
+    from aeroforge.solvers.registry import default_registry
+
+    ac = ca.fixture("tapered_swept_wing")
+    vlm = default_registry().get("asb.vlm")
+    fc = [FlightCondition(velocity=ca.VELOCITY, alpha=math.radians(ca.ALPHA_DEG))]
+    asb = [float(execute(vlm, ac, {"conditions": fc, "derivatives": True,
+                                   "derivative_vars": ["p"],
+                                   "options": ca.asb_mesh(lv)})["Cl_p"][0]) for lv in (2, 4, 8)]
+    avl = ca.avl_results(ac, 4, {})["Cl_p"]
+    tol = ca.STAB_TOL["Cl_p"] * abs(avl)
+    assert abs(asb[0] - avl) > abs(asb[1] - avl) > abs(asb[2] - avl), (asb, avl)
+    assert abs(asb[2] - avl) <= tol, (asb, avl, tol)
+    r = ca.richardson(*asb)
+    assert 0.5 <= r["p"] <= 4.0 and abs(r["extrapolated"] - avl) <= tol, (r, avl, tol)

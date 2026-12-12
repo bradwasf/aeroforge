@@ -189,7 +189,8 @@ The runs were iteration-capped, and only rms[ρ] was tested. Fix:
 - The tests judge convergence by:
   - **force stationarity over the last 500 iterations**, the design's own SU2
     iterative-convergence policy (design §7.1): (max − min) cl ≤ 1×10⁻⁵·|cl| and
-    (max − min) cd ≤ 1×10⁻⁴·cd;
+    (max − min) cd ≤ 1×10⁻⁴·cd, **paired with a tail-extrapolated remaining-error estimate**
+    within the same bounds (verification round 2, R2-1; see "Remaining iteration error" below);
   - **achieved residual levels**: rms[ρ] ≤ −9.5 as before, and log₁₀ rms[ν̃] ≤ −8.0, the
     measured floor −8.49 with the same 0.5-decade allowance. That bound was set in the fix
     round with the floor known.
@@ -214,11 +215,44 @@ Tecplot ASCII):
 - The ten largest are in the wake and in the outer field, 1–60 chords downstream (x 1.6–60.7,
   y 0.3–3.6).
 
-So the stall is the SA positivity clip on a coarse grid, not a failing linear solver. The
-forces are unaffected at the 10⁻⁶ level (table above). SA-neg (`SA_OPTIONS= NEGATIVE`) is the
-standard remedy; it is a model choice for T22-09 and is not tested here. T22-09's point-state
-logic (D-028) must not read a stalled rms[ν̃] as divergence, nor as convergence without force
-stationarity.
+So the stall is the SA positivity clip on a coarse grid, not a failing linear solver. The forces
+are **stationary** at the 10⁻⁶ level (table above), but the clip changes them: the clipped state
+is a fixed point of the clipped iteration, not a solution of the discrete SA equations at the 133
+clipped points (verification round 2, R2-2). SA-neg (`SA_OPTIONS= NEGATIVE, EXPERIMENTAL`; SU2
+requires `EXPERIMENTAL` with its default SA-noft2), which differs from SA only where ν̃ < 0,
+converges to SU2's −14 stop at iteration 614 (log₁₀ rms[ν̃] −17.44) on the same grid and
+configuration, at cl 1.004898919, cd 0.03610540011. The clipped run at 5 000 iterations minus
+SA-neg is **Δcl = 2.334×10⁻⁴ (2.32×10⁻⁴·cl) and Δcd = −1.73×10⁻⁵ (−4.80×10⁻⁴·cd)**: about 23×
+and 5× the stationarity bounds. The verifier measured the gap shrinking with refinement to
+≈ 1×10⁻⁵ in cl on 897×257, so it is a discretisation-level effect of the coarse grid and does not
+change the 897×257 comparison of §3.5. The 113×33 cl/cd remain a self-consistency reference of the
+clipped model, not a converged SA solution. SA-neg is a model choice for T22-09. T22-09's
+point-state logic (D-028) must not read a stalled rms[ν̃] as divergence, nor as convergence
+without the paired force criterion. (`verify_airfoil_cfd_r2.py::
+test_clipped_sa_forces_differ_from_unclipped_sa_neg_as_report_3_4_states` checks these shifts.)
+
+**Remaining iteration error (R2-1).** The 500-iteration range bounds the force *rate*, not the
+error left: a geometric approach with time constant τ passes it with a remaining error of about
+bound·τ/500. `test_cfd_builds.stationarity_met` therefore also requires the Aitken extrapolation
+of three consecutive 166-row block means of the window, |c(n) − ĉ∞|, to be within the same
+bound (`tail_remaining_error`; for a single geometric tail it is exact; for oscillating or
+non-contracting histories see the comment there). Measured on the serial 113×33 history run to
+15 000 iterations (reference: cl(15 000) = 1.005125767, whose own estimate is 0.001 of the bound):
+
+| Iteration | range/bound (cl) | estimate/bound (cl) | true error/bound (cl) | rule |
+|---|---|---|---|---|
+| 3 260 (first pass of the range alone) | 1.000 | 2.02 | 2.20 | not met |
+| 4 223 (first pass of the paired rule) | 0.47 | 0.999 | **1.10** | met |
+| 4 999 (smoke tests stop here) | 0.26 | 0.57 | 0.65 | met |
+
+On this history the single-mode estimate is 10 % low at its first pass (the tail is not exactly
+geometric), so the pairing reduces the accepted error from 2.2× to 1.1× the bound rather than
+guaranteeing it. On synthetic geometric histories (τ = 10³ … 3×10⁴) the first pass has a true
+error of 0.9996–0.99999 of the bound. cd is far inside its bound up to 5 000 iterations (estimate
+≤ 0.13). On a long, converged history the rule can flip back to "not met": rounding of the logged
+values drives the block-mean ratio r toward 1 and the r/(1 − r) term blows up (on the 15 000-iteration
+run, 92 rows between 8 654 and 14 556; cl estimate up to 54 513× the bound at a true error of 0.0002×).
+It only errs towards "not converged". T22-09 must guard r → 1 before using the rule.
 
 ### 3.5 External evidence: SU2 on the TMR 897×257 grid vs TMR (verification D1)
 TMR's SA validation page tabulates the NACA 0012 at M 0.15, Re 6×10⁶, α 10° on the 897×257 grid.
@@ -625,3 +659,18 @@ All four corresponding-source tars are again bit-identical between macOS and Lin
 - ruff, cargo deny, the Python licence check, the notices check and pip-audit passed.
 
 This commit changes only this report.
+
+## 10. Verification round 2 follow-ups (issue #45)
+
+| Item | Resolution | Evidence |
+|---|---|---|
+| R2-1 (minor) | Window paired with a tail-extrapolated remaining-error estimate (§3.4); the smoke tests and `verify_airfoil_cfd_r2.py` use the one rule, `test_cfd_builds.stationarity_met` | strict xfail removed; synthetic τ = 10⁴: first pass at error 0.99999 of the bound (the range alone: 45 358, ≈ 20×); real 113×33: 1.10× (was 2.2×) |
+| R2-2 (claims) | §3.4 no longer says the forces are unaffected; it states the clip shift against SA-neg, measured here | strict xfail rewritten as a check of the stated shifts (slow, SU2 serial) plus a text check |
+| O10 | Module doc §1.3: the glibc 2.38 floor comes from the C23 `__isoc23_*` redirects of Ubuntu 24.04's glibc 2.39 headers | text check `test_module_doc_states_o10_to_o12` |
+| O11 | Module doc §1.3: the Linux mpi variant needs the system `libz.so.1` (ZLIB_1.2.0); documented, not bundled | same |
+| O12 | Module doc §4: the D5 test is re-pinned to 26.0 and passes | same |
+
+Open for T22-09: the estimate has only been measured on the 113×33 history here; the verifier's
+225×65, 449×129 and 897×257 histories (449×129: the range alone accepted 8.7× its bound) should be
+re-scanned with `stationarity_met` before it marks a point `converged`. D6 and D9 stay with T23.
+

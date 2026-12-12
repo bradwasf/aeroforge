@@ -11,7 +11,8 @@ Independent of the Tauri CLI and of the signing step. Checks:
   ``.sig`` of the file its ``url`` names; every URL is https and under ``--base-url``; each
   platform key names the file built for it (``darwin-aarch64`` →
   ``AeroForge_<version>_aarch64.app.tar.gz``, ``linux-x86_64-deb`` → ``…_x86_64.deb``);
-* ``SHA256SUMS`` matches every file it lists, and lists every other file in the directory.
+* ``SHA256SUMS`` matches every file it lists, and lists every other file in the directory
+  (except its own minisign signature ``SHA256SUMS.minisig``, from ``scripts/release.sh``).
 
 Used by ``scripts/release/sign_release.py`` before it uploads anything, by the maintainer on a
 freshly downloaded draft before publishing, and by ``promote_beta.py``. Needs ``cryptography`` (in uv.lock): ``uv run python desktop/scripts/...``.
@@ -139,7 +140,9 @@ def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str) -> list[s
             errors.append(f"SHA256SUMS: {name} missing or different")
     # artifacts-<target>.json is build metadata for the sign job, not a release asset
     unlisted = {f.name for f in d.iterdir() if f.is_file() and not f.name.startswith("artifacts-")}
-    unlisted -= listed | {"SHA256SUMS"}
+    # SHA256SUMS.minisig (scripts/release.sh) signs SHA256SUMS and so cannot be listed in it;
+    # it is checked with the owner's minisign public key (release_tools.py verify-minisig)
+    unlisted -= listed | {"SHA256SUMS", "SHA256SUMS.minisig"}
     if unlisted:
         errors.append(f"SHA256SUMS does not cover: {sorted(unlisted)}")
     return errors

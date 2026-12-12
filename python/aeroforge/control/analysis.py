@@ -17,6 +17,7 @@ import control as ct
 import numpy as np
 
 from aeroforge.control.contract import ACTUATOR_CHANNELS, controller_statespace
+from aeroforge.control.exact import budget as exact_budget
 from aeroforge.control.lti import (
     LinearModel,
     Margins,
@@ -264,6 +265,11 @@ def analyse(plant: LinearModel, spec: Mapping[str, Any],
         (default) records the structured flag, adds a warning and marks the result
         ``status == "unvalidated"``; ``"raise"`` raises ``ValueError``.
 
+    The margins of all actuator channels are computed under one exact-arithmetic budget
+    (:func:`aeroforge.control.exact.budget`; N10): however many channels there are, the exact
+    work stops at ``EXACT_TIME_BUDGET`` (plus the overshoot to the next budget check), and every
+    loop not finished by then takes the flagged floating-point path.
+
     Raises
     ------
     ValueError
@@ -288,8 +294,10 @@ def analyse(plant: LinearModel, spec: Mapping[str, Any],
     warnings += [f["message"] for f in flags]
     if not stable:
         warnings.append("closed loop is unstable")
-    margins = {a: loop_margins(loop_at_input(pd, ctrl, a))
-               for a in ctrl.output_labels if a in pd.inputs}
+    # one exact budget for every loop of this call (N10; aeroforge.control.exact, "Budgets")
+    with exact_budget():
+        margins = {a: loop_margins(loop_at_input(pd, ctrl, a))
+                   for a in ctrl.output_labels if a in pd.inputs}
     step: dict[str, StepMetrics] = {}
     if stable:
         for inp, out in step_pairs:

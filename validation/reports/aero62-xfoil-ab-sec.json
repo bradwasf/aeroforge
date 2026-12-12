@@ -1,0 +1,418 @@
+[
+ {
+  "case": "jacobs1937.naca0012.vdt",
+  "dataset": "naca0012.re-8.370e6",
+  "reynolds": 8370000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 1.0,
+  "t_new": 0.8
+ },
+ {
+  "case": "jacobs1937.naca0012.vdt",
+  "dataset": "naca0012.re-8.450e6",
+  "reynolds": 8450000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.9,
+  "t_new": 0.9
+ },
+ {
+  "case": "jacobs1937.naca0012.vdt",
+  "dataset": "naca0012.re-6.280e6",
+  "reynolds": 6280000.0,
+  "old_failed": [
+   -9.0,
+   -8.75,
+   8.75,
+   9.0
+  ],
+  "new_failed": [
+   -9.0,
+   9.0
+  ],
+  "recovered": [
+   -8.75,
+   8.75
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-9": "isolated",
+   "9": "isolated"
+  },
+  "t_old": 2.3,
+  "t_new": 3.2
+ },
+ {
+  "case": "jacobs1937.naca0012.vdt",
+  "dataset": "naca0012.re-3.540e6",
+  "reynolds": 3540000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.9,
+  "t_new": 0.9
+ },
+ {
+  "case": "jacobs1937.naca0012.vdt",
+  "dataset": "naca0012.re-1.740e6",
+  "reynolds": 1740000.0,
+  "old_failed": [
+   -1.25,
+   1.25,
+   23.5
+  ],
+  "new_failed": [
+   -1.25,
+   1.25
+  ],
+  "recovered": [
+   23.5
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-1.25": "isolated",
+   "1.25": "isolated"
+  },
+  "t_old": 2.4,
+  "t_new": 3.0
+ },
+ {
+  "case": "jacobs1937.naca0012.vdt",
+  "dataset": "naca0012.re-0.871e6",
+  "reynolds": 871000.0,
+  "old_failed": [
+   20.75,
+   21.0,
+   21.25,
+   21.5,
+   21.75,
+   24.0
+  ],
+  "new_failed": [
+   20.75,
+   21.0,
+   21.25
+  ],
+  "recovered": [
+   21.5,
+   21.75,
+   24.0
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "20.75": "isolated",
+   "21": "isolated",
+   "21.25": "isolated"
+  },
+  "t_old": 4.0,
+  "t_new": 7.8
+ },
+ {
+  "case": "jacobs1937.naca23012.vdt",
+  "dataset": "naca23012.re-8.160e6",
+  "reynolds": 8160000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.9,
+  "t_new": 0.9
+ },
+ {
+  "case": "jacobs1937.naca23012.vdt",
+  "dataset": "naca23012.re-6.070e6",
+  "reynolds": 6070000.0,
+  "old_failed": [
+   -0.5
+  ],
+  "new_failed": [],
+  "recovered": [
+   -0.5
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 1.3,
+  "t_new": 1.4
+ },
+ {
+  "case": "jacobs1937.naca23012.vdt",
+  "dataset": "naca23012.re-3.400e6",
+  "reynolds": 3400000.0,
+  "old_failed": [
+   -6.5,
+   1.75
+  ],
+  "new_failed": [
+   -6.5,
+   1.75
+  ],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-6.5": "isolated",
+   "1.75": "isolated"
+  },
+  "t_old": 1.4,
+  "t_new": 1.8
+ },
+ {
+  "case": "jacobs1937.naca23012.vdt",
+  "dataset": "naca23012.re-1.760e6",
+  "reynolds": 1760000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.8,
+  "t_new": 0.8
+ },
+ {
+  "case": "jacobs1937.naca23012.vdt",
+  "dataset": "naca23012.re-0.884e6",
+  "reynolds": 884000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.9,
+  "t_new": 0.9
+ },
+ {
+  "case": "jacobs1937.naca2412.vdt",
+  "dataset": "naca2412.re-8.240e6",
+  "reynolds": 8240000.0,
+  "old_failed": [
+   6.25,
+   6.5
+  ],
+  "new_failed": [
+   6.25
+  ],
+  "recovered": [
+   6.5
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "6.25": "isolated"
+  },
+  "t_old": 1.5,
+  "t_new": 1.8
+ },
+ {
+  "case": "jacobs1937.naca2412.vdt",
+  "dataset": "naca2412.re-6.100e6",
+  "reynolds": 6100000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.9,
+  "t_new": 0.9
+ },
+ {
+  "case": "jacobs1937.naca2412.vdt",
+  "dataset": "naca2412.re-3.420e6",
+  "reynolds": 3420000.0,
+  "old_failed": [
+   -6.25,
+   -4.25
+  ],
+  "new_failed": [
+   -4.25
+  ],
+  "recovered": [
+   -6.25
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-4.25": "isolated"
+  },
+  "t_old": 1.4,
+  "t_new": 1.7
+ },
+ {
+  "case": "jacobs1937.naca2412.vdt",
+  "dataset": "naca2412.re-1.730e6",
+  "reynolds": 1730000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.9,
+  "t_new": 0.9
+ },
+ {
+  "case": "jacobs1937.naca2412.vdt",
+  "dataset": "naca2412.re-0.879e6",
+  "reynolds": 879000.0,
+  "old_failed": [
+   -5.25,
+   -4.75,
+   -4.25,
+   6.0,
+   24.0
+  ],
+  "new_failed": [
+   -5.25,
+   -4.75,
+   6.0,
+   24.0
+  ],
+  "recovered": [
+   -4.25
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-5.25": "isolated",
+   "-4.75": "isolated",
+   "6": "isolated",
+   "24": "post_cl_max"
+  },
+  "t_old": 2.2,
+  "t_new": 3.3
+ },
+ {
+  "case": "jacobs1937.naca4412.vdt",
+  "dataset": "naca4412.re-7.920e6",
+  "reynolds": 7920000.0,
+  "old_failed": [
+   -3.75,
+   2.5
+  ],
+  "new_failed": [
+   -3.75
+  ],
+  "recovered": [
+   2.5
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-3.75": "isolated"
+  },
+  "t_old": 1.4,
+  "t_new": 1.7
+ },
+ {
+  "case": "jacobs1937.naca4412.vdt",
+  "dataset": "naca4412.re-6.100e6",
+  "reynolds": 6100000.0,
+  "old_failed": [
+   -5.75,
+   2.0,
+   2.5
+  ],
+  "new_failed": [
+   -5.75
+  ],
+  "recovered": [
+   2.0,
+   2.5
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-5.75": "isolated"
+  },
+  "t_old": 1.6,
+  "t_new": 1.9
+ },
+ {
+  "case": "jacobs1937.naca4412.vdt",
+  "dataset": "naca4412.re-3.270e6",
+  "reynolds": 3270000.0,
+  "old_failed": [
+   -8.0,
+   -1.5
+  ],
+  "new_failed": [
+   -8.0
+  ],
+  "recovered": [
+   -1.5
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-8": "isolated"
+  },
+  "t_old": 1.3,
+  "t_new": 1.6
+ },
+ {
+  "case": "jacobs1937.naca4412.vdt",
+  "dataset": "naca4412.re-1.680e6",
+  "reynolds": 1680000.0,
+  "old_failed": [
+   -7.0,
+   -6.5,
+   -6.0,
+   -4.0,
+   -1.75,
+   -0.5
+  ],
+  "new_failed": [
+   -7.0,
+   -6.5,
+   -6.0,
+   -4.0
+  ],
+  "recovered": [
+   -1.75,
+   -0.5
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "-7": "isolated",
+   "-6.5": "isolated",
+   "-6": "isolated",
+   "-4": "isolated"
+  },
+  "t_old": 2.6,
+  "t_new": 3.2
+ },
+ {
+  "case": "jacobs1937.naca4412.vdt",
+  "dataset": "naca4412.re-0.874e6",
+  "reynolds": 874000.0,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "t_old": 0.9,
+  "t_new": 0.9
+ }
+]

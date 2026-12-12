@@ -21,6 +21,8 @@ eleven-parameter mapping (no formula is invented; to be added when the primary s
 
 from __future__ import annotations
 
+import functools
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -28,27 +30,75 @@ import numpy as np
 from aeroforge.airfoil.types import (
     SectionCoordinates,
     finite_array,
+    finite_scalar,
     require_finite,
     require_int,
-    require_scalar,
     resolve_stations,
 )
 
 SOURCES = ("GREY-CONSTANTINE-2017",)
 _EXP = np.arange(1, 7) - 0.5  # j - 1/2
+_LOG_MAX = math.log(np.finfo(float).max)
+_TINY = np.finfo(float).tiny  # smallest normal double
+
+
+@functools.cache
+def _log_coefficients(k: int) -> tuple[np.ndarray, np.ndarray]:
+    """``ln|c_j|`` and ``sign(c_j)`` of ``c_j = Π_{m<k} (j - 1/2 - m)``, j = 1..6, from exact
+    integers: ``c_j = Π_{m<k} (2j - 1 - 2m) / 2^k`` (the numerator is an odd integer, never 0)."""
+    logs, signs = np.empty(6), np.empty(6)
+    for j in range(1, 7):
+        num = math.prod(2 * j - 1 - 2 * m for m in range(k))
+        logs[j - 1] = math.log(abs(num)) - k * math.log(2.0)
+        signs[j - 1] = 1.0 if num > 0 else -1.0
+    return logs, signs
 
 
 def basis(x: np.ndarray | float, derivative: int = 0) -> np.ndarray:
-    """``(len(x), 6)`` matrix of ``d^k/dx^k x^(j-1/2)``, j = 1..6."""
+    """``(len(x), 6)`` matrix of ``d^k/dx^k x^(j-1/2)``, j = 1..6, for ``x >= 0``.
+
+    ``c_j x^(j-1/2-k)`` with ``c_j = Π_{m<k} (j - 1/2 - m)``. Entries whose direct evaluation
+    overflows or underflows (``c_j`` beyond the double range from k ≈ 170, or the power outside
+    the normal range) are recomputed as ``sign(c_j) exp(ln|c_j| + (j - 1/2 - k) ln x)`` with
+    ``ln|c_j|`` from exact integers (relative error ≈ (|ln|c_j|| + |(j-1/2-k) ln x|)·ε). If the
+    true value of an entry at ``x > 0`` exceeds the double range, ``ValueError`` is raised
+    (VD-20): no ``inf`` is returned for ``x > 0``. At ``x = 0`` the derivatives with
+    ``j - 1/2 < k`` are ``±inf`` by definition (the limit), the others 0.
+    """
     x = np.atleast_1d(finite_array("x", x))
     require_int(0, derivative=derivative)
+    if np.any(x < 0.0):
+        raise ValueError(
+            f"x must be >= 0: x^(j-1/2) is not real for x < 0 (got min x = {float(x.min())!r})"
+        )
+    k = int(derivative)
     coef = np.ones(6)
     e = _EXP.copy()
-    for _ in range(derivative):
-        coef = coef * e
-        e = e - 1.0
-    with np.errstate(divide="ignore"):
-        return coef * np.power(x[:, None], e)
+    with np.errstate(over="ignore"):
+        for _ in range(k):
+            coef = coef * e
+            e = e - 1.0
+    xx = x[:, None]
+    with np.errstate(divide="ignore", over="ignore", under="ignore", invalid="ignore"):
+        pw = np.power(xx, e)
+        out = coef * pw
+    redo = (xx > 0.0) & (~np.isfinite(out) | (pw < _TINY) | ~np.isfinite(coef))
+    if np.any(redo):
+        logc, sign = _log_coefficients(k)
+        shape = out.shape
+        lg = (np.broadcast_to(logc, shape) + np.broadcast_to(e, shape) * np.log(
+            np.broadcast_to(xx, shape)))[redo]  # fmt: skip
+        if np.max(lg) > _LOG_MAX:
+            i = int(np.argmax(lg))
+            xi = float(np.broadcast_to(xx, shape)[redo][i])
+            raise ValueError(
+                f"basis: the derivative of order {k} (derivative = {k}) of x^(j-1/2) at x = "
+                f"{xi!r} is about 10^{lg[i] / math.log(10.0):.1f}, beyond the double range "
+                "(overflow); see the schema bounds (VD-14, VD-20)"
+            )
+        with np.errstate(under="ignore"):
+            out[redo] = np.broadcast_to(sign, shape)[redo] * np.exp(lg)
+    return out
 
 
 @dataclass(frozen=True)
@@ -76,14 +126,10 @@ class ParsecSurface:
     upper: bool = True
 
     def __post_init__(self) -> None:
-        require_scalar(
-            x_crest=self.x_crest,
-            z_crest=self.z_crest,
-            curvature_crest=self.curvature_crest,
-            z_te=self.z_te,
-            slope_te=self.slope_te,
-            le_radius=self.le_radius,
-        )
+        # VD-21: validated and stored as floats, so Decimal/Fraction inputs behave exactly like
+        # their float (the raw values used to reach the solve as an object array).
+        for name in ("x_crest", "z_crest", "curvature_crest", "z_te", "slope_te", "le_radius"):
+            object.__setattr__(self, name, finite_scalar(name, getattr(self, name)))
 
     def coefficients(self) -> np.ndarray:
         """Solve ``M a = p`` (App. A row order: s(l_int), s(1), s'(l_int), s'(1), s''(l_int), a_1)."""
@@ -165,10 +211,14 @@ def recover_parameters(coefficients: np.ndarray, *, upper: bool = True) -> Parse
     """Recover the six constraints from coefficients (crest = interior zero of s').
 
     The crest is the root of ``s'`` in (0, 1) nearest to the maximum of ``|s|`` on a grid.
+    ``coefficients`` must be six finite real numbers; ``ValueError`` names them otherwise, and
+    when ``s'`` has no sign change around that maximum (no interior crest).
     """
     from scipy.optimize import brentq
 
-    a = np.asarray(coefficients, dtype=float)
+    a = finite_array("coefficients", coefficients)
+    if a.shape != (6,):
+        raise ValueError(f"coefficients must be 6 numbers a_1..a_6 (got shape {a.shape})")
 
     def ds(x: float) -> float:
         return float(basis(x, 1)[0] @ a)
@@ -177,6 +227,11 @@ def recover_parameters(coefficients: np.ndarray, *, upper: bool = True) -> Parse
     vals = basis(grid) @ a
     k = int(np.argmax(np.abs(vals)))
     lo, hi = grid[max(k - 1, 0)], grid[min(k + 1, grid.size - 1)]
+    if np.sign(ds(lo)) * np.sign(ds(hi)) > 0.0:
+        raise ValueError(
+            "coefficients: s' has no sign change around the largest |s| in (0, 1), so the "
+            f"surface has no interior crest to recover (coefficients = {a.tolist()!r})"
+        )
     xc = brentq(ds, lo, hi, xtol=1e-15)
     return ParsecSurface(
         x_crest=float(xc),

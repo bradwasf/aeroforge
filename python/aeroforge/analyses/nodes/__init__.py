@@ -9,9 +9,12 @@
 | ``performance.envelope`` | ``polar`` | MTOM, reference, propulsion | analytical |
 | ``performance.mission`` | ``polar`` | MTOM, requirements, reference, propulsion | analytical |
 | ``stability.static`` | ``aero_sweep``, ``mass`` | wings, reference | solver_output |
+| ``aero.span_load`` | — | meta, wings, bodies, reference, airfoils (solver ``span_loading``) | solver_output |
+| ``structures.wing_box`` | ``span_load`` | structures, wings, airfoils, requirements, mass | analytical |
 
 ``aero_sweep`` is any upstream node whose output has the fields of
-:class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` (an adapter-backed aero node).
+:class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` (an adapter-backed aero node);
+``span_load`` likewise for :class:`~aeroforge.analyses.nodes.structures.SpanLoadOutput`.
 """
 
 from aeroforge.analyses.nodes.aero import AeroSweepOutput, DragPolarNode
@@ -20,6 +23,7 @@ from aeroforge.analyses.nodes.performance import EnvelopeNode, MissionNode
 from aeroforge.analyses.nodes.propulsion import PropulsionTableNode
 from aeroforge.analyses.nodes.sizing import ConstraintAnalysisNode
 from aeroforge.analyses.nodes.stability import StaticStabilityNode
+from aeroforge.analyses.nodes.structures import SpanLoadNode, SpanLoadOutput, WingBoxNode
 
 NODE_TYPES = (
     MassBuildupNode,
@@ -29,6 +33,8 @@ NODE_TYPES = (
     EnvelopeNode,
     MissionNode,
     StaticStabilityNode,
+    SpanLoadNode,
+    WingBoxNode,
 )
 
 __all__ = [
@@ -40,5 +46,8 @@ __all__ = [
     "MassBuildupNode",
     "MissionNode",
     "PropulsionTableNode",
+    "SpanLoadNode",
+    "SpanLoadOutput",
     "StaticStabilityNode",
+    "WingBoxNode",
 ]

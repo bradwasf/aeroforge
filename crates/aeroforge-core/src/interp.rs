@@ -332,52 +332,28 @@ struct GridSpec {
     extrapolation: Extrapolation,
 }
 
-/// N-D multilinear interpolation on a rectilinear grid.
+/// Rectilinear grid (axes only) with an extrapolation mode: the cell location of a query,
+/// [`GridWeights`], is shared by any number of value arrays defined on the grid (issue #26;
+/// e.g. the six coefficient arrays of an aerodynamic table).
 ///
-/// `values` are stored row-major (C order): the **last** axis varies fastest, i.e. the value
-/// at indices `(i_0, …, i_{N−1})` is `values[Σ_k i_k · stride_k]` with
-/// `stride_{N−1} = 1`, `stride_k = stride_{k+1} · len(axis_{k+1})`.
-///
-/// Evaluation is allocation-free (fixed-size stack arrays, `N ≤ GRID_MAX_DIMS`), cost
-/// `O(N log n + N·2^N)`, intended for aerodynamic tables in the 6-DOF hot loop.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "GridSpec", into = "GridSpec")]
-pub struct GridInterp {
+/// Axis rules, value layout (row-major, last axis fastest) and arithmetic are those of
+/// [`GridInterp`], which evaluates through this type: [`GridWeights::apply`] and
+/// [`GridWeights::apply_many`] are bit-identical to [`GridInterp::eval`] on each array.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RectGrid {
     axes: Vec<Vec<f64>>,
-    values: Vec<f64>,
     extrapolation: Extrapolation,
     strides: Vec<usize>,
+    size: usize,
 }
 
-impl TryFrom<GridSpec> for GridInterp {
-    type Error = CoreError;
-    fn try_from(s: GridSpec) -> Result<Self> {
-        GridInterp::new(s.axes, s.values, s.extrapolation)
-    }
-}
-
-impl From<GridInterp> for GridSpec {
-    fn from(g: GridInterp) -> Self {
-        GridSpec {
-            axes: g.axes,
-            values: g.values,
-            extrapolation: g.extrapolation,
-        }
-    }
-}
-
-impl GridInterp {
-    /// Build a grid interpolant.
+impl RectGrid {
+    /// Build a grid.
     ///
-    /// Errors: `InvalidInput` if there are 0 or more than `GRID_MAX_DIMS` axes, any axis has
-    /// < 2 points / is not strictly increasing / is non-finite / has a span that overflows f64,
-    /// `values.len()` differs from the
-    /// product of axis lengths, or any value is non-finite.
-    pub fn new(
-        axes: Vec<Vec<f64>>,
-        values: Vec<f64>,
-        extrapolation: Extrapolation,
-    ) -> Result<Self> {
+    /// Errors: `InvalidInput` if there are 0 or more than `GRID_MAX_DIMS` axes, or any axis
+    /// has < 2 points / is not strictly increasing / is non-finite / has a span that overflows
+    /// f64, or the number of grid points overflows `usize`.
+    pub fn new(axes: Vec<Vec<f64>>, extrapolation: Extrapolation) -> Result<Self> {
         let nd = axes.len();
         if nd == 0 || nd > GRID_MAX_DIMS {
             return Err(CoreError::InvalidInput(format!(
@@ -387,30 +363,19 @@ impl GridInterp {
         for (k, a) in axes.iter().enumerate() {
             validate_axis(a, &format!("GridInterp axis {k}"))?;
         }
-        let total = axes
+        let size = axes
             .iter()
             .try_fold(1usize, |acc, a| acc.checked_mul(a.len()))
             .ok_or_else(|| CoreError::InvalidInput("GridInterp: grid too large".into()))?;
-        if values.len() != total {
-            return Err(CoreError::InvalidInput(format!(
-                "GridInterp: expected {total} values (product of axis lengths), got {}",
-                values.len()
-            )));
-        }
-        if values.iter().any(|v| !v.is_finite()) {
-            return Err(CoreError::InvalidInput(
-                "GridInterp: non-finite value".into(),
-            ));
-        }
         let mut strides = vec![1usize; nd];
         for k in (0..nd - 1).rev() {
             strides[k] = strides[k + 1] * axes[k + 1].len();
         }
         Ok(Self {
             axes,
-            values,
             extrapolation,
             strides,
+            size,
         })
     }
 
@@ -422,21 +387,21 @@ impl GridInterp {
     pub fn axes(&self) -> &[Vec<f64>] {
         &self.axes
     }
-    /// Row-major values.
-    pub fn values(&self) -> &[f64] {
-        &self.values
-    }
     /// Extrapolation mode.
     pub fn extrapolation(&self) -> Extrapolation {
         self.extrapolation
     }
+    /// Number of grid points (the required length of a value array).
+    pub fn size(&self) -> usize {
+        self.size
+    }
 
-    /// Evaluate at point `q` (length `ndim()`). No heap allocation on the success path.
+    /// Cell location and local coordinates of the query `q` (length `ndim()`). No heap
+    /// allocation.
     ///
     /// Errors: `InvalidInput` on wrong length or NaN; `OutOfDomain` if a coordinate is outside
-    /// its axis with `Extrapolation::Error`, is infinite with `Extrapolation::Linear`, or the
-    /// result is not finite (overflow).
-    pub fn eval(&self, q: &[f64]) -> Result<f64> {
+    /// its axis with `Extrapolation::Error`, or is infinite with `Extrapolation::Linear`.
+    pub fn locate(&self, q: &[f64]) -> Result<GridWeights> {
         let nd = self.axes.len();
         if q.len() != nd {
             return Err(CoreError::InvalidInput(format!(
@@ -444,8 +409,14 @@ impl GridInterp {
                 q.len()
             )));
         }
-        let mut idx = [0usize; GRID_MAX_DIMS];
-        let mut t = [0.0f64; GRID_MAX_DIMS];
+        let mut w = GridWeights {
+            nd,
+            idx: [0; GRID_MAX_DIMS],
+            t: [0.0; GRID_MAX_DIMS],
+            strides: [0; GRID_MAX_DIMS],
+            size: self.size,
+            outside: 0,
+        };
         for k in 0..nd {
             let a = &self.axes[k];
             let mut x = q[k];
@@ -469,34 +440,215 @@ impl GridInterp {
                         }
                     }
                 }
+                w.outside |= 1 << k;
             }
             let (i, tt) = locate(a, x);
-            idx[k] = i;
-            t[k] = tt;
+            w.idx[k] = i;
+            w.t[k] = tt;
+            w.strides[k] = self.strides[k];
         }
-        let mut acc = 0.0;
+        Ok(w)
+    }
+}
+
+/// Cell location of one query on a [`RectGrid`]: per axis the interval index and the local
+/// coordinate `t` (outside `[0, 1]` when linearly extrapolated). Reusable across every value
+/// array of the grid; holds no reference to the grid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridWeights {
+    nd: usize,
+    idx: [usize; GRID_MAX_DIMS],
+    t: [f64; GRID_MAX_DIMS],
+    strides: [usize; GRID_MAX_DIMS],
+    size: usize,
+    outside: u32,
+}
+
+impl GridWeights {
+    /// Bit `k` is set when coordinate `k` was outside its axis range (clamped with
+    /// `Extrapolation::Clamp`, extrapolated with `Extrapolation::Linear`).
+    pub fn outside(&self) -> u32 {
+        self.outside
+    }
+
+    /// Weight and flat offset of each of the `2^N` cell corners, in the fixed corner order
+    /// (bit `k` of the corner index selects the upper end of axis `k`).
+    #[inline]
+    fn corners(&self, mut visit: impl FnMut(f64, usize)) {
+        let nd = self.nd;
         for corner in 0..(1usize << nd) {
             let mut w = 1.0;
             let mut off = 0;
             for k in 0..nd {
                 if corner >> k & 1 == 1 {
-                    w *= t[k];
-                    off += (idx[k] + 1) * self.strides[k];
+                    w *= self.t[k];
+                    off += (self.idx[k] + 1) * self.strides[k];
                 } else {
-                    w *= 1.0 - t[k];
-                    off += idx[k] * self.strides[k];
+                    w *= 1.0 - self.t[k];
+                    off += self.idx[k] * self.strides[k];
                 }
             }
-            acc += w * self.values[off];
+            visit(w, off);
         }
-        if !acc.is_finite() {
-            // Only reachable through overflow in far linear extrapolation or values near
-            // f64::MAX; report it instead of returning inf/NaN.
-            return Err(CoreError::OutOfDomain(format!(
-                "GridInterp: result at {q:?} is not finite"
+    }
+
+    fn check_len(&self, len: usize) -> Result<()> {
+        if len != self.size {
+            return Err(CoreError::InvalidInput(format!(
+                "GridInterp: expected {} values (product of axis lengths), got {len}",
+                self.size
             )));
         }
-        Ok(acc)
+        Ok(())
+    }
+
+    /// Interpolated value of `values` (row-major, length = grid size): `Σ_corners w·v`, summed
+    /// in the fixed corner order, so the result is bit-identical to [`GridInterp::eval`].
+    ///
+    /// Errors: `InvalidInput` on a wrong length; `OutOfDomain` if the result is not finite.
+    pub fn apply(&self, values: &[f64]) -> Result<f64> {
+        self.check_len(values.len())?;
+        let mut acc = 0.0;
+        self.corners(|w, off| acc += w * values[off]);
+        finite_result(acc)
+    }
+
+    /// [`GridWeights::apply`] for several arrays at once (`out[j]` for `arrays[j]`), computing
+    /// each corner weight once. Each `out[j]` is accumulated in the same corner order as
+    /// `apply`, so it is bit-identical to `apply(arrays[j])` and to [`GridInterp::eval`].
+    ///
+    /// Errors: `InvalidInput` if `out.len() != arrays.len()` or an array has the wrong length;
+    /// `OutOfDomain` if a result is not finite (`out` is then partly written).
+    pub fn apply_many(&self, arrays: &[&[f64]], out: &mut [f64]) -> Result<()> {
+        if out.len() != arrays.len() {
+            return Err(CoreError::InvalidInput(format!(
+                "GridInterp: {} outputs for {} arrays",
+                out.len(),
+                arrays.len()
+            )));
+        }
+        for a in arrays {
+            self.check_len(a.len())?;
+        }
+        out.fill(0.0);
+        self.corners(|w, off| {
+            for (o, a) in out.iter_mut().zip(arrays) {
+                *o += w * a[off];
+            }
+        });
+        for o in out.iter() {
+            finite_result(*o)?;
+        }
+        Ok(())
+    }
+}
+
+fn finite_result(acc: f64) -> Result<f64> {
+    if !acc.is_finite() {
+        // Only reachable through overflow in far linear extrapolation, values near f64::MAX
+        // or non-finite values in an array not validated by GridInterp; report it instead of
+        // returning inf/NaN.
+        return Err(CoreError::OutOfDomain(format!(
+            "GridInterp: result {acc} is not finite"
+        )));
+    }
+    Ok(acc)
+}
+
+/// N-D multilinear interpolation on a rectilinear grid.
+///
+/// `values` are stored row-major (C order): the **last** axis varies fastest, i.e. the value
+/// at indices `(i_0, …, i_{N−1})` is `values[Σ_k i_k · stride_k]` with
+/// `stride_{N−1} = 1`, `stride_k = stride_{k+1} · len(axis_{k+1})`.
+///
+/// Evaluation is allocation-free (fixed-size stack arrays, `N ≤ GRID_MAX_DIMS`), cost
+/// `O(N log n + N·2^N)`, intended for aerodynamic tables in the 6-DOF hot loop. Several arrays
+/// on the same grid: [`RectGrid`] / [`GridWeights::apply_many`] (bit-identical).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "GridSpec", into = "GridSpec")]
+pub struct GridInterp {
+    grid: RectGrid,
+    values: Vec<f64>,
+}
+
+impl TryFrom<GridSpec> for GridInterp {
+    type Error = CoreError;
+    fn try_from(s: GridSpec) -> Result<Self> {
+        GridInterp::new(s.axes, s.values, s.extrapolation)
+    }
+}
+
+impl From<GridInterp> for GridSpec {
+    fn from(g: GridInterp) -> Self {
+        GridSpec {
+            axes: g.grid.axes,
+            values: g.values,
+            extrapolation: g.grid.extrapolation,
+        }
+    }
+}
+
+impl GridInterp {
+    /// Build a grid interpolant.
+    ///
+    /// Errors: `InvalidInput` if there are 0 or more than `GRID_MAX_DIMS` axes, any axis has
+    /// < 2 points / is not strictly increasing / is non-finite / has a span that overflows f64,
+    /// `values.len()` differs from the
+    /// product of axis lengths, or any value is non-finite.
+    pub fn new(
+        axes: Vec<Vec<f64>>,
+        values: Vec<f64>,
+        extrapolation: Extrapolation,
+    ) -> Result<Self> {
+        let grid = RectGrid::new(axes, extrapolation)?;
+        if values.len() != grid.size {
+            return Err(CoreError::InvalidInput(format!(
+                "GridInterp: expected {} values (product of axis lengths), got {}",
+                grid.size,
+                values.len()
+            )));
+        }
+        if values.iter().any(|v| !v.is_finite()) {
+            return Err(CoreError::InvalidInput(
+                "GridInterp: non-finite value".into(),
+            ));
+        }
+        Ok(Self { grid, values })
+    }
+
+    /// Number of dimensions.
+    pub fn ndim(&self) -> usize {
+        self.grid.ndim()
+    }
+    /// Axis breakpoints.
+    pub fn axes(&self) -> &[Vec<f64>] {
+        self.grid.axes()
+    }
+    /// Row-major values.
+    pub fn values(&self) -> &[f64] {
+        &self.values
+    }
+    /// Extrapolation mode.
+    pub fn extrapolation(&self) -> Extrapolation {
+        self.grid.extrapolation()
+    }
+    /// The grid (axes and extrapolation mode) without the values.
+    pub fn grid(&self) -> &RectGrid {
+        &self.grid
+    }
+
+    /// Cell location of `q` ([`RectGrid::locate`]), reusable for other arrays on this grid.
+    pub fn weights(&self, q: &[f64]) -> Result<GridWeights> {
+        self.grid.locate(q)
+    }
+
+    /// Evaluate at point `q` (length `ndim()`). No heap allocation on the success path.
+    ///
+    /// Errors: `InvalidInput` on wrong length or NaN; `OutOfDomain` if a coordinate is outside
+    /// its axis with `Extrapolation::Error`, is infinite with `Extrapolation::Linear`, or the
+    /// result is not finite (overflow).
+    pub fn eval(&self, q: &[f64]) -> Result<f64> {
+        self.grid.locate(q)?.apply(&self.values)
     }
 }
 
