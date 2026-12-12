@@ -174,15 +174,18 @@ def test_g7_o13_crash_between_the_renames(tmp_path):
     svc = _svc(tmp_path)
     d = Path(svc.generate_report("demo", by=svc.local_session("alice"))["path"])
     _crash(tmp_path, "bob", "between-renames")
+    # Was "unlisted, as documented" (the old version aside as .old-*, the new one not in).
+    # Since #51 the swap is a write-ahead step with an intent: its report_generated event was
+    # appended before the first rename, and the next open completes the swap from the staged
+    # directory and records it, so bob's report is listed whole and nothing is left aside.
     svc = AeroForgeService(tmp_path / "home")
-    assert svc.list_reports("demo") == []  # unlisted, as documented
-    olds = [x for x in d.parent.iterdir() if x.name.startswith(".old-")]
-    assert len(olds) == 1
-    assert _authors(lambda n: (olds[0] / n).read_bytes()) == {"alice"}  # previous version kept
-    with pytest.raises((NotFoundError, InvalidRequestError)):
-        svc.report_file("demo", d.name, "report.md")
-    with pytest.raises(InvalidRequestError):
-        svc.report_file("demo", olds[0].name, "report.md")  # hidden: never served
+    (r,) = svc.list_reports("demo")
+    assert r["complete"] is True
+    assert _authors(lambda n: (d / n).read_bytes()) == {"bob"}
+    assert not [x for x in d.parent.iterdir() if x.name.startswith((".old-", ".build-"))]
+    effects = [e["effect"]["outcome"] for e in svc._open("demo").events()
+               if e["event"] == "log_recovered" and "effect" in e]
+    assert effects == ["completed"]
     svc.generate_report("demo", by=svc.local_session("carol"))
     (r,) = svc.list_reports("demo")
     assert r["complete"] is True

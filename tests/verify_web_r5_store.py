@@ -231,6 +231,52 @@ def test_f4_invalid_last_records_are_never_advanced_over(tmp_path, kind):
         q.verify_log()
 
 
+@pytest.mark.parametrize("kind", ["dup_key", "spaces", "extra_ws_end", "ts_not_str",
+                                  "event_not_str", "lone_surrogate", "crlf", "key_order"])
+@pytest.mark.parametrize("terminated", [True, False], ids=["complete", "unterminated"])
+def test_f4_invalid_announced_last_records_are_never_adopted(tmp_path, kind, terminated):
+    """#59 F2: the content checks above, restored for *announced* lines (the only lines main's
+    recovery adopts, so the unannounced variants no longer reach them). Each line chains onto
+    the tip, carries this project's id and is announced in log.head, exactly as the store
+    announces a line before appending it; it differs from the store's canonical bytes only in
+    the way named. Recovery must refuse it, change nothing, and fail writes closed."""
+    p = _project(tmp_path)
+    h, pid = _tip(p), p.project_id
+    line = {
+        "dup_key": '{"event":"x","event":"y","prev":"%s","project":"%s","ts":"t"}',
+        "spaces": '{"event": "x", "prev": "%s", "project": "%s", "ts": "t"}',
+        "extra_ws_end": '{"event":"x","prev":"%s","project":"%s","ts":"t"} ',
+        "ts_not_str": '{"event":"x","prev":"%s","project":"%s","ts":1}',
+        "event_not_str": '{"event":1,"prev":"%s","project":"%s","ts":"t"}',
+        "lone_surrogate": '{"event":"\\ud800","prev":"%s","project":"%s","ts":"t"}',
+        "crlf": '{"event":"x","prev":"%s","project":"%s","ts":"t"}\r',
+        "key_order": '{"prev":"%s","project":"%s","event":"x","ts":"t"}',
+    }[kind] % (h, pid)
+    raw = line.encode("utf-8")
+    _announce(p, raw)
+    with open(p.root / "log.jsonl", "ab") as f:
+        f.write(raw + (b"\n" if terminated else b""))
+    before = _state(p)
+    q = Project.open(p.root)
+    assert _state(q) == before
+    with pytest.raises(LogIntegrityError, match="not adopted"):
+        q.verify_log()
+    with pytest.raises(LogIntegrityError):
+        q.log_event("e", actor="alice")
+    assert _state(q) == before
+
+
+def test_f4_the_canonical_announced_record_is_still_adopted(tmp_path):
+    """Control for the test above: the store's own bytes for the same record are adopted."""
+    p = _project(tmp_path)
+    line = _next_line(p, "x")
+    _announce(p, line)
+    with open(p.root / "log.jsonl", "ab") as f:
+        f.write(line)
+    q = Project.open(p.root)
+    assert q.log_integrity() is None and _events(q)[-2:] == ["x", "log_recovered"]
+
+
 def test_f4_fact_a_forged_canonical_record_chained_onto_the_head_is_advanced(tmp_path):
     """By design (Info): anyone who can append to log.jsonl can append a canonical record
     chained onto the head, and the repair advances over it. The chain is an unkeyed SHA-256, so

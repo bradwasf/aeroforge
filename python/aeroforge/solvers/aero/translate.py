@@ -110,8 +110,22 @@ FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
 #: hash of canonical models (``database.build_aero_table``) and of the adapter result settings,
 #: so results of an older mapping are never mistaken for current ones.
 #: 1: initial; 2: section orientation σ of the geometry module (geometry re-check RC1);
-#: 3: mitre sections at kinks (round-3 N5) and rejection of near-plane mirrored surfaces (N1).
-TRANSLATION_VERSION = 3
+#: 3: mitre sections at kinks (round-3 N5) and rejection of near-plane mirrored surfaces (N1);
+#: 4: folded surfaces (#46) rejected, or flagged with ``allow_uncored_overlap``.
+TRANSLATION_VERSION = 4
+#: Structured warning code: a surface lies over itself (its sections fold back; #46, the AVL
+#: path's N1g/N1h rule, :func:`aeroforge.solvers.aero.avl.surface_self_overlap`).
+FLAG_FOLDED_SURFACE = "translate.folded_surface"
+#: Consequence stated in the #46 warning of the AeroSandbox path. Measured (see
+#: docs/modules/aero-adapters.md "Folded and near-vertical surfaces", data in
+#: ``validation/reports/aero46-fold-asb.json``): a mirrored chord-1 wing with sections at
+#: y = 0, 4, 2 (tip 0.01 c above the panel below) gives VLM CL −1.46, CD −0.148, lifting line
+#: CD −0.54, AeroBuildup CL 0.70, against 0.41 / 0.0066, 0.014 and 0.43 for the same planform
+#: in order (α 5°); the exact fold divides by zero in all three.
+FOLD_ASB_NOTE = ("AeroSandbox's VLM, lifting line and AeroBuildup solve both parts as given, "
+                 "and give non-physical results (measured, #46: VLM CL −1.46 and CD < 0, "
+                 "lifting-line CD −0.54, AeroBuildup CL 0.70, against 0.41 / 0.0066 / 0.43 for "
+                 "the same planform in order)")
 #: A panel whose unit y–z direction has ``|ŝ_y|`` at or below this counts as vertical for
 #: :func:`up_sign`. Identical to the geometry module's threshold (``loft._VERTICAL_TOL``), so
 #: both modules put the inherent orientation jump at exactly the same place.
@@ -132,6 +146,9 @@ class Translated:
     control_roles: dict[str, str] = field(default_factory=dict)
     #: structured caveats of the translation (status ``"warning"``), copied to the result flags
     flags: list[ResultFlag] = field(default_factory=list)
+    #: ids of surfaces that lie over themselves (#46; :data:`FLAG_FOLDED_SURFACE`): the
+    #: adapter rejects the run unless ``options["allow_uncored_overlap"]``
+    folded: list[str] = field(default_factory=list)
 
 
 def mirroring(wid: str, wing: Any, warnings: list[str], flags: list[ResultFlag]) -> bool:
@@ -360,8 +377,9 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
     ------
     SolverInputError
         No lifting surfaces, no main wing and no declared reference values, a control-surface
-        id that collides with a different control role name, or a mirrored surface that is
-        partly in the plane of symmetry or crosses it (:func:`mirroring`).
+        id that collides with a different control role name, a mirrored surface that is
+        partly in the plane of symmetry or crosses it (:func:`mirroring`), or a surface that
+        lies exactly on itself (#46; a near fold is flagged and listed in ``folded``).
     """
     import aerosandbox as asb
 
@@ -372,6 +390,14 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
     flags: list[ResultFlag] = []
     if not geo.wings:
         raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
+    # #46: the AVL path's exact fold test (N1g/N1h), same thresholds, before the translation
+    # (its kink mitre divides by zero on an exact fold). Imported here: avl imports this module.
+    from aeroforge.solvers.aero.avl import surface_self_overlap
+
+    folded = [wid for wid, w in geo.wings.items()
+              if surface_self_overlap(wid, [(s.leading_edge, s.chord) for s in w.sections],
+                                      warnings, flags, code=FLAG_FOLDED_SURFACE,
+                                      consequence=FOLD_ASB_NOTE) is not None]
     wings = [_wing_to_asb(aircraft, wid, w, warnings, flags) for wid, w in geo.wings.items()]
     bodies = [_body_to_asb(bid, b, warnings) for bid, b in geo.bodies.items()]
     if geo.rotors:
@@ -416,7 +442,7 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
                     roles[name] = ch
     roles = {k: v for k, v in roles.items() if k in surfaces}
     return Translated(airplane=airplane, reference=ref, control_surfaces=surfaces,
-                      warnings=warnings, control_roles=roles, flags=flags)
+                      warnings=warnings, control_roles=roles, flags=flags, folded=folded)
 
 
 def surface_roles(aircraft: Any) -> dict[str, str]:

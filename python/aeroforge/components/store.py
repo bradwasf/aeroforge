@@ -126,15 +126,20 @@ def read_json(path: Path) -> Any:
 
 
 class _FileLock:
-    """Exclusive inter-process lock on a file: ``fcntl.flock`` (POSIX) or ``msvcrt.locking``."""
+    """Exclusive inter-process lock on a file: ``fcntl.flock`` (POSIX) or ``msvcrt.locking``.
 
-    def __init__(self, path: Path, timeout_s: float) -> None:
+    ``create=False`` opens an existing file only (``FileNotFoundError`` otherwise): a probe of
+    another process's ``.live`` must never recreate it (#58)."""
+
+    def __init__(self, path: Path, timeout_s: float, *, create: bool = True) -> None:
         self.path = path
         self.timeout_s = timeout_s
+        self.create = create
         self.fh: Any = None
 
     def __enter__(self) -> _FileLock:
-        self.fh = open(self.path, "a+b")
+        flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | (os.O_CREAT if self.create else 0)
+        self.fh = os.fdopen(os.open(self.path, flags, 0o644), "r+b")
         deadline = time.monotonic() + self.timeout_s
         while True:
             try:
@@ -267,6 +272,14 @@ class Store:
         It is created under the store lock with an exclusive lock on ``txn/<id>/.live`` that is
         held until the block ends; ``recover()`` (which runs under the store lock) skips a
         transaction whose ``.live`` lock is held, and deletes it once its owner has died.
+
+        The owner tears the transaction down *without* the store lock, so a recovery in another
+        process can run at any point of the teardown (#58). The order makes every point safe:
+        ``work/`` and then ``journal.json`` are removed while ``.live`` is still held (a
+        transaction without a journal is finished, not abandoned: recovery removes it without
+        recording a rollback); only then is ``.live`` released, unlinked and the directory
+        removed. Recovery never recreates ``.live`` and skips a transaction that vanishes under
+        it. Every teardown step tolerates a recovery that removed the rest first.
         """
         with self.locked():
             txn = self.begin({"op": "scratch", "kind": kind, "pid": os.getpid()})
@@ -277,8 +290,18 @@ class Store:
             work.mkdir()
             yield work
         finally:
-            live.__exit__(None, None, None)
-            shutil.rmtree(txn, ignore_errors=True)
+            try:
+                shutil.rmtree(txn / "work", ignore_errors=True)
+                with contextlib.suppress(OSError):
+                    (txn / "journal.json").unlink()  # the commit point of "finished"
+            finally:
+                live.__exit__(None, None, None)
+            with contextlib.suppress(OSError):
+                (txn / ".live").unlink()
+            with contextlib.suppress(OSError):
+                txn.rmdir()
+            if txn.exists():  # a file the teardown did not expect; never left behind
+                shutil.rmtree(txn, ignore_errors=True)
 
     def discard_tree(self, path: Path) -> None:
         """Move ``path`` into ``trash/`` (atomic) and delete it."""
@@ -294,14 +317,16 @@ class Store:
         txroot = self.p("txn")
         if txroot.is_dir():
             for txn in sorted(txroot.iterdir()):
-                if (txn / ".live").exists():
-                    try:
-                        with _FileLock(txn / ".live", 0.0):
-                            pass  # owner died: fall through and delete it
-                    except ComponentError:
-                        continue  # a live scratch transaction of another process
+                if not self._abandoned(txn):
+                    continue  # live in another process, or removed by its owner meanwhile
                 try:
                     j = read_json(txn / "journal.json")
+                except FileNotFoundError:
+                    # no journal: a scratch transaction whose owner finished (it removes the
+                    # journal before releasing .live) or a begin() that died before writing
+                    # one. Nothing was done under it: remove it, nothing to record (#58).
+                    shutil.rmtree(txn, ignore_errors=True)
+                    continue
                 except (ManifestError, OSError):
                     j = {}
                 op, cid, ref, obj = j.get("op"), j.get("id"), j.get("ref"), j.get("object")
@@ -334,6 +359,26 @@ class Store:
         for a in actions:
             self.log("recovery", detail=a)
         return actions
+
+    def _abandoned(self, txn: Path) -> bool:
+        """Whether recovery may act on ``txn`` (caller holds the store lock): False if another
+        process holds its ``.live`` lock, or if the transaction vanished (its owner finished
+        and removed it without the store lock, #58). The probe opens an existing ``.live``
+        only, so it can neither fail with ``ENOENT`` mid-teardown nor recreate the file; any
+        other failure to probe an existing ``.live`` is a :class:`ComponentError`."""
+        live = txn / ".live"
+        if not os.path.lexists(live):
+            return txn.exists()
+        try:
+            with _FileLock(live, 0.0, create=False):
+                return True  # the owner died (or has just released it): act on it
+        except ComponentError:
+            return False  # held: a live scratch transaction of another process
+        except OSError as e:
+            if not os.path.lexists(live):
+                return False  # removed by its owner between the check and the probe
+            raise ComponentError(
+                f"cannot probe scratch transaction {txn.name}: {e.strerror or e}") from None
 
     # ---- audit log -------------------------------------------------------------------------
     def log(self, action: str, **fields: Any) -> None:

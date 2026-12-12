@@ -287,26 +287,77 @@ From `summary.md`, pre-stall rows (error = XFOIL − measured):
 
 | quantity | n | failed | bias | RMS | within u |
 |---|---|---|---|---|---|
-| c_l | 120 | 10 | +0.0546 | 0.0753 | 0.046 |
-| c_d | 120 | 10 | −0.00113 | 0.00354 | 0.19 |
-| c_m,c/4 | 120 | 10 | −0.00148 | 0.00363 | 0.12 |
-| α_L0 (R586 scalars) | 3 | 0 | −0.0053° | 0.0091° | 1 |
-| c_m,ac (R586 scalars) | 3 | 0 | −0.0004 | 0.0007 | 1 |
+| c_l | 121 | 9 | +0.0546 | 0.0751 | 0.046 |
+| c_d | 121 | 9 | −0.00113 | 0.00352 | 0.19 |
+| c_m,c/4 | 121 | 9 | −0.00148 | 0.00362 | 0.12 |
+| α_L0 (R586 scalars) | 4 | 0 | −0.0098° | 0.0142° | 1 |
+| c_m,ac (R586 scalars) | 4 | 0 | −0.0009 | 0.0013 | 1 |
 
 - `failed` counts angles at which XFOIL did not converge (NaN), as the scorer defines it.
-  Over all angles 16 of 128 c_l points failed, most of them post-stall or at |α| > 12°.
+  Over all angles 15 of 129 c_l points failed, most of them post-stall or at |α| > 12°.
+  **#62 (re-score at 5bf04ca):** the adapter now retries a non-converged angle with standard
+  sequential α continuation (finer steps from the nearest converged angle) and classifies what
+  still fails (`nonconvergence`, flag `xfoil.not_converged`). This recovered Ladson 11.9 M at
+  10.4° (16 → 15 failures; the row counts above changed by that point), and the R586 sweep of
+  NACA 23012 at R_e 6.07 M is now complete, so it is scored (3 → 4 datasets). The converged
+  points of both runs are identical
+  (validation/reports/aero62-xfoil-ab.json, aero62-xfoil-ab-sec.json). The remaining Ladson
+  failures are all fixed-transition (grit, Table IX) points at α 14.2–19.1° (R_e 2.0–5.95 M),
+  each classified `beyond_converged_range`.
 - Post-stall, XFOIL over-predicts c_l by 0.65 on average (n = 8). This is the known limit of
   its viscous-inviscid coupling past stall; those rows must not set validated domains.
-- R586 section characteristics are scored for three datasets: 0012 at R_e 8.45 M and 8.37 M,
-  and 23012 at 8.16 M. In each Jacobs case, scoring stops at the first Reynolds number where
-  XFOIL did not converge at all 137 sweep angles (1–4 angles missing), and that case's
-  remaining datasets are recorded as one skip. The characteristics are defined on a complete
+- R586 section characteristics are scored for four datasets: 0012 at R_e 8.45 M and 8.37 M,
+  and 23012 at 8.16 M and 6.07 M. In each Jacobs case, scoring stops at the first Reynolds
+  number where XFOIL did not converge at all 137 sweep angles (1–2 angles missing after the
+  retries), and that case's remaining datasets are recorded as one skip. The characteristics are defined on a complete
   sweep, and a rule for gaps is a follow-up (§5 item 4).
+
+### 4.5 AVL 3.52, 3-D, seven TN 1270 wings, against pre-registered tolerances (#62)
+
+The tolerances and the acceptance rule were committed before the first AVL wing score
+(docs/modules/benchmarks.md, "AVL scoring and pre-registered acceptance tolerances", commit
+4b33521). The score is the re-score at 5bf04ca (`results/avl.json`, `summary.md`). The wing is
+the canonical `Aircraft` from `score.wing_aircraft`: root and construction-tip sections, linear
+chord, twist and camber, AVL default lattice 12 × 24 with its lattice study, M 0.15, Re matched.
+
+| Quantity | tol | Wings within | Bias / RMS | Worst case (error) |
+|---|---|---|---|---|
+| C_Lα [1/deg] | 10 % of measured | 7/7 | +0.0028 / 0.0030 | 3.5-12-44.22.1 (+0.0042, tol 0.0087) |
+| α_L0 [deg] | 0.5 | **6/7** | −0.29 / 0.32 | 2.5-8-44.24 (−0.588) |
+| C_m (L = 0) | 0.025 | 7/7 | −0.0093 / 0.0106 | 2.5-8-44.24 (−0.0185) |
+| dC_m/dC_L (L = 0) | 0.03 | 7/7 | −0.0083 / 0.0111 | 2.5-12-44.24 (−0.0168) |
+
+By the pre-registered rule (all seven wings within tolerance at the nominal Mach), AVL's
+validated domain may include C_Lα, C_m(L = 0) and dC_m/dC_L on wings of this kind, **not
+α_L0**. The tolerances were not changed after the score. The α_L0 errors include the assumed
+linear twist (TN 1270 does not state the distribution).
+
+For comparison only (not pre-registered; `asb.vlm` scores were published in #32 first), the same
+tolerances on `asb.vlm`: C_Lα 7/7, α_L0 1/7 (worst +0.92°), C_m(L = 0) 7/7, dC_m/dC_L 7/7. The
+two lattice methods bracket the measured α_L0: AVL is low by 0.17–0.59°, VLM high by 0.22–0.92°.
+
+**Mach sensitivity** (M 0.06 / 0.25, Re held): the largest per-wing shifts from M 0.15 are
+0.0016/deg (C_Lα), 0.0025° (α_L0), 0.0021 (C_m) and 0.0002 (dC_m/dC_L). Unlike the AeroSandbox
+VLM, AVL applies Prandtl–Glauert, so the unknown test Mach moves C_Lα by up to 2 %.
+
+**Numerical error (#39).** The lattice study at 12 × 24 (3 × 6 / 6 × 12 / 12 × 24) marks every
+wing *not converged*: its 1 % test fails for C_L, C_Lα and C_mα (and drag and neutral-point
+outputs that are not scored). The propagated indicators are α_L0 0.019–0.021°, C_m(L = 0)
+4.6–5.4e-4, C_Lα 4.5–6.9e-6/deg on two wings and NaN (no asymptotic order) on five, and
+dC_m/dC_L NaN on all seven (`summary.md`, "AVL lattice error indicator"). To measure the error
+directly, every wing was re-run as the scorer runs it on 24 × 48 and 32 × 64 (AVL's NVMAX 5000
+vortices rules out 48 × 96; validation/scripts/aero62_avl_wing_lattice.py,
+validation/reports/aero62-avl-wing-lattice.json). From 12 × 24 to 32 × 64 the four scored
+quantities move by at most 1.3e-5/deg (C_Lα, 0.02 % of the slope), 0.0054° (α_L0), 3.1e-4
+(C_m) and 2.3e-5 (dC_m/dC_L), each at least 80 times smaller than its tolerance. The
+acceptance is the same on 32 × 64 (α_L0 6/7, worst −0.593°). Where it is finite, the indicator
+is larger than the measured change (α_L0: 0.02° vs 0.005°). The study marks a quantity not
+converged when its indicator exceeds 1 % of the value (floor 1e-4) at any angle or is NaN
+(`lattice_error` in `solvers/aero/avl.py`); the scored quantities themselves change by far less than their
+tolerances between 12 × 24 and 32 × 64.
 
 **Skipped, with recorded reasons:**
 
-- `avl` on the seven TN 1270 wings: the wing scorer builds an AeroSandbox `Airplane`, and AVL
-  needs the canonical model. A canonical-model wing builder is a follow-up (§5 item 4).
 - `xfoil` on the remaining R586 datasets of the four Jacobs cases (§4.4).
 - `suit1972.navion.flight-derivatives`: `reference_only`, because no canonical AeroForge Navion
   geometry exists yet.
@@ -321,10 +372,11 @@ From `summary.md`, pre-stall rows (error = XFOIL − measured):
    - NACA TR-502 (Clark Y, AR 6, 19 Re);
    - NACA TM-1164 (swept wings, span loads);
    - NACA Report 669 Table III (section characteristics, extending R586).
-4. **AVL and XFOIL** (since the #34 merge). XFOIL polars and R586 scalars are scored (§4.4).
-   Two follow-ups remain:
-   - AVL wing scores need a canonical-model wing builder in the scorer;
-   - XFOIL section characteristics need a defined rule for sweeps with non-converged angles.
+4. **AVL and XFOIL** (since the #34 merge). XFOIL polars and R586 scalars are scored (§4.4);
+   AVL wings are scored against pre-registered tolerances (§4.5, #62). Follow-ups remain:
+   - XFOIL section characteristics need a defined rule for sweeps with non-converged angles;
+   - AVL's lattice study does not certify C_L, C_Lα and C_mα to 1 % on these wings at the
+     default lattice (§4.5).
 5. **Unknown test conditions.**
    - The per-wing Mach number in TN 1270 is plotted only (Fig. 3). It is bounded (0.06–0.25)
      and its effect is reported (§4.3); digitising Fig. 3 would remove it.
@@ -335,7 +387,7 @@ From `summary.md`, pre-stall rows (error = XFOIL − measured):
    systematic errors (turbulence / effective-Re correction). Report 669 Table III (same VDT
    models, later corrections) would be a better 2-D source for c_lα and c_dmin.
 7. A human should review the scores before they become `valid_domain` and model-form
-   uncertainty entries in the adapter manifests. Only the **scored** tables (§4.1, §4.3) are
+   uncertainty entries in the adapter manifests. Only the **scored** tables (§4.1, §4.3, §4.5) are
    candidates; the reference-only table (§4.2) is not.
 
 ## 6. Response to the independent verification

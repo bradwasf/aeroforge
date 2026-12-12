@@ -2,14 +2,15 @@
  "solver": "asb.vlm",
  "solver_version": "4.2.10",
  "run": {
-  "date_utc": "2026-12-12T03:02:12Z",
-  "git_sha": "82198129c824f39f3d6d95c124338aeaa26379da",
+  "date_utc": "2026-12-11T23:12:02Z",
+  "git_sha": "5bf04ca6b3dff7e3e14a2e830ea14bc682aa026c",
   "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
    "asb.aerobuildup": "4.2.10",
    "asb.liftingline": "4.2.10",
    "asb.vlm": "4.2.10",
+   "avl": "3.52",
    "neuralfoil": "0.3.3",
    "xfoil": "6.99"
   },
@@ -20,63 +21,30 @@
    "value_use": "per-value 'use' in the case files: scored -> statistics (may set validated domains); reference_only -> reference_statistics (never validated domains); excluded / not_scored -> listed under 'unscored' with the reason",
    "within_uncertainty": "fraction of points with |error| <= the MEASUREMENT uncertainty (stated, stated repeatability or a labelled estimate); print resolution is never used; indeterminate where the measurement uncertainty is unknown; a non-finite prediction counts as a failure (n_non_finite) and as outside",
    "wing_conditions": "ISA sea level at M = 0.15 with every length scaled by k = Re_test / Re_sea-level(M) so that Re on the M.A.C. equals the test Re; re-run at the case's Mach bounds (TN 1270: 0.06 and 0.25, Re still matched) for the Mach sensitivity; alpha sweep -6..22 deg step 1 (root chord); slopes over (-4.0, 6.0) deg; 9 sections with linear chord, twist and thickness; parabolic tips (outer 5 % of the semispan) replaced by the straight construction tip (geometry.interpolation of each case)",
+   "avl_wings": "canonical Aircraft from the case (score.wing_aircraft): two sections (root, construction tip), linear chord/twist/camber as AVL interpolates; NACA ordinates from AeroSandbox's analytic generator at each section's printed thickness (199 points); AVL default lattice 12 x 24 with its lattice study; Prandtl-Glauert at the run Mach; error indicator of each derived quantity in diagnostics.avl_lattice_indicator (an indicator, not a bound)",
+   "acceptance": "pre-registered tolerances (docs/modules/benchmarks.md, committed before the first AVL score): C_La 10 % of measured, alpha_L0 0.5 deg, C_m(L=0) 0.025, dC_m/dC_L 0.03; pre-registered for AVL, evaluated for asb.vlm for comparison",
    "lift_slope_diagnostic": "polar cl_alpha: measured least squares over tabulated |alpha| <= 6 deg; solver least squares over alpha -4..6 deg step 0.25 at the same Re, Mach and transition"
   },
   "skipped": [
    {
     "solver": "xfoil",
     "case": "jacobs1937.naca0012.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 4 of 137 sweep angles (-9, -8.75, 8.75, 9 deg); the section characteristics are defined on a complete sweep"
+    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-9, 9 deg); the section characteristics are defined on a complete sweep"
    },
    {
     "solver": "xfoil",
     "case": "jacobs1937.naca23012.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (-0.5 deg); the section characteristics are defined on a complete sweep"
+    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-6.5, 1.75 deg); the section characteristics are defined on a complete sweep"
    },
    {
     "solver": "xfoil",
     "case": "jacobs1937.naca2412.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (6.25, 6.5 deg); the section characteristics are defined on a complete sweep"
+    "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (6.25 deg); the section characteristics are defined on a complete sweep"
    },
    {
     "solver": "xfoil",
     "case": "jacobs1937.naca4412.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-3.75, 2.5 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "solver": "avl",
-    "case": "neely1947.wing-2.5-10-44.20",
-    "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
-   },
-   {
-    "solver": "avl",
-    "case": "neely1947.wing-2.5-12-44.24",
-    "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
-   },
-   {
-    "solver": "avl",
-    "case": "neely1947.wing-2.5-8-44.16",
-    "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
-   },
-   {
-    "solver": "avl",
-    "case": "neely1947.wing-2.5-8-44.24",
-    "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
-   },
-   {
-    "solver": "avl",
-    "case": "neely1947.wing-3.5-10-44.18.4",
-    "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
-   },
-   {
-    "solver": "avl",
-    "case": "neely1947.wing-3.5-12-44.22.1",
-    "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
-   },
-   {
-    "solver": "avl",
-    "case": "neely1947.wing-3.5-8-44.14.7",
-    "reason": "not scored: the wing scorer builds an AeroSandbox Airplane (wing_airplane); this adapter needs the canonical aeroforge.model Aircraft (follow-up)"
+    "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (-3.75 deg); the section characteristics are defined on a complete sweep"
    },
    {
     "case": "suit1972.navion.flight-derivatives",
@@ -1433,6 +1401,277 @@
      "rms": 0.01254339517570776,
      "max_abs_shift_from_nominal": 1.9790895528296049e-10
     }
+   }
+  },
+  "acceptance": {
+   "status": "not pre-registered (comparison only)",
+   "CL_alpha": {
+    "tolerance": {
+     "kind": "rel",
+     "value": 0.1
+    },
+    "n": 7,
+    "n_within": 7,
+    "all_within": true,
+    "cases": [
+     {
+      "case": "neely1947.wing-2.5-10-44.20",
+      "measured": 0.086,
+      "predicted": 0.08778177362698472,
+      "error": 0.0017817736269847284,
+      "tol": 0.0086,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "measured": 0.087,
+      "predicted": 0.0908461787900799,
+      "error": 0.00384617879007991,
+      "tol": 0.0087,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "measured": 0.082,
+      "predicted": 0.08358279415335818,
+      "error": 0.0015827941533581719,
+      "tol": 0.0082,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "measured": 0.0795,
+      "predicted": 0.083183016237991,
+      "error": 0.003683016237990999,
+      "tol": 0.00795,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-10-44.18.4",
+      "measured": 0.0852,
+      "predicted": 0.08764187123579564,
+      "error": 0.002441871235795645,
+      "tol": 0.00852,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-12-44.22.1",
+      "measured": 0.087,
+      "predicted": 0.09085509787727708,
+      "error": 0.003855097877277086,
+      "tol": 0.0087,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-8-44.14.7",
+      "measured": 0.0812,
+      "predicted": 0.08315661183115595,
+      "error": 0.0019566118311559605,
+      "tol": 0.00812,
+      "within": true
+     }
+    ]
+   },
+   "alpha_L0": {
+    "tolerance": {
+     "kind": "abs",
+     "value": 0.5
+    },
+    "n": 7,
+    "n_within": 1,
+    "all_within": false,
+    "cases": [
+     {
+      "case": "neely1947.wing-2.5-10-44.20",
+      "measured": -3.2,
+      "predicted": -2.44082750138492,
+      "error": 0.7591724986150803,
+      "tol": 0.5,
+      "within": false
+     },
+     {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "measured": -3.2,
+      "predicted": -2.6943195082060356,
+      "error": 0.5056804917939646,
+      "tol": 0.5,
+      "within": false
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "measured": -2.9,
+      "predicted": -1.9759267362083104,
+      "error": 0.9240732637916895,
+      "tol": 0.5,
+      "within": false
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "measured": -3.2,
+      "predicted": -2.982231206195109,
+      "error": 0.21776879380489111,
+      "tol": 0.5,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-10-44.18.4",
+      "measured": -3.5,
+      "predicted": -2.6698087615478205,
+      "error": 0.8301912384521795,
+      "tol": 0.5,
+      "within": false
+     },
+     {
+      "case": "neely1947.wing-3.5-12-44.22.1",
+      "measured": -3.5,
+      "predicted": -2.7039050611505577,
+      "error": 0.7960949388494423,
+      "tol": 0.5,
+      "within": false
+     },
+     {
+      "case": "neely1947.wing-3.5-8-44.14.7",
+      "measured": -3.4,
+      "predicted": -2.646967294413605,
+      "error": 0.7530327055863948,
+      "tol": 0.5,
+      "within": false
+     }
+    ]
+   },
+   "Cm_L0": {
+    "tolerance": {
+     "kind": "abs",
+     "value": 0.025
+    },
+    "n": 7,
+    "n_within": 7,
+    "all_within": true,
+    "cases": [
+     {
+      "case": "neely1947.wing-2.5-10-44.20",
+      "measured": -0.095,
+      "predicted": -0.10499461664140718,
+      "error": -0.009994616641407175,
+      "tol": 0.025,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "measured": -0.097,
+      "predicted": -0.10424850021085669,
+      "error": -0.007248500210856684,
+      "tol": 0.025,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "measured": -0.099,
+      "predicted": -0.10521328841323374,
+      "error": -0.006213288413233736,
+      "tol": 0.025,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "measured": -0.084,
+      "predicted": -0.10383002963876399,
+      "error": -0.019830029638763985,
+      "tol": 0.025,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-10-44.18.4",
+      "measured": -0.098,
+      "predicted": -0.10512806035008615,
+      "error": -0.007128060350086146,
+      "tol": 0.025,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-12-44.22.1",
+      "measured": -0.088,
+      "predicted": -0.10424985772731446,
+      "error": -0.016249857727314465,
+      "tol": 0.025,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-8-44.14.7",
+      "measured": -0.097,
+      "predicted": -0.10538538791682771,
+      "error": -0.008385387916827705,
+      "tol": 0.025,
+      "within": true
+     }
+    ]
+   },
+   "dCm_dCL_L0": {
+    "tolerance": {
+     "kind": "abs",
+     "value": 0.03
+    },
+    "n": 7,
+    "n_within": 7,
+    "all_within": true,
+    "cases": [
+     {
+      "case": "neely1947.wing-2.5-10-44.20",
+      "measured": 0.0,
+      "predicted": 0.003443038029294867,
+      "error": 0.003443038029294867,
+      "tol": 0.03,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-12-44.24",
+      "measured": 0.021,
+      "predicted": 0.0021855170490611485,
+      "error": -0.018814482950938852,
+      "tol": 0.03,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.16",
+      "measured": 0.012,
+      "predicted": 0.005382607240549103,
+      "error": -0.006617392759450897,
+      "tol": 0.03,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-2.5-8-44.24",
+      "measured": 0.021,
+      "predicted": 0.005382029538981038,
+      "error": -0.015617970461018964,
+      "tol": 0.03,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-10-44.18.4",
+      "measured": 0.02,
+      "predicted": 0.0037667996323166673,
+      "error": -0.01623320036768333,
+      "tol": 0.03,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-12-44.22.1",
+      "measured": 0.015,
+      "predicted": 0.002423844193889192,
+      "error": -0.012576155806110807,
+      "tol": 0.03,
+      "within": true
+     },
+     {
+      "case": "neely1947.wing-3.5-8-44.14.7",
+      "measured": 0.011,
+      "predicted": 0.0058881808453011995,
+      "error": -0.0051118191546988,
+      "tol": 0.03,
+      "within": true
+     }
+    ]
    }
   }
  }

@@ -1,0 +1,192 @@
+[
+ {
+  "case": "ladson1988.naca0012.m015.free",
+  "dataset": "table-I.re-2.00e6",
+  "n": 14,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "recovered_values": {},
+  "t_old": 0.3,
+  "t_new": 0.2
+ },
+ {
+  "case": "ladson1988.naca0012.m015.free",
+  "dataset": "table-I.re-3.94e6",
+  "n": 12,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "recovered_values": {},
+  "t_old": 0.4,
+  "t_new": 0.4
+ },
+ {
+  "case": "ladson1988.naca0012.m015.free",
+  "dataset": "table-I.re-5.97e6",
+  "n": 18,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "recovered_values": {},
+  "t_old": 0.2,
+  "t_new": 0.2
+ },
+ {
+  "case": "ladson1988.naca0012.m015.free",
+  "dataset": "table-I.re-8.86e6",
+  "n": 16,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "recovered_values": {},
+  "t_old": 0.2,
+  "t_new": 0.2
+ },
+ {
+  "case": "ladson1988.naca0012.m015.free",
+  "dataset": "table-I.re-11.90e6",
+  "n": 16,
+  "old_failed": [
+   10.4
+  ],
+  "new_failed": [],
+  "recovered": [
+   10.4
+  ],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "recovered_values": {
+   "10.4": [
+    1.1809,
+    0.00912,
+    0.0026
+   ]
+  },
+  "t_old": 0.6,
+  "t_new": 0.8
+ },
+ {
+  "case": "ladson1988.naca0012.m015.free",
+  "dataset": "table-I.re-18.90e6",
+  "n": 17,
+  "old_failed": [],
+  "new_failed": [],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {},
+  "recovered_values": {},
+  "t_old": 0.2,
+  "t_new": 0.2
+ },
+ {
+  "case": "ladson1988.naca0012.m015.grit80",
+  "dataset": "table-IX.re-2.00e6",
+  "n": 16,
+  "old_failed": [
+   15.16,
+   16.02,
+   16.99
+  ],
+  "new_failed": [
+   15.16,
+   16.02,
+   16.99
+  ],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "15.16": "beyond_converged_range",
+   "16.02": "beyond_converged_range",
+   "16.99": "beyond_converged_range"
+  },
+  "recovered_values": {},
+  "t_old": 41.9,
+  "t_new": 56.3
+ },
+ {
+  "case": "ladson1988.naca0012.m015.grit80",
+  "dataset": "table-IX.re-3.99e6",
+  "n": 18,
+  "old_failed": [
+   14.2,
+   15.27,
+   16.15,
+   17.26,
+   18.03,
+   19.08
+  ],
+  "new_failed": [
+   14.2,
+   15.27,
+   16.15,
+   17.26,
+   18.03,
+   19.08
+  ],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "14.2": "beyond_converged_range",
+   "15.27": "beyond_converged_range",
+   "16.15": "beyond_converged_range",
+   "17.26": "beyond_converged_range",
+   "18.03": "beyond_converged_range",
+   "19.08": "beyond_converged_range"
+  },
+  "recovered_values": {},
+  "t_old": 133.7,
+  "t_new": 150.4
+ },
+ {
+  "case": "ladson1988.naca0012.m015.grit80",
+  "dataset": "table-IX.re-5.95e6",
+  "n": 17,
+  "old_failed": [
+   14.22,
+   15.26,
+   16.3,
+   17.13,
+   18.02,
+   19.08
+  ],
+  "new_failed": [
+   14.22,
+   15.26,
+   16.3,
+   17.13,
+   18.02,
+   19.08
+  ],
+  "recovered": [],
+  "lost": [],
+  "converged_identical": true,
+  "classes": {
+   "14.22": "beyond_converged_range",
+   "15.26": "beyond_converged_range",
+   "16.3": "beyond_converged_range",
+   "17.13": "beyond_converged_range",
+   "18.02": "beyond_converged_range",
+   "19.08": "beyond_converged_range"
+  },
+  "recovered_values": {},
+  "t_old": 104.6,
+  "t_new": 109.1
+ }
+]

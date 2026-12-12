@@ -826,6 +826,11 @@ def kink_stretch(les: Sequence[Any]) -> list[float]:
     out = [1.0] * len(pts)
     for k in range(1, len(pts) - 1):
         c = float(np.dot(_yz_unit(pts[k] - pts[k - 1]), _yz_unit(pts[k + 1] - pts[k])))
+        if 1.0 + c <= 0.0:  # #46: the trace turns back on itself (κ = 180° to round-off)
+            raise SolverInputError(
+                f"lifting surface turns back on itself at section {k}: its leading-edge trace "
+                "reverses direction in the y–z plane (kink 180° to round-off), so the mitre "
+                "section is unbounded. Enter the sections in order along the span")
         out[k] = math.sqrt(2.0 / (1.0 + c))
     return out
 

@@ -248,7 +248,9 @@ def corrupt_head(svc, project="demo"):
 
 def _snapshot(root) -> dict[str, bytes]:
     return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
-            if p.is_file() and p.name != ".lock"}
+            # log.intent (#51): write-ahead bookkeeping, inert unless its line is pending; a
+            # write refused before its append may leave its armed intent
+            if p.is_file() and p.name not in (".lock", "log.intent")}
 
 
 @pytest.mark.parametrize("tool", [t for t in WRITE_TOOLS if t != "create_project"])
