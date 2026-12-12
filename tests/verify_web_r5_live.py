@@ -16,12 +16,12 @@ import shutil
 import signal
 import socket
 import subprocess
-import sys
 import time
 import urllib.request
 from pathlib import Path
 
 import pytest
+from _live_server import start_server
 from _worker_ports import describe, worker_ports
 
 from aeroforge.project import store
@@ -83,9 +83,8 @@ def _home(tmp: Path) -> Path:
 def _start(tmp: Path, home: Path, port: int, *extra: str) -> subprocess.Popen:
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp / "state")
-    return subprocess.Popen([sys.executable, "-m", "aeroforge.server.cli", "--port", str(port),
-                             "--home", str(home), *extra], env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return start_server("--port", port, "--home", home, *extra, env=env,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
 def _read_until_running(proc: subprocess.Popen, timeout: float = 60) -> list[str]:

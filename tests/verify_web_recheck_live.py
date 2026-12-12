@@ -21,12 +21,12 @@ import signal
 import socket
 import stat
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
+from _live_server import start_server, start_tethered, stop_tethered
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import bind_listener
@@ -102,11 +102,8 @@ class Server:
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         env["AEROFORGE_STATE_DIR"] = str(self.state)
         self._fh = self.log.open("wb")
-        self.proc = subprocess.Popen(
-            [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-             "--port", str(self.port), "--home", str(tmp / f"home-{tag}"), *args],
-            stdout=self._fh, stderr=subprocess.STDOUT, env=env, cwd=tmp,
-        )
+        self.proc = start_server("--port", self.port, "--home", tmp / f"home-{tag}", *args,
+                                 stdout=self._fh, stderr=subprocess.STDOUT, env=env, cwd=tmp)
         self.tfile = self.state / "server" / f"api-token-{self.port}"
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
@@ -513,9 +510,9 @@ def vite(tmp_path):
                  port=_free_port(exclude=(v,)))
     log = (tmp_path / "vite.log").open("wb")
     env = {**os.environ, "AEROFORGE_API_ORIGIN": f"http://127.0.0.1:{api.port}"}
-    proc = subprocess.Popen([str(vite_bin), "--host", "127.0.0.1", "--port", str(v), "--strictPort"],
-                            cwd=WEB, stdout=log, stderr=subprocess.STDOUT, env=env,
-                            start_new_session=True)
+    # tethered: Vite and its node/esbuild children end with this process even if it is killed
+    proc = start_tethered([vite_bin, "--host", "127.0.0.1", "--port", v, "--strictPort"],
+                          cwd=WEB, stdout=log, stderr=subprocess.STDOUT, env=env)
     try:
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
@@ -528,13 +525,7 @@ def vite(tmp_path):
             raise AssertionError("vite did not start")
         yield v, api
     finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGTERM)
-        try:
-            proc.wait(15)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(5)
+        stop_tethered(proc)
         log.close()
         api.stop()
 

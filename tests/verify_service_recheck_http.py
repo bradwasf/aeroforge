@@ -22,12 +22,12 @@ import signal
 import socket
 import stat
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
+from _live_server import start_server
 from _worker_ports import describe, worker_ports
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
@@ -499,12 +499,11 @@ class Live:
         self.log = tmp / f"server-{tag}.log"
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         env["AEROFORGE_STATE_DIR"] = str(self.state)
-        self.proc = subprocess.Popen(
+        self.proc = start_server(
             # RW3 retarget (implementer, web-verification.md §7): a server without --ui-dir
             # now serves a built web/dist by default; these tests were written for (and keep
             # testing) the separate-UI mode, so they pin it with --no-serve-ui.
-            [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-             "--port", str(self.port), "--home", str(tmp / "home"), "--no-serve-ui"],
+            "--port", self.port, "--home", tmp / "home", "--no-serve-ui",
             stdout=self.log.open("wb"), stderr=subprocess.STDOUT, env=env, cwd=tmp,
         )
         self.tfile = self.state / "server" / f"api-token-{self.port}"

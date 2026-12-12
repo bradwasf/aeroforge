@@ -79,7 +79,11 @@ _D9 = ("defect D9 (known limitation, issue #39 "
        "not a bound (num_err_kind). Since 6697780 (never better than first order) the "
        "tapered wing has 17 of 22 measurable quantities within [0.5, 5]x, worst CY_r 0.18x, "
        "CDi 0.19x, Cl_r 0.27x: chordwise and spanwise errors cancel in the coupled study "
-       "step (round 1: 11 of 22, worst 0.012x)")
+       "step (round 1: 11 of 22, worst 0.012x). #39 round 2 (pre-registered 8bd1ddb, "
+       "validation/reports/aero62r2-d9-eval.json): no per-direction, signed or envelope "
+       "estimator meets the selection rule on these wings plus seven held-out TN 1270 wings, "
+       "where E1 underestimates CL_alpha by up to 70x (0.014x; true error 5.7e-4 /rad, "
+       "1.1e-4 relative, on 2.5-12-44.24)")
 
 
 @pytest.mark.parametrize("case", ["rectangular", pytest.param("tapered_swept", marks=[

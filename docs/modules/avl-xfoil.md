@@ -539,6 +539,57 @@ AVL scorer records each derived quantity's propagated indicator and the `lattice
 state (`validation/benchmarks/results/run.json`, "avl_lattice_indicator"; summary table "AVL
 lattice error indicator").
 
+### #39 round 2: six estimators, with a held-out set (2026-12-12)
+The round-1 rule above was committed together with its results (8ed4af1). Round 2 was
+pre-registered on its own, before any run (`validation/reports/aero62-r2-preregistration.md` §4,
+commit 8bd1ddb):
+* six candidates;
+* a held-out set B, the seven TN 1270 wings as `score.wing_aircraft` builds them, which no one
+  had evaluated; the truth there is AVL 24 × 96, and no measured value is used;
+* a selection rule: first never underestimate, then the smallest overestimate; otherwise the
+  [0.5, 5] fraction.
+
+New candidates:
+* E4 / E5: per-direction errors added **with their signs** (an additive model, in which the
+  cancellation #39 describes is explicit), with the `lattice_error` rules (E4) or Richardson
+  (E5);
+* E6: the envelope max(E1, E4).
+
+Study: `validation/scripts/aero62r2_d9_estimators.py` → `validation/reports/aero62r2-d9-lattices.json`,
+`aero62r2-d9-eval.json`.
+
+| Candidate | Worst ratio, set A | Worst ratio, set B (held out) | NaN rectangular / tapered | NaN, B | Lowest [0.5, 5] fraction | Worst over |
+|---|---|---|---|---|---|---|
+| E1 coupled (current) | 0.181 (CY_r, tapered) | **0.014** (CL_α, 2.5-12-44.24) | 1 / 12 | 2–4 | 52 % | 58.1 |
+| E2 per direction, magnitudes, `lattice_error` | 0.468 (Cl_r, rectangular) | 1.13 (none under 1) | 1 / 17 | 6–11 | 47 % | 59.5 |
+| E3 per direction, magnitudes, Richardson | 0.369 (Cl_r, rectangular) | 0.637 (Cn_β, 2.5-8-44.24) | 1 / 17 | 6–11 | 53 % | 50.6 |
+| E4 per direction, signed, `lattice_error` | 0.468 (Cl_r, rectangular) | 0.056 (CD_α, 2.5-12-44.24) | 1 / 17 | 6–11 | 53 % | 27.4 |
+| E5 per direction, signed, Richardson | 0.235 (Cl_p, tapered) | 0.501 (CD, 2.5-12-44.24) | 1 / 17 | 6–11 | 60 % | 27.4 |
+| E6 max(E1, E4) | 0.468 (Cl_r, rectangular) | 0.932 (CD, 2.5-8-44.16) | 2 / 19 | 6–11 | 47 % | 58.1 |
+
+* **Outcome by the pre-registered rule: no candidate qualifies in step 1 or step 2, so E1
+  stays.**
+  * Every per-direction candidate fails the NaN condition: on the tapered wing it leaves 17
+    quantities without an estimate, against E1's 12 + 3.4 allowed, and 6–11 on B against
+    2–4 + 2.5.
+  * They also fail on the rectangular wing's Cl_r (0.47× at best).
+  * `num_err_kind` stays `"indicator"`, the strict xfail stays, and #39 stays open.
+* **E1 is worse on the held-out wings than on the verifier's.** It underestimates CL_α on the
+  TN 1270 wing 2.5-12-44.24 by 70× (0.014), and CD on 3.5-8-44.14.7 by 19× (0.052).
+  * In absolute terms the CL_α case is small: the true error is 5.7e-4 /rad, 1.1e-4 of the
+    value. The ratio matters because the indicator is used as an error size, not because that
+    error is large.
+  * The AVL benchmark diagnostics (`avl_lattice_indicator`) propagate E1, so their CL_α
+    indicator is not a reliable error size on these wings either.
+  * The AVL acceptance verdicts do not depend on it: they were checked by direct refinement to
+    24 × 48 and 32 × 64 (`aero62-avl-wing-lattice.json`, benchmarks.md §4.5).
+* **E2 is the closest to a bound.** Over the nine wings its only ratios below 1 are Cl_r 0.468
+  (rectangular) and CY_p 0.944 (tapered). It overestimates by up to 60× and leaves more
+  quantities without an estimate than E1 (0 on the rectangular wing, 5 on the tapered one,
+  4–9 on B). A follow-up could test whether a different NaN
+  policy (e.g. the larger last change when the order is below 0.5) keeps its coverage. That
+  would need its own pre-registration on new wings.
+
 ## XFOIL adapter
 **Input.**
 - `execute(XfoilAdapter(), airfoil, settings)`. The airfoil is `{"naca": "2412" | "23012"}`
@@ -622,10 +673,45 @@ carries:
 * the flag `xfoil.not_converged` (status `unconverged`), which lists the classes.
 
 The grit failures are `beyond_converged_range` in the tabulated sweep (its last converged point
-is still the largest c_l), and the dense continuation shows they are beyond XFOIL's stall. The
+is still the largest c_l). Round 1 read the dense continuation as showing they are beyond XFOIL's
+stall; round 2 (below) found its last converged point is not a maximum. The
 22 remaining section failures are 21 `isolated` (laminar-bubble region and transition jumps)
 and one `post_cl_max`.
 Tests: `tests/test_xfoil_nonconvergence.py`.
+
+### Non-convergence, round 2: where the failures cluster (#62 item 3, 2026-12-12)
+The analysis and the retry rule were committed before the run
+(`validation/reports/aero62-r2-preregistration.md` §2, commit 8bd1ddb). Script:
+`validation/scripts/aero62r2_xfoil_cluster.py` → `validation/reports/aero62r2-xfoil-cluster.json`.
+Every Ladson polar was re-run as the scorer runs it, and its conditions again on a dense 0.25°
+sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° continuation).
+
+* **15 failed c_l points of 144** (9 of them pre-stall by the measured stall), all
+  `beyond_converged_range`.
+* **Clusters** (every failure has the property, at most half of the converged points do):
+  * fixed transition (grit-80, Table IX): 28 % of converged points;
+  * α ≥ 14°: 22 % of converged points. This threshold was chosen after seeing the data and
+    is not part of the pre-registration; α ≥ 12° also qualifies (36 % of converged points);
+  * Reynolds number is **not** a cluster: the failures span 2.0, 3.99 and 5.95 M, and the
+    free-transition polars at the same Re have none.
+* **Correction to round 1.** Round 1 said XFOIL's own c_l maximum is at 14.25° / 14.0° /
+  13.75° and that the failures lie beyond XFOIL's stall. The dense sweep does not support
+  that.
+  * Those angles are the **last converged** points (c_l 1.4635 / 1.5147 / 1.5118).
+  * XFOIL's c_l is still rising there, and nothing converges beyond them, even with the 0.1°
+    continuation.
+  * So the failures lie beyond XFOIL's convergence boundary on these fixed-transition polars;
+    no XFOIL stall has been shown. The measured c_l maximum is at 15.16° / 17.26° / 17.13°.
+* **Retry setting: unchanged.**
+  * The pre-registered clause for points beyond XFOIL's own c_l maximum does not apply, since
+    no maximum is shown.
+  * The standard practice, sequential α continuation from the nearest converged angle, is
+    already the adapter's ladder (0.25°, then 0.1°), and it does not move the boundary.
+  * No other setting was pre-registered. Choosing one now, after the benchmark comparison is
+    known, would not meet the rule.
+  * The 9 pre-stall points stay counted as failures.
+  * A follow-up could pre-register a fixed-transition-specific test (e.g. the trip
+    location's effect on the boundary) on airfoils outside the benchmark set.
 
 ### Model-form uncertainty (D-015 §2; verification defect D4)
 - `Manifest.model_form_uncertainty` holds XFOIL's measured error against Ladson, NASA TM-4074

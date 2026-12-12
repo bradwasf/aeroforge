@@ -25,6 +25,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from _live_server import start_server
 from _worker_ports import describe, worker_ports
 
 from aeroforge.service import AeroForgeService
@@ -186,9 +187,8 @@ def test_g6_live_server_writes_no_raw_control_characters(tmp_path, crafted):
     env["AEROFORGE_AGENT_PATH"] = os.environ["AEROFORGE_AGENT_PATH"]
     out_f = open(tmp_path / "stdout", "wb")
     err_f = open(tmp_path / "stderr", "wb")
-    proc = subprocess.Popen([sys.executable, "-m", "aeroforge.server.cli", "--port", str(port),
-                             "--home", str(home), "--no-serve-ui"], env=env,
-                            stdout=out_f, stderr=err_f)
+    proc = start_server("--port", port, "--home", home, "--no-serve-ui", env=env,
+                        stdout=out_f, stderr=err_f)
     statuses: dict[str, int] = {}
     try:
         tfile = tmp_path / "state" / "server" / f"api-token-{port}"

@@ -896,7 +896,12 @@ def summary_md(per_solver: dict[str, list[dict]], meta: dict,
             lines.append("")
         if diag.get("avl_lattice_indicator"):
             lines += ["### AVL lattice error indicator (nominal Mach; an indicator, not a bound)",
-                      "", "| case | quantity | predicted | indicator | lattice study |",
+                      "", "On these wings (unscaled, AVL 24 x 96 as truth) AVL's coupled "
+                      "indicator under-estimates the CL_alpha error by up to 70x (true error "
+                      "5.7e-4 /rad, 1.1e-4 relative, on 2.5-12-44.24; #39 round 2, "
+                      "validation/reports/aero62r2-d9-eval.json): read it as a size hint, "
+                      "never as an error bar.", "",
+                      "| case | quantity | predicted | indicator | lattice study |",
                       "|---|---|---|---|---|"]
             for r in diag["avl_lattice_indicator"]:
                 lines.append(f"| {r['case']} | {r['quantity']} | {_fmt(r['predicted'])} | "
