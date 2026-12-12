@@ -2,7 +2,8 @@
 """Build a dataset component from files on a git ref (design §10).
 
 ``aeroforge-benchmarks``: the case files, schema, README and transcription records of
-``validation/benchmarks`` on ``origin/feat/benchmarks`` (``--source-ref``), taken with
+``validation/benchmarks`` at the definition's ``build.source_ref`` (a pinned full commit id, so a
+moving branch never changes what a build uses; issue #89) or ``--source-ref``, taken with
 ``git archive`` (no checkout). Code (scorer, validator) and generated results are not included.
 Every case must carry licence evidence containing ``build.required_licence_marker``; the
 per-file licence evidence is written into ``LICENCE-EVIDENCE.json`` inside the dataset and the
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -40,9 +42,20 @@ from aeroforge.components.publish import make_tar_xz
 RELEASE = WORK / "release"
 
 
+def pinned_ref(defn: dict[str, Any]) -> str:
+    """The definition's ``build.source_ref`` if it is a full commit id (issue #89): a branch name
+    would follow the branch, so a build without ``--source-ref`` would take other files than
+    the ones its fragment records."""
+    ref = defn["build"]["source_ref"]
+    if not re.fullmatch(r"[0-9a-f]{40}", ref):
+        raise SystemExit(f"{defn['id']}.json build.source_ref must be a full commit id (40 lowercase "
+                         f"hex digits), not {ref!r}; give --source-ref to build from a ref")
+    return ref
+
+
 def build(defn: dict[str, Any], args: argparse.Namespace) -> None:
     cid, b = defn["id"], defn["build"]
-    ref = args.source_ref or b["source_ref"]
+    ref = args.source_ref or pinned_ref(defn)
     commit = git_commit(ref)
     work = fresh_dir(WORK / cid / "any")
     files = git_archive(commit, b["include"], work / "checkout")
