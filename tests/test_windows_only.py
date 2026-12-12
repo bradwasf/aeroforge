@@ -1,0 +1,371 @@
+"""Windows-only checks of the Job Object, ``msvcrt`` lock and process-tree code (issue #25,
+#90 Windows items).
+
+**Not run yet**: there is no Windows host. These tests are the gate of the owner-approved
+Windows VM session (``docs/platforms.md``, "Windows test plan"), run by
+``scripts/windows/run_tests.ps1``. That script fails if any test here is skipped there.
+Everywhere else every test is skipped, and the reason (shown by ``-ra``) names the plan. Until
+the VM run passes, every path tested here is labelled "implemented, untested on Windows".
+
+No solver is needed (no AVL or XFOIL is bundled for Windows yet). Tolerances were fixed
+before any run.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import pkgutil
+import subprocess
+import sys
+import textwrap
+import time
+
+import pytest
+
+WINDOWS = sys.platform == "win32"
+pytestmark = [
+    pytest.mark.windows_only,
+    pytest.mark.skipif(not WINDOWS, reason=(
+        "Windows-only: run in the owner-approved Windows VM session by "
+        "scripts/windows/run_tests.ps1 (docs/platforms.md, 'Windows test plan')")),
+]
+
+PY = sys.executable
+MiB = 2**20
+
+#: a child that waits for one line on stdin before doing anything, so the test can assign
+#: it to a job first (no process escapes in the CreateProcess → assign window)
+GATED = "import sys\nsys.stdin.readline()\n"
+
+
+def _gated(body: str, *args: str) -> subprocess.Popen[str]:
+    return subprocess.Popen([PY, "-c", GATED + textwrap.dedent(body), *args],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+
+
+def _go(proc: subprocess.Popen[str]) -> None:
+    assert proc.stdin is not None
+    proc.stdin.write("go\n")
+    proc.stdin.flush()
+
+
+def _job(**kw):
+    from aeroforge.portable.limits import WinJob
+
+    return WinJob(**kw) if kw else WinJob()
+
+
+# --- imports ---------------------------------------------------------------------------------
+def test_every_module_imports_natively():
+    import aeroforge
+
+    failed = {}
+    n = 0
+    for m in pkgutil.walk_packages(aeroforge.__path__, "aeroforge."):
+        if m.name.rsplit(".", 1)[-1] == "__main__":
+            continue
+        n += 1
+        try:
+            importlib.import_module(m.name)
+        except Exception as e:  # report every failure at once
+            failed[m.name] = repr(e)
+    assert failed == {} and n > 200
+
+
+# --- Job Objects -----------------------------------------------------------------------------
+def test_kill_on_close_ends_the_whole_tree(tmp_path):
+    import psutil
+
+    pidfile = tmp_path / "grandchild.pid"
+    proc = _gated("""
+        import subprocess, sys, time
+        g = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        open(sys.argv[1], "w").write(str(g.pid))
+        time.sleep(120)
+    """, str(pidfile))
+    job = _job()
+    try:
+        job.assign(proc)
+        _go(proc)
+        end = time.monotonic() + 30
+        while not pidfile.exists() or not pidfile.read_text():
+            assert time.monotonic() < end and proc.poll() is None
+            time.sleep(0.05)
+        grandchild = psutil.Process(int(pidfile.read_text()))
+    finally:
+        job.close()
+    assert proc.wait(10) is not None
+    grandchild.wait(10)
+    assert not grandchild.is_running()
+
+
+def test_job_accounting_counts_children_that_started_and_exited():
+    # issue #90: 20 children of 0.1 s CPU each, all gone before the query
+    proc = _gated("""
+        import subprocess, sys
+        code = ("import time\\nt = time.process_time()\\n"
+                "while time.process_time() - t < 0.1:\\n    pass\\n")
+        for _ in range(20):
+            subprocess.run([sys.executable, "-c", code], check=True)
+    """)
+    job = _job()
+    try:
+        job.assign(proc)
+        _go(proc)
+        _out, err = proc.communicate(timeout=120)
+        assert proc.returncode == 0, err
+        acc = job.accounting()
+        assert acc["total_processes"] >= 21
+        assert job.cpu_seconds_used() >= 0.9 * 20 * 0.1
+    finally:
+        job.close()
+
+
+def test_active_process_limit_refuses_a_second_process(tmp_path):
+    marker = tmp_path / "grandchild-ran"
+    proc = _gated("""
+        import subprocess, sys
+        try:
+            r = subprocess.run([sys.executable, "-c",
+                                f"open({sys.argv[1]!r}, 'w').close()"], timeout=30)
+            print("RC", r.returncode)
+        except OSError as e:
+            print("SPAWN_FAILED", e)
+    """, str(marker))
+    job = _job(active_processes=1)
+    try:
+        job.assign(proc)
+        _go(proc)
+        out, _err = proc.communicate(timeout=60)
+    finally:
+        job.close()
+    assert not marker.exists(), out
+    assert "SPAWN_FAILED" in out or ("RC" in out and "RC 0" not in out), out
+
+
+def test_job_memory_limit_fails_an_allocation_beyond_it():
+    proc = _gated("""
+        try:
+            b = bytearray(512 * 2**20)
+            print("ALLOCATED")
+        except MemoryError:
+            print("MEMORYERROR")
+    """)
+    job = _job(job_memory_bytes=256 * MiB)
+    try:
+        job.assign(proc)
+        _go(proc)
+        out, err = proc.communicate(timeout=60)
+    finally:
+        job.close()
+    assert "MEMORYERROR" in out, out + err
+
+
+def test_per_process_cpu_limit_ends_a_busy_child():
+    proc = _gated("while True:\n    pass\n")
+    job = _job(cpu_seconds=1.0)
+    try:
+        job.assign(proc)
+        t0 = time.monotonic()
+        _go(proc)
+        proc.wait(timeout=30)
+        assert time.monotonic() - t0 < 30
+        assert proc.returncode != 0
+        assert job.cpu_limit_hit()
+    finally:
+        job.close()
+
+
+def test_job_cpu_limit_ends_the_job_with_error_not_enough_quota():
+    from aeroforge.portable.limits import ERROR_NOT_ENOUGH_QUOTA, job_cpu_exceeded
+
+    proc = _gated("while True:\n    pass\n")
+    job = _job()
+    try:
+        job.assign(proc)
+        job.set_job_cpu_limit(1.0)
+        _go(proc)
+        proc.wait(timeout=30)
+        assert proc.returncode == ERROR_NOT_ENOUGH_QUOTA
+        assert job_cpu_exceeded(job, proc.returncode)
+    finally:
+        job.close()
+
+
+def test_open_tree_job_assigns_a_multiprocessing_process():
+    import multiprocessing
+
+    from aeroforge.portable.limits import open_tree_job
+
+    mp = multiprocessing.get_context("spawn")
+    p = mp.Process(target=time.sleep, args=(60,), daemon=True)
+    p.start()
+    try:
+        job, note = open_tree_job(p)
+        assert note is None and job is not None
+        job.close()  # kill on close
+        p.join(10)
+        assert not p.is_alive()
+    finally:
+        if p.is_alive():
+            p.kill()
+
+
+# --- msvcrt locks ----------------------------------------------------------------------------
+HOLDER = textwrap.dedent("""
+    import os, sys, time
+    from aeroforge.portable import locks
+    fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)
+    assert locks.try_lock(fd)
+    print("HELD", flush=True)
+    time.sleep(float(sys.argv[2]))
+    locks.unlock(fd)
+    os.close(fd)
+""")
+
+
+def test_msvcrt_lock_excludes_another_process_and_is_released(tmp_path):
+    from aeroforge.portable import locks
+
+    assert locks.backends()[0] is None and locks.backends()[1] is not None
+    path = tmp_path / "x.lock"
+    holder = subprocess.Popen([PY, "-c", HOLDER, str(path), "3"], stdout=subprocess.PIPE,
+                              text=True)
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "HELD"
+        fd = os.open(path, os.O_RDWR | os.O_CREAT)
+        try:
+            assert locks.try_lock(fd) is False
+            holder.wait(30)
+            assert locks.try_lock(fd) is True
+            locks.unlock(fd)
+        finally:
+            os.close(fd)
+    finally:
+        holder.kill()
+
+
+def test_msvcrt_blocking_lock_waits_past_lk_lock_give_up(tmp_path):
+    # LK_LOCK gives up after ~10 s; lock() must keep waiting (held here for 12 s)
+    from aeroforge.portable import locks
+
+    path = tmp_path / "y.lock"
+    holder = subprocess.Popen([PY, "-c", HOLDER, str(path), "12"], stdout=subprocess.PIPE,
+                              text=True)
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "HELD"
+        fd = os.open(path, os.O_RDWR | os.O_CREAT)
+        try:
+            t0 = time.monotonic()
+            locks.lock(fd)
+            waited = time.monotonic() - t0
+            locks.unlock(fd)
+        finally:
+            os.close(fd)
+        assert 10.0 < waited < 40.0
+    finally:
+        holder.kill()
+
+
+def test_a_dead_holder_releases_the_lock(tmp_path):
+    from aeroforge.portable import locks
+
+    path = tmp_path / "z.lock"
+    holder = subprocess.Popen([PY, "-c", HOLDER, str(path), "120"], stdout=subprocess.PIPE,
+                              text=True)
+    assert holder.stdout is not None and holder.stdout.readline().strip() == "HELD"
+    holder.kill()  # TerminateProcess: the OS releases the byte-range lock
+    holder.wait(10)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        end = time.monotonic() + 10
+        while not locks.try_lock(fd):
+            assert time.monotonic() < end
+            time.sleep(0.1)
+        locks.unlock(fd)
+    finally:
+        os.close(fd)
+
+
+# --- solver runner process tree --------------------------------------------------------------
+def test_runner_timeout_kills_the_grandchild(tmp_path):
+    import psutil
+
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    pidfile = tmp_path / "g.pid"
+    code = textwrap.dedent("""
+        import subprocess, sys, time
+        g = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        open(sys.argv[1], "w").write(str(g.pid))
+        time.sleep(120)
+    """)
+    r = run_subprocess([PY, "-c", code, str(pidfile)], cwd=tmp_path,
+                       limits=RunLimits(timeout_s=3.0), kill_grace_s=1.0)
+    assert r.timed_out and r.wall_time_s < 30
+    g = int(pidfile.read_text())
+    time.sleep(0.5)
+    assert not psutil.pid_exists(g) or not psutil.Process(g).is_running()
+
+
+def test_runner_cpu_limit_via_the_job(tmp_path):
+    from aeroforge.solvers.execution import RunLimits, run_subprocess
+
+    r = run_subprocess([PY, "-c", "while True:\n    pass\n"], cwd=tmp_path,
+                       limits=RunLimits(timeout_s=60, cpu_seconds=1))
+    assert not r.timed_out and r.cpu_exceeded, r
+
+
+# --- engine: node process in a Job Object ----------------------------------------------------
+def _engine(spec, **kw):
+    from aeroforge.graph import AnalysisGraph, Engine, MemoryStore
+
+    events: list = []
+    return Engine(AnalysisGraph([spec]), MemoryStore(), model_loader=None,
+                  on_event=events.append, **kw), events
+
+
+def test_short_lived_descendants_count_towards_a_node_cpu_limit():
+    # issue #90: 30 children of 0.1 s each, sampled only every 0.5 s, under a 1.0 s limit.
+    # Sampling alone sees few of them (no RUSAGE_CHILDREN on Windows); the job sees all.
+    import _execution_nodes as E
+
+    from aeroforge.graph import NodeLimits, NodeSpec
+
+    spec = NodeSpec("n", E.SpawnBurners, settings={"n": 30, "each_s": 0.1},
+                    limits=NodeLimits(cpu_seconds=1.0))
+    eng, events = _engine(spec, limit_poll_s=0.5)
+    rep = eng.run({})
+    err = rep.records["n"].error
+    assert err is not None and err.type == "ResourceLimitExceeded", err
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    assert 1.0 < lim["measured"] < 3.0
+
+
+def test_job_cpu_backstop_when_sampling_is_too_slow():
+    # the Windows counterpart of test_rlimit_cpu_backstop_when_sampling_is_too_slow
+    import _execution_nodes as E
+
+    from aeroforge.graph import NodeLimits, NodeSpec
+
+    spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 60},
+                    limits=NodeLimits(cpu_seconds=0.5))
+    eng, _ = _engine(spec, limit_poll_s=3600)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    assert time.monotonic() - t0 < 30
+    err = rep.records["burn"].error
+    assert err.type == "ResourceLimitExceeded" and "Job Object PerJobUserTimeLimit" in err.message
+
+
+# --- desktop shell paths -----------------------------------------------------------------------
+def test_ui_dir_pinning_runs(tmp_path):
+    from aeroforge.server.uitree import pin_ui_dir
+
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    pinned = pin_ui_dir(ui, full_tree=True)
+    pinned.check(pinned.path / "index.html")
