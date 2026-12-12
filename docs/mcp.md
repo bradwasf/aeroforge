@@ -78,8 +78,9 @@ project, so 200 is generous and keeps what an agent can write to a few MB. Only 
 sets it, in `config.json` (`"agent": {"max_study_definitions": 200}`); humans are not
 limited.
 
-`propose_change` messages are limited to 10 000 characters, as for `import_geometry`
-(`invalid_request`).
+Every revision message is limited to 10 000 characters (`invalid_request`): `propose_change`,
+`apply_change`, `set_model`, `create_project`, `import_geometry` and `propose_optimum` (issue #101).
+A blank message is refused, too.
 
 ### External MCP clients vs the built-in assistant
 | | External MCP client (`aeroforge-mcp`) | Built-in assistant (web panel) |
