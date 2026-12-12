@@ -120,7 +120,7 @@ first run: reports equal exactly (integers); traced peak ≤ 60 B per triangle o
 |---|---|---|
 | Equivalence, in-repo | Counter-of-tuples reference, 150 adversarial meshes × 4 masks × blocks 1/3/7/8192 | identical |
 | Equivalence, development fuzz (not committed) | previous implementation (main 4c52b6f) and the Counter reference; 6000 seeded meshes (tori, random soups; flipped, duplicated, index- and area-degenerate triangles, second components, unreferenced vertices, non-manifold fans, int32 indices) × 4 masks (none, empty, random boolean, integer with repeats) × blocks 1/2/3/7/8192 | 120 000 comparisons identical |
-| Equivalence on every mesh the geometry/import tests build | previous implementation, asserted inside each `Mesh.topology` call (pytest plugin, 49 test files) | identical (see PR #49 fix) |
+| Equivalence on every mesh the geometry/import tests build | previous implementation, asserted inside each `Mesh.topology` call (pytest plugin over the 49 `tests/` files that mention topology, build_mesh or reference import) | 1924 calls identical; 1568 tests passed, 1 failed: the superseded cost-claim verifier, see below |
 | Existing RC8 pair-based reference | `tests/test_geometry_recheck_fixes.py` | passes |
 | Peak memory test (400 000-triangle torus) | ≤ 60 B per triangle | 34.4 B (previous implementation: 357.0 B, fails) |
 
@@ -149,6 +149,12 @@ End to end (peak RSS rise of `import_reference` on generated OBJ files), B per t
 686 → 471, 1.4 M 610 → 460. The remaining peak is in `Mesh.area`, `Mesh.volume` and
 `mesh_inertia` (traced peaks above their start, 1.4 M-triangle torus: 267, 203 and 203 MiB;
 `Mesh.topology` 476.7 → 44.7 MiB).
+
+Verifier conflict: `tests/verify_geometry_import_r3_safety.py::test_r3_b3_per_triangle_cost_claim`
+pre-registered 0.4–0.9 KB per triangle for the old "≈ 0.6 KB" claim; after #49 its 1 MB glTF
+case measures 338 B. The body is unchanged and marked strict xfail; the replacement
+`test_r3_b3_per_triangle_cost_claim_after_49` checks the new documented 0.3–0.5 KB claim (band
+not pre-registered for that case: 338 B was known when it was written).
 
 ## Limitations and open items
 - `Mesh.area`, `Mesh.volume` and `aeroforge.io.reference.mesh_inertia` gather (m, 3, 3) vertex
