@@ -233,7 +233,10 @@ def import_into_project(
         except BaseException:
             # under the lock only this call can have added a revision file: if one landed, it
             # may name the stored files, so they are kept
-            if _revision_files(root) <= revs_before:
+            # if either listing failed it is unknown whether one landed: keep them (an
+            # orphaned stored file is harmless; a revision naming deleted files is not)
+            revs_after = _revision_files(root)
+            if revs_before is not None and revs_after is not None and revs_after <= revs_before:
                 _remove_created(root, created)
             raise
         counts = result.report.counts()
@@ -253,9 +256,12 @@ def import_into_project(
     return ProjectImport(rev, result, import_rel.as_posix(), tuple(stored), report_rel.as_posix())
 
 
-def _revision_files(root: Path) -> set[str]:
-    """Names in ``<project>/revisions/`` (empty if it cannot be listed)."""
+def _revision_files(root: Path) -> set[str] | None:
+    """Names in ``<project>/revisions/``: empty if the folder does not exist, ``None`` if it
+    cannot be listed (then the caller cannot tell whether a revision landed)."""
     try:
         return set(os.listdir(root / "revisions"))
-    except OSError:
+    except FileNotFoundError:
         return set()
+    except OSError:
+        return None

@@ -650,6 +650,12 @@ class LocalApiGuard:
         declared: int | None = None
         if method in _BODY_METHODS:
             length = _header(scope, b"content-length")
+            if length and _header(scope, b"transfer-encoding"):
+                # RFC 9112 §6.1: Transfer-Encoding overrides Content-Length, so the declared
+                # length would not bound the body and a large upload would skip the slot below
+                # (PR #73 re-review). No browser sends both; refuse it.
+                return await self._reject(send, 400, "bad_request",
+                                          "both Content-Length and Transfer-Encoding are set")
             if length:
                 try:
                     declared = int(length[0])
@@ -746,6 +752,9 @@ class LocalApiGuard:
                 size += len(chunk)
                 if size > limit:
                     return await self._reject(send, *self._too_large(limit))
+                if declared is not None and size > declared:
+                    return await self._reject(
+                        send, 400, "bad_request", "request body longer than Content-Length")
                 chunks.append(chunk)
                 if not msg.get("more_body", False):
                     break

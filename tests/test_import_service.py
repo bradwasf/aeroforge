@@ -756,6 +756,33 @@ def test_b1_refused_commit_still_cleans_up(svc, alice, empty, monkeypatch):
     assert not (svc.projects_dir / empty / "imports").exists()
 
 
+def test_b1_unlistable_revisions_folder_keeps_the_files(svc, alice, empty, monkeypatch):
+    """PR #73 re-review: if ``revisions/`` cannot be listed after a failed commit (EMFILE),
+    it is unknown whether a revision landed, so the stored files are kept (before the fix
+    the listing error read as "nothing landed" and they were removed)."""
+    from aeroforge.io import project_import
+    from aeroforge.project.store import Project
+
+    real = project_import._revision_files
+    calls: list[int] = []
+
+    def listing(root):
+        calls.append(1)
+        return real(root) if len(calls) == 1 else None  # the check after the failure fails
+
+    def refuse(self, *a, **kw):
+        raise OSError("commit failed")
+
+    monkeypatch.setattr(project_import, "_revision_files", listing)
+    monkeypatch.setattr(Project, "commit", refuse)
+    files = [{"name": "box.stl", "content_base64": b64((REF / "box_mm_binary.stl").read_bytes())}]
+    with pytest.raises(OSError):
+        svc.import_geometry(empty, by=alice, files=files, options={"units": "mm"})
+    assert len(calls) == 2
+    stored = [p for p in (svc.projects_dir / empty / "imports").rglob("*") if p.is_file()]
+    assert stored
+
+
 def _escaping_avl(ref: str) -> list[dict[str, str]]:
     avl = (AVL / "trainer.avl").read_text().replace("af4415.dat", ref)
     return [{"name": "trainer.avl", "text": avl},
@@ -851,11 +878,14 @@ def test_b4_base64_is_decoded_without_a_copy_of_the_text(private_tmp):
 
 
 async def _asgi_call(app, path: str, body: bytes, *, declared: bool = True,
-                     chunk: int = 65536) -> tuple[int, dict[str, str], bytes]:
+                     chunk: int = 65536, content_length: int | None = None,
+                     extra_headers: tuple[tuple[bytes, bytes], ...] = (),
+                     ) -> tuple[int, dict[str, str], bytes]:
     headers = [(b"host", b"127.0.0.1:47610"), (b"authorization", b"Bearer tok"),
-               (b"content-type", b"application/json")]
+               (b"content-type", b"application/json"), *extra_headers]
     if declared:
-        headers.append((b"content-length", str(len(body)).encode()))
+        n = len(body) if content_length is None else content_length
+        headers.append((b"content-length", str(n).encode()))
     scope = {"type": "http", "method": "POST", "path": path, "headers": headers,
              "query_string": b"", "http_version": "1.1"}
     parts = [body[i:i + chunk] for i in range(0, len(body), chunk)] or [b""]
@@ -1116,3 +1146,34 @@ def test_airfoil_import_tool_states_the_relative_path_base(svc):
 
     desc = mcp(svc, tools, tier="read")["airfoil_import"].description
     assert "relative to the project folder" in desc and "first approved import directory" in desc
+
+
+def test_b4_content_length_with_transfer_encoding_is_refused():
+    """PR #73 re-review: ``Content-Length: 5`` plus ``Transfer-Encoding: chunked`` read as a
+    small body and skipped the large-upload slot, while the server read the whole chunked
+    body. Both headers together are refused before any body is read."""
+    reached: list[int] = []
+
+    async def app(scope, receive, send):
+        reached.append(1)
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    big = json.dumps({"x": "y" * 200_000}).encode()
+    status, _, body = anyio.run(lambda: _asgi_call(
+        _guard(app), "/big", big, content_length=5,
+        extra_headers=((b"transfer-encoding", b"chunked"),)))
+    assert status == 400 and b"Transfer-Encoding" in body and reached == []
+
+
+def test_b4_small_path_refuses_a_body_longer_than_its_content_length():
+    reached: list[int] = []
+
+    async def app(scope, receive, send):
+        reached.append(1)
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    status, _, body = anyio.run(lambda: _asgi_call(_guard(app), "/big", b'{"x": 12345}',
+                                                   content_length=5, chunk=4))
+    assert status == 400 and b"longer than Content-Length" in body and reached == []

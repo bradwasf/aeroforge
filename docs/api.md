@@ -211,7 +211,9 @@ base64 (`content_base64`) or UTF-8 `text`.
     `--max-body-bytes` (declared larger, or sent without `Content-Length`) waits for the
     server's single large-body slot before any of its body is read, for at most 10 s, and is
     then answered 503 `unavailable` with `Retry-After: 10`; retry it then. Smaller uploads
-    never wait. The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
+    never wait. A request with both `Content-Length` and `Transfer-Encoding` is refused
+    (400), as is a body longer than its `Content-Length`, so a declared length always
+    bounds what is read. The cap bounds memory: one 64 MiB upload (85 MiB of JSON) raised the live
     server's peak RSS by 298 MiB, and 4 or 8 concurrent ones (served one after another) by
     446–450 MiB (`aeroforge-server` in its own process, random port, Apple silicon laptop;
     random bytes refused by the STL reader after decoding, so this is the transport and
