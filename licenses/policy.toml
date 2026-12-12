@@ -739,8 +739,7 @@ built against the MIT casadi/mockups stubs). blockSQP has no licence text in the
 REDISTRIBUTABLE with notices (all under include/licenses/, quoted by the installer notices):
 HiGHS 1.13.1 MIT (vendored AMD BSD-3, METIS 5 Apache-2.0, pdqsort Zlib, rcm/zstr/filereaderlp
 MIT), OSQP 1.0.0 + QDLDL Apache-2.0 (AMD BSD-3), ProxSuite 0.7.2 BSD-2 (cereal BSD-3; Eigen 3.4.0
-templates MPL-2.0, text from Eigen's COPYING.MPL2), PIQP 0.6.3 BSD-2 except its modified
-SuiteSparse LDL (sparse/ldlt, LGPL-2.1-or-later: source offered, see [[copyleft]]), DAQP MIT, HPIPM/BLASFEO
+templates MPL-2.0, text from Eigen's COPYING.MPL2), PIQP 0.6.3 BSD-2, DAQP MIT, HPIPM/BLASFEO
 BSD-2, trlib MIT, SuperSCS MIT, qpOASES LGPL-2.1 (permits GPL-2.0-or-later), SUNDIALS BSD-3,
 CSparse LGPL-2.1-or-later, tinyxml2 Zlib-style, ghc MIT, libzip BSD-3, zlib, bzip2 BSD-style,
 ONNX/abseil Apache-2.0, protobuf BSD-3, utf8_range MIT, LaceModelica MIT, ANTLR4 runtime BSD-3,
@@ -1226,7 +1225,9 @@ casadi's CMakeLists.txt clones PIQP at build time (ExternalProject_Add piqp-exte
 cmake/patch_piqp.cmake (CMake minimum version and zero-initialised bound-index arrays in
 data.tpp; ldlt is unpatched), so the source is the PIQP archive plus that patch from the sdist.
 LGPL-2.1 §4: object code of the Library must be accompanied by the source, or by equivalent
-access from the same place.
+access from the same place. The casadi override's 'PIQP 0.6.3 BSD-2' describes PIQP's own code;
+that wording is part of the reasons the component fragments record, so it changes at their next
+rebuild (follow-up issue), not here.
 """
 
 [[copyleft]]

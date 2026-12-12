@@ -129,7 +129,7 @@ def test_s1_piqp_ldl_object_code_is_offered(runtime):
     nm = shutil.which("nm")
     if nm is None:
         pytest.skip("nm not available")
-    import casadi  # noqa: PLC0415
+    import casadi
 
     site = Path(casadi.__file__).resolve().parent.parent
     hits = []
