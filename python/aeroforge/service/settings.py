@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_serializer
 from aeroforge.project.fsutil import atomic_write
 
 __all__ = [
+    "DEFAULT_NODE_TIMEOUT_S",
     "ExecutionSettings",
     "SettingsStore",
     "hardware",
@@ -30,6 +31,13 @@ __all__ = [
 
 MAX_WORKERS_LIMIT = 256
 MIN_MEMORY_BUDGET = 64 * 1024**2
+#: Default wall-clock timeout ceiling of every analysis node [s] (``node_timeout_s``): one
+#: hour. The longest timeout a built-in node declares is 900 s (``aero.avl_database``,
+#: ``aero_solver.py``; the others declare 600 s or none), and the slowest node in the test
+#: and validation suites finishes in well under a minute, so the ceiling never shortens a
+#: built-in node's own timeout and leaves 4x headroom over the longest of them, while
+#: bounding a node that declares none (or a graph asking for more) to an hour.
+DEFAULT_NODE_TIMEOUT_S = 3600.0
 
 
 def _cpu_count() -> int | None:
@@ -113,6 +121,15 @@ class ExecutionSettings(BaseModel):
     node_memory_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
     """Default resident-memory limit of every analysis node [bytes] (the node's process tree,
     its interpreter included), enforced at run time like ``node_cpu_seconds``."""
+    node_timeout_s: float | None = Field(default=DEFAULT_NODE_TIMEOUT_S, gt=0,
+                                         allow_inf_nan=False)
+    """Wall-clock timeout ceiling of every analysis node [s] (default
+    :data:`DEFAULT_NODE_TIMEOUT_S`, one hour). A node without its own timeout gets it; a node's
+    own timeout (the node type's, or ``timeout_s`` in the graph definition) may only tighten
+    it, by the same rule as ``node_cpu_seconds`` (D-065): a larger value is lowered to this
+    one unless a human session starts the run with ``override_budget``. ``None``: no ceiling
+    (each node's own timeout applies). A node over its timeout is cancelled (a process node
+    is killed) and fails with ``TimeoutError``."""
 
     @model_serializer(mode="wrap")
     def _omit_unset_node_limits(self, handler: Any) -> dict[str, Any]:
@@ -148,6 +165,11 @@ class SettingsStore:
     def save(self, settings: ExecutionSettings) -> None:
         with self._lock:
             doc = self._doc()
-            doc[self.SECTION] = settings.model_dump(mode="json")
+            section = settings.model_dump(mode="json")
+            if section.get("node_timeout_s") == DEFAULT_NODE_TIMEOUT_S:
+                # left out at its default, so config.json is unchanged from before it
+                # existed; an explicit null (no ceiling) is written
+                section.pop("node_timeout_s")
+            doc[self.SECTION] = section
             self.file.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(self.file, (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode())

@@ -15,6 +15,7 @@ __all__ = [
     "PermissionDeniedError",
     "ProjectUnreadableError",
     "ProjectUnwritableError",
+    "QuotaExceededError",
     "ServiceError",
     "UnavailableError",
     "UnsafeImportError",
@@ -108,6 +109,14 @@ class ProjectUnwritableError(ConflictError):
     write-ahead); or the event log failed its integrity check (writes wait for a reseal)."""
 
     code = "project_unwritable"
+
+
+class QuotaExceededError(ServiceError):
+    """A run would exceed the starting AI agent's compute quota (cases or evaluations per
+    run, or concurrent runs; :mod:`aeroforge.service.quota`). Only agent principals get it."""
+
+    code = "quota_exceeded"
+    status = 429
 
 
 class UnavailableError(ServiceError):

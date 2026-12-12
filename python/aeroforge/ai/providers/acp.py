@@ -17,7 +17,9 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
      ``edit``, ``delete``, ``move``, ``search``, ``execute``, ``think``, ``fetch`` …);
    * every MCP server identity the agent reports anywhere in the call's ACP meta field (e.g.
      Gemini CLI's ``["gemini-cli"].mcp.server_name``; any depth, any ``…server`` /
-     ``…server name`` key) must be ``aeroforge`` (#53, R2-F2);
+     ``…server name|id|label`` key or its plural, whose value may be a name, a list of
+     names or objects, an object's ``name``/``id``/``label``, or a name → configuration map)
+     must be ``aeroforge`` (#53, R2-F2, #89);
    * a tool the call names (a ``…tool`` / ``…tool name`` key in the meta field, the ``tool``
      of a wrapped call, or the name an earlier ``tool_call`` with the same id gave) must be an
      AeroForge tool, and every name must agree;
@@ -126,25 +128,57 @@ def _key_words(key: str) -> list[str]:
     return [w.lower() for w in _KEY_WORD.findall(key)]
 
 
-def _key_role(key: Any) -> str | None:
+#: the keys of an object under a server / tool key that hold its name (``{"server": {"label":
+#: "github"}}``). A tool's ``label`` or ``title`` is agent-written display text, not a name.
+_NAME_KEYS = {"server": ("name", "id", "label"), "tool": ("name", "id")}
+
+
+def _key_role(key: Any) -> tuple[str, bool] | None:
     """Whether a meta key names an MCP server (``"server"``) or a tool (``"tool"``), by its
-    last words: ``…server``, ``…server name|id`` (also run together, ``servername``), and
-    ``…tool``, ``…tool name|id``. ``observer`` or ``serverVersion`` are neither."""
+    last words, and whether it names several (``…servers``, ``…server names``): ``…server``,
+    ``…server name|id|label`` (also run together, ``servername``), their plurals, and
+    ``…tool``, ``…tool name|id``. ``observer``, ``serverVersion`` or ``tools`` are neither
+    (a plain ``tools`` list may be what an agent offers, not what it calls)."""
     if not isinstance(key, str):
         return None
     w = _key_words(key)
-    if w[-2:-1] in (["server"], ["tool"]) and w[-1] in ("name", "id"):
+    plural = False
+    if w[-2:-1] == ["server"] and w[-1] in ("name", "id", "label", "names", "ids", "labels"):
+        plural = w[-1].endswith("s")
         w = w[:-1]
-    if w and w[-1] in ("servername", "serverid"):
+    elif w[-2:-1] == ["tool"] and w[-1] in ("name", "id"):
+        w = w[:-1]
+    if w and w[-1] in ("servers", "servernames", "serverids", "serverlabels"):
+        w[-1], plural = "server", True
+    if w and w[-1] in ("servername", "serverid", "serverlabel"):
         w[-1] = "server"
     if w and w[-1] in ("toolname", "toolid"):
         w[-1] = "tool"
-    return w[-1] if w and w[-1] in ("server", "tool") else None
+    return (w[-1], plural) if w and w[-1] in ("server", "tool") else None
+
+
+def _names_under(role: str, plural: bool, x: Any) -> list[str]:
+    """The names a value under a server / tool key gives, looking one level into it (never a
+    walk of arbitrary data): a string; a list of strings or of objects; an object's
+    ``name``/``id`` (and a server's ``label``); and, under a plural key, the keys of a map
+    from name to configuration (``{"mcpServers": {"github": {...}}}``)."""
+    out: list[str] = []
+    for item in (x if isinstance(x, list) else [x]):
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict):
+            named = [item[k] for k in _NAME_KEYS[role] if isinstance(item.get(k), str)]
+            out += named
+            if not named and plural and not isinstance(x, list):
+                out += [k for k, v in item.items() if isinstance(k, str) and isinstance(v, dict)]
+    return out
 
 
 def _reported(meta: Any) -> tuple[list[str], list[str]]:
     """MCP server names and tool names an agent put anywhere in a tool call's ACP meta field
-    (R2-F2: any depth, dicts and lists, iteratively so no nesting is too deep to see)."""
+    (R2-F2: any depth, dicts and lists, iteratively so no nesting is too deep to see). Under
+    a server or tool key the value may be a name, a list of names or of objects, an object
+    with a name, or (plural keys) a name → configuration map (#89, :func:`_names_under`)."""
     servers: list[str] = []
     tools: list[str] = []
     stack = [meta]
@@ -156,14 +190,10 @@ def _reported(meta: Any) -> tuple[list[str], list[str]]:
         if not isinstance(v, dict):
             continue
         for k, x in v.items():
-            role = _key_role(k)
-            if role is not None and isinstance(x, str):
-                (servers if role == "server" else tools).append(x)
-            elif role is not None and isinstance(x, dict):
-                # {"mcp_server": {"name": "github"}}: the object's own name/id is the name
-                for nk in ("name", "id"):
-                    if isinstance(x.get(nk), str):
-                        (servers if role == "server" else tools).append(x[nk])
+            r = _key_role(k)
+            if r is not None:
+                role, plural = r
+                (servers if role == "server" else tools).extend(_names_under(role, plural, x))
             if isinstance(x, (dict, list)):
                 stack.append(x)
     return servers, tools

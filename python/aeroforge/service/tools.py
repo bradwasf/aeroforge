@@ -21,7 +21,10 @@ Permission tiers (cumulative; default ``propose``)::
              ``run_allowlist`` (node name or type id, fnmatch patterns); the selected nodes
              *and their ancestors* must all match. An agent can never override the user's
              memory budget or node limits (runs over budget are refused with
-             ``over_budget``).
+             ``over_budget``), and every run is held to the agent's compute quota
+             (``max_cases_per_run``, ``max_evaluations_per_run``,
+             ``max_concurrent_jobs``; :mod:`aeroforge.service.quota`), refused with
+             ``quota_exceeded``.
     agent    autonomous (D-049): + create_project, apply_change, set_model, set_graph,
              add_analysis_node, remove_analysis_node, connect_nodes, set_node_parameters,
              apply_graph_template, import_file, revert_to; run_analyses for any node (no
@@ -60,6 +63,7 @@ from aeroforge.service.errors import (
     ServiceError,
     from_store_error,
 )
+from aeroforge.service.experiments import MAX_CASES
 from aeroforge.service.identity import AgentPrincipal, agent_scope
 from aeroforge.service.importing import (
     MAX_IMPORT_MESSAGE_CHARS,
@@ -67,6 +71,13 @@ from aeroforge.service.importing import (
     GeometryImportOptions,
     UploadedFile,
     check_root,
+)
+from aeroforge.service.optimisations import MAX_EVALUATIONS
+from aeroforge.service.quota import (
+    DEFAULT_MAX_CASES_PER_RUN,
+    DEFAULT_MAX_CONCURRENT_JOBS,
+    DEFAULT_MAX_EVALUATIONS_PER_RUN,
+    AgentQuota,
 )
 
 if TYPE_CHECKING:
@@ -109,6 +120,21 @@ class AgentPermissions(BaseModel):
     """Directories (absolute) the user approved for the import tools' ``path``, besides the
     project folder. Only the user edits them (``config.json`` or ``aeroforge-mcp
     --import-root``); no tool changes them."""
+    # compute quota (issue #96; :mod:`aeroforge.service.quota`): set by the user only, in
+    # config.json; no tool changes it. A run over it is refused with ``quota_exceeded``.
+    max_cases_per_run: int = Field(default=DEFAULT_MAX_CASES_PER_RUN, ge=1, le=MAX_CASES)
+    """Most cases one ``run_experiment`` may have (default 1000)."""
+    max_evaluations_per_run: int = Field(default=DEFAULT_MAX_EVALUATIONS_PER_RUN, ge=1,
+                                         le=MAX_EVALUATIONS)
+    """Largest ``max_evaluations`` one ``run_optimisation`` may have (default 1000)."""
+    max_concurrent_jobs: int = Field(default=DEFAULT_MAX_CONCURRENT_JOBS, ge=1, le=64)
+    """Most runs (analysis, experiment, optimisation) this agent may have in progress at
+    once (default 2)."""
+
+    @property
+    def quota(self) -> AgentQuota:
+        return AgentQuota(self.max_cases_per_run, self.max_evaluations_per_run,
+                          self.max_concurrent_jobs)
 
     @field_validator("import_roots")
     @classmethod
@@ -216,7 +242,9 @@ class AddNodeArgs(ProjectArg):
     inputs: dict[str, str] = Field(default_factory=dict,
                                    description="Input role -> upstream node name")
     solver: str | None = None
-    timeout_s: float | None = Field(default=None, gt=0)
+    timeout_s: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False,
+        description="Wall-clock timeout [s]; may only tighten the human's node_timeout_s")
 
 
 class NodeNameArg(ProjectArg):
@@ -234,7 +262,9 @@ class NodeParamsArgs(ProjectArg):
     settings: dict[str, Any] = Field(
         default_factory=dict, description="Settings to merge (null value removes a key)")
     solver: str | None = Field(default=None, description="Preferred solver id ('' clears)")
-    timeout_s: float | None = Field(default=None, gt=0)
+    timeout_s: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False,
+        description="Wall-clock timeout [s]; may only tighten the human's node_timeout_s")
 
 
 class TemplateArgs(RevArg):
@@ -492,7 +522,8 @@ class AgentGateway:
         self._check_allowlist(a.project, a.targets, "run_analyses")
         wait = min(a.wait_s, self.permissions.max_wait_s)
         job = svc.run_analyses(
-            a.project, a.revision, targets=a.targets, by=self.principal, wait=wait > 0, timeout=wait
+            a.project, a.revision, targets=a.targets, by=self.principal, wait=wait > 0,
+            timeout=wait, quota=self.permissions.quota,
         )
         return job
 
@@ -502,7 +533,8 @@ class AgentGateway:
                               "run_experiment")
         wait = min(a.wait_s, self.permissions.max_wait_s)
         return self._svc.run_experiment(a.project, a.experiment, by=self.principal,
-                                        wait=wait > 0, timeout=wait)
+                                        wait=wait > 0, timeout=wait,
+                                        quota=self.permissions.quota)
 
     def _run_optimisation(self, a: RunOptimisationArgs) -> dict[str, Any]:
         d = self._svc.get_optimisation(a.project, a.optimisation)["definition"]
@@ -511,7 +543,8 @@ class AgentGateway:
                               "run_optimisation")
         wait = min(a.wait_s, self.permissions.max_wait_s)
         return self._svc.run_optimisation(a.project, a.optimisation, by=self.principal,
-                                          wait=wait > 0, timeout=wait)
+                                          wait=wait > 0, timeout=wait,
+                                          quota=self.permissions.quota)
 
     # --- imports (issues #56, #57) -------------------------------------------------------------
     def _airfoil_import(self, a: Any) -> dict[str, Any]:

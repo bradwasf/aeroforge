@@ -19,6 +19,7 @@ tool results.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -436,7 +437,9 @@ class Assistant:
                     env=self._turn_env(), work_dir=work_dir, private_dir=private,
                     bridge_file=bridge_file, tool_names=[t.name for t in sess.gateway.tools()],
                     emit=q.put, cancelled=sess.cancelled, deadline=time.monotonic() + left,
-                    gateway=sess.gateway, history=list(sess.messages))
+                    gateway=sess.gateway, history=list(sess.messages),
+                    binary_changed=functools.partial(_binary_changed, st)
+                    if driver.kind == "cli" else None)
                 holder["turn"] = turn
 
                 def watchdog() -> None:

@@ -3302,7 +3302,11 @@ class NodeLimits:
     ----------
     cpu_seconds
         CPU time (user + system) of the node's process tree after the node process has
-        started, i.e. excluding interpreter start-up and imports [s].
+        started, i.e. excluding interpreter start-up and imports [s]. A lower bound: the
+        engine measures the baseline itself (psutil, in its own process) when the node
+        process's first ``start`` message arrives, never trusting a reported value, so the
+        CPU used between that message and the sample (about one 20 ms pipe poll) is not
+        counted; see :class:`~aeroforge.portable.limits.TreeMonitor` for the rest.
     memory_bytes
         Resident set of the node's process tree, including the node process's interpreter
         (≈ 50–150 MB with NumPy loaded) [bytes]. Sampled every ``Engine.limit_poll_s``: a
@@ -3372,7 +3376,8 @@ class NodeSpec:
     solver: str | None = None
     """Preferred solver id for the node's capability."""
     timeout_s: float | None = None
-    """Overrides ``node.timeout_s``."""
+    """Overrides ``node.timeout_s`` (wall-clock seconds, finite and > 0). Under an engine
+    ``default_timeout_s`` it may only tighten that ceiling: see :meth:`timeout_within`."""
     limits: NodeLimits | None = None
     """Per-node CPU-time / memory limits (fields left ``None`` fall back to the engine's
     ``default_limits``; a field above the default is lowered to it unless the engine was
@@ -3385,8 +3390,35 @@ class NodeSpec:
     def upstream(self) -> dict[str, str]:
         return {role: self.inputs.get(role, role) for role in self.node.needs}
 
+    def __post_init__(self) -> None:
+        t = self.timeout_s
+        if t is not None and not (isinstance(t, int | float) and not isinstance(t, bool)
+                                  and math.isfinite(t) and t > 0):
+            raise ValueError(f"{self.name}: timeout_s must be finite and > 0, got {t!r}")
+
     def effective_timeout(self) -> float | None:
+        """The node's own wall-clock timeout: the spec's, else the node class's [s]."""
         return self.timeout_s if self.timeout_s is not None else self.node.timeout_s
+
+    def timeout_within(
+        self, default: float | None, *, may_exceed: bool = False
+    ) -> tuple[float | None, bool]:
+        """The effective wall-clock timeout under the ceiling ``default`` [s], and whether
+        the node's own timeout (:meth:`effective_timeout`) was lowered to it.
+
+        The same rule as :meth:`NodeLimits.within` (D-065): the node's own timeout applies
+        where ``default`` is unset; with no own timeout the node gets ``default``; otherwise
+        ``min(own, default)``, so a graph (agent-writable) can only **tighten** the human's
+        ceiling, unless ``may_exceed`` (a human approved the run with ``override_budget``).
+        """
+        own = self.effective_timeout()
+        if default is None:
+            return own, False
+        if own is None:
+            return default, False
+        if own <= default or may_exceed:
+            return own, False
+        return default, True
 
 
 # --- execution context -------------------------------------------------------------------

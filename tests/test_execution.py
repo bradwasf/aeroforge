@@ -26,7 +26,7 @@ from aeroforge.service.errors import InvalidRequestError, OverBudgetError
 from aeroforge.service.estimate import NO_ESTIMATE
 from aeroforge.service.identity import agent_scope
 from aeroforge.service.runs import JobCancelled
-from aeroforge.service.settings import ExecutionSettings, hardware
+from aeroforge.service.settings import DEFAULT_NODE_TIMEOUT_S, ExecutionSettings, hardware
 from aeroforge.service.tools import AgentGateway, AgentPermissions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,7 +110,8 @@ def test_settings_defaults_persist_and_hardware(svc, me, tmp_path):
                                                   or "failed" in hw["total_memory_source"]
                                                   or "does not expose" in hw["total_memory_source"])
     out = svc.update_settings({"max_workers": 3, "memory_budget_bytes": 512 * MiB}, by=me)
-    assert out["execution"] == {"max_workers": 3, "memory_budget_bytes": 512 * MiB}
+    assert out["execution"] == {"max_workers": 3, "memory_budget_bytes": 512 * MiB,
+                                "node_timeout_s": DEFAULT_NODE_TIMEOUT_S}
     assert svc.max_workers == 3
     again = AeroForgeService(tmp_path / "home", plugins=_plugins())  # persisted
     assert again.settings == ExecutionSettings(max_workers=3, memory_budget_bytes=512 * MiB)

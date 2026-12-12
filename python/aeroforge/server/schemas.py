@@ -568,11 +568,16 @@ class NodeEstimateEntry(_M):
     reason: str = Field(description="Why there is no estimate ('no estimate available: …')")
     limits: NodeLimitsOut | None = Field(
         default=None, description="The node's effective per-node limits, enforced at run time")
+    timeout_s: float | None = Field(
+        default=None,
+        description="The node's effective wall-clock timeout [s] (its own, at most the "
+                    "execution settings' node_timeout_s); null: none")
     limits_above_default: dict[str, float] | None = Field(
         default=None,
-        description="The node's own graph limits that exceed the execution settings' "
-                    "defaults and were lowered to them: a graph limit may only tighten a "
-                    "default; only a run a human starts with override_budget keeps them")
+        description="The node's own limits (graph limits, or its timeout_s) that exceed the "
+                    "execution settings' defaults and were lowered to them: a node's own "
+                    "limit may only tighten a default; only a run a human starts with "
+                    "override_budget keeps them")
 
 
 class NodeOverLimit(_M):
@@ -609,6 +614,8 @@ class ExecutionSettingsOut(_M):
     memory_budget_bytes: int | None
     node_cpu_seconds: float | None = None
     node_memory_bytes: int | None = None
+    node_timeout_s: float | None = Field(
+        default=None, description="Wall-clock timeout ceiling of every node [s]; null: none")
 
 
 class Hardware(_M):
@@ -638,6 +645,11 @@ class ExecutionSettingsUpdate(BaseModel):
         default=None, ge=64 * 1024**2,
         description="Default resident-memory limit of every node [B], enforced at run time; "
         "null clears it",
+    )
+    node_timeout_s: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False,
+        description="Wall-clock timeout ceiling of every node [s] (default 3600); a node's "
+        "own timeout may only tighten it; null removes the ceiling",
     )
 
 
