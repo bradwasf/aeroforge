@@ -123,3 +123,72 @@ def test_unlisted_asset_fails(rel: tuple[Path, ThrowawayKey]) -> None:
     d, k = rel
     (d / "extra.exe").write_bytes(b"x")
     assert any("does not cover" in e for e in vr.verify_dir(d, "0.2.0", BASE, k.pub()))
+
+
+# --- SHA256SUMS.minisig with --sums-pubkey (issue #83) -----------------------------------------
+
+
+def _plain(b64_text: str) -> str:
+    """The minisign file text that ThrowawayKey's Tauri spelling (base64 of the text) wraps."""
+    return base64.b64decode(b64_text).decode()
+
+
+def _sign_sums(d: Path, key: ThrowawayKey, comment: str) -> None:
+    (d / "SHA256SUMS.minisig").write_text(_plain(key.sign((d / "SHA256SUMS").read_bytes(), comment)))
+
+
+SUMS_COMMENT = "aeroforge v0.2.0 commit " + "1" * 40 + " file SHA256SUMS"
+
+
+def test_sums_signature_verifies_with_the_sums_key(rel: tuple[Path, ThrowawayKey]) -> None:
+    d, k = rel
+    sums_key = ThrowawayKey()
+    _sign_sums(d, sums_key, SUMS_COMMENT)
+    assert vr.verify_dir(d, "0.2.0", BASE, k.pub(), _plain(sums_key.pub())) == []
+
+
+def test_sums_signature_refusals(rel: tuple[Path, ThrowawayKey]) -> None:
+    """Each of: another key, edited SHA256SUMS, a comment for another version or file, and no
+    signature at all is refused once --sums-pubkey is given."""
+    d, k = rel
+    sums_key = ThrowawayKey()
+
+    def errs(pub: ThrowawayKey = sums_key) -> list[str]:
+        return [e for e in vr.verify_dir(d, "0.2.0", BASE, k.pub(), _plain(pub.pub()))
+                if e.startswith("SHA256SUMS.minisig")]
+
+    assert errs() == ["SHA256SUMS.minisig is missing (--sums-pubkey was given)"]
+    _sign_sums(d, sums_key, SUMS_COMMENT)
+    assert any("signed by key" in e for e in errs(ThrowawayKey()))
+    for comment in (SUMS_COMMENT.replace("v0.2.0", "v0.2.1"),
+                    SUMS_COMMENT.replace("v0.2.0", "v0.2.0-beta.1"),
+                    SUMS_COMMENT.replace("v0.2.0", "v0.2"),
+                    SUMS_COMMENT.replace("file SHA256SUMS", "file latest.json"),
+                    SUMS_COMMENT + " extra"):
+        _sign_sums(d, sums_key, comment)
+        assert any("trusted comment is not" in e for e in errs()), comment
+    _sign_sums(d, sums_key, SUMS_COMMENT)
+    with (d / "SHA256SUMS").open("a") as f:
+        f.write("0" * 64 + "  forged.bin\n")
+    assert any("does not verify" in e for e in errs())
+
+
+def test_sums_signature_is_checked_only_with_the_option(rel: tuple[Path, ThrowawayKey], capsys) -> None:
+    """Without --sums-pubkey a present signature is not checked (as before) and the tool says
+    so; with it, main() fails on a bad one."""
+    d, k = rel
+    (d / "SHA256SUMS.minisig").write_text("not a signature")
+    pub = d.parent / "updater.pub"
+    pub.write_text(k.pub())
+    assert vr.main(["--dir", str(d), "--version", "0.2.0", "--base-url", BASE, "--pubkey", str(pub)]) == 0
+    assert "SHA256SUMS.minisig was NOT checked" in capsys.readouterr().out
+    sums_pub = d.parent / "aeroforge-sums.pub"
+    sums_key = ThrowawayKey()
+    sums_pub.write_text(_plain(sums_key.pub()))
+    argv = ["--dir", str(d), "--version", "0.2.0", "--base-url", BASE, "--pubkey", str(pub),
+            "--sums-pubkey", str(sums_pub)]
+    assert vr.main(argv) == 1
+    assert "FAIL SHA256SUMS.minisig" in capsys.readouterr().err
+    _sign_sums(d, sums_key, SUMS_COMMENT)
+    assert vr.main(argv) == 0
+    assert "and SHA256SUMS.minisig against" in capsys.readouterr().out
