@@ -59,6 +59,18 @@ N_CRIT_FREE = 9.0
 #: plot); the cases bound it (``conditions.mach_bounds``, 0.06-0.25 on p.5) and the scorer re-runs
 #: every wing at both bounds, at the same Reynolds number, to report the sensitivity.
 WING_MACH = 0.15
+#: 3-D adapters without profile drag or stall (inviscid lattices): C_Dmin, (L/D)max and C_Lmax are
+#: not compared for them.
+INVISCID_3D = ("asb.vlm", "avl")
+#: Pre-registered acceptance tolerances (docs/modules/benchmarks.md "AVL scoring and pre-registered
+#: acceptance tolerances", committed before the first AVL score): absolute, except C_Lα (relative
+#: to the measured value). Pre-registered for AVL only; evaluated for asb.vlm for comparison.
+ACCEPTANCE_TOL = {"CL_alpha": ("rel", 0.10), "alpha_L0": ("abs", 0.5), "Cm_L0": ("abs", 0.025),
+                  "dCm_dCL_L0": ("abs", 0.03)}
+ACCEPTANCE_SOLVERS = {"avl": "pre-registered", "asb.vlm": "not pre-registered (comparison only)"}
+#: AVL ordinates: AeroSandbox's analytic NACA 4-digit generator, 100 points per side (199 in all,
+#: below AVL's 299-point AIRFOIL limit).
+AVL_AIRFOIL_POINTS_PER_SIDE = 100
 #: Angle-of-attack sweep for derived 3-D characteristics [deg, root chord].
 WING_ALPHAS = np.arange(-6.0, 22.0 + 1e-9, 1.0)
 #: Linear-fit window for slopes / zero-lift quantities of the wings [deg].
@@ -311,6 +323,79 @@ def wing_airplane(case: dict, n_sections: int = 9):
                         s_ref=ref["area_m2"], b_ref=ref["span_m"], c_ref=ref["chord_m"])
 
 
+def wing_aircraft(case: dict):
+    """Canonical ``aeroforge.model.Aircraft`` for a ``geometry.kind == 'wing'`` case (AVL).
+
+    Two sections, root and construction tip, with the case's leading edges, chords, twist and
+    reference quantities. AVL interpolates chord, incidence and camber linearly between sections,
+    so this reproduces the cases' linear interpolation exactly. Airfoils are the ordinates of
+    AeroSandbox's NACA 4-digit generator at each section's printed thickness (fractional allowed),
+    the generator :func:`wing_airplane` uses (docs/modules/benchmarks.md, #62).
+    """
+    from aerosandbox.geometry.airfoil.airfoil_families import get_NACA_coordinates
+
+    from aeroforge.model import load_aircraft
+
+    g = case["geometry"]
+    if not g.get("symmetric", True):
+        raise ValueError("wing_aircraft expects a symmetric (half-span) wing case")
+    secs, afs = [], {}
+    for i, sec in enumerate((g["sections"][0], g["sections"][-1])):
+        d = sec["airfoil"]["naca"]
+        if len(d) < 4 or not d[:2].isdigit():
+            raise ValueError(f"not a NACA 4-digit designation: {d!r}")
+        xy = get_NACA_coordinates(max_camber=int(d[0]) / 100, camber_loc=int(d[1]) / 10,
+                                  thickness=float(d[2:]) / 100,
+                                  n_points_per_side=AVL_AIRFOIL_POINTS_PER_SIDE)
+        key = f"s{i}"
+        afs[key] = {"coordinates": [[float(x), float(y)] for x, y in np.asarray(xy)]}
+        secs.append({"leading_edge": [float(sec["x_le_m"]), float(sec["y_m"]),
+                                      float(sec["z_le_m"])],
+                     "chord": float(sec["chord_m"]), "twist": math.radians(sec["twist_deg"]),
+                     "airfoil": key})
+    ref = g["reference"]
+    return load_aircraft({
+        "schema_version": 1,
+        "meta": {"name": case["id"], "data_status": "public_reference",
+                 "vehicle_class": "fixed_wing"},
+        "geometry": {"wings": {"wing": {"role": "main_wing", "symmetric": True,
+                                        "sections": secs}},
+                     "reference": {"area": float(ref["area_m2"]), "span": float(ref["span_m"]),
+                                   "chord": float(ref["chord_m"]),
+                                   "moment_reference": [float(v) for v in ref["moment_ref_m"]]}},
+        "airfoils": afs})
+
+
+def avl_indicator(o: Any, a: np.ndarray, win: np.ndarray, a0: float, slope: float,
+                  dcm: float) -> dict[str, Any]:
+    """AVL's lattice error indicator propagated to the derived wing quantities (#39, #62).
+
+    AVL reports ``<q>_num_err`` (an indicator, not a bound: ``num_err_kind``) for every scalar
+    output. The derived quantities take: C_Lα the largest ``CL_alpha_num_err`` over the fit
+    window (AVL is linear, so its analytic C_Lα is the fitted slope); α_L0 ``CL_num_err`` at
+    α_L0 divided by the slope [deg]; C_m(L=0) ``Cm_num_err`` at α_L0 plus |dC_m/dC_L| ×
+    ``CL_num_err``; dC_m/dC_L the first-order propagation of ``Cm_alpha_num_err`` and
+    ``CL_alpha_num_err`` through C_mα / C_Lα.
+    """
+    def arr(k: str) -> np.ndarray:
+        return np.asarray(o[k], float)
+
+    cla, cma = arr("CL_alpha"), arr("Cm_alpha")  # per rad
+    e_cla, e_cma = arr("CL_alpha_num_err"), arr("Cm_alpha_num_err")
+    e_cl, e_cm = arr("CL_num_err"), arr("Cm_num_err")
+    e_slope_rad = float(np.max(e_cla[win]))
+    i = int(np.argmin(np.abs(a - a0))) if math.isfinite(a0) else 0
+    ratio = np.abs(e_cma / cla) + np.abs(cma * e_cla / cla**2)
+    return {"CL_alpha": e_slope_rad * math.pi / 180.0,
+            "alpha_L0": float(interp_at(a0, a, e_cl)) / slope if slope else float("nan"),
+            "Cm_L0": float(interp_at(a0, a, e_cm)) + abs(dcm) * float(e_cl[i]),
+            "dCm_dCL_L0": float(np.max(ratio[win])),
+            "lattice_converged_all": bool(np.all(np.asarray(o["lattice_converged"], bool))),
+            "unconverged": list(o.settings.get("lattice_study", {}).get("unconverged", [])),
+            "num_err_kind": o.settings.get("lattice_study", {}).get("num_err_kind"),
+            "lattices": o.settings.get("lattice_study", {}).get("lattices")}
+
+
 def wing_characteristics(adapter_id: str, case: dict, run3d: Callable,
                          mach: float = WING_MACH) -> dict[str, float]:
     """Derived wing characteristics at ISA sea level and ``mach`` for the geometry as given.
@@ -321,11 +406,16 @@ def wing_characteristics(adapter_id: str, case: dict, run3d: Callable,
     """
     from aeroforge.solvers.aero._asb import FlightCondition
 
-    ap = wing_airplane(case)
     base = FlightCondition.from_mach(mach)
     conds = [{"velocity": base.velocity, "alpha": math.radians(a)} for a in WING_ALPHAS]
-    o = run3d(adapter_id, {"airplane": ap, "moment_ref_struct": case["geometry"]["reference"]
-                           ["moment_ref_m"]}, {"conditions": conds})
+    mref = case["geometry"]["reference"]["moment_ref_m"]
+    if adapter_id == "avl":  # canonical model (AVL default lattice and lattice study)
+        o = run3d(adapter_id, {"aircraft": wing_aircraft(case), "moment_ref_struct": mref},
+                  {"conditions": conds, "derivatives": True, "derivative_vars": ["alpha"],
+                   "strips": False, "hinge_moments": False})
+    else:
+        o = run3d(adapter_id, {"airplane": wing_airplane(case), "moment_ref_struct": mref},
+                  {"conditions": conds})
     a = WING_ALPHAS
     CL, CD, Cm = (np.asarray(o[k], float) for k in ("CL", "CD", "Cm"))
     win = (a >= WING_FIT[0]) & (a <= WING_FIT[1])
@@ -335,12 +425,39 @@ def wing_characteristics(adapter_id: str, case: dict, run3d: Callable,
     re_mac = (float(np.asarray(o["reynolds_cref"], float)[0]) if _has(o, "reynolds_cref") else
               base.velocity * case["geometry"]["reference"]["chord_m"] / _nu_sea_level())
     m_sol = float(np.asarray(o["mach"], float)[0]) if _has(o, "mach") else mach
-    res = {"CL_alpha": slope, "alpha_L0": a0, "Cm_L0": interp_at(a0, a, Cm), "dCm_dCL_L0": dcm,
-           "reynolds_mac": re_mac, "mach_solver": m_sol}
-    if adapter_id != "asb.vlm":  # VLM drag is inviscid induced drag only; no stall
+    res: dict[str, Any] = {"CL_alpha": slope, "alpha_L0": a0, "Cm_L0": interp_at(a0, a, Cm),
+                           "dCm_dCL_L0": dcm, "reynolds_mac": re_mac, "mach_solver": m_sol}
+    if adapter_id == "avl":
+        res["_indicator"] = avl_indicator(o, a, win, a0, slope, dcm)
+    if adapter_id not in INVISCID_3D:  # lattice drag is inviscid induced drag only; no stall
         res |= {"CD_min": float(CD.min()), "CL_max": float(CL.max()),
                 "LD_max": float(np.max(np.where(CD > 0, CL / CD, -np.inf)))}
     return res
+
+
+#: AVL outputs each derived wing quantity is computed from (for its lattice-study verdict).
+_AVL_SOURCES = {"CL_alpha": ("CL", "CL_alpha"), "alpha_L0": ("CL",), "Cm_L0": ("CL", "Cm"),
+                "dCm_dCL_L0": ("CL_alpha", "Cm_alpha")}
+
+
+def acceptance(points: list[dict]) -> dict[str, Any]:
+    """Pre-registered acceptance (:data:`ACCEPTANCE_TOL`) of scored wing points, per quantity."""
+    out: dict[str, Any] = {}
+    for q, (kind, tol) in ACCEPTANCE_TOL.items():
+        ps = [p for p in points if p["quantity"] == q]
+        if not ps:
+            continue
+        rows = []
+        for p in ps:
+            t = tol * abs(p["measured"]) if kind == "rel" else tol
+            ok = math.isfinite(p["error"]) and abs(p["error"]) <= t
+            rows.append({"case": p["case"], "measured": p["measured"],
+                         "predicted": p["predicted"], "error": p["error"], "tol": t,
+                         "within": bool(ok)})
+        out[q] = {"tolerance": {"kind": kind, "value": tol}, "n": len(rows),
+                  "n_within": sum(r["within"] for r in rows),
+                  "all_within": all(r["within"] for r in rows), "cases": rows}
+    return out
 
 
 def _has(o: Any, key: str) -> bool:
@@ -430,12 +547,17 @@ def score_wing(adapter_id: str, case: dict,
         if q not in pred:
             skipped.append(unscored(case, ds, q, "not_applicable",
                                     f"{adapter_id} does not model {q} (inviscid: no profile drag "
-                                    "or stall)" if adapter_id == "asb.vlm" else
+                                    "or stall)" if adapter_id in INVISCID_3D else
                                     f"{adapter_id} has no {q} output", v["name"]))
             continue
         extra = dict(common, use=v["use"])
         if sens:
             extra["mach_sensitivity"] = {m: s[q] for m, s in sens.items()}
+        if "_indicator" in pred:  # AVL: lattice error indicator of this derived quantity (#39)
+            ind = pred["_indicator"]
+            extra["num_err_indicator"] = ind[q]
+            extra["lattice_converged"] = q not in _AVL_SOURCES or not (
+                set(_AVL_SOURCES[q]) & set(ind["unconverged"]))
         p = point(case, ds, q, v["value"], pred[q],
                   {"re_band": re_band(re_test), "regime": WING_REGIME[q]}, v.get("uncertainty"),
                   extra)
@@ -555,6 +677,15 @@ def main(argv: list[str] | None = None) -> int:
             "9 sections with linear chord, twist and thickness; parabolic tips (outer 5 % of the "
             "semispan) replaced by the straight construction tip (geometry.interpolation of each "
             "case)",
+            "avl_wings": "canonical Aircraft from the case (score.wing_aircraft): two sections "
+            "(root, construction tip), linear chord/twist/camber as AVL interpolates; NACA "
+            "ordinates from AeroSandbox's analytic generator at each section's printed thickness "
+            f"({2 * AVL_AIRFOIL_POINTS_PER_SIDE - 1} points); AVL default lattice 12 x 24 with its "
+            "lattice study; Prandtl-Glauert at the run Mach; error indicator of each derived "
+            "quantity in diagnostics.avl_lattice_indicator (an indicator, not a bound)",
+            "acceptance": "pre-registered tolerances (docs/modules/benchmarks.md, committed before "
+            "the first AVL score): C_La 10 % of measured, alpha_L0 0.5 deg, C_m(L=0) 0.025, "
+            "dC_m/dC_L 0.03; pre-registered for AVL, evaluated for asb.vlm for comparison",
             "lift_slope_diagnostic": "polar cl_alpha: measured least squares over tabulated "
             "|alpha| <= 6 deg; solver least squares over alpha -4..6 deg step 0.25 at the same "
             "Re, Mach and transition",
@@ -591,7 +722,7 @@ def main(argv: list[str] | None = None) -> int:
                             per_solver[sid] += sc
                             per_solver_ref[sid] += rf
                             per_solver_uns[sid] += un
-                elif case["category"] == "wing_3d" and sid.startswith("asb."):
+                elif case["category"] == "wing_3d" and (sid.startswith("asb.") or sid == "avl"):
                     sc, rf, un = score_wing(sid, case, run)
                     per_solver[sid] += sc
                     per_solver_ref[sid] += rf
@@ -610,10 +741,19 @@ def main(argv: list[str] | None = None) -> int:
     for sid, pts in per_solver.items():
         if any(p.get("mach_sensitivity") for p in pts):
             diagnostics[sid]["mach_sensitivity"] = mach_sensitivity(pts)
+        if sid in ACCEPTANCE_SOLVERS:
+            acc = acceptance([p for p in pts if "length_scale" in p])
+            if acc:
+                diagnostics[sid]["acceptance"] = {"status": ACCEPTANCE_SOLVERS[sid], **acc}
+        ind = [p for p in pts if "num_err_indicator" in p]
+        if ind:
+            diagnostics[sid]["avl_lattice_indicator"] = [
+                {k: p.get(k) for k in ("case", "quantity", "predicted", "num_err_indicator",
+                                       "lattice_converged")} for p in ind]
     a.out.mkdir(parents=True, exist_ok=True)
     solvers = sorted(set(per_solver) | set(per_solver_ref))
     # versions of the solvers this run scored (one result file each); a registered adapter that
-    # scored nothing (e.g. AVL: no wing builder yet) is in ``skipped`` with its reason instead
+    # scored nothing is in ``skipped`` with its reason instead
     run_meta["solver_versions"] = {sid: avail[sid].version for sid in solvers}
     for sid in solvers:
         doc = {"solver": sid, "solver_version": avail[sid].version, "run": run_meta,
@@ -737,6 +877,31 @@ def summary_md(per_solver: dict[str, list[dict]], meta: dict,
                 for m, st in ms.items():
                     lines.append(f"| {q} | {m} | {_fmt(st['bias'])} | {_fmt(st['rms'])} | "
                                  f"{_fmt(st['max_abs_shift_from_nominal'])} |")
+            lines.append("")
+        if diag.get("acceptance"):
+            acc = diag["acceptance"]
+            lines += [f"### Acceptance tolerances ({acc['status']})", "",
+                      "| quantity | tolerance | wings within | worst case (error / tol) |",
+                      "|---|---|---|---|"]
+            for q, ent in acc.items():
+                if q == "status":
+                    continue
+                tl = ent["tolerance"]
+                txt = (f"{100 * tl['value']:g} % of measured" if tl["kind"] == "rel"
+                       else f"{tl['value']:g}")
+                worst = max(ent["cases"], key=lambda r: abs(r["error"]) / r["tol"]
+                            if math.isfinite(r["error"]) else math.inf)
+                lines.append(f"| {q} | {txt} | {ent['n_within']}/{ent['n']} | {worst['case']} "
+                             f"({_fmt(worst['error'])} / {_fmt(worst['tol'])}) |")
+            lines.append("")
+        if diag.get("avl_lattice_indicator"):
+            lines += ["### AVL lattice error indicator (nominal Mach; an indicator, not a bound)",
+                      "", "| case | quantity | predicted | indicator | lattice study |",
+                      "|---|---|---|---|---|"]
+            for r in diag["avl_lattice_indicator"]:
+                lines.append(f"| {r['case']} | {r['quantity']} | {_fmt(r['predicted'])} | "
+                             f"{_fmt(r['num_err_indicator'], 3)} | "
+                             f"{'converged' if r['lattice_converged'] else 'NOT converged'} |")
             lines.append("")
     if cases:
         wing_notes: dict[str, list[str]] = defaultdict(list)
