@@ -180,7 +180,6 @@ def test_s1_dropping_any_entry_uncovers_its_package(runtime):
     entry, were detectable; the code bundled inside casadi (qpOASES, CSparse, Eigen, PIQP's LDL)
     and Pillow's "absent" entry are now caught by the package's [[copyleft_inventory]]."""
     pkgs, _ = runtime
-    installed = {(la.normalize_name(p.name), p.version) for p in pkgs}
     checked = []
     for i, e in enumerate(ENTRIES):
         if not any(e.matches(p.name, p.version, p.wheel_tags) for p in pkgs):

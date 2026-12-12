@@ -3,6 +3,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "AeroSandbox",
    "texts": {},
@@ -14,6 +15,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "annotated-doc",
    "texts": {},
@@ -25,6 +27,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "annotated-types",
    "texts": {},
@@ -36,6 +39,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "anyio",
    "texts": {},
@@ -47,6 +51,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "attrs",
    "texts": {},
@@ -58,6 +63,7 @@
   {
    "elected": "LGPL-3.0-or-later",
    "expression": "LGPL-3.0-or-later",
+   "features": null,
    "files": [
     "casadi/_casadi.so",
     "casadi/casadi-cli",
@@ -195,6 +201,7 @@
   {
    "elected": "MPL-2.0",
    "expression": "MPL-2.0",
+   "features": null,
    "files": [
     "certifi/cacert.pem",
     "certifi/core.py"
@@ -211,6 +218,7 @@
   {
    "elected": "MIT-0",
    "expression": "MIT-0",
+   "features": null,
    "files": [
     "_cffi_backend.cpython-313-aarch64-linux-gnu.so"
    ],
@@ -225,6 +233,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "click",
    "texts": {},
@@ -236,6 +245,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [
     "contourpy/_contourpy.cpython-313-aarch64-linux-gnu.so"
    ],
@@ -250,6 +260,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "control",
    "texts": {},
@@ -261,6 +272,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "Apache-2.0 OR BSD-3-Clause",
+   "features": null,
    "files": [
     "cryptography/hazmat/bindings/_rust.abi3.so"
    ],
@@ -274,6 +286,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "cycler",
    "texts": {},
@@ -285,6 +298,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "dill",
    "texts": {},
@@ -296,6 +310,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "fastapi",
    "texts": {},
@@ -307,6 +322,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [
     "fontTools/cu2qu/cu2qu.cpython-313-aarch64-linux-gnu.so",
     "fontTools/feaLib/lexer.cpython-313-aarch64-linux-gnu.so",
@@ -328,6 +344,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "h11",
    "texts": {},
@@ -339,6 +356,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "httpcore",
    "texts": {},
@@ -350,6 +368,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "httpcore2",
    "texts": {},
@@ -361,6 +380,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "httpx",
    "texts": {},
@@ -372,6 +392,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "httpx2",
    "texts": {},
@@ -383,6 +404,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "idna",
    "texts": {},
@@ -394,6 +416,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "installer",
    "texts": {},
@@ -405,6 +428,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "jsonschema",
    "texts": {},
@@ -416,6 +440,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "jsonschema-specifications",
    "texts": {},
@@ -427,6 +452,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [
     "kiwisolver/_cext.cpython-313-aarch64-linux-gnu.so"
    ],
@@ -441,6 +467,7 @@
   {
    "elected": "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND GPL-2.0-or-later AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain",
    "expression": "LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain",
+   "features": null,
    "files": [
     "matplotlib/_c_internal_utils.cpython-313-aarch64-linux-gnu.so",
     "matplotlib/_image.cpython-313-aarch64-linux-gnu.so",
@@ -465,6 +492,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "mcp",
    "texts": {},
@@ -476,6 +504,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "mcp-types",
    "texts": {},
@@ -487,6 +516,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "NeuralFoil",
    "texts": {},
@@ -498,6 +528,7 @@
   {
    "elected": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
    "expression": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+   "features": null,
    "files": [
     "numpy.libs/libscipy_openblas64_-1b7162d6.so",
     "numpy/_core/_multiarray_tests.cpython-313-aarch64-linux-gnu.so",
@@ -533,6 +564,7 @@
   {
    "elected": "Apache-2.0",
    "expression": "Apache-2.0",
+   "features": null,
    "files": [],
    "name": "opentelemetry-api",
    "texts": {},
@@ -544,6 +576,7 @@
   {
    "elected": "BSD-2-Clause",
    "expression": "Apache-2.0 OR BSD-2-Clause",
+   "features": null,
    "files": [],
    "name": "packaging",
    "texts": {},
@@ -555,6 +588,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [
     "pandas/_libs/_cyutility.cpython-313-aarch64-linux-gnu.so",
     "pandas/_libs/_ujson.cpython-313-aarch64-linux-gnu.so",
@@ -613,6 +647,9 @@
   {
    "elected": "MIT-CMU",
    "expression": "MIT-CMU",
+   "features": {
+    "libimagequant": false
+   },
    "files": [
     "PIL/_avif.cpython-313-aarch64-linux-gnu.so",
     "PIL/_imaging.cpython-313-aarch64-linux-gnu.so",
@@ -655,6 +692,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [
     "psutil/_psutil_linux.abi3.so"
    ],
@@ -670,6 +708,7 @@
   {
    "elected": "Apache-2.0",
    "expression": "Apache-2.0",
+   "features": null,
    "files": [
     "pyarrow/_acero.cpython-313-aarch64-linux-gnu.so",
     "pyarrow/_azurefs.cpython-313-aarch64-linux-gnu.so",
@@ -720,6 +759,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "pycparser",
    "texts": {},
@@ -731,6 +771,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "pydantic",
    "texts": {},
@@ -742,6 +783,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [
     "pydantic_core/_pydantic_core.cpython-313-aarch64-linux-gnu.so"
    ],
@@ -756,6 +798,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "PyJWT",
    "texts": {},
@@ -767,6 +810,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "pyparsing",
    "texts": {},
@@ -778,6 +822,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "python-dateutil",
    "texts": {},
@@ -789,6 +834,7 @@
   {
    "elected": "Apache-2.0",
    "expression": "Apache-2.0",
+   "features": null,
    "files": [],
    "name": "python-multipart",
    "texts": {},
@@ -800,6 +846,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "referencing",
    "texts": {},
@@ -811,6 +858,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [
     "rpds/rpds.cpython-313-aarch64-linux-gnu.so"
    ],
@@ -825,6 +873,7 @@
   {
    "elected": "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later",
    "expression": "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later",
+   "features": null,
    "files": [
     "scipy.libs/libgfortran-daac5196-038a5e3c.so.5.0.0",
     "scipy.libs/libgfortran-e1b7dfc8.so.5.0.0",
@@ -949,6 +998,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "seaborn",
    "texts": {},
@@ -960,6 +1010,7 @@
   {
    "elected": "Apache-2.0",
    "expression": "Apache-2.0",
+   "features": null,
    "files": [],
    "name": "sortedcontainers",
    "texts": {},
@@ -972,6 +1023,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "sse-starlette",
    "texts": {},
@@ -983,6 +1035,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "starlette",
    "texts": {},
@@ -994,6 +1047,7 @@
   {
    "elected": "MPL-2.0 AND MIT",
    "expression": "MPL-2.0 AND MIT",
+   "features": null,
    "files": [
     "tqdm/__init__.py",
     "tqdm/std.py"
@@ -1010,6 +1064,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "truststore",
    "texts": {},
@@ -1021,6 +1076,7 @@
   {
    "elected": "PSF-2.0",
    "expression": "PSF-2.0",
+   "features": null,
    "files": [],
    "name": "typing_extensions",
    "texts": {},
@@ -1032,6 +1088,7 @@
   {
    "elected": "MIT",
    "expression": "MIT",
+   "features": null,
    "files": [],
    "name": "typing-inspection",
    "texts": {},
@@ -1043,6 +1100,7 @@
   {
    "elected": "Apache-2.0",
    "expression": "Apache-2.0",
+   "features": null,
    "files": [],
    "name": "tzdata",
    "texts": {},
@@ -1055,6 +1113,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [],
    "name": "uvicorn",
    "texts": {},
@@ -1066,6 +1125,7 @@
   {
    "elected": "BSD-3-Clause",
    "expression": "BSD-3-Clause",
+   "features": null,
    "files": [
     "websockets/speedups.cpython-313-aarch64-linux-gnu.so"
    ],
