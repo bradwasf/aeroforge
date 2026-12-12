@@ -319,8 +319,10 @@ def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
     ``unverified`` message says so (R5-D2); use ``frequency.hinf_norm`` for the bounds and
     ``PeakGain.exact`` / ``PeakGain.fallback``. Raises ``ValueError`` if ``sys`` has a pole on
     the stability boundary (the peak is then infinite); after a budget fallback the
-    floating-point search can also raise it (pole within ``1e-10`` of the boundary, or no
-    Cayley centre).
+    floating-point search can also raise it (a pole on the boundary within the floating-point
+    tolerance ``1e-10``, where the peak may be finite but too large to bound; no Cayley
+    centre; ``|G|`` evaluated as 0 at every sample) or ``LinAlgError`` (a ``ValueError``
+    subclass), and no other exception (R6-D2).
     """
     with ex.budget():
         pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
@@ -512,7 +514,11 @@ class Margins:
         ``min_i (PM_i mod 360 deg) / w_gc,i`` in s (0 if the closed loop is unstable).
     ms, mt : float
         Peaks of ``|S| = |1/(1+L)|`` and ``|T| = |L/(1+L)|`` (``PeakGain.value``): proven lower
-        bounds for loops of at most 20 states, unproven estimates above.
+        bounds for loops of at most 20 states, unproven estimates above. ``inf`` when the
+        closed loop is unstable: the H-infinity norm of an unstable system is infinite (it is
+        the supremum over the closed right half-plane, or outside the unit disc), so here
+        ``inf`` means "unbounded", the one exception to the convention that a reported ``inf``
+        means "does not exist" (N11).
     disk : DiskMargin
         Balanced (skew 0) disk margin.
     ms_upper, mt_upper : float

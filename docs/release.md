@@ -1,0 +1,229 @@
+# Local release pipeline
+
+Releases are built, checked, signed and uploaded **on the owner's machine**: `scripts/release.sh`.
+There is no cloud CI (DECISIONS D-017; the owner wants every build and test local). Releases go to
+GitHub Releases on `bradwasf/aeroforge` (D-050).
+
+**`.github/workflows/release.yml` is superseded by `scripts/release.sh`.** It is kept, unchanged
+in behaviour, until the owner decides whether to delete it. Nothing in this pipeline runs or
+needs it. Background, keys and approval: [release/README.md](release/README.md),
+[release/key-management.md](release/key-management.md), [release/code-signing.md](release/code-signing.md).
+
+## What the script does
+
+```
+scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import DIR]...
+                   [--components-bundle FILE] [--sign | --no-sign] [--publish]
+                   [--plan] [--test-key [--no-gate]] [--dist DIR] [--force] [--keep-work]
+```
+
+| Step | What happens | Stops the run when |
+|---|---|---|
+| 1. Preflight | `uv sync` (all extras and groups, from the lock); clean working tree; the tag exists **locally** and points at `HEAD`; the tag equals `v` + `VERSION` and VERSION = `Cargo.toml` = `pyproject.toml` (PEP 440 spelling) = `tauri.conf.json` (read directly by `scripts/release/release_tools.py versions`), plus `scripts/version.py check` (every other location, lock files included); `docs/release/notes/<version>.md`; `desktop/updater/pubkey.txt`; issue #60's bundling check; a components bundle when the component manager is in the tree; `THIRD_PARTY_NOTICES.md` up to date (`generate_notices.py --check`); key paths exist if given | anything fails (all failures are listed first) |
+| 2. Licence report | `scripts/license_audit.py --output dist/<tag>/meta/python-licenses.json` | the audit fails |
+| 3. Gate | the full `scripts/check.sh`, run through `scripts/release/gate.sh` (log in `dist/<tag>/logs/gate.log`), or `--gate-log FILE` | the gate fails, or the log is not a passing full gate of this exact commit |
+| 4. Builds | each target from a fresh `git archive` of the tag, with `scripts/release/build_target.sh` (the build steps of the old workflow) | a build fails (its log is named) |
+| 5. Artifacts | per-target outputs collected into `dist/<tag>/assets`; `make_release.py --unsigned` writes `latest.unsigned.json`, the notes copy and `SHA256SUMS`; `release_tools.py verify-sums` re-checks that `SHA256SUMS` covers the directory exactly | two targets produce the same file name, or the sums do not verify |
+| 6. Source SBOMs | `scripts/generate_sbom.sh` into `dist/<tag>/meta/sbom-source` if `cargo-cyclonedx` is installed; otherwise a warning (the per-installer SBOMs are in the assets either way) | — |
+| 7. Signing | only with keys the owner supplies now (below); otherwise a loud **UNSIGNED ARTIFACTS** banner | a given key does not work or the result does not verify |
+| 8. Report | `dist/<tag>/meta/REPORT.txt`: commit, gate, bundling check, targets built and not built, signing state, every asset with size and SHA-256 | — |
+| 9. `--publish` | a **draft** release, after you type the tag to confirm (below) | anything is not as expected |
+
+Output (`dist/` is git-ignored):
+
+```
+dist/<tag>/assets/    exactly what --publish uploads
+dist/<tag>/meta/      REPORT.txt, licence report, RUNTIME/SOLVERS per target, artifacts-*.json, source SBOMs
+dist/<tag>/logs/      gate.log, build-<target>.log, license-audit.log
+dist/<tag>/targets/   per-target outputs before collection
+```
+
+Each target's assets: the installers, the unsigned update artifact, `sbom-<target>.cdx.json`
+(CycloneDX 1.5, from `installer_notices.py`), `THIRD_PARTY_NOTICES-<target>.md` and
+`os-floor-<target>.json` (D-045 check). Release-wide: `latest.unsigned.json` (or `latest.json` +
+`*.sig` when signed), `RELEASE_NOTES_<version>.md`, `SHA256SUMS`, and `SHA256SUMS.minisig` when signed.
+
+### Targets
+
+| Target | Where | Default |
+|---|---|---|
+| `macos-arm64` (`aarch64-apple-darwin`; app, dmg) | natively, on an Apple-silicon Mac | built |
+| `linux-arm64` (`aarch64-unknown-linux-gnu`; AppImage, deb, rpm) | in the existing local image `aeroforge-desktop-linux-test:22.04` (desktop/docker/Dockerfile: Ubuntu 22.04, the Linux baseline) through `scripts/release/linux_docker.sh` | built when the image is present |
+| `linux-x64` (`x86_64-unknown-linux-gnu`) | the same, in a local **amd64** image (`AEROFORGE_RELEASE_LINUX_X64_IMAGE`, default `aeroforge-desktop-linux-test:22.04-amd64`) | built only if that image exists |
+| `macos-x64` (`x86_64-apple-darwin`) | an Intel Mac (the runtime and the Fortran solvers are built for the host's architecture) | not built here |
+| `windows-x64` (`x86_64-pc-windows-msvc`; NSIS, online and offline installers) | the Windows VM, then `--import` (below) | not built here |
+
+**Known blocker for Linux (measured 2026-12-11, in the existing arm64 image):** the solver step
+`desktop/scripts/build_solvers.py --strict` cannot pass on Ubuntu 22.04 yet. (1) It always links
+with `-static-libquadmath`; GCC 11 on aarch64 has no libquadmath and rejects the flag
+(`gfortran: error: unrecognized command-line option '-static-libquadmath'`). (2) It looks for
+the GPL, LGPL-2.1 and GCC Runtime Library Exception texts next to the compiler (the Homebrew
+layout); Ubuntu keeps no `COPYING.RUNTIME` there, so the licence-text check would fail next.
+Neither was ever run before: the old workflow's Linux jobs never ran. Until `build_solvers.py` is
+fixed, build with `--targets macos-arm64`. The Docker part works: the container starts, the runtime
+builds inside it, and the run stops at the solver step with that message.
+
+Docker rules: the image is used as it is, never pulled (`--pull never`) and never rebuilt by the
+script. Each Linux build starts one new container, `aeroforge-release-<target>-<pid>`, with `--rm`,
+and removes only that container on interrupt; no other container is touched. The build inside it
+needs the network (npm, crates, wheels, the Python runtime), like any fresh checkout. To make an
+amd64 image yourself (it runs emulated on Apple silicon, slowly; needs the network):
+`docker build --platform linux/amd64 -t aeroforge-desktop-linux-test:22.04-amd64 -f desktop/docker/Dockerfile desktop/docker`.
+
+Solver tarballs: if `.tools/dl` exists in the checkout it is copied into each build as a cache;
+the build scripts check every tarball's SHA-256 again before using it.
+
+### Issue #60: installer bundling policy
+
+When `scripts/license_audit.py` defines `bundle_blockers()` and `desktop/scripts/installer_notices.py`
+calls it (merged in #66), every target build fails on a package the licence policy does not clear
+for redistribution. `release.sh` checks that this code is present and **refuses a release without
+it**; a `--test-key` build continues with a warning. With #66 merged the check is present, but
+`build_runtime.py` still bundles every extra (`EXCLUDED_EXTRAS` is empty), so the notices step of
+every target build refuses the runtime (cadquery-ocp and vtk: accepted-with-conditions; casadi:
+needs-review). No release can be built until the owner decides which extras the installer
+carries (issue #60, part 2). The pipeline was exercised past that point only in a throwaway clone
+that excluded the `cad` and `aero` extras (below).
+
+### Components bundle
+
+Once the component manager (T23) is in the tree, a release needs the owner-signed bundle:
+`--components-bundle FILE` (`aeroforge components export-bundle`, docs/design/component-manager.md
+§9). Without it the run stops in preflight. Test builds may omit it.
+
+## Signing (keys supplied at run time only)
+
+The script never generates, stores, prints or logs key material. Keys are files you control
+(an encrypted volume or offline medium, [release/key-management.md](release/key-management.md));
+the script passes only their **paths** to the signing tools, which ask for the password on the
+terminal. Supply the paths in environment variables, or pass `--sign` to be asked for them after
+the builds:
+
+| Variable | Used for |
+|---|---|
+| `AEROFORGE_RELEASE_UPDATER_KEY` | the Tauri updater key: `scripts/release/sign_release.py --from-dir … --no-upload` signs each update artifact (`<file>.sig`), writes `latest.json` and a new `SHA256SUMS`, and verifies them against the public key |
+| `AEROFORGE_RELEASE_UPDATER_PUBKEY` | optional; default `desktop/updater/pubkey.txt` |
+| `AEROFORGE_RELEASE_MINISIGN_KEY` | a minisign secret key: signs the final `SHA256SUMS` into `SHA256SUMS.minisig` with `minisign` (or `rsign` from rsign2), then the signature is verified (`release_tools.py verify-minisig`) |
+| `AEROFORGE_RELEASE_MINISIGN_PUBKEY` | optional; default: the key path with its extension replaced by `.pub` |
+
+`SHA256SUMS` changes when the update artifacts are signed, so it is signed only together with
+them: the minisign key alone is refused. Without keys the artifacts are unsigned, the run prints
+an **UNSIGNED ARTIFACTS** banner and the report says so; you can still sign the update artifacts
+later on the draft with `sign_release.py --tag vX.Y.Z` (release/process.md).
+
+Install a signer once: `brew install minisign` (or `cargo install rsign2 --locked`; with rsign2,
+generate Ed25519 keys with `rsign generate -E`). Create the checksum key offline like the updater
+key: `minisign -G -p aeroforge-sums.pub -s /path/offline/aeroforge-sums.key`. Publish the **public**
+key where users can find it independently of a release (README, SECURITY.md, the website); a public
+key shipped only next to the signature it checks proves nothing. Users verify with
+`minisign -Vm SHA256SUMS -p aeroforge-sums.pub` and then `shasum -a 256 -c SHA256SUMS`.
+
+The updater signing step needs the project-local Tauri CLI: `(cd desktop && npm ci --ignore-scripts)`.
+
+### Platform signing and notarisation (owner steps, not automated)
+
+Not done by the script, and nothing is bought: the installers are unsigned (macOS: ad-hoc
+signature), which D-050 allows; the release notes carry the Gatekeeper and SmartScreen
+instructions. When the owner has certificates:
+
+- **macOS** (Apple Developer Program, Developer ID Application certificate in your keychain, an
+  App Store Connect API key): on the `.app` in the dmg and in the `.app.tar.gz` update artifact,
+  `codesign --deep --force --options runtime --timestamp --sign "Developer ID Application: …"`,
+  then `xcrun notarytool submit <dmg> --key <AuthKey.p8> --key-id … --issuer … --wait` and
+  `xcrun stapler staple`. Re-create the update artifact from the signed `.app`, then run the
+  minisign step, so the update signature covers the platform-signed bytes.
+- **Windows**: sign the NSIS installers with `signtool sign /fd sha256 /tr <timestamp URL> /td sha256 …`
+  (Azure Artifact Signing or an OV certificate) on the machine that holds the certificate, before
+  the minisign step.
+
+Details and costs: [release/code-signing.md](release/code-signing.md). After platform signing,
+re-run `make_release.py --unsigned` on the assets (new hashes), then sign.
+
+## Windows build (on the Windows VM)
+
+Not automated, and **not yet run**: neither this script nor the old workflow has built Windows.
+The script never starts a VM. The owner starts the Windows 11 VM (UTM) when a Windows build is due.
+
+1. In the VM, install once: Git for Windows (Git Bash), Visual Studio 2022 Build Tools with
+   "Desktop development with C++" (MSVC v143 and the Windows SDK; on an ARM64 VM also the
+   "MSVC v143 - VS 2022 C++ x64/x86 build tools"), rustup (then `rustup target add
+   x86_64-pc-windows-msvc`; the pinned toolchain comes from `rust-toolchain.toml`), Node 24, uv.
+2. In Git Bash, clone the repository and check out the tag: `git checkout vX.Y.Z`.
+3. Build:
+   ```
+   bash scripts/release/build_target.sh --target x86_64-pc-windows-msvc \
+       --out /c/aeroforge-win/assets --meta /c/aeroforge-win/meta [--components-bundle FILE]
+   ```
+   It writes the online and offline NSIS installers, `artifacts-x86_64-pc-windows-msvc.json`,
+   the notices, SBOM and OS-floor report, and `meta/build-x86_64-pc-windows-msvc.txt`.
+4. **ARM64 VM caveat (unverified):** `build_runtime.py` installs the Python runtime for the
+   host's architecture. On an ARM64 VM check that the runtime is x86_64 before you copy anything:
+   run the runtime's interpreter (`desktop/runtime/python.exe` in the python-build-standalone
+   Windows layout) with `-c "import platform; print(platform.machine())"`: it must print `AMD64`.
+   If it prints `ARM64`, the installer would not match its target: build on an x86_64 Windows
+   machine instead.
+5. Copy `C:\aeroforge-win` to the Mac (shared folder or `scp`) and include it in the release:
+   `scripts/release.sh --import /path/to/aeroforge-win …`. The import refuses a directory built for
+   another version, a test build (in a release) or a target also built locally. In a release it
+   also refuses a build whose recorded commit is not the tag's, whose checkout was not clean
+   (`git status --porcelain` non-empty when the build started) or that had no components bundle.
+   These values are recorded by `build_target.sh` itself, so they catch a stale or dirty VM build,
+   not a deliberately forged one.
+6. Shut the VM down.
+
+## Cutting a release
+
+1. `uv run python scripts/version.py set X.Y.Z`; write `docs/release/notes/X.Y.Z.md`; commit;
+   merge to `main` (release/process.md "Cutting a release").
+2. On the merge commit, in a clean checkout: `git tag -s vX.Y.Z -m "AeroForge X.Y.Z"` (local only
+   for now).
+3. Optional: run the gate first and keep its log, `scripts/release/gate.sh /tmp/gate-vX.Y.Z.log`;
+   then pass `--gate-log /tmp/gate-vX.Y.Z.log`.
+4. Check the plan: `scripts/release.sh --plan [--gate-log …]`.
+5. Build: `scripts/release.sh [--gate-log …] [--import /path/to/aeroforge-win]`, with the signing
+   variables set if you sign now. Read `dist/vX.Y.Z/meta/REPORT.txt`.
+6. Publish a draft (owner only, below), then follow release/process.md "Approval": download the
+   draft into a new directory, `verify_release.py`, smoke-install, publish by hand.
+
+## Publishing (`--publish`, owner only)
+
+By default nothing leaves the machine. `--publish` is opt-in and creates only a **draft**:
+
+1. Push the tag yourself: `git push origin vX.Y.Z`. The script never creates or pushes a tag.
+2. `scripts/release.sh --publish [--gate-log …] [...]` builds as usual, then:
+   - refuses a `--test-key` build, a missing terminal, a logged-out `gh`, a tag that is not on
+     `origin` at this commit, and a tag that already has a release;
+   - shows the tag, commit, title, notes, signing state and every file with its size and SHA-256;
+   - asks you to **type the tag**; anything else stops without uploading;
+   - runs `gh release create vX.Y.Z --draft --verify-tag [--prerelease] --title … --notes-file … dist/vX.Y.Z/assets/*`.
+3. The draft is visible only to people with write access. The script never publishes it
+   (`gh release edit --draft=false` is yours to run after the checks in release/process.md).
+
+## Test builds and the dry run
+
+`--test-key` makes a TEST build in `dist/<tag>-test`: a throwaway updater key generated for the
+build and deleted after it (`--features throwaway-test-key`), no components bundle needed, the
+#60 check may be absent (warning), and `--no-gate` allowed. The assets carry
+`TEST-BUILD-NOT-FOR-RELEASE.txt`; `--publish` refuses such a build.
+
+Dry run on a throwaway tag, without touching your repository's tags (tags are shared by all
+worktrees of a repository, so make the tag in a separate clone):
+
+```
+git clone -q . /tmp/af-dry && cd /tmp/af-dry && git remote remove origin
+git tag -a v$(cat VERSION) -m "throwaway test tag"
+(cd desktop && npm ci --ignore-scripts)          # only for the updater signing step
+scripts/release.sh --test-key --no-gate          # optional: AEROFORGE_RELEASE_* with throwaway keys
+```
+
+## Helpers
+
+| File | Role |
+|---|---|
+| `scripts/release.sh` | the pipeline |
+| `scripts/release/build_target.sh` | one target's build steps; runs natively, inside Docker and on the Windows VM |
+| `scripts/release/linux_docker.sh` | one Linux target in the existing local image |
+| `scripts/release/gate.sh` | the full gate with a commit-stamped log (`--gate-log`) |
+| `scripts/release/release_tools.py` | version consistency, gate-log, bundling-check, checksum and minisign checks (tests: `tests/test_release_local.py`) |
+| `scripts/release/sign_release.py` | updater signing (unchanged; `--from-dir` is what the pipeline uses) |
+| `desktop/scripts/make_release.py`, `verify_release.py`, `package_updates.py`, `installer_notices.py`, `os_floor.py` | unchanged building blocks of the former workflow |

@@ -11,6 +11,7 @@ Layout::
       log.jsonl               append-only, hash-chained event log
       log.head                hash of the last adopted line [+ announced line hashes]
       log.creating            staged project_created line (only while create is unfinished)
+      log.intent              write-ahead intent of the last logged write with an effect (#51)
       .lock                   advisory lock file
 
 A revision document is ``{"revision": {model_hash, parent, timestamp, author, author_kind,
@@ -68,6 +69,34 @@ bytes are in place is never reported as failed (RW38): ``atomic_write`` cannot r
 rename, and once an event's line is appended and its effect done, a failed final ``log.head``
 move leaves the announced state that recovery rolls forward, so the write is reported as done.
 
+Effects described by an intent (#51). A write whose effect is files or a directory swap
+(:meth:`Project.write_logged`, :meth:`Project.swap_logged`, and any :meth:`Project.log_effect`)
+first stages its new content (temporary files next to the targets, or the complete staged
+directory), then *arms* ``log.intent`` (one in-place write and ``fsync`` of a checksummed
+record naming the event line's hash and, per file, the target, its temporary file and the
+SHA-256 before and after; for a swap, the target, the staged directory's identity (device and
+inode, kept by a rename) and the backup name), and only then announces and appends the line.
+The intent is consulted only while its line is pending (announced, not adopted), so it never
+needs clearing; a torn intent can only come from a crash while arming, before the line was
+announced, so it is ignored. When recovery adopts a pending line whose intent is armed, it
+settles the effect from what is on disk and records the outcome in its ``log_recovered``
+record (``effect``: ``event``, ``kind``, ``outcome``):
+
+* ``applied``: every target holds the new content (the swap's target is the staged directory);
+* ``completed``: recovery rolled the rest forward from the staged content (a crash between the
+  append and the end of the effect), inside the record's announcement window;
+* ``not_applied`` / ``partially_applied``: the staged content is gone (an effect that failed
+  in process, whose staged content was discarded) and the targets still hold the old content
+  (backup of a swap restored); the log now says the event's change did not land;
+* ``unknown``: an effect the store cannot inspect (``log_effect`` with a callable).
+
+A target that holds neither its old nor its new content, or a staged path that holds
+something else, is damage: :class:`LogIntegrityError`. An effect that fails in process is
+aborted (staged content discarded, a swap's backup restored) and settled at once under the
+lock, so its outcome is durable before the error reaches the caller; if it landed after all,
+the write is reported as done (RW38). Head moves keep their own roll-forward
+(``complete_head_move``) and arm no intent.
+
 Head updates are compare-and-swap: committing with ``update_head=True`` requires the parent
 to equal the current head, so two writers starting from the same head cannot silently
 overwrite each other (the second gets :class:`HeadConflictError`).
@@ -80,8 +109,11 @@ import errno
 import hashlib
 import json
 import logging
+import os
 import re
 import secrets
+import shutil
+import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -100,7 +132,11 @@ from aeroforge.project.fsutil import (
     ProjectWriteError,
     append_line,
     atomic_write,
+    fsync_dir,
+    open_regular,
     read_regular,
+    read_shared,
+    replace,
     write_once,
 )
 from aeroforge.project.results import ResultStore
@@ -251,6 +287,21 @@ class ApprovalIntegrityError(RuntimeError):
 _ZERO = "0" * 64
 #: Staged ``project_created`` line written by :meth:`Project.create` before ``project.json``.
 CREATION_RECORD = "log.creating"
+#: Write-ahead intent of the last logged write with an effect (#51).
+INTENT_RECORD = "log.intent"
+
+
+@dataclass
+class _Effect:
+    """An effect run inside an event's announcement window. ``intent`` (JSON) is armed in
+    ``log.intent`` before the announcement; None arms nothing (head moves). ``abort`` undoes
+    what can be undone after ``run`` failed in process (discards staged content)."""
+
+    run: Callable[[], None]
+    intent: dict[str, Any] | None = None
+    abort: Callable[[], None] | None = None
+    cleanup: Callable[[], None] | None = None
+    """Run after the event is complete (e.g. delete a swap's backup)."""
 
 
 @dataclass
@@ -280,6 +331,21 @@ class _LogState:
 def _utcnow() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
+
+
+def _swap_in(staged: Path, target: Path, backup: Path) -> None:
+    """Move ``target`` (if any) to ``backup``, then ``staged`` to ``target``. If the second
+    rename fails, the previous version is put back before the error propagates, so the target
+    is never left missing (review of #68); the staged directory stays for recovery."""
+    if os.path.lexists(target):
+        replace(target, backup)
+    try:
+        replace(staged, target)
+    except BaseException:
+        if not os.path.lexists(target) and os.path.lexists(backup):
+            with contextlib.suppress(OSError):
+                replace(backup, target)
+        raise
 
 class Project:
     """A project directory. Open with :meth:`create` or :meth:`open`."""
@@ -361,7 +427,7 @@ class Project:
             return True
 
     def _project_doc(self) -> dict[str, Any]:
-        return json.loads((self.root / "project.json").read_text(encoding="utf-8"))
+        return json.loads(read_shared(self.root / "project.json").decode("utf-8"))
 
     @property
     def name(self) -> str:
@@ -648,7 +714,7 @@ class Project:
         pid = self.project_id
         entries = self._verified_state().entries  # a damaged log is reported first
         try:
-            on_disk: Approval | None = Approval.model_validate_json(path.read_bytes())
+            on_disk: Approval | None = Approval.model_validate_json(read_shared(path))
         except FileNotFoundError:
             on_disk = None
         except ValidationError as e:
@@ -747,7 +813,7 @@ class Project:
     def agent_applied(self, rev_id: str) -> AgentApplied | None:
         p = self.root / "agent_applied" / f"{self._revision_path(rev_id).stem}.json"
         try:
-            rec = AgentApplied.model_validate_json(p.read_bytes())
+            rec = AgentApplied.model_validate_json(read_shared(p))
         except FileNotFoundError:
             return None
         if rec.revision != rev_id:
@@ -783,22 +849,113 @@ class Project:
         """Log ``event`` and run ``effect`` (a change on disk) as one write-ahead step under
         the project lock: the event is announced and appended first, ``effect`` runs inside
         the announcement window, then ``log.head`` moves to the event. A failed append means
-        no change (RW32); a failed effect leaves an event whose effect is missing, never an
-        effect without its event (the store's crash rule). Same name rules as
-        :meth:`log_event`."""
+        no change (RW32). The store cannot inspect a callable, so its intent is ``opaque``:
+        a crash or failure inside ``effect`` is recorded with the outcome ``unknown`` (#51);
+        prefer :meth:`write_logged` or :meth:`swap_logged`, whose effects recovery settles.
+        Same name rules as :meth:`log_event`."""
         self._check_event(event, data)
         with self._lock():
-            self._write_event(event, data, effect=effect)
+            self._write_event(event, data,
+                              prepare=lambda: _Effect(run=effect, intent={"kind": "opaque"}))
 
     def write_logged(self, files: dict[Path, bytes], event: str, **data: Any) -> None:
-        """Write ``files`` (atomically, each) and log ``event`` as one write-ahead step (see
-        :meth:`log_effect`)."""
+        """Write ``files`` (each atomically) and log ``event`` as one write-ahead step (see
+        :meth:`log_effect`). The new contents are staged as temporary files next to their
+        targets and described in ``log.intent`` before the event is announced, so a crash
+        at any point after the append is rolled forward by recovery and a failure in process
+        is recorded as not applied (#51). Every file must lie inside the project."""
+        self._check_event(event, data)
+        with self._lock():
+            self._write_event(event, data, prepare=lambda: self._stage_files(files))
 
-        def effect() -> None:
+    def swap_logged(self, staged: Path, target: Path, event: str, **data: Any) -> None:
+        """Put the complete directory ``staged`` in place of ``target`` (moved aside to a
+        hidden ``.old-<name>-<token>`` backup, deleted afterwards) and log ``event``, as one
+        write-ahead step with a ``swap`` intent: recovery completes an interrupted swap from
+        the staged directory, or restores the backup when the swap was aborted (#51). Both
+        must be inside the project, in the same directory, and ``staged`` a hidden name."""
+        self._check_event(event, data)
+        with self._lock():
+            self._write_event(event, data, prepare=lambda: self._stage_swap(staged, target))
+
+    def _rel(self, path: Path) -> str:
+        """``path`` relative to the project root, POSIX-style; ValueError if outside it."""
+        path = Path(path)
+        real = Path(os.path.realpath(path.parent)) / path.name  # /var vs /private/var
+        try:
+            rel = real.relative_to(os.path.realpath(self.root))
+        except ValueError:
+            rel = Path("..")
+        if not rel.parts or ".." in rel.parts:
+            raise ValueError(f"{printable(path.name)} is not inside the project")
+        return rel.as_posix()
+
+    def _stage_files(self, files: dict[Path, bytes]) -> _Effect:
+        """Stage ``files`` (caller holds the lock, recovery has run): write each new content
+        to a temporary file in its target's directory and fsync it; describe them."""
+        staged: list[tuple[Path, Path, bytes]] = []
+
+        def discard() -> None:
+            for _target, tmp, _content in staged:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+
+        entries = []
+        try:
             for path, content in files.items():
-                _land(atomic_write, path, content)
+                path = Path(path)
+                rel = self._rel(path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                before = _file_sha(path)
+                fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.",
+                                            suffix=".tmp")
+                tmp = Path(name)
+                staged.append((path, tmp, content))
+                with os.fdopen(fd, "wb") as f:
+                    f.write(content)
+                    f.flush()
+                    os.fsync(f.fileno())
+                entries.append({"path": rel, "tmp": self._rel(tmp), "before": before,
+                                "after": hashlib.sha256(content).hexdigest()})
+        except BaseException:
+            discard()
+            raise
 
-        self.log_effect(event, effect, **data)
+        def run() -> None:
+            for target, tmp, content in staged:
+                _land(lambda t, _d, src=tmp: _rename_into(src, t), target, content)
+
+        return _Effect(run=run, intent={"kind": "files", "files": entries}, abort=discard)
+
+    def _stage_swap(self, staged: Path, target: Path) -> _Effect:
+        staged, target = Path(staged), Path(target)
+        backup = target.parent / f".old-{target.name}-{secrets.token_hex(8)}"
+        if staged.parent != target.parent or not staged.name.startswith("."):
+            raise ValueError("the staged directory must be a hidden sibling of the target")
+        st = os.lstat(staged)
+        if not _stat_is_dir(st):
+            raise ValueError("the staged path is not a directory")
+        intent = {"kind": "swap", "target": self._rel(target), "staged": self._rel(staged),
+                  "backup": self._rel(backup), "staged_id": [st.st_dev, st.st_ino]}
+
+        def run() -> None:
+            _swap_in(staged, target, backup)
+
+        def abort() -> None:
+            try:
+                if os.path.lexists(staged):  # away first (one rename), so it is never rolled forward
+                    gone = staged.parent / f".aborted-{secrets.token_hex(8)}"
+                    replace(staged, gone)
+                    shutil.rmtree(gone, ignore_errors=True)
+            finally:
+                # Put the previous version back even if moving the staged directory aside
+                # failed (review of #68): the target is never left missing. "Old target plus
+                # staged directory" is a state the next recovery rolls forward.
+                if not os.path.lexists(target) and os.path.lexists(backup):
+                    replace(backup, target)
+
+        return _Effect(run=run, intent=intent, abort=abort,
+                       cleanup=lambda: shutil.rmtree(backup, ignore_errors=True))
 
     def log_integrity(self) -> str | None:
         """``None`` if the log verifies (after crash recovery), else why not: the
@@ -950,7 +1107,7 @@ class Project:
         if pending != st.announced[: len(pending)] or len(pending) > len(st.announced):
             raise LogIntegrityError(f"{damage}. {RECOVERY_HINT}")
         for i, e in enumerate(st.entries[k:]):
-            why = self._adoptable(e, first=k + i == 0)
+            why = _not_canonical(e, st.hashes[k + i]) or self._adoptable(e, first=k + i == 0)
             if why:
                 raise LogIntegrityError(f"log.jsonl: {why}; not adopted. {RECOVERY_HINT}")
         if st.torn:
@@ -969,7 +1126,7 @@ class Project:
                         "log.jsonl: unterminated last line was not announced in log.head. "
                         f"{RECOVERY_HINT}"
                     )
-                why = self._adoptable(obj, first=not st.hashes)
+                why = _not_canonical(obj, nxt) or self._adoptable(obj, first=not st.hashes)
                 if why:
                     raise LogIntegrityError(f"log.jsonl: {why}; not adopted. {RECOVERY_HINT}")
                 actions.append("complete_unterminated_line")
@@ -977,6 +1134,13 @@ class Project:
                 actions.append("truncate_torn_tail")
         if pending or "complete_unterminated_line" in actions:
             actions.append("roll_head_forward")
+        pend = list(pending)
+        if "complete_unterminated_line" in actions:
+            pend.append(st.announced[len(pending)])
+        intent = self._pending_intent(st, pend)
+        if intent is not None:
+            self._plan_effect(intent)  # raises on damage
+            actions.append("settle_effect")
         entries = list(st.entries)
         if "complete_unterminated_line" in actions:
             entries.append(json.loads(st.torn.decode("utf-8")))
@@ -1067,6 +1231,19 @@ class Project:
             move = self._head_to_complete(entries, k)
             assert move is not None
             record["head"], record["previous"] = move
+        settle: Callable[[], None] | None = None
+        if "settle_effect" in actions:
+            # the pending lines, as _plan_recovery verified them: the complete lines after the
+            # adopted head, plus the unterminated line it completes
+            k0 = 0 if st.head in (None, _ZERO) else st.hashes.index(str(st.head)) + 1
+            pend = st.announced[: len(st.hashes) - k0 + ("complete_unterminated_line" in actions)]
+            intent = self._pending_intent(st, pend)
+            assert intent is not None
+            outcome, missing, settle = self._plan_effect(intent)
+            record["effect"] = {"event": intent["line"], "kind": intent["kind"],
+                                "outcome": outcome}
+            if missing:
+                record["effect"]["not_applied"] = missing
         base, chain = st.data[: st.end], list(st.hashes)
         if "truncate_torn_tail" in actions:
             # verified above: the trailing bytes are unterminated and not a complete entry
@@ -1085,6 +1262,8 @@ class Project:
             atomic_write(self._log_path, base + line.encode("utf-8") + b"\n")
         else:
             append_line(self._log_path, line)
+        if settle is not None:  # roll forward / restore, inside the window (#51)
+            settle()
         if move is not None:  # the effect, inside the announcement window as in _set_head
             doc = self._project_doc()
             doc["head"] = move[0]
@@ -1242,14 +1421,17 @@ class Project:
         st: _LogState,
         event: str,
         data: dict[str, Any],
-        effect: Callable[[], None] | None = None,
+        effect: _Effect | None = None,
     ) -> None:
-        """Append one event chained from ``st.tip``: announce its hash in ``log.head``,
-        append it (fsynced), run ``effect`` (if any: the head move), then advance
-        ``log.head`` to it."""
+        """Append one event chained from ``st.tip``: arm the effect's intent (if any) in
+        ``log.intent``, announce the line's hash in ``log.head``, append it (fsynced), run the
+        effect (if any), then advance ``log.head`` to it. An effect with an intent that fails
+        is aborted and settled at once (#51)."""
         line = self._event_line(event, data, prev=st.tip, pid=st.pid)
         h = _sha(line)
         try:
+            if effect is not None and effect.intent is not None:
+                self._arm_intent({**effect.intent, "line": h})
             _land(atomic_write, self._head_path, f"{st.tip} {h}\n".encode())  # RW38
             append_line(self._log_path, line)
         except OSError as e:  # nothing was changed: the effect never ran (RW32)
@@ -1258,7 +1440,20 @@ class Project:
                 f"({printable(e.strerror or type(e).__name__)}); nothing was changed",
                 e.filename and Path(str(e.filename)).name) from None
         if effect is not None:
-            effect()
+            try:
+                effect.run()
+            except BaseException as exc:
+                if effect.intent is None:
+                    raise
+                outcome = self._settle_failed(effect, h)
+                if outcome not in ("applied", "completed") or not isinstance(exc, Exception):
+                    raise
+                # RW38: the change is on disk after all (settled and recorded): it is done
+                _logger.warning("%s: %s failed but its change landed (%s)",
+                                printable(self.root.name), printable(event), _why(exc))
+                if effect.cleanup is not None:
+                    effect.cleanup()
+                return
         try:
             _land(atomic_write, self._head_path, (h + "\n").encode())
         except OSError as e:
@@ -1267,14 +1462,215 @@ class Project:
             _logger.warning("%s: log.head not moved to the new event (%s); the next recovery "
                             "adopts it", printable(self.root.name),
                             printable(e.strerror or str(e)))
+        if effect is not None and effect.cleanup is not None:
+            effect.cleanup()
+
+    def _settle_failed(self, effect: _Effect, h: str) -> str | None:
+        """An effect with an intent raised in process (caller holds the lock): discard its
+        staged content, then let recovery settle and record the outcome now, so it is durable
+        before the error reaches the caller. Returns the recorded outcome (None if settling
+        failed too: the next recovery settles it)."""
+        try:
+            if effect.abort is not None:
+                effect.abort()
+        except Exception as e:  # settled from what is on disk either way
+            _logger.warning("%s: aborting a failed effect: %s", printable(self.root.name),
+                            _why(e))
+        try:
+            st = self._recover_log()
+        except Exception as e:
+            _logger.warning("%s: a failed effect could not be settled now (%s); the next "
+                            "recovery settles it", printable(self.root.name), _why(e))
+            return None
+        for e in reversed(st.entries):
+            eff = e.get("effect") if e.get("event") == "log_recovered" else None
+            if isinstance(eff, dict) and eff.get("event") == h:
+                return str(eff.get("outcome"))
+        return None
+
+    # --- write-ahead intent (#51) -----------------------------------------------------
+    @property
+    def _intent_path(self) -> Path:
+        return self.root / INTENT_RECORD
+
+    def _arm_intent(self, record: dict[str, Any]) -> None:
+        """Write ``record`` into ``log.intent`` in place (one write, truncate, ``fsync``), as
+        ``<sha256 of payload> <payload>\\n``. Created on first use (and its directory entry
+        fsynced). A crash mid-write leaves a record whose checksum fails: ignored, because the
+        line it describes was not announced yet."""
+        payload = canonical_json(record)
+        data = f"{hashlib.sha256(payload.encode('utf-8')).hexdigest()} {payload}\n".encode()
+        path = self._intent_path
+        created = not os.path.lexists(path)
+        fd = open_regular(path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+            os.ftruncate(fd, len(data))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if created:
+            fsync_dir(self.root)
+
+    def _read_intent(self) -> dict[str, Any] | None:
+        """The armed intent record, or None (no file, or a torn record: see
+        :meth:`_arm_intent`). A ``log.intent`` that is not a regular file is damage."""
+        raw = _read_log_file(self._intent_path)
+        if raw is None:
+            return None
+        try:
+            text = raw.decode("utf-8")
+            digest, _, payload = text.rstrip("\n").partition(" ")
+            if not text.endswith("\n") or text.count("\n") != 1 or hashlib.sha256(
+                    payload.encode("utf-8")).hexdigest() != digest:
+                return None
+            rec = _load_record(payload)
+        except ValueError:
+            return None
+        return rec if isinstance(rec, dict) else None
+
+    def _discard_stale_staging(self) -> None:
+        """Delete the staging of an intent whose line was never announced (a crash after
+        arming, before the announcement; caller holds the lock and recovery has run, so no
+        line is pending): temporary files of the staging pattern next to their target, or a
+        swap's staged directory if it is still the one the intent names (same device and
+        inode). Best effort."""
+        try:
+            rec = self._read_intent()
+        except LogIntegrityError:
+            return
+        if rec is not None and rec.get("kind") == "swap":
+            with contextlib.suppress(LogIntegrityError, OSError, TypeError, ValueError):
+                target, staged = self._inside(rec.get("target")), self._inside(rec.get("staged"))
+                sg = _lstat(staged)
+                if (staged.parent == target.parent and staged.name.startswith(".")
+                        and sg is not None and [sg.st_dev, sg.st_ino] == rec.get("staged_id")):
+                    gone = staged.parent / f".aborted-{secrets.token_hex(8)}"
+                    replace(staged, gone)  # exactly the staged directory, by identity
+                    shutil.rmtree(gone, ignore_errors=True)
+            return
+        if rec is None or rec.get("kind") != "files" or not isinstance(rec.get("files"), list):
+            return
+        for f in rec["files"]:
+            try:
+                target, tmp = self._inside(f.get("path")), self._inside(f.get("tmp"))
+            except (LogIntegrityError, AttributeError):
+                continue
+            if _is_staged_name(tmp, target):
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+
+    def _pending_intent(self, st: _LogState, pending: list[str]) -> dict[str, Any] | None:
+        """The armed intent whose line is one of the ``pending`` line hashes, or None."""
+        if not pending:
+            return None
+        rec = self._read_intent()
+        if rec is None or rec.get("line") not in pending:
+            return None
+        return rec
+
+    def _inside(self, rel: Any) -> Path:
+        """A path named by an intent: relative, POSIX, inside the project, no ``..``."""
+        if not isinstance(rel, str) or not rel or "\\" in rel or "\x00" in rel:
+            raise LogIntegrityError(f"{INTENT_RECORD} names an invalid path. {RECOVERY_HINT}")
+        parts = rel.split("/")
+        if rel.startswith("/") or any(x in ("", ".", "..") for x in parts) or ":" in parts[0]:
+            raise LogIntegrityError(f"{INTENT_RECORD} names an invalid path. {RECOVERY_HINT}")
+        return self.root.joinpath(*parts)
+
+    def _plan_effect(self, rec: dict[str, Any]) -> tuple[str, list[str], Callable[[], None]]:
+        """Settle an armed intent from what is on disk (read-only): ``(outcome, paths not
+        applied, steps)``, where ``steps`` completes it (roll forward, restore a backup,
+        remove leftovers) inside the recovery record's window. LogIntegrityError for a state
+        no crash or failure of the store can leave."""
+        kind = rec.get("kind")
+        bad = f"{INTENT_RECORD}: the {kind} effect of the pending event "
+        if kind == "opaque":
+            return "unknown", [], lambda: None
+        if kind == "files" and isinstance(rec.get("files"), list) and rec["files"]:
+            forward: list[tuple[Path, Path]] = []
+            leftovers: list[Path] = []
+            missing: list[str] = []
+            for f in rec["files"]:
+                if not (isinstance(f, dict) and isinstance(f.get("after"), str)
+                        and (f.get("before") is None or isinstance(f.get("before"), str))):
+                    raise LogIntegrityError(f"{bad}is malformed. {RECOVERY_HINT}")
+                target, tmp = self._inside(f.get("path")), self._inside(f.get("tmp"))
+                if not _is_staged_name(tmp, target):
+                    raise LogIntegrityError(f"{bad}is malformed. {RECOVERY_HINT}")
+                cur = _intent_sha(target)
+                staged = _intent_sha(tmp)
+                if cur == f["after"]:
+                    if staged is not None:
+                        leftovers.append(tmp)
+                elif staged is not None:
+                    if staged != f["after"]:
+                        raise LogIntegrityError(
+                            f"{bad}has a staged file that does not hold the logged content "
+                            f"({printable(f['path'])}). {RECOVERY_HINT}")
+                    forward.append((tmp, target))
+                elif cur == f["before"]:
+                    missing.append(f["path"])
+                else:
+                    raise LogIntegrityError(
+                        f"{bad}left {printable(f['path'])} with content that is neither the "
+                        f"content before nor after the event. {RECOVERY_HINT}")
+
+            def steps() -> None:
+                for src, dst in forward:
+                    _rename_into(src, dst)
+                for t in leftovers:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(t)
+
+            if missing:
+                outcome = "not_applied" if len(missing) == len(rec["files"]) else \
+                    "partially_applied"
+            else:
+                outcome = "completed" if forward else "applied"
+            return outcome, missing, steps
+        if kind == "swap" and isinstance(rec.get("staged_id"), list) and \
+                len(rec["staged_id"]) == 2 and all(type(x) is int for x in rec["staged_id"]):
+            target, staged = self._inside(rec.get("target")), self._inside(rec.get("staged"))
+            backup = self._inside(rec.get("backup"))
+            if not (target.parent == staged.parent == backup.parent
+                    and staged.name.startswith(".") and backup.name.startswith(".")):
+                raise LogIntegrityError(f"{bad}is malformed. {RECOVERY_HINT}")
+            sid = tuple(rec["staged_id"])
+            t, sg = _lstat(target), _lstat(staged)
+            if t is not None and (t.st_dev, t.st_ino) == sid:
+                return "applied", [], lambda: shutil.rmtree(backup, ignore_errors=True)
+            if sg is not None and (sg.st_dev, sg.st_ino) == sid:
+                def forward_swap() -> None:
+                    _swap_in(staged, target, backup)
+                    shutil.rmtree(backup, ignore_errors=True)
+                return "completed", [], forward_swap
+            if sg is not None:
+                raise LogIntegrityError(
+                    f"{bad}finds another directory at its staged path. {RECOVERY_HINT}")
+
+            def restore() -> None:
+                if not os.path.lexists(target) and os.path.lexists(backup):
+                    replace(backup, target)
+
+            return "not_applied", [rec["target"]], restore
+        raise LogIntegrityError(f"{bad}is malformed. {RECOVERY_HINT}")
 
     def _log(self, event: str, **data: Any) -> None:
         """Write an event (caller holds the lock). Fails closed on a damaged log."""
         self._write_event(event, data)
 
     def _write_event(
-        self, event: str, data: dict[str, Any], effect: Callable[[], None] | None = None
+        self, event: str, data: dict[str, Any], effect: Callable[[], None] | None = None,
+        prepare: Callable[[], _Effect] | None = None,
     ) -> None:
+        """Recover, check, then append ``event``. ``effect`` runs in its announcement window
+        without an intent (head moves); ``prepare`` is called after recovery (so it sees the
+        settled state) and returns an :class:`_Effect` with an intent, whose staged content
+        is discarded if the event is refused before its append."""
         if not self._lock.cross_process and self._recovery_pending():
             # RW15: crash leftovers are repaired only under a cross-process lock (another
             # process may be mid-write), and an event cannot chain after them unrepaired
@@ -1291,7 +1687,18 @@ class Project:
                 e.errno, "the event log cannot be checked or recovered "
                 f"({printable(e.strerror or type(e).__name__)}); nothing was changed",
                 e.filename and Path(str(e.filename)).name) from None
-        self._append_entry(st, event, data, effect)
+        if prepare is None:
+            self._append_entry(st, event, data, None if effect is None else _Effect(run=effect))
+            return
+        self._discard_stale_staging()
+        eff = prepare()
+        try:
+            self._append_entry(st, event, data, eff)
+        except LogWriteError:  # refused before the append: nothing was changed
+            if eff.abort is not None:
+                with contextlib.suppress(Exception):
+                    eff.abort()
+            raise
 
     # --- log API ---------------------------------------------------------------------
     def verify_log(self) -> int:
@@ -1437,6 +1844,76 @@ class Project:
 
 def _sha(line: str) -> str:
     return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+def _file_sha(path: Path) -> str | None:
+    """SHA-256 of a regular file's bytes, None if it does not exist (``open_regular``: a
+    symlink, FIFO or directory raises ``OSError``)."""
+    try:
+        data = read_regular(path)
+    except FileNotFoundError:
+        return None
+    return hashlib.sha256(data).hexdigest()
+
+
+def _intent_sha(path: Path) -> str | None:
+    """:func:`_file_sha` for recovery: anything but a regular file or nothing is damage."""
+    try:
+        return _file_sha(path)
+    except OSError:
+        raise LogIntegrityError(
+            f"{INTENT_RECORD}: {printable(path.name)} is not a regular file. {RECOVERY_HINT}"
+        ) from None
+
+
+def _rename_into(src: Path, dst: Path) -> None:
+    """Move a staged, fsynced file into place (Windows sharing conflicts waited out) and
+    fsync the directory (best effort, never raises: RW38)."""
+    replace(src, dst)
+    fsync_dir(dst.parent)
+
+
+def _why(e: BaseException) -> str:
+    """A reason for a log message without a path (``strerror`` or the exception type)."""
+    return printable((e.strerror if isinstance(e, OSError) else None) or type(e).__name__)
+
+
+def _is_staged_name(tmp: Path, target: Path) -> bool:
+    """``tmp`` is a staging file of ``target``: same directory, ``.<name>.<random>.tmp``."""
+    n = tmp.name
+    return (tmp.parent == target.parent and n.startswith(f".{target.name}.")
+            and n.endswith(".tmp") and len(n) > len(target.name) + 6 and "/" not in n)
+
+
+def _lstat(path: Path) -> os.stat_result | None:
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+
+
+def _stat_is_dir(st: os.stat_result) -> bool:
+    import stat as _stat
+
+    return _stat.S_ISDIR(st.st_mode)
+
+
+def _not_canonical(e: Any, line_hash: str) -> str | None:
+    """#59 F2: why ``e`` (a parsed pending line whose raw text hashes to ``line_hash``) cannot
+    be a line the store wrote, or None. The store writes every line as
+    :func:`canonical_json` of a dict whose ``event`` and ``ts`` are ``str``, so a line is
+    adopted only if it is byte-equal to its own canonical serialisation: a duplicate key,
+    other spacing or key order, a lone surrogate, a trailing ``\\r`` or a non-string
+    ``event``/``ts`` is refused (NaN never parses, RW12)."""
+    if not isinstance(e, dict):
+        return "not a log record"
+    if type(e.get("event")) is not str or type(e.get("ts")) is not str:
+        return "event or ts is not a string"
+    try:
+        same = _sha(canonical_json(e)) == line_hash
+    except (ValueError, TypeError, UnicodeEncodeError):
+        same = False
+    return None if same else "the line is not in the canonical form the store writes"
 
 
 def _land(write: Callable[[Path, bytes], object], path: Path, data: bytes) -> None:

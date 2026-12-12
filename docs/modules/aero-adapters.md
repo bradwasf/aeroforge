@@ -1036,6 +1036,136 @@ Coverage, recomputed with the current flags:
   most are low-aspect-ratio flags on the H / U plates themselves, whose own CY the study does
   not judge.
 
+## Folded and near-vertical surfaces (#46; implementer, 2026-12-11)
+The AVL adapter's exact panel-pair overlap test (round-5 N1g, round-6 N1h; docs/modules/avl-xfoil.md,
+"Coincident and overlapping surfaces") now runs on the AeroSandbox path as well, with the same
+thresholds and the same opt-in. It is one function, `avl.surface_self_overlap`, called by both
+translations (`translate.aircraft_to_asb`, `avl.aircraft_to_avl`).
+
+**Evidence before the fix** (`validation/scripts/aero46_fold_asb.py`, results in
+`validation/reports/aero46-fold-asb.json`; mirrored chord-1 rectangle, NACA 0012, α 5°, adapter
+defaults):
+
+| Sections (y, in entered order) | Fold height | asb.vlm CL / CD | asb.liftingline CL / CD | asb.aerobuildup CL / CD |
+|---|---|---|---|---|
+| 0, 2, 4 (in order) | — | 0.406 / 0.0066 | 0.423 / 0.0138 | 0.429 / 0.0159 |
+| 0, 4, 2 | 0 | `ZeroDivisionError` | `ZeroDivisionError` | `ZeroDivisionError` |
+| 0, 4, 2 | 0.01 c | −1.464 / −0.148 | 0.552 / −0.543 | 0.696 / 0.0214 |
+| 0, 4, 2 | 0.05 c | −1.695 / −0.172 | 0.503 / 0.0074 | 0.696 / 0.0214 |
+| 0, 1, 2 (in order) | — | 0.160 / 0.0040 | 0.177 / 0.0080 | 0.171 / 0.0088 |
+| 0, 2, 1 | 0.01 c | −0.021 / −0.0075 | 0.242 / −1.036 | 0.298 / 0.0126 |
+
+No result carried a flag about the fold (only the unrelated `*_vtail_cy`, and one
+`asb.vlm_lattice_ill_conditioned`).
+
+**Behaviour now** (canonical models; native `asb.Airplane` input is solved as given):
+* a fold lying on the panel below (largest separation ≤ 1e-13 c) → `SolverInputError` naming the
+  surface, before the translation;
+* a y–z trace that reverses within round-off (fold 1e-12 … 1e-9 c above: kink 180° to
+  round-off, mitre stretch 1/cos(κ/2) unbounded; was `ZeroDivisionError`) → `SolverInputError`
+  from `_asb.kink_stretch`;
+* a fold within 0.1 c, or with near area ≥ 0.23 c² (N1h) → warning flag
+  `translate.folded_surface`, and the adapters raise `SolverInputError` unless
+  `options["allow_uncored_overlap"] = True` (the AVL opt-in), which adds
+  `asb.folded_surface_unverified` (status `unverified`).
+* The decision is the AVL translation's, case by case (`tests/test_aero_folded_surfaces.py`:
+  the verifier's N1g cases, the §22.2 hairpin, a C-fold, folds at 0.05 / 0.2 / 0.3 c).
+* `translate.TRANSLATION_VERSION` 3 → 4 (folded models no longer translate as before).
+
+**Near-vertical surfaces and Y-symmetry.** A mirrored surface is **not** checked against its own
+image: no mirror-overlap rule exists (one was tried and dropped). A straight V of dihedral Γ at the
+plane of symmetry has its halves s·sin 2Γ apart at distance s from the root, and no flag is raised
+between Γ = 75° and the existing near-vertical flag at 86.2°. Side force and roll (CY, Cl at β 4°)
+converge at clean first order under spanwise doubling from 45° to 86°; only CL drifts, by 1–4 %
+per doubling, and CL there is about cos²Γ times the in-plane value. AVL's own lattice study flags
+CL as unconverged from 75°. Measured
+(`validation/scripts/aero46_vconv_asb.py`, `validation/reports/aero46-vconv-asb.json`; chord 1,
+half span 3, NACA 0012, α 4°, 8 chordwise, CL at 8 / 16 / 32 / 64 / 128 spanwise panels):
+
+| Γ | 0° | 45° | 60° | 75° | 80° | 85° | 87° | 88° | 89° |
+|---|---|---|---|---|---|---|---|---|---|
+| CL at 128 | 0.29444 | 0.16368 | 0.09237 | 0.03367 | 0.01934 | 0.00832 | 0.00498 | 0.00361 | 0.00261 |
+| change 64 → 128 | −0.28 % | −0.03 % | +0.24 % | +1.05 % | +1.8 % | +3.7 % | +5.1 % | +4.0 % | −7.8 % |
+| CL / cos²Γ | 0.294 | 0.327 | 0.369 | 0.503 | 0.641 | 1.10 | 1.82 | 2.96 | 8.56 |
+
+AVL on the same V (4×12 / 8×24 / 16×48 / 16×96): converged at 80° (0.01899 → 0.01900), changes
+1.1 % (85°), 4.5 % (87°), 11 % (88°) and 31 % (89°) between the two finest lattices; its default
+lattice study flags CL unconverged from 75° to 89°. On the VLM the 75–86° CL drift is
+reported here, not flagged.
+
+The rest of the dihedral range is handled by existing rules, now pinned by the same test file:
+* whole leading edge within 0.05 c of y = 0 (a V at 89.5–89.99°): rejected by the shared
+  mirroring rule;
+* exactly in the plane (90° at y = 0): translated as one centre-line surface,
+  `translate.symmetric_ignored_in_plane`;
+* beyond 90° at y = 0: rejected by the model (mirrored sections must have y ≥ 0);
+* offset fins (y₀ = 1 c): continuous through 90° on asb.vlm and AVL (CY and Cl at β 3° equal
+  within 2e-3 / 1e-2 at 89.9°, 89.99°, 90°), CL = 0 to 1e-9 at 90° (no normal freestream
+  component on an x–z plane: analytic), and CL(89°) / (CL(0°) cos² 89°) in (0.5, 2), the cos²Γ
+  law with changed interference.
+
+
+## D12 panel-convergence study and the default chordwise resolution (#62; implementer, 2026-12-11)
+#62 asked whether the D12 tolerance has a convergence basis. The tolerance is that 16 → 32
+chordwise panels change CL by at most 1 % (verifier R2, the strict xfail in
+`verify_avl_xfoil_r2_crossval.py`); the adapter's own D12 flag also fires above 1 % of CL. If
+the tolerance has no basis, the brief is to report the evidence and set the default to a
+discretisation that meets it, without loosening it.
+
+Study (`validation/scripts/aero62_d12_study.py`, `validation/reports/aero62-d12-convergence.json`;
+the verifier's wing: NACA 2412 rectangle, chord 1.3 m, span 10 m, 3° dihedral, α 2°; resolutions
+per section panel):
+
+| Chordwise (spanwise 16) | 4 | 8 | 16 | 32 | 64 | 128 |
+|---|---|---|---|---|---|---|
+| CL | 0.29357 | 0.31444 | 0.32467 | 0.32975 | 0.33245 | 0.33447 |
+| change from previous | — | +7.1 % | +3.3 % | +1.6 % | +0.82 % | +0.61 % |
+| observed order p (three levels ending here) | — | — | 1.03 | 1.01 | 0.91 | 0.43 |
+| `asb.vlm_camber_discretisation` | yes | yes | yes | yes | no | no |
+
+| Spanwise (chordwise 16) | 4 | 8 | 16 | 32 | 64 |
+|---|---|---|---|---|---|
+| CL | 0.33260 | 0.32748 | 0.32467 | 0.32344 | 0.32305 |
+| p | — | — | 0.86 | 1.19 | 1.66 |
+
+* **Chordwise.** The method is first order (p ≈ 1 from 4 to 64 panels; the D12 root cause above).
+  Richardson on 16 / 32 / 64 (p 0.91) gives CL∞ 0.33554. The discretisation error is 3.2 % at
+  16, 1.73 % at 32 and **0.92 % at 64**.
+  * The 128-panel step is not in the asymptotic range (p 0.43). The airfoil is meshed from
+    AeroSandbox's camber line of its coordinates, and NACA 0012 also moves at 128 (6.7e-6
+    against ≤ 7e-7 before). The cause is not established; 128 is not used.
+* **The tolerance therefore has a convergence basis only as an error statement.** For a first-
+  order method the 16 → 32 change estimates the error at 32 (here 1.6 % against a Richardson
+  error of 1.73 %). So "16 → 32 ≤ 1 %" asks for ≤ 1 % error at 32 panels, which this method
+  cannot meet on a cambered wing at any spanwise resolution (1.57 % at spanwise 4).
+  * The criterion is not loosened; the strict xfail stays.
+* **Which default meets the 1 % tolerance: 64 chordwise panels**, the smallest power of two that
+  meets it on both measured wings:
+  * this wing: 0.92 % Richardson error, and 32 → 64 changes CL by 0.82 % at spanwise 4;
+  * the AR-10 rectangle above: the first-order estimate is 0.55 % at 64 against 1.38 % at 32;
+  * no D12 flag at 64 on either wing;
+  * uncambered surfaces converge at any resolution (NACA 0012 in the same study: 4 → 64
+    panels changes CL by 3.8e-4 relative, 32 → 64 by 4e-6).
+* **The default was not changed (10 stays): decision for the orchestrator.** 64 was tried and
+  measured:
+  * Cost: `aero_canonical.conventional()` with derivatives takes 1.33 s at 10, 3.99 s at 32
+    and 14.8 s at 64 (×11). CL moves 0.3326 → 0.3458 (+4.0 %); CL_α is unchanged (5.2212 →
+    5.2210).
+  * Memory: the dense influence matrix grows with the square of the panel count, so 64 instead
+    of 10 is ×41. An existing study test (`test_solvers_r5_fixes.py::
+    test_q6_twisted_v_tail_converges_monotonically_to_256_strips`, spanwise refinement to 256
+    strips at the default chordwise resolution) grew past 16.9 GB RSS and was stopped. A
+    default that makes ordinary spanwise refinement exhaust memory is not usable.
+  * What a default run does instead: every result whose estimated chordwise error exceeds
+    the tolerance carries `asb.vlm_camber_discretisation` (unvalidated). Since #62 the
+    message gives the refinement factor that the first-order estimate predicts meets the
+    tolerance. No result above the tolerance is reported without a typed flag.
+* **Spanwise** (default 10, unchanged): p 0.86 → 1.66, limit 0.32287; error 1.43 % at 8 and
+  0.56 % at 16, so about 1 % at the default 10.
+  * It has the opposite sign to the chordwise error (spanwise refinement lowers CL, chordwise
+    raises it), so the combined error of a default run is smaller than either part.
+  * It is not part of D12's tolerance and is reported, not changed.
+
 ## Measured runtimes (macOS arm64 M5 Pro, CPython 3.13, single thread; from `validation/scripts/aero_adapters.py`)
 | Operation | Wall time |
 |---|---|

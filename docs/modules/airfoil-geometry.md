@@ -76,6 +76,42 @@ numeric string still reached the function body (VD-16: 65 of the verifier's 242 
 non-`ValueError`; none does now). Integer station counts are limited to [2, 10⁷] (`MAX_STATIONS`,
 a memory guard), and family and designation arguments must be strings.
 
+**Helpers and records (VD-19, issue #43).** The remaining public helpers validate the same way:
+`a0_from_le_index`, `k2_over_k1` (p in [0, 1], m in (0, 1): the expression has a pole at m = 1),
+`te_blend_weight` (s ≥ 0), `FourDigitModified.half_thickness`, `ThicknessForm.half_thickness` and
+`.upper_curve` (n in [1, `MAX_STATIONS`]), `cosine_stations` (n in [2, `MAX_STATIONS`]),
+`combine_normal`, `monotonicity_warnings`, `parsec.recover_parameters` (six coefficients, and a
+named `ValueError` when s′ has no interior crest), and the records `NumericalError` (a finite
+value ≥ 0) and `SectionCoordinates` (finite `stations` (n,), `upper` and `lower` (n, 2)). One
+non-finite value is accepted on purpose: `combine_normal`'s `dyc` may be ±∞, because the a-series
+mean lines return the vertical tangent there (x = 0, and x = 1 for a = 1) and δ = arctan(±∞) = ±π/2
+is exact; NaN is rejected. All 2 140 probes of the verifier's round-4 matrix (137 routes) now raise
+`ValueError` naming the parameter.
+
+**Decimal and Fraction (VD-21, issue #44).** They are accepted, as documented above, and mean
+exactly their nearest double: `finite_scalar(name, value)` returns `float(value)` (correctly
+rounded for both types), and the records (`ParsecSurface`, `CSTAirfoil`, `BSplineSurface`,
+`NumericalError`, `SectionCoordinates`) store that float, never the raw value. A call with
+`Decimal(repr(v))` or `Fraction(v)` therefore gives a result bit-identical to the call with `v`
+(tested for every scalar slot). No computation is done in extended precision.
+
+**Counts inside the cap (VD-20, issue #44).** `require_int` admits orders and derivative orders up
+to `MAX_COUNT` = 10⁴, and the arithmetic now supports the whole range:
+
+* `cst.bernstein(ψ, n)` is evaluated directly, `K_{i,n} ψ^i (1−ψ)^(n−i)`, for n ≤ 1000
+  (`BERNSTEIN_DIRECT_MAX_ORDER`; results unchanged), and above that as
+  `exp(ln K_{i,n} + i ln ψ + (n−i) ln(1−ψ))`, with `ln K` from the exact integer `K_{i,n}` and
+  `log1p` for ln(1−ψ); exact 1 and 0 at ψ = 0 and 1. The relative error is about
+  (|ln K| + i|ln ψ| + (n−i)|ln(1−ψ)|)·ε: measured against exact rationals at most 5.7×10⁻¹³ on the test sample (full rows up to 1.34×10⁻¹², still inside the bound) at
+  n = 10⁴ (0.10 of the stated bound), and Σ_i B_i differs from 1 by at most 6.3×10⁻¹³.
+  Before, `float(math.comb(n, i))` overflowed from n = 1030.
+* `parsec.basis(x, k)` evaluates `c_j x^(j−1/2−k)`, `c_j = Π_{m<k}(j − 1/2 − m)`, directly and
+  recomputes any entry whose direct value overflows or underflows (c_j beyond the double range from
+  k ≈ 170, or the power outside the normal range) as `±exp(ln|c_j| + (j−1/2−k) ln x)`, `ln|c_j|`
+  from exact integers. If the true value at x > 0 exceeds the double range it raises `ValueError`
+  instead of returning ∞ (`basis(x, 400)` is about 10¹³⁸⁴ at x = 0.05). At x = 0 the derivatives
+  with j − 1/2 < k are ±∞ by definition, as before. x < 0 raises (x^(j−1/2) is not real there).
+
 **Surface warning (VD-06).** `monotonicity_warnings(stations, upper, lower)` adds a section warning
 when the x of either surface fails to increase strictly at stations aft of `NOSE_REGION` (x/c =
 0.05). The warning states the largest decrease and where it occurs. Inside the nose region a
