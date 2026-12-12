@@ -6,7 +6,8 @@ Module: docs/modules/f16-reference.md, `aeroforge.reference.f16_tp1538`, and the
 Status claimed:
 - Aero build-up: **numerically verified**.
 - Lateral modes: **benchmark validated** for 20 of 24 pre-registered comparisons. The other 4 fail
-  (§4.2).
+  (§4.2). This is a code-to-code comparison: Fig. 15 is NASA's own linear analysis of the same
+  data, not flight data.
 - Static margin: fails (§4.3).
 - Deep-stall trims: pass.
 
@@ -17,8 +18,10 @@ Every number in §3–§5 is output of `uv run python data/reference/f16-tp1538/
 (macOS arm64, CPython 3.13). The tests read the same tolerances from the pre-registered plan.
 
 ## 1. Pre-registration
-`data/reference/f16-tp1538/validation-plan.json` was committed (3ee219d) before any compared
-quantity was computed from the model. It fixes:
+`data/reference/f16-tp1538/validation-plan.json` was committed in 3ee219d. The author states it
+was written before any compared quantity was computed from the model; git shows only that its
+commit precedes the results (the commits were made seconds apart, before the PR was opened), so
+the order of writing cannot be shown from git alone. It fixes:
 - the conditions;
 - the definitions: modes from the lateral 4×4 block of the wind-axis linearisation;
   1/t½ = −Re λ / ln 2; P = 2π/|Im λ|; the static-margin secant; the deep-stall zero;
