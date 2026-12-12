@@ -104,3 +104,24 @@ def test_module_entry_point(tmp_path: Path) -> None:
     out = subprocess.run([sys.executable, "-m", "aeroforge.components", "list", "--json",
                           "--root", str(tmp_path / "s")], capture_output=True, text=True, check=True)
     assert json.loads(out.stdout)["installed"] == []
+
+
+@pytest.mark.parametrize("argv", [["install", "cad"], ["update"], ["import-bundle", "b.tar"],
+                                  ["remove", "cad"], ["gc"], ["source", "cad"]])
+def test_agent_context_refuses_installing_commands(tmp_path: Path, argv: list[str]) -> None:
+    """PR #82 review: a process in AI-agent context (an agent CLI granted shell tools) must not
+    install or change components, even though the typed CAD error advertises the command.
+    Run in a child process: the agent-context latch is process-wide."""
+    import os
+
+    env = {**os.environ, "AEROFORGE_AGENT_CONTEXT": "1"}
+    p = subprocess.run([sys.executable, "-m", "aeroforge.components", *argv,
+                        "--root", str(tmp_path / "s")], capture_output=True, text=True, env=env,
+                       cwd=tmp_path)
+    assert p.returncode == 2 and "refused in an AI-agent context" in p.stderr, p
+    assert not (tmp_path / "s").exists()  # nothing was touched
+    # control: read-only listing still works in agent context
+    p = subprocess.run([sys.executable, "-m", "aeroforge.components", "list", "--json",
+                        "--root", str(tmp_path / "s")], capture_output=True, text=True,
+                       env=env, cwd=tmp_path)
+    assert p.returncode == 0 and json.loads(p.stdout)["installed"] == []
