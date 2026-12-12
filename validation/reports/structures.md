@@ -93,8 +93,13 @@ node's estimate |m(40) − m(20)| lies within a factor 2 of the first-order Rich
 | successive differences | 0.23178, 0.09358, 0.04126 | 0.003729, 0.001767, 0.000850 |
 | observed order | 1.31, 1.18 | 1.08, 1.06 |
 
-Estimator ratio: 1.134. The `numerical_error` the node reports (halved mesh) is therefore a
-realistic error estimate at the node's own `n`. At n = 40 the box mass is still about 0.2 %
+Estimator ratio: 1.134. On this case, whose strip stations sit on every uniform mesh, the
+`numerical_error` the node reports (halved mesh) is a realistic error estimate at the node's own
+`n`. **It can under-estimate on real span loads** (review of #72): the beam mesh also gets a node
+at every VLM strip centre, so n → n/2 is not a true halving. Measured true ÷ estimate (truth at
+640 elements): example aircraft at asb.vlm resolution 4, 1.06 (mass) and 1.12 (tip deflection);
+resolution 12, 1.27 and 1.35; a synthetic case with 31 off-grid strips, 2.1 and 2.25. Treat the
+reported error as indicative, not a bound, until the estimator uses the actual element ratio. At n = 40 the box mass is still about 0.2 %
 (≈ 0.04 kg) above the extrapolated value. The scheme over-estimates mass, which is
 conservative.
 
