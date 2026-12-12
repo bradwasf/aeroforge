@@ -41,7 +41,7 @@ pub struct ReferenceGeometry {
 }
 
 impl ReferenceGeometry {
-    fn validate(&self, who: &str) -> Result<()> {
+    pub(crate) fn validate(&self, who: &str) -> Result<()> {
         if !(self.s > 0.0 && self.b > 0.0 && self.cbar > 0.0)
             || !(self.s.is_finite() && self.b.is_finite() && self.cbar.is_finite())
             || self.moment_ref_struct.iter().any(|v| !v.is_finite())
@@ -112,7 +112,7 @@ pub struct Validity {
 }
 
 impl Validity {
-    fn validate(&self, who: &str) -> Result<()> {
+    pub(crate) fn validate(&self, who: &str) -> Result<()> {
         for (n, r) in [
             ("alpha", self.alpha),
             ("beta", self.beta),
@@ -339,7 +339,7 @@ pub fn add_aero_forces(
 /// Nondimensional rates `(p̂, q̂, r̂)` clamped to `±nondim_rate_max`, and the flags
 /// (`NONDIM_RATE_UNVALIDATED` above `nondim_rate_validated`, `NONDIM_RATE_CLAMPED` above the
 /// clamp).
-fn nondim_rates(
+pub(crate) fn nondim_rates(
     ctx: &EvalContext<'_>,
     rf: &ReferenceGeometry,
     validity: &Validity,

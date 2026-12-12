@@ -37,6 +37,7 @@
 use crate::aero::{
     AeroTable, AeroTableElement, DerivativeElement, DerivativeModel, ReferenceGeometry,
 };
+use crate::aero_buildup::{AeroBuildup, AeroBuildupElement};
 use crate::element::{ElementOutput, EvalContext, ForceElement, V_MIN_AERO, flags};
 use crate::environment::{AtmosphereSample, Environment};
 use crate::error::{DynamicsError, Result};
@@ -144,6 +145,18 @@ pub enum ElementSpec {
         /// The table.
         table: Box<AeroTable>,
         /// Table → model control-name map.
+        #[serde(default)]
+        control_map: BTreeMap<String, String>,
+    },
+    /// Body-axis coefficient build-up, contract `aeroforge.aero_buildup/1`; `control_map` maps
+    /// the contract's `control:<name>` names → model control names (identity by default).
+    AeroBuildup {
+        /// Element name.
+        #[serde(default = "aero_name")]
+        name: String,
+        /// The build-up document.
+        table: Box<AeroBuildup>,
+        /// Contract → model control-name map.
         #[serde(default)]
         control_map: BTreeMap<String, String>,
     },
@@ -336,6 +349,17 @@ impl AircraftDynamicsModel {
                         m.control_index(mn)
                     };
                     Box::new(AeroTableElement::new(name, table, &f, &cg)?)
+                }
+                ElementSpec::AeroBuildup {
+                    name,
+                    table,
+                    control_map,
+                } => {
+                    let f = |n: &str| {
+                        let mn = control_map.get(n).map_or(n, |s| s.as_str());
+                        m.control_index(mn)
+                    };
+                    Box::new(AeroBuildupElement::new(name, table, &f, &cg)?)
                 }
                 ElementSpec::Derivatives { name, derivatives } => {
                     let f = |n: &str| m.control_index(n);

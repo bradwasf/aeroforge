@@ -684,6 +684,9 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
                 m0 = add(m0, cross(r, f));
             }
             ElementSpec::AeroTable { .. } => panic!("reference RHS does not cover aero tables"),
+            ElementSpec::AeroBuildup { .. } => {
+                panic!("reference RHS does not cover aero build-ups")
+            }
         }
     }
     let jw = mv(&jm, w);
