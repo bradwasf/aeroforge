@@ -1,0 +1,455 @@
+{
+ "verification": [
+  {
+   "id": "A1",
+   "value": 4.440892098500626e-16,
+   "tolerance": 1e-12,
+   "pass": true,
+   "what": "FM: momentum form vs coefficient forms, max rel. diff"
+  },
+  {
+   "id": "A2",
+   "value": 1.3322676295501878e-14,
+   "tolerance": 1e-10,
+   "pass": true,
+   "what": "hover: map thrust at solved rpm vs m g/4, rel."
+  },
+  {
+   "id": "A3",
+   "value": 4.884981308350689e-15,
+   "tolerance": 1e-12,
+   "pass": true,
+   "what": "Glauert inflow vs axial/edgewise closed forms, rel."
+  },
+  {
+   "id": "A4a",
+   "value": 4.4625990503077446e-13,
+   "tolerance": 1e-09,
+   "pass": true,
+   "what": "forward-flight trim force residual / (m g)"
+  },
+  {
+   "id": "A4b",
+   "value": 1.1102230246251565e-16,
+   "tolerance": 1e-09,
+   "pass": true,
+   "what": "power at V = 0 vs hover, rel."
+  },
+  {
+   "id": "A5a",
+   "value": 0.0,
+   "tolerance": 0.0,
+   "pass": true,
+   "what": "rank deficiency of B (4 \u2212 rank)"
+  },
+  {
+   "id": "A5b",
+   "value": 1.0191428951045072e-15,
+   "tolerance": 1e-12,
+   "pass": true,
+   "what": "max |B B\u207a \u2212 I|"
+  },
+  {
+   "id": "A5c",
+   "value": 2.617905892066119e-13,
+   "tolerance": 1e-12,
+   "pass": true,
+   "what": "B\u207a vs X-mixer closed form, rel."
+  },
+  {
+   "id": "A5d",
+   "value": 4.7704895589362195e-18,
+   "tolerance": 1e-12,
+   "pass": true,
+   "what": "firmware cap: moment change, N\u00b7m abs."
+  },
+  {
+   "id": "A5e",
+   "value": 0.0,
+   "tolerance": 1e-09,
+   "pass": true,
+   "what": "LP roll/pitch bound vs 4 l min(Tmax \u2212 th, th \u2212 Tmin), rel."
+  },
+  {
+   "id": "A5f*",
+   "value": 2.220446049250313e-16,
+   "tolerance": 1e-10,
+   "pass": true,
+   "what": "AMS volume vs zonotope formula (additional, not pre-registered)"
+  },
+  {
+   "id": "A6a",
+   "value": 0.0,
+   "tolerance": 1e-09,
+   "pass": true,
+   "what": "trim thrust vs weight, rel."
+  },
+  {
+   "id": "A6b",
+   "value": 1.3433365442239165e-07,
+   "tolerance": 1e-06,
+   "pass": true,
+   "what": "trim command vs analytic inverse of eq. 3.3, rel.",
+   "note": "first run with a 250-count table grid gave 1.35e-6 (fail); grid refined to 50 counts"
+  },
+  {
+   "id": "A6c",
+   "value": 0.0,
+   "tolerance": 1e-09,
+   "pass": true,
+   "what": "trim attitude, rad"
+  },
+  {
+   "id": "A7",
+   "value": 3.778200848810468e-06,
+   "tolerance": 0.02,
+   "pass": true,
+   "what": "open-loop roll step vs analytic lag response, max diff / max |p|",
+   "flags": []
+  },
+  {
+   "id": "A8",
+   "value": 5.366464953466463e-06,
+   "tolerance": 0.05,
+   "pass": true,
+   "what": "closed-loop roll step: nonlinear vs linearised, max |\u0394\u03c6| / step",
+   "flags": [],
+   "phi_final_deg": 2.1148630737383223,
+   "phi_max_deg": 2.116196435787111,
+   "t_90_s": 0.2980000000000002,
+   "cmd_min": 35770.47823698464,
+   "cmd_max": 38785.490236984646
+  }
+ ],
+ "validation": [
+  {
+   "id": "B1",
+   "value": 0.21190070831669938,
+   "tolerance": 0.2,
+   "pass": false,
+   "what": "F\u00f6rster thrust at Bitcraze rpm vs table thrust/4, max |rel|",
+   "rows": [
+    {
+     "rpm": 10885.0,
+     "data_N": 0.02672312125,
+     "model_N": 0.02716148004349368,
+     "rel": 0.016403727296401716
+    },
+    {
+     "rpm": 12277.0,
+     "data_N": 0.03407810875,
+     "model_N": 0.033963161136451786,
+     "rel": -0.003373063170596713
+    },
+    {
+     "rpm": 13522.0,
+     "data_N": 0.042413761249999994,
+     "model_N": 0.04050808823536972,
+     "rel": -0.04493053571452055
+    },
+    {
+     "rpm": 14691.0,
+     "data_N": 0.0514849125,
+     "model_N": 0.04705019221797019,
+     "rel": -0.08613630803062566
+    },
+    {
+     "rpm": 15924.0,
+     "data_N": 0.05982056499999999,
+     "model_N": 0.0543668063319352,
+     "rel": -0.09116862517204238
+    },
+    {
+     "rpm": 17174.0,
+     "data_N": 0.0701175475,
+     "model_N": 0.06222061756170085,
+     "rel": -0.11262416071097114
+    },
+    {
+     "rpm": 18179.0,
+     "data_N": 0.08041452999999998,
+     "model_N": 0.06885367038505841,
+     "rel": -0.14376580469899625
+    },
+    {
+     "rpm": 19397.0,
+     "data_N": 0.09144701124999999,
+     "model_N": 0.07727316558893052,
+     "rel": -0.1549951766309855
+    },
+    {
+     "rpm": 20539.0,
+     "data_N": 0.10223432625,
+     "model_N": 0.08554618121481516,
+     "rel": -0.16323426433482102
+    },
+    {
+     "rpm": 21692.0,
+     "data_N": 0.11277647499999999,
+     "model_N": 0.09427087296691791,
+     "rel": -0.16409097760044444
+    },
+    {
+     "rpm": 22598.0,
+     "data_N": 0.12724128375,
+     "model_N": 0.1013887703582232,
+     "rel": -0.20317708710461502
+    },
+    {
+     "rpm": 23882.0,
+     "data_N": 0.14195125875,
+     "model_N": 0.11187168647442793,
+     "rel": -0.21190070831669938
+    }
+   ],
+   "n": 12
+  },
+  {
+   "id": "B2-thrust",
+   "value": 0.2866352973002084,
+   "tolerance": 0.25,
+   "pass": false,
+   "what": "UIUC isolated vs F\u00f6rster installed thrust, max |rel|",
+   "rows": [
+    {
+     "specimen": 1,
+     "rpm": 4993.333,
+     "thrust_rel": 0.12742923518564742,
+     "power_rel": -0.17651790957087699
+    },
+    {
+     "specimen": 1,
+     "rpm": 5940.0,
+     "thrust_rel": -0.007618870746674999,
+     "power_rel": -0.33722983402594464
+    },
+    {
+     "specimen": 1,
+     "rpm": 6940.0,
+     "thrust_rel": -0.02470815493578027,
+     "power_rel": -0.22763265042903424
+    },
+    {
+     "specimen": 1,
+     "rpm": 8000.0,
+     "thrust_rel": 0.0064610552716894976,
+     "power_rel": -0.04420000954236225
+    },
+    {
+     "specimen": 1,
+     "rpm": 9020.0,
+     "thrust_rel": 0.013317698575086911,
+     "power_rel": -0.11797183887251472
+    },
+    {
+     "specimen": 1,
+     "rpm": 9960.0,
+     "thrust_rel": -0.0034592099607722027,
+     "power_rel": -0.13796991893110266
+    },
+    {
+     "specimen": 1,
+     "rpm": 10866.667,
+     "thrust_rel": 0.06906602518485516,
+     "power_rel": -0.06403449536866757
+    },
+    {
+     "specimen": 1,
+     "rpm": 11933.333,
+     "thrust_rel": 0.07481853837984853,
+     "power_rel": -0.0924959783363809
+    },
+    {
+     "specimen": 1,
+     "rpm": 13093.333,
+     "thrust_rel": 0.10539274067946502,
+     "power_rel": -0.07120740441179774
+    },
+    {
+     "specimen": 1,
+     "rpm": 13893.333,
+     "thrust_rel": 0.15199905734051633,
+     "power_rel": -0.03855515313874425
+    },
+    {
+     "specimen": 1,
+     "rpm": 15060.0,
+     "thrust_rel": 0.19416501092525507,
+     "power_rel": -0.011774172728526877
+    },
+    {
+     "specimen": 1,
+     "rpm": 15926.667,
+     "thrust_rel": 0.21002662701808483,
+     "power_rel": -0.022045998263186206
+    },
+    {
+     "specimen": 1,
+     "rpm": 16946.667,
+     "thrust_rel": 0.21994674277149917,
+     "power_rel": -0.0089621971881092
+    },
+    {
+     "specimen": 1,
+     "rpm": 17933.333,
+     "thrust_rel": 0.23127168956407695,
+     "power_rel": 0.0019383575807527809
+    },
+    {
+     "specimen": 1,
+     "rpm": 18906.667,
+     "thrust_rel": 0.26124031530656366,
+     "power_rel": 0.006391778792120162
+    },
+    {
+     "specimen": 1,
+     "rpm": 20046.667,
+     "thrust_rel": 0.2866352973002084,
+     "power_rel": 0.027612208233164237
+    },
+    {
+     "specimen": 2,
+     "rpm": 4940.0,
+     "thrust_rel": -0.01538950354265134,
+     "power_rel": -0.20336607801046125
+    },
+    {
+     "specimen": 2,
+     "rpm": 6026.667,
+     "thrust_rel": -0.15435157174563785,
+     "power_rel": -0.30611500831730354
+    },
+    {
+     "specimen": 2,
+     "rpm": 6853.333,
+     "thrust_rel": -0.11261604921526391,
+     "power_rel": -0.17213665388593036
+    },
+    {
+     "specimen": 2,
+     "rpm": 7900.0,
+     "thrust_rel": -0.11261369171991675,
+     "power_rel": 0.057641615292121307
+    },
+    {
+     "specimen": 2,
+     "rpm": 9040.0,
+     "thrust_rel": -0.05870638109571524,
+     "power_rel": -0.020944380335262802
+    },
+    {
+     "specimen": 2,
+     "rpm": 10180.0,
+     "thrust_rel": -0.04734384683329107,
+     "power_rel": -0.05143598571003394
+    },
+    {
+     "specimen": 2,
+     "rpm": 11193.333,
+     "thrust_rel": -0.014140402055064283,
+     "power_rel": -0.106969954764921
+    },
+    {
+     "specimen": 2,
+     "rpm": 12066.667,
+     "thrust_rel": 0.010158786785029683,
+     "power_rel": -0.0757025854763328
+    },
+    {
+     "specimen": 2,
+     "rpm": 12966.667,
+     "thrust_rel": 0.0537445759188373,
+     "power_rel": -0.017142490794431642
+    },
+    {
+     "specimen": 2,
+     "rpm": 13926.667,
+     "thrust_rel": 0.062072079585014706,
+     "power_rel": -0.019258512225105218
+    },
+    {
+     "specimen": 2,
+     "rpm": 14966.667,
+     "thrust_rel": 0.08669681681893349,
+     "power_rel": -0.02698016489109112
+    },
+    {
+     "specimen": 2,
+     "rpm": 16026.667,
+     "thrust_rel": 0.12671173895496857,
+     "power_rel": -0.027028514854031016
+    },
+    {
+     "specimen": 2,
+     "rpm": 16953.333,
+     "thrust_rel": 0.1562055657984911,
+     "power_rel": -0.05644601637370039
+    },
+    {
+     "specimen": 2,
+     "rpm": 18046.667,
+     "thrust_rel": 0.17492391625089398,
+     "power_rel": -0.051693854826522
+    },
+    {
+     "specimen": 2,
+     "rpm": 19040.0,
+     "thrust_rel": 0.2032919144342007,
+     "power_rel": -0.012614106448127438
+    },
+    {
+     "specimen": 2,
+     "rpm": 19980.0,
+     "thrust_rel": 0.21404022798666889,
+     "power_rel": -0.03478277873163205
+    }
+   ]
+  },
+  {
+   "id": "B2-power",
+   "value": 0.33722983402594464,
+   "tolerance": 0.35,
+   "pass": true,
+   "what": "UIUC isolated vs F\u00f6rster installed power, max |rel|"
+  },
+  {
+   "id": "B3",
+   "value": 0.06780241514422469,
+   "tolerance": 0.1,
+   "pass": true,
+   "what": "hover rpm vs Bitcraze table at 28.0 g",
+   "model_rpm": 18147.75967498259,
+   "data_rpm": 16995.428571428572
+  },
+  {
+   "id": "B4",
+   "value": 0.03549956213846239,
+   "tolerance": 0.1,
+   "pass": true,
+   "what": "6-DOF trim command vs firmware 36000",
+   "model_cmd": 37277.984236984645,
+   "firmware_cmd": 36000
+  },
+  {
+   "id": "B5",
+   "value": 0.000517455285684143,
+   "tolerance": 0.25,
+   "pass": true,
+   "what": "hover endurance vs datasheet 7 min",
+   "model_s": 420.2173312199874,
+   "datasheet_s": 420.0,
+   "efficiency": 0.4862971714894169,
+   "electrical_power_W": 7.607492034464538,
+   "avionics_W": 0.9623999999999999
+  },
+  {
+   "id": "B6",
+   "value": 0.027832467118739768,
+   "tolerance": 0.1,
+   "pass": true,
+   "what": "H2(z) DC gain vs dT/dcmd at B = 30000",
+   "dc_gain": 2.375125543342655e-06,
+   "slope": 2.31081e-06
+  }
+ ]
+}

@@ -1,0 +1,871 @@
+{
+ "schema": "aeroforge.reference-source-data/0.1",
+ "vehicle": "Bitcraze Crazyflie 2.0 nano quadcopter (stock configuration: 7 mm coreless brushed DC motors, 45 mm class two-blade propellers, 1-cell LiPo)",
+ "compiled": "2026-12-11",
+ "compiled_by": "AeroForge implementation agent (AI); values transcribed from the documents below, requires human review before use as validation reference",
+ "conventions": {
+  "as_printed": "Each value is given as printed with its unit and location. Conversion to SI and to AeroForge frames happens in aeroforge.analyses.multirotor.crazyflie2 and is recorded there.",
+  "pages": "Förster 2015: printed page numbers; the PDF page is printed page + 10.",
+  "motor_command": "Crazyflie motor input command: 16-bit integer, 0 = off, 65535 = full (Förster p. 23).",
+  "bitcraze_frame": "Crazyflie firmware body frame: x forward, y left, z up (inferred from the force-torque mixer, see derivations.motor_layout)."
+ },
+ "sources": {
+  "FOERSTER2015": {
+   "citation": "J. Förster, System Identification of the Crazyflie 2.0 Nano Quadrocopter, Bachelor thesis, ETH Zurich, Institute for Dynamic Systems and Control, August 2015 (IDSC-RD-MDH-04); supervisors M. Hamer, R. D'Andrea",
+   "url": "https://doi.org/10.3929/ethz-b-000214143",
+   "pdf_sha256": "2dbcaa712a4eea2e645510ad4f638a0926eb75c7ea03ea34ec2f046860a15116",
+   "accessed": "2026-12-11",
+   "licence": "document: In Copyright - Non-Commercial Use Permitted (rightsstatements.org InC-NC/1.0, ETH Research Collection record). Only numeric results are used here, as cited facts; see licenses/data-and-models.md (needs-review)."
+  },
+  "BITCRAZE-FW": {
+   "citation": "Bitcraze AB, crazyflie-firmware, commit 7adfec60a6078610033713fbcd67166b3f2f9aee (master, 2026)",
+   "url": "https://github.com/bitcraze/crazyflie-firmware/tree/7adfec60a6078610033713fbcd67166b3f2f9aee",
+   "licence": "GPL-3.0 (repository licence; file headers 'version 3')",
+   "accessed": "2026-12-11",
+   "files_sha256": {
+    "docs/functional-areas/pwm-to-thrust.md": "d1684faf4b176438352c6b1defdb90399eebdc0ea697ed2ae394453a7df17efd",
+    "src/platform/interface/platform_defaults_cf2.h": "2db2d9f3ceb3126d403aa22288af6676e2862d17f2ce55dfbcd53fa9c215209b",
+    "src/modules/src/power_distribution_quadrotor.c": "07017878341e15cc2f70406f3a9cc5ea97cb77acf57aac369205154a3614b1d6",
+    "src/modules/src/controller/attitude_pid_controller.c": "836526518750bcea88592568df2fcc7b0100b3d9bfceaaf5ed92811fbb38d7cf",
+    "src/modules/src/controller/position_controller_pid.c": "c95924809341435dcb7c07c4dfbfd844348ce4ee645f4a7f69114fa90cf63f7b",
+    "src/modules/src/controller/controller_pid.c": "718040a4d8465f720450c5ba6338d9c2b92c7d74bc9d7010f3d61a27f7c2b5cb",
+    "src/utils/src/pid.c": "a3d6ec109253f3ceb28267ad5b4c92561341136dd931b1d117251acbac7d4d95",
+    "src/modules/interface/stabilizer_types.h": "3629ae6cc65186d2dbf89d2a472d867a8e839dba5419498a9e4177ffa2590eef"
+   }
+  },
+  "BITCRAZE-DS-CF20": {
+   "citation": "Bitcraze AB, Datasheet Crazyflie 2.0, Rev 2 (2021-11-15)",
+   "url": "https://www.bitcraze.io/documentation/hardware/crazyflie_2_0/crazyflie_2_0-datasheet.pdf",
+   "pdf_sha256": "c93e80fb70c073c39d86714ee5aabdad08e368377706029c184b980bc596f7d4",
+   "accessed": "2026-12-11",
+   "licence": "manufacturer datasheet; specification values used as cited facts"
+  },
+  "BITCRAZE-DS-250MAH": {
+   "citation": "Bitcraze AB, Datasheet 250mAh LiPo battery, Rev 1 (2022-01-04); and Datasheet 250mAh LiPo battery including 500mA USB charger, Rev 2 (2021-02-24)",
+   "url": "https://www.bitcraze.io/documentation/hardware/250mah_battery/250mah_battery-datasheet.pdf",
+   "pdf_sha256": {
+    "250mah_battery-datasheet.pdf": "7a6424f9122ee675bc6536883a5cca9ecf6ea98a11388b4fb23995563ffdfbf8",
+    "lipo_charger_500ma_w_battery-datasheet.pdf": "d0029de353167e8ad418d6d63eedfd1b328da273752219aafbd11f5861d9c93c"
+   },
+   "accessed": "2026-12-11",
+   "licence": "manufacturer datasheet; specification values used as cited facts"
+  },
+  "UIUC-PROPDB-V2": {
+   "citation": "J. B. Brandt, R. W. Deters, G. K. Ananda, O. D. Dantsker, M. S. Selig (accessed 2026-12-11), UIUC Propeller Database, Vols 1-4, University of Illinois at Urbana-Champaign, Department of Aerospace Engineering; Volume 2 (R. W. Deters, version 1 5/27/15): 'Crazyflie Nano Quadcopter, Tractor (1.85 in)', specimens 1 and 2",
+   "url": "https://m-selig.ae.illinois.edu/props/volume-2/propDB-volume-2.html",
+   "accessed": "2026-12-11",
+   "files_sha256": {
+    "data/cfnq_45t1_geom.txt": "acc7e44168b75473b0e93f004963ee444840c013dab6f84fcabe39744ab56cf0",
+    "data/cfnq_45t1_static_1320rd.txt": "962d051aea28c92598217b218de3a852035e2915d8bb6dba52da190300ac7cbc",
+    "data/cfnq_45t2_geom.txt": "87f9d122fe12017fa68e105b0c9e0632a466a3dc6e83e1823a1a3d77572ba162",
+    "data/cfnq_45t2_static_1321rd.txt": "e756c655b2df16d9d56b625435c41622cf6d32faa2ba7578b00606a6a549df59"
+   },
+   "licence": "no licence stated on the site; the site gives a recommended citation (used above). Numeric measurements used as cited facts; see licenses/data-and-models.md (needs-review).",
+   "notes": "Coefficients are based on the propeller true diameter (site notes); true diameter 1.85 in (4.7 cm) is printed on the geometry plots plots/cfnq_45t1_geom.png and plots/cfnq_45t2_geom.png. Power coefficient from measured torque and rotational speed (site notes). C_T = T/(rho n^2 D^4), C_P = P/(rho n^3 D^5), n in rev/s (propeller convention of the database). beta in degrees."
+  }
+ },
+ "values": {
+  "mass": {
+   "as_printed": "m = 28.0 g",
+   "value": 0.028,
+   "unit": "kg",
+   "source": "FOERSTER2015",
+   "where": "App. A, p. 57"
+  },
+  "mass_datasheet": {
+   "as_printed": "Takeoff weight: 27g",
+   "value": 0.027,
+   "unit": "kg",
+   "source": "BITCRAZE-DS-CF20",
+   "where": "§8 Mechanical specifications, p. 2"
+  },
+  "inertia_tensor": {
+   "as_printed": "I_CF = [[16.571710, 0.830806, 0.718277], [0.830806, 16.655602, 1.800197], [0.718277, 1.800197, 29.261652]] · 10^-6 kg·m²",
+   "value": [
+    [
+     1.657171e-05,
+     8.30806e-07,
+     7.18277e-07
+    ],
+    [
+     8.30806e-07,
+     1.6655602e-05,
+     1.800197e-06
+    ],
+    [
+     7.18277e-07,
+     1.800197e-06,
+     2.9261652e-05
+    ]
+   ],
+   "unit": "kg*m^2",
+   "source": "FOERSTER2015",
+   "where": "eq. (2.18)-(2.19), p. 20; App. A p. 57",
+   "notes": "Matrix entries exactly as printed, Crazyflie body frame (x forward, y left, z up, origin at the mass centre). Förster does not state the sign convention of the off-diagonal entries; see crazyflie2.py for how they are used."
+  },
+  "cg_height": {
+   "as_printed": "mass center lies 17.425 mm above the ground",
+   "value": 0.017425,
+   "unit": "m",
+   "source": "FOERSTER2015",
+   "where": "§2.4.2, p. 10"
+  },
+  "thrust_vs_command": {
+   "as_printed": "f_i = 2.130295·10^-11·cmd_i² + 1.032633·10^-6·cmd_i + 5.484560·10^-4",
+   "coefficients": [
+    2.130295e-11,
+    1.032633e-06,
+    0.000548456
+   ],
+   "unit": "N (per rotor), cmd in [0, 65535]",
+   "source": "FOERSTER2015",
+   "where": "eq. (3.3), p. 27; App. A p. 57",
+   "measured_range": {
+    "cmd_min": 0,
+    "cmd_max": 64000,
+    "cmd_step": 2000,
+    "where": "§3.3.1 step 4, p. 26"
+   },
+   "notes": "quadratic least-squares fit (polyfit) to load-cell averages, two opposite motors running, divided by 2 (App. C.2.3, p. 89)"
+  },
+  "omega_vs_command": {
+   "as_printed": "θ̇_i = 0.04076521·cmd_i + 380.8359 (second series; first series θ̇_i = 0.03950236·cmd_i + 420.9420)",
+   "coefficients": [
+    0.04076521,
+    380.8359
+   ],
+   "coefficients_series_1": [
+    0.03950236,
+    420.942
+   ],
+   "unit": "rad/s (per rotor)",
+   "source": "FOERSTER2015",
+   "where": "eq. (3.4), p. 28; second series recommended (smaller residual norm 471.0714 vs 599.6187), p. 29; App. A p. 57",
+   "measured_range": {
+    "cmd_min": 0,
+    "cmd_max": 64000,
+    "cmd_step": 2000
+   },
+   "invalid_below_cmd": {
+    "as_printed": "not linear in the input command interval [0, 1000] ... angular velocity should be assumed to be zero in this interval",
+    "value": 1000,
+    "where": "p. 29"
+   }
+  },
+  "torque_vs_thrust": {
+   "as_printed": "τ_i = 0.005964552·f_i + 1.563383·10^-5",
+   "coefficients": [
+    0.005964552,
+    1.563383e-05
+   ],
+   "unit": "N·m (per rotor), f_i in N",
+   "source": "FOERSTER2015",
+   "where": "eq. (3.5), p. 29; App. A p. 57"
+  },
+  "max_thrust_per_motor": {
+   "as_printed": "the maximum thrust that can be produced by one motor was determined to be approximately 0.15 N",
+   "value": 0.15,
+   "unit": "N",
+   "source": "FOERSTER2015",
+   "where": "p. 27"
+  },
+  "motor_transfer_function": {
+   "as_printed": "H(z) = H2(z) = 7.2345374·10^-8 / (1 − 0.9695404·z^-1)",
+   "b0": 7.2345374e-08,
+   "a1": -0.9695404,
+   "unit": "N per command count",
+   "sample_rate_hz": 500,
+   "sample_rate_where": "§3.4.2 p. 31: commands generated 'with a frequency of 500 Hz'; consistent with p. 34 (l > 200 for N = 8000 'corresponding to a continuous time frequency of 12.5 Hz')",
+   "offset_B": 30000,
+   "offset_where": "§3.4.2 p. 31: 'The value of B was fixed to 30000'",
+   "source": "FOERSTER2015",
+   "where": "eq. (3.16)-(3.17), p. 34-35; App. A p. 57",
+   "alternative_H1": {
+    "b0": 6.0705967e-08,
+    "a1": -0.974521,
+    "where": "eq. (3.15), p. 34"
+   }
+  },
+  "rotor_drag_simple": {
+   "as_printed": "K_aero = diag(−9.1785·10^-7, −9.1785·10^-7, −10.311·10^-7) kg·rad^-1, f_a = K_aero θ̇_Σ R^-1 ẋ, θ̇_Σ = Σ|θ̇_i|",
+   "value": [
+    -9.1785e-07,
+    -9.1785e-07,
+    -1.0311e-06
+   ],
+   "unit": "kg/rad",
+   "source": "FOERSTER2015",
+   "where": "eq. (4.2) p. 39, eq. (4.8) p. 48; App. A p. 57",
+   "notes": "Crazyflie body frame. Parasite (body) drag was removed from the data before fitting: the load-cell bias was taken with the wind already blowing and motors off (§4.4.3 p. 46), so K_aero is the drag increment from spinning rotors only.",
+   "test_conditions": {
+    "wind_speed_m_s": [
+     1.5,
+     4.0
+    ],
+    "rotor_speed_sum_rad_s": [
+     4000,
+     8000
+    ],
+    "where": "axes of Fig. 4.10, p. 49 (read from the figure)",
+    "supply": "constant 3.7 V DC (§4.4.1 p. 44)"
+   }
+  },
+  "arm_length": {
+   "as_printed": "#define ARM_LENGTH  0.046f",
+   "value": 0.046,
+   "unit": "m",
+   "source": "BITCRAZE-FW",
+   "where": "src/platform/interface/platform_defaults_cf2.h line 47; used as centre-to-motor distance: 'const float arm = 0.707106781f * ARM_LENGTH' (src/modules/src/power_distribution_quadrotor.c line 98)"
+  },
+  "size": {
+   "as_printed": "Size (WxHxD): 92x92x29mm (motor-to-motor and including motor mount feet)",
+   "source": "BITCRAZE-DS-CF20",
+   "where": "§8, p. 2"
+  },
+  "flight_time": {
+   "as_printed": "Flight time with stock battery: 7 minutes",
+   "value": 420.0,
+   "unit": "s",
+   "source": "BITCRAZE-DS-CF20",
+   "where": "§5 Flight specifications, p. 2"
+  },
+  "battery_capacity": {
+   "as_printed": "1 x 240mAh LiPo battery (spare part)",
+   "value": 0.24,
+   "unit": "A*h",
+   "source": "BITCRAZE-DS-CF20",
+   "where": "§10 Package contents, p. 3",
+   "notes": "Bitcraze later corrected the battery capacity from 240 mAh to 250 mAh (charger+battery datasheet Rev 2 history, 2021-02-24); the 250 mAh datasheet states it 'is the same as the battery that ships with the Crazyflie'. 240 mAh is used for the Crazyflie 2.0 kit; 250 mAh is an alternative."
+  },
+  "battery_nominal_voltage": {
+   "as_printed": "Nominal voltage: 3.7 V (1 Cell)",
+   "value": 3.7,
+   "unit": "V",
+   "source": "BITCRAZE-DS-250MAH",
+   "where": "250mAh LiPo battery datasheet §3, p. 1"
+  },
+  "propeller_count_and_hand": {
+   "as_printed": "5 x CCW propellers (3 spare), 5 x CW propellers (3 spare)",
+   "source": "BITCRAZE-DS-CF20",
+   "where": "§10, p. 3"
+  },
+  "hover_thrust_base": {
+   "as_printed": "#define PID_VEL_THRUST_BASE 36000.0f; 'approximate throttle needed when in perfect hover. More weight/older battery can use a higher value'",
+   "value": 36000,
+   "unit": "motor command count",
+   "source": "BITCRAZE-FW",
+   "where": "platform_defaults_cf2.h line 154; comment in position_controller_pid.c line 56"
+  },
+  "firmware_mass": {
+   "as_printed": "#define CF_MASS 0.029f  // kg",
+   "value": 0.029,
+   "unit": "kg",
+   "source": "BITCRAZE-FW",
+   "where": "platform_defaults_cf2.h line 54 (Crazyflie 2.x default, current firmware)"
+  },
+  "attitude_pid": {
+   "as_printed": "PID_ROLL_KP 6.0, PID_ROLL_KI 3.0, PID_ROLL_KD 0.0, PID_ROLL_INTEGRATION_LIMIT 20.0; PID_PITCH_KP 6.0, PID_PITCH_KI 3.0, PID_PITCH_KD 0.0, PID_PITCH_INTEGRATION_LIMIT 20.0; PID_YAW_KP 6.0, PID_YAW_KI 1.0, PID_YAW_KD 0.35, PID_YAW_INTEGRATION_LIMIT 360.0; PID_ROLL_RATE_KP 250.0, PID_ROLL_RATE_KI 500.0, PID_ROLL_RATE_KD 2.5, PID_ROLL_RATE_INTEGRATION_LIMIT 33.3; PID_PITCH_RATE_KP 250.0, PID_PITCH_RATE_KI 500.0, PID_PITCH_RATE_KD 2.5, PID_PITCH_RATE_INTEGRATION_LIMIT 33.3; PID_YAW_RATE_KP 120.0, PID_YAW_RATE_KI 16.7, PID_YAW_RATE_KD 0.0, PID_YAW_RATE_INTEGRATION_LIMIT 166.7",
+   "roll": {
+    "kp": 6.0,
+    "ki": 3.0,
+    "kd": 0.0,
+    "i_limit": 20.0
+   },
+   "roll_rate": {
+    "kp": 250.0,
+    "ki": 500.0,
+    "kd": 2.5,
+    "i_limit": 33.3
+   },
+   "units": "attitude in degrees, rates in deg/s, rate-loop output in motor command counts (legacy mixer)",
+   "loop_rate_hz": 500,
+   "loop_rate_where": "src/modules/interface/stabilizer_types.h line 372: #define ATTITUDE_RATE RATE_500_HZ",
+   "source": "BITCRAZE-FW",
+   "where": "platform_defaults_cf2.h lines 96-130; PID update (P on error, D on the measurement, integral += error·dt clamped to ±i_limit, output = kp·e + ki·integ + kd·deriv) in src/utils/src/pid.c pidUpdate lines 58-118",
+   "pitch": {
+    "kp": 6.0,
+    "ki": 3.0,
+    "kd": 0.0,
+    "i_limit": 20.0
+   },
+   "yaw": {
+    "kp": 6.0,
+    "ki": 1.0,
+    "kd": 0.35,
+    "i_limit": 360.0
+   },
+   "pitch_rate": {
+    "kp": 250.0,
+    "ki": 500.0,
+    "kd": 2.5,
+    "i_limit": 33.3
+   },
+   "yaw_rate": {
+    "kp": 120.0,
+    "ki": 16.7,
+    "kd": 0.0,
+    "i_limit": 166.7
+   }
+  },
+  "legacy_mixer": {
+   "as_printed": "r = roll/2; p = pitch/2; m1 = thrust − r + p + yaw; m2 = thrust − r − p − yaw; m3 = thrust + r − p + yaw; m4 = thrust + r + p − yaw",
+   "source": "BITCRAZE-FW",
+   "where": "power_distribution_quadrotor.c powerDistributionLegacy, lines 84-92"
+  },
+  "force_torque_mixer": {
+   "as_printed": "arm = 0.707106781·ARM_LENGTH; m0 = T/4 − τx/(4 arm) − τy/(4 arm) − τz/(4 THRUST2TORQUE); m1 = T/4 − τx/(4 arm) + τy/(4 arm) + τz/(4 c); m2 = T/4 + τx/(4 arm) + τy/(4 arm) − τz/(4 c); m3 = T/4 + τx/(4 arm) − τy/(4 arm) + τz/(4 c)",
+   "source": "BITCRAZE-FW",
+   "where": "power_distribution_quadrotor.c powerDistributionForceTorque, lines 95-107"
+  },
+  "saturation_cap": {
+   "as_printed": "find highest motor thrust; if above UINT16_MAX, subtract the excess from every motor (thrust is reduced, attitude kept)",
+   "source": "BITCRAZE-FW",
+   "where": "power_distribution_quadrotor.c powerDistributionCap, lines 160-189 (then clamped below at the idle thrust, 0 unless arming is configured)"
+  },
+  "thrust_stand_2015": {
+   "as_printed": "| Amps | Thrust (g) | Voltage | PWM (%) | Average RPM | (16 rows)",
+   "source": "BITCRAZE-FW",
+   "where": "docs/functional-areas/pwm-to-thrust.md, section 'Old measurements (2015)', 'Thrust measurement' table",
+   "notes": "Whole-vehicle thrust on a precision scale (Crazyflie held down by a weight standing on the scale); RPM from optical switches (average); current with a multimeter in series with a 'power box' supply; PWM stepped 0 to 93.75 % in 16 steps of 4 s. The row printed '43.25' % is presumably 43.75 % (16 equal steps of 6.25 %); PWM is not used by AeroForge.",
+   "columns": [
+    "current_A",
+    "thrust_g",
+    "voltage_V",
+    "pwm_percent",
+    "average_rpm"
+   ],
+   "rows": [
+    [
+     0.24,
+     0.0,
+     4.01,
+     0,
+     0
+    ],
+    [
+     0.37,
+     1.6,
+     3.98,
+     6.25,
+     4485
+    ],
+    [
+     0.56,
+     4.8,
+     3.95,
+     12.5,
+     7570
+    ],
+    [
+     0.75,
+     7.9,
+     3.92,
+     18.75,
+     9374
+    ],
+    [
+     0.94,
+     10.9,
+     3.88,
+     25,
+     10885
+    ],
+    [
+     1.15,
+     13.9,
+     3.84,
+     31.25,
+     12277
+    ],
+    [
+     1.37,
+     17.3,
+     3.8,
+     37.5,
+     13522
+    ],
+    [
+     1.59,
+     21.0,
+     3.76,
+     43.25,
+     14691
+    ],
+    [
+     1.83,
+     24.4,
+     3.71,
+     50,
+     15924
+    ],
+    [
+     2.11,
+     28.6,
+     3.67,
+     56.25,
+     17174
+    ],
+    [
+     2.39,
+     32.8,
+     3.65,
+     62.5,
+     18179
+    ],
+    [
+     2.71,
+     37.3,
+     3.62,
+     68.75,
+     19397
+    ],
+    [
+     3.06,
+     41.7,
+     3.56,
+     75,
+     20539
+    ],
+    [
+     3.46,
+     46.0,
+     3.48,
+     81.25,
+     21692
+    ],
+    [
+     3.88,
+     51.9,
+     3.4,
+     87.5,
+     22598
+    ],
+    [
+     4.44,
+     57.9,
+     3.3,
+     93.75,
+     23882
+    ]
+   ]
+  },
+  "uiuc_tractor_1_geometry": {
+   "columns": [
+    "r_over_R",
+    "c_over_R",
+    "beta_deg"
+   ],
+   "rows": [
+    [
+     0.15,
+     0.2476,
+     29.21
+    ],
+    [
+     0.2,
+     0.2652,
+     26.737
+    ],
+    [
+     0.25,
+     0.2841,
+     24.255
+    ],
+    [
+     0.3,
+     0.3034,
+     22.505
+    ],
+    [
+     0.35,
+     0.3193,
+     21.187
+    ],
+    [
+     0.4,
+     0.3353,
+     19.917
+    ],
+    [
+     0.45,
+     0.3515,
+     18.828
+    ],
+    [
+     0.5,
+     0.3649,
+     17.896
+    ],
+    [
+     0.55,
+     0.3734,
+     17.284
+    ],
+    [
+     0.6,
+     0.3806,
+     16.874
+    ],
+    [
+     0.65,
+     0.3837,
+     16.482
+    ],
+    [
+     0.7,
+     0.3843,
+     16.034
+    ],
+    [
+     0.75,
+     0.3821,
+     15.644
+    ],
+    [
+     0.8,
+     0.3741,
+     15.206
+    ],
+    [
+     0.85,
+     0.3541,
+     14.891
+    ],
+    [
+     0.9,
+     0.3158,
+     15.176
+    ],
+    [
+     0.95,
+     0.2341,
+     15.23
+    ],
+    [
+     1.0,
+     0.0532,
+     13.154
+    ]
+   ],
+   "source": "UIUC-PROPDB-V2",
+   "where": "data/cfnq_45t1_geom.txt"
+  },
+  "uiuc_tractor_2_geometry": {
+   "columns": [
+    "r_over_R",
+    "c_over_R",
+    "beta_deg"
+   ],
+   "rows": [
+    [
+     0.15,
+     0.2459,
+     30.19
+    ],
+    [
+     0.2,
+     0.2643,
+     27.493
+    ],
+    [
+     0.25,
+     0.2811,
+     25.277
+    ],
+    [
+     0.3,
+     0.2994,
+     23.377
+    ],
+    [
+     0.35,
+     0.319,
+     21.761
+    ],
+    [
+     0.4,
+     0.3383,
+     20.248
+    ],
+    [
+     0.45,
+     0.3554,
+     19.033
+    ],
+    [
+     0.5,
+     0.3684,
+     18.069
+    ],
+    [
+     0.55,
+     0.3783,
+     17.326
+    ],
+    [
+     0.6,
+     0.3854,
+     16.815
+    ],
+    [
+     0.65,
+     0.3895,
+     16.472
+    ],
+    [
+     0.7,
+     0.3896,
+     16.17
+    ],
+    [
+     0.75,
+     0.3871,
+     15.799
+    ],
+    [
+     0.8,
+     0.3778,
+     15.492
+    ],
+    [
+     0.85,
+     0.3563,
+     15.496
+    ],
+    [
+     0.9,
+     0.3151,
+     15.955
+    ],
+    [
+     0.95,
+     0.2326,
+     15.875
+    ],
+    [
+     1.0,
+     0.0587,
+     11.256
+    ]
+   ],
+   "source": "UIUC-PROPDB-V2",
+   "where": "data/cfnq_45t2_geom.txt"
+  },
+  "uiuc_tractor_1_static": {
+   "columns": [
+    "rpm",
+    "ct",
+    "cp"
+   ],
+   "rows": [
+    [
+     3913.333,
+     0.095678,
+     0.071287
+    ],
+    [
+     4993.333,
+     0.118121,
+     0.111075
+    ],
+    [
+     5940.0,
+     0.125351,
+     0.090494
+    ],
+    [
+     6940.0,
+     0.132101,
+     0.103772
+    ],
+    [
+     8000.0,
+     0.140087,
+     0.125051
+    ],
+    [
+     9020.0,
+     0.141869,
+     0.112173
+    ],
+    [
+     9960.0,
+     0.138903,
+     0.106797
+    ],
+    [
+     10866.667,
+     0.147731,
+     0.11317
+    ],
+    [
+     11933.333,
+     0.146632,
+     0.106794
+    ],
+    [
+     13093.333,
+     0.148486,
+     0.106339
+    ],
+    [
+     13893.333,
+     0.15305,
+     0.108157
+    ],
+    [
+     15060.0,
+     0.156133,
+     0.108548
+    ],
+    [
+     15926.667,
+     0.156375,
+     0.10566
+    ],
+    [
+     16946.667,
+     0.155575,
+     0.105146
+    ],
+    [
+     17933.333,
+     0.155098,
+     0.104588
+    ],
+    [
+     18906.667,
+     0.157032,
+     0.103485
+    ],
+    [
+     20046.667,
+     0.158121,
+     0.103943
+    ]
+   ],
+   "source": "UIUC-PROPDB-V2",
+   "where": "data/cfnq_45t1_static_1320rd.txt"
+  },
+  "uiuc_tractor_2_static": {
+   "columns": [
+    "rpm",
+    "ct",
+    "cp"
+   ],
+   "rows": [
+    [
+     4026.667,
+     0.081809,
+     0.104949
+    ],
+    [
+     4940.0,
+     0.101221,
+     0.107182
+    ],
+    [
+     6026.667,
+     0.107785,
+     0.094676
+    ],
+    [
+     6853.333,
+     0.119826,
+     0.111454
+    ],
+    [
+     7900.0,
+     0.12334,
+     0.13875
+    ],
+    [
+     9040.0,
+     0.131791,
+     0.124442
+    ],
+    [
+     10180.0,
+     0.132526,
+     0.116822
+    ],
+    [
+     11193.333,
+     0.135728,
+     0.107065
+    ],
+    [
+     12066.667,
+     0.137576,
+     0.10841
+    ],
+    [
+     12966.667,
+     0.141794,
+     0.112846
+    ],
+    [
+     13926.667,
+     0.141038,
+     0.110251
+    ],
+    [
+     14966.667,
+     0.142263,
+     0.107076
+    ],
+    [
+     16026.667,
+     0.145413,
+     0.104924
+    ],
+    [
+     16953.333,
+     0.147434,
+     0.100097
+    ],
+    [
+     18046.667,
+     0.147796,
+     0.098812
+    ],
+    [
+     19040.0,
+     0.149582,
+     0.101327
+    ],
+    [
+     19980.0,
+     0.149308,
+     0.09772
+    ]
+   ],
+   "source": "UIUC-PROPDB-V2",
+   "where": "data/cfnq_45t2_static_1321rd.txt"
+  },
+  "uiuc_true_diameter": {
+   "as_printed": "True Diameter: 1.85 in (4.7 cm)",
+   "value": 0.04699,
+   "unit": "m",
+   "source": "UIUC-PROPDB-V2",
+   "where": "plots/cfnq_45t1_geom.png and cfnq_45t2_geom.png",
+   "notes": "1.85 in × 0.0254 m/in = 0.04699 m exactly; the inch value is used (the cm value is rounded)"
+  },
+  "uiuc_blade_count": {
+   "as_printed": "photographs prop_photos/cfnq_45t1-front.png, cfnq_45t2-front.png show two blades",
+   "value": 2,
+   "unit": "1",
+   "source": "UIUC-PROPDB-V2",
+   "where": "prop_photos (read 2026-12-11); Förster p. 25 also: reflective tape on 'both wings of a rotor'"
+  },
+  "controller_signs": {
+   "as_printed": "attitudeControllerCorrectRatePID(sensors->gyro.x, -sensors->gyro.y, sensors->gyro.z, ...); control->yaw = -control->yaw;",
+   "source": "BITCRAZE-FW",
+   "where": "src/modules/src/controller/controller_pid.c lines 142-149",
+   "notes": "With the firmware body frame x forward, y left, z up: the roll loop uses the rate about +x (right side down positive, as FRD p); the pitch loop uses −(rate about +y left) = nose-up positive (as FRD q); the yaw loop uses the rate about +z up (= −FRD r) and its output is negated before the mixer."
+  }
+ },
+ "derivations": {
+  "motor_layout": "From the firmware force-torque mixer (values.force_torque_mixer) with x forward, y left, z up and a symmetric X of half-diagonal arm·cos45°: the roll moment τx = Σ y_i f_i gives sign(y_i) = coefficient of τx; the pitch moment τy = −Σ x_i f_i gives sign(x_i) = −(coefficient of τy); the yaw reaction of a rotor spinning counter-clockwise seen from above is clockwise on the body (−z), so a −τz coefficient means a counter-clockwise rotor. Result: M1 front-right CCW, M2 rear-right CW, M3 rear-left CCW, M4 front-left CW (firmware motors m0..m3 = M1..M4)."
+ }
+}

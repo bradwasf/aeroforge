@@ -59,3 +59,103 @@ above.
 | B6 | Motor dynamics: DC gain of Förster's transfer function H2(z) vs the slope dT/dcmd of the thrust map at the sinusoid offset B = 30000 | ≤ 10 % | two independently identified Förster results; the frequency-response fit has large scatter (Förster p. 35) |
 | B7 | Forward flight | — | no measured forward-flight power or trim data were found for this vehicle; not validated |
 | B8 | Closed-loop step response | — | no published step response was found for this vehicle with a known controller; not validated |
+
+## 1. Results (first run after the pre-registration)
+
+Produced by `uv run python validation/scripts/multirotor_crazyflie2.py`, which writes
+`validation/results/multirotor-crazyflie2.json`. The A checks are also in
+`tests/test_multirotor_analyses.py` and `tests/test_multirotor_simulation.py` at the same
+tolerances.
+
+### 1.1 Verification
+
+| ID | Result | Tolerance | Status |
+|---|---|---|---|
+| A1 | 4.4e-16 | 1e-12 | pass |
+| A2 | 1.3e-14 | 1e-10 | pass |
+| A3 | 4.9e-15 | 1e-12 | pass |
+| A4 | trim residual 4.5e-13 m g; power at V = 0 vs hover 1.1e-16 | 1e-9; 1e-9 | pass |
+| A5 | rank 4; ‖BB⁺ − I‖ 1.0e-15; closed form 2.6e-13 rel.; moments kept by the cap to 4.8e-18 N·m; LP bound 0 rel. | 1e-12 each; 1e-9 | pass |
+| A5f (additional) | attainable-set volume vs the zonotope formula Σ\|det\| over column triples: 2.2e-16 | 1e-10, fixed in the test before its first run; not part of the pre-registration | pass |
+| A6 | thrust vs weight 0; trim command vs analytic inverse **1.34e-7**; attitude 0 | 1e-9; 1e-6; 1e-9 rad | pass (see note) |
+| A7 | 3.8e-6 of max\|p\| | 2 % | pass |
+| A8 | 5.4e-6 of the step | 5 % | pass |
+
+**Note on A6, a failed first run.** On its first run A6 failed: the trim command was 1.35e-6
+from the analytic inverse, against a tolerance of 1e-6. The cause is the discretisation, not
+the trim solver. The 6-DOF thrust table interpolates the quadratic thrust map linearly on a
+command grid, with error ≤ a₂h²/8. With the original 250-count grid that is 2.4e-6 of the
+hover thrust. The pre-registered basis ("trim solver tolerance") left this term out. The grid
+was refined to 50 counts, an error of 9.7e-8. This makes the table represent the published map
+more faithfully. It is not a fit to any data, and the tolerance did not change.
+
+**A8 method detail.** The linearised loop is discretised by an exact zero-order hold
+(`scipy.linalg.expm` of the augmented matrix). `tests/test_multirotor_simulation.py` checks
+that this equals `control.c2d(…, "zoh")` from python-control, the tool the pre-registration
+names, to 1e-12.
+
+Closed-loop roll step (2°, stock firmware gains, true states):
+- φ reaches 90 % at 0.30 s and peaks at 2.12° (6 % overshoot);
+- φ is 2.11° at 1 s, with the integrator still settling;
+- motor commands stay between 35 770 and 38 785, so no saturation.
+
+There are no data to compare against (B8).
+
+### 1.2 Validation against measured data
+
+| ID | Model | Data | Result | Tolerance | Status |
+|---|---|---|---|---|---|
+| B1 | Förster thrust at the table's rpm | Bitcraze 2015 table, thrust/4, 12 rows | max \|Δ\| **21.2 %** | 20 % | **fail** |
+| B2 thrust | Förster installed | UIUC isolated, specimens 1 and 2 (32 rpm points) | max \|Δ\| **28.7 %** | 25 % | **fail** (informational check) |
+| B2 power | Förster installed | UIUC isolated | max \|Δ\| 33.7 % | 35 % | pass (informational check) |
+| B3 | hover rpm 18 148 | 16 995 (table at 28.0 g) | 6.8 % | 10 % | pass |
+| B4 | 6-DOF trim command 37 278 | firmware 36 000 | 3.6 % | 10 % | pass |
+| B5 | endurance 420.2 s | datasheet 7 min | 0.05 % | 25 % | pass (see the caveat below) |
+| B6 | H2(z) DC gain 2.375e-6 N/count | map slope at B = 30000, 2.311e-6 | 2.8 % | 10 % | pass |
+| B7 | forward flight | none | — | — | not validated |
+| B8 | step response | none | — | — | not validated |
+
+**B1 and B2 failures (reported as failures, nothing tuned).**
+- *The deviation is systematic.* It grows with rotor speed, and its sign is the same against
+  both independent sources.
+- *B1, Förster vs the Bitcraze table:*
+  - at 10.9k and 12.3k rpm: +1.6 % and −0.3 %;
+  - near hover, 17.2k–18.2k rpm: −11 % to −14 %;
+  - at the highest two rows, 22.6k and 23.9k rpm: −20.3 % and −21.2 %. These two rows exceed
+    the tolerance; the other 10 of 12 pass.
+- *B2, UIUC isolated vs Förster:* UIUC thrust is within ±16 % up to about 14k rpm, then rises
+  to +29 % at 20k rpm. Power is within 14 % above 8k rpm and within 6 % above 13.9k rpm. The largest
+  power deviations (up to −34 %) are at the lowest speeds, where the torque readings are
+  smallest.
+- *Interpretation (unverified):* at a given rotor speed, Förster's installed thrust above
+  about 15k rpm is 15–25 % below the two other measurements. This could be either:
+  - a lower installed thrust per Ω² (the motor body and arm under the propeller);
+  - or high rotor-speed readings in Förster's tachometer series.
+
+  The available data cannot separate the two.
+- *Effect on the analyses:* the hover rpm (B3) and the hover command (B4) are within tolerance.
+  Thrust at high command, and therefore the thrust limit `thrust_max` used by the allocation
+  node, may be underestimated by up to about 20 %.
+
+**B5 caveat: this is not an independent check of the shaft-power chain.**
+- η and the avionics power are derived from the Bitcraze table's electrical power at the hover
+  thrust (pre-registration §0.3).
+- So `P_el = P_shaft/η + P_av` reduces algebraically to the table's measured `V·I`, interpolated
+  at 28.0 g. The Förster shaft power cancels.
+- What B5 does check: 240 mAh × 3.7 V divided by the measured electrical power in hover agrees
+  with the datasheet flight time.
+- The 0.05 % agreement is partly luck, given the ±25 % budget (rounded 7 min, 240 vs 250 mAh,
+  27 vs 28 g, usable fraction 1.0 assumed).
+
+### 1.3 Candidate status (pending independent review; everything is **implemented** until then)
+
+| Item | Candidate class | Basis |
+|---|---|---|
+| `rotor_map`, `hover` (momentum theory + measured map) | numerically verified | A1, A2. Hover rpm consistent with independent data (B3), but the underlying installed map fails B1 above 22k rpm |
+| `endurance` | numerically verified | arithmetic; B5 passes, but it checks the battery energy against measured electrical power only (caveat above) |
+| `forward_flight` | numerically verified | A3, A4; no data (B7) |
+| `allocation` | numerically verified | A5 |
+| 6-DOF reference model and firmware-PID loop | numerically verified | A6–A8; B4 and B6 pass; no step-response data (B8) |
+| Crazyflie installed thrust map (Förster eq. 3.3/3.4) as a predictor of thrust vs rpm | — (fails B1) | B1, B2 |
+
+Nothing here is claimed as benchmark validated.

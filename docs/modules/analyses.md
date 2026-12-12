@@ -14,6 +14,8 @@ analyses/
   fixed_wing/         polar fit, constraint analysis, point/envelope performance, mission,
                       field lengths, Raymer GA component weights, static stability
   rotorcraft/         momentum theory: hover, axial climb, edgewise induced power, multirotor endurance
+  multirotor/         quadcopter hover/endurance/forward flight/allocation, Crazyflie 2.0 reference,
+                      6-DOF model (docs/modules/multirotor.md)
   nodes/              graph node types (NODE_TYPES)
 ```
 

@@ -1249,3 +1249,57 @@ because the OCR text is poor.
   7c2cf31a0923bcca36527eecdcb5a29928a1a3eb93399c0418b04b287396c1df): reflexed mean-line equations
   and Table I (printed p. 522) read and transcribed.
 - [NACA-R460]: 4-digit thickness coefficients used through [NASA-TM4741] p. 3 (as printed there).
+
+## Multirotor reference quadcopter (M3 quadcopter scope, accessed 2026-12-11)
+Every value is transcribed, with page, table and equation, in
+`python/aeroforge/analyses/multirotor/crazyflie2_source_data.json`. Licences are in
+`licenses/data-and-models.md`. Downloaded files stay in `.tools/dl/` (not committed), and their
+SHA-256 hashes are recorded in the JSON.
+- [FOERSTER2015] J. Förster, *System Identification of the Crazyflie 2.0 Nano Quadrocopter*,
+  Bachelor thesis, ETH Zurich, IDSC (IDSC-RD-MDH-04), 2015. https://doi.org/10.3929/ethz-b-000214143
+  (PDF SHA-256 2dbcaa712a4eea2e645510ad4f638a0926eb75c7ea03ea34ec2f046860a15116)
+  — Used for:
+  - mass 28.0 g (App. A p. 57) and the inertia tensor (eq. 2.18 p. 20);
+  - thrust vs command (eq. 3.3 p. 27), ω vs command (eq. 3.4 p. 28) and torque vs thrust (eq. 3.5 p. 29);
+  - the motor transfer function H2(z) (eqs. 3.16–3.17 pp. 34–35);
+  - rotor drag K_aero (eq. 4.2 p. 39, eq. 4.8 p. 48).
+
+  — Verified: every value read in the PDF (printed page = PDF page − 10). It is the build source
+  of the reference model, and it fails validation check B1 above 22k rpm
+  (validation/reports/multirotor.md).
+- [BITCRAZE-FW] Bitcraze AB, *crazyflie-firmware*, commit 7adfec60a6078610033713fbcd67166b3f2f9aee
+  (GPL-3.0). https://github.com/bitcraze/crazyflie-firmware
+  — Used for:
+  - arm length (platform_defaults_cf2.h);
+  - motor layout and spin directions (power_distribution_quadrotor.c lines 95–107) and
+    saturation capping (lines 160–189);
+  - attitude and rate PID gains and controller signs (platform_defaults_cf2.h,
+    controller_pid.c lines 142–149); pid.c update law; 500 Hz loop rate (stabilizer_types.h);
+  - `PID_VEL_THRUST_BASE` 36000 (validation B4);
+  - the 2015 thrust-stand table in docs/functional-areas/pwm-to-thrust.md (validation B1, B3;
+    η and avionics power for B5).
+
+  — Verified: read in source at the pinned commit; per-file SHA-256 hashes are in the JSON. Only
+  numbers and published equations are used; no firmware code was copied.
+- [BITCRAZE-DS-CF20] Bitcraze AB, *Datasheet Crazyflie 2.0*, Rev 2, 2021.
+  https://www.bitcraze.io/documentation/hardware/crazyflie_2_0/crazyflie_2_0-datasheet.pdf
+  (SHA-256 c93e80fb70c073c39d86714ee5aabdad08e368377706029c184b980bc596f7d4)
+  — Used for: takeoff weight 27 g and size (§8 p. 2), battery 240 mAh (§10 p. 3), and the
+  flight time of 7 min (§5 p. 2; validation B5). — Verified: read in the PDF.
+- [BITCRAZE-DS-250MAH] Bitcraze AB, *Datasheet 250mAh LiPo battery*, Rev 1, 2022, and *Datasheet
+  250mAh LiPo battery including 500mA USB charger*, Rev 2, 2021.
+  https://www.bitcraze.io/documentation/hardware/250mah_battery/250mah_battery-datasheet.pdf
+  (SHA-256 7a6424f9122ee675bc6536883a5cca9ecf6ea98a11388b4fb23995563ffdfbf8; charger
+  d0029de353167e8ad418d6d63eedfd1b328da273752219aafbd11f5861d9c93c)
+  — Used for: nominal voltage 3.7 V, and the 240 → 250 mAh capacity correction (noted, not used).
+  — Verified: read in the PDFs.
+- [UIUC-PROPDB-V2] J. B. Brandt, R. W. Deters, G. K. Ananda, O. D. Dantsker, M. S. Selig,
+  *UIUC Propeller Database*, Vol. 2 (R. W. Deters), University of Illinois at Urbana-Champaign.
+  https://m-selig.ae.illinois.edu/props/volume-2/propDB-volume-2.html
+  — Used for:
+  - the Crazyflie Nano Quadcopter tractor (1.85 in), specimens 1 and 2: blade geometry (the
+    canonical rotor stations);
+  - their static C_T and C_P vs rpm (isolated map; validation B2).
+
+  — Verified: data files read; SHA-256 hashes are in the JSON. The site states no licence
+  (needs-review).
