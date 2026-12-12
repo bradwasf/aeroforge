@@ -32,7 +32,11 @@ Formulas (derivations in the module doc; references in ``SOURCES.md``):
 
 Failed cases (invalid model, node failure, missing or non-finite output) are counted and
 reported, never dropped silently. The statistics are computed over the successful cases and
-are then conditional on success. The result says so whenever any case failed.
+are then conditional on success. The result says so whenever any case failed. For the
+replicate schemes the warning also names the replicates with failures
+(``replicates_with_failures``) and the two effects: such a replicate's mean comes from its
+successful points only, which breaks the design's stratification (LHS) or balance (Sobol),
+and the replicate means are still weighted equally.
 """
 
 from __future__ import annotations
@@ -276,16 +280,39 @@ def replicate_summary(values: Sequence[float | None], replicate_of: Sequence[int
     out["replicates"] = n_replicates
     means: list[float] = []
     empty: list[int] = []
+    partial: list[int] = []
     for r in range(n_replicates):
-        xr, _ = _split([v for v, rr in zip(values, replicate_of, strict=True) if rr == r], None)
+        xr, fr = _split([v for v, rr in zip(values, replicate_of, strict=True) if rr == r], None)
         if xr.size:
             means.append(float(np.mean(xr)))
+            if fr:
+                partial.append(r)
         else:
             empty.append(r)
     m = np.asarray(means, dtype=np.float64)
     out["replicate_means"] = means
     if empty:
         out["replicates_without_value"] = empty
+    if partial:
+        out["replicates_with_failures"] = partial
+    if partial or empty:
+        design = ("Latin hypercube stratification (one point per stratum of every input)"
+                  if scheme == "lhs" else "scrambled Sobol point set's balance")
+        parts = []
+        if partial:
+            parts.append(
+                f"In {len(partial)} of {n_replicates} replicates {partial} some points failed: "
+                "each such replicate's mean is taken over its successful points only, which "
+                f"breaks the {design} the {scheme} estimate relies on")
+        if empty:
+            parts.append(f"replicates {empty} have no successful point and are left out")
+        parts.append(
+            "the replicate means are still weighted equally (1/R each) whatever the number of "
+            "points behind them, so the mean and its interval are no longer those of a "
+            f"randomised {scheme} design")
+        lead = out.get("warning") or "some cases failed"
+        text = "; ".join(parts)
+        out["warning"] = f"{lead}. {text[0].upper()}{text[1:]}"
     out["mean"] = float(np.mean(m)) if m.size else None
     out["mean_interval"] = t_interval(m, c, method=T_REPLICATE_METHOD)
     if m.size < 2:

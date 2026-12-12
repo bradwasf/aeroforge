@@ -55,6 +55,7 @@ from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error
 from aeroforge.service import optimiser as O
 from aeroforge.service.edits import apply_edits
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
+from aeroforge.service.experiments import check_definition_cap
 from aeroforge.service.paths import validate_id
 from aeroforge.service.quantities import scalar_outputs
 
@@ -225,8 +226,8 @@ def _resolve(svc: AeroForgeService, p: Any, d: OptimisationDefinition
     return model, built, variables, cons, obj_unit
 
 
-def define(svc: AeroForgeService, project_id: str, definition: dict[str, Any], actor: Actor
-           ) -> dict[str, Any]:
+def define(svc: AeroForgeService, project_id: str, definition: dict[str, Any], actor: Actor,
+           max_definitions: int | None = None) -> dict[str, Any]:
     p = svc._open(project_id)  # a broken project answers as such before the body is judged
     try:
         d = OptimisationDefinition.model_validate(definition)
@@ -240,10 +241,12 @@ def define(svc: AeroForgeService, project_id: str, definition: dict[str, Any], a
     path = _dir(svc, project_id) / opt_id
     made = next((x for x in (path.parent, path) if not x.exists()), None)
     try:
-        path.mkdir(parents=True, exist_ok=True)
-        p.write_logged({path / "definition.json":
-                        (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()},
-                       "optimisation_defined", optimisation=opt_id, actor=actor.name)
+        with p._lock():  # the count and the write are one step (#96)
+            check_definition_cap(p.root, path, max_definitions)
+            path.mkdir(parents=True, exist_ok=True)
+            p.write_logged({path / "definition.json":
+                            (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()},
+                           "optimisation_defined", optimisation=opt_id, actor=actor.name)
     except OSError as e:
         if made is not None:
             shutil.rmtree(made, ignore_errors=True)

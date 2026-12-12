@@ -1754,6 +1754,11 @@ export interface components {
         ExperimentStatistics: {
             /** Assumption */
             assumption: string;
+            /**
+             * Cancelled Cases
+             * @description Cases cancelled while running: not samples, neither successes nor failures
+             */
+            cancelled_cases?: number[];
             /** Confidence */
             confidence: number;
             /** Experiment */
