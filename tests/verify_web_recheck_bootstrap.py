@@ -23,6 +23,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from _live_server import run_server
 from fastapi.testclient import TestClient
 
 from aeroforge.server import security as SEC
@@ -463,15 +464,11 @@ def test_c15_leading_zero_port_is_refused(origin):
 
 
 def test_c15_cli_refuses_bad_origins_before_binding(tmp_path):
-    import subprocess
-    import sys
-
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "st")
     for bad in ("http://*:5173", "http://192.168.1.2:5173", "http://127.0.0.1:5173/"):
-        r = subprocess.run([sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-                            "--port", "47724", "--home", str(tmp_path / "h"), "--ui-origin", bad],
-                           env=env, capture_output=True, text=True, timeout=60)
+        r = run_server("--port", "47724", "--home", tmp_path / "h", "--ui-origin", bad,
+                       env=env, capture_output=True, text=True, timeout=60)
         assert r.returncode == 2 and "--ui-origin" in r.stderr, (bad, r.stderr[-300:])
     assert not (tmp_path / "st" / "server" / "api-token-47724").exists()
 

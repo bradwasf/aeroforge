@@ -27,6 +27,7 @@ from pathlib import Path
 
 import anyio
 import pytest
+from _live_server import start_server
 from fastapi.testclient import TestClient
 
 import aeroforge.project.fsutil as fsutil
@@ -190,9 +191,8 @@ def test_e1_live_request_500_traceback_is_escaped(tmp_path, filtered):
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
     out_f = open(tmp_path / "stdout", "wb")
     err_f = open(tmp_path / "stderr", "wb")
-    proc = subprocess.Popen([sys.executable, "-c", _SERVER, "1" if filtered else "0",
-                             "--port", str(port), "--home", str(tmp_path / "home"),
-                             "--no-serve-ui"], env=env, stdout=out_f, stderr=err_f)
+    proc = start_server("1" if filtered else "0", "--port", port, "--home", tmp_path / "home",
+                        "--no-serve-ui", code=_SERVER, env=env, stdout=out_f, stderr=err_f)
     codes = {}
     try:
         tfile = tmp_path / "state" / "server" / f"api-token-{port}"

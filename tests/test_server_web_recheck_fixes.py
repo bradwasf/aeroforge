@@ -22,11 +22,11 @@ import re
 import select
 import signal
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
+from _live_server import run_server, start_server
 from _worker_ports import describe, worker_ports
 from fastapi.testclient import TestClient
 
@@ -346,9 +346,8 @@ def test_rw3_choose_ui_dir():
 def test_rw3_no_serve_ui_and_ui_dir_exclude_each_other(tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "st")
-    r = subprocess.run([sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-                        "--port", "47699", "--no-serve-ui", "--ui-dir", str(tmp_path)],
-                       capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
+    r = run_server("--port", "47699", "--no-serve-ui", "--ui-dir", tmp_path,
+                   capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
     assert r.returncode == 2 and "exclude each other" in r.stderr
     assert not (tmp_path / "st").exists()
 
@@ -388,10 +387,9 @@ def _free_port() -> int:
 def _start(tmp_path: Path, port: int, *args: str, stdout) -> subprocess.Popen:
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    return subprocess.Popen(
-        [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
-         "--port", str(port), "--home", str(tmp_path / "home"), *args],
-        stdout=stdout, stderr=subprocess.STDOUT, env=env, cwd=tmp_path, start_new_session=True)
+    return start_server("--port", port, "--home", tmp_path / "home", *args,
+                        stdout=stdout, stderr=subprocess.STDOUT, env=env, cwd=tmp_path,
+                        start_new_session=True)
 
 
 def _ready(proc: subprocess.Popen, port: int, tfile: Path) -> str:

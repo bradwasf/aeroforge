@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _live_server import start_server
 from _worker_ports import worker_ports
 from fastapi.testclient import TestClient
 
@@ -572,9 +573,8 @@ def test_rw10_the_server_warns_at_start_up(tmp_path):
     assert port is not None
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    proc = subprocess.Popen([sys.executable, "-m", "aeroforge.server.cli", "--port", str(port),
-                             "--home", str(home), "--no-serve-ui"], env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = start_server("--port", port, "--home", home, "--no-serve-ui", env=env,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         line = proc.stderr.readline()
         while line and "WARNING" not in line and "Uvicorn running" not in line:
