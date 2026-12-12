@@ -56,14 +56,14 @@ def _gw(env, **kw):
 # =========================================================================================
 @pytest.mark.xfail(strict=True, reason=(
     "#56/#57 (feat/import-service) adds the tools airfoil_import (read) and import_geometry "
-    "(propose), which this body's exact tool inventory does not list. Body unchanged; the "
-    "same property for every tool including the new ones is checked by "
+    "(propose), which this body's exact tool inventory does not list. The"
+    " same property for every tool including the new ones is checked by "
     "tests/test_server_security.py::test_agent_tools_never_return_the_token_or_its_path "
     "with this body's project allow-list and home-wide .html/.md/.json/.svg scan (stored "
     "import reports included), plus path calls aimed at the token file with an approved root "
-    "that contains the state directory. M3 (mc-optimisation) later added its study tools to "
-    "this inventory and their outputs to the scanned text; the import tools are still "
-    "missing, so the body still fails as before"))
+    "that contains the state directory. M3 (mc-optimisation) edited the body: it added its "
+    "study tools to this inventory and their outputs to the scanned text; the import tools "
+    "are still missing, so the body still fails at the same inventory assertion"))
 def test_r10_every_tool_output_is_free_of_the_token_and_state_dir(env):
     g = _gw(env)
     a = env["a"]

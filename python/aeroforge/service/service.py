@@ -1884,7 +1884,9 @@ class AeroForgeService:
         base revision. The head never moves; a human approves it like any draft."""
         from aeroforge.service import optimisations
 
-        return optimisations.propose(self, project_id, optimisation_id, by=by, message=message)
+        human = self._actor(by).kind == "human"
+        return optimisations.propose(self, project_id, optimisation_id, by=by, message=message,
+                                     human=human)
 
     def export_model(self, project_id: str, revision: str | None = None) -> tuple[bytes, str, str]:
         from aeroforge.service import export

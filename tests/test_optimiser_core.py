@@ -258,3 +258,39 @@ def test_mutation_one_sided_stencil_pointing_out_fails_o0(monkeypatch):
 
     monkeypatch.setattr(O._State, "gradients", mutant)
     assert max(fd_errors("central")) > 1e-8
+
+
+# --- PR #93 review follow-ups ----------------------------------------------------------------
+def test_kkt_scale_ignores_a_constant_objective_offset():
+    """1e6 + (x − 0.5)² stopped early (COBYLA, 3 iterations) far from the optimum: with |F| in
+    the scale the residual read as 9.2e-5 relative and the check said satisfied."""
+    vs = [O.Variable("x", -10.0, 10.0, 3.0)]
+    r = O.optimise(O.Problem(vs, lambda x: (1e6 + (x[0] - 0.5) ** 2, [])),
+                   O.DriverOptions(method="COBYLA", maxiter=3, rhobeg=0.01))
+    x = r["optimum"]["variables"][0]["value"]
+    assert abs(x - 0.5) > 1.0  # stopped far away
+    assert r["kkt"]["status"] == "not_satisfied"
+    assert r["kkt"]["residual_scale"] < 1e3
+
+
+def test_derivative_free_success_after_failed_evaluations_is_not_converged():
+    from aeroforge.service.optimisations import run_status
+
+    def ev(x):
+        if x[0] > 0.7:
+            raise O.EvaluationError("model invalid")
+        return (x[0] - 1) ** 2 + (x[1] - 1) ** 2, []
+
+    vs = [O.Variable("x", 0.0, 1.0, 0.2), O.Variable("y", 0.0, 1.0, 0.2)]
+    r = O.optimise(O.Problem(vs, ev), O.DriverOptions(method="COBYLA", maxiter=200))
+    assert r["evaluations"]["failed"] >= 1
+    status, reason = run_status(r)
+    assert status == "not_converged" and "failed" in reason
+    # every evaluation failing: never "converged"
+    r = O.optimise(O.Problem(vs, lambda x: (_ for _ in ()).throw(O.EvaluationError("bad"))),
+                   O.DriverOptions(method="COBYLA", maxiter=20))
+    assert run_status(r)[0] != "converged"
+    # control: a clean run keeps the driver's verdict
+    r = O.optimise(O.Problem(vs, lambda x: ((x[0] - 0.5) ** 2 + (x[1] - 0.5) ** 2, [])),
+                   O.DriverOptions(method="SLSQP", tol=1e-12))
+    assert run_status(r) == ("converged", None)

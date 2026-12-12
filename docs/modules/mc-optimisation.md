@@ -136,19 +136,27 @@ gradient, KKT; failures), `finite_difference`, `iterations` and the full `histor
 point. The check uses FD gradients, and treats as active the constraints with
 `|g| ≤ 1e-5·max(1, |bound|)` and the variables within `1e-5` of a bound (normalised). The
 multipliers come from non-negative least squares on `∇F = Σ λⱼ∇gⱼ` (bounds as `±eᵢ`). The check
-reports the stationarity residual, its relative value `‖r‖∞/max(‖∇F‖∞, |F|, ref)`, and a verdict
+reports the stationarity residual, its relative value `‖r‖∞/max(‖∇F‖∞, |ref|)`, and a verdict
 against `kkt_tolerance` (default 1e-4). Multipliers are in SI: objective unit per constraint
 unit; bound multipliers in objective unit per variable unit. A maximised objective is checked
-in minimisation form (negated). The check confirms a first-order KKT point only to FD accuracy.
+in minimisation form (negated). The scale leaves out |F|, so a constant offset in the
+objective cannot loosen the check (changed after the PR #93 review; every pre-registered
+case still meets its tolerance). The check confirms a first-order KKT point only to FD accuracy.
 It proves no global optimum.
 
-**Status.** `converged` (the driver reported success), `not_converged` (it stopped without
-success; read `termination.message` together with `kkt`), `stopped` (`max_evaluations` reached,
-or an evaluation failed under a gradient driver), or `cancelled`.
+**Status.** `converged` (the driver reported success and no evaluation failed),
+`not_converged` (it stopped without success, or reported success after a failed evaluation or
+without an optimum, which `status_reason` then says; read `termination.message` together with
+`kkt`), `stopped` (`max_evaluations` reached, or an evaluation failed under a gradient driver),
+or `cancelled`. A derivative-free driver treats a failed evaluation as +inf and can report
+success at the edge of the region it could evaluate, so its flag is not trusted then.
 
 **Safety.** A run never writes a revision or moves the head. `propose_optimum`
 (`POST …/optimisations/{o}/draft`) offers a feasible optimum of a finished run as a **draft** on
-the study's base revision, also for humans (`move_head = False`). AI-authored drafts are
+the study's base revision, also for humans (`move_head = False`). An AI agent may propose only an
+optimum whose KKT check is `satisfied` with no failed evaluation (the check, not the driver's
+flag, is the evidence); a human may propose any finished feasible optimum.
+AI-authored drafts are
 `ai_agent` and only a human approves. Budgets follow D-065: the pre-run estimate is checked,
 and node limits are the human default (graph limits only tighten them) unless a human session
 passes `override_budget`. Agents cannot: the tools take no such argument and the service

@@ -306,9 +306,11 @@ def _kkt(st: _State, z: np.ndarray) -> dict[str, Any]:
     else:
         lam = np.zeros(0)
         resid = gf.copy()
-    # relative to the objective's own scale: max(‖∇F‖∞, |F|, |ref|) in the objective's SI
-    # unit (∂F/∂z has the objective's unit because z is dimensionless)
-    scale = max(float(np.max(np.abs(gf))), abs(r[0]), abs(p.objective_ref))
+    # relative to the objective's own scale: max(‖∇F‖∞, |ref|) in the objective's SI unit
+    # (∂F/∂z has the objective's unit because z is dimensionless). Not |F|: a constant offset
+    # in the objective would loosen the check (PR #93 review: 1e6 + (x − 0.5)² stopped at
+    # x = 2.8 read as satisfied)
+    scale = max(float(np.max(np.abs(gf))), abs(p.objective_ref))
     rel = float(np.max(np.abs(resid))) / scale if resid.size else 0.0
     na = len(active)
     mults = {p.constraints[j].name: float(lam[k]) for k, j in enumerate(active)}

@@ -360,14 +360,12 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
             seed=d.driver.seed, rhobeg=d.driver.rhobeg)
         job.progress.update({"evaluations": 0, "max": d.max_evaluations})
         out = O.optimise(problem, opts)
-        term = out["termination"]
-        status = ("cancelled" if term["stopped"] == "cancelled" else
-                  "stopped" if term["stopped"] else
-                  "converged" if term["success"] else "not_converged")
+        status, reason = run_status(out)
         result = {
             "optimisation": opt_id,
             "revision": d.revision,
             "status": status,
+            "status_reason": reason,
             **out,
             "graph_outcomes": graph,
             "resumable": ("by deterministic replay: re-running retraces the same points and "
@@ -386,11 +384,32 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
     return job.to_dict()
 
 
+def run_status(out: dict[str, Any]) -> tuple[str, str | None]:
+    """The run's status from the driver result, and why it differs from the driver's flag.
+
+    A derivative-free driver treats a failed evaluation as +inf and may then report success
+    at a point that is only the edge of the region it could evaluate, or with no optimum at
+    all (PR #93 review): after any failed evaluation its success flag is not trusted."""
+    term = out["termination"]
+    status = ("cancelled" if term["stopped"] == "cancelled" else
+              "stopped" if term["stopped"] else
+              "converged" if term["success"] else "not_converged")
+    n_failed = int(out["evaluations"].get("failed", 0))
+    if status == "converged" and out.get("optimum") is None:
+        return "not_converged", "the driver reported success without an optimum"
+    if status == "converged" and n_failed:
+        return "not_converged", (
+            f"{n_failed} evaluation(s) failed, so the driver's success flag is not trusted; "
+            "see the KKT check and the history")
+    return status, None
+
+
 def propose(svc: AeroForgeService, project_id: str, opt_id: str, *, by: Any,
-            message: str | None = None) -> dict[str, Any]:
+            message: str | None = None, human: bool = False) -> dict[str, Any]:
     """Offer the optimum as a **draft** revision on the base revision (the head does not
     move; a human approves it like any other draft). Refused unless the run finished with a
-    feasible optimum."""
+    feasible optimum. A caller that is not a human may propose only an optimum whose KKT check
+    is ``satisfied`` with no failed evaluation; a human may propose any finished feasible one."""
     d, path = _load(svc, project_id, opt_id)
     res = path / "results.json"
     if not res.is_file():
@@ -401,6 +420,16 @@ def propose(svc: AeroForgeService, project_id: str, opt_id: str, *, by: Any,
         raise InvalidRequestError("the optimisation has no feasible optimum to propose")
     if doc.get("status") in ("cancelled", "stopped"):
         raise InvalidRequestError(f"the run did not finish ({doc['status']}); re-run it first")
+    kkt_status = (doc.get("kkt") or {}).get("status")
+    n_failed = int((doc.get("evaluations") or {}).get("failed", 0))
+    if not human and (kkt_status != "satisfied" or n_failed):
+        # the KKT check, not the driver's flag, is the evidence (SLSQP can report mode 8 at
+        # an exact optimum); a failed evaluation means the optimum may be the edge of the
+        # region that could be evaluated (PR #93 review)
+        raise InvalidRequestError(
+            f"the run has KKT {kkt_status} and {n_failed} failed evaluation(s): an AI agent may "
+            "propose only an optimum whose KKT check is satisfied with no failed evaluation; "
+            "a human may propose it")
     edits = [{"op": "replace", "path": v["name"], "value": v["value"]} for v in opt["variables"]]
     msg = message or (
         f"optimum of {d.name!r} ({opt_id}, {d.driver.method}, status {doc['status']}, KKT "

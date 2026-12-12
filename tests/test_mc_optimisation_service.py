@@ -461,3 +461,19 @@ def test_cancelled_optimisation_is_reported_and_cannot_be_proposed(svc, me, proj
     assert res["evaluations"]["total"] <= 3 and res["kkt"]["status"] == "not_checked"
     with pytest.raises(InvalidRequestError):
         svc.propose_optimum(project, o["id"], by=me)
+
+
+def test_an_agent_may_propose_only_an_optimum_with_kkt_satisfied(svc, me, project):
+    """PR #93 review: an optimum whose KKT check is not satisfied (here SLSQP stopped after 2
+    iterations on Rosenbrock, feasible but far from the optimum) is not proposable by an AI
+    agent; a human may still propose it as a draft. (O6 covers the agent proposing a
+    KKT-satisfied optimum.)"""
+    short = {**ROSEN_DEF, "name": "short", "driver": {**ROSEN_DEF["driver"], "maxiter": 2}}
+    _, res = run_opt(svc, me, project, short)
+    assert res["status"] == "not_converged" and res["kkt"]["status"] != "satisfied", res
+    oid = next(o["id"] for o in svc.list_optimisations(project) if o["name"] == "short")
+    agent = svc.agent("optimiser-agent")
+    with pytest.raises(InvalidRequestError, match="AI agent"):
+        svc.propose_optimum(project, oid, by=agent)
+    out = svc.propose_optimum(project, oid, by=me)
+    assert out["revision"]["status"] == "draft" and out["revision"]["author_kind"] == "human"

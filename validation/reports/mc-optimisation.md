@@ -32,6 +32,13 @@ workspace.
    the same run reports success at the same optimum. This is listed as a limitation.
 4. Added after the pre-registration, beyond it: interval outputs carry a `source` citation,
    checked by a test; trust-constr's final barrier parameter is reported in `termination`.
+5. **Changed after the independent review (PR #93), with every case re-run:** the KKT check's
+   scale is now `max(‖∇F‖∞, |ref|)` (|F| removed: a constant objective offset loosened it);
+   a run that reports success after a failed evaluation, or without an optimum, is
+   `not_converged` with a `status_reason`; an AI agent may propose only an optimum whose KKT
+   check is `satisfied` with no failed evaluation. Re-running
+   `validation/scripts/mc_optimisation_cases.py` gives the same verdicts and values for every
+   case (the regenerated results differ only in one generated optimisation id).
 
 ## Monte Carlo statistics
 
