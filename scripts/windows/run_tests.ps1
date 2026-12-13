@@ -13,6 +13,10 @@
     1. Install the locked environment: uv sync --locked --all-extras --all-groups.
        This also builds the Rust extension (needs the Rust toolchain of rust-toolchain.toml
        and the MSVC C++ build tools). uv downloads the pinned Python when none is found.
+       On Windows arm64 the extras and groups in $Arm64NoExtras and $Arm64NoGroups are left
+       out (--no-extra/--no-group): a locked package they need has no win_arm64 wheel and no
+       source distribution that builds there (docs/platforms.md, "Windows arm64"). Their tests
+       skip with the reason that the extra is not installed.
     2. GATE: the Windows-only tests (pytest -m windows_only, tests/test_windows_only.py).
        Fails if any test fails, errors or is SKIPPED, or if fewer than -MinWindowsTests ran.
     3. GATE: the portable-code tests that also run on POSIX (Job Object fields and layouts,
@@ -155,10 +159,33 @@ Note ("rustc: {0}" -f (& rustc --version))
 Note ("commit: {0}" -f (& git rev-parse HEAD))
 
 # --- 1. locked environment ---------------------------------------------------------------------
-Note "`n== install: uv sync --locked --all-extras --all-groups"
-& uv sync --locked --all-extras --all-groups 2>&1 | Tee-Object -FilePath (Join-Path $OutDir "install.log") | Out-Host
+# Optional extras and dependency groups that cannot be installed on Windows arm64, each because
+# a locked package it pulls in has no win_arm64 wheel and no source distribution that builds on
+# the runner (docs/platforms.md, "Windows arm64"):
+#   extra aero    aerosandbox -> casadi    (win_amd64 wheel only; the sdist needs a full CasADi build)
+#   extra cad     cadquery-ocp, vtk        (no sdist; win_amd64 wheels only)
+#   extra io      pyarrow                  (win_amd64 wheels only; the sdist needs Arrow C++)
+#   group oracle  aerosandbox -> casadi, jsbsim (win_amd64 wheels only)
+# Every other extra and group is installed; group notebooks builds turbohtml from its sdist.
+# tests/test_windows_arm64_extras.py derives these lists again from uv.lock and fails when they
+# drift (a new wheel, a new dependency).
+$Arm64NoExtras = @("aero", "cad", "io")
+$Arm64NoGroups = @("oracle")
+
+# The OS architecture, not the PowerShell process's (an x64 shell may run emulated on arm64).
+$osArch = $env:PROCESSOR_ARCHITEW6432
+if (-not $osArch) { $osArch = $env:PROCESSOR_ARCHITECTURE }
+$syncArgs = @("sync", "--locked", "--all-extras", "--all-groups")
+if ($osArch -eq "ARM64") {
+  foreach ($e in $Arm64NoExtras) { $syncArgs += @("--no-extra", $e) }
+  foreach ($g in $Arm64NoGroups) { $syncArgs += @("--no-group", $g) }
+  Note ("Windows arm64: not installed (no win_arm64 build): extras {0}; groups {1}" -f `
+        ($Arm64NoExtras -join ", "), ($Arm64NoGroups -join ", "))
+}
+Note "`n== install: uv $($syncArgs -join ' ')"
+& uv @syncArgs 2>&1 | Tee-Object -FilePath (Join-Path $OutDir "install.log") | Out-Host
 if ($LASTEXITCODE -ne 0) { Note "install failed (exit $LASTEXITCODE): stopped"; exit 1 }
-Note ("python: {0}" -f (& uv run --locked python -c "import platform, sys; print(sys.version.split()[0], platform.platform())"))
+Note ("python: {0}" -f (& uv run --locked python -c "import platform, sys, sysconfig; print(sys.version.split()[0], platform.platform(), sysconfig.get_platform())"))
 Note ("psutil: {0}" -f (& uv run --locked python -c "import psutil; print(psutil.__version__)"))
 
 # no solver may be found: an empty tools folder

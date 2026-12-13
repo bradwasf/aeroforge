@@ -1,8 +1,8 @@
 # Platforms: Windows portability (issue #25)
 
 AeroForge targets Windows, macOS and Linux. AeroForge is developed and tested on macOS (arm64),
-and Linux runs in containers. Windows x64 is tested on GitHub-hosted runners by
-`.github/workflows/windows-tests.yml` (below); there is no Windows desktop machine. This page
+and Linux runs in containers. Windows x64 and Windows arm64 are tested on GitHub-hosted runners
+by `.github/workflows/windows-tests.yml` (below); there is no Windows desktop machine. This page
 lists every POSIX-only API in the Python runtime (`python/aeroforge`) and in the Python the
 desktop shell launches. For each one it gives the Windows counterpart, and it ends with the
 Windows test plan.
@@ -26,8 +26,12 @@ Windows test plan.
 `scripts/windows/run_tests.ps1` passed on a GitHub-hosted `windows-latest` runner: Windows
 Server 2025 Datacenter, build 26100, AMD64, 2 logical CPUs, runner image `win25-vs2026`
 version 20261207.335.1, Python 3.13.17, Rust 1.100.1, at commit 05ff8fe (workflow run
-49051220216). **Untested**: consumer Windows 10/11, Windows on arm64, the desktop shell, and
-anything the gates do not exercise. "Untested on Windows" means the code is written to the
+49051220216). The same gates also passed on Windows arm64 (`windows-11-arm`): Windows 11
+Enterprise build 26200, ARM64, 4 logical CPUs, runner image `win11-vs2026-arm64` version
+20261207.238.1, native Python 3.13.17 (`win-arm64`), Rust 1.100.1 building the extension for
+`aarch64-pc-windows-msvc`, at commit 711dff3 (workflow run 49102510074), without the optional
+extras that have no arm64 build ("Windows arm64" below). **Untested**: consumer Windows 10/11,
+the desktop shell, and anything the gates do not exercise. "Untested on Windows" means the code is written to the
 Microsoft documentation and checked on POSIX through its pure parts only.
 
 ## Audit: POSIX-only APIs
@@ -176,7 +180,7 @@ minutes, the gates alone about 5. Both jobs run on x64 (`windows-latest`) and ar
 (x86) is not supported.
 
 **On a Windows machine.** The same script runs in a Windows 10 22H2 or Windows 11 machine or
-VM (x86_64; arm64 later) that the maintainer provides. No AeroForge task creates, downloads or
+VM (x86_64 or arm64) that the maintainer provides. No AeroForge task creates, downloads or
 starts a VM or a Windows image.
 
 Prerequisites, installed per user:
@@ -196,7 +200,8 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\run_tests.ps1
 ```
 
 `scripts/windows/run_tests.ps1` records the machine, runs `uv sync --locked --all-extras
---all-groups`, and then runs:
+--all-groups` (on arm64 without the extras and groups listed under "Windows arm64" below), and
+then runs:
 
 1. **Gate: the Windows-only tests** (`pytest -m windows_only`, `tests/test_windows_only.py`).
    It fails if any test fails, errors or is **skipped**, or if fewer than 16 ran. Elsewhere
@@ -245,3 +250,30 @@ A session on a Windows desktop must also check, by hand (the hosted runner canno
 
 Results of such a session go into `validation/reports/execution.md` (machine, commit, the
 `summary.txt` lines). Labels change from "untested on Windows" only for what passed.
+
+### Windows arm64
+
+Some optional extras and dependency groups cannot be installed on Windows arm64: a locked
+package they pull in has no `win_arm64` wheel on PyPI, and its source distribution cannot be
+built on the machine (or there is none). `run_tests.ps1` leaves exactly these out on arm64
+(`--all-extras --no-extra ... --all-groups --no-group ...`) and installs everything else:
+
+| Left out | Locked package without a `win_arm64` build | Why it cannot be built |
+|---|---|---|
+| extra `aero` | `casadi` 3.8.2 (through `aerosandbox`) | wheels for `win_amd64` only; the sdist needs a full CasADi C++ build |
+| extra `cad` | `cadquery-ocp` 8.0.1.1.0, `vtk` 9.6.2 | wheels for `win_amd64` only, no sdist |
+| extra `io` | `pyarrow` 26.0.1 | wheels for `win_amd64` only; the sdist needs the Arrow C++ libraries |
+| group `oracle` | `casadi` 3.8.2 (through `aerosandbox`), `jsbsim` 1.3.3 | wheels for `win_amd64` only |
+
+So on Windows arm64 the AeroSandbox and NeuralFoil solvers (`asb.*`, `neuralfoil`), B-rep/STEP
+export (`aeroforge.geometry.cad`), Parquet export and the JSBSim and AeroSandbox oracles are
+not available; their tests skip with the reason that the extra is not installed. The required
+dependencies all have `win_arm64` wheels, and the `notebooks` group installs: its one package
+without a wheel, `turbohtml` (nbconvert's HTML parser), builds from its sdist on the runner in
+about a minute. The extension (`aeroforge._core`) builds natively with the Rust toolchain of
+`rust-toolchain.toml` for `aarch64-pc-windows-msvc`.
+
+`tests/test_windows_arm64_extras.py` derives the list again from `uv.lock` (each package's
+wheel tags, dependency markers evaluated for CPython on Windows arm64) and fails when the script
+and the lock disagree: when one of these packages publishes `win_arm64` wheels, its extra goes
+back in; when a new dependency has none, the list grows before the install breaks.
