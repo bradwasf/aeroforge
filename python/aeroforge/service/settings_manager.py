@@ -25,6 +25,13 @@ unless every check passes:
 5. the whole batch is written in one locked read-modify-write of the file
    (:class:`~aeroforge.service.config_file.ConfigFile`); changes to ``agent_limit`` fields are
    appended to ``<home>/settings-audit.jsonl``.
+
+**Repairing an invalid section** (``repair``): instead of resetting a whole section, the keys
+that do not validate (unknown keys, values of the wrong type or out of range) are dropped and
+every other key is kept. It goes through the same checks: dropping a key whose stored value
+was stricter than the default it falls back to loosens that field and needs
+``confirm_loosen``; the dropped keys are written to the audit log; the old bytes are kept as an
+``invalid-*`` copy.
 """
 
 from __future__ import annotations
@@ -164,6 +171,69 @@ class ApplyResult:
     """Keys whose value changed (the secret's key when it was set or removed)."""
     would_be: Parsed | None
     """``dry_run`` only: the state the change would produce."""
+    repaired: dict[str, list[str]] = field(default_factory=dict)
+    """``repair`` only: per section, the keys that were dropped."""
+
+
+#: Most rounds of dropping invalid keys (a model-level check runs only once the fields pass).
+_REPAIR_ROUNDS = 16
+
+
+def _drop_path(d: Any, loc: tuple[Any, ...]) -> tuple[Any, ...] | None:
+    """Remove the deepest existing element of ``loc`` from ``d`` (a key of an object, or an
+    item of a list); return the path removed, or ``None`` if nothing could be."""
+    parents: list[tuple[Any, Any]] = []
+    cur = d
+    for p in loc:
+        if isinstance(cur, dict) and isinstance(p, str) and p in cur:
+            parents.append((cur, p))
+            cur = cur[p]
+        elif isinstance(cur, list) and isinstance(p, int) and 0 <= p < len(cur):
+            parents.append((cur, p))
+            cur = cur[p]
+        else:
+            break
+    if not parents:
+        return None
+    container, key = parents[-1]
+    del container[key]
+    return tuple(k for _, k in parents)
+
+
+def _repair_section(name: str, raw: Any) -> tuple[Any, list[str]]:
+    """``raw`` without the keys (or list items) that stop section ``name`` from validating, and
+    the dotted paths dropped. A section that is not an object is dropped whole (``None``). What
+    cannot be addressed to a key (a check of the whole section) is left for validation to
+    report."""
+    if not isinstance(raw, dict):
+        return None, [name]
+    model_cls = _models()[name]
+    data: Any = copy.deepcopy(raw)
+    dropped: list[str] = []
+    for _ in range(_REPAIR_ROUNDS):
+        try:
+            if name == "assistant":
+                from aeroforge.ai.config import migrate
+
+                data = migrate(data)
+            model_cls.model_validate(data)
+            break
+        except ValidationError as e:
+            progress = False
+            # reverse order: a deeper path before its parent, and a later list item before an
+            # earlier one, so removing one never shifts the index of another
+            locs = {tuple(err.get("loc", ())) for err in e.errors(include_url=False)}
+            for loc in sorted(locs, reverse=True, key=lambda loc: [
+                    (1, x) if isinstance(x, int) else (0, str(x)) for x in loc]):
+                gone = _drop_path(data, loc)
+                if gone is not None:
+                    dropped.append(".".join([name, *(str(x) for x in gone)]))
+                    progress = True
+            if not progress:
+                break
+        except (ValueError, TypeError, InvalidRequestError):
+            break
+    return data, dropped
 
 
 def _parse_section(name: str, raw: Any, file_error: str | None,
@@ -366,11 +436,13 @@ class SettingsManager:
         dry_run: bool = False,
         reset: Iterable[str] = (),
         raw_changes: Mapping[tuple[str, ...], Any] | None = None,
+        repair: Iterable[str] = (),
     ) -> ApplyResult:
         """Validate and write ``changes`` (see the module docstring for the order of checks).
 
         ``reset`` lists keys (back to their defaults) or whole config sections (``"agent"``:
-        every key of it, the repair of an invalid section). ``raw_changes`` writes paths
+        every key of it). ``repair`` lists config sections whose invalid keys are dropped and
+        valid keys kept (see the module docstring). ``raw_changes`` writes paths
         outside the registry (the legacy ``execution.memory_budget_bytes``), validated with
         their section. Returns the keys whose value changed (and, for ``dry_run``, the would-be
         state). The caller has already checked
@@ -378,9 +450,11 @@ class SettingsManager:
         changes = dict(changes)
         expected = dict(expected or {})
         reset = list(reset)
+        repair = list(dict.fromkeys(repair))
         raw_changes = dict(raw_changes or {})
         unknown = [k for k in [*changes, *expected] if field_by_key(k) is None]
         unknown += [k for k in reset if field_by_key(k) is None and k not in CONFIG_SECTIONS]
+        unknown += [k for k in repair if k not in CONFIG_SECTIONS]
         if unknown:
             raise UnknownSettingError(
                 f"unknown setting{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}",
@@ -422,6 +496,24 @@ class SettingsManager:
             new_doc = copy.deepcopy(txn.before.doc)
             touched: set[str] = set()
             invalid_replaced = False
+            if repair and txn.before.error is not None:
+                raise InvalidSettingsError(
+                    "The settings file cannot be read as a whole, so no field of it can be "
+                    "kept; reset the settings instead.",
+                    details={"fields": [{"field": k, "label": section_titles().get(k, k),
+                                         "message": "The settings file cannot be read."}
+                                        for k in repair]})
+            repaired: dict[str, list[str]] = {}
+            for k in repair:
+                if before.sections[k].message is None:
+                    continue  # nothing to repair
+                touched.add(k)
+                fixed, gone = _repair_section(k, new_doc.get(k))
+                repaired[k] = gone
+                if fixed is None:
+                    new_doc.pop(k, None)
+                else:
+                    new_doc[k] = fixed
             for k in reset:
                 if k in CONFIG_SECTIONS:
                     touched.add(k)
@@ -500,13 +592,16 @@ class SettingsManager:
                     continue
                 old, new = self.value(f, before), self.value(f, after)
                 was_invalid = before.sections[f.config_section].message is not None
-                if _same(old, new) and not was_invalid:
+                # a repaired section keeps what was written: only a value that changes (a
+                # dropped key falling back to its default) can loosen
+                blanket = was_invalid and f.config_section not in repaired
+                if _same(old, new) and not blanket:
                     continue
                 if not _same(old, new):
                     changed_keys.append(f.key)
                 if f.guard != "agent_limit":
                     continue
-                loose = was_invalid or f.loosens(old, new)
+                loose = blanket or (not _same(old, new) and f.loosens(old, new))
                 if not _same(old, new) or loose:
                     audit.append({"field": f.key, "old": old, "new": new, "loosened": loose})
                 if loose:
@@ -514,15 +609,18 @@ class SettingsManager:
                         "field": f.key, "label": f.label, "old": old, "new": new,
                         "consequence": (
                             "AI agents cannot run while these settings are invalid; saving "
-                            "lets them run again with this value." if was_invalid
+                            "lets them run again with this value." if blanket
                             else consequence(f.key))})
             if looser and not confirm_loosen:
                 raise ConfirmationRequiredError(
                     "raising AI agent limits needs your confirmation: "
                     + ", ".join(x["label"] for x in looser),
                     details={"fields": looser})
+            for section_name, gone in repaired.items():
+                audit += [{"field": k, "repair": section_name, "dropped": True,
+                           "loosened": False} for k in gone]
             if dry_run:
-                return ApplyResult(changed_keys, after)
+                return ApplyResult(changed_keys, after, repaired)
             # --- 5. write once ---------------------------------------------------------------
             txn.doc = new_doc
             txn.keep_copy = invalid_replaced
@@ -536,7 +634,7 @@ class SettingsManager:
                     self.secrets.set(CUSTOM_ENDPOINT_KEY, v, new_origin)
         if audit:
             self._audit(actor, audit, confirm_loosen)
-        return ApplyResult(changed_keys, None)
+        return ApplyResult(changed_keys, None, repaired)
 
     def set_consent(self, provider: str, install_id: str | None) -> None:
         """Record or withdraw a provider consent (the consent routes; not a registry field)."""

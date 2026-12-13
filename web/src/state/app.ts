@@ -10,6 +10,12 @@ export type NarrowPane = 'explorer' | 'workspace' | 'inspector' | 'output';
 
 export type Selection = { kind: 'component'; path: string } | { kind: 'node'; name: string } | null;
 
+/** The open Settings sheet: which tab and section (null: the first of the tab). */
+export interface SettingsView {
+  level: 'basic' | 'advanced';
+  section: string | null;
+}
+
 export interface ConsoleLine {
   seq: number;
   ts: string;
@@ -28,7 +34,9 @@ export interface AppState {
   bottom: BottomTab;
   pane: NarrowPane;
   paletteOpen: boolean;
-  /** SI unit → preferred display unit. */
+  /** The Settings sheet, when open. */
+  settings: SettingsView | null;
+  /** SI unit → preferred display unit (kept by the service in Settings; cached here). */
   displayUnits: Record<string, string>;
   compare: { a: string | null; b: string | null };
   connection: 'connecting' | 'open' | 'closed' | 'unavailable';
@@ -58,6 +66,7 @@ export const app = createStore<AppState>({
   bottom: 'console',
   pane: 'workspace',
   paletteOpen: false,
+  settings: null,
   displayUnits: {},
   compare: { a: null, b: null },
   connection: 'connecting',
@@ -105,3 +114,11 @@ export const showRight = (right: RightTab) => patch({ right, pane: 'inspector' }
 export const showBottom = (bottom: BottomTab) => patch({ bottom, pane: 'output' });
 
 export const clearConsole = () => app.set((s) => ({ ...s, console: [] }));
+
+/**
+ * Open Settings at a section (its tab follows from the section; Settings.tsx resolves it
+ * once the registry is loaded) or at the first section of a tab.
+ */
+export const openSettings = (section: string | null = null, level: SettingsView['level'] = 'basic') =>
+  patch({ settings: { level, section }, paletteOpen: false });
+export const closeSettings = () => patch({ settings: null });

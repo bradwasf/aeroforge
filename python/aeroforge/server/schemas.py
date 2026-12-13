@@ -633,6 +633,8 @@ class SettingsResponse(_M):
     errors: list[SettingsProblem] = Field(default_factory=list)
     context: SettingsContext | None = None
     dry_run: bool | None = None
+    repaired: dict[str, list[str]] | None = Field(
+        default=None, description="After a repair: per section, the keys that were dropped")
 
 
 class ExecutionSettingsUpdate(BaseModel):
@@ -673,6 +675,10 @@ class SettingsUpdate(BaseModel):
     reset: list[str] | None = Field(
         default=None, description="Setting keys to put back to their defaults, or whole "
         "sections (execution, agent, assistant, imports, ui) to reset")
+    repair: list[str] | None = Field(
+        default=None, description="Invalid sections (execution, agent, assistant, imports, "
+        "ui) to repair: the keys that do not validate are dropped and the others kept; "
+        "dropping a key that falls back to a looser default needs confirm_loosen")
     confirm_loosen: bool | None = Field(
         default=None, description="Needed to raise an AI agent limit (else 409 "
         "confirmation_required, listing each change and its consequence)")

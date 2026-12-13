@@ -171,13 +171,21 @@ def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
     if not a.key:
         _usage(f"settings {a.action}: give a setting key")
     f = field_by_key(a.key)
-    if f is None and not (a.action == "reset" and a.key in
-                          ("execution", "agent", "assistant", "imports", "ui")):
+    sections = ("execution", "agent", "assistant", "imports", "ui")
+    if a.action == "repair" and a.key not in sections:
+        _usage(f"settings repair takes a section: {', '.join(sections)}")
+    if f is None and not (a.action in ("reset", "repair") and a.key in sections):
         _usage(f"unknown setting {a.key!r}")
-    if a.action == "reset":
+    changes: dict[str, Any] = {}
+    reset: list[str] = []
+    repair: list[str] = []
+    if a.action == "repair":
+        if a.value:
+            _usage("settings repair takes one section")
+        repair = [a.key]
+    elif a.action == "reset":
         if a.value:
             _usage("settings reset takes one key or section")
-        changes: dict[str, Any] = {}
         reset = [a.key]
         if f is not None and f.type == "secret":
             changes, reset = {a.key: None}, []
@@ -196,7 +204,8 @@ def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
                 _usage(f"settings set: {key} is given twice")
             changes[key] = _setting_value(fk, text)
     try:
-        out = svc.apply_settings(changes, by=me, reset=reset, confirm_loosen=a.yes)
+        out = svc.apply_settings(changes, by=me, reset=reset, repair=repair,
+                                 confirm_loosen=a.yes)
     except ConfirmationRequiredError as e:
         for x in (e.details or {}).get("fields", []):
             _say(f"{x['label']}: {json.dumps(x['old'])} -> {json.dumps(x['new'])}. "
@@ -208,12 +217,16 @@ def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
         if input("Raise this limit? [y/N] ").strip().lower() not in ("y", "yes"):
             _say("not changed", file=sys.stderr)
             return 1
-        out = svc.apply_settings(changes, by=me, reset=reset, confirm_loosen=True)
+        out = svc.apply_settings(changes, by=me, reset=reset, repair=repair,
+                                 confirm_loosen=True)
     if a.json:
         _print(out, True)
     elif a.action == "set":
         for key in changes:
             _say(f"{key} = {json.dumps(out['values'][key], sort_keys=True)}")
+    elif a.action == "repair":
+        gone = (out.get("repaired") or {}).get(a.key)
+        _say(f"{a.key}: removed {', '.join(gone)}" if gone else f"{a.key}: nothing to repair")
     elif f is not None:
         _say(f"{a.key} = {json.dumps(out['values'][a.key], sort_keys=True)}")
     else:
@@ -322,13 +335,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser(
         "settings", help="show or change settings (the same ones as the Settings screen)",
         description="aeroforge settings get [KEY] | set KEY VALUE [KEY VALUE ...] [--yes] | "
-        "reset KEY. Several pairs are written at once, all or nothing. Keys as "
+        "reset KEY | repair SECTION. Several pairs are written at once, all or nothing. Keys as "
         "in GET /api/settings, e.g. agent.max_cases_per_run. VALUE is read by the setting's "
         "type: text as typed, numbers, true/false, sizes with KiB/MiB/GiB, durations with "
         "s/min/h, lists as JSON ([\"/data\"]) or one item; none clears a setting that may be "
         "empty. The API key (assistant.custom.api_key) is never taken from the command line: "
-        "give - and type it without echo, or pipe it on standard input.")
-    p.add_argument("action", nargs="?", choices=["get", "set", "reset"])
+        "give - and type it without echo, or pipe it on standard input. repair drops only the "
+        "keys of a section that do not validate and keeps the others.")
+    p.add_argument("action", nargs="?", choices=["get", "set", "reset", "repair"])
     p.add_argument("key", nargs="?")
     p.add_argument("value", nargs="*",
                    help="the value; for set, more KEY VALUE pairs may follow and are written "

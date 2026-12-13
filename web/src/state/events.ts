@@ -134,6 +134,8 @@ export function invalidationsFor(e: ServerEvent): string[] {
   const p = e.project;
   const [domain, kind] = splitType(e.type);
   if (domain === 'project') return ['projects', ...(p ? [`project:${p}`] : [])];
+  // a setting changed (this window, another one, or the CLI): the assistant reports some of them
+  if (e.type === 'settings.updated') return ['settings', 'assistant'];
   if (!p) return [];
   // `projects` too: the project list shows each project's revision count (verify/web D10).
   if (domain === 'revision' || domain === 'head')
