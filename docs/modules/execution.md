@@ -258,8 +258,10 @@ Gaps:
     above);
   * one whose start report did not fit in the pipe (reports never block a node);
   * a descendant re-parented away from the tree before the reaper walks it (a double fork).
-* A lost end report leaves an entry for a process that has ended. That is harmless: its PID
-  matches only a process with the same start time (one second with macOS `ps`). One case
+* A lost end report leaves an entry for a process that has ended. It is harmless unless the
+  PID is reused by another process within the same start-time tick (one second with macOS
+  `ps`, 10 ms on Linux), which needs a full PID wrap in that tick: the PR #122 re-check took
+  about three minutes of deliberate forking to get a PID back on macOS. One case
   remains: the start report is read late, after the PID went to another, unreported child of
   the service (such as `multiprocessing`'s resource tracker). The reaper then kills that
   child once the service is gone. It is a process the service itself started.
