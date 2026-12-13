@@ -140,7 +140,7 @@ def _run(code: str) -> subprocess.CompletedProcess:
                           text=True, check=False)
 
 
-def test_d021_base_import_is_lean():
+def test_control_extra_base_import_is_lean():
     # On this branch the only base modules are aeroforge and its Rust extension _core.
     out = _run("""
         import sys, aeroforge, aeroforge._core
@@ -150,7 +150,7 @@ def test_d021_base_import_is_lean():
     assert out.stdout.strip() == "[]"
 
 
-def test_d021_missing_extra_message():
+def test_control_extra_missing_extra_message():
     out = _run("""
         import builtins, sys
         real = builtins.__import__
@@ -169,13 +169,13 @@ def test_d021_missing_extra_message():
     assert "CAUSE ModuleNotFoundError" in out.stdout
 
 
-def test_d021_pyproject_extra():
+def test_control_extra_pyproject_extra():
     py = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert not any(d.startswith("control") for d in py["project"]["dependencies"])
     assert any(d.startswith("control") for d in py["project"]["optional-dependencies"]["control"])
 
 
-def test_d021_notices_scope_matches_closure():
+def test_control_extra_notices_scope_matches_closure():
     txt = (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
     rows = {m.group(1): m.group(2) for m in re.finditer(r"^\| (\S+) \| \S+ \| ([^|]+) \|", txt,
                                                          re.M)}
@@ -187,7 +187,7 @@ def test_d021_notices_scope_matches_closure():
     assert "runtime" in rows["numpy"] and "runtime" in rows["scipy"]
 
 
-def test_d021_control_path_does_not_load_qhull():
+def test_control_extra_control_path_does_not_load_qhull():
     out = _run("""
         import sys, warnings
         warnings.simplefilter('ignore')
@@ -203,7 +203,7 @@ def test_d021_control_path_does_not_load_qhull():
     assert "QHULL False" in out.stdout, out.stdout + out.stderr
 
 
-def test_d021_review_ids_come_from_matplotlib_expression():
+def test_control_extra_review_ids_come_from_matplotlib_expression():
     pol = tomllib.loads((ROOT / "licenses" / "policy.toml").read_text())
     mpl = next(o for o in pol["override"] if o["name"] == "matplotlib")
     assert mpl.get("accepted") is True and mpl["status"] == "resolved"

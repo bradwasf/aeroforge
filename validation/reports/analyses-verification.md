@@ -36,7 +36,7 @@ at a1ba1d4), 2026-12-10. The implementation was not modified. Tests:
 | Cache invalidation: undeclared fields re-run nothing; declared fields re-run exactly their consumers | `test_cache_invalidation_matches_declared_reads` (10 cases), `test_unread_fields_do_not_change_any_output` | pass |
 | Determinism; the seed affects only mass MC and its consumer | `test_determinism_and_seed_scope` | pass |
 | Nodes do not mutate the model | `test_nodes_do_not_mutate_inputs` | pass |
-| Every estimate carries validity and basis; no invented percentages | `test_every_estimate_has_d015_fields` | pass |
+| Every estimate carries validity and basis; no invented percentages | `test_every_estimate_has_the_uncertainty_fields` | pass |
 | Inertia and static margin carry estimates | `test_inertia_and_static_margin_carry_estimates` | fail: D7 → **fixed** (see Resolution) |
 | Sizing numerical error | `test_sizing_design_loading_error_is_not_a_hard_zero` | fail: D8 → **fixed** (see Resolution) |
 | Mission numerical-error estimate (rtol re-run) | `test_solve_cruise_distance_forwards_rtol` | fail: D2 → **fixed** (see Resolution) |
@@ -91,7 +91,7 @@ were changed by the implementer to assert the corrected behaviour, keeping the q
 | D4 | fixed | V_max at `v_upper` is reported as a lower bound (`v_max_is_lower_bound`, flag `T_avail/D ≤ 1`, no root error). The search is not extended past the input domain limit. |
 | D5 | fixed | Suit C_mα −0.77 / −0.84 at 25 % MAC gives x_np 42.8 / 42.3 %MAC (σ 0.14 / 0.39) and SM 17.8 / 17.3. The "agree within one point" conclusion is withdrawn. The 2.1–2.6 %MAC gap to Teper's estimate is reported as a real source disagreement, with plausible causes (report §8). |
 | D6 | fixed | `P = T(V_c+v_i) + T v_h(1/FM − 1)`, with the derivation in the docstring; FM > 1 is rejected. |
-| D7 | fixed | Inertias carry a rounding bound, Monte Carlo spread and a basis quoting the Navion Ixx evidence. No 1σ is set from a single aircraft, which `test_every_estimate_has_d015_fields` also requires. Per-case static margins propagate the neutral-point SE and the CG bound. |
+| D7 | fixed | Inertias carry a rounding bound, Monte Carlo spread and a basis quoting the Navion Ixx evidence. No 1σ is set from a single aircraft, which `test_every_estimate_has_the_uncertainty_fields` also requires. Per-case static margins propagate the neutral-point SE and the CG bound. |
 | D8 | fixed | Minimiser bracket `2(√ε|W/S| + xatol/3)`, landing-cap Brent tolerance, a perturbation study for the loading, and 2e-12 curve-evaluation error. |
 | D9 | fixed | `flag_range` with 16ε relative slack (derivation in `nodes/_common.py`). |
 | D10 | fixed | `FPM`, `G0`. |
