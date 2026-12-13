@@ -7,7 +7,7 @@ Geometries are the verifier's own (not the implementer's 200 rows): see ``cases(
 asb.aerobuildup, asb.liftingline, asb.vlm at default settings. Each run records CL, CD, CY, Cl,
 Cm, Cn and its flags (code, status, quantities, message).
 
-Usage (each shard is one CPU-heavy job; run each through the machine's cpu-slot wrapper):
+Usage (each shard is one CPU-heavy job):
   uv run python validation/scripts/verify_aero_r5_recheck_study.py run SET K N DIR
       SET = main | ref | rerun | q6; results appended to DIR/SET-K.jsonl (restartable)
   uv run python validation/scripts/verify_aero_r5_recheck_study.py merge DIR

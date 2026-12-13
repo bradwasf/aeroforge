@@ -46,9 +46,9 @@ Sign conventions:
 - **not comparable**: the slice does not compute the quantity. Each is named, with the reason.
 
 Agreement with these references is a **plausibility comparison** of a conceptual-design
-pipeline against handbook and flight estimates. It is not "benchmark validated" in the AGENTS.md
-sense: the references carry no stated uncertainty, and part of the geometry is scaled from a
-drawing. The module status claimed for the slice stays **implemented**.
+pipeline against handbook and flight estimates. It is not "benchmark validated" in the sense of
+the status classes in CONTRIBUTING.md: the references carry no stated uncertainty, and part of the
+geometry is scaled from a drawing. The module status claimed for the slice stays **implemented**.
 
 ### Tolerances (fixed now)
 

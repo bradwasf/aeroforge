@@ -1,7 +1,7 @@
 """Round-4 verifier (PR #41, c172c9a): own section generators, file builders and an own brute-force
 point-to-polygon distance. No aeroforge code is used to build the sections or the reference rows.
 
-Sweeps (run from the repository root, through .local-tools/cpu-slot.sh):
+Sweeps (run from the repository root; CPU-heavy):
   python validation/scripts/airfoil_import_r4_study.py dup  OUT.json   # R4.1 duplicate rows
   python validation/scripts/airfoil_import_r4_study.py back OUT.json   # R4.2 backward set
 """

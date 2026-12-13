@@ -51,7 +51,7 @@ D5 = ("defect D5: cross-validation claim overstated — ")
 # ("wing_tail", "CL_alpha") was a strict xfail here ("|E| 0.134 > tol 0.102 (2.6 % vs 2 %) under
 # the pre-registered rule ..."). It XPASSed once the results were regenerated after #20's final
 # adapter merged (1d6e129: |E| 0.0786 <= tol 0.102), and the marker was removed at the merge of
-# main (orchestrator ruling 1, 2026-12-11).
+# main (maintainer ruling 1, 2026-12-11).
 STRICT_XFAIL: dict[tuple[str, str], str] = {}
 CONV_XFAIL = {("wing_tail", "x_np_struct"): D5 + "AVL x_np not converged at level 4 (0.798/"
               "0.818/0.836 m, p = 0.14); spanwise study converges near 0.849 m, so the 2e-4 m "

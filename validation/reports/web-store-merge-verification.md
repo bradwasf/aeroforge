@@ -2,7 +2,7 @@
 
 Verifier branch `verify/web-store`, based on feat/web `e02e7e7`. Scope: only how the merge
 reconciled `python/aeroforge/project/{store,fsutil}.py` with main's #18 write-ahead store.
-Stop rule (owner's merge-stall policy): block only for (a) silent wrong/lost data or a
+Stop rule (the project's internal merge-stall policy, not in the repository): block only for (a) silent wrong/lost data or a
 rolled-back read on a realistic sequence, (b) a #18 invariant regression, (c) a deadlock,
 (d) a weakened test hiding one of these, (e) a broken gate.
 
@@ -46,7 +46,7 @@ the line, fsyncs it, then dies.
 
 ## 3. Gate
 
-Full gate run once at `e02e7e7` plus this branch's two new test files, using `cpu-slot.sh bash scripts/check.sh`: pytest **9569 passed, 59 skipped, 55 xfailed, 8 warnings in 4333.76s**, then `All checks passed.` and `EXIT=0`. There were no failures; the #58 flake did not occur. The pytest count includes the 67 new cases.
+Full gate run once at `e02e7e7` plus this branch's two new test files, using `bash scripts/check.sh` (under the host's shared CPU-job limit): pytest **9569 passed, 59 skipped, 55 xfailed, 8 warnings in 4333.76s**, then `All checks passed.` and `EXIT=0`. There were no failures; the #58 flake did not occur. The pytest count includes the 67 new cases.
 
 ## 4. Verdict
 

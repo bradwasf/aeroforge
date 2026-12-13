@@ -113,7 +113,7 @@ Sources read: `SECURITY.md`, `docs/design/component-manager.md`, the component-m
      shared library" plausible; corresponding-source condition unmet (E-LIC-6).
   2. matplotlib: expect the wheel to ship DejaVu and STIX fonts plus others (e.g. cmr10 / BaKoMa
      Computer Modern), with licence files under `LICENSE/`; verdict likely holds.
-  3. benchmark compilation outbound licence: owner-level choice; nothing to refute on evidence.
+  3. benchmark compilation outbound licence: maintainer-level choice; nothing to refute on evidence.
   4. isa_table.csv: expect US76 to give T = 186.946 K as the molecular-scale temperature at
      H = 84.852 km and the kinetic temperature at 86 km geometric to be 186.87 K; the
      explanation is plausible.
@@ -290,7 +290,7 @@ total).
 |---|---|---|---|
 | 1 | casadi | **Refuted in part.** Evidence: wheel `casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl` (sha256 `7bd66af7…`, matches `uv.lock`). `_casadi.so` links `@rpath/libcasadi.3.7.dylib` + libc++, so libcasadi itself is a separate, replaceable dylib (the verdict's LGPL argument holds for casadi). But the wheel also bundles ~20 other native libraries: Ipopt, Cbc, Clp, Cgl, Osi, CoinUtils, Bonmin, MUMPS (coin build), fatrop (EPL-2.0); METIS coin build (EPL-1.0, GPL-incompatible); libgfortran.5 / libquadmath.0 / libgcc_s.1.1 (GCC runtime, no licence text in the wheel); HiGHS (MIT), BQPD, qpOASES (LGPL-2.1). The initial verdict treats the wheel as "LGPL casadi" only. NeuralFoil inference loads only `_casadi.so`, `libcasadi`, `libc++`, but **AeroSandbox's `Opti` (same component) loads `libcasadi_nlpsol_ipopt`, `libipopt`, `libcoinmumps`, `libcoinmetis`, `libgfortran`, `libquadmath`, `libgcc_s` into the process** (measured with `_dyld_get_image_name`). The EPL-1.0/2.0 object-code and GCC-runtime notice/source obligations are not in the conditions, and the stated conditions (corresponding source or pinned URL) are not implemented: the neuralfoil manifest has no source artifact and the parser does not require one for python-wheels. | → **needs-review** |
 | 2 | matplotlib | **Refuted in part (the condition's evidence).** The wheel has no `LICENSE/` directory: `dist-info/LICENSE` is one 1 253-line file. It covers cm*/BaKoMa, STIX, LastResort, Courier10, FreeType, Qhull, Yorick, etc., but **not DejaVu** (its licence is `mpl-data/fonts/ttf/LICENSE_DEJAVU`, not named in `LICENSE`), and **41 Adobe AFM files in `mpl-data/fonts/afm/`** carry "Copyright … Adobe Systems Incorporated. All Rights Reserved." with no permission text anywhere in the wheel (the Adobe grant in `fonts/pdfcorefonts/readme.txt` covers only the 14 core AFMs in that directory). The overall verdict (permissive, widely redistributed) is likely right, but the condition as written would ship an incomplete notice set and the AFM permission is unevidenced. Note: merging `feat/service` sets the matplotlib override to `resolved` (§B.5). | → **needs-review** (narrow: DejaVu notice + Adobe AFM permission) |
-| 3 | benchmark data outbound licence | Owner-level choice; nothing to refute. | upheld |
+| 3 | benchmark data outbound licence | Maintainer-level choice; nothing to refute. | upheld |
 | 4 | `isa_table.csv` | **Confirmed against US76 itself** (NTRS 19770009539, scanned PDF, sha256 `23eb6b68…`, rendered pages). Report p. 10 §1.2.6: "at Z₇ = 86 km, T₇ … has a value 186.8673 K, i.e., 0.0787 K smaller than that of T_M"; Table 8 (p. 9): Z = 86 000 m ↔ H = 84 852.0 m, M/M₀ = 0.999579. The CSV (°C) chains exactly through the US76 layers (15, −56.5, −56.5, −44.5, −2.5, −2.5, −58.5 °C); the last row's −86.28 °C = 186.87 K is the kinetic T at 86 km, while its own previous row gives T_M = 214.65 − 2 × 13.852 = 186.946 K at H = 84.852 km. Exactly as the catalogue verdict states. | upheld |
 | 5 | Xplot11 | Upheld with a transcription correction. All plotlib headers (XFOIL; AVL 10 of 11 files, `util-ops.f` has none) read "GNU **Library** General Public License … either version 2 of the License, or (at your option) any later version", with the LGPL-2.0 text in `plotlib/GPL-library`: i.e. **LGPL-2.0-or-later**, not "GPL-2.0-or-later / LGPL-2.1-or-later". Electing LGPL-2.1-or-later is valid under "or any later version", and the implementer's override text already says LGPL-2.0-or-later. | upheld (fix verdict wording) |
 | 6 | EISPACK in AVL | Not refuted. `eispack/eispack.f` (76 routines) has no copyright or licence line anywhere (Argonne contact lines, "THIS VERSION DATED AUGUST 1983"); `README.eispack` none. No contrary licence statement was found; equally, no primary netlib statement granting redistribution was found (public search: third-party mirrors only). The verdict's "distributed without restriction" is an assertion, correctly labelled residual risk. | upheld as residual risk |
@@ -359,7 +359,7 @@ threshold-1 root compromise unrecoverable in-band (documented). Delegation attac
   E-ST-2 ("serialise on `flock`"): the operations serialise, but `remove` decides outside the lock.
 
 ### B.8 Would today's gates catch the T22-05 release blockers D5–D8?
-Context from the orchestrator: `origin/verify/airfoil-cfd` (`e93cd4c`) lists D5–D9 for the SU2,
+Context: `origin/verify/airfoil-cfd` (`e93cd4c`) lists D5–D9 for the SU2,
 Open MPI and Construct2D builds. Answers for packaging those binaries as components *today*
 (binscan + manifest parser + licence gate + catalogue tests). D5–D7 are pinned by passing tests
 `tests/verify_components_binscan.py::test_d5_*`, `test_d6_*`, `test_d7_*` (synthetic binaries).
@@ -452,7 +452,7 @@ not edited afterwards.
   `-l:libfoo.a` are not recognised, so an undeclared static library passes the D8 check.
 - `NOTICES.json` of rebuilt XFOIL/AVL payloads: expect complete (Xplot11, EISPACK for AVL,
   libgfortran, libgcc, libquadmath when linked) with every licence file present.
-- EISPACK: expect `NOASSERTION` wording, no licence claimed, item left for the owner.
+- EISPACK: expect `NOASSERTION` wording, no licence claimed, item left for the maintainer.
 - Observation expected: `check_release` scans only `tar.xz` payloads with binscan; wheel sets
   are not scanned.
 
@@ -590,7 +590,7 @@ and missed by round 1.
   `LC_DYLD_ENVIRONMENT` and `DT_AUXILIARY`/`DT_FILTER` entries under the same rules as load
   paths and correct the "not detectable statically" text (R2-B2, R2-B3). Each has a strict xfail
   that becomes an XPASS (strict failure) when fixed. The Low items can follow in a later PR. The
-  Numerical Recipes item goes to the owner before any public release of XFOIL/AVL payloads; it
+  Numerical Recipes item goes to the maintainer before any public release of XFOIL/AVL payloads; it
   does not block merging code that is not yet released.
 
 ### B2.8 Gate
@@ -606,7 +606,7 @@ at `0a0f8eb` (round-2 fixes `03804e0` plus XFOIL/AVL published-licence rule `0a0
 with `uv sync --all-extras --all-groups`; no `.venv` or `target/` copied. Downloaded build inputs
 (upstream tarballs, GCC tarballs, licence texts; every one SHA-256-pinned by the definitions) are
 copied from `.worktrees/components/.tools/components-build/dl`, so rebuilding needs no network.
-Every CPU-heavy command runs under `.local-tools/cpu-slot.sh`. **Part A3** was written and
+Every CPU-heavy command runs under the host's shared CPU-job limit. **Part A3** was written and
 committed *before any test, build or experiment*, after reading only the diff `df96b6e..0a0f8eb`,
 the reports, the PR description, the design, and the component-manager, platform-floor, and XFOIL/AVL licensing rules. **Part B3** records measurements;
 Part A3 is not edited afterwards.
@@ -702,9 +702,9 @@ the XFOIL/AVL published-licence policy.
 - **Expected factual error to check**: report §10.1 and the proposed EISPACK replacement text say AVL
   `matrix.f` LUDCMP/BAKSUB are "not compiled into the AVL binary"; round 2 recorded `_ludcmp_`
   and `_baksub_` in `nm` of the shipped binary. Decided by `nm` on my rebuilt AVL.
-- The proposed wording must not go beyond the owner's verbatim instruction: expect it to be
+- The proposed wording must not go beyond the instruction as given: expect it to be
   faithful in substance; any extension (e.g. "third-party components the upstream names keep an
-  extra notice") must be labelled as the orchestrator's addition, not the owner's words.
+  extra notice") must be labelled as an addition, not as part of the instruction.
 
 ### A3.5 Rebuild and e2e
 Expect bit-identical `binary_sha256` for XFOIL/AVL on macOS (round 2 found them reproducible)
@@ -851,7 +851,8 @@ lock) makes the guard fail. The sources were confirmed unchanged afterwards (`gi
 
 ### B3.9 Gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` was run on 8735995 (the commit holding
+`bash scripts/check.sh` (under the host's shared CPU-job limit) was run on 8735995 (the commit
+holding
 Parts A3 and B3.1–B3.8 and every round-3 test and script). Exit code **0**, "All checks passed."
 
 | Step | Result |

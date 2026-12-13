@@ -76,7 +76,7 @@ same data is common (unverified here).
 3. Propeller blade geometry and engine power curve. Neither is given; a generic model must be
    labelled `analytical`.
 
-## Next phase: multirotor reference (owner scope update, all vehicle classes)
+## Next phase: multirotor reference (scope update, all vehicle classes)
 
 **Recommendation: the NASA Langley GAMMA octocopter** (Generic Aerodynamic Modeling for Multirotor
 Aircraft). This is a commercial off-the-shelf airframe. The same airframe was tested in the LaRC

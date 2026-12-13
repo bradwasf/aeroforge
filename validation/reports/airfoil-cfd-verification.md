@@ -428,7 +428,7 @@ on 8 ranks, an indication only.
   was "about 2 min". The overrun comes from the omp test, which took 94 s for 2 threads against
   52 s serial, so it is load-sensitive.
 - **Additional verifier cost.** My verifier suite adds about 225 s of slow-test time to every full
-  gate. If that is too much for routine gates, the orchestrator may move
+  gate. If that is too much for routine gates, the maintainer may move
   `verify_airfoil_cfd_parallel.py` behind an opt-in marker. I have not done so, because the brief
   requires new tests to run in the gate.
 - **Full gate.** At 4ef2a5e, `bash scripts/check.sh` took 423.42 s real, of which pytest took
@@ -631,7 +631,8 @@ to the printed digit: (1.09670135/1.0909146672 − 1) = +0.53 %, (0.0125693075/0
   consistency finding, not a merge blocker.
 
 ### C11. Status classes
-Recommended per component from the evidence, using AGENTS.md vocabulary; `benchmark validated`
+Recommended per component from the evidence, using the status classes in CONTRIBUTING.md;
+`benchmark validated`
 requires agreement with published data within stated tolerances *including* an error estimate
 (accuracy policy), so a single-grid code-to-code comparison cannot reach it alone.
 
@@ -1074,7 +1075,7 @@ Each fails for its stated reason, checked with `--runxfail`:
 
 Observations O1–O9 above are nits or notes, not defects, and have no xfail.
 
-## Status recommendation (AGENTS.md vocabulary)
+## Status recommendation (status classes in CONTRIBUTING.md)
 | Component | Recommended status | Basis |
 |---|---|---|
 | Construct2D 2.1.4 build + grid generation (default O-grid) | **numerically verified** | independently rebuilt on two platforms; identical grids and tars; wall-spacing formula, orthogonality, skew, surface and far-field checks with stated tolerances; reviewed twice. No CFD validation on its grids (the design's 12–13.6 c far field is too small for validated CFD; T22-09) |
@@ -1134,8 +1135,8 @@ Each result was compared field by field with that build's `build-info.json`
 
 **Builds.** The expected tolerances are unchanged from Part C: floors exact, coefficients
 |Δcl| ≤ 1×10⁻⁴ and |Δcd| ≤ 1×10⁻⁵. In fact identity to every printed digit was expected,
-because the code paths do not change. All CPU-heavy steps ran under the owner's
-`cpu-slot.sh` (at most 6 concurrent jobs).
+because the code paths do not change. All CPU-heavy steps ran under the host's
+shared CPU-job limit (at most 6 concurrent jobs).
 
 macOS arm64 used the existing `.tools/`, so this also exercised the f14e199 stale-prefix fix and
 the Open MPI target stamp. JOBS=4, host load 11–16. All rc 0:
@@ -1351,8 +1352,8 @@ printed digit" for MPI holds only for the same grid file and rank count.
   D5 test now checks the measured platform floor and passes. Nit O12, for the implementer.
 
 ### E8. Gate at 75257ba
-`bash scripts/check.sh` at **75257ba**, run under `cpu-slot.sh`, macOS arm64, all new builds
-present. The later commit adds this report text only.
+`bash scripts/check.sh` at **75257ba**, run under the host's shared CPU-job limit, macOS arm64, all
+new builds present. The later commit adds this report text only.
 - **"All checks passed."**, rc 0, 437.85 s real, load 7.2 → 11.3;
 - pytest: **121 passed, 4 xfailed, 0 failed, 0 skipped**, 356.34 s;
 - pip-audit: "No known vulnerabilities found".

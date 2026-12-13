@@ -379,8 +379,8 @@ local input validation or limit handling:
 
 The core geometry needs no change. The Minor items can be follow-up issues. When a defect is
 fixed, its strict xfail in `tests/verify_airfoil_families_*.py` turns into an XPASS failure, and
-the marker must then be removed in the same change. Merging as-is is acceptable only if the owner
-accepts the four Majors as known limitations and adds them to module doc §8.
+the marker must then be removed in the same change. Merging as-is is acceptable only if the
+maintainer accepts the four Majors as known limitations and adds them to module doc §8.
 
 ### B.12 Gate
 
@@ -493,7 +493,7 @@ found, say so; that is not a defect.
 ### C.A.8 Merge rule (fixed now)
 
 Merge #35 if no Major is open. Minors become follow-up issues. If a Major is open, merge only after
-it is fixed or the owner accepts it as a recorded limitation.
+it is fixed or the maintainer accepts it as a recorded limitation.
 
 ## C.B Results
 
@@ -986,7 +986,7 @@ It failed on 0 points for B and 0 for C.
 * It has no failures, and it is monotone on 64 grid sections up to t 0.3999 and c_li ±1.5.
 * It is the only option with a published basis (TN 1546 Table II's finite end slope).
 * It moves the TE points off x = 1 (16-212: x = 1 ± 1.48×10⁻⁴), which changes the documented TE
-  contract, and it was not pre-registered. It is reported as an owner option, not recommended
+  contract, and it was not pre-registered. It is reported as a maintainer option, not recommended
   here.
 
 **NeuralFoil** (`xlarge`, Re 3×10⁶, 60–1000 intervals) does not discriminate:
@@ -1093,7 +1093,7 @@ No Critical or Major defect.
 **Merge integrity:** 37f6ad0 and 6300372 are correct (M1–M5).
 
 **Recommendation: merge #35** under C.A.8: no Critical or Major defect is open.
-* Before merge, if the owner agrees (one line, recommended): adopt the TE option B,
+* Before merge, if the maintainer agrees (one line, recommended): adopt the TE option B,
   L = max(L_min, y_t(1)), which closes VD-18. This changes the pinned 16-212 L and TE-angle values
   in the implementer's and round-2 tests. The changed values are listed in D.B.2 and R11.7.
 * Open as follow-up issues: VD-16 (route `None`, sequences and strings through `require_finite`
@@ -1212,7 +1212,7 @@ own bisection), not read from the code, and every test tolerance is compared wit
 |---|---|---|
 | G1 | All airfoil suites (implementer, round-1, -2, -3 verifier, round 4) at 0a201d4 | all pass; the only xfails are R1.8 and any new round-4 strict xfail |
 | G2 | P6 (no tolerance loosened) | as P6 |
-| G3 | `bash .local-tools/cpu-slot.sh bash scripts/check.sh` (full gate) | exit 0 |
+| G3 | `bash scripts/check.sh` (full gate, under the host's shared CPU-job limit) | exit 0 |
 
 Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
 
@@ -1223,7 +1223,7 @@ Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
   the checks. The worktree `.venv` was built fresh with `uv sync --all-extras --all-groups` (its
   CPython is in another worktree's uv cache, N-10, unchanged).
 * Every CPU-heavy command (pytest, the XFOIL study, the probe and fixture scripts, the gate) ran
-  through `.local-tools/cpu-slot.sh`.
+  under the host's shared CPU-job limit.
 * XFOIL 6.99: the project-local build, SHA-256 `252d783a…32ae` (equal to rounds 3 and #34), copied
   unchanged into a scratch directory outside the repository and run there with one job.
 * NACA TN 1546 was downloaded again from NTRS (19930082349) into an empty scratch directory. Its
@@ -1257,12 +1257,12 @@ Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
     the round-3 N-11 effect (10⁻⁶ there, on sections that do not include these ones), and option B
     does not change it.
   * This classification departs from the literal E.A.1 rule, so it is stated here for the
-    orchestrator, who may overrule it. The tests pin x′ ≥ 0.998×10⁻³ and x′ ≥ 10⁻³ wherever the
+    maintainer, who may overrule it. The tests pin x′ ≥ 0.998×10⁻³ and x′ ≥ 10⁻³ wherever the
     floor binds.
 * **B1 pin.** A count written into the test before its first run (the floor binds on 114 of 180
   sections) was wrong; the measured count is 106. This was a pin, not an E.A expectation: the
   pre-registered check, bit-exact equality, passed on all 180 sections.
-* **B10.** The study ran with one XFOIL job inside one CPU slot. Its controls are 16-012 and
+* **B10.** The study ran as one XFOIL job, holding one slot of the host's shared CPU-job limit. Its controls are 16-012 and
   option A, as pre-registered; C and U were not re-run, because they do not depend on the code.
 * **T1.** The pages were rendered at 3×, not 4×. Every digit of Table II is legible at 3×.
 * **VD-21** came from V3 (valid `Decimal`/`Fraction` inputs, a pre-registered category). The
@@ -1347,7 +1347,7 @@ construction.
 |---|---|---|
 | G1 | **pass** | Every airfoil suite at 0a201d4 (the implementer's, round-1 to round-3 verifier, and round 4) passes in the gate. The only xfails are R1.8 and the 23 new round-4 strict xfails (VD-19 ×13, VD-20 ×3, VD-21 ×7). None XPASSes |
 | G2 | **pass** | P6 |
-| G3 | **pass** | `bash .local-tools/cpu-slot.sh bash scripts/check.sh` (full) at `56182a3` (0a201d4 plus the round-4 tests and scripts): **all checks passed**, exit 0 |
+| G3 | **pass** | `bash scripts/check.sh` (full, under the host's shared CPU-job limit) at `56182a3` (0a201d4 plus the round-4 tests and scripts): **all checks passed**, exit 0 |
 
 **Gate details.**
 * Steps: cargo fmt, clippy, test, uv sync, ruff, pytest, cargo deny, licences, notices and

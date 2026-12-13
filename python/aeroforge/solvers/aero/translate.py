@@ -114,7 +114,7 @@ FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
 #: 4: folded surfaces (#46) rejected, or flagged with ``allow_uncored_overlap``;
 #: 5: the mapping in this module is unchanged. The bump marks #81 (PR #99), whose change is in
 #: ``_asb.apply_controls``: control deflections are taken as rotations about the hinge axis
-#: (D-020) and converted to the streamwise section deflection AeroSandbox applies
+#: (docs/conventions.md) and converted to the streamwise section deflection AeroSandbox applies
 #: (``_asb.streamwise_deflection``). This version is part of the canonical aero-table inputs
 #: hash, so bumping it invalidates canonical tables built with the old control convention (the
 #: adapter results carry ``_asb.ADAPTER_VERSION`` 5 for the same reason). Reworded for #103.

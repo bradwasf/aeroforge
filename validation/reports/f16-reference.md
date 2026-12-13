@@ -296,7 +296,7 @@ The flap treatment in the pre-registered definition is the cause. TP 1538 does n
 its "approximately −4 percent" is with the flap fixed or scheduled. The flap-fixed value at 0°
 agrees with it. The plan is not changed after the fact. The
 test is a strict xfail with this explanation. Follow-up: register a flap-fixed definition in a
-new plan revision if the owner agrees.
+new plan revision if the maintainer agrees.
 
 ### 4.4 Deep-stall trims: pass
 `Cm,t(α) = 0` for α ∈ [40°, 90°], with flap 25°, β = 0 and no rates:

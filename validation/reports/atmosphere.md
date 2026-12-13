@@ -266,7 +266,7 @@ L = 533 m, V = 12 m/s, dt = 1 ms) both forms agree with the 60-digit result to �
 * An independent verification has since been performed
   (`validation/reports/atmosphere-verification.md`, which includes an `ambiance` oracle run). Its
   defects D1, D2, D4 and D5 are fixed on this branch (§1, §4.3, §5); D3 was fixed by the
-  verifier. Module status is the orchestrator's decision.
+  verifier. Module status is the maintainer's decision.
 * The ISA+ΔT lower temperature limit is now 100 K (`isa::TEMPERATURE_MIN`), following the
   re-check's recommendation R1. The earlier verifier test that required ΔT = −186 K at 86 km
   to be accepted was superseded by the re-check's

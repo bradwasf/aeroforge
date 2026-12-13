@@ -515,7 +515,7 @@ hash has no translation version).
 All numbers below are copied from runs on 2026-12-10 (tests: `tests/verify_aero_r3_flags.py`,
 `tests/verify_aero_r3_orientation.py`; scripts: `validation/scripts/verify_aero_r3_wake_sweep.py`
 with raw data in `validation/reports/aero-r3-wake-sweep.json`, and
-`validation/scripts/verify_aero_r3_residuals.py`). The orchestrator moved `feat/geometry` to
+`validation/scripts/verify_aero_r3_residuals.py`). `feat/geometry` moved to
 3ea0146 during this re-check (mitre-trimmed joints; a symmetric y = 0 root with dihedral is now
 stretched by 1/cos Γ). The geometry comparison and the residual classes are reported against
 **3ea0146**, on a throwaway local merge (`verify/aero-r3` + 3ea0146, not pushed).
@@ -726,7 +726,7 @@ the accuracy policy (error-bounded, domain-flagged results) is not met for VLM a
 
 N1, N2 and N6 can be tracked as issues. Merge order: #18 first (model; #20 depends on it), then
 #20. When #27 (geometry 3ea0146) merges, update `verify_geometry_recheck_orientation_aero.py`.
-If the orchestrator needs #20 merged now to unblock other work, merging is acceptable only
+If #20 needs to merge now to unblock other work, merging is acceptable only
 with N3, N4 and N5 recorded as blocking issues for any VLM/LL result used in the Navion
 vertical slice.
 
@@ -1160,7 +1160,7 @@ from resolution 8 to 128) 1.5° reproduces: AR 6 λ 0.4 excess +0.64 % at 1.5°,
 −0.16 / −0.24 / −0.42 / −0.92 % at 1.5 / 2 / 3 / 5° (AR 6) and −0.03 / −0.06 / −0.14 / −0.42 %
 (AR 10). So at the default resolution the sweep effect is below 1 % up to 5°, and the cut-off
 is conservative there; it is right only if users refine to 128. No defect. Two observations for
-the owner:
+the maintainer:
 * the flag covers all six coefficients for any swept panel, so every LiftingLine result for
   the example aircraft (swept fin) is unvalidated, including CL, which the fin does not carry;
 * unswept, LiftingLine converges to about +5 % above VLM (AR 10, NACA 0012, α 4°: 0.35609 at
@@ -1377,7 +1377,7 @@ Documentation notes (not defects):
 
 Implementer, 2026-12-10, on `feat/adapters-aero` after merging `verify/aero-r4` (ec42776).
 `ADAPTER_VERSION` 3. Full method and data: docs/modules/aero-adapters.md, "Round-5 fixes".
-Q8 and Q9 are left to the orchestrator (merges of #27 and #34), as instructed.
+Q8 and Q9 are left to the maintainer (merges of #27 and #34), as instructed.
 
 ### Summary
 
@@ -1457,7 +1457,7 @@ Q4 V-tail column was measured along one AR-varying family. Tests (`test_solvers_
 
 V-tail: monotone from 8 to 256 with shrinking steps (8–32: 0.0730612 / 0.0722401 /
 0.0719647). Winglet: monotone to 128, then +1.4e-5 (relative) to 256. **Accepted by the
-orchestrator** (round-5 ruling): the winglet's +1.4e-5 relative rise from 128 to 256 strips is a
+maintainer** (round-5 ruling): the winglet's +1.4e-5 relative rise from 128 to 256 strips is a
 documented cosine-spacing undershoot: uniform spacing converges monotonically and the singular
 mechanism is fixed. The rise is not the singular mechanism: every strip keeps width/offset ≥ 0.71 (κ₁ 2.1e3 at 256), and
 the same lattice with uniform spanwise spacing converges monotonically to 0.461072, which the
@@ -1518,8 +1518,8 @@ numpy and scipy (RECORD digest), mirroring `_asb.SOLVER_DISTRIBUTIONS`. The aero
   febb8de (process caches excluded, test fills them first).
 * Skips: the 36 `verify_aero_r3_orientation` cases and 1 cross-module check that need
   `feat/geometry` (#27), as before.
-* Round-5 follow-up (F-R5-1 … F-R5-3), gate `bash scripts/check.sh` on 7c57970, run through the
-  machine's CPU-slot wrapper: **All checks passed** (cargo fmt, clippy, test; uv sync; ruff;
+* Round-5 follow-up (F-R5-1 … F-R5-3), gate `bash scripts/check.sh` on 7c57970, run under the
+  host's shared CPU-job limit: **All checks passed** (cargo fmt, clippy, test; uv sync; ruff;
   pytest **736 passed, 37 skipped, 3 xfailed** in 224 s; cargo deny; licences; notices;
   pip-audit). Same skips and xfails as above; no XPASS. A full pytest run before the test
   updates had 5 failures, all of them the intended new flags (listed under "Verifier tests
@@ -1530,7 +1530,7 @@ numpy and scipy (RECORD digest), mirroring `_asb.SOLVER_DISTRIBUTIONS`. The aero
 Verifier, 2026-12-10, branch `verify/aero-r5` from `feat/adapters-aero` 7902aa1. All geometries
 below are mine, generated independently of the implementer's 200 study rows (different aspect
 ratios, tapers, sweeps and layouts), by `validation/scripts/verify_aero_r5_recheck.py`.
-Every CPU-heavy run goes through the machine's CPU-slot wrapper.
+Every CPU-heavy run goes through the host's shared CPU-job limit.
 
 ### Expectations and tolerances (written and committed before any check was run)
 
@@ -1780,8 +1780,8 @@ Miss and over-flag counts per flag on my data (over-flag: every error < 23 %; JT
 
 #### Regression runs (round-5 re-check)
 
-* Gate `bash scripts/check.sh` on 487a169 (7902aa1 + this re-check), run through the CPU-slot
-  wrapper: **All checks passed**.
+* Gate `bash scripts/check.sh` on 487a169 (7902aa1 + this re-check), run under the host's
+  shared CPU-job limit: **All checks passed**.
   * Steps: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; licences; notices;
     pip-audit.
   * pytest: **744 passed, 37 skipped, 11 xfailed** in 203 s. The 11 xfails are the 3 earlier
@@ -1850,8 +1850,8 @@ settings ≤ 25 % against VLM 80 × 20, the reference accepted within 1 % of 40 
 
 ### Regression runs (fix round 6)
 
-* Gate `bash scripts/check.sh` on the fix-round-6 tree, run through the CPU-slot wrapper:
-  **All checks passed**.
+* Gate `bash scripts/check.sh` on the fix-round-6 tree, run under the host's shared CPU-job
+  limit: **All checks passed**.
   * Steps: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; licences; notices;
     pip-audit (no known vulnerabilities).
   * pytest: **770 passed, 37 skipped, 4 xfailed** in 245 s. The 4 xfails are the 3 earlier
@@ -1872,7 +1872,7 @@ configuration (a conventional, T-, V-, H- or twin-fin tail, a canard, winglets, 
 an error above 25 % with no flag naming that quantity; (b) a regression; (c) a broken gate.
 Everything else is a follow-up. Geometries are mine, from a fresh generator
 (`validation/scripts/verify_aero_r6_recheck_study.py`), not the implementer's study rows. Every
-CPU-heavy run goes through the machine's CPU-slot wrapper.
+CPU-heavy run goes through the host's shared CPU-job limit.
 
 ### Expectations and tolerances (written and committed before any check was run)
 
@@ -2044,14 +2044,14 @@ read:
   * The fail-safe fix is a flag only: about 10 lines and one table-free condition ("swept
     surface, Γ ≤ `VTAIL_FLAT_DEG`: Cl unquantified").
   * After that fix, the re-check needs only `test_r6_1_*` turning green and the gate.
-* **Merge-ready: no — yes once R6-1 is flagged.** If the orchestrator prefers to merge now under
+* **Merge-ready: no — yes once R6-1 is flagged.** If the maintainer prefers to merge now under
   the merge-stall policy, R6-1 is pinned as a strict xfail with a minimal reproducer and can go
   to a follow-up issue together with follow-ups 1 … 6.
 
 #### Regression runs (round-6 re-check)
 
 * Gate `bash scripts/check.sh` on a8e1e94 (2f33507 + this re-check's study and tests), run
-  through the CPU-slot wrapper: **All checks passed**.
+  under the host's shared CPU-job limit: **All checks passed**.
   * Steps: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; licences; notices;
     pip-audit (no known vulnerabilities).
   * pytest: **792 passed, 37 skipped, 5 xfailed** in 252 s. The xfails are the 3 earlier

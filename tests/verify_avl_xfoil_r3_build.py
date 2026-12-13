@@ -186,7 +186,7 @@ def test_k1_no_graph_or_store_consumer_keys_avl_or_xfoil_yet():
 
 
 # ---------------------------------------------------------------------------------------------
-# R8 (orchestrator ruling at the merge of main, 2026-12-11): since #31 the service's registry
+# R8 (maintainer ruling at the merge of main, 2026-12-11): since #31 the service's registry
 # resolver serves AVL/XFOIL to graph nodes, so K1 is live. The resolver now puts the executable's
 # SHA-256 into SolverIdentity.version. Two executables that print the same banner must give
 # different identities, and so different node cache keys.

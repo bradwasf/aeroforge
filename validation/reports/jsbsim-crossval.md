@@ -201,7 +201,7 @@ Neither tool's own α, β, V or rate definitions are replaced. JSBSim uses `aero
 - If every **primary** case passes with agreement demonstrated (a1, a2, b, c1, c2, d1, d3a and
   the trim check): AeroForge's rigid-body propagation, frames, quaternion convention, inertia
   convention, moment transfer and aero force assembly agree with an independent established
-  implementation within measured numerical error. The recommendation to the orchestrator is then
+  implementation within measured numerical error. The recommendation to the maintainer is then
   **benchmark validated** for that scope. The scope excludes rotors, buoyancy, propulsion
   tables beyond constant thrust, atmosphere and Earth rotation.
 - A failed primary case blocks that recommendation and is reported with its root cause.
@@ -519,7 +519,7 @@ constant density, so none of this enters the 6-DOF comparison.
   `kgtoslug = 0.06852168` is never used, because every input is written in its native units.
 - No defect was found in the AeroForge dynamics core, and **no change was made to it**.
 
-### B.4 Status (AGENTS.md vocabulary)
+### B.4 Status (status classes in CONTRIBUTING.md)
 - **Pre-registered rule (A.5):** a recommendation of *benchmark validated* needs every primary
   case to pass. Result: 6 primary checks pass (a1, a2, c1, c2, d1, trim), 2 are inconclusive
   (b, d3a), and none fails. **The rule is not met.** This report therefore does not on its own

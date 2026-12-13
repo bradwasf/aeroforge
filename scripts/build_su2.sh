@@ -74,9 +74,9 @@
 # Requirements: bash, curl, tar, patch, a C/C++17 compiler (tested: Apple clang 21 on macOS arm64;
 # GCC 13 on Ubuntu 24.04 aarch64 in Docker), zlib headers (CGNS), make (MPI variant), and uv or
 # python3 >= 3.11 with venv/pip. Environment: AEROFORGE_TOOLS_DIR, CC, CXX, JOBS (default 8,
-# AGENTS.md build cap), SU2_CPU_ARCH (default empty), AF_REFETCH=1, AF_REBUILD_MPI=1,
-# MACOSX_DEPLOYMENT_TARGET (honoured by the compiler and recorded; unset = the SDK version, so
-# the binary's macOS floor is the build host's, see build-info.json `macos_min`).
+# the project's per-build cap of 8 jobs), SU2_CPU_ARCH (default empty), AF_REFETCH=1,
+# AF_REBUILD_MPI=1, MACOSX_DEPLOYMENT_TARGET (honoured by the compiler and recorded; unset = the
+# SDK version, so the binary's macOS floor is the build host's, see build-info.json `macos_min`).
 #
 # Windows (cross-platform release requirement; NOT YET EXERCISED on Windows): SU2 documents a MinGW-w64
 # build (https://su2code.github.io/docs_v7/Build-SU2-Windows/) and publishes win64 release

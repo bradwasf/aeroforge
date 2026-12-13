@@ -19,8 +19,7 @@
 # the comment is informational; verify with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`).
 # The only upload is the test logs and JUnit XML, kept 14 days.
 #
-# Cost: the repository is private, so standard hosted runners use the monthly free minutes, and
-# Windows minutes count twice. Never configure larger (paid) runners here.
+# Runners: standard GitHub-hosted runners only; never configure larger runners here.
 name: windows-tests
 
 on:

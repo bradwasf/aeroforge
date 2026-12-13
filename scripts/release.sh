@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local release pipeline: everything runs on the owner's machine, nothing in the cloud
+# Local release pipeline: everything runs on the maintainer's machine, nothing in the cloud
 # (docs/release.md). It supersedes .github/workflows/release.yml.
 #
 #   scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import DIR]...
@@ -21,9 +21,10 @@
 #   3. Artifacts in dist/<tag>/assets: installers, unsigned update artifacts, per-target SBOM,
 #      THIRD_PARTY_NOTICES and OS-floor report, latest.unsigned.json, release notes, SHA256SUMS
 #      (verified). Licence reports and build metadata in dist/<tag>/meta.
-#   4. Signing, only with keys the owner supplies at run time (paths in environment variables, or
-#      typed at a prompt with --sign); key files are read only by the signing tools, which ask
-#      for their passwords on the terminal. Nothing here prints, logs or stores key material.
+#   4. Signing, only with keys the maintainer supplies at run time (paths in environment
+#      variables, or typed at a prompt with --sign); key files are read only by the signing
+#      tools, which ask for their passwords on the terminal. Nothing here prints, logs or stores
+#      key material.
 #        AEROFORGE_RELEASE_UPDATER_KEY     Tauri updater key → <artifact>.sig + latest.json
 #                                          (scripts/release/sign_release.py --from-dir)
 #        AEROFORGE_RELEASE_UPDATER_PUBKEY  optional; default desktop/updater/pubkey.txt
@@ -167,7 +168,7 @@ check "version: tag = VERSION = Cargo = pyproject = tauri (and version.py check)
 check "release notes docs/release/notes/$version.md" test -s "docs/release/notes/$version.md"
 if [[ $testkey == 0 ]]; then
   check "production updater public key desktop/updater/pubkey.txt" bash -c 'test -s desktop/updater/pubkey.txt || {
-    echo "missing: the owner generates the updater key and commits its public half (docs/release/key-management.md)"; exit 1; }'
+    echo "missing: the maintainer generates the updater key and commits its public half (docs/release/key-management.md)"; exit 1; }'
 fi
 if bundling_why=$(py "$TOOLS" bundling-check 2>&1); then
   say "  PASS  installer bundling policy check (issue #60): $bundling_why"; bundling=enforced
@@ -178,7 +179,7 @@ else
 fi
 if [[ -f python/aeroforge/components/__init__.py && -z "$components" ]]; then
   if [[ $testkey == 1 ]]; then warn "no --components-bundle: the TEST installers carry no components bundle"
-  else say "  FAIL  components bundle: the component manager is in the tree, so a release needs --components-bundle FILE (owner-signed: aeroforge components export-bundle)"; fails+=("components bundle"); fi
+  else say "  FAIL  components bundle: the component manager is in the tree, so a release needs --components-bundle FILE (maintainer-signed: aeroforge components export-bundle)"; fails+=("components bundle"); fi
 fi
 if [[ -n "$components" ]]; then check "components bundle file" test -f "$components"; fi
 if [[ $sign_mode == env ]]; then  # fail before the builds, not after them
@@ -389,7 +390,7 @@ report="$meta/REPORT.txt"
   echo "built:";    for b in "${built[@]+"${built[@]}"}"; do echo "  - $b"; done
   echo "not built:"; for s in "${skipped[@]}"; do echo "  - $s"; done
   echo "  - windows-x64: Windows VM + --import (docs/release.md)"
-  echo "platform code signing / notarization: not done (owner steps: docs/release/code-signing.md)"
+  echo "platform code signing / notarization: not done (maintainer steps: docs/release/code-signing.md)"
   echo "warnings:"; for w in "${warnings[@]+"${warnings[@]}"}"; do echo "  - $w"; done
   echo "assets ($assets): sha256, bytes, name"
   py "$TOOLS" summary --dir "$assets" | sed 's/^/  /'

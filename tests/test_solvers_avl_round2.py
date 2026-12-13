@@ -82,7 +82,7 @@ def test_in_plane_mirrored_surface_is_written_once_with_a_flag(y_root, y_tip):
     assert not fin.duplicate and "YDUPLICATE" not in g.to_avl_text()
     assert [f.code for f in g.flags] == [_avl.FLAG_IN_PLANE_MIRROR]
     assert sum("symmetric=True ignored" in w for w in g.warnings) == 1
-    assert not any("D-020" in w for w in g.warnings)
+    assert not any("Mirrored control surfaces" in w for w in g.warnings)
     # Identical AVL input to the same fin entered with symmetric: false.
     single = aircraft_to_avl(_fin_aircraft(y_tip, sym=False, y_root=y_root))
     assert g.to_avl_text() == single.to_avl_text() and not single.flags

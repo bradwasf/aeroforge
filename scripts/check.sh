@@ -4,8 +4,7 @@
 #   scripts/check.sh          # full gate
 #   scripts/check.sh --fast   # skip slow tests, licence/SBOM steps and the web build
 # pytest runs on AEROFORGE_PYTEST_WORKERS pytest-xdist workers (default 4; 0 = one process, as
-# before). Give the gate that many CPU slots, e.g.
-#   CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh scripts/check.sh
+# before). The gate uses one core per worker.
 # See CONTRIBUTING.md ("Local gate").
 set -euo pipefail
 cd "$(dirname "$0")/.."
