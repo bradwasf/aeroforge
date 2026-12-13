@@ -5,22 +5,26 @@ For each mutant it writes the mutated main file, plus unchanged copies of the re
 into a fresh directory and calls ``import_geometry``. One JSON line per case goes to stdout:
 ``{"case", "op", "outcome", "exc", "msg", "s", "rss_mb"}``, where outcome is ``ok``,
 ``ok_nonfinite`` (imported, but the model holds a NaN/inf), ``typed`` (a GeometryImportError subclass) or ``untyped`` (anything else). A per-case
-SIGALRM of 10 s catches Python-level hangs; the parent's subprocess timeout catches the rest.
-Seeds come from ``zlib.crc32`` (``hash()`` is salted per process).
+alarm of 10 s catches Python-level hangs (SIGALRM on POSIX; on Windows, which has no SIGALRM,
+a timer thread delivers SIGINT to the main thread with ``_thread.interrupt_main``, and the
+same handler runs); the parent's subprocess timeout catches the rest. ``rss_mb`` is the peak-RSS
+growth from ``aeroforge.portable.limits.peak_rss_bytes`` (``ru_maxrss`` on POSIX, the peak
+working set on Windows). Seeds come from ``zlib.crc32`` (``hash()`` is salted per process).
 """
 
 from __future__ import annotations
 
+import _thread
 import dataclasses
 import json
 import math
 import random
 import re
-import resource
 import shutil
 import signal
 import struct
 import sys
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -176,8 +180,22 @@ class _Alarm(Exception):
     pass
 
 
+def _alarm(seconds: int, handler):
+    """Raise ``handler`` in the main thread after ``seconds``; returns the disarm function."""
+    if hasattr(signal, "SIGALRM"):
+        signal.signal(signal.SIGALRM, handler)
+        signal.alarm(seconds)
+        return lambda: signal.alarm(0)
+    signal.signal(signal.SIGINT, handler)  # Windows: no SIGALRM
+    t = threading.Timer(seconds, _thread.interrupt_main, (signal.SIGINT,))
+    t.daemon = True
+    t.start()
+    return t.cancel
+
+
 def main(fmt: str, seed: int, n: int, work: Path) -> None:
     from aeroforge.io import GeometryImportError, import_geometry
+    from aeroforge.portable.limits import peak_rss_bytes
 
     main_name, kw = _fixtures(fmt, work)
     base = work / "base"
@@ -189,15 +207,14 @@ def main(fmt: str, seed: int, n: int, work: Path) -> None:
     def on_alarm(*_):
         raise _Alarm()
 
-    signal.signal(signal.SIGALRM, on_alarm)
     for c in range(n):
         mdata, op = mutate(data, fmt, rng)
         d = work / f"c{c}"
         shutil.copytree(base, d)
         (d / main_name).write_bytes(mdata)
-        rss0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss0 = peak_rss_bytes()
         t0 = time.perf_counter()
-        signal.alarm(10)
+        disarm = _alarm(10, on_alarm)
         try:
             kws = dict(kw)
             if fmt == "avl":
@@ -217,11 +234,9 @@ def main(fmt: str, seed: int, n: int, work: Path) -> None:
         except BaseException as e:  # classifying everything is the point
             out, exc, msg = "untyped", type(e).__name__, str(e)[:160]
         finally:
-            signal.alarm(0)
+            disarm()
         dt = time.perf_counter() - t0
-        rss = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss0) / (
-            2**20 if sys.platform == "darwin" else 2**10
-        )
+        rss = (peak_rss_bytes() - rss0) / 2**20
         print(
             json.dumps(
                 {

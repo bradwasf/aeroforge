@@ -137,11 +137,11 @@ CASES = {
 }
 
 CHILD = r"""
-import json, os, resource, sys, threading, time
+import json, os, sys, threading, time
+from aeroforge.portable.limits import peak_rss_bytes
 mode, path, ext, limit = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
 def rss():
-    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return r / 2**20 if sys.platform == "darwin" else r / 2**10
+    return peak_rss_bytes() / 2**20
 import numpy as np
 import aeroforge.io as aio
 from aeroforge.io import import_geometry

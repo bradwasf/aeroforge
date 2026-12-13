@@ -7,6 +7,7 @@ structure layouts); it is untested on Windows until the VM run.
 from __future__ import annotations
 
 import ctypes
+import json
 import signal
 import subprocess
 import sys
@@ -73,6 +74,35 @@ def test_job_struct_layouts_match_the_x64_abi():
     basic, ext, acc = L._job_structs()
     assert (ctypes.sizeof(basic), ctypes.sizeof(ext), ctypes.sizeof(acc)) == (64, 144, 48)
     assert ext.ProcessMemoryLimit.offset == 112 and basic.LimitFlags.offset == 16
+
+
+def test_memory_counters_struct_layout():
+    # PROCESS_MEMORY_COUNTERS: two DWORDs, then eight SIZE_T: 4+4+8*8 = 72 bytes on 64-bit
+    # Windows, 4+4+8*4 = 40 on 32-bit; PeakWorkingSetSize at offset 8 on both.
+    for size_t, size in ((ctypes.c_uint64, 72), (ctypes.c_uint32, 40)):
+        pmc = L._memory_counters_struct(size_t)
+        assert ctypes.sizeof(pmc) == size
+        assert pmc.PeakWorkingSetSize.offset == 8 and pmc.PeakPagefileUsage.offset == size - (
+            ctypes.sizeof(size_t))
+
+
+def test_peak_rss_bytes_sees_touched_memory_in_bytes():
+    """A fresh child's peak resident set, read before and after it writes 100 MiB, grows by
+    about 100 MiB: the unit is bytes on every platform (kibibytes or bytes from the kernel)."""
+    code = textwrap.dedent("""
+        import json
+        from aeroforge.portable.limits import peak_rss_bytes
+        p0 = peak_rss_bytes()
+        block = b"\\x01" * (100 * 2**20)
+        p1 = peak_rss_bytes()
+        print(json.dumps([p0, p1, peak_rss_bytes() >= p1, len(block)]))
+    """)
+    out = subprocess.run([PY, "-I", "-c", code], capture_output=True, text=True, timeout=60,
+                         check=True)
+    p0, p1, monotonic, _ = json.loads(out.stdout)
+    assert 1 * MiB < p0 < 1024 * MiB, p0
+    assert 90 * MiB <= p1 - p0 <= 200 * MiB, (p0, p1)
+    assert monotonic
 
 
 def test_cpu_exceeded_property():

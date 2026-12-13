@@ -3,7 +3,8 @@
 Expectations S1–S5 and U1 were committed before running (validation/reports/
 geometry-import-verification.md §1). Every hostile input is generated here, and each import
 runs in a child Python process (`-I`). The child reports its outcome, its wall time and its
-peak-RSS growth; the parent enforces a timeout. Criteria:
+peak-RSS growth (`aeroforge.portable.limits.peak_rss_bytes`: `ru_maxrss` on POSIX, the peak
+working set on Windows); the parent enforces a timeout. Criteria:
 - S1/S3: only a GeometryImportError subclass, ≤ 5 s, RSS growth ≤ 200 MB;
 - S2: references outside the import directory are never read;
 - S4: the seeded fuzzer `_verify_gi_fuzz.py` yields only ok or typed outcomes, ≤ 10 s
@@ -31,15 +32,13 @@ HERE = Path(__file__).parent
 V = HERE / "data" / "geometry_import_verify"
 
 _PROBE = r"""
-import json, resource, sys, time
+import json, sys, time
 import aeroforge.io as aio
 from aeroforge.io import import_geometry, GeometryImportError
+from aeroforge.portable.limits import peak_rss_bytes as rss
 path, kw = sys.argv[1], json.loads(sys.argv[2])
 if "limits" in kw:
     kw["limits"] = aio.Limits(**kw["limits"])
-def rss():
-    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return r if sys.platform == "darwin" else r * 1024
 r0 = rss(); t0 = time.perf_counter()
 try:
     import_geometry(path, **kw); out = {"outcome": "ok", "exc": ""}
@@ -346,6 +345,10 @@ def test_s4_fuzz(tmp_path, fmt):
 
 # ----------------------------------------------------------------------------- S5 OCP worker
 def _children() -> set[int]:
+    if os.name == "nt":  # no pgrep; psutil lists the same direct children
+        import psutil
+
+        return {c.pid for c in psutil.Process().children()}
     p = subprocess.run(["pgrep", "-P", str(os.getpid())], capture_output=True, text=True)
     return {int(x) for x in p.stdout.split()}
 
