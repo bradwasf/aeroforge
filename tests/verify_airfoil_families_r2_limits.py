@@ -365,9 +365,13 @@ def test_R4_2_random_forms_match_the_exact_decision() -> None:
 @pytest.mark.slow
 def test_R4_3_near_double_roots() -> None:
     """For random (m, a0), bisect d1 to the tangential (double-root) boundary of the exact
-    decision, then perturb by relative 1e-15 ... 1e-6. Measured (C.B.4): 0 false accepts; 1 false
-    reject, a form whose exact interior minimum is +2.25e-17 (t/c = 0.2 basis), where
-    np.roots returns a complex pair with |Im| <= 1e-12 that the code counts as real."""
+    decision, then perturb by relative 1e-15 ... 1e-6. Round 2 measured (C.B.4) 0 false accepts
+    and 1 false reject, a form whose exact interior minimum is +2.25e-17 (t/c = 0.2 basis), where
+    np.roots returned a complex pair with |Im| <= 1e-12 that the code counted as real; Windows
+    arm64's LAPACK gave 2 false rejects. Within rounding of a double root that float decision
+    is not determined by the polynomial (a coefficient change of u moves a double root by about
+    √u), so the code now counts the roots exactly (Sturm, in rationals) and must agree with this
+    oracle on every case."""
     rng = np.random.default_rng(3)
     false_accept = false_reject = cases = 0
     for _ in range(20):
@@ -393,7 +397,7 @@ def test_R4_3_near_double_roots() -> None:
             acc = _accepts(m, d1, a0)
             false_accept += acc and bad
             false_reject += (not acc) and (not bad)
-    assert (cases, false_accept, false_reject) == (9, 0, 1)
+    assert (cases, false_accept, false_reject) == (9, 0, 0)
 
 
 def test_R4_4_curvature_argument_holds() -> None:

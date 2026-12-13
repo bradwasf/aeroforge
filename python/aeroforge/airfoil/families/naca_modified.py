@@ -30,9 +30,11 @@ Sources
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 
@@ -216,30 +218,112 @@ def _check_positive(form: FourDigitModified) -> None:
     ([NASA-TM4741] p. 4). With other values the solved polynomials can cross zero. The test is
     exact: front part, ``y/√x = a0 + a1 s + a2 s^3 + a3 s^5`` with ``s = √x`` must have no root
     in ``(0, √m)``; aft part, ``d0 + d1 u + d2 u^2 + d3 u^3`` (``u = 1 - x``) none in
-    ``[0, 1 - m)``. Both are positive at ``x = m`` (y = 0.1), so no root means ``y > 0``.
+    ``(0, 1 - m)``. Both are positive at ``x = m`` (y = 0.1) and the aft part is ``d0 > 0`` at
+    ``x = 1``, so no root means ``y > 0``. The roots are counted by Sturm's theorem in rational
+    arithmetic on the stored binary64 constants (:func:`_has_root`), so the decision is that of
+    the polynomials the form evaluates, also at a tangential (double) root, and does not depend
+    on the platform's eigenvalue routine (before, ``np.roots`` with a tolerance on the imaginary
+    part decided forms within rounding of a double root differently with each LAPACK build).
     """
     a0, a1, a2, a3 = form.a
     d0, d1, d2, d3 = form.d
     m = form.x_max
+    front = [a0, a1, 0.0, a2, 0.0, a3]
+    aft = [d0, d1, d2, d3]
+    if not (_has_root(front, Fraction(m), sqrt_hi=True) or _has_root(aft, 1 - Fraction(m))):
+        return
 
     def roots_in(coeffs_low_first: list[float], lo: float, hi: float) -> list[float]:
+        # approximate crossing positions, for the message only
         r = np.roots(coeffs_low_first[::-1])
-        r = r[np.abs(r.imag) <= 1e-12 * max(1.0, float(np.max(np.abs(r))))].real
+        r = r[np.abs(r.imag) <= 1e-6 * max(1.0, float(np.max(np.abs(r))))].real
         return [float(v) for v in r if lo < v < hi]
 
-    bad = [v * v for v in roots_in([a0, a1, 0.0, a2, 0.0, a3], 0.0, math.sqrt(m))]
-    bad += [1.0 - v for v in roots_in([d0, d1, d2, d3], 0.0, 1.0 - m)]
-    if bad:
-        x = np.linspace(0.0, 1.0, 2001)
-        y = form.half_thickness(x)[0]
-        i = int(np.argmin(y))
-        raise ValueError(
-            f"NACA 4-digit-modified form with x_max = {m:g}, d1 = {d1:g}, a0 = {a0:g} has a "
-            f"half-thickness that crosses zero near x/c = {min(bad):.4f} (min y/c = {y[i]:.4g} "
-            f"at x/c = {x[i]:.4f} for t/c = {form.thickness:g}); outside the domain of the "
-            "TM-4741 form, whose tabulated d1(m), m = 0.2-0.6, were chosen to avoid reversals "
-            "of curvature (NASA TM-4741 p. 4)"
-        )
+    bad = [v * v for v in roots_in(front, 0.0, math.sqrt(m))]
+    bad += [1.0 - v for v in roots_in(aft, 0.0, 1.0 - m)]
+    x = np.linspace(0.0, 1.0, 2001)
+    y = form.half_thickness(x)[0]
+    i = int(np.argmin(y))
+    raise ValueError(
+        f"NACA 4-digit-modified form with x_max = {m:g}, d1 = {d1:g}, a0 = {a0:g} has a "
+        f"half-thickness that crosses zero near x/c = {min(bad, default=x[i]):.4f} (min y/c = "
+        f"{y[i]:.4g} at x/c = {x[i]:.4f} for t/c = {form.thickness:g}); outside the domain of the "
+        "TM-4741 form, whose tabulated d1(m), m = 0.2-0.6, were chosen to avoid reversals "
+        "of curvature (NASA TM-4741 p. 4)"
+    )
+
+
+def _trim(p: list[Fraction]) -> list[Fraction]:
+    while len(p) > 1 and p[-1] == 0:
+        p = p[:-1]
+    return p
+
+
+def _rem(a: list[Fraction], b: list[Fraction]) -> list[Fraction]:
+    """Remainder of ``a / b`` (coefficients low first, ``b`` trimmed and non-zero)."""
+    a = list(a)
+    while len(a) >= len(b) and any(a):
+        c, sh = a[-1] / b[-1], len(a) - len(b)
+        for i, bi in enumerate(b):
+            a[i + sh] -= c * bi
+        a = _trim(a[:-1]) if len(a) > 1 else a
+    return _trim(a)
+
+
+def _sturm(p: list[Fraction]) -> list[list[Fraction]]:
+    seq = [p, _trim([k * c for k, c in enumerate(p)][1:] or [Fraction(0)])]
+    while any(seq[-1]) and len(seq[-1]) > 1:
+        r = _rem(seq[-2], seq[-1])
+        if not any(r):
+            break
+        seq.append([-c for c in r])
+    return seq
+
+
+def _sign(q: list[Fraction], x: Fraction, sqrt_x: bool) -> int:
+    """Sign of ``q(x)``, or of ``q(√x)`` with ``sqrt_x`` (``x ≥ 0``), exactly: ``q(√x) = A + B√x``
+    with rational ``A`` (even powers) and ``B`` (odd powers)."""
+    if not sqrt_x:
+        v = sum((c * x**k for k, c in enumerate(q)), Fraction(0))
+        return (v > 0) - (v < 0)
+    a = sum((c * x ** (k // 2) for k, c in enumerate(q) if k % 2 == 0), Fraction(0))
+    b = sum((c * x ** (k // 2) for k, c in enumerate(q) if k % 2 == 1), Fraction(0))
+    sa, sb = (a > 0) - (a < 0), (b > 0) - (b < 0)
+    if sa == sb or sb == 0 or x == 0:
+        return sa if sa else sb if x else sa
+    if sa == 0:
+        return sb
+    d = a * a - b * b * x  # A + B√x has the sign of A iff A² > B²x
+    return sa if d > 0 else -sa if d < 0 else 0
+
+
+def _has_root(coeffs: list[float], hi: Fraction, sqrt_hi: bool = False) -> bool:
+    """Whether the polynomial with these binary64 coefficients (low first, taken exactly) has a
+    real root in the open interval ``(0, hi)``, or ``(0, √hi)`` with ``sqrt_hi``. Sturm's theorem
+    on the square-free part: the number of distinct roots in ``(0, b)`` is ``V(0) − V(b)``
+    minus one if ``b`` is a root (``V`` = sign changes of the sequence, zeros dropped; with a
+    square-free sequence ``V`` at a root equals ``V`` just right of it)."""
+    p = _trim([Fraction(c) for c in coeffs])
+    if len(p) == 1:
+        return False  # a non-zero constant (or the zero polynomial: y is never a zero form here)
+    seq = _sturm(p)
+    g = seq[-1]
+    if len(g) > 1:  # repeated roots: Sturm on p / gcd(p, p'), which has the same distinct roots
+        q, r = [Fraction(0)] * (len(p) - len(g) + 1), list(p)
+        while len(r) >= len(g) and any(r):
+            c, sh = r[-1] / g[-1], len(r) - len(g)
+            q[sh] = c
+            for i, gi in enumerate(g):
+                r[i + sh] -= c * gi
+            r = _trim(r[:-1])
+        seq = _sturm(_trim(q))
+
+    def changes(x: Fraction, sqrt_x: bool) -> int:
+        v = [w for w in (_sign(s, x, sqrt_x) for s in seq) if w]
+        return sum(1 for u, w in itertools.pairwise(v) if u != w)
+
+    at_hi = _sign(seq[0], hi, sqrt_hi)
+    return changes(Fraction(0), False) - changes(hi, sqrt_hi) - (at_hi == 0) > 0
 
 
 def naca4_half_thickness(x: np.ndarray | float, thickness: float) -> tuple[np.ndarray, np.ndarray]:

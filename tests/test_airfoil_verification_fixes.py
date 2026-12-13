@@ -197,6 +197,31 @@ def test_vd08_naca4_modified_section_takes_a0_and_d1() -> None:
         nm.naca4_modified_section(0.12, 6.0, 0.65, d1=0.2)
 
 
+def test_vd09_root_count_is_exact_at_double_and_end_roots() -> None:
+    """The positivity check counts roots by Sturm's theorem in rationals: a double root (a
+    tangential zero, which a tolerance on np.roots' imaginary parts decides by rounding) counts,
+    a root at either end of the open interval does not, and ``(0, √m)`` is exact for an
+    irrational ``√m``."""
+    has = nm._has_root
+    one = Fraction(1)
+    assert has([0.25, -1.0, 1.0], one)  # (s - 1/2)^2: tangent at 1/2
+    assert not has([0.25 + 2.0**-52, -1.0, 1.0], one)  # minimum +2^-52: no root
+    assert has([0.25 - 2.0**-54, -1.0, 1.0], one)  # minimum -2^-54: two roots
+    assert not has([0.0, 1.0, 1.0], one)  # root at 0 only (and at -1)
+    assert not has([-1.0, 0.0, 1.0], one)  # root at the end 1, open interval
+    assert has([-1.0, 0.0, 1.0], one + Fraction(2.0**-52))
+    assert not has([2.0, 0.0, -1.0], Fraction(2), sqrt_hi=True)  # root exactly at √2
+    assert has([2.0, 0.0, -1.0], Fraction(2) + Fraction(2.0**-50), sqrt_hi=True)
+    assert not has([2.0, 0.0, -1.0], Fraction(2) - Fraction(2.0**-50), sqrt_hi=True)
+    # s - √2 has no rational coefficients; s - 1.4142135623730951 (just above √2) has its root
+    # inside (0, √2.0000000000000004) but not inside (0, √2)
+    r = math.sqrt(2.0)
+    assert r * r > 2.0
+    assert not has([-r, 1.0], Fraction(2), sqrt_hi=True)
+    assert has([-r, 1.0], Fraction(2) + Fraction(2.0**-51), sqrt_hi=True)
+    assert has([-1.0, 0.0, 3.0, 0.0, -3.0, 1.0], Fraction(3, 2))  # (s - 1)^3, triple root
+
+
 def test_vd09_every_tabulated_form_is_accepted_and_positive() -> None:
     x = np.linspace(0.0, 1.0, 4001)[1:]
     for m in sorted(nm.D1_TABLE):
@@ -424,7 +449,7 @@ def test_vd14_parsec_overflow_raises(kw: dict) -> None:
 
 def _exact_solve(m: list[list[Fraction]], b: list[Fraction]) -> list[Fraction]:
     n = len(b)
-    a = [row[:] + [b[i]] for i, row in enumerate(m)]
+    a = [[*row, b[i]] for i, row in enumerate(m)]
     for c in range(n):
         piv = max(range(c, n), key=lambda r: abs(a[r][c]))
         a[c], a[piv] = a[piv], a[c]

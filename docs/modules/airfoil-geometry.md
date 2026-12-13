@@ -306,8 +306,12 @@ the [NASA-TMX3284] listing.
 **Domain (VD-09).** TM-4741 p. 4 says the tabulated d₁ values "were chosen … to avoid reversals of
 curvature". With an explicit d₁ (or a₀) the solved polynomials can cross zero: for example
 m = 0.65 with d₁ = 0.2 gives min y/c = −0.0162 at t/c = 0.12. `four_digit_modified` therefore
-checks, from the real roots of each polynomial on its own interval, that the half-thickness is
-positive on 0 < x < 1. If it is not, it raises `ValueError` naming x_max, d₁, a₀, where the form
+checks that neither polynomial has a root on its own interval, so that the half-thickness is
+positive on 0 < x < 1. The roots are counted exactly, by Sturm's theorem in rational arithmetic
+on the stored constants, so a form within rounding of a tangential (double) zero is decided by
+the polynomial it evaluates and the same way on every platform (before, `np.roots` with a
+tolerance on the imaginary parts decided such forms by rounding, differently with each LAPACK
+build). If it is not, it raises `ValueError` naming x_max, d₁, a₀, where the form
 crosses zero and its minimum. A negative thickness is never returned. The check is positivity,
 not "no curvature reversal": a strict curvature rule would reject the tabulated I = 9 forms at
 m = 0.5 and 0.6, which TM-4741 itself lists. Every tabulated combination (I = 0–9, m = 0.2–0.6)
