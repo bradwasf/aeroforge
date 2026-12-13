@@ -35,6 +35,7 @@ from aeroforge.graph.checkpoint import (
 )
 from aeroforge.model.canonical import exact_json
 from aeroforge.project import ResultStore
+from aeroforge.project.fsutil import retry_sharing
 
 TESTS = Path(__file__).resolve().parent
 MC = {"type": "test.exec.monte_carlo", "settings": {"n": 300, "every": 20, "sleep_s": 0.01}}
@@ -163,7 +164,8 @@ def _wait_ckpt(store_dir: Path, min_seq: int, proc=None, timeout=60) -> dict:
     while time.monotonic() < end:
         for f in refs.glob("ckpt.*.json") if refs.exists() else []:
             try:
-                doc = json.loads(f.read_text())
+                # retry_sharing: on Windows a ref being replaced right now refuses to open
+                doc = json.loads(retry_sharing(f.read_text))
             except ValueError:
                 continue
             if doc.get("seq", 0) >= min_seq:

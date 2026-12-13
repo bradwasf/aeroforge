@@ -29,8 +29,9 @@ def _windows_console(fd: int) -> bool:  # pragma: no cover - Windows only
     import msvcrt
     from ctypes import wintypes
 
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     k32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     k32.GetConsoleMode.restype = wintypes.BOOL
     mode = wintypes.DWORD()
-    return bool(k32.GetConsoleMode(msvcrt.get_osfhandle(fd), ctypes.byref(mode)))
+    handle = msvcrt.get_osfhandle(fd)  # type: ignore[attr-defined]
+    return bool(k32.GetConsoleMode(handle, ctypes.byref(mode)))
