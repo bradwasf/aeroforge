@@ -28,13 +28,23 @@ def draw() -> list[dict]:
             k = 3
         cells = rng.sample([(i, j) for i in range(nrow) for j in range(1, ncol + 1)], k)
         for i, j in sorted(cells):
-            out.append({"id": m["id"], "pdf_page": m["location"]["pdf_page"],
-                        "row_key": m["rows"][i][0], "row": i, "col": j, "column": cols[j]})
+            out.append(
+                {
+                    "id": m["id"],
+                    "pdf_page": m["location"]["pdf_page"],
+                    "row_key": m["rows"][i][0],
+                    "row": i,
+                    "col": j,
+                    "column": cols[j],
+                }
+            )
     return out
 
 
 if __name__ == "__main__":
     cells = draw()
     dest = Path(__file__).with_name("table3_sample_cells.json")
-    dest.write_text(json.dumps({"seed": 20261212, "n": len(cells), "cells": cells}, indent=1) + "\n")
+    dest.write_text(
+        json.dumps({"seed": 20261212, "n": len(cells), "cells": cells}, indent=1) + "\n"
+    )
     print(len(cells), "cells", len({c["id"] for c in cells}), "datasets", file=sys.stderr)

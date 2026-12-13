@@ -235,6 +235,9 @@ def main() -> None:
         (115, "spiral.inv_t_half", (600, 1750, 1900, 2480), [0.1, 0.2, 0.3, 0.4]),
     ]
     pages = {p: render(pdf, p) for p in (108, 109, 114, 115)}
+    # post hoc (Part 2, FV-3): the scan's own rotation, measured on the raw (not deskewed) render
+    raw = {p: np.array(pdf[p - 1].render(scale=DPI / 72, grayscale=True).to_pil()) < 128
+           for p in (114, 115)}  # fmt: skip
     for page, name, box, yvals in spec15:
         b = pages[page]
         xa, ya = axes(b, box)
@@ -255,6 +258,10 @@ def main() -> None:
         fit = line_fit(b, xa + 30, box[2], ya)
         local(pts, fit, 0.0, abs(ky))
         res["panels"][name]["axis_line_fit_px"] = fit
+        rxa, rya = axes(raw[page], box)
+        res["panels"][name]["raw_render_axis_tilt_px_per_1000"] = (
+            1000.0 * line_fit(raw[page], rxa + 30, box[2], rya)[1]
+        )
 
     # Fig. 10 (PDF p.109): delta_h = 0 circles, alpha 0..45; x ticks every 10 deg, y ticks 0.2
     b = pages[109]

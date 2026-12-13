@@ -93,7 +93,8 @@
    "axis_line_fit_px": [
     1402.3549999999989,
     0.0028021978021982065
-   ]
+   ],
+   "raw_render_axis_tilt_px_per_1000": -5.201465201465462
   },
   "dutch_roll.period": {
    "pdf_page": 114,
@@ -187,7 +188,8 @@
    "axis_line_fit_px": [
     2442.7256959706974,
     0.0013003663003658059
-   ]
+   ],
+   "raw_render_axis_tilt_px_per_1000": -6.758241758242463
   },
   "roll.inv_t_half": {
    "pdf_page": 115,
@@ -282,7 +284,8 @@
    "axis_line_fit_px": [
     1370.5117857142857,
     0.0015178571428572877
-   ]
+   ],
+   "raw_render_axis_tilt_px_per_1000": -11.339285714285884
   },
   "spiral.inv_t_half": {
    "pdf_page": 115,
@@ -375,7 +378,8 @@
    "axis_line_fit_px": [
     2435.0108096343597,
     0.0047156123041202985
-   ]
+   ],
+   "raw_render_axis_tilt_px_per_1000": -7.910137357322128
   },
   "fig10.cm_dh0": {
    "pdf_page": 109,
