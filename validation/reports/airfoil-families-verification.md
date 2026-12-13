@@ -8,6 +8,13 @@ Part A was written and committed **before any check was run**: before any test o
 source download, and any comparison. Part B onwards records what was measured. Every number in
 Part B is copied from test or script output. None is estimated.
 
+## Decisions this report relies on
+
+- **Double transcription (accuracy policy):** Every published table value used as a validation fixture is independently transcribed a second time from primary page images with recorded PDF SHA-256 and page/table references.
+- **Airfoil fidelity ladder:** NeuralFoil (screening) → XFOIL (reference viscous–inviscid) → SU2 RANS/Euler with Construct2D grids (project-local builds as separate programs).
+- **PDAS `naca456` oracle scope:** `naca456` (public domain) is built project-local as a test oracle only, while AeroForge's generators are written from NACA/NASA reports. Because `aeroforge.airfoil._naca6_data` machine-extracted the 1995 NASA 201-point ψ/ε arrays from `naca456`'s `epspsi.f90`, `naca456` is not independent of the 6/6A thickness data (only of the algorithm/interpolation on shared data); primary-listing checks cover TM X-3069 PHEP63/63A (round 1), PHEP64 ε for I = 1–50 (round 2), and NACA TN 1546 Table II for 16-009 thickness and `a = 1` mean line (round 3). For mean lines, 4-digit-modified, 16-series, and reflexed forms, `naca456` remains an independent oracle.
+- **16-series trailing-edge blend length (option B):** Adopted `L = max(L_min, y_t(1))` (keeping trailing-edge points at `x = 1`) based on round-3 XFOIL evidence showing 2.5–7.3× smaller raw-panel spread and 0 non-converged points compared with `L = L_min` (option A); option C (TN 1546 end-slope clamp, moving TE off `x = 1`) is documented as an alternative, and the R1.8 16-512 fine-spacing residual remains a documented limitation.
+
 ---
 
 ## Part A — Expectations and tolerances (pre-registered)
@@ -17,7 +24,7 @@ implementation (`aeroforge.airfoil`). "Oracle" means the verifier's own implemen
 `tests/verify_airfoil_families_oracle.py`, written from the sources and not from the code. naca456
 is **not** used as a reference anywhere in this verification.
 
-### A.1 From-source hand checks (second transcription, D-015)
+### A.1 From-source hand checks (independent second transcription)
 
 Sources are downloaded from NTRS into a scratch directory outside the repository. Each PDF's
 SHA-256 is compared with the one recorded in the fixtures and SOURCES.md. Pages are rendered to PNG
@@ -108,7 +115,7 @@ table, which the implementer's ±1×10⁻⁷ pin does by construction; this is t
 |---|---|---|
 | A7.1 | history, not just HEAD: `git log --all`-scope blobs added by the PR's commits | no `*.pdf`, `*.zip`, `*.f90`, `*.f`, compiled binaries, `.dat`, or UIUC coordinates |
 | A7.2 | the ~88k inserted lines | dominated by `naca456_oracle.json` (program output, not source). Each fixture states source, page, PDF SHA-256 or generating command, and licence basis |
-| A7.3 | `_naca6_data.py` (ψ/ε copied via naca456 `epspsi.f90`) | provenance is recorded. Licence basis: the NASA data are US government work, and PDAS states public domain. Check consistency with D-031 ("used only as an independent test oracle") |
+| A7.3 | `_naca6_data.py` (ψ/ε copied via naca456 `epspsi.f90`) | provenance is recorded. Licence basis: the NASA data are US government work, and PDAS states public domain. Check consistency with the oracle-scope statement ("used only as an independent test oracle") |
 
 ### A.8 Docs vs evidence
 
@@ -296,7 +303,7 @@ same size would pass. That is negligible (Note).
 |---|---|---|
 | A7.1 | **pass** | The 9 PR commits (`origin/main..origin/feat/airfoil-families`) touch 40 paths. No path has a pdf, zip, f90, f, for, dat, exe, so, dylib, dll, image or archive extension, and no blob is binary (`git diff-tree --numstat`, every commit). `git log --all` has no such path and no UIUC file. Nothing was added and later deleted, because the paths touched equal the 40 files changed. |
 | A7.2 | **pass** | 88 866 inserted lines. `naca456_oracle.json` is 78 364 of them (88 %): program output with a `provenance` block (archive URL and SHA-256, build script, compiler, run command), and no Fortran source (0 hits for subroutine, implicit none, program, contains). The six other airfoil fixtures each carry a source key, NTRS id and PDF SHA-256, or `generated_by`. The two TM X-3069 text fixtures carry the same in a header line. |
-| A7.3 | **pass (licence), VD-10 (wording)** | `_naca6_data.py` documents that its 201-point ψ/ε arrays were machine-extracted from naca456 `epspsi.f90` (PDAS states public domain; NASA data). The licence is fine. D-031, however, says naca456 is "used only as an independent test oracle", and the PR report §3 calls it "an independent implementation". naca456 is also the carrier of the data the code uses, so the §3 agreement shows a shared algorithm *and* shared data. |
+| A7.3 | **pass (licence), VD-10 (wording)** | `_naca6_data.py` documents that its 201-point ψ/ε arrays were machine-extracted from naca456 `epspsi.f90` (PDAS states public domain; NASA data). The licence is fine. The initial oracle-scope wording, however, said naca456 is "used only as an independent test oracle", and the PR report §3 calls it "an independent implementation". naca456 is also the carrier of the data the code uses, so the §3 agreement shows a shared algorithm *and* shared data. |
 
 ### B.8 Docs vs evidence (A.8)
 
@@ -318,7 +325,7 @@ No unsupported accuracy claim was found. The naca456 numbers (≤ 7.2×10⁻⁷ 
 Inaccuracies and omissions:
 
 * VD-07: the `mean_line_6a_modified` docstring.
-* VD-10: the D-031 and report §3 wording.
+* VD-10: the naca456 oracle-scope and report §3 wording.
 * The module doc §8 does not list VD-01, VD-02 or VD-09.
 
 ### B.9 Source observations (not code defects)
@@ -343,7 +350,7 @@ Severities follow A.9 as fixed before testing.
 | VD-04 | Minor | Reflexed 5-digit TT is not range-checked by the code or the schema: "92199" generates t/c = 0.99 and "02100" generates t/c = 0, with no error. The geometry is finite. | `test_A5_8_reflexed_thickness_range_checked`, `test_A6_2_reflexed_thickness_outside_family_range_rejected` |
 | VD-08 | Minor | The schema does not match the generators, and the code rejects the extra values loudly (`ValueError`). The schema allows `le_index` in (8, 9), `x_max` not in the d₁ table without `d1` (149 of 300 random draws), and B-spline `degree ≥ len(control)` (173 of 300). Also, `a0`/`d1` cannot be passed to `naca4_modified_section`. | `test_A6_2_schema_valid_params_that_the_code_rejects` (6 cases) |
 | VD-07 | Minor | The `mean_line_6a_modified` docstring says that a point-by-point application of the listing would return to the curve aft of 0.95, and justifies "to the TE" from TM-4741 and R903. The listing itself latches (`IF6XA`, A3150–A3170), so it also keeps the line to the TE. The behaviour is right; the stated reason is incomplete. | report only |
-| VD-10 | Minor | D-031 ("used only as an independent test oracle") and PR report §3 ("independent implementation") overstate independence. The ψ/ε arrays were extracted from naca456 `epspsi.f90`, and only the 63/63A arrays are checked against a primary NASA listing. | report only |
+| VD-10 | Minor | The initial naca456 oracle-scope statement ("used only as an independent test oracle") and PR report §3 ("independent implementation") overstate independence. The ψ/ε arrays were extracted from naca456 `epspsi.f90`, and only the 63/63A arrays are checked against a primary NASA listing. | report only |
 | VD-05 | Note | The 6A step of 5.908×10⁻⁴·c_li is forced by the published constants and is in the listing. It is documented in module doc §8.4, but not in the section's `warnings`. | `test_A2_5_*` (pass) |
 | VD-06 | Note | Extreme parameters give non-monotone surfaces with no warning: 36 of 2000 reflexed fuzz cases (e.g. 82137), and 65A t 0.39 c_li 1.5 overshoots x = 1 by 1.66×10⁻⁴. There is no self-intersection. TM-4741 p. 9 acknowledges such profiles, and design §2.5 geometry checks do not exist yet. | `test_A5_3_*` (pass, pinned) |
 
@@ -396,7 +403,7 @@ accepts the four Majors as known limitations and adds them to module doc §8.
 
 Verifier branch `verify/airfoil-families-r2`, created from `origin/feat/airfoil-families` at
 `f525fdf`. Scope: the implementer's fixes for VD-01 to VD-10 (report `airfoil-families.md` §12,
-module doc §2.1, §3.1 and §8, the D-031 amendment). The implementation is not changed. New tests
+module doc §2.1, §3.1 and §8, the amended naca456 oracle-scope statement). The implementation is not changed. New tests
 are in `tests/verify_airfoil_families_r2_*.py`; defects are strict xfails that name the defect ID.
 The severity scale is A.9, unchanged.
 
@@ -641,7 +648,7 @@ rendered at 4×.
   a primary listing independent of naca456.
 * The comparison discriminates: the 63, 65 and 64A arrays miss the printed 64 values by
   ≥ 1.4×10⁻².
-* TM X-3069 also prints PHEP65A (PDF p. 48), which was not transcribed. The D-031 amendment's
+* TM X-3069 also prints PHEP65A (PDF p. 48), which was not transcribed. The oracle-scope statement's
   "only the 63 and 63A arrays are checked against a primary listing" can be extended to 64 (ε,
   I = 1–50). The 65 and 65A arrays can be checked the same way.
 
@@ -689,7 +696,7 @@ are shown not to be vacuous.
 follow-up issues. VD-11 (C1 weight) and VD-12 (displacement wording) are small and could go in
 before merge at the implementer's discretion. When one is fixed, its strict xfail turns into an
 XPASS failure, and the marker must be removed in the same change. Suggested doc update: extend
-the D-031 amendment's list of primary-listing checks with PHEP64 (C.B.7).
+the oracle-scope list of primary-listing checks with PHEP64 (C.B.7).
 
 ---
 
@@ -803,7 +810,7 @@ discretisation floor.
    recommendation then rests on:
    * the raw-panel (no `PANE`) runs, where the last input panel is the solver's panel;
    * the station-count stability of the TE angle, as an input to grid generators
-     (Construct2D, D-026), which panel the given points.
+     (Construct2D in the airfoil CFD tier), which panel the given points.
    The criteria are applied in that order.
 
 **Expectation, stated before running.** With `PANE`, both treatments agree within the noise floor
@@ -833,7 +840,7 @@ the code.
 
 | ID | Check | Pass if |
 |---|---|---|
-| M1 | The local-only files (AGENTS, CLAUDE, DECISIONS, PROGRESS, ROADMAP, HANDOFF, ENVIRONMENT, VALIDATION.md) are absent from the 6300372 tree. D-024 to D-031 and both D-031 amendments in the local `DECISIONS.md` equal the text in 62a486b's tracked copy and in the PR description (whitespace aside) | all absent; the text is equal |
+| M1 | Local-only project state files are absent from the 6300372 tree, and the airfoil-workspace design records ported out of 62a486b match 62a486b's tracked copy and the PR description (whitespace aside) | all absent; the text is equal |
 | M2 | `pyproject.toml` at 37f6ad0 vs main 93f4696 | the only difference is the `jsonschema>=4.23` dev dependency (plus `uv.lock`'s matching entry); `python_files` appears once |
 | M3 | `THIRD_PARTY_NOTICES.md` | regenerating with `scripts/generate_notices.py` reproduces it byte for byte (the gate's notices step); every package in `uv.lock`/`Cargo.lock` is covered |
 | M4 | No silent reverts: every path changed in 37f6ad0 equals main's version, the branch's version, or a clean three-way merge (`git merge-tree --write-tree` of the two parents), apart from the listed conflicts | equal |
@@ -881,7 +888,7 @@ the code.
      formula's slope at x₀ = 4.0124×10⁻⁴. Treatment C is the normal combination with the TE slope
      limited to that printed value. It is the verifier's construction from the table, not a code
      option.
-  2. NeuralFoil (the D-026 screening tier) on the same geometries.
+  2. NeuralFoil (the screening tier of the airfoil fidelity ladder) on the same geometries.
   3. A regression check of the code against TN 1546 Table II.
   4. A json-writer allowlist test (M5).
 * **R11.1.** D.A gave a tolerance for `dw` only. The test also compares w itself, at 4×10⁻¹⁵,
@@ -1014,10 +1021,10 @@ XFOIL at the same M, Re and α (Ncrit 9):
 
 | ID | Result | Evidence |
 |---|---|---|
-| M1 | **pass** | None of the 8 local-only files is in the 6300372 tree. D-024 to D-030 in the local DECISIONS.md equal 62a486b's tracked text, whitespace aside. The local D-031 equals 62a486b's D-031 plus amendment 2, which is verbatim the PR #35 description text, plus a port note |
+| M1 | **pass** | None of the 8 local-only project state files is in the 6300372 tree. The ported airfoil-workspace design records match 62a486b's tracked text (whitespace aside), and the naca456 oracle-scope record includes the round-2 PHEP64 amendment verbatim from the PR #35 description |
 | M2 | **pass** | `git diff 93f4696 37f6ad0 -- pyproject.toml` is the single line `"jsonschema>=4.23"` in `dev`. `uv.lock` adds the two matching entries. `python_files` appears once, with main's comment |
 | M3 | **pass** | `generate_notices.py --check`: up to date (60 crates, 17 Python packages). `git merge-tree --write-tree 62a486b 93f4696` merges THIRD_PARTY_NOTICES.md cleanly, to the committed content |
-| M4 | **pass** | The merge-tree result differs from 37f6ad0 only in DECISIONS.md (deleted, as main) and pyproject.toml (conflict markers removed). There are no silent reverts |
+| M4 | **pass** | The merge-tree result differs from 37f6ad0 only in the dropped local-only decision log (deleted, as main) and pyproject.toml (conflict markers removed). There are no silent reverts |
 | M5 | **pass, Note N-13** | (a) Only the scanned directory changed. (b) `dynamics._to_json` serialises the dynamics model mapping for the Rust core. (c) No module outside `aeroforge.airfoil` names an airfoil contract. The retarget is legitimate. It would miss a future contract writer outside the airfoil package (e.g. the T22-11 store), so `test_M5_…` adds an allowlist of all `json.dump(s)` writers in `python/aeroforge` (now only dynamics.py), which fails on any new writer. Out of scope: `_to_json` uses the default `allow_nan=True`; serde_json rejects the `NaN` token loudly |
 
 ### D.B.4 Regression sweep
@@ -1092,7 +1099,7 @@ No Critical or Major defect.
 * Open as follow-up issues: VD-16 (route `None`, sequences and strings through `require_finite`
   in every public numeric function), VD-17 (correct the 1.2×10⁷ figure), and the R1.8 residual
   (16-512 fine spacing).
-* Suggested D-031 amendment (owner): add TN 1546 Table II as a further printed check of the
+* Suggested oracle-scope update: add TN 1546 Table II as a further printed check of the
   16-series thickness and the a = 1 line (S-5).
 
 ### D.B.7 Gate
@@ -1111,17 +1118,17 @@ passed** (exit 0).
   step). Nothing else was written into the worktree.
 * XFOIL ran only in a scratch directory outside the repository.
 
-# Round-4 re-check (fix round 3, 0a201d4: D-047 option B, VD-16, VD-17)
+# Round-4 re-check (fix round 3, 0a201d4: 16-series TE option B, VD-16, VD-17)
 
 Verifier branch `verify/airfoil-families-r4`, created from `origin/feat/airfoil-families` at
 `0a201d4`. Scope:
-* D-047 (orchestrator decision from the round-3 evidence): the 16-series TE blend uses option B,
+* Adopted 16-series TE blend (option B, from the round-3 evidence): the 16-series TE blend uses
   L = max(L_min, y_t(1)), with the TE points kept at x = 1 (closes VD-18);
 * the re-pinned values listed in the PR #35 "Fix round 3" section;
 * the VD-16 fix (one shared check, `types.finite_array`) and the new `MAX_COUNT` = 10⁴ cap;
 * the VD-17 correction (PARSEC sensitivity 4.895×10⁵ c at x_crest 0.01);
 * the R1.8 residual as a documented limitation;
-* D-031 amendment 3 (NACA TN 1546 Table II) and its SOURCES entry;
+* the round-3 primary-listing check record (NACA TN 1546 Table II) and its SOURCES entry;
 * the regression of every earlier suite.
 
 The implementation is not changed. New tests are in `tests/verify_airfoil_families_r4_*.py`, and
@@ -1136,7 +1143,7 @@ the public names, no numeric call).
 
 ## E.A Expectations and tolerances (pre-registered)
 
-### E.A.1 D-047 / option B (VD-18)
+### E.A.1 Adopted 16-series TE blend / option B (VD-18)
 
 | ID | Check | Pass if / severity on failure |
 |---|---|---|
@@ -1149,7 +1156,7 @@ the public names, no numeric call).
 | B7 | Displacement from the exact normal combination: maximum at x = 1 equal to √2·y_t(1) (to 1×10⁻¹² relative); the representable-x < 1 maxima unchanged by the floor (6.275×10⁻⁴, 1.120×10⁻³, 4.86×10⁻³ c to 1 %); no x < 1 reaches √2·y_t(1) | as stated; fail → Minor (doc) |
 | B8 | The code's output equals the round-3 verifier's construction of B (old 42eef32 `naca16_section` with the blend length monkeypatched to max(L_min, y_t(1))), Selig coordinates, 16-212 and 16-512 at 60–299 intervals | `array_equal`. Then the round-3 XFOIL numbers for B apply to the code unchanged; a difference → investigate, Minor if the study no longer applies |
 | B9 | TE-angle claim: last-panel included angle of the code's 16-212 against 16-012 at the 8 XFOIL counts (60, 80, 100, 130, 160, 200, 250, 299), and at every integer count 60–299 | on the 8 counts: max +4.2 % and min −2.8 % (±0.1 pp); on all integer counts: reported, and every value within ±10 %. Claim range exceeded by > 0.5 pp on any integer count → Note (claim is stated for the 8 counts); outside ±10 % → Minor |
-| B10 | XFOIL 6.99 re-run on the **code's own output**: 16-212 and 16-512, `PANE` at 60/80/100/130/160/200/250/299 intervals and raw (no `PANE`) at 60/80/100/130/160, viscous Re 3×10⁶ and inviscid, M 0, α 0/2/4°, Ncrit 9, `ITER 300`; the round-3 script's driver and floors (cl, cm 2×10⁻⁴; cd 2×10⁻⁵). Controls: 16-012, and option A (the code with the blend length replaced by L_min in the script) | XFOIL is deterministic, and B8 makes the geometry identical, so the worst spreads per floor equal round 3's B column (16-212: 4.5 / 3.0 / 28.0 / 11.5; 16-512: 11.0 / 7.0 / 85.0 / 35.0, for inviscid PANE / viscous PANE / inviscid raw / viscous raw) within ±0.5 floor, and 0 `VISCAL` failures. The A control reproduces round 3's A column within ±0.5 floor. Any difference is investigated; a B spread worse than A beyond the floor → Minor (D-047 evidence not reproduced) |
+| B10 | XFOIL 6.99 re-run on the **code's own output**: 16-212 and 16-512, `PANE` at 60/80/100/130/160/200/250/299 intervals and raw (no `PANE`) at 60/80/100/130/160, viscous Re 3×10⁶ and inviscid, M 0, α 0/2/4°, Ncrit 9, `ITER 300`; the round-3 script's driver and floors (cl, cm 2×10⁻⁴; cd 2×10⁻⁵). Controls: 16-012, and option A (the code with the blend length replaced by L_min in the script) | XFOIL is deterministic, and B8 makes the geometry identical, so the worst spreads per floor equal round 3's B column (16-212: 4.5 / 3.0 / 28.0 / 11.5; 16-512: 11.0 / 7.0 / 85.0 / 35.0, for inviscid PANE / viscous PANE / inviscid raw / viscous raw) within ±0.5 floor, and 0 `VISCAL` failures. The A control reproduces round 3's A column within ±0.5 floor. Any difference is investigated; a B spread worse than A beyond the floor → Minor (option-B evidence not reproduced) |
 
 ### E.A.2 Re-pinned values
 
@@ -1172,7 +1179,7 @@ own bisection), not read from the code, and every test tolerance is compared wit
 | V1 | The round-3 242-probe matrix and the 13 VD-16 cases | 0 leaks |
 | V2 | Extended matrix: **every** public function and dataclass with a numeric parameter in `aeroforge.airfoil`, `.types`, `.naca6` and `.families.*` (listed by introspection, not by hand), each numeric slot (array or scalar or count), each of: `None`, `[0.1]` (in scalar slots), a 2-D array, `"0.12"`, `"nan"`, `b"1"`, `True`, `np.bool_(True)`, `np.float64("nan")`, `10**400`, `float("nan")`, `±inf`, `Decimal("sNaN")`, `1j`, `object()`, and in count slots `-5`, `2.5`, `np.int64(-1)`, `2**63` | each raises `ValueError` (or a subclass) whose message names the parameter. A different exception type, a hang (> 10 s), or a silent non-finite result → **Minor (VD-19)** if it is in a public function, since the PR states "every public numeric function in `aeroforge.airfoil` validates through it". A `ValueError` that does not name the parameter → Note |
 | V3 | Valid non-float types still accepted: `np.float64`, `np.int64`, `Decimal("0.12")`, `Fraction(3, 25)`, 0-d arrays, in every scalar slot of the generators | accepted, output equal to the float call; a rejection → Minor (regression) |
-| V4 | `MAX_COUNT` = 10⁴: documented (module doc §1, `types.MAX_COUNT` docstring); it applies only to `require_int` slots (orders, degrees, control counts, derivative orders, `max_iter`); station counts still go through `MAX_STATIONS` = 10⁷. Legitimate use: XFOIL needs ≤ 299 intervals, the CFD/grid path (Construct2D, D-026) a few hundred to a few thousand stations; every in-repo caller of a `require_int` slot | `naca16_section`, `naca6_section`, `naca4_modified_section` and the CST/B-spline/PARSEC section methods accept 2×10⁴ and 10⁶ intervals; no in-repo caller passes > 10⁴ to a capped slot. Within the cap, every count is either accepted or rejected with `ValueError`. **Predicted from reading the code**: `cst.bernstein`/`cst_basis` call `float(math.comb(order, j))`, which overflows for order ≳ 1030, i.e. inside the cap → `OverflowError` (VD-19 candidate) |
+| V4 | `MAX_COUNT` = 10⁴: documented (module doc §1, `types.MAX_COUNT` docstring); it applies only to `require_int` slots (orders, degrees, control counts, derivative orders, `max_iter`); station counts still go through `MAX_STATIONS` = 10⁷. Legitimate use: XFOIL needs ≤ 299 intervals, the CFD/grid path (Construct2D) a few hundred to a few thousand stations; every in-repo caller of a `require_int` slot | `naca16_section`, `naca6_section`, `naca4_modified_section` and the CST/B-spline/PARSEC section methods accept 2×10⁴ and 10⁶ intervals; no in-repo caller passes > 10⁴ to a capped slot. Within the cap, every count is either accepted or rejected with `ValueError`. **Predicted from reading the code**: `cst.bernstein`/`cst_basis` call `float(math.comb(order, j))`, which overflows for order ≳ 1030, i.e. inside the cap → `OverflowError` (VD-19 candidate) |
 
 ### E.A.4 VD-17
 
@@ -1190,7 +1197,7 @@ own bisection), not read from the code, and every test tolerance is compared wit
 | R2 | Documented figures: 16-512 −12.9 % (200), −15.6 % (299), −21.7 % (1000); 16-212 within −4.2 % at 100–1000; ceiling 27.44° for any constant direction over the last panel | own implementation reproduces each to 0.1 pp (27.44° to 0.01°) |
 | R3 | Honesty: module doc §3.1 and limitation 6, report §14 and the xfail reason state it as a known limitation, with no claim that option B fixes R1.8 | text says so; an overstatement → Minor (doc) |
 
-### E.A.6 D-031 amendment 3 (NACA TN 1546 Table II)
+### E.A.6 Round-3 primary-listing check (NACA TN 1546 Table II)
 
 | ID | Check | Pass if |
 |---|---|---|
@@ -1224,7 +1231,7 @@ Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
   (an isolated `uv run --no-project` environment) at 3× and read by eye. The PDF is not committed.
 
 **New verifier files.**
-* `tests/verify_airfoil_families_r4_te16.py`: 29 tests, all pass (D-047, re-pins, R1.8 figures).
+* `tests/verify_airfoil_families_r4_te16.py`: 29 tests, all pass (16-series TE option B, re-pins, R1.8 figures).
 * `tests/verify_airfoil_families_r4_contracts.py`: 33 tests, 10 pass and 23 strict xfails
   (VD-19 ×13, VD-20 ×3, VD-21 ×7).
 * `tests/verify_airfoil_families_r4_routes.py`: the V2 route table (136 routes), bad values and
@@ -1247,7 +1254,7 @@ Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
     result). Monotonicity holds: x′ > 0 everywhere, and the direct x differences on 1.01×10⁵
     stations pass on all 180 sections (B5, first part). The shortfall is in the code's
     discretised margin check: its 3600 + 3000 criterion points miss a 0.02–0.15 % dip. This is
-    the round-3 N-11 effect (10⁻⁶ there, on sections that do not include these ones), and D-047
+    the round-3 N-11 effect (10⁻⁶ there, on sections that do not include these ones), and option B
     does not change it.
   * This classification departs from the literal E.A.1 rule, so it is stated here for the
     orchestrator, who may overrule it. The tests pin x′ ≥ 0.998×10⁻³ and x′ ≥ 10⁻³ wherever the
@@ -1261,7 +1268,7 @@ Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
 * **VD-21** came from V3 (valid `Decimal`/`Fraction` inputs, a pre-registered category). The
   PARSEC and `fit_cst_surface.te_offset` cases were not named in E.A.
 
-### E.B.1 D-047 / option B (VD-18)
+### E.B.1 Adopted 16-series TE blend / option B (VD-18)
 
 | ID | Result | Measured |
 |---|---|---|
@@ -1286,7 +1293,7 @@ round-3 value is in brackets where it differs, and none does):
 | inviscid, raw | 1.0 | 28.0 | 204.5 | 85.0 | 212.5 |
 | viscous, raw | 4.5 | 11.5 | 71.5 | 35.0 | 88.5 (2 fail) |
 
-The D-047 evidence is therefore the code's own behaviour, not only that of the verifier's
+The option-B XFOIL evidence is therefore the code's own behaviour, not only that of the verifier's
 construction.
 
 ### E.B.2 Re-pinned values
@@ -1325,7 +1332,7 @@ construction.
 | R2 | **pass** | Own implementation: 16-512 −12.91 % (200), −15.56 % (299), −21.65 % (1000), printed as −12.9 / −15.6 / −21.7 %; 16-212 −0.02 / −2.31 / −4.16 % at 100 / 200 / 1000. The 27.44° ceiling stays pinned by the implementer's `test_vd11_te_angle_ceiling_of_any_constant_direction` (passes) |
 | R3 | **pass** | Module doc §3.1 ("Known limitation (R1.8 residual)") and limitation 6, report §14.1, the PR and the xfail reason all state it as a property of the a = 1 line that option B does not fix |
 
-### E.B.6 D-031 amendment 3 (TN 1546 Table II)
+### E.B.6 Round-3 primary-listing check (TN 1546 Table II)
 
 | ID | Result | Measured |
 |---|---|---|
@@ -1359,7 +1366,7 @@ construction.
 
 Round-3 defects: **VD-16, VD-17 and VD-18 are fixed.** VD-16 is fixed for every function that
 round 3 converted (116 clean routes, and 0 of 242 round-3 probes leak), but the claim "every
-public numeric function" is still too broad (VD-19). **D-047 is implemented exactly as decided**
+public numeric function" is still too broad (VD-19). **Option B (L = max(L_min, y_t(1))) is implemented exactly as decided**
 (B1, B2, B8), and its XFOIL evidence is reproduced on the code's own output (B10).
 
 | ID | Severity | Defect | Reproducer (strict xfail) |
@@ -1388,7 +1395,7 @@ No Critical or Major defect.
 |---|---|---|
 | 4-digit thickness | verified | round-1 to -3 oracles pass (G1) |
 | 4-digit-modified | verified | own 5×5 solve, naca456 fixture, Sturm oracle (G1). TN 1546 16-009 within ½ unit except the 2 recorded entries (T3) |
-| 16-series | verified; option B per D-047; R1.8 residual is a documented limitation | B1–B10, P1–P5; ahead of 1 − L, bit-identical to the normal combination (B6); TN 1546 Table II (T2, T3) |
+| 16-series | verified; option B (L = max(L_min, y_t(1))); R1.8 residual is a documented limitation | B1–B10, P1–P5; ahead of 1 − L, bit-identical to the normal combination (B6); TN 1546 Table II (T2, T3) |
 | reflexed 5-digit | verified | R537 cubic pair, exhaustive designations (G1) |
 | a-series and 6A mean lines | verified | loading quadrature, R824 constants, 6A latch (G1); a = 1 line against TN 1546 (T3) |
 | 6-series thickness | verified | Fourier oracle, R824 tables, PHEP63/64 (G1) |
@@ -1397,7 +1404,7 @@ No Critical or Major defect.
 | Contracts (T22-02) | accepted | VD-16 routes clean; schema bounds unchanged; VD-19 to VD-21 are Python-API only |
 
 **Recommendation: merge #35** under C.A.8: no Critical or Major defect is open.
-* D-047 is implemented exactly (bit-exact definition, L_min unchanged, output identical to the
+* Option B (L = max(L_min, y_t(1))) is implemented exactly (bit-exact definition, L_min unchanged, output identical to the
   evaluated option B). The XFOIL evidence holds for the code's own output.
 * VD-16, VD-17 and VD-18 are closed. Every re-pinned value is reproduced independently, and no
   tolerance was loosened.

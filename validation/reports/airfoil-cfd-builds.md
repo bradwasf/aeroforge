@@ -4,8 +4,9 @@ Module doc: [docs/modules/airfoil-cfd-builds.md](../../docs/modules/airfoil-cfd-
 Tests: `tests/test_cfd_builds.py` (helpers in `tests/cfd_support.py`).
 Independent verification: [airfoil-cfd-verification.md](airfoil-cfd-verification.md) (PR #37).
 Its defects D1–D14 are answered in §8; §3.4, §3.5 and §6 items 4–7 were added in that fix round.
-§9 implements the owner's platform-floor decision D-045: macOS 26.0 and glibc 2.38, measured over
-every linked object, with the GCC runtime bundled on Linux. Results are unchanged.
+§9 implements the measured-dependency platform-floor policy: supported OS minimums equal the
+maximum floor measured across all shipped payloads (macOS 26.0 and glibc 2.38, measured over
+every linked object, with the GCC runtime bundled on Linux). Results are unchanged.
 
 Every value below was copied from:
 - a build log or `build-info.json` under `.tools/` (git-ignored);
@@ -21,7 +22,8 @@ Linux builds ran in Docker Desktop's Linux VM (aarch64, 18 vCPUs, 8.3 GB) in a c
 **loaded by other agents' builds and tests** during every measurement. Load averages (1/5/15 min)
 were recorded before and after each step and are quoted with each figure. Linux loads are the
 VM's `/proc/loadavg`, which does not see host load outside the VM. **All timings are
-loaded-host indications, not cost-model data (D-018).** T22-09 re-measures on a quiet host.
+loaded-host indications, not cost-model data (system requirements and cost models are calibrated
+only from unloaded runs).** T22-09 re-measures on a quiet host.
 
 Result:
 - `tests/test_cfd_builds.py`: **29 passed, 0 failed, 0 skipped** on macOS arm64 with all
@@ -142,7 +144,7 @@ Findings:
   indications only.
 
 ### 3.3 MPI without ParMETIS: the rank-0 finding and patch 0002
-ParMETIS is excluded on licence grounds (D-011; module doc §3), and patch 0001 removes it.
+ParMETIS is excluded on licence grounds (noncommercial/research-only licences are excluded under the open-source licence policy; module doc §3), and patch 0001 removes it.
 
 **First MPI build (0001 only):**
 - **macOS, first run:** the 2-rank run finished with results identical to serial (40.93 s,
@@ -227,7 +229,7 @@ and 5× the stationarity bounds. The verifier measured the gap shrinking with re
 ≈ 1×10⁻⁵ in cl on 897×257, so it is a discretisation-level effect of the coarse grid and does not
 change the 897×257 comparison of §3.5. The 113×33 cl/cd remain a self-consistency reference of the
 clipped model, not a converged SA solution. SA-neg is a model choice for T22-09. T22-09's
-point-state logic (D-028) must not read a stalled rms[ν̃] as divergence, nor as convergence
+point-state logic (per-point convergence states: `converged`, `converged_with_warnings`, `hysteresis`, `retried`, `failed`, `not_run`) must not read a stalled rms[ν̃] as divergence, nor as convergence
 without the paired force criterion. (`verify_airfoil_cfd_r2.py::
 test_clipped_sa_forces_differ_from_unclipped_sa_neg_as_report_3_4_states` checks these shifts.)
 
@@ -483,8 +485,10 @@ Linux mpi re-run (2 ranks, new binary, MINVAL −14):
 
 This commit changes only this report.
 
-## 9. Platform floors per D-045 (owner decision, 2026-12-10)
-The owner's instruction was "update the minimum os to whatever the dependencies require" (D-045).
+## 9. Platform floors from measured dependency minimums (2026-12-10)
+Supported OS minimums (macOS version, Linux glibc version, Windows version) are defined as the
+maximum of the floors measured across all shipped binaries, runtimes, and wheels, with
+`packaging/components/platform-policy.json` as the single source of truth.
 PR #38 measured the highest floor any shipped dependency needs: **macOS 26.0** (Homebrew GCC
 16.2's runtime objects) and **glibc 2.38** (the GCC-14-era static libgfortran in its container).
 It records them in `packaging/components/platform-policy.json`. Until that file is on this
@@ -504,7 +508,7 @@ branch, the scripts use the same values (`AF_DEFAULT_*` in `scripts/lib/build_co
   - Linux: `readelf -V` version needs of the same closure.
 - **Linker check:** an ld warning "built for newer macOS version" also fails the build.
 - **Build records:** the result goes into `build-info.json`, in `provenance.facts` and
-  `artifacts`, in the layout read by #38's D-045 equality guard. The test suite carries a
+  `artifacts`, in the layout read by #38's platform-floor equality guard. The test suite carries a
   verbatim copy of that reader (`_floors_of`) and checks every record with it.
 - **Linux:** `SU2_CFD` needs `GLIBCXX_3.4.32` (and, for omp, `GOMP_4.5`). `build_su2.sh` now
   copies the GCC runtime that `SU2_CFD` resolves into `<prefix>/lib` (`libstdc++.so.6`,
@@ -646,7 +650,7 @@ All four corresponding-source tars are again bit-identical between macOS and Lin
     set, and the exception text is installed;
   - for Construct2D on macOS, the static runtime archives were measured.
 - The verifier's D5 test (`test_macos_binaries_target_a_supported_older_macos`) still xfails,
-  strictly and as intended. It asks for minos ≤ 14.0, the pre-D-045 target. D-045 sets 26.0,
+  strictly and as intended. It asks for minos ≤ 14.0, the superseded baseline target. The measured-dependency floor sets 26.0,
   so the test's premise is superseded. Its marker and code are untouched, and the round-2
   verifier owns any change to it. D6 (absolute load paths) is unchanged and still xfails.
 
@@ -655,7 +659,7 @@ All four corresponding-source tars are again bit-identical between macOS and Lin
 - **"All checks passed."**, 622.45 s wall (1 143.86 s user), load 27.15 → 29.00;
 - every cargo step passed;
 - pytest: **111 passed, 4 xfailed, 0 failed, 0 skipped**, 530.53 s. The xfails are the strict
-  D5 (pre-D-045 ≤ 14 target) and D6 markers;
+  D5 (superseded ≤ 14 target) and D6 markers;
 - ruff, cargo deny, the Python licence check, the notices check and pip-audit passed.
 
 This commit changes only this report.

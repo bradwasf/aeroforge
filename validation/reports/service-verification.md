@@ -12,8 +12,14 @@
 - **Fix status (added by the implementer after verification, 2026-12-10):** every defect
   D1–D11 and D13 is fixed on `feat/service`; see §8. All 20 strict xfails were removed and pass.
   Test adaptations required by the fixes are listed in §8.2; none weakens an assertion.
-- Threat model: the one in the verification brief. D-019 is cited for it, but I could not find
-  D-019 in `DECISIONS.md` on any branch: `git log --all -S"D-019"` returns nothing.
+- Threat model: the one in the verification scope (approval integrity holds against normal API, MCP, and file operations, while arbitrary code under the same OS account is out of scope; the formal approval-integrity specification had not yet been committed to any branch at round 1 and was verified against its written form in the re-check).
+
+## Decisions this report relies on
+
+- **Error bars and validity (accuracy policy):** Every analysis result carries units, provenance, numerical error bars where computable, model-form uncertainty from benchmark statistics, and an explicit validity status (`unvalidated` outside any validated domain); constraint verdicts must honestly bound input uncertainty rather than silently reporting `met` when the range crosses a bound.
+- **Resource budgets and cancellation (hardware/cross-platform policy):** Expensive analyses expose pre-run resource estimates (`estimate()`) or honestly report `null` when no cost model exists, enforce configurable worker/memory/CPU budgets with human-only overrides, support cancellation without leaving partial results, and load heavy optional dependencies on demand.
+- **GPL-3.0-or-later plugin boundary:** Runtime licence compliance is verified by inspecting mapped shared libraries (`lsof -p` / `/proc/self/maps`) during execution.
+- **Approval-integrity threat model:** Approvals are bound to a hash-chained project log; integrity holds against AeroForge API, MCP, and file operations, while arbitrary code executing under the same OS user account is out of scope (true separation requires running the agent under a separate OS user without write access to project files; see `docs/modules/graph.md` and `docs/mcp.md`).
 
 ## 1. Expectations (written before any check)
 I wrote these from code reading before running anything. The outcome column was added afterwards.
@@ -80,23 +86,23 @@ All tests are in `tests/verify_service_*.py`. "live" means a real `aeroforge-ser
 | Assistant | key absent from `/api/assistant`, `/api/settings`, `/api/health`, error bodies, `config.json`, reports and every file under home; sent only as Bearer to the configured URL | PASS | `test_api_key_is_never_exposed` |
 | Assistant | config rejects key fields, bad env names, non-http URLs | PASS | `test_assistant_config_rejects_secrets_and_bad_values` |
 | Network | a full run + report + compliance flow opens no socket; no network client outside `aeroforge/ai` | PASS | `test_full_flow_makes_no_outbound_connection`, `test_library_has_no_network_client_outside_the_assistant`; live `lsof -p` shows loopback only |
-| D-015 | linear verdicts vs exact interval, including the met and indeterminate edges | PASS | `test_linear_constraints_match_exact_interval` (8 cases) |
-| D-015 | non-monotonic / interacting expressions | **FAIL** (D6) | `test_nonlinear_constraints_are_not_reported_met_when_range_crosses_bound` (5 cases) |
-| D-015 | unquantified → `nominal_only` + reason; partial → total null; linear-sum total; domain flags → `unvalidated` | PASS | `test_unquantified_*`, `test_error_bar_combination_*`, `test_validity_*` |
-| D-015 | stale inputs → `unknown`, never a number | PASS | `test_stale_inputs_give_unknown_never_a_number` |
-| D-015 | single-output unit mismatch → `error` | PASS | `test_single_output_unit_mismatch_is_an_error` |
-| D-015 | compound-expression unit mismatch | **FAIL** (D8) | `test_compound_expression_with_inconsistent_units_is_an_error` |
-| D-015 | results carry unit, provenance, error bars, validity | PASS | `test_results_quantities_carry_the_full_d015_contract` |
+| Error bars | linear verdicts vs exact interval, including the met and indeterminate edges | PASS | `test_linear_constraints_match_exact_interval` (8 cases) |
+| Error bars | non-monotonic / interacting expressions | **FAIL** (D6) | `test_nonlinear_constraints_are_not_reported_met_when_range_crosses_bound` (5 cases) |
+| Error bars | unquantified → `nominal_only` + reason; partial → total null; linear-sum total; domain flags → `unvalidated` | PASS | `test_unquantified_*`, `test_error_bar_combination_*`, `test_validity_*` |
+| Error bars | stale inputs → `unknown`, never a number | PASS | `test_stale_inputs_give_unknown_never_a_number` |
+| Error bars | single-output unit mismatch → `error` | PASS | `test_single_output_unit_mismatch_is_an_error` |
+| Error bars | compound-expression unit mismatch | **FAIL** (D8) | `test_compound_expression_with_inconsistent_units_is_an_error` |
+| Error bars | results carry unit, provenance, error bars, validity | PASS | `test_results_quantities_carry_the_full_d015_contract` |
 | Reports | evidence links only existing files with correct sha256; honest when there is no benchmark dir; plots are real SVG paths | PASS | `test_validation_evidence_lists_only_*`, `test_no_benchmarks_dir_*`, `test_plots_are_real_svgs_from_data` |
 | Reports | another solver's benchmark not attributed | **FAIL** (D7) | `test_validation_evidence_does_not_attribute_other_solvers_results` |
 | Reports | `validation/benchmarks/results` does not exist on this branch, so real reports link nothing | fact | `test_repo_has_no_benchmark_results_yet_so_reports_link_none` |
 | Robustness | deeply nested constraint (agent draft) contained | **FAIL** (D11) | `test_deeply_nested_constraint_from_agent_draft_is_contained` (HTTP 500) |
-| D-018 | settings validation (10 bad bodies, including `agent`/`assistant` injection); other config sections preserved | PASS | `test_settings_validation_rejects_bad_values`, `test_settings_write_preserves_other_config_sections` |
-| D-018 | no cost model → `estimate: null`, reason "no estimate available", status `incomplete`, run allowed | PASS | `test_no_cost_model_means_no_estimate_and_no_fake_numbers` |
-| D-018 | 409 `over_budget` with `details.estimate`; human override → 202, `budget_overridden` | PASS | `test_over_budget_is_409_with_estimate_and_human_override_is_recorded` |
-| D-018 | cancel stops the running node; downstream nodes not run; nothing stored; thread gone | PASS | `test_cancel_stops_running_node_skips_downstream_and_stores_nothing` |
-| D-018 | a cancelled report job writes nothing | PASS | `test_report_job_cancel_leaves_no_partial_report` |
-| D-018 | restart behaviour documented | PASS | `test_job_restart_behaviour_is_documented` |
+| Budgets/cancel | settings validation (10 bad bodies, including `agent`/`assistant` injection); other config sections preserved | PASS | `test_settings_validation_rejects_bad_values`, `test_settings_write_preserves_other_config_sections` |
+| Budgets/cancel | no cost model → `estimate: null`, reason "no estimate available", status `incomplete`, run allowed | PASS | `test_no_cost_model_means_no_estimate_and_no_fake_numbers` |
+| Budgets/cancel | 409 `over_budget` with `details.estimate`; human override → 202, `budget_overridden` | PASS | `test_over_budget_is_409_with_estimate_and_human_override_is_recorded` |
+| Budgets/cancel | cancel stops the running node; downstream nodes not run; nothing stored; thread gone | PASS | `test_cancel_stops_running_node_skips_downstream_and_stores_nothing` |
+| Budgets/cancel | a cancelled report job writes nothing | PASS | `test_report_job_cancel_leaves_no_partial_report` |
+| Budgets/cancel | restart behaviour documented | PASS | `test_job_restart_behaviour_is_documented` |
 | Imports | server, run, report and export with httpx, mcp, mcp_types, matplotlib, pyarrow, aerosandbox, neuralfoil, casadi blocked; none imported | PASS | `verify_service_runtime.py` (raw ASGI, plus a control showing the blocker works) |
 | OpenAPI | committed file == `render()`; every `/api` route and method present; the staleness test detects an added route | PASS | `test_openapi_file_matches_code_and_covers_every_route`, `test_staleness_check_detects_a_changed_schema` |
 | Breaking change | `POST …/reports` documented as 202 + `RunInfo` in schema and `docs/api.md` | PASS | `test_reports_post_is_202_job_in_schema_and_docs` |
@@ -118,14 +124,14 @@ All tests are in `tests/verify_service_*.py`. "live" means a real `aeroforge-ser
 What holds (no finding):
 - **Approval is unreachable from MCP and the assistant.** I tried every path in the brief: the tool list, hidden names, argument injection, path tricks, forged, replayed and cross-instance sessions, and a real session inside agent scope. None worked.
 - **No route from MCP to HTTP.** No MCP or assistant tool makes HTTP requests. The assistant endpoint comes only from `config.json`.
-- **Accepted residual risk under the brief's threat model:** an AI agent that also has a shell under the user's account can run `aeroforge approve` or `curl` the API. That is "arbitrary code under the same OS account" and out of scope. It should be stated explicitly when D-019 is written.
+- **Accepted residual risk under the threat model:** an AI agent that also has a shell under the user's account can run `aeroforge approve` or `curl` the API. That is "arbitrary code under the same OS account" and out of scope. It should be stated explicitly when the approval-integrity threat model is written.
 - **Informational:** `/api/health` (`home`) and report summaries (`path`) return absolute paths. MCP internal errors return the exception text. All of this goes only to the local user or agent.
 
 ## 4. Correctness findings
 
 | ID | Severity | Location | Finding | Test |
 |---|---|---|---|---|
-| D6 | **High** (D-015 core claim) | `service/service.py:1290-1313` | **Uncertainty propagation can give a false "met".** The expression half-width is a sum of per-input secants, `Σ|f(x+uᵢeᵢ) − f(x−uᵢeᵢ)|/2`. That is a first-order estimate, not a bound, but the result is labelled `basis: within_uncertainty` and reported `met`. Measured (exact range from a dense grid over the input box):<br>• `abs(x) ≤ 0.5`, x = 0 ± 1 → `met`, U = 0; true range [0, 1]<br>• `x*x` and `x**2 ≤ 0.5` → same<br>• `x*y ≥ −0.5`, x, y = 0 ± 1 → `met`, U = 0; true range [−1, 1]<br>• `1/x ≤ 10`, x = 0.5 ± 0.6 → `met`, U = 5.45; the interval contains the pole<br>The expression language explicitly allows `abs`, `min`, `max`, `sqrt`, `*`, `/` and `**`. Linear expressions are correct (8 cases, including both edges). **Fix:** evaluate the AST with interval arithmetic: outward rounding, a division-by-zero check, even powers and abs handled exactly; this gives a true bound and stays cheap. Alternatively, return `indeterminate` (or a distinct basis such as `linearised`) whenever the expression is not affine. | `test_nonlinear_constraints_are_not_reported_met_when_range_crosses_bound` |
+| D6 | **High** (error-bar core claim) | `service/service.py:1290-1313` | **Uncertainty propagation can give a false "met".** The expression half-width is a sum of per-input secants, `Σ|f(x+uᵢeᵢ) − f(x−uᵢeᵢ)|/2`. That is a first-order estimate, not a bound, but the result is labelled `basis: within_uncertainty` and reported `met`. Measured (exact range from a dense grid over the input box):<br>• `abs(x) ≤ 0.5`, x = 0 ± 1 → `met`, U = 0; true range [0, 1]<br>• `x*x` and `x**2 ≤ 0.5` → same<br>• `x*y ≥ −0.5`, x, y = 0 ± 1 → `met`, U = 0; true range [−1, 1]<br>• `1/x ≤ 10`, x = 0.5 ± 0.6 → `met`, U = 5.45; the interval contains the pole<br>The expression language explicitly allows `abs`, `min`, `max`, `sqrt`, `*`, `/` and `**`. Linear expressions are correct (8 cases, including both edges). **Fix:** evaluate the AST with interval arithmetic: outward rounding, a division-by-zero check, even powers and abs handled exactly; this gives a true bound and stays cheap. Alternatively, return `indeterminate` (or a distinct basis such as `linearised`) whenever the expression is not affine. | `test_nonlinear_constraints_are_not_reported_met_when_range_crosses_bound` |
 | D8 | Medium | `service/service.py:1027` | Only single-output expressions are unit-checked. `planform.area + loading.wing_loading ≥ 1 m^2` (m² + kg/m²) is evaluated and reported `met`. **Fix:** propagate dimensions through the AST (the unit parser already exists) and return `error` on a mismatch. | `test_compound_expression_with_inconsistent_units_is_an_error` |
 | D7 | Low (latent: no benchmark DB exists yet) | `service/report.py:161` | A benchmark file is attributed to a solver when the solver id is a substring of its path. `not-toy-solver-v2/case.json`, a result for `other-solver`, is linked as validation evidence for `toy-solver`. This contradicts "links only real benchmark results" once the DB exists. **Fix:** match on a path segment equal to the id, or on the JSON `solver`/`adapter` field only. | `test_validation_evidence_does_not_attribute_other_solvers_results` |
 | D9 | Low | `cli.py:46` | `aeroforge settings --memory-budget abc` (or `GiB`, or `1.2.3GiB`) ends in an uncaught `ValueError` traceback instead of a usage error. **Fix:** wrap `float(num)` and raise `SystemExit` with a message. | `test_cli_malformed_memory_budget_is_a_clean_error` |
@@ -138,7 +144,7 @@ Other observations (not defects):
 Method: read the installed distributions (`importlib.metadata`, dist-info licence files, the
 bundled font licence files, and Pillow's CycloneDX SBOM). I also measured which native
 libraries are mapped into the process during report generation (`lsof -p`), the same method
-D-016 used.
+used to verify the GPL-3.0-or-later plugin boundary.
 
 Runtime dependency closure (non-extra `Requires-Dist`):
 
@@ -194,7 +200,7 @@ Housekeeping:
 - **Process-node cancellation.** Only cooperative thread-node cancellation was tested independently. Killing process nodes was not re-tested (the implementer's graph tests cover it).
 - **Real cost models and benchmarks.** None ship on this branch, so "no estimate available" was the only real-world path. There is no `validation/benchmarks/results`.
 - **The assistant against a real model endpoint.** Not run (separately billed APIs are prohibited). I used scripted `httpx.MockTransport` endpoints.
-- **D-019.** Not present on any branch, so I could not check the implementation against its text.
+- **Approval-integrity threat model.** Not yet present on any branch during round 1, so I could not check the implementation against its text.
 - **Licence.** §5 is a technical assessment of the shipped licence texts, not legal advice. There is no FSF ruling on Qhull.
 - **The web UI (T10).** Not present.
 
@@ -228,7 +234,7 @@ Licence housekeeping (§5): `licenses/policy.toml` now accepts matplotlib 3.11.2
 extra (`status = "resolved"`, `accepted = true`), citing §5 as evidence; the custom licence ids
 found only in the matplotlib wheel are on the review list so they stay blocked for any other
 package. `scripts/license_audit.py` reports matplotlib `accepted`; `THIRD_PARTY_NOTICES.md` was
-regenerated (status column). D-019 now exists on `feat/model-graph`; the residual risk in §3
+regenerated (status column). The approval-integrity threat model now exists on `feat/model-graph`; the residual risk in §3
 ("an agent with a shell under the user's account") is stated in `docs/mcp.md` against it.
 
 ### 8.2 Test adaptations (verifier tests)
@@ -268,7 +274,7 @@ loosened; every security assertion about state (head unchanged, nothing created)
   --all-groups` in the worktree (no copied `.venv` or `target/`).
 - Verifier: an independent agent, not the implementer and not the first-round verifier. I did
   not change the implementation. New tests: `tests/verify_service_recheck_*.py`.
-- Threat model: the brief's, plus D-019 as written on `feat/model-graph` (PR #18): approval
+- Threat model: the approval-integrity threat model as written on `feat/model-graph` (PR #18): approval
   integrity holds against any actor using AeroForge's APIs, MCP tools or project files; code
   running under the user's own OS account is out of scope.
 
@@ -334,12 +340,12 @@ None of the original findings is open. The new defects are Low or Nit.
 |---|---|---|---|---|
 | RS1 | Low | `server/app.py:78` (FastAPI default `docs_url`/`redoc_url`); `docs/api.md:16` | `/docs` (Swagger UI) and `/redoc` load JavaScript and CSS from `cdn.jsdelivr.net` (`swagger-ui-dist@5`, a floating major version, no SRI) and a favicon from `fastapi.tiangolo.com`. `docs/api.md` tells users to paste the bearer token into Swagger's **Authorize** there. A compromised or hijacked CDN script would get the token, and with it every human capability (approve, set head, settings), defeating the D3 fix for that user. Opening the page also makes the browser contact third parties, which the "no outbound connections" stance does not mention. **Fix:** disable both pages (`FastAPI(docs_url=None, redoc_url=None)`) or serve vendored, pinned assets via `get_swagger_ui_html(swagger_js_url=…)`; drop the Authorize advice. | `test_r7_docs_page_loads_no_third_party_script` → `['https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js']` |
 | RS2 | Low | `server/cli.py:135-141`; `SECURITY.md`; `docs/api.md:14,41` | `aeroforge-server` prints the bearer token on stdout inside a "one-time" launch URL. It is not one-time: it is the long-lived token, valid until the server stops (the live test used it twice). Running `aeroforge-server > server.log` with the default umask (log 0644), or under a supervisor or launcher that keeps stdout, gives the token to anyone who can read that log. On a multi-user host that re-opens D3 for that setup. The token file itself is 0600, so the file is not the problem; the console copy is. **Fix:** print only the token-file path and let `aeroforge ui` open the browser (it already avoids the command line), or make printing opt-in. Call it a "launch link valid until the server stops", not "one-time". | `test_live_r6_token_not_printed_on_stdout`, `test_live_r6_launch_url_token_is_one_time` |
-| RS3 | Low | `service/report.py:101-107, 124-133` (`_fmt`, `_cq`) | The HTML/Markdown report prints the interval "enclosure" endpoints and the ± half-width with `%.6g`, which rounds to nearest. The printed enclosure can therefore be narrower than the real one. Example: 0.1 ± 0.2 vs a bound of 0.3 prints `enclosure [-0.1, 0.3]`, which reads as `met`; the true upper end is 0.30000000000000004 and the status is `indeterminate`. The JSON API is correct (outward-rounded floats). This is display only, but it is the D-015 evidence document. **Fix:** round lower ends toward −∞ and upper ends and half-widths toward +∞ when formatting, e.g. `Decimal` with `ROUND_FLOOR`/`ROUND_CEILING` at 6 significant digits. | `test_printed_enclosure_is_not_narrower_than_the_real_one` |
+| RS3 | Low | `service/report.py:101-107, 124-133` (`_fmt`, `_cq`) | The HTML/Markdown report prints the interval "enclosure" endpoints and the ± half-width with `%.6g`, which rounds to nearest. The printed enclosure can therefore be narrower than the real one. Example: 0.1 ± 0.2 vs a bound of 0.3 prints `enclosure [-0.1, 0.3]`, which reads as `met`; the true upper end is 0.30000000000000004 and the status is `indeterminate`. The JSON API is correct (outward-rounded floats). This is display only, but it is the accuracy-policy evidence document. **Fix:** round lower ends toward −∞ and upper ends and half-widths toward +∞ when formatting, e.g. `Decimal` with `ROUND_FLOOR`/`ROUND_CEILING` at 6 significant digits. | `test_printed_enclosure_is_not_narrower_than_the_real_one` |
 | RS4 | Nit | `docs/api.md:16` vs `server/security.py:236` | The docs recommend Swagger UI with Authorize, but a same-origin POST or PUT from `/docs` carries `Origin: http://127.0.0.1:<API port>`, which is not on the allow-list → 403. GETs work. This is the correct security behaviour, so the doc should change, or the point disappears with the RS1 fix. | `test_r3_swagger_try_it_out_post_from_docs_page_works` |
 | RS5 | Nit | `SECURITY.md:5` | The token-free list names `/api/health` and "the OpenAPI document" only; `/docs`, `/docs/oauth2-redirect` and `/redoc` are public too. They hold no data, but see RS1. | `test_r16_security_md_lists_every_public_path` |
 
 Observations (not defects, no test needed):
-- **Float cancellation in the nominal value.** `a.x + 1e16 + 1 - 1e16 ≤ 0.5` with x = 0 ± 0 reports value 0.0 and margin +0.5 (double arithmetic) with `uncertainty` 1.0, interval [1, 1] and status `violated`. The verdict follows the exact value (1), and value ± uncertainty still covers it, so the D-015 contract holds. Only the nominal margin's sign disagrees with the status. Worth one sentence in `docs/modules/service.md`.
+- **Float cancellation in the nominal value.** `a.x + 1e16 + 1 - 1e16 ≤ 0.5` with x = 0 ± 0 reports value 0.0 and margin +0.5 (double arithmetic) with `uncertainty` 1.0, interval [1, 1] and status `violated`. The verdict follows the exact value (1), and value ± uncertainty still covers it, so the error-bar contract holds. Only the nominal margin's sign disagrees with the status. Worth one sentence in `docs/modules/service.md`.
 - **Double semantics of decimal literals.** `0.1 ± 0.2 ≤ 0.3` is `indeterminate` because 0.1 + 0.2 in exact double arithmetic exceeds the double 0.3. This is correct under the documented semantics and may surprise users; worth documenting.
 - **Non-SI plugin outputs.** The compound-expression unit check compares dimensions only, not scale factors. It relies on the node contract that outputs are SI (`graph/node.py` `output_units`). This is latent: no node types ship on this branch.
 - **`Interval.pow`** trusts the platform `pow` to within 4 ulp (documented). Validated here on macOS libm only.

@@ -1,4 +1,4 @@
-# Independent verification: `aeroforge.io` geometry import (T24, D-043, PR #42)
+# Independent verification: `aeroforge.io` geometry import (two-tier parametric and reference import, PR #42)
 
 Verifier's report. Subject: feat/geometry-import c0b7e9d (top commit only; stacked on
 feat/geometry 666356c). Branch: verify/geometry-import.

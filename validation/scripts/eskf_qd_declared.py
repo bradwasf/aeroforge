@@ -1,4 +1,4 @@
-"""The ESKF's discretised process noise through the declared-error path (report §14.8, D-035).
+"""The ESKF's discretised process noise through the declared-error path (report §14.8; strict by default, round-off declared via ``atol``).
 
 1. Acceptance: for five ``InsNoise`` configurations and both discretisations, 300 random
    nominal states (Δt cycling through 0.0025, 0.01, 0.1, 1 s): how many ``Q_d`` the strict rule

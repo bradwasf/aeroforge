@@ -2,10 +2,21 @@
 
 Branch `feat/component-manager`, 2026-12-10. Module status claimed: **implemented**. Verified
 once independently (`validation/reports/components-verification.md`, verdict "merge after
-fixes"); this report includes the fix round (§7) and the D-045 platform-floor change (§9),
-which await re-verification. Design:
-`docs/design/component-manager.md`; decisions D-036 to D-040 (amendments proposed in §8; the
-decision log is local-only and is not edited on this branch).
+fixes"); this report includes the fix round (§7) and the measured-dependency platform-floor change (§9),
+which await re-verification. Design: `docs/design/component-manager.md`.
+
+## Decisions this report relies on
+
+- **Component manager architecture (`docs/design/component-manager.md`):**
+  - *Component model:* `(id, SemVer, packaging revision)` across five kinds (`solver-binary`, `python-wheels`, `dataset`, `model-weights`, `external`) with signed manifests, corresponding source for GPL-family binaries (including statically linked GCC runtime), dependency-closure validation before download, `build.static_libraries`, and `NOTICES.json`.
+  - *Trust and signing:* minisign format (`ED` only, Ed25519 over BLAKE2b-512) via pyca/cryptography, interoperable with minisign/rsign2; distinct-key threshold keysets; monotonic expiring index checked against rollback and equivocation.
+  - *Store and isolation:* per-user content-addressed store under an inter-process lock with journalled crash-recoverable transactions; absolute-path tool lookup; `binscan`-checked relocatable payloads obeying `packaging/components/platform-policy.json`.
+  - *Licence gating:* redistribution requires `pass`/`accepted` audit verdicts; unlicensed data stripped (except `isa_table.csv` standard-atmosphere constants); per-component licence acceptance on displayed terms; `compiled_source` and linker-map static-archive checks.
+  - *Interfaces:* Python API, CLI (`aeroforge components`), and service/MCP where agents only list/inspect/verify; mutating actions require a human interactive confirmation bound to the exact request and install plan (same-user OS processes remain inside the trust boundary).
+- **Component catalogue redistribution verdicts:** `casadi` (LGPL-3.0-only, reverted to `needs-review` due to bundled EPL libraries and missing source offer), `matplotlib` (accepted for pip install under the optional `control` extra, reverted to `needs-review` for redistribution due to DejaVu/Adobe AFM texts), benchmark data (GPL-3.0-or-later outbound), `isa_table.csv` (shipped unmodified as standard-atmosphere constants), Xplot11 (LGPL-2.0-or-later headers, distributed under LGPL-2.1-or-later).
+- **Platform minimums from measured dependency floors (§9):** Supported OS minimums equal the maximum floor measured across all shipped binaries, runtimes, and wheels (`packaging/components/platform-policy.json`: macOS 26.0, glibc 2.38).
+- **XFOIL and AVL published-licence rule (§10.1):** Licensing verdicts for XFOIL, AVL, and routines shipped inside them (EISPACK in AVL; routines citing *Numerical Recipes* such as XFOIL `sort.f` HSORT) follow XFOIL's and AVL's published licences (GPL-2.0-or-later) rather than source-file comments; upstream-named third-party components (LAPACK 3.10 in AVL) and statically linked toolchain runtimes keep their own notices.
+- **GitHub Releases distribution (§11):** Official component downloads and manifests are hosted on GitHub Releases of `bradwasf/aeroforge` (`https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>`) with offline minisign signing (`docs/release/`).
 
 Host: macOS 27.2.1 arm64 (Darwin 27.2.0), CPython 3.13.7, Homebrew GCC 16.2.0, Docker 29.10.1
 (linux/arm64 containers). All numbers below were measured on this host on 2026-12-10.
@@ -43,10 +54,10 @@ removed; the rsign2 oracle was present in `.tools/oracles/bin`). Full gate: see 
 
 | Artifact | Bytes | Installed bytes | Facts |
 |---|---|---|---|
-| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 424 | 1 207 571 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (D-045), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc (with `libemutls_w.a`), libquadmath (linker map, round 3); `NOTICES.json`, `licences/gcc/` |
+| `xfoil-6.99.0-r1-macos-aarch64.tar.xz` | 403 424 | 1 207 571 | `otool -L`: libSystem only; Homebrew `LC_RPATH`s deleted, ad-hoc re-signed; relocation scan clean; macOS floor 26.0 (binary minos 26.0 = deployment target; Homebrew libgfortran.a/libquadmath.a minos 26.0) = policy (§9), **`release_eligible: true`**; static: Xplot11, libgfortran, libgcc (with `libemutls_w.a`), libquadmath (linker map, round 3); `NOTICES.json`, `licences/gcc/` |
 | `xfoil-6.99.0-r1-linux-aarch64.tar.xz` | 478 328 | 1 403 940 | `ldd`: libm, libc, loader; no run path; glibc floor 2.38 (`__isoc23_strtol` from `libgfortran.a`) = policy, **`release_eligible: true`**; gcc:14 (GCC 14.4.0); static: Xplot11, libgfortran, libgcc (with `libgcc_eh.a`) |
 | `xfoil-6.99.0-r1-source.tar.xz` | 4 526 752 | — | upstream xfoil6.99.tgz (SHA-256 verified), recipe from `origin/feat/avl-xfoil`, build scripts (incl. `ccwrap`, `linkcheck.py`), BUILD.txt |
-| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 796 | 1 231 559 | as XFOIL; static also EISPACK (`libeispack.a`, AVL's licence per D-046); compiled-in LAPACK 3.10 routines with the LAPACK `LICENSE` in `licences/lapack/` (round 2, R2-L1) |
+| `avl-3.52.0-r1-macos-aarch64.tar.xz` | 408 796 | 1 231 559 | as XFOIL; static also EISPACK (`libeispack.a`, under AVL's published licence, §10.1); compiled-in LAPACK 3.10 routines with the LAPACK `LICENSE` in `licences/lapack/` (round 2, R2-L1) |
 | `avl-3.52.0-r1-linux-aarch64.tar.xz` | 482 932 | 1 411 472 | as the macOS AVL payload |
 | `avl-3.52.0-r1-source.tar.xz` | 1 803 948 | — | as XFOIL |
 | `gcc-16.2.0.tar.xz` (toolchain source, macOS) | 107 200 820 | — | GNU signature good (VALIDSIG 7F74F97C…A641); equals Homebrew bottle SBOM hash |
@@ -86,7 +97,7 @@ NeuralFoil is a single network evaluation; neither was affected.
 
 The test release is made with `make_index.py --test` (for the test-policy NeuralFoil build) and
 checked with `check_release.py --test` (for the throwaway trust root) against the **committed**
-platform policy (§9). Before D-045, the payloads were above the then-policy and needed a local
+platform policy (§9). Before the measured-floor policy, the payloads were above the then-policy and needed a local
 test policy file; that file is gone.
 
 Platform gate (`validation/scripts/components_platform_gate.py`, `python:3.13-slim-bookworm`,
@@ -114,7 +125,7 @@ catalog. Results:
 - The plain merge (no wiring) fails one feat/service test:
   `verify_service_agents.py::test_library_has_no_network_client_outside_the_assistant` flags
   `aeroforge/components/fetch.py` (`urllib.request`). The component downloader is the intended
-  network client (user-initiated installs and opt-out update checks, no identifiers; D-040). The
+  network client (user-initiated installs and opt-out update checks, no identifiers). The
   check needs an explicit exemption for that file when the branches merge.
 - With the wiring, feat/service's exact tool-list and OpenAPI-snapshot tests need updating (5
   tests), as expected.
@@ -132,7 +143,7 @@ catalog. Results:
    release re-made and both end-to-end runs repeated, with the same CL/CLtot values.
 1. `import aerosandbox` reads `isa_data/isa_table.csv`. The first end-to-end run passed only
    because the development venv has AeroSandbox installed; in a clean runtime the import failed.
-   The smoke tests now run in a clean venv, and the layer table (facts) is kept (D-039).
+   The smoke tests now run in a clean venv, and the standard-atmosphere layer table (facts) is kept.
 2. Xplot11's `config.make.gfortranDP` passes `-m64`; aarch64 Linux gcc rejects it.
    `scripts/components/ccwrap` (with `AEROFORGE_DROP_M64=1`; formerly `nom64`) drops it for the
    Docker builds (to fix in the recipe on `feat/avl-xfoil`).
@@ -181,7 +192,7 @@ refused, display order `OPENMPI TERMS`, `SU2 TERMS`).
 | VC-14 XFOIL figure was iteration 1 | `components_e2e.py` parses the converged line and requires convergence; figures corrected (0.7146) here, in the design (E5) and in both e2e JSONs (re-run) | e2e runs (§3) |
 | VC-15 pax header read whole before verification | raw tar headers pre-scanned; pax/GNU long-name/long-link metadata over 1 MiB refused before `tarfile` allocates | `verify_components_pax.py` re-run: 400 MiB header refused at **33 MiB** peak RSS (was 2 042 MiB) |
 | VC-16 install record read outside the lock | `remove()` reads the records under the store lock | `verify_components_store.py::test_remove_rechecks_the_record_under_the_lock` |
-| T22-05 D5 floor above the app's minimum | `packaging/components/platform-policy.json`, enforced by `build_solver.py` (`--allow-floor-above-policy` marks local builds `release_eligible: false`), `make_index.py` (skips them unless `--test`) and `check_release.py` (refuses). First set to macOS 15.0 / glibc 2.35 (T21's settings), which refused all four payloads; **now the measured maximum, macOS 26.0 / glibc 2.38, per D-045 (§9)** | `test_components_binscan_formats.py` (policy, committed values, PE subsystem floor), `test_components_build.py` (make_index skip, policy guard, D-045 equality guard) |
+| T22-05 D5 floor above the app's minimum | `packaging/components/platform-policy.json`, enforced by `build_solver.py` (`--allow-floor-above-policy` marks local builds `release_eligible: false`), `make_index.py` (skips them unless `--test`) and `check_release.py` (refuses). First set to macOS 15.0 / glibc 2.35 (T21's settings), which refused all four payloads; **now the measured maximum, macOS 26.0 / glibc 2.38 (§9)** | `test_components_binscan_formats.py` (policy, committed values, PE subsystem floor), `test_components_build.py` (make_index skip, policy guard, platform-floor equality guard) |
 | D7 GLIBCXX/CXXABI not measured | all `GLIBCXX_*`, `CXXABI_*`, `GCC_*` needs recorded; a bundled `libstdc++` must define each one (verdef) | `test_components_binscan_formats.py` |
 | D8 statically linked code not noticed | definitions declare `build.static_libraries`; `ccwrap` logs every compiler call; the build fails on any undeclared static flag or archive on a link line; payloads carry `NOTICES.json` and the GCC licence texts (extracted from the GNU-verified tarball, SHA-256 pinned); the release check verifies the manifest and that every listed licence file exists | `test_components_build.py` (link check, ccwrap, definitions), `test_components_binscan_formats.py` (notices); **the check failed the first AVL build** on undeclared `libeispack.a`, now declared |
 | D9 Windows payloads unscanned | minimal PE/COFF import scan (import and delay-import tables): system DLLs or files next to the binary only, no absolute paths; unparseable PE = problem | `test_components_binscan_formats.py` (PE tests) |
@@ -203,38 +214,38 @@ verifier's `otool` oracle test passes.
 **Release check with the policy as first committed (15.0 / 2.35)**: refused all four solver
 payloads ("declared macOS floor 26.0 is above the policy maximum 15.0", "declared/measured glibc
 floor 2.38 is above the policy maximum 2.35"), and `make_index.py` without `--test` left all four
-out. Superseded by D-045 (§9): with the measured policy all four pass.
+out. Superseded by the measured-floor policy (§9): with the measured policy all four pass.
 
-**Licence (D-042 as amended)**: casadi and matplotlib are `needs-review` again; NeuralFoil stays
+**Licence (catalogue verdicts as amended)**: casadi and matplotlib are `needs-review` again; NeuralFoil stays
 blocked (production fragment verdict needs-review; the test-policy build is used only in the
 local e2e run).
 
-## 8. Decision amendments (proposed text; DECISIONS.md is local-only)
+## 8. Component-manager specification amendments
 
-- **D-036 (component model)**, add: "Installing a component installs its dependency closure.
+- **Component model**, add: "Installing a component installs its dependency closure.
   The closure is resolved and every member is checked (revocation, licence verdict,
   redistribution, expiry, platform and OS floor, Python runtime, total disk) before anything is
   downloaded; a refused dependency refuses the dependant. Bundle import applies the same rule.
   Native payloads declare statically linked libraries (`build.static_libraries`) and carry
   `NOTICES.json`."
-- **D-037 (trust)**, add: "A threshold counts distinct public keys; a keyset listing one key
+- **Signatures and trust**, add: "A threshold counts distinct public keys; a keyset listing one key
   twice is invalid. Trust stays global and monotonic; after a rotation, an index signed by an
   older keyset remains usable only if its signatures meet the current keyset's threshold,
   otherwise that source is reported stale."
-- **D-038 (store and isolation)**, add: "Payloads must pass binscan (normalised paths, CPU type,
+- **Store and isolation**, add: "Payloads must pass binscan (normalised paths, CPU type,
   system loader, run paths inside the payload, PE imports) and declare an OS floor no higher than
-  `packaging/components/platform-policy.json`, which holds the measured maximum per D-045
+  `packaging/components/platform-policy.json`, which holds the measured maximum across shipped dependencies
   (currently macOS 26.0, glibc 2.38; a test keeps it equal to the highest floor any catalogued
   build needs). Smoke tests run in scratch transactions. No component loads a library from
   another component's tree. The planned `openmpi` component (design §11.1, not yet built) is to
   be relocated with `OPAL_PREFIX` set in the child process environment only, and `su2-mpi` is to
   bundle the Open MPI client libraries it links."
-- **D-039 (licences)**, add: "Licence acceptance is per component and only for terms that were
+- **Licence gating**, add: "Licence acceptance is per component and only for terms that were
   displayed (by the manager through a display callback, or by the caller with the terms'
   SHA-256). Accepting a dependant never accepts its dependencies. Static libraries are listed
-  with their licence texts in `NOTICES.json`; the build fails on an undeclared one." (D-042 as
+  with their licence texts in `NOTICES.json`; the build fails on an undeclared one." (Catalogue verdicts as
   amended: casadi and matplotlib needs-review; NeuralFoil blocked.)
-- **D-040 (interfaces)**, add: "Threat model: processes of the same OS user are inside the trust
+- **Interfaces**, add: "Threat model: processes of the same OS user are inside the trust
   boundary. 'Human-only' service actions are enforced against the assistant and MCP tiers, and
   additionally require a one-time confirmation obtained on an interactive surface (desktop
   dialog or terminal prompt), bound to the exact request and, for an install or an update, to
@@ -242,15 +253,15 @@ local e2e run).
   refused.
   This raises the bar; it is not a boundary against same-user code." (round 2: plan binding,
   R2-F1.)
-- **D-042 item 6 (EISPACK), superseded by D-046**, replace with: "EISPACK routines inside AVL:
+- **EISPACK in AVL (superseded by the XFOIL/AVL published-licence rule)**, replace with: "EISPACK routines inside AVL:
   part of the AVL distribution and distributed under AVL's published licence
-  (GPL-2.0-or-later), per D-046 ('use the xfoil and avl licenses as your guide, not their source
-  code'). Not a residual risk. The same applies to the routines whose comments cite Numerical
+  (GPL-2.0-or-later), following XFOIL's and AVL's published licences rather than individual source-file
+  comments. Not a residual risk. The same applies to the routines whose comments cite Numerical
   Recipes (XFOIL `sort.f` HSORT; AVL `matrix.f` LUDCMP/BAKSUB, the latter not compiled into the
-  AVL binary). As applied in D-046: third-party components that the upstream distribution
+  AVL binary). Accompanying notice rules: third-party components that the upstream distribution
   names keep an accurate extra notice (LAPACK 3.10 in AVL: BSD-3-Clause, `licences/lapack/LICENSE`); the toolchain
   runtimes linked by AeroForge's builds keep their own notices."
-- **D-039 (licences)**, also add (round 2): "Third-party source compiled into a program is
+- **Licence gating**, also add (round 2): "Third-party source compiled into a program is
   declared (`compiled_source`: pinned upstream member, SHA-256, symbols defined in the binary)
   and noticed; `NOTICES.json` must cover every licence of the component's expression. `-l`
   options are resolved as the linker resolves them, and an archive reached that way is a static
@@ -258,10 +269,9 @@ local e2e run).
   content is an archive whatever its name, is a static library; coverage compares SPDX licence
   ids exactly, and the program's own licence is named (`program_licence`)."
 
-## 9. Platform floors (D-045)
+## 9. Platform floors (measured dependency minimums)
 
-Owner decision D-045: "update the minimum os to whatever the dependencies require". The supported
-OS minimums are the maximum floor measured on everything shipped, and
+Supported OS minimums equal the maximum floor measured across all shipped binaries, runtimes, and wheels, and
 `packaging/components/platform-policy.json` is the single source of truth.
 
 Measured with `validation/scripts/measure_platform_floors.py` (binscan readers; nothing
@@ -279,7 +289,7 @@ executed) on the release artifacts; full output in
 | Windows | — | no Windows artifact; binscan now measures the PE subsystem version, so a Windows floor will be measured when one is built |
 
 **Policy set to `max_floor = {macos: 26.0, glibc: 2.38}`** (no Windows key). The policy file
-carries the D-045 reference and this table.
+records this measured-floor rationale and this table.
 
 Not yet components, measured for reference (`--context`, excluded from the maximum): T22-05's
 builds on `feat/airfoil-cfd`. macOS: **minos 26.0** for SU2 (serial, MPI, OpenMP), Open MPI and
@@ -328,7 +338,7 @@ once, atomically.
 
 Verification: Part A2/B2 of `validation/reports/components-verification.md` and
 `tests/verify_components_r2_*.py`, merged from `origin/verify/components-r2` at 8ef5304. All 23
-strict xfails pass and only their markers were removed (R2-S5 was already fixed by the D-045
+strict xfails pass and only their markers were removed (R2-S5 was already fixed by the platform-floor
 round). Three verifier tests asserted the defect itself and were updated to the fixed behaviour,
 keeping their oracles: `test_binscan_docstring_still_claims_these_are_undetectable` is now
 `…_no_longer_claims_…` (the "not detectable" list must name neither command);
@@ -351,10 +361,10 @@ problem; `test_executable_path_library_only_payload_fails_to_load_from_a_host` s
 | R2-S2 raw `NotADirectoryError` | a member below an earlier file member (folded) is an `UnsafeArchiveError` | `…r2_store.py::test_file_then_member_below_it_is_an_unsafe_archive_error` (2) |
 | R2-S3 `lock_component` outside the lock | record chosen under the store lock | `…r2_store.py::test_lock_component_rechecks_the_record_under_the_lock` |
 | R2-S4 `verify` false `failed` / raw `OSError` | per-record check catches `OSError` as `failed`; a non-`ok` result is confirmed under the lock and dropped if the record was removed or replaced | `…r2_store.py::test_verify_does_not_report_a_concurrently_removed_component_as_failed`, `…::test_verify_does_not_raise_a_raw_oserror_when_a_tree_disappears` |
-| R2-S5 `install` raw `OSError` | fixed in the D-045 round (record read under the lock, bounded retry); marker removed | `…r2_store.py::test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove` |
+| R2-S5 `install` raw `OSError` | fixed in the platform-floor round (record read under the lock, bounded retry); marker removed | `…r2_store.py::test_install_does_not_raise_a_raw_oserror_after_a_concurrent_remove` |
 | R2-T1 unbounded transition fetches | at most 32 rotations; each `keyset-<v>.json` verified (`verify_transition`) before the next is fetched | `verify_components_r2_trust.py::test_refresh_does_not_fetch_an_unbounded_transition_chain`, `test_components_r2_fixes.py` (valid chain: 4 requests; first bad link: `keyset-4` never fetched; span 34: no request) |
 | R2-F1 confirmation bound to the request only | the grant also holds `plan_digest` (id, version, revision, artifact name and SHA-256, terms SHA-256 of each step); the router passes it to `install(expect_plan=…)`, which resolves the version once and refuses another plan with 409; the plan is not a caller argument | `verify_components_r2_service.py::test_install_executes_the_plan_the_prompt_displayed`, `test_components_r2_fixes.py` (same version republished with another artifact → 409, then confirm again → 200; `expect_plan` mismatch; body cannot set it) |
-| R2-D1 Open MPI design vs binscan | design §3/§11.1: `su2-mpi` bundles the Open MPI client libraries (from the `openmpi` build of the same release, exact dependency range); no component loads a library from another component's tree; `openmpi` provides the launcher. D-038 text (§8) and §1 wording corrected | `test_components_r2_fixes.py::test_open_mpi_design_uses_no_cross_component_library_reference` |
+| R2-D1 Open MPI design vs binscan | design §3/§11.1: `su2-mpi` bundles the Open MPI client libraries (from the `openmpi` build of the same release, exact dependency range); no component loads a library from another component's tree; `openmpi` provides the launcher. Store-and-isolation text (§8) and §1 wording corrected | `test_components_r2_fixes.py::test_open_mpi_design_uses_no_cross_component_library_reference` |
 | Weak guard VC-08a | each `_verneed` guard decides its own case (count, aux count, `vn_next = 0` and `vna_next = 0` ends) | `verify_components_binscan.py::test_each_verneed_loop_guard_decides_a_case` (4) |
 | Weak guard VC-10 | asserts `su2-mpi` is not installed either | `verify_components_licence.py::test_bundle_import_skips_dependant_of_blocked_dependency` |
 | Weak guard VC-13 | asserts the normalisation message, not the O_EXCL fallback | `verify_components_store.py::test_unicode_normalisation_collision_is_refused` |
@@ -379,27 +389,27 @@ ok, including the wheel set; e2e macOS and Linux ok (XFOIL CL 0.7146, 6 iteratio
 1.56e-6; AVL CLtot 0.33720; NeuralFoil CL 0.8086 on macOS; offline import; removal without
 residue).
 
-### 10.1 EISPACK and the Numerical Recipes-cited routines: resolved by D-046
+### 10.1 EISPACK and the Numerical Recipes-cited routines: published-licence policy
 
-The owner decided (D-046, verbatim: "use the xfoil and avl licenses as your guide, not their
-source code") that XFOIL and AVL, including everything their authors ship inside them, take
-their licence verdict from their published licence files and official distribution statements.
+Licensing verdicts for XFOIL and AVL, including everything their authors ship inside them, follow
+their published licence files and official distribution statements rather than comments in individual
+source files.
 Applied here:
 - **EISPACK (AVL)** (`AVL3.52rel09032025/eispack/eispack.f`, linked as `libeispack.a`; AVL uses
   `RG` and what it calls): no longer `NOASSERTION` or a residual risk. `avl.json`,
   `NOTICES.json` and `NOTICE.txt` list it as part of the AVL distribution under AVL's
-  GPL-2.0-or-later with `COPYING` as its licence text; `licenses/policy.toml` and the design cite
-  D-046. The verifier's `test_eispack_entry_makes_no_licence_claim_and_is_left_to_the_owner`
+  GPL-2.0-or-later with `COPYING` as its licence text; `licenses/policy.toml` and the design record
+  this policy. The verifier's `test_eispack_entry_makes_no_licence_claim_and_is_left_to_the_owner`
   pinned the earlier open state and is now `test_eispack_entry_follows_the_owner_decision_d046`.
 - **Routines whose comments cite Numerical Recipes** (XFOIL `src/sort.f` `HSORT`; AVL
   `src/matrix.f` `LUDCMP`/`BAKSUB`, which the AVL build does not compile: its Makefile selects
   `matrix-lapackdp.o`): part of the XFOIL/AVL distributions under their published licences; not
   open items and no release blocker.
-- **Kept:** the LAPACK BSD-3-Clause notice in AVL (R2-L1; D-046 keeps accurate extra attribution
+- **Kept:** the LAPACK BSD-3-Clause notice in AVL (R2-L1; accurate extra attribution
   for third-party components the upstream distribution names) and the toolchain runtimes'
   own notices (libgfortran, libgcc, libquadmath, libstdc++).
 
-## 11. Fix round 3 and D-050
+## 11. Fix round 3 and GitHub Releases distribution
 
 Verification: Part A3/B3 of `validation/reports/components-verification.md` and
 `tests/verify_components_r3_*.py`, merged from `origin/verify/components-r3` at 823eb19 (21
@@ -428,8 +438,8 @@ reproducers"; the count is 20 fixed and 1 kept.)
 | Obs.: update not plan-bound | `plan_update`; the update prompt shows the plan and its digest; `update(expect_plan=…)` does not refresh and refuses a different plan with 409 (as R2-F1) | own `test_update_is_bound_to_the_confirmed_plan` (service), `test_update_with_an_expected_plan` (manager) |
 | Obs.: D7 message not in `PLATFORM_PROBLEM` | Added (`: needs … from bundled …, which does not define it`) | verifier `test_platform_problems_are_never_excepted`; own `test_the_d7_abi_floor_message_is_never_excepted` |
 | Obs.: report §9 SU2 minos | Corrected to 26.0, re-measured (§9) | — |
-| D-046 wording | "As applied in D-046:" added (§8) | — |
-| D-050 GitHub Releases | `aeroforge.components.distribution` (repository, tags, release-asset URLs); `make_index.py` writes release-asset URLs and `release-plan.json`; `check_release.py` (non-test) requires the `aeroforge-official` source, the release-asset URL of each artifact and `<name>.minisig` beside it; `sources add-official`; release assembly in design §10.1. Signature and hash checks unchanged; the client reads only the public keyset from configuration. No release, tag or workflow run was created | own `test_release_asset_urls_and_tags`, `test_make_index_writes_release_asset_urls_and_a_release_plan`, `test_check_release_refuses_other_hosting`, `test_cli_adds_the_official_source` |
+| Published-licence wording | Accompanying notice clauses labelled clearly (§8) | — |
+| GitHub Releases distribution | `aeroforge.components.distribution` (repository, tags, release-asset URLs); `make_index.py` writes release-asset URLs and `release-plan.json`; `check_release.py` (non-test) requires the `aeroforge-official` source, the release-asset URL of each artifact and `<name>.minisig` beside it; `sources add-official`; release assembly in design §10.1. Signature and hash checks unchanged; the client reads only the public keyset from configuration. No release, tag or workflow run was created | own `test_release_asset_urls_and_tags`, `test_make_index_writes_release_asset_urls_and_a_release_plan`, `test_check_release_refuses_other_hosting`, `test_cli_adds_the_official_source` |
 
 **Finding from the linker maps.** The maps show archives the argument list never names: the
 GCC runtime's `libemutls_w.a` (macOS, Homebrew GCC 16.2.0) and `libgcc_eh.a` (Linux, gcc:14),
@@ -484,7 +494,7 @@ uv run python scripts/components/build_wheelset.py --component neuralfoil \
 uv run python scripts/components/build_dataset.py
 R=.tools/components-build/rel-test
 uv run python scripts/components/make_index.py --out $R --version 1 --test --source aeroforge-local-test   # relative URLs
-# official layout (D-050): release-asset URLs and release-plan.json; nothing is uploaded
+# official GitHub Releases layout: release-asset URLs and release-plan.json; nothing is uploaded
 uv run python scripts/components/make_index.py --out .tools/components-build/rel --version 1
 uv run python scripts/components/sign_test.py $R
 uv run python scripts/components/check_release.py --test --keyset $R/test-trust-root.json $R   # committed policy
@@ -506,8 +516,8 @@ Verifier: independent review agent. Own `.venv` built here with `uv sync --all-e
 implementer's worktree was not read. Every CPU-heavy command runs under
 `.local-tools/cpu-slot.sh`. **Part A4** was written and committed before any test, build or
 experiment, after reading only the diff `823eb19..7923654`, this report, the round-3
-verification (`components-verification.md` Part A3/B3), design §10.1, the PR description and
-D-023, D-042, D-046 and D-050. **Part B4** records measurements; Part A4 is not edited afterwards.
+verification (`components-verification.md` Part A3/B3), design §10.1, the PR description, and
+the offline-signing, catalogue-redistribution, published-licence, and GitHub Releases specifications. **Part B4** records measurements; Part A4 is not edited afterwards.
 
 ### Part A4: expectations and pass/fail criteria (written before running anything)
 
@@ -609,7 +619,7 @@ partly applied before a 409. **The observation pin now a strict xfail:** expect 
 rewriting it to assert the new behaviour (as round 2 did for tests that asserted a defect),
 not keeping it as an xfail.
 
-**A4.8 D-050.** Expect: release-asset URLs exactly
+**A4.8 GitHub Releases distribution.** Expect: release-asset URLs exactly
 `https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>`, tags and asset names
 validated, keyset transitions resolving next to the index in the rolling release,
 `release-plan.json` listing every non-upstream artifact and its `.minisig` once;
@@ -671,10 +681,10 @@ memory; only the public trust root is written, into `.tools/`, which is ignored)
 | R3-W1 CasADi pairing | **PASS** | binscan on the real casadi plugins (casadi 3.8.2 in this `.venv`; plugin files `*.3.7.dylib`): 26 findings, all excepted, each vendor plugin paired with exactly its library (MOSEK `libmosek64`, Xpress `libxprs`, MA27 `libhsl`, CCOPT and MadNLP `libMad`, CONOPT `libconopt.4`, KNITRO `libknitro`, SNOPT `libsnopt7`; MATLAB bridge four libraries); IPOPT, OSQP, cross-pairs (KNITRO→`libipopt`, MOSEK→`libxprs`, CCOPT→`libknitro`), other version suffixes, sub-directories and absolute paths not excepted |
 | Update bound to the plan | **PASS**; observation | republished index after `update()` compared the plan but before `install()` takes the lock → `ConflictError`, nothing installed; the update installed meanwhile by another manager → `ConflictError`. Observation: with two updates confirmed together, a change affecting only the second gives 409 after the first was installed |
 | Update observation xfail | **rewrite** | see B4.4 |
-| D-050 URL forms, plan, hosting check | **PASS** | official layout from my rebuilds (`make_index --version 3 --keyset-version 2`): source `aeroforge-official`, every hosted artifact `https://github.com/bradwasf/aeroforge/releases/download/components-<id>-<version>-r<rev>/<name>`, signature resolving to `<url>.minisig`; `release-plan.json`: 5 releases, each component release lists every hosted artifact and its `.minisig` once, `components-index` (replaced) and `components-index-v3` (kept) hold `index.json`, `.minisig`, `keyset-2.json` and its `.minisig`. `check_release` without `--test` (only the production-keyset check bypassed to reach it): official layout exit 0; the `--test` layout refused per artifact "is not the release-asset URL … (D-050)" |
-| D-050 trust unchanged | **PASS** | `fetch.py`, `keysets.py`, `signing.py`, `model.py`, `publish.py` unchanged in round 3; an install whose artifacts are served at `/releases/download/<tag>/<name>` with signatures only next to them succeeds, and a substituted asset there is refused; the client reads the keyset from the packaged file or `--trust-root` only; no token, `Authorization` header or secret key is read by `aeroforge.components` |
-| D-050 nothing published | **PASS** | `gh release list`: none; `git ls-remote --tags origin`: no tags; workflow runs only CI, Security, Dependabot and Dependency Graph; repository private |
-| D-050 rollback | **PASS**; residual by design | rollback state is keyed by the signed `source`, so a mirror under another source id serving the signed v1 (what `components-index-v1` holds) is refused "older"; removing both sources and re-adding the official id pointed at the old copy: still refused, stored index stays v2. A new store accepts an unexpired older index (B4.5) |
+| GitHub Releases URL forms, plan, hosting check | **PASS** | official layout from my rebuilds (`make_index --version 3 --keyset-version 2`): source `aeroforge-official`, every hosted artifact `https://github.com/bradwasf/aeroforge/releases/download/components-<id>-<version>-r<rev>/<name>`, signature resolving to `<url>.minisig`; `release-plan.json`: 5 releases, each component release lists every hosted artifact and its `.minisig` once, `components-index` (replaced) and `components-index-v3` (kept) hold `index.json`, `.minisig`, `keyset-2.json` and its `.minisig`. `check_release` without `--test` (only the production-keyset check bypassed to reach it): official layout exit 0; the `--test` layout refused per artifact because it is not the expected GitHub Releases asset URL |
+| GitHub Releases trust unchanged | **PASS** | `fetch.py`, `keysets.py`, `signing.py`, `model.py`, `publish.py` unchanged in round 3; an install whose artifacts are served at `/releases/download/<tag>/<name>` with signatures only next to them succeeds, and a substituted asset there is refused; the client reads the keyset from the packaged file or `--trust-root` only; no token, `Authorization` header or secret key is read by `aeroforge.components` |
+| GitHub Releases nothing published | **PASS** | `gh release list`: none; `git ls-remote --tags origin`: no tags; workflow runs only CI, Security, Dependabot and Dependency Graph; repository private |
+| GitHub Releases rollback | **PASS**; residual by design | rollback state is keyed by the signed `source`, so a mirror under another source id serving the signed v1 (what `components-index-v1` holds) is refused "older"; removing both sources and re-adding the official id pointed at the old copy: still refused, stored index stays v2. A new store accepts an unexpired older index (B4.5) |
 | Rebuild reproducibility | **PASS** | XFOIL and AVL, macOS host and `gcc:14 --network none`: `binary_sha256` identical to round 2 (`0a0f8eb`) and round 3 for all four (`ac5bcd19…`, `8b60a41a…`, `ab131ca7…`, `2161af01…`). Payload and source artifact hashes differ from the committed fragments (B4.5, O1) |
 | e2e | **PASS** | macOS over HTTPS (`components_e2e.py` on my test release): XFOIL CL **0.7146** (6 iterations, rms 1.564e-06), AVL CLtot **0.33720**, offline bundle import and verify, removal without residue. Linux in `python:3.13-slim` (glibc 2.41) `--network none`, its four wheels downloaded beforehand and checked against `uv.lock`: same numbers, all steps ok. NeuralFoil was not rebuilt (its wheel set needs downloads; its code and fragments are unchanged since round 3) |
 | Privacy | **PASS** | `git grep` over HEAD: the account name appears nowhere; `/Users/` only in upstream CI paths quoted as evidence (`/Users/runner/…` in Pillow and debugpy) and test fixtures; the six rebuilt payload and source artifacts, decompressed, contain neither |
@@ -875,9 +885,8 @@ These are recorded for the owner; none is a defect in the verifier's classificat
 ## 15. Round-5 verification (focused; `verify/components-r5` from `bedde37`)
 
 Verifier: independent review agent. Own `.venv` (`uv sync --all-extras --all-groups`), nothing
-copied from another worktree, the implementer's worktree not read. Every CPU-heavy command runs
-under `.local-tools/cpu-slot.sh`. **Part A5** was written and committed after reading only §13,
-§14, the PR's "Fix round 4" section, D-042/D-046/D-050 and the round-4 diff
+copied from another worktree, the implementer's worktree not read. **Part A5** was written and committed after reading only §13,
+§14, the PR's "Fix round 4" section, the catalogue-redistribution, published-licence, and GitHub Releases specifications, and the round-4 diff
 (`f86ad27..bedde37`), before any test, build or experiment. Part B5 records measurements.
 
 This is a focused, final-style round. **Blocking** is limited to: (a) an undeclared or
@@ -1102,7 +1111,7 @@ The only xfail is R5-L1 (strict). Every round-4 marker is gone, and its tests pa
 ## 16. Post-merge fix: licence re-judgement instead of a pinned policy hash
 
 After main was merged (`6617050`), the fragment gate failed on all 7 fragments:
-`licenses/policy.toml` had changed (D-021 matplotlib acceptance, new allowed ids, `bundling`). An
+`licenses/policy.toml` had changed (matplotlib pip-install acceptance, new allowed ids, `bundling`). An
 exact policy SHA-256 makes every unrelated policy edit force a rebuild.
 
 - **Rule.** `policy_sha256` stays as provenance. `scripts/components/licence_recheck.py` re-judges

@@ -9,6 +9,14 @@ Part A (expectations and tolerances) was written and committed **before** any ch
 run. Part B (results) is appended afterwards. Part A is not edited after the commit; corrections
 go in Part B.
 
+## Decisions this report relies on
+
+- **Accuracy policy:** Benchmark validation requires agreement with published data within stated tolerances including error estimates; single-grid code-to-code comparisons alone do not qualify.
+- **Open-source licence policy:** Proprietary, noncommercial-only, and research-only dependencies (such as ParMETIS) are excluded for essential functionality; copyleft (GPL/LGPL) components are permitted when their terms (including LGPL-2.1 §2(b) dated modification notices) are met.
+- **Hardware scalability and cross-platform support:** Windows, macOS, and Linux are supported (Windows CFD builds are documented as untested until run on Windows); timings measured on a loaded host are indications only and are never used for system requirements or cost models.
+- **Point-level convergence states:** Every solver point carries an explicit convergence state (`converged`, `converged_with_warnings`, `hysteresis`, `retried`, `failed`, `not_run`); an iteration-capped or stalled turbulence residual must not be labelled `converged` without a paired force/tail-error criterion.
+- **Platform minimums from measured dependency floors:** Supported OS minimums equal the maximum floor measured across all shipped binaries, runtimes, and wheels (`packaging/components/platform-policy.json`: macOS 26.0, glibc 2.38), superseding the earlier macOS 15.0 / glibc 2.35 baseline.
+
 ---
 
 ## Part A — expectations and tolerances (fixed before running)
@@ -130,7 +138,7 @@ go in Part B.
   Debian 12 and RHEL 9. **Release-blocking.**
 - Windows plan: judged on whether each step is implemented. The `MPI_HOME` branch for MS-MPI is
   expected to be unimplemented. Expectation: serial/omp via MSYS2 is plausible; MPI is not yet
-  credible. **Release-blocking** (D-018 resolution 8 says "untested", which is allowed for merge).
+  credible. **Release-blocking** (Windows CFD support is documented as untested for merge).
 
 ### A7. Gate cost
 - With the binaries absent (`AEROFORGE_TOOLS_DIR` pointing to an empty directory), every
@@ -173,8 +181,8 @@ cannot be applied. Added check:
 ## Part B — results (measured after Part A was committed)
 
 Host: Apple M5 Pro, 18 cores, macOS 27.2 (Darwin 27.2.0), Apple clang, Homebrew GCC/gfortran 16.2.
-The host was **loaded by other agents' work throughout** (1-minute load 9–75). The timings below
-are indications only, never cost-model data (D-018). Linux: Docker Desktop VM (aarch64,
+The host was **loaded throughout** (1-minute load 9–75). The timings below
+are indications only, never cost-model data (cost models require unloaded runs). Linux: Docker Desktop VM (aarch64,
 18 vCPU, 8.3 GB), my own image `aeroforge-cfd-verify:t22-05` from
 `scripts/docker/cfd-build.Dockerfile` (Ubuntu 24.04, GCC 13.3). The image is removed after the
 run. Every number below was copied from a log, `history.csv`, `/usr/bin/time` or a tool output
@@ -327,7 +335,7 @@ No rank is empty. The ParMETIS path is absent from the log.
 - The turbulence equation is not converging at all after the first few hundred iterations, while
   the forces drift slowly. The tests check rms[ρ] only.
 - This is acceptable for a build smoke test (forces are stable to 10⁻⁵). It is not a convergence
-  claim, and T22-09's point-state logic (D-028) must not mark such a point `converged`.
+  claim, and T22-09's point-state logic must not mark such a point `converged`.
 
 **Construct2D** (analytic NACA 2412, 199 points, defaults; measured by my scripts, then by
 `tests/verify_airfoil_cfd_builds.py`):
@@ -466,7 +474,7 @@ circular description of evidence).
 | ID | Severity | Where | Defect | Test |
 |---|---|---|---|---|
 | D1 | **claims** (not merge-blocking: the branch itself labels the values "probe") | `tests/test_cfd_builds.py` CL_REF/CD_REF; design §4.4.4/A.4; this verification's brief | The SU2 smoke reference cl 1.0051 / cd 0.03609 is the implementer's own earlier SU2 8.6.0 probe run, not TMR data. TMR publishes no SA result for a 113×33 grid (B4). The three SU2 smoke tests therefore prove that the build reproduces the probe, not that SU2 is right. They must not be cited as TMR validation. The independent TMR check is B4a (897×257) | B4 / B4a (report) |
-| D2 | minor | `tests/test_cfd_builds.py` (residual check), `SU2_CFG` | log₁₀ rms[ν̃] (SA) is flat at −8.4896 from about iteration 500 to 15 000, and `CONV_RESIDUAL_MINVAL= -11` is never reached (−10.55 at 15 000). The runs are iteration-capped, the turbulence equation stalls, and only rms[ρ] is checked. Fine for a smoke test; T22-09 must not mark such a point `converged` (D-028) | report B4 |
+| D2 | minor | `tests/test_cfd_builds.py` (residual check), `SU2_CFG` | log₁₀ rms[ν̃] (SA) is flat at −8.4896 from about iteration 500 to 15 000, and `CONV_RESIDUAL_MINVAL= -11` is never reached (−10.55 at 15 000). The runs are iteration-capped, the turbulence equation stalls, and only rms[ρ] is checked. Fine for a smoke test; T22-09 must not mark such a point `converged` | report B4 |
 | D3 | release-blocking (2-line fix; fixing before merge recommended) | `patches/su2/mpi/0001`, `0002` | LGPL-2.1 §2(b): modified files must carry prominent notices that they were changed **and the date**. 0002 adds an "AeroForge build" comment without a date; 0001 has none; neither patch has a header | `verify_airfoil_cfd_builds.py::test_su2_patches_carry_dated_modification_notices` (xfail strict) |
 | D4 | release-blocking | `scripts/build_su2.sh` licence copy | MEL (LGPL-3.0-or-later) is compiled into SU2_CFD. LGPL-3.0 §3(b)/§4(b) require the GNU GPL text to accompany the object code. No GPL-3.0 text is installed in `share/licenses/su2/` | `…::test_lgpl3_component_is_accompanied_by_the_gpl3_text` (xfail strict) |
 | D5 | release-blocking | both build scripts | No `MACOSX_DEPLOYMENT_TARGET`: minos 27.0/27.2, so the binaries will not start on any older macOS | `…::test_macos_binaries_target_a_supported_older_macos` (2 × xfail strict) |
@@ -613,19 +621,19 @@ to the printed digit: (1.09670135/1.0909146672 − 1) = +0.53 %, (0.0125693075/0
   (HTTP 401)" re-checked with one HEAD request.
 - D14: with 8 ranks, the notice line appears exactly once in the log.
 
-### C10. Deferred D5, D6, D7, D9 and D-045
+### C10. Deferred D5, D6, D7, D9 and measured platform floors
 - Each is shown as open / T23 release blocker everywhere it is mentioned, never as done.
-- D-045 consistency: D-045 makes the OS floor the measured maximum over shipped payloads and
+- Platform-floor consistency: the measured-dependency policy makes the OS floor the measured maximum over shipped payloads and
   makes `packaging/components/platform-policy.json` the single source of truth that build
   scripts' `MIN_MACOS` must equal. Expectation: the CFD scripts set no deployment target, the
   D5 xfail asserts minos ≤ 14.0 (older than any policy value), and the module doc still calls
-  the glibc 2.38 floor (D7) a blocker although D-045 accepts it. Any such mismatch is a minor
+  the glibc 2.38 floor (D7) a blocker although the measured-floor policy accepts it. Any such mismatch is a minor
   consistency finding, not a merge blocker.
 
 ### C11. Status classes
 Recommended per component from the evidence, using AGENTS.md vocabulary; `benchmark validated`
 requires agreement with published data within stated tolerances *including* an error estimate
-(D-015 §3), so a single-grid code-to-code comparison cannot reach it alone.
+(accuracy policy), so a single-grid code-to-code comparison cannot reach it alone.
 
 ### Severity scale (as round 1)
 merge-blocking / release-blocking / minor / claims.
@@ -634,7 +642,7 @@ merge-blocking / release-blocking / minor / claims.
 
 **Host.** Apple M5 Pro, 18 cores, macOS 27.2. The host was **very heavily loaded by other agents**
 throughout: the 1-minute load ran from 10 to 141, mostly 40–140. All wall times are loaded-host
-indications only (D-018).
+indications only.
 
 **Linux.** My own image `af-cfd-verify-r2:d29f69a`, built `--no-cache` from the branch
 Dockerfile (Ubuntu 24.04 by digest; apt resolved libc6 2.39-0ubuntu8.13). The container used
@@ -884,7 +892,7 @@ needed.
   later failed again. The rule bounds the 500-iteration force *range*, not the error.
 
   For the smoke tests (a fixed 5 000 iterations, compared with a probe tolerance of 1×10⁻⁴)
-  this is harmless. For T22-09's `converged` state (D-028) it must be paired with a
+  this is harmless. For T22-09's `converged` point state it must be paired with a
   tail-extrapolated error estimate: **R2-1** (minor).
 
 ### D6. Licence and notice files (C6) — **pass** (one expectation too strict)
@@ -980,7 +988,7 @@ New test: `verify_airfoil_cfd_r2.py::test_construct2d_far_field_ratio_holds_away
   200; the same paths under `ubuntu-ports` → **HTTP 401**. **Confirmed.**
 - **D14.** The rank-0 notice appears exactly once in each 8-rank and 4-rank log.
 
-### D10. Deferred D5, D6, D7, D9 and D-045 (C10)
+### D10. Deferred D5, D6, D7, D9 and measured platform floors (C10)
 **Tracked honestly.** D5, D6, D7 and D9 are shown as open T23 release blockers in all three
 places:
 - module doc §4;
@@ -989,32 +997,31 @@ places:
 
 The D5 and D6 strict xfails still xfail in the gate. Nothing presents them as done.
 
-**D-045 consistency.** D-045 (local DECISIONS.md) sets the floor as the maximum measured over
+**Platform-floor consistency.** The measured-dependency platform-floor policy sets the floor as the maximum measured over
 shipped payloads, with `platform-policy.json` as the single source. It records macOS 26.0 /
 glibc 2.38 as the solver floors. Checked:
-- **D5 is still a real blocker under D-045.** The CFD binaries are minos 27.0/27.2 because no
+- **D5 is still a real blocker under the measured-floor policy.** The CFD binaries are minos 27.0/27.2 because no
   deployment target is set, not because a dependency needs 27. Rebuilding Construct2D with
   `MACOSX_DEPLOYMENT_TARGET=26.0` gave minos 26.0 with no linker warning, and an identical
   source tar. `build_su2.sh` already honours and records the variable. The fix is an
   environment setting in the T23 recipe.
-- **R2-3:** the round-1 D5 strict xfail asserts minos ≤ 14.0. A D-045-conformant 26.0 build
+- **R2-3:** the round-1 D5 strict xfail asserts minos ≤ 14.0. A policy-conformant 26.0 build
   would still fail it, so it can never XPASS on the correct fix. Its threshold must follow the
   policy. This is a defect in the round-1 verifier's test, recorded here.
 - **R2-4:** module doc §4 still calls D7 (glibc 2.38, "excludes Ubuntu 22.04, Debian 12,
-  RHEL 9") a release blocker. D-045 accepts that floor and that consequence. D7 should be
-  re-stated as "within the D-045 floor; blocks only if the policy floor is lowered".
+  RHEL 9") a release blocker. The measured-floor policy accepts that floor and that consequence. D7 should be
+  re-stated as "within the measured policy floor; blocks only if the policy floor is lowered".
 - **Outside this branch:** `platform-policy.json` on `feat/component-manager` still says macOS
-  15.0 / glibc 2.35, contrary to D-045. PROGRESS.md records that update as in progress on #38.
+  15.0 / glibc 2.35, behind the measured floor. That update was in progress on #38.
   Not a defect of this PR.
 
 ### D11. Other observations (not defects of the fix round)
-- **O7.** Patches 0001/0002 and `AeroForge-MODIFICATIONS.txt`-adjacent comments cite
-  "DECISIONS.md D-011". Since b3341f5 that file is local-only, so the shipped notice points to a
+- **O7.** Patches 0001/0002 and `AeroForge-MODIFICATIONS.txt`-adjacent comments cite a
+  local-only decision log entry. Since b3341f5 that file is local-only, so the shipped notice points to a
   non-public file. Nit. Cite the licence reason directly, or `docs/licensing-compliance.md`.
 - **O8 (merge procedure, pre-existing).** The branch predates b3341f5 and still *tracks*
-  `DECISIONS.md`, `AGENTS.md`, `PROGRESS.md` and the other state files. It changed
-  `DECISIONS.md` in 0acaf30. Per the local-state rule, the merge must `git rm --cached` them and
-  port any D-entries by hand.
+  local-only project state files, including an edit in 0acaf30. At merge, those files must be
+  untracked (`git rm --cached`).
 - **O9.** Linux builds at the documented JOBS=8 need more than the ≈ 3.7 GiB that was free in a
   shared Docker Desktop VM. A one-line memory note in the Dockerfile header would help T23.
 
@@ -1037,7 +1044,7 @@ Each fails for its stated reason, checked with `--runxfail`:
 | R2-1 | remaining error 2.14×10⁻⁴ vs bound 1.1×10⁻⁵ |
 | R2-2 | cl 1.004898919 vs 1.005132282 |
 | R2-3 | (14, 0) < (26, 0) |
-| R2-4 | no "D-045" in §4 |
+| R2-4 | §4 omits the measured-dependency platform-floor policy |
 
 ### D13. Pass/fail summary
 | Scope item | Result |
@@ -1055,15 +1062,15 @@ Each fails for its stated reason, checked with `--runxfail`:
 | Linux OpenMP from current recipe | **done here; identical** to the implementer's row |
 | D10 Construct2D formula, 15 c, 0.75 bound | **pass**; 0.75 reasonable across RADI 8–50 |
 | D13, D14 | **pass** |
-| D5, D6, D7, D9 tracked honestly | **pass**. D-045 consistency: R2-3, R2-4 |
+| D5, D6, D7, D9 tracked honestly | **pass**. Platform-floor consistency: R2-3, R2-4 |
 
 ## Round-2 defects
 | ID | Severity | Where | Defect | Reproducer | New / pre-existing |
 |---|---|---|---|---|---|
 | R2-1 | minor (for T22-09) | `tests/test_cfd_builds.py` criterion; report §3.4; design §7.1 | The "force stationarity" rule bounds the 500-iteration range, not the remaining iteration error. A geometric approach with time constant τ is accepted with error ≈ bound·τ/500. Measured on 449×129: first pass with cl error 8.7× the bound, and the window failed again afterwards | `verify_airfoil_cfd_r2.py::test_stationarity_rule_bounds_the_remaining_iteration_error` (strict xfail, synthetic, < 1 s) | new (introduced by the D2 fix; the rule itself is the design's §7.1 policy) |
 | R2-2 | minor (claims) | report §3.4 "The forces are unaffected at the 10⁻⁶ level" | The forces are *stationary* at that level, but the clipped state is not a solution of the discrete SA equations. SA-neg (no clip) converges to machine zero with cl 2.3×10⁻⁴ and cd 4.9×10⁻⁴ (relative) different on 113×33. The gap shrinks with h to ≈ 1×10⁻⁵ on 897×257, so the TMR comparison is unaffected | `…::test_clipped_sa_forces_agree_with_unclipped_sa_neg_at_the_stationarity_level` (strict xfail, slow, ≈ 10 s) | new |
-| R2-3 | minor | `tests/verify_airfoil_cfd_builds.py` D5 xfail (round-1 verifier's test) | Threshold minos ≤ 14.0 predates D-045. The conformant 26.0 fix would still "xfail", so the test cannot detect the fix | `…::test_d5_check_accepts_the_d045_floor` (strict xfail) | pre-existing (round-1 test), exposed by D-045 |
-| R2-4 | minor | module doc §4 | D7 (glibc 2.38) is still listed as a release blocker without reference to D-045, which accepts that floor | `…::test_module_doc_platform_blockers_follow_d045` (strict xfail) | pre-existing wording, exposed by D-045 |
+| R2-3 | minor | `tests/verify_airfoil_cfd_builds.py` D5 xfail (round-1 verifier's test) | Threshold minos ≤ 14.0 predates the measured-floor policy. The conformant 26.0 fix would still "xfail", so the test cannot detect the fix | `…::test_d5_check_accepts_the_d045_floor` (strict xfail) | pre-existing (round-1 test), exposed by the measured-floor policy |
+| R2-4 | minor | module doc §4 | D7 (glibc 2.38) is still listed as a release blocker without reference to the measured-floor policy, which accepts that floor | `…::test_module_doc_platform_blockers_follow_d045` (strict xfail) | pre-existing wording, exposed by the measured-floor policy |
 
 Observations O1–O9 above are nits or notes, not defects, and have no xfail.
 
@@ -1071,7 +1078,7 @@ Observations O1–O9 above are nits or notes, not defects, and have no xfail.
 | Component | Recommended status | Basis |
 |---|---|---|
 | Construct2D 2.1.4 build + grid generation (default O-grid) | **numerically verified** | independently rebuilt on two platforms; identical grids and tars; wall-spacing formula, orthogonality, skew, surface and far-field checks with stated tolerances; reviewed twice. No CFD validation on its grids (the design's 12–13.6 c far field is too small for validated CFD; T22-09) |
-| SU2 8.6.0 serial build | **numerically verified** | bit-identical histories across rebuilds and macOS/Linux; iteration convergence shown to 10⁻¹⁰ digits; monotone cd grid convergence (p 2.2) on TMR's nested family; code-to-code agreement with TMR at 897×257 within the 1 %/4 % spread. **Not** `benchmark validated`: one α, SA-noft2 vs TMR's SA, no error bars attached to results (D-015 §3), and cl not in the asymptotic range. That step is T22-09's |
+| SU2 8.6.0 serial build | **numerically verified** | bit-identical histories across rebuilds and macOS/Linux; iteration convergence shown to 10⁻¹⁰ digits; monotone cd grid convergence (p 2.2) on TMR's nested family; code-to-code agreement with TMR at 897×257 within the 1 %/4 % spread. **Not** `benchmark validated`: one α, SA-noft2 vs TMR's SA, no error bars attached to results, and cl not in the asymptotic range. That step is T22-09's |
 | SU2 omp build | **numerically verified** | agreement with serial at round-off; macOS = Linux to every digit; Linux rebuilt from the current recipe here |
 | SU2 mpi build (patches 0001 + 0002) | **numerically verified** | partition proven (round 1); 8-rank 897×257 history reproduced digit-for-digit; agreement with serial |
 | Corresponding-source / licence packaging | **implemented** | texts and tars verified and reproducible; D5–D9 and the GCC-source shipment remain T23 release blockers |
@@ -1095,12 +1102,12 @@ Before or at merge:
 Carry into later tasks:
 - into T22-09: R2-1 (pair the window with a tail-extrapolated error estimate before marking a
   point `converged`); O2 (SA-neg); the 1793×513 level for the cl question;
-- into T23, with D5–D9: R2-3 and R2-4 (align with D-045 and `platform-policy.json`).
+- into T23, with D5–D9: R2-3 and R2-4 (align with the measured-floor policy and `platform-policy.json`).
 
-# Round 2, extension — D-045 platform floors (feat/airfoil-cfd ec47c55)
+# Round 2, extension — measured platform floors (feat/airfoil-cfd ec47c55)
 
-**Scope.** The orchestrator extended this round after the implementer pushed ec47c55, which
-implements the owner's decision D-045 on top of d29f69a (report §9 of the build report). Parts
+**Scope.** This round was extended after the implementer pushed ec47c55, which
+implements the measured-dependency platform-floor policy on top of d29f69a (report §9 of the build report). Parts
 C and D above were finished on d29f69a first and pushed (7fba50a). origin/feat/airfoil-cfd was
 then merged into this branch (3e9c667, no conflicts).
 
@@ -1179,15 +1186,14 @@ them.
 | su2 mpi + Open MPI | 48 (44 Mach-O + 4 `ar`) | 26.0 | none outside `.tools`. **No `/opt/homebrew` reference anywhere in the Open MPI prefix**, so the cairo link is gone (a08f292). 9 absolute paths into `.tools/opt/openmpi-5.0.11` (D6) | 26.0 / 26.0 / 6 Open MPI dylibs at 26.0 / 26.0; 48 files in the record |
 
 No file in any payload lacks a minimum-OS load command, and none exceeds 26.0. The file counts
-equal the implementer's §9.3 (48 for mpi). The record's `floor_source` is "scripts/lib/
-build_common.sh defaults (D-045)", because `platform-policy.json` is not on this branch.
+equal the implementer's §9.3 (48 for mpi). The record's `floor_source` cites `scripts/lib/build_common.sh` defaults (measured-dependency platform floors), because `platform-policy.json` is not on this branch.
 
 **Cross-check with T23.** `origin/feat/component-manager` (0a0f8eb) `platform-policy.json` now
-says `max_floor` macOS 26.0 / glibc 2.38, citing D-045. The disagreement noted in D10 above
+says `max_floor` macOS 26.0 / glibc 2.38 under the measured-floor policy. The disagreement noted in D10 above
 (15.0 / 2.35) is therefore resolved on T23. The branch's
 `test_platform_floor_defaults_equal_the_policy` will hold the two equal after both merge.
 
-**Negative control.** I built SU2 mpi from the pre-D-045 recipe (`git archive d29f69a`, scratch
+**Negative control.** I built SU2 mpi from the earlier recipe (`git archive d29f69a`, scratch
 tools dir, `MPI_HOME` = the new Open MPI). It gives minos 27.2 on all 5 executables, and the
 re-pinned D5 test's helpers flag all 5. The check is not vacuous.
 
@@ -1213,7 +1219,7 @@ re-pinned D5 test's helpers flag all 5. The check is not vacuous.
   | bundled `libstdc++.so.6` | `__isoc23_strtoul` (plus `arc4random`, GLIBC_2.36) |
 
   The floor is a property of the build base. A lower one would need an older base image;
-  D-045 accepts the measured value. **Observation O10**, no defect.
+  the measured-floor policy accepts the measured value. **Observation O10**, no defect.
 - **Observation O11.** The mpi payload also needs the system's `libz.so.1` (ZLIB_1.2.0, via
   Open MPI). It is present on any glibc distribution but not mentioned among the runtime needs.
   Nit, for T23.
@@ -1285,7 +1291,7 @@ string are the pattern itself inside the recipe copies of `build_common.sh`.
 
 `recipe_files_modified_since_commit` is false at 3e9c667 in the four macOS records. In the
 Linux records it is null: the worktree's git directory lies outside the container mount, the
-same situation the implementer notes for theirs ("null in the container"). The D-045 reader that the branch copied from #38
+same situation the implementer notes for theirs ("null in the container"). The platform-floor reader that the branch copied from #38
 (`_floors_of`) is exercised by `tests/test_cfd_builds.py` in the gate (E8).
 
 ### E6. Coefficients — **pass**, identical to every printed digit
@@ -1306,7 +1312,7 @@ grid (`_su2_case`, sha256 `8ba80088…`; see the note below).
 cl 1.005133422, cd 0.0360881182 and rms[ρ] −10.04658965:
 - identically on macOS and Linux;
 - with and without `mpi_yield_when_idle`;
-- and also with an SU2 built from the **pre-D-045** recipe (minos 27.2) against the new Open
+- and also with an SU2 built from the **earlier** recipe (minos 27.2) against the new Open
   MPI.
 
 Serial and omp results are the same for both grid files. The MPI linear (block) partition of
@@ -1320,7 +1326,7 @@ printed digit" for MPI holds only for the same grid file and rank count.
 ### E7. Tests changed in this round
 - **D5 re-pinned to 26.0** (`tests/verify_airfoil_cfd_builds.py::test_macos_binaries_target_a_supported_older_macos`).
   - **Why:** the round-1 threshold minos ≤ 14.0 ("oldest macOS Apple still patched in 2026")
-    predates D-045. The owner then set the supported minimum to the highest floor any shipped
+    predates the measured-dependency floor policy, which sets the supported minimum to the highest floor any shipped
     dependency needs. That is 26.0, because Homebrew GCC 16.2's runtime objects (static
     `libgfortran`/`libquadmath`, and `libstdc++`/`libgomp`) are minos 26.0. T23's
     `platform-policy.json` now says the same. Under the old threshold the conformant fix could
@@ -1334,7 +1340,7 @@ printed digit" for MPI holds only for the same grid file and rank count.
     ec47c55 builds. The negative control (E2) shows it fails on a 27.2 build.
 - **R2-3** → regression test: the D5 floor constant must equal `AF_DEFAULT_MACOS_MIN`, and the
   D5 test must not be an xfail.
-- **R2-4** → regression test, fixed by the implementer in 06f844e: module doc §4 cites D-045,
+- **R2-4** → regression test, fixed by the implementer in 06f844e: module doc §4 states the measured platform floors,
   and its release-blocker list names neither D5 nor D7.
 - **D6** is unchanged and still a strict xfail for omp and mpi, as instructed. It remains open:
   - macOS omp loads Homebrew `libstdc++`/`libgomp` by absolute path;
@@ -1342,7 +1348,7 @@ printed digit" for MPI holds only for the same grid file and rank count.
     entry on Linux.
 - **Stale sentence (nit).** Module doc §4 still says "The verifier's D5 test still xfails as
   designed: it asks for macOS ≤ 14". After this round that sentence is stale. It should say the
-  D5 test now checks the D-045 floor and passes. Nit O12, for the implementer.
+  D5 test now checks the measured platform floor and passes. Nit O12, for the implementer.
 
 ### E8. Gate at 75257ba
 `bash scripts/check.sh` at **75257ba**, run under `cpu-slot.sh`, macOS arm64, all new builds
@@ -1358,7 +1364,7 @@ The 4 strict xfails are D6 (omp, mpi), R2-1 and R2-2. Compared with the d29f69a 
 
 ### E9. Status and recommendation (update)
 - **D5:** fixed, verified independently, and its test passes.
-- **D7:** resolved by D-045 (glibc 2.38, measured, real; GCC runtime bundled and correctly
+- **D7:** resolved by the measured-floor policy (glibc 2.38, measured, real; GCC runtime bundled and correctly
   noticed).
 - **D6 and D9:** still open T23 release blockers.
 - **R2-3 and R2-4:** closed.

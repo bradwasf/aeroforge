@@ -153,7 +153,7 @@ is printed for information only.
   reason "… flags at last iterate: [propulsion_clamped] …".
 - Hover with the fixed-wing model: returns an error. A negative airspeed spec is rejected.
 
-**Error estimates (D-015)**, for a 0.5 rad bank turn.
+**Error estimates** (numerical error reporting), for a 0.5 rad bank turn.
 - cond(J) = 2.079e2.
 - |J⁺ r| ranges from 1e-33 to 1.6e-16.
 - The tolerance sensitivity ranges from 1.40e-11 (elevator) to 4.32e-10 (throttle).
@@ -170,7 +170,7 @@ All linear models below are taken about the level trim of §3.
 | 1e-4 vs 6.06e-6 | ≤ 1e-6 | 1.66e-9 |
 | 1e-6 vs 6.06e-6 | ≤ 1e-6 | 4.38e-11 |
 
-The built-in step study (D-015) reports: A relative 6.06e-10, B relative 1.71e-11, eigenvalue
+The built-in finite-difference step study reports: A relative 6.06e-10, B relative 1.71e-11, eigenvalue
 deviation 3.80e-10 1/s. Tolerances: < 1e-6, < 1e-6 and < 1e-5.
 
 **Linear vs nonlinear response.** A 12-state initial perturbation of size ε is applied:
@@ -342,7 +342,7 @@ reference, which the implementer extended to forward flight. That extension need
 | Rate limit (1 rad/s) flagged; per-step change ≤ 0.01 rad | ≤ 0.01 + 1e-12 | pass |
 | Invalid scenarios rejected: unknown control, dt = 0, duration not a multiple of dt | — | pass |
 
-**Integrator error estimate (D-015).** Step doubling is used, so the Richardson factor is
+**Integrator error estimate.** Step doubling is used, so the Richardson factor is
 16/15. Each estimate is compared with the true error against a dt/32 run. The acceptance band
 for true/estimate is [0.5, 2].
 

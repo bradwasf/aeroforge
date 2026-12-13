@@ -464,7 +464,7 @@ The columns are the PPAR node counts 80/160/320, with the observed order p.
 - **Benchmarks**: `benchmarks/avl_xfoil.py` measures CPU time and peak RSS per solver process
   via `getrusage(RUSAGE_CHILDREN)` in a fresh helper process, minimum of 3. Results are in
   `benchmarks/results/avl_xfoil-darwin-arm64.json`, measured with load average 14–30, so
-  **not for system requirements** (D-018).
+  **not for system requirements** (hardware requirements are published only from unloaded benchmark runs).
 
 | AVL vortices N | CPU 1 case [s] | CPU 10 cases [s] | peak RSS [MiB] | output per case [KiB] |
 |---|---|---|---|---|
@@ -482,7 +482,7 @@ The columns are the PPAR node counts 80/160/320, with the observed order p.
 | 360 | 0.086 | 0.707 | 1.689 | 10.0 |
 
 - **Cost models** in the adapter manifests (`aeroforge.solvers.aero.avl.COST_MODEL`,
-  `xfoil.COST_MODEL`, D-018 `estimate()`):
+  `xfoil.COST_MODEL`, for pre-run resource `estimate()`):
   - Non-negative least squares on relative error. The fitted terms are:
     - AVL: c₀ + M(aN² + bN³) + K·cN²;
     - XFOIL: c₀ + a·n³ + P(b·n² + c·n³).

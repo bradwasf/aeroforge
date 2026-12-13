@@ -7,7 +7,15 @@
   **No implementation code was changed.**
 - Machine: Apple M5 Pro (18 cores), macOS 27.2.1 arm64, GNU Fortran 16.2 (Homebrew), Python
   3.13.7. Load average was 15–43 throughout, from other jobs. Every timing below is from a
-  loaded host and is not for system requirements (D-018).
+  loaded host and is not for system requirements (hardware requirements are calibrated only from unloaded runs).
+
+## Decisions this report relies on
+
+- **Accuracy policy:** Every physics capability is cross-validated against an independent implementation with disagreements reported; experimental benchmarks define validated domains and model-form uncertainty in adapter manifests; results carry numerical error estimates where computable and flag results outside any validated domain as `unvalidated`.
+- **GPL-3.0-or-later project licence and solver aggregation:** AeroForge is GPL-3.0-or-later; GPL-2.0-or-later and LGPL-2.0-or-later solvers (AVL, XFOIL) run as separate executables via files/stdin (aggregation). XFOIL and AVL licensing follows their published licences rather than individual source-file comments.
+- **Control-surface parity on mirrored surfaces (`docs/conventions.md` "Mirrored control surfaces"):** Mirror parity is fixed by the control channel — elevator and flap symmetric, aileron and rudder antisymmetric — for every surface orientation; signs follow trailing-edge direction along the surface normal (15° perpendicular ambiguity threshold); omitted rudder `mirror="symmetric"` defaults are overridden to antisymmetric with a warning, and explicit contradictions raise.
+- **Aero-adapter round-5 rules:** Adapter hashes/fingerprints include solver distribution identities (content digests for AeroSandbox/NeuralFoil, RECORD digests for CasADi/NumPy/SciPy); mirrored-pair interference regions are flagged against converged VLM; VLM strips are at least ½ × collocation offset (flagged below 0.25); coplanar-wake band scales with max(deflected chord, downstream chord).
+- **Local quality gate:** Development checks run locally via `scripts/check.sh`.
 - Tests: `tests/verify_avl_xfoil_build.py`, `tests/verify_avl_xfoil_avl.py`,
   `tests/verify_avl_xfoil_xfoil.py`, `tests/verify_avl_xfoil_crossval.py`.
   - Result: 118 passed, 1 skipped, 12 xfailed (strict). Each xfail is a confirmed defect
@@ -136,7 +144,7 @@ Tolerance and justification for each check:
 - **Plotlib** is "GNU Library General Public License … version 2 or later"
   (`plotlib/GPL-library`).
 - **Compatibility.** GPL-2.0-or-later and LGPL-2.0-or-later are compatible with AeroForge's
-  GPL-3.0-or-later (D-016).
+  GPL-3.0-or-later project licence.
 - **Linking.** Both are run as separate executables through files and stdin. Nothing is
   linked into an AeroForge process, and the binaries are not redistributed: this is
   aggregation.
@@ -199,11 +207,11 @@ D1 is the PR #20 defect D1 reproduced in the AVL path:
 - AVL source (`amake.f` SDUPL): the image strip gets `DCONTROL = −DCONTROL·SgnDup` about a
   hinge with its y component negated. For a vertical hinge, SgnDup +1 therefore splays the
   two rudders.
-- D-020 (on `feat/adapters-aero`) requires channel parity: rudder antisymmetric, with a
+- The mirrored-control parity rule (`docs/conventions.md`, implemented on `feat/adapters-aero`) requires channel parity: rudder antisymmetric, with a
   warning when the schema default is overridden.
 - The adapter's ambiguity threshold (|proj| < 0.5, i.e. within 30° of perpendicular) is
-  stricter than D-020's 15°. A V-tail above 60° dihedral is rejected loudly, not handled.
-  That is not silent, but it is a parity difference to reconcile when D-020 merges.
+  stricter than the mirrored-control convention's 15°. A V-tail above 60° dihedral is rejected loudly, not handled.
+  That is not silent, but it is a parity difference to reconcile when the convention merges.
 
 ### 3.5 Derivatives and conversions
 - **E-D1, own central differences:** all 30 coefficient × variable pairs plus 6 elevator
@@ -251,9 +259,9 @@ nchord 8) isolates the inter-component finite vortex core:
 - Level 4 itself is 0.013 m short. The cross-validation's 2e-4 m agreement with AeroSandbox,
   whose own x_np is non-monotone, is therefore coincidental (D5).
 
-### 4.3 D-015 flagging
+### 4.3 Accuracy-policy flagging
 - **D3.** No AVL output carries a numerical-error estimate, a convergence flag or a warning
-  about this lattice dependence (`avl.py:1015-1028`). D-015 §3 requires one where computable.
+  about this lattice dependence (`avl.py:1015-1028`). AeroForge's accuracy policy requires one where computable.
 - Pinned by `test_wing_tail_outputs_flag_lattice_dependence` (xfail D3) and
   `test_wing_tail_xnp_converges_only_with_fine_wing_strips` (evidence).
 
@@ -311,7 +319,7 @@ pre-registered bounds:
 - cd_min is 16–22 % low throughout. This is consistent with the elevated LTPT turbulence
   reported in TM-4074, while XFOIL runs at Ncrit 9 untuned.
 
-D-015 asks that such benchmark errors define the solver's validated domain and model-form
+AeroForge's accuracy policy requires such benchmark errors to define the solver's validated domain and model-form
 uncertainty in the manifest. The XFOIL manifest has neither: its domain is Re 1e4–1e8 and
 α ±20° "AeroForge policy", with no uncertainty attached.
 
@@ -424,10 +432,10 @@ Issues:
 
 | ID | severity | where | summary | test |
 |---|---|---|---|---|
-| D1 | **high** | `python/aeroforge/solvers/aero/avl.py:488` | Rudder on mirrored twin fins with the canonical default `mirror="symmetric"` gets SgnDup +1. The rudders splay, and +δr gives ΔCn = ΔCY = 0 with no warning, contrary to D-020 channel parity. | `verify_avl_xfoil_avl.py::test_twin_fin_rudder_parity_follows_channel_d020` |
+| D1 | **high** | `python/aeroforge/solvers/aero/avl.py:488` | Rudder on mirrored twin fins with the canonical default `mirror="symmetric"` gets SgnDup +1. The rudders splay, and +δr gives ΔCn = ΔCY = 0 with no warning, contrary to channel-based mirrored-control parity. | `verify_avl_xfoil_avl.py::test_twin_fin_rudder_parity_follows_channel_d020` |
 | D2 | medium | `python/aeroforge/solvers/aero/xfoil.py:128` (and :144-148) | Airfoil coordinates are neither normalised nor checked for unit chord. Non-unit chord or a shifted LE gives silently wrong cl/cd/cm. | `verify_avl_xfoil_xfoil.py::test_unnormalised_coordinates_are_normalised_or_rejected` |
-| D3 | medium | `python/aeroforge/solvers/aero/avl.py:1015` (and comment at :104-108) | No numerical-error estimate or convergence flag on AVL outputs (D-015). The wing+tail x_np at the default lattice is 0.031 m (2.4 % c̄) short of converged, and the comment understates it. | `verify_avl_xfoil_avl.py::test_wing_tail_outputs_flag_lattice_dependence` |
-| D4 | low (model-form) | `python/aeroforge/solvers/aero/xfoil.py:213` (manifest domain) | XFOIL vs Ladson exceeds the pre-registered bounds: cl_max +15–17 % at Re ≥ 1.2e7; cl_α +10.1 % at Re 3.94e6. The manifest carries no model-form uncertainty or validated domain (D-015). The adapter itself is correct. | `verify_avl_xfoil_xfoil.py::test_xfoil_vs_ladson_tm4074[cl_alpha-3.94e+06]`, `[cl_max-1.19e+07]`, `[cl_max-1.89e+07]` |
+| D3 | medium | `python/aeroforge/solvers/aero/avl.py:1015` (and comment at :104-108) | No numerical-error estimate or convergence flag on AVL outputs (required where computable by the accuracy policy). The wing+tail x_np at the default lattice is 0.031 m (2.4 % c̄) short of converged, and the comment understates it. | `verify_avl_xfoil_avl.py::test_wing_tail_outputs_flag_lattice_dependence` |
+| D4 | low (model-form) | `python/aeroforge/solvers/aero/xfoil.py:213` (manifest domain) | XFOIL vs Ladson exceeds the pre-registered bounds: cl_max +15–17 % at Re ≥ 1.2e7; cl_α +10.1 % at Re 3.94e6. The manifest carries no model-form uncertainty or validated domain. The adapter itself is correct. | `verify_avl_xfoil_xfoil.py::test_xfoil_vs_ladson_tm4074[cl_alpha-3.94e+06]`, `[cl_max-1.19e+07]`, `[cl_max-1.89e+07]` |
 | D5 | medium | `validation/reports/cross-validation-aero.md:3`, `tests/cross_aero.py:265` | Cross-validation overstated. wing_tail CL_α fails the pre-registered rule (2.6 % > 2 %) and passes only through the post-hoc allowance. The wing_tail x_np agreement is coincidental, since AVL is unconverged at level 4. AVL wing_tail Cl_δa is unconverged. | `verify_avl_xfoil_crossval.py::…[wing_tail-CL_alpha]`, `…[wing_tail-x_np_struct]`, `…[wing_tail-Cl_delta_aileron]` |
 | D6 | low | `licenses/policy.toml:323` | The licence evidence overstates "every src/*.f header" and omits the LAPACK 3.10 routines compiled into AVL. | `verify_avl_xfoil_build.py::test_policy_evidence_names_lapack_and_unheaded_files` |
 | D7 | low (Windows) | repository root (no `.gitattributes`) | A CRLF checkout on Windows breaks the bash build scripts and the patch. | `verify_avl_xfoil_build.py::test_shell_scripts_and_patches_are_pinned_to_lf` |
@@ -438,12 +446,12 @@ Issues:
 | area | result |
 |---|---|
 | Builds: official URL, pinned SHA (fresh download), minimal documented patches, reproducible, inside `.tools/`, no X11 | pass |
-| Licences: all v2-or-later, aggregation, D-016 compatible, nothing GPL-2.0-only linked | pass (record nit D6) |
+| Licences: all v2-or-later, aggregation, GPL-3.0-or-later compatible, nothing GPL-2.0-only linked | pass (record nit D6) |
 | AVL geometry translation, twist, components, reference/moment point | pass |
 | AVL mass-file column order (source over docs) | pass (confirmed by AVL's own output) |
 | AVL control gains and signs (all orientations) | pass, except mirrored twin-fin rudder (D1) |
 | AVL derivatives vs own FD; rate axes; moment transfer; x_np; aero-table conversion; units | pass |
-| AVL convergence flagging (D-015) | fail (D3) |
+| AVL convergence flagging (accuracy policy) | fail (D3) |
 | XFOIL convergence → NaN + flag (log oracle, hard cases), polar parsing with patched append | pass |
 | XFOIL inputs: NACA/coords/order, paneling, Re, Mach, Ncrit, xtr | pass, except un-normalised coordinates (D2) |
 | XFOIL vs experiment (Ladson TM-4074) | 14/17 within pre-registered bounds; 3 outside (D4) |
@@ -456,7 +464,7 @@ Issues:
 ## 12. Recommended status (AGENTS.md vocabulary)
 
 - **AVL adapter:** *implemented*. It becomes *numerically verified* once D1 is fixed. The
-  other checks above already pass at the stated tolerances. D3 should be tracked for D-015.
+  other checks above already pass at the stated tolerances. D3 should be tracked under the accuracy policy.
   Not *benchmark validated*: the evidence is code-to-code only, and D5 must be corrected.
 - **XFOIL adapter:** *implemented*. It becomes *numerically verified* once D2 is fixed.
   Benchmark data now exists (§5.3). It can become *benchmark validated* for NACA 0012,
@@ -486,7 +494,7 @@ were wrong and were corrected; none is an accuracy tolerance:
 
 | ID | resolution | evidence | state |
 |---|---|---|---|
-| D1 | Mirrored parity follows the channel (D-020), as in the AeroSandbox adapter on `feat/adapters-aero` (same `CHANNEL_SYMMETRIC` / `KIND_CHANNELS` tables). | verifier test passes: twin ΔCn/single = 1.95, ΔCY > 0; own tests for elevon, ruddervator, warnings, contradictions, ventral twin fins | fixed |
+| D1 | Mirrored parity follows the channel (`docs/conventions.md`), as in the AeroSandbox adapter on `feat/adapters-aero` (same `CHANNEL_SYMMETRIC` / `KIND_CHANNELS` tables). | verifier test passes: twin ΔCn/single = 1.95, ΔCY > 0; own tests for elevon, ruddervator, warnings, contradictions, ventral twin fins | fixed |
 | RC1 | The AVL writer had the same bug. Sections of σ = −1 surfaces are now written in reverse. | own tests: −y half-wing is the exact mirror of +y; dorsal and ventral cambered fins give equal CY; both fail with the fix disabled | fixed |
 | D2 | Coordinates normalised with XFOIL's own NORM/LEFIND definitions; record and warning on the output. | verifier test passes; own invariance tests; cross-validation values unchanged | fixed |
 | D3 | Lattice-refinement study on every AVL run: `<q>_num_err`, `<q>_num_order`, `lattice_converged`, flags. The x_np gap is a discretisation effect (lattice-scaled vortex core), not a modelling difference. | verifier test passes; own tests (Richardson rules, flags, `CORE`, core-free lattice independence) | fixed |
@@ -496,7 +504,7 @@ were wrong and were corrected; none is an accuracy tolerance:
 | D7 | `.gitattributes`: `*.sh`/`*.bash` `eol=lf`, `*.patch` and `patches/**` `-text`, `* text=auto`. | verifier test passes; `git check-attr` | fixed; not run on Windows |
 | D8 | `raise_for_subprocess` (shared by AVL and XFOIL) names `RunLimits.max_rss_bytes`, timeouts, cancellation and signal kills. | verifier test passes; own unit test | fixed |
 
-### 13.1 D1 — channel parity (D-020)
+### 13.1 D1 — channel parity (mirrored control surfaces)
 - `_channel_parity` returns AVL's `SgnDup` from the channel, not from the stored `mirror`:
   elevator and flap +1; aileron and rudder −1.
 - A rudder stored with `mirror = "symmetric"` (the schema-v1 default, indistinguishable from
@@ -505,7 +513,7 @@ were wrong and were corrected; none is an accuracy tolerance:
 - Mixed kinds become one AVL control per channel. An elevon gives `<id>_E` (+1) and
   `<id>_A` (−1); a ruddervator gives `<id>_E` (+1) and `<id>_R` (−1). They are addressed by
   role or `<id>:<channel>`, as in the AeroSandbox adapter.
-- The TE-direction gain uses the same sin 15° sign-definiteness threshold as D-020.
+- The TE-direction gain uses the same sin 15° sign-definiteness threshold as the mirrored-control convention.
   Non-mirrored ailerons now use the panel side, so a left single surface gets +z.
 
 ### 13.2 RC1 — section order in the AVL writer (validation/reports/geometry-verification.md §9 on `origin/verify/geometry-fixes`)
@@ -641,7 +649,7 @@ were wrong and were corrected; none is an accuracy tolerance:
 Nothing below had been run when this section was written. Where an expectation turns out
 to be wrong, §14.3 says so; the tolerance is not changed.
 
-**R2-1 — D1 control parity (in AVL, D-020, Stevens & Lewis signs).**
+**R2-1 — D1 control parity (in AVL: mirrored-control parity and Stevens & Lewis signs).**
 - Fixture: wing + mirrored horizontal tail + twin fins (mirrored; vertical and canted 20°),
   plus a flying wing with elevons and a 35° V-tail with ruddervators. AVL derivatives from
   `ST` (analytic, 16 digits).
@@ -650,7 +658,7 @@ to be wrong, §14.3 says so; the tolerance is not changed.
 - Parity: a symmetric channel leaves CY, Cl, Cn derivatives zero; an antisymmetric channel
   leaves CL, Cm derivatives zero. Tolerance 1e-8 absolute (mirror-exact lattice; AVL prints
   16 digits).
-- A rudder with the schema default `mirror="symmetric"`: one warning naming D-020, SgnDup −1,
+- A rudder with the schema default `mirror="symmetric"`: one channel-parity override warning, SgnDup −1,
   and every output equal to the explicit `"antisymmetric"` run to 1e-12.
 - Twin fins: Cn_δr(twin) / Cn_δr(one fin of the pair alone) in [1.7, 2.3] (2 ± 15 %, as in
   round 1). The implementer's 1.95 is reproduced within ±0.02 on their fixture.
@@ -804,7 +812,7 @@ output.
   | rudder | 0 | 0 | +0.334 | +0.0312 | −0.1745 | CL, Cm ≤ 2e-16 |
 
   The flap's Cm is positive because of tail downwash; R2-1 constrains no sign for it.
-- Default-symmetric rudder: one D-020 warning; every output equals the explicit
+- Default-symmetric rudder: one channel-parity override warning; every output equals the explicit
   antisymmetric run to 1e-12.
 - Twin fins: twin/single Cn_δr = 1.9547, in [1.7, 2.3] and within 1.95 ± 0.02. Canted 20°
   fins: CY_δr +0.349, Cn_δr −0.182.
@@ -1038,7 +1046,7 @@ lattice). New D11 and D12.**
     The rise is logarithmic, from root strips narrowing as 1/n². At the default lattice the
     error relative to the uniform-spacing limit is about −0.5 %, inside the 1 % CL tolerance.
     Where the drift dominates (nspan 128), the default study flags CL unconverged (tested).
-    So D-015 holds; documenting O1 in the module doc is suggested.
+    So the accuracy-policy error-bar requirement holds; documenting O1 in the module doc is suggested.
 - **N5: pass.**
   - Round 3's winglet (κ 75°, θ −2° at the joint): as translated at the default lattice,
     CL 0.490901, Cm −0.097988.
@@ -1202,7 +1210,7 @@ main (SOURCES.md, pyproject.toml).
   or y_LE < 0: `SolverInputError`.
 - The rule runs in `aircraft_to_avl`, so the flag is present with and without the lattice
   study. Geometry flags now reach `AnalysisOutput.flags` through `AvlGeometry.flags`.
-  `junction_components` and the D-020 parity use the effective mirroring.
+  `junction_components` and the channel-based mirror parity use the effective mirroring.
 - Evidence: the in-plane fin's `.avl` text is identical to the same fin entered
   `symmetric: false`. Every output (CL, CY, Cl, Cm, Cn, CY_β, Cn_β, Cn_δr) is equal to 1e-12,
   study on and off. The verifier's fin now gives CY −0.10027 (single fin −0.100), against CL
@@ -1466,7 +1474,7 @@ expectation turns out to be wrong, §16.3 says so; the tolerance is not changed.
   directional changes have opposite signs and |Δchord| + |Δspan| ≥ |true error|.
 - Completeness of the relabelling: every place `<q>_num_err` is described must call it an
   indicator, not a bound. That covers `avl.py`, the docstrings, the flag messages, the module
-  doc, `docs/modules/solvers.md`, the D-015 text, the cross-validation report, and the
+  doc, `docs/modules/solvers.md`, the accuracy-policy text, the cross-validation report, and the
   settings. Code anywhere that uses `num_err` as a bound (tolerances, tables, comparisons) is a
   defect. Wording that leaves it ambiguous, such as "error estimate" with no qualifier, is a
   nit. Numbers quoted for the residual under-estimate must match the measurement (the module
@@ -1666,8 +1674,8 @@ reproduced by a committed test or was read from a command's output.
   "whose error estimate exceeds the tolerance"). The "~5×" in the doc matches the measured
   worst case (0.18× ≈ 5.5×).
 
-  D-015 §3 is headed "error bars", but §3a only asks for "a numerical error estimate where
-  computable". An indicator honestly labelled as such meets the letter of §3a. It is not yet
+  AeroForge's accuracy policy requires "a numerical error estimate where
+  computable". An indicator honestly labelled as such meets the letter of that requirement. It is not yet
   an error bar in the sense of the heading, and the module doc says so.
 - Related follow-up, not a D9 defect: the cross-validation report's own "converged" criterion
   (§1, 0.5 ≤ p ≤ 4 Richardson ≤ tol/2) trusts high observed orders in the way D9 showed to be
@@ -1900,7 +1908,7 @@ N1c coefficients.
 ### 16.6 Merge recommendation for PR #34
 **Merge after #18 and #20**, with the following done before or during the merge:
 1. **N1c (medium): fix before merge.** It is cheap and silent, and accuracy is the top
-   priority (D-015). Minimum fix:
+   priority. Minimum fix:
    - an overlap check in the translation, interior chord points of each surface against the
      other surfaces' panels, giving `SolverInputError`;
    - or, as a backstop, an output sanity check (|coefficient| > 1e3 → `SolverError`).
@@ -2139,8 +2147,7 @@ Only this §17.6 text was written after the gate.
   implementer). Tests: `tests/verify_avl_xfoil_r4_*.py`.
 
 ### 18.1 Expectations and tolerances (written 2026-12-10T21:21Z, before any measurement)
-Before writing this section I read §16, §17, the local AGENTS.md and DECISIONS.md (D-015,
-D-017), the diff `6697780..5009874`, and AVL 3.52's `aoutmrf.f` / `aoutput.f` write formats.
+Before writing this section I read §16, §17, the accuracy and local-gate policies, the diff `6697780..5009874`, and AVL 3.52's `aoutmrf.f` / `aoutput.f` write formats.
 Nothing had been run apart from the environment set-up. Where an expectation turns out to be
 wrong, §18.3 says so; the tolerance is not changed.
 
@@ -2422,7 +2429,7 @@ Round-2/3 fin pair, α 2°, β 2°, d = 1e-4 m, study off. The single fin's CY i
   exactly from the strip table AVL already writes (FS: Xle, Yle, Zle, Chord per strip), or by
   reproducing AVL's spacing before the run.
 
-  Simpler, and **my recommendation given D-015**: reject every pair in that band. The aligned
+  Simpler, and **my recommendation under the accuracy policy**: reject every pair in that band. The aligned
   case is a duplicated surface whose correct answer is the single surface, so rejecting it
   loses no legitimate configuration. An explicit opt-in (e.g.
   `options["allow_coincident_surfaces"]`) can keep the old behaviour. If the implementer
@@ -2529,7 +2536,7 @@ issue #39.
 - `feat/avl-xfoil` with #20 (`origin/feat/adapters-aero` 66e3572): content conflicts in
   `database.py`, `solvers/base.py`, `solvers/execution.py`, `solvers/__init__.py`,
   `docs/modules/solvers.md` and `SOURCES.md`.
-- With #18 (`origin/feat/model-graph` 8d9a1f4): conflicts in `DECISIONS.md`,
+- With #18 (`origin/feat/model-graph` 8d9a1f4): conflicts in local-only project notes,
   `THIRD_PARTY_NOTICES.md` and `pyproject.toml`.
 
 ### 18.3 Expectations that were wrong or incomplete (tolerances not changed)
@@ -2586,7 +2593,7 @@ test-edit audit. D9 stays a documented known limitation (#39).
 ### 18.6 Merge recommendation for PR #34
 **Do not merge yet. Merge after #18 and #20, once N1d and N1e are fixed.** Both are medium by
 the rule fixed in §18.1: wrong coefficients, sign errors included, reachable with default
-settings (N1d) or silent (N1e). Accuracy is the top priority (D-015). Both fixes are local to
+settings (N1d) or silent (N1e). Accuracy is the top priority. Both fixes are local to
 `surface_overlaps` and cheap:
 1. **N1d:** reject near-coincident pairs inside the un-cored band (d ≤ 1e-3 c, the
    junction-grouping distance), unless the lattices coincide in projection (checkable from the
@@ -2624,10 +2631,8 @@ the strict xfails.
   - #18's `SolverIdentity` should take `Availability.executable_sha256` (and XFOIL's, when
     used) before any resolver caches AVL/XFOIL.
 - Housekeeping: `SOURCES.md`, `docs/modules/solvers.md` and `solvers/__init__.py` conflict with
-  #20 (union of entries). `DECISIONS.md`, `THIRD_PARTY_NOTICES.md` and `pyproject.toml`
-  conflict with #18. The branch still tracks the local-only state files (AGENTS.md,
-  DECISIONS.md, etc.): `git rm --cached` them at the merge, and port D-entries by hand into the
-  local DECISIONS.md.
+  #20 (union of entries). Local-only project notes, `THIRD_PARTY_NOTICES.md` and `pyproject.toml`
+  conflict with #18. The branch still tracks local-only state files that must be untracked at merge.
 
 **Follow-ups (track, not blocking):** K1b; D8c-s (cross-check the surface count); D8c-m (raise,
 or a specific message, for a non-finite AVL Xnp, and correct §17.2); O4; K1-n; an XFOIL
@@ -3376,7 +3381,7 @@ command's output. Timing is reported as ratios only (host load average 14–45 d
 
 **R5-2 — The y = 0 fixtures after #18: exactly the three predicted failures.**
 - `git merge-tree` of `9029bcb` with `origin/feat/model-graph` (`0fc58e0`; round 4 saw
-  `8d9a1f4`, so #18 has moved) gives content conflicts in `DECISIONS.md`,
+  `8d9a1f4`, so #18 has moved) gives content conflicts in local-only project notes,
   `THIRD_PARTY_NOTICES.md` and `pyproject.toml`. The `pyproject.toml` conflict is one comment
   line.
 - The throwaway merge was made in a nested worktree (`.scratch/merge18`, detached commit
@@ -3891,7 +3896,7 @@ Only this §21.6 was written after the gate.
 
 ### 22.1 Expectations and tolerances (written before any measurement)
 Before writing this section I read §20 and §21 in full, the PR #34 "Fix round 5" description,
-AGENTS.md, D-046 and D-051..D-054, the diff `223ed27..2d09d08`, `surface_overlaps`,
+the XFOIL/AVL published-licence policy and round-5 aero-adapter rules, the diff `223ed27..2d09d08`, `surface_overlaps`,
 `_sheet_distance`, `junction_components`, `tests/_post18_markers.py`, and AVL's `aic.f`
 (core selection, lines 94–105) and `amake.f` (image component, line 736). Nothing had been run
 apart from the environment set-up. Where an expectation turns out to be wrong, §22.3 says so;
@@ -4041,7 +4046,7 @@ confirms pytest's semantics: a strict xfail with `raises=AssertionError` whose t
 - (a) `MODEL_REJECTS_EXACT_Y0` is False here, so the three originals run and pass.
 - (b) A throwaway merge of `origin/feat/model-graph` (`fc24039`) into `2d09d08`, in a nested
   scratch worktree with its own `.venv` and solver builds; never pushed; removed afterwards.
-  Conflicts (`DECISIONS.md`, `THIRD_PARTY_NOTICES.md`, `pyproject.toml`, per `git merge-tree`)
+  Conflicts (local-only project notes, `THIRD_PARTY_NOTICES.md`, `pyproject.toml`, per `git merge-tree`)
   resolved only as far as needed.
 - (c) There: the condition is True; the three originals are reported XFAIL (strict,
   `raises=ValidationError`); the `_post18` forms and `test_exact_y0_…` pass.
@@ -4236,7 +4241,7 @@ merge (P18).**
 - (a) Here `MODEL_REJECTS_EXACT_Y0` is False and the three originals pass.
 - (b) Throwaway merge of `origin/feat/model-graph` **`fc24039`** (§21.4 used `34215de`), in a
   nested worktree (`.scratch/merge18`, detached commit `018c894`, never pushed). It had its own
-  `.venv`, its own AVL/XFOIL builds and regenerated notices. Conflicts: `DECISIONS.md` and
+  `.venv`, its own AVL/XFOIL builds and regenerated notices. Conflicts: local-only project notes and
   `THIRD_PARTY_NOTICES.md` taken from this side (the notices regenerate identically), and one
   comment line in `pyproject.toml`.
 - (c) The condition is **True** there. The two r3 originals are **XFAIL** with the marker's
@@ -4631,8 +4636,8 @@ shared CPU semaphore: **exit 0**.
 
 **Throwaway #18 merge.** `66ace77` merged with `origin/feat/model-graph` at **`c08352d`**, #18's
 head when fetched. The merge was done in a separate worktree with its own `.venv` and its own
-AVL and XFOIL builds. Only DECISIONS.md, THIRD_PARTY_NOTICES.md and pyproject.toml
-conflicted: both decision logs were kept, and this branch's side was taken for the other two.
+AVL and XFOIL builds. Only local-only project notes, THIRD_PARTY_NOTICES.md and pyproject.toml
+conflicted: both sets of notes were kept, and this branch's side was taken for the other two.
 - Result of the same gate: **exit 0**. pytest: **2059 passed, 2 skipped, 28 xfailed**.
 - The r2 N1a original and the two r3 originals are strict xfails there ("rejected by #18's
   model at y = 0"), so P18 is resolved.

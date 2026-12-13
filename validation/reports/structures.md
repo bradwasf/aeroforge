@@ -11,7 +11,7 @@ This is the implementer's report. It has not been independently verified yet.
   numpy 2.5.5 and scipy 1.18.1.
 - **Tests:** `tests/test_structures_{section,beam,wingbox,nodes,oas_oracle}.py`, 83 tests.
 
-Status (D-015 classes): section and beam are **numerically verified**. The wing-box sizing is
+Status (verification status classes): section and beam are **numerically verified**. The wing-box sizing is
 **implemented**, with numerically verified identities. Nothing is **benchmark validated**:
 no measured structure has been compared.
 
@@ -134,7 +134,7 @@ License, Version 2.0". This is recorded as a `[[override]]` in licenses/policy.t
 tests, not redistribution in a bundle.
 - OpenMDAO 3.45.2 declares `License-Expression: Apache-2.0`, networkx 3.7 is BSD-3-Clause, and
   the remaining dependencies (numpy, scipy, matplotlib, requests) were already in the lock.
-- All are allowed under D-011, and `scripts/license_audit.py` exits 0. The group is never
+- All are allowed under AeroForge's open-source licence policy (permissive/copyleft permitted; proprietary/noncommercial/research-only excluded), and `scripts/license_audit.py` exits 0. The group is never
   distributed (`group:oas-oracle`).
 
 **Installability.** OAS installs project-locally through the `oas-oracle` dependency group:
