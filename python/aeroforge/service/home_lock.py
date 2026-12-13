@@ -64,6 +64,7 @@ from typing import Any
 
 from aeroforge.portable import locks as _locks
 from aeroforge.portable.procs import process_alive, process_start_time
+from aeroforge.project.fsutil import replace, retry_sharing, unlink_shared
 from aeroforge.textsafe import printable
 
 __all__ = ["ACTIVITY_MAX_BYTES", "BUSY_WAIT_CEILING_S", "HEARTBEAT_S", "PROGRESS_STALE_S",
@@ -81,9 +82,6 @@ BUSY_WAIT_CEILING_S = 3600.0
 #: An activity file larger than this is not one (a planted file): treated as no report
 ACTIVITY_MAX_BYTES = 4096
 ACTIVITY_FORMAT = "aeroforge.home-activity"
-#: how often a failed rename of the activity file is retried (Windows: a waiter has it open)
-_REPLACE_TRIES = 5
-_REPLACE_PAUSE_S = 0.02
 #: what each kind of work is called in messages
 _KINDS = {"restore": "restoring backup", "migration": "migrating the data folder"}
 
@@ -164,8 +162,9 @@ class Activity:
     def beat(self) -> None:
         """Write the activity file now if the counter moved since the last write: a new
         temporary file (``mkstemp``: a random name, ``O_EXCL``, never through a symlink), then
-        a rename, retried briefly (Windows: a waiter may have the file open). A failure is
-        ignored: the file is a hint, and the next beat tries again."""
+        a rename that waits out a Windows sharing conflict with a waiter reading the file
+        (:func:`aeroforge.project.fsutil.replace`, #163). A failure is ignored: the file is a
+        hint, and the next beat tries again."""
         progress = self._progress
         if progress == self._written:
             return
@@ -180,15 +179,8 @@ class Activity:
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(json.dumps(doc).encode("utf-8"))
-            for i in range(_REPLACE_TRIES):
-                try:
-                    os.replace(tmp, self.path)
-                    self._written = progress
-                    return
-                except OSError:
-                    if i + 1 == _REPLACE_TRIES:
-                        raise
-                    time.sleep(_REPLACE_PAUSE_S)
+            replace(tmp, self.path)
+            self._written = progress
         except OSError:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
@@ -210,7 +202,7 @@ class Activity:
         if self._thread.is_alive():
             self._thread.join()
         with contextlib.suppress(OSError):
-            self.path.unlink()
+            unlink_shared(self.path)  # a waiter may be reading it (Windows, #163)
 
 
 def _tmp_prefix(path: Path) -> str:
@@ -221,7 +213,11 @@ def _read_activity(path: Path) -> tuple[bytes, float] | None:
     """The bytes and mtime of the activity file if it is a small regular file; ``None`` for
     anything else (missing, a symlink, a FIFO or device, a Windows reparse point, larger than
     :data:`ACTIVITY_MAX_BYTES`). Never blocks (``O_NONBLOCK``) and never follows a link
-    (``lstat`` first, then ``O_NOFOLLOW`` where it exists, then ``fstat`` of what was opened)."""
+    (``lstat`` first, then ``O_NOFOLLOW`` where it exists, then ``fstat`` of what was opened).
+    On Windows an open that meets the holder's rename of the file is retried
+    (:func:`aeroforge.project.fsutil.retry_sharing`, #163), so a report being replaced is read
+    whole rather than missed; one that stays in the way is ``None`` (the waiter keeps its last
+    view)."""
     try:
         st = os.lstat(path)
     except OSError:
@@ -231,7 +227,7 @@ def _read_activity(path: Path) -> tuple[bytes, float] | None:
     flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
              | getattr(os, "O_BINARY", 0))
     try:
-        fd = os.open(path, flags)
+        fd = retry_sharing(lambda: os.open(path, flags))
     except OSError:
         return None
     try:
@@ -249,8 +245,8 @@ def _read_activity(path: Path) -> tuple[bytes, float] | None:
 def _remove_leftovers(activity: Path) -> None:
     """After taking the lock: remove a killed holder's activity file and its temporary files
     (regular files only, owned by this user on POSIX; a link is never followed)."""
-    with contextlib.suppress(OSError):
-        activity.unlink()  # whatever it is: unlink never follows a link
+    with contextlib.suppress(OSError):  # whatever it is: unlink never follows a link
+        unlink_shared(activity, missing_ok=True)  # a waiter may be reading it (#163)
     prefix = _tmp_prefix(activity)
     try:
         names = [n for n in os.listdir(activity.parent)
@@ -263,7 +259,7 @@ def _remove_leftovers(activity: Path) -> None:
         try:
             st = os.lstat(q)
             if stat.S_ISREG(st.st_mode) and (uid is None or st.st_uid == uid):
-                q.unlink()
+                unlink_shared(q)
         except OSError:
             pass
 

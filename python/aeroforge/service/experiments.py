@@ -57,7 +57,7 @@ from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.model.introspect import unit_at
 from aeroforge.model.quantity import Quantity
 from aeroforge.project import Actor
-from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error
+from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, read_shared
 from aeroforge.service import mc_stats
 from aeroforge.service.edits import apply_edits
 from aeroforge.service.errors import (
@@ -272,7 +272,7 @@ def _load(svc: AeroForgeService, project_id: str, exp_id: str) -> tuple[Experime
     f = path / "definition.json"
     if not f.is_file():
         raise NotFoundError(f"experiment {exp_id!r} not found")
-    return ExperimentDefinition.model_validate_json(f.read_bytes()), path
+    return ExperimentDefinition.model_validate_json(read_shared(f)), path
 
 
 def get(svc: AeroForgeService, project_id: str, exp_id: str) -> dict[str, Any]:
@@ -281,7 +281,7 @@ def get(svc: AeroForgeService, project_id: str, exp_id: str) -> dict[str, Any]:
     return {
         "id": exp_id,
         "definition": d.doc(),
-        "results": json.loads(res.read_bytes()) if res.is_file() else None,
+        "results": json.loads(read_shared(res)) if res.is_file() else None,
     }
 
 
@@ -292,7 +292,7 @@ def list_all(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
     out = []
     for d in sorted(root.iterdir()):
         if (d / "definition.json").is_file():
-            doc = json.loads((d / "definition.json").read_bytes())
+            doc = json.loads(read_shared(d / "definition.json"))
             out.append(
                 {
                     "id": d.name,
@@ -617,6 +617,6 @@ def statistics(svc: AeroForgeService, project_id: str, exp_id: str,
     except ValidationError as e:
         raise InvalidRequestError("invalid statistics options",
                                   details=e.errors(include_url=False)) from None
-    doc = json.loads(res.read_bytes())
+    doc = json.loads(read_shared(res))
     assert d.samples is not None
     return {"experiment": exp_id, **_statistics(d, doc["rows"], d.samples, opts)}

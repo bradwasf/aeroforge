@@ -74,16 +74,18 @@ def test_a_sharing_conflict_is_retried_until_it_clears(windows, code):
 def test_the_back_off_is_capped_and_the_retry_bounded(windows):
     fn, _calls = _flaky([_winerr(32)] * 10_000)
     clk = _Clock()
-    with pytest.raises(PermissionError) as ei:
+    with pytest.raises(fsutil.SharingTimeoutError) as ei:
         fsutil.retry_sharing(fn, sleep=clk.sleep, clock=clk)
-    assert ei.value.winerror == 32  # type: ignore[attr-defined]  # the original error
+    assert isinstance(ei.value, PermissionError)  # still handled as a refused access
+    assert ei.value.winerror == 32  # type: ignore[attr-defined]  # the last error's code
+    assert ei.value.__cause__.winerror == 32  # type: ignore[union-attr]
     assert max(clk.sleeps) == 0.05
     # gave up at the deadline: total sleep within one back-off step of SHARING_RETRY_S
     assert fsutil.SHARING_RETRY_S <= sum(clk.sleeps) <= fsutil.SHARING_RETRY_S + 0.05
 
 
 @pytest.mark.parametrize("err", [
-    PermissionError(errno.EACCES, "denied"),  # no winerror: not a sharing conflict
+    PermissionError(errno.EPERM, "not permitted"),  # not EACCES, no winerror
     FileNotFoundError(errno.ENOENT, "missing"),
     OSError(errno.ENOSPC, "full"),
 ])
@@ -93,6 +95,16 @@ def test_other_errors_are_raised_at_once(windows, err):
     with pytest.raises(type(err)):
         fsutil.retry_sharing(fn, sleep=clk.sleep, clock=clk)
     assert calls["n"] == 1 and clk.sleeps == []
+
+
+def test_an_eacces_from_the_c_runtime_open_is_a_sharing_conflict(windows):
+    """``open``/``os.open`` on Windows report a sharing violation or a delete-pending file as
+    ``[Errno 13]`` with no ``winerror`` (the C runtime keeps only the errno; seen on the hosted
+    runners, #163), so that form is retried too."""
+    fn, calls = _flaky([PermissionError(errno.EACCES, "Permission denied")] * 2)
+    clk = _Clock()
+    assert fsutil.retry_sharing(fn, sleep=clk.sleep, clock=clk) == "ok"
+    assert calls["n"] == 3
 
 
 def test_a_winerror_that_is_not_a_sharing_conflict_is_raised_at_once(windows):
