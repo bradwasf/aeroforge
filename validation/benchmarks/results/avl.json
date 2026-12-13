@@ -2,8 +2,8 @@
  "solver": "avl",
  "solver_version": "3.52",
  "run": {
-  "date_utc": "2026-12-13T07:51:50Z",
-  "git_sha": "90db25267403d171543390af7ef68b6dce8d3dfb",
+  "date_utc": "2026-12-13T12:59:08Z",
+  "git_sha": "2357c950f50fbfdc6d95538fd5d8daee178cdf1a",
   "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
