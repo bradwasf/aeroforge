@@ -21,6 +21,7 @@ from aeroforge.analyses.accuracy import estimate, estimate_type
 from aeroforge.graph import AnalysisGraph, AnalysisNode, Engine, MemoryStore, NodeSpec
 from aeroforge.model.quantity import Q
 from aeroforge.service import AeroForgeService
+from aeroforge.solvers.aero import avl
 
 ROOT = Path(__file__).resolve().parents[1]
 GiB = 1024**3
@@ -62,6 +63,13 @@ def unlimited(tmp_path_factory):
     return job, res
 
 
+# the Navion template graph runs AVL: without a supported AVL build its AVL nodes fail in
+# every run, so the comparison below would test nothing (as for the other AVL tests)
+needs_avl = pytest.mark.skipif(not avl.AvlAdapter().detect().available,
+                               reason="no supported AVL build (scripts/build_avl.sh)")
+
+
+@needs_avl
 @pytest.mark.parametrize("settings", [
     {"memory_budget_bytes": 16 * GiB},  # 4 GiB per node at the default max_workers = 4
     {"node_memory_bytes": 4 * GiB},
