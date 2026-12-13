@@ -506,23 +506,29 @@ _SQRT_MAX = 1.3407807929942596e154  # largest binary64 whose square is finite
 
 
 @pytest.mark.parametrize(
-    ("disc", "dt", "outcome"),
+    ("disc", "dt", "density", "outcome"),
     [
-        ("van_loan", 0.01, ValueError),  # the expm error estimate overflows
-        ("van_loan", 10.0, CovarianceError),  # the congruence bound overflows
-        ("first_order", 0.01, None),  # Q_d ≈ 1.8e306: finite, validated and committed
-        ("first_order", 10.0, CovarianceError),  # the congruence bound overflows
+        ("van_loan", 0.01, _SQRT_MAX, ValueError),  # the expm error estimate overflows
+        ("van_loan", 10.0, _SQRT_MAX, CovarianceError),  # the congruence bound overflows
+        # Q_d ≈ 4.5e305: finite, validated and committed. At √max itself the first congruence
+        # G Q_c Gᵀ has exact entries of DBL_MAX·Σⱼ Gᵢⱼ², with Σⱼ Gᵢⱼ² = 1 up to the rounding of
+        # the attitude matrix: whether |G| Q_c |G|ᵀ rounds to inf was decided by its last bit
+        # (finite with Accelerate, inf with OpenBLAS: #131). At √max/2 those entries are
+        # DBL_MAX/4, a factor 4 from overflow whatever the rounding.
+        ("first_order", 0.01, _SQRT_MAX / 2, None),
+        ("first_order", 10.0, _SQRT_MAX, CovarianceError),  # the congruence bound overflows
     ],
 )
-def test_huge_finite_densities_fail_cleanly_at_propagate(disc, dt, outcome):
+def test_huge_finite_densities_fail_cleanly_at_propagate(disc, dt, density, outcome):
     """N2, propagate side (restored in round 4; the round-3 adaptation of the verifier's test
     moved the check to ``InsNoise`` and dropped this path). Densities just below √max pass
     ``InsNoise``; ``propagate`` then either raises the measured library error with nothing
     changed, or commits only finite, validated values. The outcomes were measured once and
-    are asserted exactly, so a change of path is noticed."""
+    are asserted exactly, so a change of path is noticed; each is decided with a margin of at
+    least a factor 2 in ``Q_c``, not by rounding."""
     gy, ac = np.array([0.01, 0.02, 0.1]), np.array([0.1, 0.0, -9.8])
     s0 = NavState(np.zeros(3), np.array([50.0, 0.0, 0.0]), quat_from_euler(0.1, 0.05, 1.0))
-    lim = _SQRT_MAX
+    lim = density
     f = GnssInsEskf(s0, np.eye(15) * 1e-2, InsNoise(lim, lim, lim, lim), discretization=disc)
     before = (
         [np.copy(getattr(f.state, k)) for k in ("p", "v", "q", "bg", "ba")],
