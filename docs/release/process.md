@@ -23,8 +23,8 @@ never signs or creates a release). No run happens unless the maintainer starts o
   credentials, sign there before the minisign step; otherwise publish unsigned and keep the
   "unsigned build" instructions in the release notes.
 - Distribution is GitHub Releases on `bradwasf/aeroforge`: the release assets are what
-  users download and what the updater reads. While the repository is private, anonymous downloads
-  and the update check fail; it works unchanged once the maintainer makes the repository public.
+  users download and what the updater reads. The repository is public (since 2026-12-13), so
+  anonymous downloads and the update check work as soon as a release is published.
 
 ## Cutting a release
 
@@ -82,7 +82,8 @@ Why a draft and not an environment with required reviewers: GitHub documents tha
 GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public
 repositories", and that "Users with GitHub Free plans can only configure environments for public
 repositories" (docs.github.com, "Deployments and environments" and "Managing environments for
-deployment", read 2026-12-10). This repository is private on the Free plan, so the draft is the
+deployment", read 2026-12-10). This repository was private on the Free plan when this was written (it is public since
+2026-12-13, where environments are available); the draft is the
 approval gate, together with the maintainer's own signature: nothing an installed app accepts can
 exist before the maintainer has signed it locally. An environment with required reviewers could be
 added where the plan allows it; it would not replace offline signing, because a token with the
