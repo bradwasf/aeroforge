@@ -76,15 +76,28 @@ def _assert_same_crossings(L):
 
 def _float_sign_determined(A, B, C, D, dt, w) -> bool:
     """Whether the float oracle's ``Re L(w) < 0`` at a phase crossing is decided by its
-    arithmetic: ``|Re L|`` above a rigorous first-order bound on the error of the resolvent
-    evaluation ``C (zI - A)^-1 B + D``. Gaussian elimination with partial pivoting gives
-    ``||x^ - x||_inf <= kappa_inf(zI - A) n 2^(n-1) gamma_3n ||x||_inf`` (Higham, *Accuracy
-    and Stability*, Thm 9.4 and the worst-case growth factor), the product with ``C`` adds
-    ``gamma_n``. On the heading-hold rudder loop ``|L(1)|`` is about 3e-17 with poles within
-    0.022 of ``z = 1``, so the float oracle's endpoint crossing at ``w = 0`` is a sign of
-    rounding noise: it appeared on one Windows x64 runner and on no other build (#131). Such
-    a crossing is left to the exact oracle, against which every crossing is compared
-    above."""
+    arithmetic: ``|Re L|`` above a first-order bound on the error of the computed resolvent
+    value ``C (zI - A)^-1 B + D`` (complex arithmetic, LAPACK ``zgesv``).
+
+    * Complex rounding: every complex operation has relative error at most ``6u`` (Higham,
+      *Accuracy and Stability*, Lemma 3.5: ``sqrt(2) gamma_2`` for a product, ``sqrt(2)
+      gamma_4`` for a quotient, ``u`` for a sum), so a real-arithmetic ``gamma_k`` becomes
+      ``gamma_6k``.
+    * GEPP backward error (Thm 9.3): ``(M + dM) x^ = b`` with ``|dM| <= gamma_18n |L^||U^|``.
+      ``zgetrf`` pivots on ``|Re| + |Im|``, so ``|l_ij| <= sqrt(2)``; each elimination step
+      adds at most ``sqrt(2)`` times the pivot row to a row, so every row of ``U`` has 1-norm
+      at most ``(1 + sqrt(2))^(k-1) ||M||_inf`` and ``|| |L||U| ||_inf <= 2 (1 + sqrt(2))^(n-1)
+      ||M||_inf``.
+    * Forming ``M = zI - A`` rounds each diagonal entry (``u |M_ii|``), and ``z = exp(i w dt)``
+      is within ``4u`` of the exact value (libm sine and cosine to an ulp or two each).
+    * Then ``||x^ - x||_inf <= ||M^-1||_inf ||dM||_inf ||x^||_inf`` to first order, the product
+      with ``C`` adds ``gamma_6n ||C||_1 ||x^||_inf`` and the sum with ``D`` ``gamma_6 |L|``.
+
+    On the heading-hold rudder loop ``|L(1)|`` is about 3e-17 with poles within 0.022 of
+    ``z = 1``, so a phase crossing the float oracle reports at ``w = 0`` is decided by rounding
+    noise. Accelerate's float oracle reports it (and this filter excludes it); OpenBLAS's does
+    not (#131). Such a crossing is left to the exact oracle, against which every crossing is
+    compared above."""
     n = A.shape[0]
     z = np.exp(1j * w * dt) if dt else 1j * w
     M = z * np.eye(n) - A
@@ -95,9 +108,13 @@ def _float_sign_determined(A, B, C, D, dt, w) -> bool:
     def gamma(k: int) -> float:
         return k * u / (1 - k * u)
 
-    kappa = np.linalg.norm(M, np.inf) * np.linalg.norm(np.linalg.inv(M), np.inf)
-    cx = float(np.abs(C).sum() * np.abs(x).max())
-    bound = cx * (kappa * n * 2.0 ** (n - 1) * gamma(3 * n) + gamma(n)) + gamma(1) * abs(v)
+    m_inf = float(np.linalg.norm(M, np.inf))
+    growth = 2.0 * (1.0 + np.sqrt(2.0)) ** (n - 1)
+    dm = gamma(18 * n) * growth * m_inf + u * m_inf + (4 * u * (1 + u) if dt else 0.0)
+    x_inf = float(np.abs(x).max())
+    c1 = float(np.abs(C).sum())
+    dx = float(np.linalg.norm(np.linalg.inv(M), np.inf)) * dm * x_inf
+    bound = c1 * dx + gamma(6 * n) * c1 * x_inf + gamma(6) * abs(v)
     return bool(abs(v.real) > bound)
 
 
