@@ -136,7 +136,7 @@
    "real_guard": true
   },
   {
-   "mutation": "D-050 release-asset URL",
+   "mutation": "GitHub Releases asset URL",
    "file": "scripts/components/check_release.py",
    "guards": [
     "tests/test_components_r3_fixes.py::test_check_release_refuses_other_hosting"

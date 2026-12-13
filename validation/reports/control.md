@@ -74,7 +74,7 @@ reviewer's grid-free `tests/control_verify_oracle.py`.
 | Disk gain/phase conversion | closed form (σ = 0); sampled disk boundary (σ ≠ 0) | 1e-12 / 1e-6 rel, 0.05° | pass |
 | `loop_margins` cost, pitch-hold loop | — | — | 18 ms per call (was 197 ms) |
 
-## Exact margins path (round-3 fixes R3-D1…D8, D-041) — `tests/test_control_exact_margins.py`, `tests/verify_control_r3_margins.py`
+## Exact margins path (round-3 fixes R3-D1…D8; exact rational analysis for order ≤ 20 using stdlib integers) — `tests/test_control_exact_margins.py`, `tests/verify_control_r3_margins.py`
 Method: docs/modules/control.md "Margins" — for loops of order ≤ 20 an exact rational L from the
 binary64 data (Berkowitz [BERKOWITZ1984]), square-free boundary polynomials (Yun [YUN1976]),
 Descartes/VCA isolation [COLLINS-AKRITAS1976], exact Routh/Schur stability [HURWITZ1895], exact

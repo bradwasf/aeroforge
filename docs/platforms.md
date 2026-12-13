@@ -1,26 +1,34 @@
 # Platforms: Windows portability (issue #25)
 
 AeroForge targets Windows, macOS and Linux. AeroForge is developed and tested on macOS (arm64),
-and Linux runs in containers. **There is no Windows machine yet.** This page lists every POSIX-only
-API in the Python runtime (`python/aeroforge`) and in the Python the desktop shell launches.
-For each one it gives the Windows counterpart, and it ends with the Windows test plan for the
-VM session the owner has to approve.
+and Linux runs in containers. Windows x64 is tested on GitHub-hosted runners by
+`.github/workflows/windows-tests.yml` (below); there is no Windows desktop machine. This page
+lists every POSIX-only API in the Python runtime (`python/aeroforge`) and in the Python the
+desktop shell launches. For each one it gives the Windows counterpart, and it ends with the
+Windows test plan.
 
 ## Status
 
 | Part | Status |
 |---|---|
-| `import aeroforge` and every module, on Windows | implemented; **checked by simulation only** (`tests/test_windows_portability.py`: `sys.platform`/`os.name` set to Windows, `fcntl`/`resource`/`pwd`/`grp`/`termios`/`pty`/`tty` unimportable, POSIX-only `os` and `signal` names removed; 237 of 237 modules import) |
-| File locks, Windows branch (`msvcrt.locking`, `aeroforge.portable.locks`) | implemented, **untested on Windows** (dispatch tested with a POSIX stand-in) |
-| Job Objects (`WinJob`, `open_tree_job`, `aeroforge.portable.limits`) | implemented, **untested on Windows** (flag values, limit fields and every structure offset checked against the SDK definitions; the engine wiring checked with a stand-in job) |
-| Node CPU accounting through the job (#90) | implemented, **untested on Windows** |
-| Solver runner on Windows (`aeroforge.solvers.execution`) | implemented, **untested on Windows** (unchanged by this work) |
-| Desktop paths: parent watch, UI-directory pinning, token file | implemented, **untested on Windows**; a crash in UI pinning found by the simulation is fixed (below) |
+| `import aeroforge` and every module, on Windows | **tested on Windows x64** (run 49051220216): every module imports natively (`test_every_module_imports_natively`); also checked by simulation on POSIX (`tests/test_windows_portability.py`) |
+| File locks, Windows branch (`msvcrt.locking`, `aeroforge.portable.locks`) | **tested on Windows x64** (run 49051220216): exclusion between processes, a blocking lock waiting past `LK_LOCK`'s 10 s give-up, release by a killed holder |
+| Job Objects (`WinJob`, `open_tree_job`, `aeroforge.portable.limits`) | **tested on Windows x64** (run 49051220216): kill-on-close, accounting, `ActiveProcessLimit`, `JobMemoryLimit`, both user-time limits, a `multiprocessing` process. The job-time exit status is `STATUS_QUOTA_EXCEEDED` (0xC0000044), not the documented 1816: **fixed** (below) |
+| Node CPU accounting through the job (#90) | **tested on Windows x64** (run 49051220216): short-lived descendants counted, the job backstop when sampling is too slow. A node process that died was reported as `BrokenPipeError`: **fixed** (below) |
+| Solver runner on Windows (`aeroforge.solvers.execution`) | **tested on Windows x64** (run 49051220216): the timeout kills a grandchild; the CPU limit works through the job. No real solver ran (none is built for Windows) |
+| Desktop paths: parent watch | **tested on Windows x64** (run 49051220216): the service started with `--exit-with-parent-pipe` stops when its stdin pipe closes and when its parent dies with the pipe still open. It used to **hang at start-up** on Windows (a read blocked on the stdin pipe stalled `import numpy`): **fixed** (below) |
+| Desktop paths: UI-directory pinning | **tested on Windows x64** (run 49051220216): `pin_ui_dir` runs (the directory checks themselves are POSIX-only) |
+| Desktop paths: token file, launch link | the launch link went into `NUL` instead of its owner-only file when stdout was `DEVNULL` (`isatty()` is true for `NUL`): **fixed** and tested on Windows x64. Token-file clean-up on shutdown is **untested on Windows** (the suite's tests stop the server with `terminate()`, which is `TerminateProcess` on Windows; the desktop shell closes the pipe instead) |
+| Desktop shell (Tauri) on Windows | **untested on Windows**: no desktop build or GUI session on the runner |
 | Solvers (AVL, XFOIL) on Windows | **not available**: no Windows builds are bundled yet; users can build them in MSYS2 (`docs/install/solvers.md`) |
 
-"Untested on Windows" means the code is written to the Microsoft documentation and checked
-on POSIX through its pure parts. It has never run on Windows. The labels change only when
-`scripts/windows/run_tests.ps1` passes in a Windows VM.
+"Tested on Windows x64 (run 49051220216)" means the Windows-only and portable-code gates of
+`scripts/windows/run_tests.ps1` passed on a GitHub-hosted `windows-latest` runner: Windows
+Server 2025 Datacenter, build 26100, AMD64, 2 logical CPUs, runner image `win25-vs2026`
+version 20261207.335.1, Python 3.13.17, Rust 1.100.1, at commit 05ff8fe (workflow run
+49051220216). **Untested**: consumer Windows 10/11, Windows on arm64, the desktop shell, and
+anything the gates do not exercise. "Untested on Windows" means the code is written to the
+Microsoft documentation and checked on POSIX through its pure parts only.
 
 ## Audit: POSIX-only APIs
 
@@ -30,22 +38,26 @@ changed here.
 
 | file:line | POSIX API | Windows counterpart | Action |
 |---|---|---|---|
-| `portable/locks.py:34`, `:38` | `fcntl.flock(LOCK_EX[\|LOCK_NB])` | `msvcrt.locking` on byte 0; `LK_NBLCK`, and `LK_LOCK` retried past its ~10 s give-up | portable (untested on Windows) |
+| `portable/locks.py:34`, `:38` | `fcntl.flock(LOCK_EX[\|LOCK_NB])` | `msvcrt.locking` on byte 0; `LK_NBLCK`, and `LK_LOCK` retried past its ~10 s give-up | portable (tested on Windows x64) |
 | `project/fsutil.py:61` | `import fcntl` (project lock) | `msvcrt` through `aeroforge.portable.locks` | guarded (`try/except ImportError`) |
 | `service/home_lock.py:104`, `:115` | a second `flock` on the home directory itself (`open` of a directory), `os.set_inheritable` | the lock file alone (directories cannot be opened as files; handles are not inherited unless asked) | guarded |
 | `components/store.py:93` | directory `fsync` | not possible on Windows; skipped | guarded |
 | `project/fsutil.py:144` | `O_NOFOLLOW` | `os.path.islink` check before `open` (racy, documented) | guarded |
 | `project/fsutil.py:94` | `rename` over an open file | `ERROR_SHARING_VIOLATION` retries (`retry_sharing`) | portable |
-| `portable/limits.py:185` | `resource.setrlimit(RLIMIT_CPU/RLIMIT_AS)` | Job Object `PerProcessUserTimeLimit` / `ProcessMemoryLimit` | portable (untested on Windows); `resource` imported only inside the POSIX function |
+| `portable/limits.py:185` | `resource.setrlimit(RLIMIT_CPU/RLIMIT_AS)` | Job Object `PerProcessUserTimeLimit` / `ProcessMemoryLimit` | portable (tested on Windows x64); `resource` imported only inside the POSIX function |
 | `solvers/execution.py:476` | `preexec_fn` (rlimits between `fork` and `exec`) | Job Object assigned after `CreateProcess` | portable: the Windows runner (`:454`) never passes `preexec_fn` |
-| `solvers/execution.py:475`, `:383` | `start_new_session=True`, `os.killpg(SIGTERM→SIGKILL)` | `CREATE_NEW_PROCESS_GROUP`, `CTRL_BREAK_EVENT`, `TerminateJobObject` | portable (untested on Windows) |
+| `solvers/execution.py:475`, `:383` | `start_new_session=True`, `os.killpg(SIGTERM→SIGKILL)` | `CREATE_NEW_PROCESS_GROUP`, `CTRL_BREAK_EVENT`, `TerminateJobObject` | portable (timeout path tested on Windows x64) |
 | `solvers/execution.py:365` | `os.waitid(WNOWAIT)` (leader not reaped) | not needed: a job handle cannot hit a recycled PID | POSIX-only branch |
 | `solvers/execution.py:334` | `ps -o rss=` (watchdog without psutil) | `tasklist /FO CSV` (`:325`) | portable |
-| `graph/engine.py:794`, `:828` | `RLIMIT_CPU` backstop in the node process; `getrusage(RUSAGE_CHILDREN)` | the node process joins a kill-on-close Job Object (`:894`); the job-wide user-time limit is the backstop, and job accounting replaces `RUSAGE_CHILDREN` | **fixed** (#90): portable, untested on Windows |
-| `graph/engine.py:964` | exit status `-SIGXCPU` | exit status `ERROR_NOT_ENOUGH_QUOTA` (1816) from the job time limit | **fixed**: portable, untested on Windows |
+| `graph/engine.py:794`, `:828` | `RLIMIT_CPU` backstop in the node process; `getrusage(RUSAGE_CHILDREN)` | the node process joins a kill-on-close Job Object (`:894`); the job-wide user-time limit is the backstop, and job accounting replaces `RUSAGE_CHILDREN` | **fixed** (#90): portable, tested on Windows x64 |
+| `graph/engine.py:964` | exit status `-SIGXCPU` | exit status `STATUS_QUOTA_EXCEEDED` (0xC0000044, observed) or `ERROR_NOT_ENOUGH_QUOTA` (1816, documented) from the job time limit (`portable/limits.py`, `JOB_TIME_EXIT_STATUSES`) | **fixed**: portable, tested on Windows x64 (it expected 1816 only) |
+| `graph/engine.py` (`_pipe_ready`) | `Connection.poll` true at end-of-file | `PipeConnection.poll` raises `BrokenPipeError` (`PeekNamedPipe`) | **fixed**: treated as end-of-file; tested on Windows x64 |
+| `graph/node.py` (`_stdlib_dirs`) | the stdlib's extension modules under `lib-dynload` | `<prefix>\DLLs` | **fixed**: they were keyed as project binaries; tested on Windows x64 |
 | `graph/engine.py:881` | `fork` start method | `spawn` everywhere (already) | portable |
 | `portable/limits.py:397` | `os.kill(pid, SIGKILL)` without psutil | `os.kill(pid, 1)` = `TerminateProcess` | portable |
-| `server/parent_watch.py:53` | `os.getppid()` changes when the parent dies | `OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject` on the parent | portable (untested on Windows) |
+| `server/parent_watch.py:53` | `os.getppid()` changes when the parent dies | `OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject` on the parent | portable (tested on Windows x64) |
+| `server/parent_watch.py` (`_win_pipe_until_eof`) | a thread blocked in `read` on the stdin pipe | `PeekNamedPipe` polling: a synchronous `ReadFile` waiting on the pipe holds its file object's lock, and the main thread hung in `import numpy` (a DLL's C runtime calls `GetFileType` on stdin) | **fixed**: tested on Windows x64 |
+| `server/cli.py` (`_is_terminal`) | `isatty()` | `GetConsoleMode` (`isatty()` is true for `NUL`) | **fixed**: tested on Windows x64 |
 | `server/parent_watch.py:221`, `:225` | the reaper (`pass_fds`, `SIGKILL`; DV-28) | none: `start_reaper` returns `None` on Windows. Limited nodes are now in kill-on-close jobs that die with the service | POSIX-only (documented gap) |
 | `server/uitree.py:119` | `os.getuid()` in `_me()` | placeholder principal; the UI-directory checks do not run on Windows (`POSIX` flag, `:91`) | **fixed**: `pin_ui_dir` called it before its Windows early return, so `aeroforge.server.cli --ui-dir` (how the desktop shell starts the service) raised `AttributeError` on Windows |
 | `server/uitree.py:287` | `os.getegid()`, POSIX ACL xattrs | not applicable | guarded (Linux only) |
@@ -103,7 +115,10 @@ Where the semantics differ:
   runner documents.
 * **The backstop counts user time of the whole tree** (`PerJobUserTimeLimit`). POSIX
   `RLIMIT_CPU` counts the node process alone: user + system on Linux, user only on macOS.
-  On Windows the backstop ends every process in the job with exit status 1816. The engine
+  On Windows the backstop ends every process in the job with exit status
+  `STATUS_QUOTA_EXCEEDED` (0xC0000044; observed on Windows Server 2025, run 49051220216); the
+  Microsoft documentation gives its Win32 code, `ERROR_NOT_ENOUGH_QUOTA` (1816), and both
+  are accepted. The engine
   reports that as `ResourceLimitExceeded` with mechanism `Job Object PerJobUserTimeLimit`.
   On POSIX the counterpart is `-SIGXCPU` and `RLIMIT_CPU (SIGXCPU)`. The primary enforcement
   stays the psutil sampler on every platform.
@@ -138,17 +153,38 @@ Sources (Microsoft Learn, retrieved 2026-12-12):
 The desktop app calls no shell script at run time. It runs the bundled Python with `-m`, so
 no Python port of a `.sh` file is needed.
 
-## Windows test plan (VM session, needs the owner's approval)
+## Windows test plan
 
-**Nothing here has been run.** The session needs a Windows 10 22H2 or Windows 11 VM (x86_64;
-arm64 later) that the owner creates and approves. No AeroForge task creates, downloads or
+**On GitHub-hosted runners (Windows x64).** `.github/workflows/windows-tests.yml` runs
+`scripts/windows/run_tests.ps1` on `windows-latest`. GitHub Actions is used for this workflow
+only; it is read-only (`permissions: contents: read`), uses no secrets,
+pins every action to a commit SHA and uploads only the test logs and JUnit XML (kept 14 days).
+It runs when a branch named `windows-ci/**` is pushed (the workflow file of that commit runs,
+no merge needed), or by hand once the file is on `main`:
+
+```sh
+git push origin HEAD:refs/heads/windows-ci/<topic>          # gates + step-4 report
+gh workflow run windows-tests.yml --ref <branch> -f suite=false   # gates only
+```
+
+A push whose head commit message contains `[windows-ci skip-suite]` runs the gates only. The
+`gates` job runs steps 0-3 and decides the run's conclusion. The `suite` job runs step 4 in
+three shards of test files (`-SuiteOnly -SuiteShard k/3 -SuiteWorkers <CPUs>`, about 30 min
+each on the 2-vCPU runner); it is `continue-on-error`, a report. A full run is about 100 job
+minutes, the gates alone about 5. Windows arm64 runners (`windows-11-arm`) are
+free for public repositories only: the arm64 entry is commented out until the repository is
+public.
+
+**On a Windows machine.** The same script runs in a Windows 10 22H2 or Windows 11 machine or
+VM (x86_64; arm64 later) that the maintainer provides. No AeroForge task creates, downloads or
 starts a VM or a Windows image.
 
-Prerequisites, installed per user, in the VM:
+Prerequisites, installed per user:
 
 * Git for Windows; `uv` (docs.astral.sh/uv); Rust through rustup (the channel in
   `rust-toolchain.toml` installs on first use); the MSVC C++ build tools (for the Rust
-  extension and any sdist).
+  extension and any sdist). The hosted runner image has all of them but `uv`, which the
+  workflow installs.
 * No AI-agent CLI on `PATH` (the suite's agent-CLI sentinels are POSIX shell scripts and do not
   shadow `.exe`/`.cmd` files on Windows).
 * No AVL or XFOIL. The script points `AEROFORGE_TOOLS_DIR` at an empty folder.
@@ -187,7 +223,19 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\run_tests.ps1
    POSIX (`os.setsid`, signals, shell scripts) and are not marked yet. Their failures are
    listed for triage and make the exit code non-zero, but they are not part of this gate.
 
-The session must also check, by hand:
+First hosted results (run 49051220216, commit 05ff8fe): both gates passed (16 of 16
+Windows-only tests, none skipped; 82 portable-code tests, 0 failures, 19 POSIX-only skips).
+The step-4 report: about 12,600 passed and about 710 failed or errored out of 14,509. Most
+failures are tests that assume POSIX: they build C extensions with `cc -shared -fPIC`, run
+fake agents, solvers or compilers that are POSIX shell scripts, use `resource`, `mkfifo`,
+`os.getuid`, `signal.SIGKILL`/`SIGHUP` or `termios` (10 test modules fail at import), expect
+`terminate()` to be a graceful SIGTERM, or compare paths with `/`. About 45 come from the
+CRLF checkout (`* text=auto` with Git for Windows' `core.autocrlf=true`: hash-pinned text
+files differ, and test helpers write logs in text mode). A few tests that pin numerical
+results to the macOS values fail, or pass, depending on the runner. None of these is marked
+yet; the five product bugs the gates found are fixed (status table and audit above).
+
+A session on a Windows desktop must also check, by hand (the hosted runner cannot):
 
 * the desktop shell starts the bundled service, and closing the shell stops it (pipe EOF)
   without leaving `python.exe` or solver processes behind;
@@ -195,5 +243,5 @@ The session must also check, by hand:
   nodes (their kill-on-close jobs close);
 * two service instances on one home: the second is refused (`msvcrt` home lock).
 
-Results go into `validation/reports/execution.md` (machine, commit, the `summary.txt` lines).
-Labels change from "untested on Windows" only for what passed.
+Results of such a session go into `validation/reports/execution.md` (machine, commit, the
+`summary.txt` lines). Labels change from "untested on Windows" only for what passed.

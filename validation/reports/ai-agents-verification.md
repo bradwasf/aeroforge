@@ -1,7 +1,12 @@
 # AI agents (T25, PR #47) — independent verification
 
 Verifier: independent review sub-agent. Branch `verify/ai-agents`, based on `feat/ai-agents` @ 0d1cb7f.
-Decisions in scope: D-048, D-049, D-049 amendment 1.
+
+## Decisions this report relies on
+
+- **Local agent-CLI discovery and port from T3 Code:** AeroForge detects locally installed agent CLIs via login-shell PATH, known install paths, and fingerprint-cached version probes, drives them as subprocesses using the user's own logins with only AeroForge MCP tools and `ai_hypothesis`-labelled output, keeps a custom OpenAI-compatible endpoint, stays local-only with no telemetry or credential reading, and credits the MIT-licensed T3 Code port factually without T3 branding.
+- **Autonomous `agent` tier and always-present assistant:** Adds an `agent` tier above `execute` (`create_project`, `apply_change`, graph editing, `run_analyses`, `generate_report`, file import, `revert_to`) with `agent_applied` revisions (never `human_approved`, no self-approval, per-session undo, round/time/run limits, process-tree cancel, no weapon-specific functionality). The assistant has no `enabled` gate: it is always present, auto-picks the first detected signed-in provider (persisted via picker), shows one calm inline line and re-scan button when unconnected, starts built-in chats in Agent mode with a propose-only toggle, keeps external MCP clients on configured tier (default `propose`), and leaves the rest of the app working without an agent.
+- **Provider restriction and consent policy (Round 2):** ACP drivers (Antigravity, Gemini CLI) never grant `session/request_permission` (always cancel) and decide stops from structure (`kind`, MCP server identity, `rawInput`) on both `tool_call` and `tool_call_update`; every driver uses an allow-list of AeroForge MCP tools only. Providers whose built-in tools can all be disabled via documented flags (Claude Code, OpenCode, Codex, Gemini CLI) have `full` restriction and fail closed when flags/versions are missing; `partial` providers (Antigravity) launch sandboxed in an empty temp folder with telemetry off and require one-time per-binary-fingerprint in-panel consent stating what can run and that it can read AeroForge's token. Tests never execute real agent CLIs.
 
 ## 0. Expectations and pass/fail criteria (committed before any test was run)
 
@@ -69,7 +74,7 @@ assumed.
 - E4.6 There is no telemetry and no outbound network call from AeroForge code *(code read +
   grep)*.
 
-### E5 D-049 amendment 1
+### E5 Always-present assistant (no enable switch)
 - E5.1 There is no `enabled` flag in config, API schema or UI that gates the assistant.
 - E5.2 When nothing is installed or signed in, the UI shows one quiet line. There is no
   modal, toast or banner, and the rest of the app works (Playwright).
@@ -208,13 +213,13 @@ All providers run as the owner's OS user, with the owner's profile and login. An
 
 **Assessment: acceptable after preconditions, not before.**
 
-1. **Fix AI-D1 and AI-D2 first. This blocks the plan.** Today, enabling Antigravity or Gemini lets a prompt-injected model obtain AeroForge's approval for a shell command, read the API token and call the human approve endpoint. That breaks D-049's "no self-approval", and a consent screen cannot make that acceptable. The fix: never approve a permission request at all, as T3 does (AeroForge's own tools come through MCP and need no ACP permission). Stop on any `tool_call`/`tool_call_update` that is not an MCP call to `aeroforge`, judged by structure (`kind`, `rawInput`, MCP server), never by title.
+1. **Fix AI-D1 and AI-D2 first. This blocks the plan.** Today, enabling Antigravity or Gemini lets a prompt-injected model obtain AeroForge's approval for a shell command, read the API token and call the human approve endpoint. That breaks the `agent` tier's "no self-approval" safeguard, and a consent screen cannot make that acceptable. The fix: never approve a permission request at all, as T3 does (AeroForge's own tools come through MCP and need no ACP permission). Stop on any `tool_call`/`tool_call_update` that is not an MCP call to `aeroforge`, judged by structure (`kind`, `rawInput`, MCP server), never by title.
 2. **Fix AI-D5 (allow list for Codex events) and adopt the stricter flags in §5** for Codex and Gemini. Both then become effectively "full", and need consent only for the residual "runs under your login" fact.
 3. **Antigravity stays partial.** The consent text must say plainly, without softening: *"Antigravity can read and search files in its working folder, and run commands your Antigravity settings already allow, as you, before AeroForge can stop it. That includes AeroForge's own access key."* Launching it with `--sandbox` in an empty temp working folder narrows that. Recommend keeping Antigravity opt-in even after consent until the owner accepts that residual risk.
 4. The consent must be per provider and per restriction level. It must be stored outside anything the agent can write (the agent-tier tools cannot write config today; keep it so), and shown again when the CLI's version changes the restriction level, e.g. OpenCode 1.x → 2.x.
 5. Fix AI-D11's message wording with this change (once providers are listed, "No AI agent found" is wrong).
 
-## 7. Licensing and branding (D-048)
+## 7. Licensing and branding (T3 Code port)
 
 - `licenses/texts/t3code-MIT.txt` matches T3 Code's `LICENSE` at `90840d7f` (whitespace-normalised diff empty). `THIRD_PARTY_NOTICES.md` Part D credits the port factually ("ported from T3 Code, MIT, commit 90840d7f"), lists the 17 upstream paths (all exist at that commit), and carries the full licence text. `pyproject.toml` `license-files` includes the notices.
 - There is no T3 name, logo or wording in the product: none in `web/src`, `schemas/openapi.json` or any user-visible string. T3 is named only in source comments (attribution) and in `models.json` `_source`, which is never served.
@@ -259,7 +264,7 @@ The pytest count changed from baseline (`9 skipped`) to `2 skipped`. The 7 extra
 
 ---
 
-# Round 2 re-check (PR #47 head `f55cfab`, after fix round 1, D-055)
+# Round 2 re-check (PR #47 head `f55cfab`, after fix round 1: provider restriction and consent policy)
 
 Verifier: independent review sub-agent. Branch `verify/ai-agents-r2`. Focused re-check under the
 merge-stall policy (round 2).
@@ -284,7 +289,7 @@ Each criterion is PASS only if an executed check (test, probe or grep) or a cite
   `mcp_tool_call` with `server != "aeroforge"`) → turn stopped. A version string with a suffix
   (`codex-cli 0.177.0-alpha.3`, `0.147.0+build`, `0.146.9-beta`) is parsed numerically, so
   `< 0.147.0` is refused and `≥` accepted; an unparsable version is refused (fail closed).
-- **R2-4 D-055 conformance.**
+- **R2-4 Provider restriction and consent conformance.**
   - Gemini CLI and OpenCode 2.x are refused (unsupported or not usable) when any required
     flag/feature is missing from `--help` or the version is too old.
   - Antigravity consent cannot be written through the settings route or any route other than
@@ -316,7 +321,7 @@ non-blocking follow-ups are pinned as strict xfails (R2.7).
 | R2-1 defect fixes | **PASS** | `tests/verify_ai_agents.py` at `f55cfab`: 51 passed, 0 xfail, 0 failed. Diff against `0abb67a`: 15 xfail markers removed, setup lines marked `fix round 1 setup` (fake `agy` help flags, consent instead of `enabled`, fake Codex 0.177.0 + `exec --help`); **no assertion changed** |
 | R2-2 adversarial ACP | **PASS** | `verify_ai_agents_r2.py`: after an accepted AeroForge `tool_call`, a `tool_call_update` changing `kind` to execute/edit/read/fetch/delete/search (6), changing the meta MCP server to github/filesystem/`aeroforge-evil` (3), or changing `rawInput` to a shell command (1) stops the turn (`reason: protocol`); control (accepted call + status update) completes. Permission requests with only `allow_always`, unknown option kinds, an empty list, an option whose id reads "cancelled", a bare/absent `toolCall`, or a shell call are all answered `{"outcome":"cancelled"}`, never `selected` (7) |
 | R2-3 adversarial Codex | **PASS** | An invented item type, `mcp_tool_call` on `github`, on `AeroForge` (case variant), and an item with no type all stop the turn (4, through the real driver). Versions: `0.177.0-alpha.3`, `0.147.0+build.5`, `0.150.0 (abc123)` accepted; `0.146.9-beta`, `0.147.0-alpha.1` (pre-release sorts before), `0.147`, `dev` refused (7); a Codex reporting `0.146.9-beta` is found but not usable |
-| R2-4 D-055 conformance | **PASS** | Gemini: full help → usable, `full`; each of `--policy`, `--admin-policy`, `--allowed-mcp-server-names`, `--extensions`, or both ACP flags missing → refused (5); `0.34.9`, `0.35.0-nightly…`, unparsable → refused (3); `--policy-file` does not satisfy `--policy`. OpenCode: 2.x without `--port` or `--hostname`, major 3, unparsable → not usable (4). Antigravity consent: 4 settings-route shapes (incl. `Consent`, mixed with another provider) → `InvalidRequestError`; over HTTP `PUT /api/assistant/settings` (2 shapes), `PUT /api/settings` with an `assistant` key, the consent route with a wrong install id, and consent for `gemini` → all ≥ 400 and not consented; the consent route with the shown id → 200 (control). Rewriting the binary → new install id, not consented, not usable, message "asked again"; a different `binary_path` → not consented. Upstream spot-checks: see R2.4 |
+| R2-4 restriction & consent conformance | **PASS** | Gemini: full help → usable, `full`; each of `--policy`, `--admin-policy`, `--allowed-mcp-server-names`, `--extensions`, or both ACP flags missing → refused (5); `0.34.9`, `0.35.0-nightly…`, unparsable → refused (3); `--policy-file` does not satisfy `--policy`. OpenCode: 2.x without `--port` or `--hostname`, major 3, unparsable → not usable (4). Antigravity consent: 4 settings-route shapes (incl. `Consent`, mixed with another provider) → `InvalidRequestError`; over HTTP `PUT /api/assistant/settings` (2 shapes), `PUT /api/settings` with an `assistant` key, the consent route with a wrong install id, and consent for `gemini` → all ≥ 400 and not consented; the consent route with the shown id → 200 (control). Rewriting the binary → new install id, not consented, not usable, message "asked again"; a different `binary_path` → not consented. Upstream spot-checks: see R2.4 |
 | R2-5 lock order | **PASS** | R2.5 |
 | R2-6 regressions | **PASS** | R2.6 |
 
@@ -394,3 +399,120 @@ Playwright (`AEROFORGE_E2E_API_PORT=47886`, `UI_PORT=47887`): `assistant.spec.ts
 | RW25 (feat/web) | Already handled on main by the RW36 directory-stamp re-list. | Not reproduced. The test ran 48 times, 12 copies at once. An unloaded run makes 1 884 listings; loaded runs were not counted. |
 
 Assistant suites (`test_ai_*`, `verify_ai_agents*`, `verify_service_*agents`, `test_ai_r2_followups`): **401 passed**.
+
+## R3 Verifier re-check of R2.8 (issue #53 fixes) on main d7ba84a
+
+- Independent verifier, not the implementer. Branch `verify/recheck-web-components`, worktree
+  `.worktrees/recheck-web-components`, at `origin/main` `d7ba84a`. 2026-12-12, macOS 27.2 arm64.
+- Environment: this worktree's own `.venv` (`uv sync --locked --all-extras --all-groups`); nothing
+  copied. No product code was edited, not even temporarily.
+- Every agent CLI is a fake on a private PATH: the shared `tests/fake_agents` driver, a patched
+  copy of it written to `tmp_path` (OpenCode 2.x early and session-less events), or a scripted
+  ACP fake in the test file that can speak **before** answering `session/new`. No real agent
+  CLI, model or network was used.
+- New tests: `tests/verify_ai_agents_r3_recheck.py`. A confirmed defect is a strict xfail naming
+  its `AI-R3-n` id.
+- Blocking rule (as round 2): a way for an agent to get a permission granted or to act outside
+  AeroForge tools on a full provider, a silent wrong result, a regression, or a broken gate.
+
+### R3.0 Expectations (written after reading the code on main and before the end-to-end runs)
+
+Read: `assistant.py` (`chat`, `_binary_changed`, `_finish_status`, `grant_consent`), `probe.py`
+(`fingerprint`, `ProbeCache`), `providers/base.py` (`TurnContext.spawn`), `providers/acp.py`
+(`_key_role`, `_server_names`, `_reported`, `_call_parts`, `acp_tool_violation`, `run_turn`) and
+`providers/opencode.py` (`on_event`, `session_known`, `on_session_event`). Main has moved past
+R2.8: issue #101 later changed the meta walk so that plural server keys are inventories, skipped
+whole.
+
+| # | Item | Expectation |
+|---|---|---|
+| E1 | R2-F1 | **PASS** for a replacement by rename (new inode) even with the same size and the mtime put back; a re-pointed PATH symlink, file or directory (the real path changes); a swap between the check and the spawn (the post-spawn re-check in `TurnContext.spawn`). **Risk:** the fingerprint is real path, size, mtime in ms and inode, with **no `st_ctime`**. An **in-place same-size rewrite with the mtime put back** (`os.utime`) keeps both the fingerprint and the consent's install id, so the new bytes run under the old consent. Only a same-user writer can do that (design §8.4), so it is not blocking. An A→B→A swap around `exec` is out of reach of a stat check (the code says so). |
+| E2 | R2-F2 | **PASS** for every spelling whose last words are `server` or `server` + an id word, at any depth, through lists: `mcp.server`, `server_label`, `serverUrl`, `SERVER_NAME`, `MCPServerName`, `server-id`, depth 3000. A full-width `ａｅｒｏｆｏｒｇｅ` *value* is not ours (casefold does no NFKC). **Outside the rule:** keys with other words (`srv`, a full-width `ｓｅｒｖｅｒ` key), and, since #101, **plural keys (inventories) together with everything nested under them**, so `{"mcpServers": {"server_name": "github"}}` is not seen. That narrows R2.8's "any depth" claim, but it is #101's documented design and only weakens a backstop. |
+| E3 | Per-tool input match | **PASS**: the seven qualified forms resolve; a case variant (`AeroForge__x`), a double or foreign prefix, a trailing space and an unknown name are refused; names that disagree are refused; an update is matched against its call's tool. Every one of the 43 tool models has `extra="forbid"`, so smuggling a field next to a valid argument does not fit. Empty input with a *known* named tool is accepted (by design: the gateway validates). |
+| E4 | Foreign session ids | **PASS** for ACP: an early update for another session, `null`, `""` or a non-string id is held and then stops the turn; an early own built-in `tool_call` is held and then stops; a permission request read before the id is stored is cancelled and stops the turn, even if it names the id about to be answered. OpenCode 2.x: an early foreign text or permission, or an early `sessionID: null`, is held and stops; an early own `bash` tool start is held and stops; an early permission with no session id stops. **Risk:** OpenCode's `on_event` returns early for any event **without** a `sessionID` key unless it is `permission.*`, so a `session.tool.input.started` for `bash` with no `sessionID` is never compared with the allowed tools. ACP stops on an update with no id; OpenCode does not, for tool events. |
+| E5 | RW25 row | The row says "already handled on main by the RW36 re-list". Web §20 traced the residual misses to **RW43** (a `None` row not re-checked), fixed in web round 10 (`report.py` RW43 re-check, present on main). The row's attribution is incomplete but its conclusion holds: `test_e8_rw25_…` passes repeatedly. |
+
+### R3.1 Results
+
+`tests/verify_ai_agents_r3_recheck.py`: **58 passed, 2 xfailed (strict)** in 35 s (`-n 4`).
+- With `--runxfail`, both xfails fail for the reasons they name:
+  - **AI-R3-1:** after the in-place same-size rewrite with the mtime put back, the rewritten
+    `agy` **launched** (1 launch) under the old consent and the turn ended `ok: True`.
+    `_binary_changed` returned `False`.
+  - **AI-R3-2:** the patched OpenCode 2.x fake reported `session.tool.input.started` for `bash`
+    with no `sessionID` in the middle of a turn, and the turn ended `ok: True` with both texts.
+- **R2-F1.** A rename with the same size and mtime (new inode) gives `no_provider`, "asked again",
+  and no launch. A re-pointed PATH *directory* symlink gives `no_provider` and no launch. The
+  implementer's own swap-between-check-and-spawn test passes in the suite run below.
+- **R2-F2.** 11 caught shapes and 8 shapes outside the rule (pinned as not flagged, so a later
+  change of the rule is visible). The "outside" set includes the #101 inventory cases above.
+- **Per-tool input match.** 7 qualified names accepted, 7 malformed or unknown names refused, a
+  named unknown tool with empty input refused, a meta/wrapped name conflict refused, an extra field
+  refused (bare and wrapped), and the update-named rule in both directions.
+- **Foreign session ids.**
+  - ACP: 4 early foreign ids, 4 early built-in kinds and 3 early permission requests all stop the
+    turn. Every early permission was answered `{"outcome": "cancelled"}`. A permission with the
+    right id and a valid call was still cancelled. The control (an early own
+    `available_commands_update`) completed.
+  - OpenCode 2.x: 3 early foreign events, an early own `bash` start and an early permission with
+    no id all stop the turn. The foreign permission was replied `reject`.
+  - No fake process survived any test: each test checks the PIDs its fake logged.
+- **RW25.** `tests/verify_web_r8.py -k rw25`, 3 runs in a row under `cpu-slot.sh`: `2 passed` each.
+- **Assistant suites** (`tests/test_ai_*.py`, `tests/verify_ai_agents*.py`,
+  `tests/verify_service_*agents*.py`), `cpu-slot.sh` with 4 slots, `pytest -q -n 4`:
+  **538 passed, 3 xfailed, 1 warning** in 60 s.
+  - That is 480 passed and 1 xfail before this round, plus my 58 and 2. The earlier xfail is
+    `verify_service_recheck_agents.py::test_r10_…` (the tool-inventory body, #56/#57), which is
+    unrelated to R2.8.
+  - R2.8 counted 401; the suites have grown since.
+- Ruff (the DELEGATE_RULES order: `--select I --fix`, `--fixable RUF100 --fix`, then a clean
+  check) on the new file: `All checks passed!`.
+
+### R3.2 Verdicts
+
+| Item (R2.8 row) | Verdict | Evidence |
+|---|---|---|
+| R2-F1 binary re-check before launch | **Partially fixed** | Rename replacement, PATH file and directory symlinks and the check-to-spawn swap are caught. **AI-R3-1 (Low):** an in-place same-size rewrite with the mtime put back is not, because the fingerprint has no `st_ctime`. |
+| R2-F2 meta server names at any depth | **Fixed** for the stated key rule | 11 shapes caught, including depth 3000. Since #101, inventories and everything under them are skipped; that is a documented design change, not a regression of R2.8's tests. |
+| Per-tool input match | **Fixed** | 18 unit cases. All 43 tool models forbid extra fields. |
+| Foreign session ids: ACP | **Fixed** | 11 early or foreign cases stop the turn, and every permission is cancelled. |
+| Foreign session ids: OpenCode 2.x | **Partially fixed** | Foreign, null and early events are judged. **AI-R3-2 (Low):** a session tool event with no `sessionID` is skipped, not checked. |
+| RW25 (feat/web) | **Holds** (attribution incomplete) | 3 of 3 passes. The cause of the residual misses was RW43, fixed in web round 10, not RW36 alone. |
+
+### R3.3 Defects (this round)
+
+None is blocking. No path to a granted permission or to a tool outside AeroForge was found:
+- ACP permission requests are answered `cancelled` in every case tried.
+- OpenCode's deny-all rules are untouched.
+- Both findings weaken detection backstops only.
+
+| ID | Severity | Where | What | Fix (suggested) | Test |
+|---|---|---|---|---|---|
+| AI-R3-1 | Low | `probe.fingerprint` (used by `assistant._binary_fp` and `acp.install_id`) | The fingerprint is `real:size:mtime_ms:inode`. A same-user in-place rewrite of the same size, with the mtime put back by `os.utime`, keeps the fingerprint and the install id. The new bytes then run under the old Antigravity consent, and the old hardening probes are reused (native probes persist on disk under the same key). Reproducer: `test_r3_f1_in_place_same_size_rewrite_with_restored_mtime_is_seen` (a rewritten `agy` launched, turn `ok`). | Add `st_ctime_ns`, which a user cannot set back, to the fingerprint. Note that this changes every install id once, so every consent is asked again once. | strict xfail |
+| AI-R3-2 | Low | `providers/opencode.py` `on_event` | An event with no `sessionID` key returns early unless its type starts with `permission.`. A `session.tool.input.started` naming `bash` is then never checked against the allowed tools, and the turn completes. ACP stops on any update without a session id. Reproducer: `test_r3_opencode_tool_event_without_session_id_stops_the_turn` (patched fake). | Treat any `session.*` event without a `sessionID` like a foreign one: stop the turn. | strict xfail |
+| — | Info | `acp._key_role` (#101) | Plural server keys are skipped together with their subtree, so a singular server key nested inside an inventory is not seen. This is #101's documented trade-off against false positives. | If wanted, walk into inventories for *singular* server keys only. | pinned as not flagged |
+| — | Info | `acp.resolve_tool_name` versus `is_aeroforge_server` | The server label compares without case (`" AeroForge "` is ours), but a tool qualifier does not (`AeroForge__get_model` is refused). This fails closed and can only stop a legitimate turn. | Casefold the qualifier prefix. | pinned as refused |
+| — | Info | `acp.run_turn` `held` list | Updates held before `session/new` is answered are not bounded by the output limit. They are bounded by the 120 s `session/new` timeout only. | Cap the held list. | — |
+
+### R3.4 Status recommendation
+
+- **The R2.8 follow-ups are partially fixed.** Of the six rows:
+  - three are fixed: R2-F2 under its stated rule, the per-tool match, and ACP foreign ids;
+  - two are partially fixed, with Low findings AI-R3-1 and AI-R3-2;
+  - one holds: RW25.
+- Nothing blocks merging under the round-2 rule.
+- **Module status: "implemented" stands.** The assistant's tool-restriction layer is software,
+  checked by unit and end-to-end tests against fakes and reviewed independently.
+- "numerically verified" and "benchmark validated" do not apply: there is no numerical content.
+- I do **not** recommend raising any claim beyond "implemented, independently re-checked". Two
+  Low backstop gaps remain open, and the real CLIs were, by rule, never exercised.
+
+### R3.5 Process hygiene
+
+- **Tests and lint:** every pytest run went through `.local-tools/cpu-slot.sh` (4 slots, or 2 for
+  the `--runxfail` check, or 1 for RW25). Ruff ran on the new file only.
+- **Processes:** fake agent processes were started by the tests and checked dead by PID.
+  `pgrep -fl recheck-web-components` showed none of mine at the end.
+- **Files:** no stash, no checkout, no git state changed by me. Sibling verifiers worked on web
+  and components in the same worktree; I touched only this section and
+  `tests/verify_ai_agents_r3_recheck.py`.

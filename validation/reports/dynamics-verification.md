@@ -44,7 +44,7 @@ which come from the separately verified `aeroforge-atmos` crate.
 | Trim residuals, level/climb/turn/hover, coordinated-turn kinematics, Stevens & Lewis constraint | **Pass** (to 1e-15) |
 | Trim LM solver: under-determined and rank-deficient cases, honest failure | **Pass** |
 | Trim spec handling | **Defect D4** (low) |
-| Trim D-015 estimates | **Pass.** \|J⁺r\| equals the true error |
+| Trim numerical error estimates | **Pass.** \|J⁺r\| equals the true error |
 | Linearisation, body and wind axes | **Pass.** Matches the verifier's own Jacobian to 1.2e-9 |
 | Navion | **Pass.** Claims reproduced. The cause of the spiral offset was found; the report's explanation of it is wrong (O1) |
 | Integration: energy, angular momentum, RK4 order, error estimates, θ = ±90° | **Pass** |
@@ -406,9 +406,9 @@ The status vocabulary is defined in AGENTS.md.
 | Buoyancy | **numerically verified** |
 | Rotor BEMT | **implemented** until D1 is fixed. Hover and climb alone would qualify as numerically verified |
 | Actuators | **numerically verified** for dt < 2.785τ; D2 open |
-| Trim (level, climb, turn, hover; LM; D-015 estimates) | **numerically verified** (D4 low, open) |
+| Trim (level, climb, turn, hover; LM; numerical error estimates) | **numerically verified** (D4 low, open) |
 | Linearisation and modes | **numerically verified**; agreement with published *model* results (Teper) demonstrated, so **benchmark validated** against published model results, not flight data |
-| Simulation, integrators and D-015 error estimate | **numerically verified** |
+| Simulation, integrators and numerical error estimate | **numerically verified** |
 | Python bindings | **numerically verified** (error mapping, GIL release) |
 
 ## 8. Files added or changed by the verifier
@@ -464,7 +464,7 @@ should be re-checked by the next reviewer; it was exercised in 65 reference-RHS 
   thrust keeps rising (reported via `RotorState::alpha_75`, not flagged).
 - The fixed-step stability check uses the initial-state linearisation only.
 - The aero-table contract gained an optional field (`validity.nondim_rate_max`,
-  docs/contracts/aero-table.md); the orchestrator may want a DECISIONS.md entry.
+  docs/contracts/aero-table.md).
 
 ## 10. Re-check of fixes (second independent verifier)
 
@@ -538,7 +538,7 @@ All are added to SOURCES.md.
 | RC-A3 | Coupling: rigid states vs own full-state RK4 oracle (h = dt/64). Lag only: observed order in [3.7, 4.3] | **pass** | errors 2.12e-5, 1.51e-6, 9.96e-8; orders **3.81, 3.93** |
 | RC-A3b | Coupling with rate limits: e·h⁻³ bounded, max/min ≤ 2.5 over dt = 1/32…1/256 (criterion corrected, 10.8) | **pass** | e/h³ = 3.45, 2.31, 3.67, 2.40 (max/min 1.59) |
 | RC-A4 | A run stable at t = 0 that leaves the RK4 stability region later (dive, roll subsidence ∝ V) must be refused, flagged or fail | **FAIL: defect R4** | dt = 0.025 accepted; t_end = 6 s returns **Ok** with p_end = −2.07 rad/s vs 2.2e-6 (Dopri5); only `control_rate_limit` (0x400) set; t_end = 8–10 s likewise Ok and unflagged with \|Δp\| up to 4.5 rad/s; at 11 s (V = 574 m/s) it is flagged only indirectly, through α/Mach/rate clamps (0xc05) |
-| RC-A4b | (mitigation) A requested D-015 error estimate exposes it | **pass** | estimate 2.46 vs true 2.31 rad/s |
+| RC-A4b | (mitigation) A requested numerical error estimate exposes it | **pass** | estimate 2.46 vs true 2.31 rad/s |
 | RC-C1 | Normal flight unchanged by the clamp: bit-identical telemetry with default vs 1e12; flag never set; rates < 0.25 | **pass** | doublet: max \|p̂\| 0.0070; full-aileron roll + pull: \|p̂\| 0.119, \|r̂\| 0.059, \|q̂\| 0.0068, \|α̇̂\| 0.0035; identical |
 | RC-C2 | \|F_aero\| ≤ q̄S·C_max (own bound C_max = 4.636) at V = 1…1.001e-3 m/s; cutoff jump ≤ ½ρV_MIN²S·C_max | **pass** | max \|F\|/(q̄S C_max) = 0.422; jump ≤ 3.5e-6 N (bound 4.2e-5 N); the unclamped model gives 109 N at V = 1e-3 |
 | RC-C3 | Contract: field optional (default 0.5); explicit value used; 0 and negative rejected | **pass** | a misspelt key (`nondim_rate_mx`) is silently ignored (observation O9) |
@@ -556,7 +556,7 @@ All are added to SOURCES.md.
 
 | ID | Severity | Location | Finding | Test |
 |---|---|---|---|---|
-| R1 | medium | `src/rotor.rs:437` (flag logic); `docs/modules/dynamics.md:292` | Blade stall is not flagged. The windmill-brake branch is unflagged, and at positive collective it returns thrust above any attainable lift: 49.8 kN at −6 v_h,hover is 8.2× the hover thrust, with mean c_l = 6C_T/σ = 1.81 above every NACA 0012 C_l,max in [MCCROSKEY1987] Fig. 13. `alpha_75` = 16.7° is reported but not flagged. Under D-015 a result outside the model's domain (linear lift, no stall) must be flagged | `verify_recheck_rotor.rs::rc_r8_blade_stall_region_is_flagged` (`#[ignore = "defect R1 …"]`) |
+| R1 | medium | `src/rotor.rs:437` (flag logic); `docs/modules/dynamics.md:292` | Blade stall is not flagged. The windmill-brake branch is unflagged, and at positive collective it returns thrust above any attainable lift: 49.8 kN at −6 v_h,hover is 8.2× the hover thrust, with mean c_l = 6C_T/σ = 1.81 above every NACA 0012 C_l,max in [MCCROSKEY1987] Fig. 13. `alpha_75` = 16.7° is reported but not flagged. Under AeroForge's accuracy policy a result outside the model's domain (linear lift, no stall) must be flagged `unvalidated` | `verify_recheck_rotor.rs::rc_r8_blade_stall_region_is_flagged` (`#[ignore = "defect R1 …"]`) |
 | R2 | medium, **pre-existing** | `src/rotor.rs:417` and `:133` (`mu_max` default 0.1) | Edgewise speed is ignored in the inflow, and only μ > 0.1 is flagged. For the test rotor (v_h/ΩR = 0.038), μ = 0.05 means V_x/v_h = 1.33. There the axial-only thrust is 21.7 % below BET + Glauert momentum ([JOHNSON2004] p. 2), which is translational lift, and the sample is unflagged | `rc_r9_edgewise_inflow_error_is_flagged_below_mu_max` (`#[ignore = "defect R2 …"]`) |
 | R3 | low, **pre-existing** (flagged) | `src/rotor.rs:418` | For θe ≤ 0 the thrust is set to 0 even in descent, where the BET + inflow law has a unique positive-thrust solution (the doc §6 argument needs only θe − λ_c/2 > 0). Thrust jumps from 2125 N to 0 as θ_75 crosses 0, which matters when lowering collective at autorotation entry. The sample is flagged, so the result is not silent | `rc_r10_thrust_continuous_in_collective_across_zero_pitch_in_descent` (`#[ignore = "defect R3 …"]`) |
 | R4 | medium | `src/sim.rs:774` (check), `:864` (initial state only) | The fixed-step stability check uses the initial-state linearisation only. A run that becomes unstable later because speed builds up in a dive (roll subsidence ∝ V) returns `Ok` with wrong results and no flag: p = −2.07 rad/s against 2e-6 at 6 s. It is detectable only if the user requested `error_estimate` | `verify_recheck_actuator.rs::rc_a4_step_size_instability_entered_after_start_is_not_silent` (`#[ignore = "defect R4 …"]`) |
@@ -618,7 +618,7 @@ test. The verifier does not edit PROGRESS.md, so entries are needed for R1–R6.
 
 ### 10.5 Recommendations
 
-**Blade stall (R1).** Based on D-015 and on what the model represents:
+**Blade stall (R1).** Based on AeroForge's accuracy policy (flag results outside any validated domain) and on what the model represents:
 
 - **Do not flag the windmill-brake regime as such.** Johnson p. 2 states that momentum theory is
   valid there. RC-R8b shows it can be entered with attached flow (mean c_l 0.53 at low
@@ -627,7 +627,7 @@ test. The verifier does not edit PROGRESS.md, so entries are needed for R1–R6.
   BET: the T&θ inflow method in [JOHNSON2004] p. 3 explicitly "depends on the assumptions of no
   stall and constant lift-curve slope".
   - Add an optional `cl_max` (or `alpha_stall`) to `RotorSpec`.
-  - Flag `rotor_validity`, i.e. `unvalidated` under D-015, when the mean blade lift coefficient
+  - Flag `rotor_validity`, i.e. `unvalidated`, when the mean blade lift coefficient
     6C_T/σ exceeds it. Optionally also flag when the 0.75R section c_l = a·α_75 exceeds it, or
     when |λ|/0.75 leaves the small-angle range.
   - Without a producer value, use **1.7**. That is the highest NACA 0012 C_l,max in
@@ -651,7 +651,7 @@ forward-flight momentum, which the module already cites, in place of the axial l
     UAV [HOE-FASER-FO].
   - Rotary-balance tests go to ±0.5 because the data become nonlinear there at high α
     [DENHAM-FASER-RB].
-- Under D-015 an unsourced default is acceptable only as documented and flagged. The implementer
+- Under the accuracy policy an unsourced default is acceptable only as documented and flagged. The implementer
   did document it. However, the flag should fire where the linear data stop being measured, not
   at 2× that.
 - **Recommendation: default `nondim_rate_max` = 0.25**, justified as just above the largest
@@ -760,7 +760,7 @@ and `nondim_rate_validated` are optional with defaults, and older files load unc
   ≈ 1.69). Non-finite or non-positive values are rejected.
 - `RotorState` reports `cl_mean`, the mean blade lift coefficient 6C_T/(σ(1 + 1.5μ²)); at μ = 0
   this is the 6C_T/σ of §10. It also reports `stall`.
-- `rotor_validity` (D-015 `unvalidated`) is set when `cl_mean > cl_max` or a·|α_75| > cl_max.
+- `rotor_validity` (`unvalidated`) is set when `cl_mean > cl_max` or a·|α_75| > cl_max.
 - The windmill-brake regime is **not** flagged as such ([JOHNSON2004] p. 3, momentum valid).
 - Evidence:
   - RC-R8 passes: −6 v_h gives c̄_l = 1.808 and is flagged.
@@ -875,7 +875,7 @@ and `nondim_rate_validated` are optional with defaults, and older files load unc
 
 **Rate clamp (10.5): fixed as recommended.**
 - The new `validity.nondim_rate_validated` (default 0.25, `aero::DEFAULT_NONDIM_RATE_VALIDATED`)
-  sets the new flag `nondim_rate_unvalidated` (bit 12, D-015 `unvalidated`). It applies when
+  sets the new flag `nondim_rate_unvalidated` (bit 12, marking the result `unvalidated`). It applies when
   |p̂|, |q̂| or |r̂| exceeds the limit, and when |α̇̂| exceeds it (checked in the α̇ solve).
   Values are unchanged.
 - Sources: [BRANDON2004] Table 2 and [HOE-FASER-FO].

@@ -332,15 +332,17 @@ def test_one_declared_check_at_n30_takes_under_a_second():
         calls.clear()
         la._exact_psd = timed
         try:
-            t0 = time.perf_counter()
+            # CPU time, not wall time: the claim is about bounded exact work, and a
+            # loaded gate host (load ~20 on 16 cores) stretched wall time to 1.01 s.
+            t0 = time.process_time()
             v = _verdict(m, np.zeros((30, 30)))
-            elapsed = time.perf_counter() - t0
+            elapsed = time.process_time() - t0
         finally:
             la._exact_psd = orig
         if v != "rejected":
             break
     assert v != "rejected" and len(calls) == 1  # the exact path ran on a feasible input
-    assert elapsed < 1.0, f"{elapsed:.2f} s"
+    assert elapsed < 1.0, f"{elapsed:.2f} s CPU"
 
 
 def test_spectral_gate_stays_closed_on_first_order_eskf_steps():

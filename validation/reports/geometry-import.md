@@ -1,4 +1,4 @@
-# Validation report: `aeroforge.io` — geometry import and export (T24, D-043)
+# Validation report: `aeroforge.io` — geometry import and export (two-tier parametric and reference import)
 
 This is the implementer's report. Status: **implemented**. The independent verification is
 `validation/reports/geometry-import-verification.md` (verify/geometry-import, changes requested);
@@ -108,7 +108,7 @@ The box is x ∈ [0, 2], y ∈ [−0.5, 0.5], z ∈ [0, 0.5] m with a mass of 10
 ## Not checked (limitations)
 - This branch's own XFLR5 and CPACS tests use hand-derived values. The verifier's tests (merged into this branch) use a port of XFLR5's surface construction and TiGL 3.5.0; no XFLR5 binary output was used.
 - OpenVSP versions other than 3.51.2 were not tested.
-- No real third-party aircraft files were imported. All fixtures are self-authored (D-043: downloads are untrusted data, and there is no licence to redistribute them).
+- No real third-party aircraft files were imported. All fixtures are self-authored (downloaded geometry files are treated as untrusted data and lack a redistribution licence).
 
 ## Fix round 1 (response to `geometry-import-verification.md`)
 

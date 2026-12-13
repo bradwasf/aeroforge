@@ -4,11 +4,16 @@ Verifier: independent review sub-agent. Branch `verify/airfoil-import`, reviewin
 `feat/airfoil-import` 8e1d24a (stacked on feat/geometry 666356c; only the top commit is in
 scope). Implementer's report: `validation/reports/airfoil-import.md`.
 
+## Decisions this report relies on
+
+- **Accuracy policy:** Verification uses independent code and oracles; claims are error-bounded within stated validity domains, and unresolved or out-of-domain cases are flagged honestly rather than claimed.
+- **Airfoil file import specification** (current text in `docs/modules/airfoil-import.md`; the proposed fix-round-3 text is in `validation/reports/airfoil-import.md`): imported files are untrusted data subject to `ImportLimits`, regular-file checks, named typed errors/diagnostics, raw SHA-256 and affine normalisation provenance, and refusal of ambiguous inputs rather than guessing; LE uses the spline tangent normal to the TE-midpoint chord (`LEFIND` definition) while `aeroforge.geometry.airfoil.normalize_coordinates` retains `le="sample"` as default; repaneling preserves thickness/camber/area to 1e-5 c, x-positions to 2e-3 c, TE gap to 1e-12, and LE radius within stated domain bounds (refined across rounds 1–3 to the 7-node stencil `h/r ≤ 0.2`, `h ≤ 0.0211·√(2r)`, `|b/a| ≤ 0.45`, with kink error having the sign of `b`); backwards-section detection is a documented heuristic with `backwards_suspected` warning for ambiguous cases and `max_end_wedge_ratio=None` opt-out; `set_te_gap` follows XFOIL `TGAP` while stopping short of crossing the TE; all emitted codes are documented and AST-checked; known limitations VD-F1 and VD-F2 remain strict xfails, so the status stays `implemented`.
+
 ## Part 1 — Expectations and tolerances (pre-registered)
 
 This section was written and committed **before** any import, test or oracle was run by the
 verifier. The only things done before this commit were: reading the code, the module doc, the
-implementer's report, the design §2/§2.5/§2.6, D-015/D-044 and AGENTS.md; building the
+implementer's report, the design §2/§2.5/§2.6, and the accuracy and airfoil-import specifications; building the
 worktree's own `.venv`; and printing the XFOIL banner (`XFOIL Version 6.99`) of the
 project-local binary used for #34 (`.tools/bin/xfoil`, md5 72e0f3c7d91c6817831ec79cb7a7d614,
 copied into the verifier's scratch directory and run from there).
@@ -62,7 +67,7 @@ the blank-line blocks; a percent-chord file whose first point is integer-valued.
 | V4.2 | **LE vs independent spline LE** (verifier's B-spline + bisection, same definition): same data. | ≤ 1e-12 c |
 | V4.3 | **Spline LE vs analytic LE** of the exact NACA curve (mpmath root of `(r − r_TE)·r′ = 0` on the analytic parametric curve): converges as the sampling is refined; at ≥ 100 cosine intervals per surface the difference is small. | ≤ 1e-6 c at 100 intervals, ≤ 2e-7 c at 200; observed order ≥ 2 between 50→100→200 |
 | V4.4 | **Normalisation vs analytic NACA** 4- and 5-digit: import of analytic points under random scale (0.01–1000), rotation (±15°), offset (±1000) gives normalised coordinates equal to the analytic points normalised with the analytic LE. | ≤ 2e-6 c at 100 intervals (dominated by V4.3) ; and equal to the verifier's own spline normalisation of the same raw points to 1e-10·(1 + \|offset\|/scale) |
-| V4.5 | **Repaneling claims** (D-044 / `PRESERVED_TOLERANCES`) against exact NACA formulas: sections 0006, 0009, 0012, 0018, 0024, 2412, 4412, 4415, 6409, 2418, 23012, 23015, 23021; input 60, 100, 200 cosine intervals per surface; output n = 121, 122, 161, 201, 241, 321, 401, 641; spacing cosine and curvature. (a) repanel's own before/after report meets every stated tolerance; (b) after-repanel properties equal the exact NACA values of the same quantities (vertical thickness and mean of upper/lower at equal x in the normalised frame, enclosed area, positions), measured by mpmath on the analytic curve. | thickness, camber, area 1e-5 c; x positions 2e-3 c; TE gap 1e-12 (claim: end points kept, so exactly 0 expected); LE radius 2 % relative whenever `resolved` is true (h/r ≤ 0.2 for input and output), both vs the input spline (claim) and vs the analytic osculating radius (accuracy) |
+| V4.5 | **Repaneling claims** (airfoil-import specification / `PRESERVED_TOLERANCES`) against exact NACA formulas: sections 0006, 0009, 0012, 0018, 0024, 2412, 4412, 4415, 6409, 2418, 23012, 23015, 23021; input 60, 100, 200 cosine intervals per surface; output n = 121, 122, 161, 201, 241, 321, 401, 641; spacing cosine and curvature. (a) repanel's own before/after report meets every stated tolerance; (b) after-repanel properties equal the exact NACA values of the same quantities (vertical thickness and mean of upper/lower at equal x in the normalised frame, enclosed area, positions), measured by mpmath on the analytic curve. | thickness, camber, area 1e-5 c; x positions 2e-3 c; TE gap 1e-12 (claim: end points kept, so exactly 0 expected); LE radius 2 % relative whenever `resolved` is true (h/r ≤ 0.2 for input and output), both vs the input spline (claim) and vs the analytic osculating radius (accuracy) |
 | V4.6 | The LE-radius `resolved` flag is never true in a case that misses 2 %; cases outside the domain are never claimed (`ok` false). | 0 violations |
 
 ### V5 Tests changed after their first run (implementer's list, items 6–10)
@@ -163,7 +168,7 @@ Each defect is a strict `xfail` in `tests/verify_airfoil_import.py` (`test_va<n>
 | VA-8 | **medium** | The service raises an untyped `UnicodeEncodeError` for a lone surrogate in `text` (`.encode("utf-8")` sits outside the try). | `import_airfoil_use_case({"text": "N\ud800\n…"})` |
 | VA-9 | low | Edit and constraint values are not fully validated, so huge integer factors, `set_thickness` 1e300, string or huge constraint values, and `edits=None` raise untyped exceptions. | `apply_edit(p, {"op": "scale", "factor": 10**400})` |
 | VA-10 | low | Local paths: an unreadable file raises `PermissionError` (open is outside the try), and a NUL in the path raises `ValueError`. | `chmod 000 f.dat; import_airfoil(path)` |
-| VA-11 | **medium** | The D-044 / doc claim "LE radius to 2 % when h/r ≤ 0.2 for input and output" is false inside its own domain: 14 cases, e.g. NACA 4406 (180 intervals → 122 cosine, h/r 0.198/0.167) 2.57 %; NACA 0006 (200 → 121) 2.04 %. The (h/r)²/12 model underestimates the spline's LE curvature error about 4–6× (each radius is ~1 % off the exact one, in opposite directions). The run-time `ok` flag is honest: it is False. | `repanel(normalise(naca 0006 at 200 intervals), 121)` |
+| VA-11 | **medium** | The import-specification / doc claim "LE radius to 2 % when h/r ≤ 0.2 for input and output" is false inside its own domain: 14 cases, e.g. NACA 4406 (180 intervals → 122 cosine, h/r 0.198/0.167) 2.57 %; NACA 0006 (200 → 121) 2.04 %. The (h/r)²/12 model underestimates the spline's LE curvature error about 4–6× (each radius is ~1 % off the exact one, in opposite directions). The run-time `ok` flag is honest: it is False. | `repanel(normalise(naca 0006 at 200 intervals), 121)` |
 | VA-12 | low | x of max camber of a symmetric section is round-off noise (\|camber\| ~1e-6 is above the 1e-12 zero threshold). The 2e-3 claim fails by up to 0.055 c in 17 cases, mostly even node counts, and the import's `repaneled` diagnostic reports a spurious tolerance failure. The implementer's 30 cases used only odd n. | `repanel(naca0012 at 100 intervals, 122)` |
 | VA-13 | low | Decimal commas followed by an inline comment or a third column are refused as `zero_chord` instead of `comma_decimal_suspected`. With `decimal_comma=True`, the 3-column table parser ignores the flag and refuses a valid file (`too_few_points`). | `"0,5 0,1 # c"` rows; `x;yu;yl` with decimal commas |
 | VA-14 | low (doc) | The report's TGAP error estimate \|Δgap\|·(½gφ)²/blend has the wrong blend dependence. The measured error equals ½\|Δg\|[(1+δ)e^{δk} + (1−δ)e^{−δk} − 2] (δ = ½g sin φ, k = 1/blend − 1) to 3 digits, and reaches 4.7e-6 c at blend 0.01 (NACA 9412), ~50× the stated formula. The behaviour itself matches XFOIL 6.99 TGAP. | `set_te_gap(gap=0.01, blend=0.01)` on NACA 9412 |
@@ -213,7 +218,7 @@ with the pre-registered assertion, so the record cannot drift.
 4. **LE-radius resolution domain (item 9). Not sound as stated.** The domain was added after
    a failure, and the derivation ("(h/r)²/12, 6× margin") is wrong by about 4–6×. Cases inside
    the domain still fail (VA-11). The tolerance itself was not loosened, and the runtime flag
-   reports the failures honestly. The claim in D-044 and the module doc must be narrowed
+   reports the failures honestly. The claim in the airfoil-import specification and the module doc must be narrowed
    (for example h/r ≤ 0.12, to be verified) or restated.
 5. **Exploratory XFOIL comparison (disclosed). Honest.** The 5e-5 c tolerance is 3 500× the
    measured worst LE difference (1.4e-8 c). It is loose, but it hides nothing.
@@ -257,13 +262,13 @@ What blocks promotion:
 - the owner's headline requirement, robust custom-file import with "refuse rather than
   guess", is broken by silent misreads (VA-1, VA-2, VA-3);
 - the untyped-error contract is broken, including from the service (VA-5, VA-6, VA-8, VA-18);
-- one D-044 claim is false (VA-11).
+- one airfoil-import specification claim is false (VA-11).
 
 **Merge: not yet.** Fix the high and medium items, then re-check:
 - high: VA-1, VA-2, VA-18;
 - medium: VA-3, VA-5, VA-6, VA-8, VA-11.
 
-Before D-044 is accepted, narrow or restate its LE-radius clause and correct the TGAP note
+Before the airfoil-import specification is accepted, narrow or restate its LE-radius clause and correct the TGAP note
 (VA-14). The low items (VA-4, VA-7, VA-9, VA-10, VA-12, VA-13, VA-15, VA-16, VA-17) can be
 fixed in the same pass or tracked as follow-ups. Each has a strict xfail that will turn into
 an XPASS, and so fail the gate, once it is fixed. Remove the xfail mark at that point.
@@ -282,8 +287,8 @@ AEROFORGE_NETWORK_TESTS=1 uv run pytest tests/verify_airfoil_import.py -k uiuc
 Verifier: a second independent review sub-agent (not the round-1 verifier). Branch
 `verify/airfoil-import-r2`, created at feat/airfoil-import 0af532b (fix round 1, VA-1…VA-18,
 on top of the round-1 merge e252c6e). Read: round 1 above, the implementer's "Fix round 1"
-section of `validation/reports/airfoil-import.md`, the PR #41 fix-round description and the
-proposed D-044 text, `AGENTS.md` (main checkout, read only).
+section of `validation/reports/airfoil-import.md`, the PR #41 fix-round description, and the
+proposed airfoil-import specification.
 
 ## R2 Part 1 — Expectations and pass/fail criteria (pre-registered)
 
@@ -487,10 +492,10 @@ Each is a strict xfail in `tests/verify_airfoil_import_r2.py` (`test_vb<n>_…`)
 |---|---|---|---|
 | VB-6 | **high** | Silent misread. An LE-start loop of a symmetric open-TE section rotated ≥ 12° imports ok=True with the lower TE point prepended: a fabricated closed TE (gap 0 instead of 0.0025 c) and an extra panel across the base, with only an `order_le_start_loop` warning. The LE-start split detects the gap by absolute steepness \|Δx\|/\|Δ\| < 0.2 (sin 12° = 0.208), the flaw fixed in `end_wedges` this round. Rotations ≤ ±20° are documented as covered; cambered sections are refused (`non_monotonic_surface`) instead | NACA 0012, 60 intervals, rotated 12°, rows `loop[60:] + loop[:60]` |
 | VB-4 | **medium** | `backwards_section` heuristic. (a) A round-nosed flat or cambered plate with a bevelled TE is refused as backwards (its LE-end surfaces are parallel over arc 0.03–0.06, so the LE wedge is ≈ 0°). (b) The same plate mirrored or rotated 180° imports ok=True backwards. (c) A thin Kármán–Trefftz section with TE angle ≳ 29° (forward ratio ≥ 0.63) imports ok=True when mirrored or rotated 180° (165° too for the thinnest case). The measured envelope (≤ 0.42 forward) holds for NACA-type sections only | `_plate(0.03, 0.10)` forward / mirrored; Kármán–Trefftz n = 1.82, centre (−0.05, 0.03), mirrored |
-| VB-1 | **medium** (claim) | The 1.86 % accuracy claim (D-044, doc) assumes the kink is on the centre node. With the LE between samples, G reaches 1.805, so resolved sets miss the exact radius by up to 2.6 % (measured 2.57 %). The 2 % *preservation* bound's derivation has the same gap (max E_k can be 2.59 %), but preservation was never observed above 0.92 % on NACA inputs | NACA 0024, β = (k + ¼)π/36 |
+| VB-1 | **medium** (claim) | The 1.86 % accuracy claim (import specification, doc) assumes the kink is on the centre node. With the LE between samples, G reaches 1.805, so resolved sets miss the exact radius by up to 2.6 % (measured 2.57 %). The 2 % *preservation* bound's derivation has the same gap (max E_k can be 2.59 %), but preservation was never observed above 0.92 % on NACA inputs | NACA 0024, β = (k + ¼)π/36 |
 | VB-2 | **medium** | The domain uses h = the mean of the two panels at the LE node, but the stencil spans ±3 nodes. One extra point near the LE halves h, so a set twice too coarse is "resolved". Preservation then fails (resolved, ok=False, Δ up to 4.7 %) and accuracy reaches 3.0 % | NACA 0012, 54 cosine intervals plus one upper point at 0.2 of the first parameter step → repanel 401: Δ = −2.33 % |
-| VB-3 | **medium** | The derivation covers \|b/a\| ≤ 0.4244 (module doc), but the runtime claims "resolved" for any nose, and the D-044 text omits the restriction. On NACA 4-digit-modified-type noses with \|b/a\| ≥ 1.0 (I = 2, 3, 4, 6, 8, 9 at m = 0.3–0.5; \|b/a\| up to 5.9) the resolved claim fails; \|b/a\| ≤ 0.56 passed: preservation up to 5.7 %, accuracy up to 14.8 % | I = 9, m = 0.3, t = 21 %, 60 cosine intervals → repanel 401: Δ = +5.7 % |
-| VB-5 | low (disclosure) | `set_te_gap(gap=0)` at small blend overshoots by the TGAP miss, so the TE points cross (9412, blend 0.01: 1.6e-6 c). The edit reports only `te_gap_changed`, and the importer's own checks refuse the result (`self_intersection`; 4415: `negative_thickness`). This matches XFOIL. The D-044 TGAP note should say so, and the edit should flag it | NACA 9412, `set_te_gap(0, 0.01)` → re-import |
+| VB-3 | **medium** | The derivation covers \|b/a\| ≤ 0.4244 (module doc), but the runtime claims "resolved" for any nose, and the import-specification text omits the restriction. On NACA 4-digit-modified-type noses with \|b/a\| ≥ 1.0 (I = 2, 3, 4, 6, 8, 9 at m = 0.3–0.5; \|b/a\| up to 5.9) the resolved claim fails; \|b/a\| ≤ 0.56 passed: preservation up to 5.7 %, accuracy up to 14.8 % | I = 9, m = 0.3, t = 21 %, 60 cosine intervals → repanel 401: Δ = +5.7 % |
+| VB-5 | low (disclosure) | `set_te_gap(gap=0)` at small blend overshoots by the TGAP miss, so the TE points cross (9412, blend 0.01: 1.6e-6 c). The edit reports only `te_gap_changed`, and the importer's own checks refuse the result (`self_intersection`; 4415: `negative_thickness`). This matches XFOIL. The import-specification TGAP note should say so, and the edit should flag it | NACA 9412, `set_te_gap(0, 0.01)` → re-import |
 | VB-7 | low | Refusal codes `leading_edge_not_interior` (reachable: a Lednicer lower block written TE → LE) and `degenerate_points` are missing from the documented refusal list, which claims to be complete | Lednicer 2412 with the lower block reversed |
 
 Informational notes (not defects):
@@ -518,7 +523,7 @@ Informational notes (not defects):
   fixed defect. R2.4 confirms the new list exactly.
 - E-5 marker removal: **justified**. R2.5b measures ≤ 1.4e-15 c at \|offset\|/scale up to 1e12.
 
-### Verdict on the proposed D-044 text (fix-round version)
+### Verdict on the proposed airfoil-import specification (fix-round version)
 **Not acceptable as written.** Four clauses need changes; the rest is supported by measurement.
 - **Supported:**
   - the refusal policy;
@@ -532,13 +537,13 @@ Informational notes (not defects):
     lies at the LE.
   - "Elsewhere the radius is reported unresolved" is false for graded spacing (VB-2) and for
     non-NACA-type noses (VB-3). Measure h over the whole 7-node stencil (for example its
-    largest panel), and state in D-044 itself that the domain covers NACA 4/5-digit-type noses
+    largest panel), and state in the specification itself that the domain covers NACA 4/5-digit-type noses
     (\|b/a\| ≤ 0.4244), or detect the kink coefficient from the data.
   - "Measured worst 1.19 % / 1.40 %" is true only for the implementer's sample. Round 2
     measured 0.92 % preservation and 2.57 % accuracy on NACA inputs.
 - **Refusals added.** `backwards_section` is a heuristic. It refuses real forward plates and
   accepts their mirror images, and it accepts thin, large-TE-angle sections backwards (VB-4).
-  D-044 should say so, and name `max_end_wedge_ratio=None` as the way to import plates.
+  The specification should say so, and name `max_end_wedge_ratio=None` as the way to import plates.
 - **TGAP note.** The formula and the 4.7e-6 → 4.7e-8 c numbers are verified. Add that closing
   to gap 0 at small blend overshoots and crosses the TE (VB-5).
 - **"Every failure … with a named code".** True in substance. The documented code list is
@@ -560,7 +565,7 @@ What blocks promotion:
 - the VA-3 heuristic both refuses and silently accepts real sections (VB-4);
 - the VA-11 claims are still false in parts of their stated domain (VB-1…VB-3).
 
-**Merge: not yet.** Fix VB-6, and either fix or narrow VB-1 to VB-4 in code, doc and D-044,
+**Merge: not yet.** Fix VB-6, and either fix or narrow VB-1 to VB-4 in code, doc and the airfoil-import specification,
 then re-check. VB-5 and VB-7 are low and can go in the same pass. Separately, 753ff98 (flap,
 high points, smooth, §2.6 properties, estimates) needs its own independent verification
 before any status above `implemented` is claimed for it (N-R2-3).
@@ -584,8 +589,7 @@ Verifier: a third independent review sub-agent (neither the round-1 nor the roun
 Branch `verify/airfoil-import-r3`, created at feat/airfoil-import e5d8629 (fix round 2,
 VB-1…VB-7, on top of the round-2 merge 66abfe2). Read: rounds 1 and 2 above, the implementer's
 "Fix round 2" section of `validation/reports/airfoil-import.md`, the PR #41 "Fix round 2"
-description with the proposed final D-044 text, `validation/cross_checks/airfoil_backwards_rates.py`,
-`AGENTS.md` and D-044 in `DECISIONS.md` (main checkout, read only).
+description with the proposed final airfoil-import specification text, and `validation/cross_checks/airfoil_backwards_rates.py`.
 
 Orchestrator decision taken in round 2 and checked here: the backwards heuristic **refuses
 only unambiguous cases and otherwise accepts with a warning**.
@@ -709,7 +713,7 @@ Own scan (AST plus regex over strings passed to `AirfoilImportError`, `EditRejec
 "Diagnostics" section; the implementer's AST test fails if one code is removed from the doc
 (mutation check).
 
-### R3.9 D-044 final text
+### R3.9 Airfoil-import specification final text
 Each factual clause checked against R3.1–R3.8. **Pass:** no false or overstated claim.
 
 ### R3.10 Regression
@@ -777,8 +781,8 @@ not committed): NACA 6/6A 42 (14 sections × 12/40/120 stations), modified 4-dig
 | R3.3d | XFOIL 9412, the strict xfail and the replacement | **PASS / justified** (below) |
 | R3.6 | coverage floors | **Legitimate** (below). Re-counted: 287/720 (worst 0.678 %) and 84/192 (worst 0.625 %) |
 | R3.7 | 6-series | **PASS.** 324 cases: 41 resolved (claimed 35, within ±20 %), worst 0.462 % (claimed 0.46 %); 117 cases above 2 %, none resolved; largest 24.69 % (65-410, claimed 24.7 %); `resolved` equals the verifier's own recomputation of all three conditions in 324/324; first reasons h/r 198, \|b/a\| 85 |
-| R3.8 | every raised code documented | **PASS** (own wider scan: error-severity `Diagnostic` codes, codes passed through `_finite`, digits allowed). **The guard test is narrower than D-044 says (VC-3, low)** |
-| R3.9 | D-044 | **Not acceptable as written** (below) |
+| R3.8 | every raised code documented | **PASS** (own wider scan: error-severity `Diagnostic` codes, codes passed through `_finite`, digits allowed). **The guard test is narrower than the specification says (VC-3, low)** |
+| R3.9 | Import specification | **Not acceptable as written** (below) |
 | R3.10 | regression | **PASS.** Gate rc 0 (1853 passed, 24 skipped, 22 xfailed); XFOIL tests 18 passed + the 9412 strict xfail (the PR's "21 passed, 5 xfailed" is not reproduced; N-R3-4). Diff a3de64a → e5d8629 of the earlier test files: exactly the disclosed changes (9 markers removed; 2 strict xfails added; `test_backwards_section_refused` accepts `ambiguous_order`; the round-1 kink test computes the derivation's h itself, tolerance unchanged; the 0.0338 → `LE_KINK_RESOLUTION` change; floor 100 → 80). No tolerance loosened. Gate and oracle runs below |
 
 ### R3.1 VB-6: rotation sweep
@@ -921,7 +925,7 @@ Each is a strict xfail in `tests/verify_airfoil_import_r3.py`.
 |---|---|---|---|
 | VC-1 | **high** | An LE-start file with a duplicated TE row is split at the zero-length duplicate. It imports silently with a fabricated closed TE and one extra point (the VB-6 signature, at any rotation including 0°) | own NACA 0012, 40 intervals, LE-start rows, lower TE row twice → gap 0 (true 2.52e-3 c), 82 points |
 | VC-2 | medium | Ambiguous backward files are accepted with no warning, contrary to the decision. 128 of the implementer's 132 silent accepts are a different airfoil (sharp plates up to 7.3e-2 c; LE-start ellipses with a fabricated TE gap); an own arc plate gets its camber inverted | `_plate(0.03, 0.1, 0, "sharp")` mirrored; `ellipse t0.12` mirrored LE-start; own round-ended 3 % arc plate rotated 180° as LE-start rows |
-| VC-3 | low | The doc-code guard does not cover `check_geometry` refusals, though D-044 says it checks every raised code | delete `` `backwards_section` `` from the doc: the guard stays green |
+| VC-3 | low | The doc-code guard does not cover `check_geometry` refusals, though the specification says it checks every raised code | delete `` `backwards_section` `` from the doc: the guard stays green |
 | VC-4 | low (doc) | "Always an underestimate" is false for b > 0 noses inside the domain; the bound still holds | own nose b/a = +0.4, 300 intervals, LE between nodes: +0.38 % |
 
 Notes (not defects):
@@ -953,7 +957,7 @@ Notes (not defects):
   same argument for VA-15. `test_r3_kept_vb_xfails_fall_outside_the_domain` now asserts the
   fixed behaviour (unresolved, true reason). The orchestrator may retire the three markers.
 
-### Verdict on the final D-044 text
+### Verdict on the final airfoil-import specification text
 **Not acceptable as written; three clauses need changes.** The rest is verified.
 - **Verified:**
   - LE clause: the 7-node degree-6 estimator; h/r ≤ 0.2; h ≤ 0.0211·√(2r) with h the longest
@@ -1022,8 +1026,8 @@ What blocks promotion:
 
 Verifier: a fourth independent review sub-agent. Branch `verify/airfoil-import-r4`, created at
 feat/airfoil-import c172c9a (fix round 3, VC-1…VC-4). Read: R3 Part 2 and recommendation
-above, the "Fix round 3" section of PR #41 with the final D-044 text, the diff
-31077f5 → c172c9a, `AGENTS.md` (main checkout, read only).
+above, the "Fix round 3" section of PR #41 with the final airfoil-import specification text, and the diff
+31077f5 → c172c9a.
 
 **Scope (orchestrator, final-style round).** Block the merge only for (a) a silent misread
 (a realistic file that imports as a different airfoil with no warning), (b) a regression or
@@ -1053,7 +1057,7 @@ strict xfail (reason starts `VD-n`) with a minimal reproducer.
 | R4.3 | VC-3 AST scan | every code the importer emits on own files is in the scan; mutation of the doc is detected; constructions the scan cannot see listed as follow-ups |
 | R4.4 | VC-4 text: kink error has the sign of b | own nose family y = a√x + b·x: radius error < 0 for b < 0, > 0 for b > 0 at the worst stencil |
 | R4.5 | centred shoelace; exact contour distance | far-from-origin files orient correctly (no false `zero_area`); distance as R4.2d |
-| R4.6 | D-044 final text | every number reproduced or traced to a test |
+| R4.6 | Import specification final text | every number reproduced or traced to a test |
 | R4.7 | regression | gate rc 0 with the PR's counts (2136 passed, 24 skipped, 14 xfailed, ± this round's tests); oracle run 22 passed, 5 xfailed; `test_r3_vc2_backward_readings_really_differ` re-pointing keeps its distance checks unchanged |
 
 ## R4 Part 2 — Results
@@ -1086,10 +1090,10 @@ xfails). XFOIL 6.99 SHA-256 252d783a…32ae (scratch copy).
 | R4.2b | rates | **Reproduced exactly** for every non-families group (NACA 484/0/2 and 972/0/0; KT 531/9/0 and 1 052/28/0; CST+egg 44/0/4 and 96/0/0; R2 set; flatbacks 18/0/3; plates 172/6/2 and 356/4/0; sharp plates 0/89/1 and 0/180/0; ellipses+diamond 10/0/5 and 18/8/4). Families with the round-3 verifier's file: forward 270/15/12 (doc 286/9/2), backward 0 silent. Totals here: forward 1 559 / 119 (7.0 %) / 29; backward 3 160 / 250 / 4 (the diamond) |
 | R4.2c | the new `ambiguous_order` refusals | **Acceptable.** All are LE-start single loops (closure row listed twice) with a round or cut far end. Selig, Lednicer with counts and Lednicer without counts (blank line) of an ellipse, a closed NACA 0012 and a closed-base flatback import without a refusal (test). UIUC/airfoiltools/XFOIL files are Selig or Lednicer, so no common database file is refused |
 | R4.2d | `_contour_distance` | **PASS.** Equals the own brute force (every sample against every segment) to 0 relative difference on 300 random polygons, incl. clustered ones |
-| R4.3 | VC-3 scan | **PASS.** 89 codes, all documented; mutation test and run-time cross-check pass. Codes passed as non-literals at 7 sites are forwarded codes scanned at their origin. Blind spot (nit): a literal passed **positionally** to a helper (`_finite(…, "invalid_constraint")`) is invisible, though that code is also raised literally. The D-044 sentence describes exactly what is scanned |
+| R4.3 | VC-3 scan | **PASS.** 89 codes, all documented; mutation test and run-time cross-check pass. Codes passed as non-literals at 7 sites are forwarded codes scanned at their origin. Blind spot (nit): a literal passed **positionally** to a helper (`_finite(…, "invalid_constraint")`) is invisible, though that code is also raised literally. The specification sentence describes exactly what is scanned |
 | R4.4 | VC-4 sign of b | **PASS.** Own family y = ±(a\|u\| + b·u² − c·u⁴), x = u²: b/a = −0.4, −0.2 give −0.475 %, −0.239 %; +0.2, +0.4 give +0.241 %, +0.485 % (300 intervals, LE between nodes); LE on a node / between = 0.67 ≈ (6/5)/1.8048 |
 | R4.5 | centred area | **PASS.** 1e-3 chord at (1e4, 3e3), both directions: correct orientation, no `zero_area`, 1.2e-9 from the origin import (input resolution 1.8e-9) |
-| R4.6 | D-044 | **Acceptable** (below) |
+| R4.6 | Import specification | **Acceptable** (below) |
 | R4.7 | regression | **PASS.** Gate on the PR tree c172c9a (+ this round's report only): rc 0, **2136 passed, 24 skipped, 14 xfailed** (393.8 s), = the PR. XFOIL oracle `-m oracle`: **22 passed, 5 xfailed** (9412 VB-5 + 4 RC1), = the PR. Re-pointed `test_r3_vc2_backward_readings_really_differ`: **legitimate**. Only the three outcome asserts changed (`accepted` → `warned`, i.e. the defect's evidence → the fix); the four distance asserts that make it evidence are unchanged |
 
 ### Defects
@@ -1106,13 +1110,13 @@ Also follow-ups, not tests:
 - **Split guard** (R4.1d): unreachable; remove it or turn it into the VD-F1 rule.
 - **Documented limitation, sharper wording.** For a section whose TE is blunter than its nose,
   the forward file is refused, and the backward file imports **silently as the reversed
-  section** (own closed-base wedge, 26/30 files). D-044 says only that the heuristic can be
+  section** (own closed-base wedge, 26/30 files). The specification says only that the heuristic can be
   turned off for such a section.
 - **Families file.** The 99-section families sample behind 113 / 6.6 % is still not
   committed, so the families rows cannot be reproduced exactly (R3 noted the same).
 - **VC-3 nit.** Literals passed positionally to a helper are not scanned.
 
-### Verdict on the final D-044 text
+### Verdict on the final airfoil-import specification text
 **Acceptable as written.** Every clause checked:
 - duplicates removed before the order rule (R4.1a);
 - clearly forward and invariant definitions match the code (R4.2a);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation check of the round-3 fixes (R3-*, observations, D-050).
+"""Mutation check of the round-3 fixes (R3-*, observations, GitHub Releases asset URLs).
 
 Same method as ``verify_components_r2_mutations.py`` (whose runner this reuses): each fix is
 reverted in the working tree by exact text substitutions, its guard tests run, the file is
@@ -122,11 +122,11 @@ base.MUTATIONS[:] = [
                          "                              r\"|^native files in a \")")],
      [f"{VL}::test_platform_problems_are_never_excepted",
       f"{OWN}::test_the_d7_abi_floor_message_is_never_excepted"]),
-    # D-050
-    ("D-050 make_index", MI, [("            url = distribution.asset_url(tag, a[\"name\"]) if urls == \"github\" else a[\"name\"]",
-                               "            url = a[\"name\"]")],
+    # GitHub Releases asset URLs
+    ("GitHub Releases make_index", MI, [("            url = distribution.asset_url(tag, a[\"name\"]) if urls == \"github\" else a[\"name\"]",
+                                         "            url = a[\"name\"]")],
      [f"{OWN}::test_make_index_writes_release_asset_urls_and_a_release_plan"]),
-    ("D-050 check_release", CR, [("    if a.url != want:  # type: ignore[attr-defined]", "    if False:")],
+    ("GitHub Releases check_release", CR, [("    if a.url != want:  # type: ignore[attr-defined]", "    if False:")],
      [f"{OWN}::test_check_release_refuses_other_hosting"]),
 ]
 

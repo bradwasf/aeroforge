@@ -1436,9 +1436,9 @@ It covered:
 ## 13. Implementer resolution of RW12–RW16 and the §12.4 observations
 
 Base: `origin/verify/web-r5` at 31866c0, merged into `feat/web` (fast-forward from 876f21e).
-My regression tests are in `tests/test_server_web_r6_fixes.py` (41 tests). The local-only state
-files (AGENTS.md, DECISIONS.md and the others) were read from the main checkout and not
-edited. Decision text is in this section and in the PR description.
+My regression tests are in `tests/test_server_web_r6_fixes.py` (41 tests). Local-only project
+state files were not edited on this branch; relevant design rationale is recorded in this section
+and in the PR description.
 
 ### 13.1 Defect → fix → test
 
@@ -1592,7 +1592,7 @@ service.md, web.md, §12–§13 and the "Round 6" section of the PR description.
 | G10 | Items left open | O18 `acl_get_entry`, F4(b) and NFS: expect them documented in the report and PR; I will check whether SECURITY.md/service.md state the NFS and forged-record limits to users. |
 | G11 | L1/L2 | **PASS.** `layout.spec.ts` passes in `dev` and `served`. My own screenshots at 1600×1000 and 1100×800: labels and fields share rows, the unit select is unclipped, console sources stay one line in an 18ch column with an ellipsis. |
 | G12 | Merge 66559df | The tree equals `git merge-tree 741ed2a 93f4696` except AGENTS.md (dropped; its one feat/web line is in the local file), SOURCES.md, pyproject.toml, THIRD_PARTY_NOTICES.md and the four dynamics tests, whose ASTs are identical (one blank line each). **Expected finding:** the SOURCES.md "union" is malformed: main's longer `[SLJ2016]` text (the 6-DOF use cited by docs/modules/dynamics.md) is left as an orphaned continuation after `[MKC2009]` and a blank line, so `[SLJ2016]` reads as before main (Low, provenance docs). Notices: the gate's freshness check passes. |
-| G13 | #36 port note | It applies to 66559df: the conflicts are exactly cli.py, security.py, api.md and DECISIONS.md; with the three cli.py/security.py steps applied, `tests/test_parent_watch.py` passes, and `SHUTDOWN_GRACE_S == 10`, `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` and `PARENT_GONE_GRACE_S == SHUTDOWN_GRACE_S` hold. |
+| G13 | #36 port note | It applies to 66559df: the conflicts are exactly cli.py, security.py, api.md and a local-only state file; with the three cli.py/security.py steps applied, `tests/test_parent_watch.py` passes, and `SHUTDOWN_GRACE_S == 10`, `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` and `PARENT_GONE_GRACE_S == SHUTDOWN_GRACE_S` hold. |
 | G14 | e2e | 30 passed, 1 failed (`workflow.spec.ts`, C22), 1 skipped (B7 `dev`). |
 | G15 | Gate | `scripts/check.sh` with `web/dist` built passes apart from my strict xfails. |
 
@@ -1750,8 +1750,8 @@ Info:
 - **SOURCES.md:** no entry id of either side is lost. **New, M1:** the "union" is malformed. The `[SLJ2016]` entry keeps feat/web's one-line use. Main's longer text, which names the 6-DOF equations, the stability→body transform and the inertia convention in `aeroforge-dynamics` that docs/modules/dynamics.md cites `[SLJ2016]` for, is left as a headless continuation after `[MKC2009]` and a blank line.
 
 **#36 port note (head 4ad6e88) against 66559df.**
-- **Conflicts.** `git merge-tree 66559df 4ad6e88` conflicts in exactly cli.py, security.py, docs/api.md and DECISIONS.md (modify/delete), as the note says.
-- **Scratch tree (not a worktree).** The merged tree was exported to a scratch directory, with feat/web's security.py and cli.py and DECISIONS.md deleted. The two cli.py edits were applied at their exact anchors. The parent watch is armed straight after `parse_args`; `server = _Server(…)`, then `parent_watch.attach(server)`, then `server.run(sockets=[sock])`.
+- **Conflicts.** `git merge-tree 66559df 4ad6e88` conflicts in exactly cli.py, security.py, docs/api.md and a local-only state file (modify/delete), as the note says.
+- **Scratch tree (not a worktree).** The merged tree was exported to a scratch directory, with feat/web's security.py and cli.py and the local-only state file deleted. The two cli.py edits were applied at their exact anchors. The parent watch is armed straight after `parse_args`; `server = _Server(…)`, then `parent_watch.attach(server)`, then `server.run(sockets=[sock])`.
 - **Grace contract:**
   - `SHUTDOWN_GRACE_S = 10`, parsed the way the desktop's Rust test parses it;
   - `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` is present;
@@ -2766,3 +2766,295 @@ Not in this round: the write-ahead intent marker for the kill window (§20 F2), 
 Docs: docs/modules/service.md.
 
 Gate: `bash scripts/check.sh` (full, under `cpu-slot.sh`) passed on the final tree. pytest: 2135 passed, 2 skipped (opt-in), 2 xfailed (I1 and the kept RW38 commit marker above). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. All other steps pass. e2e, two runs on the final tree: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22), 1 skipped, each. The first gate run on an earlier tree failed 28 tests; both causes are described above.
+
+## 22. Verifier re-check of round 10 (RW38–RW45) on main d7ba84a
+
+- I am an independent verifier, not the implementer. Branch `verify/recheck-web-components`,
+  worktree `.worktrees/recheck-web-components`, at `origin/main` **d7ba84a**. 2026-12-12,
+  macOS 27.2 arm64 (APFS).
+- **What is checked is main, not `feat/web`.** Round 10 was merged onto main's #18/#51
+  write-ahead store. There, the event is announced in `log.head` and appended first, and the
+  change runs inside the announcement window. Staged files and swaps are described in
+  `log.intent`. `_write_landed`, `_cut_log` and `_UNLOGGED`, which §21 describes, do not exist
+  on main. Their roles are taken by `store._land`, the announce/append/advance protocol and
+  `_settle_failed`. Each RW claim is therefore tested against main's code.
+- Environment: this worktree's own `.venv` (`uv sync --locked --all-extras --all-groups`) and
+  `web/node_modules` (`npm ci`). For e2e, AVL 3.52 and XFOIL 6.99 were built into this
+  worktree's `.tools` from the SHA-checked cache (`scripts/build_avl.sh`,
+  `scripts/build_xfoil.sh`). Nothing was copied from another worktree's environment.
+- New tests: `tests/verify_web_r10_recheck.py`. Every confirmed defect is a strict xfail naming
+  its ID (RW46–RW50). In-process probes use `create_app(port=47890)` with a matching
+  `base_url`, and no socket is bound. e2e ran on random free ports, checked first.
+- Every pytest, e2e and build command ran under `.local-tools/cpu-slot.sh`.
+
+### 22.1 Expectations (from reading main's code before running the new probes)
+
+| # | Item (§21) | Expectation on main |
+|---|---|---|
+| G1 | RW38 | `fsutil.fsync_dir` is best-effort, so `atomic_write` never raises after its rename. `_land` decides a post-rename error from what is on disk, and the final `log.head` advance is best-effort. **PASS** expected for EMFILE on every directory open, for a post-rename error (also a non-write errno, EIO) on every write, for a `0o300` project directory on four routes, and for the final `log.head` advance failing. **Risk:** with write-ahead, an effect that fails *before* its bytes land, after the event is appended, is refused to the caller but completed by the next recovery (head move). |
+| G2 | RW38 kept marker and retarget | `verify_web_r9 test_f1_rw38_a_commit_…` passes unmarked on main, because main's m3 check lists `revisions/` before the append, so the commit is refused before any write. The retargeted form (typed refusal with nothing written, or a logged success) holds. |
+| G3 | `_write_landed` no-op fix | On main a head move to the same head in a read-only project is refused at the announcement (append), so every file, log files included, is byte-identical. |
+| G4 | RW39 | `create_project` removes the directory on any failure of `Project.create`, and `experiments.define` removes what it made. **PASS** expected at every step. **Risk (read in the code):** the free-name check is outside any lock, and `Project.create` checks `project.json` before it takes the project lock. So the loser of a same-name race fails, and **the rollback `shutil.rmtree(root)` then deletes the winner's project**. |
+| G5 | RW40 | Swaps go through `store._swap_in`/`swap_logged`. The second rename failing restores the backup, and the settled intent records "not applied". **PASS.** |
+| G6 | RW41 | `check_revision` validates the model under the lock (`set_head`, `_open`). **PASS:** `PUT …/head` is refused, and the model routes answer 422. |
+| G7 | RW42 | `_open` uses `strerror` for an `OSError`. **Risk:** non-`OSError` messages that hold a path (for example `Project.open`'s ``f"{root} is not an AeroForge project"``) are still echoed, and the listing's `error` is `str(e)`. |
+| G8 | RW43 | A `None` row of a listed report is re-checked under the lock. **PASS**, deterministic and under a short race. |
+| G9 | RW44 | `runs._job_error` maps write errnos and store errors. **Risk:** any other `OSError` is formatted with `str(e)`. |
+| G10 | RW45 | Write errnos raised outside the lock (create, experiment `mkdir`) become 409 `project_unwritable`. **PASS.** |
+| G11 | RW40 changed implementer assertion | Legitimate: §20's RW40 asks for exactly the new behaviour. |
+| G12 | Security surface | Token, Host, Origin, CSP and the loopback bind are unchanged. **PASS.** |
+
+### 22.2 Results
+
+**The reproducers from §20 and the implementer's tests.**
+`uv run pytest -q -n 4 tests/verify_web_r9.py tests/test_web_r10_fixes.py tests/test_server_web_r6_fixes.py`
+gives **112 passed** in 16.03 s, with no xfail left in `verify_web_r9.py`.
+
+**This round's file.** `uv run pytest -q -n 4 tests/verify_web_r10_recheck.py` gave
+**43 passed, 6 xfailed** (strict) in 3 runs out of 3. With `--runxfail` it gives
+**6 failed, 43 passed**, and each failure is the defect its reason names.
+
+**Mutation check.** A pytest plugin in the scratchpad patched one function at session start. No
+product file was edited. Each mutation was caught:
+- M1, `fsync_dir` raising again (pre-RW38): `test_rw38_emfile_…[report]` fails.
+- M2, `_land` without the on-disk decision: `test_rw38_an_error_after_any_rename_…` fails for
+  set_head, approve, commit and change.
+- M5, `_job_error` back to `str(e)`: `test_rw44_every_job_kind_…` fails.
+- M6, `check_revision` without model validation: `test_rw41_…` fails.
+
+**G1, RW38: fixed.**
+- **EMFILE on every directory `fsync`:** `os.open(dir, O_RDONLY)` raises EMFILE, and the
+  injection fired in every case.
+  - The 7 writes are commit, change, head move, approve, graph, experiment definition and
+    report.
+  - All 7 succeed, their event is in the log, and a fresh service reports `log_integrity`
+    `ok`.
+- **A post-rename error with a non-write errno (EIO):**
+  - Setup: every rename of a project file lands and then raises. The exceptions are the log
+    files and anything inside a hidden `.build-*`/`.old-*` directory.
+  - The 7 writes succeed. Their change is on disk, their event is logged, and the log
+    verifies.
+  - For the swap, `_settle_failed` records the outcome as applied and the write returns.
+- **A project directory of mode `0o300`:**
+  - Routes: `PUT …/head`, approve, `POST …/revisions` and `PUT …/graph`.
+  - Each either answers 2xx with its event logged, or 409 `project_unwritable` with every
+    file byte-identical, no event and no path.
+  - The log is `ok` afterwards in every case. The permanently broken log that §20 measured
+    is gone.
+- **The final `log.head` advance fails** (ENOSPC, once): `set_head` returns without error,
+  `log.jsonl` is only extended, `head_moved` is logged, the head moved, and the log is `ok`.
+  The record is never cut.
+- **Observation O1 (Info, the write-ahead design, no ID):**
+  - Setup: during `PUT …/head`, `project.json` cannot be written (ENOSPC before the rename).
+  - The answer is 409 `project_unwritable`, and it does **not** say "nothing was changed".
+    The `head_moved` event is already appended and announced.
+  - The next recovery (the next open) completes the move. So the head moves after a refusal,
+    with a consistent log.
+  - This is honest under write-ahead, but a client that retries a different head in between
+    is refused (the m3/R4-5 checks). Worth one line in docs/modules/service.md.
+
+**G2, the RW38 marker and the retarget: fixed.**
+- `verify_web_r9 test_f1_rw38_a_commit_…` passes unmarked on main, because the commit is
+  refused before any write.
+- Its `pytest.raises` is correct for main. I did not edit `verify_web_r9.py`. The retarget §21
+  asks for is `test_rw38_retargeted_commit_into_a_write_only_revisions_dir`, which accepts
+  either outcome. On main it observes the refusal: `filename == "revisions"`, nothing
+  written, no event, log `ok`.
+
+**G3, the no-op head move: fixed.** In a read-only project (`0o555`, `.lock` present),
+`PUT …/head` to the current head answers 409 `project_unwritable`. Every file in the project
+root, `log.jsonl` and `log.head` included, is byte-identical, and the log is `ok`.
+
+**G4, RW39: fixed for the single-writer cases. A new Medium (RW46) comes from its rollback.**
+- **A create refused at any of 5 steps** answers 409 `project_unwritable` with no path, leaves
+  no directory and no listing row, and the name can be created again (201).
+  - The steps are: the staged creation record, `project.json`, `log.jsonl`, `log.head`, and
+    the `mkdir` of `reports/`.
+- **A refused first experiment definition** answers 409 and leaves the project byte-identical,
+  with no `experiments/` directory and the log `ok`. The 3 faults were the append, the
+  staging `mkstemp` and the `mkdir` of `exp-*`.
+- **RW46 (Medium, data loss; a regression in the RW39 fix, on top of a pre-existing race).**
+  - The race: `create_project` checks `root.exists()` outside any lock, and `Project.create`
+    checks `project.json` before it takes the project lock.
+  - What the loser does: it writes its own staged record and `project.json` inside the lock,
+    and `_complete_creation` then raises `LogIntegrityError`, or `FileExistsError` if the
+    winner was already done.
+  - RW39's `except BaseException: shutil.rmtree(root)` then **deletes the winner's
+    project**.
+  - Measured:
+    - **in process, no model, 2 threads behind a barrier:** in 298 of 300 trials one call
+      returned success and the project was gone afterwards. The other 2 were `ConflictError`
+      + success, which is correct.
+    - **over HTTP, no model** (`POST /api/projects` ×2 concurrently, two `TestClient`s on one
+      app): **20 of 20** answered (201, 409), and the 201 project did not exist afterwards.
+    - **over HTTP, with a model:** 50 of 50 answered (409, 409), and no project exists. The
+      loser's rollback removes the winner's directory while the winner commits its initial
+      model, so the winner fails too. There is no silent loss, but both creates are refused.
+  - Deterministic reproducer: `test_rw46_a_losing_same_name_create_…`.
+  - Before round 10, the loser left the directory, with the winner's `project.json`
+    overwritten by the loser's, so the project was corrupt rather than deleted. The race is
+    pre-existing; the deletion is new.
+  - Fix (suggested):
+    - create the project under a hidden temporary name, and rename it into place with
+      `os.rename`, which fails if the target exists; or
+    - make `Project.create` re-check `project.json` under the lock, and have the rollback
+      remove only a directory this call created (for example a `mkdir` without `exist_ok`,
+      then `rmtree` only on that).
+  - A related code-read risk, not reproduced: `experiments.define` decides `made` before it
+    takes the lock. A definition that fails with an `OSError` could remove an `experiments/`
+    directory that a concurrent definition has just filled.
+
+**G5, RW40: fixed.**
+- Setup: the swap's second rename (`.build-*` → report id) fails with ENOSPC (typed
+  `ProjectWriteError`) or EIO (raised as is). The injection fired in both cases.
+- The previous report stays listed and byte-identical, and no hidden `.build-*`/`.old-*` is
+  left.
+- If `report_generated` was appended, a `log_recovered` record follows with the swap's outcome
+  not applied. The log is `ok`, and there is no path in the error.
+
+**G6, RW41: fixed.**
+- A hash-valid revision whose model does not validate is refused by `PUT …/head`, by full id
+  and by a 12-character prefix (404/422), and the head never moves.
+- If it is planted as head behind the store's back, `GET` on the project, `/model`,
+  `/results`, `/compliance`, `/graph/status` and `/history` all answer 422
+  `project_unreadable`, with no path and no 500.
+
+**G7, RW42: partially fixed.**
+- An unreadable `project.json` names no path in `GET …` or in the listing, whether it has
+  mode 000, is a directory or is a symlink loop.
+- **RW47 (Low; RW42 covers `OSError` only):** a `project.json` whose `format` is foreign makes
+  `Project.open` raise ``ValueError(f"{root} is not an AeroForge project")``. Both the 422
+  and the listing's `error` then carry the **absolute path** of the project directory.
+- **RW48 (Low, pre-existing):** with `approvals/` at mode 000:
+  - `list_projects` puts ``f"{type(e).__name__}: {e}"`` into the row's `error`, which holds
+    the absolute path of the approval file;
+  - `GET /api/projects/demo` answers **500**, not a typed 422.
+
+**G8, RW43: fixed.**
+- The deterministic probe: `evidence.json` unseen at the first lookup. The report is listed,
+  and the row was looked at a second time, under the lock.
+- **The race:** two regenerators ran for 6 s while the main thread listed. There were
+  hundreds of listings and **0 misses** (the test asserts more than 50 listings and 0 misses).
+  It passed in 3 of 3 runs, and in the 1,526-test regression run.
+- **RW49 (Info, pre-existing, found on the way):** `_report_row` calls `json.loads` on
+  `evidence.json` unguarded. One report whose `evidence.json` is not JSON makes
+  `GET …/reports` answer **500** for every report of the project.
+
+**G9, RW44: fixed within its stated scope.**
+- In a read-only project, the errors of analysis-run, experiment-run and report jobs name no
+  path (`ProjectWriteError: the project cannot be written: Permission denied`).
+- **RW50 (Info):** `_job_error` formats any other `OSError` (ENOENT, ENOTDIR, EIO, EEXIST) with
+  `str(e)`, which includes its absolute filename.
+  - I found no job-level trigger. Breaking `results/` (a file, or 256 two-character files)
+    fails in the synchronous estimate first, which is a 500 with the traceback only in the
+    server log.
+  - So the risk is pinned at the unit level only.
+
+**G10, RW45: fixed.** In a read-only projects directory, `POST /projects` answers 409. In a
+read-only project and in a read-only `experiments/`, `POST …/experiments` answers 409. None of
+the answers names a path.
+
+**G11, the changed implementer assertion (RW40): legitimate.**
+- `test_o13_…_restores_the_previous_report` now requires what §20's RW40 asks for: the
+  previous, complete report listed, and no `.old-*` or `.build-*` left.
+- The old assertion (report hidden until regenerated) was the defect.
+- The test passes on main.
+
+**G12, the security surface: holds.**
+- My probe:
+  - `aeroforge.server.cli.HOST == "127.0.0.1"`, and there is no `--host` option;
+  - no token, or a wrong token, gives 401;
+  - Host headers `evil.example`, `127.0.0.1.evil.example:<port>` and `localhost:<port+1>`
+    are refused (400/421).
+- Existing suites, with `web/dist` built: `tests/verify_web_r4_live.py`,
+  `tests/test_server_security.py` and `tests/verify_service_http_security.py` give
+  **150 passed**, 0 skipped. The CSP checks are in `verify_web_r4_live`.
+- e2e `security.spec.ts` B1–B9 passed in both the `dev` and `served` projects. That includes
+  B8 (the CSP on the served UI, and on reports) and B9 (no token in the server log).
+
+**Regression run.**
+- Command: `uv run pytest -q -n 4 tests/verify_web_*.py tests/test_web_*.py tests/test_server_*.py tests/verify_service_http_security.py tests/verify_service_recheck_http.py`.
+- Result: **1526 passed, 9 skipped, 7 xfailed** in 138.5 s.
+  - The 7 xfails are I1 plus my 6.
+  - 7 of the skips are "web/dist not built", in a fresh tree before e2e built it. 1 is the
+    opt-in browser check. 1 is another opt-in.
+  - `verify_web_r8 test_e8_rw25_…` passed.
+
+**Web unit tests.** `cd web && npm test` gives **Test Files 24 passed (24), Tests 221 passed
+(221)**.
+
+**e2e** (`npm run e2e`):
+- **Run 1** (ports 54397/58292, before AVL and XFOIL were built into this worktree):
+  **35 passed, 2 failed, 1 skipped**. The failures:
+  - `navion_slice.spec.ts:33`: `node-derivatives` is `unavailable`, not `stale`;
+  - `workflow.spec.ts:37`: 8 of 11 nodes are stale, the other 3 unavailable.
+  - Both are the solver-backed nodes with no solver present. This is environmental, the
+    same class as C22.
+- **Run 2** (ports 49899/57116, after building AVL 3.52 and XFOIL 6.99 into `.tools`):
+  **37 passed, 0 failed, 1 skipped**, exit 0. The skip is `security.spec.ts:217` B7 in the
+  `dev` project, which passed in `served`. The known C22 failure no longer occurs on main.
+
+### 22.3 Verdict per item
+
+| Item (§21) | Verdict | Evidence |
+|---|---|---|
+| RW38 (Medium) | **fixed** | EMFILE ×7 writes, post-rename EIO ×7, `0o300` ×4 routes, the final `log.head` advance; log `ok` in every case; M1/M2 caught |
+| RW38 kept marker and retarget | **fixed** (marker removed legitimately; retarget added as a verifier test) | `verify_web_r9 …a_commit_…` passes unmarked; `test_rw38_retargeted_…` |
+| `_write_landed` no-op fix | **fixed** (as `_land` plus write-ahead on main) | read-only no-op `PUT …/head`: 409, files byte-identical |
+| RW39 create | **fixed** (single writer), **but its rollback introduces RW46 (Medium)** | 5 fault steps; RW46 race reproducers |
+| RW39 experiment | **fixed** | 3 fault steps |
+| RW40 | **fixed** | ENOSPC and EIO on the second rename |
+| RW40 changed assertion | **legitimate** | — |
+| RW41 | **fixed** | full id and prefix refused; 6 routes give 422; M6 caught |
+| RW42 (Info) | **partially fixed** | `OSError` kinds clean; RW47, RW48 |
+| RW43 | **fixed** | deterministic re-check, a 6 s race with 0 misses |
+| RW44 (Info) | **fixed** within its scope | 3 job kinds clean; RW50 residual |
+| RW45 | **fixed** | 3 read-only trees, all 409 |
+
+### 22.4 Defects (this round)
+
+| ID | Severity | Origin | Where | What | Fix (suggested) | Test |
+|---|---|---|---|---|---|---|
+| RW46 | **Medium** (data loss) | Regression from RW39's rollback, on a pre-existing check-then-act race | `service.create_project` (free-name check outside a lock; `rmtree(root)` on any failure); `Project.create` (checks `project.json` before the lock) | Concurrent same-name creates: the loser's rollback deletes the winner's project. No model: 20/20 HTTP races left a 201 answer and no project. With a model: 50/50 gave both 409 and no project | Create under a hidden temporary name and `rename` it into place; or re-check under the lock and remove only a directory this call created | `test_rw46_…` ×2 |
+| RW47 | Low | RW42 covers `OSError` only | `Project.open` → `service._open`, `list_projects` | A `project.json` with a foreign `format`: the 422 and the listing `error` carry the absolute project path | Raise without the path (base name), or have `_open` map `ValueError` text through a path-free message | `test_rw47_…` |
+| RW48 | Low | Pre-existing | `service.list_projects` (`str(e)` in the row), `_summary`/`_status` | `approvals/` unreadable: the listing row's `error` holds the absolute path; `GET …/demo` answers 500 | Map `OSError` in `_summary` with `strerror`/`as_write_error`; type the 500 as 422 | `test_rw48_…` |
+| RW49 | Info | Pre-existing | `report._report_row` | An unparsable `evidence.json` makes the whole report listing a 500 | Treat it like an incomplete row (listed as damaged, or skipped and logged) | `test_rw49_…` |
+| RW50 | Info | Residual of RW44 | `runs._job_error` | Non-write `OSError`s are formatted with their absolute filename; no reachable job trigger found | Use `strerror` and the base name for every `OSError` | `test_rw50_…` |
+| O1 | Info (design) | #18/#51 write-ahead | `_set_head` effect without an intent | A head move whose `project.json` write fails before landing answers 409, and is completed by the next recovery | Document it; or give head moves an intent and roll them back on in-process failure | `test_rw38_head_move_whose_project_json_write_never_lands_…` (passes; it pins the honest message) |
+
+None of these is a hole in the security boundary. Token, Origin and Host checks, the CSP, the
+loopback-only bind and path confinement all hold (G12). RW47, RW48 and RW50 disclose the user's
+own projects path to an authenticated local client, or to an agent tier through the same
+messages. That is the RW21/RW42 class, Low/Info.
+
+### 22.5 Status recommendation
+
+- **Web/service module: "implemented"**, and it stays there.
+  - Round 10's RW38–RW45 hold on main under adversarial fault injection: RW42 partially, and
+    RW44 within its scope.
+  - The unit, verifier, web and e2e suites pass.
+- "Numerically verified" and "benchmark validated" do not apply to this software module.
+- **Round 10 is not closed, because of RW46 (Medium).** It is a data-loss regression on a
+  realistic trigger: a double submit, or a human and an agent creating the same name. The
+  rollback added by RW39 turns a pre-existing race into deletion of a project the API answered
+  201 for.
+- Recommended: a small round 11 for RW46, then RW47 and RW48 (path disclosure and a 500), with
+  RW49, RW50 and an O1 doc line as follow-ups. Then a narrow re-check of RW46 with the two
+  strict xfails above.
+
+### 22.6 Process hygiene
+
+- Product code was not edited, not even temporarily. Mutations were applied in process by a
+  scratchpad pytest plugin.
+- **Files in the worktree:** only this section and `tests/verify_web_r10_recheck.py`. The
+  build outputs `.tools/` (AVL and XFOIL), `web/dist` and `web/.cache` (e2e home, Chromium)
+  are git-ignored.
+- **Ports:** 47610/47611 were never bound. e2e used 54397/58292 and then 49899/57116, picked
+  at random and checked free; Playwright started and stopped its servers.
+- **Processes:** `pgrep -fl recheck-web-components` printed nothing afterwards.
+- **No side effects elsewhere:** no `git stash`, no git state changed, no other worktree
+  touched, no sudo.
+- **Note for the orchestrator:** this worktree's `.venv` (created by `uv sync`) uses a
+  uv-managed CPython 3.13.18 whose install directory is under `.worktrees/desktop/desktop/.cache/python`.
+  That is uv's interpreter cache location on this host, not a copied environment, but it ties
+  venvs to that worktree's directory.
