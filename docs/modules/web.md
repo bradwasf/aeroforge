@@ -283,7 +283,8 @@ client keeps no list of settings.
   only "Key saved for <origin>", Replace and Remove; the input is uncontrolled, so a key being
   typed is in no attribute of the page); the display-unit table with SI and Imperial presets;
   read-only values with Copy (About this installation: data and state folders, component store,
-  tools folder, version, this computer).
+  tools folder, the service address with the port the service answers on (`context.api_port`;
+  in the desktop app the port it chose, see `docs/modules/desktop.md`), version, this computer).
 - **Components** (Advanced): the update-check switch, the official source and other https
   sources are settings; below them, read-only, the official source's address, the component
   store and the external tools registered (`GET /api/components`). Installing, updating and

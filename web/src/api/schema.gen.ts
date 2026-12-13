@@ -2995,6 +2995,11 @@ export interface components {
         /** SettingsContext */
         SettingsContext: {
             /**
+             * Api Port
+             * @description Port this service answers on, on 127.0.0.1 (the desktop app prefers 47610 and picks a free port by itself when that one is taken)
+             */
+            api_port?: number | null;
+            /**
              * Components Dir
              * @description Component store (solvers and databases)
              */

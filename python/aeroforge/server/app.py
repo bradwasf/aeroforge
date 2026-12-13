@@ -379,13 +379,21 @@ def create_app(
     def templates() -> Any:
         return svc.list_templates()
 
+    def _with_port(doc: dict[str, Any]) -> dict[str, Any]:
+        # the port this server answers on (the desktop app may have fallen back to a free
+        # one), shown read-only in Settings → About
+        ctx = doc.get("context")
+        if isinstance(ctx, dict):
+            ctx["api_port"] = port
+        return doc
+
     @app.get("/api/settings", response_model=S.SettingsResponse, tags=["meta"])
     def settings(response: Response) -> Any:
         """Every setting: its description (label, help, unit, bounds, basic/advanced
         placement), its value, overrides and problems; plus the execution settings in force
         and this machine's resources. A saved API key appears only as ``{set, origin}``."""
         response.headers.update(NO_STORE)
-        return svc.get_settings()
+        return _with_port(svc.get_settings())
 
     @app.put("/api/settings", response_model=S.SettingsResponse, responses=ERR, tags=["meta"])
     def update_settings(body: S.SettingsUpdate, response: Response) -> Any:
@@ -399,10 +407,10 @@ def create_app(
         if body.execution is not None:
             for k, v in body.execution.model_dump(exclude_unset=True).items():
                 changes.setdefault(f"execution.{k}", v)
-        return svc.apply_settings(changes, by=me, expected=body.expected,
-                                  confirm_loosen=bool(body.confirm_loosen),
-                                  dry_run=bool(body.dry_run),
-                                  reset=body.reset or (), repair=body.repair or ())
+        return _with_port(svc.apply_settings(changes, by=me, expected=body.expected,
+                                             confirm_loosen=bool(body.confirm_loosen),
+                                             dry_run=bool(body.dry_run),
+                                             reset=body.reset or (), repair=body.repair or ()))
 
     # --- components (solvers and data installed by the component manager) -----------------
     # Behind the same guard as every route (token, Host, Origin, content type). Reading is

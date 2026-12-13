@@ -13,6 +13,7 @@ pub mod updater;
 
 use std::path::PathBuf;
 use std::process::Child;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -50,6 +51,9 @@ pub struct Shell {
     /// None when the bundled runtime or web IDE is missing (`missing` says which).
     pub sidecar: Option<service::Sidecar>,
     pub missing: Option<String>,
+    /// The loopback port the service runs on (or was last started on): the sidecar's
+    /// preferred port, or the free port `start_service` fell back to when it was taken.
+    pub port: AtomicU16,
     pub home_state: Mutex<Option<service::HomeState>>,
     pub child: Mutex<Option<Child>>,
     pub token: Mutex<Option<String>>,
@@ -64,6 +68,9 @@ impl updater::Host for Shell {
     }
     fn token(&self) -> Option<String> {
         self.token.lock().unwrap().clone()
+    }
+    fn port(&self) -> u16 {
+        Shell::port(self)
     }
     fn record_successful_check(&self, unix: u64) {
         let mut s = self.settings.lock().unwrap();
@@ -81,6 +88,11 @@ impl updater::Host for Shell {
 }
 
 impl Shell {
+    /// The port the service runs on (see [`Shell::port`] field).
+    pub fn port(&self) -> u16 {
+        self.port.load(Ordering::SeqCst)
+    }
+
     pub fn stop_service_now(&self) {
         *self.pending_launch.lock().unwrap() = None;
         if let Some(mut c) = self.child.lock().unwrap().take() {
@@ -124,6 +136,7 @@ impl Shell {
             "home_state": *self.home_state.lock().unwrap(),
             "service": {
                 "running": self.token.lock().unwrap().is_some(),
+                "port": self.port(),
                 "error": *self.service_error.lock().unwrap(),
             },
             "data_dir": self.data_dir,
@@ -183,12 +196,14 @@ pub fn show_updates_window<R: Runtime>(app: &AppHandle<R>, focus: bool) {
         .build();
 }
 
-fn allowed_navigation(url: &tauri::Url) -> bool {
+/// The main window may show the app's own pages and the IDE on the service's origin, on the
+/// port the service actually runs on (`port`), nothing else.
+fn allowed_navigation(url: &tauri::Url, port: u16) -> bool {
     url.scheme() == "tauri"
         || url.host_str() == Some("tauri.localhost")
         || (url.scheme() == "http"
             && url.host_str() == Some("127.0.0.1")
-            && url.port() == Some(service::API_PORT))
+            && url.port() == Some(port))
 }
 
 /// Bring the main window to the front (a second instance asked: instance.rs).
@@ -241,7 +256,7 @@ fn exit_on_termination_signal<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) 
         let token = shell.token.lock().unwrap().clone();
         let drained = tokio::time::timeout(
             SIGNAL_DRAIN_TIMEOUT,
-            service::drain(service::API_PORT, token.as_deref(), true),
+            service::drain(shell.port(), token.as_deref(), true),
         )
         .await;
         automation::log("drain", json!({ "for": sig, "answered": drained.is_ok() }));
@@ -251,6 +266,9 @@ fn exit_on_termination_signal<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) 
         app.exit(0);
     });
 }
+
+/// How many ports `start_service` tries when other programs keep taking the chosen one.
+const START_PORT_ATTEMPTS: usize = 3;
 
 fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) {
     std::thread::spawn(move || {
@@ -289,16 +307,39 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
             );
         }
         seed_components(&app, &sidecar);
-        let (mut child, ready) =
-            match sidecar.spawn(&shell.data_dir.join("logs").join("service.log")) {
-                Ok(c) => c,
-                Err(e) => return fail(e.to_string()),
+        // The preferred port when it is free, else a free loopback port; if another program
+        // takes the chosen port while the service starts, try again with a new one.
+        let mut tried = Vec::new();
+        let (sidecar, child, token) = loop {
+            let Some(port) = service::choose_port_avoiding(sidecar.port, &tried) else {
+                return fail("No free local port was found for the AeroForge service.".into());
             };
-        let token = match sidecar.wait_token(&mut child, &ready, Duration::from_secs(120)) {
-            Ok(t) => t,
-            Err(e) => {
-                service::stop(&mut child, Duration::from_secs(2));
-                return fail(e);
+            tried.push(port);
+            let sidecar = service::Sidecar {
+                port,
+                ..sidecar.clone()
+            };
+            shell.port.store(port, Ordering::SeqCst);
+            automation::log(
+                "service_port",
+                json!({"port": port, "preferred": port == service::API_PORT}),
+            );
+            let retry = |e: &str| e == service::PORT_TAKEN && tried.len() < START_PORT_ATTEMPTS;
+            let (mut child, ready) =
+                match sidecar.spawn(&shell.data_dir.join("logs").join("service.log")) {
+                    Ok(c) => c,
+                    Err(e) if retry(&e.to_string()) => continue,
+                    Err(e) => return fail(e.to_string()),
+                };
+            match sidecar.wait_token(&mut child, &ready, Duration::from_secs(120)) {
+                Ok(t) => break (sidecar, child, t),
+                Err(e) => {
+                    service::stop(&mut child, Duration::from_secs(2));
+                    if retry(&e) {
+                        continue;
+                    }
+                    return fail(e);
+                }
             }
         };
         *shell.child.lock().unwrap() = Some(child);
@@ -385,9 +426,10 @@ fn hand_over_launch_code<R: Runtime>(w: &WebviewWindow<R>, url: &tauri::Url) {
     let Some(shell) = w.try_state::<Arc<Shell>>() else {
         return;
     };
-    let Some(port) = shell.sidecar.as_ref().map(|s| s.port) else {
+    if shell.sidecar.is_none() {
         return;
-    };
+    }
+    let port = shell.port();
     if w.label() != "main"
         || url.scheme() != "http"
         || url.host_str() != Some("127.0.0.1")
@@ -664,8 +706,14 @@ async fn components_status<R: Runtime>(
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let token = shell.token.lock().unwrap().clone();
     let solvers = match (&shell.sidecar, token) {
-        (Some(sc), Some(t)) => {
-            service::get_json(sc.port, "/api/solvers", Some(&t), Duration::from_secs(10)).await
+        (Some(_), Some(t)) => {
+            service::get_json(
+                shell.port(),
+                "/api/solvers",
+                Some(&t),
+                Duration::from_secs(10),
+            )
+            .await
         }
         _ => Err("the AeroForge service is not running".into()),
     };
@@ -776,6 +824,7 @@ pub fn run() {
                 read_only: loaded.read_only,
                 sidecar,
                 missing,
+                port: AtomicU16::new(service::API_PORT),
                 home_state: Mutex::new(None),
                 child: Mutex::new(None),
                 token: Mutex::new(None),
@@ -792,7 +841,10 @@ pub fn run() {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("starting.html".into()))
                 .title(title)
                 .inner_size(1440.0, 900.0)
-                .on_navigation(allowed_navigation)
+                .on_navigation({
+                    let shell = shell.clone();
+                    move |url| allowed_navigation(url, shell.port())
+                })
                 .on_page_load(|w, payload| {
                     automation::log(
                         "page_load",
@@ -860,11 +912,22 @@ mod tests {
             "file:///etc/passwd",
         ];
         for u in ok {
-            assert!(allowed_navigation(&u.parse().unwrap()), "{u}");
+            assert!(allowed_navigation(&u.parse().unwrap(), 47610), "{u}");
         }
         for u in bad {
-            assert!(!allowed_navigation(&u.parse().unwrap()), "{u}");
+            assert!(!allowed_navigation(&u.parse().unwrap(), 47610), "{u}");
         }
+    }
+
+    /// After a fallback the IDE origin is the port the service really runs on, and the
+    /// preferred port is no longer allowed.
+    #[test]
+    fn navigation_follows_the_port_in_use() {
+        let at = |u: &str, port| allowed_navigation(&u.parse().unwrap(), port);
+        assert!(at("http://127.0.0.1:51234/projects/x", 51234));
+        assert!(!at("http://127.0.0.1:47610/", 51234));
+        assert!(!at("http://localhost:51234/", 51234));
+        assert!(at("tauri://localhost/starting.html", 51234));
     }
 
     #[test]

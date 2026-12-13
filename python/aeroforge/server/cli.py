@@ -77,6 +77,9 @@ HOME_LOCK_WAIT_S = SHUTDOWN_GRACE_S + 10
 
 #: Exit status when the home is in use by another service.
 EXIT_HOME_IN_USE = 4
+#: Exit code when the port is held by another listener (the desktop shell then starts the
+#: service again on another free loopback port).
+EXIT_PORT_IN_USE = 5
 
 #: Supervised mode (POSIX): when the parent is gone and the service still runs this long after
 #: it, the reaper process kills it (DV-28: a node holding the GIL). Just above the service's own
@@ -431,7 +434,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         sock = bind_listener(args.port)
     except PortInUseError:
-        sys.exit(f"aeroforge-server: {HOST}:{args.port} is already in use by another listener")
+        print(f"aeroforge-server: {HOST}:{args.port} is already in use by another listener",
+              file=sys.stderr, flush=True)
+        sys.exit(EXIT_PORT_IN_USE)
     import uvicorn
 
     from aeroforge.server.app import create_app

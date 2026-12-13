@@ -39,6 +39,7 @@ import {
   resolveConflict,
   same,
   saveSettings,
+  serviceAddress,
   storedFieldErrors,
   type Drafts,
   type FieldDesc,
@@ -711,6 +712,7 @@ function About({ doc, version }: { doc: SettingsDoc | undefined; version: string
   const ctx = doc?.context;
   const hw = doc?.hardware;
   const solvers = useSolvers();
+  const address = serviceAddress(ctx);
   return (
     <section className="settings-section" aria-labelledby="settings-h-about" data-testid="settings-section-about">
       <h3 id="settings-h-about" className="settings-title">
@@ -722,6 +724,7 @@ function About({ doc, version }: { doc: SettingsDoc | undefined; version: string
         {ctx && <ReadOnlyRow label="State folder" value={ctx.state_dir} help="This computer's sign-in token and the saved API key; never part of your project data." />}
         {ctx?.components_dir && <ReadOnlyRow label="Component store" value={ctx.components_dir} help="Solvers and databases installed through Updates & Data." />}
         {ctx?.tools_dir && <ReadOnlyRow label="Tools folder" value={ctx.tools_dir} help="Searched first for solver programs (for example a build of AVL or XFOIL)." />}
+        {address && <ReadOnlyRow label="Service address" value={address.value} help={address.help} />}
         {version && <ReadOnlyRow label="Version" value={version} mono={false} />}
         <SolverList solvers={solvers.data ?? (solvers.error ? null : [])} />
         {hw && (

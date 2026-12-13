@@ -67,7 +67,9 @@ About. The trust root override of the component manager exists for tests and loc
 Registering an external tool runs it once to check its version and is confirmed on a terminal,
 so it stays an action (`aeroforge components register-external`), listed read-only in Settings. The listening address is always loopback (a security invariant). The
 port, UI origins, state directory and supervision flags are launch parameters of the process
-that serves the page. The desktop app's update channel and automatic checks stay in its own
+that serves the page. The desktop app chooses its port by itself (47610 when it is free, else a
+free loopback port) and About shows the port in use, so nobody ever edits a port; a fixed-port
+preference is not offered, because nothing that the user runs needs to know the port in advance. The desktop app's update channel and automatic checks stay in its own
 *Updates & Data* window, which the web page cannot reach by design. Settings of the pre-run
 resource estimate are not listed.
 

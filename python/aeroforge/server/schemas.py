@@ -629,6 +629,9 @@ class SettingsContext(_M):
         "read-only; Settings turns it on or off with components.official_source)")
     tools_dir: str | None = Field(
         default=None, description="Folder searched first for solver programs")
+    api_port: int | None = Field(
+        default=None, description="Port this service answers on, on 127.0.0.1 (the desktop "
+        "app prefers 47610 and picks a free port by itself when that one is taken)")
     mcp_client: McpClientConfig | None = Field(
         default=None, description="How an MCP client starts this installation's MCP server")
 

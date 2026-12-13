@@ -265,6 +265,17 @@ def test_get_is_a_superset_of_the_old_response_and_not_cached(client):
         "set": False, "origin": None, "updated": None, "matches": False}
     assert body["errors"] == [] and body["overrides"] == {}
     assert body["context"]["host_app"] is None
+    assert body["context"]["api_port"] == 47610
+
+
+def test_the_context_names_the_port_the_server_answers_on(svc, me):
+    """The desktop app may have fallen back to a free port: About shows the real one, in
+    GET and in the PUT answer alike."""
+    c = api_client(create_app(svc, session=me, port=51234), base_url="http://127.0.0.1:51234")
+    assert c.get("/api/settings").json()["context"]["api_port"] == 51234
+    r = c.put("/api/settings", json={"changes": {"execution.max_workers": 2}})
+    assert r.status_code == 200, r.text
+    assert r.json()["context"]["api_port"] == 51234
 
 
 # --- round trips per field type --------------------------------------------------------------------

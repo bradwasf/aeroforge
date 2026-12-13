@@ -11,7 +11,7 @@
 //! `--ui-origin http://127.0.0.1:<port>` replaces the default UI origins, so that origin is the
 //! only one allowed (feat/web security model, docs/api.md).
 
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -22,12 +22,21 @@ use http_body_util::{BodyExt as _, Full};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 
+/// The port the desktop service prefers. When something else already listens there (a
+/// development server, another program), the shell picks a free loopback port instead
+/// ([`choose_port`]); the IDE window, the token file and every request follow the port in use.
 pub const API_PORT: u16 = 47610;
 
 /// Exit code of `python -m aeroforge.project.datastore` for a home newer than supported.
 pub const EXIT_DOWNGRADE: i32 = 3;
 /// `datastore migrate` and `aeroforge-server`: another process holds the home's lock.
 pub const EXIT_HOME_IN_USE: i32 = 4;
+/// `aeroforge-server`: another listener holds the port (`EXIT_PORT_IN_USE` in
+/// `python/aeroforge/server/cli.py`). The shell then starts it again on another free port.
+pub const EXIT_PORT_IN_USE: i32 = 5;
+/// What `wait_token` reports when the service found its port taken (see [`EXIT_PORT_IN_USE`]).
+pub const PORT_TAKEN: &str = "the port chosen for the AeroForge service was taken by another \
+     program while it was starting";
 
 /// What the shell reports when the home is held by another process (O-8 wording kept).
 pub const HOME_IN_USE: &str = "AeroForge is already running with this data folder: its data is \
@@ -388,15 +397,15 @@ impl Sidecar {
             .join(format!("api-token-{}", self.port))
     }
 
-    /// Start `aeroforge-server` on 127.0.0.1:`port`. The receiver gets the service's ready
+    /// Start `aeroforge-server` on 127.0.0.1:`port` (from [`choose_port`]). The receiver gets the service's ready
     /// lines, read from this child's own stdout pipe (`wait_token`).
     pub fn spawn(&self, log: &Path) -> std::io::Result<(Child, Receiver<String>)> {
         if port_in_use(self.port) {
-            return Err(std::io::Error::other(format!(
-                "127.0.0.1:{} is already in use (another AeroForge server or a development \
-                 server?). Stop it and start AeroForge again.",
-                self.port
-            )));
+            // `choose_port` found it free a moment ago: something took it since
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                PORT_TAKEN,
+            ));
         }
         if let Some(dir) = log.parent() {
             std::fs::create_dir_all(dir)?;
@@ -493,6 +502,8 @@ impl Sidecar {
             if let Ok(Some(status)) = child.try_wait() {
                 return Err(if status.code() == Some(EXIT_HOME_IN_USE) {
                     HOME_IN_USE.into()
+                } else if status.code() == Some(EXIT_PORT_IN_USE) {
+                    PORT_TAKEN.into()
                 } else {
                     format!("the AeroForge service exited during start-up ({status})")
                 });
@@ -548,6 +559,39 @@ fn copy_without_launch_codes(
 
 fn line_has_launch_code(line: &str) -> bool {
     line.contains("launch=")
+}
+
+/// The port to start the service on: `preferred` when it is free on 127.0.0.1, else a free
+/// loopback port the system assigns. Only 127.0.0.1 is ever bound. Free means nothing accepts
+/// connections there and this process can bind it. The port is released again at once and the
+/// service binds it itself, refusing a port another socket really listens on
+/// (`aeroforge.server.cli`, exit [`EXIT_PORT_IN_USE`]); if another program takes it in between,
+/// the shell starts the service again on a new port (lib.rs `start_service`). `None` only when
+/// the system gives no port at all.
+pub fn choose_port(preferred: u16) -> Option<u16> {
+    choose_port_avoiding(preferred, &[])
+}
+
+/// [`choose_port`], never returning a port in `avoid` (ports a failed start already tried).
+pub fn choose_port_avoiding(preferred: u16, avoid: &[u16]) -> Option<u16> {
+    if preferred != 0 && !avoid.contains(&preferred) && port_free(preferred) {
+        return Some(preferred);
+    }
+    for _ in 0..16 {
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .and_then(|l| l.local_addr())
+            .ok()?
+            .port();
+        if port != 0 && port != preferred && !avoid.contains(&port) && !port_in_use(port) {
+            return Some(port);
+        }
+    }
+    None
+}
+
+/// True when nothing listens on 127.0.0.1:`port` and this process could bind it.
+pub fn port_free(port: u16) -> bool {
+    !port_in_use(port) && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
 }
 
 /// True when something accepts TCP connections on 127.0.0.1:`port`.
@@ -1237,6 +1281,96 @@ mod tests {
             // Before the server bound lands (feat/web), nothing may set a different one.
             None => assert!(!cli.contains("timeout_graceful_shutdown")),
         }
+    }
+
+    /// The exit codes the shell reads match the server's.
+    #[test]
+    fn exit_codes_match_the_server_contract() {
+        let cli = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../python/aeroforge/server/cli.py"),
+        )
+        .expect("server CLI source");
+        assert!(cli.contains(&format!("\nEXIT_HOME_IN_USE = {EXIT_HOME_IN_USE}\n")));
+        assert!(cli.contains(&format!("\nEXIT_PORT_IN_USE = {EXIT_PORT_IN_USE}\n")));
+        assert!(cli.contains("sys.exit(EXIT_PORT_IN_USE)"));
+    }
+
+    /// A free preferred port is kept; a taken one (anything listening on 127.0.0.1, or a port
+    /// this process cannot bind) gives way to another free loopback port.
+    #[test]
+    fn the_preferred_port_is_kept_when_free_and_replaced_when_taken() {
+        // Other tests bind ephemeral ports at the same time, so a port released here may be
+        // taken again before the next line: each property is checked on a few fresh ports.
+        let fresh = || {
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        };
+        // a free preferred port is kept
+        let free = (0..20)
+            .map(|_| fresh())
+            .find(|&p| choose_port(p) == Some(p))
+            .expect("a free preferred port is kept");
+
+        let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let taken = held.local_addr().unwrap().port();
+        assert!(port_in_use(taken) && !port_free(taken));
+        // a held one never is: another, non-zero port comes back, which the service could bind
+        // on loopback (unless a concurrent test took it in the meantime)
+        let mut other = 0;
+        let mut bound_once = false;
+        for _ in 0..20 {
+            other = choose_port(taken).expect("a free port");
+            assert!(other != taken && other != 0, "{other}");
+            if let Ok(bound) = TcpListener::bind((Ipv4Addr::LOCALHOST, other)) {
+                assert_eq!(bound.local_addr().unwrap().ip(), Ipv4Addr::LOCALHOST);
+                bound_once = true;
+                break;
+            }
+        }
+        assert!(bound_once, "the fallback port could be bound");
+
+        // ports a failed start already tried are never offered again
+        let next = choose_port_avoiding(free, &[free, other]).expect("a free port");
+        assert!(next != free && next != other && next != 0);
+        // port 0 is never "preferred": the system picks one
+        assert_ne!(choose_port(0), Some(0));
+        drop(held);
+    }
+
+    /// The service found its port taken (exit 5): `wait_token` says so, so the shell can try
+    /// another port; other exits are not mistaken for it.
+    #[test]
+    fn a_taken_port_is_reported_apart_from_other_start_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let sc = sidecar_in(dir.path());
+        let (_tx, rx) = channel::<String>();
+        let mut taken = exiting_child(EXIT_PORT_IN_USE);
+        assert_eq!(
+            sc.wait_token(&mut taken, &rx, Duration::from_secs(20))
+                .unwrap_err(),
+            PORT_TAKEN
+        );
+        let mut other = exiting_child(1);
+        assert_ne!(
+            sc.wait_token(&mut other, &rx, Duration::from_secs(20))
+                .unwrap_err(),
+            PORT_TAKEN
+        );
+    }
+
+    /// The sidecar's origin, token file and `--ui-origin` all follow the port it was given.
+    #[test]
+    fn the_origin_and_token_file_follow_the_chosen_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let sc = Sidecar {
+            port: 51234,
+            ..sidecar_in(dir.path())
+        };
+        assert_eq!(sc.origin(), "http://127.0.0.1:51234");
+        assert!(sc.token_file().ends_with("server/api-token-51234"));
     }
 
     #[cfg(unix)]

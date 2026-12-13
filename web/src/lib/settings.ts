@@ -591,3 +591,16 @@ export function solverLine(s: { available: boolean; version?: string | null; rea
   if (s.available) return s.version ? `${s.version} · available` : 'available';
   return s.reason ? `not available: ${s.reason}` : 'not available';
 }
+
+/** The service address row in About: where this service answers, and why it is not a setting. */
+export function serviceAddress(ctx: { api_port?: number | null; host_app?: string | null } | null | undefined): { value: string; help: string } | null {
+  const port = ctx?.api_port;
+  if (typeof port !== 'number' || !Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  return {
+    value: `http://127.0.0.1:${port}`,
+    help:
+      ctx?.host_app === 'desktop'
+        ? 'AeroForge chooses this local port each time it starts: 47610 when it is free, otherwise any free port. Nothing needs to be changed by hand.'
+        : 'The local port this service was started on. It only accepts connections from this computer.',
+  };
+}

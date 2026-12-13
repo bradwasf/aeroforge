@@ -64,8 +64,11 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 - **Why wait for `load`**: WebKit reports `PageLoadEvent::Finished` while `readyState` is still
   `interactive`, before the IDE's module script has installed its listener (measured: the first
   implementation lost the event). The script waits for `readyState === "complete"` or `load`.
-- Port 47610 is fixed by the service's defaults. If it is busy (for example a dev service), the app
-  reports it and does not start a second service.
+- Port 47610 is preferred, not fixed. If it is busy (for example a dev service), the shell starts
+  the service on a free loopback port instead (`service::choose_port`; the diagram shows the
+  preferred port) and everything in steps 4–5 uses that port. Settings → About shows the port in
+  use. A second instance of the app never starts a service: the instance lock comes first
+  (`instance.rs`), and the service's own home lock refuses a second service on the same data.
 - Environment hardening of the sidecar: `-I` (isolated: no user site, no `PYTHON*` variables),
   `-B` (no bytecode writes into the signed bundle: the runtime is precompiled with
   `--invalidation-mode unchecked-hash`), `PYTHONPATH`/`PYTHONHOME` and every `OTEL_*` /

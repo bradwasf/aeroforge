@@ -29,6 +29,7 @@ import {
   externalTools,
   machineHelp,
   solverLine,
+  serviceAddress,
   matchesSearch,
   normalizeSettings,
   parseNumber,
@@ -628,6 +629,25 @@ describe('controls by registry type', () => {
     expect(html).toContain('Length');
     expect(html).toMatch(/<option value="ft" selected="">ft<\/option>/);
     expect(html).toContain('Custom');
+  });
+});
+
+describe('service address in About (read-only)', () => {
+  it('shows the port the service answers on, whichever port it is', () => {
+    expect(serviceAddress({ api_port: 47610, host_app: 'desktop' })?.value).toBe('http://127.0.0.1:47610');
+    const fallback = serviceAddress({ api_port: 51234, host_app: 'desktop' });
+    expect(fallback?.value).toBe('http://127.0.0.1:51234');
+    expect(fallback?.help).toContain('any free port');
+    expect(fallback?.help).not.toMatch(/\.json|edit (a|the) file/i);
+    expect(serviceAddress({ api_port: 8765, host_app: null })?.help).toContain('started on');
+  });
+  it('shows nothing without a valid port', () => {
+    expect(serviceAddress(null)).toBeNull();
+    expect(serviceAddress({})).toBeNull();
+    expect(serviceAddress({ api_port: null })).toBeNull();
+    expect(serviceAddress({ api_port: 0 })).toBeNull();
+    expect(serviceAddress({ api_port: 70000 })).toBeNull();
+    expect(serviceAddress({ api_port: 1.5 })).toBeNull();
   });
 });
 
