@@ -62,9 +62,10 @@ def read_wheelset(root: Path) -> dict[str, Any]:
 def _script_kind() -> str:
     if os.name != "nt":
         return "posix"
-    import platform
+    from aeroforge.components.platforms import host_machine
 
-    return "win-arm64" if platform.machine().lower() in ("arm64", "aarch64") else "win-amd64"
+    # not platform.machine(): on Windows it also reads the host name (see host_machine)
+    return "win-arm64" if host_machine().lower() in ("arm64", "aarch64") else "win-amd64"
 
 
 def install_wheelset(extracted: Path, tree: Path, *, max_bytes: int,

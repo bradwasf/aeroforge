@@ -22,6 +22,7 @@ from _real_python import PYTHON, python_env
 
 from aeroforge.portable.procs import process_alive, process_start_time
 from aeroforge.project import datastore as d
+from aeroforge.project.fsutil import read_shared
 from aeroforge.service import home_lock as hl
 from aeroforge.service.home_lock import HomeInUseError, HomeLock, activity_path
 
@@ -32,6 +33,7 @@ posix = pytest.mark.skipif(os.name == "nt", reason="POSIX FIFOs")
 DATASTORE = """
 import sys, time
 from aeroforge.project import datastore as d
+from aeroforge.project.fsutil import read_shared
 from aeroforge.service import home_lock as hl
 hl.HEARTBEAT_S, hl.PROGRESS_STALE_S = float(sys.argv[1]), float(sys.argv[2])
 d.HOME_LOCK_WAIT_S = float(sys.argv[3])
@@ -460,13 +462,17 @@ def test_the_counter_moves_only_with_progress(tmp_path):
     act = activity_path(tmp_path / "home")
     act.parent.mkdir(parents=True, exist_ok=True)
     a = hl.Activity(act, "restore", 0.05)
+
+    def seq() -> int:  # read_shared: on Windows the heartbeat may be replacing it (#163)
+        return json.loads(read_shared(act))["seq"]
+
     a.start()
     try:
-        seq0 = json.loads(act.read_text())["seq"]
+        seq0 = seq()
         time.sleep(0.3)  # beats without progress: nothing new
-        assert json.loads(act.read_text())["seq"] == seq0
+        assert seq() == seq0
         a.update("restoring backup", 1, 2)
-        _wait_for(lambda: json.loads(act.read_text())["seq"] > seq0, 5)
+        _wait_for(lambda: seq() > seq0, 5)
     finally:
         a.stop()
 

@@ -495,8 +495,11 @@ def test_c17_launch_origin_is_the_served_origin(served):
 # =========================================================================================
 @pytest.fixture
 def vite(tmp_path):
-    vite_bin = WEB / "node_modules" / ".bin" / "vite"
-    if not vite_bin.exists() or shutil.which("node") is None:
+    # Vite's own entry script, run by node: node_modules/.bin/vite is a POSIX shell shim on
+    # Windows (npm adds vite.cmd beside it), which CreateProcess cannot start
+    vite_js = WEB / "node_modules" / "vite" / "bin" / "vite.js"
+    node = shutil.which("node")
+    if not vite_js.exists() or node is None:
         pytest.fail("web/node_modules missing: run `npm ci` in web/ (C18 needs Vite)")
     v = _free_port()
     api = Server(tmp_path, "vite-api", "--ui-origin", f"http://127.0.0.1:{v}",
@@ -504,7 +507,7 @@ def vite(tmp_path):
     log = (tmp_path / "vite.log").open("wb")
     env = {**os.environ, "AEROFORGE_API_ORIGIN": f"http://127.0.0.1:{api.port}"}
     # tethered: Vite and its node/esbuild children end with this process even if it is killed
-    proc = start_tethered([vite_bin, "--host", "127.0.0.1", "--port", v, "--strictPort"],
+    proc = start_tethered([node, vite_js, "--host", "127.0.0.1", "--port", v, "--strictPort"],
                           cwd=WEB, stdout=log, stderr=subprocess.STDOUT, env=env)
     try:
         deadline = time.monotonic() + 60
@@ -554,9 +557,15 @@ def test_c18_vite_blocks_rebinding_and_grants_no_cors(vite):
     assert st == 200 and json.loads(body)["token"] == api.token
 
 
+def _at_fs(path: Path) -> str:
+    """Vite's ``/@fs/`` URL of an absolute path: ``/@fs/Users/...`` on POSIX, ``/@fs/C:/...``
+    on Windows (not ``/@fsC:\\...``, which is no path there)."""
+    return "/@fs/" + path.as_posix().lstrip("/")
+
+
 def test_c18_vite_fs_outside_root_is_denied(vite):
     v, _ = vite
-    for target in ("/@fs/etc/passwd", f"/@fs{ROOT}/pyproject.toml", "/../pyproject.toml",
-                   "/%2e%2e/pyproject.toml", "/.env", "/@fs" + str(ROOT / ".venv" / "pyvenv.cfg")):
+    for target in ("/@fs/etc/passwd", _at_fs(ROOT / "pyproject.toml"), "/../pyproject.toml",
+                   "/%2e%2e/pyproject.toml", "/.env", _at_fs(ROOT / ".venv" / "pyvenv.cfg")):
         st, _, body = req(v, "GET", target)
         assert b"root:" not in body and b"[project]" not in body and b"home =" not in body, (target, st)

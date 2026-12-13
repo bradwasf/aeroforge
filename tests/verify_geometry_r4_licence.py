@@ -58,8 +58,12 @@ def _pins() -> dict[str, dict]:
 
 @pytest.mark.parametrize("name", ["cadquery-ocp", "vtk"])
 def test_l1_installed_record_digest_is_the_reviewed_macos_wheel(name):
-    """Tolerance: exact. Independent digest == audit digest == the policy's macOS arm64 entry
-    (the reviewed wheel's digest, recomputed from the downloaded wheel in §13.3)."""
+    """Tolerance: exact. Independent digest == audit digest == the policy's entry for the
+    installed wheel's tag (the macOS arm64 entry on the reviewing host: the reviewed wheel's
+    digest, recomputed from the downloaded wheel in §13.3). The entry is looked up by the
+    installed WHEEL tags; an installed wheel with no reviewed entry (e.g. win_amd64, inventoried
+    in the policy evidence but needs-review) must be reported needs-review by the audit, and the
+    test then xfails with that reason: it never passes."""
     try:
         dist = im.distribution(name)
     except im.PackageNotFoundError:
@@ -70,8 +74,31 @@ def test_l1_installed_record_digest_is_the_reviewed_macos_wheel(name):
     assert mine == la.record_digest(la.record_rows(text))
     pin = _pins()[name]
     assert dist.version in pin["versions"]
-    (w,) = [w for w in pin["wheels"] if w["tag"] == MAC_TAG]
-    assert mine == w["record"]
+    tags = la.read_dist_info(dist).wheel_tags
+    listed = [w for w in pin["wheels"] if w["tag"] in tags]
+    if not listed:
+        policy = la.Policy.load()
+        ov = policy.find_override("python", name, dist.version)
+        got = la.judge(
+            "python",
+            name,
+            dist.version,
+            la.Detection(ov.expression, "metadata", []),
+            policy,
+            True,
+            tags,
+            la.check_installed_record(rec.parent),
+        )
+        assert got.status == la.NEEDS_REVIEW and not got.acknowledged, got
+        pytest.xfail(
+            f"needs-review: {name} {dist.version} wheel {tags} has no reviewed `wheels` "
+            f"entry (installed RECORD digest {mine}); see the policy evidence"
+        )
+    assert all("record" in w for w in listed)
+    assert mine in {w["record"] for w in listed}
+    if MAC_TAG in tags:
+        (w,) = [w for w in pin["wheels"] if w["tag"] == MAC_TAG]
+        assert mine == w["record"]
 
 
 def test_l1_my_digest_matches_the_audit_on_edge_rows():

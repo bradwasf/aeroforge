@@ -51,7 +51,7 @@ from aeroforge.model.introspect import unit_at
 from aeroforge.model.quantity import Quantity, parse_unit_expression
 from aeroforge.model.units import UnitError
 from aeroforge.project import Actor
-from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error
+from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, read_shared
 from aeroforge.service import optimiser as O
 from aeroforge.service.edits import apply_edits
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
@@ -265,14 +265,14 @@ def _load(svc: AeroForgeService, project_id: str, opt_id: str
     f = path / "definition.json"
     if not f.is_file():
         raise NotFoundError(f"optimisation {opt_id!r} not found")
-    return OptimisationDefinition.model_validate_json(f.read_bytes()), path
+    return OptimisationDefinition.model_validate_json(read_shared(f)), path
 
 
 def get(svc: AeroForgeService, project_id: str, opt_id: str) -> dict[str, Any]:
     d, path = _load(svc, project_id, opt_id)
     res = path / "results.json"
     return {"id": opt_id, "definition": d.model_dump(mode="json"),
-            "results": json.loads(res.read_bytes()) if res.is_file() else None}
+            "results": json.loads(read_shared(res)) if res.is_file() else None}
 
 
 def list_all(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
@@ -282,9 +282,9 @@ def list_all(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
     out = []
     for x in sorted(root.iterdir()):
         if (x / "definition.json").is_file():
-            doc = json.loads((x / "definition.json").read_bytes())
+            doc = json.loads(read_shared(x / "definition.json"))
             res = x / "results.json"
-            status = json.loads(res.read_bytes()).get("status") if res.is_file() else None
+            status = json.loads(read_shared(res)).get("status") if res.is_file() else None
             out.append({"id": x.name, "name": doc["name"], "revision": doc["revision"],
                         "method": doc["driver"]["method"], "has_results": res.is_file(),
                         "status": status})
@@ -423,7 +423,7 @@ def propose(svc: AeroForgeService, project_id: str, opt_id: str, *, by: Any,
     res = path / "results.json"
     if not res.is_file():
         raise NotFoundError(f"optimisation {opt_id!r} has no results yet: run it first")
-    doc = json.loads(res.read_bytes())
+    doc = json.loads(read_shared(res))
     opt = doc.get("optimum")
     if opt is None or not opt.get("feasible"):
         raise InvalidRequestError("the optimisation has no feasible optimum to propose")

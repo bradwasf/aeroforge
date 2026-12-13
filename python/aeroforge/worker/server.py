@@ -40,7 +40,7 @@ from aeroforge.graph.engine import (
 )
 from aeroforge.graph.node import SolverUnavailableError, implementation_identity
 from aeroforge.model.canonical import exact_json, sha256_hex
-from aeroforge.project.fsutil import atomic_write, write_once
+from aeroforge.project.fsutil import atomic_write, read_shared, write_once
 from aeroforge.worker.protocol import (
     JOB_SCHEMA,
     MAX_LINE_BYTES,
@@ -242,7 +242,7 @@ class Worker:
             raise WorkerRefusal("invalid_request", "need result_id")
         p = self._result_path(rid)
         try:
-            result = decode_line(p.read_bytes())
+            result = decode_line(read_shared(p))
         except FileNotFoundError:
             raise WorkerRefusal("not_found", f"no result {rid}") from None
         if content_id(result) != rid:
@@ -255,7 +255,7 @@ class Worker:
 
     def _load_checkpoint(self, key: str) -> tuple[int, Any] | None:
         try:
-            return verify_doc(decode_line(self._ckpt_path(key).read_bytes()), key)
+            return verify_doc(decode_line(read_shared(self._ckpt_path(key))), key)
         except (FileNotFoundError, ValueError, CheckpointError):
             return None
 

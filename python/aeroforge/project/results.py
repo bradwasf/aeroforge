@@ -23,6 +23,14 @@ and ``content_sha256``. A record copied over another key's file with only the en
 Nesting is bounded explicitly: an envelope nested deeper than :data:`MAX_DEPTH` arrays and
 objects is refused when stored and reported as :class:`CorruptResultError` when read, before
 it is parsed (R7-7: the parser would otherwise exhaust the interpreter's recursion limit).
+
+Concurrency: writers replace files atomically (``atomic_write``) and readers take no lock. On
+Windows a read that meets a concurrent replace of the same file (refs, failure records), and a
+replace or delete that meets a reader, can fail with a sharing violation for as long as the
+other side's open lasts. Every read, replace and delete here waits that out (``read_shared``,
+``atomic_write``, ``unlink_shared`` in :mod:`aeroforge.project.fsutil`; #163), so a read
+returns the complete old or the complete new file, and a conflict that outlasts the retry
+budget raises ``SharingTimeoutError`` rather than returning nothing.
 """
 
 from __future__ import annotations
@@ -35,7 +43,13 @@ from pathlib import Path
 from typing import Any
 
 from aeroforge.model.canonical import canonical_json, exact_json
-from aeroforge.project.fsutil import ProjectLock, atomic_write, write_once
+from aeroforge.project.fsutil import (
+    ProjectLock,
+    atomic_write,
+    read_shared,
+    unlink_shared,
+    write_once,
+)
 
 __all__ = ["CorruptResultError", "ResultStore"]
 
@@ -108,7 +122,7 @@ class ResultStore:
 
     def _read(self, path: Path, key: str) -> dict[str, Any] | None:
         try:
-            raw = path.read_bytes()
+            raw = read_shared(path)
         except FileNotFoundError:
             return None
         if _too_deep(raw):  # R7-7: never stored (``_envelope``), so the file was altered
@@ -168,7 +182,7 @@ class ResultStore:
         """Remove a ref (no error if it does not exist)."""
         if not _REF.match(name):
             raise ValueError(f"invalid ref name {name!r}")
-        (self.root / "refs" / f"{name}.json").unlink(missing_ok=True)
+        unlink_shared(self.root / "refs" / f"{name}.json", missing_ok=True)
 
     def update_ref(
         self, name: str, fn: Callable[[dict[str, Any] | None], dict[str, Any]]
@@ -186,6 +200,6 @@ class ResultStore:
         if not _REF.match(name):
             raise ValueError(f"invalid ref name {name!r}")
         try:
-            return json.loads((self.root / "refs" / f"{name}.json").read_bytes())
+            return json.loads(read_shared(self.root / "refs" / f"{name}.json"))
         except FileNotFoundError:
             return None

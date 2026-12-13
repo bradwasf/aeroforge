@@ -434,7 +434,7 @@ class Project:
     @classmethod
     def open(cls, root: Path | str, *, clock: Callable[[], str] = _utcnow) -> Project:
         root = Path(root)
-        doc = json.loads((root / "project.json").read_text(encoding="utf-8"))
+        doc = json.loads(read_shared(root / "project.json").decode("utf-8"))
         if doc.get("format") != FORMAT:
             # no path in the text: it reaches API errors and listing rows (web RW47)
             raise ValueError("project.json is not an AeroForge project (unknown 'format')")
@@ -1111,7 +1111,7 @@ class Project:
             if not (_REV_ID.match(rid) and self._revision_intact(rid)):
                 return "approval of a missing or damaged revision"
             path = self.root / "approvals" / f"{rid}.json"
-            if path.exists() and path.read_bytes() != canonical_json(ap.model_dump()).encode():
+            if path.exists() and read_shared(path) != canonical_json(ap.model_dump()).encode():
                 return "approval file does not match the event"
             return None
         return None  # events without an on-disk effect: the announcement vouches for them

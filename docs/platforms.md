@@ -194,6 +194,10 @@ Prerequisites, installed per user:
   `rust-toolchain.toml` installs on first use); the MSVC C++ build tools (for the Rust
   extension and any sdist). The hosted runner image has all of them but `uv`, which the
   workflow installs.
+* For the step-4 report: Node.js 22 or later with npm (`web/package.json` "engines"). The
+  script installs the web dependencies with `npm ci` from `web/package-lock.json` into
+  `web/node_modules`; the C18 live checks start a real Vite dev server. The workflow installs
+  Node.js 24, the version the release workflow builds with.
 * No AI-agent CLI on `PATH` (the suite's agent-CLI sentinels are POSIX shell scripts and do not
   shadow `.exe`/`.cmd` files on Windows).
 * No AVL or XFOIL. The script points `AEROFORGE_TOOLS_DIR` at an empty folder.
@@ -228,7 +232,9 @@ then runs:
    * UI-directory pinning runs.
 2. **Gate: the portable-code tests** that also run on POSIX: `test_windows_portability.py`,
    `test_portable_limits.py`, `test_portable_locks.py`, `test_execution_limits.py`,
-   `test_parent_watch.py`.
+   `test_parent_watch.py`; and the tests of files one process replaces while others read
+   them (#163): `test_result_store_sharing.py`, `test_checkpoint.py`,
+   `test_home_lock_heartbeat.py` and `test_graph.py::test_concurrent_engines_share_a_project_store`.
 3. **Report: the whole suite** (`pytest -m "not slow and not network"`). Many tests assume
    POSIX (`os.setsid`, signals, shell scripts) and are not marked yet. Their failures are
    listed for triage and make the exit code non-zero, but they are not part of this gate.
