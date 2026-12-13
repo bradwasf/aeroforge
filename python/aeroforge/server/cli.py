@@ -23,9 +23,12 @@ Shutdown: uvicorn closes the listener first and then waits for open requests, at
 exit open indefinitely). Analysis, experiment and report jobs are not requests (they run on
 the service's job threads and answer 202 at once); the shutdown cancels them first and waits
 for them within the same limit, and a node that ignores cancellation does not keep the
-process alive (DV-20). One service per home: the server holds ``<home>.lock`` until it exits.
-At the end the server removes only the state files it wrote that are still its own, so a
-newer server on the same port keeps its files (RW7).
+process alive (DV-20). Cancelling a job kills the process trees of its process nodes and
+solver subprocesses; in supervised mode the reaper kills any still running if this process is
+killed instead (#120, :func:`aeroforge.server.parent_watch.start_reaper`). One service per
+home: the server holds ``<home>.lock`` until it exits. At the end the server removes only the
+state files it wrote that are still its own, so a newer server on the same port keeps its
+files (RW7).
 
 Binding: on POSIX the socket gets ``SO_REUSEADDR`` (as uvicorn's own binding does), so
 connections left in TIME_WAIT by a previous server do not block a restart, while a socket
@@ -78,6 +81,8 @@ EXIT_HOME_IN_USE = 4
 #: Supervised mode (POSIX): when the parent is gone and the service still runs this long after
 #: it, the reaper process kills it (DV-28: a node holding the GIL). Just above the service's own
 #: bound, so it acts only when the service cannot run at all.
+#: Whenever the service is gone (killed by the reaper or otherwise), the reaper kills the node
+#: processes and solver subprocesses it reported running at once (#120).
 REAPER_BOUND_S = SHUTDOWN_GRACE_S + 1.5
 
 _ADDR_IN_USE = {errno.EADDRINUSE, 10048}  # 10048 = WSAEADDRINUSE

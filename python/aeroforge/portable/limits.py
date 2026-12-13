@@ -58,12 +58,15 @@ __all__ = [
     "TreeMonitor",
     "TreeSample",
     "WinJob",
+    "add_process_tracker",
     "apply_rlimits",
     "job_cpu_exceeded",
     "job_limit_fields",
     "kill_tree",
     "open_tree_job",
     "plan_limits",
+    "process_ended",
+    "process_started",
     "psutil_available",
 ]
 
@@ -409,6 +412,44 @@ def kill_tree(pid: int, *, known: list[Any] | None = None, include_root: bool = 
     if include_root and root is not None:
         victims.append(root)
     _kill_all(psutil, victims)
+
+
+# --------------------------------------------------------------------------------------------
+# Process tracking (issue #120)
+# --------------------------------------------------------------------------------------------
+#: Called with ``(True, pid)`` when a process that runs analysis work starts (a graph node's
+#: process, a solver subprocess, a remote-worker subprocess) and ``(False, pid)`` once it is dead. The supervised server's
+#: reaper (:func:`aeroforge.server.parent_watch.start_reaper`) installs one, so it can kill
+#: these trees if the server itself is killed. Empty otherwise (and in every node process).
+_TRACKERS: list[Callable[[bool, int], None]] = []
+
+
+def add_process_tracker(tracker: Callable[[bool, int], None]) -> Callable[[], None]:
+    """Call ``tracker(started, pid)`` for every process reported with :func:`process_started`
+    and :func:`process_ended` from now on; returns a function that removes it."""
+    _TRACKERS.append(tracker)
+
+    def remove() -> None:
+        with contextlib.suppress(ValueError):
+            _TRACKERS.remove(tracker)
+
+    return remove
+
+
+def _notify(started: bool, pid: int) -> None:
+    for tracker in list(_TRACKERS):
+        with contextlib.suppress(Exception):  # a tracker must never break a node or a solver
+            tracker(started, pid)
+
+
+def process_started(pid: int) -> None:
+    """Report a just-started process that runs analysis work (see :data:`_TRACKERS`)."""
+    _notify(True, pid)
+
+
+def process_ended(pid: int) -> None:
+    """Report that a process reported with :func:`process_started` is dead."""
+    _notify(False, pid)
 
 
 # --------------------------------------------------------------------------------------------

@@ -52,7 +52,14 @@ from aeroforge.graph.store import GraphStore, MemoryStore
 from aeroforge.model import pointer as jp
 from aeroforge.model.canonical import exact_json, normalize, sha256_hex
 from aeroforge.model.migrations import load_aircraft
-from aeroforge.portable.limits import ResourceLimitExceeded, TreeMonitor, apply_rlimits, kill_tree
+from aeroforge.portable.limits import (
+    ResourceLimitExceeded,
+    TreeMonitor,
+    apply_rlimits,
+    kill_tree,
+    process_ended,
+    process_started,
+)
 from aeroforge.project.diff import diff_documents
 from aeroforge.project.results import CorruptResultError
 
@@ -901,20 +908,17 @@ def _run_in_process(r: _Running) -> _Outcome:
         name=f"aeroforge-node-{r.name}",
     )
     proc.start()
+    # the supervised server's reaper kills this tree if the server itself is killed (#120)
+    process_started(proc.pid)
     send.close()
     lim = r.payload.limits
-    # Windows (issue #25/#90; implemented, untested on Windows): a kill-on-close Job Object
-    # whose accounting counts every descendant, short-lived ones included. None elsewhere.
     from aeroforge.portable.limits import job_cpu_exceeded, open_tree_job
 
-    job, job_note = open_tree_job(proc) if lim is not None else (None, None)
-    if job_note:
-        r.notes.append(job_note)
-    monitor = (TreeMonitor(proc.pid, job=job)
-               if lim is not None and proc.pid is not None else None)
-    # the engine's first sample of the node process's tree, taken at spawn: the CPU baseline
-    # of a node that sends no ``start`` within the grace (issue #101)
-    spawn_cpu = monitor.sample().cpu_seconds if monitor is not None else 0.0
+    # set up inside the ``try`` below: if this raises, its ``finally`` still kills the node
+    # process and reports it ended (#120)
+    job: Any = None
+    monitor: TreeMonitor | None = None
+    spawn_cpu = 0.0
     grace_end = time.monotonic() + r.start_grace_s
     baseline: float | None = None  # tree CPU time the engine measured when the node started [s]
     reaped0 = math.inf  # the node process's reported RUSAGE_CHILDREN when it started [s]
@@ -993,6 +997,21 @@ def _run_in_process(r: _Running) -> _Outcome:
         return RuntimeError(f"node process exited with code {proc.exitcode}")
 
     try:
+        # Windows (issues #25/#90/#120; implemented, untested on Windows): every node process
+        # runs in a kill-on-close Job Object. Closing it below ends the node's whole tree, and
+        # so does the end of the service, however it ends: the system closes the service's
+        # handles. With limits, its accounting also counts every descendant, short-lived ones
+        # included. None elsewhere (POSIX: the cancellation below, and the reaper).
+        job, job_note = open_tree_job(proc)
+        if job_note:
+            r.notes.append(job_note if lim is not None else
+                           f"{job_note.rsplit(':', 1)[0]}: the node's process tree is not ended "
+                           "by the system if the service is killed")
+        monitor = (TreeMonitor(proc.pid, job=job)
+                   if lim is not None and proc.pid is not None else None)
+        # the engine's first sample of the node process's tree, taken at spawn: the CPU baseline
+        # of a node that sends no ``start`` within the grace (issue #101)
+        spawn_cpu = monitor.sample().cpu_seconds if monitor is not None else 0.0
         while True:
             if _pipe_ready(recv, 0.02):  # also true at EOF (child died without sending)
                 try:
@@ -1064,6 +1083,7 @@ def _run_in_process(r: _Running) -> _Outcome:
             # seen are killed, never the tree of whatever has that PID now (review B4)
             monitor.kill(include_root=False)
         proc.join()
+        process_ended(proc.pid)
         recv.close()
         if job is not None:
             job.close()  # KILL_ON_JOB_CLOSE: nothing the node started outlives it
