@@ -172,7 +172,8 @@ def fingerprint(real_path: str, extra: str | None = None) -> str | None:
     same size whose mtime is put back keeps the inode, size and mtime, but not the ctime
     (AI-R3-1). A chmod or a new hard link also moves it, which only means asking again. On
     Windows ``st_ctime`` is the creation time, so NTFS ``ChangeTime`` stands in for it
-    (:func:`aeroforge.portable.files.change_time_ns`)."""
+    (:func:`aeroforge.portable.files.change_time_ns`); a process that can write the file's
+    attributes can also set ``ChangeTime``, so there a deliberate rewrite can keep it."""
     try:
         st = os.stat(real_path)
     except OSError:

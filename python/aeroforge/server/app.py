@@ -85,9 +85,12 @@ NO_STORE = {"Cache-Control": "no-store"}
 #: Media types of the UI's own files, fixed instead of guessed: :mod:`mimetypes` takes them from
 #: the host's configuration (on Windows the registry, where ``.js`` is often ``text/plain`` or
 #: ``application/x-javascript``), and with ``nosniff`` a browser refuses a script or style sheet
-#: served with a wrong type. The values are what :mod:`mimetypes` itself defaults to.
+#: served with a wrong type. The values are what :mod:`mimetypes` itself defaults to (``.map``,
+#: which it does not know, as JSON).
 UI_MEDIA_TYPES = {".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
-                  ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm"}
+                  ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm",
+                  ".map": "application/json", ".md": "text/markdown",
+                  ".svg": "image/svg+xml", ".ico": "image/x-icon", ".woff2": "font/woff2"}
 
 
 def ui_csp(host: str) -> str:

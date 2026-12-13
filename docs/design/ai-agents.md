@@ -104,8 +104,10 @@ path, size, mtime, inode, ctime) in `assistant.providers.antigravity.consent`, w
 route (the settings route refuses `consent`), so a replaced or updated binary asks again. The
 inode change time (ctime) is part of the id, so a `chmod` or a new hard link on the binary also
 asks again, and so does the first start after upgrading to a version that added it. On Windows
-`st_ctime` is the creation time (Python 3.13), so an in-place rewrite that restores size and
-mtime is not seen there.
+`st_ctime` is the creation time (Python 3.13), so the NTFS change time (`ChangeTime`) stands in
+for it. Ordinary writes move it, but unlike POSIX ctime any process that can write the file's
+attributes can also set it, or freeze it for its own writes, so on Windows a deliberate in-place
+rewrite that restores size, mtime and change time is not seen.
 
 **Fail closed.** Codex and Gemini CLI ignore unknown configuration keys (Codex warns "unknown
 feature key in config"), so a CLI too old to know a switch would silently keep that tool. Each

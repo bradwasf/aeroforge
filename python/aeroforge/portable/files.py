@@ -3,8 +3,11 @@
 On POSIX ``st_ctime`` is the inode change time, which only the kernel sets: an in-place rewrite
 whose mtime is put back still moves it, so the caches and fingerprints keyed on
 ``(inode, size, mtime, ctime)`` see the change. On Windows ``os.stat`` reports the *creation*
-time as ``st_ctime``, which such a rewrite keeps. NTFS has the same kernel-set time
-(``ChangeTime``); :func:`change_time_ns` reads it there.
+time as ``st_ctime``, which such a rewrite keeps. NTFS keeps a change time (``ChangeTime``)
+that ordinary writes and attribute changes move; :func:`change_time_ns` reads it there.
+Unlike POSIX ctime it is not set by the kernel alone: a process with ``FILE_WRITE_ATTRIBUTES``
+on the file can set it (``SetFileInformationByHandle``), and setting it to -1 stops it moving
+for I/O on that handle. So on Windows it catches ordinary rewrites, not a deliberate one.
 """
 
 from __future__ import annotations

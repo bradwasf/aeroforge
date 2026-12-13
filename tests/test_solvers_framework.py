@@ -304,7 +304,10 @@ def test_run_subprocess_rss_watchdog(tmp_path):
                        limits=RunLimits(timeout_s=60, max_rss_bytes=100 * 1024**2))
     # killed by a signal on POSIX; on Windows by TerminateJobObject(job, 1): exit status 1
     assert r.rss_exceeded and r.returncode is not None
-    assert r.returncode == 1 if os.name == "nt" else r.returncode < 0
+    if os.name == "nt":
+        assert r.returncode == 1
+    else:
+        assert r.returncode < 0
     assert r.wall_time_s < 30
 
 

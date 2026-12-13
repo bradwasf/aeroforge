@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> None:
         # Installing, updating or removing components over the API needs a confirmation
         # typed on this server's terminal; a server without one (the desktop app's) refuses.
         confirmations = None
-        if sys.stdin.isatty() and sys.stderr.isatty():
+        if _is_terminal(sys.stdin) and _is_terminal(sys.stderr):
             from aeroforge.components.service_api import ConfirmationBroker, tty_prompt
 
             confirmations = ConfirmationBroker(tty_prompt)
