@@ -53,7 +53,7 @@ automatically: users must install the next version by hand.
 
 ## 3. Using the key (local signing only)
 
-The key never goes to GitHub. Why (verification report DV-2): this private repository is on GitHub
+The key never goes to GitHub. Why (verification report DV-2): when this was decided the repository was private on GitHub
 Free, where environments with required reviewers are not available, and anyone or anything holding
 a token with the `repo` and `workflow` scopes (an agent, a leaked CLI login) can push a workflow
 change or a tag that runs with the repository's secrets. A secret "read only by one job" is
