@@ -22,8 +22,9 @@ Three questions are answered here, using only the standard library (``ctypes``):
   :func:`image_id_of_bytes`) Mach-O: ``LC_UUID``. ELF: the GNU build-id note; without one,
   the bytes of every loaded segment of the file the image was mapped from (found by device
   and inode in ``/proc/self/maps``), after checking that its read-only segments are the
-  ones in memory (R7-6). PE (Windows, not exercised by the test suite): the header's time
-  stamp, image size and checksum.
+  ones in memory (R7-6). PE (Windows): the header's time stamp, image size and checksum, and
+  a digest of every section mapped read-only, the places the loader writes there (import
+  address table, base relocations) zeroed.
 * **Which shared libraries does a binary link, and which loaded images are they?**
   (:func:`linked_libraries`, :func:`loaded_images`, :func:`install_name_in_memory`):
   Mach-O ``LC_LOAD_DYLIB`` (and its weak, re-export, lazy and upward forms) with ``LC_RPATH``,
@@ -35,6 +36,7 @@ image format); callers treat None as "cannot tell" (see ``graph/node.py``).
 
 from __future__ import annotations
 
+import bisect
 import ctypes
 import functools
 import hashlib
@@ -447,18 +449,125 @@ def _elf_dynamic(read: Callable[[int, int], bytes], info: dict[str, Any]) -> dic
     return out
 
 
-def _pe(read: Callable[[int, int], bytes]) -> str | None:  # pragma: no cover - Windows only
+_SCN_MEM_WRITE = 0x80000000
+#: bytes a base relocation of each type rewrites: ``IMAGE_REL_BASED_ABSOLUTE`` (padding),
+#: ``HIGHLOW``, ``DIR64``; any other type is masked as 8 bytes (masking more never hides a
+#: changed byte outside the mask, it only compares less)
+_PE_RELOC_BYTES = {0: 0, 3: 4, 10: 8}
+_PE_RELOC_DIR, _PE_IAT_DIR = 5, 12
+
+
+def _pe_layout(read: Callable[[int, int], bytes]) -> dict[str, Any] | None:
+    """Header fields, data directories and section table of a PE image (file or memory)."""
     dos = read(0, 64)
     if len(dos) < 64 or dos[:2] != b"MZ":
         return None
     lfanew = struct.unpack_from("<I", dos, 0x3C)[0]
-    nt = read(lfanew, 24 + 68)
-    if len(nt) < 92 or nt[:4] != b"PE\0\0":
+    coff = read(lfanew, 24)
+    if len(coff) < 24 or coff[:4] != b"PE\0\0":
         return None
-    machine, _nsec, stamp = struct.unpack_from("<HHI", nt, 4)
-    size_of_image = struct.unpack_from("<I", nt, 24 + 56)[0]
-    checksum = struct.unpack_from("<I", nt, 24 + 64)[0]
-    return f"pe:{machine:x}-{stamp:08x}-{size_of_image:x}-{checksum:08x}"
+    machine, nsec, stamp = struct.unpack_from("<HHI", coff, 4)
+    opt_size = struct.unpack_from("<H", coff, 20)[0]
+    opt = read(lfanew + 24, opt_size)
+    dd = {0x10B: 96, 0x20B: 112}.get(struct.unpack_from("<H", opt, 0)[0] if len(opt) >= 2 else 0)
+    if dd is None or len(opt) < dd:
+        return None
+    count = min(struct.unpack_from("<I", opt, dd - 4)[0], 16, (len(opt) - dd) // 8)
+    table = read(lfanew + 24 + opt_size, 40 * nsec)
+    if len(table) < 40 * nsec:
+        return None
+    sections = []
+    for i in range(nsec):
+        name, vsize, va, rsize, rptr = struct.unpack_from("<8sIIII", table, 40 * i)
+        chars = struct.unpack_from("<I", table, 40 * i + 36)[0]
+        sections.append((name.rstrip(b"\0"), va, vsize, rptr, rsize, chars))
+    return {
+        "head": f"pe:{machine:x}-{stamp:08x}-{struct.unpack_from('<I', opt, 56)[0]:x}-"
+        f"{struct.unpack_from('<I', opt, 64)[0]:08x}",
+        "dirs": [struct.unpack_from("<II", opt, dd + 8 * i) for i in range(count)],
+        "sections": sections,
+    }
+
+
+def _pe_file_at(read: Callable[[int, int], bytes], layout: dict[str, Any]
+                ) -> Callable[[int, int], bytes]:
+    """``at(rva, n)`` on a PE file: the bytes the loader maps at ``rva``."""
+
+    def at(rva: int, n: int) -> bytes:
+        for _name, va, vsize, rptr, rsize, _chars in layout["sections"]:
+            if va <= rva < va + max(vsize, rsize) and rva - va < rsize:
+                return read(rptr + rva - va, min(n, rsize - (rva - va)))
+        return b""
+
+    return at
+
+
+def _pe_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]) -> list[tuple[int, int]]:
+    """``(rva, size)`` of every place the loader writes in a section it maps read-only: the
+    import address table and each base relocation, read from the image's own tables."""
+    dirs = layout["dirs"]
+    out: list[tuple[int, int]] = []
+    if len(dirs) > _PE_IAT_DIR and dirs[_PE_IAT_DIR][0]:
+        out.append(dirs[_PE_IAT_DIR])
+    if len(dirs) > _PE_RELOC_DIR and dirs[_PE_RELOC_DIR][0]:
+        rva, size = dirs[_PE_RELOC_DIR]
+        data = at(rva, size)
+        pos = 0
+        while pos + 8 <= len(data):
+            page, block = struct.unpack_from("<II", data, pos)
+            if block < 8:
+                break
+            end = min(pos + block, len(data))
+            for (e,) in struct.iter_unpack("<H", data[pos + 8 : end - (end - pos - 8) % 2]):
+                n = _PE_RELOC_BYTES.get(e >> 12, 8)
+                if n:
+                    out.append((page + (e & 0xFFF), n))
+            pos += block
+    return sorted(out)
+
+
+def _pe_read_only_digest(layout: dict[str, Any], at: Callable[[int, int], bytes]) -> str | None:
+    """SHA-256 of every section the loader maps read-only (code, read-only data), with the
+    places it writes there (:func:`_pe_masks`) zeroed, so a loaded image and the file it came
+    from give the same digest. ``.00cfg`` (the guard-check pointers the loader sets) is left
+    out. None if a section cannot be read."""
+    masks = _pe_masks(layout, at)
+    starts = [m[0] for m in masks]
+    h = hashlib.sha256()
+    total = 0
+    for name, va, vsize, _rptr, rsize, chars in layout["sections"]:
+        n = min(vsize or rsize, rsize)
+        if chars & _SCN_MEM_WRITE or name == b".00cfg" or n <= 0:
+            continue
+        total += n
+        if total > 1 << 30:
+            return None
+        data = bytearray(at(va, n))
+        if len(data) != n:
+            return None
+        for m, k in masks[max(0, bisect.bisect_left(starts, va - 8)) :]:
+            if m >= va + n:
+                break
+            lo, hi = max(m, va) - va, min(m + k, va + n) - va
+            if lo < hi:
+                data[lo:hi] = bytes(hi - lo)
+        h.update(struct.pack("<II", va, n))
+        h.update(data)
+    return h.hexdigest()
+
+
+def _pe(read: Callable[[int, int], bytes], in_memory: bool) -> str | None:
+    """Identity of a PE image: the header's machine, time stamp, image size and checksum,
+    plus :func:`_pe_read_only_digest`. The header alone does not tell two builds apart: the
+    time stamp counts seconds and the checksum is 0 unless the linker is asked for one, so a
+    rebuild within one second that keeps the image size has the same header (found by the
+    hosted Windows run: a cffi module rebuilt after import was served from the old build)."""
+    layout = _pe_layout(read)
+    if layout is None:
+        return None
+    at = read if in_memory else _pe_file_at(read, layout)
+    digest = _pe_read_only_digest(layout, at)
+    return layout["head"] if digest is None else f"{layout['head']}-{digest}"
 
 
 def _pe_imports_in_memory(base: int) -> list[tuple[str, bool]]:  # pragma: no cover - Windows
@@ -579,7 +688,7 @@ def image_id_in_memory(base: int) -> str | None:
     try:
         head = read(0, 4)
         if head[:2] == b"MZ":  # pragma: no cover - Windows only
-            return _pe(read)
+            return _pe(read, in_memory=True)
         if head == _ELF_MAGIC:
             info = _elf(read, in_memory=True)
             if info is not None and not info["uuid"]:
@@ -671,7 +780,7 @@ def image_id_of_file(read: Callable[[int, int], bytes], like: str | None) -> str
         return None
     try:
         if like.startswith("pe:"):  # pragma: no cover - Windows only
-            return _pe(read)
+            return _pe(read, in_memory=False)
         if like.startswith("elf-"):
             info = _elf(read, in_memory=False)
             if info is None:

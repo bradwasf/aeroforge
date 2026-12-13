@@ -96,3 +96,15 @@ def test_an_unknown_flag_is_refused_on_windows(monkeypatch, tmp_path):
     monkeypatch.setattr(native, "_msvc_env", lambda: {"PATH": ""})
     with pytest.raises(NotImplementedError, match="-install_name"):
         native.cc(["-shared", "-install_name", "x", "-o", str(tmp_path / "x"), "x.c"])
+
+
+@needs_cc
+def test_the_same_source_builds_the_same_bytes(tmp_path):
+    """Rebuilding a fixture from the same source at the same path restores the same file
+    (some tests restore an earlier build and expect its digest, and so its key, again)."""
+    lib, ext = _build(tmp_path)
+    first = lib.read_bytes(), ext.read_bytes()
+    lib.unlink()
+    ext.unlink()
+    lib, ext = _build(tmp_path)
+    assert (lib.read_bytes(), ext.read_bytes()) == first

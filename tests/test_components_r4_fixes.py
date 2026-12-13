@@ -84,6 +84,7 @@ def test_these_calls_are_not_links(args: str) -> None:
     assert not linkcheck.is_link(["gcc", *args.split()])
 
 
+@build_host_only
 def test_a_response_file_holding_a_compile_flag_is_a_compile(tmp_path: Path) -> None:
     """ccwrap cannot see inside @file and asks for a map; linkcheck reads the file and leaves a
     compile out. An unreadable response file keeps the call a link (and is refused)."""
@@ -195,6 +196,7 @@ def _gnu(tmp_path: Path, args: str) -> dict:
     return check_static_links(log, [], linker="gnu", require_maps=True)
 
 
+@build_host_only
 @pytest.mark.parametrize("args", ["a.c b.f90 c.F -o app", "-x c prog.txt -o app", "-xc prog.txt -o app",
                                   "x.cc y.cpp z.s w.S -o app"])
 def test_sources_on_a_gnu_link_line_are_compiled_not_scripts(tmp_path: Path, args: str) -> None:

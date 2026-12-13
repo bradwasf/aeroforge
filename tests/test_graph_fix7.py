@@ -205,6 +205,8 @@ import r7mpk
 old = r7mpk.K
 T.build_multi_phase_class(ext, 2.0)
 del sys.modules["r7mpk"]
+if sys.platform == "win32":  # see the test
+    sys.path.insert(0, str(ext.resolve()))
 import r7mpk
 from aeroforge.graph import node as N
 out = {"values": [old.get(), r7mpk.K.get()]}
@@ -221,7 +223,9 @@ print(json.dumps(out))
 @needs_cc
 def test_r7_2_type_of_the_old_image_after_reimport_is_uncacheable(tmp_path):
     """A ``type()``-made class of the old image of a rebuilt, re-imported extension (reached
-    through a symlinked directory on macOS, so dyld loads the new file as a second image)."""
+    through a symlinked directory on macOS, so dyld loads the new file as a second image).
+    Windows reuses a loaded module for the same path string, so there the re-import names
+    the rebuilt file by its real path; the old file was moved aside, as installers do."""
     real = tmp_path / "real"
     real.mkdir()
     ext = tmp_path / "ext"

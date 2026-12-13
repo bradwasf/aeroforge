@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))
@@ -295,6 +296,7 @@ R4_L4 = (
 )
 
 
+@build_host_only
 @pytest.mark.parametrize(
     "src,text",
     [("other.c", "int main(void){return 0;}\n"), ("prog.f90", "program p\nend program p\n")],

@@ -162,6 +162,7 @@ def test_mapped_link_is_checked_even_if_its_logged_line_reads_as_a_compile(tmp_p
         check_static_links(log, [], linker="ld64", require_maps=True)
 
 
+@build_host_only
 def test_unwritten_map_of_a_compile_through_a_response_file_is_not_required(tmp_path: Path,
                                                                             ) -> None:
     """Control: ccwrap asks for a map for ``cc @c.rsp`` (it cannot see inside); the file holds
@@ -479,6 +480,7 @@ def _one_link_log(tmp_path: Path) -> Path:
     return log
 
 
+@build_host_only
 def test_a_written_map_no_log_line_claims_is_refused(tmp_path: Path) -> None:
     """Belt and braces: whatever happened to a log line, a non-empty ``ccwrap`` map on disk
     that no checked link names is a link that was never checked."""
@@ -491,6 +493,7 @@ def test_a_written_map_no_log_line_claims_is_refused(tmp_path: Path) -> None:
     assert check_static_links(log, [], linker="ld64")["link_lines"] == 1
 
 
+@build_host_only
 def test_an_empty_unclaimed_map_is_accepted_and_deleted(tmp_path: Path) -> None:
     """Control: ``mktemp`` creates a map for every call that may link; one never written
     (a compile through a response file) is not a link, and a build deletes it."""

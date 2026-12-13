@@ -122,6 +122,7 @@ def test_every_nested_form_is_copied_and_a_cycle_ends(tmp_path: Path) -> None:
         assert Path(copy).read_text() == (tmp_path / name).read_text()
 
 
+@build_host_only
 def test_build_mode_refuses_a_response_file_without_a_call_time_copy(tmp_path: Path) -> None:
     (tmp_path / "x.rsp").write_text("-o p m.o @y.rsp\n", newline="")
     (tmp_path / "y.rsp").write_text("m2.o\n", newline="")

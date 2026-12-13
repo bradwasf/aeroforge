@@ -13,7 +13,9 @@ import tarfile
 import urllib.parse
 from pathlib import Path
 
+import _build_host as build_host
 import pytest
+from _build_host import build_host_only
 from components_helpers import HttpsServer, Publisher, ThrowawayCA
 from verify_components_r2_binscan import LINUX, _problems, elf
 from verify_components_r2_service import _client
@@ -94,6 +96,7 @@ def _log_with_map(tmp: Path, map_text: str, args: str = "-o p a.o") -> Path:
     return log
 
 
+@build_host_only
 def test_an_archive_only_the_map_shows_is_refused(tmp_path: Path) -> None:
     """Whatever spelling brought it in (here: none visible in the arguments), the map decides."""
     log = _log_with_map(tmp_path, GNU_MAP)
@@ -106,6 +109,7 @@ def test_an_archive_only_the_map_shows_is_refused(tmp_path: Path) -> None:
     assert res["used"] == ["foo", "libgcc", "libgfortran"] and len(res["linker_map_archives"]) == 3
 
 
+@build_host_only
 def test_builds_require_a_readable_map_for_every_link(tmp_path: Path) -> None:
     log = tmp_path / "arglog.txt"
     log.write_text(f"{tmp_path}\tcc -o p a.o\n", newline="")
@@ -170,6 +174,8 @@ def test_more_ld64_spellings_are_judged_by_content(tmp_path: Path, args: str, fi
                                      "linker_rsp"])
 def test_argument_forms_without_a_map(tmp_path: Path, linker: str, variant: str) -> None:
     """The argument-list layer alone (logs without a map) sees every R3-L1 form."""
+    if os.name == "nt" and variant in ("filelist", "library_path"):
+        pytest.skip(build_host.REASON)  # these two name an absolute host path in the log
     extra = ""
     if variant == "filelist":
         _arch(tmp_path / "libfoo.a")

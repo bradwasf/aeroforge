@@ -16,7 +16,8 @@ test never silently builds something other than what it asked for:
   ``os.add_dll_directory``.
 
 A DLL exports every external function its objects define (no ``__declspec(dllexport)`` is
-needed in the sources), as a POSIX shared object does by default.
+needed in the sources), as a POSIX shared object does by default. Builds are reproducible
+(``/Brepro``: no time stamps), as ``cc`` builds are: the same source gives the same bytes.
 """
 
 from __future__ import annotations
@@ -273,7 +274,8 @@ def _msvc_build(args: list[str], cwd: Path | None) -> None:
         raise NotImplementedError("_native_build needs -o on Windows")
     with tempfile.TemporaryDirectory(prefix="native-build-") as work_s:
         work = Path(work_s)
-        cl = [_tool(env, "cl"), "/nologo", "/c", "/MD", "/W1", *cflags]
+        # /Brepro: no time stamps, so the same source builds the same bytes, as cc does
+        cl = [_tool(env, "cl"), "/nologo", "/c", "/MD", "/W1", "/Brepro", *cflags]
         if compile_only:
             if len(sources) != 1:
                 raise NotImplementedError("-c with -o takes one source")
@@ -288,6 +290,7 @@ def _msvc_build(args: list[str], cwd: Path | None) -> None:
             "/nologo",
             "/INCREMENTAL:NO",
             "/MANIFEST:NO",
+            "/Brepro",
             f"/OUT:{out}",
             f"/LIBPATH:{Path(sys.base_prefix) / 'libs'}",
         ]

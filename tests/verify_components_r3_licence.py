@@ -19,6 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import _build_host as build_host
 import pytest
 from _build_host import build_host_only
 
@@ -139,6 +140,8 @@ def test_ld64_static_archive_variants_are_refused_unless_declared(tmp_path: Path
 def test_gnu_static_archive_variants_are_refused_unless_declared(tmp_path: Path, variant: str) -> None:
     """GNU ld forms, each linked for real in gcc:14 (verify_components_r3_link_variants.sh:
     link exit 0 and the archive's symbol defined); here the same log lines and files."""
+    if os.name == "nt" and variant == "linker_script_group":
+        pytest.skip(build_host.REASON)  # the linker script names an absolute host path
     (tmp_path / "libfoo.a").write_bytes(b"!<arch>\n")
     if variant == "so_that_is_an_archive":
         (tmp_path / "libfoo.so").write_bytes(b"!<arch>\n")
