@@ -43,18 +43,20 @@ The same rules apply to every file the import reads besides the main file (an AV
 with the approved roots of the main file (for uploads: the staging directory). Importers open
 only regular files, without blocking, so a FIFO is never waited on.
 
-Time of check and time of use (documented in ``docs/modules/geometry-import.md``):
-:func:`resolve_import_path` checks the path before the import, but what counts is the read
-policy (:func:`import_read_policy`), which runs on every file *after* it is opened: the
-importer opens the file (without blocking), ``fstat``s the open descriptor, and the policy
-applies the rules above to the path resolved again and requires it to be the same file
-(device and inode) as the open descriptor. A process of the same user that swaps a path
-component for a symbolic link around the open (outside while it opens, back inside while it
-is checked) is therefore refused. What remains is narrower: a swap of a component between
-the policy's resolution and its own ancestor checks (microseconds, and only by a process of
-the same user, which can read that file itself anyway); on a file system that reports no
-inode numbers, and on Windows, the identity comparison is skipped (:func:`_has_identity`). Importers resolve the files a file
-references inside the imported file's own directory
+Time of check and time of use ("Residual risk", documented in
+``docs/modules/geometry-import.md``): :func:`resolve_import_path` checks the path before the
+import, but what counts is the read policy (:func:`import_read_policy`), which judges every
+file *on its open descriptor*: the file is opened (resolved path, ``O_NOFOLLOW``, without
+blocking), and the rules above apply to the path the operating system reports for that
+descriptor (:func:`aeroforge.io.safety.descriptor_path`), which must also still name the
+descriptor's file; the bytes are then read from the same descriptor. A component swapped for
+a symbolic link at any moment therefore cannot make an import return an outside file. What
+remains: the open itself can reach an outside file before it is refused; the ancestors of the
+descriptor's path are stat'ed by path, which matters only if an agent can write the parent of
+an approved folder (unsupported; nested approved folders are refused); where no descriptor
+path is available, agents' path imports are refused; on a file system that reports no inode
+numbers, and on Windows, the identity comparison is skipped (:func:`_has_identity`).
+Importers resolve the files a file references inside the imported file's own directory
 (:func:`aeroforge.io.safety.resolve_reference`), which the checks above place inside an
 approved root, and the read policy re-checks each of them when it is opened.
 """
@@ -317,34 +319,40 @@ def _match(target: Path, dirs: Sequence[os.stat_result]) -> int | None:
     return None
 
 
-def _state_dir() -> Path | None:
+def _state_dirs(extra: Path | None = None) -> list[Path]:
+    """The server state directories to protect: the one the environment names (as the server
+    CLI sets it) and the one the service was built with, when it differs."""
+    out: list[Path] = []
     try:
         from aeroforge.server.security import state_dir
 
-        return state_dir()
+        out.append(state_dir())
     except Exception:  # pragma: no cover - state_dir only reads the environment
-        return None
+        pass
+    if extra is not None:
+        out.append(Path(extra))
+    return out
 
 
-def _home_and_state(home: Path | None) -> list[os.stat_result]:
+def _home_and_state(home: Path | None, state: Path | None = None) -> list[os.stat_result]:
     out = []
     if home is not None:
         out.append(_stat(home))
-    sd = _state_dir()
-    if sd is not None:
-        out.append(_stat(sd))
+    out += [_stat(sd) for sd in _state_dirs(state)]
     return [s for s in out if s is not None]
 
 
 _MAX_PROTECTED = 10_000
 
 
-def _protected_files(home: Path | None) -> set[tuple[int, int]]:
-    """``(device, inode)`` of every file in the server state directory (the token files) and
-    of the AeroForge home's ``config.json``: no import reads them, whatever links point there."""
+def _protected_files(home: Path | None, state: Path | None = None) -> set[tuple[int, int]]:
+    """``(device, inode)`` of every file in the server state directories (the token files and
+    saved API keys) and of the AeroForge home's ``config.json`` and settings audit log: no
+    import reads them, whatever links point there."""
     out: set[tuple[int, int]] = set()
-    sd = _state_dir()
-    if sd is not None and os.path.isdir(sd):
+    for sd in _state_dirs(state):
+        if not os.path.isdir(sd):
+            continue
         for n, (dirpath, _dirs, names) in enumerate(os.walk(sd)):
             if n > _MAX_PROTECTED:
                 break
@@ -353,9 +361,10 @@ def _protected_files(home: Path | None) -> set[tuple[int, int]]:
                 if st is not None and stat.S_ISREG(st.st_mode):
                     out.add((st.st_dev, st.st_ino))
     if home is not None:
-        st = _lstat(home / "config.json")
-        if st is not None and stat.S_ISREG(st.st_mode):
-            out.add((st.st_dev, st.st_ino))
+        for name in ("config.json", "settings-audit.jsonl"):
+            st = _lstat(home / name)
+            if st is not None and stat.S_ISREG(st.st_mode):
+                out.add((st.st_dev, st.st_ino))
     return out
 
 
@@ -374,24 +383,29 @@ def _check_target(
     project_root: Path | None,
     error: type[Exception],
     protected: set[tuple[int, int]] | None = None,
+    *,
+    bound_stats: Sequence[os.stat_result] | None = None,
+    state: Path | None = None,
 ) -> None:
     """Rules 3-5 and 7 of the module docstring for a resolved ``target`` whose ``stat`` is
     ``st`` (``None``: the file does not exist, rule 7 is skipped); ``error(message)`` is raised.
-    Messages name no path."""
+    ``bound_stats`` (AI agents): the target must also lie inside one of these directories,
+    judged on the fully resolved path at the time of the check. Messages name no path."""
     depth = _match(target, root_stats)
-    if depth is None:
+    if depth is None or (bound_stats is not None and _match(target, bound_stats) is None):
         raise error(
             "the import path is outside the project folder and the approved import "
             "directories (symbolic links resolved)")
     if any(part.startswith(".") for part in target.parts[depth:]):
         raise error("hidden files and folders are not imported")
     own = _stat(project_root) if project_root is not None else None
-    if _match(target, _home_and_state(home)) is not None and (
+    if _match(target, _home_and_state(home, state)) is not None and (
             own is None or _match(target, [own]) is None):
         raise error("the import path is inside the AeroForge home or state directory")
     if st is None:
         return
-    if (st.st_dev, st.st_ino) in (_protected_files(home) if protected is None else protected):
+    if (st.st_dev, st.st_ino) in (_protected_files(home, state) if protected is None
+                                  else protected):
         raise error("the import path is a link to an AeroForge state or configuration file")
     if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
         raise error(
@@ -399,29 +413,44 @@ def _check_target(
             "content lives; import a plain copy")
 
 
+def _dir_stats(dirs: Sequence[Path]) -> list[os.stat_result]:
+    return [s for s in (_stat(r) for r in dirs) if s is not None and stat.S_ISDIR(s.st_mode)]
+
+
 def import_read_policy(
     roots: Sequence[Path],
     *,
     home: Path | None = None,
     project_root: Path | None = None,
+    bound: Sequence[Path] | None = None,
+    state_dir: Path | None = None,
 ) -> Any:
     """A :func:`aeroforge.io.safety.read_policy` check applying :func:`resolve_import_path`'s
     rules to every file an import opens (the main file and every file it references). Raises
     :class:`aeroforge.io.safety.UnsafeInputError` naming only the file's name."""
     from aeroforge.io.safety import UnsafeInputError
 
-    root_stats = [s for s in (_stat(r) for r in roots) if s is not None and stat.S_ISDIR(s.st_mode)]
-    protected = _protected_files(home)
+    root_stats = _dir_stats(roots)
+    bound_stats = None if bound is None else _dir_stats(bound)
+    protected = _protected_files(home, state_dir)
 
-    def policy(path: Path, st: os.stat_result) -> None:
-        try:
-            target = Path(path).resolve()
-        except (OSError, RuntimeError, ValueError):
-            raise UnsafeInputError(f"{Path(path).name}: the file cannot be resolved") from None
-        # ``st`` is the fstat of the descriptor already open: the rules below judge the
-        # resolved path, so it must still name that same file. A component swapped for a
-        # symbolic link around the open (pointing outside while it opened, back inside while
-        # it is checked) is refused here (module docstring, "Residual risk")
+    def policy(path: Path, st: os.stat_result, fd: int) -> None:
+        from aeroforge.io.safety import descriptor_path
+
+        # the rules judge the file that is open on ``fd``, located by the operating system
+        # from the descriptor itself: no path re-resolved after the open, so a component
+        # swapped for a symbolic link around the open (outside while it opened, back inside
+        # while it is checked) cannot pass (module docstring, "Residual risk")
+        target = descriptor_path(fd)
+        if target is None:
+            if bound is not None:
+                raise UnsafeInputError(
+                    f"{Path(path).name}: this system cannot confirm which file was opened, so "
+                    "AI agents cannot import files by path here; send the file content")
+            try:  # uploads (staging folder we created): the path, re-resolved and compared
+                target = Path(path).resolve()
+            except (OSError, RuntimeError, ValueError):
+                raise UnsafeInputError(f"{Path(path).name}: the file cannot be resolved") from None
         now = _stat(target)
         if now is None or (_has_identity(st) and _has_identity(now)
                            and not os.path.samestat(now, st)):
@@ -429,7 +458,7 @@ def import_read_policy(
                 f"{target.name}: the file changed while it was being opened; import again")
         try:
             _check_target(target, st, root_stats, home, project_root, PathNotAllowedError,
-                          protected)
+                          protected, bound_stats=bound_stats, state=state_dir)
         except PathNotAllowedError as e:
             raise UnsafeInputError(f"{target.name}: {e.message}") from None
 
@@ -475,11 +504,20 @@ def resolve_import_path(
     *,
     home: Path | None = None,
     project_root: Path | None = None,
+    bound: Sequence[Path] | None = None,
+    state_dir: Path | None = None,
 ) -> Path:
     """Resolve an agent-supplied path to a regular file inside ``roots`` (module docstring).
 
     Relative paths are taken relative to the first root. ``home`` (the AeroForge home) and the
-    server state directory are refused unless the file is inside ``project_root``.
+    server state directories (the environment's and ``state_dir``) are refused unless the file
+    is inside ``project_root``.
+
+    ``bound`` (AI agents: the project folder and the import directories approved in Settings):
+    the fully resolved target must also lie inside one of them. ``roots`` may be narrower
+    (``aeroforge-mcp --import-root``), and a narrower root is a path that a symbolic link can
+    re-point after it was approved; checking the resolved file against ``bound`` as well means
+    no link, swapped in at any time, reaches a file outside what Settings approve.
     """
     if not raw or "\x00" in raw:
         raise PathNotAllowedError("the import path is empty or contains NUL")
@@ -496,15 +534,18 @@ def resolve_import_path(
         target = p.resolve()  # symbolic links resolved before any check
     except (OSError, RuntimeError, ValueError):
         raise PathNotAllowedError("the import path cannot be resolved") from None
-    root_stats = [s for s in (_stat(r) for r in roots) if s is not None and stat.S_ISDIR(s.st_mode)]
+    root_stats = _dir_stats(roots)
+    kw: dict[str, Any] = {"bound_stats": None if bound is None else _dir_stats(bound),
+                          "state": state_dir}
     # containment, hidden components and the home/state rule before existence: a refusal
     # does not reveal whether the file exists
     probe = _stat(target)
     if probe is None:
-        _check_target(target, None, root_stats, home, project_root, PathNotAllowedError)
+        _check_target(target, None, root_stats, home, project_root, PathNotAllowedError, **kw)
         raise NotFoundError("no such file in the approved import directories")
     if not stat.S_ISREG(probe.st_mode):
-        _check_target(target, probe, root_stats, home, project_root, PathNotAllowedError)
+        _check_target(target, probe, root_stats, home, project_root, PathNotAllowedError,
+                      **kw)
         raise PathNotAllowedError("the import path is not a regular file")
-    _check_target(target, probe, root_stats, home, project_root, PathNotAllowedError)
+    _check_target(target, probe, root_stats, home, project_root, PathNotAllowedError, **kw)
     return target

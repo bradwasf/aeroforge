@@ -77,7 +77,6 @@ import os
 import re
 import secrets
 import stat
-import sys
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
@@ -165,19 +164,11 @@ def state_dir() -> Path:
 
     ``$AEROFORGE_STATE_DIR`` if set; else ``%LOCALAPPDATA%\\AeroForge`` on Windows,
     ``~/Library/Application Support/AeroForge`` on macOS, ``$XDG_STATE_HOME/aeroforge`` or
-    ``~/.local/state/aeroforge`` elsewhere.
+    ``~/.local/state/aeroforge`` elsewhere (:func:`aeroforge.service.paths.default_state_dir`).
     """
-    env = os.environ.get("AEROFORGE_STATE_DIR")
-    if env:
-        return Path(env).expanduser()
-    home = Path.home()
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA")
-        return (Path(base) if base else home / "AppData" / "Local") / "AeroForge"
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "AeroForge"
-    xdg = os.environ.get("XDG_STATE_HOME")
-    return (Path(xdg) if xdg else home / ".local" / "state") / "aeroforge"
+    from aeroforge.service.paths import default_state_dir
+
+    return default_state_dir()
 
 
 def token_file(port: int, base: Path | None = None) -> Path:
@@ -616,7 +607,7 @@ class LocalApiGuard:
         max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
         public_paths: Iterable[str] = PUBLIC_PATHS,
         serve_ui: bool = False,
-        body_limits: Iterable[tuple[str, int]] = (),
+        body_limits: Iterable[tuple[str, int | Callable[[], int]]] = (),
         large_body_concurrency: int = 1,
         large_body_wait_s: float = 10.0,
         large_body_read_s: float = DEFAULT_LARGE_BODY_READ_S,
@@ -636,7 +627,10 @@ class LocalApiGuard:
         self.origins = frozenset(origins)
         self.max_body_bytes = int(max_body_bytes)
         #: ``(full-match path regex, limit)`` for POST routes with larger bodies
-        self.body_limits = [(re.compile(p), int(n)) for p, n in body_limits]
+        #: (route pattern, limit): an int, or a callable read per request (the import route
+        #: follows the user's upload-size setting without a restart)
+        self.body_limits = [(re.compile(p), n if callable(n) else int(n))
+                            for p, n in body_limits]
         #: requests with large bodies served at once, and how long one waits for a slot
         self.large_body_concurrency = int(large_body_concurrency)
         self.large_body_wait_s = float(large_body_wait_s)
@@ -711,7 +705,7 @@ class LocalApiGuard:
         if method == "POST":
             for pattern, limit in self.body_limits:
                 if pattern.fullmatch(path):
-                    return limit, True
+                    return (int(limit()) if callable(limit) else limit), True
         return self.max_body_bytes, False
 
     def _large_slots(self) -> asyncio.Semaphore:

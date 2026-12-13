@@ -303,7 +303,6 @@ JSON_WRITERS = {
     "python/aeroforge/service/optimisations.py",
     "python/aeroforge/service/report.py",
     "python/aeroforge/service/service.py",
-    "python/aeroforge/service/settings.py",
     # Added when PR #20 (aero adapters) merged (found ahead by V-AVL r7, P34-M).
     "python/aeroforge/solvers/aero/_asb.py",  # AeroSandbox adapter result tables
     "python/aeroforge/solvers/aero/database.py",  # aero database files
@@ -328,7 +327,6 @@ JSON_WRITERS = {
     "python/aeroforge/server/app.py",  # the chat stream (JSON lines)
     "python/aeroforge/ai/assistant.py",  # the bridge connection file (URL, token)
     "python/aeroforge/ai/bridge.py",  # bridge HTTP response bodies
-    "python/aeroforge/ai/config.py",  # AI settings file and per-agent MCP config files
     "python/aeroforge/ai/probe.py",  # cached CLI version-probe results
     "python/aeroforge/ai/session.py",  # tool-call values shown in the chat
     "python/aeroforge/ai/providers/acp.py",  # ACP JSON-RPC messages
@@ -337,6 +335,12 @@ JSON_WRITERS = {
     "python/aeroforge/ai/providers/codex.py",  # Codex CLI MCP config overrides
     "python/aeroforge/ai/providers/custom.py",  # tool results sent to a custom provider
     "python/aeroforge/ai/providers/opencode.py",  # OpenCode CLI config (environment)
+    # The settings backend: every config.json write now goes through ConfigFile (which
+    # replaced the writers in service/settings.py and ai/config.py), plus the settings audit
+    # log and the saved custom-endpoint key. None names an airfoil contract id.
+    "python/aeroforge/service/config_file.py",  # config.json
+    "python/aeroforge/service/settings_manager.py",  # settings audit log (JSON lines)
+    "python/aeroforge/service/secret_store.py",  # saved API key file (0600)
 }
 
 

@@ -24,8 +24,8 @@ A run over the quota is refused with ``quota_exceeded`` before anything runs; no
 shortened or downgraded to fit. A per-run cap (cases, evaluations, nodes) is answered with
 status 409: retrying the same request can never succeed, only a smaller
 run or a human-raised quota can. Only the concurrency cap is answered with 429: it clears
-once one of the agent's runs finishes (issue #101). The quota is set by the user in ``config.json`` (section
-``"agent"``, see docs/mcp.md); no agent tool can change it.
+once one of the agent's runs finishes (issue #101). Only a person sets the quota, in Settings →
+Advanced → AI agent limits (the ``agent.*`` settings, see docs/mcp.md); no agent tool can change it.
 
 Defaults, chosen from what the repository's own studies need (tests and
 ``validation/reports/mc-optimisation.md``):
@@ -67,7 +67,7 @@ DEFAULT_MAX_EVALUATIONS_PER_RUN = 1000
 DEFAULT_MAX_CONCURRENT_JOBS = 2
 DEFAULT_MAX_NODES_PER_RUN = 100
 
-_HOW = "a human can run it, or raise the quota in config.json (section \"agent\")"
+_HOW = "a person can run it, or raise the limit in Settings → Advanced → AI agent limits"
 
 
 @dataclass(frozen=True)

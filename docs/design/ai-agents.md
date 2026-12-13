@@ -31,7 +31,7 @@ The detection and invocation are ported from T3 Code (see [Credits](#credits)).
 - **Local-only probing.** Detection runs `--version` and each CLI's own sign-in status command;
   nothing reaches the network until the user sends a chat message.
 - **Agent mode on by default** in the built-in assistant, with a per-chat toggle to drop to
-  propose-only. External MCP clients keep their tier from `config.json` (default `propose`):
+  propose-only. External MCP clients keep their tier from Settings (default `propose`):
   see [mcp.md](../mcp.md#external-mcp-clients-vs-the-built-in-assistant).
 
 ## Architecture
@@ -91,7 +91,7 @@ web panel ──NDJSON── POST /api/assistant/chat ── Assistant (aeroforg
 | Antigravity | `agy` (name-checked, per PATH entry; Windows `%LOCALAPPDATA%\agy\bin\agy.exe`); `agy acp --help` must list `--sandbox` and `--disable-telemetry`. `Antigravity.app` is reported as a separate application | not probed (would create agent sessions) → `unknown`; an auth error on first use shows `agy` as the sign-in command | `agy acp --sandbox --disable-telemetry` in an empty temporary folder deleted afterwards (ACP JSON-RPC over stdio): `initialize` with no fs/terminal capability, `session/new` with only AeroForge's MCP server, `session/set_model`, `session/prompt`; **every** permission request cancelled; fs/terminal requests refused; every `tool_call`/`tool_call_update` checked by structure | **partial**: Antigravity keeps its own built-in tools; a call whose `kind` is not `other`, whose reported MCP server is not `aeroforge` or whose input is not an AeroForge tool's stops the turn, but a built-in may already have run | listed; usable after a **one-time consent** in the panel per installation (asked again when the binary changes) |
 | Gemini CLI | `gemini` ≥ 0.35.0 whose `--help` lists `--policy --admin-policy --allowed-mcp-server-names --extensions` and `--acp` (else `--experimental-acp`) | `unknown` | `gemini --acp --policy P --admin-policy P --allowed-mcp-server-names aeroforge -e none` with `GEMINI_CLI_SYSTEM_SETTINGS_PATH` → `{"tools":{"core":[]},"skills":{"enabled":false},"hooksConfig":{"enabled":false}}`; policy `P` denies `*` (priority 998) and allows `mcpName="aeroforge"` (999); same ACP client as Antigravity | **full**: no built-in tool is registered (system settings win over user/workspace), other MCP servers and extensions off, every other tool denied by user- and admin-tier policy; tested only against a fake | on |
 | Cursor agent | `cursor-agent` | — | none | **unsupported**: no verified way to restrict its built-in tools, so it is detected and listed but never run | — |
-| Custom endpoint | `assistant.custom` set | `api_key_env` present (never read into logs) | AeroForge's own tool loop over `/chat/completions`; tools are the gateway's | **full** (there are no built-ins) | on when set |
+| Custom endpoint | `assistant.custom` set | a key saved in Settings for this origin, or `api_key_env` present (never read into logs) | AeroForge's own tool loop over `/chat/completions`; tools are the gateway's | **full** (there are no built-ins) | on when set |
 
 Every found provider has a "use" checkbox in the panel. Fully restricted providers are on by
 default. Antigravity (partial) is listed and becomes usable after the user reads the consent
@@ -194,8 +194,14 @@ gone (revisions, their labels and the project logs remain).
 
 ## Settings
 
-Everything is optional and normally written by the panel (`PUT /api/assistant/settings`),
-in `<home>/config.json` section `assistant`:
+Everything is optional. Users set it in Settings → *Assistant* (provider, model, effort,
+default chat mode), *Assistant chat limits*, *Assistant providers* (program locations) and
+*Custom endpoint*, or in the assistant panel (`PUT /api/assistant/settings`); both write through
+the settings registry ([settings.md](settings.md)) with the same checks. The custom endpoint's
+API key is a write-only setting kept outside this file (the per-user secret store, bound to the
+endpoint's origin); `api_key_env` remains for managed installations.
+
+**File format (reference).** Section `assistant` of the home's settings file:
 
 ```json
 {"assistant": {
@@ -204,7 +210,7 @@ in `<home>/config.json` section `assistant`:
   "providers": {"claude": {"model": "claude-opus-5-5", "effort": "high"},
                 "codex": {"enabled": false, "binary_path": "/opt/codex/bin/codex"},
                 "antigravity": {"consent": "3f9a0c1e5b7d2a46"}},
-  "custom": {"base_url": "http://127.0.0.1:8080/v1", "model": "local", "api_key_env": "MY_KEY"},
+  "custom": {"base_url": "http://127.0.0.1:8080/v1", "model": "local"},
   "limits": {"max_tool_calls": 200, "max_wall_s": 3600, "max_runs": 50}
 }}
 ```
@@ -213,8 +219,8 @@ Keys that look like secrets (`api_key`, `token`, `password`, …) are refused an
 section. **Migration:** the old single-endpoint shape (`enabled`, `base_url`, `model`,
 `api_key_env`, `timeout_s`, `max_tool_rounds`, `temperature`, `permissions`) becomes `custom`
 (selected if it was enabled); `enabled` is dropped; an old explicit `permissions.tier` below
-`agent` becomes `tier: "propose"`. A broken section never breaks the app: defaults are used
-and the panel says why.
+`agent` becomes `tier: "propose"`. A broken section never breaks the app: defaults are used,
+the panel says why, and Settings can repair or reset it.
 
 ## Security notes and limitations
 

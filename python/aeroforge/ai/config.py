@@ -1,7 +1,8 @@
-"""Assistant settings (``<AEROFORGE_HOME>/config.json`` section ``"assistant"``).
+"""Assistant settings (section ``"assistant"`` of the home's settings file).
 
-The assistant is always present; nothing has to be configured to use it.
-Everything here is an optional *preference*, normally written by the web panel::
+The assistant is always present; nothing has to be configured to use it. Everything here is
+an optional *preference*, set in Settings or the assistant panel (both write through
+:mod:`aeroforge.service.settings_manager`). The stored form, for reference::
 
     {"assistant": {
         "provider": "claude",            # chosen provider; null/absent = automatic
@@ -12,14 +13,15 @@ Everything here is an optional *preference*, normally written by the web panel::
             "opencode": {"enabled": false},
             "antigravity": {"consent": "3f9a0c1e5b7d2a46"}   # consent route only
         },
-        "custom": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model",
-                   "api_key_env": "MY_KEY_VAR"},
+        "custom": {"base_url": "http://127.0.0.1:8080/v1", "model": "local-model"},
         "limits": {"max_tool_calls": 200, "max_wall_s": 3600, "max_runs": 50}
     }}
 
 No secret is ever stored here: keys named like ``api_key``/``token``/``secret``/``password``
-are refused anywhere in the section; the custom endpoint names the *environment variable*
-holding its key. Agent CLIs use their own logins.
+are refused anywhere in the section. The custom endpoint's API key is kept in the per-user
+secret store (:mod:`aeroforge.service.secret_store`), entered in Settings; ``api_key_env``
+remains for managed installations that provide it in the process environment. Agent CLIs
+use their own logins.
 
 Old configurations (the single OpenAI-compatible endpoint: ``enabled``, ``base_url``,
 ``model``, ``api_key_env``, ``timeout_s``, ``max_tool_rounds``, ``temperature``,
@@ -33,7 +35,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import threading
 from pathlib import Path
 from typing import Any, Literal
 
@@ -47,6 +48,7 @@ __all__ = [
     "CustomEndpoint",
     "Limits",
     "ProviderSettings",
+    "legacy_assistant_changes",
     "load_config",
     "migrate",
     "save_config",
@@ -66,9 +68,9 @@ def _no_secrets(data: Any, where: str = "assistant") -> None:
         for k, v in data.items():
             if isinstance(k, str) and _FORBIDDEN.match(k):
                 raise ValueError(
-                    f"secrets must not be stored in config ({where}.{k}); agent CLIs use their "
-                    "own logins, and a custom endpoint names an environment variable in "
-                    "api_key_env")
+                    f"API keys are not kept with the other settings ({where}.{k}); agent "
+                    "CLIs use their own logins, and the custom endpoint's key is entered in "
+                    "Settings → Advanced → Custom endpoint, which stores it separately")
             _no_secrets(v, f"{where}.{k}")
     elif isinstance(data, list):
         for i, v in enumerate(data):
@@ -114,7 +116,7 @@ class CustomEndpoint(BaseModel):
         if not re.match(r"^https?://", self.base_url):
             raise ValueError("base_url must be an http(s) URL")
         if self.api_key_env is not None and not _ENV.match(self.api_key_env):
-            raise ValueError("api_key_env must be an environment variable name (A-Z, 0-9, _)")
+            raise ValueError("api_key_env must be a variable name (A-Z, 0-9, _)")
         return self
 
 
@@ -161,7 +163,7 @@ class AssistantConfig(BaseModel):
 def migrate(section: dict[str, Any]) -> dict[str, Any]:
     """Turn an old single-endpoint ``assistant`` section into the current shape (pure)."""
     if not isinstance(section, dict):
-        raise InvalidRequestError("config.json 'assistant' must be an object")
+        raise InvalidRequestError("the assistant settings must be an object")
     if not (set(section) & _LEGACY_KEYS):
         return dict(section)
     _no_secrets(section)
@@ -186,40 +188,87 @@ def migrate(section: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-_lock = threading.Lock()
-
-
-def _read_doc(home: Path) -> dict[str, Any]:
-    f = Path(home) / "config.json"
-    if not f.is_file():
-        return {}
-    try:
-        doc = json.loads(f.read_text(encoding="utf-8"))
-    except ValueError as e:
-        raise InvalidRequestError(f"config.json is not valid JSON: {e}") from None
-    if not isinstance(doc, dict):
-        raise InvalidRequestError("config.json must be a JSON object")
-    return doc
-
-
 def load_config(home: Path | str) -> AssistantConfig:
-    """The assistant section of ``<home>/config.json`` (migrated; defaults if absent)."""
-    section = _read_doc(Path(home)).get("assistant", {}) or {}
+    """The assistant section of the home's settings (migrated; defaults if absent). Raises
+    :class:`InvalidRequestError` if the file or the section cannot be used."""
+    from aeroforge.service.config_file import ConfigFile
+
+    snap = ConfigFile(Path(home)).read()
+    if snap.error:
+        raise InvalidRequestError(f"The settings file could not be read ({snap.error}). "
+                                  "Open Settings to repair or reset it.")
+    section = snap.doc.get("assistant", {}) or {}
     try:
         return AssistantConfig.model_validate(migrate(section))
     except ValidationError as e:
-        raise InvalidRequestError("invalid 'assistant' section in config.json",
+        raise InvalidRequestError("The assistant settings could not be read. Open Settings "
+                                  "to repair or reset them.",
                                   details=json.loads(e.json(include_url=False))) from None
 
 
 def save_config(home: Path | str, config: AssistantConfig) -> None:
-    """Write the assistant section (other sections of config.json are kept)."""
-    home = Path(home)
-    with _lock:
-        doc = _read_doc(home)
-        doc["assistant"] = config.model_dump(mode="json", exclude_defaults=True)
-        home.mkdir(parents=True, exist_ok=True)
-        f = home / "config.json"
-        tmp = f.with_name(f".config.json.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, f)
+    """Write the assistant section (other sections of the file are kept), under the settings
+    file's lock (:class:`~aeroforge.service.config_file.ConfigFile`)."""
+    from aeroforge.service.config_file import ConfigFile
+
+    with ConfigFile(Path(home)).transaction() as txn:
+        txn.doc["assistant"] = config.model_dump(mode="json", exclude_defaults=True)
+
+
+_PROVIDER_PREFS = ("enabled", "model", "effort", "binary_path")
+_CUSTOM_KEYS = ("base_url", "model", "api_key_env", "timeout_s", "temperature")
+_LIMIT_KEYS = ("max_tool_calls", "max_wall_s", "max_runs", "max_wait_s")
+
+
+def legacy_assistant_changes(body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Translate the assistant panel's settings body (``{"provider", "tier", "providers",
+    "custom", "limits"}``) into setting keys: ``(changes, reset)`` for
+    :meth:`aeroforge.service.service.AeroForgeService.apply_settings`.
+
+    ``providers.<id>: null`` resets that provider's preferences (never its consent);
+    ``custom`` replaces the whole endpoint (``null`` removes it); ``consent`` and secrets are
+    refused."""
+    try:
+        _no_secrets(body)
+    except ValueError as e:
+        raise InvalidRequestError(str(e)) from None
+    changes: dict[str, Any] = {}
+    reset: list[str] = []
+    for k, v in body.items():
+        if k == "providers":
+            if not isinstance(v, dict):
+                raise InvalidRequestError("providers must be an object")
+            for pid, ps in v.items():
+                if pid not in PROVIDER_IDS:
+                    raise InvalidRequestError(
+                        f"unknown provider id {pid!r}; known: {list(PROVIDER_IDS)}")
+                if ps is None:
+                    reset += [f"assistant.providers.{pid}.{f}" for f in _PROVIDER_PREFS
+                              if not (pid == "custom" and f == "binary_path")]
+                elif isinstance(ps, dict):
+                    if "consent" in ps:
+                        raise InvalidRequestError(
+                            "consent is given in the assistant panel "
+                            f"(POST /api/assistant/providers/{pid}/consent), not in settings")
+                    for sk, sv in ps.items():
+                        changes[f"assistant.providers.{pid}.{sk}"] = sv
+                else:
+                    raise InvalidRequestError(f"providers.{pid} must be an object")
+        elif k == "limits":
+            if v is None:
+                reset += [f"assistant.limits.{f}" for f in _LIMIT_KEYS]
+            elif isinstance(v, dict):
+                for sk, sv in v.items():
+                    changes[f"assistant.limits.{sk}"] = sv
+            else:
+                raise InvalidRequestError("limits must be an object")
+        elif k == "custom":
+            reset += [f"assistant.custom.{f}" for f in _CUSTOM_KEYS]
+            if isinstance(v, dict):
+                for sk, sv in v.items():
+                    changes[f"assistant.custom.{sk}"] = sv
+            elif v is not None:
+                raise InvalidRequestError("custom must be an object or null")
+        else:
+            changes[f"assistant.{k}"] = v
+    return changes, reset

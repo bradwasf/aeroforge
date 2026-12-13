@@ -88,6 +88,35 @@ Known limits:
   group-writable code directory trusts every member of that group (on macOS, `/Applications`
   trusts the `admin` group for code and UI alike). On Windows the owner and mode checks do not apply (ACLs are not
   inspected); only the inode pin does.
+- **Settings and AI agents.** Only a verified human session can change a setting: the API's
+  own session, or the CLI run by a person. Agent tools have no settings tool, every settings write
+  calls the same human-only check (refused inside an AI-agent process, whose children inherit
+  `AEROFORGE_AGENT_CONTEXT`, so an agent that runs `aeroforge settings set` is refused too), and
+  the MCP server's `--tier`, `--allow-run` and `--import-root` flags may only narrow the policy
+  set in Settings, never widen it. Every file an agent imports is judged on the open file
+  descriptor (the operating system reports which file is open; macOS, Linux and Windows)
+  against the folders approved in Settings, and its bytes are read from that descriptor, so a
+  folder or link an agent swaps while the import runs cannot make it return an outside file;
+  where the system cannot report a descriptor's path, agents' path imports are refused.
+  Approved folders may not be nested, and an approved folder's parent folders must not be
+  writable by agents (an agent that can write the parent can replace the folder itself; keep
+  approved folders below folders only you write). Raising an AI agent
+  limit needs an explicit confirmation and is appended to `<home>/settings-audit.jsonl`.
+  **Residual risk:** this is not a boundary against code that runs as the same OS user. Such a
+  process can read the API token (above) and call `PUT /api/settings` with the confirmation flag
+  set, or edit the settings file directly; the confirmation prevents accidents and the audit log
+  records changes made through AeroForge, but neither stops a same-user process. The same holds
+  for an MCP client's configuration (for example a project's `.mcp.json`): tighten-only covers
+  the three flags above, but an agent that can edit that configuration can also change
+  `--home`, the environment (`AEROFORGE_HOME`) or the command itself, and so run any program as
+  you, which AeroForge cannot prevent. Keep MCP client configuration out of folders agents can
+  write (prefer the client's per-user configuration to a project file in an agent's working
+  folder), and run AI agents under a separate OS user for real separation.
+- The custom AI endpoint's API key, if one is saved in Settings, is kept in an owner-only file
+  (0600, in a 0700 directory) under the per-user state directory, never in the project home or
+  its backups, never returned by the API and never logged. It is sent only to the scheme, host
+  and port it was entered for: changing the endpoint's address disables it until the key is
+  entered again. Like the token, any process running as the same OS user can read the file.
 - Shutdown cleanup compares each state file with what the server wrote (inode, mtime, content)
   and then unlinks it. A same-user server that replaces the file in the microseconds between the
   last comparison and the unlink would lose it; the state directory is 0700, so no other user

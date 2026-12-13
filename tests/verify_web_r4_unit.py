@@ -387,7 +387,9 @@ def test_e5_owner_seam_is_unreachable_from_config_env_or_cli():
     assert opts == {"--port", "--home", "--workers", "--max-body-bytes", "--state-dir",
                     "--ui-origin", "--ui-dir", "--no-serve-ui",
                     # PR #36 (desktop): supervised mode and one service per home
-                    "--exit-with-parent-pipe", "--parent-pid", "--home-lock-wait"}, opts
+                    "--exit-with-parent-pipe", "--parent-pid", "--home-lock-wait",
+                    # settings backend: which host runs the service (shown in Settings)
+                    "--host-app"}, opts
     assert "pin_ui_dir(args.ui_dir)" in cli  # no code_dir from the CLI
     assert "pin_ui_dir(dist, root=root, full_tree=True)" in cli  # default: the checkout rule
 

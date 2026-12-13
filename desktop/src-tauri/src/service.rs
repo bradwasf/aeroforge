@@ -199,8 +199,10 @@ const ENV_ALLOW_PREFIX: &[&str] = &["LC_", "XDG_", "AEROFORGE_"];
 const ENV_DENY_PREFIX: &[&str] = &["PYTHON", "OTEL_", "FASTAPI_OTEL", "DYLD_", "LD_"];
 
 /// Whether the sidecar inherits variable `name`. `key_var` is the variable the opt-in AI
-/// assistant reads its API key from (`assistant.api_key_env` in the home's config.json);
-/// names ending in `_API_KEY` pass too, so a key named after the service starts still works.
+/// assistant's custom endpoint may read its API key from (`assistant.custom.api_key_env` in
+/// the home's settings file, a managed-installation option; a key saved in Settings needs no
+/// variable); names ending in `_API_KEY` pass too, so a key named after the service starts
+/// still works.
 pub fn env_allowed(name: &str, key_var: Option<&str>) -> bool {
     let up = name.to_ascii_uppercase();
     if ENV_DENY_PREFIX.iter().any(|p| up.starts_with(p)) {
@@ -222,11 +224,18 @@ pub fn sidecar_env(
         .collect()
 }
 
-/// `assistant.api_key_env` from `<home>/config.json`, if it is a plain variable name.
+/// The custom endpoint's `api_key_env` from `<home>/config.json`, if it is a plain variable
+/// name: `assistant.custom.api_key_env` (the current layout), else the pre-migration
+/// `assistant.api_key_env`, which the service still migrates on read.
 fn assistant_key_var(home: &Path) -> Option<String> {
     let text = std::fs::read_to_string(home.join("config.json")).ok()?;
     let doc: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let name = doc.get("assistant")?.get("api_key_env")?.as_str()?;
+    let assistant = doc.get("assistant")?;
+    let name = assistant
+        .get("custom")
+        .and_then(|c| c.get("api_key_env"))
+        .and_then(|v| v.as_str())
+        .or_else(|| assistant.get("api_key_env").and_then(|v| v.as_str()))?;
     let valid = !name.is_empty()
         && name.len() <= 128
         && name
@@ -406,6 +415,7 @@ impl Sidecar {
             .arg(&self.home)
             .arg("--state-dir")
             .arg(&self.state_dir)
+            .args(["--host-app", "desktop"])
             .arg("--ui-dir")
             .arg(&self.web_root)
             .arg("--ui-origin")
@@ -1360,6 +1370,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(assistant_key_var(d.path()), None);
+        // the current layout (since the assistant settings migration): the custom endpoint's
+        std::fs::write(
+            d.path().join("config.json"),
+            r#"{"assistant": {"custom": {"base_url": "http://127.0.0.1:8080/v1",
+                "model": "m", "api_key_env": "LOCAL_LLM_TOKEN"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            assistant_key_var(d.path()).as_deref(),
+            Some("LOCAL_LLM_TOKEN")
+        );
+        // the current layout wins over a leftover legacy key
+        std::fs::write(
+            d.path().join("config.json"),
+            r#"{"assistant": {"api_key_env": "OLD_NAME",
+                "custom": {"base_url": "http://x/v1", "model": "m", "api_key_env": "NEW_NAME"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(assistant_key_var(d.path()).as_deref(), Some("NEW_NAME"));
+        // an invalid name in the current layout is refused, never passed through
+        std::fs::write(
+            d.path().join("config.json"),
+            r#"{"assistant": {"custom": {"api_key_env": "bad name"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(assistant_key_var(d.path()), None);
+        assert!(!env_allowed(
+            "LOCAL_LLM_TOKEN",
+            assistant_key_var(d.path()).as_deref()
+        ));
     }
 
     #[test]

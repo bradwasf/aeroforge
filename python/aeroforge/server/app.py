@@ -305,8 +305,8 @@ def create_app(
         origins=origins,
         max_body_bytes=max_body_bytes,
         serve_ui=ui_path is not None,
-        body_limits=[(IMPORT_ROUTE, max(max_body_bytes,
-                                        import_body_limit(svc.max_upload_bytes)))],
+        body_limits=[(IMPORT_ROUTE, lambda: max(max_body_bytes,
+                                                import_body_limit(svc.max_upload_bytes)))],
     )
     app.add_middleware(
         CORSMiddleware,
@@ -358,14 +358,33 @@ def create_app(
         return svc.list_templates()
 
     @app.get("/api/settings", response_model=S.SettingsResponse, tags=["meta"])
-    def settings() -> Any:
-        """Execution settings (worker count, memory budget) and this machine's resources."""
+    def settings(response: Response) -> Any:
+        """Every setting: its description (label, help, unit, bounds, basic/advanced
+        placement), its value, overrides and problems; plus the execution settings in force
+        and this machine's resources. A saved API key appears only as ``{set, origin}``."""
+        response.headers.update(NO_STORE)
         return svc.get_settings()
 
     @app.put("/api/settings", response_model=S.SettingsResponse, responses=ERR, tags=["meta"])
-    def update_settings(body: S.SettingsUpdate) -> Any:
-        """Change execution settings (persisted in ``<home>/config.json``)."""
-        return svc.update_settings(body.execution.model_dump(exclude_unset=True), by=me)
+    def update_settings(body: S.SettingsUpdate, response: Response) -> Any:
+        """Change settings: ``changes`` by key (with ``expected``, ``reset``,
+        ``confirm_loosen``, ``dry_run``), or the legacy ``execution`` block. Human session
+        only; errors name each key (422 ``unknown_setting`` / ``invalid_settings``, 409
+        ``settings_conflict`` / ``confirmation_required``); nothing is saved unless every
+        change is valid."""
+        response.headers.update(NO_STORE)
+        changes = dict(body.changes or {})
+        raw: dict[tuple[str, ...], Any] = {}
+        if body.execution is not None:
+            for k, v in body.execution.model_dump(exclude_unset=True).items():
+                if k == "memory_budget_bytes":  # outside the registry (the pre-run estimate)
+                    raw[("execution", k)] = v
+                else:
+                    changes.setdefault(f"execution.{k}", v)
+        return svc.apply_settings(changes, by=me, expected=body.expected,
+                                  confirm_loosen=bool(body.confirm_loosen),
+                                  dry_run=bool(body.dry_run),
+                                  reset=body.reset or (), _raw=raw)
 
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:
@@ -754,21 +773,22 @@ def create_app(
              tags=["assistant"])
     def assistant_settings(body: S.AssistantSettings) -> Any:
         """Save panel preferences (provider, default mode, model/effort, enable, binary path,
-        custom endpoint, limits). Secrets are refused."""
-        return assistant.update_settings(body.model_dump(exclude_unset=True))
+        custom endpoint, limits): the same rules as ``PUT /api/settings``. Secrets are
+        refused (the endpoint's key is the setting ``assistant.custom.api_key``)."""
+        return assistant.update_settings(body.model_dump(exclude_unset=True), by=me)
 
     @app.post("/api/assistant/providers/{provider}/consent", response_model=S.AssistantStatus,
               responses=ERR, tags=["assistant"])
     def assistant_consent(provider: str, body: S.ProviderConsent) -> Any:
         """One-time consent to a partially restricted provider (Antigravity), for the
         installed binary the panel showed (``install_id``); a changed binary asks again."""
-        return assistant.grant_consent(provider, body.install_id)
+        return assistant.grant_consent(provider, body.install_id, by=me)
 
     @app.delete("/api/assistant/providers/{provider}/consent", response_model=S.AssistantStatus,
                 responses=ERR, tags=["assistant"])
     def assistant_consent_withdraw(provider: str) -> Any:
         """Withdraw a provider consent."""
-        return assistant.withdraw_consent(provider)
+        return assistant.withdraw_consent(provider, by=me)
 
     @app.post("/api/assistant/chat", responses={**ERR, 200: {
         "content": {"application/x-ndjson": {}},

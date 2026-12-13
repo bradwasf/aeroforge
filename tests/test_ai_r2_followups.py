@@ -80,7 +80,7 @@ def test_F1_consented_antigravity_replaced_inside_the_cache_window_does_not_run(
     fakes.script({"steps": [{"text": "x"}]})
     a = make_assistant(svc, fakes)
     st = _status(a, "antigravity")
-    a.grant_consent("antigravity", st["install_id"])
+    a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     assert done(run_chat(a))["ok"]  # control: the consented binary runs
     before = len(_launches(fakes, "agy"))
     agy = fakes.bin / "agy"
@@ -99,7 +99,7 @@ def test_F1_retargeted_symlink_on_path_does_not_inherit_the_consent(svc, fakes, 
     link = fakes.bin / "agy"
     link.symlink_to(real_a)
     a = make_assistant(svc, fakes)
-    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"])
+    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"], by=a.svc.local_session())
     assert done(run_chat(a))["ok"]
     before = len(_launches(fakes, "agy"))
     link.unlink()
@@ -150,7 +150,7 @@ def test_F1_binary_swapped_between_the_check_and_the_spawn_kills_the_agent(
     a = make_assistant(svc, fakes)
     provider = "antigravity" if cli == "agy" else "gemini"
     if cli == "agy":
-        a.grant_consent(provider, _status(a, provider)["install_id"])
+        a.grant_consent(provider, _status(a, provider)["install_id"], by=a.svc.local_session())
     assert done(run_chat(a))["ok"]  # control: the probed binary runs
     real = base.AgentProcess
     started: list = []
@@ -487,7 +487,7 @@ def test_acp_session_update_without_session_id_stops_the_turn(svc, tmp_path):
     _script(tmp_path / "acpbin" / "agy", body.format(
         py=PY, scen=str(tmp_path / "acp-scenario.json"), log=str(tmp_path / "acp-log.jsonl")))
     st = next(p for p in a.refresh()["providers"] if p["id"] == "antigravity")
-    a.grant_consent("antigravity", st["install_id"])
+    a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     assert _stopped(list(a.chat("hi")))
 
 
@@ -580,7 +580,9 @@ def test_invalid_agent_policy_starts_no_session_and_no_agent(svc, tmp_path):
     ev = list(a.chat("hi"))
     assert not done(ev)["ok"]
     assert [e["reason"] for e in errors(ev)] == ["invalid_config"], ev
-    assert "config.json" in errors(ev)[0]["message"]
+    # the message sends the user to Settings, never to a file
+    assert "Settings" in errors(ev)[0]["message"]
+    assert "config.json" not in errors(ev)[0]["message"]
     assert a.sessions.all() == []
     assert not any(e.get("type") == "session" for e in ev), ev
     assert not logf.exists() or not logf.read_text().strip()  # the fake agent never ran

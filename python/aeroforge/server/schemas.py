@@ -551,9 +551,88 @@ class Hardware(_M):
     total_memory_source: str
 
 
+class SettingOption(_M):
+    value: Any
+    label: str
+    description: str = ""
+
+
+class SettingFieldOut(_M):
+    """One setting, as the registry describes it (``aeroforge.service.settings_schema``)."""
+
+    key: str = Field(description="The setting's address, e.g. agent.max_cases_per_run")
+    section: str
+    level: Literal["basic", "advanced"]
+    label: str
+    help: str
+    type: Literal["int", "float", "bool", "enum", "string", "path", "path_list",
+                  "string_list", "project_list", "duration", "bytes", "secret", "unit_map"]
+    unit: str | None = Field(default=None, description="SI unit of the stored value (s, B)")
+    nullable: bool
+    null_label: str | None = None
+    options: list[SettingOption] = Field(default_factory=list)
+    default: Any = None
+    apply: Literal["live", "next_chat", "mcp_reconnect", "restart"]
+    guard: Literal["human", "agent_limit"] = Field(
+        description="agent_limit: raising it needs confirm_loosen and is audited")
+    restart_required: bool
+    human_only: bool
+    visible_if: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    exclusive_minimum: float | None = None
+    exclusive_maximum: float | None = None
+    max_items: int | None = None
+    max_length: int | None = None
+
+
+class SettingsSectionOut(_M):
+    id: str
+    level: Literal["basic", "advanced"]
+    title: str
+    description: str
+    fields: list[SettingFieldOut]
+
+
+class SettingsFieldError(_M):
+    field: str
+    message: str
+    label: str | None = None
+
+
+class SettingsProblem(_M):
+    section: str = Field(description="Config section that cannot be used, or 'file'")
+    message: str
+    fields: list[SettingsFieldError] = Field(default_factory=list)
+    effect: str
+
+
+class SettingsOverride(_M):
+    value: Any
+    source: str
+
+
+class SettingsContext(_M):
+    host_app: str | None = Field(default=None, description="'desktop' inside the desktop app")
+    home: str
+    state_dir: str
+
+
 class SettingsResponse(_M):
-    execution: ExecutionSettingsOut
+    execution: ExecutionSettingsOut = Field(
+        description="Execution settings in force (legacy block; also in values)")
     hardware: Hardware
+    schema_version: int | None = None
+    revision: str | None = Field(
+        default=None, description="Changes whenever any setting (or the saved key) changes")
+    sections: list[SettingsSectionOut] = Field(default_factory=list)
+    values: dict[str, Any] = Field(
+        default_factory=dict, description="Value of every setting by key; a secret appears "
+        "only as {set, origin, updated, matches}")
+    overrides: dict[str, SettingsOverride] = Field(default_factory=dict)
+    errors: list[SettingsProblem] = Field(default_factory=list)
+    context: SettingsContext | None = None
+    dry_run: bool | None = None
 
 
 class ExecutionSettingsUpdate(BaseModel):
@@ -581,8 +660,23 @@ class ExecutionSettingsUpdate(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
+    """Either the legacy ``{"execution": {...}}`` body, or changes by setting key."""
+
     model_config = ConfigDict(extra="forbid")
-    execution: ExecutionSettingsUpdate
+    execution: ExecutionSettingsUpdate | None = None
+    changes: dict[str, Any] | None = Field(
+        default=None, description="{setting key: new value}; validated against the registry, "
+        "every error names its key. assistant.custom.api_key: the key (null removes it)")
+    expected: dict[str, Any] | None = Field(
+        default=None, description="{setting key: value last seen}: a stale one is refused "
+        "with 409 settings_conflict and nothing is written")
+    reset: list[str] | None = Field(
+        default=None, description="Setting keys to put back to their defaults, or whole "
+        "sections (execution, agent, assistant, imports, ui) to reset")
+    confirm_loosen: bool | None = Field(
+        default=None, description="Needed to raise an AI agent limit (else 409 "
+        "confirmation_required, listing each change and its consequence)")
+    dry_run: bool | None = Field(default=None, description="Validate only; nothing is saved")
 
 
 class RunInfo(_M):
@@ -791,9 +885,12 @@ class AssistantStatus(_M):
 
 
 class AssistantSettings(BaseModel):
-    """UI-written preferences (merged into config.json ``assistant``). No secrets."""
+    """Panel preferences (the assistant settings, saved like every setting). No secrets."""
 
     model_config = ConfigDict(extra="forbid")
+    confirm_loosen: bool | None = Field(
+        default=None, description="Needed to raise a chat limit or make new chats start "
+        "in agent mode")
     provider: str | None = None
     tier: Literal["agent", "propose"] | None = None
     providers: dict[str, dict[str, Any] | None] | None = None

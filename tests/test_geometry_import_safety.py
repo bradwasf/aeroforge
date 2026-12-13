@@ -199,7 +199,7 @@ def test_triangle_cap_applies_to_every_reference_format(name, units):
     LimitExceededError that names the field (GI-R3-B3/B6)."""
     if name.endswith((".step", ".igs")):
         pytest.importorskip("OCP")
-    with pytest.raises(LimitExceededError, match=r"Limits\.max_triangles"):
+    with pytest.raises(LimitExceededError, match=r"imports\.max_triangles"):
         import_geometry(R / name, units=units, limits=Limits(max_triangles=5))
 
 
@@ -370,7 +370,7 @@ def test_gltf_instancing_budget_names_the_limit(tmp_path):
 
     p = _box_gltf(tmp_path, instance)  # 20 × 12 triangles, ~1 kB present
     tight = Limits(gltf_triangle_budget_floor=100, max_gltf_triangles_per_byte=0.1)
-    with pytest.raises(LimitExceededError, match="max_gltf_triangles_per_byte"):
+    with pytest.raises(LimitExceededError, match="instancing budget"):
         import_geometry(p, limits=tight)
     (props,) = import_geometry(p).solver_hints["reference_properties"].values()
     assert props.volume == pytest.approx(20 * 1.0, rel=1e-12)  # 20 boxes of 1 × 0.5 × 2 m

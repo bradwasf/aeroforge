@@ -135,7 +135,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 |---|---|---|
 | GET | `/api/health` | status, version, home, counts of node types, templates and solvers, plugin problems |
 | GET | `/api/session` | `{user, kind: "human"}` |
-| GET / PUT | `/api/settings` | execution settings `{execution: {max_workers, memory_budget_bytes, node_cpu_seconds, node_memory_bytes, node_timeout_s}}` and `hardware` (CPU count, physical memory, with their sources) |
+| GET / PUT | `/api/settings` | every setting: its description, value, overrides and problems (see [Settings](#settings)); also, as before, `execution` (the execution settings in force) and `hardware` (CPU count, physical memory, with their sources). Human session only for `PUT`; `Cache-Control: no-store` |
 | GET | `/api/solvers`, `/api/node-types`, `/api/graph-templates` | registries (availability, manifests, output units) |
 | GET / POST | `/api/projects` | list projects; create `{name, id?, model?, template?, message?}`. Each summary has `log_integrity` (`ok`/`broken`) and `log_problem`: the event log's hash-chain check after the crash recovery done on open (RW10, [service.md](modules/service.md)). A project that cannot be loaded or read is listed as `{id, error}`; the error names no path (RW47, RW48). Creating a name (id) that exists answers 409 `conflict`. The project directory is claimed with an exclusive `mkdir`, so of two concurrent creates of the same name exactly one answers 201 and the other 409 `conflict`, and the 201 project is kept (RW46). A create refused part-way removes only the directory it made itself (RW39). If the creating process is killed after the claim and before `project.json` is written, the leftover directory under the projects directory blocks that id: the project is not listed, GET answers 404 and a new create answers 409 `conflict` until the directory is removed by hand |
 | GET | `/api/projects/{p}` | summary, head and graph summary |
@@ -172,7 +172,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | POST | `/api/auth/launch-code`, `/api/auth/exchange` | web UI sign-in (see [Web UI token bootstrap](#web-ui-token-bootstrap-launch-codes)) |
 | GET | `/api/assistant` | agent providers found on this machine (local probes, cached), the one in use, limits; `available: false` + a one-line `message` when none |
 | POST | `/api/assistant/providers/refresh` | re-scan (login-shell PATH, sign-in checks) |
-| PUT | `/api/assistant/settings` | panel preferences: provider, default mode, per-provider model/effort/enable/binary path, custom endpoint, limits (secrets refused, 422) |
+| PUT | `/api/assistant/settings` | panel preferences: provider, default mode, per-provider model/effort/enable/binary path, custom endpoint, limits; saved like `PUT /api/settings` (field-addressed errors; raising a limit needs `confirm_loosen`; secrets refused, 422) |
 | POST | `/api/assistant/chat` | one agent turn, streamed as NDJSON events (`session`, `text`, `agent_tool`, `tool_call`, `revision`, `project`, `head`, `run`, `limit`, `status`, `error`, `done`); body `{message, session?, project?, mode?: agent\|propose, provider?, model?, effort?}` |
 | GET | `/api/assistant/sessions/{id}` | a chat's activity, revisions, runs, limits (in memory until restart) |
 | POST | `/api/assistant/sessions/{id}/cancel` | stop the agent (process tree killed) and the chat's runs |
@@ -292,6 +292,59 @@ PUT /api/settings  {"execution": {"node_cpu_seconds": 600, "node_memory_bytes": 
 PUT /api/settings  {"execution": {"node_timeout_s": 7200}}          # null: no ceiling
 ```
 
+## Settings
+Every user setting is described once, in a registry (`aeroforge.service.settings_schema`), and
+`GET /api/settings` sends it with the values, so a client renders the Settings screen without
+knowing the fields in advance ([design/settings.md](design/settings.md)):
+
+```json
+{"execution": {"max_workers": 4, ...}, "hardware": {...},
+ "schema_version": 1, "revision": "sha256:…",
+ "sections": [{"id": "agent_limits", "level": "advanced", "title": "AI agent limits",
+               "fields": [{"key": "agent.max_cases_per_run", "label": "Experiment cases per run",
+                           "type": "int", "minimum": 1, "maximum": 10000, "default": 1000,
+                           "apply": "next_chat", "guard": "agent_limit", ...}]}],
+ "values": {"agent.max_cases_per_run": 1000,
+            "assistant.custom.api_key": {"set": true, "origin": "https://llm.example:443",
+                                         "updated": "…", "matches": true}},
+ "overrides": {"execution.max_workers": {"value": 8, "source": "--workers"}},
+ "errors": [{"section": "agent", "message": "…", "fields": [...],
+             "effect": "AI agents cannot start until this is repaired."}],
+ "context": {"host_app": "desktop", "home": "…", "state_dir": "…"}}
+```
+
+`PUT /api/settings` takes changes by key, or the older `{"execution": {...}}` body:
+
+```json
+{"changes": {"agent.max_cases_per_run": 2000},
+ "expected": {"agent.max_cases_per_run": 1000},
+ "reset": ["execution.node_timeout_s"],
+ "confirm_loosen": true, "dry_run": false}
+```
+
+- Only a human session may change a setting (`403 permission_denied` otherwise).
+- Errors name each key in `details.fields[].field`: `422 unknown_setting`, `422
+  invalid_settings` (wrong type, out of range: strict, so `true`, `"5"` and `5.0` are not whole
+  numbers). Nothing is saved unless every change is valid.
+- `expected` holds the values the client last saw: a key whose stored value has changed since
+  is refused with `409 settings_conflict` (`details.fields[] = {field, expected, current}`) and
+  nothing is saved. Changes to different keys never conflict.
+- Raising a field whose `guard` is `agent_limit` (the AI agent limits, the MCP permission level
+  and lists, the assistant's chat limits, the default chat mode) needs `confirm_loosen: true`,
+  else `409 confirmation_required` with `details.fields[] = {field, label, old, new,
+  consequence}`. Lowering never needs it. Every change to such a field is appended to
+  `<home>/settings-audit.jsonl`.
+- `reset` puts keys back to their defaults, or a whole section (`execution`, `agent`,
+  `assistant`, `imports`, `ui`): the repair for a section that cannot be read. Before a
+  section that cannot be read is replaced, the file's bytes are kept in
+  `config.json.invalid-<UTC time>` beside it.
+- `assistant.custom.api_key` is write-only: a string saves the key for the origin of the
+  current `assistant.custom.base_url`, `null` removes it; it is never returned, never in an
+  event and never logged.
+- A successful change publishes `settings.updated` with `{fields, by, execution}` (no secret
+  values) and answers the full `GET` body; `dry_run` answers the values the change would
+  produce and saves nothing.
+
 ## Compliance
 Each constraint input `x_i ± u_i` (`total_uncertainty`) spans the interval `[x_i − u_i, x_i + u_i]`. The expression is evaluated with **interval arithmetic** over that box (exact rational endpoints, outward rounding where an operation is not exact; `abs`, even powers and division handled exactly; Moore, Kearfott & Cloud, *Introduction to Interval Analysis*, SIAM 2009). The result encloses every value the expression can take. It may be wider than the true range, never narrower.
 - `status`: `met` if the whole margin enclosure is ≥ 0, `violated` if it is entirely < 0, otherwise `indeterminate`. A division by an interval containing 0, `sqrt` of an interval reaching below 0, or a non-integer power of an interval reaching 0 gives `indeterminate` with a `reason`, never `met`.
@@ -322,7 +375,7 @@ The server needs a WebSocket implementation: the `server` extra includes `websoc
 - `init`, `list`, `status`, `results`, `check`, `diff`, `export`, `approve`;
 - `run [--override-budget]` (Ctrl-C cancels the run);
 - `report`;
-- `settings [--max-workers N] [--memory-budget 8GiB|none]`;
+- `settings get [KEY]`, `settings set KEY VALUE [KEY VALUE ...] [--yes]` (several pairs are one write, validated together and all or nothing; for example a custom endpoint's `assistant.custom.base_url` and `.model`, which need each other), `settings reset KEY|SECTION`: the same settings as the Settings screen, through the same checks (`--yes` confirms raising an AI agent limit; without it the CLI asks on a terminal and refuses otherwise). VALUE is read by the setting's type (a text setting keeps `123` as the text "123"). `settings set assistant.custom.api_key -` reads the key without echo, or from standard input; a key written on the command line is refused, since it would stay in the shell history and the process list. The key goes to the state directory (`--state-dir DIR`, default `$AEROFORGE_STATE_DIR` or the per-user directory); to save it where a server with its own state directory reads it (the desktop app's, shown under `context.state_dir` in `GET /api/settings`), give that directory. The older `settings [--max-workers N] [--memory-budget 8GiB|none]` still works;
 - `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, mints a new launch code from it **offline** (no request to the server; see [launch codes](#web-ui-token-bootstrap-launch-codes)) and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown if its code was minted for that server. Exit 2 if the server has recorded no UI origin (`ui-origin-<port>` missing or invalid).
 
 It exits with 0 on success, 1 for a failed or incomplete run, and 2 for a service error or a usage error (for example a malformed `--memory-budget`).

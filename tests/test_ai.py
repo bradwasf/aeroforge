@@ -214,7 +214,7 @@ def test_custom_endpoint_errors_and_limits(svc, fakes):
     loop = {"role": "assistant", "content": None,
             "tool_calls": [tool_call(1, "list_projects", {})]}
     a = custom_assistant(svc, fakes, FakeModel([loop] * 5))
-    a.update_settings({"limits": {"max_tool_calls": 2}})
+    a.update_settings({"limits": {"max_tool_calls": 2}}, by=a.svc.local_session())
     ev = run_chat(a, "x")
     assert errors(ev)[-1]["reason"] == "limit"
     assert [e for e in ev if e["type"] == "limit"]

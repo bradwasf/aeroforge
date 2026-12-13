@@ -239,7 +239,7 @@ def test_R2_4_opencode_2x_fails_closed(svc, tmp_path, version, help_flags):
 # =========================================================================================
 def _agy(svc, tmp_path):
     a, _ = _acp_assistant(svc, tmp_path, [MSG])  # grants consent through grant_consent
-    a.withdraw_consent("antigravity")
+    a.withdraw_consent("antigravity", by=a.svc.local_session())
     st = next(p for p in a.status()["providers"] if p["id"] == "antigravity")
     assert st["found"] and st["consent_required"] and not st["consented"] and not st["usable"]
     return a, st
@@ -258,7 +258,7 @@ def _ag(a):
 def test_R2_4_consent_cannot_be_written_through_settings(svc, tmp_path, changes):
     a, st = _agy(svc, tmp_path)
     with pytest.raises(InvalidRequestError):
-        a.update_settings(changes(st["install_id"]))
+        a.update_settings(changes(st["install_id"]), by=a.svc.local_session())
     after = _ag(a)
     assert not after["consented"] and not after["usable"]
 
@@ -294,7 +294,7 @@ def test_R2_4_consent_cannot_be_written_over_http_except_the_consent_route(svc, 
 
 def test_R2_4_consent_is_asked_again_when_the_binary_changes(svc, tmp_path):
     a, st = _agy(svc, tmp_path)
-    a.grant_consent("antigravity", st["install_id"])
+    a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     assert _ag(a)["usable"]
     agy = tmp_path / "acpbin" / "agy"
     time.sleep(0.01)
@@ -307,10 +307,10 @@ def test_R2_4_consent_is_asked_again_when_the_binary_changes(svc, tmp_path):
 
 def test_R2_4_consent_does_not_follow_a_different_binary_path(svc, tmp_path):
     a, st = _agy(svc, tmp_path)
-    a.grant_consent("antigravity", st["install_id"])
+    a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     other = tmp_path / "other" / "agy"
     _script(other, (tmp_path / "acpbin" / "agy").read_text())
-    a.update_settings({"providers": {"antigravity": {"binary_path": str(other)}}})
+    a.update_settings({"providers": {"antigravity": {"binary_path": str(other)}}}, by=a.svc.local_session())
     assert not _ag(a)["consented"]
 
 
@@ -318,7 +318,7 @@ def test_R2_4_consent_does_not_follow_a_different_binary_path(svc, tmp_path):
 # (more cases in tests/test_ai_r2_followups.py).
 def test_R2_4_turn_rechecks_the_install_id_before_launch(svc, tmp_path):
     a, st = _agy(svc, tmp_path)
-    a.grant_consent("antigravity", st["install_id"])
+    a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     agy = tmp_path / "acpbin" / "agy"
     agy.write_text(agy.read_text() + "\n# swapped\n")
     ev = list(a.chat("hi"))

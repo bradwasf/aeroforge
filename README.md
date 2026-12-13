@@ -101,8 +101,10 @@ scripts/check.sh          # full gate: Rust, Python, web, licences, advisories, 
 scripts/check.sh --fast   # quicker subset while iterating
 ```
 
-Use the CLI (`uv run aeroforge --help` lists every command). Projects live in `$AEROFORGE_HOME`,
-by default `<repo>/.aeroforge`.
+Use the CLI (`uv run aeroforge --help` lists every command). Projects live in the AeroForge
+home, by default `<repo>/.aeroforge` (`--home DIR` chooses another). Every setting is in
+Settings in the app, or `uv run aeroforge settings get` / `set KEY VALUE` on the command line;
+no file needs editing.
 
 ```sh
 uv run aeroforge airfoil import tests/data/geometry_import/avl/af4415.dat   # import with diagnostics

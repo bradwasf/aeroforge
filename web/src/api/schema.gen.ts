@@ -274,7 +274,8 @@ export interface paths {
         /**
          * Assistant Settings
          * @description Save panel preferences (provider, default mode, model/effort, enable, binary path,
-         *     custom endpoint, limits). Secrets are refused.
+         *     custom endpoint, limits): the same rules as ``PUT /api/settings``. Secrets are
+         *     refused (the endpoint's key is the setting ``assistant.custom.api_key``).
          */
         put: operations["assistant_settings_api_assistant_settings_put"];
         post?: never;
@@ -1063,12 +1064,18 @@ export interface paths {
         };
         /**
          * Settings
-         * @description Execution settings (worker count, memory budget) and this machine's resources.
+         * @description Every setting: its description (label, help, unit, bounds, basic/advanced
+         *     placement), its value, overrides and problems; plus the execution settings in force
+         *     and this machine's resources. A saved API key appears only as ``{set, origin}``.
          */
         get: operations["settings_api_settings_get"];
         /**
          * Update Settings
-         * @description Change execution settings (persisted in ``<home>/config.json``).
+         * @description Change settings: ``changes`` by key (with ``expected``, ``reset``,
+         *     ``confirm_loosen``, ``dry_run``), or the legacy ``execution`` block. Human session
+         *     only; errors name each key (422 ``unknown_setting`` / ``invalid_settings``, 409
+         *     ``settings_conflict`` / ``confirmation_required``); nothing is saved unless every
+         *     change is valid.
          */
         put: operations["update_settings_api_settings_put"];
         post?: never;
@@ -1249,9 +1256,14 @@ export interface components {
         };
         /**
          * AssistantSettings
-         * @description UI-written preferences (merged into config.json ``assistant``). No secrets.
+         * @description Panel preferences (the assistant settings, saved like every setting). No secrets.
          */
         AssistantSettings: {
+            /**
+             * Confirm Loosen
+             * @description Needed to raise a chat limit or make new chats start in agent mode
+             */
+            confirm_loosen?: boolean | null;
             /** Custom */
             custom?: {
                 [key: string]: unknown;
@@ -2791,16 +2803,227 @@ export interface components {
             /** Revision */
             revision: string;
         };
-        /** SettingsResponse */
-        SettingsResponse: {
-            execution: components["schemas"]["ExecutionSettingsOut"];
-            hardware: components["schemas"]["Hardware"];
+        /**
+         * SettingFieldOut
+         * @description One setting, as the registry describes it (``aeroforge.service.settings_schema``).
+         */
+        SettingFieldOut: {
+            /**
+             * Apply
+             * @enum {string}
+             */
+            apply: "live" | "next_chat" | "mcp_reconnect" | "restart";
+            /** Default */
+            default?: unknown;
+            /** Exclusive Maximum */
+            exclusive_maximum?: number | null;
+            /** Exclusive Minimum */
+            exclusive_minimum?: number | null;
+            /**
+             * Guard
+             * @description agent_limit: raising it needs confirm_loosen and is audited
+             * @enum {string}
+             */
+            guard: "human" | "agent_limit";
+            /** Help */
+            help: string;
+            /** Human Only */
+            human_only: boolean;
+            /**
+             * Key
+             * @description The setting's address, e.g. agent.max_cases_per_run
+             */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "basic" | "advanced";
+            /** Max Items */
+            max_items?: number | null;
+            /** Max Length */
+            max_length?: number | null;
+            /** Maximum */
+            maximum?: number | null;
+            /** Minimum */
+            minimum?: number | null;
+            /** Null Label */
+            null_label?: string | null;
+            /** Nullable */
+            nullable: boolean;
+            /** Options */
+            options?: components["schemas"]["SettingOption"][];
+            /** Restart Required */
+            restart_required: boolean;
+            /** Section */
+            section: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "int" | "float" | "bool" | "enum" | "string" | "path" | "path_list" | "string_list" | "project_list" | "duration" | "bytes" | "secret" | "unit_map";
+            /**
+             * Unit
+             * @description SI unit of the stored value (s, B)
+             */
+            unit?: string | null;
+            /** Visible If */
+            visible_if?: string | null;
         } & {
             [key: string]: unknown;
         };
-        /** SettingsUpdate */
+        /** SettingOption */
+        SettingOption: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsContext */
+        SettingsContext: {
+            /** Home */
+            home: string;
+            /**
+             * Host App
+             * @description 'desktop' inside the desktop app
+             */
+            host_app?: string | null;
+            /** State Dir */
+            state_dir: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsFieldError */
+        SettingsFieldError: {
+            /** Field */
+            field: string;
+            /** Label */
+            label?: string | null;
+            /** Message */
+            message: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsOverride */
+        SettingsOverride: {
+            /** Source */
+            source: string;
+            /** Value */
+            value: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsProblem */
+        SettingsProblem: {
+            /** Effect */
+            effect: string;
+            /** Fields */
+            fields?: components["schemas"]["SettingsFieldError"][];
+            /** Message */
+            message: string;
+            /**
+             * Section
+             * @description Config section that cannot be used, or 'file'
+             */
+            section: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsResponse */
+        SettingsResponse: {
+            context?: components["schemas"]["SettingsContext"] | null;
+            /** Dry Run */
+            dry_run?: boolean | null;
+            /** Errors */
+            errors?: components["schemas"]["SettingsProblem"][];
+            /** @description Execution settings in force (legacy block; also in values) */
+            execution: components["schemas"]["ExecutionSettingsOut"];
+            hardware: components["schemas"]["Hardware"];
+            /** Overrides */
+            overrides?: {
+                [key: string]: components["schemas"]["SettingsOverride"];
+            };
+            /**
+             * Revision
+             * @description Changes whenever any setting (or the saved key) changes
+             */
+            revision?: string | null;
+            /** Schema Version */
+            schema_version?: number | null;
+            /** Sections */
+            sections?: components["schemas"]["SettingsSectionOut"][];
+            /**
+             * Values
+             * @description Value of every setting by key; a secret appears only as {set, origin, updated, matches}
+             */
+            values?: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsSectionOut */
+        SettingsSectionOut: {
+            /** Description */
+            description: string;
+            /** Fields */
+            fields: components["schemas"]["SettingFieldOut"][];
+            /** Id */
+            id: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "basic" | "advanced";
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SettingsUpdate
+         * @description Either the legacy ``{"execution": {...}}`` body, or changes by setting key.
+         */
         SettingsUpdate: {
-            execution: components["schemas"]["ExecutionSettingsUpdate"];
+            /**
+             * Changes
+             * @description {setting key: new value}; validated against the registry, every error names its key. assistant.custom.api_key: the key (null removes it)
+             */
+            changes?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Confirm Loosen
+             * @description Needed to raise an AI agent limit (else 409 confirmation_required, listing each change and its consequence)
+             */
+            confirm_loosen?: boolean | null;
+            /**
+             * Dry Run
+             * @description Validate only; nothing is saved
+             */
+            dry_run?: boolean | null;
+            execution?: components["schemas"]["ExecutionSettingsUpdate"] | null;
+            /**
+             * Expected
+             * @description {setting key: value last seen}: a stale one is refused with 409 settings_conflict and nothing is written
+             */
+            expected?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Reset
+             * @description Setting keys to put back to their defaults, or whole sections (execution, agent, assistant, imports, ui) to reset
+             */
+            reset?: string[] | null;
         };
         /** SolverIdentity */
         SolverIdentity: {

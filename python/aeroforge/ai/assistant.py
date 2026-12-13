@@ -37,8 +37,7 @@ from aeroforge.ai.bridge import ToolBridge
 from aeroforge.ai.config import (
     PROVIDER_IDS,
     AssistantConfig,
-    load_config,
-    save_config,
+    legacy_assistant_changes,
 )
 from aeroforge.ai.probe import ProbeCache, fingerprint
 from aeroforge.ai.providers import (
@@ -146,67 +145,56 @@ class Assistant:
         self._statuses: dict[str, ProviderStatus] = {}
         self._detected_at = 0.0
         self._detect_lock = threading.Lock()
-        self.config_error: str | None = None
-        self.config = self._load_config()
+        self._cfg_seen: AssistantConfig | None = None
+        _ = self.config  # apply the custom endpoint now
         if detect_on_start:
             threading.Thread(target=self._safe_refresh, name="aeroforge-ai-detect",
                              daemon=True).start()
 
     # --- configuration ----------------------------------------------------------------------
-    def _load_config(self) -> AssistantConfig:
-        try:
-            cfg = load_config(self.home)
-            self.config_error = None
-        except ServiceError as e:
-            # A broken section must not break the app: defaults, and the panel says why.
-            self.config_error = e.message
-            log.info("assistant settings ignored: %s", e.message)
-            cfg = AssistantConfig()
-        self._apply_custom(cfg)
+    @property
+    def config(self) -> AssistantConfig:
+        """The assistant's preferences in force, read through the settings manager: a change
+        saved by Settings, the CLI or another window applies at once (the file is re-read
+        when it changes). A section that cannot be read gives the defaults, and
+        :attr:`config_error` says why (a broken section must not break the app)."""
+        cfg = self.svc.settings_manager.section("assistant")
+        assert isinstance(cfg, AssistantConfig)
+        if cfg is not self._cfg_seen:
+            self._cfg_seen = cfg
+            self._apply_custom(cfg)
         return cfg
+
+    @property
+    def config_error(self) -> str | None:
+        problem = self.svc.settings_manager.section_error("assistant")
+        if problem is None:
+            return None
+        return (f"Your assistant settings could not be read ({problem}). Open Settings to "
+                "repair or reset them; the defaults are used until then.")
 
     def _apply_custom(self, cfg: AssistantConfig) -> None:
         d = self.drivers.get("custom")
         if isinstance(d, CustomDriver):
             d.endpoint = cfg.custom
+            m = self.svc.settings_manager
+            d.key_lookup = m.custom_api_key
+            d.key_state = m.secret_state
 
-    def update_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
-        """Merge UI-written preferences (provider, tier, per-provider model/effort/enabled/
-        binary_path, custom endpoint, limits) into the ``assistant`` section."""
+    def update_settings(self, changes: dict[str, Any], *, by: HumanSession) -> dict[str, Any]:
+        """Save panel preferences (provider, tier, per-provider model/effort/enabled/
+        binary_path, custom endpoint, limits): the ``PUT /api/assistant/settings`` shape,
+        applied through :meth:`AeroForgeService.apply_settings`, so the same rules hold:
+        human sessions only, every error names a setting, and raising a chat limit (or making
+        new chats start in agent mode) needs ``confirm_loosen``. ``providers.<id>: null``
+        resets that provider's preferences (a consent is kept); ``custom`` replaces the
+        whole endpoint. Secrets are refused here (the API key is a setting of its own)."""
         if not isinstance(changes, dict):
             raise InvalidRequestError("settings must be an object")
-        current = self.config.model_dump(mode="json")
-        merged = dict(current)
-        for k, v in changes.items():
-            if k == "providers" and isinstance(v, dict):
-                provs = dict(current.get("providers") or {})
-                for pid, ps in v.items():
-                    if isinstance(ps, dict) and "consent" in ps:
-                        raise InvalidRequestError(
-                            "consent is given in the assistant panel "
-                            f"(POST /api/assistant/providers/{pid}/consent), not in settings")
-                    if ps is None:
-                        kept = (provs.get(pid) or {}).get("consent")
-                        provs.pop(pid, None)
-                        if kept:  # resetting preferences does not withdraw a consent
-                            provs[pid] = {"consent": kept}
-                    elif isinstance(ps, dict):
-                        provs[pid] = {**(provs.get(pid) or {}), **ps}
-                    else:
-                        raise InvalidRequestError(f"providers.{pid} must be an object")
-                merged["providers"] = provs
-            elif k == "limits" and isinstance(v, dict):
-                merged["limits"] = {**(current.get("limits") or {}), **v}
-            else:
-                merged[k] = v
-        try:
-            cfg = AssistantConfig.model_validate(merged)
-        except ValueError as e:
-            raise InvalidRequestError(f"invalid assistant settings: {e}") from None
-        save_config(self.home, cfg)
-        self.config = cfg
-        self.config_error = None
-        self._apply_custom(cfg)
+        body = dict(changes)
+        confirm = bool(body.pop("confirm_loosen", False))
+        keyed, reset = legacy_assistant_changes(body)
+        self.svc.apply_settings(keyed, by=by, reset=reset, confirm_loosen=confirm)
         # re-evaluate with the new preferences (probes are cached, so this is cheap)
         return self.refresh()
 
@@ -280,9 +268,11 @@ class Assistant:
                           + (" (asked again: the installed binary changed)."
                              if ps.consent else "."))
 
-    def grant_consent(self, provider: str, install_id: str) -> dict[str, Any]:
+    def grant_consent(self, provider: str, install_id: str, *,
+                      by: HumanSession) -> dict[str, Any]:
         """Record the user's one-time consent to a partially restricted provider, for the
-        installed binary they saw (``install_id`` from the status)."""
+        installed binary they saw (``install_id`` from the status). Human sessions only."""
+        self.svc._authority.require_human(by, "consent to an AI provider")
         d = self.drivers.get(provider)
         if d is None:
             raise NotFoundError(f"unknown provider {provider!r}")
@@ -298,19 +288,14 @@ class Assistant:
                 details={"install_id": cur["install_id"]})
         return self._set_consent(provider, install_id)
 
-    def withdraw_consent(self, provider: str) -> dict[str, Any]:
+    def withdraw_consent(self, provider: str, *, by: HumanSession) -> dict[str, Any]:
+        self.svc._authority.require_human(by, "withdraw an AI provider consent")
         if provider not in self.drivers:
             raise NotFoundError(f"unknown provider {provider!r}")
         return self._set_consent(provider, None)
 
     def _set_consent(self, provider: str, install_id: str | None) -> dict[str, Any]:
-        data = self.config.model_dump(mode="json")
-        provs = dict(data.get("providers") or {})
-        provs[provider] = {**(provs.get(provider) or {}), "consent": install_id}
-        data["providers"] = provs
-        cfg = AssistantConfig.model_validate(data)
-        save_config(self.home, cfg)
-        self.config = cfg
+        self.svc.settings_manager.set_consent(provider, install_id)
         return self.refresh()
 
     def statuses(self, *, rescan: bool = True) -> dict[str, ProviderStatus]:

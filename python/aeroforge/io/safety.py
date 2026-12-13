@@ -37,10 +37,12 @@ parameter entities, depth and element bombs).
 from __future__ import annotations
 
 import contextvars
+import errno
 import hashlib
 import os
 import re
 import stat
+import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -56,8 +58,10 @@ __all__ = [
     "Limits",
     "UnsafeInputError",
     "XmlDocument",
+    "descriptor_path",
     "file_sha256",
     "parse_xml",
+    "read_head",
     "read_limited",
     "read_policy",
     "read_regular",
@@ -81,8 +85,10 @@ class LimitExceededError(GeometryImportError):
 class Limits:
     """Resource limits applied to every import (all counts are maxima).
 
-    Defaults are sized for real aircraft files on a laptop (minimum tier: 8 GB RAM). Raise
-    them explicitly for larger inputs.
+    Defaults are sized for real aircraft files on a laptop (minimum tier: 8 GB RAM). The
+    service applies the user's import settings (largest mesh, CAD read timeout; Settings →
+    Advanced → Imports, :class:`aeroforge.service.settings.ImportSettings`, within fixed
+    ceilings); direct callers may pass their own.
     """
 
     max_file_bytes: int = 64 * 1024 * 1024
@@ -101,7 +107,7 @@ class Limits:
     which gather (m, 3, 3) vertex coordinates (``Mesh.topology`` takes about 33 B per triangle
     since #49), so the default keeps an import under about 0.75 GB. Small files can produce many triangles (an OBJ polygon line about 2.6 B per triangle,
     a glTF UNSIGNED_BYTE strip 1 B, instancing more), so the file-size limits do not bound
-    this (GI-R3-B3, GI-R3-B6). Raise it explicitly for larger meshes."""
+    this (GI-R3-B3, GI-R3-B6). Users raise it in Settings (``imports.max_triangles``)."""
     max_surfaces: int = 1_000
     max_sections: int = 10_000
     """Sections per surface / stations per body."""
@@ -132,9 +138,11 @@ _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]+:(//|/)")
 _DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 
 
-ReadPolicy = Callable[[Path, os.stat_result], None]
-"""``policy(path, st)``: raise :class:`UnsafeInputError` to refuse a file an importer is about
-to read (``st`` is the ``fstat`` of the open descriptor)."""
+ReadPolicy = Callable[[Path, os.stat_result, int], None]
+"""``policy(path, st, fd)``: raise :class:`UnsafeInputError` to refuse a file an importer is
+about to read. ``fd`` is the open descriptor and ``st`` its ``fstat``: a policy judges the file
+that was actually opened (see :func:`descriptor_path`), never the path, which another process
+may have re-pointed since."""
 
 _READ_POLICY: contextvars.ContextVar[ReadPolicy | None] = contextvars.ContextVar(
     "aeroforge_io_read_policy", default=None)
@@ -142,8 +150,8 @@ _READ_POLICY: contextvars.ContextVar[ReadPolicy | None] = contextvars.ContextVar
 
 @contextmanager
 def read_policy(policy: ReadPolicy) -> Iterator[None]:
-    """Apply ``policy`` to every file read through :func:`read_limited` / :func:`read_regular`
-    in this context (thread and task local)."""
+    """Apply ``policy`` to every file read through :func:`read_limited`, :func:`read_regular`
+    and :func:`read_head` in this context (thread and task local)."""
     token = _READ_POLICY.set(policy)
     try:
         yield
@@ -152,26 +160,103 @@ def read_policy(policy: ReadPolicy) -> Iterator[None]:
 
 
 _READ_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def descriptor_path(fd: int) -> Path | None:
+    """The absolute path of the file open on ``fd``, as the operating system reports it for
+    the descriptor itself (symbolic links resolved, whatever path was used to open it), or
+    ``None`` where the platform cannot say: macOS ``F_GETPATH``, Linux ``/proc/self/fd``,
+    Windows ``GetFinalPathNameByHandleW``. A file deleted since it was opened gives ``None``."""
+    try:
+        if sys.platform == "darwin":
+            import fcntl
+
+            raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+            text = os.fsdecode(raw.split(b"\0", 1)[0])
+        elif sys.platform.startswith("linux"):
+            text = os.readlink(f"/proc/self/fd/{fd}")
+            if text.endswith(" (deleted)"):
+                return None
+        elif sys.platform == "win32":
+            text = _windows_final_path(fd)
+        else:
+            return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not text or not os.path.isabs(text):
+        return None
+    return Path(text)
+
+
+def _windows_final_path(fd: int) -> str:  # pragma: no cover - Windows only
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    handle = msvcrt.get_osfhandle(fd)
+    get = ctypes.windll.kernel32.GetFinalPathNameByHandleW  # type: ignore[attr-defined]
+    get.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    get.restype = wintypes.DWORD
+    size = 1024
+    while True:
+        buf = ctypes.create_unicode_buffer(size)
+        n = get(handle, buf, size, 0)  # FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+        if n == 0:
+            raise OSError(ctypes.GetLastError(), "GetFinalPathNameByHandleW failed")  # type: ignore[attr-defined]
+        if n < size:
+            break
+        size = n + 1
+    text = buf.value
+    if text.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + text[8:]
+    if text.startswith("\\\\?\\"):
+        return text[4:]
+    return text
 
 
 def _open_regular(path: Path) -> tuple[int, os.stat_result]:
     """Open ``path`` for reading without blocking (a FIFO is not waited on) and check, on the
-    open descriptor, that it is a regular file and passes the active :func:`read_policy`."""
+    open descriptor, that it is a regular file and passes the active :func:`read_policy`.
+
+    Under a policy the path is resolved first and opened with ``O_NOFOLLOW``: a final
+    component swapped for a symbolic link after the resolution is refused instead of followed
+    (to a device, say). A directory component swapped later is not caught by the open; the
+    policy catches it, because it judges the descriptor's own path."""
+    policy = _READ_POLICY.get()
+    target, flags = path, _READ_FLAGS
+    if policy is not None:
+        try:
+            target = Path(path).resolve()
+        except (OSError, RuntimeError, ValueError):
+            raise UnsafeInputError(f"{path.name}: the file cannot be resolved") from None
+        flags |= _NOFOLLOW
     try:
-        fd = os.open(path, _READ_FLAGS)
+        fd = os.open(target, flags)
     except OSError as e:
+        if policy is not None and e.errno in (errno.ELOOP, errno.EMLINK):
+            raise UnsafeInputError(
+                f"{path.name}: the file changed while it was being opened; import again"
+            ) from None
         raise GeometryImportError(f"cannot read {path.name}: {e.strerror or e}") from None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise UnsafeInputError(f"{path.name}: not a regular file; only regular files are read")
-        policy = _READ_POLICY.get()
         if policy is not None:
-            policy(path, st)
+            policy(path, st, fd)
     except BaseException:
         os.close(fd)
         raise
     return fd, st
+
+
+def read_head(path: Path, n: int) -> bytes:
+    """The first ``n`` bytes of ``path``, with the checks of :func:`read_limited` (a regular
+    file, the active :func:`read_policy`) but no size limit (only ``n`` bytes are read)."""
+    fd, _st = _open_regular(path)
+    with os.fdopen(fd, "rb") as f:
+        return f.read(n)
 
 
 def read_limited(path: Path, limit: int) -> bytes:

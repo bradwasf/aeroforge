@@ -115,7 +115,7 @@ def test_choice_persists_and_falls_back_when_unusable(svc, fakes):
     a = make_assistant(svc, fakes)
     assert a.status()["provider"] == "claude"
     st = a.update_settings({"provider": "opencode", "providers": {
-        "opencode": {"model": "anthropic/claude-sonnet-5-5"}}})
+        "opencode": {"model": "anthropic/claude-sonnet-5-5"}}}, by=a.svc.local_session())
     assert st["provider"] == "opencode" and st["chosen"] == "opencode" and not st["automatic"]
     doc = json.loads((svc.home / "config.json").read_text())["assistant"]
     assert doc["provider"] == "opencode"
@@ -129,9 +129,9 @@ def test_custom_binary_path_and_rescan_without_restart(svc, fakes, tmp_path):
     a = make_assistant(svc, fakes)
     assert a.status()["available"] is False
     (elsewhere,) = fakes.install("claude", where=tmp_path / "opt" / "bin")
-    st = a.update_settings({"providers": {"claude": {"binary_path": str(elsewhere)}}})
+    st = a.update_settings({"providers": {"claude": {"binary_path": str(elsewhere)}}}, by=a.svc.local_session())
     assert st["provider"] == "claude"
-    a.update_settings({"providers": {"claude": None}})
+    a.update_settings({"providers": {"claude": None}}, by=a.svc.local_session())
     assert a.refresh(force=True)["available"] is False
     fakes.install("opencode")  # installed while AeroForge runs
     assert a.refresh(force=True)["provider"] == "opencode"
@@ -316,7 +316,7 @@ def test_propose_mode_refuses_agent_tools(svc, fakes, provider):
 @pytest.mark.parametrize("provider", ["claude", "antigravity"])
 def test_tool_call_limit_stops_the_turn(svc, fakes, provider):
     a = agent(svc, fakes, provider, [{"call": "list_projects", "args": {}}] * 4 + [{"sleep": 30}])
-    a.update_settings({"limits": {"max_tool_calls": 2}})
+    a.update_settings({"limits": {"max_tool_calls": 2}}, by=a.svc.local_session())
     ev = run_chat(a)
     assert errors(ev)[-1]["reason"] == "limit", ev
     assert next(e for e in ev if e["type"] == "limit")["message"].startswith("tool-call limit")
@@ -328,7 +328,7 @@ def test_tool_call_limit_stops_the_turn(svc, fakes, provider):
 def test_run_limit_refuses_runs(svc, fakes):
     a = agent(svc, fakes, "claude", [{"call": "run_analyses", "args": {"project": "demo"}},
                                      {"text": "x"}])
-    a.update_settings({"limits": {"max_runs": 0}})
+    a.update_settings({"limits": {"max_runs": 0}}, by=a.svc.local_session())
     ev = run_chat(a)
     assert errors(ev)[-1]["reason"] == "limit"
     assert svc.list_runs("demo") == []
@@ -354,7 +354,7 @@ def test_cancel_kills_the_whole_process_tree(svc, fakes, provider):
 
 def test_wall_time_limit_times_out_and_kills(svc, fakes):
     a = agent(svc, fakes, "claude", [{"spawn_sleeper": True}, {"sleep": 120}])
-    a.update_settings({"limits": {"max_wall_s": 4}})
+    a.update_settings({"limits": {"max_wall_s": 4}}, by=a.svc.local_session())
     t0 = time.monotonic()
     ev = run_chat(a)
     assert errors(ev)[-1]["reason"] == "timeout" and time.monotonic() - t0 < 30

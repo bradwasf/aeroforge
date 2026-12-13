@@ -78,7 +78,8 @@ def default_root(env: dict[str, str] | None = None, *, platform: str | None = No
     if plat.startswith("win"):
         base = env.get("LOCALAPPDATA")
         if not base:
-            raise ComponentError("LOCALAPPDATA is not set; set AEROFORGE_COMPONENTS_DIR")
+            raise ComponentError("LOCALAPPDATA is not set, so the component store cannot be "
+                                 "located; sign in to a normal Windows user session")
         from pathlib import PureWindowsPath
 
         return Path(PureWindowsPath(base, APP_IDENTIFIER, "components"))

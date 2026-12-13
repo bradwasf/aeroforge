@@ -1262,11 +1262,26 @@ def _read_source(source: Any, limits: ImportLimits) -> tuple[bytes, str | None]:
         if st.st_size > limits.max_bytes:
             raise AirfoilImportError("limit_exceeded", f"file is {st.st_size} bytes "
                                      f"(limit {limits.max_bytes})")
+        # read through aeroforge.io.safety: a non-blocking open of regular files only, judged
+        # on the open descriptor by the caller's read policy (the service's import rules for
+        # AI agents), so a path swapped after the checks above cannot reach another file
+        from aeroforge.io.safety import (
+            GeometryImportError,
+            LimitExceededError,
+            UnsafeInputError,
+            read_limited,
+        )
+
         try:
-            with p.open("rb") as fh:
-                data = fh.read(limits.max_bytes + 1)
-        except OSError as e:
-            raise AirfoilImportError("file_unreadable", f"cannot read {p}: {e.strerror}") from None
+            data = read_limited(p, limits.max_bytes)
+        except LimitExceededError:
+            raise AirfoilImportError("limit_exceeded", f"file is more than {limits.max_bytes} "
+                                     "bytes") from None
+        except UnsafeInputError as e:
+            raise AirfoilImportError("path_not_allowed", str(e)) from None
+        except GeometryImportError as e:  # "cannot read <name>: <strerror>"
+            why = str(e).split(": ", 1)[-1]
+            raise AirfoilImportError("file_unreadable", f"cannot read {p}: {why}") from None
         name = p.name
     elif isinstance(source, str):
         data = source.encode("utf-8")

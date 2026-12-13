@@ -96,7 +96,7 @@ def test_r3_f1_in_place_same_size_rewrite_with_restored_mtime_is_seen(svc, fakes
     agy = _install_padded_agy(fakes)
     fakes.script({"steps": [{"text": "x"}]})
     a = make_assistant(svc, fakes)
-    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"])
+    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"], by=a.svc.local_session())
     assert done(run_chat(a))["ok"]  # control: the consented binary runs
     st = a.statuses(rescan=False)["antigravity"]
     before = len(_launches(fakes, "agy"))
@@ -113,7 +113,7 @@ def test_r3_f1_rename_replacement_with_same_size_and_mtime_is_seen(svc, fakes):
     agy = _install_padded_agy(fakes)
     fakes.script({"steps": [{"text": "x"}]})
     a = make_assistant(svc, fakes)
-    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"])
+    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"], by=a.svc.local_session())
     assert done(run_chat(a))["ok"]
     before = len(_launches(fakes, "agy"))
     st0 = os.stat(agy)
@@ -142,7 +142,7 @@ def test_r3_f1_re_pointed_path_directory_symlink_is_seen(svc, fakes, tmp_path):
     from aeroforge.ai import Assistant
 
     a = Assistant(svc, env=env, detect_on_start=False)
-    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"])
+    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"], by=a.svc.local_session())
     assert done(run_chat(a))["ok"]
     before = len(_launches(fakes, "agy"))
     link.unlink()
@@ -352,7 +352,7 @@ def _acp_pre_assistant(svc, tmp_path, scenario):
     a = Assistant(
         svc, env={"PATH": f"{b.parent}:/usr/bin:/bin", "HOME": str(tmp_path)}, detect_on_start=False
     )
-    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"])
+    a.grant_consent("antigravity", _status(a, "antigravity")["install_id"], by=a.svc.local_session())
     return a, logf
 
 

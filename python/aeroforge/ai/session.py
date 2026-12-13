@@ -28,7 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from aeroforge.ai.config import Limits
 from aeroforge.project.store import RevisionNotFoundError, RevisionUnreadableError
@@ -68,16 +68,16 @@ class LimitReachedError(ConflictError):
 
 
 class InvalidAgentConfigError(InvalidRequestError):
-    """The user's ``config.json`` exists but cannot be read, or its ``agent`` section is
-    invalid: no assistant session starts until it is fixed."""
+    """The user's settings file exists but cannot be read, or its ``agent`` section is
+    invalid: no assistant session starts until a person repairs it in Settings."""
 
     code = "invalid_config"
 
 
 def _user_policy(home: Path) -> AgentPermissions:
-    """The user's agent policy in ``<home>/config.json`` (``agent`` section): its approved
-    ``import_roots`` and compute quota. The defaults (no import directory besides the
-    project folder; the default quota) only when the file is absent.
+    """The user's agent policy (Settings → Advanced → AI agent limits; the ``agent`` section
+    of the settings file): its approved ``import_roots`` and compute quota. The defaults (no
+    import directory besides the project folder; the default quota) only when it is absent.
 
     An unreadable file or an invalid ``agent`` section fails closed (PR #109 review): the
     defaults would silently *loosen* a quota the user wrote in a form the strict fields
@@ -86,15 +86,21 @@ def _user_policy(home: Path) -> AgentPermissions:
     try:
         return load_agent_permissions(home)
     except (OSError, ValueError, AttributeError, TypeError) as e:
+        if isinstance(e, ValidationError):
+            why = "; ".join(f"agent.{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
+                            for err in e.errors(include_url=False))
+        else:
+            why = str(e)
         raise InvalidAgentConfigError(
-            f"{Path(home) / 'config.json'}: the 'agent' section cannot be used ({e}). Fix it; "
-            "no assistant session starts with an unreadable or invalid agent policy, because "
-            "falling back to the defaults could loosen the limits you set.") from e
+            f"Your AI agent limits could not be read ({why}). Open Settings → Advanced → AI "
+            "agent limits to repair them; no chat starts until then, because falling back to "
+            "the defaults could loosen the limits you set.") from e
 
 
-#: the compute quota fields the assistant takes from the user's policy (issue #96)
+#: the compute quota fields the assistant takes from the user's policy (issue #96), the
+#: study-definition cap included: one set of AI agent limits binds every agent
 QUOTA_FIELDS = ("max_cases_per_run", "max_evaluations_per_run", "max_concurrent_jobs",
-                "max_nodes_per_run")
+                "max_nodes_per_run", "max_study_definitions")
 
 
 def _changing_tools() -> frozenset[str]:

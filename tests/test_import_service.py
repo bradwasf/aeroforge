@@ -201,11 +201,10 @@ def test_upload_limits_are_the_importer_limits():
 
 
 def test_importer_count_limits_apply_and_are_typed(svc, alice, empty, monkeypatch):
-    # the service uses the importers' own limits (aeroforge.io.Limits); a 12-triangle box
-    # against max_triangles=5 must be refused as limit_exceeded (413), not stored
-    import aeroforge.io.api as api
-
-    monkeypatch.setattr(api, "DEFAULT_LIMITS", Limits(max_triangles=5))
+    # the service uses the importers' own limits (aeroforge.io.Limits, with the user's import
+    # settings applied: AeroForgeService.import_limits); a 12-triangle box against
+    # max_triangles=5 must be refused as limit_exceeded (413), not stored
+    monkeypatch.setattr(svc, "import_limits", lambda: Limits(max_triangles=5))
     stl = (D / "reference" / "box_mm_binary.stl").read_bytes()
     with pytest.raises(ImportLimitError) as ei:
         svc.import_geometry(empty, by=alice, files=[{"name": "box.stl", "content_base64": b64(stl)}],
@@ -246,9 +245,8 @@ def test_step_upload_runs_in_the_cad_worker_and_cleans_up(svc, alice, empty, pri
 
 @needs_cad
 def test_cad_worker_timeout_is_typed(svc, alice, empty, monkeypatch, private_tmp):
-    import aeroforge.io.api as api
-
-    monkeypatch.setattr(api, "DEFAULT_LIMITS", Limits(cad_timeout_s=0.05))
+    # the service passes its import limits (the user's settings) to the importer
+    monkeypatch.setattr(svc, "import_limits", lambda: Limits(cad_timeout_s=0.05))
     step = (D / "reference" / "box_mm.step").read_bytes()
     with pytest.raises(ImportFailedError, match="longer than"):
         svc.import_geometry(empty, by=alice, options={"units": "mm"},
@@ -523,6 +521,11 @@ def test_http_import_still_needs_token_and_json(svc, alice, empty):
 # MCP and the agent gateway
 # =========================================================================================
 def mcp(svc, script, **perms):
+    # as in production, a gateway's import roots are the ones approved in Settings (or
+    # narrower): the service checks every agent import against the Settings roots too
+    if perms.get("import_roots"):
+        svc.apply_settings({"agent.import_roots": perms["import_roots"]},
+                           by=svc.local_session(), confirm_loosen=True)
     gw = AgentGateway(svc, svc.agent("mcp-bot"), AgentPermissions(**perms))
     out = {}
 
@@ -609,6 +612,8 @@ def test_path_import_report_names_no_absolute_user_path(svc, empty, tmp_path, mo
         (approved / n).write_bytes((AVL / n).read_bytes())
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
+    svc.apply_settings({"agent.import_roots": [str(approved)]}, by=svc.local_session(),
+                       confirm_loosen=True)
     out = svc.import_geometry(empty, by=svc.agent("bot"), path=str(approved / "trainer.avl"),
                               allow_paths=True, path_roots=[approved])
     stored = (svc.projects_dir / empty / out["report_file"]).read_text()
@@ -698,12 +703,20 @@ def test_mcp_cli_import_root_flag(monkeypatch, tmp_path):
     monkeypatch.setattr(srv, "enter_agent_context", lambda: None)
     monkeypatch.setattr(srv, "_serve", lambda server: None)
     monkeypatch.setattr(srv, "build_server", lambda gw: seen.setdefault("gw", gw))
+    # --import-root is tighten-only: it may narrow the folders approved in Settings, never add
+    # one (it lives in the MCP client's configuration, which an agent may be able to write)
+    home = tmp_path / "home"
+    home.mkdir()
+    approved = tmp_path / "approved"
+    (approved / "sub").mkdir(parents=True)
+    (home / "config.json").write_text(json.dumps({"agent": {"import_roots": [str(approved)]}}))
     try:
-        srv.main(["--home", str(tmp_path / "home"), "--import-root", str(tmp_path)])
+        srv.main(["--home", str(home), "--import-root", str(approved / "sub"),
+                  "--import-root", str(tmp_path)])
     finally:
         for h, filters in before:
             h.filters[:] = filters
-    assert seen["gw"].permissions.import_roots == [str(tmp_path)]
+    assert seen["gw"].permissions.import_roots == [str(approved / "sub")]
 
 
 def test_assistant_sessions_take_import_roots_from_config(svc, tmp_path):
@@ -1447,8 +1460,11 @@ def test_a_component_swapped_around_the_open_is_refused(area, monkeypatch):
     """#91 (carried from round 1), time of check and time of use: a folder inside the
     approved directory is a symbolic link that a same-user process points outside just while
     the importer opens the file and back inside before the read policy resolves the path. The
-    policy checks the opened descriptor's identity (fstat) against the path it judges, so the
-    outside file is never read (before the fix its content came back)."""
+    outside file is never read (before the fix its content came back). Since the PR #143
+    review the path is resolved before the open (and opened with O_NOFOLLOW) and the policy
+    judges the descriptor's own path, so this swap no longer even changes which file is
+    opened: the inside file is read, or the read is refused; never the outside content.
+    ``tests/test_import_race.py`` swaps a component of the resolved path itself."""
     from aeroforge.io import safety
     from aeroforge.io.safety import UnsafeInputError, read_regular
     from aeroforge.service.importing import import_read_policy
@@ -1472,9 +1488,12 @@ def test_a_component_swapped_around_the_open_is_refused(area, monkeypatch):
             link.symlink_to(root / "real")  # ... back inside before it is checked
 
     monkeypatch.setattr(safety.os, "open", swapping_open)
-    with safety.read_policy(import_read_policy([root])), pytest.raises(UnsafeInputError,
-                                                                       match="changed"):
-        read_regular(link / "secret.dat")
+    with safety.read_policy(import_read_policy([root])):
+        try:
+            got = read_regular(link / "secret.dat")
+        except UnsafeInputError:
+            got = None
+    assert got in (None, b"inside")
     monkeypatch.undo()
     with safety.read_policy(import_read_policy([root])):  # without the swap it is read
         assert read_regular(link / "secret.dat") == b"inside"

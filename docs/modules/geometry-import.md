@@ -275,19 +275,37 @@ All inputs are untrusted:
   (device and inode) as one in the state directory or the home's `config.json`, and no file
   with more than one hard link (a hard link can name a file anywhere on the volume; such
   files are rare outside package stores and backups, so a plain copy is asked for).
-  Time of check and time of use (#91): `resolve_import_path` is only a first check. Every
-  file the import opens (main file, `AFILE`, `.mass`, glTF buffers, XFLR5 foils) passes the
-  same rules again through `aeroforge.io.safety.read_policy` (`import_read_policy`; for
-  uploads the root is the staging directory), and that check runs after the open, on the
-  open descriptor. The importer opens the file without blocking and `fstat`s the descriptor.
-  The policy then resolves the path again, applies the rules to it, and requires it to name
-  the same file (device and inode) as the descriptor. A same-user process that swaps a
-  component for a symbolic link around the open (outside while it opens, back inside while
-  it is checked) is refused ("the file changed while it was being opened"). What remains is
-  a swap between the policy's own resolution and its ancestor checks: microseconds, by a
-  process that can read the file itself anyway. The identity comparison runs on POSIX. On
-  Windows it is skipped, because `fstat` and `stat` may report file IDs of different widths
-  there (ReFS), which this change could not verify. Referenced files resolve inside the
+  Time of check and time of use (#91, PR #143 review): `resolve_import_path` is only a first
+  check, for a clear message. What decides is the read policy (`import_read_policy`, through
+  `aeroforge.io.safety.read_policy`; for uploads the root is the staging directory), which
+  judges every file an import reads (main file, `AFILE`, `.mass`, glTF buffers, XFLR5 foils,
+  the airfoil importer's file and the first 4 KiB read to detect the format) **on the open
+  descriptor, never on a path**:
+  1. the path is resolved and the result opened with `O_NOFOLLOW | O_NONBLOCK` (a final
+     component swapped for a link after the resolution is refused, a FIFO is not waited on);
+  2. `fstat` on the descriptor: regular files only, one hard link;
+  3. the operating system reports which file is open on that descriptor
+     (`descriptor_path`: macOS `F_GETPATH`, Linux `/proc/self/fd/N`, Windows
+     `GetFinalPathNameByHandleW`), and the rules apply to *that* path: inside the approved
+     roots, for an AI agent also inside the folders approved in Settings, never the home or
+     a state directory, and it must still name the descriptor's file (device and inode);
+  4. the bytes are read from that same descriptor. The STEP/IGES reader, which runs in a child
+     process, is given a private copy of exactly those bytes, never the path.
+
+  So an agent that renames and re-links folders inside an approved folder while an import
+  runs cannot make it return bytes of a file outside: a directory component swapped just
+  before the open makes the open reach the outside file, and step 3 refuses it before
+  anything is read (tested deterministically and with a real renaming race,
+  `tests/test_import_race.py`). What remains: such an open does happen (opening a device
+  file can have side effects for some devices; the final component cannot be swapped, only a
+  directory above it); the check stats the ancestors of the descriptor's path, which lie
+  outside every folder an agent may write unless an approved folder's *parent* is writable
+  by agents (approved folders may not be nested, and a parent writable by agents is not
+  supported: the agent could swap the approved folder itself); and where the operating
+  system cannot report a descriptor's path, AI agents' path imports are refused (uploads
+  keep the path check above). The device-and-inode comparison runs on POSIX; on Windows it
+  is skipped, because `fstat` and `stat` may report file IDs of different widths there
+  (ReFS), which this change could not verify. Referenced files resolve inside the
   imported file's directory (`resolve_reference`), which the checks place inside an approved
   directory. A reference with a Windows drive (`C:/x.dat`) is an absolute path on every OS
   and is refused as one (it used to be reported as "a URL"). Importers open only
