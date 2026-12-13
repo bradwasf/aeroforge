@@ -138,7 +138,7 @@ factor. No geometry is rotated. The section α is the angle between the local ve
 section surface, for an airfoil in the plane spanned by the section's chord and normal
 (`Wing._compute_frame_of_section`; that plane contains x). So `deflection` is the flap angle of
 the streamwise section. The VLM (`vortex_lattice_method.py`) ignores control surfaces
-(asb.vlm rejects deflections). AeroForge's δ is a rotation about the hinge axis (D-020), so
+(asb.vlm rejects deflections). AeroForge's δ is a rotation about the hinge axis (`docs/conventions.md`), so
 `apply_controls` sets `deflection = degrees(atan2(cos Λ_h sin δ', cos δ'))` with
 δ' = sign(gain)·δ. cos Λ_h comes from `hinge_sweep_cos`, computed from AeroSandbox's own
 geometry: the hinge points are LE + x_h·(TE − LE), twist included, projected into the surface
@@ -292,7 +292,7 @@ schema exists. Mapping:
 | `damping.CL_alphadot, Cm_alphadot` | **omitted** (= 0 per contract): quasi-steady methods; stated in notes |
 | `validity` | grid extents ∩ adapter `valid_domain` (clipping noted) |
 | `provenance.solver, solver_version, inputs_hash, notes` | adapter id/version; sha256 of translation version + model hash (canonical) or geometry fingerprint + sweep settings; notes list frames, control gains, omissions, all warnings, and "provenance class: solver_output" |
-| `provenance.flags, unvalidated` (optional keys) | model-form flags of the adapter runs (`AnalysisOutput.flags`, DECISIONS D-015): one entry per code with the table blocks it affects (`controls.flap`, …), `quantities` = the union over those blocks and `quantities_by_block` = each block's own list (re-check R6; before, the first block's quantities were kept) |
+| `provenance.flags, unvalidated` (optional keys) | model-form flags of the adapter runs (`AnalysisOutput.flags`; results outside any validated domain carry status `"unvalidated"`): one entry per code with the table blocks it affects (`controls.flap`, …), `quantities` = the union over those blocks and `quantities_by_block` = each block's own list (re-check R6; before, the first block's quantities were kept) |
 | `provenance.extrapolated_deflections` (optional key) | δ values outside the canonical model's `deflection_min/max`, present only with `allow_extrapolated_deflections=True` (otherwise such δ raise) |
 
 **Budget.** `limits.timeout_s` is the wall-clock budget of the whole build: each adapter

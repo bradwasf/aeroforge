@@ -437,7 +437,7 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   for it**. — Verified: authors, journal, volume, issue, pages, year and DOI against the Crossref
   record on 2026-12-10 (the record has no abstract, so the paper's convergence claims were not
   checked); paper not re-read. The results do not rest on the paper's analysis. For loops of at
-  most 20 states (D-041) the iteration is carried out in exact arithmetic (`exact.exact_peak`),
+  most 20 states (exact-arithmetic margin path) the iteration is carried out in exact arithmetic (`exact.exact_peak`),
   and `value <= peak <= upper` is proven by that computation itself, not by the paper. Above 20
   states it runs in floating point, and neither bound is proven (results flagged `unverified`).
   Both paths are checked against the exact peaks of the round-3 rational oracle.
@@ -461,8 +461,8 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   standard textbook results. — Verified: bibliographic data against the Crossref record on
   2026-12-10; the theorem number is cited from the implementer's knowledge of the book and was
   not re-read. The model is a first-order estimate, not a bound: the round-3 re-check measured
-  actual/estimate ratios up to 26.7 (companion form) and 1.1e14 (all-pass) (R3-D4). Since D-041
-  it is used only for loops of more than 20 states, whose results are flagged `unverified`.
+  actual/estimate ratios up to 26.7 (companion form) and 1.1e14 (all-pass) (R3-D4). With the exact-arithmetic
+  margin path (at most 20 states), this model is used only for loops of more than 20 states, whose results are flagged `unverified`.
   Below that, `evaluate_with_error` returns the actual error against an exact evaluation.
 - [BERKOWITZ1984] S. J. Berkowitz, "On computing the determinant in small parallel time using a
   small number of processors", *Information Processing Letters* 18(3), 147–150, 1984,
@@ -521,7 +521,7 @@ a ±5 % band in tests/test_solvers_xfoil.py.
 ## Software
 - [PYCONTROL] python-control 0.10.2 (BSD-3-Clause), https://python-control.org; S. Fuller et al.,
   "The Python Control Systems Library (python-control)", IEEE CDC 2021. — Used for: LTI
-  tooling in `aeroforge.control` (D-009). — Verified: functions used and their conventions
+  tooling in `aeroforge.control` (optional `control` extra; AeroForge builds aircraft control workflows on it rather than re-implementing LTI tooling). — Verified: functions used and their conventions
   checked by the tests listed in validation/reports/control.md; `stability_margins`
   (method 'best') found to return spurious crossovers on one discrete loop. This is
   KNOWN-FAULTY: the reproducer is in docs/modules/control.md, and AeroForge never uses the
@@ -701,7 +701,7 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   VRCOREW·strip width) (`src/aic.f` 103), its defaults (`src/avl.f` 706-708), the `CORE`
   geometry keyword (`src/ainput.f` 205-207, avl_doc), and the OPER clamps 0–5 / 0–10
   (`src/aoper.f` 1625, 1648) for the D3 diagnosis and `options["vortex_core"]`; SgnDup
-  semantics (avl_doc "CONTROL") for D-020 parity; licence status of every compiled file
+  semantics (avl_doc "CONTROL") for channel-fixed mirrored control parity (`docs/conventions.md`); licence status of every compiled file
   (licenses/policy.toml). — Verified: pinned by tests/test_solvers_avl_parity_lattice.py.
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
   (xfoil6.99.tgz sha256 5c0250…be40). — Used for: command set (`xfoil_doc.txt`), PPAR paneling,
@@ -748,7 +748,7 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   https://m-selig.ae.illinois.edu/ads/coord_seligFmt/{naca2412,clarky,e387}.dat and
   https://m-selig.ae.illinois.edu/ads/coord/{n0012,clarky}.dat, accessed 2026-12-10. — Used for:
   the opt-in network import test only (fetched to a temp dir at test time; no file is committed,
-  design §3 / D-025). — Verified: downloaded and imported; Lednicer and Selig versions of
+  design §3; third-party airfoil databases are never bundled). — Verified: downloaded and imported; Lednicer and Selig versions of
   Clark Y give identical coordinates.
 - [GH-META] GitHub REST API (`gh api repos/<owner>/<repo>`, `/license`, `/releases/latest`,
   `/commits?per_page=1`) and PyPI JSON API (`https://pypi.org/pypi/<name>/json`) for licence,
@@ -836,7 +836,7 @@ for security were additionally checked in the pinned source or by a test, as sta
   dust.polimi.it; docs.px4.io; ardupilot.org/dev/docs; pdas.com/panair.html;
   software.nasa.gov/software/ARC-14275-1 and ARC-15819-1.
 
-## Geometry import formats (T24, D-043; accessed 2026-12-10)
+## Geometry import formats (two-tier geometry import; accessed 2026-12-10)
 No code from any of these sources is copied into AeroForge; they define file-format semantics.
 Downloaded files were treated as untrusted data.
 - [AVL-DOC] M. Drela, H. Youngren, *AVL 3.50 User Primer*, `avl_doc-AVL350-04242025.txt`, in the
@@ -1103,7 +1103,7 @@ because the OCR text is poor.
   page image into tests/verify_airfoil_families_r3_contracts.py; 11 entries differ from the formulas by
   more than half a printed unit (0.5–3.1 units) and are pinned as source discrepancies (S-5). Not re-read by the implementer.
 - [PDAS-NACA456] R. Carmichael, *naca456* (Public Domain Aeronautical Software, 2001; AIAA
-  2001-5235), https://www.pdas.com/naca456.html. — Used for: project-local test oracle (D-031),
+  2001-5235), https://www.pdas.com/naca456.html. — Used for: project-local test oracle for NACA families (AeroForge implements the equations from NACA/NASA reports; naca456 is not bundled),
   built by scripts/build_naca456.sh from https://www.pdas.com/packages/naca456.zip (SHA-256
   327f9dae5552803990d0b683dd0e1d6c777562e4e3695b50d8cee80eb412f2c9; version 1.1, 7 Nov 2010), and
   as the carrier of the 1995 NASA 201-point ψ/ε arrays (epspsi.f90), cross-checked against
@@ -1240,7 +1240,7 @@ because the OCR text is poor.
   the documented Windows route. — Verified: page source read.
 - [PARMETIS-LIC] KarypisLab/ParMETIS `LICENSE` (GitHub, main branch) and KarypisLab/METIS
   `LICENSE` (master). — Used for: ParMETIS non-commercial/evaluation-only terms (excluded under
-  D-011); METIS Apache-2.0. — Verified: files read 2026-12-10.
+  AeroForge's open-source licensing policy); METIS Apache-2.0. — Verified: files read 2026-12-10.
 - [OPENMPI-5.0.11] Open MPI 5.0.11, https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.11.tar.bz2;
   checksums from https://www.open-mpi.org/software/ompi/v5.0/ (SHA256 e668a3c4…8003). — Used
   for: project-local MPI of the SU2 MPI variant; `LICENSE`, `3rd-party/` licences. — Verified:
@@ -1277,7 +1277,7 @@ because the OCR text is poor.
 - [GCC-RUNTIME-EXCEPTION] gcc-mirror/gcc `COPYING.RUNTIME` (GCC Runtime Library Exception 3.1)
   at the releases/gcc-16.2.0 commit 78d4ac73dd391005b895a6148cd9831e28e1208b, sha256
   9d6b43ce…0f74. The file at releases/gcc-13.3.0 has the same hash. — Used for: the exception
-  text installed with the Linux SU2 builds that bundle libstdc++/libgcc_s/libgomp (D-045). —
+  text installed with the Linux SU2 builds that bundle libstdc++/libgcc_s/libgomp (measured OS platform minimums, `packaging/components/platform-policy.json`). —
   Verified: both files downloaded and hashed (2026-12-10).
 - [CONSTRUCT2D-SRC-DEFAULTS] Construct2D 2.1.4 sources in the pinned zip: `src/menu.f90`
   defaults (radi 15, ypls 0.9, recd 1e6, cfrc 0.5, nsrf 250, jmax 100); `src/surface_util.f90`

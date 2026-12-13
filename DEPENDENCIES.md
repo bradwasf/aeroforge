@@ -28,7 +28,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | pyarrow | `io` extra | Parquet export |
 | cadquery-ocp (OCP; bundles OpenCASCADE, pulls vtk) | `cad` extra | optional B-rep loft + STEP export (`aeroforge.geometry.cad`). Wheel metadata: cadquery-ocp Apache-2.0, vtk BSD. The bundled OpenCASCADE and VTK third-party libraries carry no licence files in the wheels → reviewed: accepted with conditions, pinned to these versions and to the reviewed wheels (macOS arm64/x86_64; vtk also Linux cp313). Other wheels (cadquery-ocp Linux/Windows, vtk Windows) are `needs-review`; see docs/licensing-compliance.md §9. ≈ 0.9 GB installed (OCP 237 MB + vtk 591 MB) |
 | pytest, hypothesis, ruff, mypy, maturin, pip-audit, httpx | dev | testing, lint, build, audit |
-| control (python-control) | `control` extra | LTI tooling (margins, LQR, discretisation, interconnection) for aeroforge.control (D-009) |
+| control (python-control) | `control` extra | LTI tooling (margins, LQR, discretisation, interconnection) for aeroforge.control |
 | psutil (BSD-3-Clause) | runtime | portable process limits (`aeroforge.portable.limits`, issue #25): process-tree resident-set / CPU-time sampling and tree kill on Windows, macOS and Linux; also the benchmark harness (`benchmarks/`) |
 | cyclonedx-bom | dev | CycloneDX SBOM generation (`scripts/generate_sbom.sh`) |
 | jsonschema (MIT) | dev | validates the draft contract schemas in `docs/contracts/schemas/`, the component-manager schemas and the benchmark case files against `validation/benchmarks/schema/` (tests only) |
@@ -55,8 +55,7 @@ directories in `.venv` (macOS arm64, CPython 3.13).
 
 Total for the extra's closure beyond numpy/scipy: ≈ 314 MiB (casadi alone 172 MiB); the whole
 dev `.venv` with `--extra aero --group oracle` is 564 MiB. casadi is LGPL-3.0+: AeroForge only
-imports it (unmodified, dynamically loaded through AeroSandbox), which needs to be considered in
-the licensing decision (D-008/D-011).
+imports it (unmodified, dynamically loaded through AeroSandbox), which GPL-3.0-or-later permits: only casadi's own LGPL-3.0-or-later libraries load, and AeroForge never calls casadi `nlpsol`/`Opti`, so its EPL plugins never load (see `docs/licensing-compliance.md`).
 
 ## External solver executables (optional; built locally, separate programs)
 | Program | Built by | Licence (source headers) | Toolchain | Size |
@@ -68,7 +67,7 @@ Both are optional: adapters report them unavailable and their tests skip with th
 command as the reason. Tarballs are downloaded over HTTPS and verified by SHA-256 before
 building; see `licenses/policy.toml` (`ecosystem = "external"`) and docs/modules/avl-xfoil.md.
 
-## Desktop app (desktop/; its own Cargo workspace and lock, D-022)
+## Desktop app (desktop/; its own Cargo workspace and lock)
 | Component | Purpose | Licence |
 |---|---|---|
 | tauri =2.13.0, tauri-build =2.8.0 | native shell (system webview: WKWebView, WebView2, WebKitGTK) | Apache-2.0 OR MIT |
@@ -90,8 +89,8 @@ The Python `cryptography` package (already in the lock) is used by the release v
 Recorded when the UI is scaffolded.
 
 ## Not used (and why)
-- `uom` type-level units: friction with nalgebra/PyO3 (DECISIONS D-004).
-- Custom linear algebra / Riccati solvers: mature implementations exist (D-002, D-003).
+- `uom` type-level units: poor interoperability with nalgebra and PyO3; AeroForge uses SI-only `f64` internals with exact conversions at I/O boundaries and `_deg` suffixes on degree fields.
+- Custom linear algebra / Riccati solvers: mature implementations exist (nalgebra for Rust linear algebra; SciPy and python-control for Python control design and estimation).
 
 ## Project-local CFD programs (optional; built from source, separate programs; T22-05)
 | Program | Built by | Licence | Toolchain |

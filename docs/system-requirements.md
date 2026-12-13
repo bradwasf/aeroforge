@@ -4,7 +4,7 @@
 
 Generated from benchmark results summarised at 2026-12-10T17:30:17Z.
 
-**Status: PRELIMINARY — not official requirements.** DECISIONS.md D-018 sets aspirational tiers; official requirements are published only from measured benchmarks on each supported platform, taken on a quiet host. Nothing here claims that an untested platform works.
+**Status: PRELIMINARY — not official requirements.** The hardware tiers below are aspirational targets, not requirements; official requirements are published only from measured benchmarks on each supported platform, taken on a quiet host. Nothing here claims that an untested platform works.
 
 > **All host measurements so far were taken while the benchmark host was loaded by parallel build/agent jobs (`host_loaded = true`: 1-min load average above 0.5 x cores). They show that workloads run and roughly how they scale, but their times are pessimistic and noisy and they are NOT used as requirements. A quiet-host run is pending.**
 
@@ -15,11 +15,11 @@ Generated from benchmark results summarised at 2026-12-10T17:30:17Z.
 | macOS arm64 (Apple Silicon) | measured on: Apple M5 Pro (Darwin 27.2.1) |
 | Linux arm64 | emulated only (Docker Desktop VM on the macOS host, tier containers); no native Linux arm64 machine measured |
 | Linux x86_64 | **untested** |
-| Windows (x86_64 / arm64) | **untested** — the harness uses portable psutil sampling and Job Objects, but has never been run on Windows; the POSIX-only audit and the VM test plan are in `docs/platforms.md` (D-018, issue #25) |
+| Windows (x86_64 / arm64) | **untested** — the harness uses portable psutil sampling and Job Objects, but has never been run on Windows; the POSIX-only audit and the VM test plan are in `docs/platforms.md` (issue #25) |
 | macOS x86_64 | **untested** |
-| GPU acceleration | **untested** — no GPU code exists; a GPU is never required (D-018) |
+| GPU acceleration | **untested** — no GPU code exists; a GPU is never required |
 
-## Tiers (D-018 targets vs. evidence)
+## Tiers (target tiers vs. evidence)
 
 ### Minimum — target: 4 cores, 8 GB RAM, integrated graphics, 10 GB disk
 

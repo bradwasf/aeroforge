@@ -10,8 +10,8 @@ test. Reports: `validation/reports/airfoil-cfd-builds.md` and the independent
 `airfoil-cfd-verification.md`. Module status is set by the orchestrator in `VALIDATION.md`.
 
 SU2 (RANS/Euler) and Construct2D (structured airfoil grids) are the top rung of the airfoil
-fidelity ladder (D-026). Both are **separate programs** that AeroForge drives through files; neither
-is linked into AeroForge (DECISIONS.md, T22 resolution 7). This task delivers only the builds: the
+fidelity ladder (`docs/design/airfoil-workspace.md` §4.4). Both are **separate programs** that
+AeroForge drives through files; neither is linked into AeroForge. This task delivers only the builds: the
 adapter, mesh pipeline and cost model are T22-09.
 
 ## 1. Scripts and outputs
@@ -104,7 +104,7 @@ the build fails loudly on the hash. It never continues silently.
   fabrics, Fortran bindings, OpenSHMEM, TreeMatch (CeCILL-B) and ROMIO; Open MPI's own OMPIO
   still provides MPI-IO. hwloc's cairo back-end is disabled (`--disable-cairo`). Otherwise `lstopo` linked
   the host's Homebrew cairo (macOS 27.0), a host-dependent library that also raised the floor
-  above 26.0. The D-045 linker check found it (report §9).
+  above 26.0. The platform-floor linker check found it (report §9).
 - parallelism: `JOBS` (default 8, AGENTS.md cap).
 
 **Construct2D**: the 13 sources are compiled in the upstream Makefile's order with `-O3 -Wall`,
@@ -126,7 +126,7 @@ upstream's `Makefile_Windows`.
   - `build_flags`, `build_wall_s`, and the host load before and after;
   - `payload`: per executable, the measured dynamic libraries plus `macos_min` or the glibc
     floor;
-  - `facts` (D-045 platform floors), in the layout read by the component manager's equality
+  - `facts` (measured OS platform floors), in the layout read by the component manager's equality
     guard (`_floors_of` in feat/component-manager `tests/test_components_build.py`):
     - `macos_min` / `glibc_min`: the floor of the whole load closure;
     - `binary_minos`, `runtime_minos` (per non-system dylib and static runtime archive);
@@ -145,8 +145,8 @@ upstream's `Makefile_Windows`.
 
 In a container without git, the recipe commit is taken from `AF_RECIPE_COMMIT`.
 
-**Platform floors (D-045).** The owner's rule: the minimum OS is whatever the shipped
-dependencies require. The scripts take the maxima from `packaging/components/platform-policy.json`
+**Platform floors.** The supported OS minimums are the maximum of the floors measured on
+everything shipped. The scripts take the maxima from `packaging/components/platform-policy.json`
 (`max_floor`; from PR #38). While that file is not on this branch, they use the values measured
 there, macOS 26.0 and glibc 2.38 (`AF_DEFAULT_*` in `scripts/lib/build_common.sh`), and a test
 keeps the two equal.
@@ -160,7 +160,7 @@ keeps the two equal.
   `strtol`, `sscanf` and their relatives to the C23 `__isoc23_*` entry points, which glibc
   versions GLIBC_2.38 (`SU2_CFD`, `construct2d`, Open MPI's `libopen-pal.so.80` and the bundled
   `libstdc++.so.6`; verification round 2, O10). A lower floor would need an older base image;
-  D-045 accepts the measured 2.38. SU2 also needs
+  the platform policy accepts the measured 2.38. SU2 also needs
   `GLIBCXX_3.4.32` (GCC 13), which older systems' libstdc++ lacks. So `build_su2.sh` copies the
   GCC runtime libraries `SU2_CFD` loads into `<prefix>/lib`: `libstdc++.so.6`, `libgcc_s.so.1`
   and, for omp, `libgomp.so.1`. The binaries find them through RUNPATH `$ORIGIN/../lib`.
@@ -200,7 +200,7 @@ the production converter and its far-field and y⁺ policy.
   - HDF5 `COPYING` plus `HDF5-COPYING_LBNL_HDF5`. HDF5's COPYING refers to that file, but SU2's
     bundled copy lacks it, so it is fetched pinned (D12);
   - for the mpi variant, `AeroForge-MODIFICATIONS.txt` (D3);
-  - Linux only, for the bundled GCC runtime in `lib/` (D-045):
+  - Linux only, for the bundled GCC runtime in `lib/` (measured platform-floor policy):
     - `GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt` (gcc-mirror `COPYING.RUNTIME`, pinned; identical
       in GCC 13.3 and 16.2);
     - `GCC-RUNTIME-SOURCE.txt`, which names the Ubuntu packages the libraries were copied from
@@ -222,7 +222,7 @@ the production converter and its far-field and y⁺ policy.
     educational and research purposes by non-profit institutions and US government agencies
     only. Other organizations are allowed to use ParMETIS only for evaluation purposes". SU2
     compiles it, together with METIS, into **every** MPI build, including SU2's own published MPI
-    binaries. D-011 excludes such terms, so the AeroForge MPI variant removes METIS and ParMETIS
+    binaries. AeroForge's open-source licensing policy excludes such terms, so the AeroForge MPI variant removes METIS and ParMETIS
     with a six-line meson patch. All `HAVE_PARMETIS` code paths are compile-time guarded, so SU2
     compiles. **Measured consequence**: SU2 has no partitioner other than ParMETIS. Every grid
     point keeps the colour 0 it is given in `CPoint`, and only the ParMETIS branch of
@@ -272,15 +272,15 @@ the production converter and its far-field and y⁺ policy.
 | macOS arm64 (built on macOS 27.2 for **macOS 26.0**; Apple clang, Homebrew GCC 16.2 for gfortran and OpenMP) | Construct2D, SU2 serial, omp, mpi: built and smoke-tested here | report §2–§4, §9 |
 | Linux aarch64 (Ubuntu 24.04 container, GCC 13.3; **glibc ≥ 2.38**, GCC runtime bundled) | Construct2D, SU2 serial, omp, mpi: built and smoke-tested here | report §2–§4, §9 |
 | Linux x86_64 | not built here (no x86_64 host); same scripts and container recipe | SU2 publishes linux64 binaries built by its release workflow |
-| Windows x86_64 | **release requirement (D-018, resolution 8); untested until the release workflow runs it** | below |
+| Windows x86_64 | **release requirement (cross-platform policy); untested until the release workflow runs it** | below |
 
 **Platform floors (D-045), formerly D5 and D7:**
 - **D5** is resolved: macOS 26.0 is set by the scripts and measured over every linked object
   (report §9).
-- **D7** is resolved as follows: the floor is glibc 2.38, by owner decision. The
+- **D7** is resolved as follows: the floor is glibc 2.38, following the measured platform policy. The
   `GLIBCXX_3.4.32` need is met by the bundled libstdc++. Ubuntu 22.04, Debian 12 and RHEL 9
-  are unsupported (D-045).
-- The verifier's D5 test (`verify_airfoil_cfd_builds.py`) was re-pinned to the D-045 floor
+  are unsupported.
+- The verifier's D5 test (`verify_airfoil_cfd_builds.py`) was re-pinned to the measured macOS floor
   (`D045_MACOS_FLOOR = (26, 0)`) in verification round 2 and passes; a regression test keeps it
   equal to `AF_DEFAULT_MACOS_MIN` (verification O12).
 
@@ -321,7 +321,7 @@ Until one of these runs in the release workflow and passes the same smoke tests,
 **untested**, not unsupported.
 
 ## 5. Validity and limitations
-- OS floors follow D-045 (§1.3): macOS 26.0 and glibc 2.38, measured and enforced per build.
+- OS floors follow the measured platform policy (§1.3): macOS 26.0 and glibc 2.38, measured and enforced per build.
   Lowering them means rebuilding on older toolchains (an older GCC for the macOS Fortran and
   OpenMP runtimes; an older-glibc container for Linux).
 - No AD/adjoint build.
@@ -341,6 +341,6 @@ Until one of these runs in the release workflow and passes the same smoke tests,
   (a 500-iteration window paired with an Aitken estimate of the remaining error; the estimate
   ran about 10 % low on the 113×33 history, so it is not a guarantee, and it can flip back to
   "not met" on long converged histories, report §3.4) plus achieved residuals. The SA residual stalls at about −8.5 because of the ν̃ positivity
-  clip (report §3.4). T22-09's point states (D-028) must handle that.
-- Build and run timings in the report were measured on a host loaded by other agents' work and
-  are labelled as such (D-018). They are not cost-model data.
+  clip (report §3.4). T22-09's point-level convergence states (`docs/contracts/section-polar.md`) must handle that.
+- Build and run timings in the report were measured on a loaded host and
+  are labelled as such (`benchmarks/README.md`). They are not cost-model data.

@@ -1,10 +1,10 @@
-# Module: `aeroforge.io` — geometry import and export (D-043)
+# Module: `aeroforge.io` — geometry import and export
 
 Status: **implemented** (implementer's tests pass; independent verification has not been done yet).
 Measured results: `validation/reports/geometry-import.md`. Sources: [AVL-DOC], [AVL-SRC],
 [OPENVSP-3.51], [XFLR5], [CPACS], [TIGL], [GLTF2], [LOC-STL], [OBJ-SPEC] (see `SOURCES.md`).
 
-## Two tiers (D-043)
+## Two tiers
 
 | Tier | Formats | Result |
 |---|---|---|
@@ -318,7 +318,8 @@ All inputs are untrusted:
 ## Experimental extension point: wing slicing
 
 `aeroforge.io.reference.slice_wing_sections(mesh, stations)` raises `NotImplementedError`.
-D-043 keeps reference geometry out of aerodynamics, so it is not implemented now. A future
+AeroForge keeps Tier 2 reference geometry out of aerodynamics (never silently converting it into
+aerodynamic surfaces), so wing slicing is not implemented now. A future
 implementation would:
 
 1. Intersect the reference mesh with planes at given spanwise stations.

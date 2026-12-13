@@ -1,6 +1,6 @@
 # Module: `aeroforge.analyses.multirotor` (quadcopter analyses and reference vehicle)
 
-This module covers the M3 quadcopter scope (D-012 amendment: airplanes and quadcopters). It
+This module covers the M3 quadcopter scope (active vehicle scope: fixed-wing airplanes and quadcopters). It
 provides:
 - hover, endurance, forward-flight and control-allocation analyses for multirotors, as plain
   functions and as graph nodes;
@@ -259,5 +259,5 @@ registered; see follow-ups.
 - The body drag area is unknown.
 - The 6-DOF omits rotor drag and gyroscopics.
 - Measured rotor maps have no field in the canonical schema; they live in node settings.
-- The Förster thesis is InC-NC (needs-review against D-011). The UIUC database states no
+- The Förster thesis is InC-NC (`needs-review` under AeroForge's open-source licensing policy, which excludes non-commercial-only data). The UIUC database states no
   licence.

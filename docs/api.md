@@ -156,7 +156,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | POST / GET | `…/runs` | start a run `{revision?, targets?, override_budget?}` → 202 job; list runs |
 | GET | `/api/runs/{id}`; POST `/api/runs/{id}/cancel` | job status and cancellation (all job kinds) |
 | GET | `…/results?revision&nodes` | fresh results with quantities, error bars, solver, input hash and seed |
-| GET | `…/compliance?revision` | requirements and constraints: met, violated or indeterminate within uncertainty (see [Compliance](#compliance-d-015)) |
+| GET | `…/compliance?revision` | requirements and constraints: met, violated or indeterminate within uncertainty (see [Compliance](#compliance)) |
 | GET / POST | `…/experiments`; GET `…/experiments/{e}` | define and list sweeps. Random mode takes `scheme` (`iid` default, `lhs`, `sobol`), `replicates` (lhs/sobol only; `samples` a multiple of it; Sobol points per replicate a power of 2) and `statistics` `{confidence, quantiles}` ([mc-optimisation.md](modules/mc-optimisation.md)) |
 | POST | `…/experiments/{e}/runs?override_budget` | run a sweep → 202 job |
 | GET | `…/experiments/{e}/export?format=json\|csv\|parquet` | experiment table |
@@ -167,8 +167,8 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `…/export/model`, `…/export/results?format` | downloads (Parquet needs extra `io`; without it the response is 503) |
 | POST | `…/reports` | generate a report `{revision?, compare_to?}` → 202 job; `result` = `{id, files, content_sha256, …}` |
 | GET | `…/reports`, `…/reports/{id}/{file}` | list reports (a report is built aside and swapped in whole, so a regeneration cut short leaves the previous version; `complete: false` and `missing: [files]` flag a report damaged afterwards, whose missing files answer 404: generate it again; a report whose `evidence.json` does not parse into a report's fields is left out of the listing instead of failing it, RW49); fetch an allow-listed file (served with `Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`). `report.html` also embeds `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`, so the exported file runs no script and loads nothing when opened from disk. The inline styles are the page's own `<style>` and matplotlib's SVG attributes. |
-| GET | `/api/activity` | what an update would interrupt: `{busy, active_jobs: [{id, kind, project, created, progress}], dirty, dirty_clients: [{client_id, detail, expires_in_s}], client_ttl_s, draining}`; `busy` is true while any job runs or any client reports unsaved work (desktop update deferral, D-022) |
-| POST | `/api/activity/drain` | `{draining}`: while true, starting a run answers 503 `unavailable` (the flag expires after 60 s unless set again); answers the activity, with `draining`, after the change. The desktop app drains, installs only if that answer is idle, and otherwise undrains and waits (D-022, P-1). Human sessions only |
+| GET | `/api/activity` | what an update would interrupt: `{busy, active_jobs: [{id, kind, project, created, progress}], dirty, dirty_clients: [{client_id, detail, expires_in_s}], client_ttl_s, draining}`; `busy` is true while any job runs or any client reports unsaved work (used by the desktop app to defer updates until idle) |
+| POST | `/api/activity/drain` | `{draining}`: while true, starting a run answers 503 `unavailable` (the flag expires after 60 s unless set again); answers the activity, with `draining`, after the change. The desktop app drains, installs only if that answer is idle, and otherwise undrains and waits so no run can start between the check and service stop. Human sessions only |
 | PUT | `/api/activity/clients/{client_id}` | a UI client reports unsaved work `{dirty, detail?}` (`client_id` 8–64 of `[A-Za-z0-9_-]`, `detail` ≤ 200 characters); a report expires after `ttl_s` (120 s) unless refreshed; `dirty: false` clears it |
 | POST | `/api/auth/launch-code`, `/api/auth/exchange` | web UI sign-in (see [Web UI token bootstrap](#web-ui-token-bootstrap-launch-codes)) |
 | GET | `/api/assistant` | agent providers found on this machine (local probes, cached), the one in use, limits; `available: false` + a one-line `message` when none |
@@ -298,7 +298,7 @@ PUT /api/settings  {"execution": {"node_cpu_seconds": 600, "node_memory_bytes": 
 PUT /api/settings  {"execution": {"node_timeout_s": 7200}}          # null: no ceiling
 ```
 
-## Compliance (D-015)
+## Compliance
 Each constraint input `x_i ± u_i` (`total_uncertainty`) spans the interval `[x_i − u_i, x_i + u_i]`. The expression is evaluated with **interval arithmetic** over that box (exact rational endpoints, outward rounding where an operation is not exact; `abs`, even powers and division handled exactly; Moore, Kearfott & Cloud, *Introduction to Interval Analysis*, SIAM 2009). The result encloses every value the expression can take. It may be wider than the true range, never narrower.
 - `status`: `met` if the whole margin enclosure is ≥ 0, `violated` if it is entirely < 0, otherwise `indeterminate`. A division by an interval containing 0, `sqrt` of an interval reaching below 0, or a non-integer power of an interval reaching 0 gives `indeterminate` with a `reason`, never `met`.
 - `method`: `interval_arithmetic`, or `nominal` when some input is unquantified (`basis: nominal_only`).

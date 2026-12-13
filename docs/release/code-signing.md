@@ -4,8 +4,8 @@ Separate from the updater signature (minisign, `key-management.md`), which prote
 Platform signing tells the *operating system* who published the installer.
 
 **Status: not set up.** Nothing has been bought, and the release workflow holds no secrets of any
-kind (DECISIONS D-023): it builds unsigned installers (macOS: ad-hoc signature). Releases are
-distributed through GitHub Releases on `bradwasf/aeroforge` (D-050) and may be published unsigned;
+kind (all signing runs offline on the maintainer's machine): it builds unsigned installers (macOS: ad-hoc signature). Releases are
+distributed through GitHub Releases on `bradwasf/aeroforge` and may be published unsigned;
 the [unsigned path](#unsigned-builds-what-users-do) below is what users follow then. Certificates
 may be bought later (Apple Developer Program: US$99 per year; Windows: Azure Artifact Signing or an
 OV certificate), so platform signing is **optional and conditional on the credentials being
@@ -61,7 +61,7 @@ SmartScreen reputation builds over time even for signed files.
 
 ## Unsigned builds: what users do
 
-Until certificates exist (D-050), every release says this in its notes (`docs/release/notes/`):
+Until certificates exist, every release says this in its notes (`docs/release/notes/`):
 
 | | |
 |---|---|

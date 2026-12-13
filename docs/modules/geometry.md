@@ -301,7 +301,7 @@ only on the model slices and the settings (on one platform's floating-point libr
   linear-loft volume); for circular sections the mesh volume equals it times
   `K sin(2π/K)/(2π)` exactly. `geometry.properties` flags a body whose mesh volume differs
   from the analytic loft volume by more than 5 %.
-- **Numerical error (D-015 §3a).** Every area and volume carries an estimate of its
+- **Numerical error.** Every area and volume carries an estimate of its
   discretisation error by two-level Richardson extrapolation. The loft converges as
   `Q(h) = Q* + C h^p + O(h^{p+1})` with formal order p = 2 (piecewise-linear interpolation of a
   smooth surface; measured 2.000 for wing wetted area and 1.998 for body volume). A second mesh

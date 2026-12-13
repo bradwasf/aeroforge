@@ -275,11 +275,11 @@
       "properties": {
         "numerical_error": {
           "$ref": "#/$defs/values",
-          "description": "D-015 numerical error estimate per point (same unit as the coefficient); null = not estimated"
+          "description": "Numerical error estimate per point (same unit as the coefficient); null = not estimated"
         },
         "model_uncertainty": {
           "$ref": "#/$defs/values",
-          "description": "D-028 model-form uncertainty U_mf of the validation cell; null = unquantified"
+          "description": "Model-form uncertainty U_mf of the validation cell (max|e| for 3 <= n < 20, 95th percentile for n >= 20); null = unquantified"
         },
         "validity": {
           "type": "array",

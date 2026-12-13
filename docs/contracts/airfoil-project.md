@@ -1,8 +1,9 @@
 # Contract: airfoil project and airfoil definition (v1 drafts)
 
 Status: **drafts** (T22-02). They become the pydantic model and the `document_type`-aware project
-store in T22-11; `python/aeroforge/model` is unchanged until then. Decisions: D-024 (second
-document type), D-025 (no bundled third-party coordinates), D-027 (generator + typed edits).
+store in T22-11; `python/aeroforge/model` is unchanged until then. Design rules: standalone airfoil
+projects are a second document type in the revision store, third-party airfoil coordinate databases
+are never bundled, and airfoil geometry is stored as a generator plus ordered typed edits.
 Design: `docs/design/airfoil-workspace.md` §§2.3, 2.4, 8.1. Schemas (JSON Schema 2020-12):
 
 - [`schemas/airfoil_definition-1.schema.json`](schemas/airfoil_definition-1.schema.json): `AirfoilDefinition`
@@ -70,7 +71,7 @@ rejected. Constraint kinds: `thickness_max`, `thickness_max_x`, `thickness_at` (
 except `closure` needs at least one of `value`, `min`, `max`.
 
 **Provenance.** `database` requires a `dataset` record {`id`, `url`, `retrieved`, `sha256`,
-`licence_record`} (D-025: user-fetched files carry their provenance). `parents` lists
+`licence_record`} (third-party databases are never bundled; user-fetched files carry their provenance). `parents` lists
 {`project`, `revision`, `airfoil`} for derived and optimised definitions.
 
 Evaluated coordinates are not stored for generated airfoils (design §8.1, item 2). The

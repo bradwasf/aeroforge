@@ -8,8 +8,8 @@ inertial frame (flat Earth, origin at mean sea level); body FRD axes; structural
 y right, z up for all geometry; Hamilton scalar-first body→NED quaternion; and the 13-state
 rigid-body vector with actuator states appended.
 
-## 1. Architecture (D-012)
-The vehicle is a single rigid body. Its external force and moment are the **sum over a list of
+## 1. Architecture
+The vehicle is a single rigid body supporting multiple air-vehicle classes. Its external force and moment are the **sum over a list of
 force elements**. Each element implements the trait
 
 ```rust
@@ -146,7 +146,7 @@ and the sample is flagged. The force transform always uses the true α.
 nondimensional rates `p̂, q̂, r̂, α̇̂`.
 
 `validity.nondim_rate_validated` (default 0.25, sourced) marks the end of validated data.
-Beyond it the sample is flagged `nondim_rate_unvalidated`, i.e. D-015 `unvalidated`, and the
+Beyond it the sample is flagged `nondim_rate_unvalidated` (status `unvalidated`), and the
 value is used unchanged.
 - Linear damping derivatives come from forced-oscillation tests. Those are run at
   `|p̂| ≤ 0.113` (transport model) and `≤ 0.238` (fighter model) [BRANDON2004, Table 2], and at
@@ -353,14 +353,14 @@ boundary. The negative-thrust state (reversed flow through the disk) is not mode
 `alpha_75 = θ0 + 0.75θ_tw − λ/0.75` (the small-angle section angle of attack at 0.75 R),
 `cl_mean = 6C_T/(σ(1 + 3μ²/2))`, `stall` and `root_on_law_jump`.
 
-**Validity** (flag `rotor_validity`, i.e. D-015 `unvalidated`; the element is still evaluated):
+**Validity** (flag `rotor_validity`, status `unvalidated`; the element is still evaluated):
 
 - *Vortex-ring range:* descent with `−2 ≤ V_c/v_h < 0` at edgewise speed `V_x < 0.95 v_h`,
   tested with v_h of the solved thrust and with v_h,hover. The edgewise limit 0.95 is Johnson's
   `V_xM` (Table 4), the forward speed at which his VRS stability boundary closes; that boundary
   was built from helicopter and tiltrotor flight tests (his Fig. 2). Above it momentum theory is
   used unflagged. Inside the range the model is an empirical or extrapolated mean-inflow
-  estimate. It is low confidence, and its D-015 model-form uncertainty is not quantified. It
+  estimate. It is low confidence, and its model-form uncertainty is not quantified. It
   reproduces neither the thrust fluctuations nor the VRS instability itself: Johnson notes that
   "with the baseline model, the helicopter is stable in vortex ring state".
   - The flag is deliberately conservative (O-R3-2): it is set for descent with
@@ -518,7 +518,7 @@ between free and fixed without editing its guess.)
 **Saturation.** Controls are not clamped during the solve. A free control outside its position
 limits is listed in `saturated`, and the trim returns an error unless `allow_saturation` is set.
 
-**Error estimate (D-015).** The trim also reports `unknown_error_estimate = |J⁺ r|`,
+**Error estimate.** The trim also reports `unknown_error_estimate = |J⁺ r|`,
 `unknown_tolerance_sensitivity = tol·‖row_i(J⁺)‖`, and `cond(J)`, computed from the SVD of the
 central-difference Jacobian at the solution.
 
@@ -546,7 +546,7 @@ positions (actuators bypassed), or commands when `include_actuators` is set.
 
 **Outputs.** `[V, α, β, φ, θ, ψ, p, q, r, h, γ, nx, ny, nz]`.
 
-**Step study (D-015, on by default).** A and B are recomputed with steps ×10 and ÷10. The
+**Step study (on by default).** A and B are recomputed with steps ×10 and ÷10. The
 maximum absolute and relative deviation of A and B, and of the eigenvalues, is reported as
 `step_study`.
 
@@ -790,7 +790,7 @@ used the command of the step just finished.)
 
 Each sample also carries flags (bits listed in `flags::ALL`).
 
-**Error estimate (D-015).** With `error_estimate: true` the run is repeated:
+**Error estimate.** With `error_estimate: true` the run is repeated:
 
 - fixed-step methods: with dt/2, and the Richardson estimate `|x_dt − x_dt/2|·2^p/(2^p − 1)` is
   reported;

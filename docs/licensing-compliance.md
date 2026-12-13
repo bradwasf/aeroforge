@@ -1,9 +1,7 @@
 # Licence compliance
 
-AeroForge is fully open source (DECISIONS.md D-011). GPL-3.0-or-later is the primary
-*candidate* project licence; the owner has not yet approved it, so Cargo manifests stay
-`UNLICENSED` and the repository has no LICENSE file. Everything below is written so that it
-holds for GPL-3.0-or-later and still works if a more permissive licence is chosen.
+AeroForge is fully open source: copyleft (GPL/LGPL) dependencies are permitted when their terms are met, while proprietary, non-commercial-only and research-only components are excluded for essential functionality. GPL-3.0-or-later is the project
+licence: the Cargo manifests and `pyproject.toml` declare it, and `LICENSE` holds the GPL-3.0 text.
 
 This document is guidance for contributors, not legal advice.
 
@@ -17,7 +15,7 @@ This document is guidance for contributors, not legal advice.
 | Notices | `scripts/generate_notices.py` → `THIRD_PARTY_NOTICES.md` (committed) | Rust crates compiled into AeroForge with licence texts; Python runtime dependency list |
 | SBOMs | `scripts/generate_sbom.sh` → `sbom/` (generated locally, not committed) | CycloneDX 1.5 JSON for Python (runtime, full env) and Rust (per crate) |
 | Data / weights / docs | `licenses/data-and-models.md` | registry with evidence; not covered by the code tools |
-| Gate | `scripts/check.sh` (local; hosted CI removed, D-017) | runs the audits and notices check; SBOMs via `scripts/generate_sbom.sh`ports` |
+| Gate | `scripts/check.sh` (local quality gate; development checks run locally rather than on hosted CI) | runs the audits and notices check; SBOMs via `scripts/generate_sbom.sh`ports` |
 
 ## 2. Policy in short
 
@@ -152,7 +150,7 @@ images.
 
 1. Check the licence on the upstream repository and package metadata before adding it.
    Essential functionality must not depend on proprietary, non-commercial or research-only
-   components (D-011).
+   components.
 2. Add it (`uv add …` / `cargo add …`), then run locally:
    ```sh
    uv sync --all-extras --all-groups

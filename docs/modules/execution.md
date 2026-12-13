@@ -1,4 +1,4 @@
-# Execution layer (T19: D-018, ARCHITECTURE §8)
+# Execution layer (T19; see `ARCHITECTURE.md` §8)
 
 Portable locks and process limits, per-node resource limits, checkpointing, and the remote
 worker. The audit this work started from is in `docs/execution/t19-audit.md`, and the checks
@@ -239,7 +239,7 @@ under "Gaps".
     * three reports for a process the service did not start: one read while the service
       lives, one still unread when it dies, and one whose end report was lost. None of the
       three is signalled.
-* **Windows** (implemented, **untested on Windows**, D-073): every node process, with limits or
+* **Windows** (implemented, **untested on Windows**; Job Object process control): every node process, with limits or
   without, is in a kill-on-close Job Object. The engine closes it when the node ends,
   cancelled ones included, and the system closes it when the service ends, however it ends.
   If the job cannot be made or the process cannot be assigned, *every* process node records

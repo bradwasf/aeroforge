@@ -41,7 +41,7 @@ predict/update; the gain is formed from a Cholesky solve of `S` (never `S⁻¹`)
 factorisation goes through `checked_cholesky`, which reports the matrix name, the smallest
 eigenvalue and the relative asymmetry when it fails.
 
-**Noise-covariance validation** (decision D-035). Every `Q` passed to `predict` and every `R`
+**Noise-covariance validation.** Every `Q` passed to `predict` and every `R`
 passed to `update` (KF, EKF, UKF, and every GNSS/INS aiding measurement) goes through
 `as_noise_covariance`, which raises `CovarianceError` unless the matrix is a covariance:
 finite, square, symmetric positive **semi**-definite (a zero or singular `Q`/`R` is legal). On
@@ -73,7 +73,7 @@ and reject the other (verification §13.2, T2 vs T3). The caller declares the er
 `as_noise_covariance(M, n, name, atol=e)` (`e` a scalar or an `(n, n)` array in M's units)
 asserts that some symmetric PSD `P` has `|M − P| ≤ e` entrywise.
 
-*Verdict (rounds 3–5, D-035 addenda).* `M` is rejected **only on an exact certificate** that the
+*Verdict (rounds 3–5).* `M` is rejected **only on an exact certificate** that the
 assertion is false:
 * **asymmetry:** `|Mᵢⱼ − Mⱼᵢ| > eᵢⱼ + eⱼᵢ`;
 * **2×2:** a principal 2×2 submatrix that is not within `e` of any PSD 2×2 matrix (round 4).
@@ -94,7 +94,7 @@ assertion is false:
     `S + r·I` (pivot `r ≥ 0`). They are removed before the exact test, and the gate is checked
     again on the reduced matrix. Without this, the ESKF's first-order `Q_d`, which has exactly
     zero position rows, opened the gate on every step.
-  * *Exact-work budget* (round 6, R6-D5, after D-041). The cost of the exact test is bounded
+  * *Exact-work budget* (round 6, R6-D5). The cost of the exact test is bounded
     in advance from `n` and the bit spread of `S`'s entries (Hadamard's bound on the
     elimination's minors). The budget is 1e10 units, about 0.7 s on the reference host. It
     covers every `n ≤ 20` input, whatever its exponent spread, and `n = 30` at a 2^±500
@@ -386,7 +386,7 @@ are stored with `u‖x‖` absolute error, a relative `u‖x‖/(ασ)`. Against
 floor of 7.3e-6 at α = 1e-3 and σ = 1e-6 m (r = 200 m), and 5.0e-9 at α = 1. The stable form
 does not change it, and no rearrangement of the sum can.
 
-*α has no default* (decision D-035, addendum; evidence: report §14.4, pre-registered before the
+*α has no default* (evidence: report §14.4, pre-registered before the
 run, results §14.5 and §14.8). `MerweScaledSigmaPoints(n, alpha, beta=2, kappa=0)` and
 `UnscentedKalmanFilter(x0, p0, points)` / `UnscentedKalmanFilter(x0, p0, alpha=…)` require α;
 omitting it raises `TypeError` pointing here. The reason is the evidence below. The study
@@ -680,11 +680,11 @@ q, omega_b, f_b)` is the seam: a 6-DOF run supplies NED position, NED velocity
 * Additive Gaussian noise only (no augmented-state UKF); EKF/UKF accuracy is limited to mildly
   nonlinear problems — check NEES for each application. The UKF is measurably overconfident on a
   strongly nonlinear range–bearing benchmark (§1.4: ANEES 104 at α = 1e-3, 5.8 at α = 1, vs ≤ 4.50).
-* The UKF has no default α (D-035): no value was consistent on all eight benchmarks. α ≤ 1e-2
+* The UKF has no default α: no value was consistent on all eight benchmarks. α ≤ 1e-2
   diverges on UNGM, and α = 1, the only consistent choice on strong range–bearing at n = 40,
   costs 2.6× first-update RMSE there (§1.4). The caller must choose α and check NEES.
 * Noise covariances formed by arithmetic with cancellation are rejected unless their round-off
-  is declared with `atol` (§1, D-035).
+  is declared with `atol` (§1).
   * With `atol`, the verdict is complete and monotone over the whole double range: a
     rejection is an exact proof.
   * It is not exact: an infeasible matrix that no certificate excludes is accepted, flagged
