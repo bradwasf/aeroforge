@@ -74,12 +74,19 @@ def roll_spiral_pair(rows: list[dict]) -> list[dict]:
 
     For Fig. 15 the roots are λ = −ln2·(1/t½). A real pair λ1, λ2 and a complex pair λ, λ̄ are
     compared through s = λ1 + λ2 (trace) and P = λ1·λ2. The pair is real iff s² ≥ 4P.
+
+    Also given: the relative reading uncertainty of Fig. 15's s and P (from the roll and spiral
+    panels' ``reading_uncertainty``), and the normalised discriminant of each mixed pair (the
+    model's s with Fig. 15's P, and Fig. 15's s with the model's P).
     """
     dig = digitised()["panels"]
     out = []
     for i, r in enumerate(rows):
-        lr = -math.log(2.0) * dig["roll.inv_t_half"]["points"][i]["value"]
-        ls = -math.log(2.0) * dig["spiral.inv_t_half"]["points"][i]["value"]
+        vr = dig["roll.inv_t_half"]["points"][i]["value"]
+        vs = dig["spiral.inv_t_half"]["points"][i]["value"]
+        ur = dig["roll.inv_t_half"]["reading_uncertainty"]
+        us = dig["spiral.inv_t_half"]["reading_uncertainty"]
+        lr, ls = -math.log(2.0) * vr, -math.log(2.0) * vs
         eig = [complex(*e) for e in r["modes"]["eigenvalues"]]
         lat = sorted((e for e in eig if abs(e.imag) < 1.0), key=lambda e: e.real)  # not the DR
         s_m = sum(lat).real
@@ -88,6 +95,10 @@ def roll_spiral_pair(rows: list[dict]) -> list[dict]:
                     "fig15_disc_over_s2": ((lr + ls) ** 2 - 4 * lr * ls) / (lr + ls) ** 2,
                     "model_sum": s_m, "model_product": p_m,
                     "model_disc_over_s2": (s_m**2 - 4 * p_m) / s_m**2,
+                    "fig15_sum_rel_reading_unc": (ur + us) / (vr + vs),
+                    "fig15_product_rel_reading_unc": ur / vr + us / vs,
+                    "disc_model_sum_fig15_product": (s_m**2 - 4 * lr * ls) / s_m**2,
+                    "disc_fig15_sum_model_product": ((lr + ls) ** 2 - 4 * p_m) / (lr + ls) ** 2,
                     "model_roots": [[e.real, e.imag] for e in lat]})  # fmt: skip
     return out
 
@@ -234,6 +245,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  alpha {q['alpha_deg']:4.0f}: roll+spiral sum model {q['model_sum']:+.4f} Fig.15 {q['fig15_sum']:+.4f};"
               f" product model {q['model_product']:.5f} Fig.15 {q['fig15_product']:.5f};"
               f" disc/s^2 model {q['model_disc_over_s2']:+.3f} Fig.15 {q['fig15_disc_over_s2']:+.3f}")  # fmt: skip
+        print(f"      model/Fig.15 - 1: sum {q['model_sum'] / q['fig15_sum'] - 1:+.3f}"
+              f" (reading unc {q['fig15_sum_rel_reading_unc']:.3f}), product"
+              f" {q['model_product'] / q['fig15_product'] - 1:+.3f}"
+              f" (reading unc {q['fig15_product_rel_reading_unc']:.3f}); disc/s^2 of model s with"
+              f" Fig.15 P {q['disc_model_sum_fig15_product']:+.3f}, of Fig.15 s with model P"
+              f" {q['disc_fig15_sum_model_product']:+.3f}")  # fmt: skip
     sens = roll_spiral_sensitivity(model)
     result["post_hoc"]["roll_spiral_sensitivity"] = sens
     for q in sens:

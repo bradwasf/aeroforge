@@ -529,50 +529,104 @@ def test_v8_coalescence_survives_sensitivities(trims: dict, alpha: int) -> None:
         assert sum(abs(z.imag) > 1e-9 for z in e) == 4, k
 
 
-_FV3 = pytest.mark.xfail(strict=True, reason=(
-    "FV-3 (medium): the repository's Fig. 15 digitisation does not correct the scan's rotation "
-    "(axes tilted 5-11 px per 1000 px in the raw render); values far from the y axis are biased "
-    "high by up to ~0.07 (roll, alpha 30) and its reading_uncertainty omits this. The report's "
-    "trace/product diagnosis (sec. 4.2) rests on those values."))  # fmt: skip
+# FV-3 (medium) was: "the repository's Fig. 15 digitisation does not correct the scan's rotation
+# (axes tilted 5-11 px per 1000 px in the raw render); values far from the y axis are biased high
+# by up to ~0.07 (roll, alpha 30) and its reading_uncertainty omits this. The report's
+# trace/product diagnosis (sec. 4.2) rests on those values." 2026-12-12: tilt part fixed;
+# zero-offset residual left for verifier review. The repository's digitisation now deskews each
+# panel (fig15_digitise.py, step 2) and keeps the superseded raw reading as
+# ``value_uncorrected``; the report's sec. 4.2 was revised. The raw agreement check below stays a
+# strict xfail for the zero-offset residual; the other tests check the corrected reading.
+REPO_FIG15 = ROOT / "data/reference/f16-tp1538/fig15-sas-off.digitised.json"
 
 
-@_FV3
+def _repo_pair(repo: dict, alpha: int, key: str = "value") -> tuple[float, float]:
+    lr = -next(p[key] for p in repo["roll.inv_t_half"]["points"] if p["alpha_deg"] == alpha) * LN2
+    ls = -next(p[key] for p in repo["spiral.inv_t_half"]["points"] if p["alpha_deg"] == alpha) * LN2
+    return lr + ls, lr * ls
+
+
+_FV3_ZERO = pytest.mark.xfail(strict=True, reason=(
+    "FV-3 tilt part fixed; a constant zero offset of about +0.012 remains in the Dutch-roll "
+    "1/t1/2 panel (ticks-only calibration vs the drawn axis line, present at alpha 5 deg before "
+    "and after the deskew); exceeds the combined uncertainty at alpha 5 deg (+0.0112) and "
+    "alpha 20 deg (+0.0125); verdicts unaffected (20/24 either way)"))  # fmt: skip
+
+
+@_FV3_ZERO
 def test_v8_repository_fig15_digitisation_agrees_with_verifier(dig: dict) -> None:
-    repo = json.loads((ROOT / "data/reference/f16-tp1538/fig15-sas-off.digitised.json").read_text())
+    """The repository's published values (the ones run_validation.py compares) against the
+    verifier's local-axis reading, within the two reading uncertainties."""
+    repo = json.loads(REPO_FIG15.read_text())
     for q, panel in repo["panels"].items():
         u = panel["reading_uncertainty"] + dig[q]["u_read"]
         for a, b in zip(panel["points"], dig[q]["points"], strict=True):
             assert abs(a["value"] - b["value_local_axis"]) <= u, (q, a["alpha_deg"])
 
 
-def test_v8_repository_fig15_offsets_follow_the_scan_rotation(dig: dict) -> None:
-    """Supports FV-3 (post hoc): the repository-minus-verifier differences grow with the
-    distance from the y axis at the rate the raw scan tilt predicts (tilt x units per px): fitted
-    slope / predicted slope within 0.9-1.1 for Dutch-roll 1/t_half, roll and spiral (1.43 for the
-    period, whose differences are small against its reading uncertainty). Up to a constant
-    calibration offset per panel, the tilt explains every difference within the two readings'
-    uncertainties."""
-    repo = json.loads((ROOT / "data/reference/f16-tp1538/fig15-sas-off.digitised.json").read_text())
-    ratios = {}
+def test_v8_post_hoc_repository_fig15_agrees_with_verifier_on_a_common_zero(dig: dict) -> None:
+    """Post hoc (FV-3 fix round): the same comparison with both readings referred to the drawn
+    x-axis line as zero, i.e. the repository's value minus the value its own tick calibration
+    gives that line (``calibration.x_axis_line_value``: +0.012 Dutch-roll 1/t_half, -0.038 s
+    period, +0.005 roll, +0.001 spiral). This isolates the shape of the reading (tilt, scale,
+    symbol centres). By construction it cannot see the tick-fit intercept, which is what the
+    strict xfail above still records; it does not check the published values.
+    """
+    repo = json.loads(REPO_FIG15.read_text())
+    assert repo["deskewed"] is True
     for q, panel in repo["panels"].items():
-        d = dig[q]
-        u = panel["reading_uncertainty"] + d["u_read"]
-        x = np.array([b["px"][0] - d["y_axis_px"] for b in d["points"]])
-        diff = np.array([a["value"] - b["value_local_axis"]
-                         for a, b in zip(panel["points"], d["points"], strict=True)])  # fmt: skip
-        slope = -d["raw_render_axis_tilt_px_per_1000"] / 1000.0 * d["units_per_px"]
-        rest = diff - slope * x
-        assert np.max(np.abs(rest - rest.mean())) <= u, q
-        ratios[q] = float(np.polyfit(x, diff, 1)[0] / slope)
+        u = panel["reading_uncertainty"] + dig[q]["u_read"]
+        z = panel["calibration"]["x_axis_line_value"]
+        for a, b in zip(panel["points"], dig[q]["points"], strict=True):
+            assert abs(a["value"] - z - b["value_local_axis"]) <= u, (q, a["alpha_deg"])
+
+
+def test_v8_repository_fig15_offsets_follow_the_scan_rotation(dig: dict) -> None:
+    """Supports FV-3 (post hoc): the superseded repository reading (``value_uncorrected``, the
+    one under test when FV-3 was raised) minus the verifier's differs by an amount that grows
+    with the distance from the y axis at the rate the raw scan tilt predicts (tilt x units per
+    px): fitted slope / predicted slope within 0.9-1.1 for Dutch-roll 1/t_half, roll and spiral
+    (1.43 for the period, whose differences are small against its reading uncertainty). Up to a
+    constant calibration offset per panel, the tilt explains every difference within the two
+    readings' uncertainties. The corrected reading (``value``) has no such slope left (fitted /
+    predicted within +-0.15 for the same three panels)."""
+    repo = json.loads(REPO_FIG15.read_text())
+    ratios: dict[str, dict[str, float]] = {"value_uncorrected": {}, "value": {}}
+    for key in ratios:
+        for q, panel in repo["panels"].items():
+            d = dig[q]
+            u = panel["reading_uncertainty"] + d["u_read"]
+            x = np.array([b["px"][0] - d["y_axis_px"] for b in d["points"]])
+            diff = np.array([a[key] - b["value_local_axis"]
+                             for a, b in zip(panel["points"], d["points"], strict=True)])  # fmt: skip
+            slope = -d["raw_render_axis_tilt_px_per_1000"] / 1000.0 * d["units_per_px"]
+            if key == "value_uncorrected":
+                rest = diff - slope * x
+                assert np.max(np.abs(rest - rest.mean())) <= u, q
+            else:
+                assert np.max(np.abs(diff - diff.mean())) <= u, q
+            ratios[key][q] = float(np.polyfit(x, diff, 1)[0] / slope)
     for q in ("dutch_roll.inv_t_half", "roll.inv_t_half", "spiral.inv_t_half"):
-        assert 0.9 <= ratios[q] <= 1.1, (q, ratios[q])
+        assert 0.9 <= ratios["value_uncorrected"][q] <= 1.1, (q, ratios)
+        assert abs(ratios["value"][q]) <= 0.15, (q, ratios)
     print(f"[measure] FV-3 fitted/predicted slope: {ratios}")
 
 
-@_FV3
-def test_v8_report_product_claim_with_verifier_reading(trims: dict, dig: dict) -> None:
-    """Report sec. 4.2: 'the product agrees to 0.4 % at alpha = 25 deg and 8 % at 30 deg'."""
+def test_v8_report_sum_product_claim_with_both_readings(trims: dict, dig: dict) -> None:
+    """Report sec. 4.2 as revised for FV-3 (2026-12-12). With the repository's corrected reading,
+    at alpha = 25 and 30 deg the model's roll+spiral sum is 6.8 % and 11.6 % smaller in magnitude
+    and its product 25 % and 16 % larger (the report's figures, checked to +-0.5 points). The
+    verifier's reading gives the same qualitative picture (sum smaller, product larger, both by
+    more than 4 %). The withdrawn claim "the product agrees to 0.4 % at alpha = 25 deg and 8 % at
+    30 deg" held only for the tilted reading (``value_uncorrected``), which is checked too."""
+    repo = json.loads(REPO_FIG15.read_text())["panels"]
+    report = {25: (0.068, 0.25), 30: (0.116, 0.16)}  # sum deficit, product excess (sec. 4.2)
     for al in (25, 30):
-        _, p_m = _pair_from_model(vf.lateral_eigs(trims[al][0]))
-        _, p_f = _pair_from_fig(dig, al)
-        assert abs(p_m / p_f - 1) <= 0.08
+        s_m, p_m = _pair_from_model(vf.lateral_eigs(trims[al][0]))
+        s_f, p_f = _repo_pair(repo, al)
+        assert abs((1 - s_m / s_f) - report[al][0]) <= 0.005, (al, s_m, s_f)
+        assert abs((p_m / p_f - 1) - report[al][1]) <= 0.005, (al, p_m, p_f)
+        s_v, p_v = _pair_from_fig(dig, al)
+        assert 1 - s_m / s_v > 0.04 and p_m / p_v - 1 > 0.04, (al, s_m, s_v, p_m, p_v)
+        s_u, p_u = _repo_pair(repo, al, "value_uncorrected")  # the superseded claim's basis
+        assert abs(p_m / p_u - 1) <= 0.08 and 0.17 <= 1 - s_m / s_u <= 0.23
