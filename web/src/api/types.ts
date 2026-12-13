@@ -46,8 +46,6 @@ export interface ReportJobResult {
   content_sha256: string;
   files: string[];
 }
-export type EstimateTotals = S['EstimateTotals'];
-export type EstimateQuantity = S['EstimateQuantity'];
 export type ReportSummary = S['ReportSummary'];
 export type AssistantStatus = S['AssistantStatus'];
 export type ProviderInfo = S['ProviderInfo'];

@@ -442,9 +442,6 @@ def run(
         quota.check_cases(len(rows))
         quota.check_nodes(len(svc._selection(built, targets)))  # each case's graph run (#101)
     units = {pth: unit_at(pth, base) for pth in paths}
-    budget = svc._check_budget(
-        svc._estimate(p, d.revision, built, targets, assume_stale=True), override_budget
-    )
 
     def fn(job: Any, emit: Any) -> dict[str, Any]:
         table = []
@@ -526,7 +523,8 @@ def run(
                 "cancelled": len(table) - finished}
 
     job = svc.jobs.start(
-        "experiment", project_id, actor.name, {"experiment": exp_id, **budget}, fn,
+        "experiment", project_id, actor.name,
+        {"experiment": exp_id, **svc._run_params(override_budget)}, fn,
         **svc._job_kw(actor, quota),
     )
     if wait:

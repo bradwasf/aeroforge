@@ -456,7 +456,7 @@ def _mcp_all(svc: AeroForgeService, rid: str) -> dict[str, tuple[bool, str, str]
 
 PROJECT_TOOLS = {"get_project", "get_model", "get_requirements", "get_history", "graph_status",
                  "get_results", "compare_revisions", "check_constraints", "impact_preview",
-                 "estimate_run", "propose_change", "generate_report", "run_analyses"}
+                 "propose_change", "generate_report", "run_analyses"}
 
 
 @pytest.mark.parametrize("kind", ["ctrl", "64-zeros", "long"])
@@ -501,7 +501,7 @@ def _cli(home: Path, *argv: str) -> subprocess.CompletedProcess:
                           timeout=180, env=_env())
 
 
-CLI_CMDS = [["status", "demo"], ["results", "demo"], ["check", "demo"], ["estimate", "demo"],
+CLI_CMDS = [["status", "demo"], ["results", "demo"], ["check", "demo"],
             ["report", "demo"], ["export", "demo", "model"], ["run", "demo", "--timeout", "30"]]
 
 

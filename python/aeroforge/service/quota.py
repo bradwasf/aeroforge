@@ -22,7 +22,7 @@ start any number of background jobs of up to 10 000 graph runs each. The quota b
 
 A run over the quota is refused with ``quota_exceeded`` before anything runs; nothing is
 shortened or downgraded to fit. A per-run cap (cases, evaluations, nodes) is answered with
-status 409, like ``over_budget``: retrying the same request can never succeed, only a smaller
+status 409: retrying the same request can never succeed, only a smaller
 run or a human-raised quota can. Only the concurrency cap is answered with 429: it clears
 once one of the agent's runs finishes (issue #101). The quota is set by the user in ``config.json`` (section
 ``"agent"``, see docs/mcp.md); no agent tool can change it.

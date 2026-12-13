@@ -11,7 +11,6 @@ __all__ = [
     "ImportLimitError",
     "InvalidRequestError",
     "NotFoundError",
-    "OverBudgetError",
     "PathNotAllowedError",
     "PermissionDeniedError",
     "ProjectUnreadableError",
@@ -87,12 +86,6 @@ class ConflictError(ServiceError):
     status = 409
 
 
-class OverBudgetError(ConflictError):
-    """The pre-run resource estimate exceeds the configured memory budget."""
-
-    code = "over_budget"
-
-
 class ProjectUnreadableError(ServiceError):
     """A project exists but its ``project.json`` does not load (unsupported format version,
     invalid JSON or fields, unreadable file), or a revision it needs is unreadable (corrupt,
@@ -114,8 +107,8 @@ class ProjectUnwritableError(ConflictError):
 
 class QuotaExceededError(ServiceError):
     """A run would exceed the starting AI agent's compute quota (cases, evaluations or nodes
-    per run; :mod:`aeroforge.service.quota`). Only agent principals get it. 409, like
-    ``over_budget``: the same request can never succeed by being retried (issue #101)."""
+    per run; :mod:`aeroforge.service.quota`). Only agent principals get it. 409: the same
+    request can never succeed by being retried (issue #101)."""
 
     code = "quota_exceeded"
     status = 409

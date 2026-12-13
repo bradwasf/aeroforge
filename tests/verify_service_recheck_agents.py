@@ -80,7 +80,7 @@ def test_r10_every_tool_output_is_free_of_the_token_and_state_dir(env):
         "check_constraints": {"project": a},
         "impact_preview": {"project": a, "edits": [
             {"op": "replace", "path": "/mass/items/pilot/mass", "value": "91 kg"}]},
-        "estimate_run": {"project": a}, "get_run": {"run_id": run["id"]},
+        "get_run": {"run_id": run["id"]},
         "generate_report": {"project": a}, "get_model_schema": {}, "list_templates": {},
         "get_graph": {"project": a},
     }
@@ -117,7 +117,7 @@ def test_r10_no_human_only_tool_at_the_top_tier_including_mcp_listing(env):
 @pytest.mark.parametrize("tool,args", [
     ("get_project", {}), ("get_model", {}), ("get_requirements", {}), ("get_history", {}),
     ("graph_status", {}), ("get_results", {}), ("check_constraints", {}),
-    ("estimate_run", {}), ("generate_report", {}), ("run_analyses", {"wait_s": 0}),
+    ("generate_report", {}), ("run_analyses", {"wait_s": 0}),
     ("compare_revisions", {"a": "head", "b": "head"}),
     ("impact_preview", {"edits": [{"op": "replace", "path": "/mass/items/pilot/mass",
                                    "value": 1.0}]}),
@@ -206,10 +206,6 @@ def test_r11_results_and_compliance_follow_the_model(env):
             "expression": "acc.area", "comparator": ">=", "bound": "16.2 m^2"}},
     ]})
     rid = d["revision"]["id"]
-    # estimate before running: toy nodes have no cost model → honest 'no estimate available'
-    est = g.call("estimate_run", {"project": a, "revision": rid})
-    assert "no estimate available" in json.dumps(est)
-    assert est["totals"]["cpu_seconds"] is None
     g.call("run_analyses", {"project": a, "revision": rid, "wait_s": 30})
     secs1 = g.call("get_model", {"project": a, "revision": rid,
                                  "path": "/geometry/wings/main_wing/sections"})["model"]

@@ -25,9 +25,9 @@ Definition (stored at ``<project>/optimisations/<id>/definition.json``)::
   provenance (each history entry lists the result keys). The base revision, the project head
   and every stored revision are never modified. :func:`propose` offers the optimum as a
   **draft** revision (the head does not move; only a human approves).
-* Budgets follow the tighten-only rule: the run is checked against the pre-run estimate and the node limits
-  are the human default (graph limits only tighten them) unless a human session passes
-  ``override_budget``; agents cannot.
+* Limits follow the tighten-only rule: the node limits are the human default (graph limits
+  only tighten them) unless a human session passes ``override_budget``; agents cannot. The
+  memory budget caps every node whatever the approval.
 * **Resuming.** SciPy's drivers do not expose their internal state, so a run is not
   checkpointed with ``aeroforge.checkpoint/2``. Instead every driver here is deterministic
   (differential evolution with a seeded generator, one worker, immediate updating) and every
@@ -303,8 +303,6 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
                      | {c.output.split(".")[0] for c in d.constraints})
     if quota is not None:  # each evaluation's graph run (issue #101)
         quota.check_nodes(len(svc._selection(built, targets)))
-    budget = svc._check_budget(
-        svc._estimate(p, d.revision or "", built, targets, assume_stale=True), override_budget)
     refs = [d.objective.output, *(c.output for c in d.constraints)]
 
     def fn(job: Any, emit: Any) -> dict[str, Any]:
@@ -388,7 +386,7 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
                 "evaluations": out["evaluations"]["total"]}
 
     job = svc.jobs.start("optimisation", project_id, actor.name,
-                         {"optimisation": opt_id, **budget}, fn,
+                         {"optimisation": opt_id, **svc._run_params(override_budget)}, fn,
                          **svc._job_kw(actor, quota))
     if wait:
         svc.jobs.wait(job.id, timeout)

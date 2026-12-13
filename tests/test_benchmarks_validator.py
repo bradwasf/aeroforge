@@ -20,7 +20,7 @@ BENCH = ROOT / "validation" / "benchmarks"
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(f"aeroforge_bench_{name}", BENCH / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"aeroforge_validation_{name}", BENCH / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod  # dataclasses need the module registered
     sys.path.insert(0, str(BENCH))

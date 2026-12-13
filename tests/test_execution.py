@@ -1,5 +1,5 @@
-"""Execution controls: settings (workers, memory budget), pre-run estimates, budget refusal,
-background report jobs with cancellation, and the base install (no optional extras)."""
+"""Execution controls: settings (workers, memory budget), the memory budget enforced at run
+time, background report jobs with cancellation, and the base install (no optional extras)."""
 
 from __future__ import annotations
 
@@ -22,8 +22,7 @@ from aeroforge.service import (
     StaticSolver,
     StaticSolverCatalog,
 )
-from aeroforge.service.errors import InvalidRequestError, OverBudgetError
-from aeroforge.service.estimate import NO_ESTIMATE
+from aeroforge.service.errors import InvalidRequestError
 from aeroforge.service.identity import agent_scope
 from aeroforge.service.runs import JobCancelled
 from aeroforge.service.settings import DEFAULT_NODE_TIMEOUT_S, ExecutionSettings, hardware
@@ -32,40 +31,12 @@ from aeroforge.service.tools import AgentGateway, AgentPermissions
 ROOT = Path(__file__).resolve().parents[1]
 MiB = 1024**2
 
-#: made-up cost-model numbers for the toy node — test values only, not a real cost model
-TEST_CPU_S = 0.5
-TEST_PEAK_B = 300 * MiB
-
-
-class CostedPlanformNode(T.PlanformNode):
-    """Toy planform node with a (fake, test-only) cost model scaled by a setting."""
-
-    type_id = "test.planform_costed"
-
-    @classmethod
-    def estimate_resources(cls, model, settings):
-        k = float(settings.get("scale", 1))
-        return {"cpu_seconds": TEST_CPU_S * k, "peak_memory_bytes": TEST_PEAK_B * k,
-                "disk_bytes": 0, "parallel_efficiency": 1.0,
-                "basis": "test-only constant", "provenance": "analytical"}
-
-
-class _CostedAdapter:
-    """Solver adapter exposing an ``estimate(problem)`` cost model (shape only)."""
-
-    def __call__(self) -> float:
-        return 0.5
-
-    def estimate(self, problem):  # pragma: no cover - never called pre-run
-        raise AssertionError("adapter estimate needs a problem; must not be called pre-run")
-
 
 def _plugins():
     p = TP.plugins()
-    p.node_types.register(CostedPlanformNode)
     p.node_types.register(T.SolverNode)  # already registered: same class is accepted
     p.solvers = StaticSolverCatalog([
-        StaticSolver("toy-solver", "1.2.3", ("test.capability",), adapter=_CostedAdapter()),
+        StaticSolver("toy-solver", "1.2.3", ("test.capability",), adapter=lambda: 0.5),
     ])
     return p
 
@@ -73,9 +44,8 @@ def _plugins():
 GRAPH = {
     "format": "aeroforge-graph", "format_version": 1, "base_seed": 0,
     "nodes": [
-        {"name": "costed", "type": "test.planform_costed", "settings": {"wing": "main_wing"}},
-        {"name": "costed2", "type": "test.planform_costed",
-         "settings": {"wing": "htail", "scale": 2}},
+        {"name": "wing", "type": "test.planform", "settings": {"wing": "main_wing"}},
+        {"name": "tail", "type": "test.planform", "settings": {"wing": "htail"}},
         {"name": "plain", "type": "test.planform", "settings": {"wing": "main_wing"}},
         {"name": "solver", "type": "test.solver_backed"},
     ],
@@ -139,76 +109,72 @@ def test_agents_cannot_change_settings(svc, me):
     assert not any("setting" in n for n in names)
 
 
-# --- estimates ------------------------------------------------------------------------------
-def test_estimate_reports_cost_models_and_honest_gaps(svc, project):
-    est = svc.estimate_run(project)
-    by = {n["node"]: n for n in est["nodes"]}
-    c = by["costed"]["estimate"]
-    assert c["cpu_seconds"] == {"value": TEST_CPU_S, "unit": "s", "provenance": "analytical",
-                                "basis": "test-only constant"}
-    assert by["costed2"]["estimate"]["peak_memory_bytes"]["value"] == 2 * TEST_PEAK_B
-    assert by["plain"]["estimate"] is None and by["plain"]["reason"].startswith(NO_ESTIMATE)
-    assert by["solver"]["estimate"] is None
-    assert "solver adapter" in by["solver"]["reason"] and "cannot be priced" in by["solver"]["reason"]
-    t = est["totals"]
-    assert t["budget_status"] == "no_budget" and not t["complete"]
-    assert sorted(t["nodes_without_estimate"]) == ["plain", "solver"]
-    assert t["cpu_seconds"] is None  # never a partial sum presented as the total
-    # with 4 workers all peaks may coincide: bound = sum of peaks
-    assert t["known_peak_memory_bound_bytes"]["value"] == 3 * TEST_PEAK_B
-    assert t["known_peak_memory_bound_bytes"]["unit"] == "B"
+# --- memory budget: a hard limit while the run executes ----------------------------------------
+def _records(svc, project):
+    return {r["node"]: r for r in svc.get_results(project)["results"]}
 
 
-def test_estimate_bound_uses_max_workers_and_skips_fresh(svc, me, project):
-    svc.update_settings({"max_workers": 1}, by=me)
-    t = svc.estimate_run(project, targets=["costed", "costed2"])["totals"]
-    assert t["complete"] and t["peak_memory_bound_bytes"]["value"] == 2 * TEST_PEAK_B
-    assert t["cpu_seconds"]["value"] == pytest.approx(3 * TEST_CPU_S)
-    job = svc.run_analyses(project, targets=["costed"], by=me, wait=True, timeout=30)
-    assert job["state"] == "completed"
-    nodes = {n["node"]: n for n in svc.estimate_run(project)["nodes"]}
-    assert nodes["costed"]["will_run"] is False and nodes["costed"]["estimate"] is None
+def test_memory_budget_caps_every_node_at_run_time(svc, me, project):
+    # 2 GiB over 2 workers: every node is capped at 1 GiB and runs in its own process, so
+    # the nodes that run together never hold more than the budget
+    svc.update_settings({"max_workers": 2, "memory_budget_bytes": 2048 * MiB}, by=me)
+    job = svc.run_analyses(project, targets=["wing"], by=me, wait=True, timeout=120)
+    assert job["state"] == "completed" and job["result"]["executed"] == ["wing"], job
+    assert job["params"]["memory_budget_bytes"] == 2048 * MiB
+    assert job["params"]["max_workers"] == 2 and job["params"]["override_budget"] is False
+    w = _records(svc, project)["wing"]["warnings"]
+    assert any(f"memory_bytes capped at {1024 * MiB}" in x and "max_workers 2" in x for x in w), w
+    assert any("own process to enforce" in x and f"memory_bytes={1024 * MiB}" in x for x in w), w
 
 
-# --- budget -------------------------------------------------------------------------------
-def test_over_budget_run_refused_unless_human_overrides(svc, me, project):
-    svc.update_settings({"memory_budget_bytes": 256 * MiB}, by=me)
-    with pytest.raises(OverBudgetError) as ei:
-        svc.run_analyses(project, targets=["costed"], by=me)
-    assert ei.value.code == "over_budget" and ei.value.status == 409
-    assert ei.value.details["estimate"]["totals"]["budget_status"] == "exceeds"
-    # an agent can neither run over budget nor override
+def test_no_memory_budget_leaves_nodes_unlimited(svc, me, project):
+    job = svc.run_analyses(project, targets=["wing"], by=me, wait=True, timeout=60)
+    assert job["state"] == "completed" and job["params"]["memory_budget_bytes"] is None
+    w = _records(svc, project)["wing"]["warnings"]
+    assert not any("capped" in x or "own process" in x for x in w), w
+
+
+def test_human_override_never_lifts_the_memory_budget(svc, me, project):
+    svc.update_settings({"max_workers": 2, "memory_budget_bytes": 2048 * MiB}, by=me)
+    g = {**GRAPH, "nodes": [dict(n) for n in GRAPH["nodes"]]}
+    g["nodes"][0]["limits"] = {"memory_bytes": 4096 * MiB}  # above the 1 GiB share
+    svc.set_graph_definition(project, g, by=me)
+    job = svc.run_analyses(project, targets=["wing"], by=me, override_budget=True,
+                           wait=True, timeout=120)
+    assert job["state"] == "completed" and job["params"]["override_budget"] is True
+    w = _records(svc, project)["wing"]["warnings"]
+    assert any(f"memory_bytes capped at {1024 * MiB}" in x and f"node limit {4096 * MiB}" in x
+               for x in w), w
+
+
+def test_agents_cannot_override_and_the_budget_binds_their_runs(svc, me, project):
+    svc.update_settings({"max_workers": 2, "memory_budget_bytes": 2048 * MiB}, by=me)
     gw = AgentGateway(svc, permissions=AgentPermissions(tier="execute", run_allowlist=["*"]))
-    with pytest.raises(OverBudgetError):
-        gw.call("run_analyses", {"project": project, "targets": ["costed"], "wait_s": 0})
     with pytest.raises(PermissionDeniedError):
-        svc.run_analyses(project, targets=["costed"], by=svc.agent(), override_budget=True)
+        svc.run_analyses(project, targets=["wing"], by=svc.agent(), override_budget=True)
     assert "override_budget" not in gw.tools()[-1].input_schema()["properties"]
-    job = svc.run_analyses(project, targets=["costed"], by=me, override_budget=True,
-                           wait=True, timeout=30)
-    assert job["state"] == "completed" and job["params"]["budget_overridden"] is True
-    svc.update_settings({"memory_budget_bytes": 1024 * MiB}, by=me)
-    job = svc.run_analyses(project, targets=["costed2"], by=me, wait=True, timeout=30)
-    assert job["params"]["budget_status"] == "within" and not job["params"]["budget_overridden"]
-    # unknown estimate: cannot be checked, run proceeds and says so
-    job = svc.run_analyses(project, targets=["plain"], by=me, wait=True, timeout=30)
-    assert job["params"]["budget_status"] == "incomplete"
-    assert job["params"]["nodes_without_estimate"] == ["plain"]
+    assert "estimate_run" not in {t.name for t in gw.tools()}
+    res = gw.call("run_analyses", {"project": project, "targets": ["wing"], "wait_s": 120})
+    assert res["state"] == "completed", res
+    w = _records(svc, project)["wing"]["warnings"]
+    assert any(f"memory_bytes capped at {1024 * MiB}" in x for x in w), w
 
 
-def test_http_settings_estimate_and_budget(svc, project):
+def test_http_settings_and_runs(svc, project):
     c = api_client(create_app(svc, session=svc.local_session("alice")))
     assert c.get("/api/settings").json()["execution"]["memory_budget_bytes"] is None
-    r = c.put("/api/settings", json={"execution": {"memory_budget_bytes": 256 * MiB}})
-    assert r.status_code == 200 and r.json()["execution"]["memory_budget_bytes"] == 256 * MiB
+    r = c.put("/api/settings", json={"execution": {"memory_budget_bytes": 2048 * MiB}})
+    assert r.status_code == 200 and r.json()["execution"]["memory_budget_bytes"] == 2048 * MiB
     assert c.put("/api/settings", json={"execution": {"max_workers": 0}}).status_code == 422
     assert c.put("/api/settings", json={"execution": {"bogus": 1}}).status_code == 422
-    e = c.post(f"/api/projects/{project}/estimate", json={"targets": ["costed"]})
-    assert e.status_code == 200 and e.json()["totals"]["budget_status"] == "exceeds"
-    r = c.post(f"/api/projects/{project}/runs", json={"targets": ["costed"]})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "over_budget"
-    r = c.post(f"/api/projects/{project}/runs", json={"targets": ["costed"], "override_budget": True})
-    assert r.status_code == 202
+    # the pre-run estimate endpoint is gone
+    assert c.post(f"/api/projects/{project}/estimate", json={}).status_code in (404, 405)
+    r = c.post(f"/api/projects/{project}/runs", json={"targets": ["wing"]})
+    assert r.status_code == 202 and r.json()["params"]["memory_budget_bytes"] == 2048 * MiB
+    assert svc.wait_run(r.json()["id"], 120)["state"] == "completed"
+    r = c.post(f"/api/projects/{project}/runs", json={"targets": ["wing"], "override_budget": True})
+    assert r.status_code == 202 and r.json()["params"]["override_budget"] is True
+    assert svc.wait_run(r.json()["id"], 120)["state"] == "completed"
     # null clears the budget
     r = c.put("/api/settings", json={"execution": {"memory_budget_bytes": None}})
     assert r.json()["execution"]["memory_budget_bytes"] is None
@@ -272,7 +238,6 @@ SCRIPT = textwrap.dedent(
     c = api_client(create_app(svc, session=svc.local_session("alice")))
     pid = c.post("/api/projects", json={{"name": "Base", "model": TP.model_dict(),
                                          "template": "toy-fixed-wing"}}).json()["id"]
-    assert c.post(f"/api/projects/{{pid}}/estimate", json={{}}).status_code == 200
     run = c.post(f"/api/projects/{{pid}}/runs", json={{}}).json()
     assert svc.wait_run(run["id"], 60)["state"] == "completed"
     assert c.get(f"/api/projects/{{pid}}/results").status_code == 200

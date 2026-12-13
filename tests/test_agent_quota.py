@@ -293,7 +293,7 @@ def test_issue_101_the_node_quota_also_bounds_each_graph_run_of_a_study(svc, me,
 
 
 def test_issue_101_per_run_caps_answer_409_and_only_concurrency_answers_429(svc, me, project):
-    # a per-run cap can never be met by retrying the same request (409, like over_budget);
+    # a per-run cap can never be met by retrying the same request (409);
     # the concurrency cap can (429)
     gw = _executor(svc, max_evaluations_per_run=10, max_concurrent_jobs=1)
     o = gw.call("define_optimisation", {"project": project,
