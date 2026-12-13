@@ -347,8 +347,12 @@ def test_python_control_margin_reproducer():
     assert m.gain_margin == pytest.approx(38.012, rel=1e-4)
     if ct.__version__ != "0.10.2":
         pytest.skip("pins the python-control 0.10.2 behaviour only")
-    # KNOWN-FAULTY upstream: 4 "gain crossovers", 3 of them with |L| far from 1.
+    # KNOWN-FAULTY upstream: "gain crossovers" with |L| far from 1 (Accelerate: 4, of them 3
+    # spurious; the Windows runners: 5). They are rounding images of the
+    # ten-fold root cluster near z = 1, so their number depends on the LAPACK build (#131);
+    # only their existence is asserted. The deterministic case is
+    # verify_control_margins.py::test_python_control_poly_accepts_roots_off_the_circle.
     _gm, _pm, _sm, _wpc, wgc, _wsm = ct.stability_margins(L, returnall=True)
     z = np.exp(1j * np.asarray(wgc) * h)
     mags = np.abs(np.polyval(_REPRO_NUM, z) / np.polyval(_REPRO_DEN, z))
-    assert np.asarray(wgc).size == 4 and np.sum(np.abs(mags - 1) > 1e-2) == 3
+    assert np.sum(np.abs(mags - 1) > 1e-2) >= 1

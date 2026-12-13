@@ -143,7 +143,17 @@ def test_e2_heading_hold_rudder_low_frequency_phase_crossing_is_real():
     o = O.Oracle.from_ss(A, B, C, D, 0.02)
     ph = o.crossings()["phase"]
     low = [c for c in ph if not c["endpoint"] and c["w"] < 1e-4]
-    assert len(low) == 1 and low[0]["w"] == pytest.approx(1.9033947863235308e-08, rel=1e-9)
+    # Its frequency is not asserted against a fixed number (it was 1.9033947863235308e-8 with
+    # Accelerate): the crossing comes from a double zero at z = 1 that the binary64 rounding of
+    # the ZOH discretisation splits (see "Cause" below), so the loop's last bits, and with them
+    # the crossing, move with the BLAS build (1.74e-8 to 2.04e-8 rad/s seen, #131). The
+    # module's exact path must find the same crossing on the same data (1e-9 relative, the
+    # module's Brent refinement tolerance with three orders to spare).
+    assert len(low) == 1
+    cr = _quiet(lti.crossovers, L)
+    assert cr.method == "exact"
+    mine = [w for w in cr.omega_pc if 0.0 < w < 1e-4]
+    assert len(mine) == 1 and mine[0] == pytest.approx(float(low[0]["w"]), rel=1e-9)
     # Exact unit-circle points z = (1 + jv)/(1 - jv) on either side, L by resolvent solve.
     a, _b = low[0]["v"]
     v1, v2 = Fr(float(a)) * Fr(999, 1000), Fr(float(a)) * Fr(1001, 1000)
