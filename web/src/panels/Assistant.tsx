@@ -19,7 +19,7 @@ import { queryCache, useQuery } from '../api/query';
 import type { AssistantStatus, ProviderInfo, UndoResult } from '../api/types';
 import { ErrorBanner, Loading, Provenance, RevisionStatus } from '../components/bits';
 import { applyEvent, newTurn, providerLine, type AssistantTurn } from '../lib/assistant';
-import { patch, selectProject, useApp } from '../state/app';
+import { openSettings, patch, selectProject, useApp } from '../state/app';
 import { useDraft } from '../state/drafts';
 
 const DATA_KEYS = ['projects', 'project', 'revisions', 'model', 'status', 'results', 'constraints', 'runs', 'reports'];
@@ -166,6 +166,9 @@ export function Assistant() {
             New chat
           </button>
         )}
+        <button className="btn ghost" data-testid="assistant-more-settings" onClick={() => openSettings('assistant')} title="Provider, models, chat limits and the custom endpoint">
+          More settings…
+        </button>
       </div>
       <div className="panel-body" style={{ padding: 8 }}>
         {!s.available && (
@@ -173,7 +176,14 @@ export function Assistant() {
             {s.message}
           </p>
         )}
-        {s.settings_error && <p className="dim">Assistant settings ignored: {s.settings_error}</p>}
+        {s.settings_error && (
+          <p className="dim hstack" style={{ flexWrap: 'wrap' }} data-testid="assistant-settings-error">
+            <span>Assistant settings ignored: {s.settings_error}</span>
+            <button className="btn" onClick={() => openSettings('assistant')} data-testid="assistant-open-settings">
+              Open Settings
+            </button>
+          </p>
+        )}
         <Providers
           s={s}
           onEnable={(id, enabled) => void save({ providers: { [id]: { enabled } } })}

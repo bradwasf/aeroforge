@@ -21,7 +21,8 @@ import { authHeaders, markUnauthorized } from './auth';
 import { ndjsonParser } from '../lib/ndjson';
 import type { ChatEvent } from '../lib/assistant';
 import type { paths } from './schema.gen';
-import type { AssistantChatRequest, AssistantSettings, Edit, ErrorBody } from './types';
+import { normalizeSettings } from '../lib/settings';
+import type { AssistantChatRequest, AssistantSettings, Edit, ErrorBody, SettingsUpdate } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
 http.use({
@@ -154,6 +155,14 @@ export const api = {
   /** Cheap authenticated call: confirms the token still works (401 → sign-in screen). */
   session: () => call(http.GET('/api/session')),
   listSolvers: () => call(http.GET('/api/solvers')),
+  /** Every setting: the registry (labels, help, bounds, placement), values, overrides, problems. */
+  getSettings: () => call(http.GET('/api/settings')).then(normalizeSettings),
+  /**
+   * Change settings in one batch (`changes` by key with `expected`; `reset`, `repair`,
+   * `confirm_loosen`, `dry_run`). Errors: 422 `invalid_settings` / `unknown_setting` with
+   * `details.fields`, 409 `settings_conflict` / `confirmation_required`.
+   */
+  putSettings: (body: SettingsUpdate) => call(http.PUT('/api/settings', { body })).then(normalizeSettings),
   listTemplates: () => call(http.GET('/api/graph-templates')),
 
   listProjects: () => call(http.GET('/api/projects')),

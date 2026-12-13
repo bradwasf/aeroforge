@@ -54,3 +54,5 @@ export type AssistantChatRequest = S['AssistantChat'];
 export type SessionSummary = S['SessionSummary'];
 export type UndoResult = S['UndoResult'];
 export type ErrorBody = S['ErrorBody'];
+export type SettingsResponse = S['SettingsResponse'];
+export type SettingsUpdate = S['SettingsUpdate'];

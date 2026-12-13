@@ -2507,6 +2507,34 @@
         "title": "LinearisedEstimate",
         "type": "object"
       },
+      "McpClientConfig": {
+        "additionalProperties": true,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "available": {
+            "description": "Whether the MCP server is installed with this copy",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "args",
+          "available"
+        ],
+        "title": "McpClientConfig",
+        "type": "object"
+      },
       "ModelChoice": {
         "additionalProperties": true,
         "properties": {
@@ -4864,6 +4892,18 @@
       "SettingsContext": {
         "additionalProperties": true,
         "properties": {
+          "components_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Component store (solvers and databases)",
+            "title": "Components Dir"
+          },
           "home": {
             "title": "Home",
             "type": "string"
@@ -4880,9 +4920,32 @@
             "description": "'desktop' inside the desktop app",
             "title": "Host App"
           },
+          "mcp_client": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpClientConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How an MCP client starts this installation's MCP server"
+          },
           "state_dir": {
             "title": "State Dir",
             "type": "string"
+          },
+          "tools_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Folder searched first for solver programs",
+            "title": "Tools Dir"
           }
         },
         "required": [
@@ -5016,6 +5079,24 @@
             },
             "title": "Overrides",
             "type": "object"
+          },
+          "repaired": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After a repair: per section, the keys that were dropped",
+            "title": "Repaired"
           },
           "revision": {
             "anyOf": [
@@ -5165,6 +5246,21 @@
             ],
             "description": "{setting key: value last seen}: a stale one is refused with 409 settings_conflict and nothing is written",
             "title": "Expected"
+          },
+          "repair": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Invalid sections (execution, agent, assistant, imports, ui) to repair: the keys that do not validate are dropped and the others kept; dropping a key that falls back to a looser default needs confirm_loosen",
+            "title": "Repair"
           },
           "reset": {
             "anyOf": [
@@ -12304,7 +12400,7 @@
         ]
       },
       "put": {
-        "description": "Change settings: ``changes`` by key (with ``expected``, ``reset``,\n``confirm_loosen``, ``dry_run``), or the legacy ``execution`` block. Human session\nonly; errors name each key (422 ``unknown_setting`` / ``invalid_settings``, 409\n``settings_conflict`` / ``confirmation_required``); nothing is saved unless every\nchange is valid.",
+        "description": "Change settings: ``changes`` by key (with ``expected``, ``reset``, ``repair``,\n``confirm_loosen``, ``dry_run``), or the legacy ``execution`` block. Human session\nonly; errors name each key (422 ``unknown_setting`` / ``invalid_settings``, 409\n``settings_conflict`` / ``confirmation_required``); nothing is saved unless every\nchange is valid.",
         "operationId": "update_settings_api_settings_put",
         "requestBody": {
           "content": {

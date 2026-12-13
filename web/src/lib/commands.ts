@@ -6,7 +6,7 @@
  */
 import { useEffect } from 'react';
 import { createStore } from './store';
-import { IS_MAC, isTextTarget, matches, parseCombo } from './keys';
+import { IS_MAC, isTextTarget, matches, parseCombo, type KeyLike } from './keys';
 
 export interface Command {
   id: string;
@@ -49,6 +49,14 @@ export function runCommand(id: string): boolean {
   if (c.enabled && c.enabled() !== true) return false;
   void Promise.resolve(c.run()).catch((e: unknown) => console.error(`command ${id} failed`, e));
   return true;
+}
+
+/** The registered command whose shortcut `e` is, if any (whatever the focus). */
+export function commandForShortcut(e: KeyLike): Command | null {
+  for (const c of commandStore.get().values()) {
+    if (c.shortcut && matches(e, parseCombo(c.shortcut), IS_MAC)) return c;
+  }
+  return null;
 }
 
 /** Global keydown dispatcher; install once at the app root. */

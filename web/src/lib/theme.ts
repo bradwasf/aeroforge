@@ -1,4 +1,8 @@
-/** Theme preference (light / dark / system), persisted; resolved to [data-theme] on <html>. */
+/**
+ * Theme preference (light / dark / system), resolved to [data-theme] on <html>. The service keeps
+ * it (Settings → Appearance, synced by state/uiprefs.ts); `localStorage` caches it for the first
+ * paint.
+ */
 import { createStore } from './store';
 
 export type ThemePref = 'light' | 'dark' | 'system';

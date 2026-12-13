@@ -15,10 +15,12 @@ web/src
               events.ts (pure reducer for service events → node overlay + cache invalidations)
               edit.ts (staged edits, preview, commit), runs.ts (run/cancel, budget refusal),
               reports.ts (report job + polling): module state, so shortcuts work from any panel
+              uiprefs.ts (theme and display units kept by the service, cached locally)
   lib/        units.ts (unit table mirroring python/aeroforge/units.py), format.ts, frames.ts,
-              model.ts (JSON-pointer helpers), dag.ts (layered layout), keys.ts, commands.ts, fuzzy.ts
+              model.ts (JSON-pointer helpers), dag.ts (layered layout), keys.ts, commands.ts, fuzzy.ts,
+              settings.ts (Settings: registry helpers, unit conversions, drafts, save outcomes)
   components/ bits.tsx (Provenance, QuantityText, Unavailable, …), Split.tsx, CommandPalette.tsx,
-              NewProjectDialog.tsx
+              NewProjectDialog.tsx, Settings.tsx + settings/controls.tsx (the Settings sheet)
   panels/     Explorer, Parameters, GraphView + GraphEditor, Results, Plots, Compare, Requirements,
               Report, Runs, Console, Assistant
   viewport/   scene.ts (three.js scene), mesh.ts (payload decoder), Viewport.tsx
@@ -78,7 +80,9 @@ web/src
   compares the two. You can type input such as `36 ft`, `1.2 m`, `250 kt` or a bare number. A bare
   number takes the display unit chosen for that quantity. The text is sent unchanged to
   `POST /changes`, which validates it on the backend. Its errors (`error.details[].loc/msg`) are shown
-  next to the field. The chosen display unit applies per dimension and is saved in `localStorage`.
+  next to the field. The chosen display unit applies per dimension. It is a setting kept by the
+  service (see [Settings](#settings)), so every window and origin shows the same; `localStorage`
+  only caches it for the first paint.
 - **Provenance.** `<Provenance>` shows the class reported by the service. The possible classes are
   `ai_hypothesis`, `analytical`, `solver_output`, `experimental_data`, `validated` and
   `human_approved`, and model-level `unreviewed`. The UI never infers or upgrades a class.
@@ -252,6 +256,63 @@ unchanged. `vite preview` on 47611 works the same way.
 Covered by `tests/test_server_ui_auth.py`, the adapted live test in `tests/test_server_security.py`,
 `tests/unit/auth.test.ts` and `e2e/security.spec.ts`.
 
+## Settings
+
+Every setting a user may change is in Settings (`components/Settings.tsx`), a modal sheet. Open it
+with the gear button in the top bar, Mod+, or the palette, which also has "Open advanced
+settings" and one command per section ("AI agent limits", "Custom endpoint", …). The assistant
+panel links to its section ("More settings…", and "Open Settings" when its settings cannot be
+used). The sheet is rendered from the registry that `GET /api/settings` sends (labels, help,
+types, bounds, Basic/Advanced placement; [design/settings.md](../design/settings.md)): the web
+client keeps no list of settings.
+
+- **Layout.** Basic | Advanced tabs, a section list, and a search over every setting's label,
+  help, key and options (both tabs). At 760 px and below the sheet fills the screen and the
+  section list scrolls sideways. Focus stays inside the sheet and goes back where it was on
+  close (to the Settings button when the palette opened it); no workspace shortcut, Mod
+  combinations included, acts behind it. Escape clears the search, then closes (asking first if
+  there are unsaved changes). Group controls (option buttons, lists, the project choice, the unit
+  table and its presets) are named by their row's label; each field's error is tied to it with
+  `aria-describedby`, and each section has one polite summary of its errors.
+- **Controls by type** (`components/settings/controls.tsx`): numbers with their unit and bounds;
+  durations as a number and s / min / h, sizes as a number and MiB / GiB, both stored in SI and
+  shown in the largest whole unit; a "No limit" (or other empty meaning) checkbox for settings
+  that may be empty; options as buttons (up to three) or a select with each option's
+  description; on/off; lists of folders or patterns; a choice of projects ("All projects" or
+  some); the custom endpoint's API key, which is never filled in or read back (the page shows
+  only "Key saved for <origin>", Replace and Remove; the input is uncontrolled, so a key being
+  typed is in no attribute of the page); the display-unit table with SI and Imperial presets;
+  read-only values with Copy (About this installation: data and state folders, component store,
+  tools folder, version, this computer).
+- **External AI clients (MCP)** ends with "Connect a client": the `mcpServers` entry that starts
+  this installation's `aeroforge-mcp` for this home (`context.mcp_client`), read-only, with
+  Copy.
+- **Each row** has its help, "Default: …" with Reset, a badge when a change takes effect later
+  ("New chats", "When clients reconnect"), the lock badge on AI agent limits, a note when
+  `aeroforge-server --workers N` overrides the value for this session, and its field error.
+  Errors come from the client's own checks first (Save stays disabled), then from the service's
+  `details.fields`.
+- **Saving.** Appearance (theme, units) applies at once. Every other section has Save / Discard
+  and sends one batch with `expected`: the stored value each edit started from. Unsaved edits
+  are registered as drafts (`state/drafts.ts`), so the desktop app defers an update. A
+  `409 confirmation_required` opens a dialog listing each loosening as "old → new ·
+  consequence", with Raise limits / Cancel. A setting changed in another window (a
+  `settings.updated` event refetches `settings` and `assistant`) or a `409 settings_conflict`
+  shows "Changed in another window to …" with Keep mine / Use the new value on that row.
+- **A section that cannot be used** (an unknown key, a bad value) is marked in the section list
+  and shows its offending fields and its effect, with Keep the valid fields (`repair`: drops only
+  the bad keys; for a section with AI agent limits it asks first, since agents run again) and Reset section. An unreadable file
+  offers Start from the defaults.
+- **UI preferences** (`state/uiprefs.ts`): the theme and display units are the `ui` settings,
+  shared by every window and origin. `localStorage` stays a cache for the first paint. The first
+  time an origin syncs while the service has only the defaults, its own preferences are copied
+  up once; after that the service's values win, and a local change (theme button, a unit
+  picker, Settings) is sent to it. The origin counts as synced only once the copy-up is
+  accepted, so a failed one is tried again; units the menus do not offer (an old cache's single
+  string, an unknown symbol) are left out. The service also checks `ui.display_units`: each entry
+  must map a known unit to a known unit of the same quantity, since display units decide how a
+  bare number typed in Parameters is read.
+
 ## Keyboard map
 
 `Mod` is ⌘ on macOS and Ctrl elsewhere. Every command is also in the palette.
@@ -269,6 +330,7 @@ Alt+letter combos also match on `KeyboardEvent.code` (`KeyP`, `KeyI`), because m
 | Keys | Action |
 | --- | --- |
 | Mod+K / Mod+Shift+P | Command palette (fuzzy search over every registered command) |
+| Mod+, | Settings |
 | Mod+Shift+L | Toggle light/dark theme |
 | Mod+Shift+R | Refresh all data from the service |
 | Mod+Alt+N | New project… |
@@ -448,3 +510,11 @@ The other specs:
   the UI shows the corresponding unavailable state.
 - **`e2e/shortcuts.spec.ts`** checks the keyboard map from unmounted panels, that Mod+Enter commits,
   and the 390 px layout.
+- **`e2e/settings.spec.ts`** opens Settings with the gear, Mod+, and the palette (and checks
+  that shortcuts do not act behind it and where focus goes on close); saves a value and reads it
+  back from the API; checks that an out-of-range value saves nothing, that raising an agent limit
+  asks first, that the API key is in no attribute of the page while typed and never in any
+  response, the conflict note between two writers, the repair of a section with an unknown key
+  (with the confirmation for agent limits), that theme and units are kept by the service, the
+  MCP client configuration and the About paths, and the full-screen sheet at 390 px. It puts the
+  shared e2e home back to the defaults.

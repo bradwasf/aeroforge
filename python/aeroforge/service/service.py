@@ -27,6 +27,7 @@ from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.project import Actor, Project, ProjectExistsError
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
+from aeroforge.service import install_info
 from aeroforge.service.activity import ActivityRegistry
 from aeroforge.service.edits import Edit, apply_edits, validate_model
 from aeroforge.service.errors import (
@@ -328,7 +329,10 @@ class AeroForgeService:
         out = {"execution": self.settings.model_dump(mode="json"), "hardware": hardware(),
                **m.describe(_parsed),
                "context": {"host_app": self.host_app, "home": str(self.home),
-                           "state_dir": str(self.state_dir)}}
+                           "state_dir": str(self.state_dir),
+                           "components_dir": install_info.components_dir(),
+                           "tools_dir": install_info.tools_dir(),
+                           "mcp_client": install_info.mcp_client(self.home)}}
         return out
 
     def update_settings(self, changes: dict[str, Any], *, by: HumanSession) -> dict[str, Any]:
@@ -355,6 +359,7 @@ class AeroForgeService:
         confirm_loosen: bool = False,
         dry_run: bool = False,
         reset: Sequence[str] = (),
+        repair: Sequence[str] = (),
         _raw: dict[tuple[str, ...], Any] | None = None,
     ) -> dict[str, Any]:
         """Validate and save settings by key (``{"agent.max_cases_per_run": 2000}``).
@@ -363,24 +368,27 @@ class AeroForgeService:
         call inside an AI-agent context, is refused (``permission_denied``), whatever the
         key. Errors name each key (``unknown_setting``, ``invalid_settings``); a stale
         ``expected`` value is a ``settings_conflict``; raising an AI agent limit needs
-        ``confirm_loosen`` (``confirmation_required``) and is written to the audit log. See
-        :mod:`aeroforge.service.settings_manager`. Returns :meth:`get_settings` (for
+        ``confirm_loosen`` (``confirmation_required``) and is written to the audit log.
+        ``repair`` names invalid sections whose invalid keys are dropped (the valid ones are
+        kept), under the same checks. See :mod:`aeroforge.service.settings_manager`. Returns :meth:`get_settings` (for
         ``dry_run``, with the values the change would produce, nothing saved)."""
         actor = self._authority.require_human(by, "change settings")
         if not isinstance(changes, dict) or not isinstance(expected or {}, dict):
             raise InvalidRequestError("settings changes must be an object")
         res = self.settings_manager.apply(
             changes, actor=actor.name, expected=expected, confirm_loosen=confirm_loosen,
-            dry_run=dry_run, reset=reset, raw_changes=_raw)
+            dry_run=dry_run, reset=reset, raw_changes=_raw, repair=repair)
+        extra = {"repaired": res.repaired} if repair else {}
         if dry_run:
-            return {**self.get_settings(_parsed=res.would_be), "dry_run": True}
-        if res.changed or reset or _raw:
+            return {**self.get_settings(_parsed=res.would_be), "dry_run": True, **extra}
+        if res.changed or reset or _raw or res.repaired:
             self.bus.publish(
                 "settings.updated", project=None, run_id=None,
                 data={"fields": res.changed, "by": actor.name,
-                      "execution": self.settings.model_dump(mode="json")},
+                      "execution": self.settings.model_dump(mode="json"),
+                      **({"repaired": sorted(res.repaired)} if res.repaired else {})},
             )
-        return self.get_settings()
+        return {**self.get_settings(), **extra}
 
     # =====================================================================================
     # identity

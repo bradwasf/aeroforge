@@ -92,7 +92,7 @@ describe('E-S4: CSP', () => {
 
 // docs/modules/web.md "Keyboard map" (a3efb39), expanded: "Alt+1 … Alt+6", "F / O / I / Shift+F / T / S".
 const DOCUMENTED = [
-  'Mod+K', 'Mod+Shift+P', 'Mod+Shift+L', 'Mod+Shift+R', 'Mod+Alt+N', 'Mod+Shift+E', 'Mod+Enter', 'Mod+Shift+Enter',
+  'Mod+K', 'Mod+Shift+P', 'Mod+,', 'Mod+Shift+L', 'Mod+Shift+R', 'Mod+Alt+N', 'Mod+Shift+E', 'Mod+Enter', 'Mod+Shift+Enter',
   'Mod+R', 'Mod+.', 'Mod+Shift+K', 'Alt+1', 'Alt+2', 'Alt+3', 'Alt+4', 'Alt+5', 'Alt+6', 'Alt+P', 'Alt+I', 'Alt+0',
   'F', 'O', 'I', 'Shift+F', 'T', 'S', 'Escape',
 ];
