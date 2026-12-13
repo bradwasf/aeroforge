@@ -9,26 +9,22 @@ reported unavailable, with the version and the fix named, so callers and tests s
 from __future__ import annotations
 
 import os
-import stat
-import sys
 from pathlib import Path
 
 import pytest
+from _fake_exe import write_fake
 
 from aeroforge.solvers.aero import avl, xfoil
-
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell fakes")
 
 AVL_BANNER = " Athena Vortex Lattice  Program      Version  {v}\n Copyright (C) 2002 M. Drela\n"
 XFOIL_BANNER = "  XFOIL Version {v}\n  Copyright (C) 2000 Mark Drela\n"
 
 
 def _fake(tools: Path, name: str, banner: str) -> Path:
-    exe = tools / "bin" / name
-    exe.parent.mkdir(parents=True, exist_ok=True)
-    exe.write_text("#!/bin/sh\ncat <<'EOF'\n" + banner + "EOF\ncat >/dev/null\n", encoding="utf-8")
-    exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return exe
+    """A fake solver that prints ``banner`` and reads its input to the end (tests/_fake_exe.py:
+    ``avl.exe`` on Windows)."""
+    return write_fake(tools / "bin" / name, "import sys\n"
+                      f"sys.stdout.write({banner!r})\nsys.stdout.flush()\nsys.stdin.read()\n")
 
 
 @pytest.fixture

@@ -362,6 +362,8 @@ def _wrapper(tmp_path, body):
     return w, target
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="#! wrapper scripts naming POSIX absolute "
+                    "paths: Windows does not run a #! file, so no solver wrapper there is one")
 def test_script_targets_hashes_the_wrapped_program(tmp_path):
     w, target = _wrapper(tmp_path, '#!/bin/sh\nexec "{target}" "$@"\n')
     digest = hashlib.sha256(target.read_bytes()).hexdigest()

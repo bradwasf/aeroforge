@@ -31,7 +31,8 @@ from pathlib import Path
 import httpx
 import pytest
 import service_toy_plugins as TP
-from ai_fakes import Fakes, alive, done, errors, make_assistant
+from _fake_exe import fake_path, write_fake
+from ai_fakes import WINDOWS_BASE_ENV, Fakes, alive, done, errors, make_assistant
 
 from aeroforge.ai import shellenv
 from aeroforge.ai.bridge import ToolBridge
@@ -70,6 +71,18 @@ def _script(path: Path, body: str) -> Path:
     return path
 
 
+def _fake(path: Path, source: str) -> Path:
+    """A fake CLI running the Python ``source`` (tests/_fake_exe.py: ``path.exe`` on
+    Windows)."""
+    return write_fake(path, source)
+
+
+def _env(bin_: Path, home: Path) -> dict[str, str]:
+    """A private environment whose PATH holds only ``bin_`` (plus /usr/bin:/bin)."""
+    return {"PATH": os.pathsep.join([str(bin_), "/usr/bin", "/bin"]), "HOME": str(home),
+            **WINDOWS_BASE_ENV}
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -81,7 +94,8 @@ def _free_port() -> int:
 def _kill(pid: int | None) -> None:
     if pid:
         try:
-            os.kill(pid, signal.SIGKILL)
+            # Windows has no SIGKILL; os.kill there terminates the process with SIGTERM's code
+            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         except OSError:
             pass
 
@@ -89,6 +103,12 @@ def _kill(pid: int | None) -> None:
 # =========================================================================================
 # E1 detection
 # =========================================================================================
+#: the login-shell PATH is read on POSIX only; Windows reads PATH from the registry
+posix_login_shell = pytest.mark.skipif(
+    sys.platform == "win32", reason="the login-shell PATH is read on POSIX only; Windows "
+    "reads PATH from the registry (shellenv._windows_registry_path)")
+
+
 def _real_shell_path(shell: str, home: Path, rc_name: str, rc: str, monkeypatch) -> dict:
     home.mkdir(parents=True, exist_ok=True)
     (home / rc_name).write_text(rc, encoding="utf-8")
@@ -97,6 +117,7 @@ def _real_shell_path(shell: str, home: Path, rc_name: str, rc: str, monkeypatch)
     return shellenv._read_login_shell(shell, shellenv.LOGIN_SHELL_ENV_NAMES, 15.0)
 
 
+@posix_login_shell
 @pytest.mark.parametrize(("shell", "rc_name"), [("/bin/zsh", ".zshrc"),
                                                 ("/bin/bash", ".bash_profile")])
 def test_E1_1_real_login_shell_path_with_rc_noise(tmp_path, monkeypatch, shell, rc_name):
@@ -133,6 +154,7 @@ def test_E1_2_broken_rc_falls_back_without_exception(tmp_path, monkeypatch, rc):
     assert "/inherited/one" in env["PATH"].split(":")
 
 
+@posix_login_shell
 def test_E1_3_slow_rc_is_bounded(tmp_path, monkeypatch):
     """A slow profile: first try times out, one longer retry, then fallback (timeouts scaled
     down from 5 s / 20 s to 0.5 s / 1 s for the test)."""
@@ -146,6 +168,7 @@ def test_E1_3_slow_rc_is_bounded(tmp_path, monkeypatch):
     assert env["PATH"].split(":")[0] == "/inherited"
 
 
+@posix_login_shell
 def test_E1_3_timeout_holds_when_rc_leaves_a_daemon_on_stdout(tmp_path):
     pidfile = tmp_path / "daemon.pid"
     daemon = (f"{PY} -c 'import os,time; os.setsid(); "
@@ -170,7 +193,7 @@ def test_E1_4_missing_shell_uses_passwd_and_platform_default(tmp_path, monkeypat
 
 
 def _fake_version_cli(path: Path, version: str) -> Path:
-    return _script(path, f"#!/bin/sh\necho '{version} (Fake)'\n")
+    return _fake(path, f"print({version + ' (Fake)'!r})\n")
 
 
 def test_E1_5_agent_path_env_replaces_search(svc, tmp_path, monkeypatch):
@@ -178,7 +201,7 @@ def test_E1_5_agent_path_env_replaces_search(svc, tmp_path, monkeypatch):
     elsewhere = tmp_path / "elsewhere"
     _fake_version_cli(elsewhere / "claude", "9.9.9")
     monkeypatch.setenv("AEROFORGE_AGENT_PATH", str(only))
-    monkeypatch.setenv("PATH", f"{elsewhere}:{os.environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{elsewhere}{os.pathsep}{os.environ['PATH']}")
     from aeroforge.ai import Assistant
 
     a = Assistant(svc, detect_on_start=False)
@@ -191,7 +214,8 @@ def test_E1_6_version_cache_invalidated_on_replace_and_symlink_retarget(tmp_path
     cache = ProbeCache(tmp_path / "cache")
     bin_ = tmp_path / "bin"
     cli = _fake_version_cli(bin_ / "codex", "codex-cli 1.0.0")
-    ctx = DetectContext(env={"PATH": str(bin_)}, platform="darwin", cache=cache)
+    ctx = DetectContext(env={"PATH": str(bin_), **WINDOWS_BASE_ENV}, platform="darwin",
+                        cache=cache)
     assert ctx.version_of("codex", str(cli)) == "1.0.0"
     new = _fake_version_cli(tmp_path / "staging" / "codex", "codex-cli 2.0.0")
     os.replace(new, cli)  # an update replaces the file (new inode)
@@ -199,7 +223,7 @@ def test_E1_6_version_cache_invalidated_on_replace_and_symlink_retarget(tmp_path
     # symlinked install (Claude Code's own layout): retargeting the link re-probes
     v3 = _fake_version_cli(tmp_path / "versions" / "3.0.0", "3.0.0")
     v4 = _fake_version_cli(tmp_path / "versions" / "4.0.0", "4.0.0")
-    link = bin_ / "claude"
+    link = fake_path(bin_ / "claude")
     link.symlink_to(v3)
     assert ctx.version_of("claude", str(link)) == "3.0.0"
     link.unlink()
@@ -222,7 +246,9 @@ def test_E1_7_antigravity_version_parsing(text, want):
     assert parse_antigravity_version(text) == want
 
 
-def test_E1_9_non_executable_spaces_and_windows_shims(tmp_path):
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX rules: the execute bit (Windows "
+                    "has none); the Windows rules are test_E1_9_windows_pathext_quotes_and_shims")
+def test_E1_9_non_executable_and_spaces_posix(tmp_path):
     d = tmp_path / "dir with space"
     d.mkdir()
     (d / "claude").write_text("#!/bin/sh\n", encoding="utf-8")  # not executable
@@ -231,7 +257,11 @@ def test_E1_9_non_executable_spaces_and_windows_shims(tmp_path):
     assert resolve_command("claude", {"PATH": str(d)}, "darwin") == str(d / "claude")
     (d / "sub").mkdir()  # a directory named like the CLI is not a hit
     assert resolve_command("sub", {"PATH": str(d)}, "darwin") is None
-    # Windows: PATHEXT order, quoted entries, npm .cmd shim resolved to its .exe
+
+
+def test_E1_9_windows_pathext_quotes_and_shims(tmp_path):
+    """Windows: PATHEXT order, quoted entries, npm .cmd shim resolved to its .exe (any
+    platform)."""
     w = tmp_path / "npm"
     w.mkdir()
     (w / "codex.exe").write_bytes(b"MZ")
@@ -245,8 +275,7 @@ def test_E1_9_non_executable_spaces_and_windows_shims(tmp_path):
 # =========================================================================================
 # E2 provider launch — ACP (Antigravity / Gemini) with a scripted fake agy
 # =========================================================================================
-FAKE_ACP = r'''#!{py}
-import json, sys
+FAKE_ACP = r'''import json, sys
 SCEN = json.load(open({scen!r}))
 LOG = {log!r}
 def log(**r):
@@ -294,10 +323,10 @@ def _acp_assistant(svc, tmp_path, scenario):
     scen.write_text(json.dumps(scenario), encoding="utf-8")
     logf = tmp_path / "acp-log.jsonl"
     bin_ = tmp_path / "acpbin"
-    _script(bin_ / "agy", FAKE_ACP.format(py=PY, scen=str(scen), log=str(logf)))
+    _fake(bin_ / "agy", FAKE_ACP.format(scen=str(scen), log=str(logf)))
     from aeroforge.ai import Assistant
 
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     # fix round 1 setup: Antigravity is usable after the one-time panel consent
     # (was: update_settings enabled=True)
@@ -380,8 +409,7 @@ def test_E2_5_acp_plain_builtin_title_stops_the_turn(svc, tmp_path):
 
 
 # --- Codex: the stop list is a deny list ---------------------------------------------------
-FAKE_CODEX = r'''#!{py}
-import json, sys, time
+FAKE_CODEX = r'''import json, sys, time
 args = sys.argv[1:]
 if args == ["--version"]:
     # fix round 1 setup: the hardened driver needs Codex >= 0.147.0 and an
@@ -412,10 +440,10 @@ sys.exit(2)
     {"id": "c2", "type": "tool_call", "tool": "view_image", "status": "in_progress"}])
 def test_E2_5_codex_any_builtin_item_stops_the_turn(svc, tmp_path, item):
     bin_ = tmp_path / "cbin"
-    _script(bin_ / "codex", FAKE_CODEX.format(py=PY, item=json.dumps(item)))
+    _fake(bin_ / "codex", FAKE_CODEX.format(item=json.dumps(item)))
     from aeroforge.ai import Assistant
 
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     a.update_settings({"providers": {"codex": {"enabled": True}}}, by=a.svc.local_session())
     ev = list(a.chat("hi"))
@@ -425,10 +453,10 @@ def test_E2_5_codex_any_builtin_item_stops_the_turn(svc, tmp_path, item):
 # --- OpenCode 2.x --------------------------------------------------------------------------
 def test_E2_3_opencode_2x_is_not_offered_on_the_1x_protocol(svc, tmp_path):
     bin_ = tmp_path / "obin"
-    _script(bin_ / "opencode", "#!/bin/sh\necho 'opencode v2.4.5'\n")
+    _fake(bin_ / "opencode", "print('opencode v2.4.5')\n")
     from aeroforge.ai import Assistant
 
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     st = next(p for p in a.refresh()["providers"] if p["id"] == "opencode")
     assert st["version"] == "2.4.5"
@@ -573,7 +601,9 @@ def test_E3_5_wall_limit_kills_tree(svc, tmp_path):
     fk.install("claude")
     fk.script({"steps": [{"spawn_sleeper": True}, {"sleep": 60}]})
     a = make_assistant(svc, fk)
-    a.update_settings({"limits": {"max_wall_s": 3}}, by=a.svc.local_session())
+    # 6 s: on Windows the fake (launcher, interpreter, MCP server) needs about 3 s to reach
+    # the sleeper step, which a 3 s limit cut short before the sleeper existed
+    a.update_settings({"limits": {"max_wall_s": 6}}, by=a.svc.local_session())
     t0 = time.monotonic()
     ev = list(a.chat("hi"))
     took = time.monotonic() - t0
@@ -629,8 +659,7 @@ def test_E3_5_http_disconnect_cancels_a_silent_agent(svc, tmp_path):
         th.join(10)
 
 
-FAKE_CLAUDE_DAEMON = r'''#!{py}
-import json, os, sys, time
+FAKE_CLAUDE_DAEMON = r'''import json, os, subprocess, sys, time
 args = sys.argv[1:]
 if args == ["--version"]:
     print("2.1.0 (Claude Code)"); sys.exit(0)
@@ -638,11 +667,19 @@ if args[:2] == ["auth", "status"]:
     print(json.dumps({{"loggedIn": True}})); sys.exit(0)
 sys.stdin.readline()
 print(json.dumps({{"type": "system", "subtype": "init", "tools": []}}), flush=True)
-if os.fork() == 0:          # double fork: the daemon is re-parented, out of reach of ps-ppid
+DAEMON = "import os, time; open({pidfile!r}, 'w').write(str(os.getpid())); time.sleep(20)"
+if os.name == "nt":
+    # Windows: an intermediate process starts the daemon detached, holding the agent's
+    # stdout, and exits; no parent link leads from the agent to the daemon any more
+    sys.stdout.flush()
+    subprocess.run([sys.executable, "-c", "import subprocess, sys; subprocess.Popen("
+                    "[sys.executable, '-c', " + repr(DAEMON) + "], stdout=sys.stdout, "
+                    "creationflags=subprocess.DETACHED_PROCESS"
+                    " | subprocess.CREATE_NEW_PROCESS_GROUP)"], stdout=sys.stdout)
+elif os.fork() == 0:        # double fork: the daemon is re-parented, out of reach of ps-ppid
     os.setsid()
     if os.fork() == 0:
-        open({pidfile!r}, "w").write(str(os.getpid()))
-        time.sleep(20)       # still holds the agent's stdout
+        exec(DAEMON)         # still holds the agent's stdout
     os._exit(0)
 time.sleep(60)
 '''
@@ -651,10 +688,10 @@ time.sleep(60)
 def test_E3_5_cancel_ends_the_turn_even_if_a_daemon_holds_stdout(svc, tmp_path):
     pidfile = tmp_path / "daemon.pid"
     bin_ = tmp_path / "dbin"
-    _script(bin_ / "claude", FAKE_CLAUDE_DAEMON.format(py=PY, pidfile=str(pidfile)))
+    _fake(bin_ / "claude", FAKE_CLAUDE_DAEMON.format(pidfile=str(pidfile)))
     from aeroforge.ai import Assistant
 
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     it = a.chat("hi")
     sid = next(it)["session"]
@@ -884,7 +921,8 @@ def _sentinels(root: Path) -> tuple[Path, Path, Path]:
     bin_ = root / "sentinel-bin"
     log = root / "sentinel.log"
     for n in ("claude", "codex", "opencode", "agy", "antigravity", "gemini", "cursor-agent"):
-        _script(bin_ / n, f'#!/bin/sh\necho "{n} $*" >> "{log}"\nexit 1\n')
+        _fake(bin_ / n, f"import sys\nwith open({str(log)!r}, 'a') as f:\n"
+                        f"    f.write(' '.join([{n!r}, *sys.argv[1:]]) + '\\n')\nsys.exit(1)\n")
     shell = _script(root / "sentinel-shell",
                     f'#!/bin/sh\necho "login-shell" >> "{log}"\n'
                     f"printf '%s\\n' __AEROFORGE_ENV_PATH_START__ \"{bin_}:$PATH\" "
@@ -895,7 +933,7 @@ def _sentinels(root: Path) -> tuple[Path, Path, Path]:
 def test_E2_6_suite_never_runs_the_machines_agent_clis(tmp_path):
     bin_, shell, log = _sentinels(tmp_path)
     root = Path(__file__).resolve().parent.parent
-    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "SHELL": str(shell)}
+    env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "SHELL": str(shell)}
     env.pop("PYTEST_CURRENT_TEST", None)
     r = subprocess.run([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                         "tests/verify_web_r6_text.py", "-k", "test_g6_live_server"],

@@ -95,7 +95,7 @@ def test_antigravity_consent_route(client, fakes, svc):
     doc = json.loads((svc.home / "config.json").read_text())["assistant"]
     assert doc["providers"]["antigravity"] == {"consent": install}
     # a changed binary asks again
-    agy.write_text(agy.read_text() + "\n# updated\n", encoding="utf-8")
+    fakes.change(agy)
     st = client.post("/api/assistant/providers/refresh").json()
     ag = {p["id"]: p for p in st["providers"]}["antigravity"]
     assert ag["install_id"] != install and not ag["consented"] and not ag["usable"]

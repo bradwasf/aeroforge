@@ -2,24 +2,40 @@
 
 Nothing here looks at the real machine: every assistant gets ``env`` with a PATH holding only
 the fake CLIs (plus /usr/bin:/bin for ``sleep``/``ps``), so the developer's own Claude Code,
-Codex, OpenCode or Antigravity installs are never probed or run.
+Codex, OpenCode or Antigravity installs are never probed or run. Each fake is a real program
+(tests/_fake_exe.py: ``claude.exe`` on Windows) running tests/fake_agents/fake_agent.py.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import stat
-import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from _fake_exe import change_fake, fake_path, write_fake
 
 from aeroforge.ai import Assistant
 
 FAKE = Path(__file__).parent / "fake_agents"
 CLI_NAMES = {"claude": "claude", "codex": "codex", "opencode": "opencode",
              "antigravity": "agy", "gemini": "gemini"}
+
+
+#: The variables every Windows process environment has and Windows programs rely on (the
+#: socket layer that the MCP server's loopback bridge uses needs ``SYSTEMROOT``). None of them
+#: names a folder where an agent CLI could be found, so the fakes stay the only CLIs. Empty
+#: elsewhere.
+WINDOWS_BASE_ENV: dict[str, str] = ({k: os.environ[k] for k in (
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP")
+    if k in os.environ} if os.name == "nt" else {})
+
+
+def fake_cli_source(name: str) -> str:
+    """The Python source of the fake CLI ``name`` (tests/fake_agents/fake_agent.py)."""
+    return (f"import sys\nsys.path.insert(0, {str(FAKE)!r})\n"
+            f"import fake_agent\nfake_agent.main({name!r})\n")
 
 
 class Fakes:
@@ -40,13 +56,17 @@ class Fakes:
         d = where or self.bin
         d.mkdir(parents=True, exist_ok=True)
         for n in names:
-            f = d / n
-            f.write_text(
-                f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {str(FAKE)!r})\n"
-                f"import fake_agent\nfake_agent.main({n!r})\n", encoding="utf-8")
-            f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-            out.append(f)
+            out.append(write_fake(d / n, fake_cli_source(n)))
         return out
+
+    def path(self, name: str, where: Path | None = None) -> Path:
+        """The file of the fake CLI ``name`` (``claude.exe`` on Windows)."""
+        return fake_path((where or self.bin) / name)
+
+    def change(self, fake: Path) -> Path:
+        """Rewrite the installed fake ``fake`` in place, one line longer (a CLI updated where
+        it is installed: same file, new size and mtime)."""
+        return change_fake(fake, "# changed\n")
 
     def script(self, doc: dict[str, Any]) -> None:
         self.script_file.write_text(json.dumps(doc), encoding="utf-8")
@@ -56,7 +76,7 @@ class Fakes:
         return {"PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin",
                 "HOME": str(self.home), "FAKE_AGENT_SCRIPT": str(self.script_file),
                 "FAKE_AGENT_LOG": str(self.log_file), "AEROFORGE_HOME": "/must/not/leak",
-                "LANG": "C"}
+                "LANG": "C", **WINDOWS_BASE_ENV}
 
     def log(self) -> list[dict[str, Any]]:
         if not self.log_file.exists():
@@ -102,6 +122,13 @@ def errors(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def alive(pid: int) -> bool:
+    if os.name == "nt":  # os.kill(pid, 0) would terminate the process there
+        import psutil
+
+        try:
+            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
