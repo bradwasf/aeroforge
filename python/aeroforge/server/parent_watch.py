@@ -7,7 +7,9 @@ the token. With ``--exit-with-parent-pipe`` the server watches its parent in two
 * **The pipe (primary).** The shell holds the write end of the server's stdin and never
   writes to it. The operating system closes that end when the shell exits for any reason,
   so a read on stdin returns end-of-file: the parent is gone. This works the same on
-  macOS, Linux and Windows and has no race with process-ID reuse.
+  macOS, Linux and Windows and has no race with process-ID reuse. On Windows the pipe is
+  polled (``PeekNamedPipe``) instead of read: a blocked read on it makes other threads hang
+  (:func:`_win_pipe_until_eof`).
 * **The parent watchdog (fallback).** A thread polls the parent: on POSIX, ``os.getppid()``
   changes when the parent dies (the child is re-parented); on Windows, a handle to the
   parent process opened at start-up becomes signalled when it exits (an open handle also
@@ -85,7 +87,56 @@ def parent_alive_probe(parent_pid: int | None = None) -> Callable[[float], bool]
     return alive_posix
 
 
+#: How often the Windows pipe watch looks at the pipe [s] (:func:`_win_pipe_until_eof`)
+_PIPE_POLL_S = 0.1
+_FILE_TYPE_PIPE = 3
+
+
+def _win_pipe_until_eof(fd: int, poll_s: float = _PIPE_POLL_S) -> bool:
+    """Windows: return once every write end of the pipe ``fd`` is closed, without ever leaving
+    a read pending; False at once if ``fd`` is not a pipe.
+
+    A synchronous ``ReadFile`` that waits on an anonymous pipe holds the file object's lock,
+    and every other call on that file object waits behind it, among them ``GetFileType``, which
+    the C runtime of a DLL calls on the standard handles while the DLL loads. With a read
+    blocked on stdin, the service hung in ``import numpy`` (found on Windows Server 2025 by
+    ``tests/test_parent_watch.py``). ``PeekNamedPipe`` returns at once: it fails
+    (``ERROR_BROKEN_PIPE``) once the parent's end is closed, and data the parent wrote is read
+    only when it is already there, so the read never waits."""
+    import ctypes
+    import msvcrt
+    import time
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetFileType.argtypes = [wintypes.HANDLE]
+    k32.GetFileType.restype = wintypes.DWORD
+    k32.PeekNamedPipe.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                                  wintypes.LPDWORD, wintypes.LPDWORD, wintypes.LPDWORD]
+    k32.PeekNamedPipe.restype = wintypes.BOOL
+    try:
+        handle = msvcrt.get_osfhandle(fd)
+    except OSError:  # no handle: as a failed read on POSIX, the parent counts as gone
+        return True
+    if k32.GetFileType(handle) != _FILE_TYPE_PIPE:
+        return False
+    avail = wintypes.DWORD()
+    while True:
+        if not k32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(avail), None):
+            return True  # ERROR_BROKEN_PIPE: the parent's end is closed
+        if avail.value:
+            try:
+                if not os.read(fd, min(avail.value, 4096)):
+                    return True
+            except OSError:
+                return True
+        else:
+            time.sleep(poll_s)
+
+
 def _read_until_eof(fd: int) -> None:
+    if sys.platform == "win32" and _win_pipe_until_eof(fd):  # pragma: no cover - Windows
+        return
     while True:
         try:
             if not os.read(fd, 4096):

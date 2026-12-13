@@ -198,6 +198,10 @@ def test_job_cpu_exceeded_needs_the_limit_and_error_not_enough_quota():
     assert not L.job_cpu_exceeded(job, 1816)  # no job-wide limit set
     job.job_cpu_seconds = 2.0
     assert L.job_cpu_exceeded(job, 1816) and L.ERROR_NOT_ENOUGH_QUOTA == 1816
+    # the exit status Windows actually sets (observed on Server 2025): the NTSTATUS whose Win32
+    # code is ERROR_NOT_ENOUGH_QUOTA
+    assert L.job_cpu_exceeded(job, 0xC0000044) and L.STATUS_QUOTA_EXCEEDED == 0xC0000044
+    assert L.JOB_TIME_EXIT_STATUSES == {1816, 0xC0000044}
     assert not L.job_cpu_exceeded(job, 1) and not L.job_cpu_exceeded(job, None)
     assert not L.job_cpu_exceeded(None, 1816)
 
@@ -355,8 +359,9 @@ def test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting(monkeypat
 
 
 def test_engine_reports_a_job_time_kill_as_a_cpu_limit(monkeypatch):
-    # On Windows the job-wide user-time limit ends the node process with exit status 1816
-    # (ERROR_NOT_ENOUGH_QUOTA). POSIX exit statuses are 8-bit, so the node exits with 24
+    # On Windows the job-wide user-time limit ends the node process with exit status
+    # 0xC0000044 (STATUS_QUOTA_EXCEEDED; documented as 1816, ERROR_NOT_ENOUGH_QUOTA). POSIX
+    # exit statuses are 8-bit, so the node exits with 24
     # here and the predicate is replaced by one that recognises it; the predicate itself is
     # tested in test_job_cpu_exceeded_needs_the_limit_and_error_not_enough_quota.
     monkeypatch.setattr(L, "open_tree_job", lambda proc: (FakeJob(), None))
@@ -369,6 +374,31 @@ def test_engine_reports_a_job_time_kill_as_a_cpu_limit(monkeypatch):
     rep = eng.run({})
     err = rep.records["exit"].error
     assert err.type == "ResourceLimitExceeded" and "Job Object PerJobUserTimeLimit" in err.message
+
+
+def test_pipe_ready_treats_a_broken_pipe_as_end_of_file():
+    import multiprocessing
+
+    from aeroforge.graph.engine import _pipe_ready
+
+    class Broken:
+        """Windows: PipeConnection.poll after the writer closed (PeekNamedPipe fails)."""
+
+        def poll(self, timeout):
+            raise BrokenPipeError(109, "The pipe has been ended")
+
+    assert _pipe_ready(Broken(), 0.02) is True
+    recv, send = multiprocessing.Pipe(duplex=False)
+    try:
+        assert _pipe_ready(recv, 0) is False
+        send.send(("note", "x"))
+        send.close()
+        assert _pipe_ready(recv, 0) is True and recv.recv() == ("note", "x")
+        assert _pipe_ready(recv, 0) is True  # end-of-file
+        with pytest.raises(EOFError):
+            recv.recv()
+    finally:
+        recv.close()
 
 
 def test_engine_records_why_a_node_has_no_job(monkeypatch):
