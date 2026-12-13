@@ -324,7 +324,7 @@ def test_eispack_entry_follows_the_owner_decision_d046() -> None:
     AVL's COPYING as its licence text."""
     d = _definition("avl")
     e = next(s for s in d["build"]["static_libraries"] if s["name"].startswith("EISPACK"))
-    assert e["licence"].startswith("GPL-2.0-or-later") and "D-046" in e["licence"]
+    assert e["licence"].startswith("GPL-2.0-or-later") and "published-licence rule" in e["licence"]
     assert e["licence_files"] == ["COPYING"]
     pol = (ROOT / "licenses" / "policy.toml").read_text()
     assert "EISPACK and the Numerical Recipes-cited routines: part of the AVL distribution" in pol and "Flagged for" not in pol

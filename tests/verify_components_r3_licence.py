@@ -224,8 +224,8 @@ def _exceptions() -> list[dict[str, str]]:
     "Mach-O file in a linux payload",
     "declared macos_min 11.0 is below the measured 12.0",
     "declared glibc floor 2.17 is below the measured 2.28",
-    "measured macOS floor 27.0 is above the policy maximum 26.0 (D-045 platform minimum)",
-    "measured Windows floor 10.0 (PE subsystem version) is above the policy maximum 6.1 (D-045 platform minimum)",
+    "measured macOS floor 27.0 is above the policy maximum 26.0 (stated platform minimum)",
+    "measured Windows floor 10.0 (PE subsystem version) is above the policy maximum 6.1 (stated platform minimum)",
     "native files in a platform-independent payload",
 ])
 def test_platform_problems_are_never_excepted(prob: str) -> None:
@@ -283,7 +283,7 @@ def test_d046_eispack_lapack_and_toolchain_notices() -> None:
         names = {s["name"] for s in d["build"]["static_libraries"]}
         assert {"libgfortran", "libgcc"} <= names
     pol = (ROOT / "licenses" / "policy.toml").read_text()
-    assert "D-046" in pol and "EISPACK without a licence statement" not in pol
+    assert "published-licence rule" in pol and "EISPACK without a licence statement" not in pol
     built = json.loads((ROOT / "packaging/components/built/avl-macos-aarch64.json").read_text())
     assert built["licence"]["expression"].endswith("BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1")
 

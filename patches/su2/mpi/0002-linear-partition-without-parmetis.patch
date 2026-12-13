@@ -12,7 +12,7 @@ linear (block) point distribution as the MPI partition and print a one-line noti
 +#elif defined(HAVE_MPI)
  
 +  /*--- Modified by AeroForge on 2026-12-10 (LGPL-2.1 section 2(b) notice; patches/su2/mpi/0002).
-+   AeroForge build without ParMETIS (licence, DECISIONS.md D-011): keep the linear (block)
++   AeroForge build without ParMETIS (non-commercial licence): keep the linear (block)
 +   distribution in which the mesh reader loaded the points. Each rank holds the contiguous
 +   global range CLinearPartitioner assigns it, so colouring every local point with this rank
 +   makes that range its partition. Without this, all colours stay 0 and rank 0 owns the whole

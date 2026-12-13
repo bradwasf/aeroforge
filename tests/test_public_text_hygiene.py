@@ -8,10 +8,8 @@ Three checks run over every tracked text file:
 * (c) no mention of the local CPU-slot tool, which is not part of the repository.
 
 Each check has its own allow-list of individual files that must keep such text, with the reason
-for each: files whose bytes are pinned by component-build fragment hashes, their paired tests,
-the release workflow (on hold), and this test where it names what it searches for. Directories
-are never allow-listed, so a new file anywhere, including under a pinned directory, fails the
-test. Binary files (a NUL byte in the first 8 KiB, git's own heuristic) are skipped.
+for each: the release workflow (on hold), and this test where it names what it searches for.
+Directories are never allow-listed, so a new file anywhere fails the test. Binary files (a NUL byte in the first 8 KiB, git's own heuristic) are skipped.
 """
 
 from __future__ import annotations
@@ -42,49 +40,12 @@ CPU_SLOT = re.compile(rb"cpu" + rb"[-_]slot", re.IGNORECASE)
 DECISION_REF_ALLOW_FILES = (
     # On hold: the release workflow is not edited until its own review.
     ".github/workflows/release.yml",
-    # SU2 source patches; their hashes are build inputs.
-    "patches/su2/mpi/0001-mpi-without-parmetis.patch",
-    "patches/su2/mpi/0002-linear-partition-without-parmetis.patch",
-    # Component manifests and built fragments, which record hashes and quote pinned text.
-    "packaging/components/avl.json",
-    "packaging/components/platform-policy.json",
-    "packaging/components/built/aeroforge-benchmarks-any.json",
-    "packaging/components/built/avl-linux-aarch64.json",
-    "packaging/components/built/avl-macos-aarch64.json",
-    "packaging/components/built/xfoil-linux-aarch64.json",
-    "packaging/components/built/xfoil-macos-aarch64.json",
-    # Fragment-pinned component build inputs.
-    "scripts/components/binscan.py",
-    "scripts/components/build_solver.py",
-    # Paired tests of those inputs, which assert on the pinned text.
-    "tests/test_components_binscan_formats.py",
-    "tests/test_components_binscan_r2.py",
-    "tests/verify_components_r3_licence.py",
-    # This file quotes the allowed lines below.
-    SELF,
 )
-#: (a) Decision references: single pinned lines in files that are otherwise checked.
-DECISION_REF_ALLOW_LINES = {
-    # The three evidence lines of the licence policy that the built fragments quote byte for byte.
-    "licenses/policy.toml": (
-        b"Owner decision D-046: everything XFOIL's authors ship inside XFOIL, including src/sort.f"
-        b" HSORT,",
-        b"validation/reports/avl-xfoil-verification.md D6). Owner decision D-046 (\"use the xfoil"
-        b" and avl",
-        b"feat/benchmarks, D-015): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643."
-        b" Every",
-    ),
-    # Asserts on the AVL component manifest's pinned licence string.
-    "tests/verify_components_r2_licence.py": (
-        b'    assert e["licence"].startswith("GPL-2.0-or-later") and "D-046" in e["licence"]',
-    ),
-}
+#: (a) Decision references: single pinned lines in files that are otherwise checked (none).
+DECISION_REF_ALLOW_LINES: dict[str, tuple[bytes, ...]] = {}
 
-#: (b) Local-only file names: the two SU2 source patches, whose hashes are build inputs.
-LOCAL_ONLY_FILE_ALLOW_FILES = (
-    "patches/su2/mpi/0001-mpi-without-parmetis.patch",
-    "patches/su2/mpi/0002-linear-partition-without-parmetis.patch",
-)
+#: (b) Local-only file names: no file keeps them.
+LOCAL_ONLY_FILE_ALLOW_FILES: tuple[str, ...] = ()
 
 #: (c) The local CPU-slot tool: only this file, which describes what it searches for.
 CPU_SLOT_ALLOW_FILES = (SELF,)
