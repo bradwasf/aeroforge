@@ -333,6 +333,13 @@ of each native file), never installed or executed.
 | manylinux x86_64 / aarch64 | **needs-review**: a different library set (adds libgomp, jasper, fontconfig, libuuid, bzip2, FreeImage 3.17.0, OpenEXR 2.2, fmt 6.2.1, LibRaw 0.19.2, older jpeg/png/tiff/webp; lacks libc++, zstd, libdeflate, Lerc, OpenJPH) | cp313 accepted: same library set, all under `vtkmodules/`, no grafted system libraries; other interpreters not inspected → needs-review |
 | win_amd64 | **needs-review**: adds the MSVC runtime (msvcp140.dll, vcomp140.dll); library names carry no versions | **needs-review**: adds msvcp140.dll and openxr_loader.dll |
 
+x64 inventory (2026-12-13; docs/release/third-party.md, "Windows x64 and Linux x86_64 wheels"):
+the cp313 win_amd64 wheels of both packages and the cadquery-ocp manylinux_2_28 x86_64 wheel were
+inventoried file by file (record digests in the policy evidence). They stay needs-review for
+questions the policy does not answer: the bundled Microsoft Visual C++ runtime, vtk's
+openxr_loader.dll (no licence text), and the JasPer, fontconfig and bzip2 licences of the
+libraries grafted into the cadquery-ocp Linux wheel.
+
 To accept a needs-review wheel, identify its bundled libraries and versions (and the licence of
 each, as in obligation 2), record the result in the override's evidence, and add the wheel's
 tag, sha256 (from `uv.lock`) and `record` digest (`license_audit.py --wheel-record WHEEL`) to
