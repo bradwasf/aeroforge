@@ -150,14 +150,14 @@ def test_e3_f8_json_amplification(tmp_path):
 
 # ----------------------------------------------------------------------------- E16 OBJ memory
 _OBJ_PARSE = r"""
-import json, resource, sys
+import json, sys
 from pathlib import Path
 import aeroforge.io as aio
 from aeroforge.io import reference as R
 from aeroforge.io.report import ImportReport
+from aeroforge.portable.limits import peak_rss_bytes
 def rss():
-    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return r / 2**20 if sys.platform == "darwin" else r / 2**10
+    return peak_rss_bytes() / 2**20
 data = Path(sys.argv[1]).read_bytes()
 r0 = rss()
 v, t, _ = R.read_obj(data, "f", aio.Limits(), ImportReport("obj", sys.argv[1]))
