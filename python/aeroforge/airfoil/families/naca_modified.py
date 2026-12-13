@@ -9,8 +9,9 @@ Sources
   LE radius ``a0^2/2``; radius of curvature at ``m`` equal on both parts (TM-4741 states it as
   ``R = (1-m)^2 / [2 d1 (1-m) - 0.588]``); ``y(1) = d0 = 0.002``; TE slope magnitude ``d1(m)``
   from the table 0.200/0.234/0.315/0.465/0.700 for m = 0.2/0.3/0.4/0.5/0.6. The constants a1-a3,
-  d2, d3 are obtained here by solving those linear conditions (exactly; the tests check every
-  condition to 1e-12 and TM-4741's radius expression).
+  d2, d3 are obtained here by solving those linear conditions exactly, in rationals, and rounding
+  each once (correctly rounded, the same on every platform; the tests check every condition to
+  1e-12 and TM-4741's radius expression).
 * Leading-edge index ``I`` ([NACA-R492] p. 340; [NASA-TM4741] p. 4): 0 sharp, 3 one-fourth, 6
   normal (``a0 = 0.2969``), 9 three times the normal radius; ``R_le = 0.5 (0.2969 (t/c)/0.2 *
   I/6)^2``, i.e. ``a0 = 0.2969 I/6``, except ``I = 9`` which is ``a0 = 0.2969 sqrt(3)``
@@ -109,7 +110,13 @@ class FourDigitModified:
         return self.d[0] * self.scale
 
     def half_thickness(self, x: np.ndarray | float) -> tuple[np.ndarray, np.ndarray]:
-        """Ordinate y_t and slope dy_t/dx at x/c in [0, 1] (slope +inf at x = 0 if a0 > 0)."""
+        """Ordinate y_t and slope dy_t/dx at x/c in [0, 1] (slope +inf at x = 0 if a0 > 0).
+
+        For a form :func:`four_digit_modified` accepted, the exact polynomial is positive on
+        ``0 < x <= 1``; the computed ordinate is within ``gamma_10 * scale * sum_i |c_i| |b_i(x)|``
+        of it (``b_i`` = sqrt(x), x, x^2, x^3 in front of ``x_max``, 1, u, u^2, u^3 aft, ``u =
+        fl(1 - x)``; at most 10 roundings per term), so at a near-tangent minimum it can be 0 or
+        negative by at most that much. It is not clamped."""
         x = np.atleast_1d(finite_array("x", x))
         if np.any((x < 0.0) | (x > 1.0)):
             raise ValueError("x/c must lie in [0, 1]")
@@ -194,20 +201,69 @@ def four_digit_modified(
 
 
 def _solve_constants(m: float, a0v: float, d1: float) -> tuple[float, float, float, float, float]:
-    """a1, a2, a3, d2, d3 from the TM-4741 conditions (module docstring)."""
-    u = 1.0 - m
-    # aft: y(u) = d0 + d1 u + d2 u^2 + d3 u^3 with y(U) = 0.1, y'(U) = 0
-    d2, d3 = np.linalg.solve(
-        np.array([[u * u, u**3], [2.0 * u, 3.0 * u * u]]), np.array([0.1 - D0 - d1 * u, -d1])
-    )
-    ypp = 2.0 * d2 + 6.0 * d3 * u  # d2y/dx2 = d2y/du2
-    # front: y(m) = 0.1, y'(m) = 0, y''(m) = ypp
-    sm = math.sqrt(m)
-    a1, a2, a3 = np.linalg.solve(
-        np.array([[m, m * m, m**3], [1.0, 2.0 * m, 3.0 * m * m], [0.0, 2.0, 6.0 * m]]),
-        np.array([0.1 - a0v * sm, -0.5 * a0v / sm, ypp + 0.25 * a0v / (m * sm)]),
-    )
-    return float(a1), float(a2), float(a3), float(d2), float(d3)
+    """a1, a2, a3, d2, d3 from the TM-4741 conditions (module docstring), correctly rounded.
+
+    The two linear systems are solved exactly, in rational arithmetic on the binary64 inputs
+    ``m``, ``a0``, ``d1``, ``D0`` and ``0.1``, and each constant is rounded once (round to
+    nearest). The front system's right-hand side has terms in ``√m`` (``1/√m = √m/m``), so its
+    solution is ``P + Q√m`` with rational ``P``, ``Q``; :func:`_round_p_q_sqrt` rounds that
+    exactly. The constants are therefore the same on every platform (a floating-point solve
+    gave LAPACK-dependent last bits, which decided forms within rounding of a tangential zero
+    differently on different builds). Raises ``OverflowError`` if a constant is beyond the
+    double range (``x_max`` within about 1e-77 of 0 or 1)."""
+    fm, fa0, fd1 = Fraction(m), Fraction(a0v), Fraction(d1)
+    tenth, d0 = Fraction(0.1), Fraction(D0)
+    u = 1 - fm
+    # aft: y(u) = d0 + d1 u + d2 u^2 + d3 u^3 with y(U) = 0.1, y'(U) = 0 (Cramer, det = u^4)
+    r1, r2 = tenth - d0 - fd1 * u, -fd1
+    u2 = u * u
+    d2 = (3 * r1 - u * r2) / u2
+    d3 = (u * r2 - 2 * r1) / (u2 * u)
+    ypp = 2 * d2 + 6 * d3 * u  # d2y/dx2 = d2y/du2
+    # front: y(m) = 0.1, y'(m) = 0, y''(m) = ypp; right-hand side R0 + R1·√m
+    mat = [[fm, fm * fm, fm**3], [Fraction(1), 2 * fm, 3 * fm * fm], [Fraction(0), Fraction(2), 6 * fm]]
+    p = _solve3(mat, [tenth, Fraction(0), ypp])
+    q = _solve3(mat, [-fa0, -fa0 / (2 * fm), fa0 / (4 * fm * fm)])
+    a1, a2, a3 = (_round_p_q_sqrt(pi, qi, fm) for pi, qi in zip(p, q, strict=True))
+    return a1, a2, a3, float(d2), float(d3)
+
+
+def _solve3(a: list[list[Fraction]], b: list[Fraction]) -> list[Fraction]:
+    """Exact solution of a non-singular 3 × 3 rational system (elimination, any non-zero pivot)."""
+    w = [[*row, bi] for row, bi in zip(a, b, strict=True)]
+    n = len(w)
+    for c in range(n):
+        piv = next(r for r in range(c, n) if w[r][c] != 0)
+        w[c], w[piv] = w[piv], w[c]
+        for r in range(c + 1, n):
+            f = w[r][c] / w[c][c]
+            if f:
+                w[r] = [x - f * y for x, y in zip(w[r], w[c], strict=True)]
+    x = [Fraction(0)] * n
+    for r in range(n - 1, -1, -1):
+        x[r] = (w[r][n] - sum((w[r][k] * x[k] for k in range(r + 1, n)), Fraction(0))) / w[r][r]
+    return x
+
+
+def _round_p_q_sqrt(p: Fraction, q: Fraction, m: Fraction) -> float:
+    """``P + Q√m`` rounded to the nearest double (``m > 0``). ``√m`` is bracketed by
+    ``isqrt`` at ``k`` fractional bits, doubled until both ends of the value's bracket round to
+    the same double; rounding is monotone, so that double is the correctly rounded value. This
+    terminates: unless ``m`` is the square of a rational (then the value is rational and is
+    rounded directly), ``P + Q√m`` with ``Q ≠ 0`` is irrational, so neither representable nor
+    a rounding tie."""
+    n, d = m.numerator, m.denominator
+    rn, rd = math.isqrt(n), math.isqrt(d)
+    if q == 0 or (rn * rn == n and rd * rd == d):
+        return float(p + q * Fraction(rn, rd)) if q else float(p)
+    k = 128
+    while True:
+        t = math.isqrt((n * d) << (2 * k))  # √(n d)·2^k, so √m ∈ [t, t + 1] / (d·2^k)
+        lo, hi = p + q * Fraction(t, d << k), p + q * Fraction(t + 1, d << k)
+        f_lo, f_hi = float(lo), float(hi)
+        if f_lo == f_hi:
+            return f_lo
+        k *= 2
 
 
 def _check_positive(form: FourDigitModified) -> None:
@@ -221,9 +277,12 @@ def _check_positive(form: FourDigitModified) -> None:
     ``(0, 1 - m)``. Both are positive at ``x = m`` (y = 0.1) and the aft part is ``d0 > 0`` at
     ``x = 1``, so no root means ``y > 0``. The roots are counted by Sturm's theorem in rational
     arithmetic on the stored binary64 constants (:func:`_has_root`), so the decision is that of
-    the polynomials the form evaluates, also at a tangential (double) root, and does not depend
-    on the platform's eigenvalue routine (before, ``np.roots`` with a tolerance on the imaginary
-    part decided forms within rounding of a double root differently with each LAPACK build).
+    the polynomials the form evaluates, also at a tangential (double) root. The constants are
+    correctly rounded (:func:`_solve_constants`), so the decision is the same on every platform
+    (before, ``np.roots`` with a tolerance on the imaginary part, on constants from a
+    floating-point solve, decided forms within rounding of a double root by rounding, differently
+    with each LAPACK build). The float evaluation of an accepted form is not clamped: see
+    :meth:`FourDigitModified.half_thickness` for its round-off bound.
     """
     a0, a1, a2, a3 = form.a
     d0, d1, d2, d3 = form.d
@@ -243,7 +302,7 @@ def _check_positive(form: FourDigitModified) -> None:
     bad += [1.0 - v for v in roots_in(aft, 0.0, 1.0 - m)]
     x = np.linspace(0.0, 1.0, 2001)
     y = form.half_thickness(x)[0]
-    i = int(np.argmin(y))
+    i = 1 + int(np.argmin(y[1:]))  # y(0) = 0 for every form: the minimum over x > 0
     raise ValueError(
         f"NACA 4-digit-modified form with x_max = {m:g}, d1 = {d1:g}, a0 = {a0:g} has a "
         f"half-thickness that crosses zero near x/c = {min(bad, default=x[i]):.4f} (min y/c = "
