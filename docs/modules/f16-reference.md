@@ -7,8 +7,9 @@ Status: **implemented**. No independent verification report exists for this modu
   issue #95, not in the repository.
 - Lateral modes: 20 of 24 pre-registered Fig. 15 comparisons pass (candidate **benchmark
   validated** for those 20, code-to-code); the 4 failures are explained in
-  validation/reports/f16-reference.md §4.2. An independent verification of the TP 1538
-  benchmark case is still open (issue #95).
+  validation/reports/f16-reference.md §4.2. The count was recomputed on 2026-12-12 with the
+  Fig. 15 digitisation corrected for the page tilt and is unchanged (report fix note). An
+  independent verification of the TP 1538 benchmark case is still open (issue #95).
 - Static margin: fails its pre-registered check (report §4.3).
 
 **Analysis only.** The model covers flight dynamics and handling: trim, linearisation, modes
@@ -124,14 +125,19 @@ from Appendix A.
   control law is supplied.
 - Lateral modes without the SAS are stable from α = 5° to 30°, as TP 1538 states. At α = 25° and
   30° the model's roll and spiral roots couple into a complex pair, while Fig. 15 shows two real
-  roots (report §4.2).
+  roots that have nearly merged (report §4.2). Against the tilt-corrected reading, the model's
+  pair has a 7–12 % smaller sum and a 16–25 % larger product; the cause is not determined.
 - Deep-stall trims: 65.8° with δh = −25° and 58.6° with δh = +25°, against TP 1538's 66° and 60°.
 
 ## 5. Limitations
 - **Stevens & Lewis** (Aircraft Control and Simulation, whose F-16 model uses the same NASA
   data) was not available. No comparison with it was made and none is claimed.
 - The Fig. 15 values are digitised from a hand-faired plot. The reading uncertainty of each
-  panel is in the digitisation file.
+  panel is in the digitisation file. The scanned pages are slightly rotated and sheared; since
+  2026-12-12 each panel is resampled into the frame of its fitted axis lines before it is read
+  (`fig15_digitise.py`, step 2). The earlier reading, which was not corrected, is kept as
+  `value_uncorrected`. The axis lines bow by up to about 2 px about their fitted lines, which
+  the straight-line correction does not remove.
 - TP 1538 does not state the details of its 3-DOF lateral equations (axes, constant-α
   assumption, flap treatment). That limits how closely the roll and spiral roots can be
   compared (report §4.2).

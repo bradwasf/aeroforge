@@ -6,6 +6,11 @@ Run from the repository root:
 
 Reads only committed data (the verifier's digitisation, the repository's digitisation and
 case files) and calls the verifier's code (tests/_verify_f16_*.py) and the repository's API.
+
+The report records the repository's Fig. 15 reading as it was when verified. Since the FV-3 fix
+(2026-12-12) that reading is kept as ``value_uncorrected`` in the repository's file, and this
+script uses it, so the report's numbers still reproduce. The FV-3 section also prints the
+corrected reading's differences.
 """
 
 from __future__ import annotations
@@ -28,6 +33,11 @@ ALPHAS = (5, 10, 15, 20, 25, 30)
 TOL = {"dutch_roll.period": (0.05, 0.0), "dutch_roll.inv_t_half": (0.10, 0.02),
        "roll.inv_t_half": (0.10, 0.05), "spiral.inv_t_half": (0.20, 0.02)}  # fmt: skip
 LN2 = math.log(2.0)
+
+
+def repo_value(point: dict) -> float:
+    """The repository's reading as verified (before the FV-3 deskew)."""
+    return point.get("value_uncorrected", point["value"])
 
 
 def srt(e):
@@ -86,7 +96,7 @@ def main() -> None:
             npass += ok
             ms = f"{m:.4f}" if m is not None else "  --  "
             print(f"{q:22s} a {al:2d}  ref {p['value']:.4f} (local axis {p['value_local_axis']:.4f})"
-                  f"  tol {tol:.4f}  model {ms}  {'PASS' if ok else 'FAIL'}   repo reading {rp['value']:.4f}")  # fmt: skip
+                  f"  tol {tol:.4f}  model {ms}  {'PASS' if ok else 'FAIL'}   repo reading {repo_value(rp):.4f}")  # fmt: skip
     print(f"pass {npass} of 24")
     print("== V6 Cm zeros, lef 25")
     for dh in (-25.0, 25.0):
@@ -119,10 +129,12 @@ def main() -> None:
         for who, d in (("verifier", dig), ("repo", None)):
             if d is None:
                 roll = next(
-                    x["value"] for x in rdig["roll.inv_t_half"]["points"] if x["alpha_deg"] == al
+                    repo_value(x) for x in rdig["roll.inv_t_half"]["points"] if x["alpha_deg"] == al
                 )
                 spir = next(
-                    x["value"] for x in rdig["spiral.inv_t_half"]["points"] if x["alpha_deg"] == al
+                    repo_value(x)
+                    for x in rdig["spiral.inv_t_half"]["points"]
+                    if x["alpha_deg"] == al
                 )
             else:
                 roll = next(
@@ -161,12 +173,20 @@ def main() -> None:
     print("== FV-3 raw-render axis tilt (px per 1000 px) and repository-minus-verifier differences")
     for q in TOL:
         diffs = [
-            a["value"] - b["value_local_axis"]
+            repo_value(a) - b["value_local_axis"]
             for a, b in zip(rdig[q]["points"], dig[q]["points"], strict=True)
         ]
         print(
             f"{q:22s} tilt {dig[q]['raw_render_axis_tilt_px_per_1000']:+.2f}  diffs {np.round(diffs, 4).tolist()}"
         )
+        if "value_uncorrected" in rdig[q]["points"][0]:
+            fixed = [
+                a["value"] - b["value_local_axis"]
+                for a, b in zip(rdig[q]["points"], dig[q]["points"], strict=True)
+            ]
+            print(
+                f"{'':22s} after the FV-3 fix (corrected reading): diffs {np.round(fixed, 4).tolist()}"
+            )
 
 
 if __name__ == "__main__":
