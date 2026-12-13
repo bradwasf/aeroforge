@@ -31,6 +31,12 @@ VENV_LAUNCHER = (sys.platform == "win32"
 PYTHON: str = sys._base_executable if VENV_LAUNCHER else sys.executable  # type: ignore[attr-defined]
 
 
+#: what a process started with :data:`PYTHON` must pass to the Python processes *it* starts with
+#: :data:`PYTHON`: the interpreter removes ``__PYVENV_LAUNCHER__`` from its own environment at
+#: start-up, so a grandchild would not find this virtual environment. Empty elsewhere.
+LAUNCHER_ENV: dict[str, str] = {"__PYVENV_LAUNCHER__": sys.executable} if VENV_LAUNCHER else {}
+
+
 def python_env(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
     """The environment for a process started with :data:`PYTHON`: ``env`` (default: this
     process's environment) plus ``__PYVENV_LAUNCHER__`` behind a Windows venv launcher, so the
@@ -38,6 +44,4 @@ def python_env(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
     and ``env`` is ``None``."""
     if not VENV_LAUNCHER:
         return dict(env) if env is not None else None
-    out = dict(os.environ if env is None else env)
-    out["__PYVENV_LAUNCHER__"] = sys.executable
-    return out
+    return {**(os.environ if env is None else env), **LAUNCHER_ENV}

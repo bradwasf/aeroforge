@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
-from _real_python import PYTHON, python_env
+from _real_python import LAUNCHER_ENV, PYTHON, python_env
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.parent_watch import stop_server_with_parent, watch_parent
@@ -191,9 +191,10 @@ def test_server_exits_when_its_parent_dies_even_with_the_pipe_open(tmp_path):
     r, w = os.pipe()
     middle = subprocess.Popen(
         [PYTHON, "-c",
-         "import subprocess, sys, time\n"
+         "import os, subprocess, sys, time\n"
          f"log = open({str(tmp_path / 'server.log')!r}, 'wb')\n"
-         "p = subprocess.Popen(sys.argv[1:], stdin=0, stdout=log, stderr=subprocess.STDOUT)\n"
+         f"env = {{**os.environ, **{LAUNCHER_ENV!r}}}\n"
+         "p = subprocess.Popen(sys.argv[1:], stdin=0, stdout=log, stderr=subprocess.STDOUT, env=env)\n"
          "print(p.pid, flush=True)\n"
          "time.sleep(600)\n",
          *_server_args(tmp_path, port)],
@@ -322,8 +323,9 @@ def test_a_parent_killed_during_startup_is_noticed_through_the_stated_pid(tmp_pa
         [PYTHON, "-c",
          "import os, subprocess, sys\n"
          f"log = open({str(tmp_path / 'server.log')!r}, 'wb')\n"
+         f"env = {{**os.environ, **{LAUNCHER_ENV!r}}}\n"
          "p = subprocess.Popen([*sys.argv[1:], '--parent-pid', str(os.getpid())], stdin=0, "
-         "stdout=log, stderr=subprocess.STDOUT)\n"
+         "stdout=log, stderr=subprocess.STDOUT, env=env)\n"
          "print(p.pid, flush=True)\n"
          "os._exit(0)\n",  # gone at once: the server is still starting
          *_server_args(tmp_path, port)],
