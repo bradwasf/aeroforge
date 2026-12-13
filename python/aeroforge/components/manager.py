@@ -1157,13 +1157,18 @@ class ComponentManager:
             try:
                 self.install(u["id"], u["available"], accept_licence=accept_licence, display=display,
                              expect_plan=plan_digest(left) if expect_plan is not None else None)
-            except ComponentError as e:
+            except (ComponentError, OSError) as e:
                 if done:
-                    # the updates already installed stay (each was confirmed); say which (O2)
+                    # the updates already installed stay (each was confirmed); say which (O2),
+                    # also when the failure is an OSError such as a full disk (C-R7-1)
                     e.completed = [dict(x) for x in done]  # type: ignore[attr-defined]
                     note = ", ".join(f"{x['id']} {x['installed']} -> {x['available']}" for x in done)
-                    e.args = (f"{e.args[0] if e.args else type(e).__name__}; already updated by "
-                              f"this call: {note}", *e.args[1:])
+                    if isinstance(e, OSError) and e.strerror is not None:
+                        # str(OSError) is built from errno and strerror: keep both, and the type
+                        e.strerror = f"{e.strerror}; already updated by this call: {note}"
+                    else:
+                        e.args = (f"{e.args[0] if e.args else type(e).__name__}; already updated "
+                                  f"by this call: {note}", *e.args[1:])
                 raise
             done.append(u)
         return done

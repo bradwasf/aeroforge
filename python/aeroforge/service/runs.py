@@ -3,6 +3,7 @@ wait. Every job runs on its own thread so no request thread ever waits on comput
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 import traceback
@@ -194,4 +195,11 @@ def _job_error(e: BaseException) -> str:
     if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
         e = as_write_error(e)
     typed = from_store_error(e)
-    return f"{type(e).__name__}: {typed.message if typed is not None else e}"
+    if typed is not None:
+        return f"{type(e).__name__}: {typed.message}"
+    if isinstance(e, OSError):
+        # any other errno (ENOENT, ENOTDIR, EIO, ...): its str() holds the absolute filename,
+        # so only the errno's text is kept (RW50)
+        why = e.strerror or (os.strerror(e.errno) if e.errno else "error")
+        return f"{type(e).__name__}: {why}"
+    return f"{type(e).__name__}: {e}"

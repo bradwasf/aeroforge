@@ -39,7 +39,7 @@ minutes, hours), `validation_status` (AGENTS.md vocabulary), `known_limitations`
 `version_source`, `cost_model`. Version detection is in `detect()` (`importlib.metadata` for
 packages; for executables, by running the binary and parsing its banner — AVL, XFOIL).
 
-### Resource estimates (D-018, ARCHITECTURE §8)
+### Resource estimates (`ARCHITECTURE.md` §8)
 `cost_model: CostModel | None` is data: named size variables plus non-negative
 `CostTerm(coefficient, ((var, power), …))` sums for CPU seconds, peak memory and disk, the
 benchmark it was fitted to and the machine (and host load) it was measured on.
@@ -86,7 +86,7 @@ them to structured failure records (`blocked` downstream).
   ID). Processes that leave the group themselves (`setsid`) are not tracked. It returns a
   `SubprocessResult` (return code, outputs, wall time, `timed_out`, `cancelled`,
   `rss_exceeded`, `limit_notes`); mapping to exceptions is the adapter's choice.
-* **Windows** (DECISIONS D-018; **untested** — no Windows host was available): the child is
+* **Windows** (cross-platform target; **untested** — no Windows host was available): the child is
   created with `CREATE_NEW_PROCESS_GROUP` and assigned to a Job Object with
   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; `TerminateJobObject` runs on every exit path, so the
   tree is killed, and only processes started by the runner are in the job. A process the child

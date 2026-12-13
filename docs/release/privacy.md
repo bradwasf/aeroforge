@@ -39,7 +39,7 @@ to the locked plugin version). Update downloads larger than 1 GiB are abandoned.
 
 ## The AI assistant (only when the user sends a message)
 
-The assistant panel (D-049, `docs/design/ai-agents.md`) drives an agent CLI the user installed
+The assistant panel (`docs/design/ai-agents.md`) drives an agent CLI the user installed
 and signed into themselves (Claude Code, Codex, OpenCode, Antigravity, …) or a custom
 OpenAI-compatible endpoint the user configured. Nothing is probed when the service starts.
 Opening the panel runs, locally, each CLI's `--version` and its own sign-in status command;
@@ -54,7 +54,7 @@ with the data is governed by the user's agreement with it.
 
 `aeroforge-components` (T23, `docs/modules/components.md`) downloads the component index and
 the components the user installs or updates from the project's own GitHub Releases
-(`https://github.com/bradwasf/aeroforge/releases/download/…`, D-050), over HTTPS with a size
+(`https://github.com/bradwasf/aeroforge/releases/download/…`), over HTTPS with a size
 cap, and checks each signature and SHA-256. It runs only when the user runs it: the service
 does not expose it over its API and nothing starts it on its own. Air-gapped machines use
 offline bundles.

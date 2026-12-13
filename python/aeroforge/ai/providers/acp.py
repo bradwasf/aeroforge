@@ -105,8 +105,8 @@ def help_flags(output: str) -> str:
 
 
 def install_id(path: str) -> str | None:
-    """A short id of the installed binary (real path, size, mtime, inode): consent is tied to
-    it, so a replaced or updated binary asks again."""
+    """A short id of the installed binary (real path, size, mtime, inode, ctime): consent is
+    tied to it, so a replaced or updated binary asks again."""
     fp = fingerprint(os.path.realpath(path))
     return hashlib.sha256(fp.encode()).hexdigest()[:16] if fp else None
 

@@ -25,7 +25,7 @@ from aeroforge import project as P
 from aeroforge.graph import Engine, GraphEvent, NodeLimits, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
-from aeroforge.project import Actor, Project
+from aeroforge.project import Actor, Project, ProjectExistsError
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service.activity import ActivityRegistry
 from aeroforge.service.edits import Edit, apply_edits, validate_model
@@ -373,10 +373,23 @@ class AeroForgeService:
             try:
                 out.append(self._summary(d.name, self._open(d.name)))
             except Exception as e:  # a corrupt project must not hide the others
-                out.append({"id": d.name, "error": f"{type(e).__name__}: {e}"})
+                # an OSError's str() holds its absolute filename: keep only its text (RW48)
+                why = e.strerror if isinstance(e, OSError) and e.strerror else e
+                out.append({"id": d.name, "error": f"{type(e).__name__}: {printable(why)}"})
         return out
 
     def _summary(self, project_id: str, p: Project) -> dict[str, Any]:
+        """The project's listing row. A file it reads that cannot be read (``approvals/``,
+        ``revisions/``, ``project.json`` unreadable) is a typed 422 whose message names no
+        path, not a 500 (RW48)."""
+        try:
+            return self._summary_row(project_id, p)
+        except OSError as e:
+            raise ProjectUnreadableError(
+                f"project {project_id!r} cannot be read: {printable(e.strerror or 'error')}"
+            ) from None
+
+    def _summary_row(self, project_id: str, p: Project) -> dict[str, Any]:
         doc = p._project_doc()
         head = doc.get("head")
         revs = list((p.root / "revisions").glob("*.json"))
@@ -452,12 +465,16 @@ class AeroForgeService:
         self.projects_dir.mkdir(parents=True, exist_ok=True)
         kw = {"clock": self._clock} if self._clock else {}
         try:
-            p = Project.create(root, name, **kw)
-        except BaseException as e:
-            # a refused create leaves no directory, so the name stays free (RW39); a read-only
-            # projects directory is a typed refusal, not a 500 (RW45)
-            shutil.rmtree(root, ignore_errors=True)
-            if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
+            # exclusive: the project directory is claimed with an exclusive mkdir, so of two
+            # same-name creators exactly one owns it; the other gets the same conflict as the
+            # check above (RW46). A create refused after the claim removes only the directory
+            # it made, so the name stays free (RW39).
+            p = Project.create(root, name, exclusive=True, **kw)
+        except ProjectExistsError:
+            raise ConflictError(f"project {pid!r} already exists") from None
+        except OSError as e:
+            # a read-only projects directory is a typed refusal, not a 500 (RW45)
+            if e.errno in WRITE_ERRNOS:
                 raise as_write_error(e) from None
             raise
         try:
@@ -472,7 +489,7 @@ class AeroForgeService:
             if defn is not None:
                 self._write_graph(p, defn)
         except Exception:
-            shutil.rmtree(root, ignore_errors=True)
+            shutil.rmtree(root, ignore_errors=True)  # this call's own (exclusive create above)
             raise
         self.bus.publish("project.created", project=pid, data={"name": name})
         return self._summary(pid, p)

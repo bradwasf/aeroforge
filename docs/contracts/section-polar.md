@@ -47,7 +47,7 @@ missing point is never interpolated or filled: consumers keep the gap (design §
 
 ### State
 One of `converged`, `converged_with_warnings`, `hysteresis`, `retried`, `failed`, `not_run`
-(D-028; meanings in design §9.1). For `hysteresis`, the polar carries the branch of the sweep
+(point-level convergence states; meanings in design §9.1). For `hysteresis`, the polar carries the branch of the sweep
 direction recorded in `provenance.settings`. The other branch is a second polar.
 
 ### Regime
@@ -56,11 +56,12 @@ Optional tags from the regime classifier (design §9.2): `attached`, `trailing-e
 `outside training domain`. `null` means the point was not classified. The classifier's thresholds
 are part of the producer's settings.
 
-### Accuracy (D-015, D-028)
+### Accuracy
 - `numerical_error`: the producer's numerical-error estimate per point, in the coefficient's
   units, from a paneling/grid study where one was run. `null` means not estimated.
-- `model_uncertainty`: `U_mf` of the validation cell covering the point. `null` means unquantified
-  (fewer than three comparison points, D-028), which is never shown as zero.
+- `model_uncertainty`: `U_mf` of the validation cell covering the point (`max|e|` for `3 ≤ n < 20`
+  and the 95th percentile of `|e|` for `n ≥ 20`). `null` means unquantified
+  (fewer than three comparison points), which is never shown as zero.
 - `validity`: `validated` (the point lies in a cell that met its acceptance bounds),
   `unvalidated`, or `not_applicable` (no value at the point).
 

@@ -1,8 +1,9 @@
 # Module: `aeroforge.analyses` — sizing, mass, propulsion, performance, static stability
 
-Conceptual-design analyses organised by vehicle class (DECISIONS D-012). Each family exists as
+Conceptual-design analyses organised by vehicle class (`meta.vehicle_class`: active scope is
+fixed-wing airplanes and quadcopters; see `docs/modules/model.md`). Each family exists as
 plain functions, verified in isolation, plus a node wrapper for `aeroforge.graph`. Every output
-also carries accuracy metadata (D-015).
+also carries numerical and model-form accuracy metadata.
 
 ```
 analyses/
@@ -23,7 +24,7 @@ All quantities are SI. Positions use the structural frame (x aft, y right, z up;
 docs/conventions.md). The analyses never read or write the aileron sign, so the Navion
 source's opposite aileron convention does not enter here.
 
-## Accuracy metadata (D-015)
+## Accuracy metadata
 
 `accuracy.estimate(unit, value, …)` returns an `Estimate_<unit>` pydantic model. Every numeric
 field declares its unit, so the graph's unit check covers it.
@@ -40,7 +41,7 @@ field declares its unit, so the graph's unit check covers it.
 model's distribution kinds. It works on copies of the read slices, so the inputs are never
 mutated.
 
-### Validity-domain checks (D-015 §3)
+### Validity-domain checks
 Nodes raise graph validity flags (`ctx.flag_domain`) for every out-of-domain input they can
 detect, and those flags set `validity = outside_domain` on the estimates they concern. For the
 envelope, mission, polar and sizing nodes that is every estimate of the node; the mass and

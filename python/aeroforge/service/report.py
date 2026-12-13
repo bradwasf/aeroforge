@@ -1004,7 +1004,10 @@ def _dir_stamp(d: Path) -> tuple[int, int, int] | None:
 
 
 def _report_row(d: Path) -> dict[str, Any] | object | None:
-    """The listing row of report directory ``d``; None if it holds no ``evidence.json``."""
+    """The listing row of report directory ``d``; None if it holds no ``evidence.json`` or
+    one that does not parse into a report's fields (RW49: one damaged report is left out of
+    the listing instead of failing it; it is checked again under the lock like any other
+    row that looks incomplete)."""
     f = d / "evidence.json"
     if not f.is_file():
         return None if os.path.lexists(d) else _GONE  # moved aside by a swap, or deleted
@@ -1012,17 +1015,23 @@ def _report_row(d: Path) -> dict[str, Any] | object | None:
         raw = f.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
         return _GONE
-    ev = json.loads(raw)
+    try:
+        ev = json.loads(raw)
+        compare_to = ev.get("compare_to") or {}
+        row = {
+            "id": d.name,
+            "revision": ev["revision"]["id"],
+            "compare_to": compare_to.get("id"),
+            "content_sha256": ev["content_sha256"],
+            "generated_at": ev["volatile"]["generated_at"],
+        }
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+    if not (all(isinstance(row[k], str) for k in ("revision", "content_sha256", "generated_at"))
+            and (row["compare_to"] is None or isinstance(row["compare_to"], str))):
+        return None
     missing = _missing_files(d, ev)
-    return {
-        "id": d.name,
-        "revision": ev["revision"]["id"],
-        "compare_to": (ev.get("compare_to") or {}).get("id"),
-        "content_sha256": ev["content_sha256"],
-        "generated_at": ev["volatile"]["generated_at"],
-        "complete": not missing,
-        "missing": missing,
-    }
+    return {**row, "complete": not missing, "missing": missing}
 
 
 def _missing_files(d: Path, evidence: dict[str, Any]) -> list[str]:

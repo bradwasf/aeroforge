@@ -1,6 +1,6 @@
 # AI agents: the built-in assistant drives locally installed agent CLIs
 
-Status: implemented on `feat/ai-agents` (D-049, D-049 amendment 1). Code: `python/aeroforge/ai/`.
+Status: implemented on `feat/ai-agents`. Code: `python/aeroforge/ai/`.
 
 AeroForge does not ship a model client of its own any more. It finds the coding-agent CLIs
 already installed on the machine — **Claude Code, Codex, OpenCode, Antigravity** (plus Gemini
@@ -8,7 +8,7 @@ CLI, Cursor's agent CLI for detection, and a custom OpenAI-compatible endpoint) 
 them headlessly with their own logins, giving them **AeroForge's MCP tools and nothing else**.
 The detection and invocation are ported from T3 Code (see [Credits](#credits)).
 
-## Behaviour (D-049 amendment 1)
+## Behaviour
 
 - **Always present.** There is no enable switch and nothing to configure. `assistant.enabled`
   from older configs is dropped by the migration.
@@ -100,8 +100,12 @@ the `install_id` shown; `DELETE` withdraws). The consent says plainly that Antig
 and write files in its working folder, can run commands the user's own Antigravity settings
 already allow, runs as the user and can act before AeroForge stops the turn — including
 reading AeroForge's own access token. It is stored as the binary's install id (hash of real
-path, size, mtime, inode) in `assistant.providers.antigravity.consent`, written only by that
-route (the settings route refuses `consent`), so a replaced or updated binary asks again.
+path, size, mtime, inode, ctime) in `assistant.providers.antigravity.consent`, written only by that
+route (the settings route refuses `consent`), so a replaced or updated binary asks again. The
+inode change time (ctime) is part of the id, so a `chmod` or a new hard link on the binary also
+asks again, and so does the first start after upgrading to a version that added it. On Windows
+`st_ctime` is the creation time (Python 3.13), so an in-place rewrite that restores size and
+mtime is not seen there.
 
 **Fail closed.** Codex and Gemini CLI ignore unknown configuration keys (Codex warns "unknown
 feature key in config"), so a CLI too old to know a switch would silently keep that tool. Each
@@ -140,7 +144,7 @@ built from the upstream sources above.
   (`~/.local/bin`, `~/.opencode/bin`, Homebrew, …). Re-scan re-reads it.
   `AEROFORGE_AGENT_PATH`, if set, replaces all of this with one fixed PATH (packaging, tests).
 - **Version cache.** `--version` results are cached by a fingerprint of the resolved binary
-  (real path, size, mtime, inode): native binaries persist across restarts in
+  (real path, size, mtime, inode, ctime): native binaries persist across restarts in
   `<home>/cache/ai-probes/`; launchers (shebang scripts, shims, Windows non-`.exe`) are cached
   in memory for 5 minutes with the PATH in the key; failures retry after 60 s.
 - **Binary re-checks.** A turn compares the binary's fingerprint with the one detection
@@ -152,7 +156,7 @@ built from the upstream sources above.
   command is used; AeroForge never reads, prints or copies credential files, and never runs a
   login: a signed-out provider shows its own login command for the user to run.
 
-## Agent mode (D-049)
+## Agent mode
 
 Tier `agent`, above `execute` ([mcp.md](../mcp.md#permission-tiers)): create projects (from
 scratch, a model or a template), commit changes (`apply_change`, `set_model`), edit the graph,
@@ -226,8 +230,8 @@ and the panel says why.
   server's call in an inventory or a shape the walk does not know, so the walk only adds
   to the real check, the gateway, which runs every AeroForge tool under the chat's tier.
 - **Partial-restriction providers run as the user.** Antigravity keeps its own tools and could
-  read anything the user can, including the AeroForge API token file — the D-019 residual risk
-  in [mcp.md](../mcp.md). That is why it needs the explicit consent; run agents under a
+  read anything the user can, including the AeroForge API token file — the same-OS-user residual
+  risk documented in [mcp.md](../mcp.md) and [modules/graph.md](../modules/graph.md#deployment-separating-ai-agents-from-approval-power). That is why it needs the explicit consent; run agents under a
   separate OS user for real separation.
 - **OpenCode** still starts MCP servers from the user's own OpenCode config (their tools are
   denied by the wildcard rules, but the processes run).

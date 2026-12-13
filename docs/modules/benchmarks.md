@@ -2,11 +2,12 @@
 
 Status: **implemented** (tooling); datasets transcribed and second-read (see
 `validation/reports/benchmarks.md`). Requires human review before the scores are used to set
-adapter validated domains (DECISIONS.md D-015 §2).
+adapter validated domains and model-form uncertainty.
 
 ## Purpose
 
-D-015 requires every solver to be scored against published experimental data. Those errors define
+AeroForge scores every solver against published wind-tunnel and flight-test data (transcribed
+and checked twice against primary reports, with page and table references). Those errors define
 each adapter's validated domain and model-form uncertainty. This module provides:
 
 - a versioned database of transcribed wind-tunnel and flight-test results
@@ -318,7 +319,7 @@ and 32 × 64 moves the scored quantities by at most 1.3e-5/deg, 0.0054°, 3.1e-4
 ## Limitations
 
 - Scores come from the first transcription and scoring pass. A human should review them before
-  they become adapter `valid_domain` and uncertainty values (D-015 §2).
+  they become adapter `valid_domain` and uncertainty values.
 - 3-D wing geometry needs assumptions (twist and thickness distributions, tips) that the sources
   do not state. These assumptions are part of the model-form error being measured, not separated
   from it.

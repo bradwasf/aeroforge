@@ -123,7 +123,7 @@ Methods: `detect() -> Availability`, `translate(model_view, settings) -> SolverI
 - In-process adapters (pure-Python libraries) and subprocess adapters (AVL, XFOIL, JSBSim CLI)
   share the protocol.
 - Subprocess adapters run inside a per-run temp directory under the project and are killable.
-- Selected solver set: see `docs/research/capability-matrix.md` and DECISIONS.md.
+- Selected solver set: see `docs/research/capability-matrix.md` and `docs/research/solver-selection.md`.
 
 ## 5. Native Rust core
 - `aeroforge-core`: rotations (Hamilton, scalar-first, body→NED), WGS 84 frames, ODE integrators
@@ -158,7 +158,7 @@ Project explorer, requirements, 3-D viewport (mesh from geometry analysis), para
 analysis graph view with staleness, plots, results inspector with provenance, revision compare,
 experiment/optimisation workspaces, console, assistant panel. Every panel is backed by the API.
 
-## 8. Execution, resources and scaling (D-018)
+## 8. Execution, resources and scaling
 - **Resource estimation**: each adapter manifest provides `estimate(problem) -> {cpu_seconds, peak_memory,
   disk, parallel_efficiency}`. These are fitted from `benchmarks/` measurements over problem size
   (panels, grid points, time steps, Monte Carlo runs) and stored with the benchmark machine

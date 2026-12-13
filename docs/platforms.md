@@ -1,6 +1,6 @@
-# Platforms: Windows portability (issue #25, D-018)
+# Platforms: Windows portability (issue #25)
 
-D-018 asks for Windows, macOS and Linux. AeroForge is developed and tested on macOS (arm64),
+AeroForge targets Windows, macOS and Linux. AeroForge is developed and tested on macOS (arm64),
 and Linux runs in containers. Windows x64 is tested on GitHub-hosted runners by
 `.github/workflows/windows-tests.yml` (below); there is no Windows desktop machine. This page
 lists every POSIX-only API in the Python runtime (`python/aeroforge`) and in the Python the
@@ -156,8 +156,8 @@ no Python port of a `.sh` file is needed.
 ## Windows test plan
 
 **On GitHub-hosted runners (Windows x64).** `.github/workflows/windows-tests.yml` runs
-`scripts/windows/run_tests.ps1` on `windows-latest`. The owner allows GitHub Actions for this
-workflow only (2026-12-12); it is read-only (`permissions: contents: read`), uses no secrets,
+`scripts/windows/run_tests.ps1` on `windows-latest`. GitHub Actions is used for this workflow
+only; it is read-only (`permissions: contents: read`), uses no secrets,
 pins every action to a commit SHA and uploads only the test logs and JUnit XML (kept 14 days).
 It runs when a branch named `windows-ci/**` is pushed (the workflow file of that commit runs,
 no merge needed), or by hand once the file is on `main`:
@@ -170,14 +170,13 @@ gh workflow run windows-tests.yml --ref <branch> -f suite=false   # gates only
 A push whose head commit message contains `[windows-ci skip-suite]` runs the gates only. The
 `gates` job runs steps 0-3 and decides the run's conclusion. The `suite` job runs step 4 in
 three shards of test files (`-SuiteOnly -SuiteShard k/3 -SuiteWorkers <CPUs>`, about 30 min
-each on the 2-vCPU runner); it is `continue-on-error`, a report. The repository is private,
-so the runs use the account's free Actions minutes (Windows minutes count twice; a full run is
-about 100 job minutes, the gates alone about 5). Windows arm64 runners (`windows-11-arm`) are
+each on the 2-vCPU runner); it is `continue-on-error`, a report. A full run is about 100 job
+minutes, the gates alone about 5. Windows arm64 runners (`windows-11-arm`) are
 free for public repositories only: the arm64 entry is commented out until the repository is
 public.
 
 **On a Windows machine.** The same script runs in a Windows 10 22H2 or Windows 11 machine or
-VM (x86_64; arm64 later) that the owner provides. No AeroForge task creates, downloads or
+VM (x86_64; arm64 later) that the maintainer provides. No AeroForge task creates, downloads or
 starts a VM or a Windows image.
 
 Prerequisites, installed per user:

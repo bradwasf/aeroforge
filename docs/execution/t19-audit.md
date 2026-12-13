@@ -1,11 +1,11 @@
-# T19 audit: execution layer (D-018, ARCHITECTURE §8)
+# T19 audit: execution layer (scalability rules and ARCHITECTURE §8)
 
-Audit of `main` at 22d087d (2026-12-11), before any T19 change. Each binding rule of
-D-018 and each item of ARCHITECTURE.md §8 is mapped to **done**, **partial** or **missing**,
+Audit of `main` at 22d087d (2026-12-11), before any T19 change. Each cross-platform scalability
+rule and each item of ARCHITECTURE.md §8 is mapped to **done**, **partial** or **missing**,
 with the code and tests that show it. "Done" means the code exists and a test exercises it;
 it is not a validation claim.
 
-## D-018 binding rules
+## Hardware scalability and cross-platform rules
 
 | # | Rule | Status | Evidence |
 |---|------|--------|----------|

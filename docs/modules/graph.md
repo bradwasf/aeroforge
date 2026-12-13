@@ -872,7 +872,7 @@ pointer, provenance class, fidelity, solver identity, input hash (sha256 of the 
 full key document (`inputs`, for reproducibility), seed, start time, wall time, warnings,
 validity-domain flags (`ctx.flag_domain`), error info, and `uncacheable` (reason, or null).
 
-## Accuracy (D-015)
+## Accuracy
 A node reports error bars per output with `ctx.report_accuracy(output, *, numerical_error=,
 numerical_error_method=, model_uncertainty=, model_uncertainty_source=, validity=,
 validity_basis=)`. Its arguments:
@@ -943,7 +943,6 @@ status, and the domain-flag override to `unvalidated`. See
   record which fields were set explicitly); values and types are exact.
 
 ## Companion: project store trust and integrity (`aeroforge.project`)
-Threat model: DECISIONS **D-019**.
 
 * **Approval boundary.** `Project.approve(rev, capability)` requires a
   `HumanApprovalCapability` (`aeroforge.project.authority`). It cannot be constructed directly,
@@ -970,7 +969,7 @@ Threat model: DECISIONS **D-019**.
   names and any name or field name that is not an exact `str`, so the API cannot forge
   approval entries. Entries that log only the record's hash still verify against their file
   (which must carry this project's id).
-* **In and out of scope (D-019).** Approval integrity holds against any actor using
+* **In and out of scope.** Approval integrity holds against any actor using
   AeroForge's APIs, MCP tools or project files through normal operations, including
   reading, writing, copying and text-editing files in the project directory. It does
   **not** hold against code executing under the same OS account: such code can mint a
@@ -1037,18 +1036,29 @@ Threat model: DECISIONS **D-019**.
   If a crash interrupts the last step, the log reports damage until a human runs
   `reseal-log` again, which completes the pending event instead of resealing anew.
   Approvals whose entries were dropped are rejected until a human re-approves them.
-* **Truncation (m3).** Every revision file must have a `revision_created` event (or be
+* **Truncation and known limits (m3).** Every revision file must have a `revision_created` event (or be
   adopted by a reseal), so truncating the log, even with a consistent `log.head` rewrite,
   or deleting both files is detected as long as it removes a revision's event. So is
   dropping trailing events after which the log's last recorded head is no longer the
-  current one (fix round 4). Still undetected: dropping trailing events that create no
-  revision and after which the last recorded head is still the current one
-  (`revision_approved`, which only makes the approval invalid, the safe direction;
-  `approval_refused`; service events; a move away from and back to the same revision)
-  together with a `log.head` rewrite, and deleting the log of a project that has no
-  revisions and no head. The full list is D-019 "Known limits". The hashes are unkeyed and not anchored outside the project, so
-  anyone who can run code as the owner can rebuild a consistent chain. That case is out of
-  scope (D-019).
+  current one (fix round 4). Because the hashes are unkeyed and not anchored outside the project,
+  the following file-edit operations (without computing hashes) remain undetected:
+  - dropping trailing events that create no revision and leave the last recorded head unchanged
+    (`revision_approved`, which only invalidates the approval — the safe direction;
+    `approval_refused`; service events; a move away from and back to the same revision)
+    together with a `log.head` rewrite, or restoring an older snapshot (rollback) of `log.jsonl`,
+    `log.head` (and `project.json` across a head move);
+  - deleting `log.jsonl` and `log.head` of a project that has no revision files and no head;
+  - replacing the entire project directory (including `project.json`) with another project;
+  - **twins** (two directories sharing `id`, `name`, `created` and `head`, e.g. from `cp -r`):
+    a line appended to one copy that moves no head can be copied with `log.head` into the other
+    (copy a project by creating a new one and committing the model, not by copying its directory);
+  - moving `log.head` back and re-announcing existing lines (adds only a noisy `log_recovered`
+    record, approving nothing), or inserting blank/whitespace lines (skipped by the parser);
+  - deleting an approval copy (the log remains authoritative and `approve()` restores it) or
+    deleting a revision file (an event without its effect is a valid crash state, though reading
+    that revision fails).
+  Anyone who can run code as the owner can rebuild a consistent chain; that case is out of scope,
+  and OS-user separation below is what prevents all of these.
 * **Durability.** `append_line` fsyncs the file (and the directory entry when it creates
   the file), and `atomic_write` fsyncs the temporary file and the directory (POSIX). `os.fsync` maps to `_commit` on Windows; Windows has no directory fsync.
   Cross-process locking uses `fcntl.flock` (POSIX) or `msvcrt.locking` (Windows; not
@@ -1056,7 +1066,7 @@ Threat model: DECISIONS **D-019**.
 * **Stray files** in `revisions/` (backups, sync-conflict copies) are skipped by `revisions()`
   and listed by `stray_revision_files()`.
 
-## Deployment: separating AI agents from approval power (D-019)
+## Deployment: separating AI agents from approval power
 Library checks cannot stop code that runs as the project owner. For real separation, use the
 OS:
 

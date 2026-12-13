@@ -179,7 +179,7 @@ the study's base revision, also for humans (`move_head = False`). An AI agent ma
 optimum whose KKT check is `satisfied` with no failed evaluation (the check, not the driver's
 flag, is the evidence); a human may propose any finished feasible optimum.
 AI-authored drafts are
-`ai_agent` and only a human approves. Budgets follow D-065: the pre-run estimate is checked,
+`ai_agent` and only a human approves. Budgets follow AeroForge's execution-limit rules: the pre-run estimate is checked,
 and node limits are the human default (graph limits only tighten them) unless a human session
 passes `override_budget`. Agents cannot: the tools take no such argument and the service
 refuses an agent principal.

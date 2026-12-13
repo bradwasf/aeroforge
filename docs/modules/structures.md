@@ -19,7 +19,7 @@ analyses/nodes/structures.py
   structures.wing_box   sizing node (needs span_load)
 ```
 
-**Status (D-015 classes).** Every part is *implemented*. No independent verification report
+**Status.** Every part is *implemented*. No independent verification report
 exists (the PR #72 review is recorded only as its findings in issue #86), so no class above
 implemented is claimed. `section.py` and `beam.py` are candidates for *numerically verified*:
 closed forms, a NASA worked example and OpenAeroStruct as an independent oracle
@@ -218,7 +218,7 @@ allowables**.
 - **Wing box.** `structures.wing_box` reads the wing box from `/structures/wing_boxes` (wing,
   spar fractions, material, minimum gauges) and the material from `/structures/materials`
   (needs `yield_strength`, `ultimate_strength`, `shear_modulus`).
-- **Domain flags** (D-015; every estimate becomes `outside_domain` when any fires):
+- **Domain flags** (every estimate becomes `outside_domain` when any fires):
 
   | flag | fires when | why |
   |---|---|---|

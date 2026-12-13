@@ -14,7 +14,7 @@ run happens unless the maintainer starts one.
 
 - The production updater public key is committed as `desktop/updater/pubkey.txt`. The private
   key stays **only on the maintainer's machine and offline backups**; it is never a GitHub secret
-  (`key-management.md`, DECISIONS D-023). Without the public key file, `build.rs` fails every
+  (`key-management.md`). Without the public key file, `build.rs` fails every
   release build, by design.
 - On the signing machine: `gh` logged in with write access, Node 24 and `npm ci --ignore-scripts`
   in `desktop/` (the project-local Tauri CLI that signs), and `uv` (or any Python 3.11+ with
@@ -22,8 +22,8 @@ run happens unless the maintainer starts one.
 - Platform code signing (Apple, Windows) is not set up; the workflow has no secrets and builds
   unsigned installers (`code-signing.md`). It is optional: when the maintainer's machine has the
   credentials, sign there before the minisign step; otherwise publish unsigned and keep the
-  "unsigned build" instructions in the release notes (D-050).
-- Distribution is GitHub Releases on `bradwasf/aeroforge` (D-050): the release assets are what
+  "unsigned build" instructions in the release notes.
+- Distribution is GitHub Releases on `bradwasf/aeroforge`: the release assets are what
   users download and what the updater reads. While the repository is private, anonymous downloads
   and the update check fail; it works unchanged once the owner makes the repository public.
 
@@ -51,7 +51,7 @@ run happens unless the maintainer starts one.
 `permissions: {}` at the top, `contents: read` per job, `contents: write` only for `release`. Every
 action is pinned to a full commit SHA. No caches. **No job reads any secret**: the minisign key is
 never on GitHub, so neither a compromised build dependency nor anyone who can push a workflow
-change or a tag can sign anything (D-023).
+change or a tag can sign anything.
 
 ## Signing: on the maintainer's machine
 

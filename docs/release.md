@@ -1,8 +1,8 @@
 # Local release pipeline
 
-Releases are built, checked, signed and uploaded **on the owner's machine**: `scripts/release.sh`.
-There is no cloud CI (DECISIONS D-017; the owner wants every build and test local). Releases go to
-GitHub Releases on `bradwasf/aeroforge` (D-050).
+Releases are built, checked, signed and uploaded locally: `scripts/release.sh`.
+Development builds and tests run locally via `scripts/check.sh` rather than cloud CI. Releases go to
+GitHub Releases on `bradwasf/aeroforge`.
 
 **`.github/workflows/release.yml` is superseded by `scripts/release.sh`.** It is kept, unchanged
 in behaviour, until the owner decides whether to delete it. Nothing in this pipeline runs or
@@ -40,7 +40,7 @@ dist/<tag>/targets/   per-target outputs before collection
 
 Each target's assets: the installers, the unsigned update artifact, `sbom-<target>.cdx.json`
 (CycloneDX 1.5, from `installer_notices.py`), `THIRD_PARTY_NOTICES-<target>.md`,
-`os-floor-<target>.json` (D-045 check) and `aeroforge-<version>-third-party-source-<target>.tar`.
+`os-floor-<target>.json` (measured OS platform-floor check) and `aeroforge-<version>-third-party-source-<target>.tar`.
 That tar holds the corresponding source of the third-party GPL/LGPL/MPL object code the installer
 carries. Each archive is downloaded and SHA-256-verified by
 `scripts/release/third_party_source.py` from the `source-offer.json` the notices step writes,
@@ -169,7 +169,7 @@ The updater signing step needs the project-local Tauri CLI: `(cd desktop && npm 
 ### Platform signing and notarisation (owner steps, not automated)
 
 Not done by the script, and nothing is bought: the installers are unsigned (macOS: ad-hoc
-signature), which D-050 allows; the release notes carry the Gatekeeper and SmartScreen
+signature), which the release policy allows; the release notes carry the Gatekeeper and SmartScreen
 instructions. When the owner has certificates:
 
 - **macOS** (Apple Developer Program, Developer ID Application certificate in your keychain, an

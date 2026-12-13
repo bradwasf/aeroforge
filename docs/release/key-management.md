@@ -6,7 +6,7 @@ embeds the matching **public** key and refuses any update not signed by it
 installed copy, so the key is handled only by the maintainer, offline.
 
 Nobody else generates, sees or stores the production key: not an agent, not CI, not GitHub in any
-form (no repository, environment or organisation secret; DECISIONS D-023), not this repository.
+form (no repository, environment or organisation secret), not this repository.
 It is used only on the maintainer's machine by `scripts/release/sign_release.py` (`process.md`).
 Test keys are generated at test time, marked `AEROFORGE THROWAWAY TEST KEY` (the public key file
 the Tauri CLI writes is overwritten with the marked one, so no unmarked copy exists), and refused

@@ -1,8 +1,8 @@
-# Licence evidence: matplotlib 3.11.2 (accepted, DECISIONS D-021)
+# Licence evidence: matplotlib 3.11.2 (accepted for pip installation)
 
 **Scope (2026-12-10).** The acceptance covers installation of the upstream wheel as a pip
-dependency (D-021). Redistribution inside a desktop or installer bundle is **needs-review**,
-per the DECISIONS D-042 amendment of 2026-12-10, item 2. The reasons: the wheel's single LICENSE
+dependency (optional `control` extra, under GPL-3.0-or-later). Redistribution inside a desktop
+or installer bundle is **needs-review** (component-catalogue review of 2026-12-10). The reasons: the wheel's single LICENSE
 does not cover the DejaVu fonts, and 41 Adobe AFM files say "All Rights Reserved" with no
 permission text in the wheel. The quoted reviews below predate that finding; their statement
 on the AFM files ("Adobe AFM notice") is superseded by it.
@@ -23,7 +23,7 @@ matplotlib>=3.6`). The licence findings do not depend on which extra pulls the p
 > Method: read the installed distributions (`importlib.metadata`, dist-info licence files, the
 > bundled font licence files, and Pillow's CycloneDX SBOM). I also measured which native
 > libraries are mapped into the process during report generation (`lsof -p`), the same method
-> D-016 used.
+> [used in the CasADi/GPL-3.0-or-later licence review].
 >
 > Runtime dependency closure (non-extra `Requires-Dist`):
 >
@@ -90,7 +90,7 @@ The references that table cites are defined in `SOURCES.md` of that branch as:
 >   or GPLv2 "(any later version can be used also)".
 
 ## 3. Control path (this branch)
-`validation/reports/control-verification.md` §12.3 (re-check of PR #22, rows "D-021"): the
+`validation/reports/control-verification.md` §12.3 (re-check of PR #22, matplotlib / `control`-extra rows): the
 native libraries mapped into the process on the control path were measured with `lsof`
 (`_c_internal_utils`, `_image`, `_path`, `ft2font`, `_backend_agg`, `_macosx`, PIL `_imaging`
 plus 7 permissive dylibs, kiwisolver); **Qhull is not loaded** on that path either

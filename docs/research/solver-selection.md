@@ -12,8 +12,8 @@ engineering merit and integration cost.
 | 3. Geometry → mesh for viewer; 4. aero (CL, CD, Cm, **all α, β, p, q, r derivatives**) | **AeroSandbox 4.2.10** (`AeroBuildup`, `VortexLatticeMethod`) | MIT | in-process adapter (T05) | One library covers lifting surfaces and fuselage buildup. `run_with_stability_derivatives(alpha, beta, p, q, r)` exists in both `aero_buildup.py` and `vortex_lattice_method.py` (source checked). Pure Python; already an oracle dependency. |
 | 4. Section polars (Cl, Cd, Cm vs α, Re) | **NeuralFoil 0.3.3** | MIT (weights included) | in-process (already a dependency of AeroSandbox) | XFOIL-trained surrogate; no binary needed |
 | 6. Trim, performance, optimisation | **SciPy** | BSD-3-Clause | in-process | Already a runtime dependency |
-| 7. Linear modes, transfer functions | **python-control 0.10.2** | BSD-3-Clause | in-process | D-009 |
-| 8. 6-DOF simulation, linearisation, Monte Carlo | **AeroForge native Rust core** | (AeroForge) | PyO3 | D-001/D-009; consumes the aero tables produced above |
+| 7. Linear modes, transfer functions | **python-control 0.10.2** | BSD-3-Clause | in-process | Optional `control` extra; AeroForge builds aircraft control workflows on it rather than re-implementing LTI tooling |
+| 8. 6-DOF simulation, linearisation, Monte Carlo | **AeroForge native Rust core** | (AeroForge) | PyO3 | Rust core via PyO3 for simulation and Monte Carlo throughput (to be confirmed by benchmark); consumes the aero tables produced above |
 | 5. Mass and propulsion | **Analytical models in AeroForge** (component build-up; propeller efficiency and power-lapse model), provenance class `analytical` | — | native | No public propeller or engine performance data for the Navion was verified (reference-aircraft.md gaps). Labelled, not hidden. |
 
 The slice therefore adds **no new solver dependency** beyond what T05 already plans (AeroSandbox and
