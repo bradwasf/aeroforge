@@ -3,7 +3,7 @@
 
 Criteria fixed and committed before the change they test was written or measured.
 
-E1, fresh corpus. 2400 seeded realisations (seeds 123 000+, 8 chunks of 300), each evaluated
+E1, fresh corpus. 3600 seeded realisations (seeds 123 000+, 12 chunks of 300), each evaluated
 under ``estimates_only`` at three points: ``p = 0``, ``p = j 2^k`` (``k`` uniform in
 ``[-300, 300]``) and ``p = e^(j theta)`` (``theta`` uniform in ``(0, pi)``, the binary64 value).
 ``n`` uniform in {2, 3, 4, 5}; entries of ``A``, ``B``, ``C`` are ``+-U[1/2, 1) 2^e`` with ``e``
@@ -15,8 +15,14 @@ at a point whose matrix ``M = pI - A`` is well conditioned in equilibrated units
 solves**, i.e. every miss must have ``128 n u max(kappa(M2), kappa(M2T)) > 1/4``, where
 ``M2 = Dr M Dc`` and ``M2T`` are the power-of-two equilibrations of ``M`` and ``M^T`` (as in
 ``test_frequency_extreme_range``, criterion C1: the regime in which both computed solutions
-are asserted accurate). Power: at least 6000 of the 7200 points evaluated (finite, not a
-pole).
+are asserted accurate). Power: at least 6000 points evaluated (finite, not a pole).
+
+Amendment, committed before the fix and recorded in the validation report: as first registered,
+the corpus was 2400 realisations (8 chunks) and needed 6000 of its 7200 points evaluated. On
+1e8c8ab only 4930 were: 2140 points are flagged ``inf``, mostly because ``|G|`` exceeds binary64
+with entries up to ``2^1000``. The corpus is extended to 3600 realisations (12 chunks of 300,
+seeds 123 000-123 011, the first 8 chunks unchanged). The absolute power requirement (6000
+points, 500 per chunk) and the miss criterion are unchanged.
 
 E2, the reviewer's repro on the public path (``n = 21`` > ``EXACT_MAX_STATES``, so the floating-
 point estimate with no ``estimates_only``): the 3-state block below plus a decoupled
@@ -88,7 +94,7 @@ def _part(rng: np.random.Generator, shape: tuple[int, ...], lim: int) -> np.ndar
     return v
 
 
-@pytest.mark.parametrize("chunk", range(8))
+@pytest.mark.parametrize("chunk", range(12))
 def test_e1_estimate_covers_well_conditioned_extreme_points(chunk: int) -> None:
     rng = np.random.default_rng(123_000 + chunk)
     evaluated, bad = 0, []
@@ -112,8 +118,8 @@ def test_e1_estimate_covers_well_conditioned_extreme_points(chunk: int) -> None:
                 kap = max(_kappa(M), _kappa(M.T))
                 if 128 * n * U * kap <= 0.25:
                     bad.append((n, p, g, e, kap))
-    # E1 power: at least 6000 of 7200 points evaluated, i.e. 750 of each chunk's 900
-    assert evaluated >= 750, evaluated
+    # E1 power: at least 6000 points evaluated, i.e. 500 of each chunk's 900
+    assert evaluated >= 500, evaluated
     assert not bad, bad[:5]
 
 

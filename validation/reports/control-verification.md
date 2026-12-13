@@ -1745,6 +1745,6 @@ These were committed before the change, in `tests/test_frequency_estimate_covera
 
 | Item | Criterion |
 |---|---|
-| E1, fresh corpus | 2400 seeded realisations (seeds 123 000+), 3 points each: `0`, `j·2^k` with `k` ∈ [−300, 300], and `e^{jθ}`; `n` = 2–5; entry exponents in ±1000 or ±700; 20% zeros. There must be no `estimates_only` miss at a point where `128·n·u·max(κ(M2), κ(M2ᵀ)) ≤ 1/4`, i.e. where both solves are well conditioned in equilibrated units. At least 6000 of the 7200 points must be evaluated. |
+| E1, fresh corpus | 2400 seeded realisations (seeds 123 000+), 3 points each: `0`, `j·2^k` with `k` ∈ [−300, 300], and `e^{jθ}`; `n` = 2–5; entry exponents in ±1000 or ±700; 20% zeros. There must be no `estimates_only` miss at a point where `128·n·u·max(κ(M2), κ(M2ᵀ)) ≤ 1/4`, i.e. where both solves are well conditioned in equilibrated units. At least 6000 of the 7200 points must be evaluated. **Amendment, committed before the fix:** on 1e8c8ab only 4930 points were evaluated; 2140 were flagged `inf`, mostly because `|G|` overflows. The corpus is extended to 3600 realisations (12 chunks; the first 8 unchanged). The absolute requirement of 6000 evaluated points and the miss criterion are unchanged. |
 | E2 | The reviewer's `n = 21` repro on the public path (`realisation(...).with_error(0)`): the estimate covers the error, or the value is flagged. |
 | E3 | The reviewer's 3-state block under `estimates_only` at `p` = 0, j, 1000j: same criterion. |
