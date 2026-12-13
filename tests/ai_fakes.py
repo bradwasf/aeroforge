@@ -2,7 +2,8 @@
 
 Nothing here looks at the real machine: every assistant gets ``env`` with a PATH holding only
 the fake CLIs (plus /usr/bin:/bin for ``sleep``/``ps``), so the developer's own Claude Code,
-Codex, OpenCode or Antigravity installs are never probed or run.
+Codex, OpenCode or Antigravity installs are never probed or run. Each fake is a real program
+(tests/_fake_exe.py: ``claude.exe`` on Windows) running tests/fake_agents/fake_agent.py.
 """
 
 from __future__ import annotations

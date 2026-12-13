@@ -31,10 +31,10 @@ from aeroforge.ai.procs import AgentProcess
 
 #: arguments cmd.exe would act on or change
 UNSAFE = ["x & calc", "a|b", "%PATH%", "!x!", 'say "hi"', "a b", "line1\nline2", "^", "<in",
-          ">out", "(x)", "a;b"]
+          ">out", "(x)", "a;b", "a=b", "a,b"]
 #: arguments it passes on as they are (the probes' arguments among them)
 INERT = ["--version", "acp", "--help", "auth", "status", "--json", "", "C:\\x\\y.json",
-         "a=b,c", "x/y:z@1.2.3+4~5"]
+         "x/y:z@1.2.3+4~5", "--model", "claude-opus-5-5"]
 
 
 def npm_node_shim(path: Path, rel: str) -> Path:

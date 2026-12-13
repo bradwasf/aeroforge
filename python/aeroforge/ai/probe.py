@@ -156,9 +156,10 @@ class BatchArgumentsRefused(OSError):
     """A Windows batch file was to be started with arguments ``cmd.exe`` would re-read."""
 
 
-#: Arguments ``cmd.exe`` passes on as they are: no metacharacter, quote, variable, space or
-#: line break (an empty argument is written as ``""``, which it also leaves alone).
-_BATCH_INERT = re.compile(r"[A-Za-z0-9_.:/\\+@~=,-]*")
+#: Arguments ``cmd.exe`` passes on as they are: no metacharacter, quote, variable, space,
+#: line break or argument delimiter (``=``, ``,``, ``;`` split a batch file's ``%1``); an
+#: empty argument is written as ``""``, which it also leaves alone.
+_BATCH_INERT = re.compile(r"[A-Za-z0-9_.:/\\+@~-]*")
 
 
 def _is_batch(path: str) -> bool:
