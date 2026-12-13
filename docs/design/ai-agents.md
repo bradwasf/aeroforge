@@ -154,6 +154,14 @@ built from the upstream sources above.
   every spawn: a binary swapped between the two is killed before it talks to AeroForge (#53
   and #89, R2-F1). Spawning from a file descriptor would close that window entirely but is
   not practical on macOS.
+- **Windows batch files.** Windows runs a `.cmd`/`.bat` file through `cmd.exe`, which reads
+  the command line again with its own rules, so an argument holding `&`, `|`, `%VAR%`, a quote
+  or a line break (the project name in Claude's system prompt, a JSON setting) could be cut
+  short or run as a command. Every agent process and probe is started through
+  `probe.launch_argv`: an npm shim that only runs a Node script is started as
+  `node <script>` (the `node.exe` beside the shim, else the one on PATH, as the shim itself
+  picks), and any other batch file only with arguments `cmd.exe` leaves alone; otherwise the
+  launch is refused with an explanation (the turn ends with an error, a probe fails).
 - **Sign-in** results are cached for 60 s and re-run on Re-scan. Only the CLI's own status
   command is used; AeroForge never reads, prints or copies credential files, and never runs a
   login: a signed-out provider shows its own login command for the user to run.
@@ -301,6 +309,9 @@ bundled build that wants a fixed search path can set `AEROFORGE_AGENT_PATH`.
 - `tests/test_ai_detect.py` — login-shell PATH capture and merging, version parsing, command
   resolution on POSIX and Windows (npm shims), the probe cache, process-tree kill, and the
   bridge's token/Host/Origin guards.
+- `tests/test_ai_batch_launch.py` — Windows batch-file launchers: npm Node shims started with
+  Node directly (every argument unchanged), other batch files refused unless every argument
+  is inert to `cmd.exe`; on Windows with real batch files.
 - `tests/test_ai_fix_round1.py` — fix round 1: structural ACP checks, Gemini CLI launch
   (fake: settings file, policies, flags, version/flag refusal, `--experimental-acp` fallback),
   Codex allow-list and fail-closed gates, OpenCode 2.x over the v2 API (fake server) and the

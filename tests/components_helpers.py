@@ -16,12 +16,12 @@ import json
 import os
 import shutil
 import ssl
-import stat
 import threading
 import zipfile
 from pathlib import Path
 from typing import Any
 
+from _fake_exe import exe_name, write_fake
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -43,6 +43,12 @@ POLICY_SHA = "0" * 64
 HOST = host_platform()
 HOST_PLATFORM = {"os": HOST.os, "arch": HOST.arch}
 OTHER_PLATFORM = {"os": "windows" if HOST.os != "windows" else "linux", "arch": "x86_64"}
+
+
+def fake_solver_source(banner: str) -> str:
+    """The Python source of a fake solver: it prints ``banner`` and reads its input to the end
+    (as ``echo BANNER; cat > /dev/null`` would)."""
+    return f"import sys\nprint({banner!r}, flush=True)\nsys.stdin.read()\n"
 
 
 # ---------------------------------------------------------------------------------------
@@ -248,9 +254,8 @@ class Publisher:
             tree = self.work / f"{cid}-{version}-{revision}-{plat['os']}-{plat['arch']}"
             shutil.rmtree(tree, ignore_errors=True)
             (tree / "bin").mkdir(parents=True)
-            exe = tree / "bin" / cid
-            exe.write_text(f"#!/bin/sh\necho '{banner}'\ncat > /dev/null\n")
-            exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            # prints its banner and reads its input to the end (tests/_fake_exe.py)
+            write_fake(tree / "bin" / cid, fake_solver_source(banner))
             (tree / "LICENSE").write_text("MIT test licence\n")
             for rel, data in (extra_files or {}).items():
                 (tree / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -279,7 +284,7 @@ class Publisher:
                                        fmt="tar.xz", installed_size=facts["installed_size"],
                                        tree_sha256=facts["tree_sha256"], files=facts["files"]))
         m = base_manifest(cid, version, revision, "solver-binary", artifacts=arts,
-                          entry_points={"executables": {cid: f"bin/{cid}"}},
+                          entry_points={"executables": {cid: f"bin/{exe_name(cid)}"}},
                           detect={"executable": cid, "version_regex": r"FAKESOLVER Version (\S+)",
                                   "stdin": "quit\n", "expected_version": version}, **over)
         self.manifests.append(m)

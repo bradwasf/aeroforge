@@ -13,7 +13,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from aeroforge.ai.probe import ProbeCache, fingerprint, is_launcher, run_capture
+from aeroforge.ai.probe import (
+    BatchArgumentsRefused,
+    ProbeCache,
+    fingerprint,
+    is_launcher,
+    run_capture,
+)
 from aeroforge.ai.procs import AgentProcess
 
 __all__ = [
@@ -218,7 +224,10 @@ class TurnContext:
               stdin: bool = True) -> AgentProcess:
         if self.cancelled.is_set():
             raise TurnAborted("cancelled", "cancelled")
-        p = AgentProcess(argv, env=env or self.env, cwd=str(self.work_dir), stdin=stdin)
+        try:
+            p = AgentProcess(argv, env=env or self.env, cwd=str(self.work_dir), stdin=stdin)
+        except BatchArgumentsRefused as e:
+            raise TurnAborted("error", str(e)) from e
         with self._lock:
             self.processes.append(p)
         if self.cancelled.is_set():

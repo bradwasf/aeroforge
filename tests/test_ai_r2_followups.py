@@ -83,8 +83,8 @@ def test_F1_consented_antigravity_replaced_inside_the_cache_window_does_not_run(
     a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     assert done(run_chat(a))["ok"]  # control: the consented binary runs
     before = len(_launches(fakes, "agy"))
-    agy = fakes.bin / "agy"
-    agy.write_text(agy.read_text() + "\n# swapped\n")  # inside STATUS_TTL_S: no refresh yet
+    agy = fakes.path("agy")
+    fakes.change(agy)  # inside STATUS_TTL_S: no refresh yet
     ev = run_chat(a)
     assert not done(ev)["ok"] and errors(ev)[0]["reason"] == "no_provider", ev
     assert "asked again" in errors(ev)[0]["message"], ev
@@ -95,8 +95,8 @@ def test_F1_consented_antigravity_replaced_inside_the_cache_window_does_not_run(
 def test_F1_retargeted_symlink_on_path_does_not_inherit_the_consent(svc, fakes, tmp_path):
     real_a, real_b = fakes.install("agy", where=tmp_path / "a")[0], \
         fakes.install("agy", where=tmp_path / "b")[0]
-    real_b.write_text(real_b.read_text() + "\n# a different build\n")
-    link = fakes.bin / "agy"
+    fakes.change(real_b)
+    link = fakes.path("agy")
     link.symlink_to(real_a)
     a = make_assistant(svc, fakes)
     a.grant_consent("antigravity", _status(a, "antigravity")["install_id"], by=a.svc.local_session())
@@ -119,8 +119,8 @@ def test_F1_full_provider_replaced_inside_the_window_is_probed_again(svc, fakes)
     before = len(_launches(fakes, "gemini"))
     fakes.script({"steps": [{"text": "x"}], "gemini_help_flags": [
         "--acp", "--policy", "--allowed-mcp-server-names", "--extensions"]})
-    gem = fakes.bin / "gemini"
-    gem.write_text(gem.read_text() + "\n# no --admin-policy any more\n")
+    gem = fakes.path("gemini")
+    fakes.change(gem)
     ev = run_chat(a)
     assert not done(ev)["ok"] and errors(ev)[0]["reason"] == "no_provider", ev
     assert "--admin-policy" in errors(ev)[0]["message"], ev
@@ -156,8 +156,8 @@ def test_F1_binary_swapped_between_the_check_and_the_spawn_kills_the_agent(
     started: list = []
 
     def swap_then_spawn(argv, **kw):
-        f = fakes.bin / cli
-        f.write_text(f.read_text() + "\n# swapped after the pre-launch check\n")
+        f = fakes.path(cli)
+        fakes.change(f)
         p = real(argv, **kw)
         started.append(p)
         return p
@@ -475,7 +475,7 @@ def test_acp_own_session_update_before_its_id_is_known_is_held_not_refused(svc, 
 
 
 def test_acp_session_update_without_session_id_stops_the_turn(svc, tmp_path):
-    from verify_ai_agents import FAKE_ACP, PY, _script
+    from verify_ai_agents import FAKE_ACP, _fake
 
     # a variant of the verifier's scripted fake that drops sessionId from one update
     body = FAKE_ACP.replace(
@@ -484,8 +484,8 @@ def test_acp_session_update_without_session_id_stops_the_turn(svc, tmp_path):
         '{{"sessionId": "s1", "update": st["update"]}})')
     assert body != FAKE_ACP
     a, _ = _acp_assistant(svc, tmp_path, [{"update": MSG["update"], "nosid": True}])
-    _script(tmp_path / "acpbin" / "agy", body.format(
-        py=PY, scen=str(tmp_path / "acp-scenario.json"), log=str(tmp_path / "acp-log.jsonl")))
+    _fake(tmp_path / "acpbin" / "agy", body.format(
+        scen=str(tmp_path / "acp-scenario.json"), log=str(tmp_path / "acp-log.jsonl")))
     st = next(p for p in a.refresh()["providers"] if p["id"] == "antigravity")
     a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     assert _stopped(list(a.chat("hi")))

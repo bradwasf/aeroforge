@@ -61,7 +61,7 @@ def test_detects_every_fake_cli_with_version_auth_and_defaults(svc, fakes):
     assert {k: (v["found"], v["version"]) for k, v in st.items() if v["found"]} == {
         "claude": (True, "2.1.0"), "codex": (True, "0.177.0"), "opencode": (True, "1.0.0"),
         "antigravity": (True, "1.2.3")}
-    assert st["claude"]["path"] == str(fakes.bin / "claude")
+    assert st["claude"]["path"] == str(fakes.path("claude"))
     assert st["claude"]["auth"] == "signed_in" and st["codex"]["auth"] == "signed_in"
     assert st["opencode"]["auth"] == "unknown" and st["antigravity"]["auth"] == "unknown"
     # fully restricted providers are on and usable (Codex hardened, so full)
@@ -88,7 +88,7 @@ def test_version_probe_is_cached_by_fingerprint(svc, fakes):
     a.refresh()
     a.status()
     assert fakes.probes("claude", "version") == 1
-    claude.write_text(claude.read_text() + "\n# changed\n")  # new size/mtime: new fingerprint
+    fakes.change(claude)  # new size/mtime: new fingerprint
     a.refresh()
     assert fakes.probes("claude", "version") == 2
 
@@ -120,7 +120,7 @@ def test_choice_persists_and_falls_back_when_unusable(svc, fakes):
     doc = json.loads((svc.home / "config.json").read_text())["assistant"]
     assert doc["provider"] == "opencode"
     assert make_assistant(svc, fakes).status()["provider"] == "opencode"  # persisted
-    (fakes.bin / "opencode").unlink()
+    fakes.path("opencode").unlink()
     st = a.refresh(force=True)
     assert st["provider"] == "claude" and st["chosen"] == "opencode" and st["automatic"]
 

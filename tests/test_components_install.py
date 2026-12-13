@@ -365,7 +365,7 @@ def test_modified_installed_file_detected(pub: Publisher, ca: ThrowawayCA, tmp_p
         m.refresh()
         m.install("fakesolver")
     exe = find_executable("fakesolver", manager=m)
-    exe.write_text(exe.read_text() + "# tampered\n")
+    exe.write_bytes(exe.read_bytes() + b"# tampered\n")
     res = m.verify()
     assert res[0].status == "modified"
 

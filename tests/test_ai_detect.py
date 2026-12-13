@@ -31,6 +31,8 @@ from aeroforge.ai.shellenv import (
 )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the login-shell PATH is read on POSIX "
+                    "only; Windows reads PATH from the registry (shellenv._windows_registry_path)")
 def test_login_shell_capture_round_trip():
     cmd = build_env_capture_command("/bin/zsh", ["PATH", "FNM_MULTISHELL_PATH"], "/usr/bin")
     assert cmd.startswith("(trap - DEBUG)")  # a DEBUG trap must not print markers
@@ -64,7 +66,9 @@ def test_parse_antigravity_version_and_opencode_ready_line():
     assert parse_server_url("opencode server listening on http://127.0.0.1:4096") is None  # unfinished
 
 
-def test_resolve_command_posix_and_windows(tmp_path):
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX rules: a ':'-separated PATH (a "
+                    "Windows path has a drive colon) and the execute bit (Windows has none)")
+def test_resolve_command_posix(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     a.mkdir()
     b.mkdir()
@@ -77,7 +81,10 @@ def test_resolve_command_posix_and_windows(tmp_path):
     assert resolve_command_all("tool", env, "linux") == [str(a / "tool"), str(b / "tool")]
     assert resolve_command_all("noexec", env, "linux") == []
     assert is_launcher(str(a / "tool"), "linux")
-    # Windows: PATHEXT and npm .cmd shims resolve to the native exe they forward to
+
+
+def test_resolve_command_windows(tmp_path):
+    """PATHEXT and npm .cmd shims resolve to the native exe they forward to (any platform)."""
     w = tmp_path / "w"
     w.mkdir()
     (w / "codex.exe").write_bytes(b"MZ")
@@ -217,5 +224,13 @@ def test_suite_guard_resolves_every_agent_name_to_a_sentinel(_real_agent_cli_gua
     for name in AGENT_CLI_NAMES:
         found = resolve_command(name, dict(os.environ), sys.platform)
         assert found is not None and os.path.dirname(found) == guard_bin, (name, found)
+    if sys.platform == "win32":  # no login shell there: PATH comes from the registry
+        from aeroforge.ai.shellenv import hydrated_environment
+
+        env = hydrated_environment(dict(os.environ), platform="win32")
+        for name in AGENT_CLI_NAMES:
+            found = resolve_command(name, env, "win32")
+            assert found is not None and os.path.dirname(found) == guard_bin, (name, found)
+        return
     login = _read_login_shell(os.environ["SHELL"], ["PATH"], 5.0)
     assert login["PATH"].split(os.pathsep)[0] == guard_bin
