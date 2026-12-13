@@ -7,15 +7,7 @@
   **No implementation code was changed.**
 - Machine: Apple M5 Pro (18 cores), macOS 27.2.1 arm64, GNU Fortran 16.2 (Homebrew), Python
   3.13.7. Load average was 15–43 throughout, from other jobs. Every timing below is from a
-  loaded host and is not for system requirements (hardware requirements are calibrated only from unloaded runs).
-
-## Decisions this report relies on
-
-- **Accuracy policy:** Every physics capability is cross-validated against an independent implementation with disagreements reported; experimental benchmarks define validated domains and model-form uncertainty in adapter manifests; results carry numerical error estimates where computable and flag results outside any validated domain as `unvalidated`.
-- **GPL-3.0-or-later project licence and solver aggregation:** AeroForge is GPL-3.0-or-later; GPL-2.0-or-later and LGPL-2.0-or-later solvers (AVL, XFOIL) run as separate executables via files/stdin (aggregation). XFOIL and AVL licensing follows their published licences rather than individual source-file comments.
-- **Control-surface parity on mirrored surfaces (`docs/conventions.md` "Mirrored control surfaces"):** Mirror parity is fixed by the control channel — elevator and flap symmetric, aileron and rudder antisymmetric — for every surface orientation; signs follow trailing-edge direction along the surface normal (15° perpendicular ambiguity threshold); omitted rudder `mirror="symmetric"` defaults are overridden to antisymmetric with a warning, and explicit contradictions raise.
-- **Aero-adapter round-5 rules:** Adapter hashes/fingerprints include solver distribution identities (content digests for AeroSandbox/NeuralFoil, RECORD digests for CasADi/NumPy/SciPy); mirrored-pair interference regions are flagged against converged VLM; VLM strips are at least ½ × collocation offset (flagged below 0.25); coplanar-wake band scales with max(deflected chord, downstream chord).
-- **Local quality gate:** Development checks run locally via `scripts/check.sh`.
+  loaded host and is never used for system requirements.
 - Tests: `tests/verify_avl_xfoil_build.py`, `tests/verify_avl_xfoil_avl.py`,
   `tests/verify_avl_xfoil_xfoil.py`, `tests/verify_avl_xfoil_crossval.py`.
   - Result: 118 passed, 1 skipped, 12 xfailed (strict). Each xfail is a confirmed defect
@@ -26,6 +18,14 @@
 - `scripts/check.sh` passes on the committed tree: cargo fmt, clippy, cargo test, ruff,
   pytest, cargo deny, licence audit, notices and pip-audit. Its pytest step ran
   397 passed, 1 skipped, 12 xfailed.
+
+## Decisions this report relies on
+
+- **Accuracy policy:** Every physics capability is cross-validated against an independent implementation with disagreements reported; experimental benchmarks define validated domains and model-form uncertainty in adapter manifests; results carry numerical error estimates where computable and flag results outside any validated domain as `unvalidated`.
+- **GPL-3.0-or-later project licence and solver aggregation:** AeroForge is GPL-3.0-or-later; the GPL-2.0-or-later solvers AVL and XFOIL (with the LGPL Xplot11 library) run as separate executables via files/stdin (aggregation). XFOIL and AVL licensing follows their published licences rather than individual source-file comments.
+- **Control-surface parity on mirrored surfaces (`docs/conventions.md` "Mirrored control surfaces"):** Mirror parity is fixed by the control channel — elevator and flap symmetric, aileron and rudder antisymmetric — for every surface orientation; signs follow trailing-edge direction along the surface normal (15° perpendicular ambiguity threshold); omitted rudder `mirror="symmetric"` defaults are overridden to antisymmetric with a warning, and explicit contradictions raise.
+- **Aero-adapter round-5 rules:** Adapter hashes/fingerprints include solver distribution identities (content digests for AeroSandbox/NeuralFoil, RECORD digests for CasADi/NumPy/SciPy); mirrored-pair interference regions are flagged against a VLM 80×20 reference at 25 %; VLM strips are at least ½ × collocation offset (flagged below 0.25); coplanar-wake band scales with max(deflected chord, downstream chord).
+- **Local quality gate:** Development checks run locally via `scripts/check.sh`.
 
 ## 1. Expectations, fixed before the checks
 

@@ -25,7 +25,7 @@ not tolerated. They are pinned exactly in `tests/fixtures/airfoil/recorded_excee
 ## 0. Oracle and reference data
 
 **naca456 (project-local test oracle).** The oracle is the public-domain PDAS naca456 package, built locally by
-`scripts/build_naca456.sh` (used only as a test oracle; AeroForge's implementation is written from the NACA/NASA reports):
+`scripts/build_naca456.sh` (a test oracle; its `epspsi.f90` is also the source of the 6/6A ψ/ε arrays in `_naca6_data`, so it is not independent of that data, see §3):
 
 * Fresh directory under the git-ignored `.tools/`.
 * Zip SHA-256 `327f9dae…62f2c9`, verified before unpacking.

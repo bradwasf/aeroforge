@@ -5,6 +5,9 @@ once independently (`validation/reports/components-verification.md`, verdict "me
 fixes"); this report includes the fix round (§7) and the measured-dependency platform-floor change (§9),
 which await re-verification. Design: `docs/design/component-manager.md`.
 
+Host: macOS 27.2.1 arm64 (Darwin 27.2.0), CPython 3.13.7, Homebrew GCC 16.2.0, Docker 29.10.1
+(linux/arm64 containers). All numbers below were measured on this host on 2026-12-10.
+
 ## Decisions this report relies on
 
 - **Component manager architecture (`docs/design/component-manager.md`):**
@@ -17,9 +20,6 @@ which await re-verification. Design: `docs/design/component-manager.md`.
 - **Platform minimums from measured dependency floors (§9):** Supported OS minimums equal the maximum floor measured across all shipped binaries, runtimes, and wheels (`packaging/components/platform-policy.json`: macOS 26.0, glibc 2.38).
 - **XFOIL and AVL published-licence rule (§10.1):** Licensing verdicts for XFOIL, AVL, and routines shipped inside them (EISPACK in AVL; routines citing *Numerical Recipes* such as XFOIL `sort.f` HSORT) follow XFOIL's and AVL's published licences (GPL-2.0-or-later) rather than source-file comments; upstream-named third-party components (LAPACK 3.10 in AVL) and statically linked toolchain runtimes keep their own notices.
 - **GitHub Releases distribution (§11):** Official component downloads and manifests are hosted on GitHub Releases of `bradwasf/aeroforge` (`https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>`) with offline minisign signing (`docs/release/`).
-
-Host: macOS 27.2.1 arm64 (Darwin 27.2.0), CPython 3.13.7, Homebrew GCC 16.2.0, Docker 29.10.1
-(linux/arm64 containers). All numbers below were measured on this host on 2026-12-10.
 
 ## 1. Automated tests
 

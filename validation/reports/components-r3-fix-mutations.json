@@ -252,7 +252,7 @@
   "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_the_d7_abi_floor_message_is_never_excepted\n1 failed, 7 passed in 0.20s"
  },
  {
-  "id": "D-050 make_index",
+  "id": "GitHub Releases make_index",
   "file": "scripts/components/make_index.py",
   "tests": [
    "tests/test_components_r3_fixes.py::test_make_index_writes_release_asset_urls_and_a_release_plan"
@@ -263,7 +263,7 @@
   "tail": "=========================== short test summary info ============================\nFAILED tests/test_components_r3_fixes.py::test_make_index_writes_release_asset_urls_and_a_release_plan\n1 failed in 0.15s"
  },
  {
-  "id": "D-050 check_release",
+  "id": "GitHub Releases check_release",
   "file": "scripts/components/check_release.py",
   "tests": [
    "tests/test_components_r3_fixes.py::test_check_release_refuses_other_hosting"

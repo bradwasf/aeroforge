@@ -464,7 +464,7 @@ The columns are the PPAR node counts 80/160/320, with the observed order p.
 - **Benchmarks**: `benchmarks/avl_xfoil.py` measures CPU time and peak RSS per solver process
   via `getrusage(RUSAGE_CHILDREN)` in a fresh helper process, minimum of 3. Results are in
   `benchmarks/results/avl_xfoil-darwin-arm64.json`, measured with load average 14–30, so
-  **not for system requirements** (hardware requirements are published only from unloaded benchmark runs).
+  **not for system requirements** (timings from loaded runs are never used for requirements).
 
 | AVL vortices N | CPU 1 case [s] | CPU 10 cases [s] | peak RSS [MiB] | output per case [KiB] |
 |---|---|---|---|---|

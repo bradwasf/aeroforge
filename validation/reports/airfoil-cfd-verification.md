@@ -138,7 +138,7 @@ go in Part B.
   Debian 12 and RHEL 9. **Release-blocking.**
 - Windows plan: judged on whether each step is implemented. The `MPI_HOME` branch for MS-MPI is
   expected to be unimplemented. Expectation: serial/omp via MSYS2 is plausible; MPI is not yet
-  credible. **Release-blocking** (Windows CFD support is documented as untested for merge).
+  credible. **Release-blocking** (an "untested" Windows status is acceptable for merge, not for release).
 
 ### A7. Gate cost
 - With the binaries absent (`AEROFORGE_TOOLS_DIR` pointing to an empty directory), every

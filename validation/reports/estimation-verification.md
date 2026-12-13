@@ -1035,7 +1035,6 @@ Decision rule, step by step:
   Theorem 3.4) and [ARULAMPALAM2002] (read: §VI eqs. 79–83 from the page image; the prior is not
   stated). Higham 2002, Al-Mohy & Higham 2009 and the UNGM's earlier sources are cited as
   attributions only and are marked as not consulted.
-* Noise-covariance acceptance policy: recorded alongside the module documentation.
 
 ### 14.7 Gate, status and open points
 

@@ -22,8 +22,8 @@ Linux builds ran in Docker Desktop's Linux VM (aarch64, 18 vCPUs, 8.3 GB) in a c
 **loaded by other agents' builds and tests** during every measurement. Load averages (1/5/15 min)
 were recorded before and after each step and are quoted with each figure. Linux loads are the
 VM's `/proc/loadavg`, which does not see host load outside the VM. **All timings are
-loaded-host indications, not cost-model data (system requirements and cost models are calibrated
-only from unloaded runs).** T22-09 re-measures on a quiet host.
+loaded-host indications, not cost-model data (timings from loaded runs are never used for system
+requirements or cost models).** T22-09 re-measures on a quiet host.
 
 Result:
 - `tests/test_cfd_builds.py`: **29 passed, 0 failed, 0 skipped** on macOS arm64 with all
@@ -650,7 +650,7 @@ All four corresponding-source tars are again bit-identical between macOS and Lin
     set, and the exception text is installed;
   - for Construct2D on macOS, the static runtime archives were measured.
 - The verifier's D5 test (`test_macos_binaries_target_a_supported_older_macos`) still xfails,
-  strictly and as intended. It asks for minos ≤ 14.0, the superseded baseline target. The measured-dependency floor sets 26.0,
+  strictly and as intended. It asks for minos ≤ 14.0, the round-1 test's pre-policy target. The measured-dependency floor sets 26.0,
   so the test's premise is superseded. Its marker and code are untouched, and the round-2
   verifier owns any change to it. D6 (absolute load paths) is unchanged and still xfails.
 
@@ -659,7 +659,7 @@ All four corresponding-source tars are again bit-identical between macOS and Lin
 - **"All checks passed."**, 622.45 s wall (1 143.86 s user), load 27.15 → 29.00;
 - every cargo step passed;
 - pytest: **111 passed, 4 xfailed, 0 failed, 0 skipped**, 530.53 s. The xfails are the strict
-  D5 (superseded ≤ 14 target) and D6 markers;
+  D5 (the round-1 test's pre-policy ≤ 14 target) and D6 markers;
 - ruff, cargo deny, the Python licence check, the notices check and pip-audit passed.
 
 This commit changes only this report.

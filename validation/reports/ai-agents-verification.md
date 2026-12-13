@@ -1,7 +1,6 @@
 # AI agents (T25, PR #47) — independent verification
 
 Verifier: independent review sub-agent. Branch `verify/ai-agents`, based on `feat/ai-agents` @ 0d1cb7f.
-Decisions in scope:
 
 ## Decisions this report relies on
 

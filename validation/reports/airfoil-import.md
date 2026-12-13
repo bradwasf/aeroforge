@@ -970,7 +970,7 @@ equals the reference to 4.0e-15 c.
 - (Done in the follow-up: `deflect_flap`, `move_highpoints`, `smooth`, section moments of area,
   thickness table, error estimates, CFD TE hint.)
 
-## Airfoil file import specification (2026-12-10: refusal policy, leading edge, normaliser default)
+## Proposed airfoil file import specification (fix-round-3 text, 2026-12-10: refusal policy, leading edge, normaliser default)
 (Revised in fix round 2: the LE-radius clause, the refusal and heuristic clause, the code list
 and the `set_te_gap` clause. Revised in fix round 3: the backwards heuristic (VC-2), the
 code-list guard (VC-3) and the sign of the LE kink error (VC-4).)
@@ -1046,7 +1046,7 @@ code-list guard (VC-3) and the sign of the LE kink error (VC-4).)
   stays open by the miss; on NACA 9412 at blend 0.01 the end points then differ from
   XFOIL's by 1.6e-6 c). A second application shrinks the miss (4.7e-8 c on 9412, measured).
 
-### Addendum: flap deflection (follow-up)
+### Proposed addendum: flap deflection (follow-up; not part of the accepted specification)
 * `deflect_flap` re-implements XFOIL GDES `FLAP`:
   - break points as in XFOIL `SSS`;
   - an arc fills the opening surface; the overlap on the closing surface is trimmed;
