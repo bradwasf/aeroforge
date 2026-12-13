@@ -418,7 +418,7 @@ def kill_tree(pid: int, *, known: list[Any] | None = None, include_root: bool = 
 # Process tracking (issue #120)
 # --------------------------------------------------------------------------------------------
 #: Called with ``(True, pid)`` when a process that runs analysis work starts (a graph node's
-#: process, a solver subprocess) and ``(False, pid)`` once it is dead. The supervised server's
+#: process, a solver subprocess, a remote-worker subprocess) and ``(False, pid)`` once it is dead. The supervised server's
 #: reaper (:func:`aeroforge.server.parent_watch.start_reaper`) installs one, so it can kill
 #: these trees if the server itself is killed. Empty otherwise (and in every node process).
 _TRACKERS: list[Callable[[bool, int], None]] = []

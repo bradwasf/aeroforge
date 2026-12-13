@@ -202,7 +202,9 @@ store.
 
 ## Node processes and the service's lifetime (issue #120)
 
-No process that runs a node's work outlives the service that started it.
+No process the service starts to run a node's work outlives it. That covers process nodes,
+solver subprocesses and remote-worker subprocesses. It does not cover the processes listed
+under "Gaps".
 
 * **Any graceful stop** (the parent's pipe closed or the parent gone, `--exit-with-parent-pipe`;
   SIGTERM; SIGINT): the shutdown cancels every running job (`JobManager.cancel_all`, DV-20).
@@ -212,28 +214,55 @@ No process that runs a node's work outlives the service that started it.
   for SIGTERM (`tests/test_shutdown_node_workers.py`).
 * **The service killed** (SIGKILL, a crash, or the reaper ending a service that a node holding
   the GIL keeps alive, DV-28). The supervised service's reaper (POSIX,
-  `aeroforge.server.parent_watch.start_reaper`) learns of every node process and every solver
-  subprocess as it starts and ends (`aeroforge.portable.limits.process_started` /
-  `process_ended`, reported over the reaper's stdin pipe). When that pipe reaches end-of-file
-  (the service is gone), the reaper kills each tree still reported running. It first stops the
-  root (SIGSTOP), then stops its descendants by parent PID until none is new, then kills them
-  all (SIGKILL). A root is touched only if its start time is still the one read when it was
-  reported, so a recycled PID is never hit. Tested for a process node with a grandchild in its
-  own session, for a solver subprocess of a thread node, and for a GIL-stuck service.
+  `aeroforge.server.parent_watch.start_reaper`) handles this case.
+  * *Reports.* The service tells the reaper when each such process starts and ends
+    (`aeroforge.portable.limits.process_started` / `process_ended`), as lines on the reaper's
+    stdin pipe. The writes never block.
+  * *Taking a report.* The reaper takes a start report only if the process's parent is the
+    service and the service is alive. It records the process's start time with it. It reads
+    every pending report at once, and one process-table snapshot (`ps -A`, or `/proc` on
+    Linux) serves them all, so a burst of starts does not build a backlog.
+  * *Proof the service is alive.* The snapshot comes first. The reaper then checks that it is
+    still the service's child. Re-parenting is permanent, so that proves the service was
+    alive during the snapshot.
+  * *Late reports.* Reports still unread when the service died are dropped, never acted on.
+    So a PID that was reused by an unrelated process is never signalled (review B1 of PR
+    #122).
+  * *Reaping.* When the pipe reaches end-of-file (the service is gone), the reaper takes each
+    reported process whose start time still matches. It stops it (SIGSTOP), stops its
+    descendants by parent PID until none is new, then kills them all (SIGKILL).
+  * *Tested* for:
+    * a process node with a grandchild in its own session;
+    * a solver subprocess of a thread node;
+    * a GIL-stuck service;
+    * a child reported behind a burst;
+    * three reports for a process the service did not start: one read while the service
+      lives, one still unread when it dies, and one whose end report was lost. None of the
+      three is signalled.
 * **Windows** (implemented, **untested on Windows**, D-073): every node process, with limits or
   without, is in a kill-on-close Job Object. The engine closes it when the node ends,
   cancelled ones included, and the system closes it when the service ends, however it ends.
-  Solver subprocesses are in their own kill-on-close jobs (`run_subprocess`). Windows has no
-  reaper.
+  If the job cannot be made or the process cannot be assigned, *every* process node records
+  a note, not only one with limits: "...: the node's process tree is not ended by the system
+  if the service is killed". Solver subprocesses are in their own kill-on-close jobs
+  (`run_subprocess`). Windows has no reaper.
 
 Gaps:
 
 * The reaper exists only in supervised mode (`--exit-with-parent-pipe`, the desktop app). A
   service started from a terminal and then killed with SIGKILL leaves its node processes
   running until they finish.
-* A process started in the moment between its spawn and its report is not covered. The same
-  holds for one whose report did not fit in the pipe, because reports never block a node, and
-  for a descendant re-parented away from the tree before the reaper walks it (a double fork).
+* Some processes are not covered:
+  * one started in the moment between its spawn and its report;
+  * one whose start report was still unread when the service died (dropped by design, see
+    above);
+  * one whose start report did not fit in the pipe (reports never block a node);
+  * a descendant re-parented away from the tree before the reaper walks it (a double fork).
+* A lost end report leaves an entry for a process that has ended. That is harmless: its PID
+  matches only a process with the same start time (one second with macOS `ps`). One case
+  remains: the start report is read late, after the PID went to another, unreported child of
+  the service (such as `multiprocessing`'s resource tracker). The reaper then kills that
+  child once the service is gone. It is a process the service itself started.
 * Processes the service starts for other purposes (the assistant's agent CLIs) are not
   reported. Their own shutdown handler ends them on a graceful stop only.
 
