@@ -1,10 +1,14 @@
 # F-16-class reference airplane (NASA TP 1538)
 
-Status:
-- Aero model: **numerically verified**. The build-up reproduces the Appendix B sums at every
-  Table III grid point to 3.6e-15.
-- Lateral modes: **benchmark validated in part**. 20 of 24 pre-registered Fig. 15 comparisons
-  pass; the 4 failures are explained in validation/reports/f16-reference.md §4.2.
+Status: **implemented**. No independent verification report exists for this module
+(validation/reports/f16-reference.md, "Status claimed").
+- Aero model: candidate **numerically verified**. The build-up reproduces the Appendix B sums at
+  every Table III grid point to 3.6e-15. The independent review of PR #87 is summarised only in
+  issue #95, not in the repository.
+- Lateral modes: 20 of 24 pre-registered Fig. 15 comparisons pass (candidate **benchmark
+  validated** for those 20, code-to-code); the 4 failures are explained in
+  validation/reports/f16-reference.md §4.2. An independent verification of the TP 1538
+  benchmark case is still open (issue #95).
 - Static margin: fails its pre-registered check (report §4.3).
 
 **Analysis only.** The model covers flight dynamics and handling: trim, linearisation, modes

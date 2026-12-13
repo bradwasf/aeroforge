@@ -536,8 +536,20 @@ constant density, so none of this enters the 6-DOF comparison.
 - **Status decision:** the 6-DOF is **not** promoted to *benchmark
   validated*. b-0g and d3a-fine were designed after the results were seen, so re-running them
   cannot complete the A.5 rule. Promotion needs a fresh pre-registration whose cases and
-  tolerances are fixed before any run. The module also still needs the independent review that
-  the *numerically verified* step requires.
+  tolerances are fixed before any run.
+- **Independent verification record (for *numerically verified*, not for this comparison):**
+  `validation/reports/dynamics-verification.md` records five rounds by independent verifiers,
+  each neither the implementer nor an earlier verifier: §1–§7, §10, §12, §14 and §16. For the
+  components inside A.5's scope (rigid-body EOM and quaternion kinematics, inertia and products,
+  the aero table and derivative elements, trim), round 1 (§7) and round 2 (§10.7) recommend
+  **numerically verified**. Rounds 3–5 re-checked later fixes (rotor flags, the stability
+  monitor; §12.10, §14.9, §16.10) and did not change those recommendations; round 5 recommends
+  merging PR #30 (§16.10). The rotor element as a whole stays **implemented** (§10.7). These are
+  verifier recommendations. The implementer's round-5 resolution (§17) is not re-checked in that
+  report; it was reviewed independently in PR #70, whose non-blocking findings are in issue #85
+  (fixed in PR #115). Nothing in that record
+  concerns the JSBSim comparison, so it does not change the *benchmark validated* decision
+  above.
 - **Out of scope / not validated here:** rotors, buoyancy, tabulated propulsion beyond constant
   thrust, aero tables (only the derivative element was exercised), the atmosphere, wind, the
   α̇ path (JSBSim's oracle is first order there: d2 passes only with a first-order tolerance),

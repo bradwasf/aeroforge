@@ -78,6 +78,15 @@ print(json.dumps({
 """
 
 
+def test_stdlib_dirs_include_the_windows_dlls_folder(monkeypatch):
+    # CPython on Windows keeps the stdlib's extension modules in <prefix>\DLLs
+    from aeroforge.graph import node as N
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    dlls = os.path.join(os.path.realpath(os.path.join(sys.base_prefix, "DLLs")), "")
+    assert dlls in N._stdlib_dirs.__wrapped__()
+
+
 def test_argon2_cffi_lib_in_sys_modules_does_not_break_node_classes():
     pytest.importorskip("argon2")
     got = _py(ARGON2)

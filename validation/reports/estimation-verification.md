@@ -3101,3 +3101,88 @@ three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1�
 - pytest: **1,409 passed, 6 xfailed** in 1,119 s. The 6 xfails are the long-standing ones:
   H2 ×2, undeclared-round-off by design ×3 and T5. All 36 round-6 xfails now pass without their markers.
 - cargo deny, the Python licence audit, the notices check and pip-audit: all pass.
+
+## 23. Re-check of the §22 fix round on main (independent verifier, 2026-12-12)
+
+Verifier, not the implementer. Branch `verify/recheck-graph-control-estimation` from main
+`d7ba84a`. The §22 round is `88ee44b`; no later commit touches `python/aeroforge/estimation/`.
+Product code unchanged. New tests: `tests/verify_estimation_recheck_r6_fixes.py` (13 tests;
+1 marked `slow`). The PSD reference is an independent exact test written in the test file:
+symmetric elimination over `Fraction` on the largest remaining diagonal pivot, a different
+algorithm from the module's pivot-free Bareiss. Tolerances are in the test docstring and
+were fixed before the first run.
+
+**Verifier tests:** the 36 round-6 strict xfails in `tests/verify_estimation_r6_noise_cov.py`
+and `tests/verify_estimation_r6_discretize.py` lost only their markers. I diffed both files
+against the verifier's `33eebe8`: besides the markers, only a `# ruff: noqa` header line
+changed. They pass on main, together with `tests/test_estimation_noise_cov_declared.py`:
+**325 passed**.
+
+**Fail-before:** on `253ea5a` (`_linalg.py` and `discretize.py` overlaid on a scratch copy of
+the package), 4 of my tests fail:
+- the spectral-status test;
+- the n = 20 budget test, because `spectral_test` does not exist there;
+- 2 `van_loan` refusals: §21's `Φ = −I` case returned, and so did a nilpotent case, see below.
+
+The `1e60` case was not run on the old tree (101 s, §21). The Bareiss-vs-oracle test passes on
+both trees, as it should: the claim is "same decisions, faster".
+
+| ID | Item in §22 | My check on main | Verdict |
+|---|---|---|---|
+| R6-D5 (a) | `_exact_psd` is now fraction-free Bareiss with zero-pivot dropping | **Proof read.** Without pivoting, the Bareiss entries are `p_k·S⁽ᵏ⁾ᵢⱼ` (`S⁽ᵏ⁾` the Schur complement, `p_k > 0` the last pivot, since zero pivots are dropped and negative ones return). So the sign of each pivot is the sign of `S⁽ᵏ⁾_tt`. A zero pivot with a zero row is a zero row/column of the Schur complement. Removing that index gives the Schur complement of the matrix without it, and the leading block, hence the divisor `prev`, is unchanged, so the next divisions stay exact. A zero pivot with a non-zero row means a negative 2×2 minor. The common-denominator/gcd scaling is a positive congruence. Correct. **Test:** 1,500 matrices, n = 1–8: integer Gram matrices of rank 0…n, ±1 diagonal nudges, interleaved zero rows, a zero diagonal with a non-zero off-diagonal entry, and non-dyadic rational congruences `D A D`. 1,092 PSD and 408 not. **0 disagreements** with the oracle | **fixed** |
+| R6-D4 | Exactly zero rows of `sym(M)` removed before the exact test; gate checked on `S` and on the reduced matrix | **Read.** `fl(Mᵢⱼ + Mⱼᵢ) = 0` iff `Mᵢⱼ = −Mⱼᵢ` (IEEE addition is exact at zero). `r` is still the row-sum bound of the full `atol`, so `S_red + rI` not PSD implies `S + rI` not PSD. If `λ_min(S) < 0`, then `λ_min(S) = λ_min(S_red)`. **Test:** 400 matrices, n = 2–12, scales `2^±900`, shifted across the PSD boundary, 283 with zero rows carrying skew entries, 66 with subnormal `atol` (R6-N2 territory). Statuses: 274 `closed`, 126 `exact`, never `over_budget`/`rounded` (n ≤ 20). The certificate fired on **126**, and the oracle finds `S + rI` not PSD on exactly those 126 (agreement both ways). All 64 cases with `λ̂_min(S) + r < −1e-8‖S‖_F` were certified. 300 exactly feasible matrices (witness `P` with zero rows, `|M − P| ≤ atol` checked exactly), n = 3–15: none rejected. ESKF gate: re-running `r6_fix_measure.py gate` on main reproduces the §22.3 table exactly: margins ≥ 7.8e4, gate opened 0/1,000, `within_atol` ×1,000 | **fixed** |
+| R6-D5 (b) | Per-call exact-work budget (`_EXACT_BUDGET`, `_bits_allowed`), `over_budget` / `rounded` flags | **Read.** `grid = hi_bound − allowed ≤ low`, so the rounded `r′ = ⌈r/2^g⌉·2^g ≥ r` stays within the allowed spread. It is a valid stronger certificate and non-decreasing in `r`, so the verdict stays monotone. Hadamard's bound makes `_bareiss_work` an upper bound on entry sizes; only the `b^1.585` cost factor is empirical. **Measured (load 7–16):** n = 20, 2^±1000, 12 draws: 6 exact at **0.31–0.36 s**, the rest rejected cheaply, worst 0.36 s (registered ≤ 2.0 s). n = 30, 2^±500: exact at 0.74 s. n = 40, 2^±200: 3 exact at 0.73–0.78 s. n = 45, 2^±500: 4/4 `over_budget` in 0.012–0.014 s | **fixed** (the claim "worst 0.73 s within budget" is exceeded by ≤ 0.05 s here, on a loaded host; it is a timing statement, not a proof) |
+| R6-N2 | `r̂` from the exactly scaled `atol` | Included in the 400-matrix spectral test (66 subnormal-`atol` cases; no disagreement with the oracle). The verifier's `test_spectral_certificate_fires_when_lambda_hat_is_exact` (×2) passes unchanged | **fixed** |
+| R6-D1 | `atol` saturated at the largest double, labelled | The verifier's test passes unchanged, and so does its companion `…_parts_are_as_described`. No independent case added | **fixed** (verifier's tests) |
+| R6-D2 | `expm_cond` only after the `Φ`/`E₁₂` finiteness check | The verifier's tests (×4) pass unchanged. With the range guard, the 1e100–1.7e308 cases are now refused before `expm` | **fixed** |
+| R6-D3 / R6-N1 | `_check_dt` accepts only real numbers | Beyond the verifier's 24 + 39 values, I ran 19 more inputs through all four functions under `warnings` as errors: `Decimal` NaN, sNaN, Infinity, `-0`, `1e-400` (positive, but 0.0 as a float); `Fraction(1, 10**400)`; `Fraction(10**400)`; `10**400`; a `longdouble` that underflows; `np.float64('nan')`; a complex 0-d array; object 0-d arrays holding a float or a complex; `timedelta64`; a 1-d `[0.01]`; `-0.0`. Each is refused with `ValueError`, or accepted when it is a positive finite real (`float16`, `uint8`, `5e-324`, object-dtype float). No other exception and no warning | **fixed** |
+| R6-D6 | Refuse `‖F·Δt‖₁ > 2⁴³` before `expm` | `van_loan` and `van_loan_bounded` refuse §21's `Φ = −I` case (1e100), §21's 101 s case (1e60), `F = −1` at `2⁴³·(1 + 1e-7)`, and `F·Δt` overflowing to inf. Each refusal is a `ValueError` in < 1 s | **fixed** |
+| n > 8 | Restricted supports for every `k` | Re-ran `r6_fix_measure.py slip` on main (scratch copy of the scripts). F1–F3 are **identical** to §22.5: 1/158, 11/276, 13/337. G1–G4: 6/259, 7/279, 6/239, 9/269 = **28/1,046**, 0 certified-feasible rejected, **0/4,800** monotonicity violations, identical to §22.5. The implementer-families part loads rounds 3–5 with `git show`, which failed from the scratch directory; it was not re-run. This is a reproduction with the implementer's harness, not an independent estimate | **reproduced** |
+
+### 23.1 Observations (non-blocking)
+
+* **The R6-D6 guard is conservative for non-normal `F`.** `F = [[0, 1e50], [0, 0]]`,
+  `Δt = 1`: the exact result is finite (`Φ = I + F`, `Q_d` computed correctly by
+  `253ea5a`), but main refuses it, because `‖FΔt‖₁ = 1e50 > 2⁴³`. The rationale in the
+  docstring (`κ_exp ≥ ‖A‖`) also holds here. The rounding of `fl(FΔt)` moves `Φ₁₂` by
+  `u·1e50` absolutely, which is a 1-ulp relative change. So the refusal costs completeness,
+  not soundness. Worth one sentence in the docs: "refuses some steps whose result is finite".
+* `first_order_bounded(F = −1, Δt ≈ 8.8e12)` returns `Φ = 1 + FΔt ≈ −8.8e12` with a small
+  "rigorous" `atol`. That is as documented: the bound covers rounding only, and `excludes`
+  names the O(Δt²) truncation. Callers must not read `is_rigorous` as accuracy of `Φ`.
+
+* **The verifier's wall-clock test is close to its limit.**
+  `verify_estimation_r6_noise_cov.py::test_one_declared_check_at_n30_takes_under_a_second`
+  failed once, at **1.01 s** against its 1.0 s limit. That was in the full `not slow` run
+  (4 workers, host load 17–20 on 16 cores). Run alone at the same load it passed 3 of 3
+  times. The exact path takes 0.70–0.74 s, so the limit leaves about 30 % headroom, and a
+  loaded host uses it up. This is not a product defect: no product code changed, and the
+  cost is as measured above. The test may flake in a gate run on a busy machine.
+
+### 23.2 Status recommendation
+
+- **Declared-error check (`check_noise_covariance` with `atol`):** **numerically verified**
+  (soundness, completeness under the stated eigensolver assumption, monotonicity). §21.7
+  made this conditional on fixing R6-D4 and R6-D5. Both are fixed and verifier-checked here:
+  - an exact PSD decision equal to an independent oracle on 1,500 + 400 matrices;
+  - no rejection of 300 exactly feasible matrices with zero/skew rows;
+  - the ESKF gate never opens on 1,000 `Q_d`;
+  - the per-call cost measured within about 0.8 s, and `over_budget` flagged.
+
+  VALIDATION.md's row "Estimation: declared-error check — I, R6-D4/D5 fixes not re-verified"
+  can move to **NV**.
+- **`first_order_bounded`, `van_loan_bounded`:** **numerically verified**. R6-D1, R6-D2,
+  R6-D3, R6-N1 and R6-D6 are fixed. `van_loan_bounded` may now claim "finite or `ValueError`"
+  without the `‖MΔt‖ ≲ 1e8` scope, because the guard refuses before `expm`.
+- **Numerics fix batch #70, estimation part:** from **implemented (fixes)** to **numerically
+  verified**.
+- Not **benchmark validated**: there is no comparison with published data.
+- No blocking defect.
+
+*Test lines* (this worktree, uv CPython 3.13.18; one combined run over the three
+re-checks):
+`CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh uv run pytest -q -n 4 <12 files>`
+→ `526 passed, 1 xfailed`. The estimation share is 338 passed:
+- `verify_estimation_recheck_r6_fixes.py`: 13;
+- `verify_estimation_r6_noise_cov.py`, `verify_estimation_r6_discretize.py` and
+  `test_estimation_noise_cov_declared.py`: 325 together.

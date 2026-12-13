@@ -1,6 +1,11 @@
 # Validation report: `aeroforge.analyses.structures` (M3 preliminary structures)
 
-This is the implementer's report. It has not been independently verified yet.
+This is the implementer's report. No independent verification report exists for this module.
+PR #72 was reviewed by an independent reviewer before merge; that review is recorded only as its
+non-blocking findings in issue #86 (the wing-box error estimate, mirrored mass items, material
+key names, the openaerostruct bundling flag, the 0.577 shear-ratio citation), outside the
+repository, and does not state which section or beam checks it re-ran. Those findings were fixed
+in PR #115 (§4, "Fix (issue #86)").
 
 - **Tolerances** were fixed in each test module's docstring before the first run, and none was
   loosened afterwards. One assertion was corrected after the first run: it checked a
@@ -11,9 +16,12 @@ This is the implementer's report. It has not been independently verified yet.
   numpy 2.5.5 and scipy 1.18.1.
 - **Tests:** `tests/test_structures_{section,beam,wingbox,nodes,oas_oracle}.py`, 83 tests.
 
-Status (verification status classes): section and beam are **numerically verified**. The wing-box sizing is
-**implemented**, with numerically verified identities. Nothing is **benchmark validated**:
-no measured structure has been compared.
+Status (verification status classes): every part is **implemented**; with no independent verification record,
+no class above implemented is claimed. Section and beam are candidates for **numerically
+verified** (closed forms, a NASA worked example and OpenAeroStruct as an independent oracle,
+§1, §2, §5). The wing-box sizing's internal identities (load balance, sizing optimality, the
+closed-form cap area, first-order spanwise convergence) pass with stated tolerances (§3, §4).
+Nothing is **benchmark validated**: no measured structure has been compared.
 
 ## 1. Section: thin-walled single cell
 

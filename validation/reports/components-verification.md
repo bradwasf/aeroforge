@@ -867,3 +867,5 @@ Parts A3 and B3.1–B3.8 and every round-3 test and script). Exit code **0**, "A
 The round-3 8-process store stress test ran inside the gate at its default 12 s and passed.
 Because the xfails are strict, a fix to any defect will make the gate fail until its marker is
 removed.
+
+Round-7 re-check of the §17/§18 fix rounds (main d7ba84a): `validation/reports/components.md` §19.

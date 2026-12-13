@@ -12,14 +12,14 @@
 - **Fix status (added by the implementer after verification, 2026-12-10):** every defect
   D1–D11 and D13 is fixed on `feat/service`; see §8. All 20 strict xfails were removed and pass.
   Test adaptations required by the fixes are listed in §8.2; none weakens an assertion.
-- Threat model: the one in the verification scope (approval integrity holds against normal API, MCP, and file operations, while arbitrary code under the same OS account is out of scope; the formal approval-integrity specification had not yet been committed to any branch at round 1 and was verified against its written form in the re-check).
+- Threat model: at `147c6a5` the formal approval-integrity threat model had not yet been written on any branch, so this round checks against the verification scope only. The threat model was written later the same day (PR #18): approval integrity holds against any actor using AeroForge's APIs, MCP tools or project files through normal operations (reading, writing, copying, renaming, symlinking and text-editing files in the project directory, and copying files or log lines from another project); an adversary executing arbitrary code under the same OS account as the human-facing process is out of scope, and an actor who computes hashes over project files counts as such code. Approvals are valid only with a matching entry in the project's hash-chained log that names the project. Public statement: `docs/modules/graph.md` ("Companion: project store trust and integrity", "In and out of scope") and `docs/mcp.md`.
 
 ## Decisions this report relies on
 
 - **Error bars and validity (accuracy policy):** Every analysis result carries units, provenance, numerical error bars where computable, model-form uncertainty from benchmark statistics, and an explicit validity status (`unvalidated` outside any validated domain); constraint verdicts must honestly bound input uncertainty rather than silently reporting `met` when the range crosses a bound.
 - **Resource budgets and cancellation (hardware/cross-platform policy):** Expensive analyses expose pre-run resource estimates (`estimate()`) or honestly report `null` when no cost model exists, enforce configurable worker/memory/CPU budgets with human-only overrides, support cancellation without leaving partial results, and load heavy optional dependencies on demand.
 - **GPL-3.0-or-later plugin boundary:** Runtime licence compliance is verified by inspecting mapped shared libraries (`lsof -p` / `/proc/self/maps`) during execution.
-- **Approval-integrity threat model:** Approvals are bound to a hash-chained project log; integrity holds against AeroForge API, MCP, and file operations, while arbitrary code executing under the same OS user account is out of scope (true separation requires running the agent under a separate OS user without write access to project files; see `docs/modules/graph.md` and `docs/mcp.md`).
+- **Approval-integrity threat model:** Summarised in the header above; see `docs/modules/graph.md` and `docs/mcp.md`.
 
 ## 1. Expectations (written before any check)
 I wrote these from code reading before running anything. The outcome column was added afterwards.
@@ -124,7 +124,7 @@ All tests are in `tests/verify_service_*.py`. "live" means a real `aeroforge-ser
 What holds (no finding):
 - **Approval is unreachable from MCP and the assistant.** I tried every path in the brief: the tool list, hidden names, argument injection, path tricks, forged, replayed and cross-instance sessions, and a real session inside agent scope. None worked.
 - **No route from MCP to HTTP.** No MCP or assistant tool makes HTTP requests. The assistant endpoint comes only from `config.json`.
-- **Accepted residual risk under the threat model:** an AI agent that also has a shell under the user's account can run `aeroforge approve` or `curl` the API. That is "arbitrary code under the same OS account" and out of scope. It should be stated explicitly when the approval-integrity threat model is written.
+- **Accepted residual risk under the threat model:** an AI agent that also has a shell under the user's account can run `aeroforge approve` or `curl` the API. That is "arbitrary code under the same OS account" and out of scope. It should be stated explicitly when the approval-integrity threat model is written. (It now is: see the threat model in the header, `docs/mcp.md` and `docs/modules/graph.md`.)
 - **Informational:** `/api/health` (`home`) and report summaries (`path`) return absolute paths. MCP internal errors return the exception text. All of this goes only to the local user or agent.
 
 ## 4. Correctness findings
@@ -200,7 +200,7 @@ Housekeeping:
 - **Process-node cancellation.** Only cooperative thread-node cancellation was tested independently. Killing process nodes was not re-tested (the implementer's graph tests cover it).
 - **Real cost models and benchmarks.** None ship on this branch, so "no estimate available" was the only real-world path. There is no `validation/benchmarks/results`.
 - **The assistant against a real model endpoint.** Not run (separately billed APIs are prohibited). I used scripted `httpx.MockTransport` endpoints.
-- **Approval-integrity threat model.** Not yet present on any branch during round 1, so I could not check the implementation against its text.
+- **Approval-integrity threat model.** Not yet written on any branch at `147c6a5`, so I could not check the implementation against its text (its content, written later, is summarised in the header).
 - **Licence.** §5 is a technical assessment of the shipped licence texts, not legal advice. There is no FSF ruling on Qhull.
 - **The web UI (T10).** Not present.
 
@@ -234,8 +234,9 @@ Licence housekeeping (§5): `licenses/policy.toml` now accepts matplotlib 3.11.2
 extra (`status = "resolved"`, `accepted = true`), citing §5 as evidence; the custom licence ids
 found only in the matplotlib wheel are on the review list so they stay blocked for any other
 package. `scripts/license_audit.py` reports matplotlib `accepted`; `THIRD_PARTY_NOTICES.md` was
-regenerated (status column). The approval-integrity threat model now exists on `feat/model-graph`; the residual risk in §3
-("an agent with a shell under the user's account") is stated in `docs/mcp.md` against it.
+regenerated (status column). The approval-integrity threat model (summarised in the header) was written on
+`feat/model-graph`; the residual risk in §3 ("an agent with a shell under the user's account") is stated in
+`docs/mcp.md` against it.
 
 ### 8.2 Test adaptations (verifier tests)
 Needed because the fixes add layers in front of the behaviour the tests probed. No assertion was

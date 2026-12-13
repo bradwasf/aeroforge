@@ -22,6 +22,7 @@ import textwrap
 import time
 
 import pytest
+from _real_python import PYTHON, python_env
 
 WINDOWS = sys.platform == "win32"
 pytestmark = [
@@ -31,7 +32,10 @@ pytestmark = [
         "scripts/windows/run_tests.ps1 (docs/platforms.md, 'Windows test plan')")),
 ]
 
-PY = sys.executable
+#: the interpreter itself, not the venv launcher, so the process a test assigns to a job is the
+#: one that runs the test code (tests/_real_python.py)
+PY = PYTHON
+ENV = python_env()
 MiB = 2**20
 
 #: a child that waits for one line on stdin before doing anything, so the test can assign
@@ -42,7 +46,7 @@ GATED = "import sys\nsys.stdin.readline()\n"
 def _gated(body: str, *args: str) -> subprocess.Popen[str]:
     return subprocess.Popen([PY, "-c", GATED + textwrap.dedent(body), *args],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True)
+                            stderr=subprocess.PIPE, text=True, env=ENV)
 
 
 def _go(proc: subprocess.Popen[str]) -> None:
@@ -138,11 +142,11 @@ def test_active_process_limit_refuses_a_second_process(tmp_path):
     try:
         job.assign(proc)
         _go(proc)
-        out, _err = proc.communicate(timeout=60)
+        out, err = proc.communicate(timeout=60)
     finally:
         job.close()
-    assert not marker.exists(), out
-    assert "SPAWN_FAILED" in out or ("RC" in out and "RC 0" not in out), out
+    assert not marker.exists(), (out, err)
+    assert "SPAWN_FAILED" in out or ("RC" in out and "RC 0" not in out), (out, err)
 
 
 def test_job_memory_limit_fails_an_allocation_beyond_it():
@@ -179,7 +183,7 @@ def test_per_process_cpu_limit_ends_a_busy_child():
 
 
 def test_job_cpu_limit_ends_the_job_with_error_not_enough_quota():
-    from aeroforge.portable.limits import ERROR_NOT_ENOUGH_QUOTA, job_cpu_exceeded
+    from aeroforge.portable.limits import JOB_TIME_EXIT_STATUSES, job_cpu_exceeded
 
     proc = _gated("while True:\n    pass\n")
     job = _job()
@@ -188,7 +192,8 @@ def test_job_cpu_limit_ends_the_job_with_error_not_enough_quota():
         job.set_job_cpu_limit(1.0)
         _go(proc)
         proc.wait(timeout=30)
-        assert proc.returncode == ERROR_NOT_ENOUGH_QUOTA
+        # observed: 0xC0000044 (STATUS_QUOTA_EXCEEDED); documented: 1816
+        assert proc.returncode in JOB_TIME_EXIT_STATUSES, hex(proc.returncode)
         assert job_cpu_exceeded(job, proc.returncode)
     finally:
         job.close()
@@ -232,7 +237,7 @@ def test_msvcrt_lock_excludes_another_process_and_is_released(tmp_path):
     assert locks.backends()[0] is None and locks.backends()[1] is not None
     path = tmp_path / "x.lock"
     holder = subprocess.Popen([PY, "-c", HOLDER, str(path), "3"], stdout=subprocess.PIPE,
-                              text=True)
+                              text=True, env=ENV)
     try:
         assert holder.stdout is not None and holder.stdout.readline().strip() == "HELD"
         fd = os.open(path, os.O_RDWR | os.O_CREAT)
@@ -253,7 +258,7 @@ def test_msvcrt_blocking_lock_waits_past_lk_lock_give_up(tmp_path):
 
     path = tmp_path / "y.lock"
     holder = subprocess.Popen([PY, "-c", HOLDER, str(path), "12"], stdout=subprocess.PIPE,
-                              text=True)
+                              text=True, env=ENV)
     try:
         assert holder.stdout is not None and holder.stdout.readline().strip() == "HELD"
         fd = os.open(path, os.O_RDWR | os.O_CREAT)
@@ -274,7 +279,7 @@ def test_a_dead_holder_releases_the_lock(tmp_path):
 
     path = tmp_path / "z.lock"
     holder = subprocess.Popen([PY, "-c", HOLDER, str(path), "120"], stdout=subprocess.PIPE,
-                              text=True)
+                              text=True, env=ENV)
     assert holder.stdout is not None and holder.stdout.readline().strip() == "HELD"
     holder.kill()  # TerminateProcess: the OS releases the byte-range lock
     holder.wait(10)
@@ -303,7 +308,7 @@ def test_runner_timeout_kills_the_grandchild(tmp_path):
         time.sleep(120)
     """)
     r = run_subprocess([PY, "-c", code, str(pidfile)], cwd=tmp_path,
-                       limits=RunLimits(timeout_s=3.0), kill_grace_s=1.0)
+                       limits=RunLimits(timeout_s=3.0), kill_grace_s=1.0, env=ENV)
     assert r.timed_out and r.wall_time_s < 30
     g = int(pidfile.read_text())
     time.sleep(0.5)
@@ -314,7 +319,7 @@ def test_runner_cpu_limit_via_the_job(tmp_path):
     from aeroforge.solvers.execution import RunLimits, run_subprocess
 
     r = run_subprocess([PY, "-c", "while True:\n    pass\n"], cwd=tmp_path,
-                       limits=RunLimits(timeout_s=60, cpu_seconds=1))
+                       limits=RunLimits(timeout_s=60, cpu_seconds=1), env=ENV)
     assert not r.timed_out and r.cpu_exceeded, r
 
 
