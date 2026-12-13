@@ -516,6 +516,23 @@ def _migrated_with_backup(tmp: Path) -> tuple[Path, Path, str]:
     return home, backups, name
 
 
+#: How long a `migrate` that must wait for another datastore process may wait for the home's
+#: lock, in the tests whose claim is the ORDER (it waits, then runs) and not the length of the
+#: wait. The product's 20 s (``aeroforge.project.datastore.HOME_LOCK_WAIT_S``) is checked on
+#: its own elsewhere; the restore being waited for copies 20000 files and took up to 34 s on a
+#: loaded host (issue #142), when the 20 s wait gave up with ``home_in_use``.
+ORDER_LOCK_WAIT_S = 240.0
+
+
+def _datastore_waiting(*args: str) -> list[str]:
+    """``_datastore(*args)`` with the lock wait raised to ``ORDER_LOCK_WAIT_S`` (below the
+    callers' 300 s timeout, so a lock that is never released still fails as ``home_in_use``)."""
+    return [sys.executable, "-c",
+            "import sys; from aeroforge.project import datastore as d; "
+            f"d.HOME_LOCK_WAIT_S = {ORDER_LOCK_WAIT_S!r}; sys.exit(d.main())",
+            "--json", *args]
+
+
 def _restore_cmd(home: Path, backups: Path, name: str) -> list[str]:
     return _datastore("restore", "--home", str(home), "--backups", str(backups), "--backup", name)
 
@@ -529,7 +546,12 @@ def _restored_completely(home: Path) -> bool:
 @pytest.mark.parametrize("delay", [0.3, 1.0])
 def test_r4_20a_vii_app_killed_during_a_restore(tmp_path, delay):
     """The shell runs `restore` as a child (recovery UI, service stopped) and is killed: the
-    restore goes on; a migrate started right after (the next app start) waits for it."""
+    restore goes on; a migrate started right after (the next app start) waits for it.
+
+    Mechanism (issue #142): the migrate may wait up to ``ORDER_LOCK_WAIT_S`` for the lock
+    instead of the product's 20 s. The claim is that it waits and then succeeds on a completely
+    restored home, not how long the restore takes; under load the restore outlasted 20 s and
+    the migrate gave up with ``home_in_use``, a failure of the setup, not of the ordering."""
     home, backups, name = _migrated_with_backup(tmp_path)
     middle = subprocess.Popen(
         [sys.executable, "-c",
@@ -545,8 +567,9 @@ def test_r4_20a_vii_app_killed_during_a_restore(tmp_path, delay):
         middle.wait(10)
         alive = O._alive(rpid)
         t = time.monotonic()
-        r = subprocess.run(_datastore("migrate", "--home", str(home), "--backups", str(backups)),
-                           capture_output=True, text=True, timeout=300)
+        r = subprocess.run(
+            _datastore_waiting("migrate", "--home", str(home), "--backups", str(backups)),
+            capture_output=True, text=True, timeout=300)
         took = time.monotonic() - t
         first_gone = O._wait_gone(rpid, 0.1) is not None
         print(f"\nR4-20a(vii) shell killed {delay} s into a restore (restore alive after the "

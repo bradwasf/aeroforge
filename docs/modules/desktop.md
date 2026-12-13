@@ -124,4 +124,4 @@ rm -rf "$tk"    # the throwaway private key
 - Windows bundles no XFOIL/AVL yet (guided install, `docs/install/solvers.md`).
 - No Linux lifecycle driver; Windows driver written but not yet executed.
 - Unsigned installers until certificates exist (`docs/release/code-signing.md`).
-- Private repository: update checks cannot reach GitHub (`docs/release/README.md`).
+- No release published yet: update checks find no manifest until the first release (`docs/release/README.md`).

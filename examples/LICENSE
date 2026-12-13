@@ -1,0 +1,16 @@
+AeroForge examples: CC0 1.0 Universal (CC0-1.0)
+
+The files in this directory are AeroForge's examples. To the extent possible under law, the
+AeroForge contributors have waived all copyright and related or neighbouring rights to them
+under the Creative Commons CC0 1.0 Universal Public Domain Dedication. You can copy, modify and
+use them in your own projects, including proprietary ones, without asking permission or giving
+attribution. The full legal text is in licenses/texts/CC0-1.0-legalcode.txt at the top of the
+repository.
+
+This covers only the files in examples/. It does not cover:
+- AeroForge itself (the `aeroforge` package, the Rust crates, the web UI and the documentation),
+  which the examples import or run and which is under GPL-3.0-or-later (LICENSE);
+- data the examples read from elsewhere in the repository, such as data/reference/navion/, whose
+  sources and terms are recorded in SOURCES.md and licenses/data-and-models.md.
+
+Contributions to this directory are accepted under CC0-1.0 (see CONTRIBUTING.md).

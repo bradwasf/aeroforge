@@ -15,7 +15,7 @@
    "url": "https://doi.org/10.3929/ethz-b-000214143",
    "pdf_sha256": "2dbcaa712a4eea2e645510ad4f638a0926eb75c7ea03ea34ec2f046860a15116",
    "accessed": "2026-12-11",
-   "licence": "document: In Copyright - Non-Commercial Use Permitted (rightsstatements.org InC-NC/1.0, ETH Research Collection record). Only numeric results are used here, as cited facts; see licenses/data-and-models.md (needs-review)."
+   "licence": "document: In Copyright - Non-Commercial Use Permitted (rightsstatements.org InC-NC/1.0, ETH Research Collection record). Only numeric results are used here, as cited facts; see licenses/data-and-models.md (resolved 2026-12-13: kept, project assessment)."
   },
   "BITCRAZE-FW": {
    "citation": "Bitcraze AB, crazyflie-firmware, commit 7adfec60a6078610033713fbcd67166b3f2f9aee (master, 2026)",

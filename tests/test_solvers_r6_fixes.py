@@ -55,6 +55,7 @@ def test_r6_study_every_error_beyond_25_percent_is_flagged():
     study (H / U tip plates, off-centre twin fins JTW, swept / tapered / canted fins on a plate
     JS / JC) whose error against converged VLM exceeds 25 % carries an unvalidated flag
     (geometry flags recomputed with the current code, plus those the run recorded)."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import aero_r6_study as st
 
     rows = _r6()["cases"]
@@ -119,6 +120,7 @@ def test_r5_6_twin_fin_roots_get_host_stations():
     """R5-6: the host gets a station where a fin root rests on it, also when the fin pair is
     'joined' for its aspect ratio (gap / height 0.48 < 0.6: AR 2.5 fins at y ±0.6, the case
     the round-6 study found unstationed: VLM CL 0.99 … 1.22 at spanwise 20 … 160)."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import aero_r6_study as st
 
     from aeroforge.solvers.aero import asb3d
@@ -154,6 +156,7 @@ def test_r5_6_vlm_converges_on_twin_fins():
 def test_r5_6_native_input_without_a_host_station_is_flagged():
     """Native AeroSandbox input is solved as given: a host without a station at a junction is
     flagged unvalidated (asb.vlm and asb.liftingline), with one it is not."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import aerosandbox as asb
 
     from aeroforge.solvers.aero import asb3d
@@ -211,6 +214,7 @@ def test_r5_1_fine_spanwise_low_ar_fin_is_regular_at_any_scale():
 def test_r5_2_dihedral_wing_roll_and_yaw_are_flagged_by_channel():
     """R5-2: AeroBuildup on a rectangular AR-10 wing at Γ 5°: CY inside 25 % on its cell, Cl and
     Cn beyond it; the flag names Cl and Cn (quantities and message)."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import verify_aero_r5_recheck_study as m
 
     from aeroforge.solvers.aero.asb3d import FLAG_VTAIL_CY, vtail_cy_flag
@@ -246,6 +250,7 @@ def _v_three_ways(ar, gam):
 def test_r5_3_v_surface_is_flagged_however_it_is_entered():
     """R5-3: the shallow-V flag and the Q4 flag see the same surface whether it is mirrored,
     entered tip to tip, or entered as two mirror-image halves."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     from aeroforge.solvers.aero import asb3d
 
     for ar, gam in ((5.7, 4.5), (4.0, 45.0)):
@@ -277,6 +282,7 @@ def test_r5_4_outside_the_measured_domain_the_flag_gives_no_number(case, code):
     """R5-4: a delta (λ 0.1, swept), an AR-0.3 fin (below the table), a 60°-canted winglet and
     off-centre fins are flagged, with 'error unquantified (outside measured domain: …)' and no
     numeric estimate."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import verify_aero_r5_recheck_study as m
 
     ap = _ap(m.model(case))
@@ -290,6 +296,7 @@ def test_r5_4_swept_t_tail_fin_beyond_the_measured_sweep_has_no_number():
     """R5-4: AeroBuildup's T-tail estimate holds within 5 pp to 10° quarter-chord sweep (JS
     tip rows: 4.4 / 4.7 pp at 10°, 5.8 / 6.4 pp at 20°); a fin swept 40° under its T-tail is
     unquantified, the same fin rooted on the plate (within 3 pp to 40°) keeps its number."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import aero_r6_study as st
 
     from aeroforge.solvers.aero.asb3d import junction_flag
@@ -305,6 +312,7 @@ def test_r5_4_swept_t_tail_fin_beyond_the_measured_sweep_has_no_number():
 def test_r5_4_shape_margin_flags_the_tapered_swept_fins():
     """The tapered swept fins at fin AR 2 (AeroBuildup −27.2 % / −26.5 % measured, estimate
     −24 %) are flagged: a shape off the table's own family flags from 25 % − 5 pp."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import aero_r6_study as st
 
     from aeroforge.solvers.aero.asb3d import JUNCTION_SHAPE_MARGIN, junction_flag
@@ -320,6 +328,7 @@ def test_r5_4_inside_the_domain_conventional_keeps_its_estimate():
     """conventional(): the fin (AR 1.5, λ 0.78, 7° quarter-chord sweep, root on the tailplane
     centre) is inside AeroBuildup's measured junction domain: −31 % (measured: Γ 3° CY −31.0 %,
     Cn −35.3 %; Γ 0° CY −35.3 %, Cn −32.1 %; fin alone −31.1 %)."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     from aeroforge.solvers.aero.asb3d import junction_flag, low_aspect_ratio_flag
 
     for gam in (0.0, 3.0):
@@ -335,6 +344,7 @@ def test_r5_7_h_tail_tailplane_has_its_own_entry():
     H-tail table (CL), not the T-tail fin table: AR 3, q 2: −27 % (measured −27.2 %); the
     U-tail (fins above) at AR 2, q 2: −31 % (measured −31.1 %). LiftingLine's tailplane is
     within 25 % there and is not flagged for it."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import aero_r6_study as st
 
     from aeroforge.solvers.aero.asb3d import junction_flag, low_aspect_ratio_flag
@@ -354,6 +364,7 @@ def test_r5_7_aerobuildup_h_tail_live():
     """The re-check's H-tail (tail semispan 1.5, fins z −2 … +2 at y ±1.5) through the adapter:
     flagged with CL in its quantities and the H-tail estimate (−28 %; the verifier measured
     −28 %)."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     import verify_aero_r5_recheck_study as m
 
     fin = {"role": "vertical_tail", "symmetric": True,
