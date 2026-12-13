@@ -3,6 +3,10 @@
 Module: docs/modules/f16-reference.md, `aeroforge.reference.f16_tp1538`, and the dynamics element
 `aero_buildup` (docs/contracts/aero-buildup.md).
 
+*Note 2026-12-12: the independent verification is now recorded in
+`validation/reports/f16-verification.md`; its status recommendations supersede the candidate
+classes below. The paragraph that follows is kept as written.*
+
 Status claimed: **implemented**. No independent verification report exists for this module, so
 no class above implemented is claimed. The candidate classes below are what the checks would
 support once an independent verification is recorded in the repository.

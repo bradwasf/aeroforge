@@ -1,15 +1,20 @@
 # F-16-class reference airplane (NASA TP 1538)
 
-Status: **implemented**. No independent verification report exists for this module
-(validation/reports/f16-reference.md, "Status claimed").
+Status, per capability, from the independent verification
+(validation/reports/f16-verification.md, 2026-12-12):
+- Table III data and the Appendix B build-up (Python and Rust): **numerically verified**.
+- Deep-stall trims: **benchmark validated** (65.79° vs 66 ± 2°, 58.57° vs 60 ± 2°, TP 1538).
+- 1g trims, lateral modes and static margin: **implemented** (findings FV-1, FV-2 and the
+  FV-3 zero-offset residual, below).
+
+Implementer's notes (written before the independent verification):
 - Aero model: candidate **numerically verified**. The build-up reproduces the Appendix B sums at
   every Table III grid point to 3.6e-15. The independent review of PR #87 is summarised only in
   issue #95, not in the repository.
 - Lateral modes: 20 of 24 pre-registered Fig. 15 comparisons pass (candidate **benchmark
   validated** for those 20, code-to-code); the 4 failures are explained in
   validation/reports/f16-reference.md §4.2. The count was recomputed on 2026-12-12 with the
-  Fig. 15 digitisation corrected for the page tilt and is unchanged (report fix note). An
-  independent verification of the TP 1538 benchmark case is still open (issue #95).
+  Fig. 15 digitisation corrected for the page tilt and is unchanged (report fix note). 
 - Static margin: fails its pre-registered check (report §4.3).
 
 **Analysis only.** The model covers flight dynamics and handling: trim, linearisation, modes
