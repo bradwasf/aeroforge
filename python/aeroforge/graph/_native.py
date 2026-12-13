@@ -454,7 +454,14 @@ _SCN_MEM_WRITE = 0x80000000
 #: ``HIGHLOW``, ``DIR64``; any other type is masked as 8 bytes (masking more never hides a
 #: changed byte outside the mask, it only compares less)
 _PE_RELOC_BYTES = {0: 0, 3: 4, 10: 8}
-_PE_RELOC_DIR, _PE_IAT_DIR = 5, 12
+_PE_RELOC_DIR, _PE_LOAD_CONFIG_DIR, _PE_IAT_DIR = 5, 10, 12
+#: dynamic value relocation symbols whose fixups are page blocks laid out like base
+#: relocation blocks (page RVA, block size, entries): import and indirect control transfer,
+#: switch-table branch, ARM64X, ARM64 kernel import call transfer
+_PE_DVRT_BLOCKS = {3, 4, 5, 6, 8}
+_PE_DVRT_FUNCTION_OVERRIDE = 7
+#: (offset of DynamicValueRelocTableOffset in the load configuration, PE32 / PE32+)
+_PE_DVRT_FIELD = {False: 0x88, True: 0xE0}
 
 
 def _pe_layout(read: Callable[[int, int], bytes]) -> dict[str, Any] | None:
@@ -482,6 +489,7 @@ def _pe_layout(read: Callable[[int, int], bytes]) -> dict[str, Any] | None:
         chars = struct.unpack_from("<I", table, 40 * i + 36)[0]
         sections.append((name.rstrip(b"\0"), va, vsize, rptr, rsize, chars))
     return {
+        "plus": dd == 112,
         "head": f"pe:{machine:x}-{stamp:08x}-{struct.unpack_from('<I', opt, 56)[0]:x}-"
         f"{struct.unpack_from('<I', opt, 64)[0]:08x}",
         "dirs": [struct.unpack_from("<II", opt, dd + 8 * i) for i in range(count)],
@@ -502,11 +510,99 @@ def _pe_file_at(read: Callable[[int, int], bytes], layout: dict[str, Any]
     return at
 
 
-def _pe_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]) -> list[tuple[int, int]]:
-    """``(rva, size)`` of every place the loader writes in a section it maps read-only: the
-    import address table and each base relocation, read from the image's own tables."""
-    dirs = layout["dirs"]
+def _pe_page_blocks(data: bytes, out: list[tuple[int, int]]) -> bool:
+    """Adds the page of every block of a relocation-block list (page RVA, block size, ...)
+    to ``out`` (the whole page: what a block's entries rewrite there is not read). False if
+    the list is malformed."""
+    pos = 0
+    while pos + 8 <= len(data):
+        page, block = struct.unpack_from("<II", data, pos)
+        if block < 8 or pos + block > len(data):
+            return False
+        out.append((page, 0x1000))
+        pos += block
+    return pos == len(data)
+
+
+def _pe_dynamic_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]
+                      ) -> list[tuple[int, int]] | None:
+    """``(rva, size)`` of every page a dynamic value relocation (the load configuration's
+    DVRT) may rewrite: the loader patches function-override thunks (``fothk`` in current
+    Windows DLLs and MSVC runtime DLLs) and other code it describes, in sections mapped
+    read-only. None if the image has a table this does not read (another version, a symbol
+    whose fixups are not page blocks, a malformed entry): the caller then compares the
+    header alone."""
+    dirs, plus = layout["dirs"], layout["plus"]
+    if len(dirs) <= _PE_LOAD_CONFIG_DIR or not dirs[_PE_LOAD_CONFIG_DIR][0]:
+        return []
+    lc_rva, lc_size = dirs[_PE_LOAD_CONFIG_DIR]
+    field = _PE_DVRT_FIELD[plus]
+    lc = at(lc_rva, min(lc_size, field + 6))
+    if len(lc) < 4:
+        return None
+    if min(struct.unpack_from("<I", lc, 0)[0], len(lc)) < field + 6:
+        return []  # a load configuration from before the table existed
+    offset, section = struct.unpack_from("<IH", lc, field)
+    if not section:
+        return []
+    if section > len(layout["sections"]):
+        return None
+    table_rva = layout["sections"][section - 1][1] + offset
+    head = at(table_rva, 8)
+    if len(head) < 8:
+        return None
+    version, size = struct.unpack_from("<II", head, 0)
+    data = at(table_rva + 8, size)
+    if version != 1 or len(data) != size:
+        return None
+    entry = "<QI" if plus else "<II"
+    step = struct.calcsize(entry)
     out: list[tuple[int, int]] = []
+    pos = 0
+    while pos < size:
+        if pos + step > size:
+            return None
+        symbol, n = struct.unpack_from(entry, data, pos)
+        body = data[pos + step : pos + step + n]
+        pos += step + n
+        if len(body) != n:
+            return None
+        if symbol in _PE_DVRT_BLOCKS:
+            if not _pe_page_blocks(body, out):
+                return None
+        elif symbol == _PE_DVRT_FUNCTION_OVERRIDE:
+            # IMAGE_FUNCTION_OVERRIDE_HEADER (its size), then records: original RVA, BDD
+            # offset, size of the RVA list, size of the relocation blocks; the branch
+            # descriptor data after the records holds no place the loader writes
+            if n < 4 or struct.unpack_from("<I", body, 0)[0] > n - 4:
+                return None
+            records = body[4 : 4 + struct.unpack_from("<I", body, 0)[0]]
+            rp = 0
+            while rp < len(records):
+                if rp + 16 > len(records):
+                    return None
+                _orig, _bdd, rvas, blocks = struct.unpack_from("<IIII", records, rp)
+                start = rp + 16 + rvas
+                if start + blocks > len(records):
+                    return None
+                if not _pe_page_blocks(records[start : start + blocks], out):
+                    return None
+                rp = start + blocks
+        else:
+            return None
+    return out
+
+
+def _pe_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]
+              ) -> list[tuple[int, int]] | None:
+    """``(rva, size)`` of every place the loader writes in a section it maps read-only: the
+    import address table, each base relocation and each page a dynamic value relocation
+    patches (:func:`_pe_dynamic_masks`), read from the image's own tables. None if the
+    dynamic relocations cannot be read."""
+    dirs = layout["dirs"]
+    out = _pe_dynamic_masks(layout, at)
+    if out is None:
+        return None
     if len(dirs) > _PE_IAT_DIR and dirs[_PE_IAT_DIR][0]:
         out.append(dirs[_PE_IAT_DIR])
     if len(dirs) > _PE_RELOC_DIR and dirs[_PE_RELOC_DIR][0]:
@@ -530,9 +626,12 @@ def _pe_read_only_digest(layout: dict[str, Any], at: Callable[[int, int], bytes]
     """SHA-256 of every section the loader maps read-only (code, read-only data), with the
     places it writes there (:func:`_pe_masks`) zeroed, so a loaded image and the file it came
     from give the same digest. ``.00cfg`` (the guard-check pointers the loader sets) is left
-    out. None if a section cannot be read."""
+    out. None if a section or the loader's tables cannot be read."""
     masks = _pe_masks(layout, at)
+    if masks is None:
+        return None
     starts = [m[0] for m in masks]
+    reach = max((k for _m, k in masks), default=0)  # the longest mask: a page, or the IAT
     h = hashlib.sha256()
     total = 0
     for name, va, vsize, _rptr, rsize, chars in layout["sections"]:
@@ -545,7 +644,7 @@ def _pe_read_only_digest(layout: dict[str, Any], at: Callable[[int, int], bytes]
         data = bytearray(at(va, n))
         if len(data) != n:
             return None
-        for m, k in masks[max(0, bisect.bisect_left(starts, va - 8)) :]:
+        for m, k in masks[max(0, bisect.bisect_left(starts, va - reach)) :]:
             if m >= va + n:
                 break
             lo, hi = max(m, va) - va, min(m + k, va + n) - va
@@ -558,7 +657,8 @@ def _pe_read_only_digest(layout: dict[str, Any], at: Callable[[int, int], bytes]
 
 def _pe(read: Callable[[int, int], bytes], in_memory: bool) -> str | None:
     """Identity of a PE image: the header's machine, time stamp, image size and checksum,
-    plus :func:`_pe_read_only_digest`. The header alone does not tell two builds apart: the
+    plus :func:`_pe_read_only_digest` (the header alone for an image whose dynamic
+    relocations cannot be read). The header alone does not tell two builds apart: the
     time stamp counts seconds and the checksum is 0 unless the linker is asked for one, so a
     rebuild within one second that keeps the image size has the same header (found by the
     hosted Windows run: a cffi module rebuilt after import was served from the old build)."""

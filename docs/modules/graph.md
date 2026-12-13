@@ -359,8 +359,11 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       own file system;
     * PE (Windows): by the header's time stamp, image size and checksum, and a SHA-256 of
       every section the loader maps read-only (code, read-only data), with the places it
-      writes there (the import address table, each base relocation) zeroed, so the image in
-      memory and its file give one digest. The header alone does not tell two builds apart:
+      writes there (the import address table, each base relocation, and each page a
+      dynamic value relocation of the load configuration patches, such as the
+      function-override thunks of current Windows DLLs and of vcruntime140.dll) zeroed, so
+      the image in memory and its file give one digest; an image whose dynamic relocation
+      table is of a kind the code does not read is compared by its header alone. The header alone does not tell two builds apart:
       its time stamp counts seconds and the checksum is 0 unless the linker is asked for one,
       so a rebuild within one second that keeps the image size has the same header (found by
       the hosted Windows run: a cffi module rebuilt after import was served from the old

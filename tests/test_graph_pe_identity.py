@@ -95,6 +95,78 @@ def test_a_rebuild_with_the_same_header_is_told_apart():
     assert _ids(h, loaded)[1] != _ids(f, loaded)[0]
 
 
+def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000) -> tuple[bytes, bytes]:
+    """A PE32+ file with ``.text``, a read-only ``fothk`` section of function-override thunks
+    at ``thunks``, ``.rdata`` holding the load configuration and ``.reloc`` holding a dynamic
+    value relocation table (DVRT) whose one entry covers the thunk page; and the image as the
+    loader maps it, with the thunk retargeted. ``symbol`` 7 is a function override, 3 an
+    import control transfer (plain page blocks)."""
+    page = thunks & ~0xFFF
+    block = struct.pack("<IIHH", page, 12, 0xA000 | (thunks + 0x10 - page), 0)
+    if symbol == 7:
+        records = struct.pack("<IIII", TEXT, 0, 4, len(block)) + struct.pack("<I", TEXT + 0x20)
+        body = struct.pack("<I", len(records) + len(block)) + records + block
+        body += struct.pack("<II", 1, 0)  # branch descriptor data: no place the loader writes
+    else:
+        body = block
+    table = struct.pack("<II", version, 12 + len(body)) + struct.pack("<QI", symbol, len(body))
+    table += body
+    rdata, reloc = 0x3000, 0x4000
+    f = bytearray(0xA00)
+    f[0:2] = b"MZ"
+    struct.pack_into("<I", f, 0x3C, 0x40)
+    f[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<HHIIIHH", f, 0x44, 0x8664, 4, 0x65000000, 0, 0, 240, 0x2022)
+    opt = 0x58
+    struct.pack_into("<H", f, opt, 0x20B)
+    struct.pack_into("<Q", f, opt + 24, 0x1_8000_0000)
+    struct.pack_into("<I", f, opt + 56, 0x5000)
+    struct.pack_into("<I", f, opt + 108, 16)
+    struct.pack_into("<II", f, opt + 112 + 8 * 10, rdata, 0x148)
+    layout = [
+        (b".text", TEXT, 0x40, 0x200, 0x60000020),
+        (b"fothk", thunks, 0x40, 0x400, 0x60000020),
+        (b".rdata", rdata, 0x148, 0x600, 0x40000040),
+        (b".reloc", reloc, len(table), 0x800, 0x42000040),
+    ]
+    for i, (name, va, vsize, rptr, chars) in enumerate(layout):
+        struct.pack_into("<8sIIII", f, opt + 240 + 40 * i, name, vsize, va, 0x200, rptr)
+        struct.pack_into("<I", f, opt + 240 + 40 * i + 36, chars)
+    f[0x200:0x240] = bytes(range(0x40))
+    f[0x400:0x440] = bytes(range(0x40, 0x80))
+    struct.pack_into("<I", f, 0x600, 0x148)  # load configuration: its size
+    struct.pack_into("<IH", f, 0x600 + 0xE0, 0, 4)  # the DVRT: offset 0 in section 4
+    f[0x800 : 0x800 + len(table)] = table
+    m = bytearray(0x5000)
+    m[0:0x200] = f[0:0x200]
+    for _name, va, vsize, rptr, _chars in layout:
+        m[va : va + vsize] = f[rptr : rptr + vsize]
+    struct.pack_into("<Q", m, thunks + 0x10, 0x7FFA_0000_1000)  # the loader retargets the thunk
+    return bytes(f), bytes(m)
+
+
+@pytest.mark.parametrize("symbol", [7, 3])
+@pytest.mark.parametrize("thunks", [0x2000, 0x2200])  # a section starting inside the page
+def test_pages_the_loader_patches_through_dynamic_relocations_are_left_out(symbol, thunks):
+    """Current Windows DLLs and the MSVC runtime DLLs next to python.exe (vcruntime140.dll)
+    carry function-override thunks the loader retargets as it maps them, described by the
+    load configuration's dynamic value relocation table: found by the hosted run, where every
+    such image differed from its file in ``fothk`` alone."""
+    f, m = _with_dvrt(symbol, thunks=thunks)
+    mem, disk = _ids(f, m)
+    assert mem == disk and mem is not None and len(mem) > len("pe:8664-65000000-5000-00000000")
+    g = bytearray(f)
+    g[0x210] ^= 0xFF  # code outside every patched page still counts
+    assert _ids(g, m)[1] != mem
+
+
+def test_a_dynamic_relocation_table_it_cannot_read_leaves_the_header_alone():
+    """Another table version: no place the loader writes is known, so the read-only sections
+    are not compared and the identity is the header (what it was before the digest)."""
+    f, m = _with_dvrt(version=2)
+    assert _ids(f, m) == ("pe:8664-65000000-5000-00000000",) * 2
+
+
 def _header(path: Path) -> tuple[int, int]:
     """(file offset of the COFF ``TimeDateStamp``, ``SizeOfImage``)."""
     data = path.read_bytes()

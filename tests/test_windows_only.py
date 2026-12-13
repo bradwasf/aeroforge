@@ -97,6 +97,35 @@ def test_the_dlls_next_to_the_interpreter_are_the_interpreters_own():
     assert all(N._is_interpreter_image(p, b) for p, b in mine), mine
 
 
+def test_every_loaded_image_has_the_identity_of_its_file():
+    """Each DLL and extension in this process, system DLLs included, has one identity in
+    memory and on disk (``_native._pe``: header plus the read-only sections, with every place
+    the loader writes left out). A difference would make a key read an unchanged library as
+    rebuilt. The hosted run found two kinds of writes: base relocations and, in current
+    Windows DLLs and vcruntime140.dll, function-override thunks patched through the load
+    configuration's dynamic value relocation table. The interpreter's DLL and its C runtime
+    keep the digest (a table the code cannot read would drop it)."""
+    from aeroforge.graph import _native
+
+    images = _native.loaded_images() or []
+    differ, ids = [], {}
+    for path, base in images:
+        mem = _native.image_id_in_memory(base)
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            continue
+        disk = _native.image_id_of_bytes(data, mem)
+        ids[os.path.basename(path).lower()] = mem
+        if mem != disk:
+            differ.append((path, mem, disk))
+    assert len(ids) > 10, images
+    assert differ == []
+    for name in (f"python{sys.version_info.major}{sys.version_info.minor}.dll", "vcruntime140.dll"):
+        assert ids[name] is not None and ids[name].count("-") == 4, (name, ids[name])
+
+
 # --- Job Objects -----------------------------------------------------------------------------
 def test_kill_on_close_ends_the_whole_tree(tmp_path):
     import psutil
