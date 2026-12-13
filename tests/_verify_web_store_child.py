@@ -51,7 +51,8 @@ def _arm(kill_at: int | None, torn: bool) -> None:
             count[0] += 1
             if kill_at is not None and count[0] == kill_at and torn and name == "append_line":
                 raw = (data + "\n").encode("utf-8")
-                fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+                fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT  # binary: no CRLF on Windows
+                             | getattr(os, "O_BINARY", 0), 0o644)
                 os.write(fd, raw[: len(raw) // 2])
                 os.fsync(fd)
                 os.close(fd)

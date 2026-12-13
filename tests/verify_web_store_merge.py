@@ -331,6 +331,7 @@ def test_c6_rw27_rw41_corrupt_or_invalid_revision_never_becomes_head(tmp_path):
     assert q.head == head
 
 
+@pytest.mark.skipif(os.name == "nt", reason="directory fsync is POSIX-only: fsutil.fsync_dir does nothing on Windows (no directory handles for fsync; NTFS journals metadata itself)")
 def test_c6_rw38_failed_dir_fsync_after_rename_is_not_a_failure(tmp_path, monkeypatch, caplog):
     import aeroforge.project.fsutil as fsutil
     p = _proj(tmp_path)

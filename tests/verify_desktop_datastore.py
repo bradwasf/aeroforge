@@ -14,7 +14,6 @@ import errno
 import hashlib
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -110,7 +109,7 @@ def _kill_mid_migration(tmp_path: Path, home: Path) -> Path:
             assert p.poll() is None, "migration subprocess died early"
             assert time.time() < deadline
             time.sleep(0.05)
-        os.kill(p.pid, signal.SIGKILL)  # our own child
+        p.kill()  # our own child; SIGKILL on POSIX, TerminateProcess on Windows: no clean-up runs
     finally:
         p.wait(30)
     return backups

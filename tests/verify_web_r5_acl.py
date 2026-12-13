@@ -567,6 +567,7 @@ def test_f3_linux_parser_on_kernel_stored_xattrs(name):
     assert uitree.linux_acl_writers(bytes.fromhex(blob)) == frozenset(expect)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="uitree._check runs its owner, mode and ACL rules only on POSIX (uitree.POSIX): on Windows there are no mode or owner bits and the check is skipped by design")
 def test_f3_linux_default_acls_are_not_read(monkeypatch, tmp_path):
     """Fact (Info, §12.3): only system.posix_acl_access is read. A default ACL on a directory
     (which every file created in it inherits) passes the start-up check and the dry run; the

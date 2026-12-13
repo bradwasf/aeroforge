@@ -218,7 +218,8 @@ def _append_steps(path: Path, line: str, stop: str | None) -> None:
     data = (line + "\n").encode("utf-8")
     created = not path.exists()
     cut = _cut(data, stop) if stop else None
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    # O_BINARY: on Windows a descriptor is text mode by default and os.write turns \n into \r\n
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
     try:
         os.write(fd, data if cut is None else data[:cut])
         os.fsync(fd)

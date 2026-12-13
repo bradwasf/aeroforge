@@ -60,7 +60,7 @@ CHILD = textwrap.dedent(r"""
         def atomic_write(path, data):
             if path.name == "report.html":
                 fd = os.open(path.with_name(".report.html.partial.tmp"),
-                             os.O_WRONLY | os.O_CREAT, 0o644)
+                             os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
                 os.write(fd, data[: len(data) // 2])
                 os._exit(9)  # killed while the temporary file is half written
             return real_aw(path, data)
