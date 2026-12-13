@@ -184,6 +184,27 @@ def circle_on_axes(b: np.ndarray, xa: int, ya: int) -> dict:
     return {"x": (best[1] + best[2]) / 2, "y": bottom - (d - 1) / 2, "diameter_px": d}
 
 
+def line_fit(b: np.ndarray, x0: int, x1: int, y_guess: float) -> tuple[float, float]:
+    """Least-squares row y = a + k x of a long horizontal line near ``y_guess``: in each 60-px
+    column chunk, the mean of the rows that are dark across the whole chunk."""
+    pts = []
+    for x in range(x0, x1 - 60, 60):
+        rows = [y for y in range(int(y_guess) - 25, int(y_guess) + 25) if b[y, x : x + 60].all()]
+        if rows:
+            pts.append((x + 30, float(np.mean(rows))))
+    xs, ys = np.array(pts).T
+    k, a = np.polyfit(xs, ys, 1)
+    return float(a), float(k)
+
+
+def local(points: list[dict], fit: tuple[float, float], v_line: float, upp: float) -> None:
+    """Post hoc (Part 2): value measured from the fitted reference line at the symbol's own x,
+    which removes the residual tilt left by the whole-page deskew."""
+    for q in points:
+        x, y = q["px"]
+        q["value_local_axis"] = v_line + upp * (fit[0] + fit[1] * x - y)
+
+
 def calib(ticks: list[float], values: list[float]) -> tuple[float, float]:
     """Least-squares value = a + k * pixel."""
     k, a = np.polyfit(ticks, values, 1)
@@ -231,6 +252,9 @@ def main() -> None:
         res["panels"][name] = {"pdf_page": page, "x_axis_px": ya, "y_axis_px": xa,
                                "x_ticks_px": xt, "y_ticks_px": yt, "units_per_px": abs(ky),
                                "u_read": U_PX * abs(ky), "points": pts}  # fmt: skip
+        fit = line_fit(b, xa + 30, box[2], ya)
+        local(pts, fit, 0.0, abs(ky))
+        res["panels"][name]["axis_line_fit_px"] = fit
 
     # Fig. 10 (PDF p.109): delta_h = 0 circles, alpha 0..45; x ticks every 10 deg, y ticks 0.2
     b = pages[109]
@@ -256,6 +280,9 @@ def main() -> None:
         "units_per_px": abs(ky), "u_read": U_PX * abs(ky),
         "points": [{"alpha_nominal": a, "alpha_read": ax + kx * c["x"], "value": ay + ky * c["y"],
                     "px": [c["x"], c["y"]]} for a, c in zip(a10, circ, strict=True)]}  # fmt: skip
+    fit = line_fit(b, xa + 30, box[2], y_zero)  # the Cm = 0 line
+    local(res["panels"]["fig10.cm_dh0"]["points"], fit, 0.0, abs(ky))
+    res["panels"]["fig10.cm_dh0"]["zero_line_fit_px"] = fit
 
     # Fig. 9 (PDF p.108): CL circles, alpha 0..40; x ticks every 5 deg, y ticks 0.4
     b = pages[108]
@@ -285,6 +312,9 @@ def main() -> None:
     res["panels"]["fig9.cl"]["alpha0_by_extents"] = {
         "alpha_nominal": 0.0, "alpha_read": ax + kx * c0["x"], "value": ay + ky * c0["y"],
         "px": [c0["x"], c0["y"]], "diameter_px": c0["diameter_px"]}  # fmt: skip
+    fit = line_fit(b, xa + 30, box[2], ya)
+    local([*pts, res["panels"]["fig9.cl"]["alpha0_by_extents"]], fit, 0.0, abs(ky))
+    res["panels"]["fig9.cl"]["axis_line_fit_px"] = fit
 
     with open(sys.argv[2], "w") as f:
         json.dump(res, f, indent=1)
