@@ -536,6 +536,11 @@ def _stdlib_dirs() -> tuple[str, ...]:
     base = sysconfig.get_paths(vars={"base": sys.base_prefix, "installed_base": sys.base_prefix})
     dirs.add(base["stdlib"])
     dirs.add(os.path.join(base["stdlib"], "lib-dynload"))
+    if sys.platform == "win32":
+        # CPython on Windows keeps the standard library's extension modules (``_ctypes.pyd``,
+        # ``_bz2.pyd``, ...) in ``<prefix>\DLLs``, not under ``Lib``: without it they were
+        # keyed as project binaries (found by the hosted Windows run, tests/test_graph_masquerade.py)
+        dirs.add(os.path.join(sys.base_prefix, "DLLs"))
     return tuple(sorted({os.path.join(os.path.realpath(d), "") for d in dirs if d}))
 
 
