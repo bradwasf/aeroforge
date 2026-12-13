@@ -3146,6 +3146,14 @@ both trees, as it should: the claim is "same decisions, faster".
   "rigorous" `atol`. That is as documented: the bound covers rounding only, and `excludes`
   names the O(Δt²) truncation. Callers must not read `is_rigorous` as accuracy of `Φ`.
 
+* **The verifier's wall-clock test is close to its limit.**
+  `verify_estimation_r6_noise_cov.py::test_one_declared_check_at_n30_takes_under_a_second`
+  failed once, at **1.01 s** against its 1.0 s limit. That was in the full `not slow` run
+  (4 workers, host load 17–20 on 16 cores). Run alone at the same load it passed 3 of 3
+  times. The exact path takes 0.70–0.74 s, so the limit leaves about 30 % headroom, and a
+  loaded host uses it up. This is not a product defect: no product code changed, and the
+  cost is as measured above. The test may flake in a gate run on a busy machine.
+
 ### 23.2 Status recommendation
 
 - **Declared-error check (`check_noise_covariance` with `atol`):** **numerically verified**
