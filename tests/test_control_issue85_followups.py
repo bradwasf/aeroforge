@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from test_frequency_extreme_range import _c1_error
+from test_frequency_extreme_range import assert_main_bits_where_accepted
 
 from aeroforge.control import frequency as fr
 
@@ -198,22 +198,26 @@ def test_csolve_in_range_systems_bit_identical_to_pre_f1() -> None:
     out = fr._csolve(M, R)
     # Issue #121 (restriction pre-registered in tests/test_frequency_extreme_range.py, C5):
     # on main's unscaled path a column is kept only where main's result passes the
-    # row-scaled residual test. With row scales up to 2^+-480 some do not: 125 columns of 58
-    # draws, all unscaled, with row-scale spreads of 130-809 binary orders. They are left out
-    # of the bit comparison, and the #121 accuracy criterion C1 is asserted on them instead.
+    # row-scaled residual test. With row scales up to 2^+-480 some do not (macOS/Accelerate:
+    # 125 columns of 58 draws, all unscaled, with row-scale spreads of 130-809 binary orders;
+    # OpenBLAS builds reject fewer, e.g. 54 or 49 draws on the Windows runners). Which
+    # columns fail depends on the LAPACK build's rounding of a solve that is not backward
+    # stable in these units, so the count is not asserted (#131). Asserted instead: the
+    # scaled draws and the unscaled-unscaled draws are kept; the kept columns are
+    # bit-identical; every left-out column has an exact backward error above the level at
+    # which the residual test provably accepts (``_rejection_floor``), and meets the #121
+    # accuracy criterion C1 where it applies (tau <= 1/4).
     kept = np.ones((N, m), bool)
     kept[~scaled] = fr._unscaled_accepted(M[~scaled], R[~scaled], ref[~scaled], mag[~scaled])
-    assert (~kept).any(axis=1).sum() == 58 and (~kept).sum() == 125
     assert kept[:300].all() and kept[scaled].all()  # unscaled-unscaled and scaled draws
     keep_bits = np.broadcast_to(kept[None, :, None, :], (2, N, n, m))
     assert np.array_equal(_bits(out)[keep_bits], _bits(ref)[keep_bits])
-    asserted = 0
-    for i, c in zip(*np.nonzero(~kept), strict=True):
-        err, tau, _ = _c1_error(M[i], R[i][:, [c]], out[i][:, [c]])
-        if tau <= 0.25:
-            asserted += 1
-            assert err <= tau, (i, c, err, tau)
-    assert asserted == 95  # left-out columns with tau <= 1/4 (the others are counted only)
+    rejected, asserted = assert_main_bits_where_accepted(M[~scaled], R[~scaled], out[~scaled],
+                                                         ref[~scaled])
+    assert rejected == (~kept).sum()
+    # the left-out branch is exercised (row-scale spreads of hundreds of binary orders make
+    # partial pivoting on the unscaled rows lose the residual test on every build seen)
+    assert rejected > 0 and asserted > 0
 
 
 # ------------------------------------------------------------------------------------------

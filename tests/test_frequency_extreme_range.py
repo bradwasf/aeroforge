@@ -57,7 +57,12 @@ C5, bit identity with main (752b1ca, verbatim copy below):
 (a) ordinary systems: real and complex Gaussian matrices (20% zeros), rows and columns scaled
 by ``2^k``, ``|k| <= 2``, sizes 1-8, 12, 20, 30, one to three right-hand sides with entries
 scaled by ``2^k``, ``|k| <= 60``, signed zeros; and pencils ``j w I - A`` (``w`` from 1e-3 to 1e3)
-of random ``A``: every bit (signed zeros included) equal to main;
+of random ``A``: every bit (signed zeros included) equal to main where main's column passes the
+residual test, and, for a column that does not, its exact backward error above the level at
+which the test provably accepts (:func:`_rejection_floor`) and C1 asserted on it (restriction
+added for #131: whether such a column of an ordinary system passes depends on the LAPACK
+build's rounding; OpenBLAS rejects one column of the ``n = 2`` draws, at 0.68 of the threshold
+in exact arithmetic, Accelerate none);
 (b) scaled-path matrices whose ``Dr R`` columns leave the range (main's passes), no NaN, rows
 scaled by up to ``2^+-500``: every bit equal to main.
 The existing ``test_csolve_in_range_systems_bit_identical_to_pre_f1`` (PR #115) also covers
@@ -423,14 +428,84 @@ def test_c5a_ordinary_systems_bit_identical_to_main(n: int) -> None:
             ref = _csolve_main(M, R)
         except np.linalg.LinAlgError:  # pragma: no cover - seeded draws are nonsingular
             pytest.fail("singular draw")
-        assert np.array_equal(_bits(fr._csolve(M, R)), _bits(ref))
+        assert_main_bits_where_accepted(M, R, fr._csolve(M, R), ref)
     # pencils j w I - A of random A, as evaluate() forms them
     A = rng.standard_normal((n, n)) * np.ldexp(1.0, rng.integers(-3, 4, (n, n)))
     B = rng.standard_normal((n, 1))
     w = np.geomspace(1e-3, 1e3, 2001)
     P = 1j * w[:, None, None] * np.eye(n) - A
     Rp = np.broadcast_to(B.astype(complex), (w.size, n, 1))
-    assert np.array_equal(_bits(fr._csolve(P, Rp)), _bits(_csolve_main(P, Rp)))
+    assert_main_bits_where_accepted(P, Rp, fr._csolve(P, Rp), _csolve_main(P, Rp))
+
+
+def _exact_backward_error(M: np.ndarray, r: np.ndarray, x: np.ndarray) -> float:
+    """``eta = ||r2 - M2 z||_inf / (||M2||_inf ||z||_inf + ||r2||_inf)`` of one column, in the
+    units of :func:`fr._unscaled_accepted` (``M2 = Dr M Dc`` from the power-of-two
+    equilibration, ``z = Dc^-1 x``, ``r2 = Dr r``; complex moduli), with the residual formed in
+    exact rational arithmetic from the binary64 data. The moduli are rounded once each
+    (relative ``2^-53``), far below what :func:`_rejection_floor` leaves."""
+    n = M.shape[0]
+    er, ec = _equilibration(M)
+    two = Fraction(2)
+    Mq = [[_fr(M[i, j]) for j in range(n)] for i in range(n)]
+    M2 = [[(Mq[i][j][0] * two ** (-er[i] - ec[j]), Mq[i][j][1] * two ** (-er[i] - ec[j]))
+           for j in range(n)] for i in range(n)]
+    z = [(_fr(x[j])[0] * two ** ec[j], _fr(x[j])[1] * two ** ec[j]) for j in range(n)]
+    r2 = [(_fr(r[i])[0] * two ** -er[i], _fr(r[i])[1] * two ** -er[i]) for i in range(n)]
+    res = []
+    for i in range(n):
+        re, im = r2[i]
+        for j in range(n):
+            (a, b), (c, d) = M2[i][j], z[j]
+            re, im = re - (a * c - b * d), im - (a * d + b * c)
+        res.append(_modulus((re, im)))
+    den = (max(sum(_modulus(v) for v in row) for row in M2) * max(_modulus(v) for v in z)
+           + max(_modulus(v) for v in r2))
+    return max(res) / den if den > 0 else 0.0
+
+
+def _rejection_floor(n: int) -> float:
+    """Exact backward error below which :func:`fr._unscaled_accepted` must keep a column.
+
+    The test compares a floating-point residual with ``_RESID_FACTOR n u`` times a denominator
+    taken from below. That denominator is at least 1/4 of the true one (``||M2||_inf`` by box
+    row sums, at least ``1/sqrt 2`` of the modulus sums; ``||z||``, ``||r||`` by the exponent of
+    the largest box entry, at least ``1/(2 sqrt 2)`` of the modulus), and the computed residual
+    differs from the exact one by at most ``(n + 4) u`` times the true denominator (``n``-term
+    complex dot product, each product within ``sqrt 2 gamma_2``, one subtraction; Higham,
+    *Accuracy and Stability*, Lemma 3.5 and section 3.6). So the computed ratio is at most
+    ``4 (eta + (n + 4) u)``, and a column with ``eta <= (_RESID_FACTOR n / 4 - n - 4) u`` is
+    accepted. The ``2^-20`` margin covers the second-order terms dropped here."""
+    return (fr._RESID_FACTOR * n / 4 - n - 4) * U * (1 - 2.0**-20)
+
+
+def assert_main_bits_where_accepted(M: np.ndarray, R: np.ndarray, out: np.ndarray,
+                                    ref: np.ndarray) -> tuple[int, int]:
+    """Every column of an unscaled-path system that main's result passes the residual test
+    with is bit-identical to main (signed zeros included). A column that fails it was not
+    rejected wrongly (its exact backward error is above :func:`_rejection_floor`) and meets
+    C1 where C1 applies (``tau <= 1/4``). Returns ``(rejected, asserted)``: the number of
+    rejected columns and of those C1 was asserted on."""
+    M = np.asarray(M, complex)
+    R = np.broadcast_to(np.asarray(R, complex), (M.shape[0], *np.shape(R)[1:]))
+    mag = np.maximum(np.abs(M.real), np.abs(M.imag))
+    with np.errstate(all="ignore"):
+        e = np.frexp(np.where(mag > 0, mag, 1.0))[1]
+    assert not np.any((mag > 0) & (np.abs(e) > fr._SOLVE_SAFE_EXP))  # unscaled path only
+    kept = fr._unscaled_accepted(M, R, ref, mag)
+    keep_bits = np.broadcast_to(kept[None, :, None, :], (2, *ref.shape))
+    assert np.array_equal(_bits(out)[keep_bits], _bits(ref)[keep_bits])
+    n = M.shape[-1]
+    asserted = 0
+    for i, c in zip(*np.nonzero(~kept), strict=True):
+        if np.all(np.isfinite(ref[i][:, c])):  # a non-finite x from finite data is never kept
+            eta = _exact_backward_error(M[i], R[i][:, c], ref[i][:, c])
+            assert eta > _rejection_floor(n), (i, c, eta / (fr._RESID_FACTOR * n * U))
+        err, tau, _ = _c1_error(M[i], R[i][:, [c]], out[i][:, [c]])
+        if tau <= 0.25:
+            asserted += 1
+            assert err <= tau, (i, c, err, tau)
+    return int((~kept).sum()), asserted
 
 
 def test_c5b_scaled_path_passes_bit_identical_to_main() -> None:
