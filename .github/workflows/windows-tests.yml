@@ -95,6 +95,8 @@ jobs:
         run: |
           "ImageOS=$env:ImageOS ImageVersion=$env:ImageVersion"
           (Get-CimInstance Win32_OperatingSystem) | Format-List Caption, Version, BuildNumber, OSArchitecture
+          # the CPU model: timing and LAPACK-dependent results vary across runner hardware
+          (Get-CimInstance Win32_Processor) | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
 
       - name: scripts/windows/run_tests.ps1 -SkipSuite (steps 0-3, the gates)
         run: |
@@ -179,6 +181,8 @@ jobs:
         run: |
           "ImageOS=$env:ImageOS ImageVersion=$env:ImageVersion"
           (Get-CimInstance Win32_OperatingSystem) | Format-List Caption, Version, BuildNumber, OSArchitecture
+          # the CPU model: timing and LAPACK-dependent results vary across runner hardware
+          (Get-CimInstance Win32_Processor) | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
 
       - name: scripts/windows/run_tests.ps1 -SuiteOnly (step 4, shard ${{ matrix.shard }}/3)
         run: |

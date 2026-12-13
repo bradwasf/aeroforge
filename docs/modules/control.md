@@ -366,14 +366,25 @@ compatibility. `LQRResult` reports `backward_error`, `backward_error_initial` an
 `refinement_steps`. Measured on the altitude-weighted 5-state model (`Q = diag(1…3)`,
 `R = 0.5`, cond P ≈ 9.5e7):
 
-| | backward error, Schur | after refinement | steps | ‖P − P_Schur‖/‖P‖ |
-|---|---|---|---|---|
-| CARE | 1.69e-7 | 9.1e-13 | 1 | 1.05e-7 |
-| DARE (ZOH, h = 0.02) | 8.4e-12 | 6.3e-17 | 3 | 3.6e-7 |
+| | LAPACK | backward error, Schur | after refinement | steps | ‖P − P_Schur‖/‖P‖ |
+|---|---|---|---|---|---|
+| CARE | Accelerate (macOS arm64) | 1.69e-7 | 9.1e-13 | 1 | 1.05e-7 |
+| CARE | OpenBLAS (Linux arm64) | 5.7e-8 | 3.5e-13 | 3 | 3.5e-8 |
+| DARE (ZOH, h = 0.02) | Accelerate (macOS arm64) | 8.4e-12 | 6.3e-17 | 3 | 3.6e-7 |
+| DARE (ZOH, h = 0.02) | OpenBLAS (Linux arm64) | 8.4e-11 | 5.3e-17 | 2 | 3.6e-6 |
 
 The last column is the size of the correction, i.e. the forward error of the unrefined
 solution to first order. SciPy's `solve_continuous_are(balanced=True)` gave the same 1.69e-7
-as python-control; `balanced=False` gave 2.9e-6. Balancing alone therefore does not help here.
+as python-control with Accelerate; `balanced=False` gave 2.9e-6. Balancing alone therefore
+does not help here.
+
+The Schur figures are set by the LAPACK build's rounding on this ill-conditioned problem, not
+by the method: Windows arm64 runners gave the OpenBLAS Schur backward errors above, Windows x64
+runners 2.6e-8–3.2e-8 (CARE) and 3.7e-11–1.0e-10 (DARE), depending on the CPU. What holds on
+every build is that the refined solution agrees with an exact-arithmetic Newton reference to
+1e-9 (`tests/verify_control_recheck_riccati.py`), and that the Schur forward error lies within
+the first-order perturbation bounds `‖res‖_F / (σ_max(L) ‖P‖_F)` and
+`‖res‖_F / (σ_min(L) ‖P‖_F)`, `L` the Fréchet derivative of the Riccati map.
 
 ## 2. Closed-loop analysis (`analysis.py`)
 `analyse(plant, spec)`: continuous plants are ZOH-discretised at `spec.base_ts` (exact for the

@@ -8,6 +8,7 @@ cross-checked here against principal minors. Every defect has a strict xfail nam
 
 from __future__ import annotations
 
+import math
 import sys
 import zlib
 from fractions import Fraction
@@ -313,14 +314,30 @@ def _wide_singular_psd(rng, n):
     return m - float(np.linalg.eigvalsh(m)[0]) * np.eye(n)
 
 
+def _integer_bits(rows) -> int:
+    """Largest entry bit length of the integer matrix ``_exact_psd`` eliminates for ``rows`` (the
+    same conversion: one common denominator, then the common gcd divided out)."""
+    den = 1
+    for row in rows:
+        for x in row:
+            den = math.lcm(den, Fraction(x).denominator)
+    z = [int(Fraction(x) * den) for row in rows for x in row]
+    g = math.gcd(*z) or 1
+    return max(abs(x // g).bit_length() for x in z)
+
+
 def test_one_declared_check_at_n30_takes_under_a_second():
     import time
 
+    from _timing import BIGINT_REFERENCE_CPU_S, bigint_elimination, slowdown
+
     rng = _rng("r6-cost-worst")
     calls: list[float] = []
+    seen: list[list[list[Fraction]]] = []
     orig = la._exact_psd
 
     def timed(rows):
+        seen.append(rows)
         t0 = time.perf_counter()
         try:
             return orig(rows)
@@ -330,6 +347,7 @@ def test_one_declared_check_at_n30_takes_under_a_second():
     for _ in range(40):  # cheap rejections first; stop at the first accepted matrix
         m = _wide_singular_psd(rng, 30)
         calls.clear()
+        seen.clear()
         la._exact_psd = timed
         try:
             # CPU time, not wall time: the claim is about bounded exact work, and a
@@ -342,7 +360,15 @@ def test_one_declared_check_at_n30_takes_under_a_second():
         if v != "rejected":
             break
     assert v != "rejected" and len(calls) == 1  # the exact path ran on a feasible input
-    assert elapsed < 1.0, f"{elapsed:.2f} s CPU"
+    # The property: that one exact test was within the exact-work budget.
+    assert la._bareiss_work(30, _integer_bits(seen[0])) <= la._EXACT_BUDGET
+    # The timing sanity bound: 1.0 s CPU on the reference host (the budget, 1e10 units at the
+    # documented 6.5-7.3e-11 s per unit, is at most 0.73 s; the rest is the float part), scaled
+    # by this host's measured big-integer speed (tests/_timing.py). Windows' CPython runs the
+    # same elimination about 1.7x slower (probe: 1.0-1.2e-10 s per unit on EPYC 7763 and
+    # Cobalt 100), which the factor measures instead of the bound absorbing it.
+    limit = 1.0 * slowdown(bigint_elimination, BIGINT_REFERENCE_CPU_S, clock=time.process_time)
+    assert elapsed < limit, f"{elapsed:.2f} s CPU, limit {limit:.2f} s"
 
 
 def test_spectral_gate_stays_closed_on_first_order_eskf_steps():

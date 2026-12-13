@@ -35,13 +35,46 @@ LIVE_SCHEMA = REPO / "docs" / "contracts" / "schemas" / "airfoil_definition-1.sc
 # ======================================================================================
 # corpus
 # ======================================================================================
+# Coordinates the generator computes with libm/NumPy elementary functions (cosine stations,
+# sqrt, arctan, sin, cos of the camber slope), each within 4 ulp, through about 20 roundings
+# with derivatives of size <= 2: within 52 u of the exact value on any platform, so two
+# platforms agree within 2 * 52 u < 128 u (relative, absolute below 1).
+_LIBM_TOL = 128 * 2.0**-53
+
+
+def _assert_close_tree(disk, gen, where: str) -> None:
+    assert type(disk) is type(gen), where
+    if isinstance(disk, dict):
+        assert list(disk) == list(gen), where
+        for k in disk:
+            _assert_close_tree(disk[k], gen[k], f"{where}.{k}")
+    elif isinstance(disk, list):
+        assert len(disk) == len(gen), where
+        for i, (a, b) in enumerate(zip(disk, gen, strict=True)):
+            _assert_close_tree(a, b, f"{where}[{i}]")
+    elif isinstance(disk, float):
+        assert abs(disk - gen) <= _LIBM_TOL * max(1.0, abs(disk)), (where, disk, gen)
+    else:
+        assert disk == gen, where
+
+
 def test_corpus_files_are_reproducible():
     """Committed corpus files equal the generator output byte for byte (no hand edits, no
-    third-party data)."""
+    third-party data). The two JSON files print coordinates with 17 digits, so their last bits
+    follow the platform's libm (Windows CI: 1 ulp, #131); for them the committed file must be
+    exactly the generator's serialisation of a document with the same structure, keys,
+    strings and integers, and coordinates within ``_LIBM_TOL`` of the regenerated ones. Every
+    other file prints at most 9 significant digits and must match byte for byte."""
     on_disk = {p.name for p in FIXTURES.iterdir() if p.is_file()}
     assert on_disk == {c.file for c in CASES}
     for c in CASES:
-        assert (FIXTURES / c.file).read_bytes() == c.content, c.file
+        disk = (FIXTURES / c.file).read_bytes()
+        if c.file.endswith(".json") and disk != c.content:
+            doc = json.loads(disk)
+            assert (json.dumps(doc) + "\n").encode() == disk, c.file
+            _assert_close_tree(doc, json.loads(c.content), c.file)
+        else:
+            assert disk == c.content, c.file
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.file for c in CASES])

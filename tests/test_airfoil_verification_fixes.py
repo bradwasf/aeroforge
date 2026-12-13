@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -194,6 +195,118 @@ def test_vd08_naca4_modified_section_takes_a0_and_d1() -> None:
     assert sec.upper[1, 1] > 0.0 and "a0=0" in sec.name
     with pytest.raises(ValueError, match="crosses zero"):
         nm.naca4_modified_section(0.12, 6.0, 0.65, d1=0.2)
+
+
+def test_vd09_root_count_is_exact_at_double_and_end_roots() -> None:
+    """The positivity check counts roots by Sturm's theorem in rationals: a double root (a
+    tangential zero, which a tolerance on np.roots' imaginary parts decides by rounding) counts,
+    a root at either end of the open interval does not, and ``(0, √m)`` is exact for an
+    irrational ``√m``."""
+    has = nm._has_root
+    one = Fraction(1)
+    assert has([0.25, -1.0, 1.0], one)  # (s - 1/2)^2: tangent at 1/2
+    assert not has([0.25 + 2.0**-52, -1.0, 1.0], one)  # minimum +2^-52: no root
+    assert has([0.25 - 2.0**-54, -1.0, 1.0], one)  # minimum -2^-54: two roots
+    assert not has([0.0, 1.0, 1.0], one)  # root at 0 only (and at -1)
+    assert not has([-1.0, 0.0, 1.0], one)  # root at the end 1, open interval
+    assert has([-1.0, 0.0, 1.0], one + Fraction(2.0**-52))
+    assert not has([2.0, 0.0, -1.0], Fraction(2), sqrt_hi=True)  # root exactly at √2
+    assert has([2.0, 0.0, -1.0], Fraction(2) + Fraction(2.0**-50), sqrt_hi=True)
+    assert not has([2.0, 0.0, -1.0], Fraction(2) - Fraction(2.0**-50), sqrt_hi=True)
+    # s - √2 has no rational coefficients; s - 1.4142135623730951 (just above √2) has its root
+    # inside (0, √2.0000000000000004) but not inside (0, √2)
+    r = math.sqrt(2.0)
+    assert r * r > 2.0
+    assert not has([-r, 1.0], Fraction(2), sqrt_hi=True)
+    assert has([-r, 1.0], Fraction(2) + Fraction(2.0**-51), sqrt_hi=True)
+    assert has([-1.0, 0.0, 3.0, 0.0, -3.0, 1.0], Fraction(3, 2))  # (s - 1)^3, triple root
+
+
+def _constants_by_decimal(m: float, a0: float, d1: float) -> list[float]:
+    """Independent oracle for the 4-digit-modified constants: Cramer's rule in 80-digit decimal
+    arithmetic on the same binary64 inputs (Decimal(float) is exact), rounded by float()."""
+    from decimal import Context, localcontext
+
+    with localcontext(Context(prec=80)):
+        dm, da0, dd1 = Decimal(m), Decimal(a0), Decimal(d1)
+        tenth, d0 = Decimal.from_float(0.1), Decimal(nm.D0)  # the binary64 0.1, as the code
+        u = 1 - dm
+        r1, r2 = tenth - d0 - dd1 * u, -dd1
+        d2 = (3 * r1 - u * r2) / (u * u)
+        d3 = (u * r2 - 2 * r1) / (u * u * u)
+        ypp = 2 * d2 + 6 * d3 * u
+        sm = dm.sqrt()
+        a = [[dm, dm * dm, dm**3], [Decimal(1), 2 * dm, 3 * dm * dm], [Decimal(0), Decimal(2), 6 * dm]]
+        b = [tenth - da0 * sm, -da0 / (2 * sm), ypp + da0 / (4 * dm * sm)]
+
+        def det(q):
+            return (q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1])
+                    - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0])
+                    + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]))  # fmt: skip
+
+        dt = det(a)
+        sol = [det([[b[r] if c == k else a[r][c] for c in range(3)] for r in range(3)]) / dt
+               for k in range(3)]  # fmt: skip
+        return [float(v) for v in (*sol, d2, d3)]
+
+
+@pytest.mark.parametrize(
+    ("m", "a0", "d1"),
+    [
+        (0.6092203158500072, 0.4866385048244082, 0.04456836225893745),
+        (0.8065262513909601, 0.17723054053071993, 1.362903097516028),
+        (0.3, 0.2969, 0.234),
+        (0.65, 0.2969, 0.9),
+        (0.05, 0.1, 0.3),
+        (0.95, 0.5, 2.5),
+    ],
+)
+def test_vd09_constants_are_correctly_rounded(m: float, a0: float, d1: float) -> None:
+    """The constants are the exact solution of the conditions on the binary64 inputs, rounded
+    once: bit-equal to an independent 80-digit decimal solve, so the same on every platform."""
+    assert list(nm._solve_constants(m, a0, d1)) == _constants_by_decimal(m, a0, d1)
+
+
+def test_vd09_near_tangent_form_is_decided_the_same_way_on_every_build() -> None:
+    """Within about 1e-14 relative of tangency (review of #164): with constants from
+    np.linalg.solve this form was rejected with Accelerate and accepted with OpenBLAS. With
+    correctly rounded constants and the exact root count it is rejected on every build (the
+    Linux arm64 OpenBLAS cross-check gives the same constant bits and decision)."""
+    m, a0, d1 = 0.6092203158500072, 0.4866385048244082, 0.04456836225893745
+    assert [v.hex() for v in nm._solve_constants(m, a0, d1)] == [
+        "-0x1.c7ada4fde4c98p+0", "0x1.05f8e2332b7bfp+2", "-0x1.948fc7a573d6bp+1",
+        "0x1.b27759f210bf1p+0", "-0x1.7f0cd3a2c09cfp+1",
+    ]  # fmt: skip
+    with pytest.raises(ValueError, match="crosses zero"):
+        nm.four_digit_modified(0.2, 6.0, m, a0=a0, d1=d1)
+
+
+def test_vd09_accepted_near_tangent_form_is_within_its_rounding_bound() -> None:
+    """The exact polynomial of an accepted form is positive; its float evaluation is not
+    clamped and can dip below 0 by round-off, at most gamma_10·s·Σ|c_i||b_i(x)| (the roundings
+    of half_thickness; docs/modules/airfoil-geometry.md). On this near-tangent form it gives
+    -1.4e-17 at the minimum, within the bound of about 2.8e-16."""
+    f = nm.four_digit_modified(0.2, 6.0, 0.8065262513909601, a0=0.17723054053071993,
+                               d1=1.362903097516028)  # fmt: skip
+    u = 2.0**-53
+
+    def gamma(k: int) -> float:
+        return k * u / (1 - k * u)
+
+    a0, a1, a2, a3 = f.a
+    d0, d1, d2, d3 = f.d
+    x = np.unique(np.concatenate([np.linspace(0.0, 1.0, 4001),
+                                  0.183950202468 + np.arange(-2000, 2001) * 2e-12]))  # fmt: skip
+    y = f.half_thickness(x)[0]
+    uu = 1.0 - x
+    terms = np.where(
+        x < f.x_max,
+        abs(a0) * np.sqrt(x) + abs(a1) * x + abs(a2) * x**2 + abs(a3) * x**3,
+        abs(d0) + abs(d1) * uu + abs(d2) * uu**2 + abs(d3) * uu**3,
+    )
+    bound = gamma(10) * f.scale * terms
+    assert np.all(y >= -bound)
+    assert y.min() < 0.0  # the round-off case is exercised (exact value is positive)
 
 
 def test_vd09_every_tabulated_form_is_accepted_and_positive() -> None:
@@ -402,8 +515,16 @@ def test_vd14_parsec_schema_box_gives_bounded_coordinates() -> None:
     assert np.all(np.isfinite(parsec.ParsecAirfoil(up, lo).section(200).selig()))
 
 
+# Cases whose overflow is decided by the exact values, not by rounding: with x_crest = 0.3 the
+# exact coefficients of z_crest = 1e307 reach 24·DBL_MAX and those of curvature_crest = 1e308
+# 9.0·DBL_MAX (rational elimination on the binary64 matrix), and 2·1e308 already overflows
+# under the square root of a_1. Until the scaled solve, z_crest = 1e305 and
+# curvature_crest = 1e307 were listed here; their exact coefficients (0.24 and 0.90·DBL_MAX) and
+# ordinates (8.0e-4 and 2.9e-3·DBL_MAX) are within range, and whether they raised depended on
+# LAPACK's intermediates (Accelerate raised for both, OpenBLAS for one). They are now required
+# to be finite and accurate (next test).
 @pytest.mark.parametrize(
-    "kw", [{"z_crest": 1e305}, {"curvature_crest": 1e307}, {"le_radius": 1e308}]
+    "kw", [{"z_crest": 1e307}, {"curvature_crest": 1e308}, {"le_radius": 1e308}]
 )
 def test_vd14_parsec_overflow_raises(kw: dict) -> None:
     p = {"x_crest": 0.3, "z_crest": 0.06, "curvature_crest": -0.4, "z_te": 0.0,
@@ -411,6 +532,59 @@ def test_vd14_parsec_overflow_raises(kw: dict) -> None:
     lo = parsec.ParsecSurface(0.3, -0.04, 0.3, 0.0, 0.1, 0.008, upper=False)
     with pytest.raises(ValueError, match="overflow"):
         parsec.ParsecAirfoil(parsec.ParsecSurface(**p), lo).section(40)
+
+
+def _exact_solve(m: list[list[Fraction]], b: list[Fraction]) -> list[Fraction]:
+    n = len(b)
+    a = [[*row, b[i]] for i, row in enumerate(m)]
+    for c in range(n):
+        piv = max(range(c, n), key=lambda r: abs(a[r][c]))
+        a[c], a[piv] = a[piv], a[c]
+        for r in range(n):
+            if r != c and a[r][c]:
+                f = a[r][c] / a[c][c]
+                a[r] = [x - f * y for x, y in zip(a[r], a[c], strict=True)]
+    return [a[i][n] / a[i][i] for i in range(n)]
+
+
+@pytest.mark.parametrize("kw", [{"z_crest": 1e305}, {"curvature_crest": 1e307}])
+def test_vd14_parsec_large_representable_surface_is_finite_and_accurate(kw: dict) -> None:
+    """Coefficients and ordinates within the double range give finite ordinates on every
+    platform, equal to the exact evaluation (rationals on the same binary64 ``M``, ``p`` and
+    basis) within a bound fixed from the error analysis, not from a measurement.
+
+    Bound: the scaled solve is Gaussian elimination with partial pivoting on ``M`` (6 x 6), with
+    backward error ``|ΔM| ≤ γ_{3n}|L̂||Û|`` (Higham, *Accuracy and Stability of Numerical
+    Algorithms*, Thm 9.3). With partial pivoting ``|l_ij| ≤ 1``, and each elimination step adds at
+    most the pivot row to a row, so row ``k`` of ``U`` has 1-norm at most ``2^(k−1)‖M‖_∞`` and
+    ``‖|L||U|‖_∞ ≤ Σ_k 2^(k−1)‖M‖_∞ = (2^n − 1)‖M‖_∞ ≤ n·2^(n−1)‖M‖_∞``. Hence
+    ``‖â − a‖_∞ ≤ κ_∞(M)·n·2^(n−1)·γ_{3n}·‖a‖_∞`` to first order; the six-term sums add
+    ``γ_6·‖B‖_∞‖a‖_∞`` and ``‖B‖_∞ ≤ 6`` (entries ``x^(j−1/2) ≤ 1``). Power-of-two scaling is exact. ``κ_∞(M)`` is computed here;
+    about 1.2e4 at ``x_crest = 0.3``, so the bound is about 1e-9·‖a‖_∞."""
+    p = {"x_crest": 0.3, "z_crest": 0.06, "curvature_crest": -0.4, "z_te": 0.0,
+         "slope_te": -0.2, "le_radius": 0.01, **kw}  # fmt: skip
+    surf = parsec.ParsecSurface(**p)
+    x = np.linspace(0.0, 1.0, 41)
+    z = surf(x)
+    assert np.all(np.isfinite(z))
+    xi = surf.x_crest
+    m = np.vstack([parsec.basis(xi)[0], parsec.basis(1.0)[0], parsec.basis(xi, 1)[0],
+                   parsec.basis(1.0, 1)[0], parsec.basis(xi, 2)[0], np.eye(6)[0]])  # fmt: skip
+    rhs = [p["z_crest"], p["z_te"], 0.0, p["slope_te"], p["curvature_crest"],
+           float(np.sqrt(2.0 * p["le_radius"]))]  # fmt: skip
+    a = _exact_solve([[Fraction(v) for v in row] for row in m.tolist()], [Fraction(v) for v in rhs])
+    b = parsec.basis(x)
+    exact = [sum(Fraction(bij) * aj for bij, aj in zip(row, a, strict=True)) for row in b.tolist()]
+    n, u = 6, np.finfo(float).eps / 2
+
+    def gamma(k: int) -> float:
+        return k * u / (1 - k * u)
+
+    kappa = np.linalg.norm(m, np.inf) * np.linalg.norm(np.linalg.inv(m), np.inf)
+    a_inf = float(max(abs(v) for v in a))
+    bound = 6.0 * a_inf * (kappa * n * 2 ** (n - 1) * gamma(3 * n) + gamma(n))
+    err = max(abs(float(Fraction(zi) - ei)) for zi, ei in zip(z.tolist(), exact, strict=True))
+    assert err <= bound
 
 
 @pytest.mark.parametrize("t", [1e-6, 0.02, 0.12, math.nextafter(0.4, 0.0)])

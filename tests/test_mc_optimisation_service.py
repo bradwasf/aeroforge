@@ -341,6 +341,20 @@ def test_o4_o6_navion_wing_loading_optimum_and_safety(nav):
     assert model["geometry"]["wings"]["wing"]["sections"][0]["chord"] == r["chord"]
 
 
+def _repeats(history, seen=()) -> int:
+    """Target-node results whose key was already computed: by ``seen`` (result keys of an
+    earlier run in the same home) or earlier in ``history``. ``graph_outcomes`` counts one
+    outcome per target node per evaluation, so this counts ``(node, key)`` pairs: the graph
+    cache hits a run can have, with one target node or several."""
+    known = {(node, key) for keys in seen for node, key in keys.items()}
+    n = 0
+    for e in history:
+        for pair in e["result_keys"].items():
+            n += pair in known
+            known.add(pair)
+    return n
+
+
 def test_o5_interrupted_optimisation_resumes_by_replay(tmp_path):
     s = AeroForgeService(tmp_path / "h1")
     m = s.local_session("alice")
@@ -353,7 +367,13 @@ def test_o5_interrupted_optimisation_resumes_by_replay(tmp_path):
     s2 = AeroForgeService(tmp_path / "h2")
     m2 = s2.local_session("alice")
     _, fresh = run_opt(s2, m2, navion_project(s2, m2), NAVION_DEF)
-    assert fresh["graph_outcomes"]["cached"] == 0
+    # A fresh home replays nothing: its only cache hits are its own revisits. SLSQP's last steps
+    # move x by an ulp, so whether it lands exactly on a point it evaluated before is decided
+    # by rounding (none with Accelerate, 2 on a Windows x64 runner, #131); the counts must
+    # match the result keys each run saw, in the fresh home and in the resumed one.
+    assert fresh["graph_outcomes"]["cached"] == _repeats(fresh["history"])
+    seen = [e["result_keys"] for e in part["history"]]
+    assert full["graph_outcomes"]["cached"] == _repeats(full["history"], seen)
     assert full["optimum"] == fresh["optimum"]
     assert full["evaluations"] == fresh["evaluations"]
     assert [e["x"] for e in full["history"]] == [e["x"] for e in fresh["history"]]

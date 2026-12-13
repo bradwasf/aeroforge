@@ -844,7 +844,7 @@ def are_residual(model: LinearModel, Q: np.ndarray, R: np.ndarray, P: np.ndarray
     small value does not by itself prove that ``P`` solves a nearby Riccati equation with the
     same structure, and the forward error of ``P`` is roughly the Riccati condition number
     times this value (DARE example in docs/modules/control.md: 8.4e-12 here, forward error
-    3.6e-7).
+    3.6e-7, with Accelerate; the figures depend on the LAPACK build).
     """
     A, B = model.A, model.B
     Q, R = np.atleast_2d(Q), np.atleast_2d(R)

@@ -174,7 +174,7 @@ def _states(seed, n_cases=300):
 def _count(seed):
     noise = InsNoise(1e-3, 1e-4)  # VRW + ARW only, zero bias-noise densities
     strict_by_dt = dict.fromkeys(DTS, 0)
-    declared_rej, worst, min_var = 0, 0.0, 0.0
+    declared_rej, worst, min_var, min_margin = 0, 0.0, 0.0, np.inf
     for s, gyro, accel, dt in _states(seed):
         f, g, qc = error_dynamics(s, gyro, accel, noise)
         r = van_loan_bounded(f, qc, dt, g)
@@ -183,29 +183,38 @@ def _count(seed):
         except CovarianceError:
             strict_by_dt[dt] += 1
             min_var = min(min_var, float(np.min(np.diag(r.qd))))
+            # the exact Q_d is PSD, so a negative computed variance is round-off and must lie
+            # within the declared entrywise error bound of 0
+            min_margin = min(min_margin, float(np.min(np.diag(r.qd) + np.diag(r.atol))))
         try:
             _, info = check_noise_covariance(r.qd, 15, "Qd", atol=r.atol)
             worst = max(worst, info.max_change_ratio)
         except CovarianceError:
             declared_rej += 1
-    return strict_by_dt, declared_rej, worst, min_var
+    return strict_by_dt, declared_rej, worst, min_var, min_margin
 
 
 def test_sixty_of_three_hundred_reproduced_with_the_scripts_seed():
-    by_dt, declared_rej, worst, min_var = _count(1)
+    by_dt, declared_rej, worst, min_var, min_margin = _count(1)
     assert by_dt == {0.0025: 0, 0.01: 0, 0.1: 0, 1.0: 60}
     assert declared_rej == 0
-    assert worst == pytest.approx(1.4280338814411827e-11, rel=1e-6)
-    assert -1e-36 < min_var < 0.0  # "variances ≈ −1e-38"
+    # The published figures (worst change ratio 1.4280338814411827e-11, variances "≈ −1e-38",
+    # measured −9.2e-37) are round-off magnitudes measured with Accelerate; OpenBLAS builds give
+    # 9.2e-12 to 1.3e-11 and −1.2e-36 (#131). Asserted on every build: the projection stays
+    # far inside the declared atol (the bound pre-registered for the independent seed below),
+    # and every negative variance is within the declared atol of 0.
+    assert worst <= 1e-9
+    assert min_var < 0.0 and min_margin >= 0.0
 
 
 def test_declared_path_accepts_qd_with_an_independent_seed():
-    by_dt, declared_rej, worst, min_var = _count(2026_3)
+    by_dt, declared_rej, worst, min_var, min_margin = _count(2026_3)
     assert by_dt[0.0025] == by_dt[0.01] == by_dt[0.1] == 0
     assert by_dt[1.0] > 0
     assert declared_rej == 0
     assert worst <= 1e-9
     # Pre-registered "of order −1e-38" was NOT met with this seed: −1.6e-36 measured (report
-    # §15.3). The published "≈ −1e-38" holds for the script's seed only; either way the
-    # negative variances are round-off far inside the declared atol (checked by declared_rej).
-    assert -1e-34 < min_var < 0.0
+    # §15.3). Its magnitude is round-off and depends on the LAPACK build, so it is not pinned
+    # (#131): the negative variances must lie within the declared atol of 0 (min_margin), and
+    # some occur (the case is exercised; every build measured has them).
+    assert min_var < 0.0 and min_margin >= 0.0

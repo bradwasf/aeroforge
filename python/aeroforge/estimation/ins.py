@@ -633,7 +633,11 @@ class GnssInsEskf:
             gyro_bias_tau=self.noise.gyro_bias_tau,
             accel_bias_tau=self.noise.accel_bias_tau,
         )
-        return s1, symmetrize(phi @ p @ phi.T + qd), (disc, qd_info)
+        with np.errstate(over="ignore", invalid="ignore"):
+            p1 = symmetrize(phi @ p @ phi.T + qd)
+        if not np.all(np.isfinite(p1)):
+            raise CovarianceError("predicted covariance Φ P Φᵀ + Q_d overflows")
+        return s1, p1, (disc, qd_info)
 
     @staticmethod
     def _correct(

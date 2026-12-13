@@ -177,10 +177,18 @@ def test_R3_2_huge_int_measured() -> None:
 # (schema-valid then; VD-14) and the 4-digit-modified case raised ZeroDivisionError (VD-13).
 # Round 2: the PARSEC values are outside the new schema bounds and the code raises ValueError on
 # overflow; the 4-digit-modified solve raises ValueError.
+# Since the PARSEC solve and evaluation run at a power-of-two scale (Windows CI, #131), overflow
+# is decided by the values themselves: z_crest 1e305 and curvature_crest 1e307 have exact
+# coefficients of 0.24 and 0.90·DBL_MAX and ordinates of 8.0e-4 and 2.9e-3·DBL_MAX (rational
+# elimination at x_crest 0.3), so they are finite; whether they raised before depended on
+# LAPACK's intermediates (Accelerate: both, OpenBLAS: one). z_crest 1e307 (24·DBL_MAX) and
+# curvature_crest 1e308 (9.0·DBL_MAX) overflow in exact arithmetic and keep the ValueError.
 OVERFLOW_RECORDED = {
-    "parsec z_crest 1e305": "ValueError",
+    "parsec z_crest 1e305": "finite",
+    "parsec z_crest 1e307": "ValueError",
     "parsec le_radius 1e308": "ValueError",
-    "parsec curvature_crest 1e307": "ValueError",
+    "parsec curvature_crest 1e307": "finite",
+    "parsec curvature_crest 1e308": "ValueError",
     "4m x_max 1e-300 with d1": "ValueError",
     "naca6 two lines cl 1e308": "finite",
     "cst weights 1e308": "finite",
@@ -196,8 +204,10 @@ def _overflow_cases():
 
     return {
         "parsec z_crest 1e305": lambda: ps(z_crest=1e305),
+        "parsec z_crest 1e307": lambda: ps(z_crest=1e307),
         "parsec le_radius 1e308": lambda: ps(le_radius=1e308),
         "parsec curvature_crest 1e307": lambda: ps(curvature_crest=1e307),
+        "parsec curvature_crest 1e308": lambda: ps(curvature_crest=1e308),
         "4m x_max 1e-300 with d1": lambda: nm.naca4_modified_section(
             0.12, 6, 1e-300, d1=0.3, stations=40
         ),
@@ -355,9 +365,13 @@ def test_R4_2_random_forms_match_the_exact_decision() -> None:
 @pytest.mark.slow
 def test_R4_3_near_double_roots() -> None:
     """For random (m, a0), bisect d1 to the tangential (double-root) boundary of the exact
-    decision, then perturb by relative 1e-15 ... 1e-6. Measured (C.B.4): 0 false accepts; 1 false
-    reject, a form whose exact interior minimum is +2.25e-17 (t/c = 0.2 basis), where
-    np.roots returns a complex pair with |Im| <= 1e-12 that the code counts as real."""
+    decision, then perturb by relative 1e-15 ... 1e-6. Round 2 measured (C.B.4) 0 false accepts
+    and 1 false reject, a form whose exact interior minimum is +2.25e-17 (t/c = 0.2 basis), where
+    np.roots returned a complex pair with |Im| <= 1e-12 that the code counted as real; Windows
+    arm64's LAPACK gave 2 false rejects. Within rounding of a double root that float decision
+    is not determined by the polynomial (a coefficient change of u moves a double root by about
+    √u), so the code now counts the roots exactly (Sturm, in rationals) and must agree with this
+    oracle on every case."""
     rng = np.random.default_rng(3)
     false_accept = false_reject = cases = 0
     for _ in range(20):
@@ -383,7 +397,7 @@ def test_R4_3_near_double_roots() -> None:
             acc = _accepts(m, d1, a0)
             false_accept += acc and bad
             false_reject += (not acc) and (not bad)
-    assert (cases, false_accept, false_reject) == (9, 0, 1)
+    assert (cases, false_accept, false_reject) == (9, 0, 0)
 
 
 def test_R4_4_curvature_argument_holds() -> None:

@@ -172,17 +172,36 @@ def test_stability_fallback_is_flagged(monkeypatch):
 def test_forced_fallback_on_a_hard_n20_loop_is_fast(monkeypatch):
     # entries 2^+-300 (the verifier's _dense_spread family): the exact error evaluation took
     # minutes; the estimate-only float path takes well under a second
+    from _timing import BATCHED_SOLVES_REFERENCE_S, batched_complex_solves, slowdown
+
     rng = np.random.default_rng(3)
     n, e = 20, 300
     A = rng.normal(size=(n, n)) * 2.0 ** rng.integers(-e, e + 1, (n, n))
     B = rng.normal(size=(n, 1)) * 2.0 ** rng.integers(-e, e + 1, (n, 1))
     C = rng.normal(size=(1, n)) * 2.0 ** rng.integers(-e, e + 1, (1, n))
     monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.0)
+    exact_errors: list[int] = []
+    orig = fr._exact_errors
+
+    def spy(*args, **kwargs):
+        exact_errors.append(1)
+        return orig(*args, **kwargs)
+
+    monkeypatch.setattr(fr, "_exact_errors", spy)  # n = 20 = EXACT_MAX_STATES: reachable
+    # Timing sanity bound: 10 s on the reference host (where this takes 0.5 s), scaled by this
+    # host's measured speed at the batched complex solves that are most of the work
+    # (tests/_timing.py). On Windows arm64 (Cobalt 100) NumPy's OpenBLAS runs them about 14x
+    # slower than on x64 (probe: 400 batched solves 3.7 s against 0.26 s on EPYC 7763) and
+    # they were 87 % of this test's 6.7-11 s there.
+    limit = 10.0 * slowdown(batched_complex_solves, BATCHED_SOLVES_REFERENCE_S)
     fr._SS_CACHE.clear()
     t0 = time.perf_counter()
     m = _quiet(lti.loop_margins, ct.ss(A, B, C, 0.0))
-    assert time.perf_counter() - t0 < 10.0
+    elapsed = time.perf_counter() - t0
     assert m.method == "float" and m.status == "unvalidated"
+    # The property (R5-D5): the fallback evaluated no error in exact rational arithmetic.
+    assert exact_errors == []
+    assert elapsed < limit, f"{elapsed:.1f} s, limit {limit:.1f} s"
 
 
 # ------------------------------------------------------------------------------------------

@@ -1269,8 +1269,12 @@ def congruence(
 
 
 def symmetrize(p: FloatArray) -> FloatArray:
-    """Return ``(P + Pᵀ)/2``: removes round-off asymmetry without changing a symmetric ``P``."""
-    return 0.5 * (p + p.T)
+    """Return ``(P + Pᵀ)/2``: removes round-off asymmetry without changing a symmetric ``P``.
+
+    Formed without overflow (:func:`_sym_safe`): entries above ``DBL_MAX/2`` are halved before
+    the sum (exact there), so a finite ``P`` gives a finite result; wherever ``0.5·(P + Pᵀ)`` is
+    finite the result is that, bit for bit."""
+    return _sym_safe(np.asarray(p, dtype=np.float64))
 
 
 def checked_cholesky(p: FloatArray, name: str = "P") -> FloatArray:

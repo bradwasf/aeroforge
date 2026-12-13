@@ -68,9 +68,54 @@ def _assert_same_crossings(L):
     assert pc.size == epc.size, (pc, epc)
     np.testing.assert_allclose(pc, epc, rtol=REL_W, atol=0)
     o = crossings(A, B, C, D, _dt(L))
-    for mine, theirs in ((gc, o["gc"]), (pc, o["pc"])):
+    pc_float = [w for w in o["pc"] if _float_sign_determined(A, B, C, D, _dt(L), w)]
+    for mine, theirs in ((gc, o["gc"]), (pc, pc_float)):
         for w in theirs:
             assert np.any(np.abs(mine - w) <= REL_W * abs(w)), (w, mine)
+
+
+def _float_sign_determined(A, B, C, D, dt, w) -> bool:
+    """Whether the float oracle's ``Re L(w) < 0`` at a phase crossing is decided by its
+    arithmetic: ``|Re L|`` above a first-order bound on the error of the computed resolvent
+    value ``C (zI - A)^-1 B + D`` (complex arithmetic, LAPACK ``zgesv``).
+
+    * Complex rounding: every complex operation has relative error at most ``6u`` (Higham,
+      *Accuracy and Stability*, Lemma 3.5: ``sqrt(2) gamma_2`` for a product, ``sqrt(2)
+      gamma_4`` for a quotient, ``u`` for a sum), so a real-arithmetic ``gamma_k`` becomes
+      ``gamma_6k``.
+    * GEPP backward error (Thm 9.3): ``(M + dM) x^ = b`` with ``|dM| <= gamma_18n |L^||U^|``.
+      ``zgetrf`` pivots on ``|Re| + |Im|``, so ``|l_ij| <= sqrt(2)``; each elimination step
+      adds at most ``sqrt(2)`` times the pivot row to a row, so every row of ``U`` has 1-norm
+      at most ``(1 + sqrt(2))^(k-1) ||M||_inf`` and ``|| |L||U| ||_inf <= 2 (1 + sqrt(2))^(n-1)
+      ||M||_inf``.
+    * Forming ``M = zI - A`` rounds each diagonal entry (``u |M_ii|``), and ``z = exp(i w dt)``
+      is within ``4u`` of the exact value (libm sine and cosine to an ulp or two each).
+    * Then ``||x^ - x||_inf <= ||M^-1||_inf ||dM||_inf ||x^||_inf`` to first order, the product
+      with ``C`` adds ``gamma_6n ||C||_1 ||x^||_inf`` and the sum with ``D`` ``gamma_6 |L|``.
+
+    On the heading-hold rudder loop ``|L(1)|`` is about 3e-17 with poles within 0.022 of
+    ``z = 1``, so a phase crossing the float oracle reports at ``w = 0`` is decided by rounding
+    noise. Accelerate's float oracle reports it (and this filter excludes it); OpenBLAS's does
+    not (#131). Such a crossing is left to the exact oracle, against which every crossing is
+    compared above."""
+    n = A.shape[0]
+    z = np.exp(1j * w * dt) if dt else 1j * w
+    M = z * np.eye(n) - A
+    x = np.linalg.solve(M, B)
+    v = (C @ x + D)[0, 0]
+    u = np.finfo(float).eps / 2
+
+    def gamma(k: int) -> float:
+        return k * u / (1 - k * u)
+
+    m_inf = float(np.linalg.norm(M, np.inf))
+    growth = 2.0 * (1.0 + np.sqrt(2.0)) ** (n - 1)
+    dm = gamma(18 * n) * growth * m_inf + u * m_inf + (4 * u * (1 + u) if dt else 0.0)
+    x_inf = float(np.abs(x).max())
+    c1 = float(np.abs(C).sum())
+    dx = float(np.linalg.norm(np.linalg.inv(M), np.inf)) * dm * x_inf
+    bound = c1 * dx + gamma(6 * n) * c1 * x_inf + gamma(6) * abs(v)
+    return bool(abs(v.real) > bound)
 
 
 def test_cayley_realisation_identity():
@@ -109,21 +154,51 @@ def test_python_control_stability_margins_reports_spurious_crossovers():
     """
     L = _pitch_hold_loop()
     A, B, C, D = _abcd(L)
-    _gm, _pm, _sm, wpc, wgc, _wsm = ct.stability_margins(L, returnall=True)
+    _gm, _pm, _sm, _wpc, wgc, _wsm = ct.stability_margins(L, returnall=True)
     mags = np.abs(loop_value(A, B, C, D, wgc, TS))
     true_gc = crossings(A, B, C, D, TS)["gc"]
     assert true_gc.size == 1 and true_gc[0] == pytest.approx(4.6021066, rel=1e-6)
-    # python-control returns 4 "gain crossovers"; three are not |L| = 1 points.
-    assert wgc.size == 4
-    assert np.sum(np.abs(mags - 1.0) > 1e-2) == 3
-    # and a "phase crossover" at 0.263 rad/s where L is not on the negative real axis.
-    Lpc = loop_value(A, B, C, D, wpc, TS)
-    assert abs(np.angle(Lpc[0], deg=True)) < 170.0
+    # python-control returns "gain crossovers" that are not |L| = 1 points: with Accelerate
+    # 4 of which 3 are spurious, and a "phase crossover" at 0.263 rad/s where L is not on the
+    # negative real axis. The spurious ones are rounding images of the ten-fold root cluster
+    # near z = 1 (perturbed by ~ u^(1/10) ~ 0.03, the size of the filter), so how many pass
+    # the filter and its arg >= 0 test depends on the LAPACK build's eigenvalue rounding
+    # (Windows x64: no phase crossover at all, #131). Only their existence is asserted here;
+    # the deterministic case is test_python_control_poly_accepts_roots_off_the_circle.
+    assert np.sum(np.abs(mags - 1.0) > 1e-2) >= 1
     # The PR's locator gets the true answer.
     m = loop_margins(L)
     o = classical_margins(A, B, C, D, TS)
     assert m.phase_margin_deg == pytest.approx(o["pm_deg"], abs=1e-7)
     assert m.gain_margin == pytest.approx(o["gm"], rel=1e-9)
+
+
+def test_python_control_poly_accepts_roots_off_the_circle():
+    """The defect above on a well-conditioned loop, where nothing depends on rounding.
+
+    ``L = K / ((z - p)(z - conj p))``, ``p = 0.999 e^{0.5j}``, ``dt = 0.02``, ``K`` such that
+    ``max |L| = 0.98`` on the unit circle (at 25 rad/s): there is no gain crossover. The
+    polynomial ``num(z) num(1/z) z^2 - den(z) den(1/z)`` has four simple roots
+    ``(1 +- 1.99e-4) e^{+-0.5j}``; ``stability_margins(method='poly')`` keeps roots with
+    ``||z| - 1| < eps^(1/5) = 7.4e-4`` and ``0 <= arg z < pi`` without evaluating ``L`` there,
+    so it reports two gain crossovers at 25.0 rad/s. Both margins (a factor 3.7 inside the
+    filter, an angle of 0.5 rad) are far beyond the rounding of simple roots (~1e-13).
+    (``method='best'`` switches to its frequency-grid method for this loop because ``K`` is
+    small, so ``'poly'`` is named.)"""
+    dt, r, th = 0.02, 0.999, 0.5
+    den = np.real(np.poly([r * np.exp(1j * th), r * np.exp(-1j * th)]))
+    k = 0.98 * abs(np.polyval(den, np.exp(1j * th)))
+    L = ct.tf([k], den, dt)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _gm, _pm, _sm, _wpc, wgc, _wsm = ct.stability_margins(L, returnall=True, method="poly")
+    wgc = np.asarray(wgc)
+    assert wgc.size == 2
+    np.testing.assert_allclose(wgc, th / dt, rtol=1e-4)
+    z = np.exp(1j * wgc * dt)
+    np.testing.assert_allclose(np.abs(k / np.polyval(den, z)), 0.98, rtol=1e-4)
+    m = loop_margins(L)
+    assert math.isnan(m.omega_gc) and m.phase_margin_deg == math.inf
 
 
 # --------------------------------------------------------------------------------------

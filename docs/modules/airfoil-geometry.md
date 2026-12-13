@@ -301,18 +301,39 @@ The conditions:
   TM-4741: "I = 9 cannot be used in this equation". LE radius = (a₀·(t/c)/0.2)²/2.
 
 a₁–a₃, d₂ and d₃ are obtained by solving these linear conditions. They are not transcribed from
-the [NASA-TMX3284] listing.
+the [NASA-TMX3284] listing. The two systems are solved exactly, in rational arithmetic on the
+binary64 inputs (m, a₀, d₁, d₀ = 0.002, 0.1), and each constant is rounded once to the nearest
+double. The front right-hand side has terms in √m, so a₁–a₃ are `P + Q√m` with rational P, Q,
+rounded by bracketing √m until the bracket rounds to one double. The constants are therefore
+correctly rounded and the same on every platform (a floating-point solve gave LAPACK-dependent
+last bits, up to about 3.5e-13 relative).
 
 **Domain (VD-09).** TM-4741 p. 4 says the tabulated d₁ values "were chosen … to avoid reversals of
 curvature". With an explicit d₁ (or a₀) the solved polynomials can cross zero: for example
 m = 0.65 with d₁ = 0.2 gives min y/c = −0.0162 at t/c = 0.12. `four_digit_modified` therefore
-checks, from the real roots of each polynomial on its own interval, that the half-thickness is
-positive on 0 < x < 1. If it is not, it raises `ValueError` naming x_max, d₁, a₀, where the form
-crosses zero and its minimum. A negative thickness is never returned. The check is positivity,
-not "no curvature reversal": a strict curvature rule would reject the tabulated I = 9 forms at
-m = 0.5 and 0.6, which TM-4741 itself lists. Every tabulated combination (I = 0–9, m = 0.2–0.6)
-passes. With x_max so close to 0 or 1 that the linear solve divides by zero or overflows (e.g.
-x_max = 10⁻³⁰⁰ with d₁), it also raises `ValueError` (round 1 raised `ZeroDivisionError`, VD-13).
+checks that neither polynomial has a root on its own interval, so that the half-thickness is
+positive on 0 < x ≤ 1. The roots are counted exactly, by Sturm's theorem in rational arithmetic
+on the stored constants, a tangential (double) zero included. With the correctly rounded
+constants, a form within rounding of tangency is decided by the polynomial it evaluates and the
+same way on every platform (before, `np.roots` with a tolerance on the imaginary parts, and
+constants from a floating-point solve, decided such forms by rounding, differently with each
+LAPACK build). If it is not positive, it raises `ValueError` naming x_max, d₁, a₀, where the
+form crosses zero and its minimum.
+
+*Evaluation.* For an accepted form the exact polynomial is positive on 0 < x ≤ 1. The
+floating-point ordinate is not clamped; it can be off by a bounded round-off and so be 0 or
+slightly negative at a near-tangent minimum (e.g. −1.4e-17 for m = 0.8065262513909601,
+a₀ = 0.17723054053071993, d₁ = 1.362903097516028, t/c = 0.2 at x = 0.183950202468). Counting
+the roundings of `half_thickness` (√x, then Horner in x, at most 7 roundings per term with the
+final scaling; aft, Horner in u = fl(1 − x) with u's own rounding, at most 10) gives
+|ŷ − y| ≤ γ₁₀·s·Σᵢ|cᵢ|·|bᵢ(x)| (s = (t/c)/0.2; bᵢ = √x, x, x², x³ front, 1, u, u², u³ aft;
+γₖ = ku/(1 − ku)), so ŷ ≥ −γ₁₀·s·Σᵢ|cᵢ||bᵢ(x)|, about 2.8e-16 in that example.
+
+The check is positivity, not "no curvature reversal": a strict curvature rule would reject the
+tabulated I = 9 forms at m = 0.5 and 0.6, which TM-4741 itself lists. Every tabulated
+combination (I = 0–9, m = 0.2–0.6) passes. With x_max so close to 0 or 1 that a constant is
+beyond the double range (e.g. x_max = 10⁻³⁰⁰ with d₁), it raises `ValueError` (round 1 raised
+`ZeroDivisionError`, VD-13).
 
 API: `four_digit_modified(t, le_index, x_max, a0=None, d1=None)`,
 `naca4_modified_section(t, le_index=6, x_max=0.3, *, a0=None, d1=None, stations=100)` (VD-08;
@@ -471,7 +492,12 @@ The original (Sobieczky 1999) is paywalled and was not read. The module follows
 
 **Parameter domain (VD-14).** The code accepts any finite parameters with 0 < x_crest < 1 and
 le_radius ≥ 0, and raises `ValueError` if the coefficients or the ordinates overflow (round 1
-returned inf/NaN coordinates silently for z_crest ≥ 10³⁰⁵ and similar). The project schema states
+returned inf/NaN coordinates silently for z_crest ≥ 10³⁰⁵ and similar). Whether they overflow is
+decided by their values, not by LAPACK's intermediates: a right-hand side with an entry beyond
+2⁵¹² is divided by a power of two before the solve and the ordinates are evaluated at that
+scale (exact, so nothing changes below 2⁵¹²). At x_crest = 0.3, z_crest = 10³⁰⁵ therefore gives
+finite ordinates on every platform (coefficients up to 0.24·DBL_MAX), and z_crest = 10³⁰⁷
+(coefficients up to 24·DBL_MAX) raises. The project schema states
 tighter, physically motivated bounds (chord units), so that every schema-valid PARSEC definition
 generates finite coordinates:
 

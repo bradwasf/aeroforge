@@ -710,13 +710,28 @@ def test_old_schema_records_are_explained_not_reused(tmp_path):
 
 
 def test_identity_cost_is_small():
+    from _timing import CANONICAL_DIGEST_REFERENCE_S, canonical_digest, slowdown
+
+    import aeroforge.graph.node as node_mod
+
     specs = [NodeSpec(f"n{i}", V.ReadPilotMass if i % 2 else V.Const) for i in range(32)]
     eng = Engine(AnalysisGraph(specs))
-    eng.compute_inputs(CANON)  # warm the module digest cache
+    first = eng.compute_inputs(CANON)  # warm the module digest cache
+    caches = [f for f in vars(node_mod).values() if hasattr(f, "cache_info")]
+    misses = [f.cache_info().misses for f in caches]
+    # 50 ms on the reference host (where a call takes about 10 ms), scaled by this host's
+    # measured speed at interpreter-bound canonicalisation and hashing (tests/_timing.py)
+    limit = 0.050 * slowdown(canonical_digest, CANONICAL_DIGEST_REFERENCE_S)
     t = time.perf_counter()
     for _ in range(10):
-        eng.compute_inputs(CANON)
-    assert (time.perf_counter() - t) / 10 < 0.050
+        again = eng.compute_inputs(CANON)
+    per_call = (time.perf_counter() - t) / 10
+    # The property: a warm call recomputes no cached digest (no code-object digest, global
+    # chain or interpreter-file scan; re-reading sources per call is the regression K5 names)
+    # and gives the same keys.
+    assert [f.cache_info().misses for f in caches] == misses
+    assert [i.key for i in again[0].values()] == [i.key for i in first[0].values()]
+    assert per_call < limit, f"{per_call * 1e3:.1f} ms, limit {limit * 1e3:.1f} ms"
 
 
 def test_false_invalidation_values_that_make_a_node_uncacheable():
