@@ -164,12 +164,17 @@ def is_launcher(real_path: str, platform: str) -> bool:
 
 
 def fingerprint(real_path: str, extra: str | None = None) -> str | None:
-    """``real:size:mtime_ms:inode:extra`` (``None`` if the file cannot be stat'ed)."""
+    """``real:size:mtime_ms:inode:ctime_ns:extra`` (``None`` if the file cannot be stat'ed).
+
+    ``st_ctime_ns`` is part of it because only the kernel sets it: an in-place rewrite of the
+    same size whose mtime is put back keeps the inode, size and mtime, but not the ctime
+    (AI-R3-1). A chmod or a new hard link also moves it, which only means asking again."""
     try:
         st = os.stat(real_path)
     except OSError:
         return None
-    return f"{real_path}:{st.st_size}:{int(st.st_mtime * 1000)}:{st.st_ino}:{extra or ''}"
+    return (f"{real_path}:{st.st_size}:{int(st.st_mtime * 1000)}:{st.st_ino}:"
+            f"{st.st_ctime_ns}:{extra or ''}")
 
 
 def run_capture(argv: list[str], *, env: Mapping[str, str], timeout: float, cwd: str | None = None,

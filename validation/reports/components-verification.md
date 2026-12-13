@@ -869,3 +869,5 @@ Because the xfails are strict, a fix to any defect will make the gate fail until
 removed.
 
 Round-7 re-check of the §17/§18 fix rounds (main d7ba84a): `validation/reports/components.md` §19.
+
+C-R7-1 (partial-update note lost on an OSError) is fixed: `validation/reports/components.md` §20.
