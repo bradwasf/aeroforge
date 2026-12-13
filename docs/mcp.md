@@ -31,11 +31,16 @@ Example client configuration (Claude Desktop, Claude Code, or any stdio MCP clie
 - `--tier`, `--allow-run` and `--import-root` may only **narrow** those settings for one client,
   never widen them: a `--tier` above the level set in Settings is lowered to it, an
   `--allow-run` pattern that is not allowed in Settings is dropped, and an `--import-root`
-  outside the folders approved in Settings is dropped, each with a note on stderr. These
-  flags live in the client's own configuration (for example a project's `.mcp.json`), which
-  an agent may be able to write, so they can never raise its permissions. (Behaviour change:
-  they used to replace the policy. A client that relied on that needs its level raised once in
-  Settings.)
+  outside the folders approved in Settings is dropped, each with a note on stderr. (Behaviour
+  change: they used to replace the policy. A client that relied on that needs its level raised
+  once in Settings.)
+- **Keep the client's configuration out of agents' reach.** Tighten-only covers those three
+  flags and nothing else. An agent that can edit the MCP client's configuration (for example a
+  project's `.mcp.json` in its working folder) can also change `--home`, the environment
+  (`AEROFORGE_HOME`) or the command itself, and so run any program as you; AeroForge cannot
+  prevent that. Register AeroForge in the client's per-user configuration rather than in a
+  project file an agent can write, and run agents under a separate OS user for real
+  separation (SECURITY.md).
 - Logs go to stderr; stdout carries the protocol.
 
 ## Permission tiers
@@ -122,8 +127,12 @@ project folder (relative paths are taken from it; `airfoil_import` needs its `pr
 argument for that, and without it takes a relative path from the first `import_roots` entry)
 and the directories the user approved in Settings → Advanced → *AI agent limits* (*Folders
 agents may import from*, `agent.import_roots`; a client's `--import-root` may only narrow
-them). The built-in assistant uses the same folders (an invalid list approves nothing).
-Agents cannot change the list. A path
+them). The built-in assistant uses the same folders. If the AI agent limits cannot be read
+(an invalid folder list included), nothing falls back to defaults: no chat starts and
+`aeroforge-mcp` refuses to start until a person repairs them in Settings. Agents cannot change
+the list. Every file is also checked, at the moment it is read and with symbolic links
+resolved, against the folders approved in Settings, so a narrower `--import-root` or a link
+re-pointed later never reaches outside them. A path
 is refused with `path_not_allowed` when:
 - it contains `..`, a NUL byte, or is a URL;
 - after resolving symbolic links it is outside every approved directory. Containment is

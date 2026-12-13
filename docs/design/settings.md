@@ -84,8 +84,8 @@ What an agent might try, and why it fails:
 | `aeroforge-mcp` itself | the process enters AI-agent context before it opens the service, so no human session can be created in it |
 | The CLI, run by an agent | agent CLIs run with `AEROFORGE_AGENT_CONTEXT=1`, inherited by their children: `aeroforge settings set` cannot create a human session there and exits with `permission_denied` |
 | The assistant's own settings route | `Assistant.update_settings` and the consent routes require a human session themselves, not only through the HTTP route |
-| The MCP client's configuration (for example `--tier agent` written into a project's `.mcp.json`) | `--tier`, `--allow-run` and `--import-root` are **tighten-only**: the tier is the lower of the flag and Settings; only allow-list patterns that are also in Settings and only import folders inside a folder approved in Settings are kept. Each ignored value is reported on stderr |
-| Import folders | the import guard refuses the AeroForge home (where the settings file lives) and the state directory (token, saved key), even when an approved folder contains them, and every hard link to those files; imports only read |
+| The `aeroforge-mcp` flags in the MCP client's configuration (for example `--tier agent` written into a project's `.mcp.json`) | `--tier`, `--allow-run` and `--import-root` are **tighten-only**: the tier is the lower of the flag and Settings; only allow-list patterns that are also in Settings and only import folders inside a folder approved in Settings are kept, as resolved directories (never the link). Each ignored value is reported on stderr. This covers those flags only; see *Residual risk* for the rest of that configuration |
+| Import folders | every file an agent imports is checked, when it is read and with symbolic links resolved, against the project folder and the folders approved in Settings, so a narrower `--import-root` or a link swapped in later never reaches outside them. The import guard refuses the AeroForge home (where the settings file lives) and the state directories (the one the service uses and the one the environment names: token, saved key), even when an approved folder contains them, and every link to those files; imports only read |
 
 **Raising an AI agent limit needs a confirmation.** A change that loosens an `agent_limit`
 field (a larger number, `null` for "no limit", a higher permission level, a pattern or folder
@@ -98,7 +98,12 @@ a confirmation. Every change to such a field is appended to `<home>/settings-aud
 **Residual risk.** None of this is a boundary against a program running as the same OS user: it
 can read the API token and call the API with the confirmation flag, or write the settings file
 directly. The confirmation stops accidents and the audit log records what went through
-AeroForge. Run agents under a separate OS user for real separation (SECURITY.md).
+AeroForge. The MCP client's configuration is in the same position: an agent that can edit it
+can change `--home`, the environment (`AEROFORGE_HOME`) or the command itself, and so run any
+program as the user, which no check inside AeroForge can prevent. Users should keep MCP client
+configuration out of folders agents can write (the client's per-user configuration rather than
+a project file in an agent's working folder) and run agents under a separate OS user for real
+separation (SECURITY.md).
 
 **Fail closed for agents, fail soft for people.** A section that cannot be read never stops the
 app: its defaults are used and `GET /api/settings` reports it in `errors` with its effect.
@@ -142,7 +147,11 @@ assistant-custom.json`, owner-only (0600 in a 0700 directory; on Windows the per
 write-only: the API reports only whether a key is saved, for which origin, and whether that
 origin matches the current server URL. It is used only for that origin, so changing the URL to
 another server never sends the key there. A key saved for the current origin wins over
-`api_key_env`.
+`api_key_env`. On the command line the key is read only without echo or from standard input
+(`aeroforge settings set assistant.custom.api_key -`), never as an argument, which would stay in
+the shell history and the process list; `--state-dir` saves it in the state directory of a
+server that uses its own (the desktop app's, shown as `context.state_dir` in
+`GET /api/settings`).
 
 ## 4. Migration
 

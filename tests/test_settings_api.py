@@ -531,3 +531,112 @@ def test_cad_timeout_and_vertices_reach_the_importer_limits(svc, me):
     lim = svc.import_limits()
     assert lim.cad_timeout_s == 42.0 and lim.max_vertices == 5000
     assert not math.isnan(lim.max_triangles)
+
+
+@pytest.mark.parametrize("key", [f.key for f in fields() if f.type in ("float", "duration")]
+                         + ["execution.max_workers", "imports.max_triangles"])
+def test_a_huge_integer_is_refused_with_the_setting_key_not_a_server_error(svc, client, key):
+    """JSON allows integers of any length; one too large for a float used to raise
+    OverflowError (HTTP 500) in the type check."""
+    before = (svc.home / "config.json").read_bytes() if (svc.home / "config.json").exists() \
+        else None
+    big = "9" * 400
+    r = client.put("/api/settings", content=f'{{"changes": {{"{key}": {big}}}}}',
+                   headers={"content-type": "application/json"})
+    assert r.status_code == 422, r.text
+    err = r.json()["error"]
+    assert err["code"] == "invalid_settings"
+    assert [x["field"] for x in err["details"]["fields"]] == [key]
+    after = (svc.home / "config.json").read_bytes() if (svc.home / "config.json").exists() \
+        else None
+    assert after == before
+    r = client.put("/api/assistant/settings", content=f'{{"limits": {{"max_wall_s": {big}}}}}',
+                   headers={"content-type": "application/json"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_settings"
+
+
+# --- the CLI: typed values, the API key, --state-dir --------------------------------------------
+def _cli(svc, *argv, stdin: str | None = None, monkeypatch=None) -> tuple[int, str, str]:
+    import contextlib
+    import io
+
+    from aeroforge import cli
+
+    if stdin is not None:
+        monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            rc = cli.main(["--home", str(svc.home), *argv])
+        except SystemExit as e:
+            rc = int(e.code or 0)
+    return rc, out.getvalue(), err.getvalue()
+
+
+@pytest.mark.parametrize(("key", "text", "stored"), [
+    ("assistant.custom.model", "123", "123"),  # a text setting keeps the text
+    ("assistant.providers.claude.model", "true", "true"),
+    ("assistant.providers.claude.model", "null", None),  # may be empty: none clears
+    ("execution.max_workers", "3", 3),
+    ("execution.node_timeout_s", "10min", 600),
+    ("execution.node_timeout_s", "none", None),
+    ("execution.node_memory_bytes", "512MiB", 512 * 1024**2),
+    ("assistant.custom.temperature", "0.5", 0.5),
+    ("agent.run_allowlist", "planform", ["planform"]),
+    ("agent.run_allowlist", '["a", "b"]', ["a", "b"]),
+    ("ui.theme", "dark", "dark"),
+])
+def test_cli_parses_values_by_the_setting_type(svc, key, text, stored, monkeypatch):
+    if key.startswith("assistant.custom."):
+        _svc_endpoint(svc, "http://127.0.0.1:8080/v1")
+    rc, _out, err = _cli(svc, "settings", "set", key, text, "--yes")
+    assert rc == 0, err
+    assert svc.settings_manager.values()[key] == stored
+
+
+@pytest.mark.parametrize(("key", "text"), [
+    ("execution.max_workers", "three"), ("execution.max_workers", "2.5"),
+    ("assistant.custom.temperature", "warm"), ("ui.display_units", "ft"),
+    ("execution.max_workers", "none"),  # cannot be empty
+])
+def test_cli_refuses_a_value_of_the_wrong_type(svc, key, text):
+    before = (svc.home / "config.json").read_bytes() if (svc.home / "config.json").exists() \
+        else None
+    rc, _, err = _cli(svc, "settings", "set", key, text)
+    assert rc == 2 and key in err and "Traceback" not in err
+    after = (svc.home / "config.json").read_bytes() if (svc.home / "config.json").exists() \
+        else None
+    assert after == before
+
+
+def _svc_endpoint(svc, url="https://llm.example/v1"):
+    svc.apply_settings({"assistant.custom.base_url": url, "assistant.custom.model": "m"},
+                       by=svc.local_session())
+
+
+def test_cli_never_takes_the_api_key_as_an_argument(svc):
+    _svc_endpoint(svc)
+    rc, out, err = _cli(svc, "settings", "set", "assistant.custom.api_key", "sk-literal")
+    assert rc == 2 and "not accepted on the command line" in err
+    assert "sk-literal" not in out + err
+    assert svc.secrets.describe("assistant-custom", "https://llm.example:443")["set"] is False
+    assert not list((svc.state_dir / "secrets").rglob("*.json")) \
+        if (svc.state_dir / "secrets").exists() else True
+
+
+def test_cli_reads_the_api_key_from_stdin_into_the_given_state_dir(svc, tmp_path, monkeypatch):
+    desktop_state = tmp_path / "desktop-state"
+    _svc_endpoint(svc)
+    rc, out, err = _cli(svc, "settings", "--state-dir", str(desktop_state), "set",
+                        "assistant.custom.api_key", "-", stdin="sk-from-stdin\n",
+                        monkeypatch=monkeypatch)
+    assert rc == 0, err
+    assert "sk-from-stdin" not in out + err
+    files = list((desktop_state / "secrets").rglob("*.json"))
+    assert len(files) == 1 and "sk-from-stdin" in files[0].read_text()
+    server = AeroForgeService(svc.home, state_dir=desktop_state)  # as the desktop server
+    assert server.settings_manager.custom_api_key("https://llm.example/v1") == "sk-from-stdin"
+    assert not (svc.state_dir / "secrets").exists()  # nothing in the default directory
+    rc, out, _ = _cli(svc, "settings", "--state-dir", str(desktop_state), "get",
+                      "assistant.custom.api_key")
+    assert rc == 0 and "sk-from-stdin" not in out

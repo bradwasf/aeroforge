@@ -84,8 +84,8 @@ AI agent's ``define_experiment`` / ``define_optimisation`` to add one (issue #96
 definition is a file of a few KiB written by a ``propose``-tier tool, which runs nothing; 200
 is far above what a session of defining, running and refining studies needs (the
 repository's tests and validation define at most a handful per project) and keeps what an
-agent can write to a few MB. Only the user changes it (``config.json``, section ``"agent"``,
-``max_study_definitions``); a human's definitions are never limited."""
+agent can write to a few MB. Only a person changes it (Settings → Advanced → AI agent limits,
+``agent.max_study_definitions``); a human's definitions are never limited."""
 
 Distribution = Annotated[NormalDist | UniformDist | TriangularDist, Field(discriminator="kind")]
 

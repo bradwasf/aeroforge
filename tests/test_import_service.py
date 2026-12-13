@@ -521,6 +521,11 @@ def test_http_import_still_needs_token_and_json(svc, alice, empty):
 # MCP and the agent gateway
 # =========================================================================================
 def mcp(svc, script, **perms):
+    # as in production, a gateway's import roots are the ones approved in Settings (or
+    # narrower): the service checks every agent import against the Settings roots too
+    if perms.get("import_roots"):
+        svc.apply_settings({"agent.import_roots": perms["import_roots"]},
+                           by=svc.local_session(), confirm_loosen=True)
     gw = AgentGateway(svc, svc.agent("mcp-bot"), AgentPermissions(**perms))
     out = {}
 
@@ -607,6 +612,8 @@ def test_path_import_report_names_no_absolute_user_path(svc, empty, tmp_path, mo
         (approved / n).write_bytes((AVL / n).read_bytes())
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
+    svc.apply_settings({"agent.import_roots": [str(approved)]}, by=svc.local_session(),
+                       confirm_loosen=True)
     out = svc.import_geometry(empty, by=svc.agent("bot"), path=str(approved / "trainer.avl"),
                               allow_paths=True, path_roots=[approved])
     stored = (svc.projects_dir / empty / out["report_file"]).read_text()

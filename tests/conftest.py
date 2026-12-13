@@ -66,3 +66,12 @@ def _no_real_agent_clis(tmp_path_factory, monkeypatch, _real_agent_cli_guard):
     ``verify_service_runtime.py`` and ``verify_web_r6_text.py`` do)."""
     monkeypatch.setenv("AEROFORGE_AGENT_PATH", str(tmp_path_factory.mktemp("no-agents")))
 
+
+
+@pytest.fixture(autouse=True)
+def _private_state_dir(tmp_path_factory, monkeypatch):
+    """No test reads or writes the developer's real per-user state directory (API token
+    files, saved API keys): a service built without ``state_dir`` and the import guard both
+    use ``$AEROFORGE_STATE_DIR``, here a fresh temporary folder. Tests that need another one
+    set or delete the variable themselves."""
+    monkeypatch.setenv("AEROFORGE_STATE_DIR", str(tmp_path_factory.mktemp("state")))

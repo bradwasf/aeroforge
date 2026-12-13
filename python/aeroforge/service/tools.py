@@ -215,10 +215,12 @@ def tighten(perms: AgentPermissions, *, tier: str | None = None,
         policy_roots = [Path(r).resolve() for r in perms.import_roots]
         kept_roots: list[str] = []
         for r in import_roots:
-            path = Path(r).expanduser().absolute()
-            res = path.resolve()
+            # keep the resolved directory, never the link: a flag naming a symbolic link
+            # must not follow it to wherever it points later (the service also checks every
+            # import against the Settings roots, ``AeroForgeService._import_bound``)
+            res = Path(r).expanduser().absolute().resolve()
             if any(res == root or res.is_relative_to(root) for root in policy_roots):
-                kept_roots.append(str(path))
+                kept_roots.append(str(res))
             else:
                 notes.append(f"--import-root {r} is not inside a folder approved in AeroForge "
                              "Settings; ignored")

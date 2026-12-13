@@ -249,20 +249,127 @@ def test_every_agent_tool_at_the_most_permissive_policy_leaves_settings_untouche
     assert load_agent_permissions(svc.home).tier == "read"
 
 
-def test_import_tools_cannot_read_or_overwrite_the_settings_or_the_key(svc, me, tmp_path):
+def test_import_tools_cannot_read_the_settings_or_the_key(svc, me, tmp_path, monkeypatch):
+    """The import guard protects the service's own state directory (where the saved key is),
+    not only the one the environment names, and the home's config.json: links to them, under
+    a name with a valid import extension inside an approved folder, are refused for that
+    reason, never for an unknown format."""
     from aeroforge.service.errors import PathNotAllowedError
 
+    monkeypatch.setenv("AEROFORGE_STATE_DIR", str(tmp_path / "elsewhere"))  # != svc.state_dir
     pid = svc.create_project("P", project_id="p", model=TP.model_dict(), by=me)["id"]
+    approved = tmp_path / "approved"
+    approved.mkdir()
     svc.apply_settings({"assistant.custom.base_url": "https://llm.example/v1",
-                        "assistant.custom.model": "m", "assistant.custom.api_key": "sk-x"},
-                       by=me)
-    gw = AgentGateway(svc, svc.agent(), AgentPermissions(
-        tier="agent", import_roots=[str(tmp_path)]))
+                        "assistant.custom.model": "m", "assistant.custom.api_key": "sk-x",
+                        "agent.import_roots": [str(tmp_path)]}, by=me, confirm_loosen=True)
+    gw = AgentGateway(svc, svc.agent(), AgentPermissions(tier="agent",
+                                                         import_roots=[str(tmp_path)]))
     secret = next((svc.state_dir / "secrets").rglob("*.json"))
-    for path in (svc.home / "config.json", secret, svc.home / "settings-audit.jsonl"):
-        with pytest.raises(Exception) as ei:
-            gw.call("import_geometry", {"project": pid, "path": str(path)})
-        assert isinstance(ei.value, PathNotAllowedError) or "not" in str(ei.value).lower()
+    before = snapshot(svc)
+    for i, target in enumerate((secret, svc.home / "config.json",
+                                svc.home / "settings-audit.jsonl")):
+        for ext in (".stl", ".dat"):
+            link = approved / f"wing{i}{ext}"
+            link.symlink_to(target)
+            tool = "import_geometry" if ext == ".stl" else "airfoil_import"
+            with pytest.raises(PathNotAllowedError, match="AeroForge home or state directory"):
+                gw.call(tool, {"project": pid, "path": str(link)})
+            with pytest.raises(PathNotAllowedError):  # and directly, by its own path
+                gw.call("import_geometry", {"project": pid, "path": str(target)})
+    assert snapshot(svc) == before
+
+
+# --- symbolic links cannot widen the import folders (review B1) ------------------------------------
+def _avl_files(where: Path) -> Path:
+    data = ROOT / "tests" / "data" / "geometry_import" / "avl"
+    where.mkdir(parents=True, exist_ok=True)
+    for n in ("trainer.avl", "trainer.mass", "af4415.dat"):
+        (where / n).write_bytes((data / n).read_bytes())
+    return where / "trainer.avl"
+
+
+def test_a_symlink_flag_re_pointed_after_start_is_refused(svc, me, tmp_path):
+    from aeroforge.service.errors import NotFoundError, PathNotAllowedError
+    from aeroforge.service.importing import resolve_import_path
+
+    approved, docs = tmp_path / "approved", tmp_path / "Documents"
+    approved.mkdir()
+    _avl_files(docs)
+    (tmp_path / "proj").mkdir()
+    link = tmp_path / "proj" / "l"
+    link.symlink_to(approved)
+    pid = svc.create_project("P", project_id="p", model=TP.model_dict(), by=me)["id"]
+    svc.apply_settings({"agent.import_roots": [str(approved)]}, by=me, confirm_loosen=True)
+    eff, notes = tighten(load_agent_permissions(svc.home), import_roots=[str(link)])
+    assert eff.import_roots == [str(approved.resolve())] and notes == []  # the target, not the link
+    link.unlink()
+    link.symlink_to(docs)  # re-pointed after the server started
+    with pytest.raises(NotFoundError):  # the kept root is still the approved folder
+        resolve_import_path("trainer.avl", [Path(r) for r in eff.import_roots])
+    gw = AgentGateway(svc, svc.agent(), eff)
+    with pytest.raises((PathNotAllowedError, NotFoundError)):
+        gw.call("import_geometry", {"project": pid, "path": str(approved / "trainer.avl")})
+    # even a gateway that kept the link itself cannot follow it out of the Settings folders
+    raw = AgentGateway(svc, svc.agent(), AgentPermissions(tier="agent",
+                                                          import_roots=[str(link)]))
+    for path in (str(link / "trainer.avl"), str(docs / "trainer.avl")):
+        with pytest.raises(PathNotAllowedError, match="outside the project folder"):
+            raw.call("import_geometry", {"project": pid, "path": path})
+        with pytest.raises(PathNotAllowedError):
+            svc.import_geometry(pid, by=svc.agent(), path=path, allow_paths=True,
+                                path_roots=[link])
+    with pytest.raises(PathNotAllowedError):
+        raw.call("airfoil_import", {"path": str(link / "af4415.dat")})
+    assert svc.list_revisions(pid) == [] or all(
+        r.get("author_kind") != "ai_agent" for r in svc.list_revisions(pid))
+
+
+def test_a_subfolder_swapped_for_a_symlink_is_refused(svc, me, tmp_path):
+    from aeroforge.service.errors import PathNotAllowedError
+
+    approved, docs = tmp_path / "approved", tmp_path / "Documents"
+    sub = approved / "sub"
+    sub.mkdir(parents=True)
+    _avl_files(docs)
+    pid = svc.create_project("P", project_id="p", model=TP.model_dict(), by=me)["id"]
+    svc.apply_settings({"agent.import_roots": [str(approved)]}, by=me, confirm_loosen=True)
+    narrowed, _ = tighten(load_agent_permissions(svc.home), import_roots=[str(sub)])
+    gws = [AgentGateway(svc, svc.agent(), narrowed),
+           AgentGateway(svc, svc.agent(), load_agent_permissions(svc.home))]
+    sub.rmdir()
+    sub.symlink_to(docs)  # an agent swaps the approved subfolder for a link to outside
+    for gw in gws:
+        with pytest.raises(PathNotAllowedError, match="outside the project folder"):
+            gw.call("import_geometry", {"project": pid, "path": str(sub / "trainer.avl")})
+        with pytest.raises(PathNotAllowedError):
+            gw.call("airfoil_import", {"path": str(sub / "af4415.dat")})
+
+
+def test_a_referenced_file_behind_a_swapped_link_is_refused(svc, me, tmp_path):
+    """The per-file read policy applies the Settings folders too: a main file inside the
+    approved folder that references a file through a link to outside is refused."""
+    from aeroforge.service.errors import ImportFailedError, PathNotAllowedError
+
+    approved, docs = tmp_path / "approved", tmp_path / "Documents"
+    main = _avl_files(approved / "sub")
+    _avl_files(docs)
+    (approved / "sub" / "trainer.mass").unlink()
+    (approved / "sub" / "trainer.mass").symlink_to(docs / "trainer.mass")
+    pid = svc.create_project("P", project_id="p", model=TP.model_dict(), by=me)["id"]
+    svc.apply_settings({"agent.import_roots": [str(approved)]}, by=me, confirm_loosen=True)
+    with pytest.raises((PathNotAllowedError, ImportFailedError)) as ei:
+        svc.import_geometry(pid, by=svc.agent(), path=str(main), allow_paths=True,
+                            path_roots=[docs, approved])  # a root Settings never approved
+    assert "outside" in str(ei.value)
+
+
+def test_people_are_not_bound_by_the_agent_import_folders(svc, me, tmp_path):
+    main = _avl_files(tmp_path / "anywhere")
+    pid = svc.create_project("P", project_id="p", model=TP.model_dict(), by=me)["id"]
+    out = svc.import_geometry(pid, by=me, path=str(main), allow_paths=True,
+                              path_roots=[main.parent])
+    assert out["report"]
 
 
 # --- MCP flags are tighten-only (F9) ---------------------------------------------------------------
@@ -292,7 +399,7 @@ def test_tighten_keeps_only_import_roots_inside_the_approved_ones(tmp_path):
     other.mkdir()
     p = AgentPermissions(import_roots=[str(ok)])
     eff, notes = tighten(p, import_roots=[str(ok / "sub"), str(other), str(tmp_path)])
-    assert eff.import_roots == [str(ok / "sub")] and len(notes) == 2
+    assert eff.import_roots == [str((ok / "sub").resolve())] and len(notes) == 2
     eff, notes = tighten(AgentPermissions(), import_roots=[str(ok)])
     assert eff.import_roots == [] and notes
 

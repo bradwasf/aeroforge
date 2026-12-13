@@ -70,33 +70,86 @@ def _bytes(text: str) -> int | None:
 _DURATION = {"S": 1.0, "SEC": 1.0, "MIN": 60.0, "H": 3600.0}
 
 
-def _setting_value(f: Any, text: str | None) -> Any:
-    """Parse a ``settings set`` VALUE for field ``f`` (see ``aeroforge settings --help``)."""
-    if f.type == "secret":
-        if text in (None, "-"):
-            if sys.stdin.isatty():
-                import getpass
+_TRUE = ("true", "yes", "on", "1")
+_FALSE = ("false", "no", "off", "0")
 
-                return getpass.getpass(f"{f.label}: ") or None
-            return sys.stdin.readline().strip() or None
-        return None if text.lower() in ("none", "null") else text
+
+def _setting_value(f: Any, text: str | None) -> Any:
+    """Parse a ``settings set`` VALUE for field ``f`` by the setting's registry type (see
+    ``aeroforge settings --help``): a text setting keeps the text as typed (``123`` stays the
+    string "123"); numbers, sizes, durations, switches and lists are parsed as such; ``none``
+    clears a setting that may be empty. The API key is never taken from the command line."""
+    if f.type == "secret":
+        if text not in (None, "-"):
+            if text.strip().lower() in ("none", "null"):
+                return None
+            _usage(f"settings set {f.key}: the key is not accepted on the command line, where "
+                   "it would stay in your shell history and be visible in the process list. "
+                   f"Run 'aeroforge settings set {f.key} -' and type it at the prompt, or pipe "
+                   "it on standard input")
+        if sys.stdin.isatty():
+            import getpass
+
+            return getpass.getpass(f"{f.label}: ") or None
+        return sys.stdin.readline().strip() or None
     if text is None:
         _usage(f"settings set {f.key}: give a value")
     t = text.strip()
-    if t.lower() in ("none", "null"):
+    if f.nullable and t.lower() in ("none", "null"):
         return None
-    if f.type == "bytes" and t and not t.lstrip("-").isdigit():
-        return _bytes(t)
-    if f.type == "duration":
+
+    def bad(example: str) -> NoReturn:
+        _usage(f"settings set {f.key}: {text!r} is not {example}")
+
+    if f.type in ("string", "path"):
+        return text
+    if f.type == "enum":
+        return t
+    if f.type == "bool":
+        if t.lower() in _TRUE:
+            return True
+        if t.lower() in _FALSE:
+            return False
+        bad("true or false")
+    if f.type in ("int", "bytes"):
+        if t.lstrip("-").isdigit():
+            return int(t)
+        if f.type == "bytes":
+            return _bytes(t)
+        bad("a whole number")
+    if f.type in ("float", "duration"):
         up = t.upper().replace(" ", "")
-        for suf, mult in sorted(_DURATION.items(), key=lambda kv: -len(kv[0])):
-            if up.endswith(suf) and up[: -len(suf)].replace(".", "", 1).isdigit():
-                v = float(up[: -len(suf)]) * mult
-                return int(v) if v.is_integer() else v
-    try:
-        return json.loads(t)
-    except ValueError:
-        return t  # plain text (a path, a URL, an enum value)
+        mult = 1.0
+        if f.type == "duration":
+            for suf, m in sorted(_DURATION.items(), key=lambda kv: -len(kv[0])):
+                if up.endswith(suf):
+                    up, mult = up[: -len(suf)], m
+                    break
+        if up.lstrip("-").isdigit() and mult == 1.0:
+            return int(up)
+        try:
+            v = float(up) * mult
+        except ValueError:
+            bad("a number" + (" of seconds (for example 90, 10min or 2h)"
+                              if f.type == "duration" else ""))
+        return int(v) if v.is_integer() and math.isfinite(v) and abs(v) < 2**53 else v
+    if f.type in ("path_list", "string_list", "project_list"):
+        if t.startswith("["):
+            try:
+                v = json.loads(t)
+            except ValueError:
+                bad('a JSON list such as ["a", "b"]')
+            if not isinstance(v, list):
+                bad('a JSON list such as ["a", "b"]')
+            return v
+        return [] if t == "" else [text]
+    if f.type == "unit_map":
+        try:
+            v = json.loads(t)
+        except ValueError:
+            bad('a JSON object such as {"length": "ft"}')
+        return v
+    return text  # pragma: no cover - every registry type is handled above
 
 
 def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
@@ -260,14 +313,20 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser(
         "settings", help="show or change settings (the same ones as the Settings screen)",
         description="aeroforge settings get [KEY] | set KEY VALUE [--yes] | reset KEY. Keys as "
-        "in GET /api/settings, e.g. agent.max_cases_per_run. VALUE is JSON (5, true, "
-        "[\"/data\"], null) or plain text; sizes take KiB/MiB/GiB, durations s/min/h. For "
-        "assistant.custom.api_key, give - (or nothing) to type the key without echo.")
+        "in GET /api/settings, e.g. agent.max_cases_per_run. VALUE is read by the setting's "
+        "type: text as typed, numbers, true/false, sizes with KiB/MiB/GiB, durations with "
+        "s/min/h, lists as JSON ([\"/data\"]) or one item; none clears a setting that may be "
+        "empty. The API key (assistant.custom.api_key) is never taken from the command line: "
+        "give - and type it without echo, or pipe it on standard input.")
     p.add_argument("action", nargs="?", choices=["get", "set", "reset"])
     p.add_argument("key", nargs="?")
     p.add_argument("value", nargs="?")
     p.add_argument("--yes", action="store_true",
                    help="confirm raising an AI agent limit (otherwise asked on a terminal)")
+    p.add_argument("--state-dir", type=Path, default=None,
+                   help="state directory that holds a saved API key (default: "
+                   "$AEROFORGE_STATE_DIR or the per-user platform directory); give the one "
+                   "your server uses, shown in Settings, e.g. the desktop app's")
     p.add_argument("--max-workers", type=int)
     p.add_argument("--memory-budget", help="bytes, or with suffix KiB/MiB/GiB; 'none' clears")
 
@@ -319,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(a.func(a))
     if a.cmd == "airfoil":  # project-free: no service or home directory needed
         return airfoil_cli.dispatch(a)
-    svc = AeroForgeService(a.home)
+    svc = AeroForgeService(a.home, state_dir=a.state_dir if a.cmd == "settings" else None)
     try:
         # inside the try: in an AI-agent process no human session can be minted, and the
         # refusal is reported like every other error (exit status 2)

@@ -20,6 +20,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 # --- the patterns -------------------------------------------------------------------------
+SET_ENV = re.compile(r"\b[Ss]et\s+`?\$?[A-Z][A-Z0-9_]{3,}\b")
 FILES = r"(config\.json|desktop-settings\.json|sources\.json|[\w-]+\.toml)"
 DOC_PATTERNS = [
     # an imperative near a settings file: "edit config.json", "raise it in ... config.json"
@@ -29,6 +30,8 @@ DOC_PATTERNS = [
     re.compile(r"\b(in|from|user's|your)\s+`?(<home>/)?config\.json`?", re.I),
     # "export FOO=..."
     re.compile(r"\bexport [A-Z][A-Z0-9_]*="),
+    # "set AEROFORGE_TOOLS_DIR", "set `$FOO`": an environment variable as a user step
+    SET_ENV,
     # "set the environment variable", "environment variable named ..."
     re.compile(r"\b(set|export|name[sd]?)\b[^.\n]{0,60}\benvironment variables?\b"
                r"|\benvironment variables?\b[^.\n]{0,60}\b(set|export|name[sd]?)\b", re.I),
@@ -38,6 +41,7 @@ CODE_PATTERNS = [
     re.compile(r"\.toml\b"),
     re.compile(r"environment variable", re.I),
     re.compile(r"\bexport [A-Z_][A-Z0-9_]*="),
+    SET_ENV,
 ]
 
 # --- what is scanned, and the maintainer allow-list -----------------------------------------
@@ -55,6 +59,10 @@ DOC_ALLOW: dict[str, str] = {
     "docs/release/testing.md": "maintainer release testing",
     "docs/modules/desktop.md": "developer reference: building the desktop shell with a "
                                "throwaway test signing key",
+    "docs/modules/airfoil-cfd-builds.md": "developer reference: compiler and OpenMP variables "
+                                          "for building SU2 and Construct2D from source",
+    "docs/modules/web.md": "developer reference: UI build-time origin and the end-to-end "
+                           "test runner's options",
 }
 #: Python files whose messages are for packaging or developers (path: reason).
 CODE_ALLOW: dict[str, str] = {
@@ -241,6 +249,12 @@ def test_detectors_catch_the_old_wording():
     assert doc_hits("export AEROFORGE_HOME=/data/aeroforge")
     assert doc_hits("a custom endpoint names the environment variable holding its key")
     assert code_hits(web_strings('setError("edit config.json to fix it")'))
+    # "set <ENV_VAR>" as a step (the AVL version message before this change)
+    assert code_hits(python_strings(
+        'r = f"build it with scripts/build_{n}.sh, or set AEROFORGE_TOOLS_DIR"\n'))
+    assert doc_hits("Set `AEROFORGE_UI_ORIGIN` when the UI is served elsewhere.")
+    assert not doc_hits("Set the theme in Settings.")
+    assert not doc_hits("set CPU or GPU")  # too short to be a variable name
     # and lets ordinary text through
     assert not doc_hits("Open Settings → Advanced → AI agent limits.")
     assert not code_hits(python_strings('x = "config.json"\n'))  # a bare path, not a message

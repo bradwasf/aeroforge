@@ -1739,8 +1739,8 @@ def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0, *,
     exe = find_executable(name)
     if exe is None:
         return Availability(False, reason=(
-            f"{name} executable not found in <repo>/.tools/bin or PATH; build it with "
-            f"scripts/build_{name}.sh"))
+            f"{name} executable not found in the tools folder or on PATH; see Updates & Data → "
+            f"Solvers in the app for where to put it (or build it with scripts/build_{name}.sh)"))
     st = exe.stat()
     key = (str(exe), st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
     if key in _DETECT_CACHE:
@@ -1756,8 +1756,9 @@ def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0, *,
     elif supported is not None and m.group(1) not in supported:
         av = Availability(False, version=m.group(1), location=str(exe),
                           reason=f"{exe} is {name} {m.group(1)}; AeroForge's {name} adapter supports "
-                                 f"{', '.join(supported)} only (build it with scripts/build_{name}.sh, "
-                                 f"or set AEROFORGE_TOOLS_DIR)")
+                                 f"{', '.join(supported)} only. Updates & Data → Solvers in the app "
+                                 f"shows the tools folder to put a supported build in (build one "
+                                 f"with scripts/build_{name}.sh)")
     else:
         av = Availability(True, version=m.group(1), location=str(exe),
                           executable_sha256=executable_sha256(exe))

@@ -1075,6 +1075,20 @@ class AeroForgeService:
         out = [project.root] if project is not None else []
         return out + [Path(r).expanduser() for r in roots]
 
+    def _import_bound(self, actor: Actor, project: Project | None) -> list[Path] | None:
+        """For an AI agent, the directories an imported file must resolve into whatever
+        roots its gateway was given: the project folder and the import directories approved
+        in Settings, read now (an unreadable agent section approves none: fail closed). A
+        gateway's roots may be narrower (``aeroforge-mcp --import-root``) but never reach
+        further, even through a symbolic link re-pointed after they were approved."""
+        if actor.kind != "ai_agent":
+            return None
+        out = [project.root] if project is not None else []
+        if self.settings_manager.section_error("agent") is None:
+            out += [Path(r).expanduser() for r in
+                    self.settings_manager.section("agent").import_roots]
+        return out
+
     def import_airfoil(
         self,
         request: dict[str, Any],
@@ -1101,7 +1115,7 @@ class AeroForgeService:
         """
         from aeroforge.airfoil.service import AirfoilServiceError, import_airfoil_use_case
 
-        self._actor(by)
+        actor = self._actor(by)
         if not isinstance(request, dict):
             raise InvalidRequestError("an airfoil import request is a JSON object")
         req = dict(request)
@@ -1113,7 +1127,8 @@ class AeroForgeService:
             p = self._open(project) if project is not None else None
             req["path"] = str(resolve_import_path(
                 str(req["path"]), self._import_roots(p, path_roots), home=self.home,
-                project_root=None if p is None else p.root))
+                project_root=None if p is None else p.root,
+                bound=self._import_bound(actor, p), state_dir=self.state_dir))
         try:
             return import_airfoil_use_case(req, allow_paths=allow_paths)
         except AirfoilServiceError as e:
@@ -1189,16 +1204,20 @@ class AeroForgeService:
         if message is not None:
             _check_message(message, "the revision message is empty")
         roots = self._import_roots(p, path_roots)
+        bound = self._import_bound(actor, p)
         if uploads is not None:
             source: Any = staged_uploads(uploads, max_bytes=self.max_upload_bytes)
         else:
             assert path is not None
-            target = resolve_import_path(path, roots, home=self.home, project_root=p.root)
+            target = resolve_import_path(path, roots, home=self.home, project_root=p.root,
+                                         bound=bound, state_dir=self.state_dir)
             source = contextlib.nullcontext(target)
         with source as src:
             staging = src.parent if uploads is not None else None
             policy = import_read_policy([staging] if staging is not None else roots,
-                                        home=self.home, project_root=p.root)
+                                        home=self.home, project_root=p.root,
+                                        bound=None if staging is not None else bound,
+                                        state_dir=self.state_dir)
 
             def public(e: Exception) -> str:
                 return printable(public_import_message(str(e), staging))

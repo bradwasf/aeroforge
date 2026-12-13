@@ -93,13 +93,19 @@ Known limits:
   calls the same human-only check (refused inside an AI-agent process, whose children inherit
   `AEROFORGE_AGENT_CONTEXT`, so an agent that runs `aeroforge settings set` is refused too), and
   the MCP server's `--tier`, `--allow-run` and `--import-root` flags may only narrow the policy
-  set in Settings, never widen it (they live in the client's own configuration, which an agent
-  may be able to write). Raising an AI agent limit needs an explicit confirmation and is appended
-  to `<home>/settings-audit.jsonl`. **Residual risk:** this is not a boundary against code that
-  runs as the same OS user. Such a process can read the API token (above) and call `PUT
-  /api/settings` with the confirmation flag set, or edit the settings file directly; the
-  confirmation prevents accidents and the audit log records changes made through AeroForge, but
-  neither stops a same-user process. Run AI agents under a separate OS user for real separation.
+  set in Settings, never widen it. Every file an agent imports is checked, when it is read and
+  with symbolic links resolved, against the folders approved in Settings. Raising an AI agent
+  limit needs an explicit confirmation and is appended to `<home>/settings-audit.jsonl`.
+  **Residual risk:** this is not a boundary against code that runs as the same OS user. Such a
+  process can read the API token (above) and call `PUT /api/settings` with the confirmation flag
+  set, or edit the settings file directly; the confirmation prevents accidents and the audit log
+  records changes made through AeroForge, but neither stops a same-user process. The same holds
+  for an MCP client's configuration (for example a project's `.mcp.json`): tighten-only covers
+  the three flags above, but an agent that can edit that configuration can also change
+  `--home`, the environment (`AEROFORGE_HOME`) or the command itself, and so run any program as
+  you, which AeroForge cannot prevent. Keep MCP client configuration out of folders agents can
+  write (prefer the client's per-user configuration to a project file in an agent's working
+  folder), and run AI agents under a separate OS user for real separation.
 - The custom AI endpoint's API key, if one is saved in Settings, is kept in an owner-only file
   (0600, in a 0700 directory) under the per-user state directory, never in the project home or
   its backups, never returned by the API and never logged. It is sent only to the scheme, host
