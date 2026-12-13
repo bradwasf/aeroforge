@@ -173,7 +173,7 @@ def test_error_bar_combination_is_linear_sum_and_partial_is_null():
     assert flagged["validity"] == "unvalidated" and "Mach" in flagged["validity_basis"]
 
 
-def test_results_quantities_carry_the_full_d015_contract(svc, me):
+def test_results_quantities_carry_the_full_uncertainty_contract(svc, me):
     pid = svc.create_project("Q", model=TP.model_dict(), template="toy-fixed-wing", by=me)["id"]
     svc.run_analyses(pid, by=me, wait=True, timeout=60)
     res = svc.get_results(pid)["results"]

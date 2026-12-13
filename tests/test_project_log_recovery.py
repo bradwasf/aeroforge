@@ -391,7 +391,7 @@ def test_edited_approval_record_is_rejected(proj):
         proj.status(r)
 
 
-def test_pre_d019_approval_entries_still_verify(proj):
+def test_legacy_approval_entries_still_verify(proj):
     """Old projects logged only ``approval_sha256``; the record file must match it."""
     r = proj.commit(named("b"), author="h", author_kind="human", message="m").id
     doc = _approval_doc(r, project=proj.project_id)

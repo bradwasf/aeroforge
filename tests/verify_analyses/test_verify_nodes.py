@@ -227,7 +227,7 @@ def _estimates(x: Any, path: str = "") -> Iterator[tuple[str, dict]]:
             yield from _estimates(v, f"{path}/{i}")
 
 
-def test_every_estimate_has_d015_fields() -> None:
+def test_every_estimate_has_the_uncertainty_fields() -> None:
     rep = run(model_dict())
     found = 0
     for name, rec in rep.records.items():

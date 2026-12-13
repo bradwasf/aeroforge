@@ -92,7 +92,7 @@ All tests are in `tests/verify_service_*.py`. "live" means a real `aeroforge-ser
 | Error bars | stale inputs → `unknown`, never a number | PASS | `test_stale_inputs_give_unknown_never_a_number` |
 | Error bars | single-output unit mismatch → `error` | PASS | `test_single_output_unit_mismatch_is_an_error` |
 | Error bars | compound-expression unit mismatch | **FAIL** (D8) | `test_compound_expression_with_inconsistent_units_is_an_error` |
-| Error bars | results carry unit, provenance, error bars, validity | PASS | `test_results_quantities_carry_the_full_d015_contract` |
+| Error bars | results carry unit, provenance, error bars, validity | PASS | `test_results_quantities_carry_the_full_uncertainty_contract` |
 | Reports | evidence links only existing files with correct sha256; honest when there is no benchmark dir; plots are real SVG paths | PASS | `test_validation_evidence_lists_only_*`, `test_no_benchmarks_dir_*`, `test_plots_are_real_svgs_from_data` |
 | Reports | another solver's benchmark not attributed | **FAIL** (D7) | `test_validation_evidence_does_not_attribute_other_solvers_results` |
 | Reports | `validation/benchmarks/results` does not exist on this branch, so real reports link nothing | fact | `test_repo_has_no_benchmark_results_yet_so_reports_link_none` |

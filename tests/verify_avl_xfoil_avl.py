@@ -287,7 +287,7 @@ def test_sideslip_signs_physical():
 
 
 @needs_avl
-def test_twin_fin_rudder_parity_follows_channel_d020():
+def test_twin_fin_rudder_parity_follows_the_channel_sign_convention():
     # Channel-parity rule: rudder parity on a mirrored surface is fixed by the channel
     # (antisymmetric: both TEs left), whatever the schema default says. Physically +δr on twin
     # fins must give ΔCn < 0 about twice a single fin's (here: ≥ 1.5× single fin).

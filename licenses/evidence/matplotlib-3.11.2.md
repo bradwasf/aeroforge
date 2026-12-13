@@ -94,7 +94,7 @@ The references that table cites are defined in `SOURCES.md` of that branch as:
 native libraries mapped into the process on the control path were measured with `lsof`
 (`_c_internal_utils`, `_image`, `_path`, `ft2font`, `_backend_agg`, `_macosx`, PIL `_imaging`
 plus 7 permissive dylibs, kiwisolver); **Qhull is not loaded** on that path either
-(`tests/verify_control_recheck_fixes.py::test_d021_control_path_does_not_load_qhull`).
+(`tests/verify_control_recheck_fixes.py::test_control_extra_control_path_does_not_load_qhull`).
 
 ## 4. DejaVu fonts (read for this file)
 The wheel ships 14 DejaVu TrueType fonts in `matplotlib/mpl-data/fonts/ttf/` with
