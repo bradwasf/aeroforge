@@ -47,12 +47,21 @@ Command line (used by the desktop app before it starts the service)::
     python -m aeroforge.project.datastore restore --home H --backups B --backup NAME [--json]
 
 Exit codes: 0 success, 1 migration or restore failed (data restored where possible),
-2 usage error, 3 the home is newer than this build supports (downgrade guard).
+2 usage error, 3 the home is newer than this build supports (downgrade guard), 4 the home is
+in use (``home_in_use``).
+
+``migrate`` and ``restore`` hold the home's lock (:mod:`aeroforge.service.home_lock`) and
+report their work through its heartbeat, so a second one (or a server) started meanwhile
+waits for them as long as they make progress, not only :data:`HOME_LOCK_WAIT_S` (issue #152).
+While it waits, a line ``aeroforge-datastore: waiting: <what the holder does>`` goes to
+stderr for each new heartbeat (the desktop app shows it, :data:`WAITING_PREFIX`); a
+``home_in_use`` result then carries the holder's last report as ``activity``.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -92,8 +101,12 @@ IMMUTABLE_DIRS = frozenset({"revisions", "results"})
 #: Exit code of the CLI for a home newer than this build (downgrade guard).
 EXIT_DOWNGRADE = 3
 EXIT_HOME_IN_USE = 4  # another process holds the home's lock (aeroforge.service.home_lock)
-#: how long migrate/restore wait for a service still shutting down on the same home
+#: how long migrate/restore wait for a service still shutting down on the same home; a holder
+#: that reports progress (another restore or migrate) is waited for longer (issue #152:
+#: :func:`aeroforge.service.home_lock.HomeLock.acquire`)
 HOME_LOCK_WAIT_S = 20.0
+#: stderr line prefix while waiting for a holder that reports progress (read by the desktop)
+WAITING_PREFIX = "aeroforge-datastore: waiting: "
 #: Present in a home only while a migration runs (see the module docstring, DV-9).
 JOURNAL_NAME = ".migration-in-progress.json"
 JOURNAL_FORMAT = "aeroforge.home-migration"
@@ -363,23 +376,32 @@ def list_backups(backups: Path) -> list[dict[str, Any]]:
     return out
 
 
+#: progress steps of :func:`restore` (as the home lock's heartbeat shows them)
+RESTORING = "restoring backup"
+VERIFYING = "verifying the restored files"
+
+
 def _displace(p: Path, rel: str, displaced_dir: Path) -> None:
     target = displaced_dir / Path(*PurePosixPath(rel).parts)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(p), target)
 
 
-def restore(home: Path, backup: Path, *, displaced_root: Path | None = None) -> dict[str, Any]:
+def restore(home: Path, backup: Path, *, displaced_root: Path | None = None,
+            progress: Callable[[str, int, int], None] | None = None) -> dict[str, Any]:
     """Put the links and files of ``backup`` back into ``home`` and verify them.
 
     Mutable files (and links) present in ``home`` but not in the backup are *moved* to
     ``<displaced_root>/displaced-<UTC>/`` (default: next to the backup), never deleted.
     Write-once directories are left untouched. Raises ``OSError`` unless every recorded link
-    and every file is back exactly as backed up.
+    and every file is back exactly as backed up. ``progress(step, done, total)`` is called as
+    files are restored and verified (the home lock's heartbeat, issue #152).
     """
     doc = _load_backup(backup)
     wanted: dict[str, str] = doc["files"]
     links: dict[str, str] = doc["links"]
+    report = progress or (lambda step, done, total: None)
+    report(RESTORING, 0, len(wanted))
     displaced_dir = (displaced_root or backup.parent) / f"displaced-{_now()}"
     displaced: list[str] = []
     # 1. links first (shallowest first), so the files below are written through them
@@ -401,7 +423,8 @@ def restore(home: Path, backup: Path, *, displaced_root: Path | None = None) -> 
             _displace(p, str(rel), displaced_dir)
             displaced.append(str(rel))
     # 3. contents, written through any link to the file it leads to
-    for rel, digest in wanted.items():
+    for i, (rel, digest) in enumerate(wanted.items()):
+        report(RESTORING, i, len(wanted))
         src = backup / "files" / Path(*PurePosixPath(rel).parts)
         dst = Path(os.path.realpath(home / Path(*PurePosixPath(rel).parts)))
         if dst.is_file() and _sha256(dst) == digest:
@@ -409,9 +432,13 @@ def restore(home: Path, backup: Path, *, displaced_root: Path | None = None) -> 
         atomic_write(dst, src.read_bytes())
         shutil.copystat(src, dst)
     # 4. verify everything, links included
-    bad = [rel for rel, digest in wanted.items()
-           if not (home / Path(*PurePosixPath(rel).parts)).is_file()
-           or _sha256(home / Path(*PurePosixPath(rel).parts)) != digest]
+    bad = []
+    for i, (rel, digest) in enumerate(wanted.items()):
+        report(VERIFYING, i, len(wanted))
+        f = home / Path(*PurePosixPath(rel).parts)
+        if not f.is_file() or _sha256(f) != digest:
+            bad.append(rel)
+    report(VERIFYING, len(wanted), len(wanted))
     bad += [rel for rel, target in links.items()
             if not (home / Path(*PurePosixPath(rel).parts)).is_symlink()
             or os.readlink(home / Path(*PurePosixPath(rel).parts)) != target]
@@ -573,10 +600,20 @@ def main(argv: list[str] | None = None) -> int:
     from aeroforge.service.home_lock import HomeInUseError, HomeLock, HomeLockUnavailable
 
     lock = None
+    work: contextlib.AbstractContextManager[Any] = contextlib.nullcontext()
     try:
         if args.cmd in ("migrate", "restore"):  # never under a live service (DV-20)
             try:
-                lock = HomeLock.acquire(args.home, wait_s=HOME_LOCK_WAIT_S)
+                lock = HomeLock.acquire(
+                    args.home, wait_s=HOME_LOCK_WAIT_S,
+                    on_wait=lambda holder: print(
+                        f"aeroforge-datastore: waiting for the home {args.home} ({holder})",
+                        file=sys.stderr, flush=True),
+                    on_activity=lambda rec: print(
+                        f"{WAITING_PREFIX}{rec['progress']} (PID {rec['pid']})",
+                        file=sys.stderr, flush=True))
+                # heartbeat while this works, so a second datastore or server waits for it
+                work = lock.activity("restore" if args.cmd == "restore" else "migration")
             except HomeLockUnavailable as e:  # DV-26: as the server does, go on and say so
                 print(f"aeroforge-datastore: warning: no lock can be taken on the home "
                       f"({e.strerror}); not checking for a running service", file=sys.stderr)
@@ -586,7 +623,8 @@ def main(argv: list[str] | None = None) -> int:
                                    f"supported {st.supported})")
             return EXIT_DOWNGRADE if st.state == "newer_than_supported" else 0
         if args.cmd == "migrate":
-            res = migrate(args.home, args.backups, app_version=args.app_version)
+            with work:
+                res = migrate(args.home, args.backups, app_version=args.app_version)
             _emit({"ok": True, **res}, j, f"{res['state']}: {res['from']} -> {res['to']}"
                   + (f" (backup {res['backup']})" if res["backup"] else ""))
             return 0
@@ -600,11 +638,14 @@ def main(argv: list[str] | None = None) -> int:
             name = args.backup
             if "/" in name or "\\" in name or name in {"", ".", ".."}:
                 ap.error("--backup must be a backup directory name")
-            res = restore(args.home, args.backups / name)
+            with work as act:
+                res = restore(args.home, args.backups / name,
+                              progress=act.update if act is not None else None)
             _emit({"ok": True, **res}, j, f"restored {res['restored']} files from {name}")
             return 0
     except HomeInUseError as e:
-        _emit({"ok": False, "error": "home_in_use", "message": str(e)}, j, f"error: {e}")
+        _emit({"ok": False, "error": "home_in_use", "message": str(e), "activity": e.activity},
+              j, f"error: {e}")
         return EXIT_HOME_IN_USE
     except DowngradeError as e:
         _emit({"ok": False, "error": "newer_than_supported", "found": e.found,

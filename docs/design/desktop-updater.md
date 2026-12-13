@@ -285,7 +285,10 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
   service prints `aeroforge-server: ready pid=<pid> token-sha256=<16 hex>` on the shell's
   pipe, and the shell takes the token file only if the PID is its child's and the digest
   matches. A service that finds the home held (exit 4) and a migration that does (`home_in_use`)
-  are both reported as "already in use", never as data needing attention. Lifecycle
+  are both reported as "already in use", never as data needing attention; when the holder is
+  a restore or migration reporting progress (issue #152), the migration waits for it while it
+  progresses, the starting window shows its progress ("restoring backup: x of y files"), and a
+  wait that still ends says what that process was doing instead. Lifecycle
   `verify_desktop_orphans_live.py::test_o8a/o8b`, `verify_desktop_r4_live.py::test_dv31_*`.
 
 ### 3.9 User control and offline operation (R4, R10)
