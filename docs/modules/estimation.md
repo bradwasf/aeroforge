@@ -6,11 +6,11 @@ Pure NumPy/SciPy (no other runtime dependency). Frames, units and the quaternion
 follow [`docs/conventions.md`](../conventions.md): NED, body FRD, Hamilton scalar-first
 quaternion body → NED, SI units, explicit seeds.
 
-Status: **implemented** (all checks in [`validation/reports/estimation.md`](../../validation/reports/estimation.md)
-pass). The independent review ([`validation/reports/estimation-verification.md`](../../validation/reports/estimation-verification.md))
-found defects D1–D9; all nine are fixed on `feat/estimation` (§10 of that report lists each fix and
-its tests). A re-check by the verifier is pending before the module can be called *numerically
-verified*.
+Status: **numerically verified**, per the independent verification
+([`validation/reports/estimation-verification.md`](../../validation/reports/estimation-verification.md)):
+the filters, sensors and GNSS/INS filter in §11.6 and §21.7, and the declared-error check in the §23
+re-check. Not benchmark validated: no comparison with published data. The implementer's own checks
+are in [`validation/reports/estimation.md`](../../validation/reports/estimation.md).
 
 | File | Contents |
 |---|---|
