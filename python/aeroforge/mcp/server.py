@@ -9,7 +9,10 @@ approval capability is reachable. Results are returned both as JSON text and as
 Two modes:
 
 * **standalone** (external MCP clients): the process opens the AeroForge home itself; the tier
-  comes from ``config.json`` section ``"agent"`` (default ``propose``) or ``--tier``;
+  and every limit come from the user's policy, set in Settings (default tier ``propose``).
+  ``--tier``, ``--allow-run`` and ``--import-root`` may only *tighten* that policy: a value that
+  would loosen it is ignored, with a note on stderr (these flags live in the MCP client's own
+  configuration, which an agent may be able to write);
 * **bridge** (``--bridge FILE``, used by the built-in assistant for the agent CLIs it starts):
   the process holds no service; tool listing and calls are forwarded to the running service's
   loopback :class:`~aeroforge.ai.bridge.ToolBridge`, bound to one chat's gateway (its tier,
@@ -23,7 +26,6 @@ import argparse
 import json
 import logging
 import sys
-from pathlib import Path
 from typing import Any
 
 import anyio
@@ -37,8 +39,8 @@ from aeroforge.service.tools import (
     PREAMBLE,
     TIERS,
     AgentGateway,
-    AgentPermissions,
     load_agent_permissions,
+    tighten,
 )
 
 __all__ = ["INSTRUCTIONS", "build_server", "main"]
@@ -113,12 +115,15 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="aeroforge-mcp", description="AeroForge MCP server (stdio)")
     ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
     ap.add_argument("--tier", choices=sorted(TIERS, key=TIERS.__getitem__),
-                    help="override the permission tier from config.json")
+                    help="lower the permission level set in AeroForge Settings for this client "
+                    "(never raises it)")
     ap.add_argument("--allow-run", action="append", default=None, metavar="PATTERN",
-                    help="node name/type pattern run_analyses may execute (repeatable)")
+                    help="restrict the analyses this client may run to these patterns "
+                    "(repeatable; only patterns also allowed in Settings are kept)")
     ap.add_argument("--import-root", action="append", default=None, metavar="DIR",
-                    help="approve a directory for the import tools' 'path' argument, besides "
-                    "the project folder (repeatable; replaces config.json import_roots)")
+                    help="restrict the import folders of this client to these directories "
+                    "(repeatable; only directories inside a folder approved in Settings are "
+                    "kept)")
     ap.add_argument("--agent-name", default="mcp-agent", help="author name recorded on drafts")
     ap.add_argument("--bridge", metavar="FILE",
                     help="forward to a running AeroForge service (built-in assistant only)")
@@ -138,15 +143,17 @@ def main(argv: list[str] | None = None) -> None:
         _serve(build_server(BridgeGateway(url, token)))  # type: ignore[arg-type]
         return
     svc = AeroForgeService(args.home)
-    perms = load_agent_permissions(svc.home)
-    update: dict[str, Any] = {}
-    if args.tier:
-        update["tier"] = args.tier
-    if args.allow_run is not None:
-        update["run_allowlist"] = args.allow_run
-    if args.import_root is not None:
-        update["import_roots"] = [str(Path(r).expanduser().absolute()) for r in args.import_root]
-    perms = AgentPermissions.model_validate({**perms.model_dump(), **update})
+    try:
+        perms = load_agent_permissions(svc.home)
+    except (ValueError, TypeError) as e:  # fail closed: the defaults could loosen the policy
+        print(f"aeroforge-mcp: your AI agent settings could not be read ({e}). Open AeroForge "
+              "Settings → Advanced → AI agent limits to repair them; no AI client can connect "
+              "until then.", file=sys.stderr, flush=True)
+        raise SystemExit(2) from None
+    perms, notes = tighten(perms, tier=args.tier, allow_run=args.allow_run,
+                           import_roots=args.import_root)
+    for note in notes:
+        print(f"aeroforge-mcp: {note}", file=sys.stderr, flush=True)
     _serve(build_server(AgentGateway(svc, svc.agent(args.agent_name), perms)))
 
 

@@ -302,7 +302,7 @@ def _acp_assistant(svc, tmp_path, scenario):
     # fix round 1 setup: Antigravity is usable after the one-time panel consent
     # (was: update_settings enabled=True)
     ag = next(p for p in a.status()["providers"] if p["id"] == "antigravity")
-    a.grant_consent("antigravity", ag["install_id"])
+    a.grant_consent("antigravity", ag["install_id"], by=a.svc.local_session())
     assert a.status()["provider"] == "antigravity"
     return a, logf
 
@@ -417,7 +417,7 @@ def test_E2_5_codex_any_builtin_item_stops_the_turn(svc, tmp_path, item):
 
     a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
                   detect_on_start=False)
-    a.update_settings({"providers": {"codex": {"enabled": True}}})
+    a.update_settings({"providers": {"codex": {"enabled": True}}}, by=a.svc.local_session())
     ev = list(a.chat("hi"))
     assert not done(ev)["ok"] and errors(ev)[0]["reason"] == "protocol", ev
 
@@ -573,7 +573,7 @@ def test_E3_5_wall_limit_kills_tree(svc, tmp_path):
     fk.install("claude")
     fk.script({"steps": [{"spawn_sleeper": True}, {"sleep": 60}]})
     a = make_assistant(svc, fk)
-    a.update_settings({"limits": {"max_wall_s": 3}})
+    a.update_settings({"limits": {"max_wall_s": 3}}, by=a.svc.local_session())
     t0 = time.monotonic()
     ev = list(a.chat("hi"))
     took = time.monotonic() - t0

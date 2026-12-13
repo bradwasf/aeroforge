@@ -212,8 +212,8 @@ def check_definition_cap(root: Path, new: Path, limit: int | None) -> None:
         raise QuotaExceededError(
             f"the project already holds {n} study definitions; an AI agent may add one only "
             f"while there are fewer than {limit} (max_study_definitions): reuse or redefine "
-            "an existing study, or a human can define it or raise the limit in config.json "
-            "(section \"agent\")", details={"max_study_definitions": limit, "definitions": n})
+            "an existing study, or a person can define it or raise the limit in Settings → "
+            "Advanced → AI agent limits", details={"max_study_definitions": limit, "definitions": n})
 
 
 def define(

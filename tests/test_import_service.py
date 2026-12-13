@@ -201,11 +201,10 @@ def test_upload_limits_are_the_importer_limits():
 
 
 def test_importer_count_limits_apply_and_are_typed(svc, alice, empty, monkeypatch):
-    # the service uses the importers' own limits (aeroforge.io.Limits); a 12-triangle box
-    # against max_triangles=5 must be refused as limit_exceeded (413), not stored
-    import aeroforge.io.api as api
-
-    monkeypatch.setattr(api, "DEFAULT_LIMITS", Limits(max_triangles=5))
+    # the service uses the importers' own limits (aeroforge.io.Limits, with the user's import
+    # settings applied: AeroForgeService.import_limits); a 12-triangle box against
+    # max_triangles=5 must be refused as limit_exceeded (413), not stored
+    monkeypatch.setattr(svc, "import_limits", lambda: Limits(max_triangles=5))
     stl = (D / "reference" / "box_mm_binary.stl").read_bytes()
     with pytest.raises(ImportLimitError) as ei:
         svc.import_geometry(empty, by=alice, files=[{"name": "box.stl", "content_base64": b64(stl)}],
@@ -246,9 +245,8 @@ def test_step_upload_runs_in_the_cad_worker_and_cleans_up(svc, alice, empty, pri
 
 @needs_cad
 def test_cad_worker_timeout_is_typed(svc, alice, empty, monkeypatch, private_tmp):
-    import aeroforge.io.api as api
-
-    monkeypatch.setattr(api, "DEFAULT_LIMITS", Limits(cad_timeout_s=0.05))
+    # the service passes its import limits (the user's settings) to the importer
+    monkeypatch.setattr(svc, "import_limits", lambda: Limits(cad_timeout_s=0.05))
     step = (D / "reference" / "box_mm.step").read_bytes()
     with pytest.raises(ImportFailedError, match="longer than"):
         svc.import_geometry(empty, by=alice, options={"units": "mm"},
@@ -698,12 +696,20 @@ def test_mcp_cli_import_root_flag(monkeypatch, tmp_path):
     monkeypatch.setattr(srv, "enter_agent_context", lambda: None)
     monkeypatch.setattr(srv, "_serve", lambda server: None)
     monkeypatch.setattr(srv, "build_server", lambda gw: seen.setdefault("gw", gw))
+    # --import-root is tighten-only: it may narrow the folders approved in Settings, never add
+    # one (it lives in the MCP client's configuration, which an agent may be able to write)
+    home = tmp_path / "home"
+    home.mkdir()
+    approved = tmp_path / "approved"
+    (approved / "sub").mkdir(parents=True)
+    (home / "config.json").write_text(json.dumps({"agent": {"import_roots": [str(approved)]}}))
     try:
-        srv.main(["--home", str(tmp_path / "home"), "--import-root", str(tmp_path)])
+        srv.main(["--home", str(home), "--import-root", str(approved / "sub"),
+                  "--import-root", str(tmp_path)])
     finally:
         for h, filters in before:
             h.filters[:] = filters
-    assert seen["gw"].permissions.import_roots == [str(tmp_path)]
+    assert seen["gw"].permissions.import_roots == [str(approved / "sub")]
 
 
 def test_assistant_sessions_take_import_roots_from_config(svc, tmp_path):

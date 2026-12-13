@@ -325,8 +325,20 @@
       },
       "AssistantSettings": {
         "additionalProperties": false,
-        "description": "UI-written preferences (merged into config.json ``assistant``). No secrets.",
+        "description": "Panel preferences (the assistant settings, saved like every setting). No secrets.",
         "properties": {
+          "confirm_loosen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed to raise a chat limit or make new chats start in agent mode",
+            "title": "Confirm Loosen"
+          },
           "custom": {
             "anyOf": [
               {
@@ -5038,14 +5050,426 @@
         "title": "SetHead",
         "type": "object"
       },
+      "SettingFieldOut": {
+        "additionalProperties": true,
+        "description": "One setting, as the registry describes it (``aeroforge.service.settings_schema``).",
+        "properties": {
+          "apply": {
+            "enum": [
+              "live",
+              "next_chat",
+              "mcp_reconnect",
+              "restart"
+            ],
+            "title": "Apply",
+            "type": "string"
+          },
+          "default": {
+            "title": "Default"
+          },
+          "exclusive_maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusive Maximum"
+          },
+          "exclusive_minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusive Minimum"
+          },
+          "guard": {
+            "description": "agent_limit: raising it needs confirm_loosen and is audited",
+            "enum": [
+              "human",
+              "agent_limit"
+            ],
+            "title": "Guard",
+            "type": "string"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "human_only": {
+            "title": "Human Only",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The setting's address, e.g. agent.max_cases_per_run",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "basic",
+              "advanced"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "max_items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Items"
+          },
+          "max_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Length"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "null_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Null Label"
+          },
+          "nullable": {
+            "title": "Nullable",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/SettingOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "restart_required": {
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "int",
+              "float",
+              "bool",
+              "enum",
+              "string",
+              "path",
+              "path_list",
+              "string_list",
+              "project_list",
+              "duration",
+              "bytes",
+              "secret",
+              "unit_map"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SI unit of the stored value (s, B)",
+            "title": "Unit"
+          },
+          "visible_if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible If"
+          }
+        },
+        "required": [
+          "key",
+          "section",
+          "level",
+          "label",
+          "help",
+          "type",
+          "nullable",
+          "apply",
+          "guard",
+          "restart_required",
+          "human_only"
+        ],
+        "title": "SettingFieldOut",
+        "type": "object"
+      },
+      "SettingOption": {
+        "additionalProperties": true,
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SettingOption",
+        "type": "object"
+      },
+      "SettingsContext": {
+        "additionalProperties": true,
+        "properties": {
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "host_app": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'desktop' inside the desktop app",
+            "title": "Host App"
+          },
+          "state_dir": {
+            "title": "State Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "home",
+          "state_dir"
+        ],
+        "title": "SettingsContext",
+        "type": "object"
+      },
+      "SettingsFieldError": {
+        "additionalProperties": true,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "title": "SettingsFieldError",
+        "type": "object"
+      },
+      "SettingsOverride": {
+        "additionalProperties": true,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "SettingsOverride",
+        "type": "object"
+      },
+      "SettingsProblem": {
+        "additionalProperties": true,
+        "properties": {
+          "effect": {
+            "title": "Effect",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsFieldError"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "section": {
+            "description": "Config section that cannot be used, or 'file'",
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "message",
+          "effect"
+        ],
+        "title": "SettingsProblem",
+        "type": "object"
+      },
       "SettingsResponse": {
         "additionalProperties": true,
         "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingsContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dry_run": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dry Run"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsProblem"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
           "execution": {
-            "$ref": "#/components/schemas/ExecutionSettingsOut"
+            "$ref": "#/components/schemas/ExecutionSettingsOut",
+            "description": "Execution settings in force (legacy block; also in values)"
           },
           "hardware": {
             "$ref": "#/components/schemas/Hardware"
+          },
+          "overrides": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SettingsOverride"
+            },
+            "title": "Overrides",
+            "type": "object"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Changes whenever any setting (or the saved key) changes",
+            "title": "Revision"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsSectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "Value of every setting by key; a secret appears only as {set, origin, updated, matches}",
+            "title": "Values",
+            "type": "object"
           }
         },
         "required": [
@@ -5055,16 +5479,127 @@
         "title": "SettingsResponse",
         "type": "object"
       },
-      "SettingsUpdate": {
-        "additionalProperties": false,
+      "SettingsSectionOut": {
+        "additionalProperties": true,
         "properties": {
-          "execution": {
-            "$ref": "#/components/schemas/ExecutionSettingsUpdate"
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SettingFieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "basic",
+              "advanced"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
-          "execution"
+          "id",
+          "level",
+          "title",
+          "description",
+          "fields"
         ],
+        "title": "SettingsSectionOut",
+        "type": "object"
+      },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "description": "Either the legacy ``{\"execution\": {...}}`` body, or changes by setting key.",
+        "properties": {
+          "changes": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "{setting key: new value}; validated against the registry, every error names its key. assistant.custom.api_key: the key (null removes it)",
+            "title": "Changes"
+          },
+          "confirm_loosen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed to raise an AI agent limit (else 409 confirmation_required, listing each change and its consequence)",
+            "title": "Confirm Loosen"
+          },
+          "dry_run": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Validate only; nothing is saved",
+            "title": "Dry Run"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionSettingsUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "{setting key: value last seen}: a stale one is refused with 409 settings_conflict and nothing is written",
+            "title": "Expected"
+          },
+          "reset": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Setting keys to put back to their defaults, or whole sections (execution, agent, assistant, imports, ui) to reset",
+            "title": "Reset"
+          }
+        },
         "title": "SettingsUpdate",
         "type": "object"
       },
@@ -6585,7 +7120,7 @@
     },
     "/api/assistant/settings": {
       "put": {
-        "description": "Save panel preferences (provider, default mode, model/effort, enable, binary path,\ncustom endpoint, limits). Secrets are refused.",
+        "description": "Save panel preferences (provider, default mode, model/effort, enable, binary path,\ncustom endpoint, limits): the same rules as ``PUT /api/settings``. Secrets are\nrefused (the endpoint's key is the setting ``assistant.custom.api_key``).",
         "operationId": "assistant_settings_api_assistant_settings_put",
         "requestBody": {
           "content": {
@@ -12290,7 +12825,7 @@
     },
     "/api/settings": {
       "get": {
-        "description": "Execution settings (worker count, memory budget) and this machine's resources.",
+        "description": "Every setting: its description (label, help, unit, bounds, basic/advanced\nplacement), its value, overrides and problems; plus the execution settings in force\nand this machine's resources. A saved API key appears only as ``{set, origin}``.",
         "operationId": "settings_api_settings_get",
         "responses": {
           "200": {
@@ -12310,7 +12845,7 @@
         ]
       },
       "put": {
-        "description": "Change execution settings (persisted in ``<home>/config.json``).",
+        "description": "Change settings: ``changes`` by key (with ``expected``, ``reset``,\n``confirm_loosen``, ``dry_run``), or the legacy ``execution`` block. Human session\nonly; errors name each key (422 ``unknown_setting`` / ``invalid_settings``, 409\n``settings_conflict`` / ``confirmation_required``); nothing is saved unless every\nchange is valid.",
         "operationId": "update_settings_api_settings_put",
         "requestBody": {
           "content": {

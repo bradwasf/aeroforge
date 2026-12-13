@@ -33,7 +33,7 @@ the result records and CSV export keep it whole.
 | `define/list/get/run_experiment`, `export_*`, `experiment_statistics` | sweeps (grid, zip, random; i.i.d., LHS or Sobol replicates); JSON/CSV/Parquet export; Monte Carlo statistics ([mc-optimisation.md](mc-optimisation.md)) |
 | `define/list/get/run_optimisation`, `propose_optimum` | optimisation studies through the graph (SciPy drivers); the optimum only as a draft revision |
 | `generate_report(..., background=)`, `list_reports`, `report_file` | HTML, Markdown and JSON evidence, with optional SVG plots |
-| `get_settings`, `update_settings(changes, by=HumanSession)` | worker count, memory budget, and hardware facts |
+| `get_settings`, `apply_settings(changes, by=HumanSession, expected=, confirm_loosen=, dry_run=, reset=)`, `update_settings(changes, by=HumanSession)` | every setting by key (registry: `settings_schema`, storage and checks: `settings_manager`, see [design/settings.md](../design/settings.md)); `update_settings` is the older execution-only entry point; hardware facts |
 | `get_run`, `list_runs`, `cancel_run`, `wait_run` | jobs of every kind (`run`, `experiment`, `optimisation`, `report`) |
 | `tools.AgentGateway`, `tools.tool_catalog()` | the agent-facing tool layer shared by MCP and the assistant; tiers `read` … `execute` and autonomous `agent` ([mcp.md](../mcp.md#permission-tiers)) |
 | `agent_apply_change`, `agent_commit_model`, `agent_create_project`, `agent_set_graph_definition`, `agent_apply_template`, `agent_set_head` | agent-tier operations (AI principals only): commits move the head and are marked `agent_applied` (`Project.mark_agent_applied`), never approved |
@@ -105,18 +105,22 @@ Tests show that an MCP or assistant path cannot approve, change the settings or 
   registry's lock (`JobManager.start(admit=...)`), so concurrent starts cannot both pass.
   Over a per-run cap: `QuotaExceededError` (409, like `over_budget`: retrying cannot
   succeed); over the concurrency cap: its subclass `ConcurrencyQuotaError` (429). Both have
-  the code `quota_exceeded`. The quota comes only from the user's `config.json` (`agent`
-  section; integers only, `true` or `"5"` is refused); see
+  the code `quota_exceeded`. The quota comes only from the user's settings (Settings →
+  Advanced → AI agent limits, section `agent`; integers only, `true` or `"5"` is refused); see
   [mcp.md](../mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation).
 - **Every job ends in a terminal state**: a job function that raises a `BaseException`
   (`SystemExit`, a `KeyboardInterrupt` raised by job code) ends `failed` with its error,
   not `running` (issue #101).
-- **Settings** (`<home>/config.json`, section `execution`, written atomically):
+- **Execution settings** (Settings → Performance and Run limits; stored in section `execution`
+  of the home's settings file through `ConfigFile`, one lock for every writer). An invalid
+  section never stops the service: the defaults apply, `get_settings()["errors"]` reports it,
+  and agent runs are refused (`settings_invalid`, 409) until a person repairs it:
   - `max_workers` is 1–256. The default is min(4, CPUs).
   - `memory_budget_bytes` is ≥ 64 MiB, or `null` for no budget.
   - `node_cpu_seconds` (> 0) and `node_memory_bytes` (≥ 64 MiB), each `null` by default: the default per-node limits (T19), enforced while each node runs. A node's own `limits` in `graph.json` (`{"cpu_seconds": …, "memory_bytes": …}`, `memory_bytes` ≥ 64 MiB) may only tighten them: a larger value is lowered to the setting (`limits_above_default` in the estimate) unless a human session starts the run with `override_budget`, because `graph.json` is agent-writable and these settings are not. Unset limits are left out of `config.json` and of `get_settings()`, so a configuration written before T19 is unchanged; HTTP returns them as `null`. See [execution.md](execution.md#per-node-limits-nodelimits).
   - `node_timeout_s` (> 0, finite; default 3600 s, `null` = no ceiling): the wall-clock ceiling of every node's timeout, by the same rule (issue #90). A node without its own timeout gets it; a node type's or `graph.json`'s `timeout_s` may only tighten it unless a human runs with `override_budget`. Left out of `config.json` at its default; `get_settings()` always reports it.
-  - The constructor's `max_workers` overrides the setting for one process without saving it.
+  - The constructor's `max_workers` (`aeroforge-server --workers`) overrides the setting for one process; it is never saved, and `get_settings()["overrides"]` reports it.
+  - **Import settings** (section `imports`): `max_upload_bytes`, `max_triangles`, `max_vertices`, `cad_timeout_s`, applied to every import (`import_limits()`); fixed ceilings, derived in `aeroforge.service.settings`. Agent imports are refused while the section is invalid.
   - `hardware()` reports the CPU count (`os.process_cpu_count`) and physical memory (`GlobalMemoryStatusEx` on Windows, `sysconf` elsewhere). If the OS does not provide a value, it is `null` with a reason.
 - **Estimates:**
   - A node type may provide a cost model: `@classmethod estimate_resources(model, settings) -> {cpu_seconds, peak_memory_bytes, disk_bytes, parallel_efficiency, basis, provenance}`.

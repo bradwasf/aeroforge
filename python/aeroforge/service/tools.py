@@ -31,9 +31,11 @@ Permission tiers (cumulative; default ``propose``)::
              allow-list; budget still enforced). Revisions it commits move the head and are
              labelled ``agent_applied`` — never ``human_approved``.
 
-Policy file: ``<AEROFORGE_HOME>/config.json`` section ``"agent"`` (see docs/mcp.md). That
-policy is for *external* MCP clients; the built-in assistant sets its tier per chat and takes
-only ``import_roots`` from it.
+Policy: Settings → Advanced → *AI agent limits* and *External AI clients (MCP)* (stored in
+section ``"agent"`` of the home's settings file; see docs/mcp.md). Only a human session can
+change it. The tier, ``run_allowlist`` and ``projects`` are for *external* MCP clients, whose
+launch flags may only tighten them (:func:`tighten`); the built-in assistant sets its tier per
+chat and takes ``import_roots`` and the compute quota from it.
 
 File paths: the import tools read a ``path`` only inside the project folder and the
 directories the user approved in ``import_roots``
@@ -91,6 +93,7 @@ __all__ = [
     "GatewayObserver",
     "ToolSpec",
     "load_agent_permissions",
+    "tighten",
     "tool_catalog",
 ]
 
@@ -123,10 +126,10 @@ class AgentPermissions(BaseModel):
     """Upper bound for ``run_analyses`` ``wait_s``."""
     import_roots: list[str] = Field(default_factory=list, max_length=64)
     """Directories (absolute) the user approved for the import tools' ``path``, besides the
-    project folder. Only the user edits them (``config.json`` or ``aeroforge-mcp
-    --import-root``); no tool changes them."""
+    project folder. Only the user changes them, in Settings (``aeroforge-mcp --import-root``
+    may only narrow them); no tool changes them."""
     # compute quota (issue #96; :mod:`aeroforge.service.quota`): set by the user only, in
-    # config.json; no tool changes it. A run over it is refused with ``quota_exceeded``.
+    # Settings; no tool changes it. A run over it is refused with ``quota_exceeded``.
     # Strict (issue #101): a JSON integer only; ``true`` (-> 1), ``"5"`` and ``5.0`` are
     # refused, as NodeSpec refuses them for its fields.
     max_cases_per_run: int = Field(default=DEFAULT_MAX_CASES_PER_RUN, ge=1, le=MAX_CASES,
@@ -147,7 +150,8 @@ class AgentPermissions(BaseModel):
                                        strict=True)
     """Most study definitions (experiments and optimisations) a project may hold for this
     agent's ``define_*`` calls to add one (issue #96; default 200). Set by the user only, in
-    config.json; no tool changes it. Over it: ``quota_exceeded``."""
+    Settings; no tool changes it. Binds external MCP clients and the built-in assistant. Over
+    it: ``quota_exceeded``."""
 
     @property
     def quota(self) -> AgentQuota:
@@ -161,12 +165,67 @@ class AgentPermissions(BaseModel):
 
 
 def load_agent_permissions(home: Path) -> AgentPermissions:
-    """``config.json`` section ``agent`` under ``home`` (defaults if absent)."""
-    f = Path(home) / "config.json"
-    if not f.is_file():
-        return AgentPermissions()
-    doc = json.loads(f.read_text(encoding="utf-8"))
-    return AgentPermissions.model_validate(doc.get("agent", {}))
+    """The user's agent policy (section ``agent`` of the settings file under ``home``;
+    defaults if the file or the section is absent). Read fresh on every call, so a change
+    made in Settings applies to the next chat or MCP connection.
+
+    Fails closed: ``ValueError`` if the file cannot be read or the section does not validate
+    (the defaults could be looser than what the user wrote)."""
+    from aeroforge.service.config_file import ConfigFile
+
+    snap = ConfigFile(Path(home)).read()
+    if snap.error:
+        raise ValueError(snap.error)
+    return AgentPermissions.model_validate(snap.doc.get("agent") or {})
+
+
+def tighten(perms: AgentPermissions, *, tier: str | None = None,
+            allow_run: list[str] | None = None,
+            import_roots: list[str] | None = None) -> tuple[AgentPermissions, list[str]]:
+    """Apply launch flags (``aeroforge-mcp --tier/--allow-run/--import-root``) to the user's
+    policy, **tighten-only**: a flag may lower what the policy allows, never raise it. The
+    flags live in the MCP client's own configuration (for example a project's ``.mcp.json``),
+    which an agent may be able to write, so they can never widen the policy set in Settings.
+
+    * ``tier``: the lower of the flag and the policy;
+    * ``allow_run``: only patterns also in the policy's ``run_allowlist`` are kept;
+    * ``import_roots``: only directories inside one of the policy's ``import_roots`` are kept.
+
+    Returns the effective policy and one note per flag value that was ignored because it would
+    have loosened the policy."""
+    notes: list[str] = []
+    update: dict[str, Any] = {}
+    if tier is not None:
+        if tier not in TIERS:
+            raise ValueError(f"unknown tier {tier!r}")
+        if TIERS[tier] > TIERS[perms.tier]:
+            notes.append(f"--tier {tier} is above the level set in AeroForge Settings "
+                         f"({perms.tier}); using {perms.tier}")
+        else:
+            update["tier"] = tier
+    if allow_run is not None:
+        allowed = set(perms.run_allowlist)
+        kept = [p for p in allow_run if p in allowed]
+        for p in allow_run:
+            if p not in allowed:
+                notes.append(f"--allow-run {p} is not in the analyses allowed in AeroForge "
+                             "Settings; ignored")
+        update["run_allowlist"] = kept
+    if import_roots is not None:
+        policy_roots = [Path(r).resolve() for r in perms.import_roots]
+        kept_roots: list[str] = []
+        for r in import_roots:
+            path = Path(r).expanduser().absolute()
+            res = path.resolve()
+            if any(res == root or res.is_relative_to(root) for root in policy_roots):
+                kept_roots.append(str(path))
+            else:
+                notes.append(f"--import-root {r} is not inside a folder approved in AeroForge "
+                             "Settings; ignored")
+        update["import_roots"] = kept_roots
+    out = perms if not update else AgentPermissions.model_validate(
+        {**perms.model_dump(), **update})
+    return out, notes
 
 
 # --- tool inputs ----------------------------------------------------------------------------

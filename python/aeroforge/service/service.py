@@ -40,6 +40,7 @@ from aeroforge.service.errors import (
     PermissionDeniedError,
     ProjectUnreadableError,
     ServiceError,
+    SettingsInvalidError,
     UnavailableError,
     UnsafeImportError,
 )
@@ -58,7 +59,6 @@ from aeroforge.service.identity import (
     SessionAuthority,
 )
 from aeroforge.service.importing import (
-    DEFAULT_MAX_UPLOAD_BYTES,
     MAX_IMPORT_MESSAGE_CHARS,
     GeometryImportOptions,
     UploadedFile,
@@ -67,12 +67,19 @@ from aeroforge.service.importing import (
     resolve_import_path,
     staged_uploads,
 )
-from aeroforge.service.paths import default_home, project_dir, slugify
+from aeroforge.service.paths import default_home, default_state_dir, project_dir, slugify
 from aeroforge.service.plugins import Plugins, discover, node_type_info
 from aeroforge.service.quantities import error_bars, flatten_outputs, model_units, scalar_outputs
 from aeroforge.service.quota import AgentQuota
 from aeroforge.service.runs import Job, JobManager
-from aeroforge.service.settings import ExecutionSettings, SettingsStore, hardware
+from aeroforge.service.secret_store import SecretStore
+from aeroforge.service.settings import (
+    ExecutionSettings,
+    ImportSettings,
+    SettingsStore,
+    hardware,
+)
+from aeroforge.service.settings_manager import SettingsManager
 from aeroforge.textsafe import printable
 
 __all__ = ["AeroForgeService", "evaluate_constraint"]
@@ -163,15 +170,21 @@ class AeroForgeService:
         Node-type, graph-template and solver registries (default: :func:`discover`).
     max_workers
         Concurrent analysis nodes per run for this process (overrides the persisted
-        execution settings without saving them; default: the settings, see
-        :meth:`get_settings`).
+        execution settings without saving them, ``aeroforge-server --workers``; reported in
+        :meth:`get_settings` as an override; default: the settings).
     clock
         Timestamp source for revision records (tests and reproducible fixtures).
     max_upload_bytes
-        Largest total of decoded bytes one content import may carry (default
-        :data:`~aeroforge.service.importing.DEFAULT_MAX_UPLOAD_BYTES`, 64 MiB; at most the
-        importers' ``Limits.max_binary_bytes``). The HTTP API sizes its request-body limit
-        for the import route from it.
+        Largest total of decoded bytes one content import may carry, for this process
+        (default: the ``imports.max_upload_bytes`` setting, 64 MiB unless the user raised it;
+        at most the importers' ``Limits.max_binary_bytes``). The HTTP API sizes its
+        request-body limit for the import route from it, per request.
+    state_dir
+        Per-user state directory holding the secret store (default:
+        :func:`~aeroforge.service.paths.default_state_dir`).
+    host_app
+        ``"desktop"`` when the desktop app hosts this service (reported in
+        :meth:`get_settings`); ``None`` otherwise.
     """
 
     def __init__(
@@ -183,23 +196,27 @@ class AeroForgeService:
         clock: Callable[[], str] | None = None,
         bus: EventBus | None = None,
         max_upload_bytes: int | None = None,
+        state_dir: Path | str | None = None,
+        host_app: str | None = None,
     ) -> None:
         if max_upload_bytes is not None:
             from aeroforge.io.safety import DEFAULT_LIMITS  # only then (imports every importer)
 
             if not 0 < max_upload_bytes <= DEFAULT_LIMITS.max_binary_bytes:
                 raise ValueError("max_upload_bytes must be in (0, Limits.max_binary_bytes]")
-        self.max_upload_bytes = (DEFAULT_MAX_UPLOAD_BYTES if max_upload_bytes is None
-                                 else int(max_upload_bytes))
+        self._upload_override = None if max_upload_bytes is None else int(max_upload_bytes)
+        if max_workers is not None:
+            # validated like the setting, but never written to the settings file (F3)
+            ExecutionSettings(max_workers=max_workers)
         self.home = Path(home) if home is not None else default_home()
         self.projects_dir = self.home / "projects"
         self.plugins = plugins if plugins is not None else discover()
+        self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
+        self.host_app = host_app
+        self.secrets = SecretStore(self.state_dir, self.home)
+        self.settings_manager = SettingsManager(self.home, self.secrets,
+                                                workers_override=max_workers)
         self.settings_store = SettingsStore(self.home)
-        self._settings = self.settings_store.load()
-        if max_workers is not None:
-            self._settings = ExecutionSettings.model_validate(
-                {**self._settings.model_dump(), "max_workers": max_workers}
-            )
         self._clock = clock
         self.bus = bus or EventBus()
         self.jobs = JobManager(self.bus)
@@ -211,15 +228,59 @@ class AeroForgeService:
         self._authority = SessionAuthority()
 
     # =====================================================================================
-    # execution settings (worker count and memory budget)
+    # settings (registry: aeroforge.service.settings_schema; storage: settings_manager)
     # =====================================================================================
     @property
-    def max_workers(self) -> int:
-        return self._settings.max_workers
+    def settings(self) -> ExecutionSettings:
+        """The execution settings in force: the stored ones (re-read when the settings file
+        changes, so a change made by the CLI applies without a restart), or the defaults
+        while the section is invalid; ``--workers`` overrides ``max_workers`` here only."""
+        s = self.settings_manager.section("execution")
+        assert isinstance(s, ExecutionSettings)
+        w = self.settings_manager.workers_override
+        return s if w is None else s.model_copy(update={"max_workers": w})
 
     @property
-    def settings(self) -> ExecutionSettings:
-        return self._settings
+    def max_workers(self) -> int:
+        return self.settings.max_workers
+
+    @property
+    def import_settings(self) -> ImportSettings:
+        s = self.settings_manager.section("imports")
+        assert isinstance(s, ImportSettings)
+        return s
+
+    @property
+    def max_upload_bytes(self) -> int:
+        """Largest decoded upload of one content import [B] (the constructor's override, else
+        the ``imports.max_upload_bytes`` setting)."""
+        if self._upload_override is not None:
+            return self._upload_override
+        return self.import_settings.max_upload_bytes
+
+    def import_limits(self) -> Any:
+        """The importers' :class:`~aeroforge.io.safety.Limits` with the user's import
+        settings applied (largest mesh, CAD read timeout)."""
+        import dataclasses
+
+        from aeroforge.io.safety import DEFAULT_LIMITS
+
+        s = self.import_settings
+        return dataclasses.replace(DEFAULT_LIMITS, max_triangles=s.max_triangles,
+                                   max_vertices=s.max_vertices, cad_timeout_s=s.cad_timeout_s)
+
+    def _require_section_for_agent(self, actor: Actor, section: str, what: str) -> None:
+        """Fail closed for agents: while ``section`` of the settings cannot be used, its
+        defaults could be looser than what the user wrote, so agents may not ``what``."""
+        if actor.kind != "ai_agent":
+            return
+        problem = self.settings_manager.section_error(section)
+        if problem is not None:
+            where = {"execution": "Run limits", "imports": "Imports"}.get(section, section)
+            raise SettingsInvalidError(
+                f"AI agents cannot {what} while the {where} settings cannot be read "
+                f"({problem}). A person can repair them in Settings → Advanced → {where}.",
+                details={"section": section})
 
     # =====================================================================================
     # activity: running jobs and unsaved client work (desktop update deferral)
@@ -260,26 +321,66 @@ class AeroForgeService:
         self._authority.require_human(by, "report unsaved work")
         return self.activity_registry.report(client_id, dirty, detail)
 
-    def get_settings(self) -> dict[str, Any]:
-        """Execution settings plus this machine's CPU count and memory (from the OS)."""
-        return {"execution": self._settings.model_dump(mode="json"), "hardware": hardware()}
+    def get_settings(self, *, _parsed: Any = None) -> dict[str, Any]:
+        """Every setting: its description (the registry), its value, overrides and problems;
+        plus, as before, the execution settings in force and this machine's CPU count and
+        memory (from the OS). Secrets appear only as ``{"set", "origin", ...}``."""
+        m = self.settings_manager
+        out = {"execution": self.settings.model_dump(mode="json"), "hardware": hardware(),
+               **m.describe(_parsed),
+               "context": {"host_app": self.host_app, "home": str(self.home),
+                           "state_dir": str(self.state_dir)}}
+        return out
 
     def update_settings(self, changes: dict[str, Any], *, by: HumanSession) -> dict[str, Any]:
-        """Change and persist execution settings (human sessions only). Takes effect for
-        runs started afterwards."""
-        actor = self._authority.require_human(by, "change execution settings")
-        try:
-            new = ExecutionSettings.model_validate({**self._settings.model_dump(), **changes})
-        except ValidationError as e:
-            raise InvalidRequestError(
-                "invalid execution settings", details=json.loads(e.json(include_url=False))
-            ) from None
-        self.settings_store.save(new)
-        self._settings = new
-        self.bus.publish(
-            "settings.updated", project=None, run_id=None,
-            data={"execution": new.model_dump(mode="json"), "by": actor.name},
-        )
+        """Change execution settings by their bare names (``{"max_workers": 2}``; the legacy
+        entry point of ``PUT /api/settings`` and ``aeroforge settings --max-workers``).
+        Human sessions only; see :meth:`apply_settings`."""
+        if not isinstance(changes, dict):
+            raise InvalidRequestError("settings must be an object")
+        keyed: dict[str, Any] = {}
+        raw: dict[tuple[str, ...], Any] = {}
+        for k, v in changes.items():
+            if k == "memory_budget_bytes":  # outside the registry (the pre-run estimate)
+                raw[("execution", k)] = v
+            else:
+                keyed[f"execution.{k}"] = v
+        return self.apply_settings(keyed, by=by, _raw=raw)
+
+    def apply_settings(
+        self,
+        changes: dict[str, Any],
+        *,
+        by: HumanSession,
+        expected: dict[str, Any] | None = None,
+        confirm_loosen: bool = False,
+        dry_run: bool = False,
+        reset: Sequence[str] = (),
+        _raw: dict[tuple[str, ...], Any] | None = None,
+    ) -> dict[str, Any]:
+        """Validate and save settings by key (``{"agent.max_cases_per_run": 2000}``).
+
+        Only a verified human session may change any setting: an agent principal, or any
+        call inside an AI-agent context, is refused (``permission_denied``), whatever the
+        key. Errors name each key (``unknown_setting``, ``invalid_settings``); a stale
+        ``expected`` value is a ``settings_conflict``; raising an AI agent limit needs
+        ``confirm_loosen`` (``confirmation_required``) and is written to the audit log. See
+        :mod:`aeroforge.service.settings_manager`. Returns :meth:`get_settings` (for
+        ``dry_run``, with the values the change would produce, nothing saved)."""
+        actor = self._authority.require_human(by, "change settings")
+        if not isinstance(changes, dict) or not isinstance(expected or {}, dict):
+            raise InvalidRequestError("settings changes must be an object")
+        res = self.settings_manager.apply(
+            changes, actor=actor.name, expected=expected, confirm_loosen=confirm_loosen,
+            dry_run=dry_run, reset=reset, raw_changes=_raw)
+        if dry_run:
+            return {**self.get_settings(_parsed=res.would_be), "dry_run": True}
+        if res.changed or reset or _raw:
+            self.bus.publish(
+                "settings.updated", project=None, run_id=None,
+                data={"fields": res.changed, "by": actor.name,
+                      "execution": self.settings.model_dump(mode="json")},
+            )
         return self.get_settings()
 
     # =====================================================================================
@@ -300,13 +401,14 @@ class AeroForgeService:
     def _actor(self, by: Principal) -> Actor:
         return self._authority.verify(by)
 
-    @staticmethod
-    def _quota(actor: Actor, quota: AgentQuota | None) -> AgentQuota | None:
+    def _quota(self, actor: Actor, quota: AgentQuota | None) -> AgentQuota | None:
         """The compute quota of a run ``actor`` starts (issue #96): ``None`` for a human
         (never limited by it); for an agent principal the caller's (the gateway passes its
-        human-configured policy), else the default quota."""
+        human-configured policy), else the default quota. An agent's run is refused while
+        the run limits in the settings cannot be read (their defaults could be looser)."""
         if actor.kind != "ai_agent":
             return None
+        self._require_section_for_agent(actor, "execution", "start runs")
         return quota if quota is not None else AgentQuota()
 
     @staticmethod
@@ -1066,6 +1168,7 @@ class AeroForgeService:
         )
 
         actor = self._actor(by)
+        self._require_section_for_agent(actor, "imports", "import geometry")
         # the project first: a project that does not load answers project_unreadable on every
         # route, whatever the request holds (RW21, RW26)
         p = self._open(project_id)
@@ -1106,7 +1209,8 @@ class AeroForgeService:
                         p, src, author=actor.name, author_kind=actor.kind, message=message,
                         attach_to_head=opts.attach_to_head,
                         record_stored_paths=uploads is not None,
-                        redact_home=uploads is None, **opts.importer_kwargs())
+                        redact_home=uploads is None, limits=self.import_limits(),
+                        **opts.importer_kwargs())
             except LimitExceededError as e:
                 raise ImportLimitError(public(e)) from None
             except UnsafeInputError as e:
@@ -1256,7 +1360,7 @@ class AeroForgeService:
             on_event=on_event,
             default_limits=self._default_limits(),
             allow_limits_above_default=limits_above_default,
-            default_timeout_s=self._settings.node_timeout_s,
+            default_timeout_s=self.settings.node_timeout_s,
         )
 
     # =====================================================================================
@@ -1491,7 +1595,7 @@ class AeroForgeService:
             spec = built.graph.specs[name]
             est, reason = node_estimate(spec, aircraft, self.plugins.solvers)
             lim, lowered = (spec.limits or NodeLimits()).within(self._default_limits())
-            timeout, t_lowered = spec.timeout_within(self._settings.node_timeout_s)
+            timeout, t_lowered = spec.timeout_within(self.settings.node_timeout_s)
             entry = {"node": name, "state": st, "will_run": True, "estimate": est,
                      "reason": reason,
                      "limits": {"cpu_seconds": lim.cpu_seconds,
@@ -1505,7 +1609,7 @@ class AeroForgeService:
                 # default unless a human session overrides (override_budget)
                 entry["limits_above_default"] = above
             nodes.append(entry)
-        s = self._settings
+        s = self.settings
         totals = budget_check(
             [n for n in nodes if n["will_run"]], s.max_workers, s.memory_budget_bytes
         )
@@ -1522,7 +1626,7 @@ class AeroForgeService:
         return self._estimate(p, rid, self._graph(p), targets)
 
     def _default_limits(self) -> NodeLimits:
-        s = self._settings
+        s = self.settings
         return NodeLimits(s.node_cpu_seconds, s.node_memory_bytes)
 
     def _check_budget(self, estimate: dict[str, Any], override: bool) -> dict[str, Any]:

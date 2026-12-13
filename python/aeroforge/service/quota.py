@@ -67,7 +67,7 @@ DEFAULT_MAX_EVALUATIONS_PER_RUN = 1000
 DEFAULT_MAX_CONCURRENT_JOBS = 2
 DEFAULT_MAX_NODES_PER_RUN = 100
 
-_HOW = "a human can run it, or raise the quota in config.json (section \"agent\")"
+_HOW = "a person can run it, or raise the limit in Settings → Advanced → AI agent limits"
 
 
 @dataclass(frozen=True)

@@ -1,8 +1,10 @@
-"""Execution settings: worker count and memory budget, persisted per AeroForge home.
+"""Execution, import and display settings, persisted per AeroForge home.
 
-Stored in ``<AEROFORGE_HOME>/config.json`` section ``"execution"``; written atomically
-(:func:`aeroforge.project.fsutil.atomic_write`: temporary file + :func:`os.replace`). Only a
-verified human session may change them (the agent gateway has no settings tool).
+Stored in the home's settings file (sections ``"execution"``, ``"imports"`` and ``"ui"``)
+through :class:`~aeroforge.service.config_file.ConfigFile` (one lock for every writer,
+atomic writes). Users change them in Settings (:mod:`aeroforge.service.settings_schema`
+describes every field); only a verified human session may change them (the agent gateway has
+no settings tool).
 
 Hardware facts reported alongside (``cpu_count``, ``total_memory_bytes``) are read from the
 OS with portable calls; when the OS does not expose a value it is ``null`` with a reason,
@@ -11,21 +13,21 @@ never a guess.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
-import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
-from aeroforge.project.fsutil import atomic_write
+from aeroforge.service.config_file import ConfigFile
 
 __all__ = [
     "DEFAULT_NODE_TIMEOUT_S",
     "ExecutionSettings",
+    "ImportSettings",
     "SettingsStore",
+    "UiSettings",
     "hardware",
 ]
 
@@ -142,34 +144,129 @@ class ExecutionSettings(BaseModel):
         return out
 
 
+# =========================================================================================
+# import limits
+# =========================================================================================
+MiB = 1024**2
+#: Default largest upload of one content import [B]: 64 MiB, the importers' text-format limit
+#: (``aeroforge.service.importing.DEFAULT_MAX_UPLOAD_BYTES``; equal by test).
+DEFAULT_MAX_UPLOAD_BYTES = 64 * MiB
+#: Ceiling of ``imports.max_upload_bytes``: ``Limits.max_binary_bytes`` (1 GiB), the largest
+#: file any importer reads, so a larger upload could never be imported anyway.
+MAX_UPLOAD_BYTES_LIMIT = 1024 * MiB
+#: Default and ceiling of ``imports.max_triangles``.
+#:
+#: Default: ``Limits.max_triangles`` (1.5 M), unchanged. Ceiling: **8 000 000**, derived
+#: from measurements already in the repository, not from the machine (fixed numbers):
+#:
+#: * cost per produced triangle, end to end (peak RSS rise of ``import_reference``), after
+#:   #49: 289-293 B (face-heavy OBJ, 0.4-1.4 M triangles) and 460-486 B (torus OBJ, 0.2-1.4 M
+#:   triangles), validation/reports/geometry.md ("End to end"); 338 B for the glTF case of
+#:   ``tests/verify_geometry_import_r3_safety.py``; documented as 0.3-0.5 KB
+#:   (``aeroforge.io.safety.Limits.max_triangles``, docs/modules/geometry-import.md);
+#: * memory: the minimum supported machine has 8 GB RAM (docs/system-requirements.md,
+#:   "Minimum"); one import may take at most half of it, 4 GB, leaving the rest to the
+#:   operating system, the running service and the web UI.
+#:
+#: 4 GB / 0.5 KB = 8.0 M triangles, so a mesh at the ceiling peaks near 3.9 GB at the highest
+#: measured figure (486 B). The 20 M once proposed would need about 10 GB, more than the
+#: minimum machine has, so it is not supported by the evidence.
+DEFAULT_MAX_TRIANGLES = 1_500_000
+MAX_TRIANGLES_LIMIT = 8_000_000
+#: Default and ceiling of ``imports.max_vertices``. Default: ``Limits.max_vertices`` (20 M).
+#: Ceiling: 3 x :data:`MAX_TRIANGLES_LIMIT`, the most distinct vertices a mesh within the
+#: triangle ceiling can reference (a triangle soup: three per triangle; the soups measured
+#: for #49, validation/reports/geometry.md, are within the per-triangle figures above), so the
+#: vertex limit never binds before the triangle limit at the ceiling.
+DEFAULT_MAX_VERTICES = 20_000_000
+MAX_VERTICES_LIMIT = 3 * MAX_TRIANGLES_LIMIT
+#: Default, floor and ceiling of ``imports.cad_timeout_s`` [s]. Default: ``Limits.cad_timeout_s``
+#: (600 s). Ceiling: one hour, the default wall-clock ceiling of an analysis node
+#: (:data:`DEFAULT_NODE_TIMEOUT_S`): no single file read should outlast an analysis node.
+#: Floor: 10 s, so a slow disk never fails every STEP file.
+DEFAULT_CAD_TIMEOUT_S = 600.0
+MIN_CAD_TIMEOUT_S = 10.0
+MAX_CAD_TIMEOUT_S = 3600.0
+
+
+class ImportSettings(BaseModel):
+    """Limits on geometry imports that users may raise (section ``imports``). Absent: the
+    importers' defaults. They bind every caller, agents included; agents cannot pass their
+    own limits."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_upload_bytes: int = Field(default=DEFAULT_MAX_UPLOAD_BYTES, ge=MiB,
+                                  le=MAX_UPLOAD_BYTES_LIMIT, strict=True)
+    """Largest total of decoded bytes one content import may carry [B]."""
+    max_triangles: int = Field(default=DEFAULT_MAX_TRIANGLES, ge=1_000, le=MAX_TRIANGLES_LIMIT,
+                               strict=True)
+    """Largest mesh, in triangles, one reference import may produce."""
+    max_vertices: int = Field(default=DEFAULT_MAX_VERTICES, ge=1_000, le=MAX_VERTICES_LIMIT,
+                              strict=True)
+    """Largest mesh, in vertices, one reference import may produce."""
+    cad_timeout_s: float = Field(default=DEFAULT_CAD_TIMEOUT_S, ge=MIN_CAD_TIMEOUT_S,
+                                 le=MAX_CAD_TIMEOUT_S, allow_inf_nan=False)
+    """Wall-clock limit for reading one STEP/IGES file [s]."""
+
+
+# =========================================================================================
+# display preferences
+# =========================================================================================
+def _unit_symbol(s: object) -> bool:
+    return isinstance(s, str) and 0 < len(s) <= 40 and s.isprintable()
+
+
+class UiSettings(BaseModel):
+    """Display preferences shared by every window (section ``ui``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    theme: Literal["system", "light", "dark"] = "system"
+    display_units: dict[str, str] = Field(default_factory=dict, max_length=200)
+    """Display unit per SI unit (e.g. ``{"m": "ft"}``); absent: SI."""
+
+    @field_validator("display_units")
+    @classmethod
+    def _units(cls, v: dict[str, str]) -> dict[str, str]:
+        for k, u in v.items():
+            if not _unit_symbol(k) or not _unit_symbol(u):
+                raise ValueError("display units map unit symbols to unit symbols "
+                                 "(at most 40 characters each)")
+        return v
+
+
+# =========================================================================================
+# execution settings store (the legacy entry point)
+# =========================================================================================
+def dump_execution(settings: ExecutionSettings) -> dict[str, Any]:
+    """The ``execution`` section as written: unset node limits and a default
+    ``node_timeout_s`` are left out, so a file written without them stays as it was."""
+    section = settings.model_dump(mode="json")
+    if section.get("node_timeout_s") == DEFAULT_NODE_TIMEOUT_S:
+        section.pop("node_timeout_s")
+    return section
+
+
 class SettingsStore:
-    """Load/save :class:`ExecutionSettings` in ``<home>/config.json`` (section ``execution``)."""
+    """Load/save :class:`ExecutionSettings` in the settings file (section ``execution``),
+    through the shared :class:`~aeroforge.service.config_file.ConfigFile`."""
 
     SECTION = "execution"
 
     def __init__(self, home: Path) -> None:
-        self.file = Path(home) / "config.json"
-        self._lock = threading.Lock()
-
-    def _doc(self) -> dict[str, Any]:
-        if not self.file.is_file():
-            return {}
-        doc = json.loads(self.file.read_text(encoding="utf-8"))
-        if not isinstance(doc, dict):
-            raise ValueError(f"{self.file}: top level must be a JSON object")
-        return doc
+        self.config = ConfigFile(home)
+        self.file = self.config.path
 
     def load(self) -> ExecutionSettings:
-        return ExecutionSettings.model_validate(self._doc().get(self.SECTION, {}))
+        """Strict: raises ``ValueError`` (or a validation error) if the file or the section
+        cannot be used. The service uses :func:`aeroforge.service.settings_schema` instead,
+        which falls back to the defaults and reports the problem."""
+        snap = self.config.read()
+        if snap.error:
+            raise ValueError(snap.error)
+        return ExecutionSettings.model_validate(snap.doc.get(self.SECTION) or {})
 
     def save(self, settings: ExecutionSettings) -> None:
-        with self._lock:
-            doc = self._doc()
-            section = settings.model_dump(mode="json")
-            if section.get("node_timeout_s") == DEFAULT_NODE_TIMEOUT_S:
-                # left out at its default, so config.json is unchanged from before it
-                # existed; an explicit null (no ceiling) is written
-                section.pop("node_timeout_s")
-            doc[self.SECTION] = section
-            self.file.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(self.file, (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode())
+        with self.config.transaction() as txn:
+            txn.doc[self.SECTION] = dump_execution(settings)

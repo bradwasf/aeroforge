@@ -87,8 +87,8 @@ def _weld(v: np.ndarray, tri: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def _check_counts(nv: int, nt: int, lim: Any, src: str) -> None:
     if nv > lim.max_vertices:
         raise LimitExceededError(
-            f"{src}: more than {lim.max_vertices} vertices (Limits.max_vertices); raise it "
-            "explicitly to import a larger mesh"
+            f"{src}: more than {lim.max_vertices} vertices; to import a larger mesh, raise "
+            "Largest mesh (vertices) in Settings → Advanced → Imports (imports.max_vertices)"
         )
     if nt > lim.max_triangles:
         raise LimitExceededError(_triangle_limit_msg(src, lim))
@@ -96,9 +96,9 @@ def _check_counts(nv: int, nt: int, lim: Any, src: str) -> None:
 
 def _triangle_limit_msg(src: str, lim: Any) -> str:
     return (
-        f"{src}: more than {lim.max_triangles} triangles (Limits.max_triangles; each triangle "
-        "costs about 0.3-0.5 KB end to end, mostly in Mesh.area and Mesh.volume); raise it "
-        "explicitly to import a larger mesh"
+        f"{src}: more than {lim.max_triangles} triangles (each needs about 0.3-0.5 KB of "
+        "memory while it is imported); to import a larger mesh, raise Largest mesh "
+        "(triangles) in Settings → Advanced → Imports (imports.max_triangles)"
     )
 
 
@@ -456,8 +456,9 @@ def _read_gltf(
     n_json = json_bytes.count(b"[") + json_bytes.count(b"{") + json_bytes.count(b",")
     if n_json > lim.max_gltf_json_values:
         raise LimitExceededError(
-            f"{src}: glTF JSON has about {n_json} values (limit {lim.max_gltf_json_values}; "
-            "raise Limits.max_gltf_json_values to read it)"
+            f"{src}: glTF JSON has about {n_json} values (limit {lim.max_gltf_json_values}, "
+            "max_gltf_json_values, a parser-safety limit; export the model with fewer nodes "
+            "or as a binary GLB/STL mesh)"
         )
     try:
         g = json.loads(json_bytes.decode("utf-8"))
@@ -670,11 +671,11 @@ def _read_gltf(
                 _check_counts(nv + len(pos), nt + len(tri), lim, src)
                 if nt + len(tri) > budget or nv + len(pos) > budget:
                     raise LimitExceededError(
-                        f"{src}: the node instances produce more than {budget} triangles or vertices "
-                        f"from {present} bytes (budget max(Limits.gltf_triangle_budget_floor = "
-                        f"{lim.gltf_triangle_budget_floor}, Limits.max_gltf_triangles_per_byte = "
-                        f"{lim.max_gltf_triangles_per_byte:g} × bytes)); raise "
-                        "Limits.max_gltf_triangles_per_byte to import heavily instanced files"
+                        f"{src}: the node instances expand to more than {budget} triangles or "
+                        f"vertices from a {present}-byte file (instancing budget: "
+                        f"{lim.max_gltf_triangles_per_byte:g} per byte, at least "
+                        f"{lim.gltf_triangle_budget_floor}). This guard against expansion bombs "
+                        "is fixed; flatten the instances in your CAD tool and export again"
                     )
                 if not np.all(np.isfinite(M)):
                     raise GeometryImportError(
@@ -764,7 +765,9 @@ def read_cad(
             )
         except subprocess.TimeoutExpired:
             raise LimitExceededError(
-                f"{src}: reading the {fmt.upper()} file took longer than {lim.cad_timeout_s:g} s (Limits.cad_timeout_s)"
+                f"{src}: reading the {fmt.upper()} file took longer than {lim.cad_timeout_s:g} s; "
+                "to allow longer, raise CAD read timeout in Settings → Advanced → Imports "
+                "(imports.cad_timeout_s)"
             ) from None
         meta_path = Path(str(out) + ".json")
         if proc.returncode < 0 or not meta_path.is_file():

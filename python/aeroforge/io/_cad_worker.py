@@ -269,8 +269,9 @@ def tessellate(
         nv += len(pts)
         if nv > max_vertices or sum(len(t) for t in ts) > max_triangles:
             raise CadLimitError(
-                f"the tessellation exceeds the limits ({max_vertices} vertices, Limits.max_vertices; "
-                f"{max_triangles} triangles, Limits.max_triangles); raise them explicitly to import it"
+                f"the tessellation exceeds the limits ({max_vertices} vertices, {max_triangles} "
+                "triangles); to import it, raise Largest mesh in Settings → Advanced → Imports "
+                "(imports.max_vertices, imports.max_triangles)"
             )
     if not ts:
         raise CadReadError("tessellation produced no triangles")

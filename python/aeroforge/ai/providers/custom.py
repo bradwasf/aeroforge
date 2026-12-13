@@ -2,8 +2,10 @@
 
 AeroForge runs the tool loop itself, so tool calls go straight to the in-process
 :class:`~aeroforge.service.tools.AgentGateway` (same tiers and session limits as the CLI
-agents; there are no built-in tools to restrict). The key, if any, is read from the
-environment variable *named* in the settings; it is sent only to the configured URL, in a
+agents; there are no built-in tools to restrict). The key, if any, is the one saved in
+Settings for this endpoint's origin (:mod:`aeroforge.service.secret_store`: a key saved for
+another scheme, host or port is never sent here), else the value of the process variable named
+by ``api_key_env`` (managed installations). It is sent only to the configured URL, in a
 header. Detection never contacts the endpoint (probing is local-only).
 """
 
@@ -11,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from typing import Any
 
 from aeroforge.ai.config import CustomEndpoint
@@ -27,6 +30,8 @@ from aeroforge.service.errors import ServiceError
 
 __all__ = ["CustomDriver"]
 
+_ENTER_KEY = "enter it in Settings → Advanced → Custom endpoint"
+
 
 class CustomDriver(Driver):
     id = "custom"
@@ -37,6 +42,19 @@ class CustomDriver(Driver):
     def __init__(self) -> None:
         self.endpoint: CustomEndpoint | None = None
         self.transport: Any = None  # httpx transport, tests only
+        #: base URL -> the key saved for its origin, or None (set by the assistant)
+        self.key_lookup: Callable[[str], str | None] | None = None
+        #: what is saved, never the key itself: {"set", "origin", "matches", ...}
+        self.key_state: Callable[[], dict[str, Any]] | None = None
+
+    def _key(self, ep: CustomEndpoint) -> str | None:
+        """The saved key for this endpoint's origin, else ``api_key_env``'s value."""
+        key = self.key_lookup(ep.base_url) if self.key_lookup is not None else None
+        if key:
+            return key
+        if ep.api_key_env:
+            return os.environ.get(ep.api_key_env) or None
+        return None
 
     def models(self) -> list[ModelInfo]:
         if self.endpoint is None:
@@ -52,9 +70,16 @@ class CustomDriver(Driver):
             return st
         st.found, st.path = True, ep.base_url
         st.model = ep.model
-        if ep.api_key_env:
-            st.auth = "signed_in" if os.environ.get(ep.api_key_env) else "signed_out"
-            st.login_command = f"export {ep.api_key_env}=…"
+        saved = self.key_state() if self.key_state is not None else {"set": False}
+        if self._key(ep):
+            st.auth = "signed_in"
+        elif saved.get("set") and not saved.get("matches"):
+            st.auth = "signed_out"
+            st.message = (f"The saved API key was entered for {saved.get('origin')}, not this "
+                          f"server; {_ENTER_KEY}.")
+        elif ep.api_key_env:
+            st.auth = "signed_out"
+            st.message = f"API key needed: {_ENTER_KEY}."
         else:
             st.auth = "not_required"
         return st
@@ -69,11 +94,11 @@ class CustomDriver(Driver):
             raise TurnAborted("error", "The custom endpoint needs httpx (extra 'ai').") from None
         gw = turn.gateway
         headers = {"Content-Type": "application/json"}
-        if ep.api_key_env:
-            key = os.environ.get(ep.api_key_env)
-            if not key:
-                raise TurnAborted("auth", f"Environment variable {ep.api_key_env} is not set.")
+        key = self._key(ep)
+        if key:
             headers["Authorization"] = f"Bearer {key}"
+        elif ep.api_key_env:
+            raise TurnAborted("auth", f"API key needed: {_ENTER_KEY}.")
         tools = [{"type": "function", "function": {
             "name": t.name, "description": t.full_description(), "parameters": t.input_schema()}}
             for t in gw.tools()]

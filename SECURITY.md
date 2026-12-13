@@ -88,6 +88,23 @@ Known limits:
   group-writable code directory trusts every member of that group (on macOS, `/Applications`
   trusts the `admin` group for code and UI alike). On Windows the owner and mode checks do not apply (ACLs are not
   inspected); only the inode pin does.
+- **Settings and AI agents.** Only a verified human session can change a setting: the API's
+  own session, or the CLI run by a person. Agent tools have no settings tool, every settings write
+  calls the same human-only check (refused inside an AI-agent process, whose children inherit
+  `AEROFORGE_AGENT_CONTEXT`, so an agent that runs `aeroforge settings set` is refused too), and
+  the MCP server's `--tier`, `--allow-run` and `--import-root` flags may only narrow the policy
+  set in Settings, never widen it (they live in the client's own configuration, which an agent
+  may be able to write). Raising an AI agent limit needs an explicit confirmation and is appended
+  to `<home>/settings-audit.jsonl`. **Residual risk:** this is not a boundary against code that
+  runs as the same OS user. Such a process can read the API token (above) and call `PUT
+  /api/settings` with the confirmation flag set, or edit the settings file directly; the
+  confirmation prevents accidents and the audit log records changes made through AeroForge, but
+  neither stops a same-user process. Run AI agents under a separate OS user for real separation.
+- The custom AI endpoint's API key, if one is saved in Settings, is kept in an owner-only file
+  (0600, in a 0700 directory) under the per-user state directory, never in the project home or
+  its backups, never returned by the API and never logged. It is sent only to the scheme, host
+  and port it was entered for: changing the endpoint's address disables it until the key is
+  entered again. Like the token, any process running as the same OS user can read the file.
 - Shutdown cleanup compares each state file with what the server wrote (inode, mtime, content)
   and then unlinks it. A same-user server that replaces the file in the microseconds between the
   last comparison and the unlink would lose it; the state directory is 0700, so no other user

@@ -18,6 +18,7 @@ __all__ = [
     "ProjectUnwritableError",
     "QuotaExceededError",
     "ServiceError",
+    "SettingsInvalidError",
     "UnavailableError",
     "UnsafeImportError",
     "from_store_error",
@@ -85,6 +86,13 @@ class ImportLimitError(ImportFailedError):
 class ConflictError(ServiceError):
     code = "conflict"
     status = 409
+
+
+class SettingsInvalidError(ConflictError):
+    """A settings section an AI agent's action depends on cannot be read: the action is
+    refused until a person repairs it in Settings (its defaults could be looser)."""
+
+    code = "settings_invalid"
 
 
 class OverBudgetError(ConflictError):

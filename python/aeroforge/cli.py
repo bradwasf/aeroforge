@@ -67,6 +67,94 @@ def _bytes(text: str) -> int | None:
     return int(value * _SUFFIX[unit])
 
 
+_DURATION = {"S": 1.0, "SEC": 1.0, "MIN": 60.0, "H": 3600.0}
+
+
+def _setting_value(f: Any, text: str | None) -> Any:
+    """Parse a ``settings set`` VALUE for field ``f`` (see ``aeroforge settings --help``)."""
+    if f.type == "secret":
+        if text in (None, "-"):
+            if sys.stdin.isatty():
+                import getpass
+
+                return getpass.getpass(f"{f.label}: ") or None
+            return sys.stdin.readline().strip() or None
+        return None if text.lower() in ("none", "null") else text
+    if text is None:
+        _usage(f"settings set {f.key}: give a value")
+    t = text.strip()
+    if t.lower() in ("none", "null"):
+        return None
+    if f.type == "bytes" and t and not t.lstrip("-").isdigit():
+        return _bytes(t)
+    if f.type == "duration":
+        up = t.upper().replace(" ", "")
+        for suf, mult in sorted(_DURATION.items(), key=lambda kv: -len(kv[0])):
+            if up.endswith(suf) and up[: -len(suf)].replace(".", "", 1).isdigit():
+                v = float(up[: -len(suf)]) * mult
+                return int(v) if v.is_integer() else v
+    try:
+        return json.loads(t)
+    except ValueError:
+        return t  # plain text (a path, a URL, an enum value)
+
+
+def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
+    from aeroforge.service.settings_manager import ConfirmationRequiredError
+    from aeroforge.service.settings_schema import field_by_key
+
+    if a.action == "get":
+        out = svc.get_settings()
+        values = out["values"]
+        if a.key:
+            if a.key not in values:
+                _usage(f"unknown setting {a.key!r}")
+            _say(json.dumps(values[a.key], sort_keys=True), multiline=True)
+            return 0
+        if a.json:
+            _print(out, True)
+            return 0
+        for k, v in values.items():
+            _say(f"{k} = {json.dumps(v, sort_keys=True)}")
+        for e in out["errors"]:
+            _say(f"problem in {e['section']}: {e['message']} ({e['effect']})", file=sys.stderr)
+        return 0
+    if not a.key:
+        _usage(f"settings {a.action}: give a setting key")
+    f = field_by_key(a.key)
+    if f is None and not (a.action == "reset" and a.key in
+                          ("execution", "agent", "assistant", "imports", "ui")):
+        _usage(f"unknown setting {a.key!r}")
+    if a.action == "reset":
+        changes: dict[str, Any] = {}
+        reset = [a.key]
+        if f is not None and f.type == "secret":
+            changes, reset = {a.key: None}, []
+    else:
+        changes, reset = {a.key: _setting_value(f, a.value)}, []
+    try:
+        out = svc.apply_settings(changes, by=me, reset=reset, confirm_loosen=a.yes)
+    except ConfirmationRequiredError as e:
+        for x in (e.details or {}).get("fields", []):
+            _say(f"{x['label']}: {json.dumps(x['old'])} -> {json.dumps(x['new'])}. "
+                 f"{x['consequence']}", file=sys.stderr)
+        if not sys.stdin.isatty():
+            _say("aeroforge: confirmation_required: this raises an AI agent limit; run again "
+                 "with --yes to confirm", file=sys.stderr)
+            return 2
+        if input("Raise this limit? [y/N] ").strip().lower() not in ("y", "yes"):
+            _say("not changed", file=sys.stderr)
+            return 1
+        out = svc.apply_settings(changes, by=me, reset=reset, confirm_loosen=True)
+    if a.json:
+        _print(out, True)
+    elif f is not None:
+        _say(f"{a.key} = {json.dumps(out['values'][a.key], sort_keys=True)}")
+    else:
+        _say(f"{a.key}: reset to the defaults")
+    return 0
+
+
 def _usage(message: str) -> NoReturn:
     _say(f"aeroforge: error: {message}", file=sys.stderr)
     raise SystemExit(2)
@@ -169,7 +257,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--revision")
     p.add_argument("--targets", nargs="+")
 
-    p = sub.add_parser("settings", help="show or change execution settings")
+    p = sub.add_parser(
+        "settings", help="show or change settings (the same ones as the Settings screen)",
+        description="aeroforge settings get [KEY] | set KEY VALUE [--yes] | reset KEY. Keys as "
+        "in GET /api/settings, e.g. agent.max_cases_per_run. VALUE is JSON (5, true, "
+        "[\"/data\"], null) or plain text; sizes take KiB/MiB/GiB, durations s/min/h. For "
+        "assistant.custom.api_key, give - (or nothing) to type the key without echo.")
+    p.add_argument("action", nargs="?", choices=["get", "set", "reset"])
+    p.add_argument("key", nargs="?")
+    p.add_argument("value", nargs="?")
+    p.add_argument("--yes", action="store_true",
+                   help="confirm raising an AI agent limit (otherwise asked on a terminal)")
     p.add_argument("--max-workers", type=int)
     p.add_argument("--memory-budget", help="bytes, or with suffix KiB/MiB/GiB; 'none' clears")
 
@@ -222,8 +320,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "airfoil":  # project-free: no service or home directory needed
         return airfoil_cli.dispatch(a)
     svc = AeroForgeService(a.home)
-    me = svc.local_session()
     try:
+        # inside the try: in an AI-agent process no human session can be minted, and the
+        # refusal is reported like every other error (exit status 2)
+        me = svc.local_session()
         if a.cmd == "init":
             model = json.loads(a.model.read_text(encoding="utf-8")) if a.model else None
             out = svc.create_project(a.name, project_id=a.id, model=model, template=a.template, by=me)
@@ -279,6 +379,8 @@ def main(argv: list[str] | None = None) -> int:
                 t = out["totals"]
                 _say(f"budget: {t['budget_status']}; without estimate: "
                       f"{', '.join(t['nodes_without_estimate']) or 'none'}")
+        elif a.cmd == "settings" and a.action is not None:
+            return _settings_command(svc, me, a)
         elif a.cmd == "settings":
             changes: dict[str, Any] = {}
             if a.max_workers is not None:
@@ -286,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
             if a.memory_budget is not None:
                 changes["memory_budget_bytes"] = _bytes(a.memory_budget)
             out = svc.update_settings(changes, by=me) if changes else svc.get_settings()
+            if not a.json:  # the legacy short form: execution settings and hardware
+                out = {k: out[k] for k in ("execution", "hardware")}
             _print(out, a.json) if a.json else _say(json.dumps(out, indent=2), multiline=True)
         elif a.cmd == "run":
             job = svc.run_analyses(

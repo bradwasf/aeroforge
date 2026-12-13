@@ -81,8 +81,10 @@ class LimitExceededError(GeometryImportError):
 class Limits:
     """Resource limits applied to every import (all counts are maxima).
 
-    Defaults are sized for real aircraft files on a laptop (minimum tier: 8 GB RAM). Raise
-    them explicitly for larger inputs.
+    Defaults are sized for real aircraft files on a laptop (minimum tier: 8 GB RAM). The
+    service applies the user's import settings (largest mesh, CAD read timeout; Settings →
+    Advanced → Imports, :class:`aeroforge.service.settings.ImportSettings`, within fixed
+    ceilings); direct callers may pass their own.
     """
 
     max_file_bytes: int = 64 * 1024 * 1024
@@ -101,7 +103,7 @@ class Limits:
     which gather (m, 3, 3) vertex coordinates (``Mesh.topology`` takes about 33 B per triangle
     since #49), so the default keeps an import under about 0.75 GB. Small files can produce many triangles (an OBJ polygon line about 2.6 B per triangle,
     a glTF UNSIGNED_BYTE strip 1 B, instancing more), so the file-size limits do not bound
-    this (GI-R3-B3, GI-R3-B6). Raise it explicitly for larger meshes."""
+    this (GI-R3-B3, GI-R3-B6). Users raise it in Settings (``imports.max_triangles``)."""
     max_surfaces: int = 1_000
     max_sections: int = 10_000
     """Sections per surface / stations per body."""

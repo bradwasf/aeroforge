@@ -55,8 +55,9 @@ def test_node_limits_over_http_and_unset_limits_are_not_written(svc, me, project
     ex = r.json()["execution"]
     assert ex["node_cpu_seconds"] is None and ex["node_memory_bytes"] is None
     # unset limits are left out of config.json: the file is as it was before they existed
+    # (and only the setting that was changed is written)
     cfg = json.loads((svc.home / "config.json").read_text())
-    assert cfg["execution"] == {"max_workers": 2, "memory_budget_bytes": None}
+    assert cfg["execution"] == {"max_workers": 2}
     r = c.put("/api/settings", json={"execution": {"node_cpu_seconds": 0.25,
                                                    "node_memory_bytes": 128 * MiB}})
     assert r.status_code == 200

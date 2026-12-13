@@ -85,7 +85,7 @@ def make_assistant(svc: Any, fakes: Fakes, **kw: Any) -> Assistant:
 def consent(a: Assistant, provider: str) -> dict[str, Any]:
     """Give the one-time consent a partially restricted provider needs (as the panel does)."""
     st = next(p for p in a.status()["providers"] if p["id"] == provider)
-    return a.grant_consent(provider, st["install_id"])
+    return a.grant_consent(provider, st["install_id"], by=a.svc.local_session())
 
 
 def run_chat(a: Assistant, message: str = "hi", **kw: Any) -> list[dict[str, Any]]:

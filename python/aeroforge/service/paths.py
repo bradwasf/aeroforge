@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from aeroforge.service.errors import InvalidRequestError
 __all__ = [
     "PROJECT_ID",
     "default_home",
+    "default_state_dir",
     "project_dir",
     "repo_root",
     "slugify",
@@ -43,6 +45,28 @@ def default_home() -> Path:
         return Path(env).expanduser()
     root = repo_root()
     return (root if root is not None else Path.cwd()) / ".aeroforge"
+
+
+def default_state_dir() -> Path:
+    """Per-user AeroForge state directory (not the project home): the API token files and the
+    secret store.
+
+    ``$AEROFORGE_STATE_DIR`` if set; else ``%LOCALAPPDATA%\\AeroForge`` on Windows,
+    ``~/Library/Application Support/AeroForge`` on macOS, ``$XDG_STATE_HOME/aeroforge`` or
+    ``~/.local/state/aeroforge`` elsewhere. ``aeroforge-server --state-dir`` sets the variable
+    for its own process, so every part of the server agrees on one directory.
+    """
+    env = os.environ.get("AEROFORGE_STATE_DIR")
+    if env:
+        return Path(env).expanduser()
+    home = Path.home()
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA")
+        return (Path(base) if base else home / "AppData" / "Local") / "AeroForge"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "AeroForge"
+    xdg = os.environ.get("XDG_STATE_HOME")
+    return (Path(xdg) if xdg else home / ".local" / "state") / "aeroforge"
 
 
 def slugify(name: str) -> str:

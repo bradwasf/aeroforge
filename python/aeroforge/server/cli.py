@@ -309,14 +309,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--port", type=int, default=PORT, help=f"TCP port on {HOST} (default {PORT})")
     ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
     ap.add_argument("--workers", type=int, default=None,
-                    help="concurrent analysis nodes per run for this process (default: the "
-                    "execution settings, see GET/PUT /api/settings)")
+                    help="concurrent analysis nodes per run for this process only (never "
+                    "saved; Settings shows it as an override; default: the setting)")
     ap.add_argument("--max-body-bytes", type=int, default=DEFAULT_MAX_BODY_BYTES,
                     help=f"largest accepted request body (default {DEFAULT_MAX_BODY_BYTES}, "
                     "10 MiB); larger requests get 413")
     ap.add_argument("--state-dir", type=Path, default=None,
-                    help="per-user state directory for the token file (default: "
-                    "$AEROFORGE_STATE_DIR or the platform's per-user state directory)")
+                    help="per-user state directory for the token file and the saved API key "
+                    "(default: $AEROFORGE_STATE_DIR or the platform's per-user state "
+                    "directory)")
+    ap.add_argument("--host-app", choices=["desktop"], default=None,
+                    help="the app that started this server (packaging: the desktop app "
+                    "passes 'desktop'; Settings then points to its own window for updates)")
     ap.add_argument("--ui-origin", action="append", default=None, metavar="ORIGIN",
                     help="exact web UI origin allowed to call the API and open the event "
                     "WebSocket, e.g. http://127.0.0.1:5173 (loopback only, explicit port, no "
@@ -389,6 +393,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if in_agent_context():
         sys.exit("aeroforge-server: refusing to start inside an AI-agent process")
+    if args.state_dir is not None:
+        # one state directory for the whole process: the token files, the secret store and
+        # the import guard (which refuses every file in it) must agree on it
+        os.environ["AEROFORGE_STATE_DIR"] = str(Path(args.state_dir).expanduser().absolute())
     from aeroforge.project.datastore import DowngradeError, guard
     from aeroforge.service.home_lock import HomeInUseError, HomeLock, HomeLockUnavailable
     from aeroforge.service.paths import default_home
@@ -477,7 +485,7 @@ def main(argv: list[str] | None = None) -> None:
             os._exit(1)
 
     try:
-        service = AeroForgeService(home, max_workers=args.workers)
+        service = AeroForgeService(home, max_workers=args.workers, host_app=args.host_app)
         # RW10: opening each project repairs a crash between log append and head update; a log
         # that still fails its integrity check is reported here (and in /projects summaries).
         for pid, problem in service.log_problems():  # project text: control chars escaped (O15)

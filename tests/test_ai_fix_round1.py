@@ -105,7 +105,7 @@ def test_antigravity_without_hardening_flags_is_unsupported(svc, fakes, flags, m
     assert st["found"] and not st["turns_supported"] and not st["usable"]
     assert (missing or "--sandbox") in st["unsupported_reason"]
     # consent does not make an unhardened Antigravity usable
-    a.grant_consent("antigravity", st["install_id"])
+    a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     st = provider_status(a, "antigravity")
     assert st["consented"] and not st["usable"]
     assert not [r for r in fakes.log() if r.get("argv", [None])[:1] == ["acp"]
@@ -119,7 +119,7 @@ def test_antigravity_consent_cannot_be_written_through_settings(svc, fakes):
     a = make_assistant(svc, fakes)
     st = provider_status(a, "antigravity")
     with pytest.raises(InvalidRequestError, match="consent"):
-        a.update_settings({"providers": {"antigravity": {"consent": st["install_id"]}}})
+        a.update_settings({"providers": {"antigravity": {"consent": st["install_id"]}}}, by=a.svc.local_session())
     assert not provider_status(a, "antigravity")["consented"]
 
 
@@ -235,7 +235,7 @@ def test_opencode_2x_turn_over_the_v2_api(svc, fakes):
     st = provider_status(a, "opencode")
     assert st["version"] == "2.4.5" and st["api"] == "2" and st["usable"]
     assert st["tools_restricted"] == "full"
-    a.update_settings({"providers": {"opencode": {"model": "anthropic/claude-sonnet-5-5"}}})
+    a.update_settings({"providers": {"opencode": {"model": "anthropic/claude-sonnet-5-5"}}}, by=a.svc.local_session())
     ev = run_chat(a, project="demo")
     end = done(ev)
     assert end["ok"], ev

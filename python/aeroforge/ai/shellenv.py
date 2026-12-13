@@ -101,7 +101,7 @@ def build_env_capture_command(shell: str, names: Sequence[str],
     parts = []
     for name in names:
         if not _NAME.match(name):
-            raise ValueError(f"unsupported environment variable name: {name}")
+            raise ValueError(f"unsupported variable name: {name}")
         value = (f'printenv {name}{or_else}"$__AEROFORGE_PRINTENV" {name}{or_else}true'
                  if syntax else f"printenv {name} || true")
         parts.append("; ".join([f"printf '%s\\n' '{_start(name)}'", value,
