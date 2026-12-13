@@ -52,8 +52,11 @@ The Solvers section should now list XFOIL and AVL as available.
 
 - XFOIL and AVL are GPL-2.0-or-later (M. Drela, H. Youngren, MIT). Built this way they are
   yours, on your machine; nothing is redistributed.
-- Bundled solvers take precedence over the tools folder. To use your own build instead,
-  register it as an external tool: `aeroforge components register-external ID PATH`.
+- Bundled solvers take precedence over the tools folder: when the app ships its own XFOIL and
+  AVL, it uses them. Registering your own build with
+  `aeroforge components register-external ID PATH` records it in the component store (Settings →
+  Advanced → Components lists it), but the XFOIL and AVL adapters do not use registered tools
+  yet, so a registration does not replace a bundled or tools-folder solver.
 - Advanced: without the desktop app (Python package or source checkout), the scripts' default
   `<repo>/.tools` or an `AEROFORGE_TOOLS_DIR` environment variable work as described in the
   solver adapter documentation.

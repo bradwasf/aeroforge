@@ -5,7 +5,7 @@
 
 ```
 uv sync --extra server
-uv run aeroforge-server [--home DIR] [--port 47610] [--workers N] [--max-body-bytes N] [--state-dir DIR]
+uv run aeroforge-server [--home DIR] [--port 47610] [--workers N (1–256)] [--max-body-bytes N] [--state-dir DIR]
                         [--ui-origin ORIGIN ...] [--ui-dir web/dist | --no-serve-ui]
 curl http://127.0.0.1:47610/api/health                                   # public
 curl -H "Authorization: Bearer $(cat "<state dir>/server/api-token-47610")" \
@@ -137,7 +137,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `/api/session` | `{user, kind: "human"}` |
 | GET / PUT | `/api/settings` | every setting: its description, value, overrides and problems (see [Settings](#settings)); also, as before, `execution` (the execution settings in force) and `hardware` (CPU count, physical memory, with their sources). Human session only for `PUT`; `Cache-Control: no-store` |
 | GET | `/api/solvers`, `/api/node-types`, `/api/graph-templates` | registries (availability, manifests, output units) |
-| GET | `/api/components?available`, `/api/components/verify?id`, `/api/components/{id}` | the component manager's read tier: installed components (with the program and version of each registered external tool), those available from verified indexes, re-hash and smoke-test results, one component's details (see [Components](#components)) |
+| GET | `/api/components?available`, `/api/components/verify?id&smoke`, `/api/components/{id}` | the component manager's read tier: installed components (with the program and version of each registered external tool), those available from verified indexes, re-hash results (smoke tests only with `smoke=true`), one component's details (see [Components](#components)) |
 | POST | `/api/components/confirm`; `/api/components/{action}` | install, update, remove, import or export a bundle, lock, register an external tool, gc: human session only, each with a one-time confirmation (see [Components](#components)) |
 | GET / POST | `/api/projects` | list projects; create `{name, id?, model?, template?, message?}`. Each summary has `log_integrity` (`ok`/`broken`) and `log_problem`: the event log's hash-chain check after the crash recovery done on open (RW10, [service.md](modules/service.md)). A project that cannot be loaded or read is listed as `{id, error}`; the error names no path (RW47, RW48). Creating a name (id) that exists answers 409 `conflict`. The project directory is claimed with an exclusive `mkdir`, so of two concurrent creates of the same name exactly one answers 201 and the other 409 `conflict`, and the 201 project is kept (RW46). A create refused part-way removes only the directory it made itself (RW39). If the creating process is killed after the claim and before `project.json` is written, the leftover directory under the projects directory blocks that id: the project is not listed, GET answers 404 and a new create answers 409 `conflict` until the directory is removed by hand |
 | GET | `/api/projects/{p}` | summary, head and graph summary |
@@ -286,7 +286,7 @@ base64 (`content_base64`) or UTF-8 `text`.
 AeroForge makes no pre-run estimate of time or memory. The execution settings are hard limits, enforced while a run executes:
 - `node_cpu_seconds` and `node_memory_bytes`: the default CPU-time and resident-memory limits of every node (its whole process tree). A node with any limit runs in its own process.
 - `node_timeout_s` (default 3600 s, one hour: four times the longest timeout a built-in node declares, 900 s): the wall-clock ceiling of every node, including those that declare no timeout; `null` removes it. A node over its timeout fails with `TimeoutError` (a process node is killed).
-- `memory_budget_bytes`: the resident-memory budget of one run's nodes together. Every node's memory limit is capped at `memory_budget_bytes // max_workers`; at most `max_workers` nodes run at once, so the nodes that run together stay within the budget. `override_budget` never lifts this cap: raise the budget or lower `max_workers`. With a budget set, every node runs in its own process, so its inputs and outputs must be picklable (a node class defined inside a function fails with `AttributeError`).
+- `memory_budget_bytes`: the resident-memory budget of one run's nodes together (64 MiB to 2^62 bytes, or `null` for no limit). Every node's memory limit is capped at `memory_budget_bytes // max_workers`; at most `max_workers` nodes run at once, so the nodes that run together stay within the budget. `override_budget` never lifts this cap: raise the budget or lower `max_workers`. With a budget set, every node runs in its own process, so its inputs and outputs must be picklable (a node class defined inside a function fails with `AttributeError`).
 
 A node's own limits or `timeout_s` in `graph.json` can only tighten the per-node defaults: a larger value is lowered to the default, and the node's record notes each lowered field. Passing `override_budget: true` (human sessions only) keeps such graph values; the job's `params` record `override_budget`, `max_workers` and `memory_budget_bytes`. `timeout_s` must be finite (`inf`/`NaN` are refused) in `graph.json` and in the setting. The engine measures a limited node's CPU baseline itself (psutil) when the node process reports that it started, never trusting the reported value; the CPU limit stays a lower bound. A node that exceeds a limit fails with `ResourceLimitExceeded`, and its `graph.node.failed` event carries `limit: {kind, limit, measured, unit, mechanism}`. Change the budget and the default per-node limits in Settings → Advanced → Run limits, or with:
 ```
@@ -387,9 +387,15 @@ prompt and returns `{confirmation}` only if the person answers yes there; the ac
 an install or update runs only the plan the prompt showed, and a licence is accepted only for
 the terms the prompt displayed. `aeroforge-server` started in a terminal asks on that terminal; a
 server without one (the desktop app's sidecar) has no prompt and refuses every such action
-(`403`, "use aeroforge components in a terminal"). A component id must match
-`[a-z0-9][a-z0-9._-]{0,63}` (`400 invalid_request`). Errors use the usual
-`{"error": {code, message}}` body.
+(`403`, "use aeroforge components in a terminal"). Only one prompt is open at a time: while
+the person answers one, every other `confirm` is refused at once with `409 conflict` (never
+queued, so a typed answer cannot reach another request and no request thread waits). A prompt
+that gets no answer within 300 s counts as declined (`403`, no confirmation). A component id must
+match `[a-z0-9][a-z0-9._-]{0,63}` (`400 invalid_request`). `GET /api/components/verify`
+re-hashes the installed components and starts nothing; `?smoke=true` also runs each component's
+detection smoke test, which starts the installed programs. Errors use the usual
+`{"error": {code, message}}` body, request validation errors included
+(`422 invalid_request`, with `details.fields`).
 
 ## Compliance
 Each constraint input `x_i ± u_i` (`total_uncertainty`) spans the interval `[x_i − u_i, x_i + u_i]`. The expression is evaluated with **interval arithmetic** over that box (exact rational endpoints, outward rounding where an operation is not exact; `abs`, even powers and division handled exactly; Moore, Kearfott & Cloud, *Introduction to Interval Analysis*, SIAM 2009). The result encloses every value the expression can take. It may be wider than the true range, never narrower.
@@ -422,6 +428,6 @@ The server needs a WebSocket implementation: the `server` extra includes `websoc
 - `run [--override-budget]` (Ctrl-C cancels the run);
 - `report`;
 - `settings get [KEY]`, `settings set KEY VALUE [KEY VALUE ...] [--yes]` (several pairs are one write, validated together and all or nothing; for example a custom endpoint's `assistant.custom.base_url` and `.model`, which need each other), `settings reset KEY|SECTION`, `settings repair SECTION` (drop only the invalid keys of a section): the same settings as the Settings screen, through the same checks (`--yes` confirms raising an AI agent limit; without it the CLI asks on a terminal and refuses otherwise). VALUE is read by the setting's type (a text setting keeps `123` as the text "123"). `settings set assistant.custom.api_key -` reads the key without echo, or from standard input; a key written on the command line is refused, since it would stay in the shell history and the process list. The key goes to the state directory (`--state-dir DIR`, default `$AEROFORGE_STATE_DIR` or the per-user directory); to save it where a server with its own state directory reads it (the desktop app's, shown under `context.state_dir` in `GET /api/settings`), give that directory. The older `settings [--max-workers N] [--memory-budget 8GiB|none]` still works;
-- `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, mints a new launch code from it **offline** (no request to the server; see [launch codes](#web-ui-token-bootstrap-launch-codes)) and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown if its code was minted for that server. Exit 2 if the server has recorded no UI origin (`ui-origin-<port>` missing or invalid).
+- `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, mints a new launch code from it **offline** (no request to the server; see [launch codes](#web-ui-token-bootstrap-launch-codes)) and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown if its code was minted for that server. Exit 2 if the server has recorded no UI origin (`ui-origin-<port>` missing or invalid). Without a token for the port it says so, names the ports of other servers that left a token in the same state folder, and points to `--port`: the desktop app may run its service on another port and shows it in Settings → About.
 
 It exits with 0 on success, 1 for a failed or incomplete run, and 2 for a service error or a usage error (for example a malformed `--memory-budget`).
