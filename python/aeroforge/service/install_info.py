@@ -31,6 +31,15 @@ def tools_dir() -> str | None:
     return str(d) if d is not None else None
 
 
+def _installed(name: str) -> bool:
+    """Whether ``name`` can be imported, without importing it (an import hook or a broken
+    install that raises counts as not installed)."""
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def mcp_client(home: Path) -> dict[str, Any]:
     """``command`` and ``args`` that start ``aeroforge-mcp`` for this installation and home.
 
@@ -42,7 +51,7 @@ def mcp_client(home: Path) -> dict[str, Any]:
     from aeroforge.solvers.execution import repo_root
 
     home_args = ["--home", str(home)]
-    available = importlib.util.find_spec("mcp") is not None
+    available = _installed("mcp")
     repo = repo_root()
     if repo is not None:  # a source checkout: run it through uv, as the docs show
         return {"command": "uv",

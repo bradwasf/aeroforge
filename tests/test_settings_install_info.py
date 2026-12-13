@@ -90,3 +90,10 @@ def test_no_component_store_location_is_none(monkeypatch):
         raise ComponentError("LOCALAPPDATA is not set")
     monkeypatch.setattr("aeroforge.components.store.default_root", boom)
     assert install_info.components_dir() is None
+
+
+def test_an_mcp_package_that_cannot_be_found_is_not_available(monkeypatch, tmp_path):
+    def blocked(name, *a, **k):
+        raise ModuleNotFoundError(f"blocked: {name}", name=name)
+    monkeypatch.setattr("importlib.util.find_spec", blocked)
+    assert install_info.mcp_client(tmp_path / "h")["available"] is False
