@@ -16,12 +16,13 @@ import sysconfig
 from pathlib import Path
 from typing import Any
 
+import _native_build as native
 import _verify_model_r6_helpers as H6
 import pytest
 
 HERE = Path(__file__).parent
 needs_cc = pytest.mark.skipif(not H6.have_cc(), reason="no C compiler (cc) on PATH")
-DYLIB = ".dylib" if sys.platform == "darwin" else ".so"
+DYLIB = native.SHLIB
 
 
 def _py(script: str, paths: tuple[Path, ...] = ()) -> Any:
@@ -38,7 +39,7 @@ def _py(script: str, paths: tuple[Path, ...] = ()) -> Any:
 
 
 def _cc(args: list[str]) -> None:
-    subprocess.run(["cc", *args], check=True, capture_output=True)
+    native.cc(args)
 
 
 def _assert_never_stale(runs: list[dict[str, Any]], what: str) -> None:

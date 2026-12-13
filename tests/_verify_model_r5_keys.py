@@ -15,6 +15,8 @@ import sys
 import sysconfig
 from pathlib import Path
 
+import _native_build as native
+
 HERE = Path(__file__).parent
 
 PROC = r"""
@@ -101,18 +103,10 @@ def build_extension(dest: Path, modname: str, value: float) -> Path:
     flags = ["-shared", "-fPIC"]
     if sys.platform == "darwin":
         flags += ["-undefined", "dynamic_lookup"]
-    subprocess.run(
-        ["cc", *flags, "-I", sysconfig.get_paths()["include"], "-o", str(out), str(src)],
-        check=True,
-        capture_output=True,
-    )
+    native.cc([*flags, "-I", sysconfig.get_paths()["include"], "-o", str(out), str(src)])
     src.unlink()
     return out
 
 
 def have_cc() -> bool:
-    try:
-        subprocess.run(["cc", "--version"], capture_output=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    return True
+    return native.have_cc()

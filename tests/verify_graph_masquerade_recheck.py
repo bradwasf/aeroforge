@@ -27,12 +27,13 @@ import sysconfig
 from pathlib import Path
 from typing import Any
 
+import _native_build as native
 import _verify_model_r6_helpers as H6
 import pytest
 
 HERE = Path(__file__).parent
 needs_cc = pytest.mark.skipif(not H6.have_cc(), reason="no C compiler (cc) on PATH")
-DYLIB = ".dylib" if sys.platform == "darwin" else ".so"
+DYLIB = native.SHLIB
 
 
 def _run(script: str, paths: tuple[Path, ...], *args: str) -> Any:
@@ -71,7 +72,7 @@ def _build_cffi(dest: Path, out: Path, body: str, link: str | None = None) -> No
         args += ["-undefined", "dynamic_lookup"]
     if link:
         args += ["-L", str(dest), f"-l{link}", f"-Wl,-rpath,{dest}"]
-    subprocess.run(["cc", *args], check=True, capture_output=True)
+    native.cc(args)
     src.unlink()
     os.replace(tmp, out)  # a new inode, as compilers write binaries
 
@@ -84,7 +85,7 @@ def _build_core(dest: Path, k: int) -> Path:
     args = ["-shared", "-fPIC", "-o", str(tmp), str(core)]
     if sys.platform == "darwin":
         args += ["-install_name", str(lib)]
-    subprocess.run(["cc", *args], check=True, capture_output=True)
+    native.cc(args)
     return tmp
 
 

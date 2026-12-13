@@ -25,6 +25,7 @@ import types
 from pathlib import Path
 from typing import Any
 
+import _native_build as native
 import _verify_model_r6_helpers as H6
 import _verify_model_r7_helpers as H7
 import numpy as np
@@ -313,7 +314,7 @@ def test_r7_4_linked_library_rebuilt_after_load_is_uncacheable(tmp_path):
 
 
 def _so() -> str:
-    return ".dylib" if DARWIN else ".so"
+    return native.SHLIB
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the glibc/dyld rules of _resolve_linked; on Windows it "
