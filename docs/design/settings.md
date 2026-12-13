@@ -39,7 +39,12 @@ the model's defaults and bounds, and has help text without file names.
 - *Performance*: analyses that may run at the same time.
 
 **Advanced**
-- *Run limits*: time, CPU time and memory per analysis node.
+- *Run limits*: the memory budget of one run, and time, CPU time and memory per analysis node.
+  With a budget, every node runs in its own process with a hard cap of budget ÷ the analyses that
+  may run at the same time; overriding a run's limits never lifts it. The budget must be at
+  least `max_workers` bytes, the engine's rule; the 64 MiB floor already implies it for every
+  allowed worker count, so a later worker-count change (the setting or `--workers`) never leaves
+  a budget the engine refuses, and the model checks the rule itself as well.
 - *AI agent limits*: experiment cases, optimisation evaluations and analysis nodes per run;
   runs in progress at once; study definitions per project; folders agents may import from.
 - *Assistant chat limits*: tool calls, active time, runs and longest wait per chat.

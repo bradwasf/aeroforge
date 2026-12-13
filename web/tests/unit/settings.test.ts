@@ -24,6 +24,8 @@ import {
   IMPERIAL_UNITS,
   isVisible,
   loosens,
+  budgetShare,
+  machineHelp,
   matchesSearch,
   normalizeSettings,
   parseNumber,
@@ -93,6 +95,7 @@ const F = {
   temp: fd({ key: 'assistant.custom.temperature', type: 'float', nullable: true, null_label: 'Server default', minimum: 0, maximum: 2 }),
   key: fd({ key: 'assistant.custom.api_key', type: 'secret', nullable: true, null_label: 'No key' }),
   units: fd({ key: 'ui.display_units', type: 'unit_map', default: {}, level: 'basic' }),
+  budget: fd({ key: 'execution.memory_budget_bytes', type: 'bytes', unit: 'B', nullable: true, null_label: 'No limit', minimum: 64 * 1024 ** 2, label: 'Memory budget per run' }),
   wall: fd({ key: 'assistant.limits.max_wall_s', type: 'duration', unit: 's', guard: 'agent_limit', apply: 'next_chat', default: 3600 }),
 };
 const byKey = new Map(Object.values(F).map((f) => [f.key, f] as const));
@@ -486,6 +489,44 @@ function render(field: FieldDesc, value: unknown, extra: Partial<ControlProps> =
   };
   return renderToStaticMarkup(createElement(FieldControl, props));
 }
+
+describe('run memory budget', () => {
+  const GiB = 1024 ** 3;
+  it('is a bytes control with "No limit" (unset by default)', () => {
+    const none = render(F.budget, null);
+    expect(none).toContain('No limit');
+    expect(none).toMatch(/type="checkbox"[^>]*checked=""/);
+    expect(none).toMatch(/<input[^>]*id="c"[^>]*disabled=""/);
+    const set = render(F.budget, 8 * GiB);
+    expect(set).toContain('value="8"');
+    expect(set).toMatch(/<option value="GiB" selected="">/);
+    expect(set).not.toMatch(/type="checkbox"[^>]*checked=""/);
+  });
+  it('is checked against its floor on the client too', () => {
+    expect(checkValue(F.budget, 64 * 1024 ** 2 - 1)).toMatch(/at least/);
+    expect(checkValue(F.budget, 1.5)).not.toBeNull();
+    expect(checkValue(F.budget, null)).toBeNull();
+    expect(checkValue(F.budget, 8 * GiB)).toBeNull();
+  });
+  it('shows the per-node cap: budget ÷ analyses at the same time, rounded down', () => {
+    expect(budgetShare(8 * GiB, 4)).toBe(2 * GiB);
+    expect(budgetShare(1000, 3)).toBe(333);
+    expect(budgetShare(null, 4)).toBeNull();
+    expect(budgetShare(8 * GiB, 0)).toBeNull();
+    const d = doc();
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': 8 * GiB, 'execution.max_workers': 4 })).toBe(
+      'With 4 analyses at the same time, each analysis node may use at most 2 GiB. This computer has 16 GiB of memory.',
+    );
+    // an unsaved worker count is what the cap is computed from
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': 8 * GiB, 'execution.max_workers': 1 })).toMatch(/^With 1 analysis at the same time, each analysis node may use at most 8 GiB\./);
+    // without a budget, only the computer's memory
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': null, 'execution.max_workers': 4 })).toBe('This computer has 16 GiB of memory.');
+  });
+  it('a --workers override for this session decides the cap, as it does for runs', () => {
+    const d = { ...doc(), overrides: { 'execution.max_workers': { value: 2, source: '--workers' } } };
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': 8 * GiB, 'execution.max_workers': 4 })).toMatch(/^With 2 analyses .* at most 4 GiB\./);
+  });
+});
 
 describe('controls by registry type', () => {
   it('int: a number input with bounds feedback left to the row', () => {

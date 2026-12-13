@@ -31,6 +31,7 @@ import {
   formatBytes,
   formatValue,
   isVisible,
+  machineHelp,
   matchesSearch,
   previewLoosening,
   problemsFor,
@@ -544,15 +545,6 @@ function LockBadge({ small = false }: { small?: boolean }) {
   );
 }
 
-/** Text added to a field's help from what the service knows about this computer. */
-function machineHelp(f: FieldDesc, doc: SettingsDoc | undefined): string | null {
-  const hw = doc?.hardware;
-  if (!hw) return null;
-  if (f.key === 'execution.max_workers' && hw.cpu_count) return `This computer has ${hw.cpu_count} cores.`;
-  if (f.key === 'execution.node_memory_bytes' && hw.total_memory_bytes) return `This computer has ${formatBytes(hw.total_memory_bytes)} of memory.`;
-  return null;
-}
-
 /** Suggestions for a provider's model and effort, from what the assistant detected. */
 function suggestions(f: FieldDesc, ctx: RowContext): string[] {
   const m = /^assistant\.providers\.([^.]+)\.(model|effort)$/.exec(f.key);
@@ -572,7 +564,7 @@ function Row({ f, ctx }: { f: FieldDesc; ctx: RowContext }) {
   const error = ctx.errors[f.key] ?? (drafted ? checkValue(f, value) : null);
   const override = ctx.doc?.overrides?.[f.key];
   const apply = applyLabel(f);
-  const extra = machineHelp(f, ctx.doc);
+  const extra = machineHelp(f, ctx.doc, ctx.effective);
   const sugg = suggestions(f, ctx);
   const atDefault = f.type === 'secret' || same(value, f.default);
   const describedBy = [`${id}-help`, error ? `${id}-err` : null, conflict ? `${id}-conflict` : null].filter(Boolean).join(' ');

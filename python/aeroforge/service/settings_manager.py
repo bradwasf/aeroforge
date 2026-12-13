@@ -434,23 +434,19 @@ class SettingsManager:
         confirm_loosen: bool = False,
         dry_run: bool = False,
         reset: Iterable[str] = (),
-        raw_changes: Mapping[tuple[str, ...], Any] | None = None,
         repair: Iterable[str] = (),
     ) -> ApplyResult:
         """Validate and write ``changes`` (see the module docstring for the order of checks).
 
         ``reset`` lists keys (back to their defaults) or whole config sections (``"agent"``:
         every key of it). ``repair`` lists config sections whose invalid keys are dropped and
-        valid keys kept (see the module docstring). ``raw_changes`` writes paths
-        outside the registry (the legacy ``execution.memory_budget_bytes``), validated with
-        their section. Returns the keys whose value changed (and, for ``dry_run``, the would-be
-        state). The caller has already checked
-        that ``actor`` is a verified human session."""
+        valid keys kept (see the module docstring). Returns the keys whose value changed
+        (and, for ``dry_run``, the would-be state). The caller has already checked that
+        ``actor`` is a verified human session."""
         changes = dict(changes)
         expected = dict(expected or {})
         reset = list(reset)
         repair = list(dict.fromkeys(repair))
-        raw_changes = dict(raw_changes or {})
         unknown = [k for k in [*changes, *expected] if field_by_key(k) is None]
         unknown += [k for k in reset if field_by_key(k) is None and k not in CONFIG_SECTIONS]
         unknown += [k for k in repair if k not in CONFIG_SECTIONS]
@@ -521,7 +517,6 @@ class SettingsManager:
                 f = field_by_key(k)
                 if f is not None and f.config_section is not None:
                     touched.add(f.config_section)
-            touched |= {p[0] for p in raw_changes}
             for name in touched:
                 raw = new_doc.get(name)
                 if not isinstance(raw, dict):
@@ -549,11 +544,6 @@ class SettingsManager:
                     _delete(new_doc[f.config_section], f.path)
                 else:
                     _set(new_doc[f.config_section], f.path, copy.deepcopy(v))
-            for path, v in raw_changes.items():
-                if v is None:
-                    _delete(new_doc[path[0]], path[1:])
-                else:
-                    _set(new_doc[path[0]], path[1:], copy.deepcopy(v))
             if "assistant" in touched:
                 _clean_assistant(new_doc["assistant"])
             for name in touched:

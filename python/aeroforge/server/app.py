@@ -374,18 +374,13 @@ def create_app(
         change is valid."""
         response.headers.update(NO_STORE)
         changes = dict(body.changes or {})
-        raw: dict[tuple[str, ...], Any] = {}
         if body.execution is not None:
             for k, v in body.execution.model_dump(exclude_unset=True).items():
-                if k == "memory_budget_bytes":  # outside the registry (the pre-run estimate)
-                    raw[("execution", k)] = v
-                else:
-                    changes.setdefault(f"execution.{k}", v)
+                changes.setdefault(f"execution.{k}", v)
         return svc.apply_settings(changes, by=me, expected=body.expected,
                                   confirm_loosen=bool(body.confirm_loosen),
                                   dry_run=bool(body.dry_run),
-                                  reset=body.reset or (), repair=body.repair or (),
-                                  _raw=raw)
+                                  reset=body.reset or (), repair=body.repair or ())
 
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:

@@ -32,7 +32,13 @@ __all__ = [
 ]
 
 MAX_WORKERS_LIMIT = 256
+#: Floor of ``memory_budget_bytes`` and ``node_memory_bytes`` [B].
 MIN_MEMORY_BUDGET = 64 * 1024**2
+# The engine accepts a run memory budget that is an integer >= max_workers
+# (``aeroforge.graph.engine.Engine``); with this floor every valid budget is that for every
+# valid ``max_workers``, so no later change of ``max_workers`` (the setting or ``--workers``)
+# can leave a stored budget the engine refuses. ``ExecutionSettings`` also checks it directly.
+assert MIN_MEMORY_BUDGET >= MAX_WORKERS_LIMIT
 #: Default wall-clock timeout ceiling of every analysis node [s] (``node_timeout_s``): one
 #: hour. The longest timeout a built-in node declares is 900 s (``aero.avl_database``,
 #: ``aero_solver.py``; the others declare 600 s or none), and the slowest node in the test
@@ -116,7 +122,8 @@ class ExecutionSettings(BaseModel):
     over its cap is killed and fails with ``ResourceLimitExceeded``. ``override_budget`` does
     not lift the cap: raise the budget or lower ``max_workers``. Every node's inputs and
     outputs must then be picklable (a node class defined inside a function fails with
-    ``AttributeError``). ``None``: no budget."""
+    ``AttributeError``). ``None``: no budget. Must be at least ``max_workers`` (what the
+    engine accepts), which the floor of 64 MiB already implies."""
     node_cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     """Default CPU-time limit of every analysis node [s] (user + system time of the node's
     process tree), enforced at run time: a node over it is killed and fails with
@@ -136,6 +143,17 @@ class ExecutionSettings(BaseModel):
     one unless a human session starts the run with ``override_budget``. ``None``: no ceiling
     (each node's own timeout applies). A node over its timeout is cancelled (a process node
     is killed) and fails with ``TimeoutError``."""
+
+    @field_validator("memory_budget_bytes")
+    @classmethod
+    def _budget_covers_every_worker(cls, v: int | None, info: Any) -> int | None:
+        # the engine's rule (an integer >= max_workers), checked whenever the section is
+        # validated, so a change of max_workers is checked against the stored budget too
+        workers = info.data.get("max_workers")
+        if v is not None and isinstance(workers, int) and v < workers:
+            raise ValueError(f"the memory budget must be at least {workers} bytes, one for each "
+                             "analysis that may run at the same time")
+        return v
 
     @model_serializer(mode="wrap")
     def _omit_unset_node_limits(self, handler: Any) -> dict[str, Any]:

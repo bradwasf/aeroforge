@@ -341,14 +341,7 @@ class AeroForgeService:
         Human sessions only; see :meth:`apply_settings`."""
         if not isinstance(changes, dict):
             raise InvalidRequestError("settings must be an object")
-        keyed: dict[str, Any] = {}
-        raw: dict[tuple[str, ...], Any] = {}
-        for k, v in changes.items():
-            if k == "memory_budget_bytes":  # outside the registry (the pre-run estimate)
-                raw[("execution", k)] = v
-            else:
-                keyed[f"execution.{k}"] = v
-        return self.apply_settings(keyed, by=by, _raw=raw)
+        return self.apply_settings({f"execution.{k}": v for k, v in changes.items()}, by=by)
 
     def apply_settings(
         self,
@@ -360,7 +353,6 @@ class AeroForgeService:
         dry_run: bool = False,
         reset: Sequence[str] = (),
         repair: Sequence[str] = (),
-        _raw: dict[tuple[str, ...], Any] | None = None,
     ) -> dict[str, Any]:
         """Validate and save settings by key (``{"agent.max_cases_per_run": 2000}``).
 
@@ -377,11 +369,11 @@ class AeroForgeService:
             raise InvalidRequestError("settings changes must be an object")
         res = self.settings_manager.apply(
             changes, actor=actor.name, expected=expected, confirm_loosen=confirm_loosen,
-            dry_run=dry_run, reset=reset, raw_changes=_raw, repair=repair)
+            dry_run=dry_run, reset=reset, repair=repair)
         extra = {"repaired": res.repaired} if repair else {}
         if dry_run:
             return {**self.get_settings(_parsed=res.would_be), "dry_run": True, **extra}
-        if res.changed or reset or _raw or res.repaired:
+        if res.changed or reset or res.repaired:
             self.bus.publish(
                 "settings.updated", project=None, run_id=None,
                 data={"fields": res.changed, "by": actor.name,

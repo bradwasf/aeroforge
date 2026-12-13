@@ -290,6 +290,9 @@ client keeps no list of settings.
 - **Each row** has its help, "Default: …" with Reset, a badge when a change takes effect later
   ("New chats", "When clients reconnect"), the lock badge on AI agent limits, a note when
   `aeroforge-server --workers N` overrides the value for this session, and its field error.
+  Some help adds what the service knows: the computer's cores and memory, and for the memory
+  budget per run the per-node cap the edited values give ("With 4 analyses at the same time,
+  each analysis node may use at most 2 GiB"; `machineHelp` in `lib/settings.ts`).
   Errors come from the client's own checks first (Save stays disabled), then from the service's
   `details.fields`.
 - **Saving.** Appearance (theme, units) applies at once. Every other section has Save / Discard
