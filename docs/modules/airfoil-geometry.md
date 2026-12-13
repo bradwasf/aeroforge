@@ -471,7 +471,12 @@ The original (Sobieczky 1999) is paywalled and was not read. The module follows
 
 **Parameter domain (VD-14).** The code accepts any finite parameters with 0 < x_crest < 1 and
 le_radius ≥ 0, and raises `ValueError` if the coefficients or the ordinates overflow (round 1
-returned inf/NaN coordinates silently for z_crest ≥ 10³⁰⁵ and similar). The project schema states
+returned inf/NaN coordinates silently for z_crest ≥ 10³⁰⁵ and similar). Whether they overflow is
+decided by their values, not by LAPACK's intermediates: a right-hand side with an entry beyond
+2⁵¹² is divided by a power of two before the solve and the ordinates are evaluated at that
+scale (exact, so nothing changes below 2⁵¹²). At x_crest = 0.3, z_crest = 10³⁰⁵ therefore gives
+finite ordinates on every platform (coefficients up to 0.24·DBL_MAX), and z_crest = 10³⁰⁷
+(coefficients up to 24·DBL_MAX) raises. The project schema states
 tighter, physically motivated bounds (chord units), so that every schema-valid PARSEC definition
 generates finite coordinates:
 

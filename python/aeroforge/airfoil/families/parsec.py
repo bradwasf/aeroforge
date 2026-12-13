@@ -40,6 +40,8 @@ SOURCES = ("GREY-CONSTANTINE-2017",)
 _EXP = np.arange(1, 7) - 0.5  # j - 1/2
 _LOG_MAX = math.log(np.finfo(float).max)
 _TINY = np.finfo(float).tiny  # smallest normal double
+#: Right-hand sides with an entry beyond this are solved at a power-of-two scale (VD-14)
+_SCALE_ABOVE = 2.0**512
 
 
 @functools.cache
@@ -131,8 +133,20 @@ class ParsecSurface:
         for name in ("x_crest", "z_crest", "curvature_crest", "z_te", "slope_te", "le_radius"):
             object.__setattr__(self, name, finite_scalar(name, getattr(self, name)))
 
-    def coefficients(self) -> np.ndarray:
-        """Solve ``M a = p`` (App. A row order: s(l_int), s(1), s'(l_int), s'(1), s''(l_int), a_1)."""
+    def _scaled_coefficients(self) -> tuple[np.ndarray, int]:
+        """``(â, k)`` with ``a = â·2^k`` the solution of ``M a = p`` (App. A row order: s(l_int),
+        s(1), s'(l_int), s'(1), s''(l_int), a_1).
+
+        ``k = 0`` unless an entry of ``p`` exceeds ``_SCALE_ABOVE``; then ``p`` is divided by the
+        power of two ``2^k`` that brings its largest entry into ``[1/2, 1)`` before the solve.
+        ``‖M⁻¹‖_∞ ≈ 681`` at ``x_crest = 0.3`` (and finite for every ``0 < x_crest < 1``), so
+        ``â`` cannot overflow, and whether ``a`` or an ordinate overflows is decided by its value,
+        not by how LAPACK's elimination happens to order its intermediates (VD-14: before,
+        ``z_crest = 1e305``, whose coefficients are at most 0.24·DBL_MAX and whose ordinates are
+        at most 8·10⁻⁴·DBL_MAX, raised with Accelerate's ``dgesv`` and not with OpenBLAS's).
+        A power-of-two scaling is exact, so for ``k = 0`` (every schema-valid surface) nothing
+        changes, bit for bit.
+        """
         if not (0.0 < self.x_crest < 1.0):
             raise ValueError("x_crest must be in (0, 1)")
         if self.le_radius < 0.0:
@@ -149,32 +163,55 @@ class ParsecSurface:
             ]
         )
         sign = 1.0 if self.upper else -1.0
-        p = np.array(
-            [
-                self.z_crest,
-                self.z_te,
-                0.0,
-                self.slope_te,
-                self.curvature_crest,
-                sign * np.sqrt(2.0 * self.le_radius),
-            ]
-        )
-        with np.errstate(over="ignore", invalid="ignore"):
-            a = np.linalg.solve(m, p)
-        if not np.all(np.isfinite(a)):
-            raise ValueError(
-                "PARSEC coefficients overflow for these parameters (x_crest = "
-                f"{self.x_crest:g}, z_crest = {self.z_crest:g}, curvature_crest = "
-                f"{self.curvature_crest:g}, z_te = {self.z_te:g}, slope_te = {self.slope_te:g}, "
-                f"le_radius = {self.le_radius:g}); see the schema bounds (VD-14)"
+        with np.errstate(over="ignore"):
+            p = np.array(
+                [
+                    self.z_crest,
+                    self.z_te,
+                    0.0,
+                    self.slope_te,
+                    self.curvature_crest,
+                    sign * np.sqrt(2.0 * self.le_radius),
+                ]
             )
+        big = float(np.max(np.abs(p)))
+        k = int(np.frexp(big)[1]) if np.isfinite(big) and big > _SCALE_ABOVE else 0
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            a_hat = np.linalg.solve(m, np.ldexp(p, -k))
+        return a_hat, k
+
+    def _overflow(self) -> ValueError:
+        return ValueError(
+            "PARSEC coefficients overflow for these parameters (x_crest = "
+            f"{self.x_crest:g}, z_crest = {self.z_crest:g}, curvature_crest = "
+            f"{self.curvature_crest:g}, z_te = {self.z_te:g}, slope_te = {self.slope_te:g}, "
+            f"le_radius = {self.le_radius:g}); see the schema bounds (VD-14)"
+        )
+
+    def coefficients(self) -> np.ndarray:
+        """Solve ``M a = p`` (App. A row order: s(l_int), s(1), s'(l_int), s'(1), s''(l_int), a_1).
+
+        ``ValueError`` if a coefficient is beyond the double range (decided on the scaled solve,
+        :meth:`_scaled_coefficients`)."""
+        a_hat, k = self._scaled_coefficients()
+        with np.errstate(over="ignore", invalid="ignore"):
+            a = np.ldexp(a_hat, k)
+        if not np.all(np.isfinite(a)):
+            raise self._overflow()
         return a
 
     def __call__(self, x: np.ndarray | float, derivative: int = 0) -> np.ndarray:
-        """Surface ordinate (or derivative) at x; ``ValueError`` if any value is not finite."""
+        """Surface ordinate (or derivative) at x; ``ValueError`` if any value is not finite.
+
+        Evaluated as ``2^k (B â)`` (:meth:`_scaled_coefficients`), so the six-term sums cannot
+        overflow in an intermediate when the result itself is within the double range."""
         xs = np.atleast_1d(finite_array("x", x))
+        b = basis(xs, derivative)
+        a_hat, k = self._scaled_coefficients()
         with np.errstate(over="ignore", invalid="ignore"):
-            out = basis(xs, derivative) @ self.coefficients()
+            if not np.all(np.isfinite(np.ldexp(a_hat, k))):
+                raise self._overflow()
+            out = np.ldexp(b @ a_hat, k)
         # derivatives of x^(1/2) are infinite at x = 0 by definition; only ordinates must be finite
         check = out if derivative == 0 else out[xs > 0.0]
         if not np.all(np.isfinite(check)):

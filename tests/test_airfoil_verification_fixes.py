@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -402,8 +403,16 @@ def test_vd14_parsec_schema_box_gives_bounded_coordinates() -> None:
     assert np.all(np.isfinite(parsec.ParsecAirfoil(up, lo).section(200).selig()))
 
 
+# Cases whose overflow is decided by the exact values, not by rounding: with x_crest = 0.3 the
+# exact coefficients of z_crest = 1e307 reach 24·DBL_MAX and those of curvature_crest = 1e308
+# 9.0·DBL_MAX (rational elimination on the binary64 matrix), and 2·1e308 already overflows
+# under the square root of a_1. Until the scaled solve, z_crest = 1e305 and
+# curvature_crest = 1e307 were listed here; their exact coefficients (0.24 and 0.90·DBL_MAX) and
+# ordinates (8.0e-4 and 2.9e-3·DBL_MAX) are within range, and whether they raised depended on
+# LAPACK's intermediates (Accelerate raised for both, OpenBLAS for one). They are now required
+# to be finite and accurate (next test).
 @pytest.mark.parametrize(
-    "kw", [{"z_crest": 1e305}, {"curvature_crest": 1e307}, {"le_radius": 1e308}]
+    "kw", [{"z_crest": 1e307}, {"curvature_crest": 1e308}, {"le_radius": 1e308}]
 )
 def test_vd14_parsec_overflow_raises(kw: dict) -> None:
     p = {"x_crest": 0.3, "z_crest": 0.06, "curvature_crest": -0.4, "z_te": 0.0,
@@ -411,6 +420,57 @@ def test_vd14_parsec_overflow_raises(kw: dict) -> None:
     lo = parsec.ParsecSurface(0.3, -0.04, 0.3, 0.0, 0.1, 0.008, upper=False)
     with pytest.raises(ValueError, match="overflow"):
         parsec.ParsecAirfoil(parsec.ParsecSurface(**p), lo).section(40)
+
+
+def _exact_solve(m: list[list[Fraction]], b: list[Fraction]) -> list[Fraction]:
+    n = len(b)
+    a = [row[:] + [b[i]] for i, row in enumerate(m)]
+    for c in range(n):
+        piv = max(range(c, n), key=lambda r: abs(a[r][c]))
+        a[c], a[piv] = a[piv], a[c]
+        for r in range(n):
+            if r != c and a[r][c]:
+                f = a[r][c] / a[c][c]
+                a[r] = [x - f * y for x, y in zip(a[r], a[c], strict=True)]
+    return [a[i][n] / a[i][i] for i in range(n)]
+
+
+@pytest.mark.parametrize("kw", [{"z_crest": 1e305}, {"curvature_crest": 1e307}])
+def test_vd14_parsec_large_representable_surface_is_finite_and_accurate(kw: dict) -> None:
+    """Coefficients and ordinates within the double range give finite ordinates on every
+    platform, equal to the exact evaluation (rationals on the same binary64 ``M``, ``p`` and
+    basis) within a bound fixed from the error analysis, not from a measurement.
+
+    Bound: the scaled solve is Gaussian elimination with partial pivoting on ``M`` (6 x 6), so
+    ``‖â − a‖_∞ ≤ κ_∞(M)·n·ρ·γ_{3n}·‖a‖_∞`` to first order (Higham, *Accuracy and Stability of
+    Numerical Algorithms*, Thm 9.4 with ``‖|L||U|‖_∞ ≤ n·ρ·‖M‖_∞``), with the worst-case growth
+    factor ``ρ = 2^(n−1) = 32``; the six-term sums add ``γ_6·‖B‖_∞‖a‖_∞`` and ``‖B‖_∞ ≤ 6``
+    (entries ``x^(j−1/2) ≤ 1``). Power-of-two scaling is exact. ``κ_∞(M)`` is computed here;
+    about 1.2e4 at ``x_crest = 0.3``, so the bound is about 1e-9·‖a‖_∞."""
+    p = {"x_crest": 0.3, "z_crest": 0.06, "curvature_crest": -0.4, "z_te": 0.0,
+         "slope_te": -0.2, "le_radius": 0.01, **kw}  # fmt: skip
+    surf = parsec.ParsecSurface(**p)
+    x = np.linspace(0.0, 1.0, 41)
+    z = surf(x)
+    assert np.all(np.isfinite(z))
+    xi = surf.x_crest
+    m = np.vstack([parsec.basis(xi)[0], parsec.basis(1.0)[0], parsec.basis(xi, 1)[0],
+                   parsec.basis(1.0, 1)[0], parsec.basis(xi, 2)[0], np.eye(6)[0]])  # fmt: skip
+    rhs = [p["z_crest"], p["z_te"], 0.0, p["slope_te"], p["curvature_crest"],
+           float(np.sqrt(2.0 * p["le_radius"]))]  # fmt: skip
+    a = _exact_solve([[Fraction(v) for v in row] for row in m.tolist()], [Fraction(v) for v in rhs])
+    b = parsec.basis(x)
+    exact = [sum(Fraction(bij) * aj for bij, aj in zip(row, a, strict=True)) for row in b.tolist()]
+    n, u = 6, np.finfo(float).eps / 2
+
+    def gamma(k: int) -> float:
+        return k * u / (1 - k * u)
+
+    kappa = np.linalg.norm(m, np.inf) * np.linalg.norm(np.linalg.inv(m), np.inf)
+    a_inf = float(max(abs(v) for v in a))
+    bound = 6.0 * a_inf * (kappa * n * 2 ** (n - 1) * gamma(3 * n) + gamma(n))
+    err = max(abs(float(Fraction(zi) - ei)) for zi, ei in zip(z.tolist(), exact, strict=True))
+    assert err <= bound
 
 
 @pytest.mark.parametrize("t", [1e-6, 0.02, 0.12, math.nextafter(0.4, 0.0)])

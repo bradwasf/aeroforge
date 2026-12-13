@@ -177,10 +177,18 @@ def test_R3_2_huge_int_measured() -> None:
 # (schema-valid then; VD-14) and the 4-digit-modified case raised ZeroDivisionError (VD-13).
 # Round 2: the PARSEC values are outside the new schema bounds and the code raises ValueError on
 # overflow; the 4-digit-modified solve raises ValueError.
+# Since the PARSEC solve and evaluation run at a power-of-two scale (Windows CI, #131), overflow
+# is decided by the values themselves: z_crest 1e305 and curvature_crest 1e307 have exact
+# coefficients of 0.24 and 0.90·DBL_MAX and ordinates of 8.0e-4 and 2.9e-3·DBL_MAX (rational
+# elimination at x_crest 0.3), so they are finite; whether they raised before depended on
+# LAPACK's intermediates (Accelerate: both, OpenBLAS: one). z_crest 1e307 (24·DBL_MAX) and
+# curvature_crest 1e308 (9.0·DBL_MAX) overflow in exact arithmetic and keep the ValueError.
 OVERFLOW_RECORDED = {
-    "parsec z_crest 1e305": "ValueError",
+    "parsec z_crest 1e305": "finite",
+    "parsec z_crest 1e307": "ValueError",
     "parsec le_radius 1e308": "ValueError",
-    "parsec curvature_crest 1e307": "ValueError",
+    "parsec curvature_crest 1e307": "finite",
+    "parsec curvature_crest 1e308": "ValueError",
     "4m x_max 1e-300 with d1": "ValueError",
     "naca6 two lines cl 1e308": "finite",
     "cst weights 1e308": "finite",
@@ -196,8 +204,10 @@ def _overflow_cases():
 
     return {
         "parsec z_crest 1e305": lambda: ps(z_crest=1e305),
+        "parsec z_crest 1e307": lambda: ps(z_crest=1e307),
         "parsec le_radius 1e308": lambda: ps(le_radius=1e308),
         "parsec curvature_crest 1e307": lambda: ps(curvature_crest=1e307),
+        "parsec curvature_crest 1e308": lambda: ps(curvature_crest=1e308),
         "4m x_max 1e-300 with d1": lambda: nm.naca4_modified_section(
             0.12, 6, 1e-300, d1=0.3, stations=40
         ),
