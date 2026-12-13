@@ -234,17 +234,34 @@ uses a log grid bounded by the loop gain:
   loops.
 
 Sign changes are *resolved* against the first-order error estimate
-`err = γ (|y|ᵀ(|A| + |p| I)|x| + |y|ᵀ|B| + |C||x|) + 4|y|ᵀ|B − M x| + 2u|G| + 2⁻¹⁰⁷⁴`,
-`γ = 4(3n + 4)u` (the first term from LU backward stability, Higham 2002 Thm 9.4
-[HIGHAM2002]), and polished with Brent's method. The residual term (issue #121) comes from
-`C x − C x_exact = −yᵀ(B − M x)`, exact for the exact adjoint `y`. The residual is formed row by
-row after an exact power-of-two shift, so it does not under- or overflow. The term carries
-the actual error of the solve, including pivot growth `|L||U| ≫ |pI − A|`. Without it, the
-round-3 re-check measured actual/estimate up to 26.7 on companion forms and 1.1e14 on an
-all-pass (R3-D4). Issue #121 found misses on 133 of 2300 extreme realisations; now there are
-none in two corpora of 2300 each. On ordinary loops the term changes the estimate by under 2%.
-The estimate is still **not a bound**: `y` is a computed solution, and the estimate is first
-order in its error. A discrete loop with poles at both `z = ±1` gets no seeds
+`err = γ (|y|ᵀ(|A| + |p| I)|x| + |y|ᵀ|B| + |C||x|) + 4[max((|y| + 2⁻¹⁰⁷⁴)ᵀ|r|, |C||M⁻¹r|) + 2⁻¹⁰⁷⁴‖C‖₁] + 2u|G| + 2⁻¹⁰⁷⁴`,
+with `r = B − M x` and `γ = 4(3n + 4)u`, and polished with Brent's method. The first term is
+from LU backward stability, Higham 2002 Thm 9.4 [HIGHAM2002].
+
+The bracket (issue #121, PR #123 review) rests on the identity
+`C x − C x_exact = −y*ᵀr = −C(M⁻¹r)`, exact for the exact adjoint `y*`. It is estimated two
+ways: with the computed adjoint, and with one more solve for `M⁻¹r` (a refinement step used
+only for the estimate; `G` is unchanged). The `2⁻¹⁰⁷⁴` parts cover adjoint and solution
+components below the binary64 range. The residual is formed row by row after exact
+power-of-two shifts, so it does not under- or overflow.
+
+The estimate is **not a bound**. Measured coverage:
+
+| Version | Coverage |
+|---|---|
+| Without the bracket | actual/estimate up to 26.7 on companion forms and 1.1e14 on an all-pass (R3-D4); misses on 133 of 2300 extreme realisations (#121) |
+| First residual term alone | 8 misses in about 7100 points of the review corpus |
+| Now | 0 misses in four seeded corpora, 18 881 evaluated points in all (validation report) |
+
+**Remaining limit.** The computed adjoint and the correction are accurate in equilibrated
+units, not componentwise. A point where both are wrong componentwise (for example, `M` ill
+conditioned in those units) can still be missed, and `G` itself can be wrong there. The fix is
+componentwise refinement, a follow-up.
+
+**Cost.** On ordinary loops the estimate grows by up to 12% at n = 6 and 6% at n = 24–40.
+`evaluate_with_error` under `estimates_only` costs 2.4–2.8× what it did before #121,
+`crossings` at n = 24 costs 2.5×, and `_csolve` alone 1.3–1.9× (interleaved timings under load;
+validation report).
 (R3-D1). The H∞ `upper` is a floating-point pencil result, and a sharp resonance can be missed
 (R3-D3). Every result of this path therefore carries the flag `unverified` (severity `error`, so
 `status = "unvalidated"`). Unresolvable intervals and endpoints are flagged
