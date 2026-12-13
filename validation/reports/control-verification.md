@@ -1738,3 +1738,13 @@ Criteria committed before the fix was written or measured. The full statement is
 | Item 2 | Design corpus (2300): main **133** misses (worst actual/estimate 2.3e14); with the solver fix alone 59; with the new residual term **0**. Holdout (2300, run once): main **123**, now **0** of 2188 evaluated points (62 poles; 50 flagged with `inf`, main 72). The registered acceptance (≤ 2 misses, none by more than 10×) is met. The new term `4·|y|ᵀ|B − M x|` (residual formed row by row after exact shifts) and `+2^−1074` (subnormal rounding) replace the assumption `|E| ≤ γ|M|`, which fails for entries far below their row and column maxima. On 40 random `n = 24` loops × 200 points the estimate grows by at most 1.9% (median 0.7%). The R3-D4 all-pass case goes from actual/estimate 1.1e14 to 0.25. Still documented as **not a bound** (`y` is computed). Regression guards: `test_estimates_only_covers_*`, added after this measurement. |
 | Cost | Unscaled-path `_csolve` on `jωI − A` batches, main → now: n = 2: 9.6 → 17.9 ms (50 000 points); n = 4: 19.2 → 33.2 ms; n = 8: 9.0 → 14.2 ms (10 000); n = 20: 7.3 → 10.5 ms (2000); n = 40: 7.5 → 9.7 ms (500). `evaluate_with_error` under `estimates_only`: n = 24, 2000 points: 32.4 → 40.4 ms; n = 40, 1000 points: 43.8 → 53.9 ms. |
 | Item 5 | docs/modules/structures.md: only an item at exactly `y = 0` is halved; an item at `y = 1e−12` is carried whole and mirrored (the node tests `y_it == 0.0`). |
+
+### PR #123 fix round (review B1): criteria pre-registered
+
+These were committed before the change, in `tests/test_frequency_estimate_coverage.py`.
+
+| Item | Criterion |
+|---|---|
+| E1, fresh corpus | 2400 seeded realisations (seeds 123 000+), 3 points each: `0`, `j·2^k` with `k` ∈ [−300, 300], and `e^{jθ}`; `n` = 2–5; entry exponents in ±1000 or ±700; 20% zeros. There must be no `estimates_only` miss at a point where `128·n·u·max(κ(M2), κ(M2ᵀ)) ≤ 1/4`, i.e. where both solves are well conditioned in equilibrated units. At least 6000 of the 7200 points must be evaluated. |
+| E2 | The reviewer's `n = 21` repro on the public path (`realisation(...).with_error(0)`): the estimate covers the error, or the value is flagged. |
+| E3 | The reviewer's 3-state block under `estimates_only` at `p` = 0, j, 1000j: same criterion. |
