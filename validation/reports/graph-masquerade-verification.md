@@ -85,3 +85,75 @@ here (4 passed; cryptography test skipped; 2 blocking strict xfails + 1 follow-u
    `UnattributableCodeError`).
 4. `_is_cffi_lib` matches by type name (`Lib` in `_cffi_backend`), not by identity with
    `_cffi_backend.Lib`; harmless today.
+
+## Re-check of the fix round `a46f924` (independent verifier, 2026-12-12)
+
+Verifier, not the implementer. Branch `verify/recheck-graph-control-estimation` from main
+`d7ba84a`. Product code unchanged. The fix round is `a46f924` ("find a cffi module's loaded
+image by its file", merged with PR #52). No verifier had checked it before this section.
+Later commits under `python/aeroforge/graph/` (R11, per-node limits, reaper) do not touch
+`_module_image`, `_check_loaded_module`, `_check_module_image`, `_module_links` or
+`_canon_cffi_lib`.
+
+Pass rule (fixed before running, the same as above): two runs with equal implementation
+keys must give equal results. A node may instead be uncacheable, but only with a named
+reason. New tests: `tests/verify_graph_masquerade_recheck.py` (5 tests, fresh processes).
+
+### What the fix does (read against the code)
+
+`_module_image(mod, path, what)` first uses the image holding the module's `PyModuleDef`, as
+before. If that address lies in no image (cffi allocates the `PyModuleDef` on the heap), it
+takes the loaded images whose real path equals `realpath(__file__)`. Exactly one image is
+accepted. None or several raise `UnattributableCodeError`, so the node is uncacheable. The
+lookup returns None only when images cannot be listed at all (not CPython, no loader
+interface). `_check_loaded_module`, `_check_module_image` and `_module_links` all use it.
+Safety does not depend on the path match alone: `_check_image` compares the loaded image's
+`LC_UUID` / build-id with the hashed file. So a path that names a different file than the
+image that runs makes the node uncacheable.
+
+### Fix-round items
+
+| # | Item (from the report above) | My check | Verdict |
+|---|---|---|---|
+| 1 | **Stale 1** (blocking): a project library linked by `_vmc` is rebuilt alone, and the key stays the same | The original test `test_project_cffi_wrapping_a_project_library_rebuilt_alone` passes on main with its marker removed and its body unchanged (diffed against `a2bb040`). **Mutation:** I patched `_module_image` back to the pre-fix behaviour in a scratch copy of the package. The test then fails with `STALE key fb2c987b…`, so the fix is what makes it pass. New attack G2: the linked library is replaced on disk *after* import, in the same process. That process (core v1) and a fresh one (core v2) get different keys (`337e5936…` and `57971090…`), with values 10 and 20 | **fixed** |
+| 2 | **Stale 2** (blocking, R6-5): the module is rebuilt after import | `test_project_cffi_rebuilt_after_import_is_not_stored_under_the_new_key` passes unchanged. Under the mutation it fails (`STALE key 6ec1c253…`). New attack G1: `_vmc` is imported through a symlink, and the symlink is retargeted to a rebuilt binary after import. Cold and warm image-realpath cache both give uncacheable ("0 loaded images are its file"). On macOS dyld reports the resolved path, so after the retarget no image matches. The warm run's first key, taken before the retarget, was cacheable (`b979ab00…`). A fresh v2 process is keyed (`9d447f6f…`). New attack G3: the file is replaced and the same path is `ctypes.CDLL`-ed again. dyld loads a second image of that path, and the node is uncacheable: "2 loaded images are its file" | **fixed** |
+| 3 | Follow-up 1: a C variable set from Python is not keyed | Still a strict xfail. Run with `--runxfail`, it fails for the right reason: `AssertionError: ReadsVar: STALE key c210f3aa…`, `20.0 == 30.0`. graph.md now lists it under "Still not covered" ("C variables of a cffi `Lib` set at run time"). The binary-holds-everything sentence was corrected ("the initial values of its constants"). The xfail can pass only if run-time C state is keyed. No XPASS, so the strict marker cannot break the gate. **Nit:** the xfail's `reason` still says the docs claim the binary holds every variable, which is no longer true. Its text should say the limitation is documented | **documented limitation** (correct as a strict xfail) |
+| 4 | Follow-up 2: installed cffi extensions skip the loaded-image check | New test G4: argon2's `_argon2_cffi_bindings._ffi` has a `PyModuleDef` in no image (`def_in_image = False`), so the fallback branch runs. `_module_image` returns exactly `realpath(__file__)` with a base. A node calling `argon2.low_level.hash_secret_raw` stays cacheable (`86ff303f…`) | **fixed** |
+| 5 | Follow-up 3a: misleading "ffi.dlopen()?" reason for `_openssl.lib` | Probe with cryptography 51.0.1 installed: "the cffi library '_openssl.lib' is held by the module '_openssl', which has no extension binary of its own (a submodule another extension creates) …" | **fixed** |
+| 6 | Follow-up 3b: the dlopen reason does not name the holding global | Unchanged. The original test still asserts "(not the global: nit)" | **not fixed** (nit, open) |
+| 7 | Follow-up 4: `_is_cffi_lib` matches by type name | Unchanged; harmless | **not fixed** (nit, open) |
+
+Original attacks re-run on main: `tests/verify_graph_masquerade.py`, with argon2 2.1.1 /
+cffi 2.1.1 / cryptography installed in this venv: **7 passed, 1 xfailed** (the strict
+follow-up). Under the mutation: 2 failed (exactly the two former blockers), 5 passed,
+1 xfailed.
+
+### Observations (non-blocking)
+
+* `_image_realpaths` caches `realpath(image name)` for the life of the process. A retargeted
+  symlink therefore leaves a stale entry. It errs toward "0 images match", which makes the
+  node uncacheable. It never gives a wrong key, because `_check_image` still compares
+  `LC_UUID` (G1 warm).
+* Windows: `_module_image` compares real paths with `==`, while `_same_file` handles case and
+  short names. A cffi module whose loader-reported name differs in case would become
+  uncacheable. That is conservative, and untested here (no Windows host).
+
+### Status recommendation
+
+The masquerade report's verdict changes from BLOCKED to **resolved**. The argon2 /
+cryptography crash is fixed (E2). The two stale cffi keys are fixed, and both pass their
+original strict-xfail bodies with the fix and fail without it. Four new attacks on the new
+lookup found no stale key. The remaining follow-up is a documented limitation, encoded as a
+strict xfail that fails for the right reason.
+
+The graph engine as a whole stays **implemented**. Its other open items (R11-1/3/4 stale
+routes in unusual layouts, R11-5) are outside this round and unchanged. This round removes
+only the masquerade blocker from VALIDATION.md's "Graph engine" row.
+
+Test lines (this worktree, uv CPython 3.13.18):
+- `CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh uv run pytest -q -n 4 tests/verify_graph_masquerade.py`
+  → `7 passed, 1 xfailed`;
+- with the mutation → `2 failed, 5 passed, 1 xfailed`;
+- `tests/verify_graph_masquerade_recheck.py` → `5 passed` (G1 has two cases).
+
+These are also part of the combined run over the three re-checks: `526 passed, 1 xfailed`.
