@@ -21,12 +21,10 @@ unchanged from the original run.
   numpy 2.5.5 and scipy 1.18.1.
 - **Tests:** `tests/test_structures_{section,beam,wingbox,nodes,oas_oracle}.py`, 83 tests.
 
-Status (verification status classes): every part is **implemented**; with no independent verification record,
-no class above implemented is claimed. Section and beam are candidates for **numerically
-verified** (closed forms, a NASA worked example and OpenAeroStruct as an independent oracle,
-§1, §2, §5). The wing-box sizing's internal identities (load balance, sizing optimality, the
-closed-form cap area, first-order spanwise convergence) pass with stated tolerances (§3, §4).
-Nothing is **benchmark validated**: no measured structure has been compared.
+Status (verification status classes): section properties, the beam and the wing-box sizing are
+**numerically verified**, per the independent verification
+(validation/reports/structures-verification.md) once its medium findings SV-3, SV-5 and SV-6
+were fixed (§7). Nothing is **benchmark validated**: no measured structure has been compared.
 
 ## 1. Section: thin-walled single cell
 

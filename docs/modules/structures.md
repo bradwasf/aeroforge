@@ -22,7 +22,7 @@ analyses/nodes/structures.py
 **Status.** Section properties (`section.py`), the cantilever beam (`beam.py`) and the wing-box
 sizing are *numerically verified*: the independent verification
 (validation/reports/structures-verification.md) recommends that class for each part once its
-medium findings are fixed, and SV-1 to SV-7 are fixed with the verifier's own tests now passing
+medium findings are fixed, and SV-1 to SV-7 are fixed and their strict-xfail verifier tests now pass
 (validation/reports/structures.md §7). SV-8 is accepted: the wing-box tip-deflection
 `numerical_error` is indicative, not a bound (§5). The module is **not benchmark validated**: no
 measured structure has been compared. Every estimate it outputs carries `validity = unvalidated`,
