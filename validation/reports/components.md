@@ -1327,3 +1327,19 @@ that held before and must still hold.
 - Scratch probes ran in the session scratchpad. The HTTPS test servers ran in-process on 127.0.0.1 with ephemeral ports.
 - No Docker, no network, no git state change by me, and no process left behind (`pgrep -fl recheck-web-components` is empty for my processes).
 - Changed files: this section, one pointer line in `components-verification.md`, and `tests/verify_components_r6_recheck.py` (new).
+
+## 20. Implementer resolution of C-R7-1 (`fix/web-round-11`)
+
+- **Root cause:** `manager.update` attached O2's "already updated by this call" note and
+  `completed` only in `except ComponentError`. An `OSError` (a full disk while the second
+  component is extracted) propagated without them. The components HTTP router mapped only
+  `ComponentError`, so it answered 500.
+- **Fix:** `update` catches `(ComponentError, OSError)` and attaches `completed` to both. For an
+  `OSError` with a `strerror`, the note is appended to `strerror`, so the type, the errno and
+  `str(e)` stay intact. Otherwise it is appended to `args[0]`, as before. The components router
+  maps any other `OSError` to **409**, with its type and `strerror` only (no path).
+- **Tests:** the strict-xfail marker on
+  `test_r7_o2_a_full_disk_after_a_partial_update_names_what_was_updated` was removed; its body is
+  unchanged. `tests/verify_components_r6_recheck.py`: **55 passed**. New:
+  `test_c_r7_1_an_oserror_from_a_component_action_is_a_409_without_a_path`
+  (`tests/test_web_r11_fixes.py`).

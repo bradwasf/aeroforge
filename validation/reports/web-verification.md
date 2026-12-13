@@ -3058,3 +3058,39 @@ messages. That is the RW21/RW42 class, Low/Info.
   uv-managed CPython 3.13.18 whose install directory is under `.worktrees/desktop/desktop/.cache/python`.
   That is uv's interpreter cache location on this host, not a copied environment, but it ties
   venvs to that worktree's directory.
+
+## 23. Implementer resolution of the round-10 re-check (RW46–RW50)
+
+- Implementer, not the verifier. Branch `fix/web-round-11` from main ab3c381. New tests:
+  `tests/test_web_r11_fixes.py` (14, in-process; each fails on main and passes with the fix).
+- Verifier tests: the 6 strict-xfail markers in `tests/verify_web_r10_recheck.py` (RW46 ×2,
+  RW47, RW48, RW49, RW50) were removed. Their bodies are unchanged, and each passes.
+  `tests/verify_web_r10_recheck.py`: **49 passed**.
+
+| ID | Root cause | Fix | Verifier test | Own tests |
+|---|---|---|---|---|
+| RW46 (Medium) | `create_project` checked that the name was free outside any lock, and `Project.create` used `mkdir(exist_ok=True)` and checked `project.json` before its lock. The losing same-name creator then failed, and RW39's rollback (`rmtree(root)`) removed a directory it had not made: the winner's project. | `Project.create(..., exclusive=True)` claims the project directory with an exclusive `mkdir`. Any existing directory, even an empty one or another creator's half-made one, raises `ProjectExistsError` (a `FileExistsError`) before anything is written. A create that fails after the claim removes the directory, which this call made. `create_project` uses the exclusive create and maps `ProjectExistsError` to the same `ConflictError` (409 `conflict`) as its free-name check. Its later rollback (commit or graph failure) also removes only the directory this call claimed. The non-exclusive `Project.create` is unchanged for other callers. | `test_rw46_…` ×2 pass | exclusive create refuses an existing directory and leaves it as it was; non-exclusive create still fills an empty directory; a directory claimed between the free check and the create is a conflict and is kept; a duplicate name answers 409 `conflict`, sequentially and in 8 two-thread races (one 201, one 409, project intact) |
+| RW47 (Low) | `Project.open` raised `ValueError(f"{root} is not an AeroForge project")`, and that text reached `_open`'s 422 and the listing row. | The message names no path: "project.json is not an AeroForge project (unknown 'format')". The `FileExistsError` texts of `Project.create` are path-free too. | `test_rw47_…` passes | `Project.open` on a foreign format |
+| RW48 (Low) | `_summary` let an `OSError` from `approvals/` (via `_status`) escape: GET answered 500, and `list_projects` put `str(e)`, which holds the absolute filename, into the row. | `_summary` maps any `OSError` to `ProjectUnreadableError` (422 `project_unreadable`) using only its `strerror`. A listing row keeps only an `OSError`'s `strerror`. | `test_rw48_…` passes | the row's text is typed and path-free, a second project is still listed, and GET answers 422 |
+| RW49 (Info) | `_report_row` called `json.loads` on `evidence.json` and indexed the result with no guard. | A row whose `evidence.json` does not parse, or lacks the string fields a row needs, is `None`. Like any other row that looks incomplete, it is checked again under the lock, then left out. The other reports are still listed. | `test_rw49_…` passes | 6 damaged shapes (not JSON, a list, wrong field types, a missing field, a non-string `compare_to`) |
+| RW50 (Info) | `runs._job_error` formatted an `OSError` that is neither a write errno nor a store error with `str(e)`. | Such an `OSError` is reported as its type and `strerror`, or as `os.strerror(errno)` when there is no `strerror`. | `test_rw50_…` passes | EEXIST with a filename, an `OSError` with no strerror, and a plain `ValueError` (unchanged) |
+
+RW39 and RW38 hold: `test_rw39_…` (5 fault steps and the experiment variants), the RW38 suite in
+`tests/verify_web_r10_recheck.py`, `test_f1_rw39_…` in `tests/verify_web_r9.py` and
+`tests/test_web_r10_fixes.py` all pass. No API schema changed: `schemas/openapi.json` is
+byte-identical after regeneration.
+
+Docs: `docs/api.md` (the `/api/projects` row, the 422 row and the reports row) and
+`docs/modules/service.md` (Limits).
+
+Checks (all through `cpu-slot.sh`, 8 slots):
+- Every `tests/verify_web_r*.py`, `tests/verify_web_recheck_*.py`, `tests/verify_ai_agents*.py`
+  and `tests/verify_components*.py`: **1508 passed, 12 skipped, 1 xfailed**. The xfail is I1, which
+  is pre-existing. The skips are opt-in (`web/dist`, browser, Docker, the rsign oracle, a local
+  AVL build). The two C18 Vite checks need `npm ci` in `web/` first; with it they pass.
+- Fast gate `pytest -n 8 -m "not slow"`: **14312 passed, 544 skipped, 64 xfailed, 1 failed**. The
+  one failure, `verify_geometry_import_r3_safety.py::test_r3_b3_per_triangle_cost_claim_after_49`,
+  is an RSS-per-triangle bound that read low (95.5 MB for 347 140 triangles) under 8-way load.
+  It passes on its own and touches no code changed here.
+- `ruff check` is clean. `ruff format --check` reports only files that were already unformatted
+  on main; the new test file is formatted.

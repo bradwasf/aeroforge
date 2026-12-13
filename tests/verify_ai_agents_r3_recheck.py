@@ -92,15 +92,6 @@ def _install_padded_agy(fakes) -> Path:
     return agy
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "AI-R3-1 (Low): the binary fingerprint is real path, size, mtime (ms) and inode but not "
-        "st_ctime, so an in-place same-size rewrite whose mtime is put back keeps the old "
-        "fingerprint and install id; the R2-F1 re-check (and the consent tied to the install id) "
-        "does not see the new binary. Only a same-user writer can do this (design §8.4)."
-    ),
-)
 def test_r3_f1_in_place_same_size_rewrite_with_restored_mtime_is_seen(svc, fakes):
     agy = _install_padded_agy(fakes)
     fakes.script({"steps": [{"text": "x"}]})
@@ -161,13 +152,16 @@ def test_r3_f1_re_pointed_path_directory_symlink_is_seen(svc, fakes, tmp_path):
     assert len(_launches(fakes, "agy")) == before
 
 
-def test_r3_f1_fingerprint_ignores_ctime_unit(tmp_path):
-    """The mechanism behind AI-R3-1, pinned as a plain fact (not a claim of correctness)."""
+def test_r3_f1_fingerprint_sees_ctime_unit(tmp_path):
+    """The mechanism behind AI-R3-1, now fixed: the fingerprint includes st_ctime_ns, so an
+    in-place same-size rewrite with its mtime put back changes it. (Until the fix this test
+    pinned the defect: the fingerprint stayed equal.)"""
     f = tmp_path / "bin"
     f.write_bytes(b"#!/bin/sh\n# AAAA\n")
     fp = fingerprint(str(f))
+    time.sleep(0.01)  # a ctime tick on file systems with coarse timestamps
     _rewrite_in_place_same_size_and_mtime(f, b"AAAA", b"BBBB")
-    assert fingerprint(str(f)) == fp
+    assert fingerprint(str(f)) != fp
 
 
 # =============================================================================================
@@ -589,16 +583,6 @@ def test_r3_opencode_early_permission_without_session_id_stops(svc, fakes, tmp_p
     _no_survivors(_oc_pids(fakes))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "AI-R3-2 (Low): an OpenCode 2.x session.tool.* event without a sessionID is dropped as a "
-        "server-wide event (opencode.py on_event), so a built-in tool start reported that way is "
-        "never checked against the allowed AeroForge tools. ACP stops on an update with no "
-        "session id; OpenCode only on a permission with none. OpenCode's deny-all permission "
-        "rules still apply, so this weakens the backstop only."
-    ),
-)
 def test_r3_opencode_tool_event_without_session_id_stops_the_turn(svc, fakes, tmp_path):
     _opencode_variant(fakes, tmp_path)
     fakes.script(
