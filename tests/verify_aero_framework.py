@@ -160,6 +160,7 @@ def test_no_orphan_left_after_normal_exit(tmp_path: Path):
 def test_inprocess_timeout_bounded():
     """VLM over 60 conditions with a 0.3 s budget must raise SolverTimeoutError and stop within
     the budget plus a few solves (bound 3 s)."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     from aeroforge.solvers.base import SolverTimeoutError
     from aeroforge.solvers.execution import RunLimits
 
@@ -175,6 +176,7 @@ def test_inprocess_timeout_bounded():
 
 
 def test_inprocess_cancel_mid_run():
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     from aeroforge.solvers.base import SolverCancelledError
     from aeroforge.solvers.execution import CancelToken
     from aeroforge.solvers.registry import default_registry, execute
@@ -193,6 +195,7 @@ def test_inprocess_cancel_mid_run():
 def test_table_build_respects_total_timeout():
     """Wrap AeroBuildup so every execute sleeps 0.4 s; timeout 0.7 s; the build needs 4
     executes (base, zero, 2 deflections) ≈ 1.7 s → must raise SolverTimeoutError."""
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     from aeroforge.solvers.aero.asb3d import AsbAeroBuildupAdapter
     from aeroforge.solvers.aero.database import build_aero_table
     from aeroforge.solvers.base import SolverTimeoutError
@@ -215,6 +218,7 @@ def test_table_build_respects_total_timeout():
 
 # ---- validity domain & units/provenance ------------------------------------------------------
 def test_domain_warnings_fire_when_expected():
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     from aeroforge.solvers.aero._asb import FlightCondition
 
     ac = conventional()
@@ -235,6 +239,7 @@ def test_domain_warnings_fire_when_expected():
 
 @pytest.mark.parametrize("aid", ["asb.vlm", "asb.aerobuildup", "asb.liftingline"])
 def test_units_and_provenance_on_every_output(aid):
+    pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
     o = run(aid, conventional(), [fc(alpha_deg=3), fc(alpha_deg=5, beta_deg=2)],
             derivatives=True)
     assert o.provenance == "solver_output"
@@ -246,6 +251,7 @@ def test_units_and_provenance_on_every_output(aid):
 
 
 def test_units_and_provenance_neuralfoil():
+    pytest.importorskip("neuralfoil", reason="needs `uv sync --extra aero`")
     from aeroforge.solvers.registry import default_registry, execute
 
     o = execute(default_registry().get("neuralfoil"), {"naca": "2412"},

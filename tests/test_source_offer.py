@@ -116,7 +116,10 @@ def _runtime_packages():
 @pytest.fixture(scope="module")
 def runtime():
     pkgs, comps = _runtime_packages()
-    casadi = next(p for p in pkgs if p.name == "casadi")
+    casadi = next((p for p in pkgs if p.name == "casadi"), None)
+    if casadi is None:
+        pytest.skip("casadi is not installed (extra 'aero'; no win_arm64 wheel): the measured "
+                    "runtime would not be the shipped one")
     reviewed = {t for e in ENTRIES if e.package == "casadi" for t in e.wheel_tags}
     if not set(casadi.wheel_tags) & reviewed:
         pytest.skip(f"[[copyleft]] covers the reviewed macOS arm64 and Linux aarch64 wheels only; "

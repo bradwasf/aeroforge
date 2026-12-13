@@ -166,8 +166,9 @@ Note ("commit: {0}" -f (& git rev-parse HEAD))
 #   extra cad     cadquery-ocp, vtk        (no sdist; win_amd64 wheels only)
 #   extra io      pyarrow                  (win_amd64 wheels only; the sdist needs Arrow C++)
 #   group oracle  aerosandbox -> casadi, jsbsim (win_amd64 wheels only)
+# Every other extra and group is installed; group notebooks builds turbohtml from its sdist.
 # tests/test_windows_arm64_extras.py derives these lists again from uv.lock and fails when they
-# drift (a new wheel, a new dependency). Every other extra and group is installed.
+# drift (a new wheel, a new dependency).
 $Arm64NoExtras = @("aero", "cad", "io")
 $Arm64NoGroups = @("oracle")
 

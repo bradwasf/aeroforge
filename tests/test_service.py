@@ -437,11 +437,12 @@ def test_exports(svc, me, project):
     csv = svc.export_results(project, fmt="csv")[0].decode().splitlines()
     assert csv[0] == "node,node_type,path,value,unit,provenance,fidelity,solver_id,solver_version,key,input_hash"
     assert len(csv) == 1 + 7  # planform 2, htail 2, mass, loading, acc
-    import pyarrow.parquet as pq  # extra "io" (installed in CI via --all-extras)
-    tbl = pq.read_table(io.BytesIO(svc.export_results(project, fmt="parquet")[0]))
-    assert tbl.num_rows == 7 and set(tbl.column("unit").to_pylist()) == {"m^2", "m", "kg", "kg/m^2"}
     with pytest.raises(InvalidRequestError):
         svc.export_results(project, fmt="xlsx")
+    # extra "io" (installed by --all-extras; not on Windows arm64, see docs/platforms.md)
+    pq = pytest.importorskip("pyarrow.parquet", reason="optional extra 'io' (pyarrow) not installed")
+    tbl = pq.read_table(io.BytesIO(svc.export_results(project, fmt="parquet")[0]))
+    assert tbl.num_rows == 7 and set(tbl.column("unit").to_pylist()) == {"m^2", "m", "kg", "kg/m^2"}
 
 
 # --- registries ------------------------------------------------------------------------------------
