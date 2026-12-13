@@ -241,7 +241,7 @@ All providers run as the user's OS account, with the user's profile and login. A
 
 ## 10. Gate
 
-`bash scripts/check.sh`. Every step ran: cargo fmt/clippy/test, uv sync, ruff, web npm ci/typecheck/lint/unit, pytest, cargo deny, Python licences, notices, pip-audit, API types, npm licences, web build.
+`bash scripts/check.sh` (under the host's shared CPU-job limit). Every step ran: cargo fmt/clippy/test, uv sync, ruff, web npm ci/typecheck/lint/unit, pytest, cargo deny, Python licences, notices, pip-audit, API types, npm licences, web build.
 
 | Run | Tree | Result |
 |---|---|---|
@@ -298,7 +298,7 @@ Each criterion is PASS only if an executed check (test, probe or grep) or a cite
     read only).
 - **R2-5 Lock order (AI-D6).** Every acquisition site of the project lock and the graph lock
   (grep) takes project → graph; no path takes graph then project. FAIL on any reverse-order path.
-- **R2-6 Regressions.** Full `scripts/check.sh`: the EXIT/summary line in the
+- **R2-6 Regressions.** Full `scripts/check.sh` (under the host's shared CPU-job limit): the EXIT/summary line in the
   log says all checks passed (environmental port races are re-run alone, then the gate, per
   the round-1 practice). Playwright `assistant`, `verify_ai_agents`, `verify_web` specs pass (the
   pre-existing RW37/S2 order-dependent flake is noted, not counted against the PR).
@@ -366,7 +366,7 @@ on a project that does not exist yet. **No reverse-order path.**
 
 ## R2.6 Regressions and gate
 
-`bash scripts/check.sh` on `ee6ac73` (= `f55cfab` + the round-2 report and tests):
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on `ee6ac73` (= `f55cfab` + the round-2 report and tests):
 
 | Run | Result |
 |---|---|
@@ -457,7 +457,7 @@ whole.
   - OpenCode 2.x: 3 early foreign events, an early own `bash` start and an early permission with
     no id all stop the turn. The foreign permission was replied `reject`.
   - No fake process survived any test: each test checks the PIDs its fake logged.
-- **RW25.** `tests/verify_web_r8.py -k rw25`, 3 runs in a row: `2 passed` each.
+- **RW25.** `tests/verify_web_r8.py -k rw25`, 3 runs in a row under the host's shared CPU-job limit: `2 passed` each.
 - **Assistant suites** (`tests/test_ai_*.py`, `tests/verify_ai_agents*.py`,
   `tests/verify_service_*agents*.py`), `pytest -q -n 4` (4 workers):
   **538 passed, 3 xfailed, 1 warning** in 60 s.

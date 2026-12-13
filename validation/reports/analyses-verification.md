@@ -703,4 +703,4 @@ The pytest count before the round-3 tests was not run separately.
 * `test_report_bound_reproduces_from_its_stated_terms` had pinned the three-term numbers. It was
   retargeted to reproduce the printed four-term numbers from `_full_bound`.
 * Follow-up O10 (estimating the fine level's own integration error from one extra tighter run) is
-  recorded in the progress log as hardening. It does not block the merge.
+  recorded in the maintainers' internal progress log (not in the repository) as hardening. It does not block the merge.

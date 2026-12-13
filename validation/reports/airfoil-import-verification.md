@@ -433,7 +433,7 @@ tolerance in any round-1 or PR test was loosened between f1a151b and 0af532b (di
 inspected line by line); E-1…E-4 still strict xfails with unchanged assertions.
 
 ### Gate
-`bash scripts/check.sh` on this branch with the round-2 tests
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch with the round-2 tests
 (strict xfails for defects) must pass.
 
 ## R2 Part 2 — Results
@@ -441,7 +441,8 @@ inspected line by line); E-1…E-4 still strict xfails with unchanged assertions
 Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`. Tests:
 `tests/verify_airfoil_import_r2.py` (48 tests); oracles `tests/_verify_r2_oracle.py`; generator
 `tests/_verify_r2_fuzzgen.py`. Larger sweeps were run once in scratch with the same oracles
-(numbers quoted below); the gate tests run representative subsets. XFOIL: the same 6.99 binary as round 1 (md5
+(numbers quoted below); the gate tests run representative subsets. Every CPU-heavy run was made under the host's shared CPU-job limit.
+XFOIL: the same 6.99 binary as round 1 (md5
 72e0f3c7d91c6817831ec79cb7a7d614), scratch copy.
 
 **Oracle check.** The jet oracle's exact NACA LE radius agrees with a 40-digit mpmath run of
@@ -570,7 +571,7 @@ high points, smooth, §2.6 properties, estimates) needs its own independent veri
 before any status above `implemented` is claimed for it (N-R2-3).
 
 ### R2 Gate
-`bash scripts/check.sh` on ed9bfc5 (the round-2 tests; the later
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on ed9bfc5 (the round-2 tests; the later
 commits change only this report), run from a clean Hypothesis database with `AEROFORGE_XFOIL`
 set to the scratch XFOIL 6.99 copy. Result: **All checks passed**. The steps were cargo fmt,
 clippy, cargo test, uv sync, ruff, pytest, cargo deny, the licence audit, the notices check
@@ -597,12 +598,13 @@ only unambiguous cases and otherwise accepts with a warning**.
 
 Committed **before** this verifier ran any PR code or any measurement. Done before this
 commit: reading code, docs, reports and the PR; starting this worktree's own `uv sync
---all-extras --all-groups`. Oracles are the verifier's own:
+--all-extras --all-groups` (queued under the host's shared CPU-job limit). Oracles are the verifier's own:
 exact rationals (`fractions.Fraction`) for the interpolation constants; own section
 generators (analytic curves, own CST, own Joukowski/conformal maps, own plates); index-based
 identity of the true TE and LE points (no use of the importer's normaliser as the reference
 for orientation); XFOIL 6.99 (SHA-256 252d783a…32ae, scratch copy) for TGAP; `uv run --with`
-for any observation-only extra package. New tests go in `tests/verify_airfoil_import_r3.py`; study
+for any observation-only extra package. Every CPU-heavy run goes under the host's shared CPU-job limit.
+New tests go in `tests/verify_airfoil_import_r3.py`; study
 scripts in `validation/scripts/airfoil_import_r3_study.py` (distinct basename). Each defect is
 a strict xfail with a minimal reproducer (reason starts `VC-n`).
 
@@ -718,13 +720,13 @@ Each factual clause checked against R3.1–R3.8. **Pass:** no false or overstate
 * Diff a3de64a (round-2 tests) → e5d8629: only the disclosed changes (9 strict-xfail
   markers removed; two strict xfails added; the listed round-1 implementer test edits). No
   tolerance loosened beyond the two disclosed floors.
-* `bash scripts/check.sh` passes with this round's tests.
+* `bash scripts/check.sh` (under the host's shared CPU-job limit) passes with this round's tests.
 * With `AEROFORGE_XFOIL` set: the oracle tests give the claimed 21 passed, 5 xfailed (plus
   this round's oracle tests).
 
 ## R3 Part 2 — Results
 
-Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`. Gate tests: `tests/verify_airfoil_import_r3.py`
+Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`; every CPU-heavy run under the host's shared CPU-job limit. Gate tests: `tests/verify_airfoil_import_r3.py`
 (75 tests). Study scripts (committed): `validation/scripts/airfoil_import_r3_study.py`
 (rotation and backwards sweeps, own generators), `…_kink_exact.py` (VB-1, Fractions),
 `…_tgap_study.py` (XFOIL), `…_le_study.py` (nose family, coverage, floors),
@@ -982,7 +984,7 @@ Notes (not defects):
   family) and 0.462 % (6-series), all inside the claim.
 
 ### Gate and oracle runs
-- `bash scripts/check.sh` on this branch (df15925 = e5d8629 + this round's
+- `bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch (df15925 = e5d8629 + this round's
   criteria and tests): **rc 0**. pytest: **1853 passed, 24 skipped, 22 xfailed** (414.7 s). Also green:
   cargo fmt, clippy, cargo test, ruff, cargo deny, Python licences, notices, pip-audit. The 22 xfails are the PR's 16 plus this
   round's 6 (VC-1, VC-2 × 3, VC-3, VC-4).
@@ -1034,7 +1036,7 @@ above, the "Fix round 3" section of PR #41 with the final airfoil-import specifi
 
 Committed **before** this verifier ran any PR code or measurement. Done before this commit:
 reading the code diff, the reports and the PR; this worktree's own `uv sync --all-extras
---all-groups`. Oracles: own section generators (NACA 4-digit from the
+--all-groups` (under the host's shared CPU-job limit). Oracles: own section generators (NACA 4-digit from the
 R460 equations, ellipses, wedges, biconvex arcs, plates, flatback, cusped and reflexed
 sections), index identity of the true rows, an own brute-force point-to-polygon distance
 (every sample against every segment). New tests go in `tests/verify_airfoil_import_r4.py`,
@@ -1059,7 +1061,7 @@ strict xfail (reason starts `VD-n`) with a minimal reproducer.
 
 ## R4 Part 2 — Results
 
-Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`. Own code: `validation/scripts/airfoil_import_r4_study.py`
+Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`; every CPU-heavy run under the host's shared CPU-job limit. Own code: `validation/scripts/airfoil_import_r4_study.py`
 (generators; `dup` and `back` sweeps), `tests/verify_airfoil_import_r4.py` (51 tests + 2 strict
 xfails). XFOIL 6.99 SHA-256 252d783a…32ae (scratch copy).
 

@@ -805,7 +805,7 @@ addressed in the release-asset URL form
 | `components-<id>-<version>-r<revision>` | immutable, one per component revision | every artifact of the manifest (payloads for each platform, the source artifact, the toolchain source a GPL binary needs) and each artifact's `.minisig` |
 
 How a release is assembled (maintainer, on a build host; the production signing key is
-generated and held offline by the maintainer, and never handled by automated tooling or AI agents):
+generated and held offline by the maintainer, and never seen by AI agents):
 1. Build the fragments (§10 table) and commit them.
 2. `make_index.py --out DIR --version N --keyset-version K` writes `index.json` with
    release-asset URLs, copies the artifacts it names into `DIR`, and writes

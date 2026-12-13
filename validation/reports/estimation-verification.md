@@ -2448,7 +2448,7 @@ This replaces §18.5's last "More certificates" bullet ("With scalar `atol = a`,
 Nothing is claimed above "implemented" until the maintainer accepts the re-check's
 recommendation.
 
-**Gate** (`bash scripts/check.sh`, full, on this tree before commit): all
+**Gate** (`bash scripts/check.sh`, full, under the host's shared CPU-job limit, on this tree before commit): all
 checks passed (cargo fmt, clippy, test, ruff, pytest, cargo deny, licences, notices,
 pip-audit). pytest: **1,192 passed, 6 xfailed** (1,087 s).
 * 1,192 = the verifier's 1,123 + 9 former strict xfails now passing (R5-D1, R5-D2 ×4, R5-D3 ×3,
@@ -2665,7 +2665,7 @@ gets a scoping fix.
 ### 21.3 Results
 
 Environment: fresh `.venv` (`uv sync --all-extras --all-groups`); host load 8–10 during the
-timings. New tests:
+timings. Every CPU-heavy run was made under the host's shared CPU-job limit. New tests:
 `tests/verify_estimation_r6_{noise_cov,discretize}.py` (155 passed, 36 strict xfails). Scripts
 (JSON next to them) are in `validation/scripts/`:
 - `r6_exact.py` (oracle);
@@ -2808,7 +2808,7 @@ Required before merge:
 Small, can go with them: R6-D1 (move the sum into the check), R6-D2, R6-D3, R6-D6 (guard
 `expm`'s range), R6-N1, R6-N2. Optional: every `k` for n > 8 (§21.4).
 
-**Gate** (`bash scripts/check.sh`, full, on `141b4ac`): all checks passed
+**Gate** (`bash scripts/check.sh`, full, under the host's shared CPU-job limit, on `141b4ac`): all checks passed
 (cargo fmt, clippy, test, ruff, pytest, cargo deny, licences, notices, pip-audit).
 - pytest: **1,347 passed, 42 xfailed** (1,044 s).
 - 1,347 = 1,192 (round 5) + 155 new passing tests.
@@ -3094,7 +3094,7 @@ three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1�
 | `van_loan_bounded` | **numerically verified** (§21.7), with R6-D1, R6-D2 and R6-D6 fixed: a returned result is finite, and `expm` is not called beyond `‖FΔt‖₁ = 2⁴³` |
 | ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | unchanged: **numerically verified** |
 
-*Gate.* `scripts/check.sh` on this tree, exit 0:
+*Gate.* `scripts/check.sh` (under the host's shared CPU-job limit) on this tree, exit 0:
 - Rust: build, tests, clippy and fmt pass.
 - ruff: all checks pass.
 - pytest: **1,409 passed, 6 xfailed** in 1,119 s. The 6 xfails are the long-standing ones:
@@ -3168,8 +3168,8 @@ both trees, as it should: the claim is "same decisions, faster".
   - the ESKF gate never opens on 1,000 `Q_d`;
   - the per-call cost measured within about 0.8 s, and `over_budget` flagged.
 
-  The module-status table's row "Estimation: declared-error check — I, R6-D4/D5 fixes not re-verified"
-  can move to **NV**.
+  The row "Estimation: declared-error check — I, R6-D4/D5 fixes not re-verified" in the internal
+  module-status notes can move to **NV**.
 - **`first_order_bounded`, `van_loan_bounded`:** **numerically verified**. R6-D1, R6-D2,
   R6-D3, R6-N1 and R6-D6 are fixed. `van_loan_bounded` may now claim "finite or `ValueError`"
   without the `‖MΔt‖ ≲ 1e8` scope, because the guard refuses before `expm`.

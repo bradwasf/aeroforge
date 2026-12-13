@@ -1,7 +1,7 @@
 # Independent verification — `aeroforge-core` (PR #15)
 
 Verifier: independent review sub-agent (not the implementer). Branch `verify/core`, based on the
-PR head `13f296d`. Binding references: `CONTRIBUTING.md`, `docs/conventions.md`.
+PR head `13f296d`. Binding references: the project's contributor instructions, `docs/conventions.md`.
 
 **Method.** I did not rely on the implementer's docs, comments or `validation/reports/core.md`.
 Every reference value comes from one of these:
@@ -30,7 +30,7 @@ macOS arm64, debug profile).
 
 The implementer's 51 unit tests still pass. `cargo fmt --check` and
 `cargo clippy -p aeroforge-core --all-targets -D warnings` are clean.
-Per the project rule, every ignored test needs a progress-log entry and an issue reference. The
+Per the project's internal rule, every ignored test needs an entry in the maintainers' internal progress log (not in the repository) and an issue reference. The
 maintainer owns those.
 
 ---

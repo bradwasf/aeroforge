@@ -2,7 +2,7 @@
 
 Verifier branch `verify/web-store`, based on feat/web `e02e7e7`. Scope: only how the merge
 reconciled `python/aeroforge/project/{store,fsutil}.py` with main's #18 write-ahead store.
-Stop rule (the project's merge-stall policy): block only for (a) silent wrong/lost data or a
+Stop rule (the project's internal merge-stall policy, not in the repository): block only for (a) silent wrong/lost data or a
 rolled-back read on a realistic sequence, (b) a #18 invariant regression, (c) a deadlock,
 (d) a weakened test hiding one of these, (e) a broken gate.
 

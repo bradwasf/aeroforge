@@ -500,7 +500,7 @@ suspected defect.
 | F11 | **RW4–RW6.** Every static error status carries the UI headers (CSP with `frame-ancestors 'none'`, nosniff, `no-referrer`, COOP, CORP, `no-cache`): 404 (missing, traversal, NUL, name too long), 405 (non-GET with the token; lower-case `get`), 401 (unreadable file), 400 (malformed `Range`), 416, and the 307 directory redirect. RW5: leading zeros, signs refused. RW6: docs say "offline". Expected PASS. | exact |
 | F12 | **Absolute-form and other target forms (h11 as deployed).** With a served UI and no token: absolute-form (`http://h/api/…`, `HTTP://`, `https://`, a foreign authority) for every API route and every method → 401 (OPTIONS excepted, see below); `OPTIONS *`, authority-form `CONNECT h:p` → no data; percent-encoded (`/api%2Fprojects`, `/%61pi/…`), `//api/…`, `/./api/…`, `/x/../api/…`, backslashes, `;` → never project data (401, or a static 404); the guard on a raw ASGI scope with a path without a leading slash (`api/projects`, `""`, `*`) → 401. WebSocket absolute-form → refused without the token. The router never matches a path the guard treated as public, because the only non-`/api` route is `/openapi.json`. `OPTIONS` skips the Origin and token checks for every path but no route answers `OPTIONS` (405, or the CORS preflight with no data). Expected PASS. | 0 responses carrying project data |
 | F13 | **Test retargets (§7.2).** `launch_link()`/`printed_code()`/`log_code()`, C10/C11/C17, `Live --no-serve-ui`, R6. Expected: no assertion weakened, **except** that `test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential` now passes on its `documented` branch alone: the new docs contain "log", "other users" and "launch", so the test would still pass if the server wrote the code to the log again. Expected **FAIL** (vacuous); I tighten it (§8.4). `Live --no-serve-ui` drops served-mode coverage from R1/R2; F12 restores it. | review + mutation |
-| F14 | **Docs.** The contributor command notes, web.md "Running", api.md and SECURITY.md describe the new defaults (served UI when built, `--no-serve-ui`/`--ui-origin` for dev mode, the link file). Expected PASS. | review |
+| F14 | **Docs.** The project's internal command notes (not in the repository), web.md "Running", api.md and SECURITY.md describe the new defaults (served UI when built, `--no-serve-ui`/`--ui-origin` for dev mode, the link file). Expected PASS. | review |
 
 ### 8.2 Results against the expectations
 
@@ -528,7 +528,7 @@ Python result for the two new files: **190 passed, 5 xfailed (strict)**: 167 + 3
 | F11 | **PASS** | All carry the CSP ending in `frame-ancestors 'none'`, nosniff, `no-referrer`, COOP and CORP, and errors carry `Cache-Control: no-cache`. Covered: 404 (missing file, HEAD, `/../`, NUL, a 300-character name), 401 (a directory without search permission), 405 (lower-case `get` without a token; POST/PUT/DELETE/PATCH with the token), 400 (malformed `Range`), 416, the 307 directory redirect, and 304. RW5: the strict xfails now pass (`:05173`, `:0080`). RW6: passes. Observations: (a) the guard's own 401 for a token-less non-GET on a static path is the guard's JSON without UI headers; that is outside the static mount, and the body is inert. (b) A file the server cannot read (mode 000) returns 200 with headers, then the connection drops mid-body (StaticFiles only `stat`s before answering). That is not a leak. |
 | F12 | **PASS** | No token. **1435** absolute-form requests: 41 API paths, every route, × 5 forms (`http://127.0.0.1:P`, `HTTP://`, `https://`, `http://localhost:P`, a foreign authority `http://evil.example`) × 7 methods. None returned project data or the token, and every non-OPTIONS request got 401. With h11 the absolute target arrives as `scope["path"]` verbatim (`http://…`), which no route matches and which the guard no longer treats as public. 26 other target forms × GET/HEAD/POST/OPTIONS returned no data: percent-encoded `/api%2Fprojects`, `/%61pi/…`, `//api/…`, `///api/…`, `/./api/…`, `/x/../api/…`, `%2e%2e`, backslashes, `;`, upper case, no leading slash, NUL, `%20`, `//`, `/.`. `OPTIONS *`, `CONNECT 127.0.0.1:P` and `CONNECT evil.example:443` returned no 2xx and no data. On raw ASGI scopes, the guard refuses (401, app not called) 14 path shapes × 10 methods (`api/projects`, `""`, `*`, `http://…`, `HTTP://…`, `https://…`, authority-form, backslashes, `http:/api…`, `/api`, `/api/`, `/api/…`, including `get`, `Get`, `CONNECT`, `TRACE`). WebSocket handshakes without a token never get 101, absolute-form included. With the token, origin-form gets 101 and absolute-form does not. **Other routes to a public-path bypass:** none found. Besides the static mount, every route is `/openapi.json` or under `/api/` (`test_f12_only_openapi_and_api_routes_…`), so a path the guard calls public can reach only the mount, which serves files. `OPTIONS` skips the Origin and token checks for every path (pre-existing, by design for CORS preflights), but no route answers `OPTIONS`. `root_path` is empty, and uvicorn's proxy-header handling changes only the client and scheme. `httptools` (absent here) would normalise an absolute target to its path; the guard would then see `/api/…` and require the token. |
 | F13 | **FAIL as expected** (one test vacuous), fixed on the verifier side | See §8.4. The other retargets are not weakened. |
-| F14 | **PASS** | Contributor command notes: `aeroforge-server` "serves web/dist if built; `--no-serve-ui` for the Vite dev UI on 47611". web.md "Running": dev mode with `--no-serve-ui`, the built UI "the default once web/dist exists", `--ui-origin` for another dev port. api.md: the default, dev mode, origin-form-only public paths, and the link file. SECURITY.md: the token-free list includes the default served UI, and the dev-mode residual. All match the code (F10). The one claim that RW7 qualifies is web.md's "The served UI … has no such hop": true of the start-up link, but a served-UI server still honours 47611. |
+| F14 | **PASS** | The project's internal command notes (not in the repository): `aeroforge-server` "serves web/dist if built; `--no-serve-ui` for the Vite dev UI on 47611". web.md "Running": dev mode with `--no-serve-ui`, the built UI "the default once web/dist exists", `--ui-origin` for another dev port. api.md: the default, dev mode, origin-form-only public paths, and the link file. SECURITY.md: the token-free list includes the default served UI, and the dev-mode residual. All match the code (F10). The one claim that RW7 qualifies is web.md's "The served UI … has no such hop": true of the start-up link, but a served-UI server still honours 47611. |
 
 ### 8.3 Defects found in this round
 
@@ -1570,7 +1570,7 @@ unit select is squeezed). Screenshots taken after the fix confirm aligned rows, 
 - Linux: throw-away containers from the local `gcc:14` image (`--rm --network none`, names
   `af-r6-*`), whose Debian CPython 3.13.5 runs `uitree.py`/`fsutil.py`/`store.py` probes. Real
   POSIX ACLs are written as root with `os.setxattr`. Every CPU-heavy command runs under
-  a local CPU-concurrency limit.
+  the host's shared CPU-job limit.
 
 ### 14.1 Expectations (written and committed before running anything)
 
@@ -1919,7 +1919,7 @@ The order constraint from §6.6 stands.
   - Chromium was installed by `npm run e2e` into the project-local `web/.cache/ms-playwright`;
   - this venv's base interpreter is the uv-managed CPython 3.13.18 that lives in `.worktrees/desktop/desktop/.cache/python` (uv's choice; noted because deleting that worktree breaks this venv);
   - no sudo, no global configuration, no other worktree or container touched;
-  - every CPU-heavy command ran under a local CPU-concurrency limit.
+  - every CPU-heavy command ran under the host's shared CPU-job limit.
 - **#36 trial:** run in a scratch export (`git archive` of the merge-tree result), not in a worktree.
 - **Implementation unchanged.** Mutations V1–V11 were applied one at a time and restored by the script; `git diff --quiet -- python` was clean afterwards.
 - **What changed:** this report, `tests/verify_web_r6_{store,reports,text,merge}.py` and the container probe `tests/verify_web_r6_linux.txt`. The local-only state files were read only.
@@ -1957,7 +1957,7 @@ projects, escaped logs and CLI rows).
   `node_modules` (`npm ci`). Nothing copied.
 - New tests: `tests/verify_web_r7.py`. Open defects get strict xfails naming their ID. Live
   servers and e2e use ports in 47870–47879, checked free first; 47610/47611 are never bound.
-  Every CPU-heavy command runs under a local CPU-concurrency limit.
+  Every CPU-heavy command runs under the host's shared CPU-job limit.
 
 ### 16.1 Expectations (written and committed before running anything)
 
@@ -2066,7 +2066,7 @@ Also Info, without tests: a traceback keeps its newlines; `aeroforge.*` loggers 
 
 ### 16.5 Gate
 
-I ran `bash scripts/check.sh` (full, under a local CPU-concurrency limit) with `web/dist` built, at `e87c375`: 3a35833 plus my expectations and tests, before RW26 was found. I waited for it to finish: **All checks passed, exit 0.**
+I ran `bash scripts/check.sh` (full, under the host's shared CPU-job limit) with `web/dist` built, at `e87c375`: 3a35833 plus my expectations and tests, before RW26 was found. I waited for it to finish: **All checks passed, exit 0.**
 
 It covered:
 - cargo fmt and clippy;
@@ -2108,7 +2108,7 @@ It covered:
   - 47610/47611 were never bound;
   - every server I started was stopped in `finally` or by Playwright;
   - afterwards `lsof -iTCP:47870-47879 -sTCP:LISTEN` is empty.
-- **CPU:** every pytest, build, e2e and gate run was made under a local CPU-concurrency limit.
+- **CPU:** every pytest, build, e2e and gate run was made under the host's shared CPU-job limit.
 - **Probe scratch files:** my ad-hoc probes left five `tmp*` directories at the worktree root (`mkdtemp(dir=".")`). They were mine; I removed them before the gate, and none was committed.
 - **No side effects elsewhere:** no sudo, nothing installed globally, no other worktree or container touched, and the ai-agents worktree was not opened. The local-only state files were read only.
 - **Probe slip:** one later probe (RW26) again used `mkdtemp(dir=".")` while the gate ran, putting a `tmp*` directory at the worktree root for a few seconds. That root is outside `ruff`'s and pytest's paths. I removed it, and `git status` was clean.
@@ -2153,7 +2153,7 @@ Docs: docs/api.md (409 `project_unwritable`; dangling `head` under 422), docs/mo
   `.venv/bin/pytest` points into this worktree) and `node_modules` (`npm ci`). Nothing was copied.
 - New tests go in `tests/verify_web_r8.py`. Every open defect gets a strict xfail naming its ID.
 - Live servers and e2e use ports in 47880–47889, checked free first; 47610/47611 are never bound.
-- Every CPU-heavy command runs under a local CPU-concurrency limit.
+- Every CPU-heavy command runs under the host's shared CPU-job limit.
 
 ### 18.1 Expectations (written and committed before running anything)
 
@@ -2337,7 +2337,7 @@ No Critical, High or Medium defect is open. **RW22, RW23, RW24 and RW26 are fixe
 
 ### 18.5 Gate
 
-I ran `bash scripts/check.sh` (full, under a local CPU-concurrency limit) at `af82f52`: 1d68808 plus my expectations, tests and e2e reproducer. I waited for it to finish.
+I ran `bash scripts/check.sh` (full, under the host's shared CPU-job limit) at `af82f52`: 1d68808 plus my expectations, tests and e2e reproducer. I waited for it to finish.
 
 - **First run: exit 1, for environmental reasons only.** `tests/verify_web_recheck_live.py` gave 1 failed (C18) and 4 setup errors (C17), all on port 47720.
   - The file picks a free port in 47720–47739, but another session's server took 47720 between the check and the bind ("127.0.0.1:47720 is already in use by another listener").
@@ -2389,7 +2389,7 @@ I ran `bash scripts/check.sh` (full, under a local CPU-concurrency limit) at `af
   - one of my probes hung on a FIFO, and I stopped it by its PID;
   - afterwards no listener is left on 47880–47889.
 - **CPU:**
-  - every pytest, e2e, gate and race run was made under a local CPU-concurrency limit. All 6 of its slots were often held by other sessions, and waits were up to 50 s.
+  - every pytest, e2e, gate and race run was made under the host's shared CPU-job limit. All 6 of its slots were often held by other sessions, and waits were up to 50 s.
   - Short single-process probes (seconds each) ran directly.
 - **Probe scratch:** all ad-hoc probes and their temporary projects lived in the session scratchpad, not in the worktree, and were removed. `git status` was clean apart from my commits.
 - **No side effects elsewhere:**
@@ -2434,7 +2434,7 @@ I ran `bash scripts/check.sh` (full, under a local CPU-concurrency limit) at `af
 
 Docs: docs/api.md (409 `project_unwritable`, 422 `project_unreadable`), docs/modules/service.md.
 
-Gate: `bash scripts/check.sh` (full, under a local CPU-concurrency limit) passed on this tree. pytest: 2065 passed, 2 skipped (opt-in Docker and browser checks), 1 xfailed (I1). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. ruff, typecheck, lint, cargo-deny, licences, notices, pip-audit, API types and build all pass. e2e (`npm run e2e`, ports 47794/47795), two runs: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22: no analyses plugin), 1 skipped, each.
+Gate: `bash scripts/check.sh` (full, under the host's shared CPU-job limit) passed on this tree. pytest: 2065 passed, 2 skipped (opt-in Docker and browser checks), 1 xfailed (I1). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. ruff, typecheck, lint, cargo-deny, licences, notices, pip-audit, API types and build all pass. e2e (`npm run e2e`, ports 47794/47795), two runs: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22: no analyses plugin), 1 skipped, each.
 
 ## 20. Verifier re-check of round 9 (RW27–RW37) at a5f15e8
 
@@ -2446,7 +2446,7 @@ Gate: `bash scripts/check.sh` (full, under a local CPU-concurrency limit) passed
 - New tests go in `tests/verify_web_r9.py`. Every open defect gets a strict xfail naming its ID.
 - In-process probes use `create_app(port=47890)` with a matching `base_url`. Live servers and
   e2e use ports in 47890–47899, checked free first. 47610/47611 are never bound.
-- Every CPU-heavy command runs under a local CPU-concurrency limit.
+- Every CPU-heavy command runs under the host's shared CPU-job limit.
 
 ### 20.1 Expectations (written and committed before running anything)
 
@@ -2620,7 +2620,7 @@ PR's "Round 9" section.
 
 ### 20.5 Gate
 
-I ran `bash scripts/check.sh` (full, under a local CPU-concurrency limit) on this tree: a5f15e8 plus my expectations, `tests/verify_web_r9.py` and this report. I waited for it to finish.
+I ran `bash scripts/check.sh` (full, under the host's shared CPU-job limit) on this tree: a5f15e8 plus my expectations, `tests/verify_web_r9.py` and this report. I waited for it to finish.
 
 **Result: All checks passed, exit 0, on the first run.** It covered:
 - cargo fmt and clippy;
@@ -2697,7 +2697,7 @@ No live test met a port collision. e2e is not part of the gate; it ran twice (F7
   - 47610/47611 were never bound;
   - the kill test's children were started and SIGKILLed by PID by my own script, and none is left.
 - **CPU:**
-  - every pytest, gate, e2e, injector, race and kill run was made under a local CPU-concurrency limit. All 6 of its slots were often held by other sessions, with waits of several minutes;
+  - every pytest, gate, e2e, injector, race and kill run was made under the host's shared CPU-job limit. All 6 of its slots were often held by other sessions, with waits of several minutes;
   - short single-process probes ran directly.
 - **Disk image:** an 8 MB HFS+ image under the session scratchpad, attached with `hdiutil` (no sudo) for the real full-disk tests, and detached afterwards.
 - **Scratch:** ad-hoc probes, the injector and their projects lived in the session scratchpad, not in the worktree.
@@ -2765,7 +2765,7 @@ Not in this round: the write-ahead intent marker for the kill window (§20 F2), 
 
 Docs: docs/modules/service.md.
 
-Gate: `bash scripts/check.sh` (full, under a local CPU-concurrency limit) passed on the final tree. pytest: 2135 passed, 2 skipped (opt-in), 2 xfailed (I1 and the kept RW38 commit marker above). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. All other steps pass. e2e, two runs on the final tree: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22), 1 skipped, each. The first gate run on an earlier tree failed 28 tests; both causes are described above.
+Gate: `bash scripts/check.sh` (full, under the host's shared CPU-job limit) passed on the final tree. pytest: 2135 passed, 2 skipped (opt-in), 2 xfailed (I1 and the kept RW38 commit marker above). cargo: 356 passed, 3 ignored. web unit tests: 209 passed. All other steps pass. e2e, two runs on the final tree: 31 passed, 1 failed (`workflow.spec.ts:57`, the known C22), 1 skipped, each. The first gate run on an earlier tree failed 28 tests; both causes are described above.
 
 ## 22. Verifier re-check of round 10 (RW38–RW45) on main d7ba84a
 
@@ -2785,7 +2785,7 @@ Gate: `bash scripts/check.sh` (full, under a local CPU-concurrency limit) passed
 - New tests: `tests/verify_web_r10_recheck.py`. Every confirmed defect is a strict xfail naming
   its ID (RW46–RW50). In-process probes use `create_app(port=47890)` with a matching
   `base_url`, and no socket is bound. e2e ran on random free ports, checked first.
-- Every pytest, e2e and build command ran under a local CPU-concurrency limit.
+- Every pytest, e2e and build command ran under the host's shared CPU-job limit.
 
 ### 22.1 Expectations (from reading main's code before running the new probes)
 
@@ -3083,7 +3083,7 @@ byte-identical after regeneration.
 Docs: `docs/api.md` (the `/api/projects` row, the 422 row and the reports row) and
 `docs/modules/service.md` (Limits).
 
-Checks (all under a local CPU-concurrency limit, 8 slots):
+Checks (all under the host's shared CPU-job limit, 8 slots):
 - Every `tests/verify_web_r*.py`, `tests/verify_web_recheck_*.py`, `tests/verify_ai_agents*.py`
   and `tests/verify_components*.py`: **1508 passed, 12 skipped, 1 xfailed**. The xfail is I1, which
   is pre-existing. The skips are opt-in (`web/dist`, browser, Docker, the rsign oracle, a local

@@ -315,8 +315,8 @@ These are properties of the source data, not of the implementation.
 flag the region; refuse or warn on the step size; limit or flag the reduced rates; ignore or
 reject guesses for non-free controls.
 
-**For the maintainer.** The project rules require a progress-log entry for every ignored test.
-The verifier does not edit the progress log, so the maintainer needs to add entries for D1 to D4.
+**For the maintainer.** The project's internal rules require an entry in the maintainers' internal progress log
+(not in the repository) for every ignored test. The verifier does not edit that log, so the maintainer needs to add entries for D1 to D4.
 *Update (implementer, §9):* the four tests are no longer ignored; they run and pass.
 
 ## 5. Observations (no defect, or documentation only)
@@ -564,8 +564,8 @@ All are added to SOURCES.md.
 | R6 | low | `python/aeroforge/dynamics.py:92` | The D4/O3 notes (`warnings`, `seed_attempts`, `initial_alpha_used`) reach Python only through `TrimResult.raw`. A Python user never sees "guess ignored" or "converged from fallback seed" | `tests/verify_dynamics_recheck_bindings.py::test_rc_py3_trim_notes_are_typed_fields` (`xfail(strict=True)`) |
 | R7 | medium (process); **fixed by the re-check verifier** | `pyproject.toml` | pytest's default pattern (`test_*.py`) did not collect `tests/verify_*.py`. The first verifier's 19 Python tests had therefore **never run in `scripts/check.sh`**: `--collect-only` found 0. Added `python_files = ["test_*.py", "verify_*.py"]`. This is a trivial config fix and changes no implementation code. All 19 pass, plus the 3 new ones | — |
 
-**For the maintainer.** The project rules require a progress-log entry for every ignored or
-xfail test. The verifier does not edit the progress log, so entries are needed for R1–R6.
+**For the maintainer.** The project's internal rules require an entry in the maintainers' internal progress log
+(not in the repository) for every ignored or xfail test. The verifier does not edit that log, so entries are needed for R1–R6.
 
 ### 10.4 Per-item verdicts
 
@@ -734,7 +734,7 @@ Each correction is also recorded in the header of its test.
 **Merge recommendation.**
 - The D1–D4 fixes and O1–O7 are verified correct, with no regressions.
 - Merging `feat/dynamics` is acceptable, provided that:
-  1. R1, R2, R4, R5 and R6 are recorded in the progress log with their ignored or xfail tests;
+  1. R1, R2, R4, R5 and R6 are recorded in the maintainers' internal progress log (not in the repository) with their ignored or xfail tests;
   2. the rotor element is labelled **implemented**, not numerically verified as a whole, until
      R1 and R2 are fixed;
   3. the R7 collection fix is merged with it, so the verifier's Python tests run in the gate.
@@ -863,7 +863,7 @@ and `nondim_rate_validated` are optional with defaults, and older files load unc
   It also gives RC-E2's own ratios (4.80 / 58.2 / 19.8 / 5.73 / 4.81 / 0.39).
 - Why the altitude error grew was not investigated. RC-E2 still asserts the false claim; it
   stays `#[ignore]` with its reason updated to "R5 resolved by withdrawing the claim … fails by
-  design; kept as evidence". **It needs a progress-log entry** (maintainer).
+  design; kept as evidence". **It needs an entry in the maintainers' internal progress log (not in the repository)** (maintainer).
 
 **R6, trim notes in Python: fixed.**
 - `TrimResult` has typed `warnings: list[str]`, `seed_attempts: int` and
@@ -932,7 +932,7 @@ No tolerance in a verifier test was loosened.
   accuracy claim is carried by the dt = 0.0125 run (6.35e-6).
 
 ### 11.5 Open items for the maintainer
-- Progress log: RC-E2 is still `#[ignore]` (R5, kept as evidence). R1–R4 and R6 no longer have
+- The maintainers' internal progress log (not in the repository): RC-E2 is still `#[ignore]` (R5, kept as evidence). R1–R4 and R6 no longer have
   ignored or xfail tests.
 - Not modelled: post-stall rotor thrust, negative thrust, Johnson's Table 3 VRS model,
   flapping, H-force and μ² power terms.
@@ -1198,7 +1198,7 @@ claim and the new per-state table in report §7 are correct.
 | `verify_ref::bemt` | `θe ≤ 0` cut-off removed | legitimate (§12.4 step 3; R3-C2 covers θe < 0) |
 | `rotor_edgewise.rs` E3 at y = 0 | bound 10h + √(2h) | legitimate: the √ singularity of the law at x = −2, y → 0 (R3-A5 iii shows the O(y) jump at the left edge) |
 | `rates_and_stability_monitor.rs` F5 | 1e-6 → 1e-2 rad/s | Acceptable as a reclassification: RK4 is stable but inaccurate at hλ ≈ −2.5. The new bound is post hoc and loose, and F5 checks a run that ends 1 s before the refusal. R3-M2 independently checks the last accepted run (up to the refusal time) and finds ≤ 2.0e-3 rad/s, so the loose bound hides nothing |
-| `verify_recheck_eom.rs` RC-E2 | kept `#[ignore]` as evidence of the withdrawn claim | **Not appropriate as is.** The test asserts a claim that is now known to be false, so it can never pass. Its ignore reason cites a report, not an issue (project rule: no `#[ignore]` on a failing test without an issue reference). Recommendation: replace it with a passing test of the corrected table. `verify_r3_eom.rs::r3_e1` now does that (±10 %), and `r3_e2` documents the cause. Then delete RC-E2 or rewrite it to assert the corrected ratios |
+| `verify_recheck_eom.rs` RC-E2 | kept `#[ignore]` as evidence of the withdrawn claim | **Not appropriate as is.** The test asserts a claim that is now known to be false, so it can never pass. Its ignore reason cites a report, not an issue (project's internal rule: no `#[ignore]` on a failing test without an issue reference). Recommendation: replace it with a passing test of the corrected table. `verify_r3_eom.rs::r3_e1` now does that (±10 %), and `r3_e2` documents the cause. Then delete RC-E2 or rewrite it to assert the corrected ratios |
 | `verify_dynamics_recheck_bindings.py` | R6 strict xfail removed | legitimate: the defect is fixed (R3-P1) |
 
 ### 12.8 Corrections after the first run
@@ -1290,7 +1290,7 @@ Observations (no test asserts them as defects):
 - Before merge or immediately after:
   1. open an issue for R3-1 and reference it from the `#[ignore]`;
   2. open issues for R3-2 and R3-3;
-  3. replace RC-E2 as described in §12.7 (it violates the project's issue-reference rule for
+  3. replace RC-E2 as described in §12.7 (it violates the project's internal issue-reference rule for
      ignored tests as it stands).
 - Before reporting quadcopter results to users, resolve O-R3-1 (per-rotor `cl_max`).
   Fix R3-1 before any gust or turbulence work with fixed-step integrators. Until then, users

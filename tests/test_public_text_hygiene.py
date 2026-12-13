@@ -7,14 +7,15 @@ Three checks run over every tracked text file:
   progress log, roadmap, hand-off, environment and module-status notes kept outside git);
 * (c) no mention of the local CPU-slot tool, which is not part of the repository.
 
-Each check has an explicit allow-list of the files that must keep such text, almost all because
-their bytes are pinned by component-build fragment hashes. A reference anywhere else fails the
+Each check has its own allow-list of individual files that must keep such text, with the reason
+for each: files whose bytes are pinned by component-build fragment hashes, their paired tests,
+the release workflow (on hold), and this test where it names what it searches for. Directories
+are never allow-listed, so a new file anywhere, including under a pinned directory, fails the
 test. Binary files (a NUL byte in the first 8 KiB, git's own heuristic) are skipped.
 """
 
 from __future__ import annotations
 
-import fnmatch
 import re
 import subprocess
 from pathlib import Path
@@ -24,22 +25,34 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SELF = "tests/test_public_text_hygiene.py"
 
-# The patterns are assembled from pieces so that this file's own source does not spell them out.
-DECISION_REF = re.compile(rb"D-0" + rb"\d\d")
+# The patterns are assembled from pieces so that this file's own source does not spell them out
+# where it need not.
+DECISION_REF = re.compile(rb"(?<![A-Za-z0-9])D-0" + rb"\d\d(?!\d)")
 LOCAL_ONLY_NAMES = ("AGENTS", "CLAUDE", "DECISIONS", "PROGRESS", "ROADMAP", "HANDOFF",
                     "ENVIRONMENT", "VALIDATION")
+# A name counts at a path start: after a character that is not part of a word, a path or a
+# hyphenated name, or after ``./``, ``../`` or ``<repo>/`` (which all mean the repository root).
+# So ``docs/VALIDATION.md`` or ``MY-AGENTS.md`` would be other files and do not match.
 LOCAL_ONLY_FILE = re.compile(
-    rb"(?<![A-Za-z0-9_])(?:" + b"|".join(n.encode() for n in LOCAL_ONLY_NAMES) + rb")\.md")
+    rb"(?:(?<![A-Za-z0-9_/.\-])|(?<=\./)|(?<=>/))(?:"
+    + b"|".join(n.encode() for n in LOCAL_ONLY_NAMES) + rb")\.md")
 CPU_SLOT = re.compile(rb"cpu" + rb"[-_]slot", re.IGNORECASE)
 
-#: Files whose bytes are pinned and so keep their references, shared by all three checks.
-PINNED = (
+#: (a) Decision references: whole files that keep them.
+DECISION_REF_ALLOW_FILES = (
     # On hold: the release workflow is not edited until its own review.
     ".github/workflows/release.yml",
-    # Source patches applied to third-party builds; their hashes are part of the build inputs.
-    "patches/**",
-    # Component manifests and built fragments record hashes of the files they describe.
-    "packaging/components/**",
+    # SU2 source patches; their hashes are build inputs.
+    "patches/su2/mpi/0001-mpi-without-parmetis.patch",
+    "patches/su2/mpi/0002-linear-partition-without-parmetis.patch",
+    # Component manifests and built fragments, which record hashes and quote pinned text.
+    "packaging/components/avl.json",
+    "packaging/components/platform-policy.json",
+    "packaging/components/built/aeroforge-benchmarks-any.json",
+    "packaging/components/built/avl-linux-aarch64.json",
+    "packaging/components/built/avl-macos-aarch64.json",
+    "packaging/components/built/xfoil-linux-aarch64.json",
+    "packaging/components/built/xfoil-macos-aarch64.json",
     # Fragment-pinned component build inputs.
     "scripts/components/binscan.py",
     "scripts/components/build_solver.py",
@@ -47,12 +60,10 @@ PINNED = (
     "tests/test_components_binscan_formats.py",
     "tests/test_components_binscan_r2.py",
     "tests/verify_components_r3_licence.py",
-    # This file names what it searches for.
+    # This file quotes the allowed lines below.
     SELF,
 )
-
-#: (a) Decision references: the pinned files, plus single pinned lines in otherwise free files.
-DECISION_REF_ALLOW_FILES = PINNED
+#: (a) Decision references: single pinned lines in files that are otherwise checked.
 DECISION_REF_ALLOW_LINES = {
     # The three evidence lines of the licence policy that the built fragments quote byte for byte.
     "licenses/policy.toml": (
@@ -69,11 +80,20 @@ DECISION_REF_ALLOW_LINES = {
     ),
 }
 
-#: (b) Local-only file names: the pinned files only.
-LOCAL_ONLY_FILE_ALLOW_FILES = PINNED
+#: (b) Local-only file names: the two SU2 source patches, whose hashes are build inputs.
+LOCAL_ONLY_FILE_ALLOW_FILES = (
+    "patches/su2/mpi/0001-mpi-without-parmetis.patch",
+    "patches/su2/mpi/0002-linear-partition-without-parmetis.patch",
+)
 
-#: (c) The local CPU-slot tool: the pinned files only.
-CPU_SLOT_ALLOW_FILES = PINNED
+#: (c) The local CPU-slot tool: only this file, which describes what it searches for.
+CPU_SLOT_ALLOW_FILES = (SELF,)
+
+ALLOW_LISTS = {
+    "decision refs": (DECISION_REF, DECISION_REF_ALLOW_FILES),
+    "local-only names": (LOCAL_ONLY_FILE, LOCAL_ONLY_FILE_ALLOW_FILES),
+    "cpu-slot": (CPU_SLOT, CPU_SLOT_ALLOW_FILES),
+}
 
 
 def _tracked_text_files() -> list[tuple[str, bytes]]:
@@ -94,16 +114,13 @@ def _tracked_text_files() -> list[tuple[str, bytes]]:
     return files
 
 
-def _allowed(name: str, globs: tuple[str, ...]) -> bool:
-    return any(fnmatch.fnmatchcase(name, g) for g in globs)
-
-
-def _hits(pattern: re.Pattern[bytes], allow_files: tuple[str, ...],
+def _hits(files: list[tuple[str, bytes]], pattern: re.Pattern[bytes],
+          allow_files: tuple[str, ...],
           allow_lines: dict[str, tuple[bytes, ...]] | None = None) -> list[str]:
     allow_lines = allow_lines or {}
     hits = []
-    for name, data in _tracked_text_files():
-        if _allowed(name, allow_files):
+    for name, data in files:
+        if name in allow_files:
             continue
         for lineno, line in enumerate(data.splitlines(), 1):
             if pattern.search(line) and line.rstrip() not in allow_lines.get(name, ()):
@@ -112,24 +129,31 @@ def _hits(pattern: re.Pattern[bytes], allow_files: tuple[str, ...],
 
 
 def test_patterns_match_what_they_should() -> None:
-    assert DECISION_REF.search(b"see D-0" + b"15 section 2")
+    ref = b"D-0" + b"15"
+    assert DECISION_REF.search(b"see " + ref + b" section 2")
+    assert DECISION_REF.search(b"(" + ref + b")") and DECISION_REF.search(ref + b"; next")
     assert not DECISION_REF.search(b"NASA TN D-6643") and not DECISION_REF.search(b"D-1")
+    assert not DECISION_REF.search(b"XD-015") and not DECISION_REF.search(b"D-0150")
     for n in LOCAL_ONLY_NAMES:
-        assert LOCAL_ONLY_FILE.search(f"see {n}.md for".encode())
-        assert LOCAL_ONLY_FILE.search(f"`../{n}.md`".encode())
-        assert not LOCAL_ONLY_FILE.search(f"MY_{n}.md".encode())
+        md = f"{n}.md"
+        for s in (f"see {md} for", f"`{md}`", f"({md})", md, f"../{md}", f"./{md}",
+                  f"<repo>/{md}", f'"{md}"'):
+            assert LOCAL_ONLY_FILE.search(s.encode()), s
+        for s in (f"MY_{md}", f"MY-{md}", f"docs/{md}", f"x.{md}", f"a{md}"):
+            assert not LOCAL_ONLY_FILE.search(s.encode()), s
     assert not LOCAL_ONLY_FILE.search(b"docs/slice/m2-validation.md")
     assert CPU_SLOT.search(b"bash .local-tools/cpu" + b"-slot.sh x")
     assert CPU_SLOT.search(b"CPU" + b"_SLOT_COUNT=4")
 
 
-@pytest.mark.parametrize("globs", [DECISION_REF_ALLOW_FILES, LOCAL_ONLY_FILE_ALLOW_FILES,
-                                   CPU_SLOT_ALLOW_FILES])
-def test_allow_list_entries_exist(globs: tuple[str, ...]) -> None:
-    """Every allow-list entry names a tracked file, so a typo fails here instead of
-    silently matching nothing."""
-    names = [n for n, _ in _tracked_text_files()]
-    assert [g for g in globs if not any(fnmatch.fnmatchcase(n, g) for n in names)] == []
+@pytest.mark.parametrize("check", sorted(ALLOW_LISTS))
+def test_allow_list_entries_are_tracked_and_still_needed(check: str) -> None:
+    """Every allow-listed file is tracked and still contains what it is allowed to keep, so
+    the lists cannot silently go stale or carry a typo."""
+    pattern, allow = ALLOW_LISTS[check]
+    files = dict(_tracked_text_files())
+    assert [n for n in allow if n not in files] == []
+    assert [n for n in allow if not pattern.search(files[n])] == []
 
 
 def test_allowed_lines_are_present() -> None:
@@ -141,12 +165,13 @@ def test_allowed_lines_are_present() -> None:
 
 
 def test_no_decision_log_references() -> None:
-    assert _hits(DECISION_REF, DECISION_REF_ALLOW_FILES, DECISION_REF_ALLOW_LINES) == []
+    files = _tracked_text_files()
+    assert _hits(files, DECISION_REF, DECISION_REF_ALLOW_FILES, DECISION_REF_ALLOW_LINES) == []
 
 
 def test_no_local_only_file_names() -> None:
-    assert _hits(LOCAL_ONLY_FILE, LOCAL_ONLY_FILE_ALLOW_FILES) == []
+    assert _hits(_tracked_text_files(), LOCAL_ONLY_FILE, LOCAL_ONLY_FILE_ALLOW_FILES) == []
 
 
 def test_no_cpu_slot_tool() -> None:
-    assert _hits(CPU_SLOT, CPU_SLOT_ALLOW_FILES) == []
+    assert _hits(_tracked_text_files(), CPU_SLOT, CPU_SLOT_ALLOW_FILES) == []

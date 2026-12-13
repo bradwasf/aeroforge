@@ -149,8 +149,8 @@ strict xfail that fails for the right reason.
 
 The graph engine as a whole stays **implemented**. Its other open items (R11-1/3/4 stale
 routes in unusual layouts, R11-5) are outside this round and unchanged. This round removes
-only the masquerade blocker from the "Graph engine" row of the module-status table (README.md
-"Module status").
+only the masquerade blocker from the "Graph engine" row of the project's internal module-status notes
+(not part of the repository).
 
 Test lines (this worktree, uv CPython 3.13.18):
 - `uv run pytest -q -n 4 tests/verify_graph_masquerade.py`

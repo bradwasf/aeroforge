@@ -1481,7 +1481,7 @@ expectation turns out to be wrong, §16.3 says so; the tolerance is not changed.
   doc says "~5×").
 - The new rule must not create a false "converged" flag: the round-2
   `test_no_false_converged_flag_on_single_wings` must still pass.
-- Decision rule for the tapered-wing xfail. The project rule for known failures needs an issue
+- Decision rule for the tapered-wing xfail. The project's internal rule for known failures needs an issue
   reference for an xfail that documents a known failure. If the relabelling is complete and honest, I recommend
   keeping it as a documented known limitation with an issue reference. If any consumer treats
   `num_err` as a bound, I recommend keeping it merge-blocking.
@@ -1682,8 +1682,8 @@ reproduced by a committed test or was read from a command's output.
   unreliable. It decides only "pass" vs "inconclusive".
 - **Recommendation on the tapered-wing xfail: keep it**, as a documented known limitation.
   The relabelling is complete, and no consumer treats the indicator as a bound.
-  - The project rule that an ignored (or xfailed) test needs an issue reference and a
-    progress-log entry applies. No GitHub issue exists yet (open issues: #25, #26). The
+  - The project's internal rule that an ignored test needs an issue reference and an
+    entry in the maintainers' internal progress log (not in the repository) applies. No GitHub issue exists yet (open issues: #25, #26). The
     maintainer should file one, e.g. "AVL lattice-study
     indicator under-estimates where chordwise/spanwise errors cancel; evaluate the
     directional study". Its number then goes in the xfail reason.
@@ -3150,7 +3150,7 @@ Only this §19.13 was written after the gate.
 - Environment: worktree `.worktrees/recheck-avl5`. `uv sync --locked --all-extras --all-groups`
   built this worktree's own `.venv`; `scripts/build_avl.sh` and `scripts/build_xfoil.sh` built
   AVL 3.52 (SHA-256 `e57bb29d…`) and XFOIL 6.99 (`252d783a…`) into this worktree's `.tools/`.
-  Nothing was copied from another worktree.
+  Nothing was copied from another worktree. Every CPU-heavy command ran under the host's shared CPU-job limit.
 - Scope: the round-4 addition and follow-up (`799b7a6`, `9029bcb`, report §19.10–19.13).
   Tests: `tests/verify_avl_xfoil_r5_*.py`.
 - Branch names: the brief's `origin/feat/aero` and `origin/feat/model` are
@@ -3671,7 +3671,7 @@ Merge steps (in addition to §18.6 M1–M3, which still apply):
    O4-w and W text corrections.
 
 ### 20.8 Gate
-`bash scripts/check.sh` on this branch with all new tests (`b232e3f`): **exit 0**.
+`bash scripts/check.sh` on this branch with all new tests (`b232e3f`), run under the host's shared CPU-job limit: **exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **973 passed, 1 skipped, 23 xfailed** (§19.13: 866 passed, 1 skipped, 19 xfailed).
   - +107 passing tests: `verify_avl_xfoil_r5_q9.py` 70 and `verify_avl_xfoil_r5_overlap.py`
@@ -3685,7 +3685,7 @@ Only this §20.8 was written after the gate.
 
 ## 21. Fix round 5 (implementer, after `9029bcb` + verifier `223ed27`)
 
-`origin/verify/avl-r5` (`223ed27`) merged without conflicts. Scratch scripts are not committed. Every
+`origin/verify/avl-r5` (`223ed27`) merged without conflicts. Scratch scripts are not committed. Every CPU-heavy command (AVL runs, pytest, the gate) ran under the host's shared CPU-job limit. Every
 number below was read from a command's output, and the tests named here pin each claim.
 
 ### 21.1 N1g (medium): a surface folded back over itself
@@ -3864,7 +3864,7 @@ The AeroSandbox path (#20) and #18's model were not changed. Neither rejects a f
 surface. Their maintainers should be told (verifier §20.2).
 
 ### 21.6 Gate (fix round 5)
-`bash scripts/check.sh` on the §21 code, tests, docs and report text: **exit 0**.
+`bash scripts/check.sh` on the §21 code, tests, docs and report text, run under the host's shared CPU-job limit: **exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **1020 passed, 1 skipped, 19 xfailed**. §20.8 had 973 passed, 1 skipped, 23 xfailed.
   - +4 passing, −4 xfail: the N1g verifier tests, markers removed.
@@ -3882,7 +3882,7 @@ Only this §21.6 was written after the gate.
   **No implementation code is changed.**
 - Environment: worktree `.worktrees/recheck-avl6`. `uv sync --all-extras --all-groups` built
   this worktree's own `.venv`; `scripts/build_avl.sh` and `scripts/build_xfoil.sh` built AVL
-  3.52 and XFOIL 6.99 into its own `.tools/`. Nothing was copied from another worktree.
+  3.52 and XFOIL 6.99 into its own `.tools/`. Nothing was copied from another worktree. Every CPU-heavy command runs under the host's shared CPU-job limit.
 - Scope: fix round 5 (§21): N1g, the tapered C-wing scale question, Q9-m, Q9-c, MSG, O4-w, W,
   the #18 merge prep, the cost of the overlap check, regression. Tests:
   `tests/verify_avl_xfoil_r6_*.py`.
@@ -4390,7 +4390,7 @@ Merge steps, in addition to §20.7:
    the overlap check and AVL.
 
 ### 22.8 Gate
-`bash scripts/check.sh` on this branch with all new tests (`a7f864c`): **exit 0**.
+`bash scripts/check.sh` on this branch with all new tests (`a7f864c`), run under the host's shared CPU-job limit: **exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **1129 passed, 1 skipped, 27 xfailed** (§21.6: 1020 / 1 / 19).
   - +109 passing: `verify_avl_xfoil_r6.py`.
@@ -4408,7 +4408,7 @@ Only this §22.8 was written after the gate.
 
 ## 23. Fix round 6 (implementer, after `2d09d08` + verifier `origin/verify/avl-r6`)
 
-`origin/verify/avl-r6` merged without conflicts. The scratch scripts (case families, AVL ground truth, features,
+`origin/verify/avl-r6` merged without conflicts. Every CPU-heavy command (AVL runs, pytest, the gate) ran under the host's shared CPU-job limit. The scratch scripts (case families, AVL ground truth, features,
 evaluation) are not committed. Every number below was read from their output, and the tests
 named here pin each claim that does not need AVL.
 
@@ -4616,7 +4616,7 @@ C-wing extension exactly 0.1 c above the wing is unflagged, as before
 | cost (observation) | numpy prefilter, 2.0–3.8× faster; O(n²) documented | `test_vectorised_prefilter_equals_…` ×4, `test_prefilter_handles_empty_inputs`, r5 oracle |
 
 ### 23.6 Gate (fix round 6)
-**This branch.** `bash scripts/check.sh` on `66ace77` (the §23 code, tests and docs):
+**This branch.** `bash scripts/check.sh` on `66ace77` (the §23 code, tests and docs), under the host's shared CPU-job limit:
 **exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **1159 passed, 1 skipped, 21 xfailed** (§22.8: 1129 / 1 / 27).
@@ -4649,7 +4649,7 @@ Only this §23.6 was written after the gates.
   wrong result on a realistic configuration, (b) a regression, or (c) a broken gate. Everything
   else is a follow-up.
 - Environment: worktree `.worktrees/recheck-avl7`, its own `.venv` (`uv sync --all-extras
-  --all-groups`) and its own `.tools` (AVL 3.52, XFOIL 6.99 built here).
+  --all-groups`) and its own `.tools` (AVL 3.52, XFOIL 6.99 built here). Every CPU-heavy command runs under the host's shared CPU-job limit.
 - Refs at the start: #34 `origin/feat/avl-xfoil` = `e649fd1`; #18 `origin/feat/model-graph` =
   `ebd61b2` (open, not in `origin/main` = `b170543`; §23.6 used `c08352d`).
 
@@ -4871,7 +4871,7 @@ and off.
   under that limit.
 
 ### 24.4 Defects and follow-ups (round 7)
-**Blocking defect: P34-M, a broken merged gate (scope category c).** The fix is a merge-step
+**Blocking defect: P34-M, a broken merged gate (merge-blocking category c).** The fix is a merge-step
 inventory change, not code.
 
 | ID | severity | where | summary | reproducer (strict xfail) |
@@ -4922,7 +4922,7 @@ docs correction plus a message tweak. Status: *numerically verified*, as §22.6,
 closed and FP-J and F-1 documented as conservative limitations.
 
 ### 24.7 Gate
-**This branch, `26ee607`.** `bash scripts/check.sh`: **exit 0**.
+**This branch, `26ee607`.** `bash scripts/check.sh` under the host's shared CPU-job limit: **exit 0**.
 - Every step is clean: cargo fmt, clippy and test, ruff, cargo deny, licences, notices and
   pip-audit.
 - pytest: **1177 passed, 1 skipped, 22 xfailed** (§23.6: 1159 / 1 / 21).

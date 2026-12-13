@@ -917,7 +917,7 @@ Independent verifier, fresh worktree (`.worktrees/recheck-desktop5`), own `.venv
 keys only, in a temporary directory, deleted afterwards. No workflow run, tag, release or sudo;
 nothing installed globally; only my own processes are signalled, by PID; every CPU-heavy command
 runs under the host's shared CPU-job limit; ports 47610/47611 are used only by the lifecycle and
-the live app tests, and only while free. **Focused round** (project rule): block only for a
+the live app tests, and only while free. **Focused round** (round scope): block only for a
 realistic user-facing failure (data loss, wrong instance or service adoption, updater/signature
 weakness, hang or crash in a normal flow), a regression, or a broken gate/lifecycle; everything
 else is a follow-up.

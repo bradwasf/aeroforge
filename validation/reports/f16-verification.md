@@ -344,7 +344,7 @@ of the figure it cites.**
   at 0°". The 0° value (−3.93 %) matches the number, but Fig. 10's δh = 0 data are not at 0°
   (RMS 11× the best). Under the Part 1 rule, "flap fixed" is not established: the text does not
   say so, and Fig. 10 is undetermined.
-- Any new static-margin definition is the owner's decision and must be registered before it is
+- Any new static-margin definition is the maintainers' decision and must be registered before it is
   run.
 - Test: `test_v7_static_margin_benchmark` (strict xfail). Supporting passing tests:
   `test_v7_flap_state_of_figs_9_and_10`, `test_v7_figure_implied_static_margin`.
@@ -419,7 +419,7 @@ It is applied as written, to every finding of the capability.
 | Capability | Recommendation | Evidence |
 |---|---|---|
 | Table III transcription and Appendix B build-up (Python evaluator and Rust `aero_buildup` element) | **numerically verified** | V1: 229 of 229 cells, Table I and Appendix A 27 of 27. V2: 22 800 grid values, 3 000 random points, 32 Rust points and the CG transfer, all ≤ 7.1e-15 inside the tables' range; cargo 4410 values 3.55e-15. No medium finding. Scope: TP 1538 does not state its interpolation; both codes assume multilinear. Beyond α = 45° with the flap below 25°, the documented extrapolation (O-1) is a modelling choice, not verified against any source. |
-| 1g trims and lateral modes | **implemented** (stays). Not benchmark validated. | The numerical evidence is complete and passes: V3 6 of 6 trims, V4 6 of 6 eigenvalue sets, both code-to-code to ≤ 1.3e-7. The benchmark passes 20 of 24 (V5, FV-2). FV-2 and FV-3 are medium findings of this capability, so under the Part 1 rule it does not reach numerically verified until they are resolved or the owner reclassifies them. |
+| 1g trims and lateral modes | **implemented** (stays). Not benchmark validated. | The numerical evidence is complete and passes: V3 6 of 6 trims, V4 6 of 6 eigenvalue sets, both code-to-code to ≤ 1.3e-7. The benchmark passes 20 of 24 (V5, FV-2). FV-2 and FV-3 are medium findings of this capability, so under the Part 1 rule it does not reach numerically verified until they are resolved or the maintainers reclassify them. |
 | Deep-stall trims (zeros of Cm,t at full stabilator) | **benchmark validated** | V6: 65.79° vs 66 ± 2° and 58.57° vs 60 ± 2°, stable. Verifier and repository identical (≤ 1e-6°). Built on the numerically verified build-up. This is agreement with TP 1538's reading of its own Fig. 10, i.e. of the same wind-tunnel tables, not an independent measurement. |
 | Static margin | **implemented** (stays) | FV-1: −0.36 % vs −4 ± 1.5 %. The function reproduces its definition exactly (1e-12). The definition's flap state is not the one of the cited figure. |
 

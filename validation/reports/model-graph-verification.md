@@ -3070,7 +3070,7 @@ image (linux/arm64, Debian CPython 3.13.5, GCC 14), `--network none`, `--rm`, co
 was used only in a throw-away `uv run --with cython --with setuptools` overlay (nothing installed
 in the project venv or globally). Old code (`0fc58e0`) was run from a `git archive` copy on
 `PYTHONPATH` with the same `_core` binary (MD5 equal), never from another worktree. Every
-CPU-heavy command ran under a local CPU-concurrency limit. Load average 25–60.
+CPU-heavy command ran under the host's shared CPU-job limit. Load average 25–60.
 
 Suite (copied from `uv run pytest -q`): `tests/verify_model_r9_keys.py` **29 passed, 13
 xfailed**. Every xfail is `strict=True, raises=AssertionError` and names its defect; each was
@@ -3276,7 +3276,7 @@ If the maintainer prefers to merge now, listing R9-1 to R9-3 in "Still not cover
 only) would make them documented routes under this report's rule, and #18 would then have no
 open major defect. Either way the PRs that depend on #18 need no API change.
 
-**Gate.** `bash scripts/check.sh` on this branch at `042f3ae`
+**Gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch at `042f3ae`
 (all round-9 tests; the next commit changes only this report), macOS arm64, uv-managed CPython
 3.13.18: **exit code 1**, failing at the pytest step on exactly one test, R9-5's
 `tests/test_graph_fix8.py::test_o_r8_d_keyed_heap_types_are_collected_and_their_entries_dropped`
@@ -3422,7 +3422,7 @@ nodes, because it depends on each node's `runtime_state`. graph.md states all of
   re-runs; a stale result is never served.
 * O-R9-c is left as is: a false alarm, never stale.
 
-**Gate.** `bash scripts/check.sh` on the committed tree (this
+**Gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit) on the committed tree (this
 report section was added afterwards), macOS arm64, worktree `.venv` (pyenv CPython 3.13.7):
 **exit code 0**, "All checks passed."
 * cargo fmt and clippy: clean.
@@ -3565,7 +3565,7 @@ Maintainer decisions, taken as given:
 * An AST diff `587729b` → `fc24039` of every changed test file shows exactly what the report lists.
 * `test_graph_fix3.py`'s new assertion is checked against the full reason string. It must still fail if the reason changed type or holder. Mutation check: a reason with another type, or with no annotation, must fail it.
 
-**H: gate.** `bash scripts/check.sh`, exit 0.
+**H: gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit), exit 0.
 
 ### Results
 
@@ -3575,7 +3575,7 @@ Maintainer decisions, taken as given:
   * This worktree's fresh `.venv` (`uv sync --all-extras --all-groups`): uv-managed CPython 3.13.18, where `math` is built in.
   * pyenv CPython 3.13.7 (`math` is `lib-dynload/math…so`), run on the same site-packages through `PYTHONPATH`.
 * Old code (`34215de`) ran from a `git archive` copy on `PYTHONPATH`, with the same `_core.abi3.so` (MD5 equal), never from another worktree.
-* Every CPU-heavy command ran under a local CPU-concurrency limit. Load average 9–11 during timing.
+* Every CPU-heavy command ran under the host's shared CPU-job limit. Load average 9–11 during timing.
 * No Docker was needed this round.
 
 **Suite.** `tests/verify_model_r10_keys.py`, helpers `tests/_verify_model_r10_helpers.py`.
@@ -3748,7 +3748,7 @@ Both majors only affect user projects that build their own compiled extensions. 
 
 ### Gate
 
-`bash scripts/check.sh` on this branch at `7c10a7f` (all round-10 tests; the next commit changes only this report). macOS arm64, uv-managed CPython 3.13.18: **exit code 0**, "All checks passed." Copied from the output:
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch at `7c10a7f` (all round-10 tests; the next commit changes only this report). macOS arm64, uv-managed CPython 3.13.18: **exit code 0**, "All checks passed." Copied from the output:
 * cargo fmt and clippy: clean.
 * cargo test: 92 passed, 0 failed, 8 ignored.
 * ruff: "All checks passed!".
@@ -3889,7 +3889,7 @@ stamp: the image count, the size of `sys.modules` and the sum of the module ids.
   1 skipped. The skip is the verifier's by-design control skip.
 * The gate below ran on the worktree's pyenv CPython 3.13.7.
 
-**Gate.** `bash scripts/check.sh` ran on the committed tree;
+**Gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit) ran on the committed tree;
 this report section was added afterwards. Platform: macOS arm64, worktree `.venv` (pyenv
 CPython 3.13.7). Result: **exit code 0**, "All checks passed."
 * cargo fmt and clippy: clean.
@@ -4056,7 +4056,7 @@ Claim: r10/r8 is 1.02–1.11×, and r10 is far below r9 with many extensions. Pa
   * pyenv CPython 3.13.7, with `math` a `.so`, in a second environment outside the tree (`UV_PROJECT_ENVIRONMENT=<scratch>/venv3137`, `UV_PYTHON=…/3.13.7/bin/python3.13`). The whole gate ran there.
 * Old code (`fc24039`, `34215de` and earlier commits, for the bisection) ran from `git archive` copies on `PYTHONPATH`, with the same `_core.abi3.so` (MD5 `480ef4be…` in every copy). It never ran from another worktree.
 * Linux checks used the existing `gcc:14` image, offline (`--network none`, `--rm`, one container named `af-r11-buildid`). No other container or image was touched.
-* Every CPU-heavy command ran under a local CPU-concurrency limit.
+* Every CPU-heavy command ran under the host's shared CPU-job limit.
 
 **Suite.** `tests/verify_model_r11_keys.py` (helpers `tests/_verify_model_r11_helpers.py`): **28 passed, 13 xfailed** on 3.13.18, and the same on 3.13.7 (gate below). Every xfail is `strict=True, raises=AssertionError` and names its defect.
 
@@ -4259,7 +4259,7 @@ Fail-safe defects that could be tracked after the merge: **R11-2** (message only
 
 ### Gate
 
-`bash scripts/check.sh` on this branch at `406a960` (all round-11 tests; the next commit changes only this report). macOS arm64. Both runs: **exit code 0**, "All checks passed." Copied from the output:
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch at `406a960` (all round-11 tests; the next commit changes only this report). macOS arm64. Both runs: **exit code 0**, "All checks passed." Copied from the output:
 
 | | uv CPython 3.13.18 (`.venv`) | pyenv CPython 3.13.7 (`UV_PROJECT_ENVIRONMENT` outside the tree; `math` a `.so`) |
 |---|---|---|
