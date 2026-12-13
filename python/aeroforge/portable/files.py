@@ -26,7 +26,7 @@ def change_time_ns(target: str | os.PathLike[str] | int, st: os.stat_result, *,
         return st.st_ctime_ns
     try:  # pragma: no cover - Windows only
         got = _windows_change_time(target, follow_symlinks)
-    except OSError:  # pragma: no cover - Windows only
+    except (OSError, ImportError, AttributeError):  # pragma: no cover - no usable Win32 API
         got = None
     return st.st_ctime_ns if got is None else got  # pragma: no cover - Windows only
 
