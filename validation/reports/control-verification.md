@@ -1763,3 +1763,68 @@ These were committed before the change, in `tests/test_frequency_estimate_covera
 | Cost (interleaved, min of 9, machine under load) | `_csolve` on `jωI − A` batches (50 000, 50 000, 10 000, 2000 and 500 points), main → now: n = 2: 9.9 → 18.8 ms (1.89×); n = 4: 19.5 → 33.4 (1.71×); n = 8: 9.2 → 15.0 (1.64×); n = 20: 7.5 → 10.7 (1.44×); n = 40: 7.6 → 9.9 (1.30×). `evaluate_with_error` under `estimates_only`: n = 6, 20 000 points: 28.3 → 79.5 ms (2.81×); n = 24, 2000 points: 23.6 → 59.0 (2.50×); n = 40, 1000 points: 35.6 → 83.8 (2.36×). `crossings` at n = 24 (min of 5): 0.251 → 0.632 s (2.51×). Script: random stable loops, `ω` log-spaced over `[1e−3, 1e3]`. |
 | Tests | `tests/test_frequency_estimate_coverage.py`: 14 tests (E1 as 12 parametrised chunks of one corpus, E2, E3). With 1e8c8ab's `frequency.py`: E2 and E3 fail, and the E1 corpus fails in chunks 1 and 7, which hold its well-conditioned misses; the other 10 E1 chunks pass there, because a chunk can only fail where the corpus has a miss. Targeted run over the 33 test files that import `aeroforge.control`: 625 passed. |
 | Singular after redo | When the scaled path finds a matrix exactly singular after its unscaled column failed the residual test, `_csolve` now raises `LinAlgError` (callers report a pole) instead of silently keeping the rejected column. |
+
+## 22. Re-check of the §21 fix round on main (independent verifier, 2026-12-12)
+
+Verifier, not the implementer. Branch `verify/recheck-graph-control-estimation` from main
+`d7ba84a`, which includes the §21 round (`8da15ae`, issue #48 / PR #70) and the later
+`frequency.py` changes of PRs #115 (#85 F1/F2) and #123 (#121). Product code unchanged.
+New tests: `tests/verify_control_recheck_r6_fixes.py` (63 tests; 3 marked `slow`).
+References: analytic values, the oracles `control_r5_oracle` / `control_r4_oracle`
+(`control_r5_families.compare`), and a plain Euclidean gcd over `Fraction` written in the test.
+Tolerances are stated in the test's docstring and were fixed before the first run.
+
+**Verifier tests:** the three §20 reproducers in `tests/verify_control_r6_margins.py` lost
+only their `xfail` markers. I diffed them against the verifier's `f7ff218`: the bodies are
+unchanged. They pass on main. The implementer's `tests/test_control_r6_followups.py`,
+`test_control_issue85_followups.py`, `test_frequency_extreme_range.py` and
+`test_frequency_estimate_coverage.py` also pass: 113 passed, together with
+`verify_control_r6_margins.py`.
+
+**Fail-before:** I overlaid `exact.py`, `frequency.py` and `lti.py` from `4c52b6f`
+(main before §21) on a scratch copy of the package. On it, 12 of my 63 tests fail:
+- the R6-D1 reproducer;
+- 5 R6-D2 fallback cases, with `ZeroDivisionError`;
+- the 3 R6-D3 CPU-gap seeds;
+- N8;
+- 2 gcd tests, which fail only because `_gcd_prime` does not exist there. They do not
+  discriminate.
+
+The 39 extreme-spread loops pass on both trees, so they show no regression but do not
+discriminate (see R6-D1 below).
+
+| ID | Item in §21 | My check on main | Verdict |
+|---|---|---|---|
+| R6-D1 | `isolate_positive` splits to octaves; `Root.refine` has a proven cap and raises at it; `_between` capped by root separation | **Proof read.** `refine_cap = bits(num) − bits(den) + 2 ≥ log₂(w/(rel·a)) + 1` for `r = w/(rel·a)`. After `cap` bisections the width is `≤ rel·a ≤ rel·lo`, because `lo ≥ a > 0` and `a` changes only when the root is found exactly. The loop checks after 0…cap bisections and then raises, so it never returns a loose bracket. `_between_cap`: with both brackets `≤ sep/256`, `64(w₀+w₁) ≤ g` holds, since `g ≥ sep − w₀ − w₁`. Sound when `f` is given (square-free), and a stopping rule otherwise, as its docstring says. **Tests.** (a) The §20 reproducer `1e300/(5e-324 s² + 1e300 s + 1)` is now **exact**: `status = ok`, `method = exact`, no flag, `ω_gc = 0.9999999999999999`, `DM = 1.5707963267948968`. The verifier's test also accepts `unvalidated`; mine requires exact. (b) 39 loops with coefficient spreads 1e400–1e624, including third order and subnormal leading coefficients: all 39 are `ok/exact`, and `compare` against the oracle gives no issue (brackets, PM/GM enclosures, stability, peaks). (c) 12 polynomials, each with 6 rational roots spread over `2^±3000` and a 3-root cluster `2^-200` apart: every root is isolated, refined to `rel = 2^-64`, and contains the known rational root | **fixed** |
+| R6-D2 | `_csolve` scaling (|z| > 2^511.5); `_float_hinf_norm` refuses `best = 0`; only `ValueError` documented | Seven systems with an analytic H∞ peak: `2/(εs+1)` for ε = 1e-300, 5e-324, and `3/(1e-200 s + 1)`; diagonal SS with poles `1e300…1.5e308` and positive residues, peak `Σrᵢ/pᵢ` at ω = 0 (derived in the test). Each is run with the default budget and with budget 0. Default: all **exact**, `value ≤ peak ≤ upper` by exact rational comparison. Budget 0: 6 return an estimate within 2.7e-14 relative of the peak (registered: 1e-9), flagged `time budget of 0 s exceeded`. One (`5e-324` leading) raises the documented `ValueError` ("the floating-point realisation … overflows"). No other exception. On `4c52b6f` the fallback raised `ZeroDivisionError` in 5 of the 7 cases. Re-checked after #115/#123: the scaled `_csolve` path still evaluates the R6-D2 loop correctly (implementer test `test_float_evaluation_of_the_r6_d2_loop_is_not_zero` passes) | **fixed** |
+| R6-D3 | Modular gcd (`_modular_gcd`); budget check per prime | **Proof read.** (i) For a prime not dividing both leading coefficients, `deg gcd_p ≥ deg h`. (ii) A candidate is accepted only with degree `dmin`, dividing both inputs exactly; it then divides `h` and has degree ≥ `deg h`, so it is `±h`. (iii) `bound_bits = bits(γ) + k + bits(‖·‖₂+1) + 1` gives `M > 2·max|Hⱼ|` by Landau–Mignotte, so the loop terminates. `_coprime` only needs `p` not to divide one of the leading coefficients: `lc h` divides both, and a primitive input is nonzero mod p. Sound. **Tests** against an independent Euclidean gcd over `Fraction`: 20 pairs whose leading coefficients are divisible by the first 3 modular primes, so those primes must be skipped. 20 pairs `h(x−r₁)`, `h(x−r₂)` with `r₂ = r₁ ± p₀p₁`: unlucky modulo the first two primes, where I checked the degree is `deg h + 1`. Coprime pairs `x−1`, `x−1−q` for each `q` in `_PRIMES` and `p₀`. 80 products with 2^60/2^200-bit coefficients, contents and negative signs. All equal. **Budget gaps:** CPU time between consecutive `_tick()` calls while the exact TF of `_true_hidden` (seeds 2, 3, 5, 7; hidden degree 3–6) forms: worst **0.234–0.248 s** (registered ≤ 1 s), 2.1–2.3 s CPU in total, 581–587 checks. Wall time of `loop_margins`, `peak_gain` and `disk_margin` on the same loops with forced budgets of 1 s and 2 s: **≤ budget + 0.08 s** in all 24 calls (load 6–8). All fall back with a flag, or with the documented `ValueError` (`peak_gain`) | **fixed** |
+| N7 | 20·log10(`DBL_MAX`) = 6165.09 dB | Computed: `6165.09` (2 d.p.); docs/modules/control.md line 136 says 6165.09 | **fixed** |
+| N8 | `_bisect_bits` with −0.0 and NaN | `f > 0` above 0.25 on `[−0.0, 1]`: returns 0.25, and no evaluation is negative or NaN. `(−0.0, 0.0)` returns +0.0; `(NaN, NaN)` returns NaN. Read: `(+0.0, −0.0)` has a negative `ib`, so it returns `a` (correct, a one-point bracket) | **fixed** |
+| N9 | Float-path refusal message | Implementer test `test_n9_…` passes; message read in `frequency.py` | **fixed** (no independent check beyond reading) |
+| N10 | `analyse` shares one budget | Implementer test `test_n10_…` passes (one outermost `budget` entry for a two-channel `analyse`). `robustness.monte_carlo` keeps one budget per sample, documented | **fixed** (implementer's test; read) |
+| N11 | `Ms`/`Mt` = inf for an unstable closed loop documented | `loop_margins(-2/(s+1)).ms == inf`; docstring carries N11 | **fixed** |
+
+### 22.1 Status recommendation
+
+- **Crossovers, GM, PM; Ms, Mt, disk margin; `peak_gain`/`hinf_norm` (exact path):** stay
+  **numerically verified**. R6-D1, R6-D2 and R6-D3 are now verifier-checked, so the
+  VALIDATION.md note "fixed in §21 without a verifier round" can be dropped. Evidence:
+  - this section's 63 tests;
+  - the §20 reproducers passing unchanged;
+  - fail-before on `4c52b6f`;
+  - the two proof reviews;
+  - the budget overshoot ≤ 0.08 s.
+- **Numerics fix batch #70, control part:** from **implemented (fixes)** to **numerically
+  verified**.
+- Not **benchmark validated**: the references are the project's independent oracles and
+  analytic cases, not published data. python-control is used only as a model container.
+- No blocking defect. Open items carried forward, not in §21: the #121 C1 limit (normwise,
+  not componentwise, in equilibrated units) and the componentwise-refinement follow-up
+  recorded under "Issue #121".
+
+*Test lines* (this worktree, uv CPython 3.13.18; one combined run over the three
+re-checks): `526 passed, 1 xfailed`. The control share is 176 passed:
+- `verify_control_recheck_r6_fixes.py`: 63, including the 3 slow tests;
+- `verify_control_r6_margins.py`, `test_control_r6_followups.py`,
+  `test_control_issue85_followups.py`, `test_frequency_extreme_range.py` and
+  `test_frequency_estimate_coverage.py`: 113 together.
