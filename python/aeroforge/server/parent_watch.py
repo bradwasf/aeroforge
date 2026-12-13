@@ -180,16 +180,124 @@ class ParentWatch:
         force.start()
 
 
-#: The reaper (DV-28): a separate, minimal Python process with its own interpreter lock. It reads
-#: the same stdin pipe as the server (end-of-file: the parent is gone) and its own stdin, a pipe
-#: whose write end only the server holds (end-of-file: the server is gone, so it exits). Once
-#: the parent is gone it gives the server ``bound`` seconds and then kills it, if the server is
-#: still its parent. Kept free of imports beyond the standard library, and of this package's
-#: module names (process listings match the server by them).
+#: The reaper (DV-28, #120): a separate, minimal Python process with its own interpreter lock.
+#: It reads the same stdin pipe as the server (end-of-file: the parent is gone) and its own
+#: stdin, a pipe whose write end only the server holds. On that pipe the server reports the
+#: processes that run analysis work, ``+<pid>`` when one starts and ``-<pid>`` once it is dead
+#: (:func:`aeroforge.portable.limits.process_started`: graph nodes' processes, solver
+#: subprocesses). End-of-file there means the server is gone, however it ended: the reaper
+#: kills the tree of every process still reported running, then exits. Once the parent is
+#: gone it gives the server ``bound`` seconds and then kills it, if the server is still its
+#: parent (its own stdin then reaches end-of-file and the trees go too).
+#:
+#: A reported process is identified by its PID and its start time, read when the report
+#: is read, and only if the server is then alive and its parent (see ``from_server``): a
+#: process that has another start time by the end is not touched, and reports still unread
+#: when the server died are dropped. Every pending report is read at once and served by one
+#: process-table snapshot, so a burst of starts does not build a backlog. A lost ``-<pid>``
+#: (the pipe was full) leaves an entry for a process that has ended; its PID then matches
+#: only a process that got the same PID within the same start-time tick (one second with
+#: macOS ``ps``, a clock tick on Linux), which needs the PID space to wrap in that tick. If a ``-<pid>`` was lost and its
+#: ``+<pid>`` was read late, after the PID went to another child of the server (an unreported
+#: one, e.g. ``multiprocessing``'s resource tracker), the reaper kills that child when the
+#: server is gone: a process the server itself started, which ends with it anyway.
 _REAPER = r"""
-import os, signal, sys, threading, time
+import os, signal, subprocess, sys, threading, time
 server, bound, parent_fd = int(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3])
 gone = threading.Event()
+nodes = {}  # pid -> start time: the processes the server reports running
+
+def table():
+    # {pid: (parent pid, start time)} of every process: one snapshot (/proc on Linux, one ps
+    # elsewhere; never "ps -p" with a list: one bad PID there voids the whole answer)
+    out = {}
+    if sys.platform.startswith("linux"):
+        for d in os.listdir("/proc"):
+            if d.isdigit():
+                try:
+                    with open(f"/proc/{d}/stat", "rb") as f:
+                        st = f.read().rsplit(b")", 1)[1].split()
+                    out[int(d)] = (int(st[1]), st[19].decode())
+                except (OSError, IndexError, ValueError):
+                    pass
+        return out
+    try:
+        text = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,lstart="], capture_output=True,
+                              text=True, timeout=10,
+                              env={"LC_ALL": "C", "PATH": "/bin:/usr/bin"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for line in text.splitlines():
+        f = line.split(None, 2)
+        if len(f) == 3 and f[0].isdigit() and f[1].isdigit():
+            out[int(f[0])] = (int(f[1]), f[2].strip())
+    return out
+
+def signal_all(pids, sig):
+    for p in pids:
+        try:
+            os.kill(p, sig)
+        except OSError:
+            pass
+
+def reap():
+    roots = dict(nodes)
+    nodes.clear()
+    if not roots:
+        return
+    snap = table()
+    tree = [p for p, start in roots.items() if snap.get(p, (0, None))[1] == start]
+    n = len(tree)
+    signal_all(tree, signal.SIGSTOP)
+    for _ in range(100):  # the descendants of stopped processes, until none is new
+        seen = set(tree)
+        new = [p for p, (pp, _) in table().items() if pp in seen and p not in seen]
+        if not new:
+            break
+        signal_all(new, signal.SIGSTOP)
+        tree += new
+    signal_all(tree, signal.SIGKILL)
+    if tree:
+        sys.stderr.write(f"aeroforge reaper: the service (PID {server}) is gone; killing "
+                         f"{n} node process tree(s) it left running "
+                         f"({len(tree)} process(es))\n")
+        sys.stderr.flush()
+
+def from_server():
+    buf = b""
+    while True:
+        try:
+            chunk = os.read(0, 65536)  # everything pending: one snapshot serves all of it
+        except InterruptedError:
+            continue
+        except OSError:
+            chunk = b""
+        if not chunk:
+            break
+        *lines, buf = (buf + chunk).split(b"\n")
+        lines = [ln for ln in lines if ln[:1] in (b"+", b"-") and ln[1:].isdigit()]
+        snap, alive = {}, False
+        if any(ln[:1] == b"+" for ln in lines):
+            # A start report is taken only for a child of the LIVE server. The snapshot comes
+            # first and the liveness check after it: this process is the server's child, and
+            # once the server has died this process is re-parented for good, so getppid() ==
+            # server after the snapshot proves the server was alive during it (a reused PID
+            # of the server can never become this process's parent). A process whose parent
+            # was then the live server is one the server started, not a reused PID; reports
+            # still unread when the server died are discarded, never signalled.
+            snap = table()
+            alive = os.getppid() == server
+        for ln in lines:
+            pid = int(ln[1:])
+            if ln[:1] == b"-":
+                nodes.pop(pid, None)
+            elif alive and pid != os.getpid():
+                ppid, start = snap.get(pid, (0, None))
+                if start and ppid == server:
+                    nodes[pid] = start
+    reap()
+    os._exit(0)
+
 def until_eof(fd, then):
     try:
         while os.read(fd, 4096):
@@ -197,7 +305,8 @@ def until_eof(fd, then):
     except OSError:
         pass
     then()
-threading.Thread(target=until_eof, args=(0, lambda: os._exit(0)), daemon=True).start()
+
+threading.Thread(target=from_server).start()  # not a daemon: the reaper ends when it does
 threading.Thread(target=until_eof, args=(parent_fd, gone.set), daemon=True).start()
 gone.wait()
 time.sleep(bound)
@@ -210,30 +319,53 @@ if os.getppid() == server:
 
 
 def start_reaper(bound_s: float, *, pipe_fd: int = 0) -> object | None:
-    """POSIX: start the reaper (:data:`_REAPER`, DV-28) for this process and return its
-    ``Popen``; None on Windows, where the bound holds only for nodes that release the GIL.
+    """POSIX: start the reaper (:data:`_REAPER`, DV-28, #120) for this process and return its
+    ``Popen``; None on Windows, where the bound holds only for nodes that release the GIL (and
+    node processes and solvers run in kill-on-close Job Objects, which the system closes with
+    the service).
 
     The server's own watch (:class:`ParentWatch`) runs on Python threads: a node stuck in a C
     call that holds the GIL would keep them, and so the whole orphaned service, from running
     until the call returns. The reaper does not share that lock. It ends the service only when
     the parent is gone and the service is still alive ``bound_s`` later, which a service that
-    can run never is: its own shutdown ends within ``SHUTDOWN_GRACE_S``."""
+    can run never is: its own shutdown ends within ``SHUTDOWN_GRACE_S``.
+
+    It also installs a process tracker (:func:`aeroforge.portable.limits.add_process_tracker`)
+    that reports node processes and solver subprocesses to the reaper, which kills the trees
+    still running when this process is gone, killed included (#120). The reports are written
+    without blocking: one that does not fit in the pipe is dropped (that process is then not
+    covered), and none is written once the reaper is gone."""
     if os.name == "nt":
         return None
     import subprocess
 
+    from aeroforge.portable.limits import add_process_tracker
+
     parent = os.dup(pipe_fd)  # inheritable only through pass_fds
     r, w = os.pipe()  # the reaper's stdin; this process holds the write end until it exits
     try:
-        return subprocess.Popen(
+        proc = subprocess.Popen(
             [sys.executable, "-I", "-S", "-c", _REAPER, str(os.getpid()), f"{bound_s:g}",
              str(parent)],
             stdin=r, stdout=subprocess.DEVNULL, pass_fds=(parent,), close_fds=True)
+    except BaseException:
+        os.close(w)
+        raise
     finally:
         os.close(r)
         os.close(parent)
-        os.set_inheritable(w, False)
-        _REAPER_PIPES.append(w)  # never closed: closing it would end the reaper
+    os.set_inheritable(w, False)
+    os.set_blocking(w, False)  # the write end only: the reaper's read end is its own
+    _REAPER_PIPES.append(w)  # never closed: closing it would end the reaper
+
+    def report(started: bool, pid: int) -> None:
+        try:
+            os.write(w, f"{'+' if started else '-'}{pid}\n".encode("ascii"))
+        except OSError:  # the pipe is full (BlockingIOError) or the reaper is gone
+            pass
+
+    add_process_tracker(report)
+    return proc
 
 
 _REAPER_PIPES: list[int] = []

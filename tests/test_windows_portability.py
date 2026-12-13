@@ -382,6 +382,36 @@ def test_engine_records_why_a_node_has_no_job(monkeypatch):
     assert any("no Job Object" in str(w) for w in rep.records["burn"].warnings)
 
 
+def test_engine_puts_every_process_node_in_a_job_and_closes_it(monkeypatch):
+    # issue #120: without limits too, so the system ends the node's tree when the service ends
+    jobs: list[FakeJob] = []
+
+    def fake_open(proc):
+        jobs.append(FakeJob())
+        jobs[-1].assign(proc)
+        return jobs[-1], None
+
+    monkeypatch.setattr(L, "open_tree_job", fake_open)
+    eng, _ = _engine(NodeSpec("burn", E.ProcessBurn, settings={"seconds": 0.05}))
+    rep = eng.run({})
+    assert rep.outcomes["burn"] == "executed", rep.records["burn"].error
+    (job,) = jobs
+    assert len(job.assigned) == 1 and job.closed == 1
+    assert job.job_cpu_seconds is None  # no limit: no CPU backstop armed
+    assert not rep.records["burn"].warnings
+
+
+def test_engine_records_why_a_process_node_without_limits_has_no_job(monkeypatch):
+    monkeypatch.setattr(L, "open_tree_job", lambda proc: (
+        None, "no Job Object for the node process (test): CPU time is sampled only"))
+    eng, _ = _engine(NodeSpec("burn", E.ProcessBurn, settings={"seconds": 0.05}))
+    rep = eng.run({})
+    assert rep.outcomes["burn"] == "executed", rep.records["burn"].error
+    assert [str(w) for w in rep.records["burn"].warnings] == [
+        "no Job Object for the node process (test): the node's process tree is not ended by "
+        "the system if the service is killed"]
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX selection; the Windows one is "
                     "checked by tests/test_windows_only.py")
 def test_no_job_outside_windows_by_default():
