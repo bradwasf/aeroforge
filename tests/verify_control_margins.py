@@ -137,7 +137,7 @@ def test_python_control_stability_margins_reports_spurious_crossovers():
     """
     L = _pitch_hold_loop()
     A, B, C, D = _abcd(L)
-    _gm, _pm, _sm, wpc, wgc, _wsm = ct.stability_margins(L, returnall=True)
+    _gm, _pm, _sm, _wpc, wgc, _wsm = ct.stability_margins(L, returnall=True)
     mags = np.abs(loop_value(A, B, C, D, wgc, TS))
     true_gc = crossings(A, B, C, D, TS)["gc"]
     assert true_gc.size == 1 and true_gc[0] == pytest.approx(4.6021066, rel=1e-6)
