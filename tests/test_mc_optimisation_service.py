@@ -342,14 +342,16 @@ def test_o4_o6_navion_wing_loading_optimum_and_safety(nav):
 
 
 def _repeats(history, seen=()) -> int:
-    """Evaluations whose node result keys were already computed: by ``seen`` (an earlier run in
-    the same home) or earlier in ``history``. Those are the graph cache hits a run can have."""
-    known = {tuple(sorted(k.items())) for k in seen}
+    """Target-node results whose key was already computed: by ``seen`` (result keys of an
+    earlier run in the same home) or earlier in ``history``. ``graph_outcomes`` counts one
+    outcome per target node per evaluation, so this counts ``(node, key)`` pairs: the graph
+    cache hits a run can have, with one target node or several."""
+    known = {(node, key) for keys in seen for node, key in keys.items()}
     n = 0
     for e in history:
-        key = tuple(sorted(e["result_keys"].items()))
-        n += key in known
-        known.add(key)
+        for pair in e["result_keys"].items():
+            n += pair in known
+            known.add(pair)
     return n
 
 

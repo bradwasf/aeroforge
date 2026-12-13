@@ -214,7 +214,7 @@ def test_declared_path_accepts_qd_with_an_independent_seed():
     assert declared_rej == 0
     assert worst <= 1e-9
     # Pre-registered "of order −1e-38" was NOT met with this seed: −1.6e-36 measured (report
-    # §15.3). The published "≈ −1e-38" holds for the script's seed only; either way the
-    # negative variances are round-off far inside the declared atol (checked by declared_rej).
-    assert -1e-34 < min_var < 0.0
-    assert min_margin >= 0.0
+    # §15.3). Its magnitude is round-off and depends on the LAPACK build, so it is not pinned
+    # (#131): the negative variances must lie within the declared atol of 0 (min_margin), and
+    # some occur (the case is exercised; every build measured has them).
+    assert min_var < 0.0 and min_margin >= 0.0
