@@ -7,17 +7,17 @@ Branch `feat/airfoil-workspace` from `origin/main` 129e109. Date 2026-12-10.
 
 Key design decisions are summarised in [§11](#11-summary-of-design-decisions).
 
-## 0. Owner requirement and how this design answers it
+## 0. Requirement and how this design answers it
 
-> "Make standalone 2D airfoil design, analysis, comparison, and optimization a first-class
-> AeroForge workspace. Integrate established open-source airfoil databases and validated solvers,
-> including XFOIL and optional NeuralFoil acceleration, with higher-fidelity CFD where appropriate.
-> Support custom geometry import, parametric geometry generation, interactive editing, aerodynamic
-> polars, operating-condition sweeps, pressure distributions, boundary-layer analysis, experimental
-> validation, and direct integration into vehicle models. Clearly communicate solver limitations,
-> convergence failures, uncertainty, and applicable flow regimes. Make every capability accessible
-> through the GUI, CLI, Python API, and MCP without requiring AI. Aim to provide a comprehensive
-> modern alternative to standalone airfoil analysis software."
+The requirement: standalone 2-D airfoil design, analysis, comparison and optimisation are a
+first-class AeroForge workspace. It integrates established open-source airfoil databases and
+validated solvers, including XFOIL and optional NeuralFoil acceleration, with higher-fidelity CFD
+where appropriate. It supports custom geometry import, parametric geometry generation, interactive
+editing, aerodynamic polars, operating-condition sweeps, pressure distributions, boundary-layer
+analysis, experimental validation, and direct integration into vehicle models. It clearly
+communicates solver limitations, convergence failures, uncertainty, and applicable flow regimes.
+Every capability is accessible through the GUI, CLI, Python API and MCP without requiring AI. The
+aim is a comprehensive modern alternative to standalone airfoil analysis software.
 
 | Requirement phrase | Where answered | Key decision |
 |---|---|---|
@@ -213,7 +213,8 @@ Licence evidence was read from primary sources on 2026-12-10 (pages fetched as t
 files read through the GitHub API, source headers read as text). **Nothing was downloaded and
 executed.** Where only a secondary source or an archive capture could be reached, the table says
 so. The compatibility statements are engineering readings of the licence texts for the project's
-GPL-3.0-or-later distribution, **not legal advice**; items marked *owner* need an owner decision.
+GPL-3.0-or-later distribution, **not legal advice**; items marked *Maintainer decision* need a
+maintainer decision.
 
 ### 3.1 Policy
 1. AeroForge generates the analytic families (§2.3) locally. These are the built-in catalogue.
@@ -224,7 +225,7 @@ GPL-3.0-or-later distribution, **not legal advice**; items marked *owner* need a
    a provenance record (§3.3). The UI and CLI show the source's own credit and terms link next to
    any fetched airfoil.
 4. Validation data (§7) comes from US-government reports (public use permitted per NTRS record)
-   and the CC0 TMR repository, or from other sources only once the owner approves their terms
+   and the CC0 TMR repository, or from other sources only once the maintainer approves their terms
    under §3.2 (UIUC LSAT, S809: §12 questions 3–4). Test fixtures store the **digitised numbers with their citation**,
    never the report PDFs.
 5. AeroSandbox's bundled UIUC-derived `.dat` files (2 174 files in the repo; already in the locked
@@ -236,14 +237,14 @@ GPL-3.0-or-later distribution, **not legal advice**; items marked *owner* need a
 | Source | Terms found (primary evidence) | Verdict |
 |---|---|---|
 | **UIUC Airfoil Coordinates Database** (Selig; ≈ 1 600+ airfoils; `coord_seligFmt.zip`, page "Last updated 2/23/2026") [UIUC-ADS] | **No licence** on `coord_database.html`, `ads.html`, `ads_faq.html`, in the files, or inside the zip listing (1 673 `.dat` entries). Only a site footer "© 1994 - 2026 UIUC Applied Aerodynamics Group". The GPL wording on `ads.html` refers to **XFOIL**, not to the coordinates. Wayback captures 2003–2020 show the same. The collection merges contributed files (e.g. Lednicer) from many original sources. | **Do not bundle.** On-demand fetch of individual files by the user, with attribution to UIUC/Selig and to the original source named in the file header. Asking Selig for written redistribution terms is an open question (§12). |
-| **UIUC Low-Speed Airfoil Tests (LSAT) data**, vols 1–6 [UIUC-LSAT] | `pd.html`: "The airfoil performance data is copyrighted, and restrictions are placed on its use… must conspicuously state that it was produced under the UIUC Low-Speed Airfoil Test program". A copy of the licence, the copyright notice and `manifest.html` must accompany each distribution. `pd/pub/lsat/GPL.TXT`: "distributed under the GNU GENERAL PUBLIC LICENSE below… Michael Selig, July 14, 1995", followed by GPL **v2** text with **no "or later"**. | Usable as **separate data files** with `GPL.TXT`, the notice, the manifest and the credit. Not merged into code. GPL-2.0-only data next to GPL-3.0-or-later code is treated as mere aggregation (owner to confirm, §12). Initially fetch-on-demand like the coordinates. |
+| **UIUC Low-Speed Airfoil Tests (LSAT) data**, vols 1–6 [UIUC-LSAT] | `pd.html`: "The airfoil performance data is copyrighted, and restrictions are placed on its use… must conspicuously state that it was produced under the UIUC Low-Speed Airfoil Test program". A copy of the licence, the copyright notice and `manifest.html` must accompany each distribution. `pd/pub/lsat/GPL.TXT`: "distributed under the GNU GENERAL PUBLIC LICENSE below… Michael Selig, July 14, 1995", followed by GPL **v2** text with **no "or later"**. | Usable as **separate data files** with `GPL.TXT`, the notice, the manifest and the credit. Not merged into code. GPL-2.0-only data next to GPL-3.0-or-later code is treated as mere aggregation (maintainer to confirm, §12). Initially fetch-on-demand like the coordinates. |
 | **Airfoil Tools** (airfoiltools.com) [AT] | Footer of the airfoil pages: "No content or images on this web site should be reproduced without permission." No terms page exists, only a privacy page. | **Do not use as a data source.** Cross-reference in the capability survey only. Its data derives from UIUC and others, so the originals are used instead. |
 | **NASA/NACA reports via NTRS** (R460, R537, R824, R492, TM X-3069, TM X-3284, TM-4741, TM-4074, TM-4062, TP-1861, …) | [NTRS-TERMS] `sti.nasa.gov/disclaimers`: US-government works "are not protected by copyright in the U.S. (17 U.S.C. §105)", with copyright status per record in the metadata. Records checked via `ntrs.nasa.gov/api/citations/<id>` show `GOV_PUBLIC_USE_PERMITTED` (Ladson 19880019495, McCroskey 19880002254, R824 19930090976, and the records listed in App. A.5). | **Usable** for formulas, ordinates and digitised data with citation. Check every new record's copyright field, because contractor or grantee reports can be copyrighted. No NASA endorsement implied. |
 | **NASA Turbulence Modeling Resource** (moved to tmbwg.github.io/turbmodels) [TMR] | NASA page (updated 2026-05-19): "The website for the Turbulence Modeling Resource has moved!" Repository `TMBWG/turbmodels` licence: **CC0-1.0** (committed 2025-08-12). | **Usable and bundleable**, with citation as good practice. Third-party experimental data hosted there (e.g. digitised Gregory & O'Reilly) is not relicensed by CC0; each such dataset follows its own row. |
 | **SU2 TestCases** grids (probe A.4) | Repository licence LGPL-2.1 (research pass §4.4) | Usable for project-local validation runs. Not committed (size); fetched by the validation task with hashes. |
 | **Abbott & von Doenhoff**, *Theory of Wing Sections* (Dover) | Copyrighted ("Copyright © 1949, 1959 by Ira H. Abbott and Albert E. von Doenhoff", seen only in a secondary scan; Dover's own page was unreachable, HTTP 429) | **Reference only.** Its data appendices come from NACA R824, which is used instead. |
 | **Gregory & O'Reilly**, ARC R&M 3726 (NACA 0012 with roughness) | **Not found.** The Cranfield AERADE record returned HTTP 502. CDPA 1988 s.163(3) [CDPA-163] gives 50-year Crown copyright from commercial publication, but whether that applies has **not been verified**. | **Hold**: cite, don't digitise into fixtures, until rights are established. The TMR-hosted digitisation is subject to the same caveat. |
-| **NREL S809** (Somers, NREL/SR-440-6918; OSTI 437668) | Contractor report (Airfoils, Inc.), so probably not a US-government work. NLR (formerly NREL) disclaimer [NLR-DISCLAIMER]: documents "may be subject to U.S. and foreign Copyright Laws"; data terms require the notice in all copies and credit to DOE/NLR/Alliance, plus an indemnity clause. | **Owner decision.** Cite and don't bundle the PDF. Digitised values only after the owner accepts the data terms (§12). |
+| **NREL S809** (Somers, NREL/SR-440-6918; OSTI 437668) | Contractor report (Airfoils, Inc.), so probably not a US-government work. NLR (formerly NREL) disclaimer [NLR-DISCLAIMER]: documents "may be subject to U.S. and foreign Copyright Laws"; data terms require the notice in all copies and credit to DOE/NLR/Alliance, plus an indemnity clause. | **Maintainer decision.** Cite and don't bundle the PDF. Digitised values only after the maintainer accepts the data terms (§12). |
 | **AeroSandbox `airfoil_database/`** (2 174 `.dat`) | Package is MIT; the data directory has no licence or provenance file and is described as the "UIUC airfoil database". | **needs-review / not-used** (existing row in `licenses/data-and-models.md`). Shipping a dependency's files is not evidence that UIUC permits it. |
 | **NeuralFoil weights** | MIT (package `LICENSE.txt`; weights are package data). Training data is not published ("not (yet) uploaded"). | Usable (existing verified row). Training-set provenance remains needs-review for *accuracy* claims only. |
 
@@ -951,7 +952,7 @@ pass.
 Effort is a rough size class (S ≤ 1 day, M 2–4 days, L ≥ 1 week of one worker), an estimate.
 "Now" = can start from `origin/main` without touching files the open PRs change.
 
-| ID | Task | Depends on | Now? | Size | Verification (independent verifier per AGENTS.md) |
+| ID | Task | Depends on | Now? | Size | Verification (independent verifier) |
 |---|---|---|---|---|---|
 | T22-01 | **NACA 6/6A-series generator** (conformal mapping, §2.3) as a new standalone module `python/aeroforge/airfoil/naca6.py` | — | **yes** | L | vs naca456 / [NASA-TMX3069]-program outputs and R824 6-series ordinate tables (tolerances §7.1); symmetry, closure, thickness/camber invariants |
 | T22-02 | **Contracts**: `docs/contracts/section-polar.md` (`aeroforge.section_polar/1`), `airfoil_project/1` and `AirfoilDefinition` JSON Schema drafts | — | **yes** | S | schema round-trip tests on fixtures |
@@ -981,8 +982,9 @@ Recommended order:
 
 ### 10.3 Test and verification strategy (all tasks)
 - Every reference value cites an analytic derivation, a primary source read by the implementer,
-  or an executed independent oracle (AGENTS.md rule 1). Tolerances are written **before** the
-  first run, in the test, with the justification (rule 2).
+  or an executed independent oracle (CONTRIBUTING.md, "Every formula and dataset is cited").
+  Tolerances are written **before** the first run, in the test, with the justification
+  (CONTRIBUTING.md, "Tolerances are pre-registered").
 - Solver adapters: (a) log-to-state equality tests (no silent fill-in), (b) physics invariants,
   (c) cross-code checks, (d) experiment checks in the validation campaign only.
 - Each task gets an independent verification branch (`verify/airfoil-*`), as for the existing

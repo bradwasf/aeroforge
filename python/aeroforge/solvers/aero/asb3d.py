@@ -489,7 +489,8 @@ class _AsbAdapterBase:
 
 
 # --------------------------------------------------------------------------------------------
-# Model-form flags for control deflections (DECISIONS D-015; verification defects D4, D5)
+# Model-form flags for control deflections (results outside a validated regime are flagged;
+# verification defects D4, D5)
 # --------------------------------------------------------------------------------------------
 
 #: D5. AeroSandbox 4.2.10 models a deflected surface only as an effective-angle shift of the

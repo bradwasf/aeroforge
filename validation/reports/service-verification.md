@@ -192,14 +192,14 @@ Pillow bundled libraries:
 
 Housekeeping:
 - The acknowledgement note in `licenses/policy.toml:280` is stale. It says "Not distributed today (oracle/notebooks groups)", but the audit now reports scope `extra:report`. It also calls FTL "GPL-incompatible", which is true only for GPLv2.
-- Replace the note with the evidence above and keep the `needs-review/ack` status until the owner signs off. I did not edit `policy.toml`; the orchestrator owns licence policy.
+- Replace the note with the evidence above and keep the `needs-review/ack` status until the maintainer signs off. I did not edit `policy.toml`; the maintainer owns licence policy.
 
 ## 6. What I could not verify
 - **Real browsers.** The CSRF and rebinding analysis uses the Fetch standard plus curl/TestClient emulation of the requests a browser sends. Chrome's Private/Local Network Access may block some of these in Chrome. Firefox and Safari were not tested.
 - **Other platforms.** Only macOS was tested; Windows and Linux were not. On Windows, loopback is also reachable by other users, so D3 applies there too.
 - **Process-node cancellation.** Only cooperative thread-node cancellation was tested independently. Killing process nodes was not re-tested (the implementer's graph tests cover it).
 - **Real cost models and benchmarks.** None ship on this branch, so "no estimate available" was the only real-world path. There is no `validation/benchmarks/results`.
-- **The assistant against a real model endpoint.** Not run (separately billed APIs are prohibited). I used scripted `httpx.MockTransport` endpoints.
+- **The assistant against a real model endpoint.** Not run (calls to external model APIs were not permitted). I used scripted `httpx.MockTransport` endpoints.
 - **Approval-integrity threat model.** Not yet written on any branch at `147c6a5`, so I could not check the implementation against its text (its content, written later, is summarised in the header).
 - **Licence.** §5 is a technical assessment of the shipped licence texts, not legal advice. There is no FSF ruling on Qhull.
 - **The web UI (T10).** Not present.

@@ -6,7 +6,7 @@ is the minimum of 9 ``build_mesh`` calls or 5 graph evaluations (``geometry.mesh
 loft's check: ``off`` (returns 0), ``uncached`` (``self_intersections`` directly),
 ``cached`` (as shipped; the cache is cleared before each timed call).
 
-Run: ``bash .local-tools/cpu-slot.sh uv run python validation/scripts/verify_geometry_r6_timing.py``
+Run: ``uv run python validation/scripts/verify_geometry_r6_timing.py``
 """
 
 from __future__ import annotations

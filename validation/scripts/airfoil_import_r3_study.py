@@ -10,7 +10,7 @@ TE → upper → LE → lower → TE (strictly increasing after consecutive dupl
 N − 1), or if its normalised coordinates differ from the import of the same untransformed
 point set by more than ``1e-9 + 10·ρ`` (ρ: noise σ or rounding half-unit, chord units).
 
-Usage (repository root; CPU-heavy, run through .local-tools/cpu-slot.sh)::
+Usage (repository root; CPU-heavy)::
 
     uv run python validation/scripts/airfoil_import_r3_study.py rot  [out.json]
     uv run python validation/scripts/airfoil_import_r3_study.py back [out.json]

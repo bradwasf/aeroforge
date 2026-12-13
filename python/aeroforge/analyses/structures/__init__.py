@@ -2,6 +2,7 @@
 deflections, and wing-box sizing (``docs/modules/structures.md``)."""
 
 from aeroforge.analyses.structures.beam import (
+    BeamInputError,
     BeamResult,
     ElementStiffness,
     PointLoad,
@@ -22,6 +23,7 @@ from aeroforge.analyses.structures.wingbox import (
     MaterialAllowables,
     PointMass,
     SpanLoadShape,
+    WingBoxInputError,
     WingBoxResult,
     box_geometry_from_model,
     size_wing_box,
@@ -31,6 +33,7 @@ __all__ = [
     "HANDBOOK_MATERIALS",
     "MATERIAL_KEY_ALIASES",
     "TYPICAL_MATERIALS",
+    "BeamInputError",
     "BeamResult",
     "BoxGeometry",
     "CellSection",
@@ -42,6 +45,7 @@ __all__ = [
     "PointMass",
     "ShearFlow",
     "SpanLoadShape",
+    "WingBoxInputError",
     "WingBoxResult",
     "box_geometry_from_model",
     "handbook_material",

@@ -226,7 +226,8 @@ class WingBoxCase(Frozen):
     CL: ONE
     dynamic_pressure: PA
     lift_half_wing: N
-    """Lift on the box span (right half), N."""
+    """Lift the beam carries, N: ∫ L' dy from the box root (first section or root_y) to the
+    tip, right half. root_shear = lift_half_wing − relief_half_wing."""
     relief_half_wing: N
     """Inertia relief on the box span, N (n g × carried mass)."""
     root_shear: N

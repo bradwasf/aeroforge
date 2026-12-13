@@ -693,7 +693,7 @@ in place, in a fresh `uv sync --all-extras --all-groups` environment. It exited 
 
 The pytest count before the round-3 tests was not run separately.
 
-### Orchestrator resolution of round-3 finding T1
+### Maintainer resolution of round-3 finding T1
 * §8 of `validation/reports/analyses.md` now lists the fourth neglected term, −C_Zα (cos α − 1).
   It bounds |C_Z sin α| using |C_Z| ≤ C_L + |C_X| sin α, as the re-check does.
 * The bound becomes 4.1 % / 7.0 % of C_Lα and 0.6 / 1.0 %MAC. These are the exact
@@ -703,4 +703,4 @@ The pytest count before the round-3 tests was not run separately.
 * `test_report_bound_reproduces_from_its_stated_terms` had pinned the three-term numbers. It was
   retargeted to reproduce the printed four-term numbers from `_full_bound`.
 * Follow-up O10 (estimating the fine level's own integration error from one extra tighter run) is
-  recorded in PROGRESS.md as hardening. It does not block the merge.
+  recorded in the maintainers' internal progress log (not in the repository) as hardening. It does not block the merge.

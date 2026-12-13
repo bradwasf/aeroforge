@@ -522,7 +522,7 @@ The model applies three assumptions at T = T_std + ΔT: ideal gas, constant γ =
 
 **R1 (defect, low).** `us1976_delta_t` accepts T far below any sourced range (`isa.rs:275`: only `T > 0`).
 * Test: `verify_recheck_domain::delta_t_below_sourced_minimum_is_rejected`, ignored. It requires `OutOfDomain` for T ∈ {0.87, 50, 99} K, and Ok for 101 K and the US76 1 % cold extreme of 123 K.
-* This is not fixed here, because the choice of bound (100 vs 111 K, reject vs flag) is the owner's decision, not an unambiguous one.
+* This is not fixed here, because the choice of bound (100 vs 111 K, reject vs flag) is a maintainer decision, not an unambiguous one.
 
 **Change to `delta_t_adversarial`.** It required ΔT = −186 K at 86 km (T ≈ 0.87 K) to be *accepted*, which blocked any sourced lower bound. Its intent was no panic and no NaN. It now accepts either `OutOfDomain` or an Ok state whose fields are all finite and positive. Nothing else in the verifier's tests was changed.
 
@@ -581,11 +581,12 @@ Test runtime: `verify_recheck_statistics` takes about 47 s in the debug profile,
 
 **Merge recommendation: merge PR #19.**
 * D1 (high), D2, D4 and D5 are fixed and independently verified.
-* R1 is low severity and needs an owner decision on the bound. It can be applied before or after the merge; its test is ignored with this reference.
+* R1 is low severity and needs a maintainer decision on the bound. It can be applied before or
+  after the merge; its test is ignored with this reference.
 
-## Resolution of R1 (orchestrator, branch `feat/atmos`)
+## Resolution of R1 (maintainer, branch `feat/atmos`)
 
-The owner decision on R1 is to adopt the re-check's recommended bound.
+The decision on R1 is to adopt the re-check's recommended bound.
 * `isa::TEMPERATURE_MIN = 100.0` K was added, and `us1976_delta_t` returns `OutOfDomain` when T < 100 K.
 * The sources are those this re-check registered: NBS Circular 564 (the lowest tabulated viscosity point that Sutherland's constants are fitted to), NIST (the N₂/O₂ boiling points) and US76 Fig. 25.
 * `verify_recheck_domain::delta_t_below_sourced_minimum_is_rejected` is no longer ignored, and it passes.

@@ -28,7 +28,7 @@ appended under gfortran ≥ 10). Behaviour described below was read from the 6.9
 * **Coordinates** are normalised before they are written (:func:`normalise_coordinates`):
   leading edge at the origin, unit chord, Selig order. The transformation is recorded in the
   result settings and a warning is issued when it changed anything.
-* **Model-form uncertainty** (DECISIONS D-015): :data:`MODEL_FORM` holds the measured XFOIL
+* **Model-form uncertainty**: :data:`MODEL_FORM` holds the measured XFOIL
   vs experiment errors (Ladson, NASA TM-4074, NACA 0012); results outside that compared regime
   carry an ``unvalidated`` flag.
 """
@@ -358,7 +358,7 @@ def _re(lo: float, hi: float) -> DomainBound:
     return DomainBound("reynolds", lo, hi, "1", "TM-4074 Table I test Reynolds numbers")
 
 
-#: Model-form uncertainty of XFOIL 6.99 against experiment (DECISIONS D-015 §2): relative
+#: Model-form uncertainty of XFOIL 6.99 against experiment (validation/benchmarks/): relative
 #: error ``XFOIL / experiment − 1`` per metric, as the envelope of the compared Reynolds blocks
 #: (min and max rounded outward to 0.1 %), with Reynolds sub-bands where the error changes
 #: with Re. Measured values (2026-12-10; Re 2.0/3.94/5.97/8.86/11.9/18.9 e6):
@@ -399,7 +399,7 @@ NOT_BENCHMARKED = ("cm", "cdp", "top_xtr", "bot_xtr")
 
 
 def model_form_flags(case: XfoilCase) -> tuple[list[ResultFlag], list[ModelFormUncertainty]]:
-    """D-015 flags for one polar: which outputs lie outside the benchmarked regime.
+    """Model-form flags for one polar: which outputs lie outside the benchmarked regime.
 
     Returns the flags and the :data:`MODEL_FORM` entries whose regime contains the run (the
     metric-level uncertainties that apply). Everything outside the compared regime — another
@@ -426,7 +426,7 @@ def model_form_flags(case: XfoilCase) -> tuple[list[ResultFlag], list[ModelFormU
         return [ResultFlag(
             code="xfoil.outside_benchmark_regime", quantities=outs,
             message=f"XFOIL result outside the regime compared with experiment ({reason}); "
-                    "model-form uncertainty unknown (DECISIONS D-015; compared regime: "
+                    "model-form uncertainty unknown (compared regime: "
                     "Manifest.model_form_uncertainty)")], []
     flags = [ResultFlag(code="xfoil.quantity_not_benchmarked", quantities=NOT_BENCHMARKED,
                         message="cm, cdp and transition locations have not been compared with "

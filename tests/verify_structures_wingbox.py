@@ -206,13 +206,8 @@ def test_W1_case_C_root_cut_beam_loads(k):
     assert rel(c.beam.deflection[-1], ex.deflection[-1]) < 1e-10
 
 
-SV5 = ("SV-5 (medium): with a box root cut by root_y inboard of span-load strips, the reported "
-       "lift_half (node: lift_half_wing) integrates L' from the first strip, not from the box "
-       "root, so lift − relief no longer equals the root shear; the beam loads themselves are "
-       "correct")
-
-
-@pytest.mark.xfail(strict=True, reason=SV5)
+# Was a strict xfail for SV-5 (reported lift integrated from the first strip, not the box
+# root): fixed.
 @pytest.mark.parametrize("k", range(3))
 def test_W1_case_C_root_cut_reported_lift(k):
     r, geo, sl = sized(20, 1.2), geometry(1.2), span_load()
@@ -313,16 +308,7 @@ def _size(**kw):
     return size_wing_box(geometry(), MAT, span_load(), cases, MASS, **args)
 
 
-SV6 = ("SV-6 (medium): size_wing_box (public Python API) does not validate its load inputs: "
-       "q = 0 raises ZeroDivisionError; q < 0 returns a finite sized box; NaN q or load factor "
-       "returns NaN loads with infinite margins; NaN cm_ac, lift_chord_fraction or point-mass x "
-       "returns NaN twist while covers and webs are sized ignoring torque (NaN shear demands are "
-       "dropped by max()) with an infinite shear margin; n_elements = 0 silently drops a load "
-       "breakpoint. Not reachable through the node (validated settings; canonical JSON "
-       "rejects NaN)")
-
-
-@pytest.mark.xfail(strict=True, reason=SV6)
+# Was a strict xfail for SV-6 (size_wing_box load inputs not validated): fixed.
 @pytest.mark.parametrize("case", ["q-zero", "q-negative", "q-nan", "n-nan", "cm-nan", "lcf-nan",
                                   "pm-x-nan", "n-elements-zero"])
 def test_W10_invalid_inputs_rejected(case):
@@ -357,12 +343,7 @@ def test_W10_invalid_inputs_already_rejected():
         MaterialAllowables(math.nan, 7e10, 2.7e10, 3e8, 4e8)
 
 
-SV7 = ("SV-7 (low): a point mass within 1e-9 of the span from a mesh node is merged away by "
-       "_mesh, after which solve_cantilever rejects it as 'not on a beam node' (ValueError on "
-       "valid input)")
-
-
-@pytest.mark.xfail(strict=True, reason=SV7)
+# Was a strict xfail for SV-7 (point mass near a mesh node rejected): fixed.
 def test_W10_point_mass_near_node_carried():
     y = 2.0 + 0.3e-9 * B  # 1.5e-9 m from the node at y = 2.0 of the n = 10 mesh
     base = _size(box_mass_relief=False)
@@ -393,7 +374,7 @@ def test_W10_node_rejects_nan_cm_ac():
     assert rec.status != "ok"
 
 
-@pytest.mark.xfail(strict=True, reason=SV5)
+# Was a strict xfail for SV-5: fixed.
 def test_W1_node_root_y_lift_balance():
     """Through the node: root_y = 1.0 m cuts the stub strips at 0.25 and 0.75 m; the record
     must satisfy root_shear = lift_half_wing − relief_half_wing (1e-11)."""

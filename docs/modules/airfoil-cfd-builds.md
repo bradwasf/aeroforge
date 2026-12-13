@@ -7,7 +7,7 @@ external evidence is the 897×257 comparison with TMR's CFL3D/FUN3D results (rep
 verification B4a). Run to force stationarity, it gives cl 1.0967 and cd 0.01257: +0.53 % / +2.10 %
 against CFL3D and −0.15 % / +1.20 % against FUN3D. It is a code-to-code indication, not a gate
 test. Reports: `validation/reports/airfoil-cfd-builds.md` and the independent
-`airfoil-cfd-verification.md`. Module status is set by the orchestrator in `VALIDATION.md`.
+`airfoil-cfd-verification.md`. Module status is recorded in README.md "Module status".
 
 SU2 (RANS/Euler) and Construct2D (structured airfoil grids) are the top rung of the airfoil
 fidelity ladder (`docs/design/airfoil-workspace.md` §4.4). Both are **separate programs** that
@@ -105,7 +105,7 @@ the build fails loudly on the hash. It never continues silently.
   still provides MPI-IO. hwloc's cairo back-end is disabled (`--disable-cairo`). Otherwise `lstopo` linked
   the host's Homebrew cairo (macOS 27.0), a host-dependent library that also raised the floor
   above 26.0. The platform-floor linker check found it (report §9).
-- parallelism: `JOBS` (default 8, AGENTS.md cap).
+- parallelism: `JOBS` (default 8, the project's per-build cap of 8 jobs).
 
 **Construct2D**: the 13 sources are compiled in the upstream Makefile's order with `-O3 -Wall`,
 plus `-fdefault-real-8` for `xfoil_deps.f`, as upstream does. Upstream's `-g` and `-static` are

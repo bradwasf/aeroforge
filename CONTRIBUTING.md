@@ -50,10 +50,8 @@ The gate's pytest step runs in parallel with [pytest-xdist](https://pytest-xdist
   worker, and the run of any other checkout that has this helper) claims its own *port block*, a
   disjoint copy of every fixed port range, held with a file lock while the process runs. New
   live tests use `worker_ports(start, stop)` instead of a bare `range`.
-- The gate uses one core per worker. On a shared host that limits CPU-heavy jobs with a local
-  slot semaphore (such as `.local-tools/cpu-slot.sh`, which is not part of the repository), give
-  the gate as many slots as workers: `CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh
-  scripts/check.sh`, or `CPU_SLOT_COUNT=1` with `AEROFORGE_PYTEST_WORKERS=0`.
+- The gate uses one core per worker. On a shared host, set `AEROFORGE_PYTEST_WORKERS` to the
+  number of cores the gate may use, or `AEROFORGE_PYTEST_WORKERS=0` for a single-process run.
 
 A test in the default run must pass both alone and alongside the other workers: use `tmp_path`
 for files, `monkeypatch` for environment variables and process-global state, and `worker_ports`

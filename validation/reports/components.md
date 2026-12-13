@@ -514,7 +514,7 @@ docker run --rm --network none --platform linux/arm64 -v "$PWD":/src:ro gcc:14 \
 Verifier: independent review agent. Own `.venv` built here with `uv sync --all-extras
 --all-groups`; no `.venv`, `target/` or build directory copied from another worktree; the
 implementer's worktree was not read. Every CPU-heavy command runs under
-`.local-tools/cpu-slot.sh`. **Part A4** was written and committed before any test, build or
+the host's shared CPU-job limit. **Part A4** was written and committed before any test, build or
 experiment, after reading only the diff `823eb19..7923654`, this report, the round-3
 verification (`components-verification.md` Part A3/B3), design §10.1, the PR description, and
 the offline-signing, catalogue-redistribution, published-licence, and GitHub Releases specifications. **Part B4** records measurements; Part A4 is not edited afterwards.
@@ -799,7 +799,7 @@ guard (`test_argument_forms_without_a_map[named_dot_o-*]`), it is real.
   description are follow-up work, not prerequisites.
 
 #### B4.8 Gate
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on `a91220f` plus this report and a
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on `a91220f` plus this report and a
 two-case addition to `verify_components_r4_gnu_links.py` (not part of the pytest run): **rc 0,
 "All checks passed."**
 
@@ -880,7 +880,7 @@ and carry no marker:
   `$FC`/`$CC`.
 - O7: the verifier's environment note.
 
-These are recorded for the owner; none is a defect in the verifier's classification.
+These are recorded for the maintainer; none is a defect in the verifier's classification.
 
 ## 15. Round-5 verification (focused; `verify/components-r5` from `bedde37`)
 
@@ -1089,7 +1089,7 @@ artifact with its fragment's SHA-256, so a stale fragment cannot publish other b
   replacement is not atomic), O4 (pax CPU bound), O5 (`$ORIGIN` audit modules refused),
   O6 (nothing ties the shipped binary to a recorded link; the recipes use `$FC`/`$CC`).
 
-**Gate** (`scripts/check.sh` under `cpu-slot.sh`, at `e4c8ef2`): **exit 0**.
+**Gate** (`scripts/check.sh` under the host's shared CPU-job limit, at `e4c8ef2`): **exit 0**.
 
 | Step | Result |
 |---|---|
@@ -1248,7 +1248,7 @@ that held before and must still hold.
 
 ### 19.2 Results
 
-**Suites** (each run under `cpu-slot.sh`, `-n 4`):
+**Suites** (each run with 4 pytest workers, `-n 4`, under the host's shared CPU-job limit):
 - `uv run pytest -q -n 4 -k component tests`: **953 passed, 17 skipped, 2 xfailed**, EXIT 0. The two xfails are estimation tests whose names contain "component", not component-manager tests. This run was collected before my file existed.
 - `uv run pytest -q -n 4 tests/verify_components_*.py tests/test_components*.py -rs`: **970 passed, 5 skipped, 1 xfailed** (C-R7-1). The 5 skips:
   - the rsign oracle is not built in this worktree (3). Building it needs the network, so the independent minisign oracle cross-check did not run here;
@@ -1328,11 +1328,12 @@ that held before and must still hold.
 **implemented**, and **not** numerically verified or benchmark validated. Those classes concern numerical results, which a component manager does not produce. The build-time checks (ccwrap, linkcheck, binscan) and the install-time security core have now been independently verified over five rounds plus this one, and every §17/§18 claim holds except C-R7-1 (Low, non-blocking).
 - The two §18 items still open by declaration (O3, O4) and C-R7-1 should be tracked as issues.
 - The rsign oracle cross-check did not run in this worktree.
-- I recommend that the orchestrator record the module as "implemented, independently verified (round 7)", without a higher class.
+- I recommend that the maintainer record the module as "implemented, independently verified (round
+  7)", without a higher class.
 
 ### 19.6 Hygiene
 
-- Every pytest run used `cpu-slot.sh` with 4 slots.
+- Every pytest run used 4 pytest workers and 4 slots of the host's shared CPU-job limit.
 - Scratch probes ran in the session scratchpad. The HTTPS test servers ran in-process on 127.0.0.1 with ephemeral ports.
 - No Docker, no network, no git state change by me, and no process left behind (`pgrep -fl recheck-web-components` is empty for my processes).
 - Changed files: this section, one pointer line in `components-verification.md`, and `tests/verify_components_r6_recheck.py` (new).

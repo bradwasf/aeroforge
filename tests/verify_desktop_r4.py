@@ -876,7 +876,7 @@ def test_r4_20f_control_round_3_behaviour_is_what_dv26_compares_with(tmp_path):
 
 DV27 = (
     "defect DV-27 (Nit): with the default development home (<repo>/.aeroforge, `uv run "
-    "aeroforge-server` as AGENTS.md says), the lock file <repo>/.aeroforge.lock is created in the "
+    "aeroforge-server` as README.md says), the lock file <repo>/.aeroforge.lock is created in the "
     "repository root and is not ignored (.gitignore ignores only /.aeroforge/), so `git status` "
     "shows it and `git add -A` would commit it"
 )

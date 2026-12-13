@@ -67,7 +67,7 @@ class CostClass(enum.StrEnum):
 
 
 class ValidationStatus(enum.StrEnum):
-    """Module status vocabulary from AGENTS.md."""
+    """Module status classes (CONTRIBUTING.md, "Status claims")."""
 
     EXPERIMENTAL = "experimental"
     IMPLEMENTED = "implemented"
@@ -113,7 +113,9 @@ class DomainBound:
 
 @dataclass(frozen=True)
 class ModelFormUncertainty:
-    """Model-form error of one output metric against experiment, in one regime (D-015 §2).
+    """Model-form error of one output metric against experiment, in one regime.
+
+    Measured against the benchmark database (validation/benchmarks/).
 
     ``rel_error_lo``/``rel_error_hi`` bound the observed relative error
     ``solver / experiment − 1`` over the ``n_cases`` compared benchmark blocks (an empirical
@@ -219,7 +221,9 @@ class DomainWarning:
 
 @dataclass(frozen=True)
 class ResultFlag:
-    """A structured caveat attached to a result (DECISIONS D-015).
+    """A structured caveat attached to a result.
+
+    A result outside any validated domain is flagged ``unvalidated``.
 
     ``status == "unvalidated"`` marks quantities that fall in a regime where the solver's model
     form is known to be wrong or untested (not a validity-domain bound on the inputs, which is a
@@ -271,7 +275,7 @@ class AnalysisOutput:
     inputs_hash: str | None = None
     #: translate + run + normalize wall time [s], set by :func:`aeroforge.solvers.registry.execute`
     total_wall_time_s: float | None = None
-    #: structured caveats (e.g. ``unvalidated`` model-form regimes, DECISIONS D-015)
+    #: structured caveats (e.g. ``unvalidated`` model-form regimes)
     flags: list[ResultFlag] = field(default_factory=list)
 
     @property

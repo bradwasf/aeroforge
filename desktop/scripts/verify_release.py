@@ -13,7 +13,7 @@ Independent of the Tauri CLI and of the signing step. Checks:
   ``AeroForge_<version>_aarch64.app.tar.gz``, ``linux-x86_64-deb`` → ``…_x86_64.deb``);
 * ``SHA256SUMS`` matches every file it lists, and lists every other file in the directory
   (except its own minisign signature ``SHA256SUMS.minisig``, from ``scripts/release.sh``);
-* with ``--sums-pubkey FILE`` (the owner's minisign public key, a ``minisign -G`` ``.pub`` file):
+* with ``--sums-pubkey FILE`` (the release minisign public key, a ``minisign -G`` ``.pub`` file):
   ``SHA256SUMS.minisig`` exists, is a valid minisign signature of ``SHA256SUMS`` by that key
   (the same verifier as the ``.sig`` files), and its trusted comment is the one
   ``scripts/release.sh`` writes for this version, ``aeroforge v<version> commit <sha> file
@@ -176,7 +176,7 @@ def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str,
     # artifacts-<target>.json is build metadata for the sign job, not a release asset
     unlisted = {f.name for f in d.iterdir() if f.is_file() and not f.name.startswith("artifacts-")}
     # SHA256SUMS.minisig (scripts/release.sh) signs SHA256SUMS and so cannot be listed in it;
-    # it is checked with the owner's minisign public key (release_tools.py verify-minisig)
+    # it is checked with the release minisign public key (release_tools.py verify-minisig)
     unlisted -= listed | {"SHA256SUMS", "SHA256SUMS.minisig"}
     if unlisted:
         errors.append(f"SHA256SUMS does not cover: {sorted(unlisted)}")
@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--base-url", help=f"expected URL prefix (default {DEFAULT_BASE}v<version>/)")
     ap.add_argument("--pubkey", type=Path, default=REPO / "desktop" / "updater" / "pubkey.txt")
     ap.add_argument("--sums-pubkey", type=Path, default=None,
-                    help="the owner's minisign public key (.pub): also verify SHA256SUMS.minisig")
+                    help="the release minisign public key (.pub): also verify SHA256SUMS.minisig")
     args = ap.parse_args(argv)
     base = args.base_url or f"{DEFAULT_BASE}v{args.version}/"
     sums_pub = args.sums_pubkey.read_text() if args.sums_pubkey is not None else None

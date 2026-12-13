@@ -101,7 +101,7 @@ def test_l1_top_level_directory_replaced_by_a_symlink_to_a_copy_with_an_extra_fi
     (copy / "lib" / "libevil.dylib").write_bytes(b"evil")
     p = _problems(di)
     assert any("libevil.dylib: not in RECORD" in x for x in p), p
-    # Implementer, round 5 (§16): the nit is fixed as the orchestrator asked, so the pinned
+    # Implementer, round 5 (§16): the nit is fixed as the maintainer asked, so the pinned
     # observation is inverted: the top-level link itself must now be named
     assert any("some_pkg: symlinked directory" in x for x in p), p
 

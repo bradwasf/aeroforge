@@ -144,5 +144,5 @@ y' = −y and the oscillator are h = 2/{20, 40, 80, 160} over t ∈ [0, 2].
   need `unsafe`, which the workspace forbids.
 - No performance benchmarks have been run.
 - Not checked against an independent established implementation (e.g. SciPy `solve_ivp` or
-  `pyproj`). Under the AGENTS.md vocabulary this module is **implemented** and a candidate for
-  **numerically verified** after independent review.
+  `pyproj`). Under the status classes in CONTRIBUTING.md this module is **implemented** and a
+  candidate for **numerically verified** after independent review.

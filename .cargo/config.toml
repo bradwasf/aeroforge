@@ -1,3 +1,3 @@
-# Dedicated host (owner, 2026-12-10); several workers build concurrently, so cap per build.
+# Several builds may run concurrently on one host, so cap the jobs per build.
 [build]
 jobs = 8

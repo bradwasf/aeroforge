@@ -14,7 +14,7 @@
 #               os-floor-<target>.json, aeroforge-<version>-third-party-source-<target>.tar (the
 #               corresponding source the notices offer; issue #94)
 #   --meta      build metadata that is not uploaded (RUNTIME.json, SOLVERS.json, logs)
-#   --components-bundle  the owner-signed T23 bundle (`aeroforge components export-bundle`);
+#   --components-bundle  the maintainer-signed T23 bundle (`aeroforge components export-bundle`);
 #               required for a release build once the component manager is in the tree
 #   --dl-cache  a directory with verified solver tarballs (<dir>/xfoil/…, <dir>/avl/…); they are
 #               SHA-256-checked again by the build scripts, so a stale file is re-downloaded.
@@ -29,7 +29,7 @@
 #               commit is not the tag's or whose tree was not clean.
 #
 # Must run from the root of the exported source tree. Never reads a signing key: the update
-# artifacts are unsigned (signing is a separate, later step on the owner's machine).
+# artifacts are unsigned (signing is a separate, later step on the maintainer's machine).
 set -euo pipefail
 
 target="" out="" meta="" bundles="" components="" dlcache="" testkey=0 commit=""
@@ -87,7 +87,7 @@ uv run --locked python scripts/version.py check
 if [[ $testkey == 0 ]]; then
   # build.rs refuses a release build without the production updater public key; say so first
   test -s desktop/updater/pubkey.txt || {
-    echo "desktop/updater/pubkey.txt is missing: the owner commits the production updater public key first (docs/release/key-management.md)" >&2
+    echo "desktop/updater/pubkey.txt is missing: the maintainer commits the production updater public key first (docs/release/key-management.md)" >&2
     exit 1; }
 fi
 

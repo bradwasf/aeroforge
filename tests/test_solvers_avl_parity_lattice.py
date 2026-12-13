@@ -113,11 +113,13 @@ def test_rudder_parity_on_mirrored_fins():
     g = aircraft_to_avl(_aircraft({"v": _wing(fin, role="vertical_tail",
                                               ctrl={"rud": _ctrl("rudder")})}))
     assert _controls(g)["rud"][1] == -1.0
-    assert any("rud" in w and "antisymmetric" in w and "D-020" in w for w in g.warnings)
+    assert any("rud" in w and "antisymmetric" in w and "Mirrored control surfaces" in w
+               for w in g.warnings)
     # explicit antisymmetric: same parity, no warning
     g = aircraft_to_avl(_aircraft({"v": _wing(fin, role="vertical_tail",
                                               ctrl={"rud": _ctrl("rudder", "antisymmetric")})}))
-    assert _controls(g)["rud"][1] == -1.0 and not any("D-020" in w for w in g.warnings)
+    assert _controls(g)["rud"][1] == -1.0 and not any("Mirrored control surfaces" in w
+                                                     for w in g.warnings)
 
 
 def test_explicit_parity_contradictions_raise():

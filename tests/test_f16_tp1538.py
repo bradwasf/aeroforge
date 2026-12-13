@@ -241,9 +241,9 @@ _FIG15_KNOWN_FAIL = {
 }  # fmt: skip
 _COALESCE = (
     "model roll and spiral roots form a complex pair (roll_spiral_coupled): Fig. 15's own roots "
-    "are barely real there (discriminant/trace^2 = +0.02 at alpha 25, +0.035 at 30); the "
-    "product of the pair matches Fig. 15 (0.0352 vs 0.0353 1/s^2 at alpha 25) but the model's "
-    "trace is 17-22 % smaller in magnitude (report §4.2)"
+    "are barely real there (discriminant/trace^2 = +0.002 at alpha 25, +0.009 at 30, "
+    "tilt-corrected reading); the model's trace is 7-12 % smaller in magnitude and its product "
+    "16-25 % larger; cause not determined (report §4.2)"
 )
 
 
