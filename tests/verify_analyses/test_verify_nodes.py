@@ -289,17 +289,30 @@ def test_solve_cruise_distance_forwards_rtol() -> None:
 def test_d2_consequence_identical_results_for_any_rtol() -> None:
     """Demonstrated D2: range was bit-identical for rtol 1e-3 and 1e-12 (no effect).
 
-    After the fix (implementer's change) rtol reaches the integrator, so the two results must
-    differ, and by no more than the coarse tolerance allows (1e-3 relative, a loose a-priori
-    bound for a DOP853 run at rtol 1e-3 on this smooth problem).
+    After the fix (implementer's change) rtol reaches the integrator: every ``solve_ivp`` call
+    of each solve receives that solve's rtol, and the two ranges differ by no more than the
+    coarse tolerance allows (1e-3 relative, a loose a-priori bound for a DOP853 run at rtol
+    1e-3 on this smooth problem). Whether the two ranges differ in their last bits is not
+    asserted any more (#131): DOP853 resolves this integrand to round-off at both tolerances,
+    so they differ by about 1.5e-9 m in 1.08e6 m (13 ulp) with Accelerate and coincided on a
+    Windows x64 runner; bit difference is not what the fix decides.
     """
-    r = [
-        ms.solve_cruise_distance(
-            _ac(), [ms.Cruise(0.0, 2500.0, 55.0)], 1150.0, fuel_available=100.0, rtol=tol
-        ).range
-        for tol in (1e-3, 1e-12)
-    ]
-    assert r[0] != r[1]
+    from scipy.integrate import solve_ivp
+
+    r, seen = [], []
+
+    def spy(*a: Any, **k: Any) -> Any:
+        seen[-1].append(k.get("rtol"))
+        return solve_ivp(*a, **k)
+
+    with mock.patch.object(ms, "solve_ivp", spy):
+        for tol in (1e-3, 1e-12):
+            seen.append([])
+            r.append(ms.solve_cruise_distance(
+                _ac(), [ms.Cruise(0.0, 2500.0, 55.0)], 1150.0, fuel_available=100.0, rtol=tol
+            ).range)
+    assert seen[0] and set(seen[0]) == {1e-3}
+    assert seen[1] and set(seen[1]) == {1e-12}
     assert abs(r[0] - r[1]) <= 1e-3 * r[1]
 
 
