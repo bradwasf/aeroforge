@@ -19,12 +19,17 @@ are reproduced to round-off; equations and sources in ``docs/modules/structures.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ["BeamResult", "ElementStiffness", "PointLoad", "solve_cantilever"]
+__all__ = ["NODE_MATCH_REL", "BeamResult", "ElementStiffness", "PointLoad", "solve_cantilever"]
+
+#: Relative tolerance for a point load to lie on a node: ``|y_node − y| ≤ NODE_MATCH_REL ×
+#: max(span, |y|, 1)``.
+NODE_MATCH_REL = 1e-12
 
 _GX, _GW = np.polynomial.legendre.leggauss(6)
 _GX = 0.5 * (_GX + 1.0)  # nodes on [0, 1]
@@ -81,6 +86,20 @@ class BeamResult:
     """Per element: ``s`` (sample positions: ends and Gauss points), ``S``, ``M``, ``T_ref``."""
 
 
+def _check_stiffness(st: ElementStiffness, ne: int) -> None:
+    """Per-element stiffness: one finite value per element; EI, GJ > 0 and f_s/G ≥ 0."""
+    for name, positive in (("ei", True), ("gj", True), ("shear_flex", False), ("x_sc", None)):
+        v = np.asarray(getattr(st, name), dtype=float)
+        if v.shape != (ne,):
+            raise ValueError(f"stiffness.{name}: need {ne} values (one per element), got shape {v.shape}")
+        if not np.all(np.isfinite(v)):
+            raise ValueError(f"stiffness.{name} must be finite")
+        if positive is True and np.any(v <= 0.0):
+            raise ValueError(f"stiffness.{name} must be > 0")
+        if positive is False and np.any(v < 0.0):
+            raise ValueError(f"stiffness.{name} must be >= 0")
+
+
 def _elem_integrals(f: ElementLoad, a: float, b: float, j: int) -> tuple[float, float]:
     """``∫_a^b f ds`` and ``∫_a^b (s − a) f ds`` (element ``j``)."""
     h = b - a
@@ -111,25 +130,42 @@ def solve_cantilever(
 
     Parameters
     ----------
-    y : nodes, strictly increasing, m. ``y[0]`` is the clamped root.
+    y : nodes, finite and strictly increasing, m. ``y[0]`` is the clamped root.
     lift_load : net vertical load per span ``p`` (N/m, +z), element-wise.
     torque_load : distributed torque per span about the axis ``x = x_ref`` (N m/m, +y).
-    point_loads : concentrated loads; each ``y`` must equal a node (to 1e-12 relative).
-    stiffness : per-element stiffness, or None to compute loads only.
+    point_loads : concentrated loads with finite ``y``, ``force`` and ``torque``; each ``y``
+        must equal a node to ``NODE_MATCH_REL × max(span, |y|, 1)`` (1e-12).
+    stiffness : per-element stiffness (``len(y) − 1`` values of each field; ``ei`` and ``gj``
+        finite and > 0, ``shear_flex`` finite and ≥ 0, ``x_sc`` finite), or None to compute
+        loads only.
     x_ref : chordwise position of the axis about which ``torque_load`` and the point torques
-        are given, m. The shear acts on that axis; the twist uses the torque about each
-        element's shear centre, ``T_sc = T_ref − (x_ref − x_sc) S``.
+        are given, m (finite). The shear acts on that axis; the twist uses the torque about
+        each element's shear centre, ``T_sc = T_ref − (x_ref − x_sc) S``.
+
+    Raises ``ValueError`` for any input outside these ranges.
     """
     yv = np.asarray(y, dtype=float)
     n = len(yv)
-    if n < 2 or np.any(np.diff(yv) <= 0.0):
+    if yv.ndim != 1 or n < 2:
+        raise ValueError("beam nodes y: need a 1-D array of at least 2 nodes")
+    if not np.all(np.isfinite(yv)):
+        raise ValueError("beam nodes y must be finite")
+    if np.any(np.diff(yv) <= 0.0):
         raise ValueError("beam nodes must increase strictly")
+    if not math.isfinite(x_ref):
+        raise ValueError(f"x_ref must be finite (got {x_ref})")
+    if stiffness is not None:
+        _check_stiffness(stiffness, n - 1)
     span = yv[-1] - yv[0]
     node_f = np.zeros(n)
     node_t = np.zeros(n)
     for pl in point_loads:
+        for name in ("y", "force", "torque"):
+            v = getattr(pl, name)
+            if not math.isfinite(v):
+                raise ValueError(f"point load {name} must be finite (got {v})")
         k = int(np.argmin(np.abs(yv - pl.y)))
-        if abs(yv[k] - pl.y) > 1e-12 * max(span, abs(pl.y), 1.0):
+        if abs(yv[k] - pl.y) > NODE_MATCH_REL * max(span, abs(pl.y), 1.0):
             raise ValueError(f"point load at y={pl.y} is not on a beam node")
         node_f[k] += pl.force
         node_t[k] += pl.torque

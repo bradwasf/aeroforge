@@ -251,21 +251,13 @@ def test_B8_invalid_inputs_rejected(y, pls):
         solve_cantilever(y, _one, _zero, pls, _stiff(len(y) - 1), 0.0)
 
 
-SV3 = ("SV-3 (medium): solve_cantilever applies a point load whose position is NaN at the "
-       "root node without error (argmin of NaN distances is 0 and the off-node check compares "
-       "NaN), giving a finite, plausible-looking result")
-SV4 = ("SV-4 (low): solve_cantilever does not reject a NaN node (passes the monotonicity check), "
-       "an infinite point force, zero/negative/NaN EI or GJ, or stiffness arrays of the wrong "
-       "length (IndexError)")
-
-
-@pytest.mark.xfail(strict=True, reason=SV3)
+# Was a strict xfail for SV-3 (NaN point-load position applied at the root): fixed.
 def test_B8_nan_point_load_position_rejected():
     with pytest.raises(ValueError):
         solve_cantilever([0.0, 1.0, 2.0], _zero, _zero, [PointLoad(math.nan, force=1.0)], _stiff(2), 0.0)
 
 
-@pytest.mark.xfail(strict=True, reason=SV4)
+# Was a strict xfail for SV-4 (non-finite and non-physical beam inputs accepted): fixed.
 @pytest.mark.parametrize("case", ["nan-node", "inf-force", "zero-ei",
                                   "negative-gj", "nan-ei", "short-stiffness"])
 def test_B8_nonfinite_and_nonphysical_rejected(case):

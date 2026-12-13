@@ -185,3 +185,41 @@ def test_rejects_bad_input():
         solve_cantilever([0.0, 1.0, 1.0], zero, zero, [], None, 0.0)
     with pytest.raises(ValueError):
         solve_cantilever([0.0, 1.0, 2.0], zero, zero, [PointLoad(0.5, force=1.0)], None, 0.0)
+
+
+@pytest.mark.parametrize("case", [
+    "nan-point-y", "inf-point-torque", "nan-x-ref", "inf-node", "negative-shear-flex",
+    "nan-x-sc", "short-ei", "short-gj", "long-shear-flex", "short-x-sc",
+])
+def test_rejects_nonfinite_and_nonphysical_input(case):
+    """SV-3, SV-4: every invalid input raises ValueError (never IndexError or a silent
+    result)."""
+    y = [0.0, 1.0, 2.0]
+    pls: list[PointLoad] = []
+    st = stiff(2)
+    x_ref = 0.0
+    if case == "nan-point-y":
+        pls = [PointLoad(math.nan, force=1.0)]
+    elif case == "inf-point-torque":
+        pls = [PointLoad(2.0, torque=-math.inf)]
+    elif case == "nan-x-ref":
+        x_ref = math.nan
+    elif case == "inf-node":
+        y = [0.0, 1.0, math.inf]
+    elif case == "negative-shear-flex":
+        st = stiff(2, flex=-1e-9)
+    elif case == "nan-x-sc":
+        st = stiff(2, xsc=math.nan)
+    else:
+        field, size = {"short-ei": ("ei", 1), "short-gj": ("gj", 1),
+                       "long-shear-flex": ("shear_flex", 3), "short-x-sc": ("x_sc", 1)}[case]
+        kw = {k: getattr(st, k) for k in ("ei", "gj", "shear_flex", "x_sc")}
+        kw[field] = np.resize(kw[field], size)
+        st = ElementStiffness(**kw)
+    with pytest.raises(ValueError):
+        solve_cantilever(y, const(1.0), zero, pls, st, x_ref)
+
+
+def test_loads_only_needs_no_stiffness_check():
+    r = solve_cantilever([0.0, 1.0], const(2.0), zero, [PointLoad(1.0, force=-1.0)], None, 0.0)
+    assert r.shear[0] == pytest.approx(1.0, rel=1e-15)

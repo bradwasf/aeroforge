@@ -104,7 +104,12 @@ def test_thin_walled_rectangle_web_shear_flow_parabolic():
 # --- random polygons: equilibrium and consistency ---------------------------------------------
 def _random_cell(rng: np.random.Generator, walls: bool) -> CellSection:
     n = int(rng.integers(3, 9))
-    ang = np.sort(rng.uniform(0, 2 * math.pi, n))
+    # every angular gap < π keeps the centre inside, so the polygon is star-shaped about it
+    # and therefore simple (a cell must not self-intersect: SV-1)
+    while True:
+        ang = np.sort(rng.uniform(0, 2 * math.pi, n))
+        if np.max(np.diff(np.append(ang, ang[0] + 2 * math.pi))) < math.pi:
+            break
     r = rng.uniform(0.5, 1.5, n)
     nodes = np.column_stack([0.3 + r * np.cos(ang), -0.2 + 0.4 * r * np.sin(ang)])
     if rng.random() < 0.5:
@@ -178,3 +183,53 @@ def test_invalid_sections_are_rejected():
         rect(1.0, 0.1, 0.0, 1e-3)  # zero-thickness wall: the cell is not closed
     with pytest.raises(ValueError):
         CellSection(np.array([[0, 0], [1, 0], [1, 1], [0, 1]]), np.ones(4) * 1e-3, -np.ones(4))
+
+
+@pytest.mark.parametrize("nodes", [
+    [[0, 0], [2, 1], [2, 0], [0, 2]],  # bow-tie: walls 0 and 2 cross
+    [[0, 0], [4, 0], [4, 2], [1, -1], [0, 2]],  # wall 2 crosses wall 0
+    [[0, 0], [2, 0], [2, 2], [1, 0], [0, 2]],  # node 3 touches wall 0 (not adjacent)
+    [[0, 0], [2, 0], [1, 0], [1, 1]],  # walls 0 and 1 fold back onto each other
+    [[0, 0], [3, 0], [3, 1], [2, 0], [1, 1]],  # node 3 on wall 0 between its ends
+], ids=["bowtie", "crossing", "touching", "fold-back", "vertex-on-wall"])
+def test_self_intersecting_midline_rejected(nodes):
+    """SV-1: a non-simple midline (crossing, touching or overlapping walls) is rejected."""
+    p = np.array(nodes, float)
+    with pytest.raises(ValueError, match="self-intersecting"):
+        CellSection(p, np.full(len(p), 1e-3))
+
+
+@pytest.mark.parametrize("nodes", [
+    [[0, 0], [3, 0], [3, 1], [1, 1], [1, 3], [0, 3]],  # L-shape (non-convex)
+    [[0, 0], [1, 0], [2, 0], [1, 1]],  # collinear adjacent walls in the same direction
+    [[0, 0], [4, 0], [4, 2], [2, 0.5], [0, 2]],  # deep notch, no contact
+], ids=["L-shape", "collinear-straight", "notch"])
+def test_simple_non_convex_midlines_accepted(nodes):
+    p = np.array(nodes, float)
+    s = CellSection(p, np.full(len(p), 1e-3))
+    assert s.enclosed_area > 0
+
+
+@pytest.mark.parametrize("offset", [1e3, 1e5])
+def test_shear_centre_and_flow_far_from_the_origin(offset):
+    """SV-2: integer-coordinate cell translated by an integer offset (exact float input).
+    Pre-registered: the shear centre moves by exactly the offset to 1e-10 of the width (the
+    only loss left is rounding the absolute result, ε × offset ≈ 2e-11 of the width at 1e5),
+    and the closing flow, wall flows and shear flexibility are unchanged to 1e-11 relative."""
+    p = np.array([[0, 0], [7, 1], [9, 4], [4, 6], [1, 3]], float)
+    t = np.array([0.03, 0.05, 0.02, 0.04, 0.06])
+    b = np.array([0.0, 0.01, 0.0, 0.02, 0.0])
+    w = 9.0
+    d = np.array([round(offset * w), -round(0.5 * offset * w)], float)
+    s0, s1 = CellSection(p, t, b), CellSection(p + d, t, b)
+    assert abs((s1.shear_centre_x - d[0]) - s0.shear_centre_x) <= 1e-10 * w
+    assert s1.shear_flexibility == pytest.approx(s0.shear_flexibility, rel=1e-11)
+    f0 = s0.shear_flow(-250.0, 3.0, 40.0)
+    f1 = s1.shear_flow(-250.0, 3.0 + d[0], 40.0)
+    qmax = float(np.max(f0.max_abs()))
+    assert np.max(np.abs(f1.q_start - f0.q_start)) <= 1e-11 * qmax
+    assert np.max(np.abs(f1.q_end - f0.q_end)) <= 1e-11 * qmax
+    fx, fz, ty = s1.resultants(f1)
+    assert abs(fx) <= 1e-11 * 250.0
+    assert fz == pytest.approx(-250.0, rel=1e-11)
+    assert ty == pytest.approx(-(3.0 + d[0]) * -250.0 + 40.0, rel=1e-11)
