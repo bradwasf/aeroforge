@@ -259,5 +259,7 @@ registered; see follow-ups.
 - The body drag area is unknown.
 - The 6-DOF omits rotor drag and gyroscopics.
 - Measured rotor maps have no field in the canonical schema; they live in node settings.
-- The Förster thesis is InC-NC (`needs-review` under AeroForge's open-source licensing policy, which excludes non-commercial-only data). The UIUC database states no
+- The Förster thesis is InC-NC. Only its published numeric identification results are used, as
+  cited facts; the project's assessment (2026-12-13, not legal advice) is that these numbers are
+  facts and not covered by the non-commercial exclusion (row in `licenses/data-and-models.md`). The UIUC database states no
   licence.

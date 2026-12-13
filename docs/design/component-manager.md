@@ -849,7 +849,7 @@ Built and measured on this branch on 2026-12-10 (§12 E3–E6). Sizes in bytes.
 | `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels (rebuilt 2026-12-12 without the policy's casadi/matplotlib exclusions) | 78 745 600 | 235 715 413 | worst of 18 per-wheel verdicts: **accepted** |
 | `cad` 8.0.1 r1 (cadquery-ocp 8.0.1.1.0, vtk 9.6.2) | python-wheels, resolved against the installer runtime | macos-aarch64 cp313 (macOS ≥ 11.1): 3 unmodified wheels + `NOTICES/` | 171 304 960 | 852 826 986 | Apache-2.0 AND BSD-3-Clause (**accepted**; cadquery-ocp and vtk accepted-with-conditions, met by the component) |
 | | | source (any): OCCT, ocp-build-system, FreeImage, LibRaw, FreeType, VTK + conda-forge recipes | 113 133 584 | — | |
-| `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound data licence pending-decision) |
+| `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound licence decided 2026-12-13: GPL-3.0-or-later) |
 | SU2, JSBSim | — | **not available** | | | not built or verified here (§13) |
 | UIUC coordinates | — | **never bundled** | | | T22's user-initiated per-file fetch with provenance; not a component |
 
@@ -1032,9 +1032,8 @@ installation directory is relative to the configure prefix. The plan:
   `platform-policy.json`.
 - **Licence decisions for the maintainer**: casadi 3.8.2 and matplotlib 3.11.2 overrides (NeuralFoil
   stays blocked until both are `pass`/`accepted` *for redistribution*; the feat/service
-  acceptance covers an optional dependency that AeroForge does not bundle); the outbound licence
-  of AeroForge's data compilations (benchmarks); the kept `isa_table.csv`; the LGPL-2.1-or-later
-  election for Xplot11. *(EISPACK in AVL and the routines whose comments cite Numerical Recipes,
+  acceptance covers an optional dependency that AeroForge does not bundle); the kept
+  `isa_table.csv`; the LGPL-2.1-or-later election for Xplot11. *(EISPACK in AVL and the routines whose comments cite Numerical Recipes,
   XFOIL `sort.f` HSORT and AVL `matrix.f` LUDCMP/BAKSUB, are resolved by the published-licence
   rule: XFOIL and AVL licensing follows their published licences, not comments in individual
   source files. LAPACK in AVL keeps its own BSD-3-Clause notice.)*

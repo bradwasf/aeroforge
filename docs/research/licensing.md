@@ -1,6 +1,9 @@
 # Licence recommendation for AeroForge
 
-Status: **historical recommendation** (superseded by the adoption of GPL-3.0-or-later below). Written 2026-12-10 under the
+Status: **historical recommendation** (superseded by the adoption of GPL-3.0-or-later below; the
+documentation and data recommendations were superseded on 2026-12-13: documentation and the
+benchmark compilation are GPL-3.0-or-later, the examples CC0-1.0, see
+`licenses/data-and-models.md`). Written 2026-12-10 under the
 policy that AeroForge is **completely open source**. Copyleft solvers are acceptable when
 their terms are met, and keeping proprietary reuse possible is not a goal. This is engineering
 analysis, not legal advice.

@@ -171,9 +171,9 @@ A push whose head commit message contains `[windows-ci skip-suite]` runs the gat
 `gates` job runs steps 0-3 and decides the run's conclusion. The `suite` job runs step 4 in
 three shards of test files (`-SuiteOnly -SuiteShard k/3 -SuiteWorkers <CPUs>`, about 30 min
 each on the 2-vCPU runner); it is `continue-on-error`, a report. A full run is about 100 job
-minutes, the gates alone about 5. Windows arm64 runners (`windows-11-arm`) are
-free for public repositories only: the arm64 entry is commented out until the repository is
-public.
+minutes, the gates alone about 5. Both jobs run on x64 (`windows-latest`) and arm64
+(`windows-11-arm`) standard runners, which are free for public repositories. 32-bit Windows
+(x86) is not supported.
 
 **On a Windows machine.** The same script runs in a Windows 10 22H2 or Windows 11 machine or
 VM (x86_64; arm64 later) that the maintainer provides. No AeroForge task creates, downloads or

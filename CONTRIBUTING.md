@@ -6,7 +6,18 @@ missing feature. These rules keep its results honest.
 ## Licence and sign-off (DCO)
 
 AeroForge is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). Contributions are accepted
-under the same licence: by submitting a contribution you license it under GPL-3.0-or-later.
+under the licence of the part of the repository they change:
+
+- code and documentation (`docs/`, the project's `*.md` files): GPL-3.0-or-later;
+- benchmark case data (`validation/benchmarks/`): GPL-3.0-or-later for the compilation. The
+  measured values must come from public primary sources whose licence evidence the case records
+  (U.S. Government works so far);
+- examples (`examples/`): CC0-1.0 ([examples/LICENSE](examples/LICENSE)), so users can copy them
+  freely.
+
+By submitting a contribution you license it under the licence that applies to the files it
+changes. [`licenses/data-and-models.md`](licenses/data-and-models.md) records the licence of each
+kind of non-code material.
 
 Every commit must carry a `Signed-off-by:` line certifying the
 [Developer Certificate of Origin 1.1](https://developercertificate.org/): that you wrote the

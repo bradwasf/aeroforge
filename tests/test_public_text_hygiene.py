@@ -37,10 +37,7 @@ LOCAL_ONLY_FILE = re.compile(
 CPU_SLOT = re.compile(rb"cpu" + rb"[-_]slot", re.IGNORECASE)
 
 #: (a) Decision references: whole files that keep them.
-DECISION_REF_ALLOW_FILES = (
-    # On hold: the release workflow is not edited until its own review.
-    ".github/workflows/release.yml",
-)
+DECISION_REF_ALLOW_FILES: tuple[str, ...] = ()
 #: (a) Decision references: single pinned lines in files that are otherwise checked (none).
 DECISION_REF_ALLOW_LINES: dict[str, tuple[bytes, ...]] = {}
 

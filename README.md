@@ -135,4 +135,9 @@ privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Licence
 GPL-3.0-or-later — see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The documentation is under the same licence. The benchmark case compilation
+(`validation/benchmarks/`) is GPL-3.0-or-later; its measured values are U.S. Government works,
+as recorded per case. The examples in [`examples/`](examples/) are CC0-1.0, so you can copy them
+into your own projects ([examples/LICENSE](examples/LICENSE)). Data and documentation licences:
+[licenses/data-and-models.md](licenses/data-and-models.md).
 Rationale and evidence: [docs/research/licensing.md](docs/research/licensing.md).
