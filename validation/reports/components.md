@@ -1209,3 +1209,121 @@ that held before and must still hold.
 - Benchmarks were built at the pinned 404d5b7. The dataset artifact is **byte-identical**. Only
   the recorded `build_dataset.py` and definition hashes, `policy_sha256` and `built_at` changed.
 - NeuralFoil (both) and cad: unchanged, since none of the files they record was edited.
+
+## 19. Verifier re-check of §17 and §18 on main d7ba84a
+
+- I am an independent verifier, not the implementer. Worktree `.worktrees/recheck-web-components`,
+  branch `verify/recheck-web-components`, at `origin/main` `d7ba84a`, 2026-12-12, macOS 27.2 arm64.
+  Its own `.venv` (`uv sync --locked --all-extras --all-groups`); nothing copied.
+- Scope: every item of §17 (issue #54, `fix/ai-components`) and §18 (issues #54 and #89,
+  `fix/components-r6`), plus a spot re-check of the security core on main (signatures, threshold
+  keysets, artifact and index hashes, tar extraction, `verify`).
+- New tests: `tests/verify_components_r6_recheck.py`. A confirmed defect is a strict xfail named
+  C-R7-n. No product code, build script or fragment was changed, even temporarily. No Docker and
+  no network: the `gcc:14` rebuild claims are checked only against the committed fragments.
+
+### 19.1 Expectations (written before running the checks)
+
+| # | Item | Pass criterion |
+|---|---|---|
+| E1 | §17 R5-L1/F2 | Every argument, including `\r`, `\v`, `\f`, U+2028, NEL, quotes, `$`, backticks and spaces, reads back exactly from a `quoting=sh` line. A tab or newline in an argument stops the call before the tool runs, with no log line. A log path holding a space and a `'` still gives readable copy paths. |
+| E2 | §17 F3, §18 #89 nested | A nested response file is copied when the call runs. A nested name that cannot be logged (a newline in a quoted name) or a file that cannot be parsed is refused in build mode (`require_rsp_copies`). ccwrap resolves a nested `@name` against the call's directory, so the driver must resolve it there too: measured with the host's `cc` and GCC 16. |
+| E3 | §17 F4 | Every declared `archive` pattern in `packaging/components/*.json` starts with `(^|/)`. |
+| E4 | §17 F5 | All 8 committed fragments (7 at §17, plus cad) record `publish.py`, `archive.py` and `platform-policy.json` with their current hashes, and the fragment gate covers `python/aeroforge/components/`. |
+| E5 | §17 F1, §18 moved refs | `avl.json`/`xfoil.json` `recipe_ref` and `aeroforge-benchmarks.json` `source_ref` are full commit ids, name commit objects, are ancestors of HEAD and equal every fragment's `git_commit`. |
+| E6 | §17 O6, §18 #89 O6 | The tie uses only the hash ccwrap logged at link time. A forged `out_sha256` on a line whose map was not written ties nothing. A Linux fragment's `linked_binary_sha256` equals its `binary_sha256`. On macOS they may differ, because of the later rpath edit. |
+| E7 | §18 #54 O5 | `$ORIGIN`/`${ORIGIN}` audit modules pass only if, read lexically, they stay inside the payload and name a file there. `../` escapes, `$ORIGIN//x`, `$LIB`/`$PLATFORM`, malformed `${ORIGIN`, a bare `$ORIGIN`, `$ORIGIN/.` and mixed lists with an absolute entry are refused, and empty entries are ignored. **Risk:** binscan counts symlinks as present, so an in-payload symlink that points outside would pass. That is a hole only if a payload can ship a symlink. |
+| E8 | §18 #54 O2 | After a partial update, a typed error names what was already updated and carries `completed`. **Risk:** the note is added only in `except ComponentError`, so an `OSError` such as ENOSPC would lose it. |
+| E9 | O3/O4 | Both still open, as §18 says. |
+| E10 | Security core | A tampered artifact is refused, also when re-signed with the release key (the hash in the signed index). A tampered index is refused and the stored index is kept. Threshold 2 with one signer, or one key signing twice, is refused. `../`, inner `..`, absolute, drive and backslash names are refused. So are symlinks (also a file through one), hard links (inside or outside), case collisions and a member below a file, with nothing written outside the target. `verify` reports a one-byte change and a deleted file. Existing suites pass. |
+
+### 19.2 Results
+
+**Suites** (each run under `cpu-slot.sh`, `-n 4`):
+- `uv run pytest -q -n 4 -k component tests`: **953 passed, 17 skipped, 2 xfailed**, EXIT 0. The two xfails are estimation tests whose names contain "component", not component-manager tests. This run was collected before my file existed.
+- `uv run pytest -q -n 4 tests/verify_components_*.py tests/test_components*.py -rs`: **970 passed, 5 skipped, 1 xfailed** (C-R7-1). The 5 skips:
+  - the rsign oracle is not built in this worktree (3). Building it needs the network, so the independent minisign oracle cross-check did not run here;
+  - no local AVL build (1);
+  - no built benchmarks artifact (1).
+- `tests/verify_components_r6_recheck.py` alone: **54 passed, 1 xfailed** (strict).
+- `ruff check` on the new file: clean (I, then RUF100, then the full check). `ruff check --select I scripts/components/`: clean, and `pyproject.toml` has no I001 ignore.
+
+**Per item.**
+- **E1 (R5-L1/F2): holds.** All 12 odd arguments read back exactly. A tab or newline exits 2 before `touch` runs, with no log written. A log directory named `it's a dir` gives copy paths that `response_copies` reads back.
+- **E2 (F3, #89 nested): holds.**
+  - A quoted nested name with a newline gets no copy, and build mode refuses it ("has no call-time copy"). An unparsable nested file is refused ("response file inner.rsp cannot be parsed").
+  - **Measured:** Apple clang (`cc`) and Homebrew GCC 16 both resolve a nested `@sub.rsp` inside `dir/top.rsp` against the working directory (`FROMCWD`), not `dir/`. That matches what ccwrap copies.
+  - The linker map stays the primary check. A rewrite between ccwrap's copy and the tool's read is caught by the map, not by the argument cross-check (inherent; Info).
+- **E3 (F4): holds.** All 10 archive patterns in avl/xfoil start with `(^|/)`.
+- **E4 (F5): holds.** All 8 fragments record the three inputs with their current SHA-256. `test_fragments_match_the_sources_they_record` covers `python/aeroforge/components/`.
+- **E5 (F1, moved refs): holds.**
+  - `e649fd1d…` and `404d5b7c…` are commit objects and ancestors of HEAD.
+  - avl/xfoil (both platforms) record `git_commit` e649fd1d…, and benchmarks records 404d5b7c….
+  - `_check_commit` requires 40 lowercase hex digits and `git cat-file -t` = `commit`.
+- **E6 (O6): holds.**
+  - `linked_outputs` ignores a forged `out_sha256` on a line whose map is empty.
+  - Linux AVL and XFOIL record `linked_binary_sha256` = `binary_sha256` (`2161af01…`, `ab131ca7…`).
+  - macOS records the pre-edit link hash (`0892e3d8…`/`989ff459…` against shipped `8b60a41a…`/`ac5bcd19…`), as §17 states.
+  - The shipped binary SHAs equal those in §17 and §18.
+  - I could not check the build logs themselves: they are not committed, and Docker was not used.
+  - **Residual (by design, Info):** the recipe can write to `$AEROFORGE_ARGLOG`. A deliberately hostile recipe could append a forged mapped line with a fake map. The check guards against accidental undeclared static archives, not against a malicious recipe.
+- **E7 (O5): holds; the risk is not reachable.**
+  - All 12 hostile audit lists are refused with the expected reason, and the 4 bundled forms pass.
+  - binscan does accept `$ORIGIN/../lib/libaud.so` when `lib/libaud.so` is a symlink to a file outside the payload (lexical check). However, `publish.make_tar_xz` refuses it ("symlink in component tree"), and `extract_tar` refuses every link member. So no installable payload can carry one.
+  - Info: a `DT_NEEDED` string that is identical to an audit module is judged by the audit rule, so it is accepted when inside the payload. §18 says "$ORIGIN in DT_NEEDED is still reported" only for strings that are not also audit entries. This is not a hole: glibc expands `$ORIGIN` in `DT_NEEDED` as well, and the file is inside the payload.
+- **E8 (O2): partially fixed.**
+  - A typed error during the second update's extraction gives "…; already updated by this call: ID OLD -> NEW" and `completed` (passes).
+  - **C-R7-1 (Low):** `OSError(ENOSPC)` raised from the second extraction propagates with neither the note nor `completed`. `_install_locked` re-raises any `BaseException`, and `update` adds the note only in `except ComponentError`.
+  - By reading `service_api._run`, which maps only `PermissionError` and `ComponentError`, that update answers 500 rather than a 409 naming the completed steps.
+  - A full disk is the most likely way a multi-component update stops part-way. Strict xfail: `test_r7_o2_a_full_disk_after_a_partial_update_names_what_was_updated`.
+- **E9: as stated.** O4 is unchanged: metadata bytes are not counted against `max_bytes`. The bound is `MAX_META_BYTES` (1 MiB) × 8 headers per member × `DEFAULT_MAX_FILES` (200 000), which is CPU and memory churn, not disk. O3 is unchanged. Doc nit: §18 says "O3 needs a decision (below)", but nothing follows below.
+- **E10 (security core): holds.**
+  - A flipped artifact byte is refused (`VerificationError`). Re-signed with the release key, it is still refused by the signed index hash. Nothing is installed and no object is left.
+  - A tampered index gives `SignatureError`, and the available list is unchanged.
+  - Threshold 2: one signer is refused, the same key twice is refused, and two keys pass (control).
+  - All 11 unsafe tar layouts are refused, with nothing outside the target and no symlink created.
+  - `verify` gives `modified` for a same-size one-byte change and for a deleted file.
+
+### 19.3 Verdicts
+
+| Item | Verdict | Evidence |
+|---|---|---|
+| §17 R5-L1/F2 quoted log, tab/newline refusal | **fixed** | E1; `verify_components_r5_links` quoted stop-word test passes |
+| §17 F3 response-file copies | **fixed** | E2; r5 follow-ups pass |
+| §17 F4 anchored patterns | **fixed** | E3 |
+| §17 F5 artifact inputs recorded, gate covers `python/aeroforge/components/` | **fixed** | E4 (8 of 8 fragments) |
+| §17 F1 ref resolved once, full commit ids | **fixed** | E5; r5 follow-ups pass |
+| §17 O6 binary tied to a checked link | **fixed** (superseded by §18's logged hash) | E6 |
+| §17 imports | **fixed** | ruff I clean; no I001 ignore |
+| §18 #89 nested response files, `require_rsp_copies`, cycles | **fixed** | E2; r6 follow-ups pass |
+| §18 #89 O6 `status=`/`out_sha256`, overwritten binary refused | **fixed** | E6; r6 follow-ups pass |
+| §18 #89 moved refs pinned | **fixed** | E5 |
+| §18 #54 O5 `$ORIGIN` audit modules | **fixed** | E7 (two Info notes) |
+| §18 #54 O2 partial-update note | **partially fixed** | E8, **C-R7-1** (Low) |
+| O3, O4 | **not done** (as declared) | E9 |
+| Security core on main | **holds** | E10, 970 passed |
+
+### 19.4 Defects
+
+| ID | Severity | Where | What | Fix (suggested) | Test |
+|---|---|---|---|---|---|
+| C-R7-1 | Low | `manager.update` (`except ComponentError`) | An `OSError` (ENOSPC, EIO, EACCES) during a later component of a multi-component update loses the "already updated by this call" note and `completed`. The service then answers 500 instead of a 409 naming the done steps. | Catch `Exception` in `update` to attach the note (or wrap `OSError` raised by install in a `ComponentError`) | `test_r7_o2_a_full_disk_…` (strict xfail) |
+| — | Info | `docs/modules/components.md` line 5 | Still says the fixes are "pending re-verification" (stale since rounds 4 and 5 and this round) | Update the status line | — |
+| — | Info | §18 | "O3 needs a decision (below)": no decision text follows | Add the text or drop "(below)" | — |
+| — | Info | `binscan.scan` | `$ORIGIN` paths are judged lexically and count symlinks as present. This is not reachable, because the writer and extractor refuse symlinks. | Optionally treat a symlink as not present | `test_r7_a_symlink_…` |
+
+**No blocking defect.** No hole was found in signature verification, threshold keysets, artifact and index hash checks, or tar path, symlink or hard-link handling.
+
+### 19.5 Status recommendation
+
+**implemented**, and **not** numerically verified or benchmark validated. Those classes concern numerical results, which a component manager does not produce. The build-time checks (ccwrap, linkcheck, binscan) and the install-time security core have now been independently verified over five rounds plus this one, and every §17/§18 claim holds except C-R7-1 (Low, non-blocking).
+- The two §18 items still open by declaration (O3, O4) and C-R7-1 should be tracked as issues.
+- The rsign oracle cross-check did not run in this worktree.
+- I recommend that the orchestrator record the module as "implemented, independently verified (round 7)", without a higher class.
+
+### 19.6 Hygiene
+
+- Every pytest run used `cpu-slot.sh` with 4 slots.
+- Scratch probes ran in the session scratchpad. The HTTPS test servers ran in-process on 127.0.0.1 with ephemeral ports.
+- No Docker, no network, no git state change by me, and no process left behind (`pgrep -fl recheck-web-components` is empty for my processes).
+- Changed files: this section, one pointer line in `components-verification.md`, and `tests/verify_components_r6_recheck.py` (new).
