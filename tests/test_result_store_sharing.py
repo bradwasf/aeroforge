@@ -13,12 +13,15 @@ out on every read, replace and delete.
 * The unit tests simulate the Windows errors (``PermissionError`` with ``winerror``) with the
   module flag ``aeroforge.project.fsutil._WINDOWS`` set, so they run on any OS: each result
   store path retries the conflict, and a conflict that outlasts the budget raises
-  ``SharingTimeoutError``, never returns ``None``.
+  ``SharingTimeoutError``, never returns ``None``. The home lock's activity file
+  (``<home>.lock.activity``: the holder's heartbeat replaces it while waiters read it) gets
+  the same checks.
 """
 
 from __future__ import annotations
 
 import errno
+import json
 import multiprocessing
 import os
 import queue
@@ -213,3 +216,64 @@ def test_nothing_is_retried_on_posix(tmp_path, monkeypatch, no_sleep):
     with pytest.raises(PermissionError) as ei:
         store.get_ref("r")
     assert not isinstance(ei.value, SharingTimeoutError) and no_sleep == []
+
+
+# --- the home lock's activity file: the same pattern ------------------------------------------
+def test_a_waiter_reads_an_activity_file_being_replaced(tmp_path, monkeypatch, windows,
+                                                        no_sleep):
+    """The waiter's ``os.open`` of ``<home>.lock.activity`` meets the holder's rename: the
+    C runtime reports ``[Errno 13]`` without ``winerror``; the read is retried and returns the
+    whole report, not "no report"."""
+    from aeroforge.service import home_lock as hl
+
+    act = tmp_path / "home.lock.activity"
+    a = hl.Activity(act, "restore", 60.0)
+    a.beat()  # no progress yet: nothing written
+    a.update("restoring backup", 1, 2)
+    a.beat()
+    real, calls = os.open, {"n": 0}
+
+    def op(path, flags, *args):  # type: ignore[no-untyped-def]
+        if Path(path).name == act.name and calls["n"] < 3:
+            calls["n"] += 1
+            raise _winerr(None, act.name)
+        return real(path, flags, *args)
+
+    monkeypatch.setattr(hl.os, "open", op)
+    got = hl._read_activity(act)
+    monkeypatch.undo()
+    assert calls["n"] == 3 and got is not None
+    assert json.loads(got[0])["done"] == 1
+
+
+def test_the_heartbeat_and_cleanup_wait_out_a_waiter_holding_the_file(tmp_path, monkeypatch,
+                                                                      windows, no_sleep):
+    from aeroforge.service import home_lock as hl
+
+    act = tmp_path / "home.lock.activity"
+    a = hl.Activity(act, "restore", 60.0)
+    a.update("restoring backup", 1, 2)
+    real_rp, real_ul, n = os.replace, Path.unlink, {"replace": 0, "unlink": 0}
+
+    def rp(src, dst, *args, **kw):  # type: ignore[no-untyped-def]
+        if Path(dst).name == act.name and n["replace"] < 3:
+            n["replace"] += 1
+            raise _winerr(5, act.name)
+        return real_rp(src, dst, *args, **kw)
+
+    def ul(self: Path, missing_ok: bool = False) -> None:
+        if self.name == act.name and n["unlink"] < 3:
+            n["unlink"] += 1
+            raise _winerr(32, act.name)
+        real_ul(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(fsutil.os, "replace", rp)
+    monkeypatch.setattr(Path, "unlink", ul)
+    a.beat()
+    assert json.loads(act.read_bytes())["done"] == 1  # written despite three conflicts
+    a.stop()
+    assert not act.exists()
+    act.write_text("{}")  # a killed holder's leftover
+    n["unlink"] = 0
+    hl._remove_leftovers(act)
+    assert not act.exists() and n == {"replace": 3, "unlink": 3}

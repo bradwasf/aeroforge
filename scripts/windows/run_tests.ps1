@@ -239,9 +239,14 @@ if (-not $SuiteOnly) {
     "tests/test_parent_watch.py")
   if ($p.code -ne 0) { $failed += "portable: failures" }
 
-  # Result-store refs read by several processes while another replaces them (#163): the
-  # stress test spawns real processes, so Windows' file-sharing rules apply between them.
-  $rs = Run-Pytest "result-store-sharing" @("tests/test_result_store_sharing.py")
+  # Files one process replaces while others read them (#163): result-store refs (the stress
+  # test spawns real processes, so Windows' file-sharing rules apply between them),
+  # checkpoints, engines sharing a project's store, and the home lock's activity file. On
+  # xdist workers, so the files run side by side as in the suite.
+  $rs = Run-Pytest "result-store-sharing" @("-n", "4", "--dist", "loadfile",
+    "tests/test_result_store_sharing.py", "tests/test_checkpoint.py",
+    "tests/test_home_lock_heartbeat.py",
+    "tests/test_graph.py::test_concurrent_engines_share_a_project_store")
   if ($rs.code -ne 0) { $failed += "result-store-sharing: failures" }
 }  # -not $SuiteOnly
 
