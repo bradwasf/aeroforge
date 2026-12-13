@@ -310,8 +310,17 @@ knowing the fields in advance ([design/settings.md](design/settings.md)):
  "overrides": {"execution.max_workers": {"value": 8, "source": "--workers"}},
  "errors": [{"section": "agent", "message": "…", "fields": [...],
              "effect": "AI agents cannot start until this is repaired."}],
- "context": {"host_app": "desktop", "home": "…", "state_dir": "…"}}
+ "context": {"host_app": "desktop", "home": "…", "state_dir": "…",
+             "components_dir": "…", "tools_dir": "…",
+             "mcp_client": {"command": "uv", "args": ["--directory", "…", "run",
+                            "aeroforge-mcp", "--home", "…"], "available": true}}}
 ```
+
+`context` is read-only: the data and state folders, the component store and the tools folder
+searched first for solver programs (`null` where there is none), and `mcp_client`, the command
+an MCP client uses to start this installation's MCP server for this home (`available` is false
+when the server is not installed). It holds paths and a command line only, never a key or the
+token.
 
 `PUT /api/settings` takes changes by key, or the older `{"execution": {...}}` body:
 
@@ -319,6 +328,7 @@ knowing the fields in advance ([design/settings.md](design/settings.md)):
 {"changes": {"agent.max_cases_per_run": 2000},
  "expected": {"agent.max_cases_per_run": 1000},
  "reset": ["execution.node_timeout_s"],
+ "repair": ["imports"],
  "confirm_loosen": true, "dry_run": false}
 ```
 
@@ -335,14 +345,20 @@ knowing the fields in advance ([design/settings.md](design/settings.md)):
   consequence}`. Lowering never needs it. Every change to such a field is appended to
   `<home>/settings-audit.jsonl`.
 - `reset` puts keys back to their defaults, or a whole section (`execution`, `agent`,
-  `assistant`, `imports`, `ui`): the repair for a section that cannot be read. Before a
-  section that cannot be read is replaced, the file's bytes are kept in
-  `config.json.invalid-<UTC time>` beside it.
+  `assistant`, `imports`, `ui`). Before a section that cannot be read is replaced, the file's
+  bytes are kept beside it as `config.json.invalid-<UTC time>`.
+- `repair` names sections listed in `errors` and keeps their valid keys: only the keys that do
+  not validate (unknown keys, values of the wrong type or out of range, single bad list items)
+  are dropped, and a dropped key falls back to its default. The answer's `repaired` lists them
+  per section (also with `dry_run`). Like any write over an invalid section, it lets AI agents
+  run again under that section's limits, so every AI agent limit in it needs `confirm_loosen`.
+  The dropped keys are written to the audit log, and the old bytes are kept as for `reset`. A file that is not JSON at all cannot be
+  repaired key by key (`422`); reset it instead.
 - `assistant.custom.api_key` is write-only: a string saves the key for the origin of the
   current `assistant.custom.base_url`, `null` removes it; it is never returned, never in an
   event and never logged.
-- A successful change publishes `settings.updated` with `{fields, by, execution}` (no secret
-  values) and answers the full `GET` body; `dry_run` answers the values the change would
+- A successful change publishes `settings.updated` with `{fields, by, execution}` (plus
+  `repaired`, the sections repaired; no secret values) and answers the full `GET` body; `dry_run` answers the values the change would
   produce and saves nothing.
 
 ## Compliance
@@ -375,7 +391,7 @@ The server needs a WebSocket implementation: the `server` extra includes `websoc
 - `init`, `list`, `status`, `results`, `check`, `diff`, `export`, `approve`;
 - `run [--override-budget]` (Ctrl-C cancels the run);
 - `report`;
-- `settings get [KEY]`, `settings set KEY VALUE [KEY VALUE ...] [--yes]` (several pairs are one write, validated together and all or nothing; for example a custom endpoint's `assistant.custom.base_url` and `.model`, which need each other), `settings reset KEY|SECTION`: the same settings as the Settings screen, through the same checks (`--yes` confirms raising an AI agent limit; without it the CLI asks on a terminal and refuses otherwise). VALUE is read by the setting's type (a text setting keeps `123` as the text "123"). `settings set assistant.custom.api_key -` reads the key without echo, or from standard input; a key written on the command line is refused, since it would stay in the shell history and the process list. The key goes to the state directory (`--state-dir DIR`, default `$AEROFORGE_STATE_DIR` or the per-user directory); to save it where a server with its own state directory reads it (the desktop app's, shown under `context.state_dir` in `GET /api/settings`), give that directory. The older `settings [--max-workers N] [--memory-budget 8GiB|none]` still works;
+- `settings get [KEY]`, `settings set KEY VALUE [KEY VALUE ...] [--yes]` (several pairs are one write, validated together and all or nothing; for example a custom endpoint's `assistant.custom.base_url` and `.model`, which need each other), `settings reset KEY|SECTION`, `settings repair SECTION` (drop only the invalid keys of a section): the same settings as the Settings screen, through the same checks (`--yes` confirms raising an AI agent limit; without it the CLI asks on a terminal and refuses otherwise). VALUE is read by the setting's type (a text setting keeps `123` as the text "123"). `settings set assistant.custom.api_key -` reads the key without echo, or from standard input; a key written on the command line is refused, since it would stay in the shell history and the process list. The key goes to the state directory (`--state-dir DIR`, default `$AEROFORGE_STATE_DIR` or the per-user directory); to save it where a server with its own state directory reads it (the desktop app's, shown under `context.state_dir` in `GET /api/settings`), give that directory. The older `settings [--max-workers N] [--memory-budget 8GiB|none]` still works;
 - `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, mints a new launch code from it **offline** (no request to the server; see [launch codes](#web-ui-token-bootstrap-launch-codes)) and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown if its code was minted for that server. Exit 2 if the server has recorded no UI origin (`ui-origin-<port>` missing or invalid).
 
 It exits with 0 on success, 1 for a failed or incomplete run, and 2 for a service error or a usage error (for example a malformed `--memory-budget`).

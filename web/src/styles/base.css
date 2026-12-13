@@ -946,3 +946,256 @@ table.grid tbody tr:hover td {
   font-size: 1.2rem;
   margin: 0 0 12px;
 }
+
+/* ---------- Settings sheet (components/Settings.tsx) ---------- */
+.overlay.settings-overlay {
+  padding-top: 4vh;
+}
+.settings-sheet {
+  width: min(1040px, 96vw);
+  height: min(780px, 92vh);
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+}
+.settings-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  flex: none;
+}
+.settings-head .input {
+  max-width: 360px;
+  margin-left: auto;
+}
+.settings-sheet .grow {
+  flex: 1;
+  min-width: 0;
+}
+.settings-body {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  min-height: 0;
+}
+.settings-body.searching {
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--sp-4);
+  border-right: 1px solid var(--line);
+  background: var(--bg-0);
+  overflow: auto;
+}
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: var(--tab-h);
+  padding: 0 var(--sp-4);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-1);
+  text-align: left;
+  cursor: pointer;
+}
+.settings-nav button:hover {
+  background: var(--bg-3);
+}
+.settings-nav button[aria-current='true'] {
+  background: var(--bg-sel);
+  color: var(--fg-0);
+}
+.settings-main {
+  overflow: auto;
+  padding: var(--sp-5) var(--sp-6);
+}
+.settings-section + .settings-section {
+  margin-top: var(--sp-6);
+}
+.settings-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-lg);
+}
+h4.settings-title {
+  font-size: var(--fs-md);
+  color: var(--fg-1);
+}
+.settings-desc {
+  margin: 0 0 var(--sp-5);
+}
+.settings-fields {
+  display: flex;
+  flex-direction: column;
+}
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 38%) minmax(0, 1fr);
+  column-gap: var(--sp-6);
+  row-gap: var(--sp-3);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--line);
+}
+.settings-row.changed > .settings-label > label::after {
+  content: ' ●';
+  color: var(--warn);
+}
+.settings-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.settings-label > label {
+  color: var(--fg-0);
+  font-weight: 600;
+}
+.settings-help {
+  font-size: var(--fs-sm);
+}
+.settings-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.settings-badges:empty {
+  display: none;
+}
+.settings-lock {
+  color: var(--muted);
+}
+.settings-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.settings-control .field-err {
+  padding: 0;
+}
+.settings-num .input {
+  width: 110px;
+}
+.settings-default {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+}
+.settings-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0;
+}
+.settings-group {
+  margin: var(--sp-4) 0 0;
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.settings-group > legend {
+  padding: 0 var(--sp-3);
+  font-weight: 600;
+}
+.settings-group > summary {
+  padding: var(--sp-4) 0;
+  cursor: pointer;
+}
+.settings-group .settings-row:last-child {
+  border-bottom: none;
+}
+.settings-units td {
+  padding: var(--sp-1) var(--sp-4) var(--sp-1) 0;
+}
+.settings-foot {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-5));
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+  padding: var(--sp-4) 0;
+  border-top: 1px solid var(--line);
+  background: var(--bg-1);
+}
+.settings-problem ul,
+.settings-loosen,
+.settings-offending {
+  margin: 0;
+  padding-left: var(--sp-6);
+}
+.settings-loosen li + li {
+  margin-top: var(--sp-3);
+}
+.settings-section > .banner {
+  margin-bottom: var(--sp-4);
+}
+
+/* phone width (NARROW_QUERY in App.tsx): the sheet fills the screen */
+@media (max-width: 760px) {
+  .overlay.settings-overlay {
+    padding-top: 0;
+  }
+  .settings-sheet {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+  }
+  .settings-head .input {
+    max-width: none;
+  }
+  .settings-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-nav button {
+    width: auto;
+    flex: none;
+  }
+  .settings-main {
+    padding: var(--sp-4);
+  }
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.settings-snippet {
+  margin: 0;
+  padding: var(--sp-3);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-xs);
+  white-space: pre;
+  overflow-x: auto;
+  max-width: 100%;
+}

@@ -367,7 +367,7 @@ def create_app(
 
     @app.put("/api/settings", response_model=S.SettingsResponse, responses=ERR, tags=["meta"])
     def update_settings(body: S.SettingsUpdate, response: Response) -> Any:
-        """Change settings: ``changes`` by key (with ``expected``, ``reset``,
+        """Change settings: ``changes`` by key (with ``expected``, ``reset``, ``repair``,
         ``confirm_loosen``, ``dry_run``), or the legacy ``execution`` block. Human session
         only; errors name each key (422 ``unknown_setting`` / ``invalid_settings``, 409
         ``settings_conflict`` / ``confirmation_required``); nothing is saved unless every
@@ -384,7 +384,8 @@ def create_app(
         return svc.apply_settings(changes, by=me, expected=body.expected,
                                   confirm_loosen=bool(body.confirm_loosen),
                                   dry_run=bool(body.dry_run),
-                                  reset=body.reset or (), _raw=raw)
+                                  reset=body.reset or (), repair=body.repair or (),
+                                  _raw=raw)
 
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:

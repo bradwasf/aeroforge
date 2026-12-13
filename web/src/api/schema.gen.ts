@@ -1071,7 +1071,7 @@ export interface paths {
         get: operations["settings_api_settings_get"];
         /**
          * Update Settings
-         * @description Change settings: ``changes`` by key (with ``expected``, ``reset``,
+         * @description Change settings: ``changes`` by key (with ``expected``, ``reset``, ``repair``,
          *     ``confirm_loosen``, ``dry_run``), or the legacy ``execution`` block. Human session
          *     only; errors name each key (422 ``unknown_setting`` / ``invalid_settings``, 409
          *     ``settings_conflict`` / ``confirmation_required``); nothing is saved unless every
@@ -2097,6 +2097,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** McpClientConfig */
+        McpClientConfig: {
+            /** Args */
+            args: string[];
+            /**
+             * Available
+             * @description Whether the MCP server is installed with this copy
+             */
+            available: boolean;
+            /** Command */
+            command: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ModelChoice */
         ModelChoice: {
             /**
@@ -2890,6 +2904,11 @@ export interface components {
         };
         /** SettingsContext */
         SettingsContext: {
+            /**
+             * Components Dir
+             * @description Component store (solvers and databases)
+             */
+            components_dir?: string | null;
             /** Home */
             home: string;
             /**
@@ -2897,8 +2916,15 @@ export interface components {
              * @description 'desktop' inside the desktop app
              */
             host_app?: string | null;
+            /** @description How an MCP client starts this installation's MCP server */
+            mcp_client?: components["schemas"]["McpClientConfig"] | null;
             /** State Dir */
             state_dir: string;
+            /**
+             * Tools Dir
+             * @description Folder searched first for solver programs
+             */
+            tools_dir?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -2952,6 +2978,13 @@ export interface components {
             overrides?: {
                 [key: string]: components["schemas"]["SettingsOverride"];
             };
+            /**
+             * Repaired
+             * @description After a repair: per section, the keys that were dropped
+             */
+            repaired?: {
+                [key: string]: string[];
+            } | null;
             /**
              * Revision
              * @description Changes whenever any setting (or the saved key) changes
@@ -3019,6 +3052,11 @@ export interface components {
             expected?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Repair
+             * @description Invalid sections (execution, agent, assistant, imports, ui) to repair: the keys that do not validate are dropped and the others kept; dropping a key that falls back to a looser default needs confirm_loosen
+             */
+            repair?: string[] | null;
             /**
              * Reset
              * @description Setting keys to put back to their defaults, or whole sections (execution, agent, assistant, imports, ui) to reset

@@ -1,10 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { authStore } from './api/auth';
-import { useHealth, useProjects, useRevisions } from './api/hooks';
+import { useHealth, useProjects, useRevisions, useSettings } from './api/hooks';
 import { startLive } from './api/live';
 import { queryCache } from './api/query';
 import { RevisionStatus, Tabs } from './components/bits';
 import { CommandPalette } from './components/CommandPalette';
+import { Settings } from './components/Settings';
 import { Split } from './components/Split';
 import { installShortcutHandler, useCommands } from './lib/commands';
 import { formatCombo, IS_MAC } from './lib/keys';
@@ -21,11 +22,12 @@ import { Report } from './panels/Report';
 import { Requirements } from './panels/Requirements';
 import { Results } from './panels/Results';
 import { Runs } from './panels/Runs';
-import { app, clearConsole, patch, selectProject, showBottom, showCenter, showRight, useApp, type BottomTab, type CenterTab, type NarrowPane, type RightTab } from './state/app';
+import { app, clearConsole, openSettings, patch, selectProject, showBottom, showCenter, showRight, useApp, type BottomTab, type CenterTab, type NarrowPane, type RightTab } from './state/app';
 import { canCommit, commitStaged, discardStaged, previewStaged } from './state/edit';
 import { activeRun } from './state/events';
 import { generateReport } from './state/reports';
 import { cancelActive, runNodes } from './state/runs';
+import { startUiSync } from './state/uiprefs';
 import { Viewport } from './viewport/Viewport';
 
 const CENTER: { id: CenterTab; label: string; hint: string }[] = [
@@ -63,6 +65,18 @@ function subscribeNarrow(cb: () => void): () => void {
   return () => m.removeEventListener('change', cb);
 }
 const useNarrow = () => useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW_QUERY).matches);
+
+function GearIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M15.1 6.82L15.1 9.18L13.24 9.31L12.63 10.78L13.86 12.19L12.19 13.86L10.78 12.63L9.31 13.24L9.18 15.1L6.82 15.1L6.69 13.24L5.22 12.63L3.81 13.86L2.14 12.19L3.37 10.78L2.76 9.31L0.9 9.18L0.9 6.82L2.76 6.69L3.37 5.22L2.14 3.81L3.81 2.14L5.22 3.37L6.69 2.76L6.82 0.9L9.18 0.9L9.31 2.76L10.78 3.37L12.19 2.14L13.86 3.81L12.63 5.22L13.24 6.69Z M8 5.4A2.6 2.6 0 1 0 8 10.6A2.6 2.6 0 1 0 8 5.4Z"
+      />
+    </svg>
+  );
+}
 
 function Logo() {
   return (
@@ -122,6 +136,9 @@ function TopBar() {
       </button>
       <button className="btn ghost" onClick={cycleTheme} title={`Theme: ${theme} (⇧⌘L)`} aria-label="Toggle theme">
         {theme === 'system' ? 'Auto' : theme === 'dark' ? 'Dark' : 'Light'}
+      </button>
+      <button className="btn ghost icon" onClick={() => openSettings()} title={`Settings (${formatCombo('Mod+,', IS_MAC)})`} aria-label="Settings" data-testid="open-settings">
+        <GearIcon />
       </button>
     </header>
   );
@@ -207,12 +224,18 @@ const needProject = () => (app.get().project ? true : 'no project');
 
 function GlobalCommands() {
   const projects = useProjects();
+  const settings = useSettings();
   useCommands(
     () => [
       { id: 'palette.open', title: 'Command palette', group: 'General', shortcut: 'Mod+K', global: true, run: () => patch({ paletteOpen: true }) },
       { id: 'palette.open2', title: 'Command palette (alt.)', group: 'General', shortcut: 'Mod+Shift+P', global: true, run: () => patch({ paletteOpen: true }) },
       { id: 'theme.toggle', title: 'Toggle light/dark theme', group: 'General', shortcut: 'Mod+Shift+L', global: true, run: cycleTheme },
       { id: 'theme.system', title: 'Follow system theme', group: 'General', run: () => themeStore.set('system') },
+      { id: 'settings.open', title: 'Open settings', group: 'Settings', shortcut: 'Mod+,', global: true, run: () => openSettings() },
+      { id: 'settings.advanced', title: 'Open advanced settings', group: 'Settings', run: () => openSettings(null, 'advanced') },
+      // one per section, so the palette's search finds "AI agent limits", "Custom endpoint", …
+      ...(settings.data?.sections ?? []).map((s) => ({ id: `settings.section.${s.id}`, title: s.title, group: 'Settings', run: () => openSettings(s.id, s.level) })),
+      { id: 'settings.section.about', title: 'About this installation', group: 'Settings', run: () => openSettings('about') },
       {
         id: 'data.refresh',
         title: 'Refresh all data from the service',
@@ -220,7 +243,7 @@ function GlobalCommands() {
         shortcut: 'Mod+Shift+R',
         global: true,
         run: () => {
-          for (const k of ['projects', 'project', 'revisions', 'model', 'status', 'results', 'constraints', 'runs', 'reports', 'mesh', 'health', 'assistant'])
+          for (const k of ['projects', 'project', 'revisions', 'model', 'status', 'results', 'constraints', 'runs', 'reports', 'mesh', 'health', 'assistant', 'settings'])
             void queryCache.invalidate(k);
         },
       },
@@ -296,7 +319,7 @@ function GlobalCommands() {
         run: () => selectProject(p.id),
       })),
     ],
-    [projects.data],
+    [projects.data, settings.data?.sections],
   );
   return null;
 }
@@ -353,6 +376,7 @@ function Workspace() {
   const narrow = useNarrow();
   useEffect(() => installShortcutHandler(), []);
   useEffect(() => startLive(), []);
+  useEffect(() => startUiSync(), []);
   return (
     <div className="app">
       <GlobalCommands />
@@ -374,6 +398,7 @@ function Workspace() {
         </main>
       )}
       <StatusBar />
+      <Settings />
       {palette && <CommandPalette onClose={() => app.set((s) => ({ ...s, paletteOpen: false }))} />}
     </div>
   );

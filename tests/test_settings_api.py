@@ -12,6 +12,7 @@ import os
 import re
 import stat
 import struct
+from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
@@ -663,3 +664,42 @@ def test_cli_multi_set_is_all_or_nothing(svc, argv):
     rc, _out, err = _cli(svc, "settings", "set", *argv)
     assert rc == 2 and "Traceback" not in err
     assert not (svc.home / "config.json").exists()
+
+
+@pytest.mark.parametrize("units", [
+    {"m": "furlong"},          # not a unit
+    {"m": "kg"},               # a unit of another quantity
+    {"length": "ft"},          # the key is not a unit
+    {"0": "f", "1": "t"},      # a string spread into an object by an old client
+    {"m": "ft", "kg": "N"},    # one bad entry spoils the map
+])
+def test_display_units_must_be_known_units_of_the_same_quantity(svc, me, units):
+    with pytest.raises(InvalidSettingsError) as ei:
+        svc.apply_settings({"ui.display_units": units}, by=me)
+    assert [f["field"] for f in ei.value.details["fields"]] == ["ui.display_units"]
+    assert svc.settings_manager.values()["ui.display_units"] == {}
+
+
+def test_every_display_unit_the_web_offers_is_accepted(svc, me):
+    # the web's menus (lib/units.ts DISPLAY_PREFS) offer these; each must be storable
+    src = (Path(__file__).resolve().parents[1] / "web" / "src" / "lib" / "units.ts").read_text()
+    table = re.search(r"const DISPLAY_PREFS[^{]*\{(.*?)\n\};", src, re.S)
+    assert table
+    offered = {si: re.findall(r"'([^']+)'", units)
+               for si, units in re.findall(r"'?([^':\s]+)'?: \[([^\]]*)\]", table.group(1))}
+    assert len(offered) > 15
+    for si, units in offered.items():
+        for u in units:
+            svc.apply_settings({"ui.display_units": {si: u}}, by=me)
+            assert svc.settings_manager.values()["ui.display_units"] == {si: u}
+
+
+def test_a_stored_unknown_display_unit_is_reported_and_repairable(svc, me):
+    svc.home.mkdir(parents=True, exist_ok=True)
+    (svc.home / "config.json").write_text(json.dumps(
+        {"ui": {"theme": "dark", "display_units": {"m": "furlong"}}}))
+    errs = svc.get_settings()["errors"]
+    assert [e["section"] for e in errs] == ["ui"]
+    out = svc.apply_settings({}, by=me, repair=["ui"])
+    assert out["repaired"] == {"ui": ["ui.display_units"]}  # the map as a whole
+    assert svc.settings_manager.values()["ui.theme"] == "dark"

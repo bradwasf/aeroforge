@@ -21,6 +21,8 @@ export const useRuns = (p: string | null) => useQuery(p ? `runs:${p}` : null, ()
 export const useReports = (p: string | null) => useQuery(p ? `reports:${p}` : null, () => api.listReports(p as string));
 export const useTemplates = () => useQuery('templates', api.listTemplates);
 export const useSolvers = () => useQuery('solvers', api.listSolvers);
+/** Every setting (`GET /api/settings`); invalidated by `settings.updated` events. */
+export const useSettings = () => useQuery('settings', api.getSettings);
 
 /** Current project + revision selection. */
 export function useCurrent(): { project: string | null; revision: string | null } {
