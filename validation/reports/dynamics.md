@@ -31,8 +31,11 @@ data.
 | Approximation | Agreement with textbook approximate formulas, within the error those approximations are known to carry. |
 | Comparison with published model results | Agreement with modes that a NASA report computed from the same derivatives. |
 
-**Module status claimed:** *implemented*, with analytic and numerical verification. The claim
-of *numerically verified* requires review by someone other than the implementer.
+**Module status claimed:** *implemented*, with analytic and numerical verification, as written
+by the implementer. The independent review that *numerically verified* requires is recorded in
+`validation/reports/dynamics-verification.md` (five rounds; its status table, §7 onwards, gives
+the per-element classes: numerically verified for the rigid-body scope, implemented for the
+rotor BEMT until D1 is fixed).
 
 **Cross-validation against JSBSim 1.3.3 (T18):** see `validation/reports/jsbsim-crossval.md`.
 Six primary checks pass, two are inconclusive under their pre-registered caps (causes identified),

@@ -3,11 +3,19 @@
 Module: docs/modules/f16-reference.md, `aeroforge.reference.f16_tp1538`, and the dynamics element
 `aero_buildup` (docs/contracts/aero-buildup.md).
 
-Status claimed:
-- Aero build-up: **numerically verified**.
-- Lateral modes: **benchmark validated** for 20 of 24 pre-registered comparisons. The other 4 fail
-  (§4.2). This is a code-to-code comparison: Fig. 15 is NASA's own linear analysis of the same
-  data, not flight data.
+Status claimed: **implemented**. No independent verification report exists for this module, so
+no class above implemented is claimed. The candidate classes below are what the checks would
+support once an independent verification is recorded in the repository.
+- Aero build-up: candidate **numerically verified** (§2). The independent review of PR #87 is
+  recorded only as a summary in issue #95, outside the repository: it hand-checked 1,284 Table III
+  cells and found 0 errors (95 % upper error bound about 0.23 %, 0.43 % on the 2-D cells alone),
+  re-derived the equations, and found 12 random off-grid points agreeing to 3e-14. That supports
+  the candidate class but is not a verification record in the repository.
+- Lateral modes: 20 of 24 pre-registered comparisons pass (candidate **benchmark validated** for
+  those 20). The other 4 fail (§4.2). This is a code-to-code comparison: Fig. 15 is NASA's own
+  linear analysis of the same data, not flight data. An independent verification of the TP 1538
+  benchmark case is still open (issue #95); PR #115 added only the generic verifier checks on the
+  case (source hash, NTRS id and rights, page count, a spot check of PDF pp. 51, 74 and 97).
 - Static margin: fails (§4.3).
 - Deep-stall trims: pass.
 
@@ -46,7 +54,7 @@ The plan states the rationale for each tolerance.
 **Secondary comparison (Stevens & Lewis):** not performed. The book was not available to this
 work; no comparison is claimed and none of its code or tables was used.
 
-## 2. Transcription and model checks (numerically verified)
+## 2. Transcription and model checks (candidate: numerically verified)
 **Table III transcription.** 14 782 numbers, recorded in the benchmark case
 `nguyen1979.f16.tp1538-table3` with a first-read record and a seeded blind second read.
 - `validation/benchmarks/validate.py` checks the case.
