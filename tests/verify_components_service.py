@@ -88,7 +88,8 @@ def test_router_human_routes_need_the_human_dependency() -> None:
 
 
 def test_read_tier_verify_executes_installed_binaries(tmp_path: Path, ca: ThrowawayCA) -> None:
-    """Pins: the agent-callable 'components_verify' runs each component's smoke test."""
+    """Pins: the agent-callable 'components_verify' runs each component's smoke test when asked
+    (smoke=true); by default it only re-hashes and starts nothing."""
     from unittest import mock
 
     import aeroforge.components.manager as mgr
@@ -102,6 +103,9 @@ def test_read_tier_verify_executes_installed_binaries(tmp_path: Path, ca: Throwa
         m.install("fakesolver")
     with mock.patch.object(mgr.subprocess, "run", wraps=mgr.subprocess.run) as run:
         out = call_tool(m, "components_verify", {}, principal="ai_agent")
+    assert out[0]["status"] == "ok" and run.call_count == 0
+    with mock.patch.object(mgr.subprocess, "run", wraps=mgr.subprocess.run) as run:
+        out = call_tool(m, "components_verify", {"smoke": True}, principal="ai_agent")
     assert out[0]["status"] == "ok"
     assert run.call_count == 1 and str(tmp_path / "s" / "objects") in run.call_args.args[0][0]
 

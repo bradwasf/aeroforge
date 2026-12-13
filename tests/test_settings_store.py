@@ -16,7 +16,12 @@ import service_toy_plugins as TP
 from aeroforge.service import AeroForgeService
 from aeroforge.service.config_file import ConfigFile
 from aeroforge.service.errors import SettingsInvalidError
-from aeroforge.service.settings import DEFAULT_NODE_TIMEOUT_S, ExecutionSettings, SettingsStore
+from aeroforge.service.settings import (
+    DEFAULT_NODE_TIMEOUT_S,
+    MAX_WORKERS_LIMIT,
+    ExecutionSettings,
+    SettingsStore,
+)
 from aeroforge.service.tools import load_agent_permissions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -185,6 +190,27 @@ def test_F3_workers_override_is_never_persisted(tmp_path):
 def test_F3_override_is_validated_like_the_setting(tmp_path):
     with pytest.raises(ValueError):
         AeroForgeService(tmp_path / "h", plugins=TP.plugins(), max_workers=0)
+    with pytest.raises(ValueError):
+        AeroForgeService(tmp_path / "h", plugins=TP.plugins(), max_workers=MAX_WORKERS_LIMIT + 1)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", str(MAX_WORKERS_LIMIT + 1), "10000000", "two"])
+def test_F3_the_server_flag_has_the_settings_bounds(value, capsys):
+    """``aeroforge-server --workers`` is refused by its parser outside 1..MAX_WORKERS_LIMIT,
+    before anything starts (exit 2, no traceback)."""
+    from aeroforge.server.cli import main
+
+    with pytest.raises(SystemExit) as e:
+        main(["--workers", value, "--port", "1"])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "--workers" in err and "Traceback" not in err
+
+
+def test_F3_the_server_flag_accepts_the_bounds():
+    from aeroforge.server.cli import _workers
+
+    assert _workers("1") == 1 and _workers(str(MAX_WORKERS_LIMIT)) == MAX_WORKERS_LIMIT
 
 
 # --- F4: an invalid section never blocks start-up -----------------------------------------------

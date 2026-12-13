@@ -29,10 +29,21 @@ __all__ = [
     "SettingsStore",
     "UiSettings",
     "hardware",
+    "import_limits",
+    "load_import_settings",
 ]
 
 MAX_WORKERS_LIMIT = 256
+#: Floor of ``memory_budget_bytes`` and ``node_memory_bytes`` [B].
 MIN_MEMORY_BUDGET = 64 * 1024**2
+#: Largest run memory budget [bytes] (4 EiB): far above any machine, and well inside the
+#: signed 64-bit limits of the operating systems' memory limits.
+MAX_MEMORY_BUDGET = 2**62
+# The engine accepts a run memory budget that is an integer >= max_workers
+# (``aeroforge.graph.engine.Engine``); with this floor every valid budget is that for every
+# valid ``max_workers``, so no later change of ``max_workers`` (the setting or ``--workers``)
+# can leave a stored budget the engine refuses. ``ExecutionSettings`` also checks it directly.
+assert MIN_MEMORY_BUDGET >= MAX_WORKERS_LIMIT
 #: Default wall-clock timeout ceiling of every analysis node [s] (``node_timeout_s``): one
 #: hour. The longest timeout a built-in node declares is 900 s (``aero.avl_database``,
 #: ``aero_solver.py``; the others declare 600 s or none), and the slowest node in the test
@@ -109,14 +120,16 @@ class ExecutionSettings(BaseModel):
 
     max_workers: int = Field(default_factory=_default_workers, ge=1, le=MAX_WORKERS_LIMIT)
     """Analysis nodes that may run concurrently within one run."""
-    memory_budget_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
+    memory_budget_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET,
+                                            le=MAX_MEMORY_BUDGET)
     """Resident-memory budget of one run's analysis nodes together [bytes], enforced at run
     time: every node's memory limit is capped at ``memory_budget_bytes // max_workers`` (at
     most ``max_workers`` nodes run at once), so every node runs in its own process and one
     over its cap is killed and fails with ``ResourceLimitExceeded``. ``override_budget`` does
     not lift the cap: raise the budget or lower ``max_workers``. Every node's inputs and
     outputs must then be picklable (a node class defined inside a function fails with
-    ``AttributeError``). ``None``: no budget."""
+    ``AttributeError``). ``None``: no budget. Must be at least ``max_workers`` (what the
+    engine accepts), which the floor of 64 MiB already implies."""
     node_cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     """Default CPU-time limit of every analysis node [s] (user + system time of the node's
     process tree), enforced at run time: a node over it is killed and fails with
@@ -136,6 +149,17 @@ class ExecutionSettings(BaseModel):
     one unless a human session starts the run with ``override_budget``. ``None``: no ceiling
     (each node's own timeout applies). A node over its timeout is cancelled (a process node
     is killed) and fails with ``TimeoutError``."""
+
+    @field_validator("memory_budget_bytes")
+    @classmethod
+    def _budget_covers_every_worker(cls, v: int | None, info: Any) -> int | None:
+        # the engine's rule (an integer >= max_workers), checked whenever the section is
+        # validated, so a change of max_workers is checked against the stored budget too
+        workers = info.data.get("max_workers")
+        if v is not None and isinstance(workers, int) and v < workers:
+            raise ValueError(f"the memory budget must be at least {workers} bytes, one for each "
+                             "analysis that may run at the same time")
+        return v
 
     @model_serializer(mode="wrap")
     def _omit_unset_node_limits(self, handler: Any) -> dict[str, Any]:
@@ -212,6 +236,33 @@ class ImportSettings(BaseModel):
     cad_timeout_s: float = Field(default=DEFAULT_CAD_TIMEOUT_S, ge=MIN_CAD_TIMEOUT_S,
                                  le=MAX_CAD_TIMEOUT_S, allow_inf_nan=False)
     """Wall-clock limit for reading one STEP/IGES file [s]."""
+
+
+def load_import_settings(home: Path) -> tuple[ImportSettings, str | None]:
+    """The import limits of ``home`` (section ``imports``) for a caller outside the service,
+    such as ``aeroforge import``: the stored values, or, when the section (or the file) cannot
+    be used, the defaults and the reason, exactly as the service reads them. Reads only."""
+    from aeroforge.service.settings_manager import _parse_section
+
+    snap = ConfigFile(home).read()
+    sec = _parse_section("imports", snap.doc.get("imports"), snap.error)
+    if sec.model is None:
+        return ImportSettings(), sec.message or "the import settings cannot be used"
+    assert isinstance(sec.model, ImportSettings)
+    return sec.model, None
+
+
+def import_limits(settings: ImportSettings) -> Any:
+    """The importers' :class:`~aeroforge.io.safety.Limits` with ``settings`` applied (largest
+    mesh, CAD read timeout); every other limit is the importers' fixed default. The service
+    and ``aeroforge import`` both build their limits here."""
+    import dataclasses
+
+    from aeroforge.io.safety import DEFAULT_LIMITS  # only then (imports every importer)
+
+    return dataclasses.replace(DEFAULT_LIMITS, max_triangles=settings.max_triangles,
+                               max_vertices=settings.max_vertices,
+                               cad_timeout_s=settings.cad_timeout_s)
 
 
 # =========================================================================================

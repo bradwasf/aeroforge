@@ -126,6 +126,38 @@ export function formatBytes(n: number): string {
   return `${Number.isInteger(v) ? v : v.toFixed(1).replace(/\.0$/, '')} ${units[i]}`;
 }
 
+/**
+ * The hard memory cap of every analysis node under a run memory budget: the budget divided by
+ * the analyses that may run at the same time, rounded down (the engine's rule). `null` without
+ * a budget or a usable worker count.
+ */
+export function budgetShare(budget: unknown, workers: unknown): number | null {
+  if (typeof budget !== 'number' || !Number.isInteger(budget) || budget <= 0) return null;
+  if (typeof workers !== 'number' || !Number.isInteger(workers) || workers < 1) return null;
+  return Math.floor(budget / workers);
+}
+
+/**
+ * Text added to a field's help from what the service knows about this computer, and, for the
+ * run memory budget, the per-node cap the edited values give (an override of the worker count
+ * for this session counts, as it does when a run starts).
+ */
+export function machineHelp(f: FieldDesc, doc: Pick<SettingsDoc, 'hardware' | 'overrides'> | undefined, values: Record<string, unknown>): string | null {
+  const hw = doc?.hardware;
+  if (f.key === 'execution.max_workers') return hw?.cpu_count ? `This computer has ${hw.cpu_count} cores.` : null;
+  if (f.key === 'execution.node_memory_bytes') return hw?.total_memory_bytes ? `This computer has ${formatBytes(hw.total_memory_bytes)} of memory.` : null;
+  if (f.key === 'execution.memory_budget_bytes') {
+    const workers = doc?.overrides?.['execution.max_workers']?.value ?? values['execution.max_workers'];
+    const share = budgetShare(values[f.key], workers);
+    const mem = hw?.total_memory_bytes ? `This computer has ${formatBytes(hw.total_memory_bytes)} of memory.` : null;
+    if (share === null) return mem;
+    const n = workers as number;
+    const cap = `With ${n} ${n === 1 ? 'analysis' : 'analyses'} at the same time, each analysis node may use at most ${formatBytes(share)}.`;
+    return mem ? `${cap} ${mem}` : cap;
+  }
+  return null;
+}
+
 /** A value as it reads in a sentence ("Default: 1 h", "64 MiB", "No limit"). */
 export function formatValue(f: FieldDesc, v: unknown): string {
   if (v === null || v === undefined) return f.null_label ?? 'none';
@@ -527,4 +559,48 @@ export interface McpClient {
  */
 export function mcpClientSnippet(cfg: Pick<McpClient, 'command' | 'args'>): string {
   return JSON.stringify({ mcpServers: { aeroforge: { command: cfg.command, args: [...cfg.args] } } }, null, 2);
+}
+
+// --- components (read-only: installing, updating and removing stays in Updates & Data) ----------
+/** One installed component, as `GET /api/components` lists it. */
+export interface InstalledComponent {
+  id: string;
+  version: string;
+  revision: number;
+  origin: string;
+  kind: string;
+  /** A user-provided tool (`origin` "external"): the program registered, and its version. */
+  path?: string;
+  detected_version?: string | null;
+}
+
+/** `GET /api/components` (untyped in the API contract), keeping only well-formed entries. */
+export function componentsOf(body: unknown): InstalledComponent[] {
+  const list = (body as { installed?: unknown } | null)?.installed;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (c): c is InstalledComponent => !!c && typeof c === 'object' && typeof (c as InstalledComponent).id === 'string' && typeof (c as InstalledComponent).version === 'string' && typeof (c as InstalledComponent).origin === 'string',
+  );
+}
+
+/** The user-provided tools among the installed components. */
+export const externalTools = (list: readonly InstalledComponent[]): InstalledComponent[] => list.filter((c) => c.origin === 'external' && typeof c.path === 'string');
+
+/** A solver's status line in About: "6.99 · available", or why it is not. */
+export function solverLine(s: { available: boolean; version?: string | null; reason?: string }): string {
+  if (s.available) return s.version ? `${s.version} · available` : 'available';
+  return s.reason ? `not available: ${s.reason}` : 'not available';
+}
+
+/** The service address row in About: where this service answers, and why it is not a setting. */
+export function serviceAddress(ctx: { api_port?: number | null; host_app?: string | null } | null | undefined): { value: string; help: string } | null {
+  const port = ctx?.api_port;
+  if (typeof port !== 'number' || !Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  return {
+    value: `http://127.0.0.1:${port}`,
+    help:
+      ctx?.host_app === 'desktop'
+        ? 'AeroForge chooses this local port each time it starts: 47610 when it is free, otherwise any free port. Nothing needs to be changed by hand.'
+        : 'The local port this service was started on. It only accepts connections from this computer.',
+  };
 }

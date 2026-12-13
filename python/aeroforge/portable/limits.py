@@ -197,7 +197,7 @@ def apply_rlimits(cpu_seconds: float | None, address_space_bytes: int | None,
             continue
         try:
             resource.setrlimit(kind, (int(val), int(val)))
-        except (ValueError, OSError) as e:
+        except (ValueError, OSError, OverflowError) as e:  # too large for rlim_t: a note
             notes.append(f"{label} not applied: {e}")
     return notes
 

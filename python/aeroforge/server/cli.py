@@ -77,6 +77,9 @@ HOME_LOCK_WAIT_S = SHUTDOWN_GRACE_S + 10
 
 #: Exit status when the home is in use by another service.
 EXIT_HOME_IN_USE = 4
+#: Exit code when the port is held by another listener (the desktop shell then starts the
+#: service again on another free loopback port).
+EXIT_PORT_IN_USE = 5
 
 #: Supervised mode (POSIX): when the parent is gone and the service still runs this long after
 #: it, the reaper process kills it (DV-28: a node holding the GIL). Just above the service's own
@@ -302,15 +305,30 @@ class _UvicornRecordsOnly:
         return True
 
 
+def _workers(text: str) -> int:
+    """``--workers``: the same bounds as the setting (1 to ``MAX_WORKERS_LIMIT``)."""
+    from aeroforge.service.settings import MAX_WORKERS_LIMIT
+
+    try:
+        n = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if not 1 <= n <= MAX_WORKERS_LIMIT:
+        raise argparse.ArgumentTypeError(f"must be between 1 and {MAX_WORKERS_LIMIT}, not {n}")
+    return n
+
+
 def main(argv: list[str] | None = None) -> None:
     from aeroforge.server.security import DEFAULT_MAX_BODY_BYTES
+    from aeroforge.service.settings import MAX_WORKERS_LIMIT
 
     ap = argparse.ArgumentParser(prog="aeroforge-server", description="Serve the AeroForge API on 127.0.0.1 only.")
     ap.add_argument("--port", type=int, default=PORT, help=f"TCP port on {HOST} (default {PORT})")
     ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
-    ap.add_argument("--workers", type=int, default=None,
-                    help="concurrent analysis nodes per run for this process only (never "
-                    "saved; Settings shows it as an override; default: the setting)")
+    ap.add_argument("--workers", type=_workers, default=None,
+                    help="concurrent analysis nodes per run for this process only, 1 to "
+                    f"{MAX_WORKERS_LIMIT} (never saved; Settings shows it as an override; "
+                    "default: the setting)")
     ap.add_argument("--max-body-bytes", type=int, default=DEFAULT_MAX_BODY_BYTES,
                     help=f"largest accepted request body (default {DEFAULT_MAX_BODY_BYTES}, "
                     "10 MiB); larger requests get 413")
@@ -431,7 +449,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         sock = bind_listener(args.port)
     except PortInUseError:
-        sys.exit(f"aeroforge-server: {HOST}:{args.port} is already in use by another listener")
+        print(f"aeroforge-server: {HOST}:{args.port} is already in use by another listener",
+              file=sys.stderr, flush=True)
+        sys.exit(EXIT_PORT_IN_USE)
     import uvicorn
 
     from aeroforge.server.app import create_app
@@ -491,11 +511,19 @@ def main(argv: list[str] | None = None) -> None:
         for pid, problem in service.log_problems():  # project text: control chars escaped (O15)
             print(f"WARNING: project '{printable(pid)}': event log integrity check failed: "
                   f"{printable(problem)}", file=sys.stderr, flush=True)
+        # Installing, updating or removing components over the API needs a confirmation
+        # typed on this server's terminal; a server without one (the desktop app's) refuses.
+        confirmations = None
+        if sys.stdin.isatty() and sys.stderr.isatty():
+            from aeroforge.components.service_api import ConfirmationBroker, tty_prompt
+
+            confirmations = ConfirmationBroker(tty_prompt)
         # The built-in assistant detects agent CLIs when its panel first asks, locally.
         app = create_app(
             service,
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
             ui_origins=ui_origins, ui_dir=pinned, launch_codes=codes,
+            component_confirmations=confirmations,
         )
         written[tfile] = (write_token_file(tfile, token), token)
         origin = app.state.launch_origin

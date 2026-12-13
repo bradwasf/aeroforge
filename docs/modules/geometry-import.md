@@ -55,6 +55,17 @@ aeroforge import wing.avl --project ./myproject --message "baseline from AVL"
 
 Exit status: 0 on success, 2 for usage errors, 3 for import errors (message on stderr). `-v` lists the mapped items too.
 
+Limits: the command uses the same import limits as the service, from Settings → Advanced →
+Imports of the AeroForge home (`aeroforge --home DIR import …`, else the default home): largest
+mesh in triangles and in vertices, and the CAD read timeout (`aeroforge.service.settings.import_limits`
+builds them for both). `--max-triangles N`, `--max-vertices N` and `--cad-timeout SECONDS` may
+only lower them for one import; a value above the setting is refused (exit 2) before the file
+is read, with a pointer to Settings. While the import settings cannot be used, a person gets the
+default limits and a note on stderr, and an AI agent's process is refused (exit 3), as in the
+service. The largest-upload setting bounds content sent to the service; the command reads the
+file in place, like the service's own imports of a path, under the importers' fixed file-size
+limits.
+
 **Project use case** (`aeroforge.io.import_into_project(project, path, *, author, author_kind, message=None, attach_to_head=True, move_head=None, **options)`):
 
 - Copies the file and every file it references byte-for-byte to `<project>/imports/<sha256>/`, keeping their relative layout. The hash is re-checked after the copy.

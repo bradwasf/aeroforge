@@ -90,5 +90,14 @@ the same OS user (design §8.4).
   get guidance instead: build from the published source and `register-external`.
 - The wheel set targets the CPython 3.13 runtime and checks the exact numpy and scipy versions it
   was built against; a runtime upgrade needs a rebuilt set.
-- The service layer is a router factory; mounting it in the AeroForge service is part of the
-  `feat/service` integration (tested in a throwaway local merge, see the validation report).
+- The service layer's router is mounted in the AeroForge API under `/api/components`
+  (`aeroforge.server.app`): behind the API token and the Host/Origin checks, every action that
+  changes installed software human-only and confirmed by the broker's prompt (docs/api.md,
+  "Components"). `aeroforge-server` in a terminal confirms on that terminal; the desktop app's
+  sidecar has no prompt yet, so it refuses those actions and the desktop's Updates & Data window
+  stays the place to see components. A web page for installing components is a follow-up.
+- Settings → Advanced → Components changes the update-check switch and the sources (the same
+  document as `aeroforge components sources`; docs/design/settings.md, "Component settings").
+- The AVL and XFOIL adapters find their programs in the tools folder and on `PATH`; they do not
+  consult external registrations yet, so registering a build changes what the component list
+  shows, not which program an analysis runs.

@@ -649,7 +649,8 @@ detection and the expected version. `register-external ID PATH` then:
 `aeroforge.components.service_api` is a thin module.
 - `TOOLS`: name, tier, argument schema and handler.
   - **read** tier: `components_list`, `components_info`, `components_verify`. Agents may call
-    these.
+    these. `components_verify` re-hashes only; its detection smoke tests, which start the
+    installed programs, run only with `smoke: true`.
   - **human** tier: `install`, `update`, `remove`, `import_bundle`, `export_bundle`, `lock`,
     `register_external`, `gc`.
 - `agent_tools()` returns only the read tier. This follows AeroForge's human/agent split

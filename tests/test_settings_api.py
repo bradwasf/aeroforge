@@ -79,11 +79,18 @@ def test_every_key_is_unique_and_resolves_to_storage():
         if f.type == "secret":
             assert f.storage == ("secret", CUSTOM_ENDPOINT_KEY)
             continue
+        if f.storage[0] == "components":  # the component store's own settings
+            assert f.key == "components." + f.storage[1] and len(f.storage) == 2, f.key
+            continue
         assert f.storage[0] == "config" and f.config_section in (*MODELS, "assistant"), f.key
         assert f.key == ".".join(f.storage[1:]), f.key  # the key is the storage path
 
 
 def _model_field(f):
+    if f.storage[0] == "components":
+        from aeroforge.service.component_settings import ComponentSettings
+
+        return ComponentSettings.model_fields[f.storage[1]], ComponentSettings
     if f.config_section == "assistant":
         root = f.path[0]
         if root == "providers":
@@ -102,7 +109,7 @@ def test_defaults_and_bounds_equal_the_models():
         if f.type == "secret":
             continue
         info, model = _model_field(f)
-        assert f.model is model and f.attr == f.path[-1], f.key
+        assert f.model is model and f.attr == (f.path or f.storage)[-1], f.key
         if not f.has_default_override:
             default = info.get_default(call_default_factory=True)
             assert f.default == (default.model_dump() if hasattr(default, "model_dump")
@@ -126,8 +133,95 @@ def test_help_and_labels_never_mention_a_file():
         assert not pat.search(s.description), s.id
 
 
-def test_estimator_settings_are_not_in_the_registry():
-    assert field_by_key("execution.memory_budget_bytes") is None
+def test_the_run_memory_budget_is_an_advanced_run_limit():
+    f = field_by_key("execution.memory_budget_bytes")
+    assert f is not None
+    assert (f.section, f.level, f.type, f.unit) == ("run_limits", "advanced", "bytes", "B")
+    assert f.nullable and f.null_label == "No limit" and f.default is None
+    assert f.human_only and f.guard == "human"
+    assert f.bounds() == {"minimum": 64 * 1024**2, "maximum": 2**62}
+    # the help says what setting it does: one process per node, a hard cap of budget ÷
+    # workers, stopped when over, and not lifted by overrides
+    h = f.help.lower()
+    for words in ("own process", "divided by", "analyses that may run at the same time",
+                  "stopped", "does not lift"):
+        assert words in h, words
+
+
+def test_memory_budget_matches_what_the_engine_accepts():
+    from aeroforge.graph.engine import Engine
+    from aeroforge.service.settings import MAX_WORKERS_LIMIT, MIN_MEMORY_BUDGET
+
+    # every budget the setting accepts is one the engine accepts, for every worker count
+    assert MIN_MEMORY_BUDGET >= MAX_WORKERS_LIMIT
+    from aeroforge.graph import AnalysisGraph, MemoryStore
+
+    def engine(**kw):
+        return Engine(AnalysisGraph([]), MemoryStore(), model_loader=None, **kw)
+
+    engine(max_workers=MAX_WORKERS_LIMIT, memory_budget_bytes=MIN_MEMORY_BUDGET)
+    with pytest.raises(ValueError):
+        engine(max_workers=4, memory_budget_bytes=3)
+
+    # and the setting checks the engine's rule itself (budget >= max_workers), so a lower
+    # floor in the future would still never store a budget the engine refuses
+    from pydantic import Field, ValidationError
+
+    class Loose(ExecutionSettings):
+        memory_budget_bytes: int | None = Field(default=None, ge=1)
+
+    assert Loose(max_workers=4, memory_budget_bytes=4).memory_budget_bytes == 4
+    with pytest.raises(ValidationError, match="at least 8 bytes"):
+        Loose(max_workers=8, memory_budget_bytes=4)
+    with pytest.raises(ValidationError, match="at least 8 bytes"):
+        Loose.model_validate({"memory_budget_bytes": 4, "max_workers": 8})
+
+
+@pytest.mark.parametrize("value", [64 * 1024**2 - 1, 0, -1, True, 1.5, "1GiB", [1],
+                                   2**62 + 1, 2**70])
+def test_invalid_memory_budgets_name_the_key_and_write_nothing(client, svc, value):
+    before = cfg_bytes(svc)
+    r = client.put("/api/settings", json={"changes": {"execution.memory_budget_bytes": value}})
+    assert r.status_code == 422, r.text
+    fields_ = r.json()["error"]["details"]["fields"]
+    assert [x["field"] for x in fields_] == ["execution.memory_budget_bytes"]
+    assert cfg_bytes(svc) == before
+
+
+def test_the_memory_budget_has_an_upper_bound_in_the_registry(client):
+    f = next(f for s in client.get("/api/settings").json()["sections"] for f in s["fields"]
+             if f["key"] == "execution.memory_budget_bytes")
+    assert f["maximum"] == 2**62 and f["minimum"] == 64 * 1024**2
+    r = client.put("/api/settings", json={"changes": {"execution.memory_budget_bytes": 2**62}})
+    assert r.status_code == 200, r.text
+
+
+def test_memory_budget_round_trip_and_no_limit(client, svc):
+    r = client.put("/api/settings", json={"changes": {"execution.memory_budget_bytes": 8 * 1024**3}})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["values"]["execution.memory_budget_bytes"] == 8 * 1024**3
+    assert body["execution"]["memory_budget_bytes"] == 8 * 1024**3  # the legacy block agrees
+    assert json.loads((svc.home / "config.json").read_text())["execution"] == {
+        "memory_budget_bytes": 8 * 1024**3}
+    r = client.put("/api/settings", json={"changes": {"execution.memory_budget_bytes": None}})
+    assert r.status_code == 200 and r.json()["values"]["execution.memory_budget_bytes"] is None
+    assert "memory_budget_bytes" not in json.loads(
+        (svc.home / "config.json").read_text()).get("execution", {})
+    # the legacy body still sets it too
+    r = client.put("/api/settings", json={"execution": {"memory_budget_bytes": 1024**3}})
+    assert r.status_code == 200 and r.json()["values"]["execution.memory_budget_bytes"] == 1024**3
+
+
+def test_only_a_person_can_change_the_memory_budget(svc, me):
+    from aeroforge.service import PermissionDeniedError
+    from aeroforge.service.identity import agent_scope
+
+    with pytest.raises(PermissionDeniedError):
+        svc.apply_settings({"execution.memory_budget_bytes": 1024**3}, by=svc.agent())
+    with agent_scope(), pytest.raises(PermissionDeniedError):
+        svc.apply_settings({"execution.memory_budget_bytes": 1024**3}, by=me)
+    assert svc.settings.memory_budget_bytes is None
 
 
 def test_basic_and_advanced_placement():
@@ -180,6 +274,17 @@ def test_get_is_a_superset_of_the_old_response_and_not_cached(client):
         "set": False, "origin": None, "updated": None, "matches": False}
     assert body["errors"] == [] and body["overrides"] == {}
     assert body["context"]["host_app"] is None
+    assert body["context"]["api_port"] == 47610
+
+
+def test_the_context_names_the_port_the_server_answers_on(svc, me):
+    """The desktop app may have fallen back to a free port: About shows the real one, in
+    GET and in the PUT answer alike."""
+    c = api_client(create_app(svc, session=me, port=51234), base_url="http://127.0.0.1:51234")
+    assert c.get("/api/settings").json()["context"]["api_port"] == 51234
+    r = c.put("/api/settings", json={"changes": {"execution.max_workers": 2}})
+    assert r.status_code == 200, r.text
+    assert r.json()["context"]["api_port"] == 51234
 
 
 # --- round trips per field type --------------------------------------------------------------------

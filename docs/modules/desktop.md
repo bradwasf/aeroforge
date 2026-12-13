@@ -46,8 +46,19 @@ desktop/
 1. Desktop settings are loaded (migrated with a backup, or protected by the downgrade guard).
 2. The AeroForge home is migrated with a backup (`python -m aeroforge.project.datastore migrate`).
 3. On the first start of an installer that ships a T23 components bundle, it is imported.
-4. The bundled Python runs `aeroforge.server.cli` on 127.0.0.1:47610 with `--ui-dir` (the bundled
-   IDE) and `--ui-origin` (its own origin) under `-I -B`, with an allow-listed environment (no
+4. The bundled Python runs `aeroforge.server.cli` on 127.0.0.1 with `--ui-dir` (the bundled
+   IDE) and `--ui-origin` (its own origin) under `-I -B`. The port is 47610 when it is free;
+   when something else listens there (a development service, another program), the shell picks
+   a free loopback port by itself (`service::choose_port`), and if another program takes that
+   port while the service starts (the service exits with code 5), it tries a new one, up to
+   three times. A fallback port that worked is kept in the shell's own state
+   (`<data>/state/desktop/fallback-port`, written by the shell, never by a person) and tried
+   first next time, so the IDE keeps its origin, and the page state kept per origin, across
+   starts. The token is only sent while the service the shell started is still running
+   (`service::child_running`): once it has exited, its port may belong to another program. The token file (`api-token-<port>`), the IDE origin, the window's navigation
+   allow-list and every request of the shell follow the port in use; Settings → About shows it
+   read-only. Nobody edits a port: there is no port setting and no file to change. Only
+   127.0.0.1 is ever bound. The service runs with an allow-listed environment (no
    `PYTHON*`, `OTEL*`, `DYLD_*` or `LD_*` variables; `service::sidecar_env`).
 5. The shell mints a one-time launch code with the service token and hands it to the IDE page
    in-page after `load`; the IDE exchanges it. No code or token in URLs or logs.
@@ -112,7 +123,8 @@ rm -rf "$tk"    # the throwaway private key
 
 ## Limits
 
-- Ports 47610 fixed; a running development service blocks the app (it says so).
+- The port is not fixed: a busy 47610 means another port, shown in Settings → About. Tools that
+  assume 47610 for the desktop's service (the lifecycle driver needs it free) must read it there.
 - Windows bundles no XFOIL/AVL yet (guided install, `docs/install/solvers.md`).
 - No Linux lifecycle driver; Windows driver written but not yet executed.
 - Unsigned installers until certificates exist (`docs/release/code-signing.md`).

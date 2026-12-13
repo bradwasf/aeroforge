@@ -283,13 +283,22 @@ client keeps no list of settings.
   only "Key saved for <origin>", Replace and Remove; the input is uncontrolled, so a key being
   typed is in no attribute of the page); the display-unit table with SI and Imperial presets;
   read-only values with Copy (About this installation: data and state folders, component store,
-  tools folder, version, this computer).
+  tools folder, the service address with the port the service answers on (`context.api_port`;
+  in the desktop app the port it chose, see `docs/modules/desktop.md`), version, this computer).
+- **Components** (Advanced): the update-check switch, the official source and other https
+  sources are settings; below them, read-only, the official source's address, the component
+  store and the external tools registered (`GET /api/components`). Installing, updating and
+  removing components is not in the web page. **About** lists the solvers the service can use
+  (`GET /api/solvers`), each available or why not.
 - **External AI clients (MCP)** ends with "Connect a client": the `mcpServers` entry that starts
   this installation's `aeroforge-mcp` for this home (`context.mcp_client`), read-only, with
   Copy.
 - **Each row** has its help, "Default: …" with Reset, a badge when a change takes effect later
   ("New chats", "When clients reconnect"), the lock badge on AI agent limits, a note when
   `aeroforge-server --workers N` overrides the value for this session, and its field error.
+  Some help adds what the service knows: the computer's cores and memory, and for the memory
+  budget per run the per-node cap the edited values give ("With 4 analyses at the same time,
+  each analysis node may use at most 2 GiB"; `machineHelp` in `lib/settings.ts`).
   Errors come from the client's own checks first (Save stays disabled), then from the service's
   `details.fields`.
 - **Saving.** Appearance (theme, units) applies at once. Every other section has Save / Discard
