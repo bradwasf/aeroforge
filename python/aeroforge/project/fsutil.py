@@ -22,18 +22,25 @@ Guarantees and limits
   (``fstat`` after the open), so a planted symlink, directory or FIFO is reported rather than
   followed or waited on (RW14). ``append_line``, ``truncate_file``, the store's log and
   revision reads and ``ProjectLock`` (for ``.lock``, RW17) use it.
-* Windows sharing (#59 F1; **untested on Windows until the VM run**). Readers do not take
-  the project lock (RW19), and Python opens files without ``FILE_SHARE_DELETE``, so on Windows
-  a reader holding ``log.head`` or ``log.jsonl`` makes a writer's ``os.replace`` fail with a
-  sharing violation, and a reader opening a file that a replace has just put in the
-  delete-pending state gets ``ERROR_ACCESS_DENIED``. Both last only as long as the other
-  side's single open, so :func:`retry_sharing` retries exactly those errors
-  (``PermissionError`` with ``winerror`` 5, 32 or 33, on Windows only) with a short
-  exponential back-off for at most :data:`SHARING_RETRY_S` seconds, then raises the original
-  error. ``atomic_write`` (its rename), :func:`replace`, ``open_regular`` and
-  :func:`read_shared` use it. NTFS replaces a name atomically, so a reader sees the old or the
-  new file, never a torn or missing one; a retry is the documented protocol for this sharing
-  conflict, not a cover for a race. On POSIX nothing is retried.
+* Windows sharing (#59 F1, #163). Readers do not take the project lock (RW19), and Python
+  opens files without ``FILE_SHARE_DELETE`` while ``os.replace`` is
+  ``MoveFileExW(MOVEFILE_REPLACE_EXISTING)`` (no POSIX rename semantics). So on Windows a
+  reader holding ``log.head``, ``log.jsonl`` or a result-store ref makes a writer's
+  ``os.replace`` fail with a sharing violation, and a reader opening a file that a replace
+  has just put in the delete-pending state gets ``ERROR_ACCESS_DENIED``. Both last only as
+  long as the other side's single open, so :func:`retry_sharing` retries exactly those errors
+  on Windows only: a ``PermissionError`` with ``winerror`` 5, 32 or 33 (Win32 calls such as
+  ``os.replace``), or with ``errno`` ``EACCES`` and no ``winerror`` (``open`` and ``os.open``
+  go through the C runtime, which keeps only the errno), with a short exponential back-off for at most :data:`SHARING_RETRY_S` seconds, then raises
+  :class:`SharingTimeoutError`. ``atomic_write`` (its rename), :func:`replace`,
+  ``open_regular``, :func:`read_shared`, :func:`unlink_shared` and ``write_once`` use it.
+  Every attempt starts again from the open, and NTFS replaces a name atomically, so a reader
+  gets the complete old or the complete new file, never a torn, mixed or missing one; a retry
+  is the documented protocol for this sharing conflict, not a cover for a race. On POSIX
+  nothing is retried. (Opening readers with ``FILE_SHARE_DELETE`` and renaming with
+  ``FILE_RENAME_FLAG_POSIX_SEMANTICS`` would remove the writer's conflict only on file
+  systems that support it and only against openers that share delete; an antivirus scanner
+  or indexer that does not still blocks the rename, so the retry would be needed anyway.)
 * Failures are typed: a ``.lock`` that cannot be opened or locked is :class:`LockFileError`,
   and an ``OSError`` whose errno means "this project cannot be written here" (no permission,
   read-only, full, no locks) raised inside the project lock becomes
@@ -72,6 +79,7 @@ __all__ = [
     "LockFileError",
     "ProjectLock",
     "ProjectWriteError",
+    "SharingTimeoutError",
     "append_line",
     "as_write_error",
     "atomic_write",
@@ -82,6 +90,7 @@ __all__ = [
     "replace",
     "retry_sharing",
     "truncate_file",
+    "unlink_shared",
     "write_once",
 ]
 
@@ -93,35 +102,63 @@ _O_BINARY = getattr(os, "O_BINARY", 0)
 
 _WINDOWS = os.name == "nt"  # a module flag, so the retry logic is unit-tested on any OS
 #: Windows errors a concurrent open or replace of the same file causes, for as long as the
-#: other side holds it: ERROR_ACCESS_DENIED (5: a delete-pending file), ERROR_SHARING_VIOLATION
-#: (32) and ERROR_LOCK_VIOLATION (33).
+#: other side holds it: ERROR_ACCESS_DENIED (5: a delete-pending file, or a rename onto an open
+#: file), ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33).
 _SHARING_WINERRORS = frozenset({5, 32, 33})
 #: Longest a sharing conflict is retried. A reader holds a file for one read (well under a
-#: millisecond for log.head; a few ms for a large log.jsonl), so 2 s is generous; a file that
-#: is really inaccessible fails after it.
+#: millisecond for log.head or a ref; a few ms for a large log.jsonl), so 2 s is generous; a
+#: file that is really inaccessible fails after it.
 SHARING_RETRY_S = 2.0
 
 
+class SharingTimeoutError(PermissionError):
+    """A Windows sharing conflict outlasted :data:`SHARING_RETRY_S` (:func:`retry_sharing`).
+
+    A ``PermissionError`` with the last attempt's ``errno``, ``filename`` and ``winerror``,
+    raised from that error, so callers that handle a refused access keep doing so; never a
+    default value in place of the file."""
+
+
 def _sharing_conflict(e: OSError) -> bool:
-    return _WINDOWS and isinstance(e, PermissionError) and \
-        getattr(e, "winerror", None) in _SHARING_WINERRORS
+    """True for a Windows sharing conflict. A Win32 call (``os.replace``, ``os.unlink``) sets
+    ``winerror``; ``open`` and ``os.open`` go through the C runtime, which maps all three
+    codes to ``EACCES`` and keeps no ``winerror``, so there an ``EACCES`` without one counts
+    too (it cannot be told apart from a refused ACL, which then fails after the budget)."""
+    if not (_WINDOWS and isinstance(e, PermissionError)):
+        return False
+    code = getattr(e, "winerror", None)
+    if code is None:
+        return e.errno == errno.EACCES
+    return code in _SHARING_WINERRORS
 
 
 def retry_sharing[T](fn: Callable[[], T], *, timeout_s: float | None = None,
-                     sleep: Callable[[float], object] = time.sleep,
-                     clock: Callable[[], float] = time.monotonic) -> T:
+                     sleep: Callable[[float], object] | None = None,
+                     clock: Callable[[], float] | None = None) -> T:
     """``fn()``, retried while it fails with a Windows sharing conflict (see the module
     notes), with a back-off of 1 ms doubling to 50 ms, for at most ``timeout_s`` (default
-    :data:`SHARING_RETRY_S`) seconds; then the last error is raised. Any other error, and
-    every error on POSIX, is raised at once."""
-    end = clock() + (SHARING_RETRY_S if timeout_s is None else timeout_s)
+    :data:`SHARING_RETRY_S`) seconds; then :class:`SharingTimeoutError` is raised from the
+    last error. Any other error, and every error on POSIX, is raised at once. ``fn`` must be
+    safe to run again from the start (open, act, close). ``sleep`` and ``clock`` default to
+    ``time.sleep`` and ``time.monotonic``."""
+    sleep = time.sleep if sleep is None else sleep
+    clock = time.monotonic if clock is None else clock
+    budget = SHARING_RETRY_S if timeout_s is None else timeout_s
+    end = clock() + budget
     delay = 0.001
     while True:
         try:
             return fn()
         except OSError as e:
-            if not _sharing_conflict(e) or clock() >= end:
+            if not _sharing_conflict(e):
                 raise
+            if clock() >= end:
+                err = SharingTimeoutError(
+                    e.errno, f"{e.strerror or e}; the file was still in use by another "
+                    f"process after {budget:g} s of retries", e.filename)
+                if getattr(e, "winerror", None) is not None:
+                    err.winerror = e.winerror  # type: ignore[attr-defined]
+                raise err from e
         sleep(delay)
         delay = min(delay * 2, 0.05)
 
@@ -133,8 +170,16 @@ def replace(src: Path | str, dst: Path | str) -> None:
 
 def read_shared(path: Path) -> bytes:
     """``path.read_bytes()`` that waits out a Windows sharing conflict (for files read
-    without the lock that a writer replaces, such as ``project.json``)."""
+    without the lock that a writer replaces, such as ``project.json`` and result-store refs).
+    Each attempt opens the file again and reads it to the end, so the bytes are those of one
+    complete version. ``FileNotFoundError`` (not retried) if it does not exist."""
     return retry_sharing(path.read_bytes)
+
+
+def unlink_shared(path: Path, *, missing_ok: bool = False) -> None:
+    """``path.unlink(missing_ok=...)`` that waits out a Windows sharing conflict with a
+    reader of ``path`` (:func:`retry_sharing`)."""
+    retry_sharing(lambda: path.unlink(missing_ok=missing_ok))
 
 
 def open_regular(path: Path, flags: int, mode: int = 0o644) -> int:
@@ -205,7 +250,7 @@ def write_once(path: Path, data: bytes) -> bool:
     address is not content-derived) and ``ValueError`` is raised.
     """
     if path.exists():
-        if path.read_bytes() != data:
+        if read_shared(path) != data:
             raise ValueError(f"content-addressed file {path} exists with different content")
         return False
     atomic_write(path, data)

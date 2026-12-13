@@ -228,7 +228,8 @@ then runs:
    * UI-directory pinning runs.
 2. **Gate: the portable-code tests** that also run on POSIX: `test_windows_portability.py`,
    `test_portable_limits.py`, `test_portable_locks.py`, `test_execution_limits.py`,
-   `test_parent_watch.py`.
+   `test_parent_watch.py`; and `test_result_store_sharing.py` (result-store refs read by
+   several processes while another replaces them, #163).
 3. **Report: the whole suite** (`pytest -m "not slow and not network"`). Many tests assume
    POSIX (`os.setsid`, signals, shell scripts) and are not marked yet. Their failures are
    listed for triage and make the exit code non-zero, but they are not part of this gate.

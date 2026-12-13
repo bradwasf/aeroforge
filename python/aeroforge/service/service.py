@@ -28,7 +28,12 @@ from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.portable.files import change_time_ns
 from aeroforge.project import Actor, Project, ProjectExistsError
-from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
+from aeroforge.project.fsutil import (
+    WRITE_ERRNOS,
+    as_write_error,
+    atomic_write,
+    read_shared,
+)
 from aeroforge.service import install_info
 from aeroforge.service.activity import ActivityRegistry
 from aeroforge.service.edits import Edit, apply_edits, validate_model
@@ -1337,7 +1342,7 @@ class AeroForgeService:
         path = p.root / "graph.json"
         if not path.is_file():
             return GraphDefinition()
-        return parse_definition(json.loads(path.read_text(encoding="utf-8")))
+        return parse_definition(json.loads(read_shared(path).decode("utf-8")))
 
     def _graph(self, p: Project) -> BuiltGraph:
         return build_graph(self._graph_doc(p), self.plugins.node_types)

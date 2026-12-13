@@ -215,6 +215,11 @@ if (-not $SuiteOnly) {
     "tests/test_portable_locks.py", "tests/test_execution_limits.py",
     "tests/test_parent_watch.py")
   if ($p.code -ne 0) { $failed += "portable: failures" }
+
+  # Result-store refs read by several processes while another replaces them (#163): the
+  # stress test spawns real processes, so Windows' file-sharing rules apply between them.
+  $rs = Run-Pytest "result-store-sharing" @("tests/test_result_store_sharing.py")
+  if ($rs.code -ne 0) { $failed += "result-store-sharing: failures" }
 }  # -not $SuiteOnly
 
 # --- 4. REPORT: whole suite --------------------------------------------------------------------
