@@ -177,7 +177,14 @@ mod tests {
             "another folder is independent"
         );
         drop(first);
-        assert!(matches!(claim(d.path()), Claim::First(_)));
+        // `claim_waiting`, not `claim`: a test running in parallel that starts a child process
+        // can hold a copy of the lock's descriptor for the instant between fork and exec (the
+        // descriptor is close-on-exec), which keeps the lock for that instant. The app's own
+        // successor path waits the same way (`a_successor_takes_over_...`).
+        assert!(matches!(
+            claim_waiting(d.path(), Duration::from_secs(2)),
+            Claim::First(_)
+        ));
     }
 
     #[test]
