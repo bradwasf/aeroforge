@@ -24,8 +24,7 @@
     2. GATE: the Windows-only tests (pytest -m windows_only, tests/test_windows_only.py).
        Fails if any test fails, errors or is SKIPPED, or if fewer than -MinWindowsTests ran.
     3. GATE: the portable-code tests that also run on POSIX (Job Object fields and layouts,
-       lock dispatch, file replace/read retries, process limits, parent watch,
-       simulated-Windows imports).
+       lock dispatch, process limits, parent watch, simulated-Windows imports).
     4. REPORT: the whole suite, pytest -m "not slow and not network". Its failures are
        listed for triage (many POSIX-only tests are not yet marked); they make the exit
        code non-zero but do not stop the report.
@@ -236,8 +235,7 @@ if (-not $SuiteOnly) {
 # --- 3. GATE: portable-code tests --------------------------------------------------------------
   $p = Run-Pytest "portable" @(
     "tests/test_windows_portability.py", "tests/test_portable_limits.py",
-    "tests/test_portable_locks.py", "tests/test_portable_files.py",
-    "tests/test_execution_limits.py",
+    "tests/test_portable_locks.py", "tests/test_execution_limits.py",
     "tests/test_parent_watch.py")
   if ($p.code -ne 0) { $failed += "portable: failures" }
 

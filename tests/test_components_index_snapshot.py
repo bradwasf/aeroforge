@@ -11,7 +11,8 @@ The ``NotFoundError`` seen on Windows (runs 49126164870, 49128219887) came from 
 violation: ``os.replace`` onto a store file another process was reading failed with
 ``PermissionError``, the test child swallowed that error from ``add_source``, ``refresh`` then
 found no configured source and the install found no index. Replacements and reads now wait out
-a sharing violation (:mod:`aeroforge.portable.files`) and the child no longer swallows errors.
+a sharing conflict (:func:`aeroforge.project.fsutil.retry_sharing`, which on Windows also
+counts the bare ``EACCES`` that ``open()`` reports) and the child no longer swallows errors.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from pathlib import Path
 import pytest
 from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
-import aeroforge.portable.files as pfiles
+import aeroforge.project.fsutil as fsutil
 from aeroforge.components.manager import ComponentManager, IndexSource
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,14 +72,14 @@ def test_a_reader_never_sees_a_torn_snapshot(tmp_path: Path, monkeypatch: pytest
     pairs = _pairs(pub, 25, tmp_path / "pairs")
     m = pub.manager(tmp_path / "store")
     _accept(m, *pairs[1])
-    real = pfiles.replace
+    real = fsutil.replace
 
-    def slow(src: object, dst: object, **kw: object) -> None:
-        real(src, dst, **kw)  # type: ignore[arg-type]
+    def slow(src: object, dst: object) -> None:
+        real(src, dst)  # type: ignore[arg-type]
         if Path(str(dst)).parent.name in ("test-source", "trust"):
             time.sleep(0.004)
 
-    monkeypatch.setattr(pfiles, "replace", slow)
+    monkeypatch.setattr(fsutil, "replace", slow)
     seen: Counter[str] = Counter()
     versions: list[int] = []
     stop = threading.Event()
@@ -111,7 +112,7 @@ _CRASH_CHILD = textwrap.dedent("""
     import os, sys
     sys.path[:0] = [sys.argv[1], sys.argv[2]]
     from pathlib import Path
-    import aeroforge.portable.files as pfiles
+    import aeroforge.project.fsutil as fsutil
     import aeroforge.components.store as store_mod
     from aeroforge.components.manager import ComponentManager, IndexSource
     store, trust, pairs, point = sys.argv[3], sys.argv[4], Path(sys.argv[5]), sys.argv[6]
@@ -126,12 +127,12 @@ _CRASH_CHILD = textwrap.dedent("""
             return real_w(path, doc)
         store_mod.atomic_write_json = w
     else:  # "mid-apply": after the first staged file is in place
-        real_r = pfiles.replace
-        def r(src, dst, **kw):
-            real_r(src, dst, **kw)
+        real_r = fsutil.replace
+        def r(src, dst):
+            real_r(src, dst)
             if Path(src).parent.name == "stage" and Path(dst).parent.name != "stage":
                 os._exit(9)
-        pfiles.replace = r
+        fsutil.replace = r
     with m.store.locked():
         index, ks, chain = m.verify_index(raw, sig, {})
         m._accept_index(IndexSource(index, ks), raw, sig, {}, chain, {"kind": "test"})
@@ -223,9 +224,11 @@ def test_store_files_replaced_while_another_process_reads_them(
         if (self.is_relative_to(store) and self.name in ("sources.json", "index.json")
                 and pending[f"read:{self.name}"] < 2):
             pending[f"read:{self.name}"] += 1
-            raise _sharing()
+            # what open() raises on Windows: the C runtime's errno, no winerror
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
         return real_read(self)
 
+    monkeypatch.setattr(fsutil, "_WINDOWS", True)  # the retry rule as on Windows
     monkeypatch.setattr(os, "replace", replace)
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
     with HttpsServer(pub.out, ca) as srv:

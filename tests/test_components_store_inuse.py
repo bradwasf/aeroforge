@@ -44,6 +44,9 @@ def _sharing() -> OSError:
 def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[set[Path]]:
     """Paths in which another process holds a file open: moving them fails as on Windows
     (moving anything else works)."""
+    from aeroforge.project import fsutil
+
+    monkeypatch.setattr(fsutil, "_WINDOWS", True)  # the retry rule as on Windows
     paths: set[Path] = set()
     real = os.replace
 

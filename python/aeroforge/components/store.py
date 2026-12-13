@@ -23,7 +23,7 @@ The store lock is never taken while ``.index.lock`` is held, so the two cannot d
 
 On Windows a file another process has open cannot be replaced, a tree holding such a file
 cannot be moved, and a running program's image cannot be deleted. Writes and reads retry the
-first briefly (:mod:`aeroforge.portable.files`); a remove moves the component's tree out
+first briefly (:func:`aeroforge.project.fsutil.retry_sharing`); a remove moves the component's tree out
 *before* its commit point, so a tree with an open file is refused with nothing changed, and
 what a running program keeps waits in ``trash/`` for a later recovery or ``gc`` (#160, see
 ``ComponentManager._remove_locked``).
@@ -45,8 +45,8 @@ from pathlib import Path
 from typing import Any
 
 from aeroforge.components.errors import ComponentError, ManifestError
-from aeroforge.portable import files as _files
 from aeroforge.portable import locks as _locks
+from aeroforge.project import fsutil as _fs
 
 __all__ = [
     "LAYOUT_VERSION",
@@ -124,7 +124,7 @@ def _fsync_dir(path: Path) -> None:
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """Write ``data`` to ``path`` via a temporary file in the same directory and ``os.replace``
-    (retried while a reader on Windows has ``path`` open, :func:`aeroforge.portable.files.replace`)."""
+    (retried while a reader on Windows has ``path`` open, :func:`aeroforge.project.fsutil.replace`)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
@@ -133,7 +133,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
         fh.flush()
         os.fsync(fh.fileno())
     try:
-        _files.replace(tmp, path)
+        _fs.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink()
@@ -145,11 +145,18 @@ def atomic_write_json(path: Path, doc: Any) -> None:
     atomic_write_bytes(path, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode("utf-8"))
 
 
+def move_tree(src: Path, dst: Path) -> None:
+    """``os.replace`` a directory, waiting out a Windows sharing conflict (a file of it open in
+    another process) for :data:`_TREE_MOVE_RETRY_S` only; then
+    :class:`aeroforge.project.fsutil.SharingTimeoutError`: the tree is in use."""
+    _fs.retry_sharing(lambda: os.replace(src, dst), timeout_s=_TREE_MOVE_RETRY_S)
+
+
 def read_json(path: Path) -> Any:
-    """Parse a JSON file (read with :func:`aeroforge.portable.files.read_bytes`: a file being
+    """Parse a JSON file (read with :func:`aeroforge.project.fsutil.read_shared`: a file being
     replaced on Windows is retried, not reported as unreadable)."""
     try:
-        return json.loads(_files.read_bytes(path).decode("utf-8"))
+        return json.loads(_fs.read_shared(Path(path)).decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise ManifestError(f"{path}: invalid JSON: {e}") from e
 
@@ -323,7 +330,7 @@ class Store:
                 if not src.exists():
                     continue  # moved before a crash
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                _files.replace(src, dest)
+                _fs.replace(src, dest)
                 parents.add(dest.parent)
             for d in parents:
                 _fsync_dir(d)
@@ -414,9 +421,9 @@ class Store:
             return True
         dst = self.p("trash", uuid.uuid4().hex)
         try:
-            _files.replace(path, dst, timeout_s=_TREE_MOVE_RETRY_S)
-        except OSError as e:
-            if in_use_ok and _files.is_sharing_violation(e):
+            move_tree(path, dst)
+        except _fs.SharingTimeoutError:
+            if in_use_ok:
                 return False
             raise
         shutil.rmtree(dst, ignore_errors=True)
@@ -458,7 +465,7 @@ class Store:
                         odir = self.object_dir(obj.split("/")[-1])
                         if not odir.exists():
                             try:
-                                _files.replace(staged, odir, timeout_s=_TREE_MOVE_RETRY_S)
+                                move_tree(staged, odir)
                                 actions.append(f"restored object {obj}")
                             except OSError as e:
                                 retry_later = True

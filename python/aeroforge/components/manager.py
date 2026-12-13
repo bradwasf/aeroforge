@@ -59,10 +59,11 @@ from aeroforge.components.store import (
     Store,
     atomic_write_bytes,
     atomic_write_json,
+    move_tree,
     read_json,
     utcnow,
 )
-from aeroforge.portable import files as _files
+from aeroforge.project import fsutil as _fs
 
 __all__ = ["ComponentManager", "IndexSource", "RuntimeInfo", "VerifyResult"]
 
@@ -342,7 +343,7 @@ class ComponentManager:
                 m = re.match(r"^keyset-(\d+)\.json$", f.name)
                 sigf = f.with_name(f.name + ".minisig")
                 if m and sigf.exists():
-                    out[int(m.group(1))] = (_files.read_bytes(f), _files.read_bytes(sigf))
+                    out[int(m.group(1))] = (_fs.read_shared(f), _fs.read_shared(sigf))
         return out
 
     def stored_sources(self) -> list[IndexSource]:
@@ -366,7 +367,7 @@ class ComponentManager:
                 f = d / "index.json"
                 if not f.is_file():
                     continue
-                raw, sig = _files.read_bytes(f), _files.read_bytes(d / "index.json.minisig")
+                raw, sig = _fs.read_shared(f), _fs.read_shared(d / "index.json.minisig")
                 origin = read_json(d / "origin.json") if (d / "origin.json").exists() else {}
                 try:
                     index, ks, _ = self.verify_index(raw, sig, self._stored_transitions(d.name),
@@ -826,7 +827,7 @@ class ComponentManager:
                 atomic_write_bytes(sigf, bsig.read_bytes())
             tmp = self.store.p("downloads", f"{art.sha256}.copy")
             shutil.copyfile(bfile, tmp)
-            _files.replace(tmp, cache)
+            _fs.replace(tmp, cache)
             return cache
         url = art.url if "://" in art.url else None
         if url is None:
@@ -842,7 +843,7 @@ class ComponentManager:
                                      max_bytes=_MAX_SIG, ssl_context=self.ssl_context)
             self._require_artifact_sig(part_dest, sig, src, art)
             atomic_write_bytes(sigf, sig)
-        _files.replace(part_dest, cache)
+        _fs.replace(part_dest, cache)
         return cache
 
     def _artifact_sig_ok(self, f: Path, sigf: Path, src: IndexSource) -> bool:
@@ -1170,10 +1171,10 @@ class ComponentManager:
         staged = txn / "object"
         if odir is not None and odir.exists():
             try:
-                _files.replace(odir, staged, timeout_s=0.5)
+                move_tree(odir, staged)
             except OSError as e:
                 self.store.finish(txn)
-                if _files.is_sharing_violation(e):
+                if isinstance(e, _fs.SharingTimeoutError):
                     raise InUseError(
                         f"{r['id']} {ref} is in use (another program has one of its files "
                         f"open): close the program and try again. Nothing was changed. ({e})"
@@ -1181,11 +1182,11 @@ class ComponentManager:
                 raise ComponentError(f"cannot remove {r['id']} {ref}: its files cannot be "
                                      f"moved ({e}); nothing was changed") from e
         try:
-            _files.replace(self.store.record_path(r["id"], ref), txn / "record.json")  # commit point
+            _fs.replace(self.store.record_path(r["id"], ref), txn / "record.json")  # commit point
         except BaseException:
             if staged.exists():
                 with contextlib.suppress(OSError):  # else recovery moves it back
-                    _files.replace(staged, odir)  # type: ignore[arg-type]
+                    _fs.replace(staged, odir)  # type: ignore[arg-type]
             if not staged.exists():
                 self.store.finish(txn)
             raise
@@ -1301,10 +1302,8 @@ class ComponentManager:
                 size = f.stat().st_size
                 if not dry_run:
                     try:
-                        f.unlink(missing_ok=True)
-                    except OSError as e:
-                        if not _files.is_sharing_violation(e):
-                            raise
+                        _fs.unlink_shared(f, missing_ok=True)
+                    except _fs.SharingTimeoutError:
                         plan["in_use"].append(f"artifacts/{f.name}")
                         continue
                     Path(str(f) + ".minisig").unlink(missing_ok=True)

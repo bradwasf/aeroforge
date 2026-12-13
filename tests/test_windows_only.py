@@ -519,25 +519,25 @@ def test_ui_dir_pinning_runs(tmp_path):
 # --- component store: files in use (#160, #161) -------------------------------------------------
 def test_replace_waits_for_a_reader_to_close_the_file(tmp_path):
     """``os.replace`` onto a file another handle has open fails on Windows (no
-    ``FILE_SHARE_DELETE``); :func:`aeroforge.portable.files.replace` waits for the handle to go
-    and then replaces the file, within its time bound."""
+    ``FILE_SHARE_DELETE``); :func:`aeroforge.project.fsutil.replace`, which the component store
+    uses for every replacement, waits for the handle to go and then replaces the file, within
+    its time bound."""
     import threading
 
-    from aeroforge.portable import files
+    from aeroforge.project import fsutil
 
     dst, src = tmp_path / "f", tmp_path / "new"
     dst.write_bytes(b"old")
     src.write_bytes(b"new")
     fh = open(dst, "rb")  # closed by the timer below, or at the end
     try:
-        with pytest.raises(PermissionError) as ei:
-            files.replace(src, dst, timeout_s=0.1)
-        assert files.is_sharing_violation(ei.value), ei.value
+        with pytest.raises(fsutil.SharingTimeoutError):
+            fsutil.retry_sharing(lambda: os.replace(src, dst), timeout_s=0.1)
         timer = threading.Timer(0.3, fh.close)
         timer.start()
         t0 = time.monotonic()
-        files.replace(src, dst)
-        assert 0.2 < time.monotonic() - t0 < files.DEFAULT_RETRY_S
+        fsutil.replace(src, dst)
+        assert 0.2 < time.monotonic() - t0 < fsutil.SHARING_RETRY_S
         timer.join()
     finally:
         fh.close()

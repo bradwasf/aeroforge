@@ -288,12 +288,10 @@ standard library. The OS releases the lock when a process dies.
   never the other way round. A retry or a re-read always verifies again in full.
 - **Files in use on Windows.** Windows refuses to replace a file another process has open, and
   to open a file whose replacement is pending. Every replacement and read of a store file retries
-  such a sharing violation for a bounded time (`aeroforge.portable.files.replace` and
-  `read_bytes`, at most 2 s); on POSIX these errors do not occur and nothing is retried. A
-  directory that holds an open file is not retried for long (0.5 s): that is reported as in use.
-  `open()` reports a sharing violation as `PermissionError` with errno `EACCES` and no
-  `winerror`; on Windows that errno counts as one too (a real access denial is then raised after
-  the bound).
+  such a sharing conflict for a bounded time (`aeroforge.project.fsutil.replace`, `read_shared`
+  and `unlink_shared`, at most 2 s: the same rule as the project store, which also counts the
+  bare `EACCES` that `open()` reports); on POSIX nothing is retried. A directory that holds an
+  open file is retried for 0.5 s only, then reported as in use.
 - **Decisions are made under the lock.** Every operation that acts on an install record reads
   it while holding the store lock: `remove` (VC-16), `install`'s returned record, and
   `lock_component`, which chooses the version to pin under the lock so a concurrent remove

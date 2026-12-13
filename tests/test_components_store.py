@@ -47,13 +47,13 @@ CHILD = textwrap.dedent('''
         store_mod.Store.finish = boom3
     elif crash == "after-remove-stage":
         # the tree has been moved into the transaction; the record not yet (#160)
-        import aeroforge.portable.files as pfiles
-        real_replace = pfiles.replace
-        def boom4(src, dst, **kw):
+        import aeroforge.project.fsutil as fsutil
+        real_replace = fsutil.replace
+        def boom4(src, dst):
             if Path(dst).name == "record.json":
                 os._exit(9)
-            return real_replace(src, dst, **kw)
-        pfiles.replace = boom4
+            return real_replace(src, dst)
+        fsutil.replace = boom4
     if action == "install":
         # not wrapped in try/except: a failure here (a Windows sharing violation on a store
         # file, #161) used to be swallowed, so refresh() found no source and the install
