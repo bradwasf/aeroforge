@@ -191,29 +191,28 @@ class ParentWatch:
 #: parent (its own stdin then reaches end-of-file and the trees go too).
 #:
 #: A reported process is identified by its PID and its start time, read when the report
-#: arrives; a process that has another start time by the end is not touched. While the server
-#: lives, a reported PID is taken only if the server is its parent: if not, the process ended
-#: and its PID was reused before the report was read. Reports are handled in order and every
-#: report is read before any kill, so a ``-<pid>`` the server wrote always takes the PID off
-#: the list first. The one case not ruled out: the server is killed after its node process
-#: ended and was reaped (``multiprocessing`` reaps it before the end is reported) and before
-#: that end was reported, the PID is reused, and only then does the reaper read the start
-#: report. Each tree is first stopped (SIGSTOP, so
-#: nothing in it can start more processes or reap a child), then walked by parent PID, then
-#: killed (SIGKILL). Process tables: ``/proc`` on Linux, ``ps`` elsewhere. Kept free of imports
-#: beyond the standard library, and of this package's module names (process listings match
-#: the server by them).
+#: is read, and only if the server is then alive and its parent (see ``from_server``): a
+#: process that has another start time by the end is not touched, and reports still unread
+#: when the server died are dropped. Every pending report is read at once and served by one
+#: process-table snapshot, so a burst of starts does not build a backlog. A lost ``-<pid>``
+#: (the pipe was full) leaves an entry for a process that has ended; its PID then matches
+#: only a process that got the same PID within the same start-time tick (one second with
+#: macOS ``ps``, a clock tick on Linux), which needs the PID space to wrap in that tick. If a ``-<pid>`` was lost and its
+#: ``+<pid>`` was read late, after the PID went to another child of the server (an unreported
+#: one, e.g. ``multiprocessing``'s resource tracker), the reaper kills that child when the
+#: server is gone: a process the server itself started, which ends with it anyway.
 _REAPER = r"""
 import os, signal, subprocess, sys, threading, time
 server, bound, parent_fd = int(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3])
 gone = threading.Event()
 nodes = {}  # pid -> start time: the processes the server reports running
 
-def table(pid=None):
-    # {pid: (parent pid, start time)} of every process (or of ``pid``)
+def table():
+    # {pid: (parent pid, start time)} of every process: one snapshot (/proc on Linux, one ps
+    # elsewhere; never "ps -p" with a list: one bad PID there voids the whole answer)
     out = {}
     if sys.platform.startswith("linux"):
-        for d in ([str(pid)] if pid else os.listdir("/proc")):
+        for d in os.listdir("/proc"):
             if d.isdigit():
                 try:
                     with open(f"/proc/{d}/stat", "rb") as f:
@@ -222,9 +221,9 @@ def table(pid=None):
                 except (OSError, IndexError, ValueError):
                     pass
         return out
-    cmd = ["ps", "-o", "pid=,ppid=,lstart=", *(["-p", str(pid)] if pid else ["-A"])]
     try:
-        text = subprocess.run(cmd, capture_output=True, text=True, timeout=10,
+        text = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,lstart="], capture_output=True,
+                              text=True, timeout=10,
                               env={"LC_ALL": "C", "PATH": "/bin:/usr/bin"}).stdout
     except (OSError, subprocess.SubprocessError):
         return out
@@ -268,7 +267,7 @@ def from_server():
     buf = b""
     while True:
         try:
-            chunk = os.read(0, 4096)
+            chunk = os.read(0, 65536)  # everything pending: one snapshot serves all of it
         except InterruptedError:
             continue
         except OSError:
@@ -276,17 +275,26 @@ def from_server():
         if not chunk:
             break
         *lines, buf = (buf + chunk).split(b"\n")
-        for line in lines:
-            if line[1:].isdigit() and line[:1] in (b"+", b"-"):
-                pid = int(line[1:])
-                if line[:1] == b"-":
-                    nodes.pop(pid, None)
-                else:
-                    # while the server lives, a process it started has it as its parent; one
-                    # that does not is a reused PID (the server's process ended and was reaped)
-                    ppid, start = table(pid).get(pid, (0, None))
-                    if start and (ppid == server or os.getppid() != server):
-                        nodes[pid] = start
+        lines = [ln for ln in lines if ln[:1] in (b"+", b"-") and ln[1:].isdigit()]
+        snap, alive = {}, False
+        if any(ln[:1] == b"+" for ln in lines):
+            # A start report is taken only for a child of the LIVE server. The snapshot comes
+            # first and the liveness check after it: this process is the server's child, and
+            # once the server has died this process is re-parented for good, so getppid() ==
+            # server after the snapshot proves the server was alive during it (a reused PID
+            # of the server can never become this process's parent). A process whose parent
+            # was then the live server is one the server started, not a reused PID; reports
+            # still unread when the server died are discarded, never signalled.
+            snap = table()
+            alive = os.getppid() == server
+        for ln in lines:
+            pid = int(ln[1:])
+            if ln[:1] == b"-":
+                nodes.pop(pid, None)
+            elif alive and pid != os.getpid():
+                ppid, start = snap.get(pid, (0, None))
+                if start and ppid == server:
+                    nodes[pid] = start
     reap()
     os._exit(0)
 

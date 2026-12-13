@@ -352,6 +352,103 @@ def test_the_reaper_kills_registered_trees_only(tmp_path):
         p.wait(10)
 
 
+# Review B1 (fix round): a start report the reaper reads late must never bind an unrelated
+# process. A stand-in server runs the real reaper and reports a "victim" that this test started
+# (so it is NOT the stand-in's child), behind a backlog of reports, then kills itself.
+STANDIN = r"""
+import os, signal, subprocess, sys, time
+from aeroforge.portable import limits as L
+from aeroforge.server import parent_watch as pw
+mode, victim = sys.argv[1], int(sys.argv[2])
+reaper = pw.start_reaper(600)
+print(reaper.pid, flush=True)
+time.sleep(0.5)  # the reaper is up and reading
+if mode == "backlog":  # the victim's report sits behind 300 others when the server dies
+    for _ in range(300):
+        L.process_started(999999)
+    L.process_started(victim)
+elif mode == "dropped-end":  # ... and its end report is lost: the pipe is full
+    os.kill(reaper.pid, signal.SIGSTOP)
+    for _ in range(300):
+        L.process_started(999999)
+    L.process_started(victim)
+    w = pw._REAPER_PIPES[-1]
+    while True:
+        try:
+            os.write(w, b"-999999\n")
+        except BlockingIOError:
+            break
+    L.process_ended(victim)  # dropped
+    os.kill(reaper.pid, signal.SIGCONT)
+elif mode == "alive":  # read and judged while the server lives
+    L.process_started(victim)
+    time.sleep(2.0)
+elif mode == "burst":  # a real child reported behind a burst: still covered
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    print(child.pid, flush=True)
+    for _ in range(1500):
+        L.process_started(999999)
+    L.process_started(child.pid)
+    time.sleep(3.0)
+os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+
+def _standin(tmp_path: Path, mode: str, victim: int) -> tuple[subprocess.Popen, Path]:
+    err = tmp_path / f"standin-{mode}.err"
+    with err.open("wb") as f:  # a file: descendants that keep it open cannot block a read
+        p = subprocess.Popen([sys.executable, "-c", STANDIN, mode, str(victim)],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=f, text=True,
+                             env=O._env(tmp_path / "state"), cwd=tmp_path)
+    return p, err
+
+
+@pytest.mark.parametrize("mode", ["backlog", "dropped-end", "alive"])
+def test_a_report_for_a_process_the_server_did_not_start_is_never_signalled(tmp_path, mode):
+    """(a) backlog: still unread when the server dies; (c) dropped-end: its end report lost
+    as well; (b) alive: read while the server lives. The victim is never the server's child."""
+    victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    p, err = _standin(tmp_path, mode, victim.pid)
+    try:
+        reaper = psutil.Process(int(p.stdout.readline()))
+        p.wait(30)  # killed itself
+        reaper.wait(60)  # read every report, reaped what it accepted, exited
+        assert victim.poll() is None, (f"the reaper killed a process the server did not start "
+                                       f"({mode})", err.read_text())
+    finally:
+        with contextlib.suppress(Exception):
+            p.stdin.close()
+        with contextlib.suppress(ProcessLookupError):
+            p.kill()
+        p.wait(10)
+        victim.kill()
+        victim.wait(10)
+
+
+def test_a_child_reported_behind_a_burst_is_still_killed(tmp_path):
+    p, err = _standin(tmp_path, "burst", 0)
+    child = None
+    try:
+        reaper = psutil.Process(int(p.stdout.readline()))
+        child = psutil.Process(int(p.stdout.readline()))
+        p.wait(30)
+        reaper.wait(60)
+        t0 = time.monotonic()
+        while _alive(child) and time.monotonic() - t0 < REAPED_S:
+            time.sleep(0.05)
+        assert not _alive(child), err.read_text()
+    finally:
+        with contextlib.suppress(Exception):
+            p.stdin.close()
+        with contextlib.suppress(ProcessLookupError):
+            p.kill()
+        p.wait(10)
+        if child is not None:
+            with contextlib.suppress(psutil.Error):
+                child.kill()
+
+
 def test_trackers_never_break_the_caller():
     seen: list[tuple[bool, int]] = []
 
