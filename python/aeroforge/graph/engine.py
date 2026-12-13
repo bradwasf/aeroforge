@@ -871,6 +871,18 @@ def _identity_mismatch_cause(
     return "was the source edited after the engine imported it?"
 
 
+def _pipe_ready(conn: Any, timeout: float) -> bool:
+    """``conn.poll(timeout)``, and also True once the node process's end of the pipe is closed,
+    so the ``recv()`` that follows returns what is left or raises ``EOFError``. On POSIX
+    ``poll`` reports end-of-file as readable; on Windows ``PipeConnection.poll`` calls
+    ``PeekNamedPipe``, which raises ``BrokenPipeError`` instead (seen on Windows Server 2025:
+    a node process that died without a final message was reported as ``BrokenPipeError``)."""
+    try:
+        return bool(conn.poll(timeout))
+    except BrokenPipeError:
+        return True
+
+
 def _run_in_process(r: _Running) -> _Outcome:
     if r.payload.orphans:
         raise RuntimeError(
@@ -982,7 +994,7 @@ def _run_in_process(r: _Running) -> _Outcome:
 
     try:
         while True:
-            if recv.poll(0.02):  # also true at EOF (child died without sending)
+            if _pipe_ready(recv, 0.02):  # also true at EOF (child died without sending)
                 try:
                     m = recv.recv()
                 except EOFError:
@@ -1023,7 +1035,7 @@ def _run_in_process(r: _Running) -> _Outcome:
                                                     "psutil process-tree sampling", subject)
             if not proc.is_alive():
                 final = False
-                while recv.poll(0):
+                while _pipe_ready(recv, 0):
                     try:
                         m = recv.recv()
                     except EOFError:

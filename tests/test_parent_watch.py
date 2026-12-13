@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _real_python import PYTHON, python_env
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.parent_watch import stop_server_with_parent, watch_parent
@@ -60,6 +61,16 @@ def test_shutdown_is_requested_then_forced_after_the_grace():
     os.close(r)
 
 
+def test_the_null_device_is_not_a_terminal():
+    # On Windows isatty() is true for NUL (subprocess.DEVNULL): the server then printed the
+    # launch link into it instead of writing its owner-only file
+    from aeroforge.server.cli import _is_terminal
+
+    with open(os.devnull, "w") as f:
+        assert not _is_terminal(f)
+    assert not _is_terminal(None)
+
+
 def test_the_probe_sees_this_process_parent_alive():
     from aeroforge.server.parent_watch import parent_alive_probe
 
@@ -85,11 +96,16 @@ def _free_port() -> int:
 def _env(tmp_path: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    return env
+    # the interpreter itself (tests/_real_python.py): behind a Windows venv launcher, the
+    # server's parent would be the launcher, which outlives a kill of the process that
+    # started it
+    out = python_env(env)
+    assert out is not None
+    return out
 
 
 def _server_args(tmp_path: Path, port: int) -> list[str]:
-    return [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
+    return [PYTHON, "-c", "from aeroforge.server.cli import main; main()",
             "--port", str(port), "--home", str(tmp_path / "home"), "--no-serve-ui",
             "--exit-with-parent-pipe"]
 
@@ -106,7 +122,9 @@ def _wait_files(tmp_path: Path, timeout: float = 60) -> None:
         if any(n.startswith("api-token-") for n in names) and any(n.startswith("launch-url-") for n in names):
             return
         time.sleep(0.1)
-    raise AssertionError(f"server did not write its files: {_state_files(tmp_path)}")
+    log = tmp_path / "server.log"
+    text = log.read_text(errors="replace") if log.exists() else "(no server.log)"
+    raise AssertionError(f"server did not write its files: {_state_files(tmp_path)}\n{text}")
 
 
 def _pid_alive(pid: int) -> bool:
@@ -152,7 +170,7 @@ def test_server_exits_when_its_parent_dies_even_with_the_pipe_open(tmp_path):
     port = _free_port()
     r, w = os.pipe()
     middle = subprocess.Popen(
-        [sys.executable, "-c",
+        [PYTHON, "-c",
          "import subprocess, sys, time\n"
          f"log = open({str(tmp_path / 'server.log')!r}, 'wb')\n"
          "p = subprocess.Popen(sys.argv[1:], stdin=0, stdout=log, stderr=subprocess.STDOUT)\n"
@@ -281,7 +299,7 @@ def test_a_parent_killed_during_startup_is_noticed_through_the_stated_pid(tmp_pa
     port = _free_port()
     r, w = os.pipe()
     middle = subprocess.Popen(
-        [sys.executable, "-c",
+        [PYTHON, "-c",
          "import os, subprocess, sys\n"
          f"log = open({str(tmp_path / 'server.log')!r}, 'wb')\n"
          "p = subprocess.Popen([*sys.argv[1:], '--parent-pid', str(os.getpid())], stdin=0, "

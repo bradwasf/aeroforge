@@ -425,9 +425,18 @@ JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JobObjectBasicAccountingInformation = 1
 JobObjectExtendedLimitInformation = 9
-#: ``ERROR_NOT_ENOUGH_QUOTA``: the exit status of a process the system ends for a job's
-#: user-time limit (end-of-job action ``JOB_OBJECT_TERMINATE_AT_END_OF_JOB``, the default)
+#: ``ERROR_NOT_ENOUGH_QUOTA``: the exit status the Microsoft documentation gives for a process
+#: the system ends for a job's user-time limit (end-of-job action
+#: ``JOB_OBJECT_TERMINATE_AT_END_OF_JOB``, the default)
 ERROR_NOT_ENOUGH_QUOTA = 1816
+#: ``STATUS_QUOTA_EXCEEDED`` (0xC0000044), the NTSTATUS whose Win32 error code is
+#: ``ERROR_NOT_ENOUGH_QUOTA``: the exit status such a process actually has. Observed on
+#: Windows Server 2025 (build 26100, GitHub-hosted windows-latest) by
+#: ``tests/test_windows_only.py::test_job_cpu_limit_ends_the_job_with_error_not_enough_quota``.
+STATUS_QUOTA_EXCEEDED = 0xC0000044
+#: the exit statuses that mean "ended by the job-wide user-time limit": the observed NTSTATUS
+#: and the documented Win32 code
+JOB_TIME_EXIT_STATUSES = frozenset({STATUS_QUOTA_EXCEEDED, ERROR_NOT_ENOUGH_QUOTA})
 #: 100-nanosecond ticks per second (``LARGE_INTEGER`` times of the Job Object API)
 TICKS_PER_S = 10_000_000
 
@@ -603,7 +612,8 @@ class WinJob:  # pragma: no cover - exercised only on Windows (untested until th
         """Set ``PerJobUserTimeLimit`` now. The system adds the user time the job's processes
         already have, so the limit counts from this call (like ``RLIMIT_CPU`` set to the
         process's own CPU time + budget); when it is reached every process in the job is
-        terminated with exit status ``ERROR_NOT_ENOUGH_QUOTA``. User time only."""
+        terminated with exit status ``STATUS_QUOTA_EXCEEDED`` (documented as
+        ``ERROR_NOT_ENOUGH_QUOTA``; see :data:`JOB_TIME_EXIT_STATUSES`). User time only."""
         old = self._limits["job_cpu_seconds"]
         self._limits["job_cpu_seconds"] = seconds
         try:
@@ -710,8 +720,8 @@ def open_tree_job(proc: Any, *, platform: str | None = None,
 
 def job_cpu_exceeded(job: Any, exitcode: int | None) -> bool:
     """True if a process in ``job`` was ended by the job-wide user-time limit
-    (:meth:`WinJob.set_job_cpu_limit`): a limit is set and the exit status is
-    ``ERROR_NOT_ENOUGH_QUOTA``, which the system sets for that termination (Windows'
-    counterpart of POSIX ``-SIGXCPU``). Pure; tested with a stand-in job."""
+    (:meth:`WinJob.set_job_cpu_limit`): a limit is set and the exit status is one the system
+    sets for that termination, :data:`JOB_TIME_EXIT_STATUSES` (Windows' counterpart of POSIX
+    ``-SIGXCPU``). Pure; tested with a stand-in job."""
     return (job is not None and getattr(job, "job_cpu_seconds", None) is not None
-            and exitcode == ERROR_NOT_ENOUGH_QUOTA)
+            and exitcode in JOB_TIME_EXIT_STATUSES)
