@@ -2,8 +2,8 @@
  "solver": "xfoil",
  "solver_version": "6.99",
  "run": {
-  "date_utc": "2026-12-13T06:05:53Z",
-  "git_sha": "0d868497296023452fb95400fbd07e38a5ffec81",
+  "date_utc": "2026-12-13T06:35:37Z",
+  "git_sha": "b1224bde9af027a19458e0f7d46c0e668dcdc502",
   "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
