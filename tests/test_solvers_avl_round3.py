@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 
 from aeroforge.model import load_aircraft
+from aeroforge.portable.files import change_time_ns
 from aeroforge.solvers import execute, execution
 from aeroforge.solvers.aero._asb import FlightCondition
 from aeroforge.solvers.aero.avl import (
@@ -236,7 +237,7 @@ def test_executable_digest_is_cached_by_file_state(tmp_path):
     p.write_bytes(b"one")
     assert execution.executable_sha256(p) == hashlib.sha256(b"one").hexdigest()
     st = p.stat()
-    key = (str(p), st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    key = (str(p), st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, change_time_ns(str(p), st))
     assert key in execution._SHA_CACHE
     p.write_bytes(b"two")  # same size; mtime/ctime move on
     os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))

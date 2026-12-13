@@ -84,7 +84,10 @@ def test_g6_cli_list_escapes_control_sequences(tmp_path):
     _crafted_name(home, "demo", EVIL)
     r = _cli(home, "list")
     assert r.returncode == 0, r.stderr[-800:]
-    assert not _RAW.search(r.stdout + r.stderr), r.stdout
+    out = r.stdout + r.stderr
+    if os.linesep != "\n":  # the CLI's text streams end lines with CRLF on Windows
+        out = out.replace(os.linesep.encode(), b"\n")
+    assert not _RAW.search(out), r.stdout
 
 
 def test_g6_rw20_a_project_name_cannot_forge_a_row_in_aeroforge_list(tmp_path):

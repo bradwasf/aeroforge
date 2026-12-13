@@ -183,7 +183,8 @@ def test_rw24_objects_paths_and_exceptions_are_escaped():
 
     s = _fmt("%s | %s | %s | %r", (ValueError("e\n" + EVIL), Path("/p" + EVIL), Obj(), b"\x1b"))
     assert _no_raw(s) and "\n" not in s
-    assert s.startswith("e\\x0a\\x1b]0;owned") and "/p\\x1b" in s and "obj\\x1b" in s
+    # str(Path("/p")) is "\\p" on Windows: the path is rendered with the platform's separator
+    assert s.startswith("e\\x0a\\x1b]0;owned") and str(Path("/p")) + "\\x1b" in s and "obj\\x1b" in s
 
 
 def test_rw24_numbers_keep_their_format_and_a_non_str_message_is_escaped():

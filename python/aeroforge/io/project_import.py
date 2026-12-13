@@ -113,17 +113,31 @@ def _prefix_fix(old: tuple[str, ...], new: str) -> Any:
     return fix
 
 
+def _posix_rest(path: str, new: str, sep: str = os.sep) -> str:
+    """A relocated provenance *path* (``new`` + ``/`` + the rest) written with ``/`` throughout:
+    on Windows (``sep`` ``\\``) the rest keeps the platform's separator otherwise
+    (``~/designs\\trainer.avl``). Elsewhere a ``\\`` is part of a file name: unchanged."""
+    if sep == "\\" and path.startswith(new + "/"):
+        return new + "/" + path[len(new) + 1:].replace("\\", "/")
+    return path
+
+
 def _relocate(report: ImportReport, old: tuple[str, ...], new: str, *,
               provenance: bool = False) -> None:
     """Replace the directory the files were read from by ``new`` in every text of ``report``
     (source, entries, warnings, unit and frame notes; with ``provenance`` also the provenance
-    paths of the file and of the files it referenced)."""
+    paths of the file and of the files it referenced). The paths (source and provenance) are
+    then written with ``/``."""
     fix = _prefix_fix(old, new)
+
+    def fix_path(p: str) -> str:
+        return _posix_rest(fix(p), new)
+
     if provenance and report.provenance is not None:
         prov = report.provenance
-        report.provenance = replace(prov, path=fix(prov.path), referenced_files=tuple(
-            replace(ref, path=fix(ref.path)) for ref in prov.referenced_files))
-    report.source = fix(report.source)
+        report.provenance = replace(prov, path=fix_path(prov.path), referenced_files=tuple(
+            replace(ref, path=fix_path(ref.path)) for ref in prov.referenced_files))
+    report.source = fix_path(report.source)
     report.warnings = [fix(w) for w in report.warnings]
     report.entries = [replace(e, item=fix(e.item), location=fix(e.location),
                               message=fix(e.message)) for e in report.entries]

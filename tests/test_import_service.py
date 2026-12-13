@@ -629,6 +629,18 @@ def test_path_import_report_names_no_absolute_user_path(svc, empty, tmp_path, mo
         assert (svc.projects_dir / empty / rel).read_bytes() == (AVL / n).read_bytes()
 
 
+def test_redacted_provenance_paths_are_written_with_slashes_on_windows():
+    """On Windows the home prefix became ``~/`` but the rest kept its ``\\``
+    (``~/designs\\trainer.avl``); a provenance path is now ``/``-separated everywhere."""
+    from aeroforge.io.project_import import _posix_rest
+
+    assert _posix_rest("~/designs\\trainer.avl", "~", sep="\\") == "~/designs/trainer.avl"
+    assert _posix_rest("~/designs/trainer.avl", "~", sep="\\") == "~/designs/trainer.avl"
+    # outside the home directory: as read; on POSIX a backslash is part of a file name
+    assert _posix_rest("D:\\elsewhere\\x.avl", "~", sep="\\") == "D:\\elsewhere\\x.avl"
+    assert _posix_rest("~/designs/a\\b.avl", "~", sep="/") == "~/designs/a\\b.avl"
+
+
 def test_geometry_imported_is_written_with_its_report_as_one_logged_step(svc, alice, empty,
                                                                         monkeypatch):
     """#91 (carried from round 1): the import report and the ``geometry_imported`` event are

@@ -316,6 +316,9 @@ def _so() -> str:
     return ".dylib" if DARWIN else ".so"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the glibc/dyld rules of _resolve_linked; on Windows it "
+                    "takes another path (the loader reuses a module by base name: "
+                    "module_by_name_nt)")
 def test_r7_4_resolution_rules():
     elf = {"format": "elf", "needed": [], "rpaths": []}
     one = [("/p/libx.so.1", 1), ("/q/liby.so", 2)]

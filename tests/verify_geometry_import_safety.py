@@ -174,10 +174,23 @@ def jail(tmp_path):
     os.symlink(out / "secret.dat", d / "link.dat")
     os.symlink(out, d / "dirlink")
     os.symlink("/dev/zero", d / "zero.dat")
-    os.mkfifo(d / "fifo.dat")
-    os.mkfifo(d / "fifo.bin")
+    if hasattr(os, "mkfifo"):  # POSIX only; the references to them skip on Windows (_posix_ref)
+        os.mkfifo(d / "fifo.dat")
+        os.mkfifo(d / "fifo.bin")
     os.symlink(out / "b.bin", d / "lb.bin")
     return d, out
+
+
+#: References that only exist on POSIX: a FIFO in the import directory (Windows named pipes live
+#: in \\.\pipe\, never in a directory) and a link to the endless /dev/zero device (Windows has
+#: no such file; NUL reads as empty).
+_POSIX_REFS = {"fifo.dat": "a FIFO in a directory", "fifo.bin": "a FIFO in a directory",
+               "zero.dat": "the /dev/zero device"}
+
+
+def _posix_ref(ref: str) -> None:
+    if os.name == "nt" and ref in _POSIX_REFS:
+        pytest.skip(f"POSIX-only reference: {_POSIX_REFS[ref]} does not exist on Windows")
 
 
 def _avl_with_afile(d: Path, ref: str) -> Path:
@@ -195,6 +208,7 @@ AFILE_REFS = ["../outside/secret.dat", "{out}/secret.dat", "http://127.0.0.1:9/x
 
 @pytest.mark.parametrize("ref", AFILE_REFS)
 def test_s2_avl_afile_escapes_refused(jail, ref):
+    _posix_ref(ref)
     d, out = jail
     p = _avl_with_afile(d, ref.format(out=out))
     assert_clean(run_import(p, units="m"))
@@ -208,6 +222,7 @@ GLTF_URIS = ["../outside/b.bin", "%2e%2e/outside/b.bin", "{out}/b.bin", "http://
 
 @pytest.mark.parametrize("uri", GLTF_URIS)
 def test_s2_gltf_buffer_escapes_refused(jail, uri):
+    _posix_ref(uri)
     d, out = jail
     doc = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 36, "uri": uri.format(out=out)}],
            "bufferViews": [{"buffer": 0, "byteLength": 36}],
@@ -226,6 +241,8 @@ def test_s2_xflr5_foil_escape_not_read(jail):
     assert_clean(run_import(p, format="xflr5"))
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX-only: a FIFO in a directory does "
+                    "not exist on Windows (named pipes live in \\\\.\\pipe\\)")
 def test_s2_main_file_fifo_does_not_hang(jail):
     d, _ = jail
     os.mkfifo(d / "main.stl")

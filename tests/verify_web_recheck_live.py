@@ -17,7 +17,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import socket
 import stat
 import subprocess
@@ -26,7 +25,7 @@ import time
 from pathlib import Path
 
 import pytest
-from _live_server import start_server, start_tethered, stop_tethered
+from _live_server import start_server, start_tethered, stop_server, stop_tethered
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import bind_listener
@@ -157,13 +156,7 @@ class Server:
         return st, body
 
     def stop(self) -> None:
-        if self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGTERM)
-            try:
-                self.proc.wait(20)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(10)
+        stop_server(self.proc)  # SIGTERM on POSIX; on Windows the parent-pipe close (both graceful)
         self._fh.close()
 
 

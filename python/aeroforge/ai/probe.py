@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from aeroforge.portable.files import change_time_ns
+
 __all__ = [
     "VERSION_PATTERN",
     "ProbeCache",
@@ -168,13 +170,15 @@ def fingerprint(real_path: str, extra: str | None = None) -> str | None:
 
     ``st_ctime_ns`` is part of it because only the kernel sets it: an in-place rewrite of the
     same size whose mtime is put back keeps the inode, size and mtime, but not the ctime
-    (AI-R3-1). A chmod or a new hard link also moves it, which only means asking again."""
+    (AI-R3-1). A chmod or a new hard link also moves it, which only means asking again. On
+    Windows ``st_ctime`` is the creation time, so NTFS ``ChangeTime`` stands in for it
+    (:func:`aeroforge.portable.files.change_time_ns`)."""
     try:
         st = os.stat(real_path)
     except OSError:
         return None
     return (f"{real_path}:{st.st_size}:{int(st.st_mtime * 1000)}:{st.st_ino}:"
-            f"{st.st_ctime_ns}:{extra or ''}")
+            f"{change_time_ns(real_path, st)}:{extra or ''}")
 
 
 def run_capture(argv: list[str], *, env: Mapping[str, str], timeout: float, cwd: str | None = None,

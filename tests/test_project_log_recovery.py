@@ -232,7 +232,7 @@ def test_crash_after_approval_event_before_record_file(proj, monkeypatch):
 # --- fail closed ---------------------------------------------------------------------------
 def _tamper_middle(p: Project) -> None:
     f = p.root / "log.jsonl"
-    f.write_text(f.read_text().replace('"author":"ana"', '"author":"eve"', 1))
+    f.write_text(f.read_text().replace('"author":"ana"', '"author":"eve"', 1), newline="")
 
 
 def test_writes_fail_closed_on_a_damaged_log(proj):
@@ -263,7 +263,7 @@ def test_unterminated_line_that_does_not_chain_is_not_truncated(proj):
 
 def test_head_ahead_of_log_is_damage_not_a_crash(proj):
     lines = _log_bytes(proj).decode().splitlines()
-    (proj.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n")
+    (proj.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n", newline="")
     with pytest.raises(LogIntegrityError, match=r"log\.head"):
         _reopen(proj).verify_log()
 
@@ -282,7 +282,7 @@ def test_reseal_keeps_verified_prefix_and_reenables_writes(proj):
     r = proj.commit(named("b"), author="bot", author_kind="ai_agent", message="m").id
     proj.approve(r, cap)
     f = proj.root / "log.jsonl"
-    f.write_text(f.read_text().replace('"event":"revision_approved"', '"event":"approval_x"'))
+    f.write_text(f.read_text().replace('"event":"revision_approved"', '"event":"approval_x"'), newline="")
     with pytest.raises(LogIntegrityError):
         proj.status(r)
     with pytest.raises(PermissionDeniedError):
@@ -376,7 +376,7 @@ def _approval_doc(rev: str, **kw) -> dict:
 
 def test_hand_written_approval_is_rejected_with_a_clear_error(proj):
     r = proj.commit(named("b"), author="bot", author_kind="ai_agent", message="m").id
-    (proj.root / "approvals" / f"{r}.json").write_text(canonical_json(_approval_doc(r)))
+    (proj.root / "approvals" / f"{r}.json").write_text(canonical_json(_approval_doc(r)), newline="")
     with pytest.raises(ApprovalIntegrityError, match=r"not written by Project\.approve"):
         proj.status(r)
     assert isinstance(ApprovalIntegrityError("x"), RuntimeError)
@@ -386,7 +386,7 @@ def test_edited_approval_record_is_rejected(proj):
     r = proj.commit(named("b"), author="bot", author_kind="ai_agent", message="m").id
     proj.approve(r, mint_human_approval_capability("ana", session="s"))
     f = proj.root / "approvals" / f"{r}.json"
-    f.write_text(f.read_text().replace('"ana"', '"eve"'))
+    f.write_text(f.read_text().replace('"ana"', '"eve"'), newline="")
     with pytest.raises(ApprovalIntegrityError, match="does not match"):
         proj.status(r)
 
@@ -398,9 +398,9 @@ def test_legacy_approval_entries_still_verify(proj):
     with proj._lock():
         proj._log("revision_approved", revision=r, approval_sha256=sha256_hex(doc))
     f = proj.root / "approvals" / f"{r}.json"
-    f.write_text(canonical_json(doc))
+    f.write_text(canonical_json(doc), newline="")
     assert proj.status(r) == "approved"
-    f.write_text(canonical_json({**doc, "note": "edited"}))
+    f.write_text(canonical_json({**doc, "note": "edited"}), newline="")
     with pytest.raises(ApprovalIntegrityError):
         proj.status(r)
     f.unlink()

@@ -175,7 +175,9 @@ def test_cli_reports_enospc_as_a_failure(tmp_path, monkeypatch, capsys):
     assert "No space left" in out["message"] and _tree(home) == before
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads mode-000 files")
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: chmod(0) does not make a "
+                    "file unreadable on Windows (access there is an ACL)")
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="root reads mode-000 files")
 def test_unreadable_file_aborts_before_any_change(tmp_path):
     home = _v1_home(tmp_path)
     secret = home / "projects" / "alpha" / "graph.json"

@@ -181,8 +181,8 @@ def test_kill_9_of_the_engine_process_then_resume_is_bit_identical(tmp_path, spe
     p = _engine_proc(a, spec)
     try:
         doc = _wait_ckpt(a, 3, p)
-        os.kill(p.pid, signal.SIGKILL)
-        assert p.wait(30) == -signal.SIGKILL
+        p.kill()  # SIGKILL on POSIX; TerminateProcess(handle, 1) on Windows
+        assert p.wait(30) == (1 if os.name == "nt" else -signal.SIGKILL)
     finally:
         p.kill()
     assert p.stdout.read() == ""  # killed before finishing
@@ -215,11 +215,12 @@ def test_kill_9_of_a_node_process_then_resume_is_bit_identical(tmp_path):
         kids = [c for c in psutil.Process().children()
                 if any("spawn_main" in a for a in c.cmdline())]
         assert len(kids) == 1
-        kids[0].send_signal(signal.SIGKILL)
+        kids[0].kill()  # SIGKILL on POSIX; TerminateProcess(handle, SIGTERM) on Windows (psutil)
     finally:
         t.join(120)
     r1 = out["rep"].records["n"]
-    assert r1.status == "failed" and "exited with code -9" in r1.error.message
+    code = signal.SIGTERM if os.name == "nt" else -signal.SIGKILL
+    assert r1.status == "failed" and f"exited with code {code}" in r1.error.message
     r2 = _run(store, spec, **lim).records["n"]
     assert r2.status == "ok" and any(w.startswith("resumed from checkpoint") for w in r2.warnings)
     _same(r2, fresh)

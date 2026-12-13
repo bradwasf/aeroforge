@@ -58,6 +58,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aeroforge.portable.files import change_time_ns
 from aeroforge.portable.limits import (
     TreeMonitor,
     WinJob,
@@ -206,12 +207,13 @@ _SHA_LOCK = threading.Lock()
 def executable_sha256(path: Path | str) -> str:
     """SHA-256 (hex) of the file that would be executed at ``path`` (symlinks followed).
 
-    Cached per process by ``(path, st_ino, st_dev, st_size, st_mtime_ns, st_ctime_ns)``; the
+    Cached per process by ``(path, st_ino, st_dev, st_size, st_mtime_ns, change time)`` (the
+    change time is ``st_ctime_ns``, NTFS ``ChangeTime`` on Windows: :mod:`aeroforge.portable.files`); the
     file is hashed once per distinct key (AVL 3.52, 0.76 MB: 0.5 ms; a cache hit: 7 µs).
     """
     p = str(path)
     st = os.stat(p)
-    key = (p, st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    key = (p, st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, change_time_ns(p, st))
     with _SHA_LOCK:
         hit = _SHA_CACHE.get(key)
     if hit is not None:

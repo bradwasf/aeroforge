@@ -91,6 +91,15 @@ def test_the_null_device_is_not_a_terminal():
     assert not _is_terminal(None)
 
 
+def test_a_null_stdin_is_not_a_terminal():
+    # The same on input: with stdin from NUL on Windows the settings CLI asked "Raise this
+    # limit?" and died on EOFError instead of answering confirmation_required
+    from aeroforge.portable.console import is_terminal
+
+    with open(os.devnull) as f:
+        assert not is_terminal(f)
+
+
 def test_the_probe_sees_this_process_parent_alive():
     from aeroforge.server.parent_watch import parent_alive_probe
 

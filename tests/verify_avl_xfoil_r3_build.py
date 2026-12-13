@@ -17,6 +17,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _bash import bash
 
 from aeroforge.solvers import execute, execution
 from aeroforge.solvers.aero import avl
@@ -69,7 +70,7 @@ def _plotlib_flags(machine: str) -> tuple[str, str]:
     assert len(lines) == 3, lines
     prog = (f'uname() {{ echo "{machine}"; }}\n' + "\n".join(lines)
             + '\nprintf "%s\\n%s\\n" "$PLT_FFLAGS" "$PLT_CFLAGS"\n')
-    out = subprocess.run(["bash", "-c", prog], capture_output=True, text=True, check=True)
+    out = subprocess.run([bash(), "-c", prog], capture_output=True, text=True, check=True)
     f, c = out.stdout.splitlines()
     return f, c
 
@@ -100,7 +101,7 @@ def test_w4_guard_matches_upstream_and_rejects_a_changed_line(tmp_path):
 
     def run(text):
         (tmp_path / "config.make").write_text(text)
-        return subprocess.run(["bash", "-c", guard.rstrip(" \\") + " && echo OK || echo BAD"],
+        return subprocess.run([bash(), "-c", guard.rstrip(" \\") + " && echo OK || echo BAD"],
                               cwd=tmp_path, capture_output=True, text=True).stdout.strip()
 
     assert run(cfg) == "OK"

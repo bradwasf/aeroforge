@@ -52,7 +52,7 @@ def detected(root: Path) -> bool:
 def edit_project_json(root: Path, **changes: Any) -> None:
     doc = json.loads((root / "project.json").read_text())
     doc.update(changes)
-    (root / "project.json").write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    (root / "project.json").write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", newline="")
 
 
 # --- R4-4 -----------------------------------------------------------------------------------
@@ -250,5 +250,5 @@ def test_stray_files_that_are_not_revision_names_stay_ignored(tmp_path):
     p = Project.create(tmp_path / "p", "p")
     r = p.commit(named("a"), author="ana", author_kind="human", message="m").id
     for name in (f"{r}.json.bak", "notes.json", f"{r[:-1]}.json", f"{r}.txt"):
-        (tmp_path / "p" / "revisions" / name).write_text("x")
+        (tmp_path / "p" / "revisions" / name).write_text("x", newline="")
     assert Project.open(tmp_path / "p").verify_log() > 0

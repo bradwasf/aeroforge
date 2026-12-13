@@ -173,9 +173,10 @@ def test_cffi_lib_held_by_no_extension_module_is_uncacheable():
     pytest.importorskip("_cffi_backend")
     got = _py(
         r"""
-import json, _cffi_backend
+import json, os, _cffi_backend
 from aeroforge.graph import node as N
-lib = _cffi_backend.FFI().dlopen(None)  # a Lib of the process's own symbols
+# a Lib of the process's own symbols; Windows has no dlopen(None): a system DLL there
+lib = _cffi_backend.FFI().dlopen("kernel32.dll" if os.name == "nt" else None)
 try:
     N._canon(lib, (), N._Walk(), None)
     out = "keyed"

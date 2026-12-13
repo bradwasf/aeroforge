@@ -100,7 +100,7 @@ def _empty_project_id_edit(tmp_path: Path) -> tuple[str, str]:
     Project.create(b, "b")
     doc = json.loads((b / "project.json").read_text())
     doc["id"] = json.loads((a / "project.json").read_text())["id"]
-    (b / "project.json").write_text(json.dumps(doc, indent=2))
+    (b / "project.json").write_text(json.dumps(doc, indent=2), newline="")
     for f in ("log.jsonl", "log.head"):
         shutil.copy(a / f, b / f)
     shutil.copy(a / "revisions" / f"{r}.json", b / "revisions" / f"{r}.json")
@@ -125,7 +125,7 @@ def _head_edit(tmp_path: Path) -> tuple[str, bool, bool]:
     pj = tmp_path / "p" / "project.json"
     doc = json.loads(pj.read_text())
     doc["head"] = r0  # a text edit: no head_moved event
-    pj.write_text(json.dumps(doc, indent=2))
+    pj.write_text(json.dumps(doc, indent=2), newline="")
     p = Project.open(tmp_path / "p")
     try:
         p.verify_log()
@@ -146,7 +146,7 @@ def test_head_edited_in_project_json_is_detected(tmp_path):
 # =========================================================================================
 def _case_insensitive(d: Path) -> bool:
     probe = d / "CaseProbe"
-    probe.write_text("x")
+    probe.write_text("x", newline="")
     try:
         return (d / "caseprobe").exists()
     finally:
@@ -216,7 +216,7 @@ def test_rewound_head_re_announcing_existing_lines_is_recorded_and_changes_nothi
     p.log_event("y")
     before = lines(root)
     hs = [json.loads(x)["prev"] for x in before[1:]] + [head(root).split()[0]]
-    (root / "log.head").write_text(" ".join(hs[-3:]) + "\n")
+    (root / "log.head").write_text(" ".join(hs[-3:]) + "\n", newline="")
     p = Project.open(root)
     after = lines(root)
     assert after[: len(before)] == before
@@ -235,7 +235,7 @@ def test_lines_from_a_reseal_archive_cannot_be_spliced_back(tmp_path):
     r = human_approved(root)
     old_head = head(root)
     dropped = lines(root)[-4:]  # note_a, revision_created, head_moved, revision_approved
-    (root / "log.head").write_text(tip)  # rewind: everything after tip is unannounced
+    (root / "log.head").write_text(tip, newline="")  # rewind: everything after tip is unannounced
     with pytest.raises(LogIntegrityError):
         Project.open(root).verify_log()
     ev = Project(root).reseal_log(cap())
@@ -244,7 +244,7 @@ def test_lines_from_a_reseal_archive_cannot_be_spliced_back(tmp_path):
     assert outcome(root, r) == "draft"
     with open(root / "log.jsonl", "ab") as f:
         f.writelines(dropped)
-    (root / "log.head").write_text(old_head)
+    (root / "log.head").write_text(old_head, newline="")
     assert outcome(root, r) == "detected"
 
 
@@ -269,7 +269,7 @@ def test_truncation_disguised_as_a_torn_tail_is_recorded(tmp_path):
     r = human_approved(root)
     ls = lines(root)
     (root / "log.jsonl").write_bytes(b"".join(ls[:-1]) + ls[-1][:20])
-    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n")
+    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n", newline="")
     p = Project.open(root)
     rec = [e for e in p.events() if e["event"] == "log_recovered"]
     assert rec and rec[-1]["actions"] == ["truncate_torn_tail"] and rec[-1]["torn_bytes"] == 20
@@ -295,13 +295,13 @@ def test_known_limit_dropping_trailing_events_with_a_head_rewrite(tmp_path):
     p.log_event("service_note")
     ls = lines(root)
     (root / "log.jsonl").write_bytes(b"".join(ls[:-1]))
-    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n")
+    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n", newline="")
     assert outcome(root, r) == "draft"  # undetected, as listed
     # dropping a trailing revision_approved only invalidates the approval (safe direction)
     p.approve(r, cap())
     ls = lines(root)
     (root / "log.jsonl").write_bytes(b"".join(ls[:-1]))
-    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n")
+    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n", newline="")
     assert outcome(root, r) == "detected"  # the approval file now has no entry
     (root / "approvals" / f"{r}.json").unlink()
     assert outcome(root, r) == "draft"
@@ -314,7 +314,7 @@ def test_documented_detection_truncation_that_removes_a_revision_event(tmp_path)
     ls = lines(root)
     assert json.loads(ls[-1])["event"] == "revision_created"
     (root / "log.jsonl").write_bytes(b"".join(ls[:-1]))
-    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n")
+    (root / "log.head").write_text(json.loads(ls[-1])["prev"] + "\n", newline="")
     assert outcome(root, r) == "detected"
 
 
@@ -369,7 +369,7 @@ def test_reseal_retry_after_a_crash_records_a_different_old_head(tmp_path, monke
     p.log_event("note_b")
     ls = (root / "log.jsonl").read_text().splitlines()
     ls[-2] = ls[-2].replace('"note_a"', '"note_x"')
-    (root / "log.jsonl").write_text("\n".join(ls) + "\n")
+    (root / "log.jsonl").write_text("\n".join(ls) + "\n", newline="")
     original = head(root).split()[0]
     real = store_mod.atomic_write
     calls: list[str] = []

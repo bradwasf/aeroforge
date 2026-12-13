@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
-from _live_server import run_server, start_server
+from _live_server import run_server, start_server, stop_server
 from _worker_ports import describe, worker_ports
 from api_client import BASE_URL, api_client
 from fastapi.testclient import TestClient
@@ -649,13 +649,7 @@ def _wait_ready(proc: subprocess.Popen, port: int, tfile: Path) -> str:
 
 
 def _stop(proc: subprocess.Popen) -> None:
-    if proc.poll() is None:
-        proc.terminate()
-        try:
-            proc.wait(20)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(10)
+    stop_server(proc)  # graceful on every platform: the server removes its files
 
 
 def _req(port, method, path, headers, body=None):

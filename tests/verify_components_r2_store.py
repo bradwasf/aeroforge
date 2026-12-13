@@ -470,6 +470,8 @@ def test_concurrent_processes_raise_only_component_errors_and_keep_the_store_con
     assert inv["verify"] in ([], ["ok"]), inv
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: Windows has no mode bits "
+                    "(os.stat reports 0o666/0o777 and access is an ACL)")
 def test_umask_is_not_relaxed_for_the_store(tmp_path: Path, ca: ThrowawayCA) -> None:
     """Observation check: the store follows the process umask (round 1: 0755); not writable by others."""
     pub = _installed(tmp_path, ca)

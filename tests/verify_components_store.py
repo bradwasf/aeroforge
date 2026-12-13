@@ -276,6 +276,8 @@ def test_unicode_normalisation_collision_is_refused(tmp_path: Path) -> None:
         extract_tar(a, tmp_path / "d", max_bytes=100)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: Windows has no mode bits "
+                    "(os.stat reports 0o666/0o777 and access is an ACL)")
 def test_setuid_and_world_writable_modes_are_reduced(tmp_path: Path) -> None:
     a = _tar(tmp_path / "m.tar", [_file("bin/x", b"#!/bin/sh\n", 0o6777), _file("y", b"y", 0o666)])
     (tmp_path / "d").mkdir()
@@ -336,6 +338,8 @@ def test_case_collision_and_file_under_file(tmp_path: Path) -> None:
         extract_tar(b, tmp_path / "e", max_bytes=100)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: Windows has no mode bits "
+                    "(os.stat reports 0o666/0o777 and access is an ACL)")
 def test_store_directories_follow_the_umask(tmp_path: Path) -> None:
     """Pins observed behaviour (report §B.3): the store is created with the process umask, so
     with the common 022 it is readable (not writable) by other local users."""

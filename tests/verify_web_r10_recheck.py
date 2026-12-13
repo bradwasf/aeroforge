@@ -313,6 +313,8 @@ def test_rw38_the_final_log_head_advance_failing_is_a_completed_logged_write(tmp
     assert _fresh_integrity(svc) == ("ok", None)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: chmod 0o555 does not make a "
+                    "directory read-only on Windows (access there is an ACL)")
 def test_rw38_no_op_head_move_in_a_read_only_project_writes_nothing(tmp_path):
     """The ``_write_landed`` no-op fix, as main has it (``_land``): a head move to the same
     head in a read-only project is refused before any write and leaves every file as it was,

@@ -5,6 +5,20 @@
 * text=auto
 *.sh text eol=lf
 *.bash text eol=lf
+# Files whose SHA-256 is recorded somewhere (the component build fragments record their build
+# scripts, definitions, policy, uv.lock and benchmark data; the tests pin their fixtures): checked
+# out with LF on every platform, so a Windows checkout hashes the same as the repository.
+# text=auto keeps any binary file among them unconverted.
+pyproject.toml text=auto eol=lf
+uv.lock text=auto eol=lf
+packaging/components/** text=auto eol=lf
+python/aeroforge/components/*.py text=auto eol=lf
+scripts/components/** text=auto eol=lf
+desktop/scripts/build_runtime.py text=auto eol=lf
+validation/benchmarks/** text=auto eol=lf
+# Test inputs (fixtures, corpora, reference data): byte-exact, never converted.
+tests/fixtures/** -text
+tests/data/** -text
 # Patches and replacement sources applied to upstream tarballs: byte-exact, never converted.
 *.patch -text
 patches/** -text

@@ -25,6 +25,7 @@ from aeroforge import project as P
 from aeroforge.graph import Engine, GraphEvent, NodeLimits, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
+from aeroforge.portable.files import change_time_ns
 from aeroforge.project import Actor, Project, ProjectExistsError
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service import install_info
@@ -523,7 +524,7 @@ class AeroForgeService:
             try:
                 st = os.lstat(p.root / name)
                 stamp.append((st.st_ino, st.st_size, st.st_mode, st.st_mtime_ns,
-                              st.st_ctime_ns))
+                              change_time_ns(p.root / name, st, follow_symlinks=False)))
             except OSError as e:
                 stamp.append(("missing", e.errno))
         with self._log_checks_lock:

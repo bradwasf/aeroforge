@@ -408,7 +408,10 @@ def _quiet_fds():
         os.dup2(null, 2)
         yield
     finally:
-        ctypes.CDLL(None).fflush(None)  # flush C stdio buffers while still redirected
+        # flush C stdio buffers while still redirected (Windows: no dlopen(None); the C
+        # runtime every current MSVC build shares is the Universal CRT, ucrtbase)
+        libc = ctypes.CDLL("ucrtbase") if os.name == "nt" else ctypes.CDLL(None)
+        libc.fflush(None)
         os.dup2(saved[0], 1)
         os.dup2(saved[1], 2)
         for fd in (*saved, null):

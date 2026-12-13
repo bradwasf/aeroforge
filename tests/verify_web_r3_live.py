@@ -16,7 +16,11 @@ import base64
 import contextlib
 import json
 import os
-import pty
+
+try:
+    import pty  # needs termios: POSIX only; the tests that use a terminal are posix_only
+except ImportError:
+    pty = None  # type: ignore[assignment]
 import re
 import select
 import signal
@@ -28,7 +32,7 @@ import time
 from pathlib import Path
 
 import pytest
-from _live_server import run_server, start_server
+from _live_server import run_server, start_server, stop_server
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.cli import bind_listener, default_ui_dir
@@ -177,13 +181,7 @@ class Server:
         return st, body
 
     def stop(self, sig: int = signal.SIGTERM) -> None:
-        if self.proc.poll() is None:
-            self.proc.send_signal(sig)
-            try:
-                self.proc.wait(20)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(10)
+        stop_server(self.proc, sig)  # on Windows: the parent-pipe close (no graceful signal)
         if self._fh:
             self._fh.close()
         if self._master is not None:

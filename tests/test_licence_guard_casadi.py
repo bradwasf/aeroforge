@@ -119,12 +119,16 @@ def test_no_gpl_incompatible_casadi_plugin_loaded(path):
     assert not unreviewed, f"{path}: casadi libraries not on the reviewed allow-list: {unreviewed}"
 
 
+@pytest.mark.skipif(sys.platform not in ("darwin", "linux"),
+                    reason="lsof or /proc needed (the controls of the guard above)")
 def test_listing_detects_casadi_core():
     """Non-vacuity: an aero path does map libcasadi, so the lister sees casadi libraries."""
     names = [os.path.basename(f) for f in _run_and_list(WORKLOADS["vlm_derivatives"])]
     assert any(re.match(r"libcasadi\.", n) for n in names), names
 
 
+@pytest.mark.skipif(sys.platform not in ("darwin", "linux"),
+                    reason="lsof or /proc needed (the controls of the guard above)")
 def test_lister_would_catch_a_forbidden_plugin():
     """Positive control: force-load the Ipopt NLP plugin and check the guard pattern fires."""
     files = _run_and_list("""

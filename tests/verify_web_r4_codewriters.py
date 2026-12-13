@@ -34,9 +34,10 @@ from aeroforge.service import AeroForgeService
 ROOT = Path(__file__).resolve().parents[1]
 POSIX = os.name != "nt"
 posix_only = pytest.mark.skipif(not POSIX, reason="POSIX permission bits (no Windows host here)")
-ME = ("uid", os.getuid())
+# os.getuid/os.getgid do not exist on Windows, where every test here is skipped (posix_only)
+ME = ("uid", os.getuid() if POSIX else -1)
 ROOT_P = ("uid", 0)
-MYGID = ("gid", os.getgid())
+MYGID = ("gid", os.getgid() if POSIX else -1)
 PORT = 47803  # names files only
 
 

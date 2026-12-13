@@ -255,4 +255,5 @@ def test_stray_file_in_revisions_breaks_listing_documented(proj: Project):
 def test_lock_file_mode_and_project_permissions(proj: Project):
     proj.commit(named("a"), author="h", author_kind="human", message="m")
     assert (proj.root / ".lock").exists()
-    assert os.stat(proj.root / "log.jsonl").st_mode & 0o002 == 0  # not world-writable
+    if os.name != "nt":  # POSIX permission bits (Windows has none: os.stat reports 0o666)
+        assert os.stat(proj.root / "log.jsonl").st_mode & 0o002 == 0  # not world-writable

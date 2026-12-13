@@ -36,7 +36,9 @@ MACOS = sys.platform == "darwin"
 macos_only = pytest.mark.skipif(not MACOS, reason="macOS extended ACLs")
 TOK = "v" * 43
 PORT = 47881  # names nothing; no test here binds a port
-ME = ("uid", os.getuid())
+# Windows has no os.getuid; os.stat reports st_uid 0 for every file there, so 0 is the owner
+# of the files a test creates (the platform-independent Linux-parser tests run there too)
+ME = ("uid", os.getuid() if hasattr(os, "getuid") else 0)
 
 
 # =========================================================================================
@@ -584,7 +586,7 @@ def test_f3_linux_default_acls_are_not_read(monkeypatch, tmp_path):
     # O9 retarget (implementer, web-verification.md §13): a directory's default ACL is now read too (was: only
     # the access ACL), and judged like the files it would create.
     asked.clear()
-    uitree._check(d, (frozenset({("uid", os.getuid())}), False))
+    uitree._check(d, (frozenset({ME}), False))
     assert asked == ["system.posix_acl_access", "system.posix_acl_default"]
 
 

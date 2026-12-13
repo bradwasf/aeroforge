@@ -39,6 +39,7 @@ from pydantic_core import PydanticUndefined
 
 from aeroforge.model import pointer as jp
 from aeroforge.model.canonical import canonical_json
+from aeroforge.portable.files import change_time_ns
 
 from . import _native
 
@@ -719,7 +720,7 @@ def _file_info(path: str, algo: str = "sha256") -> tuple[tuple[int, ...], str, s
     with f:
         try:
             st = os.fstat(f.fileno())
-            sig = (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            sig = (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, change_time_ns(f.fileno(), st))
             with _file_lock:
                 hit = _file_cache.get(path)
             if hit is not None and hit[0] == sig and algo in hit[1]:
@@ -772,7 +773,7 @@ def _file_image_id(path: str, sig: tuple[int, ...], like: str) -> str | None:
     try:
         with open(path, "rb") as f:
             st = os.fstat(f.fileno())
-            if (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns) != sig:
+            if (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, change_time_ns(f.fileno(), st)) != sig:
                 return None  # changed since it was hashed: not the hashed version
             got = _native.image_id_of_file(_native.file_reader(f), like)
     except OSError:
@@ -1694,7 +1695,7 @@ def _lib_info(path: str, sig: tuple[int, ...], like: str) -> dict[str, Any] | No
     try:
         with open(path, "rb") as f:
             st = os.fstat(f.fileno())
-            if (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns) != sig:
+            if (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, change_time_ns(f.fileno(), st)) != sig:
                 return None
             got = _native.linked_libraries(_native.file_reader(f), like)
     except OSError:
@@ -1746,7 +1747,7 @@ def _soname(path: str) -> str | None:
     try:
         with open(path, "rb") as f:
             st = os.fstat(f.fileno())
-            sig = (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            sig = (st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, change_time_ns(f.fileno(), st))
             with _file_lock:
                 hit = _soname_cache.get(path)
             if hit is not None and hit[0] == sig:

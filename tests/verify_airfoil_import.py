@@ -434,16 +434,21 @@ def test_v3_paths_typed(tmp_path):
     with open(tmp_path / "sparse", "wb") as fh:
         fh.truncate(10**10)
     assert import_airfoil(tmp_path / "filelink").ok
+    # the /dev devices and a FIFO in a directory exist on POSIX only (on Windows the "zero"
+    # link dangles, and named pipes are not files)
+    posix = os.name != "nt"
     for name, code in [("loop", "file_not_found"), ("dangling", "file_not_found"),
-                       ("dirlink", "not_a_file"), ("zero", "not_a_file"),
+                       ("dirlink", "not_a_file"), *([("zero", "not_a_file")] if posix else []),
                        ("sparse", "limit_exceeded")]:
         with pytest.raises(AirfoilImportError) as e:
             import_airfoil(tmp_path / name)
         assert e.value.code == code
-    for dev in ("/dev/zero", "/dev/null", str(tmp_path)):
+    for dev in (*(("/dev/zero", "/dev/null") if posix else ()), str(tmp_path)):
         with pytest.raises(AirfoilImportError) as e:
             import_airfoil(dev)
         assert e.value.code == "not_a_file"
+    if not posix:
+        return
     fifo = tmp_path / "fifo"
     os.mkfifo(fifo)
     code = ("import sys\nfrom aeroforge.airfoil import import_airfoil, AirfoilImportError\n"

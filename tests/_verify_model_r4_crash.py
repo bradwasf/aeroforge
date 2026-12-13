@@ -137,7 +137,7 @@ def setup_edited(root: Path) -> dict[str, Any]:
     log = root / "log.jsonl"
     lines = log.read_text().splitlines()
     lines[-2] = lines[-2].replace('"note_a"', '"note_x"')
-    log.write_text("\n".join(lines) + "\n")
+    log.write_text("\n".join(lines) + "\n", newline="")
     return ctx
 
 
@@ -148,7 +148,7 @@ def setup_rewound(root: Path) -> dict[str, Any]:
     p = proj(root)
     p.log_event("note_a")
     p.log_event("note_b")
-    (root / "log.head").write_text(tip + "\n")
+    (root / "log.head").write_text(tip + "\n", newline="")
     return ctx
 
 

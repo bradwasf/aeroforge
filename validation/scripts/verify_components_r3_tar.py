@@ -7,7 +7,6 @@ aeroforge.components.archive.extract_tar in this process and prints the outcome 
 from __future__ import annotations
 
 import lzma
-import resource
 import sys
 import tempfile
 from pathlib import Path
@@ -86,8 +85,15 @@ def _rss() -> None:
             outcome = "extracted"
         except ComponentError as e:
             outcome = f"refused: {e}"
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    peak_mib = peak / 2**20 if sys.platform == "darwin" else peak / 1024
+    if sys.platform == "win32":  # no resource module: the process's peak working set
+        import psutil
+
+        peak_mib = psutil.Process().memory_info().peak_wset / 2**20
+    else:
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak_mib = peak / 2**20 if sys.platform == "darwin" else peak / 1024
     print(f"{outcome}\npeak_rss_mib={peak_mib:.1f}")
 
 

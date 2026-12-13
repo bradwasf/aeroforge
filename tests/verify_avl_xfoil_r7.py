@@ -283,6 +283,6 @@ def test_p34m_json_writers_are_in_mains_m5_inventory():
     except ImportError:
         known = _MAIN_JSON_WRITERS_53F0205
     pkg = ROOT / "python" / "aeroforge"
-    writers = {str(p.relative_to(ROOT)) for p in pkg.rglob("*.py")
+    writers = {p.relative_to(ROOT).as_posix() for p in pkg.rglob("*.py")
                if re.search(r"json\.dumps?\(", p.read_text())}
     assert writers - known == set()
