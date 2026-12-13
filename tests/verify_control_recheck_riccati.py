@@ -17,11 +17,14 @@ Expectations and tolerances (fixed before running)
   Schur solution's error is set by the LAPACK build's rounding on a problem with cond P ~ 1e8
   (OpenBLAS builds: CARE 5.7e-8 or 3.2e-8, DARE 8.4e-11 or 3.7e-11), so the figures are not
   asserted (#131). Asserted instead, on every build: refinement takes 1 to 4 steps and lowers
-  the backward error, and the Schur solution's forward error lies between the first-order
-  perturbation bounds ``||res||_F / (sigma_max(L) ||P||_F)`` and ``||res||_F /
-  (sigma_min(L) ||P||_F)``, ``L`` the Frechet derivative of the Riccati map at the reference
-  (10 % for the dropped second-order terms, ``O(fe^2)`` ~ 1e-13 relative here, and the
-  rounding of the computed residual, ``~ 6 u sum_i ||T_i||_F``, below 1e-3 of it).
+  the backward error, and the Schur solution's error is its residual mapped back through the
+  Frechet derivative ``L`` of the Riccati map at the reference, to first order:
+  ``||L^-1 vec(res(P_Schur)) - vec(P_Schur - P*)|| <= 0.1 ||P_Schur - P*||``. The 10 % rests
+  on the measured size of what the first-order statement drops for these solutions (the
+  quadratic term of the residual, the rounding of the computed residual, and the solve with
+  ``L``, cond ~ 5e9 / 4e10): mismatches of 2.6e-7 and 2.7e-5 (CARE, DARE) with Accelerate,
+  1.2e-7 and 3.1e-8 with OpenBLAS. It is not an a-priori bound: the a-priori bound on the
+  quadratic term, ``||G|| ||E|| / sigma_min(L)`` relative, is of order 1e9 here.
 * ``are_residual`` equals the documented formula, recomputed independently here, to 1e-12
   relative.
 * Each refinement stops with a backward error no larger than the initial one, and the gain
@@ -72,15 +75,22 @@ def _frechet(A, B, R, P, discrete):
     return np.kron(np.eye(n), ac.T) + np.kron(ac.T, np.eye(n))
 
 
-def _residual_and_scale(A, B, Q, R, P, discrete):
-    """``||res||_F`` and ``sum_i ||T_i||_F`` (the scaled residual is their ratio)."""
-    n = np.linalg.norm
+def _terms(A, B, Q, R, P, discrete):
     if discrete:
         G = R + B.T @ P @ B
-        T = [A.T @ P @ A, -P, -(A.T @ P @ B) @ np.linalg.solve(G, B.T @ P @ A), Q]
-    else:
-        T = [A.T @ P, P @ A, -(P @ B) @ np.linalg.solve(R, B.T @ P), Q]
-    return float(n(sum(T))), float(sum(n(t) for t in T))
+        return [A.T @ P @ A, -P, -(A.T @ P @ B) @ np.linalg.solve(G, B.T @ P @ A), Q]
+    return [A.T @ P, P @ A, -(P @ B) @ np.linalg.solve(R, B.T @ P), Q]
+
+
+def _residual(A, B, Q, R, P, discrete):
+    """The Riccati residual ``sum_i T_i`` at ``P`` (zero at the solution)."""
+    return sum(_terms(A, B, Q, R, P, discrete))
+
+
+def _residual_and_scale(A, B, Q, R, P, discrete):
+    """``||res||_F`` and ``sum_i ||T_i||_F`` (the scaled residual is their ratio)."""
+    T = _terms(A, B, Q, R, P, discrete)
+    return float(np.linalg.norm(sum(T))), float(sum(np.linalg.norm(t) for t in T))
 
 
 @pytest.mark.parametrize("discrete", [False, True])
@@ -103,11 +113,12 @@ def test_altitude_weighted_are_against_exact_newton(discrete):
         _documented_be(m.A, m.B, Q, R, res.P, discrete), rel=1e-12)
     assert res.backward_error_initial == pytest.approx(
         _documented_be(m.A, m.B, Q, R, P0, discrete), rel=1e-12)
-    # first-order perturbation bounds on the Schur solution's forward error (module doc)
-    sv = np.linalg.svd(_frechet(m.A, m.B, R, Pref, discrete), compute_uv=False)
-    r0, _ = _residual_and_scale(m.A, m.B, Q, R, P0, discrete)
-    npref = float(np.linalg.norm(Pref))
-    assert 0.9 * r0 / (sv[0] * npref) <= fe_schur <= 1.1 * r0 / (sv[-1] * npref)
+    # first order: the Schur solution's error is L^-1 of its residual (module doc; 10 % rests
+    # on the measured second-order size, 3e-8 to 3e-5 relative, not on an a-priori bound)
+    err = (P0 - Pref).ravel(order="F")
+    back = np.linalg.solve(_frechet(m.A, m.B, R, Pref, discrete),
+                           _residual(m.A, m.B, Q, R, P0, discrete).ravel(order="F"))  # fmt: skip
+    assert np.linalg.norm(back - err) <= 0.1 * np.linalg.norm(err)
     G = R + m.B.T @ Pref @ m.B if discrete else R
     Kref = np.linalg.solve(G, m.B.T @ Pref @ (m.A if discrete else np.eye(5)))
     np.testing.assert_allclose(res.K, Kref, rtol=1e-9)
@@ -156,9 +167,11 @@ def test_backward_error_is_a_scaled_residual_not_forward_error():
     direction of least gain of the Frechet derivative ``L`` (``sigma_min`` on symmetric
     matrices) and ``delta = 1e-6``. To first order its residual is ``sigma_min delta
     ||P*||_F``, so its scaled residual is ``delta / kappa`` with ``kappa = sum_i ||T_i||_F /
-    (sigma_min ||P*||_F)``, about 1e8 here; the computed residual adds at most ``~6 u
-    sum_i ||T_i||_F`` (four terms, products of 5 x 5 matrices) and the second-order term is
-    ``O(delta^2)``. Asserted: ``kappa >= 1e6`` and a scaled residual below ``delta / 1e3``."""
+    (sigma_min ||P*||_F)``, 2.6e8 here; the computed residual adds at most ``~6 u
+    sum_i ||T_i||_F`` (four terms, products of 5 x 5 matrices). The quadratic term is not
+    bounded a priori here; measured, the scaled residual is 3.9e-15, equal to ``delta / kappa``
+    to three digits with Accelerate and with OpenBLAS. Asserted: ``kappa >= 1e6`` and a scaled
+    residual below ``delta / 1e3`` (a factor 2.6e5 of room)."""
     m = _long_h().discretize(TS)
     Q, R = np.diag(np.linspace(1.0, 3.0, 5)), np.array([[0.5]])
     _, P0, _ = ct.dlqr(m.A, m.B, Q, R)
