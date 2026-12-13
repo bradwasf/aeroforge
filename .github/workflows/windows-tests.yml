@@ -96,8 +96,8 @@ jobs:
         env:
           SUITE: ${{ github.event_name == 'workflow_dispatch' && inputs.suite || github.event_name == 'push' && !contains(github.event.head_commit.message, '[windows-ci skip-suite]') }}
         run: |
-          $runArgs = @("-OutDir", "windows-test-results")
-          if ($env:SUITE -ne "true") { $runArgs += "-SkipSuite" }
+          $runArgs = @{ OutDir = "windows-test-results" }
+          if ($env:SUITE -ne "true") { $runArgs.SkipSuite = $true }
           & .\scripts\windows\run_tests.ps1 @runArgs
           exit $LASTEXITCODE
 
