@@ -19,12 +19,13 @@ analyses/nodes/structures.py
   structures.wing_box   sizing node (needs span_load)
 ```
 
-**Status.** `section.py` and `beam.py` are *numerically verified*: closed
-forms, a NASA worked example and OpenAeroStruct as an independent oracle
-(validation/reports/structures.md). The wing-box sizing is *implemented*, and its internal
-identities are numerically verified: load balance, sizing optimality, the closed-form cap
-area and first-order spanwise convergence. It is **not benchmark validated**: no measured
-structure has been compared. Every estimate it outputs carries `validity = unvalidated`, or
+**Status.** Every part is *implemented*. No independent verification report
+exists (the PR #72 review is recorded only as its findings in issue #86), so no class above
+implemented is claimed. `section.py` and `beam.py` are candidates for *numerically verified*:
+closed forms, a NASA worked example and OpenAeroStruct as an independent oracle
+(validation/reports/structures.md). The wing-box sizing's internal identities pass with stated
+tolerances: load balance, sizing optimality, the closed-form cap area and first-order spanwise
+convergence. It is **not benchmark validated**: no measured structure has been compared. Every estimate it outputs carries `validity = unvalidated`, or
 `outside_domain` when a domain flag fires. Its `model_uncertainty` is `None` (unquantified).
 
 ## 1. Frame and sign conventions

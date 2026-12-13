@@ -2,7 +2,7 @@
 
 Status: design fixed before implementation (2026-12-10), then revised during implementation for the
 feat/web launch-code model (§2), the installer scope (§3.12–3.14) and the Windows test plan (§6.5).
-Module status: **experimental** (`docs/modules/desktop.md`). Covers the desktop shell, bundled
+Module status: **implemented** (`docs/modules/desktop.md`; independent verification in `validation/reports/desktop-verification.md`). Covers the desktop shell, bundled
 service, signed updater architecture, and release approval / key-management model.
 Evidence sources are listed in §9 and recorded in `SOURCES.md`. Facts marked *(source)* were read
 in the dependency source code at the pinned version, under `~/.cargo/registry/src/*/`.
