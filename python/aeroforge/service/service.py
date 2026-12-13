@@ -760,7 +760,7 @@ class AeroForgeService:
         session: str | None = None,
     ) -> dict[str, Any]:
         """Apply edits to the head and commit them as an **agent_applied** revision that
-        becomes the new head. Never approved: a human reviews and approves it later."""
+        becomes the new head. Never approved: a human may review and approve it later."""
         agent = self._require_agent(by, "apply_change")
         actor = self._actor(agent)
         _check_message(message)  # issue #101

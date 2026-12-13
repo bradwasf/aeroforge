@@ -134,7 +134,7 @@ class AssistantConfig(BaseModel):
     provider: str | None = None
     """Selected provider id; ``None`` picks automatically (see ``PREFERENCE_ORDER``)."""
     tier: Literal["agent", "propose"] = "agent"
-    """Default mode of new chats; each chat can switch (agent = autonomous actions, never approved)."""
+    """Default mode of new chats; each chat can switch (agent = autonomous; its revisions stay unapproved until a human approves them)."""
     providers: dict[str, ProviderSettings] = Field(default_factory=dict)
     custom: CustomEndpoint | None = None
     limits: Limits = Field(default_factory=Limits)

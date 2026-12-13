@@ -327,7 +327,7 @@ def test_eispack_entry_follows_the_owner_decision_d046() -> None:
     assert e["licence"].startswith("GPL-2.0-or-later") and "D-046" in e["licence"]
     assert e["licence_files"] == ["COPYING"]
     pol = (ROOT / "licenses" / "policy.toml").read_text()
-    assert "published licence" in pol and "Flagged for" not in pol
+    assert "EISPACK and the Numerical Recipes-cited routines: part of the AVL distribution" in pol and "Flagged for" not in pol
     design = (ROOT / "docs" / "design" / "component-manager.md").read_text()
     assert "EISPACK's missing licence statement (AVL)" not in design
     assert "D-046" in design

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aeroforge.local/schemas/airfoil_definition-1.schema.json",
   "title": "AirfoilDefinition (draft for aeroforge.airfoil_project/1)",
-  "description": "An airfoil as generator + ordered typed edits + constraints + provenance (standalone airfoil projects and revisioned typed edits; design sections 2.3, 2.4, 8.1). Coordinates are chord units (x/c, y/c); angles in radians unless a field says deg.",
+  "description": "An airfoil as generator + ordered typed edits + constraints + provenance (design sections 2.3, 2.4, 8.1). Coordinates are chord units (x/c, y/c); angles in radians unless a field says deg. DRAFT: wired into the pydantic model in T22-11.",
   "type": "object",
   "additionalProperties": false,
   "required": [

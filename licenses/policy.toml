@@ -383,7 +383,7 @@ other licence-clean parallel route. Licence texts installed with every SU2 build
   the patched files carry a dated notice).
 * Linux builds also ship the GCC runtime they load (libstdc++.so.6, libgcc_s.so.1, and
   libgomp.so.1 for omp; GPL-3.0-or-later WITH GCC-exception-3.1) in lib/, found via RUNPATH
-  $ORIGIN/../lib, because SU2 needs GLIBCXX_3.4.32 (within the measured platform floor). Shipping the libraries themselves
+  $ORIGIN/../lib, because SU2 needs GLIBCXX_3.4.32. Shipping the libraries themselves
   brings GPL-3.0's terms: GPL-3.0.txt and GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt (COPYING.RUNTIME,
   pinned) are installed. GCC-RUNTIME-SOURCE.txt names the Ubuntu packages and their source
   package. That is gcc-14 14.2.0-4ubuntu2~24.04.1: Ubuntu 24.04's runtime is GCC 14.2, while

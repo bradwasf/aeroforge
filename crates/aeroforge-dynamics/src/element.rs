@@ -1,5 +1,5 @@
 //! Force-element abstraction: the 6-DOF is a general rigid body that sums forces and moments
-//! from a list of elements so the same solver supports any air-vehicle class.
+//! from a list of force elements (aero table, rotor/propeller, buoyancy, gear).
 //!
 //! Each element receives an [`EvalContext`] (air data, body rates, gravity, effective control
 //! positions) and **adds** its contribution to an [`ElementOutput`]: force in body axes and
