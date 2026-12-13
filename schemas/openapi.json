@@ -1362,205 +1362,6 @@
         "title": "ErrorResponse",
         "type": "object"
       },
-      "EstimateQuantity": {
-        "additionalProperties": true,
-        "properties": {
-          "basis": {
-            "title": "Basis",
-            "type": "string"
-          },
-          "provenance": {
-            "title": "Provenance",
-            "type": "string"
-          },
-          "unit": {
-            "enum": [
-              "s",
-              "B",
-              "1"
-            ],
-            "title": "Unit",
-            "type": "string"
-          },
-          "value": {
-            "title": "Value",
-            "type": "number"
-          }
-        },
-        "required": [
-          "value",
-          "unit",
-          "provenance",
-          "basis"
-        ],
-        "title": "EstimateQuantity",
-        "type": "object"
-      },
-      "EstimateRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Revision"
-          },
-          "targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Node names; default all",
-            "title": "Targets"
-          }
-        },
-        "title": "EstimateRequest",
-        "type": "object"
-      },
-      "EstimateResponse": {
-        "additionalProperties": true,
-        "properties": {
-          "nodes": {
-            "items": {
-              "$ref": "#/components/schemas/NodeEstimateEntry"
-            },
-            "title": "Nodes",
-            "type": "array"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "string"
-          },
-          "totals": {
-            "$ref": "#/components/schemas/EstimateTotals"
-          }
-        },
-        "required": [
-          "revision",
-          "nodes",
-          "totals"
-        ],
-        "title": "EstimateResponse",
-        "type": "object"
-      },
-      "EstimateTotals": {
-        "additionalProperties": true,
-        "properties": {
-          "budget_status": {
-            "enum": [
-              "no_budget",
-              "within",
-              "incomplete",
-              "exceeds"
-            ],
-            "title": "Budget Status",
-            "type": "string"
-          },
-          "complete": {
-            "title": "Complete",
-            "type": "boolean"
-          },
-          "cpu_seconds": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "disk_bytes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "known_peak_memory_bound_bytes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "max_workers": {
-            "title": "Max Workers",
-            "type": "integer"
-          },
-          "memory_budget_bytes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "nodes_over_limit": {
-            "description": "Nodes whose estimate is over their own limit",
-            "items": {
-              "$ref": "#/components/schemas/NodeOverLimit"
-            },
-            "title": "Nodes Over Limit",
-            "type": "array"
-          },
-          "nodes_to_run": {
-            "title": "Nodes To Run",
-            "type": "integer"
-          },
-          "nodes_without_estimate": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Nodes Without Estimate",
-            "type": "array"
-          },
-          "peak_memory_bound_bytes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "nodes_to_run",
-          "nodes_without_estimate",
-          "complete",
-          "cpu_seconds",
-          "disk_bytes",
-          "peak_memory_bound_bytes",
-          "known_peak_memory_bound_bytes",
-          "max_workers",
-          "memory_budget_bytes",
-          "budget_status"
-        ],
-        "title": "EstimateTotals",
-        "type": "object"
-      },
       "ExecutionSettingsOut": {
         "additionalProperties": true,
         "properties": {
@@ -1647,7 +1448,7 @@
                 "type": "null"
               }
             ],
-            "description": "Peak-memory budget per run; null clears it",
+            "description": "Resident-memory budget of one run's nodes together [B], enforced at run time as a per-node cap of memory_budget_bytes // max_workers; null clears it",
             "title": "Memory Budget Bytes"
           },
           "node_cpu_seconds": {
@@ -2830,225 +2631,6 @@
           "outputs"
         ],
         "title": "NodeDelta",
-        "type": "object"
-      },
-      "NodeEstimate": {
-        "additionalProperties": true,
-        "properties": {
-          "basis": {
-            "title": "Basis",
-            "type": "string"
-          },
-          "cpu_seconds": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "disk_bytes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "parallel_efficiency": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "peak_memory_bytes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EstimateQuantity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "basis",
-          "cpu_seconds",
-          "peak_memory_bytes",
-          "disk_bytes",
-          "parallel_efficiency"
-        ],
-        "title": "NodeEstimate",
-        "type": "object"
-      },
-      "NodeEstimateEntry": {
-        "additionalProperties": true,
-        "properties": {
-          "estimate": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NodeEstimate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limits": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NodeLimitsOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The node's effective per-node limits, enforced at run time"
-          },
-          "limits_above_default": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "number"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The node's own limits (graph limits, or its timeout_s) that exceed the execution settings' defaults and were lowered to them: a node's own limit may only tighten a default; only a run a human starts with override_budget keeps them",
-            "title": "Limits Above Default"
-          },
-          "node": {
-            "title": "Node",
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why there is no estimate ('no estimate available: …')",
-            "title": "Reason",
-            "type": "string"
-          },
-          "state": {
-            "title": "State",
-            "type": "string"
-          },
-          "timeout_s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The node's effective wall-clock timeout [s] (its own, at most the execution settings' node_timeout_s); null: none",
-            "title": "Timeout S"
-          },
-          "will_run": {
-            "title": "Will Run",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "node",
-          "state",
-          "will_run",
-          "estimate",
-          "reason"
-        ],
-        "title": "NodeEstimateEntry",
-        "type": "object"
-      },
-      "NodeLimitsOut": {
-        "additionalProperties": true,
-        "properties": {
-          "cpu_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "CPU-time limit [s]; null: none",
-            "title": "Cpu Seconds"
-          },
-          "memory_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Resident-memory limit [B]; null: none",
-            "title": "Memory Bytes"
-          }
-        },
-        "required": [
-          "cpu_seconds",
-          "memory_bytes"
-        ],
-        "title": "NodeLimitsOut",
-        "type": "object"
-      },
-      "NodeOverLimit": {
-        "additionalProperties": true,
-        "properties": {
-          "estimate": {
-            "title": "Estimate",
-            "type": "number"
-          },
-          "kind": {
-            "enum": [
-              "cpu_time",
-              "memory"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "limit": {
-            "title": "Limit",
-            "type": "number"
-          },
-          "node": {
-            "title": "Node",
-            "type": "string"
-          },
-          "unit": {
-            "enum": [
-              "s",
-              "B"
-            ],
-            "title": "Unit",
-            "type": "string"
-          }
-        },
-        "required": [
-          "node",
-          "kind",
-          "unit",
-          "estimate",
-          "limit"
-        ],
-        "title": "NodeOverLimit",
         "type": "object"
       },
       "NodeStatus": {
@@ -4868,7 +4450,7 @@
         "properties": {
           "override_budget": {
             "default": false,
-            "description": "Start even if the pre-run estimate exceeds the memory budget or a node limit, and keep node limits in the graph that exceed the execution settings' defaults (human sessions only); limits stay enforced",
+            "description": "Keep node limits and timeouts in the graph that exceed the execution settings' defaults (human sessions only); every limit is still enforced at run time and the memory budget is never lifted",
             "title": "Override Budget",
             "type": "boolean"
           },
@@ -8146,129 +7728,6 @@
         ]
       }
     },
-    "/api/projects/{project}/estimate": {
-      "post": {
-        "description": "Pre-run resource estimate (CPU time, peak memory, disk) and budget check.\nNodes without a cost model report ``no estimate available``.",
-        "operationId": "estimate_api_projects__project__estimate_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "title": "Project",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EstimateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EstimateResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Content Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Estimate",
-        "tags": [
-          "runs"
-        ]
-      }
-    },
     "/api/projects/{project}/experiments": {
       "get": {
         "operationId": "experiments_api_projects__project__experiments_get",
@@ -8781,13 +8240,13 @@
             }
           },
           {
-            "description": "Start even if the estimate exceeds the memory budget",
+            "description": "Keep graph limits above the execution defaults (human sessions only); limits stay enforced",
             "in": "query",
             "name": "override_budget",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Start even if the estimate exceeds the memory budget",
+              "description": "Keep graph limits above the execution defaults (human sessions only); limits stay enforced",
               "title": "Override Budget",
               "type": "boolean"
             }
@@ -11097,13 +10556,13 @@
             }
           },
           {
-            "description": "Start even if the estimate exceeds the memory budget",
+            "description": "Keep graph limits above the execution defaults (human sessions only); limits stay enforced",
             "in": "query",
             "name": "override_budget",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Start even if the estimate exceeds the memory budget",
+              "description": "Keep graph limits above the execution defaults (human sessions only); limits stay enforced",
               "title": "Override Budget",
               "type": "boolean"
             }
@@ -12453,7 +11912,7 @@
         ]
       },
       "post": {
-        "description": "Start bringing analyses up to date; progress streams on ``/api/events``.\n409 ``over_budget`` if the pre-run estimate exceeds the memory budget (see\n``/estimate``) unless ``override_budget``.",
+        "description": "Start bringing analyses up to date; progress streams on ``/api/events``.\nThe execution settings' limits are enforced while it runs; ``override_budget``\n(human sessions only) keeps graph limits above the defaults.",
         "operationId": "start_run_api_projects__project__runs_post",
         "parameters": [
           {

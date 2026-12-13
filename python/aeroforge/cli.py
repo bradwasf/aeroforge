@@ -1,4 +1,4 @@
-"""``aeroforge`` command line: project init, status, estimate, run, report, diff, export,
+"""``aeroforge`` command line: project init, status, run, report, diff, export,
 approve, settings, ui.
 
 The CLI is a human-facing client: it acts in-process as a verified session for the OS user
@@ -40,10 +40,6 @@ def _fmt_q(q: dict[str, Any]) -> str:
     unc = q.get("total_uncertainty")
     pm = f" ± {unc:.3g}" if unc is not None else " ± unquantified"
     return f"{val}{pm} {q['unit']}  [{q['provenance']}, {q['validity']}]"
-
-
-def _fmt_e(q: dict[str, Any]) -> str:
-    return f"{q['value']:.3g} {q['unit']}"
 
 
 _SUFFIX = {"": 1, "B": 1, "KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 1024**4}
@@ -320,12 +316,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--targets", nargs="+")
     p.add_argument("--timeout", type=float, default=None)
     p.add_argument("--override-budget", action="store_true",
-                   help="start even if the estimate exceeds the memory budget")
-
-    p = sub.add_parser("estimate", help="pre-run resource estimate and budget check")
-    p.add_argument("project")
-    p.add_argument("--revision")
-    p.add_argument("--targets", nargs="+")
+                   help="keep graph limits above the execution defaults (limits stay "
+                        "enforced; the memory budget is never lifted)")
 
     p = sub.add_parser(
         "settings", help="show or change settings (the same ones as the Settings screen)",
@@ -442,22 +434,6 @@ def main(argv: list[str] | None = None) -> int:
                     _say(f"{r['id']:16} {r['status']:14} {r.get('basis') or ''} {r['validity']}")
                 for c in out["constraints"]:
                     _say(f"  {c['id']:14} {c['status']:14} {c.get('reason', '')}")
-        elif a.cmd == "estimate":
-            out = svc.estimate_run(a.project, a.revision, targets=a.targets)
-            if a.json:
-                _print(out, True)
-            else:
-                for n in out["nodes"]:
-                    e = n["estimate"]
-                    if not n["will_run"] or e is None:
-                        _say(f"{n['node']:24} {n['reason']}")
-                    else:
-                        parts = [f"{k}={_fmt_e(e[k])}" for k in
-                                 ("cpu_seconds", "peak_memory_bytes", "disk_bytes") if e[k]]
-                        _say(f"{n['node']:24} {' '.join(parts)}  ({e['source']})")
-                t = out["totals"]
-                _say(f"budget: {t['budget_status']}; without estimate: "
-                      f"{', '.join(t['nodes_without_estimate']) or 'none'}")
         elif a.cmd == "settings" and a.action is not None:
             return _settings_command(svc, me, a)
         elif a.cmd == "settings":

@@ -626,7 +626,7 @@ wheels = [
   { tag = "cp314-cp314-macosx_11_0_x86_64", sha256 = "df78b55097f7b757466e060e2d5cb9363887b738b4391c4c2bacbd754477ca58", record = "98cd5bc2cd134f1c0a942655720212dbbfcc6c653abe2a6fcb956ee3abdac01b" },
 ]
 conditions = [
-  "Not in the AeroForge base installer (desktop/scripts/build_runtime.py EXCLUDED_EXTRAS: owner decision 2026-12-11). AeroForge redistributes these binaries only as the on-demand component `cad` (packaging/components/cad.json), which the user installs on request; developers may still use the `cad` extra from PyPI (uv sync --extra cad).",
+  "Not in the AeroForge base installer (desktop/scripts/build_runtime.py EXCLUDED_EXTRAS, since 2026-12-11). AeroForge redistributes these binaries only as the on-demand component `cad` (packaging/components/cad.json), which the user installs on request; developers may still use the `cad` extra from PyPI (uv sync --extra cad).",
   "Whatever redistributes the wheel ships licence and notice texts for every bundled library (packaging/components/cad/notices: NOTICES.md, texts/, inventory.json; the component payload carries it as NOTICES/).",
   "Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1-only (not CDDL-1.0); FreeType under FTL, with its source published as well (so the GPL-2.0-or-later option's obligations are met too).",
   "Publish the corresponding source of the LGPL/GPL parts next to the binaries: OCCT 8.0.1 (tag archive and the ocp-build-system scripts), FreeImage 3.18.0 and LibRaw 0.22.2 with their conda-forge recipes and patches, FreeType 2.12.1 (the component's source artifact; archives pinned by SHA-256 in packaging/components/cad.json).",
@@ -705,7 +705,7 @@ wheels = [
   { tag = "cp313-cp313-manylinux_2_28_aarch64", sha256 = "35e1e9ffb6457f16c37d0e025f7db8619961dffc3e9a85a8e5d358d5099c277c", record = "769f3ff9f25c387425f0251099cc5803ed4315c22f8cefe84180710a5b382184" },
 ]
 conditions = [
-  "Not in the AeroForge base installer (EXCLUDED_EXTRAS `cad`, owner decision 2026-12-11). Redistributed only inside the on-demand component `cad` (packaging/components/cad.json), installed on user request.",
+  "Not in the AeroForge base installer (EXCLUDED_EXTRAS `cad`, since 2026-12-11). Redistributed only inside the on-demand component `cad` (packaging/components/cad.json), installed on user request.",
   "Whatever redistributes the wheel ships the notices of VTK and every vendored library (packaging/components/cad/notices; the wheel itself carries only the VTK BSD-3-Clause text).",
   "Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); vtkfreetype under FTL, with source published.",
   "Publish VTK-9.6.2.tar.gz (the source of gl2ps, vtkfreetype and the MPL-2.0 Eigen headers) next to the binaries (the component's source artifact).",
@@ -1110,8 +1110,9 @@ Licence election for redistribution: the plotlib files grant 'version 2 of the L
 your option) any later version' of the GNU Library GPL; AeroForge distributes them under
 LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the
 expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.
-Owner decision D-046: everything XFOIL's authors ship inside XFOIL, including src/sort.f HSORT,
-whose comment cites Numerical Recipes, is covered by XFOIL's published licence.
+Under AeroForge's licence policy (the published-licence rule), everything XFOIL's authors ship
+inside XFOIL, including src/sort.f HSORT, whose comment cites Numerical Recipes, is covered by
+XFOIL's published licence.
 """
 notes = """
 Separate program run through files and pipes; never linked into AeroForge (aggregate).
@@ -1128,10 +1129,10 @@ evidence = """
 Program and plotlib licences as established for ecosystem "external" avl 3.52 on
 feat/avl-xfoil (avl3.52.tgz sha256 0b588ece…849b: 83 GPL-2.0-or-later headers, plotlib
 LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause;
-validation/reports/avl-xfoil-verification.md D6). Owner decision D-046 ("use the xfoil and avl
-licenses as your guide, not their source code"): everything AVL's authors ship inside AVL,
-including the EISPACK routines and routines whose comments cite Numerical Recipes, is covered by
-AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE),
+validation/reports/avl-xfoil-verification.md D6). Under the published-licence rule (XFOIL's
+and AVL's published licences are the guide, not their source code): everything AVL's authors
+ship inside AVL, including the EISPACK routines and routines whose comments cite Numerical
+Recipes, is covered by AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE),
 because AVL's distribution names it and an accurate extra notice never conflicts. The
 component binary additionally contains the GCC runtime (libgfortran, libgcc) linked
 statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath
@@ -1156,7 +1157,7 @@ versions = ["0.1.0"]
 expression = "GPL-3.0-or-later"
 evidence = """
 AeroForge's own transcription of public primary sources (validation/benchmarks on
-feat/benchmarks, D-015): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every
+feat/benchmarks): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every
 case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED /
 distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The
 measured values are facts from U.S. Government works; the arrangement, notes and transcription

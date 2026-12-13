@@ -101,7 +101,7 @@ def test_canonical_dump_is_a_fixed_point():
     assert dump["geometry"]["wings"]["vtail"]["symmetric"] is False
 
 
-def test_d012_schema_only_paragraph_is_documented():
+def test_schema_only_paragraph_is_documented():
     text = (ROOT / "docs" / "modules" / "model.md").read_text(encoding="utf-8")
     assert "scope amendment" in text and "**schema only**" in text
     for cls in ("rotorcraft", "tiltrotor", "lift_cruise_evtol", "lighter_than_air"):

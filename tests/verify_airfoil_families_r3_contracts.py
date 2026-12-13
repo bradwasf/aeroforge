@@ -317,8 +317,6 @@ JSON_WRITERS = {
     # (test_R3_6_*).
     "python/aeroforge/airfoil/cli.py",  # `aeroforge airfoil import --json/--definition-out`
     "python/aeroforge/airfoil/definition.py",  # in-memory round trip into the importer
-    # Added when PR #33 (benchmarks-perf) merged; it names no airfoil contract id.
-    "python/aeroforge/resources/costmodels.py",  # fitted cost-model file
     # Added when PR #29 (analyses) merged; it names no airfoil contract id.
     "python/aeroforge/analyses/nodes/propulsion.py",  # propeller table node output (table_json)
     # Added when PR #36 (desktop) merged main after #28; it names no airfoil contract id

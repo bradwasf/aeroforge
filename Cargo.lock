@@ -17,14 +17,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aeroforge-bench"
-version = "0.1.0"
-dependencies = [
- "aeroforge-core",
- "serde_json",
-]
-
-[[package]]
 name = "aeroforge-core"
 version = "0.1.0"
 dependencies = [

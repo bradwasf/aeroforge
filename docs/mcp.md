@@ -50,15 +50,15 @@ Tiers are cumulative. For external MCP clients the tier is the *Permission level
 
 | Tier | Tools |
 |---|---|
-| `read` | `list_projects`, `get_project`, `get_model`, `get_model_schema`, `get_requirements`, `get_history`, `list_solvers`, `list_node_types`, `list_templates`, `get_graph`, `graph_status`, `get_results`, `compare_revisions`, `check_constraints`, `impact_preview`, `estimate_run`, `get_run`, `airfoil_import` (returns the `AirfoilDefinition`; stores nothing), `list_experiments`, `get_experiment`, `experiment_statistics`, `list_optimisations`, `get_optimisation` |
+| `read` | `list_projects`, `get_project`, `get_model`, `get_model_schema`, `get_requirements`, `get_history`, `list_solvers`, `list_node_types`, `list_templates`, `get_graph`, `graph_status`, `get_results`, `compare_revisions`, `check_constraints`, `impact_preview`, `get_run`, `airfoil_import` (returns the `AirfoilDefinition`; stores nothing), `list_experiments`, `get_experiment`, `experiment_statistics`, `list_optimisations`, `get_optimisation` |
 | `propose` | `propose_change` and `import_geometry`: each creates a draft revision; the head never moves. `define_experiment`, `define_optimisation` (study definitions; no revision). `propose_optimum`: the optimum of a finished run as a draft revision (agents: only with KKT `satisfied` and no failed evaluation). Re-running an interrupted optimisation replays cached evaluations, which assumes the analyses are deterministic |
 | `report` | `generate_report` |
 | `execute` | `run_analyses`, `run_experiment` and `run_optimisation`, limited to nodes in `run_allowlist` (for studies: the nodes of the study's outputs) |
-| `agent` | autonomous: `create_project` (from scratch, a model or a template), `apply_change` and `set_model` (commit an `agent_applied` revision that becomes the head), `set_graph`, `add_analysis_node`, `remove_analysis_node`, `connect_nodes`, `set_node_parameters`, `apply_graph_template`, `import_file` (geometry/airfoil files **inside the project folder**, through a registered importer), `revert_to` (move the head to an existing revision); `run_analyses` for any node (no allow-list; budget and `over_budget` still apply) |
+| `agent` | autonomous: `create_project` (from scratch, a model or a template), `apply_change` and `set_model` (commit an `agent_applied` revision that becomes the head), `set_graph`, `add_analysis_node`, `remove_analysis_node`, `connect_nodes`, `set_node_parameters`, `apply_graph_template`, `import_file` (geometry/airfoil files **inside the project folder**, through a registered importer), `revert_to` (move the head to an existing revision); `run_analyses` for any node (no allow-list; the memory budget and node limits still apply) |
 
-For `run_analyses` below the `agent` tier, the allow-list holds fnmatch patterns on node names or node type ids. The selected nodes **and their ancestors** must all match. A run whose estimate exceeds the user's memory budget is refused (`over_budget`) at every tier, and agents have no override. Every run goes through the normal run queue.
+For `run_analyses` below the `agent` tier, the allow-list holds fnmatch patterns on node names or node type ids. The selected nodes **and their ancestors** must all match. At every tier a run is held to the user's memory budget and per-node limits while it executes (a node over one is killed and fails with `ResourceLimitExceeded`), and agents have no override. Every run goes through the normal run queue.
 
-A node's `timeout_s` (in `graph.json`, `add_analysis_node`, `set_node_parameters`) must be a finite JSON number: `inf`, `NaN`, `true` or a string such as `"3600"` is refused (`invalid_request`; the same for a node's `limits`). Like the per-node CPU and memory limits, it may only tighten the user's `node_timeout_s` setting (default 3600 s): a larger value is lowered to it and listed under `limits_above_default` in `estimate_run`. Only a human run with `override_budget` keeps it; experiments and optimisations follow the same rule (graph-authored limits can never loosen a human-configured ceiling).
+A node's `timeout_s` (in `graph.json`, `add_analysis_node`, `set_node_parameters`) must be a finite JSON number: `inf`, `NaN`, `true` or a string such as `"3600"` is refused (`invalid_request`; the same for a node's `limits`). Like the per-node CPU and memory limits, it may only tighten the user's `node_timeout_s` setting (default 3600 s): a larger value is lowered to it and the node's record notes the lowered value. Only a human run with `override_budget` keeps it; experiments and optimisations follow the same rule (graph-authored limits can never loosen a human-configured ceiling).
 
 ### Compute quota (`run_analyses`, `run_experiment`, `run_optimisation`)
 Every agent is held to a compute quota, enforced by the service for agent principals (a human
@@ -177,7 +177,7 @@ Every tool description ends with the same preamble:
 - Numbers carry a unit, provenance, error bars and validity, and agents must quote them only as returned.
 - Results that are not fresh have no values.
 - Anything the agent computes itself must be labelled `ai_hypothesis`.
-- Estimates the tool reports as "no estimate available" must not be invented.
+- The agent must never present its own estimates or arithmetic as AeroForge results.
 
 ## Built-in assistant (`aeroforge.ai`)
 - Always present; nothing to enable. It drives an agent CLI already installed and signed in on this machine (Claude Code, Codex, OpenCode, Antigravity, Gemini CLI) or a custom OpenAI-compatible endpoint. The agent gets exactly one MCP server: this one, started as `aeroforge-mcp --bridge FILE`, which forwards to the chat's gateway in the running service. Details, per-provider invocation and limits: [design/ai-agents.md](design/ai-agents.md).
@@ -189,7 +189,7 @@ Every tool description ends with the same preamble:
 1. `list_projects`, then `get_model` / `check_constraints` to see where the design stands.
 2. `impact_preview` with candidate edits, which shows which analyses they invalidate.
 3. `propose_change`, which creates a draft for a human to review.
-4. With the `execute` tier: `estimate_run`, then `run_analyses` on the draft revision.
+4. With the `execute` tier: `run_analyses` on the draft revision.
 5. `compare_revisions` (head vs draft) and `generate_report`.
 6. A human reviews and approves in the IDE or with `aeroforge approve`.
 

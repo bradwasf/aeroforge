@@ -159,14 +159,13 @@ analysis graph view with staleness, plots, results inspector with provenance, re
 experiment/optimisation workspaces, console, assistant panel. Every panel is backed by the API.
 
 ## 8. Execution, resources and scaling
-- **Resource estimation**: each adapter manifest provides `estimate(problem) -> {cpu_seconds, peak_memory,
-  disk, parallel_efficiency}`. These are fitted from `benchmarks/` measurements over problem size
-  (panels, grid points, time steps, Monte Carlo runs) and stored with the benchmark machine
-  description. The graph engine shows the estimate before running. It refuses to start a job that
-  exceeds the configured budget unless the user overrides; it never downgrades the job.
-- **Scheduler budgets**: `max_workers`, `memory_budget`, per-node CPU/memory limits. Limits are
-  enforced portably: psutil monitoring, plus OS mechanisms where available (setrlimit on POSIX, Job
-  Objects on Windows).
+- **Hard limits, enforced while a job runs**: `max_workers`, per-node CPU-time, resident-memory
+  and wall-clock limits, and a run memory budget, which caps every node at
+  `memory_budget // max_workers`. A node over a limit is killed with its whole process tree and
+  fails with a typed error. A job is never downgraded to fit a limit, and AeroForge makes no
+  pre-run estimate of time or memory. Limits are enforced portably: psutil monitoring, plus OS
+  mechanisms where available (setrlimit on POSIX, Job Objects on Windows). AI agents also have
+  compute quotas (cases, evaluations and nodes per run, concurrent runs).
 - **Execution backends**:
   - in-process thread
   - local process pool

@@ -9,7 +9,7 @@ with their measured results are in `validation/reports/execution.md`.
 | Portable file locks | `aeroforge.portable.locks` | implemented (POSIX); **Windows branch untested on Windows until the VM run** (dispatch-tested with a POSIX stand-in) |
 | Portable process limits | `aeroforge.portable.limits`, `aeroforge.solvers.execution` | implemented (POSIX); **Windows Job Object paths implemented, untested on Windows until the VM run** (dispatch, limit fields, every structure offset and the engine wiring tested; `docs/platforms.md`) |
 | Per-node CPU/memory limits | `aeroforge.graph` (`NodeLimits`), service settings | implemented |
-| Pre-run per-node refusal | `aeroforge.service.estimate` | implemented |
+| Run memory budget (per-node cap) | `aeroforge.graph` (`Engine(memory_budget_bytes=…)`), service settings | implemented |
 | Checkpointing | `aeroforge.graph.checkpoint` | implemented (framework; adoption by analysis nodes is a follow-up) |
 | Remote worker | `aeroforge.worker` | **experimental** (`docs/execution/worker.md`) |
 
@@ -98,8 +98,8 @@ and the record says so. The execution settings can be changed only by a human se
 `graph.json` can also be written by an AI agent (`set_graph`), so an agent can never loosen a
 limit. A human keeps a larger graph limit by starting the run with `override_budget`, which
 needs a human session (`require_human`). The service passes that on as
-`Engine(allow_limits_above_default=True)`. The estimate lists such fields per node under
-`limits_above_default`. A graph `memory_bytes` has the same 64 MiB floor as the setting. Limit values are strict:
+`Engine(allow_limits_above_default=True)`. The memory budget's per-node cap (below) is not
+lifted by it. A graph `memory_bytes` has the same 64 MiB floor as the setting. Limit values are strict:
 `memory_bytes` must be a JSON integer (`1000000000`, not `1e9` or `"1000000000"`), and `timeout_s`
 and `cpu_seconds` a JSON number, never a bool or a string.
 
@@ -109,7 +109,7 @@ the spec's `timeout_s`, else the node type's) gets it, and a node's own timeout 
 tighten it (`NodeSpec.timeout_within`), unless `allow_limits_above_default`. The service
 passes the human-only setting `node_timeout_s` (default 3600 s: four times the longest
 timeout a built-in node declares, 900 s for `aero.avl_database`). A lowered timeout is noted
-on the record and listed in the estimate. `NodeSpec.timeout_s`, the graph's `timeout_s` and
+on the record. `NodeSpec.timeout_s`, the graph's `timeout_s` and
 the setting must be finite and > 0.
 
 * A node with any limit **runs in its own spawned process**, whatever its `executor`. That
@@ -150,14 +150,25 @@ the setting must be finite and > 0.
 * Limits are **not part of the cache key**: they decide whether a result exists, never its
   value.
 
-### Pre-run refusal
+### Run memory budget
 
-The pre-run estimate (`POST /api/projects/{id}/estimate`) lists each node's effective
-`limits`. A node whose estimated CPU time or peak memory exceeds its limit appears in
-`totals.nodes_over_limit`, and the status becomes `exceeds`. A run is then refused with 409
-`over_budget`; the message names the node, the estimate and the limit. Only a human session
-can override (the same rule as for the memory budget). Override lifts only the refusal: the
-limits are still enforced while the run executes. Nothing is ever changed to make a run fit.
+AeroForge makes no pre-run estimate. The execution setting `memory_budget_bytes` is enforced
+while the run executes: the engine caps every local node's memory limit at
+`memory_budget_bytes // max_workers`, and at most `max_workers` nodes run at once, so the
+nodes that run together stay within the budget. The cap is the smaller of the share and the
+node's own limit; a node capped by it gets a record note naming the budget, `max_workers` and
+its own limit. Every node then runs in its own process, and one over its cap fails with
+`ResourceLimitExceeded` like any other memory limit. A human `override_budget` does not lift
+the cap. A budget that leaves less than an interpreter's resident set (above) per worker kills
+every node: raise the budget or lower `max_workers`. Remote nodes are not capped (the remote
+worker does not apply resource limits). Nothing is ever changed to make a run fit.
+
+Because every node then runs in its own process, its inputs and outputs must be picklable, as
+for any node with a limit. AeroForge's own outputs are, including the `Estimate_<unit>` classes
+that `aeroforge.analyses.accuracy.estimate_type` builds at run time (they pickle through
+`__reduce__`), and a template graph gives the same results under the same keys as the
+in-thread run (`tests/test_execution_process_isolation.py`). A node class defined inside a
+function cannot be pickled: under a budget or a limit it fails cleanly with `AttributeError`.
 
 ## Checkpointing (`aeroforge.graph.checkpoint`)
 

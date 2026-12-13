@@ -61,7 +61,7 @@ PYTHON_VERSION = "3.13.18"  # python-build-standalone build offered by the pinne
 # one consented download away). docs/release/sizes.md §4 has the functional-impact analysis.
 EXCLUDED_EXTRAS: dict[str, str] = {
     "cad": (
-        "owner decision 2026-12-11: cadquery-ocp + vtk (813.5 MiB) are the on-demand T23 "
+        "since 2026-12-11: cadquery-ocp + vtk (813.5 MiB) are the on-demand T23 "
         "component `cad` (packaging/components/cad.json), installed only when the user asks "
         "(`aeroforge components install cad`), SHA-256-pinned and signature-verified. Without "
         "it only STEP export and STEP/IGES import are unavailable, with a typed message that "

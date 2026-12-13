@@ -747,38 +747,17 @@ sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° co
   - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3°; only cl_max was compared
     there.
 
-## Resource estimates
-- Both manifests carry a `CostModel`, and each adapter has `estimate(case)`.
-- The models are fitted to `benchmarks/avl_xfoil.py` (CPU time and peak RSS of one solver
-  process).
-- They were measured on an Apple M5 Pro (18 cores, 48 GiB), macOS 27.2.1, gfortran 16.2 with
-  upstream `-O` flags, on 2026-12-10, while the host was **loaded** (load average 14–30). The
-  `basis` string says so, and the figures are not for system requirements.
-- AVL:
-  - CPU ≈ 4.7 ms + M(3.5e-8 N² + 8.7e-11 N³) + K·1.6e-7 N² s, where N = vortices, M = Mach
-    numbers and K = conditions;
-  - memory ≈ 17 MB + 87 B·N²;
-  - examples: 0.44 s / 149 MiB for N = 1200 and one condition; 15 s / 604 MiB for N = 2880
-    and ten conditions with derivatives.
-- XFOIL:
-  - CPU ≈ 4.3 ms + 6.5e-10 n³ + P(2.4e-7 n² + 5.0e-10 n³) s, where n = nodes and P = points;
-  - memory ≈ 5.6 MB + 40 B·n²;
-  - example: 0.2 s for 31 points at 160 nodes.
-- Max fit errors are 22 % (AVL CPU) and 29 % (XFOIL CPU). Tables are in the report §4.
-- With the lattice study enabled, the AVL estimate sums CPU time and disk over the three
-  lattices and takes the largest memory.
-
 ## Tests
 - `tests/test_solvers_avl.py`:
   - translation and control gains, text format, array limits, 5-digit handling, mass-file
     columns;
-  - cost model vs the committed benchmark fit, junction components, point–triangle distance;
+  - junction components, point–triangle distance;
   - outputs and the CL identity, symmetry, analytic vs finite-difference derivatives, control
     signs (derivatives and finite deflections, hinge moments), incidence ≡ α on a planar wing;
   - moment transfer and neutral-point invariance, strip-load integration, Mach trend,
     timeout/cancel, input errors, the AVL aero table.
 - `tests/test_solvers_xfoil.py`:
-  - polar parsing, cost model, input validation;
+  - polar parsing, input validation;
   - inviscid symmetry and lift slope band, α_L0 and cm vs thin-airfoil theory;
   - viscous polar sanity, unconverged → NaN, point order, compressibility trend;
   - coordinates path and NACA generator, timeout/cancel.

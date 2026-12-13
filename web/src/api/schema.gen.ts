@@ -467,27 +467,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{project}/estimate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Estimate
-         * @description Pre-run resource estimate (CPU time, peak memory, disk) and budget check.
-         *     Nodes without a cost model report ``no estimate available``.
-         */
-        post: operations["estimate_api_projects__project__estimate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/projects/{project}/experiments": {
         parameters: {
             query?: never;
@@ -1015,8 +994,8 @@ export interface paths {
         /**
          * Start Run
          * @description Start bringing analyses up to date; progress streams on ``/api/events``.
-         *     409 ``over_budget`` if the pre-run estimate exceeds the memory budget (see
-         *     ``/estimate``) unless ``override_budget``.
+         *     The execution settings' limits are enforced while it runs; ``override_budget``
+         *     (human sessions only) keeps graph limits above the defaults.
          */
         post: operations["start_run_api_projects__project__runs_post"];
         delete?: never;
@@ -1637,70 +1616,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** EstimateQuantity */
-        EstimateQuantity: {
-            /** Basis */
-            basis: string;
-            /** Provenance */
-            provenance: string;
-            /**
-             * Unit
-             * @enum {string}
-             */
-            unit: "s" | "B" | "1";
-            /** Value */
-            value: number;
-        } & {
-            [key: string]: unknown;
-        };
-        /** EstimateRequest */
-        EstimateRequest: {
-            /** Revision */
-            revision?: string | null;
-            /**
-             * Targets
-             * @description Node names; default all
-             */
-            targets?: string[] | null;
-        };
-        /** EstimateResponse */
-        EstimateResponse: {
-            /** Nodes */
-            nodes: components["schemas"]["NodeEstimateEntry"][];
-            /** Revision */
-            revision: string;
-            totals: components["schemas"]["EstimateTotals"];
-        } & {
-            [key: string]: unknown;
-        };
-        /** EstimateTotals */
-        EstimateTotals: {
-            /**
-             * Budget Status
-             * @enum {string}
-             */
-            budget_status: "no_budget" | "within" | "incomplete" | "exceeds";
-            /** Complete */
-            complete: boolean;
-            cpu_seconds: components["schemas"]["EstimateQuantity"] | null;
-            disk_bytes: components["schemas"]["EstimateQuantity"] | null;
-            known_peak_memory_bound_bytes: components["schemas"]["EstimateQuantity"] | null;
-            /** Max Workers */
-            max_workers: number;
-            memory_budget_bytes: components["schemas"]["EstimateQuantity"] | null;
-            /**
-             * Nodes Over Limit
-             * @description Nodes whose estimate is over their own limit
-             */
-            nodes_over_limit?: components["schemas"]["NodeOverLimit"][];
-            /** Nodes To Run */
-            nodes_to_run: number;
-            /** Nodes Without Estimate */
-            nodes_without_estimate: string[];
-            peak_memory_bound_bytes: components["schemas"]["EstimateQuantity"] | null;
-        } & {
-            [key: string]: unknown;
-        };
         /** ExecutionSettingsOut */
         ExecutionSettingsOut: {
             /** Max Workers */
@@ -1725,7 +1640,7 @@ export interface components {
             max_workers?: number | null;
             /**
              * Memory Budget Bytes
-             * @description Peak-memory budget per run; null clears it
+             * @description Resident-memory budget of one run's nodes together [B], enforced at run time as a per-node cap of memory_budget_bytes // max_workers; null clears it
              */
             memory_budget_bytes?: number | null;
             /**
@@ -2237,86 +2152,6 @@ export interface components {
             state_a: string;
             /** State B */
             state_b: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /** NodeEstimate */
-        NodeEstimate: {
-            /** Basis */
-            basis: string;
-            cpu_seconds: components["schemas"]["EstimateQuantity"] | null;
-            disk_bytes: components["schemas"]["EstimateQuantity"] | null;
-            parallel_efficiency: components["schemas"]["EstimateQuantity"] | null;
-            peak_memory_bytes: components["schemas"]["EstimateQuantity"] | null;
-            /** Source */
-            source: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /** NodeEstimateEntry */
-        NodeEstimateEntry: {
-            estimate: components["schemas"]["NodeEstimate"] | null;
-            /** @description The node's effective per-node limits, enforced at run time */
-            limits?: components["schemas"]["NodeLimitsOut"] | null;
-            /**
-             * Limits Above Default
-             * @description The node's own limits (graph limits, or its timeout_s) that exceed the execution settings' defaults and were lowered to them: a node's own limit may only tighten a default; only a run a human starts with override_budget keeps them
-             */
-            limits_above_default?: {
-                [key: string]: number;
-            } | null;
-            /** Node */
-            node: string;
-            /**
-             * Reason
-             * @description Why there is no estimate ('no estimate available: …')
-             */
-            reason: string;
-            /** State */
-            state: string;
-            /**
-             * Timeout S
-             * @description The node's effective wall-clock timeout [s] (its own, at most the execution settings' node_timeout_s); null: none
-             */
-            timeout_s?: number | null;
-            /** Will Run */
-            will_run: boolean;
-        } & {
-            [key: string]: unknown;
-        };
-        /** NodeLimitsOut */
-        NodeLimitsOut: {
-            /**
-             * Cpu Seconds
-             * @description CPU-time limit [s]; null: none
-             */
-            cpu_seconds: number | null;
-            /**
-             * Memory Bytes
-             * @description Resident-memory limit [B]; null: none
-             */
-            memory_bytes: number | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /** NodeOverLimit */
-        NodeOverLimit: {
-            /** Estimate */
-            estimate: number;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "cpu_time" | "memory";
-            /** Limit */
-            limit: number;
-            /** Node */
-            node: string;
-            /**
-             * Unit
-             * @enum {string}
-             */
-            unit: "s" | "B";
         } & {
             [key: string]: unknown;
         };
@@ -2895,7 +2730,7 @@ export interface components {
         RunRequest: {
             /**
              * Override Budget
-             * @description Start even if the pre-run estimate exceeds the memory budget or a node limit, and keep node limits in the graph that exceed the execution settings' defaults (human sessions only); limits stay enforced
+             * @description Keep node limits and timeouts in the graph that exceed the execution settings' defaults (human sessions only); every limit is still enforced at run time and the memory budget is never lifted
              * @default false
              */
             override_budget: boolean;
@@ -5187,104 +5022,6 @@ export interface operations {
             };
         };
     };
-    estimate_api_projects__project__estimate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EstimateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EstimateResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     experiments_api_projects__project__experiments_get: {
         parameters: {
             query?: never;
@@ -5672,7 +5409,7 @@ export interface operations {
     run_experiment_api_projects__project__experiments__experiment__runs_post: {
         parameters: {
             query?: {
-                /** @description Start even if the estimate exceeds the memory budget */
+                /** @description Keep graph limits above the execution defaults (human sessions only); limits stay enforced */
                 override_budget?: boolean;
             };
             header?: never;
@@ -7426,7 +7163,7 @@ export interface operations {
     run_optimisation_api_projects__project__optimisations__optimisation__runs_post: {
         parameters: {
             query?: {
-                /** @description Start even if the estimate exceeds the memory budget */
+                /** @description Keep graph limits above the execution defaults (human sessions only); limits stay enforced */
                 override_budget?: boolean;
             };
             header?: never;

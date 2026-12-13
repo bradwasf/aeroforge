@@ -51,7 +51,7 @@ def test_errors_exit_nonzero(home, capsys):
     assert "invalid_request" in capsys.readouterr().err
 
 
-def test_settings_and_estimate_commands(home, capsys):
+def test_settings_command_and_no_estimate_command(home, capsys):
     assert cli(home, "init", "Est", "--model", str(home / "plane.json"), "--template", "auto") == 0
     capsys.readouterr()
     assert cli(home, "--json", "settings", "--max-workers", "2", "--memory-budget", "1 GiB") == 0
@@ -60,9 +60,7 @@ def test_settings_and_estimate_commands(home, capsys):
                                 "node_timeout_s": DEFAULT_NODE_TIMEOUT_S}
     assert cli(home, "--json", "settings", "--memory-budget", "none") == 0
     assert json.loads(capsys.readouterr().out)["execution"]["memory_budget_bytes"] is None
-    assert cli(home, "--json", "estimate", "est") == 0
-    est = json.loads(capsys.readouterr().out)
-    assert est["totals"]["budget_status"] == "no_budget"
-    assert all(n["reason"].startswith("no estimate available") for n in est["nodes"])
-    assert cli(home, "estimate", "est") == 0
-    assert "no estimate available" in capsys.readouterr().out
+    # the pre-run estimate command is gone (argparse: unknown command, exit status 2)
+    with pytest.raises(SystemExit) as ei:
+        cli(home, "estimate", "est")
+    assert ei.value.code == 2

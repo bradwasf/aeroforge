@@ -16,7 +16,6 @@ import re
 import socket
 
 import anyio
-import graph_toy_nodes as T
 import httpx
 import pytest
 import service_toy_plugins as TP
@@ -28,31 +27,13 @@ from aeroforge.ai import Assistant, AssistantConfig, migrate
 from aeroforge.mcp.server import build_server
 from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService, PermissionDeniedError
-from aeroforge.service.errors import OverBudgetError
 from aeroforge.service.identity import HumanSession, SessionAuthority, agent_scope
 from aeroforge.service.tools import TIERS, AgentGateway, AgentPermissions
 
 MiB = 1024**2
 
-#: made-up peak memory for the costed toy node — a test value, not a cost model of anything
-TEST_PEAK_B = 512 * MiB
-
-
-class HugePlanformNode(T.PlanformNode):
-    """Toy planform node with a test-only cost model (fixed made-up peak memory)."""
-
-    type_id = "verify.planform_costed"
-
-    @classmethod
-    def estimate_resources(cls, model, settings):
-        return {"cpu_seconds": 0.1, "peak_memory_bytes": TEST_PEAK_B, "disk_bytes": 0,
-                "basis": "verification test constant", "provenance": "analytical"}
-
-
 def _plugins():
-    p = TP.plugins()
-    p.node_types.register(HugePlanformNode)
-    return p
+    return TP.plugins()
 
 
 @pytest.fixture
@@ -103,7 +84,7 @@ HUMAN_ONLY = ("approve", "head", "setting", "graph_definition", "template", "exp
 #: Autonomous ``agent`` tier: may edit the graph and apply templates; reading the
 #: template list is harmless at every tier. Approval, settings, budget, sessions, overrides,
 #: export and the assistant itself stay human-only at every tier.
-D049_ALLOWED = {"list_templates", "apply_graph_template"}
+TEMPLATE_TOOLS_ALLOWED = {"list_templates", "apply_graph_template"}
 #: M3 (Monte Carlo and optimisation workspace): experiments became agent tools within the
 #: tiers (read: list/get/statistics; propose: define; execute: run, allow-listed). The other
 #: human-only words stay excluded: no study tool takes an override or a budget argument.
@@ -117,7 +98,7 @@ def test_no_human_only_tool_is_listed_at_any_tier(svc, tier):
         return [t.name for t in (await c.list_tools()).tools]
 
     listed = mcp(svc, names, tier=tier)
-    bad = [n for n in listed if n not in D049_ALLOWED | M3_STUDY_ALLOWED
+    bad = [n for n in listed if n not in TEMPLATE_TOOLS_ALLOWED | M3_STUDY_ALLOWED
            and any(h in n for h in HUMAN_ONLY)]
     assert not bad, bad
 
@@ -164,7 +145,6 @@ def test_agent_proposal_is_a_draft_off_head_authored_by_agent(svc):
 @pytest.mark.parametrize("tool,args", [
     ("run_analyses", {"project": "demo", "override_budget": True}),
     ("run_analyses", {"project": "demo", "by": "alice"}),
-    ("estimate_run", {"project": "demo", "override_budget": True}),
     ("generate_report", {"project": "demo", "background": True, "by": "alice"}),
 ])
 def test_other_tools_reject_injected_fields(svc, tool, args):
@@ -223,34 +203,41 @@ def test_get_run_respects_project_allowlist(svc):
 
 
 # =========================================================================================
-# Budget override is human-only
+# The memory budget binds agent runs; the limits override is human-only
 # =========================================================================================
 @pytest.fixture
-def over_budget(svc):
+def budgeted(svc):
     me = svc.local_session("alice")
     svc.set_graph_definition("demo", {"format": "aeroforge-graph", "format_version": 1,
                                       "base_seed": 0, "nodes": [
-                                          {"name": "big", "type": "verify.planform_costed",
+                                          {"name": "big", "type": "test.planform",
                                            "settings": {"wing": "main_wing"}}]}, by=me)
-    svc.update_settings({"memory_budget_bytes": 64 * MiB}, by=me)
+    svc.update_settings({"max_workers": 1, "memory_budget_bytes": 2048 * MiB}, by=me)
     return me
 
 
-def test_agent_cannot_override_budget_via_mcp(svc, over_budget):
-    err, out = call_tool(svc, "run_analyses", {"project": "demo", "wait_s": 0})
-    assert err and out["error"]["code"] == "over_budget", out
-    assert svc.list_runs("demo") == []
+def _big_warnings(svc):
+    return {r["node"]: r for r in svc.get_results("demo")["results"]}["big"]["warnings"]
 
 
-def test_agent_principal_cannot_override_budget_even_in_process(svc, over_budget):
+def test_agent_run_via_mcp_is_held_to_the_memory_budget(svc, budgeted):
+    err, out = call_tool(svc, "run_analyses", {"project": "demo", "wait_s": 120})
+    assert not err and out["state"] == "completed", out
+    assert out["params"]["memory_budget_bytes"] == 2048 * MiB
+    assert out["params"]["override_budget"] is False
+    assert any(f"memory_bytes capped at {2048 * MiB}" in w for w in _big_warnings(svc))
+
+
+def test_agent_principal_cannot_override_even_in_process(svc, budgeted):
     with pytest.raises(PermissionDeniedError):
         svc.run_analyses("demo", by=svc.agent("x"), override_budget=True)
-    with pytest.raises(OverBudgetError):
-        svc.run_analyses("demo", by=svc.agent("x"))
     with agent_scope(), pytest.raises(PermissionDeniedError):
-        svc.run_analyses("demo", by=over_budget, override_budget=True)
-    job = svc.run_analyses("demo", by=over_budget, override_budget=True, wait=True, timeout=60)
-    assert job["params"]["budget_overridden"] is True and job["state"] == "completed"
+        svc.run_analyses("demo", by=budgeted, override_budget=True)
+    assert svc.list_runs("demo") == []
+    job = svc.run_analyses("demo", by=budgeted, override_budget=True, wait=True, timeout=120)
+    assert job["params"]["override_budget"] is True and job["state"] == "completed"
+    # the human override does not lift the memory budget
+    assert any(f"memory_bytes capped at {2048 * MiB}" in w for w in _big_warnings(svc))
 
 
 # =========================================================================================

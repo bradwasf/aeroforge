@@ -935,7 +935,7 @@ def test_dv28_a_node_holding_the_gil_keeps_the_orphaned_service_alive(tmp_path):
 # ======================================================================================
 # GitHub Releases distribution: the endpoint pins (by reading the Rust constants)
 # ======================================================================================
-def test_d050_endpoints_are_github_releases_of_the_repository():
+def test_update_endpoints_are_github_releases_of_the_repository():
     src = (REPO / "desktop" / "src-tauri" / "src" / "endpoints.rs").read_text()
     consts = dict(re.findall(r'pub const (\w+): &str =\s*"([^"]*)"', src))
     consts.update(re.findall(r'const (\w+): &str =\s*"([^"]*)"', src))

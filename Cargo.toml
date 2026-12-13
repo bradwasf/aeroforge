@@ -6,7 +6,6 @@ members = [
   "crates/aeroforge-dynamics",
   "crates/aeroforge-sim",
   "crates/aeroforge-py",
-  "benchmarks/rust",
 ]
 
 [workspace.package]
@@ -26,5 +25,3 @@ float_cmp = "warn"
 lto = "thin"
 codegen-units = 4
 
-[profile.bench]
-debug = true

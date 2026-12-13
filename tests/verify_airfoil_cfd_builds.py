@@ -229,7 +229,7 @@ def _macho_files(tree: Path) -> list[Path]:
 # (packaging/components/platform-policy.json max_floor.macos on T23); under the old threshold the
 # conformant fix could never pass (round-2 defect R2-3). The check covers every Mach-O file of each
 # installed payload and, for mpi, of the project-local Open MPI it loads.
-D045_MACOS_FLOOR = (26, 0)
+STATED_MACOS_FLOOR = (26, 0)
 
 
 @pytest.mark.skipif(not IS_MAC, reason="macOS-only (Mach-O load commands)")
@@ -249,7 +249,7 @@ def test_macos_binaries_target_a_supported_older_macos(binary, script, extra):
         mins = _macos_minos_all(f)
         if not mins:
             unmarked.append(f)
-        too_new += [(f, m) for m in mins if m > D045_MACOS_FLOOR]
+        too_new += [(f, m) for m in mins if m > STATED_MACOS_FLOOR]
     assert unmarked == [] and too_new == [], (unmarked, too_new)
 
 

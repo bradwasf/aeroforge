@@ -173,7 +173,7 @@ def test_error_bar_combination_is_linear_sum_and_partial_is_null():
     assert flagged["validity"] == "unvalidated" and "Mach" in flagged["validity_basis"]
 
 
-def test_results_quantities_carry_the_full_d015_contract(svc, me):
+def test_results_quantities_carry_the_full_uncertainty_contract(svc, me):
     pid = svc.create_project("Q", model=TP.model_dict(), template="toy-fixed-wing", by=me)["id"]
     svc.run_analyses(pid, by=me, wait=True, timeout=60)
     res = svc.get_results(pid)["results"]
@@ -366,47 +366,36 @@ def test_settings_write_preserves_other_config_sections(client, svc):
     assert r.json()["execution"]["memory_budget_bytes"] is None
 
 
-def test_no_cost_model_means_no_estimate_and_no_fake_numbers(client, svc, me):
+def test_no_pre_run_estimate_endpoint_and_no_up_front_refusal(client, svc, me):
     pid = svc.create_project("E", model=TP.model_dict(), template="toy-fixed-wing", by=me)["id"]
-    svc.update_settings({"memory_budget_bytes": 64 * MiB}, by=me)
-    est = client.post(f"/api/projects/{pid}/estimate", json={}).json()
-    assert all(n["estimate"] is None and n["reason"].startswith("no estimate available")
-               for n in est["nodes"])
-    t = est["totals"]
-    assert t["budget_status"] == "incomplete"
-    assert sorted(t["nodes_without_estimate"]) == sorted(n["node"] for n in est["nodes"])
-    # an incomplete estimate is not a refusal (nothing is known to exceed the budget)
-    assert client.post(f"/api/projects/{pid}/runs", json={}).status_code == 202
+    svc.update_settings({"memory_budget_bytes": 4096 * MiB, "max_workers": 1}, by=me)
+    assert client.post(f"/api/projects/{pid}/estimate", json={}).status_code in (404, 405)
+    r = client.post(f"/api/projects/{pid}/runs", json={})
+    assert r.status_code == 202 and r.json()["params"]["memory_budget_bytes"] == 4096 * MiB
+    assert svc.wait_run(r.json()["id"], 120)["state"] == "completed"
 
 
-class BigNode(T.PlanformNode):
-    """Toy node with a made-up test-only cost model (peak 512 MiB)."""
+def test_memory_budget_kills_a_node_over_it_and_a_human_override_does_not_lift_it(tmp_path):
+    import _execution_nodes as E
 
-    type_id = "verify.big"
-
-    @classmethod
-    def estimate_resources(cls, model, settings):
-        return {"peak_memory_bytes": 512 * MiB, "cpu_seconds": 1.0, "basis": "test constant"}
-
-
-def test_over_budget_is_409_with_estimate_and_human_override_is_recorded(tmp_path):
     p = TP.plugins()
-    p.node_types.register(BigNode)
+    p.node_types.register(E.EatMemory)
     s = AeroForgeService(tmp_path / "h", plugins=p)
     me = s.local_session("alice")
     pid = s.create_project("Big", model=TP.model_dict(), by=me)["id"]
-    s.set_graph_definition(pid, {"nodes": [{"name": "big", "type": "verify.big",
-                                            "settings": {"wing": "main_wing"}}]}, by=me)
-    s.update_settings({"memory_budget_bytes": 256 * MiB, "max_workers": 1}, by=me)
+    s.set_graph_definition(pid, {"nodes": [{"name": "big", "type": E.EatMemory.type_id,
+                                            "settings": {"mib": 600, "hold_s": 30}}]}, by=me)
+    s.update_settings({"memory_budget_bytes": 400 * MiB, "max_workers": 1}, by=me)
     c = api_client(create_app(s, session=me))
-    r = c.post(f"/api/projects/{pid}/runs", json={})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "over_budget"
-    est = r.json()["error"]["details"]["estimate"]
-    assert est["totals"]["budget_status"] == "exceeds"
-    assert est["totals"]["peak_memory_bound_bytes"]["value"] == 512 * MiB
-    assert s.list_runs(pid) == []
-    r = c.post(f"/api/projects/{pid}/runs", json={"override_budget": True})
-    assert r.status_code == 202 and r.json()["params"]["budget_overridden"] is True
+    for body in ({}, {"override_budget": True}):
+        r = c.post(f"/api/projects/{pid}/runs", json=body)
+        assert r.status_code == 202, r.text
+        assert r.json()["params"]["override_budget"] is bool(body)
+        job = s.wait_run(r.json()["id"], 120)
+        assert job["state"] == "completed" and job["result"]["failed"] == ["big"], job
+        rec = {x["node"]: x for x in s.get_results(pid)["results"]}["big"]
+        assert rec["error"]["type"] == "ResourceLimitExceeded"
+        assert "resident memory limit" in rec["error"]["message"]
 
 
 class GateNode(T.PlanformNode):

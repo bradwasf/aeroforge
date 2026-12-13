@@ -366,11 +366,11 @@ GM ½), `5(s²+4)/(s+1)³` (GM 1.6 exactly) and `k(s+2)/(s+1)` (closed-form cros
 | D4 | unknown measured channel, missing actuator, bad step input/output; no false positive on 7 workflows | PASS | — | `test_d4_…` |
 | D5 | z = 0 → ζ = 1, ωn = ∞, τ = 0; limit along 4 rays matches `|ln r|/√(ln²r+φ²)` to 1e-12; summary and Monte Carlo finite | PASS | — | `test_d5_…` |
 | D6 | default altitude hold: `trim_at_limit` (error) on throttle, status `unvalidated`, `raise` policy refuses; trim 0.5 clears it | PASS | — | `test_d6_…` |
-| `control` extra | `import aeroforge` (+ `_core`) loads no `control` / `matplotlib` | PASS | `[]` | `test_d021_base_import_is_lean` |
-| `control` extra | blocked python-control → ImportError naming `aeroforge[control]` and the optional-extra rationale, chained cause | PASS | — | `test_d021_missing_extra_message` |
-| `control` extra | pyproject; notices scope `extra:control` for the closure, none `runtime` | PASS | — | `test_d021_pyproject_extra`, `test_d021_notices_scope_matches_closure` |
-| `control` extra | control path does not load `matplotlib._qhull` (an acceptance premise) | PASS | native libs measured with `lsof`: `_c_internal_utils`, `_image`, `_path`, `ft2font`, `_backend_agg`, `_macosx`, PIL `_imaging` + 7 permissive dylibs, kiwisolver; no Qhull | `test_d021_control_path_does_not_load_qhull` |
-| `control` extra | review-list IDs = non-allowed IDs of matplotlib's declared expression | PASS (principled) | — | `test_d021_review_ids_…` |
+| `control` extra | `import aeroforge` (+ `_core`) loads no `control` / `matplotlib` | PASS | `[]` | `test_control_extra_base_import_is_lean` |
+| `control` extra | blocked python-control → ImportError naming `aeroforge[control]` and the optional-extra rationale, chained cause | PASS | — | `test_control_extra_missing_extra_message` |
+| `control` extra | pyproject; notices scope `extra:control` for the closure, none `runtime` | PASS | — | `test_control_extra_pyproject_extra`, `test_control_extra_notices_scope_matches_closure` |
+| `control` extra | control path does not load `matplotlib._qhull` (an acceptance premise) | PASS | native libs measured with `lsof`: `_c_internal_utils`, `_image`, `_path`, `ft2font`, `_backend_agg`, `_macosx`, PIL `_imaging` + 7 permissive dylibs, kiwisolver; no Qhull | `test_control_extra_control_path_does_not_load_qhull` |
+| `control` extra | review-list IDs = non-allowed IDs of matplotlib's declared expression | PASS (principled) | — | `test_control_extra_review_ids_…` |
 | Regression | first verifier's tests unchanged except removed xfail markers (`git diff df09a0b..90c89d0 -- tests/verify_control_*.py`) | PASS | 204 control tests pass | — |
 | Gate | `scripts/check.sh` (full) | see §12.7 | | |
 

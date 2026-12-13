@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from pathlib import Path
 
 import numpy as np
@@ -348,17 +347,6 @@ def test_r7c_results_were_generated_at_a_clean_commit_with_the_current_inputs():
                            "validation/benchmarks", "python/aeroforge/solvers",
                            ":(exclude)validation/benchmarks/results"],
                           capture_output=True, text=True, check=True).stdout.split()
-    # A change made only of string-literal lines (user-facing messages, e.g. PR #143's AVL
-    # availability text) cannot change a score; any other changed line still fails here.
-    literal = re.compile(r"""^\s*(reason=)?f?"[^"]*"[),]*$""")
-
-    def message_only(path: str) -> bool:
-        out = subprocess.run([*git, "diff", "-U0", sha, "HEAD", "--", path],
-                             capture_output=True, text=True, check=True).stdout.splitlines()
-        changed = [ln[1:] for ln in out if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
-        return bool(changed) and all(literal.match(ln) for ln in changed)
-
-    diff = [f for f in diff if not (f.startswith("python/aeroforge/solvers/") and message_only(f))]
     assert diff == [], diff
 
 

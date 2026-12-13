@@ -184,14 +184,11 @@ export const api = {
   getResults: (project: string, revision: string | null) =>
     call(http.GET('/api/projects/{project}/results', { params: { path: { project }, query: revQ(revision) } })),
   /**
-   * Start a run. The service refuses with 409 `over_budget` when the pre-run estimate exceeds
-   * the memory budget; `override_budget` is accepted only from a human session, and the UI
-   * sends it only after an explicit confirmation in the graph view.
+   * Start a run. The service enforces the execution limits while it runs; the UI never sends
+   * `override_budget` (keeping graph limits above the defaults), so it is always false here.
    */
-  runAnalyses: (project: string, body: { revision: string | null; targets: string[] | null; override_budget?: boolean }) =>
-    call(http.POST('/api/projects/{project}/runs', { params: { path: { project } }, body: { ...body, override_budget: body.override_budget ?? false } })),
-  estimateRun: (project: string, body: { revision: string | null; targets: string[] | null }) =>
-    call(http.POST('/api/projects/{project}/estimate', { params: { path: { project } }, body })),
+  runAnalyses: (project: string, body: { revision: string | null; targets: string[] | null }) =>
+    call(http.POST('/api/projects/{project}/runs', { params: { path: { project } }, body: { ...body, override_budget: false } })),
   getRun: (run_id: string) => call(http.GET('/api/runs/{run_id}', { params: { path: { run_id } } })),
   listRuns: (project: string) => call(http.GET('/api/projects/{project}/runs', { params: { path: { project } } })),
   cancelRun: (run_id: string) => call(http.POST('/api/runs/{run_id}/cancel', { params: { path: { run_id } } })),

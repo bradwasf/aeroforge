@@ -12,7 +12,7 @@ test. Reports: `validation/reports/airfoil-cfd-builds.md` and the independent
 SU2 (RANS/Euler) and Construct2D (structured airfoil grids) are the top rung of the airfoil
 fidelity ladder (`docs/design/airfoil-workspace.md` §4.4). Both are **separate programs** that
 AeroForge drives through files; neither is linked into AeroForge. This task delivers only the builds: the
-adapter, mesh pipeline and cost model are T22-09.
+adapter and mesh pipeline are T22-09.
 
 ## 1. Scripts and outputs
 
@@ -281,7 +281,7 @@ the production converter and its far-field and y⁺ policy.
   `GLIBCXX_3.4.32` need is met by the bundled libstdc++. Ubuntu 22.04, Debian 12 and RHEL 9
   are unsupported.
 - The verifier's D5 test (`verify_airfoil_cfd_builds.py`) was re-pinned to the measured macOS floor
-  (`D045_MACOS_FLOOR = (26, 0)`) in verification round 2 and passes; a regression test keeps it
+  (`STATED_MACOS_FLOOR = (26, 0)`) in verification round 2 and passes; a regression test keeps it
   equal to `AF_DEFAULT_MACOS_MIN` (verification O12).
 
 **Release blockers owned by the T23 component recipes** (verification D6, D9). These block
@@ -326,8 +326,7 @@ Until one of these runs in the release workflow and passes the same smoke tests,
   OpenMP runtimes; an older-glibc container for Linux).
 - No AD/adjoint build.
 - The MPI variant partitions by linear point blocks (no ParMETIS). Expect lower parallel
-  efficiency than SU2's upstream MPI binaries on large grids; T22-09's cost model must be
-  calibrated on this build (or on the OpenMP variant).
+  efficiency than SU2's upstream MPI binaries on large grids.
 - Relocation (open for T23): the macOS MPI `SU2_CFD` loads `libmpi` by its absolute install
   path in `.tools/opt/openmpi-5.0.11`, and the macOS OpenMP build loads GCC's `libgomp` and
   `libstdc++` from the compiler's prefix. Both are recorded in `build-info.json` `payload`; a
@@ -343,4 +342,4 @@ Until one of these runs in the release workflow and passes the same smoke tests,
   "not met" on long converged histories, report §3.4) plus achieved residuals. The SA residual stalls at about −8.5 because of the ν̃ positivity
   clip (report §3.4). T22-09's point-level convergence states (`docs/contracts/section-polar.md`) must handle that.
 - Build and run timings in the report were measured on a loaded host and
-  are labelled as such (`benchmarks/README.md`). They are not cost-model data.
+  are labelled as such. They are not performance figures.
