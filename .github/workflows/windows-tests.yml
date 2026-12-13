@@ -1,7 +1,7 @@
 # Windows tests on GitHub-hosted runners (issue #25; docs/platforms.md "Windows test plan").
 #
-# The owner allows GitHub Actions for Windows testing only (2026-12-12). Development otherwise has
-# no hosted CI (D-017): macOS and Linux are tested locally with scripts/check.sh.
+# GitHub Actions is used here for Windows testing only; macOS and Linux development checks run
+# locally with scripts/check.sh.
 #
 # Triggers: a push to a branch named windows-ci/** runs the workflow file of that commit (no merge
 # to main needed); workflow_dispatch runs it on any branch:
