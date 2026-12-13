@@ -19,15 +19,14 @@ analyses/nodes/structures.py
   structures.wing_box   sizing node (needs span_load)
 ```
 
-**Status.** Every part is *implemented*. An independent verification report,
-validation/reports/structures-verification.md, recommends status classes per part. Its
-findings SV-1 to SV-8 are fixed and tested (validation/reports/structures.md §7). This
-document claims no class above implemented. `section.py` and `beam.py` are candidates for *numerically verified*:
-closed forms, a NASA worked example and OpenAeroStruct as an independent oracle
-(validation/reports/structures.md). The wing-box sizing's internal identities pass with stated
-tolerances: load balance, sizing optimality, the closed-form cap area and first-order spanwise
-convergence. It is **not benchmark validated**: no measured structure has been compared. Every estimate it outputs carries `validity = unvalidated`, or
-`outside_domain` when a domain flag fires. Its `model_uncertainty` is `None` (unquantified).
+**Status.** Section properties (`section.py`), the cantilever beam (`beam.py`) and the wing-box
+sizing are *numerically verified*: the independent verification
+(validation/reports/structures-verification.md) recommends that class for each part once its
+medium findings are fixed, and SV-1 to SV-7 are fixed with the verifier's own tests now passing
+(validation/reports/structures.md §7). SV-8 is accepted: the wing-box tip-deflection
+`numerical_error` is indicative, not a bound (§5). The module is **not benchmark validated**: no
+measured structure has been compared. Every estimate it outputs carries `validity = unvalidated`,
+or `outside_domain` when a domain flag fires. Its `model_uncertainty` is `None` (unquantified).
 
 ## 1. Frame and sign conventions
 

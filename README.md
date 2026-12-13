@@ -31,7 +31,7 @@ yet.
 | Core numerics (rotations, frames, integration, quadrature, roots, interpolation, differentiation, units, constants) | implemented | Most parts are numerically verified. `constants` is implemented (primary-source check outstanding). `integrate` and `interp` were last classed as implemented overall pending edge-case fixes. | [report](validation/reports/core-verification.md) |
 | Flight dynamics (6-DOF, trim, linearisation, rotor elements) | implemented | The rotor element is implemented. Most other parts, trim and linearisation included, are numerically verified. Linearisation agrees with published model results (Navion). | [report](validation/reports/dynamics-verification.md) |
 | Control (python-control based design and margins) | numerically verified | | [report](validation/reports/control-verification.md) |
-| Estimation (filters, declared-error bounds) | implemented | The declared-error check is implemented. The filter components are numerically verified. | [report](validation/reports/estimation-verification.md) |
+| Estimation (filters, declared-error bounds) | numerically verified | The filter components and the declared-error check are numerically verified (report §23 for the check). Not benchmark validated. | [report](validation/reports/estimation-verification.md) |
 | Geometry (wing lofting, bodies, meshes) | numerically verified | Within the validity domain in the report. Some open items for extreme inputs are listed there. | [report](validation/reports/geometry-verification.md) |
 | Geometry import (OpenVSP, AVL, XFLR5, CPACS; STEP/IGES/STL/OBJ/glTF as reference geometry) | implemented | | [report](validation/reports/geometry-import.md), [verification](validation/reports/geometry-import-verification.md) |
 | Airfoil families (NACA series) | not classified | Each family has been verified, but no status class has been assigned. | [report](validation/reports/airfoil-families-verification.md) |
@@ -40,6 +40,8 @@ yet.
 | AeroSandbox adapters (VLM, AeroBuildup, lifting line) | implemented | The VLM adapter is numerically verified. AeroBuildup and lifting line are implemented, with open items. | [report](validation/reports/aero-adapters-verification.md) |
 | AVL and XFOIL adapters | numerically verified | XFOIL alone is benchmark validated, for the NACA 0012 at Re 2e6–1.9e7 and M 0.15 only, and results outside that regime are flagged. AVL is not benchmark validated. | [report](validation/reports/avl-xfoil-verification.md) |
 | Fixed-wing analyses | numerically verified | No analysis node is benchmark validated. | [report](validation/reports/analyses-verification.md) |
+| Structures (section properties, cantilever beam, wing-box sizing) | numerically verified | The wing-box tip-deflection error estimate is indicative, not a bound. Not benchmark validated: no measured structure has been compared. | [report](validation/reports/structures-verification.md) |
+| F-16-class reference airplane (NASA TP 1538, analysis only) | implemented | The aero build-up is numerically verified and the deep-stall trims are benchmark validated. The 1g trims, lateral modes and static margin are implemented, with open findings in the report. | [report](validation/reports/f16-verification.md) |
 | Benchmark dataset and scorer | implemented | | [report](validation/reports/benchmarks-verification.md) |
 | Canonical aircraft model | numerically verified | | [report](validation/reports/model-graph-verification.md) |
 | Analysis graph | implemented | | [report](validation/reports/model-graph-verification.md) |
