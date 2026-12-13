@@ -126,9 +126,11 @@ def test_W7i_documented_ratio_reproduced():
         assert 0.94 <= r[k] <= 1.07, (k, r[k])
 
 
-SV8 = ("SV-8 (low): the node's numerical_error of the tip deflection does not bound the true "
-       "discretisation error on the issue #86 off-grid case: true ÷ estimate 1.0136 for every "
-       "case at the default n_elements = 40 (documented as indicative, not a bound)")
+SV8 = ("SV-8 (low), accepted as a documented limitation: the node's numerical_error of the tip "
+       "deflection does not bound the true discretisation error on the issue #86 off-grid case "
+       "(true ÷ estimate 1.0136 for every case at the default n_elements = 40). The estimate is "
+       "indicative, not a bound (docs/modules/structures.md §5): it is the first-order Richardson "
+       "value, and at the deflection's observed order p = 0.990 the ratio is 1/(2^p − 1) = 1.014")
 
 
 @pytest.mark.parametrize("case", ["A", pytest.param("B", marks=pytest.mark.xfail(strict=True, reason=SV8))])

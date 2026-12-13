@@ -33,6 +33,7 @@ from aeroforge.analyses.structures import (
     MaterialAllowables,
     PointMass,
     SpanLoadShape,
+    WingBoxInputError,
     box_geometry_from_model,
     handbook_material,
     size_wing_box,
@@ -45,7 +46,7 @@ from aeroforge.analyses.structures.materials import (
     MATERIAL_KEY_ALIASES,
     TYPICAL_MATERIALS,
 )
-from aeroforge.analyses.structures.wingbox import G0, VON_MISES_SHEAR, box_section
+from aeroforge.analyses.structures.wingbox import G0, MESH_MERGE_REL, VON_MISES_SHEAR, box_section
 from aeroforge.model import Aircraft, Material
 from aeroforge.testing import example_aircraft_dict
 
@@ -314,3 +315,78 @@ def test_material_key_aliases_keep_the_earlier_names():
     assert list(TYPICAL_MATERIALS) == list(HANDBOOK_MATERIALS)  # each entry listed once
     with pytest.raises(KeyError):
         typical_material("unobtainium")
+
+
+# --- input validation and reported quantities (verification findings SV-5, SV-6, SV-7) ---------
+def _size(**kw):
+    args = {"t_cover_min": 8e-4, "t_web_min": 8e-4, "n_elements": 10}
+    cases = kw.pop("cases", CASES)
+    args.update(kw)
+    return size_wing_box(geometry(), MAT, span_load(), cases, MASS, **args)
+
+
+@pytest.mark.parametrize("kw,field", [
+    ({"cases": ()}, "cases"),
+    ({"cases": (LoadCase("x", "limit", 3.8, 0.0),)}, "cases[0].dynamic_pressure"),
+    ({"cases": (CASES[0], LoadCase("x", "limit", 3.8, -Q))}, "cases[1].dynamic_pressure"),
+    ({"cases": (LoadCase("x", "limit", 3.8, math.nan),)}, "cases[0].dynamic_pressure"),
+    ({"cases": (LoadCase("x", "limit", math.inf, Q),)}, "cases[0].load_factor"),
+    ({"cases": (LoadCase("x", "proof", 3.8, Q),)}, "cases[0].kind"),
+    ({"cm_ac": math.nan}, "cm_ac"),
+    ({"lift_chord_fraction": math.nan}, "lift_chord_fraction"),
+    ({"lift_chord_fraction": 1.5}, "lift_chord_fraction"),
+    ({"point_masses": [PointMass(2.0, 30.0, math.nan)]}, "point_masses[0].x"),
+    ({"point_masses": [PointMass(2.0, math.nan)]}, "point_masses[0].mass"),
+    ({"point_masses": [PointMass(2.0, 1.0), PointMass(6.0, 1.0)]}, "point_masses[1].y"),
+    ({"distributed_masses": [DistributedMass(1.0, 2.0, math.nan)]}, "distributed_masses[0].mass_per_span"),
+    ({"distributed_masses": [DistributedMass(1.0, 2.0, 3.0, math.inf)]}, "distributed_masses[0].x"),
+    ({"n_elements": 0}, "n_elements"),
+    ({"n_elements": 2.5}, "n_elements"),
+    ({"t_cover_min": 0.0}, "t_cover_min"),
+    ({"cap_area_min": math.nan}, "cap_area_min"),
+])
+def test_invalid_inputs_raise_a_typed_error_naming_the_field(kw, field):
+    with pytest.raises(WingBoxInputError) as e:
+        _size(**kw)
+    assert e.value.field == field
+    assert isinstance(e.value, ValueError) and str(e.value).startswith(field + ":")
+
+
+def test_root_cut_lift_is_the_lift_the_beam_carries():
+    """SV-5: box root cut at y = 1.2 m with strips at 0.5 and 1.0 m inboard of it.
+    lift_half = ∫ L' over [1.2, B] of the piecewise-linear loading (computed independently),
+    and root shear = lift_half − relief_half (1e-11)."""
+    y0 = 1.2
+    c = 2.0 - np.array([y0, B]) / B
+    z = 0.06 * c
+    geo = BoxGeometry(y=np.array([y0, B]), le_x=0.25 * (2.0 - c), chord=c, z_up_front=z,
+                      z_lo_front=-z, z_up_rear=z, z_lo_rear=-z, front_spar=0.15,
+                      rear_spar=0.6, sweep_box=0.0, dihedral=0.0)
+    sl = span_load()
+    r = size_wing_box(geo, MAT, sl, CASES, MASS, t_cover_min=8e-4, t_web_min=8e-4, n_elements=20)
+    a, b, _ = sl.decomposition()
+    for cr in r.cases:
+        lp = Q * (a + cr.CL * b)
+        yy = np.concatenate([sl.y, [B]])
+        ll = np.concatenate([lp, [0.0]])
+        l0 = float(np.interp(y0, yy, ll))
+        keep = yy > y0
+        yc = np.concatenate([[y0], yy[keep]])
+        lc = np.concatenate([[l0], ll[keep]])
+        lift = float(np.sum(0.5 * (lc[1:] + lc[:-1]) * np.diff(yc)))
+        assert cr.lift_half == pytest.approx(lift, rel=1e-11)
+        assert cr.beam.shear[0] == pytest.approx(cr.lift_half - cr.relief_half, rel=1e-11)
+
+
+def test_point_mass_merged_into_a_mesh_node_is_applied_at_that_node():
+    """SV-7: a point mass 0.3 MESH_MERGE_REL of the span from a node of the n = 10 mesh is
+    applied at the node: ΔS₀ = −n g m and ΔM₀ = −n g m (y_node − y_root), 1e-10."""
+    y_node = 2.0
+    y = y_node + 0.3 * MESH_MERGE_REL * B
+    base = _size(box_mass_relief=False)
+    r = _size(point_masses=[PointMass(y, 30.0, 1.0)], box_mass_relief=False)
+    assert y_node in r.y_nodes and y not in r.y_nodes
+    for cb, c in zip(base.cases, r.cases, strict=True):
+        ng = c.case.load_factor * G0
+        assert c.beam.shear[0] - cb.beam.shear[0] == pytest.approx(-ng * 30.0, rel=1e-10)
+        assert c.beam.moment[0] - cb.beam.moment[0] == pytest.approx(-ng * 30.0 * y_node, rel=1e-10)

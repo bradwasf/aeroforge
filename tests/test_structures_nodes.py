@@ -323,3 +323,92 @@ def test_span_load_node_refuses_other_adapters():
 
     with pytest.raises(ValueError, match=r"asb\.vlm only"):
         SpanLoadNode().run(Ctx())  # type: ignore[arg-type]
+
+
+def test_wing_box_root_cut_lift_balances_root_shear():
+    """SV-5, end to end: root_y = 1.0 m cuts the stub strips at 0.25 and 0.75 m. Each case
+    reports lift_half_wing = ∫ L' over [root_y, tip] (computed here from the stub loading)
+    and root_shear = lift_half_wing − relief_half_wing (1e-11)."""
+    rec = run_box(aircraft(), equivalent_airspeed=60.0, n_elements=8, convergence_check=False,
+                  root_y=1.0)
+    assert rec.status == "ok", rec.error
+    tip = float(aircraft().geometry.wings["main_wing"].sections[-1].leading_edge[1])
+    y = np.linspace(0.25, 5.25, 11)
+    ell = np.sqrt(1 - (y / 5.5) ** 2)
+    b = ell / np.trapezoid(ell, y) * S_REF / 2
+    a = 0.01 * (1 - y / 5.5)
+    cl = np.array([0.3, 0.7])
+    cc = np.array([a + c * b for c in cl])
+    slope = (cc[1] - cc[0]) / (cl[1] - cl[0])
+    basic = cc[0] - cl[0] * slope
+    for c in rec.outputs["cases"]:
+        lp = c["dynamic_pressure"] * (basic + c["CL"] * slope)
+        yy = np.concatenate([y[y < tip], [tip]])
+        ll = np.concatenate([lp[y < tip], [0.0]])
+        keep = yy > 1.0
+        yc = np.concatenate([[1.0], yy[keep]])
+        lc = np.concatenate([[np.interp(1.0, yy, ll)], ll[keep]])
+        lift = float(np.sum(0.5 * (lc[1:] + lc[:-1]) * np.diff(yc)))
+        assert c["lift_half_wing"] == pytest.approx(lift, rel=1e-11)
+        assert c["root_shear"] == pytest.approx(c["lift_half_wing"] - c["relief_half_wing"], rel=1e-11)
+
+
+def test_span_load_node_with_asb_vlm_root_cut_balance():
+    """SV-5 with real asb.vlm strips: root_y = 1.0 m lies outboard of the first strips; the
+    reported lift minus relief equals the root shear in every case (1e-11)."""
+    pytest.importorskip("aerosandbox")
+    from aeroforge.service.plugins import AdapterRegistryCatalog
+    from aeroforge.solvers import default_registry
+
+    g = AnalysisGraph(
+        [
+            NodeSpec(
+                "span_load", SpanLoadNode, solver="asb.vlm",
+                settings={"wing": "main_wing", "velocity": 50.0, "altitude": 1000.0,
+                          "alphas": [0.0, math.radians(4.0)],
+                          "options": {"spanwise_resolution": 4, "chordwise_resolution": 4}},
+            ),
+            NodeSpec("wing_box", WingBoxNode, settings={"equivalent_airspeed": 60.0,
+                                                         "n_elements": 16, "root_y": 1.0}),
+        ]
+    )
+    rep = Engine(g, solvers=AdapterRegistryCatalog(default_registry()).resolver()).run(aircraft())
+    assert rep.records["span_load"].status == "ok", rep.records["span_load"].error
+    assert min(rep.records["span_load"].outputs["y"]) < 1.0  # strips inboard of the cut
+    wb = rep.records["wing_box"]
+    assert wb.status == "ok", wb.error
+    for c in wb.outputs["cases"]:
+        assert c["root_shear"] == pytest.approx(c["lift_half_wing"] - c["relief_half_wing"], rel=1e-11)
+
+
+def test_wing_box_error_estimates_within_indicative_range_at_default_n(monkeypatch):
+    """Drift guard for the documented indicative error estimate. SV-8 (low) is accepted as a
+    limitation: the estimate is not a bound, and on this case the verifier measured
+    true ÷ estimate 1.0136 for the tip deflection. Pre-registered: with 31 off-grid strips at
+    the default n_elements = 40, true ÷ estimate ≤ 1.1 for every reported estimate (box mass,
+    and the tip deflection and tip twist of each case). The estimate is the first-order
+    Richardson value; at observed order p, true ÷ estimate = 1/(2^p − 1), which is ≤ 1.1 for
+    p ≥ log₂(1 + 1/1.1) = 0.933. Truth: 2 v(fine) − v(coarse) of the node's nested pair at
+    n_elements = 320."""
+    calls = _recording_sizer(monkeypatch)
+
+    def run(n):
+        g = AnalysisGraph([NodeSpec("span_load", OffGridSpanLoad),
+                           NodeSpec("wing_box", WingBoxNode,
+                                    settings={"equivalent_airspeed": 60.0, "n_elements": n})])
+        rec = Engine(g).run(aircraft()).records["wing_box"]
+        assert rec.status == "ok", rec.error
+        return rec.outputs
+
+    o = run(40)
+    calls.clear()
+    run(320)
+    (_, fine), (_, coarse) = calls
+    pairs = [(o["box_mass_half_wing"], 2 * fine.box_mass_half - coarse.box_mass_half)]
+    for i, c in enumerate(o["cases"]):
+        fb, cb = fine.cases[i].beam, coarse.cases[i].beam
+        pairs.append((c["tip_deflection"], 2 * fb.deflection[-1] - cb.deflection[-1]))
+        pairs.append((c["tip_twist"], 2 * fb.twist[-1] - cb.twist[-1]))
+    ratios = [abs(est["value"] - truth) / est["numerical_error"] for est, truth in pairs]
+    print(f"[measure] off-grid n=40 true/estimate {[round(float(r), 4) for r in ratios]}")
+    assert max(ratios) <= 1.1, ratios

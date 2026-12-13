@@ -46,6 +46,7 @@ __all__ = [
     "MaterialAllowables",
     "PointMass",
     "SpanLoadShape",
+    "WingBoxInputError",
     "WingBoxResult",
     "box_geometry_from_model",
     "size_wing_box",
@@ -55,6 +56,20 @@ __all__ = [
 #: Vol. I, Section A1, 1 Mar 1965; re-verified for issue #86) gives the same 0.577 for the shear
 #: *proportional limit* of ductile materials; its use for yield is the von Mises criterion.
 VON_MISES_SHEAR = 1.0 / math.sqrt(3.0)
+
+#: Mesh points closer than ``MESH_MERGE_REL × (tip − root)`` are merged (round-off
+#: duplicates of the same station). A point mass whose station was merged into a nearby node is
+#: applied at that node, so it moves by at most this fraction of the box span.
+MESH_MERGE_REL = 1e-9
+
+
+class WingBoxInputError(ValueError):
+    """An input of :func:`size_wing_box` outside its valid range. ``field`` names it, e.g.
+    ``cases[1].dynamic_pressure`` or ``point_masses[0].x``."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(f"{field}: {message}")
+        self.field = field
 
 
 # --------------------------------------------------------------------------------------------
@@ -308,7 +323,8 @@ class CaseResult:
     CL: float
     beam: BeamResult
     lift_half: float
-    """Lift on the box span ``∫ L' dy`` (N)."""
+    """Lift the beam carries: ``∫ L' dy`` from the box root to the tip (N). With
+    ``relief_half``, ``beam.shear[0] = lift_half − relief_half``."""
     relief_half: float
     """Inertia relief on the box span ``n g (box + distributed + point masses)`` (N)."""
     min_margin_normal: float
@@ -349,12 +365,16 @@ def _mesh(geo: BoxGeometry, n_elements: int, extra: Sequence[float],
     the breakpoints. The node's discretisation-error estimate compares the two (issue #86).
     """
     base = np.linspace(geo.root, geo.tip, n_elements + 1)
-    pts = [p for p in (*geo.y, *extra) if geo.root < p < geo.tip]
-    y = np.unique(np.concatenate([base, np.asarray(pts, float)]))
-    # merge points closer than 1e-9 of the span (round-off duplicates)
-    keep = np.concatenate([[True], np.diff(y) > 1e-9 * (geo.tip - geo.root)])
-    y = y[keep]
-    y[-1] = geo.tip
+    tol = MESH_MERGE_REL * (geo.tip - geo.root)
+    pts = [p for p in (*geo.y, *extra) if geo.root < p < geo.tip - tol]
+    cand = np.unique(np.concatenate([base[:-1], np.asarray(pts, float)]))
+    # merge points within tol of the last kept node (round-off duplicates), so every point
+    # dropped lies within tol of a node; the tip is always the last node
+    kept = [float(cand[0])]
+    for v in cand[1:]:
+        if v - kept[-1] > tol:
+            kept.append(float(v))
+    y = np.array([*kept, geo.tip])
     if bisect:
         mid = 0.5 * (y[:-1] + y[1:])
         y = np.column_stack([y[:-1], mid]).ravel()
@@ -397,23 +417,34 @@ def size_wing_box(
     balances in each case. Masses in ``point_masses`` / ``distributed_masses`` are carried by
     the analysed half-wing box. The beam mesh is ``n_elements`` uniform elements plus a node at
     every load breakpoint; ``bisect_elements`` splits each of its elements in two (an exact
-    halving, :func:`_mesh`).
+    halving, :func:`_mesh`). A point mass within ``MESH_MERGE_REL`` of the box span of a mesh
+    node is applied at that node.
+
+    Raises :class:`WingBoxInputError` (a ``ValueError`` naming the field) for an input outside
+    its valid range: no cases; a case ``kind`` other than ``limit``/``ultimate``; a
+    non-finite load factor; a dynamic pressure that is not finite and > 0; a non-finite
+    ``cm_ac``; ``lift_chord_fraction`` outside [0, 1]; a mass, position or minimum gauge that
+    is not finite or out of range; ``n_elements`` < 1.
     """
-    if not cases:
-        raise ValueError("no load cases")
-    if not (design_mass > 0.0 and math.isfinite(design_mass)):
-        raise ValueError("design mass must be finite and > 0")
+    _check_inputs(geo, cases, design_mass, t_cover_min=t_cover_min, t_web_min=t_web_min,
+                  cap_area_min=cap_area_min, n_elements=n_elements,
+                  lift_chord_fraction=lift_chord_fraction, cm_ac=cm_ac,
+                  point_masses=point_masses, distributed_masses=distributed_masses,
+                  relief_tol=relief_tol, max_relief_iterations=max_relief_iterations)
     a_fit, b_fit, linear = span_load.decomposition()
     ys = span_load.y
     extra = [*ys, *(p.y for p in point_masses)]
     for d in distributed_masses:
-        if not (geo.root <= d.y_start < d.y_end <= geo.tip):
-            raise ValueError(f"distributed mass {d.name!r} outside the box span")
         extra += [d.y_start, d.y_end]
-    for p in point_masses:
-        if not (geo.root <= p.y <= geo.tip):
-            raise ValueError(f"point mass {p.name!r} at y={p.y} outside the box span")
     y = _mesh(geo, n_elements, extra, bisect_elements)
+    # station of each point mass on the mesh: its own y, or the node it was merged into
+    merge_tol = MESH_MERGE_REL * (geo.tip - geo.root)
+    pm_y = []
+    for i, pm in enumerate(point_masses):
+        k = int(np.argmin(np.abs(y - pm.y)))
+        if abs(y[k] - pm.y) > merge_tol:  # cannot happen: every station is a mesh point
+            raise AssertionError(f"point_masses[{i}] at y={pm.y} is not on the beam mesh")
+        pm_y.append(float(y[k]))
     ne = len(y) - 1
     ymid = 0.5 * (y[:-1] + y[1:])
     x_ref = float(geo.at(geo.root, "le_x") + 0.25 * geo.at(geo.root, "chord"))
@@ -476,11 +507,11 @@ def size_wing_box(
             )
 
         pls = []
-        for pm in point_masses:
-            j = min(int(np.searchsorted(y, pm.y, side="right")) - 1, ne - 1)
+        for pm, yp in zip(point_masses, pm_y, strict=True):
+            j = min(int(np.searchsorted(y, yp, side="right")) - 1, ne - 1)
             xp = float(xmass[j]) if pm.x is None else pm.x
             f = -n_g * pm.mass
-            pls.append(PointLoad(pm.y, force=f, torque=-(xp - x_ref) * f))
+            pls.append(PointLoad(yp, force=f, torque=-(xp - x_ref) * f))
         return CL, pls, p, tau
 
     def size_element(
@@ -551,8 +582,11 @@ def size_wing_box(
     for case in cases:
         CL, pls, p, tau = loads_for(case, mrel, xmass)
         res = solve_cantilever(y, p, tau, pls, stiff, x_ref)  # type: ignore[arg-type]
+        # the lift the beam carries: ∫ L' dy over the box span [root, tip] of the same
+        # piecewise-linear L' (strips inboard of a root cut by root_y are outside it)
         yy, ll, _ = lift_nodes(case)
-        lift_half = float(sum(_trap_exact(yy, ll)))
+        yc, lc = _clip_start(yy, ll, geo.root)
+        lift_half = float(sum(_trap_exact(yc, lc)))
         relief = case.load_factor * G0 * (
             float(np.sum(mrel * np.diff(y)))
             + sum(d.mass_per_span * (d.y_end - d.y_start) for d in distributed_masses)
@@ -594,6 +628,86 @@ def size_wing_box(
         max_t_over_h=float(t_over_h),
         sections=secs,
     )
+
+
+def _clip_start(x: np.ndarray, f: np.ndarray, x0: float) -> tuple[np.ndarray, np.ndarray]:
+    """The piecewise-linear function ``(x, f)`` restricted to ``x ≥ x0`` (``x0 ≥ x[0]``)."""
+    if x0 <= x[0]:
+        return x, f
+    keep = x > x0
+    return (np.concatenate([[x0], x[keep]]),
+            np.concatenate([[float(np.interp(x0, x, f))], f[keep]]))
+
+
+def _finite(field: str, v: float) -> None:
+    if not (isinstance(v, (int, float, np.floating, np.integer)) and math.isfinite(v)):
+        raise WingBoxInputError(field, f"must be a finite number (got {v!r})")
+
+
+def _check_inputs(
+    geo: BoxGeometry,
+    cases: Sequence[LoadCase],
+    design_mass: float,
+    *,
+    t_cover_min: float,
+    t_web_min: float,
+    cap_area_min: float,
+    n_elements: int,
+    lift_chord_fraction: float,
+    cm_ac: float,
+    point_masses: Sequence[PointMass],
+    distributed_masses: Sequence[DistributedMass],
+    relief_tol: float,
+    max_relief_iterations: int,
+) -> None:
+    """Validate the inputs of :func:`size_wing_box`; raise :class:`WingBoxInputError`."""
+    if not cases:
+        raise WingBoxInputError("cases", "no load cases")
+    for i, c in enumerate(cases):
+        if c.kind not in ("limit", "ultimate"):
+            raise WingBoxInputError(f"cases[{i}].kind", f"must be 'limit' or 'ultimate' (got {c.kind!r})")
+        _finite(f"cases[{i}].load_factor", c.load_factor)
+        _finite(f"cases[{i}].dynamic_pressure", c.dynamic_pressure)
+        if c.dynamic_pressure <= 0.0:
+            raise WingBoxInputError(f"cases[{i}].dynamic_pressure", f"must be > 0 (got {c.dynamic_pressure!r})")
+    _finite("design_mass", design_mass)
+    if design_mass <= 0.0:
+        raise WingBoxInputError("design_mass", f"must be > 0 (got {design_mass!r})")
+    for name, v, strict in (("t_cover_min", t_cover_min, True), ("t_web_min", t_web_min, True),
+                            ("cap_area_min", cap_area_min, False), ("relief_tol", relief_tol, True)):
+        _finite(name, v)
+        if v < 0.0 or (strict and v == 0.0):
+            raise WingBoxInputError(name, f"must be {'>' if strict else '>='} 0 (got {v!r})")
+    for name, v in (("n_elements", n_elements), ("max_relief_iterations", max_relief_iterations)):
+        if isinstance(v, bool) or not isinstance(v, (int, np.integer)) or v < 1:
+            raise WingBoxInputError(name, f"must be an integer >= 1 (got {v!r})")
+    _finite("cm_ac", cm_ac)
+    _finite("lift_chord_fraction", lift_chord_fraction)
+    if not 0.0 <= lift_chord_fraction <= 1.0:
+        raise WingBoxInputError("lift_chord_fraction", f"must be in [0, 1] (got {lift_chord_fraction!r})")
+    for i, p in enumerate(point_masses):
+        f = f"point_masses[{i}]"
+        _finite(f"{f}.y", p.y)
+        if not geo.root <= p.y <= geo.tip:
+            raise WingBoxInputError(f"{f}.y", f"point mass {p.name!r} at y={p.y} outside the box "
+                                    f"span [{geo.root}, {geo.tip}]")
+        _finite(f"{f}.mass", p.mass)
+        if p.mass < 0.0:
+            raise WingBoxInputError(f"{f}.mass", f"must be >= 0 (got {p.mass!r})")
+        if p.x is not None:
+            _finite(f"{f}.x", p.x)
+    for i, d in enumerate(distributed_masses):
+        f = f"distributed_masses[{i}]"
+        _finite(f"{f}.y_start", d.y_start)
+        _finite(f"{f}.y_end", d.y_end)
+        if not geo.root <= d.y_start < d.y_end <= geo.tip:
+            raise WingBoxInputError(f"{f}.y_start", f"distributed mass {d.name!r} outside the box "
+                                    f"span or empty ([{d.y_start}, {d.y_end}])")
+        _finite(f"{f}.mass_per_span", d.mass_per_span)
+        if d.mass_per_span < 0.0:
+            raise WingBoxInputError(f"{f}.mass_per_span", f"must be >= 0 (got {d.mass_per_span!r})")
+        if d.x is not None:
+            _finite(f"{f}.x", d.x)
 
 
 def _trap_exact(x: np.ndarray, f: np.ndarray) -> list[float]:

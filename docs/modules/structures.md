@@ -19,9 +19,10 @@ analyses/nodes/structures.py
   structures.wing_box   sizing node (needs span_load)
 ```
 
-**Status.** Every part is *implemented*. No independent verification report
-exists (the PR #72 review is recorded only as its findings in issue #86), so no class above
-implemented is claimed. `section.py` and `beam.py` are candidates for *numerically verified*:
+**Status.** Every part is *implemented*. An independent verification report,
+validation/reports/structures-verification.md, recommends status classes per part. Its
+findings SV-1 to SV-8 are fixed and tested (validation/reports/structures.md §7). This
+document claims no class above implemented. `section.py` and `beam.py` are candidates for *numerically verified*:
 closed forms, a NASA worked example and OpenAeroStruct as an independent oracle
 (validation/reports/structures.md). The wing-box sizing's internal identities pass with stated
 tolerances: load balance, sizing optimality, the closed-form cap area and first-order spanwise
@@ -52,6 +53,22 @@ The section is a closed polygon of straight wall midlines. Each wall has a const
 closed-form for straight walls, so the results are exact for the idealised geometry (to
 round-off).
 
+- **Valid input.** The midline must be a simple polygon. `CellSection` rejects with
+  `ValueError`:
+  - two non-adjacent walls that cross, touch or overlap (a bow-tie or a pentagram);
+  - two adjacent walls that fold back onto each other.
+
+  The check is an exact orientation test on the floating-point node coordinates, over every
+  wall pair. Non-finite data, non-positive thickness, negative booms, zero-length walls and
+  zero enclosed area are also rejected.
+- **Local reference point.** Areas, the centroid, second moments, torque equivalence and the
+  shear centre are computed relative to a pole `P₀`, the mean of the nodes. Only absolute
+  positions (centroid, shear centre, moments about the origin) are translated back. Moments
+  taken about the global origin would be small differences of large terms, and they lost
+  precision quadratically with the section's distance from it: 1.3e-5 of the width at 1e5
+  widths. The remaining loss is only the rounding of the absolute result, about ε × distance:
+  4e-12 of the width at 1e5 widths (validation report §7, SV-2).
+
 - **Centroid and second moments** of the walls plus booms: `Izz = ∫z̃² dA`, `Ixx = ∫x̃² dA`,
   `Ixz = ∫x̃z̃ dA` about the centroid [LAGACE-U15 p. 9 (booms); ASM-B4 B4.5.1.4 p. 9
   (non-principal axes, tan 2θ = 2Ixy/(Iy − Ix))].
@@ -69,8 +86,10 @@ round-off).
     [LAGACE-U15 pp. 14–15]. With `dM/dy = −S`, `∂σ/∂y = −S(a₁x̃ + b₁z̃)`, where (a₁, b₁)
     belong to a unit moment. The flow is quadratic along each wall, and the open flow returns
     to zero around the cell, which is checked in code.
-  - *Closing part.* A constant closing flow `q₀` comes from torque equivalence about the origin,
-    `Σ c_i(∫q_b + q₀L_i) = −x_S S + T` with `c_i = (P_i × e_i)_y` [LAGACE-U15 pp. 18–23].
+  - *Closing part.* A constant closing flow `q₀` comes from torque equivalence, written about
+    the pole `P₀ = (x₀, z₀)`: `Σ c_i(∫q_b + q₀L_i) = −(x_S − x₀) S + T` with
+    `c_i = ((P_i − P₀) × e_i)_y` [LAGACE-U15 pp. 18–23]. This is the same statement as about
+    the origin, because the flow's force resultant is `(0, S)`.
 - **Twist rate.** `θ' = −(1/(2 A_s G)) ∮ q/t ds` (∫τ ds = 2AG dα/dx, [LAGACE-U15 p. 21]),
   where `A_s` is the signed enclosed area, so both node orientations give the same twist.
 - **Shear centre.** The `x_S` for which `∮ q/t ds = 0`, i.e. a shear that produces no twist
@@ -101,8 +120,19 @@ The distributed loads must be polynomials of degree ≤ 8 inside each element, s
 breakpoint is a node. Every integral (S, M, slope, deflection, twist, and the element extremes
 at Gauss points and ends) then uses 6-point Gauss–Legendre quadrature, which is exact to
 degree 11. The closed-form cantilever cases are therefore reproduced to round-off at any mesh.
-Point loads must sit on nodes. The validation report lists the closed forms ([ASM-B4] Table
+Point loads must sit on nodes, to `NODE_MATCH_REL × max(span, |y|, 1)` with
+`NODE_MATCH_REL = 1e-12`. The validation report lists the closed forms ([ASM-B4] Table
 B4.1.1-2, Vol. I §B4 pp. 3–4).
+
+`solve_cantilever` raises `BeamInputError`, a `ValueError` whose `field` attribute and message
+name the field (e.g. `y`, `point_loads[2].y`, `stiffness.ei`), for:
+- nodes that are non-finite or not strictly increasing;
+- a non-finite `x_ref`;
+- a point load whose `y`, force or torque is non-finite, or which is off a node;
+- stiffness arrays that do not have one value per element;
+- `EI` or `GJ` that is not finite and > 0;
+- a shear flexibility that is not finite and ≥ 0;
+- a non-finite shear-centre position.
 
 ## 4. Loads (`wingbox.py`)
 
@@ -115,6 +145,19 @@ B4.1.1-2, Vol. I §B4 pp. 3–4).
   mass (`design_mass` or `/mass/max_takeoff_mass`) and `q` comes from `equivalent_airspeed`
   (½ρ₀V_E²) or from the span-load conditions. `L'` is constant inboard of the first strip and
   linear to zero at the tip, so it is piecewise linear and integrates exactly.
+- **Reported lift and relief.** For each case:
+  - `lift_half_wing` (`CaseResult.lift_half`) is `∫ L'(y) dy` from the box root `y₀` (the
+    wing's first section, or `root_y`) to the tip. This is the lift the beam carries.
+  - Strips inboard of `y₀` enter it only through the value of `L'` at `y₀`, which is
+    interpolated linearly between the strips on either side of `y₀`.
+  - `relief_half_wing` is `n g` times the mass the box carries: the box itself (when
+    `box_mass_relief`), the distributed masses and the point masses.
+  - So `root_shear = lift_half_wing − relief_half_wing`, to round-off.
+
+  Before the SV-5 fix, with `root_y` outboard of the first strips, the reported lift
+  integrated `L'` from the first strip instead of from `y₀`. It was 23 % above the lift the
+  beam carries in the stub-loading node case, and 26 % above in the verification's synthetic
+  case. The beam loads, sizing, deflection and twist were not affected.
 - **Inertia relief.** `−n g m'(y)` acts on the box material itself (when `box_mass_relief`),
   on user distributed masses and on point masses (`point_masses`, or `mass_items` placed at
   their CG). The box is the right half (`y ≥ 0`) under symmetric loading, so the mirror image
@@ -124,7 +167,12 @@ B4.1.1-2, Vol. I §B4 pp. 3–4).
   An item at exactly `y = 0` lies on the plane of symmetry: it is one item, not a mirrored
   pair, so the right-half box carries half of its mass, with a warning (carried whole, the
   implied mirror would count it twice). Only `y = 0` exactly is halved: an item at any
-  `y > 0`, even `y = 1e-12`, is carried whole, and its mirror image is implied. `point_masses` are half-model values, taken as given. The box mass depends on the sizing, so a fixed-point iteration runs on the
+  `y > 0`, even `y = 1e-12`, is carried whole, and its mirror image is implied. `point_masses` are half-model values, taken as given.
+  Every point-mass station is a beam node. Mesh points closer together than
+  `MESH_MERGE_REL × (tip − root)`, with `MESH_MERGE_REL = 1e-9`, are merged as round-off
+  duplicates. A point mass whose station was merged is applied at the node it was merged
+  into. It moves by at most 1e-9 of the box span, so its moment about the root changes by at
+  most that fraction. The box mass depends on the sizing, so a fixed-point iteration runs on the
   per-element mass until the relative change is ≤ 1e-10.
 - **Torque about `x_ref`.** It has three parts:
   - the lift acting at `lift_chord_fraction` (default 0.25) of the local chord;
@@ -138,6 +186,23 @@ B4.1.1-2, Vol. I §B4 pp. 3–4).
   - Cases: `limit_positive`, `limit_negative` (if given), `ultimate_positive`,
     `ultimate_negative`.
   - The node reports where each case came from (`load_case_sources`).
+
+**Input validation.** `size_wing_box` raises `WingBoxInputError`, a `ValueError` whose
+`field` attribute and message name the field (e.g. `cases[1].dynamic_pressure`,
+`point_masses[0].x`). It does so for:
+- no load cases, or a case `kind` other than `limit` or `ultimate`;
+- a non-finite load factor;
+- a dynamic pressure that is not finite and > 0;
+- a design mass that is not finite and > 0;
+- a non-finite `cm_ac`, or a `lift_chord_fraction` outside [0, 1];
+- a point mass whose `y` is not finite or outside the box span, whose mass is not finite or
+  is negative, or whose `x` is not finite;
+- a distributed mass with an invalid span, mass per span or `x`;
+- minimum gauges that are not finite and > 0, or `cap_area_min` that is not finite and ≥ 0;
+- `n_elements` or `max_relief_iterations` that is not an integer ≥ 1.
+
+The node validates its own settings first, so these errors matter to direct callers of the
+Python API.
 
 ## 5. Sizing
 
@@ -187,7 +252,17 @@ worst load over the element, which makes the scheme first order in the element l
   (fine) value. It is indicative, not a bound: measured true ÷ estimate 0.97–1.04 on the
   three cases of validation report §4 (issue #86). Before #86 the node halved only the uniform
   count, and the strip nodes stayed in both meshes, so the change was not a halving and the
-  true error reached 2.3 × the estimate.
+  true error reached 2.3 × the estimate;
+- why it is not a bound: if a quantity converges at observed order `p`, the estimate
+  `|v(h) − v(2h)|` equals `(2^p − 1)` times the true error. So true ÷ estimate is
+  `1/(2^p − 1)`, which is above 1 whenever `p < 1`. The tip deflection's observed order is
+  about 0.99 on the 31 off-grid strips of issue #86. That predicts 1.014, against 1.0136
+  measured by the independent verification (finding SV-8). The ratio is ≤ 1.1 only while
+  `p ≥ log₂(1 + 1/1.1) = 0.933`; it is 1.23 at `p = 0.86` and 1.35 at `p = 0.8`. The
+  estimate is kept as the unscaled Richardson value, not inflated by a safety factor: a
+  factor would make it conservative but not a proven bound, and would change every reported
+  `numerical_error`. SV-8 (low) is accepted as this documented limitation: the verifier's
+  check that every estimate bounds its error stays in place as a strict xfail on that case.
 
 ## 6. Materials (`materials.py`)
 
