@@ -17,7 +17,7 @@ included, so a stale lock file never blocks anything.
 ``aeroforge-server`` takes them before it binds its port; ``python -m aeroforge.project.datastore
 migrate`` and ``restore`` take them too, so a migration never runs under a live service. A second
 service on the same home waits up to ``wait_s`` (an orphaned service still shutting down is
-allowed to finish, D-022) and then refuses to start (:class:`HomeInUseError`).
+allowed to finish) and then refuses to start (:class:`HomeInUseError`).
 
 Where a lock cannot be taken at all (DV-26): ``<home>.lock`` cannot be created (a home at a
 volume root, whose parent is not writable; a read-only volume; a planted symlink, which is never

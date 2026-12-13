@@ -1,4 +1,4 @@
-"""Agent sessions (D-049): one per assistant chat.
+"""Autonomous agent sessions: one per assistant chat.
 
 A session is the :class:`~aeroforge.service.tools.GatewayObserver` of its chat's gateway, so it
 sees every tool call no matter which provider made it (CLI agents reach the gateway through the

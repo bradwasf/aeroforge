@@ -14,10 +14,10 @@ dependencies = [
   "numpy>=2.1",
   "scipy>=1.15",  # qmc.LatinHypercube/Sobol(rng=), differential_evolution(rng=) (SPEC-007)
   "pydantic>=2.9",
-  # component manager (DECISIONS D-037, D-038): Ed25519 for minisign signatures; wheel installer
+  # component manager: Ed25519 for minisign signatures; wheel installer for isolated store
   "cryptography>=44",
   "installer>=0.7",
-  # portable process limits (issue #25, D-018): process-tree resident-set / CPU-time sampling
+  # portable process limits (issue #25): process-tree resident-set / CPU-time sampling
   # and tree kill on Windows, macOS and Linux (aeroforge.portable.limits). BSD-3-Clause.
   "psutil>=7.2",
 ]
@@ -35,7 +35,7 @@ cad = ["cadquery-ocp>=7.9.3.1,<9"]
 # Aerodynamic solver adapters (aeroforge.solvers.aero: AeroSandbox VLM/AeroBuildup/LiftingLine, NeuralFoil).
 aero = ["aerosandbox>=4.2", "neuralfoil>=0.3"]
 # python-control hard-requires matplotlib (~58 MB with its deps) and imports pyplot on import;
-# optional so the base install stays lean (DECISIONS D-021).
+# kept optional so the base install stays lean and loads on demand.
 control = ["control>=0.10.1"]
 
 [project.scripts]

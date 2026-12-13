@@ -1,9 +1,9 @@
-"""Round-2 independent re-check of PR #47 (feat/ai-agents) after fix round 1 (D-055).
+"""Round-2 independent re-check of AI agent provider restriction and consent policy.
 
 Written by the verifier. Criteria were committed first
 (validation/reports/ai-agents-verification.md, "R2.0 Round 2 expectations"). Adversarial
 cases for the two high defects (AI-D1/D2: ACP permission and structural checks) and for AI-D5
-(Codex allow-list and version gate), plus D-055 fail-closed and consent checks.
+(Codex allow-list and version gate), plus fail-closed provider restriction and consent checks.
 
 No real agent CLI is run: every CLI is a fake in ``tmp_path`` found through an explicit
 ``env`` PATH; no prompt reaches any model or network.
@@ -172,7 +172,7 @@ def test_R2_3_codex_suffixed_old_version_is_not_usable(svc, tmp_path):
 
 
 # =========================================================================================
-# R2-4: D-055 fail closed — Gemini CLI and OpenCode 2.x
+# R2-4: Provider restriction fail-closed — Gemini CLI and OpenCode 2.x
 # =========================================================================================
 GEMINI_FLAGS = ["--acp", "--experimental-acp", "--policy", "--admin-policy",
                 "--allowed-mcp-server-names", "--extensions"]

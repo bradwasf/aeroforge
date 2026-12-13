@@ -1,4 +1,4 @@
-"""Portable CPU-time and memory limits for child processes (issue #25, D-018, ARCH §8).
+"""Portable CPU-time and memory limits for child processes (issue #25, ARCH §8).
 
 Mechanisms, chosen per platform by :func:`plan_limits` (a pure function, unit-tested for
 every platform on any host):

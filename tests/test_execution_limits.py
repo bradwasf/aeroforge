@@ -1,4 +1,4 @@
-"""Per-node CPU-time and memory limits enforced at run time (T19, D-018, ARCH §8).
+"""Per-node CPU-time and memory limits enforced at run time (ARCH §8).
 
 A node over its limit is killed and recorded as a typed failure (``ResourceLimitExceeded``),
 never truncated; within its limits it produces the same outputs, under the same key, as an
@@ -280,7 +280,7 @@ def test_cpu_used_while_importing_the_node_module_is_not_counted(monkeypatch):
 
 
 def test_a_node_timeout_only_tightens_the_engine_default():
-    # issue #90 (D-065 rule for timeout_s): a node's own timeout above the ceiling is lowered
+    # issue #90 (tighten-only rule for timeout_s): a node's own timeout above the ceiling is lowered
     # (a CPU limit far above the burn runs it in its own process, killed at the timeout)
     spec = NodeSpec("slow", E.BurnCPU, settings={"seconds": 60}, timeout_s=1e9,
                     limits=NodeLimits(cpu_seconds=500))

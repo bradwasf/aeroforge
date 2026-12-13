@@ -1,4 +1,4 @@
-"""D-045: the platform minimums are the maximum of the measured floors, stated once
+"""Platform minimums are the maximum of the measured floors, stated once
 (``desktop/platform-minimums.json``) and equal everywhere they are stated; nothing built may need
 more. The measurement itself (``desktop/scripts/os_floor.py``) is tested on synthetic binaries."""
 
@@ -312,7 +312,7 @@ def test_equal_to_the_component_policy_when_present():
     is in this tree, the desktop minimums must equal its max_floor."""
     policy = REPO / "packaging" / "components" / "platform-policy.json"
     if not policy.is_file():
-        return  # before #38 merges: equal by hand to its D-045 values (PR #36 port note)
+        return  # fallback when platform-policy.json is absent
     floor = json.loads(policy.read_text())["max_floor"]
     assert {k: floor[k] for k in ("macos", "glibc")} == {"macos": M["macos"], "glibc": M["glibc"]}
 

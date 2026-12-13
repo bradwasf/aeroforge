@@ -361,7 +361,7 @@ def naca16_section(
     """NACA 16-series section: 4-digit-modified (I = 4, m = 0.5) plus the a = 1.0 mean line.
 
     The thickness is laid off normal to the mean line ([NASA-TM4741] p. 9) except over the last
-    L = :func:`sixteen_te_blend_length` of chord (``max(L_min, y_t(1))``, D-047), where the
+    L = :func:`sixteen_te_blend_length` of chord (``max(L_min, y_t(1))``), where the
     direction angle is blended to the chord normal with the C2 weight :func:`te_blend_weight`
     (AeroForge convention, verification VD-01, VD-11 and VD-18). Reason: the a = 1 line's slope is infinite at the trailing edge
     (``(c_li/4π) ln(1 - x)``) and the 16-series TE is open (``y_t(1) = 0.002 (t/c)/0.2``), so the
@@ -501,7 +501,7 @@ def sixteen_te_min_monotone_length(thickness: float, cl_i: float) -> float:
        the passing end.
 
     The blend actually used is :func:`sixteen_te_blend_length`, which does not go below
-    ``y_t(1)`` (D-047). ``c_li = 0`` needs no blend and raises ``ValueError``.
+    ``y_t(1)``. ``c_li = 0`` needs no blend and raises ``ValueError``.
     """
     require_scalar(thickness=thickness, cl_i=cl_i)
     thickness, cl_i = float(thickness), float(cl_i)
@@ -525,7 +525,7 @@ def sixteen_te_min_monotone_length(thickness: float, cl_i: float) -> float:
 
 @finite_cache(maxsize=1024, scalars=("thickness", "cl_i"))
 def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
-    """Chord length L over which the 16-series thickness direction is blended (D-047, VD-18).
+    """Chord length L over which the 16-series thickness direction is blended (``max(L_min, y_t(1))``).
 
     ``L = max(L_min, y_t(1))``: the smallest length that keeps both surfaces monotone with the
     margin :data:`TE_BLEND_MARGIN` (:func:`sixteen_te_min_monotone_length`), but not shorter than

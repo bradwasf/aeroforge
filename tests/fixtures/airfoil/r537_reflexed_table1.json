@@ -7,7 +7,7 @@
  },
  "printed_page": 522,
  "pdf_page": 2,
- "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10, T22-01 implementer; one transcription (D-015 double transcription is for the verifier)",
+ "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10; first transcription (paired with independent second transcription in verify_second_transcription.json)",
  "note": "Table I reflexed rows. Column k2/k1 is printed without a scale label; the formula gives values 1e-4 times the printed numbers.",
  "notation": "R537: p = position of maximum camber, m = junction point; TM-4741 uses m for the position and r for the junction.",
  "rows": [

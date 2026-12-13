@@ -1,4 +1,4 @@
-"""Licence guard (DECISIONS.md D-016): AeroForge's aero paths must not load GPL-incompatible
+"""Licence guard (GPL-3.0-or-later compliance): AeroForge's aero paths must not load GPL-incompatible
 CasADi plugins.
 
 The casadi wheel (LGPL) bundles Ipopt/MUMPS (EPL-2.0), METIS (EPL-1.0) and the COIN-OR

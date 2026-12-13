@@ -326,7 +326,7 @@ def test_override_acknowledged_needs_review_and_strict(policy: la.Policy) -> Non
 
 
 def test_bundling_needs_review_blocks_only_strict_release_audits(policy: la.Policy) -> None:
-    # D-042 amendment, item 2: matplotlib is accepted for pip installation, but its
+    # Bundling review rule: matplotlib was accepted for pip installation, while its
     # redistribution inside a desktop/installer bundle is needs-review.
     report = {
         "packages": [

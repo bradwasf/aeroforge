@@ -64,7 +64,7 @@ def test_tools_per_tier_and_no_approval_tool(svc):
     assert got["execute"] == got["report"] | EXECUTE
     assert got["agent"] == got["execute"] | AGENT
     every = {t.name for t in tool_catalog()}
-    # no approval, tier, budget or limit tool exists at any tier (D-049)
+    # no approval, tier, budget or limit tool exists at any tier (autonomous agent safeguards)
     assert not any(w in n for n in every
                    for w in ("approve", "head", "graph_definition", "tier", "budget", "limit",
                              "permission", "settings"))

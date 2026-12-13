@@ -15,7 +15,7 @@ result is checked to depend only on the OS C library (macOS ``otool -L``: libSys
 ``readelf -d`` NEEDED entries and ``ldd``: glibc family only). The OS floor is measured
 (``os_floor.py``) on each binary **and on the GCC runtime archives it links statically** (their
 objects' floor is the binary's real floor even when its own ``minos`` says less); ``--strict`` (release) fails if anything needs more than the
-app's stated minimums (``desktop/platform-minimums.json``, D-045: macOS and glibc). On macOS
+app's stated minimums (``desktop/platform-minimums.json``, maximum measured macOS and glibc floors). On macOS
 ``MACOSX_DEPLOYMENT_TARGET`` defaults to that minimum.
 
 GPL compliance (written up in docs/release/third-party.md): the binaries ship *with their
@@ -54,8 +54,8 @@ REPO = DESKTOP.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import os_floor  # noqa: E402
 
-#: D-045: the stated minimums (equal to tauri.conf.json minimumSystemVersion and, once #38
-#: merges, to packaging/components/platform-policy.json; tests/test_platform_minimums.py)
+#: Stated OS minimums (maximum measured floors; equal to tauri.conf.json minimumSystemVersion
+#: and packaging/components/platform-policy.json; checked by tests/test_platform_minimums.py)
 MINIMUMS = json.loads((DESKTOP / "platform-minimums.json").read_text())
 MIN_MACOS = MINIMUMS["macos"]
 MAX_GLIBC = MINIMUMS["glibc"]
@@ -318,7 +318,7 @@ def main() -> int:
         if over:
             worst = max(over, key=lambda f: os_floor.vkey(f.version))
             problems.append(f"{name}: needs {worst.os} {worst.version} ({worst.how}, {worst.file}) > "
-                            f"the stated minimum {MINIMUMS[worst.os]} (D-045)")
+                            f"the stated minimum {MINIMUMS[worst.os]}")
         foreign = foreign_deps(dst)
         if foreign:
             problems.append(f"{name}: depends on non-system libraries {foreign}")

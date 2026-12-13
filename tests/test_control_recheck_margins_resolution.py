@@ -8,7 +8,7 @@ the implementation's method:
 Tolerances (fixed before running):
 * Evaluation-error bound: the actual error of a float evaluation of ``L`` at the binary64
   evaluation point (against the exact value there rounded once, hence ``+ u|L|``) must not
-  exceed the bound. Since round 4 (D-041) the bound for ``n <= 20`` is computed from an exact
+  exceed the bound. For ``n <= 20`` the bound is computed from an exact rational
   evaluation, and the claim is stated at the binary64 point ``Realisation.points(w)``: for a
   discrete loop that point is the rounded ``e^{j w dt}``, and the difference to the ideal
   unit-circle point is not part of the claim. The test now evaluates the oracle at that same
@@ -349,7 +349,7 @@ def test_repeated_lightly_damped_pole_not_on_axis():
 
 
 # --------------------------------------------------------------------------------------
-# analysis: margin conditioning flags reach the closed-loop result (D-015)
+# analysis: margin conditioning flags reach the closed-loop result
 # --------------------------------------------------------------------------------------
 def test_margin_flags_propagate_to_analysis_status(monkeypatch):
     import dataclasses

@@ -225,7 +225,7 @@ def test_tampered_outputs_are_rejected(tmp_path, bad):
 
 
 def test_tampered_but_valid_outputs_are_validated_without_the_user_validator(tmp_path, _count_file):
-    # Documented limit (graph.md, D-019): the store is not authenticated. A value that passes
+    # Documented threat-model limit (docs/modules/graph.md): the store is not authenticated. A value that passes
     # the schema's types and constraints is served as stored; the user validator is not run
     # on it (it ran once, when the value was produced).
     root = tmp_path / "results"

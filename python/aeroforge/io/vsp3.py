@@ -1,4 +1,4 @@
-"""OpenVSP ``.vsp3`` import and export (Tier 1, D-043).
+"""OpenVSP ``.vsp3`` import and export (Tier 1 parametric import).
 
 A ``.vsp3`` file is an XML dump of OpenVSP parameter containers: each component (``Geom``)
 lists its parameters as ``<Group><Name Value="…"/></Group>`` elements, plus its cross-section

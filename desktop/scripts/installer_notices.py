@@ -33,7 +33,7 @@ the runtime):
 * a Rust crate, Python package or npm package whose licence verdict is not ``pass`` or
   ``accepted`` (``violation``, ``needs-review`` acknowledged or not, ``accepted-with-conditions``);
 * a Python package whose policy override has ``bundling = "needs-review"`` (accepted for pip
-  installation only, D-042 amendment), e.g. matplotlib;
+  installation only, not cleared for installer redistribution), e.g. matplotlib;
 * a Python package that belongs only to an extra the runtime excludes (``RUNTIME.json``
   ``excluded_extras``);
 * a test-only package (unless ``--allow-test-packages``, lifecycle test runtimes only), or a

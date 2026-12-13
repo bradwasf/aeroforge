@@ -26,7 +26,7 @@ monotone on a surface (a cambered nose wraps round the leading edge)."""
 
 @dataclass(frozen=True)
 class NumericalError:
-    """A numerical-error estimate attached to a generated result (DECISIONS D-015 item 3a).
+    """A numerical-error estimate attached to a generated result.
 
     Attributes
     ----------
@@ -70,7 +70,7 @@ class SectionCoordinates:
     upper, lower
         ``(n, 2)`` arrays of (x/c, y/c), leading edge to trailing edge.
     numerical_error
-        D-015 numerical-error estimates of the generation step.
+        Numerical-error estimates of the generation step.
     sources
         SOURCES.md keys of the equations used.
     warnings

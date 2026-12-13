@@ -1,6 +1,6 @@
 """Agent-CLI providers with fake CLIs: detection, probe cache, sign-in, each wire protocol, tool
 calls through the real MCP server + bridge + gateway, tiers, limits, cancel/timeout tree kill,
-secrets, and the D-049 autonomous flow (build a plane, run, report, undo).
+secrets, and the autonomous agent flow (build a plane, run, report, undo).
 
 The fakes (tests/fake_agents/fake_agent.py) speak each CLI's protocol; no real CLI, model or
 network is used.
@@ -45,7 +45,7 @@ def agent(svc, fakes, provider, steps, **script):
     fakes.install(CLI_NAMES[provider])
     fakes.script({"steps": steps, **script})
     a = make_assistant(svc, fakes)
-    if provider == "antigravity":  # partial restriction: one-time consent (D-055)
+    if provider == "antigravity":  # partial restriction: one-time in-panel consent
         consent(a, provider)
     assert a.status()["provider"] == provider
     return a
@@ -64,7 +64,7 @@ def test_detects_every_fake_cli_with_version_auth_and_defaults(svc, fakes):
     assert st["claude"]["path"] == str(fakes.bin / "claude")
     assert st["claude"]["auth"] == "signed_in" and st["codex"]["auth"] == "signed_in"
     assert st["opencode"]["auth"] == "unknown" and st["antigravity"]["auth"] == "unknown"
-    # fully restricted providers are on and usable (D-055: Codex hardened, so full)
+    # fully restricted providers are on and usable (Codex hardened, so full)
     for pid in ("claude", "opencode", "codex"):
         assert st[pid]["enabled"] and st[pid]["usable"] and st[pid]["tools_restricted"] == "full"
         assert not st[pid]["consent_required"]
@@ -263,7 +263,7 @@ def test_antigravity_offers_no_fs_or_terminal_and_never_grants(svc, fakes):
     assert caps == {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}
     rec = next(r for r in fakes.log() if "mcp_servers" in r)
     assert [s["name"] for s in rec["mcp_servers"]] == ["aeroforge"]
-    # even a request for an AeroForge tool is cancelled (D-055: as T3 Code, never grant)
+    # even a request for an AeroForge tool is cancelled (as T3 Code does, never grant)
     perm = next(r["permission"] for r in fakes.log() if "permission" in r)
     assert perm["outcome"] == {"outcome": "cancelled"}
     assert not [r for r in fakes.log() if r.get("tool") == "list_projects"]
@@ -376,7 +376,7 @@ def test_closing_the_stream_cancels_the_agent(svc, fakes):
 
 
 # =========================================================================================
-# D-049: autonomous agent — build a plane, run, report; labels; undo
+# Autonomous agent tier — build a plane, run, report; labels; undo
 # =========================================================================================
 def build_plane_steps() -> list[dict]:
     return [

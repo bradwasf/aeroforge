@@ -53,7 +53,7 @@ class CaseResult(Frozen):
     ixy: EstI  # type: ignore[valid-type]
     ixz: EstI  # type: ignore[valid-type]
     iyz: EstI  # type: ignore[valid-type]
-    """Inertia tensor about the case CG, structural axes (product integrals), with D-015
+    """Inertia tensor about the case CG, structural axes (product integrals), with accuracy
     metadata."""
     breakdown: dict[str, KG]
 
@@ -181,7 +181,7 @@ class MassBuildupNode(AnalysisNode):
                 for s in samples
             ]
             mtom = mass.get("max_takeoff_mass")
-            # D-015 §3 (defect R4): a case heavier than MTOM is outside the node's domain, and
+            # Domain check: a case heavier than MTOM is outside the node's domain, and
             # every estimate of that case (mass, CG, inertia) is marked outside_domain
             in_domain = True
             if mtom is not None:

@@ -1,5 +1,5 @@
 """Verifier, round 3 (validation/reports/desktop-verification.md §4.1): fix round 3 (4ad6e88) and
-D-045, beyond the implementer's tests and the round-1/round-2 verifier tests.
+measured-floor platform minimums, beyond the implementer's tests and the round-1/round-2 verifier tests.
 
 Expectations were committed before any of these ran (§4.1). Defects are strict xfails (DV-n);
 observations are plain tests that pin today's behaviour and say so in their names. Every
@@ -626,7 +626,7 @@ def test_dv21_a_lifetime_or_raw_identifier_named_r_before_a_string_hides_later_c
 # M-4: a drift of a stated minimum must fail tests/test_platform_minimums.py (DV-22)
 # =============================================================================================
 DV22 = (
-    "defect DV-22 (Low): the D-045 equality test checks the release notes and the design doc by "
+    "defect DV-22 (Low): the platform-minimum equality test checks the release notes and the design doc by "
     "substring presence only (`f'macOS {M}' in notes`), and process.md, testing.md and "
     "code-signing.md not at all, although the PR says every statement is kept equal by the "
     "test. Measured (report §4.2 M-4): 7 of 16 single-statement drifts pass the test"

@@ -1,4 +1,4 @@
-"""Round-5 re-check: project-store integrity after fix round 4 (R4-4 to R4-7), D-019.
+"""Round-5 re-check: project-store integrity after fix round 4 (R4-4 to R4-7; log-bound approvals).
 
 Expectations, fixed in writing before the first run (report, "Round-5 re-check", S):
 
@@ -233,7 +233,7 @@ def test_s2_crafted_stage_after_deleting_the_log_is_detected_with_revisions(tmp_
 def test_s2_crafted_stage_after_deleting_the_log_of_an_empty_project_is_the_known_limit(
     tmp_path,
 ):
-    """D-019 Known limits: 'Deleting log.jsonl and log.head of a project that has no revision
+    """Documented threat-model limit: 'Deleting log.jsonl and log.head of a project that has no revision
     files and no head.' A crafted stage adds a log_recovered record to the rebuilt log; the
     result is the same project, with its approvals (none) and no head."""
     p = Project.create(tmp_path / "p", "x", clock=H4.clock)

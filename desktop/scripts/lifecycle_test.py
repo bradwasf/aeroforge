@@ -15,7 +15,7 @@ N+1 = 0.0.2 (also ``test-settings-v2``, a synthetic desktop-settings migration).
 includes a test-only plugin (``desktop/tests/lifecycle_plugin``) whose node holds a graph run
 open, so deferral is tested against a real service job. N+1's update artifact is packaged and
 signed with ``package_updates.py``, ``make_release.py --unsigned`` and
-``scripts/release/sign_release.py`` exactly as a release is (D-023: CI drafts, the maintainer signs),
+``scripts/release/sign_release.py`` exactly as a release is (unsigned draft, then offline maintainer signing),
 and served by a local HTTPS server (Python ``ssl``) on 127.0.0.1.
 
 The app is driven by its test-only automation hook (``AEROFORGE_TEST_AUTOMATION``; see
@@ -31,7 +31,7 @@ downgrade guards, restore); L10 offline / auto-check off (exact requests recorde
 uninstall keeps data (Windows); L12 install under a mode-0775 Applications folder and bundle
 file modes (macOS; merge-order dependency on #28, see scenario_install_location); L13 the
 service never outlives the app (SIGTERM, SIGKILL, crash); L14 the built bundles' measured OS
-floor is within the stated minimums (D-045).
+floor is within the stated minimums.
 
 Platforms: macOS (the .app bundle; run here) and Windows (NSIS per-user installer; the same
 scenarios plus install/uninstall, run by the release workflow or inside a Windows VM; see
@@ -980,7 +980,7 @@ def scenario_kill_during_job(env: Env, sid: str, k: int, limit: float) -> None:
 
 
 def scenario_os_floor(b: dict[str, Path]) -> None:
-    """L14 (D-045): the freshly built N and N+1 bundles need no newer OS than the stated
+    """L14: the freshly built N and N+1 bundles need no newer OS than the stated
     minimums (``desktop/platform-minimums.json``), measured file by file with ``os_floor.py``,
     and the bundle declares exactly that macOS minimum (``LSMinimumSystemVersion``)."""
     if not (DESKTOP / "platform-minimums.json").is_file() or not (HERE / "os_floor.py").is_file():
@@ -1007,7 +1007,7 @@ def scenario_os_floor(b: dict[str, Path]) -> None:
                     "LSMinimumSystemVersion": plist.get("LSMinimumSystemVersion")}
         ok = ok and not over and plist.get("LSMinimumSystemVersion") == stated["macos"] and bool(floors)
     record("L14", "built N and N+1 need no newer OS than the stated minimums, and declare the "
-                  "macOS minimum (D-045)", ok, ev_)
+                  "macOS minimum", ok, ev_)
 
 
 def scenario_failed_migration(work: Path, b: dict[str, Path], ca: Path) -> None:
@@ -1088,7 +1088,7 @@ def make_manifests(work: Path, dist: Path, key: Path, wrong_key: Path, port: int
         if f.is_file():
             shutil.copy2(f, good / f.name)
     base = f"https://127.0.0.1:{port}/good/"
-    # the production path (D-023): an unsigned draft as CI makes it, then sign_release.py as the
+    # the production path: an unsigned draft, then offline signing with sign_release.py as the
     # maintainer runs it (here with the throwaway key, an empty password and no upload)
     unsigned = serve / "unsigned"
     shutil.move(str(good), unsigned)

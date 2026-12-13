@@ -391,7 +391,7 @@ def test_r2_tgap_miss_equals_xfoil_derivation(code, closed):
 
 
 def test_r2_tgap_second_application_9412():
-    """D-044: 4.7e-6 c at blend 0.01 on NACA 9412 (gap 0.01), 4.7e-8 c after a second
+    """set_te_gap gap-miss contract: 4.7e-6 c at blend 0.01 on NACA 9412 (gap 0.01), 4.7e-8 c after a second
     application; the second miss is predicted by the same bracket at the new δ."""
     p = normalise_coordinates(R.section_points(R.NacaR2.parse("9412"), R.selig_u(100)))[0]
     e = {"op": "set_te_gap", "gap": 0.01, "blend": 0.01}

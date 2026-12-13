@@ -454,7 +454,7 @@ def _markdown(ev: dict[str, Any]) -> str:
     L.append("")
     L.append("## Requirements and compliance")
     L.append("")
-    L.append("Compliance accounts for uncertainty (D-015). Each margin is enclosed by "
+    L.append("Compliance accounts for numerical and model-form uncertainty. Each margin is enclosed by "
              "outward-rounded interval arithmetic over the input uncertainty box (a rigorous "
              "bound; Moore, Kearfott & Cloud 2009): **met** if the whole enclosure is ≥ 0, "
              "**violated** if it is entirely < 0, else **indeterminate**. The *linearised "
@@ -654,7 +654,7 @@ def _html(ev: dict[str, Any], svgs: dict[str, str]) -> str:
     o.append("<p class='mut'>Every number carries its unit and provenance class. Values that "
              "are not fresh for this revision are shown as — and never substituted.</p>")
 
-    o.append("<h2>Requirements and compliance</h2><p class='mut'>Uncertainty-aware (D-015): "
+    o.append("<h2>Requirements and compliance</h2><p class='mut'>Uncertainty-aware: "
              "each margin is enclosed by outward-rounded interval arithmetic over the input "
              "uncertainty box (a rigorous bound). <b>met</b> if the whole enclosure is ≥ 0, "
              "<b>violated</b> if it is entirely &lt; 0, else <b>indeterminate</b>. The "
@@ -852,7 +852,7 @@ def generate(
         "project": {"id": project_id, "name": p.name},
         "revision": _rev(rev_info),
         "compare_to": _rev(svc.get_revision(project_id, cmp_id)) if cmp_id else None,
-        # D-049: revisions in this revision's history that an AI agent applied and no human
+        # Revisions in this revision's history that an AI agent applied and no human
         # has reviewed yet (the report must say so)
         "agent_applied_unreviewed": [
             {"id": r["id"], "author": r["author"], "message": r["message"],

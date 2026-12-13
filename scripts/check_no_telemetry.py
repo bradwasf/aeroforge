@@ -16,7 +16,7 @@ header and field). This check fails if
    string literal, other than a docstring or a ``homepage=`` argument (provenance metadata),
    with a URL to any host but loopback; the two JSON Schema identifiers (``$id``/``$schema``,
    never fetched) and the project's own GitHub Releases (component downloads the user asks
-   for, D-050; an f-string of module-level string names is checked as the URL it builds) are
+   for, served from GitHub Releases; an f-string of module-level string names is checked as the URL it builds) are
    the only exceptions;
 3. web UI source uses a beacon/analytics API (``navigator.sendBeacon``, a ``gtag``/``analytics``
    global) or a hard-coded absolute http(s) URL to a non-loopback host in a network call;
@@ -279,7 +279,7 @@ def _url_problems(where: str, text: str) -> list[str]:
 
 def check_python(root: Path) -> list[str]:
     """DV-7c: the sidecar may only name loopback URLs, the schema identifiers, and the
-    project's own GitHub Releases (the component manager's downloads, D-050; run only when the
+    project's own GitHub Releases (the component manager's downloads; run only when the
     user asks for a component)."""
     problems = []
     pkg = root / "python" / "aeroforge"

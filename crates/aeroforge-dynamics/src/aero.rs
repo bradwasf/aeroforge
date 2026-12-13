@@ -98,7 +98,7 @@ pub struct Validity {
     pub nondim_rate_max: f64,
     /// Upper end of the nondimensional-rate range `|p̂|, |q̂|, |r̂|, |α̇̂|` covered by the
     /// damping data (default [`DEFAULT_NONDIM_RATE_VALIDATED`] = 0.25). Beyond it the sample is
-    /// flagged `NONDIM_RATE_UNVALIDATED` (D-015 `unvalidated`); the value itself is not
+    /// flagged `NONDIM_RATE_UNVALIDATED` (result outside validated domain); the value itself is not
     /// changed (that is the clamp's job). Source of the default: forced-oscillation damping
     /// data are measured at `|p̂| ≤ 0.238` (Brandon et al. 2004, Table 2) and `|r̂| ≤ 0.133`,
     /// `|p̂| ≤ 0.098` (Hoe et al., FASER); linear damping derivatives vary with amplitude near

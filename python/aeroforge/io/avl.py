@@ -1,4 +1,4 @@
-"""AVL ``.avl`` geometry (and ``.mass``) import and export (D-043, Tier 1).
+"""AVL ``.avl`` geometry (and ``.mass``) import and export (Tier 1 parametric import).
 
 Format source: the AVL 3.50 user guide shipped with AVL 3.52 (``avl_doc.txt``, M. Drela and
 H. Youngren, GPL-2.0-or-later) and, where the guide is ambiguous, the reading code of the

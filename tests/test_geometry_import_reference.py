@@ -1,4 +1,4 @@
-"""Geometry import (D-043, Tier 2 reference geometry), the ``import_geometry`` entry point,
+"""Geometry import (Tier 2 reference geometry), the ``import_geometry`` entry point,
 format sniffing, the ``aeroforge import`` CLI and the project use case.
 
 Fixtures: tests/data/geometry_import/reference (make_fixtures.py; PROVENANCE.md). The box is

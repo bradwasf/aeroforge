@@ -1,6 +1,6 @@
 """Assistant settings (``<AEROFORGE_HOME>/config.json`` section ``"assistant"``).
 
-The assistant is always present; nothing has to be configured to use it (D-049 amendment 1).
+The assistant is always present; nothing has to be configured to use it.
 Everything here is an optional *preference*, normally written by the web panel::
 
     {"assistant": {
@@ -85,7 +85,7 @@ class ProviderSettings(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     effort: str | None = Field(default=None, max_length=40)
     consent: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
-    """Install id of the binary the user consented to (partial-restriction providers, D-055);
+    """Install id of the binary the user consented to (for partial-restriction providers);
     written only by the consent route, never by the settings route."""
 
     @field_validator("binary_path")
@@ -119,7 +119,7 @@ class CustomEndpoint(BaseModel):
 
 
 class Limits(BaseModel):
-    """Per-chat bounds of an agent session (D-049). The agent cannot change them."""
+    """Per-chat bounds of an autonomous agent session. The agent cannot change them."""
 
     model_config = ConfigDict(extra="forbid")
     max_tool_calls: int = Field(default=200, ge=1, le=10_000)
@@ -134,7 +134,7 @@ class AssistantConfig(BaseModel):
     provider: str | None = None
     """Selected provider id; ``None`` picks automatically (see ``PREFERENCE_ORDER``)."""
     tier: Literal["agent", "propose"] = "agent"
-    """Default mode of new chats; each chat can switch (agent = autonomous, D-049)."""
+    """Default mode of new chats; each chat can switch (agent = autonomous actions, never approved)."""
     providers: dict[str, ProviderSettings] = Field(default_factory=dict)
     custom: CustomEndpoint | None = None
     limits: Limits = Field(default_factory=Limits)

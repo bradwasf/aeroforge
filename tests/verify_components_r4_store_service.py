@@ -1,4 +1,4 @@
-"""Round-4 verification: R3-S2 (install_id), plan-bound update (TOCTOU), D-050 distribution.
+"""Round-4 verification: R3-S2 (install_id), plan-bound update (TOCTOU), GitHub Releases distribution.
 
 Every key and certificate is a throwaway made inside the pytest temporary directory by the
 existing helpers (ThrowawayCA, Publisher) and deleted with it.
@@ -173,7 +173,7 @@ def test_multi_component_update_can_be_partly_applied_before_a_conflict(
 
 
 # =============================================================================================
-# D-050: rollback through mirrors or old immutable indexes; release-asset URL form end to end
+# GitHub Releases distribution: rollback through mirrors or old immutable indexes; release-asset URL form end to end
 # =============================================================================================
 def _snapshot(pub: Publisher, d: Path) -> Path:
     d.mkdir()
@@ -219,7 +219,7 @@ def test_fresh_store_accepts_an_unexpired_older_index(tmp_path: Path, ca: Throwa
 def test_release_asset_urls_install_with_signature_and_hash_checks(
     tmp_path: Path, ca: ThrowawayCA
 ) -> None:
-    """Artifacts addressed as <server>/releases/download/<tag>/<asset> (the D-050 form) with the
+    """Artifacts addressed as <server>/releases/download/<tag>/<asset> (GitHub Releases form) with the
     signature resolved next to each artifact: installs; a substituted asset is refused."""
     pub = Publisher(tmp_path)
     with HttpsServer(pub.out, ca) as srv:
@@ -247,7 +247,7 @@ def test_release_asset_urls_install_with_signature_and_hash_checks(
 
 
 def test_no_release_tag_or_workflow_exists_for_components() -> None:
-    """D-050: nothing was published. Local tags and the repository's workflow files only (the
+    """Distribution policy: nothing was published. Local tags and the repository's workflow files only (the
     GitHub release and run lists were checked with gh in the report)."""
     tags = subprocess.run(
         ["git", "tag", "--list", "components-*"],

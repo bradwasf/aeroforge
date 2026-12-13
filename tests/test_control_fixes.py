@@ -64,7 +64,7 @@ def test_analyse_accepts_valid_channels():
 
 
 # --------------------------------------------------------------------------------------
-# D6: trim at a limit is flagged (structured, D-015) or refused
+# D6: trim at a limit is flagged (structured accuracy finding) or refused
 # --------------------------------------------------------------------------------------
 def test_trim_flags_structure():
     spec = _pid_spec(output="throttle", measured="V", reference={"channel": "cmd_V"},

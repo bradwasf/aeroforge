@@ -1,4 +1,4 @@
-"""PR #47 fix round 1 (D-055): provider hardening, OpenCode 2.x, never-grant ACP, and the
+"""AI provider restriction policy: provider hardening, OpenCode 2.x, never-grant ACP, and the
 defects AI-D4..D13 not already covered by ``tests/verify_ai_agents.py``.
 
 Every agent CLI here is a fake (``tests/fake_agents``) on a private PATH; nothing reaches a
@@ -93,7 +93,7 @@ def test_every_tool_input_model_forbids_unknown_fields():
 
 
 # =========================================================================================
-# Antigravity: flags, consent (D-055 item 4)
+# Antigravity: flags, one-time consent (partial restriction)
 # =========================================================================================
 @pytest.mark.parametrize("flags,missing", [(["--sandbox"], "--disable-telemetry"),
                                            (["--disable-telemetry"], "--sandbox"), ([], None)])
@@ -124,7 +124,7 @@ def test_antigravity_consent_cannot_be_written_through_settings(svc, fakes):
 
 
 # =========================================================================================
-# Gemini CLI (D-055 item 3)
+# Gemini CLI (full restriction)
 # =========================================================================================
 def test_gemini_settings_and_policy_switch_every_builtin_off():
     assert gemini_system_settings() == {"tools": {"core": []}, "skills": {"enabled": False},

@@ -16,7 +16,7 @@
   non-planar, so its area slightly exceeds the planform area (+8e-5 relative on the
   test-fixture tailplane with −2° root twist).
 * **Body volume**: the model's analytic ``body_volume`` is reported next to the mesh volume.
-* **Numerical error** (D-015 §3a): two-level Richardson extrapolation. The lofted areas and
+* **Numerical error**: two-level Richardson extrapolation. The lofted areas and
   volumes converge as ``Q(h) = Q* + C h^p + O(h^{p+1})`` with formal order ``p = 2`` (piecewise
   linear interpolation of a smooth surface; observed orders 2.000 for wing wetted area and
   1.998 for body volume in validation/reports/geometry*.md). With ``Q(h/2)`` from a mesh in

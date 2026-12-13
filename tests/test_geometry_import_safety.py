@@ -1,4 +1,4 @@
-"""Geometry import (D-043): untrusted input. Entity expansion, XXE, external DTDs, depth and
+"""Geometry import: untrusted input. Entity expansion, XXE, external DTDs, depth and
 size limits, path traversal, URLs, malformed binary headers, and seeded fuzzing of every
 fixture (truncation and byte corruption): an import either succeeds or raises
 ``GeometryImportError``, never another exception, a crash or a hang.

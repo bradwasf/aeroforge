@@ -271,7 +271,7 @@ def test_e1_6_7_rollback_and_same_version_are_not_offered(rig, version):
 def test_e1_7b_build_metadata_is_not_newer(rig):
     """Observation (Info), since resolved: semver's Ord orders build metadata (0.0.1+1 > 0.0.1)
     although SemVer §10 says it has no precedence, so a maintainer-signed `0.0.1+1` used to be
-    offered to 0.0.1. The shell now compares by precedence (`cmp_precedence`, D-022), so it is
+    offered to 0.0.1. The shell now compares by SemVer precedence (`cmp_precedence`), so it is
     not offered; this test was inverted by T21 with that change."""
     r = rig["check"](rig["publish"]("buildmeta", rig["manifest"]("0.0.1+1")))
     assert r["check"] == {"found": None}, r

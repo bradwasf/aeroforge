@@ -1,4 +1,4 @@
-"""Aircraft control design on python-control (DECISIONS D-009).
+"""Aircraft control design built on python-control and SciPy.
 
 Submodules
 ----------
@@ -24,7 +24,7 @@ try:
 except ImportError as exc:  # pragma: no cover - exercised in a subprocess test
     raise ImportError(
         "aeroforge.control needs the optional 'control' extra (python-control). "
-        "Install it with: pip install 'aeroforge[control]'  (DECISIONS D-021)"
+        "Install it with: pip install 'aeroforge[control]'"
     ) from exc
 
 from aeroforge.control.analysis import ClosedLoopAnalysis, analyse

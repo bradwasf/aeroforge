@@ -1,4 +1,4 @@
-"""Portable exclusive inter-process file locks (issue #25, D-018).
+"""Portable exclusive inter-process file locks (issue #25).
 
 One implementation for every lock AeroForge takes on a file (project ``.lock``, the service
 home lock, the component store lock):

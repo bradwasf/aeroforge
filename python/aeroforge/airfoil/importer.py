@@ -1146,7 +1146,7 @@ class ImportResult:
         if dataset is None and src_prov and src_prov.get("kind") == provenance_kind:
             dataset = src_prov.get("dataset")
         if provenance_kind == "database" and dataset is None:
-            raise ValueError("provenance kind 'database' needs a dataset record (D-025)")
+            raise ValueError("provenance kind 'database' needs a dataset record")
         coords = self.repanel.coordinates if self.repanel is not None else self.coordinates
         rec: dict[str, Any] = {
             "importer": "aeroforge.airfoil.import_airfoil/1",

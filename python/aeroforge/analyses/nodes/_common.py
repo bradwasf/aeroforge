@@ -148,7 +148,7 @@ def usable_battery_energy(ctx: NodeContext) -> float:
     return float(sum(b["energy"] * b.get("usable_fraction", 1.0) for b in bats.values()))
 
 
-#: Relative slack of every analyses domain check (D-015 flags): 16 ε ≈ 3.6e-15.
+#: Relative slack of every analyses domain check (validity flags): 16 ε ≈ 3.6e-15.
 #: A value derived from a domain bound by a short chain of floating-point operations can exceed
 #: it by rounding alone, e.g. C_L = 2mg/(ρSV²) evaluated at V_stall = sqrt(2mg/(ρS C_Lmax)):
 #: about a dozen correctly rounded operations (each ≤ ε/2 relative), with the square of the
@@ -202,7 +202,7 @@ def check_flight_condition(
 ) -> bool:
     """Flag a quasi-steady level-flight condition outside the drag polar's validity domain.
 
-    Checks (each a D-015 domain flag): ``C_L = m g/(q S)`` inside the polar's fitted C_L range
+    Checks (each raises a domain validity flag): ``C_L = m g/(q S)`` inside the polar's fitted C_L range
     (upper end ``cl_upper`` if given, else the fit maximum); ``C_L ≤ cl_max`` (below stall)
     when ``cl_max`` is given; Mach ``V/a`` inside the polar's ``mach_range`` and Reynolds number
     ``ρ V L/μ`` (``L`` = the sweep's reference length, Sutherland viscosity) inside its
@@ -273,7 +273,7 @@ def check_flight_condition(
 
 
 def outside_domain_estimates(out: Any, path: str = "") -> list[str]:
-    """Paths of every D-015 estimate (an object with a ``validity`` field) inside an upstream
+    """Paths of every accuracy estimate (an object with a ``validity`` field) inside an upstream
     node's output whose validity is ``outside_domain``."""
     if isinstance(out, BaseModel):
         found = []
@@ -290,7 +290,7 @@ def outside_domain_estimates(out: Any, path: str = "") -> list[str]:
 
 
 def inherit_upstream_validity(ctx: NodeContext, input_name: str, out: Any) -> bool:
-    """Propagate an upstream node's ``outside_domain`` status (D-015 §3, defect R5).
+    """Propagate an upstream node's ``outside_domain`` status to downstream outputs.
 
     If any estimate in ``out`` (the output of the node connected to ``input_name``) is
     ``outside_domain``, raise a domain flag ``upstream:<input_name>`` on this node, so that its

@@ -1,4 +1,4 @@
-"""Accuracy metadata carried by analysis outputs (DECISIONS D-015).
+"""Accuracy metadata carried by analysis outputs (numerical error, model uncertainty, validity).
 
 Every headline output is an *estimate*:
 

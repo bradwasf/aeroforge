@@ -1,4 +1,4 @@
-"""Re-check of the individual fixes D4, D5, D6 and the D-021 packaging/licence change.
+"""Re-check of the individual fixes D4, D5, D6 and the optional control-extra packaging/licence change.
 
 Expectations (fixed before running)
 -----------------------------------
@@ -12,7 +12,7 @@ Expectations (fixed before running)
   ``trim_at_limit`` flag (severity ``error``) for the throttle, and ``status ==
   "unvalidated"``. Passing a mid-range throttle trim removes the flag.
   ``trim_policy="raise"`` refuses.
-* D-021:
+* Optional ``control`` extra (python-control + matplotlib):
   - ``import aeroforge`` loads neither ``control`` nor ``matplotlib`` (fresh interpreter).
   - ``import aeroforge.control`` with python-control unavailable raises ``ImportError`` naming
     ``aeroforge[control]``.
@@ -133,7 +133,7 @@ def test_d6_default_throttle_trim_flagged_and_policy():
 
 
 # --------------------------------------------------------------------------------------
-# D-021
+# Optional control extra (python-control + matplotlib)
 # --------------------------------------------------------------------------------------
 def _run(code: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-c", textwrap.dedent(code)], capture_output=True,
@@ -165,7 +165,7 @@ def test_d021_missing_extra_message():
             print("MSG", e)
             print("CAUSE", type(e.__cause__).__name__)
     """)
-    assert "aeroforge[control]" in out.stdout and "D-021" in out.stdout, out.stdout + out.stderr
+    assert "aeroforge[control]" in out.stdout and "optional 'control' extra" in out.stdout, out.stdout + out.stderr
     assert "CAUSE ModuleNotFoundError" in out.stdout
 
 

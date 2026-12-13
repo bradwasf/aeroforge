@@ -6,7 +6,7 @@
   "pdf_sha256": "8eef8bfdd701edad45b61a715ba99a552d13fe648156258edde029a11569df7f"
  },
  "units": "percent chord",
- "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10, T22-01 implementer; one transcription (D-015 double transcription is for the verifier)",
+ "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10; first transcription (paired with independent second transcription in verify_second_transcription.json)",
  "printed_page": 9,
  "pdf_page": 13,
  "tables": [

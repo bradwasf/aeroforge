@@ -107,7 +107,7 @@ class DragPolarNode(AnalysisNode):
         p = fit_parabolic_polar([x for x, _ in pts], [y for _, y in pts], symmetric=st.symmetric)
         for w in p.warnings:
             ctx.warn(w)
-        # method domain: the parabolic model must represent the data (D-015 flag, not a warning)
+        # method domain: the parabolic model must represent the data (domain validity flag, not a warning)
         mean_cd = sum(abs(y) for _, y in pts) / len(pts)
         rel_rms = p.rms_residual / mean_cd
         fit_ok = flag_range(

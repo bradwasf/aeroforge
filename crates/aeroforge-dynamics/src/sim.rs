@@ -446,13 +446,13 @@ pub struct Telemetry {
     pub max_quat_norm_error: f64,
     /// True if stopped early (altitude limit).
     pub stopped_early: bool,
-    /// Numerical (integrator) error estimate, if requested (D-015).
+    /// Numerical (integrator) error estimate, if requested.
     pub error_estimate: Option<ErrorEstimate>,
     /// [`crate::PHYSICS_REVISION`] of the code that produced this telemetry (R3-2).
     pub physics_revision: u32,
 }
 
-/// Integrator error estimate attached to telemetry (D-015).
+/// Integrator error estimate attached to telemetry.
 ///
 /// Fixed-step methods: the run is repeated with `dt/2` (commands still sampled on the same
 /// zero-order-hold grid of the coarse run where switching times are multiples of `dt`) and

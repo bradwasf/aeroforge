@@ -16,12 +16,12 @@ cannot authenticate callers on its own):
   inherited environment variable, in its children), so no tool can obtain approval power.
   MCP tools never accept an actor kind or identity as a parameter.
 
-Approvals are bound to the project log (DECISIONS D-019): an approval is valid only if a
+Approvals are bound to the project log: an approval is valid only if a
 matching ``revision_approved`` entry exists in the hash-chained ``log.jsonl``, which only
 :meth:`~aeroforge.project.Project.approve` writes. A hand-written ``approvals/<rev>.json``
 is rejected.
 
-Threat model (D-019). In scope: any actor using AeroForge's APIs, MCP tools or project files
+Threat model. In scope: any actor using AeroForge's APIs, MCP tools or project files
 through normal operations (writing, copying or editing project files included). Out of scope:
 an adversary executing arbitrary code under the same OS account as the human-facing
 process. Such code can always mint a capability, forge objects, recompute the unkeyed log

@@ -1,4 +1,4 @@
-"""Exact rational frequency-domain analysis of SISO loops of order ``n <= 20`` (DECISIONS D-041).
+"""Exact rational frequency-domain analysis of SISO loops of order ``n <= 20`` (stdlib arithmetic).
 
 Every binary64 number is a rational, so a loop handed in as binary64 matrices ``(A, B, C, D)``
 or binary64 transfer-function coefficients has an exact rational transfer function. For loops
@@ -138,7 +138,7 @@ from typing import Any
 
 import numpy as np
 
-#: Largest loop order (state dimension / denominator degree) handled exactly (D-041).
+#: Largest loop order (state dimension / denominator degree) handled by the exact path.
 EXACT_MAX_STATES = 20
 
 Poly = list[int]  # integer coefficients, lowest degree first; [] is the zero polynomial
@@ -1219,7 +1219,7 @@ class ExactCrossings:
 def _degenerate(kind: str, reason: str, lo: float, hi: float, msg: str) -> dict[str, Any]:
     return {"code": "crossing_unresolved", "severity": "error", "kind": kind,
             "reason": reason, "interval": [lo, hi],
-            "message": msg + " (exact arithmetic on the binary64 data; D-015 flag)"}
+            "message": msg + " (exact arithmetic on the binary64 data)"}
 
 
 def _atan2q(y: Fraction, x: Fraction) -> float:

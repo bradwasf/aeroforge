@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single source of truth for the AeroForge version (DECISIONS D-022).
+"""Single source of truth for the AeroForge version (shared by Python, Rust, web and desktop).
 
 The top-level ``VERSION`` file holds one Semantic Versioning 2.0.0 string, for example
 ``1.4.0`` or ``1.5.0-beta.2``. Every other place that states the version must agree with it:

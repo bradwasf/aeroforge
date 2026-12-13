@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build Construct2D 2.1.4 (D. Prosser; GPL-3.0-or-later) from source into <repo>/.tools/.
 #
-# Construct2D is a structured O-/C-grid generator for 2-D airfoils (T22 design §4.4.3, D-026).
-# AeroForge runs it only as a separate program driven through files and stdin (design D-027 and
-# the orchestrator's resolution 7 in DECISIONS.md); it is never linked into AeroForge.
+# Construct2D is a structured O-/C-grid generator for 2-D airfoils (docs/design/airfoil-workspace.md §4.4.3).
+# AeroForge runs it only as a separate program driven through files and stdin (never linked into
+# AeroForge; corresponding source is retained for any distribution).
 #
 # What this script does
 #   * downloads the release zip from SourceForge over HTTPS into a fresh, empty staging directory
@@ -33,7 +33,7 @@
 # (stdlib only) for the build record. Environment: AEROFORGE_TOOLS_DIR, FC, JOBS (unused: the
 # compile order is sequential because of module dependencies), AF_REFETCH=1 to force a download.
 #
-# Windows (D-018; release requirement, NOT YET EXERCISED on Windows): run this script from an
+# Windows (cross-platform release requirement; NOT YET EXERCISED on Windows): run this script from an
 # MSYS2 UCRT64 shell after
 #   pacman -S --needed curl unzip tar mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-python
 # The binary is installed as construct2d.exe; LDFLAGS_EXTRA defaults to `-static` there (as in
@@ -71,14 +71,14 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS
 STATIC_RT="-static-libgfortran -static-libgcc -static-libquadmath"
 C2D_FCFLAGS="${C2D_FCFLAGS:--O3 -Wall}"
 PLATFORM="$(af_platform)"
-# Platform floors (D-045; scripts/lib/build_common.sh): macOS compiles and links target the
+# Platform floors (maximum measured floors; scripts/lib/build_common.sh): macOS compiles and links target the
 # policy's max_floor.macos (26.0; the static Homebrew GCC 16.2 runtime objects are minos 26.0).
 # build_info.py measures the binary and every member of the static runtime archives and fails
 # the build if any needs more than the policy.
 MACOS_MIN="$(af_policy_floor "$ROOT" macos "$AF_DEFAULT_MACOS_MIN")"
 GLIBC_MAX="$(af_policy_floor "$ROOT" glibc "$AF_DEFAULT_GLIBC_MAX")"
 FLOOR_SOURCE="packaging/components/platform-policy.json"
-[[ -f "$ROOT/$FLOOR_SOURCE" ]] || FLOOR_SOURCE="scripts/lib/build_common.sh defaults (D-045)"
+[[ -f "$ROOT/$FLOOR_SOURCE" ]] || FLOOR_SOURCE="scripts/lib/build_common.sh defaults"
 if [[ "$(uname -s)" == Darwin ]]; then export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"; fi
 PREFIX="$TOOLS/opt/$NAME-$VERSION"
 command -v "$FC" >/dev/null 2>&1 || af_die "Fortran compiler '$FC' not found (set FC)"

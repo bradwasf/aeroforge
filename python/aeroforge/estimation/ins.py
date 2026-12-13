@@ -615,8 +615,8 @@ class GnssInsEskf:
         )
         q_mid = quat_normalize(quat_mul(s.q, quat_exp((gyro_mid - s_mid.bg) * (0.5 * dt))))
         f, gm, qc = error_dynamics(replace(s_mid, q=q_mid), gyro_mid, accel_mid, self.noise)
-        # Q_d is computed, so its round-off is declared (D-035): accepted iff a PSD matrix
-        # within the declared error passes the strict rule; never accepted unvalidated.
+        # Q_d is computed, so its round-off is declared via atol: accepted only if no exact
+        # infeasibility certificate excludes it within atol; never accepted unvalidated.
         disc = self._disc(f, qc, dt, gm)
         phi = disc.phi
         qd, qd_info = check_noise_covariance(

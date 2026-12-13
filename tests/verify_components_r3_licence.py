@@ -1,5 +1,5 @@
 """Round-3 independent verification (T23, PR #38 at 0a0f8eb): the R2-L1/R2-L2 fixes, the
-wheel-set binscan exceptions and D-046 as applied.
+wheel-set binscan exceptions and XFOIL/AVL published-licence notices as applied.
 
 Strict xfails name the round-3 defect IDs (R3-…) of
 ``validation/reports/components-verification.md``. Real links run through ``ccwrap`` with the
@@ -267,7 +267,7 @@ def test_exceptions_need_pattern_and_reason(tmp_path: Path, monkeypatch: pytest.
 
 
 # =============================================================================================
-# D-046 as applied: definitions, policy, design and decision wording agree
+# XFOIL/AVL published-licence policy as applied: definitions, policy and design agree
 # =============================================================================================
 def _defn(cid: str) -> dict:
     return json.loads((ROOT / "packaging" / "components" / f"{cid}.json").read_text())

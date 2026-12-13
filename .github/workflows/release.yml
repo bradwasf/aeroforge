@@ -1,15 +1,16 @@
 # SUPERSEDED by the local pipeline scripts/release.sh (docs/release.md): releases are built on the
 # owner's machine. This file is kept, unchanged in behaviour, pending the owner's decision.
 #
-# Desktop release pipeline (docs/design/desktop-updater.md §5; DECISIONS D-022, D-023).
+# Desktop release pipeline (docs/design/desktop-updater.md §5): Tauri shell, bundled Python
+# service, offline-signed updates.
 #
-# NOT a CI workflow: development has no hosted CI (D-017). This runs only on a version tag pushed
+# NOT a CI workflow: development checks run locally via scripts/check.sh. This runs only on a version tag pushed
 # by the maintainer, or when started by hand (workflow_dispatch: build + lifecycle tests only; it
 # never signs or creates a release). Actions minutes may be billed for this private repository;
 # the owner decides when it runs.
 #
 # Result of a tag run: a DRAFT GitHub release holding UNSIGNED artifacts, SHA256SUMS and the
-# manifest template latest.unsigned.json (DECISIONS D-023). This workflow uses NO secrets at all:
+# manifest template latest.unsigned.json (signing stays offline on the maintainer's machine). This workflow uses NO secrets at all:
 # the minisign updater key never enters GitHub. The maintainer signs on their own machine with
 # scripts/release/sign_release.py, verifies with desktop/scripts/verify_release.py and publishes by
 # hand (docs/release/process.md). Platform code signing (Apple, Windows) is not set up; when
@@ -87,7 +88,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # D-045: the runners' toolchains (Homebrew GCC for the solvers) target the stated
+          # Platform minimums follow the maximum measured floor of shipped payloads: the runners'
+          # toolchains (Homebrew GCC for the solvers) target the stated
           # minimum macOS 26.0 (desktop/platform-minimums.json; tests/test_platform_minimums.py)
           - { target: aarch64-apple-darwin, os: macos-26, bundles: "app,dmg" }
           - { target: x86_64-apple-darwin, os: macos-26-intel, bundles: "app,dmg" }
@@ -168,7 +170,7 @@ jobs:
       - name: Build the app and installers (unsigned; ad-hoc signature on macOS)
         working-directory: desktop
         env:
-          # no certificate in CI (D-023): ad-hoc signature, required on Apple silicon
+          # no signing certificate in CI (signing stays offline): ad-hoc signature, required on Apple silicon
           APPLE_SIGNING_IDENTITY: "-"
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
@@ -193,7 +195,7 @@ jobs:
           # same naming as package_updates.py: AeroForge_<version>_<arch>-offline-setup.exe
           target='${{ matrix.target }}'
           cp "$exe" "../dist/AeroForge_${{ steps.v.outputs.version }}_${target%%-*}-offline-setup.exe"
-      - name: Nothing shipped needs a newer OS than the stated minimums (D-045)
+      - name: Nothing shipped needs a newer OS than the stated minimums
         shell: bash
         run: |
           bundle=desktop/src-tauri/target/${{ matrix.target }}/release/bundle
@@ -264,7 +266,7 @@ jobs:
           retention-days: 30
 
   release:
-    # Creates a DRAFT of UNSIGNED artifacts only (D-023). No secret is read anywhere in this
+    # Creates a DRAFT of UNSIGNED artifacts only (release signing stays offline). No secret is read anywhere in this
     # workflow. The maintainer signs locally (scripts/release/sign_release.py), verifies the draft
     # (desktop/scripts/verify_release.py) and publishes by hand (docs/release/process.md).
     if: github.event_name == 'push' && github.ref_type == 'tag'

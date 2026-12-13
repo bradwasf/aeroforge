@@ -143,7 +143,7 @@ def test_r1_fin_just_outside_tolerance_is_analysed_twice(method):
 
 # N1 (round 3): a mirrored surface within the near-plane band (1e-6 c < max|y_LE| < 5 % c)
 # coincides almost exactly with its mirror image and is analysed twice; only a free-text
-# warning is emitted, no structured flag and no unvalidated status (D-015 item 3).
+# warning is emitted, no structured flag and no unvalidated status.
 # Fixed in the round-3 fix (rejected as ambiguous); strict xfail removed, test unchanged.
 @pytest.mark.parametrize("y_tip", [1.1e-6, 0.01, 0.049])
 def test_n1_near_plane_mirrored_surface_is_flagged_or_rejected(y_tip):

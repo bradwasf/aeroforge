@@ -1,5 +1,5 @@
 /**
- * Independent verification of D-049 amendment 1 (PR #47, verifier spec; criteria E5 in
+ * Independent verification of always-present assistant and default agent mode (criteria E5 in
  * validation/reports/ai-agents-verification.md, written before this ran).
  *
  *  A1  Nothing installed: after Re-scan the panel shows ONE calm line ("No AI agent found…"),

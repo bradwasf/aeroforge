@@ -10,8 +10,8 @@ Every analysis number the service returns to a UI or agent is a *quantity*::
      "validity": "validated" | "unvalidated", "validity_basis"}
 
 ``value`` may be a list for array outputs (error bars then bound every element). The
-combined half-width is the linear sum ``numerical_error + model_uncertainty`` (conservative;
-D-015). A result carrying a warning/error validity-domain flag is ``unvalidated`` whatever
+combined half-width is the linear sum ``numerical_error + model_uncertainty`` (conservative).
+A result carrying a warning/error validity-domain flag is ``unvalidated`` whatever
 the node claimed.
 """
 

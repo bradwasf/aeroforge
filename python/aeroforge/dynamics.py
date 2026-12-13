@@ -118,7 +118,7 @@ class TrimResult:
     saturated : list[str]
         Free controls outside their position limits.
     unknown_error_estimate, unknown_tolerance_sensitivity : dict[str, float]
-        Numerical error estimates of the trim unknowns (D-015).
+        Numerical error estimates of the trim unknowns.
     warnings : list[str]
         Notes from the solver that the user should read, e.g. an initial guess ignored for a
         control that is not free, or convergence from a fallback alpha seed other than the

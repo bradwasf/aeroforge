@@ -194,7 +194,7 @@ def test_reports_experiments_exports(client, demo):
 
 
 def test_assistant_is_always_present_and_quiet_without_agents(client):
-    """D-049 amendment 1: no enable switch; with no agent CLI found the status says so in one
+    """Always-present assistant: no enable switch; with no agent CLI found the status says so in one
     line and a chat ends with ``no_provider`` (no 503, nothing else breaks)."""
     st = client.get("/api/assistant").json()
     assert "enabled" not in st and st["available"] is False and st["provider"] is None

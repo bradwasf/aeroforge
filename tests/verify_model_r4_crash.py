@@ -1,4 +1,4 @@
-"""Round-4 re-check: crash consistency of the project store at every write step (D-019).
+"""Round-4 re-check: crash consistency of the project store at every write step (log-bound approvals).
 
 Expectations, fixed in writing before the first run (also in the report, "Round-4 re-check"):
 

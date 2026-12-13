@@ -129,7 +129,7 @@ ROSKAM_RADII_AEROMATIC: Mapping[str, Sequence[tuple[float, float, float]]] = {
 }
 
 
-#: Model-form evidence for the radius-of-gyration method (DECISIONS D-015 §3), measured by
+#: Model-form uncertainty evidence for the radius-of-gyration method, measured by
 #: validation/scripts/analyses_navion_reference.py (report validation/reports/analyses.md §8):
 #: light-GA single-engine R̄x = 0.27 applied at the stated gross mass overpredicts the Navion roll
 #: inertia by +44.4 % (Suit, NASA TN D-6643, Table I) and +65.7 % (Teper, NASA CR-96008,

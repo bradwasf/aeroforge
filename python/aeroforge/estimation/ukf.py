@@ -11,7 +11,7 @@ Sigma points and weights (scaled unscented transform as parameterised by Wan & v
     Wᵢ^(m,c) = 1 / (2 (n + λ))
 
 where ``(√A)ᵢ`` is the i-th column of the lower Cholesky factor of ``A``. ``β = 2, κ = 0`` by
-default; **α has no default** (DECISIONS D-035 addendum) and must be passed by the caller. The
+default; **α has no default** and must be passed by the caller. The
 weights satisfy ``Σ W^(m) = 1`` and reproduce the mean and covariance of the prior exactly;
 ``β = 2`` makes the fourth-order term exact for a Gaussian prior (shown analytically for
 ``y = x²`` in the tests).
@@ -71,7 +71,7 @@ ALPHA_GUIDANCE = "docs/modules/estimation.md §1.4"
 """Where the evidence for choosing the UKF spread alpha is published (alpha has no default)."""
 
 _ALPHA_REQUIRED = (
-    "the UKF sigma-point spread alpha is required and has no default (DECISIONS D-035): no "
+    "the UKF sigma-point spread alpha is required and has no default: no "
     "value was consistent on every benchmark, and the trade-off is large. Choose it for the "
     f"problem using the evidence table and selection guidance in {ALPHA_GUIDANCE}"
 )
@@ -238,7 +238,7 @@ class UnscentedKalmanFilter:
     alpha : float, optional (keyword)
         Shorthand for ``points=MerweScaledSigmaPoints(n, alpha)`` (``β = 2, κ = 0``).
 
-    α is required: there is no default (DECISIONS D-035). Passing neither ``points`` nor
+    α is required: there is no default. Passing neither ``points`` nor
     ``alpha`` raises ``TypeError`` pointing to ``docs/modules/estimation.md`` §1.4.
     """
 

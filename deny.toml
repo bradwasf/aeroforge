@@ -9,7 +9,8 @@ multiple-versions = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 
-# Licence policy — mirrors licenses/policy.toml (single source of truth, DECISIONS D-011).
+# Licence policy — mirrors licenses/policy.toml (single source of truth; fully open-source,
+# GPL-3.0-or-later compatible dependencies only).
 # `allow` must equal the union of [allowed.*] ids in policy.toml (+ `<id> WITH <exception>` for
 # exceptions in [allowed.exceptions]); tests/test_license_audit.py enforces this.
 # Review-list and denied licences are deliberately absent: a crate using one fails until a
@@ -54,6 +55,6 @@ allow = [
 exceptions = []
 
 [licenses.private]
-# Workspace crates are `publish = false` and `UNLICENSED` until the owner chooses the project
-# licence (D-008/D-011); they are AeroForge's own code, not third-party dependencies.
+# Workspace crates are `publish = false`; they are AeroForge's own code (GPL-3.0-or-later),
+# not third-party dependencies.
 ignore = true

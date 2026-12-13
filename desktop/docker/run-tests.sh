@@ -62,7 +62,7 @@ smoke_deb() {
   rm -rf "$x"
 }
 stage "deb contents: runtime imports, solvers' libraries, notices" smoke_deb
-measure_floor() {  # D-045: nothing shipped may need a newer glibc than the stated minimum
+measure_floor() {  # nothing shipped may need a newer glibc than the stated minimum
   local x; x=$(mktemp -d)
   dpkg-deb -x "$(ls $bundle/deb/*.deb)" "$x/deb" || return 1
   echo "build host glibc $(ldd --version | head -1 | awk '{print $NF}'), WebKitGTK $(pkg-config --modversion webkit2gtk-4.1), GTK $(pkg-config --modversion gtk+-3.0)"
@@ -73,7 +73,7 @@ measure_floor() {  # D-045: nothing shipped may need a newer glibc than the stat
   return $a
 }
 # the rpm carries the same files as the deb (one Tauri bundle), and the image has no rpm2cpio
-stage "OS floor of the deb (D-045)" measure_floor
+stage "OS floor of the deb" measure_floor
 printf '\n==> sizes\n'
 for f in "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm; do [[ -f $f ]] && stat -c '%s %n' "$f"; done
 du -sk desktop/runtime desktop/runtime/tools 2>/dev/null

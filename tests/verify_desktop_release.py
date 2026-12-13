@@ -164,7 +164,7 @@ def test_triggers_are_tags_and_dispatch_only(wf):
 def test_top_level_permissions_empty_and_least_privilege_per_job(wf):
     assert wf["permissions"] == {}
     perms = {name: job.get("permissions") for name, job in wf["jobs"].items()}
-    # D-023 as amended: no `sign` job; the maintainer signs locally (sign_release.py)
+    # Offline signing policy: no `sign` job; the maintainer signs locally (sign_release.py)
     assert perms == {"verify": {"contents": "read"}, "build": {"contents": "read"},
                      "lifecycle": {"contents": "read"}, "release": {"contents": "write"}}
 
@@ -184,7 +184,7 @@ def test_dispatch_can_never_release_and_a_tag_only_drafts(wf):
 
 
 def test_no_job_references_any_secret_or_signing_key(wf):
-    """D-023 as amended (removes DV-1 and DV-6 by construction): the workflow reads no secret at
+    """Offline signing policy (removes DV-1 and DV-6 by construction): the workflow reads no secret at
     all; the minisign key exists only on the maintainer's machine."""
     text = WORKFLOW.read_text()
     assert not re.search(r"\bsecrets\.[A-Za-z_]", text), "a secrets.<NAME> expression"

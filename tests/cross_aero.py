@@ -76,7 +76,7 @@ def avl_results(aircraft: Any, level: int, controls: Mapping[str, str]) -> dict[
         "conditions": [FlightCondition(velocity=VELOCITY, alpha=R(ALPHA_DEG))], "mach": 0.0,
         "derivatives": True, "strips": False, "hinge_moments": False,
         # this harness runs its own refinement study (LEVELS); the adapter's built-in lattice
-        # study (D-015) would only re-solve coarser lattices here
+        # study would only re-solve coarser lattices here
         "convergence": False, "options": avl_mesh(level)})
     res = {k: float(out[k][0]) for k in DERIVS}
     res["x_np_struct"] = float(out["x_np_struct"][0])

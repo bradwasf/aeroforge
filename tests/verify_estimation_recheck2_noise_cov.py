@@ -360,11 +360,11 @@ T3 = (
     "rule rejected 0/1000"
 )
 
-# Implementer (§14): under decision D-035 an undeclared round-off on a cancellation-dominated
+# Implementer (§14): an undeclared round-off on a cancellation-dominated
 # matrix is rejected on purpose; the T3 text above is kept as the record of the finding. The
 # same matrices are accepted through the declared-error path in
 # tests/test_estimation_noise_cov_declared.py::test_t3_cancelling_products_accepted_with_declared_atol.
-T3_BY_DESIGN = "by design: round-off must be declared via atol (DECISIONS D-035)"
+T3_BY_DESIGN = "by design: round-off must be declared via atol"
 
 
 @pytest.mark.xfail(strict=True, reason=T3_BY_DESIGN)

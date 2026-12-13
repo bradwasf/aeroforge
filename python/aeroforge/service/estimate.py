@@ -1,4 +1,4 @@
-"""Pre-run resource estimates and the memory budget check (D-018, ARCHITECTURE §8).
+"""Pre-run resource estimates and the memory budget check (ARCHITECTURE §8).
 
 Where estimates come from (first that applies, per node that will actually run):
 

@@ -85,8 +85,8 @@ class EnvelopeRow(Frozen):
     v_max_lift_to_drag: MPS
     outside_domain: list[str] = Field(default_factory=list)
     """Quantities of this row computed at a flight condition outside the polar's validity
-    domain (C_L outside the fit range, C_L > C_Lmax, Mach or Re outside the stated ranges;
-    D-015 §3). Each also raised a graph domain flag."""
+    domain (C_L outside the fit range, C_L > C_Lmax, Mach or Re outside the stated ranges).
+    Each also raised a graph domain flag."""
 
 
 #: Row quantities that depend on the flight condition at each reported speed. The polar is
@@ -153,7 +153,7 @@ class EnvelopeNode(AnalysisNode):
         inherit_upstream_validity(ctx, "polar", pol_out)
         fin = lambda x: None if not math.isfinite(x) else x  # noqa: E731
         for p in env["points"]:  # type: ignore[union-attr]
-            # D-015 §3 (defect R3): every reported speed is checked against the polar's domain —
+            # Domain check: every reported speed is checked against the polar's domain —
             # C_L inside the fit range [fit min, fit max] and ≤ C_Lmax, Mach and Re inside the
             # stated ranges — at the flight condition where it was computed. Speeds that
             # coincide (e.g. V_min = V_stall) are checked once. V_stall itself does not use the
@@ -620,7 +620,7 @@ class MissionNode(AnalysisNode):
         def nerr(name: str) -> float:
             return _mission_error(ctx, name, [_GETTERS[name](x) for x in runs], root_term[name])
 
-        # D-015 domain checks on every segment of the flown mission (and payload-range corners)
+        # Domain checks on every segment of the flown mission (and payload-range corners)
         pol_out = ctx.input("polar")
         inherit_upstream_validity(ctx, "polar", pol_out)
         _check_mission_domain(ctx, ac, pol_out, st, r, "mission", st.cl_max)

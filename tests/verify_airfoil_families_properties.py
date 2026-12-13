@@ -101,7 +101,7 @@ def test_A5_1_cambered_sixteen_series_te_measured() -> None:
     the thickness direction departs from the mean-line normal only over the last
     L = sixteen_te_blend_length(t, c_li) of chord. L was y_t(1) = 0.0012 with the round-1 linear
     blend; in round 2 (VD-11: C2 weight, L the bisected minimum L_min) it was 3.100e-4 here; since
-    round 3 (D-047, VD-18: L = max(L_min, y_t(1))) it is y_t(1) = 0.0012 again, with L_min still
+    round 3 (option B, VD-18: L = max(L_min, y_t(1))) it is y_t(1) = 0.0012 again, with L_min still
     3.100e-4."""
     t, cl = 0.12, 0.2
     sec = nm.naca16_section(t, cl, stations=100)

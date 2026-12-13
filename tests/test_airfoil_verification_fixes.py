@@ -54,7 +54,7 @@ def test_vd01_cambered_sixteen_series_monotone_with_te_across_the_chord(
         np.testing.assert_allclose(sec.upper[-1], [1.0, yte], rtol=0, atol=1e-15)
         np.testing.assert_allclose(sec.lower[-1], [1.0, -yte], rtol=0, atol=1e-15)
     # outside the blend the geometry is the unmodified normal combination (R824 eqs. 1-4)
-    # L = max(L_min, y_t(1)) (D-047, VD-18). L_min is the bisected minimum (VD-11): the criterion
+    # L = max(L_min, y_t(1)) (option B, VD-18). L_min is the bisected minimum (VD-11): the criterion
     # holds at L_min and fails just below it; it also holds at L.
     lmin = nm.sixteen_te_min_monotone_length(t, cl)
     length = nm.sixteen_te_blend_length(t, cl)
@@ -275,7 +275,7 @@ def test_vd11_no_corner_at_blend_start(t: float, cl: float) -> None:
 
 
 # Last-panel included TE angle (deg) at n cosine intervals, measured after the round-3 change
-# (D-047: L = max(L_min, y_t(1)), VD-18). Round 2 (C2 weight, L = L_min): 16-212 30.866 / 49.804 /
+# (option B: L = max(L_min, y_t(1)), VD-18). Round 2 (C2 weight, L = L_min): 16-212 30.866 / 49.804 /
 # 33.719 / 29.889, 16-512 30.634 / 40.697 / 28.240 / 24.431. Round 1 (linear weight, ladder L):
 # 16-212 30.866 / 32.735 / 33.318 / 34.854, 16-512 30.634 / 39.535 / 41.968 / 47.197; 16-012
 # 30.910 / 31.167 / 31.176 / 31.178.
@@ -423,7 +423,7 @@ def test_vd15_naca16_generates_at_the_schema_edges(t: float, cl: float) -> None:
 
 
 # ------------------------------------------------------------------------------------------
-# Round 3 (verification Part D.B.5): VD-16, VD-17, VD-18 / D-047
+# Round 3 (verification Part D.B.5): VD-16, VD-17, VD-18 (16-series TE blend L = max(L_min, y_t(1)))
 # ------------------------------------------------------------------------------------------
 # VD-16: every public numeric entry point validates through types.finite_array (require_finite,
 # require_scalar, require_int, finite_cache). Own probe set, wider than the verifier's 242 pairs:
@@ -588,7 +588,7 @@ def test_vd17_parsec_sensitivity_to_the_crest_position() -> None:
     assert float(np.max(np.abs(b(x) - a(x)))) == pytest.approx(4.8953e5, rel=1e-3)
 
 
-# VD-18 / D-047: L = max(L_min, y_t(1)).
+# VD-18: 16-series TE blend length L = max(L_min, y_t(1)).
 @pytest.mark.parametrize("t", [0.001, 0.02, 0.06, 0.12, 0.21, 0.3, 0.39, math.nextafter(0.4, 0)])
 @pytest.mark.parametrize("cl", [-1.5, -0.9, -0.5, -0.1, 0.01, 0.2, 0.5, 0.7, 0.88, 1.2, 1.5])
 def test_vd18_blend_length_is_max_of_minimum_and_te_half_thickness(t: float, cl: float) -> None:

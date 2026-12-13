@@ -28,7 +28,7 @@ class AreaOut(BaseModel):
 
 
 class AccuracyAreaNode(AnalysisNode):
-    """Main-wing planform area with error bars attached (exercise D-015 plumbing)."""
+    """Main-wing planform area with error bars attached (exercises accuracy-metadata plumbing)."""
 
     type_id = "test.area_with_accuracy"
     version = "1"

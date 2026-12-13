@@ -18,8 +18,8 @@ wheel set is re-judged from the dist-info of the wheels it ships, any other comp
 ``[[override]]`` its definition names (the definition must be the one the release recorded);
 ``--licence-policy`` substitutes another policy file and requires ``--test``. Unless ``--test``,
 the index must be the official source and every hosted artifact's
-URL the GitHub release-asset URL of its component release, with its signature next to it
-(D-050). ``--keyset`` is the trust root to check
+URL the GitHub release-asset URL of its component release, with its signature next to it.
+``--keyset`` is the trust root to check
 against; unless ``--test`` it must pass the release checks (no throwaway test keys, no
 placeholders). Exit 0 when everything verifies.
 """
@@ -77,11 +77,11 @@ def _scan_wheelset(f: Path, a: object, policy: dict, cid: str, infos: list[objec
 
 
 def _url_problem(man: object, a: object) -> str | None:
-    """D-050: an official artifact is the asset of its component's GitHub release."""
+    """An official artifact must be an asset of its component's GitHub release."""
     tag = distribution.component_tag(man.id, str(man.version), man.revision)  # type: ignore[attr-defined]
     want = distribution.asset_url(tag, a.name)  # type: ignore[attr-defined]
     if a.url != want:  # type: ignore[attr-defined]
-        return f"URL {a.url!r} is not the release-asset URL {want!r} (D-050)"  # type: ignore[attr-defined]
+        return f"URL {a.url!r} is not the release-asset URL {want!r}"  # type: ignore[attr-defined]
     if a.signature != f"{a.name}.minisig":  # type: ignore[attr-defined]
         return f"signature {a.signature!r} is not {a.name}.minisig next to the artifact"  # type: ignore[attr-defined]
     return None
@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"index v{index.version} source {index.source!r}: signature ok (keyset v{ks.version}, "
               f"threshold {ks.threshold}), expires {index.expires:%Y-%m-%d}")
         if not args.test and index.source != distribution.OFFICIAL_SOURCE_ID:
-            problems.append(f"index source {index.source!r} is not {distribution.OFFICIAL_SOURCE_ID!r} (D-050)")
+            problems.append(f"index source {index.source!r} is not {distribution.OFFICIAL_SOURCE_ID!r}")
         for man in index.components:
             wheelsets: dict[str, list[object]] = {}
             for a in man.artifacts:

@@ -1,4 +1,4 @@
-"""Geometry import and export (D-043): parametric (Tier 1) and reference CAD/mesh (Tier 2).
+"""Geometry import and export: parametric (Tier 1) and reference CAD/mesh (Tier 2).
 
 Entry point: :func:`import_geometry`. See ``docs/modules/geometry-import.md`` for the
 supported-feature matrix per format, units/frames, safety limits and examples.

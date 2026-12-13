@@ -1,4 +1,4 @@
-"""Typed edit operations and constraints on coordinate airfoils (design §2.4, D-027).
+"""Typed edit operations and constraints on coordinate airfoils (design §2.4).
 
 Edits are pure functions ``coords → coords`` on Selig-ordered points; all keep the point
 count and order except ``deflect_flap`` (points added on the gap arc, trimmed in the overlap).
@@ -7,7 +7,7 @@ count and order except ``deflect_flap`` (points added on the gap arc, trimmed in
 change of the trailing-edge gap (``te_gap_changed``) or of the spline leading edge
 (``leading_edge_moved``) as a diagnostic, so neither changes silently. Their parameters follow the ``edit`` definitions of the
 ``airfoil_definition-1`` contract (unknown ops and extra fields are refused). Behavioural
-references (XFOIL 6.99 GDES, read as a specification only; D-027):
+references (XFOIL 6.99 GDES, read as a behavioural specification only):
 
 =====================  =====================================================================
 ``translate``          ``(x, y) + (dx, dy)`` (XFOIL ``TRAN``)

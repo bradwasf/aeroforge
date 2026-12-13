@@ -1,5 +1,5 @@
 //! Force-element abstraction: the 6-DOF is a general rigid body that sums forces and moments
-//! from a list of elements (DECISIONS D-012).
+//! from a list of elements so the same solver supports any air-vehicle class.
 //!
 //! Each element receives an [`EvalContext`] (air data, body rates, gravity, effective control
 //! positions) and **adds** its contribution to an [`ElementOutput`]: force in body axes and
@@ -48,7 +48,7 @@ pub mod flags {
 
     /// A nondimensional rate (`p̂`, `q̂`, `r̂` or `α̇̂`) exceeded the aero model's
     /// `validity.nondim_rate_validated` (default 0.25): outside the rate range of validated
-    /// damping data (D-015 `unvalidated`); the value is used unchanged up to the clamp.
+    /// damping data (flagged unvalidated); the value is used unchanged up to the clamp.
     pub const NONDIM_RATE_UNVALIDATED: u32 = 1 << 12;
 
     /// A rotor without an explicit `cl_max` (so using the high-Reynolds default 1.7) runs at a

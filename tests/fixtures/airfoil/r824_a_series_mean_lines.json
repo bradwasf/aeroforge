@@ -7,7 +7,7 @@
  },
  "units": "percent chord (y), dimensionless (slope)",
  "c_li": 1.0,
- "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10, T22-01 implementer; one transcription (D-015 double transcription is for the verifier)",
+ "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10; first transcription (paired with independent second transcription in verify_second_transcription.json)",
  "observation": "Every ordinate in the a = 1.0, a = 0.5 and a = 0.6 tables is a multiple of 0.005 % c; the a = 0 and a = 0.4 tables use 0.001 % c. The a = 1.0 value at x = 50 % reads 5.515.",
  "tables": [
   {

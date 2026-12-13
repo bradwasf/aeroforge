@@ -324,7 +324,7 @@ def _inc(method, ac, role, d, alpha=2.0):
 @pytest.mark.parametrize("method", ["asb.aerobuildup", "asb.liftingline"])
 def test_rc1_elevator_left_half_is_mirror_of_right_half(method):
     """E-RC1.3 (a): +δe on a half tail entered toward −y equals the mirror of +δe on the +y
-    half (exact); ΔCm < 0 for both (D-020: elevator TE down)."""
+    half (exact); ΔCm < 0 for both (elevator TE down)."""
     for dih in (0.0, 8.0):
         r = _inc(method, _half(+1, "elevator", dihedral=dih), "elevator", 5 * DEG)
         lft = _inc(method, _half(-1, "elevator", dihedral=dih), "elevator", 5 * DEG)

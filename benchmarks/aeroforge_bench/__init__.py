@@ -1,4 +1,4 @@
-"""AeroForge benchmark harness (DECISIONS D-018, ARCHITECTURE §8).
+"""AeroForge benchmark harness (hardware scalability and measured requirements, ARCHITECTURE §8).
 
 Measures workloads as subprocesses (wall time, CPU time, peak RSS of the process tree, output
 disk usage), records the machine, software versions, git commit and host load, and writes one

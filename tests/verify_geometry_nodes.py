@@ -3,7 +3,7 @@
 Checks: every model field the code reads invalidates the cached result when mutated; fields
 the code does not read do not; settings enter the key; outputs equal a direct computation;
 determinism (in-process, fresh interpreter, dict-order permutation); provenance ``analytical``;
-units; D-015 metadata (numerical error estimates where computable).
+units; accuracy metadata (numerical error estimates where computable).
 """
 
 from __future__ import annotations

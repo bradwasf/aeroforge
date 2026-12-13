@@ -1,6 +1,6 @@
 {
 "provenance": {
-"program": "PDAS naca456 (R. L. Carmichael), public domain; test oracle only (D-031)",
+"program": "PDAS naca456 (R. L. Carmichael), public domain; independent test oracle only",
 "archive": "https://www.pdas.com/packages/naca456.zip",
 "archive_sha256": "327f9dae5552803990d0b683dd0e1d6c777562e4e3695b50d8cee80eb412f2c9",
 "build": "scripts/build_naca456.sh (gfortran -O2 -fdefault-real-8)",

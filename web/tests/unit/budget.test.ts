@@ -1,5 +1,5 @@
 /**
- * Run budget refusal (service D-018, 409 `over_budget`): parsing of the refusal, and the rule
+ * Run budget refusal (pre-run memory budget, 409 `over_budget`): parsing of the refusal, and the rule
  * that only the graph view's explicit human confirmation can send `override_budget`.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';

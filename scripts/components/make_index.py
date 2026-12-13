@@ -6,7 +6,7 @@ measured build fragments (``packaging/components/built/*.json``). Artifacts are 
 build release dir. The index is validated by the production parser before it is written; it is
 then signed by the maintainer (production) or by ``sign_test.py`` (local tests only).
 
-Artifact URLs (D-050): official releases are GitHub Releases assets of ``bradwasf/aeroforge``
+Artifact URLs: official releases are GitHub Releases assets of ``bradwasf/aeroforge``
 (``aeroforge.components.distribution``), so each artifact's ``url`` is its release-asset URL
 in the release ``components-<id>-<version>-r<revision>`` and its ``signature`` the name of its
 ``.minisig`` next to it. ``--urls relative`` (the default with ``--test``) writes bare names
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source", default=None,
                     help=f"index source name (default: {distribution.OFFICIAL_SOURCE_ID!r}; 'aeroforge' with --test)")
     ap.add_argument("--urls", choices=["github", "relative"], default=None,
-                    help="artifact URLs: GitHub release-asset URLs (D-050; the default) or bare names "
+                    help="artifact URLs: GitHub release-asset URLs (the default) or bare names "
                          "resolved against the index URL (the default with --test)")
     ap.add_argument("--version", type=int, required=True, help="index version (strictly increasing)")
     ap.add_argument("--expires", type=float, default=180, help="days until the index expires")
@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def release_plan(manifests: list[dict[str, Any]], index_version: int, keyset_version: int,
                  urls: str) -> dict[str, Any]:
-    """Which assets go into which GitHub release (D-050, design §10.1). Signatures are made
+    """Which assets go into which GitHub release (design §10.1). Signatures are made
     after this script (maintainer, offline); they are listed so the upload is complete."""
     index_assets = ["index.json", "index.json.minisig"]
     for v in range(2, keyset_version + 1):

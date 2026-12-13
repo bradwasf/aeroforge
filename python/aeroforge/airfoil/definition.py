@@ -1,4 +1,4 @@
-"""Edits on ``AirfoilDefinition`` documents (contract ``airfoil_definition-1``; D-024, D-027).
+"""Edits on ``AirfoilDefinition`` documents (contract ``airfoil_definition-1``; generator plus typed edits).
 
 An airfoil is ``generator + ordered edits`` (design §2.4). :func:`edit_definition` appends
 edits to a definition without touching its generator or provenance, so the chain from the

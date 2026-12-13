@@ -74,7 +74,7 @@ class ProjectSummary(_M):
     name: str | None = None
     created: str | None = None
     head: str | None = None
-    #: "agent_applied": committed by an AI agent in agent mode, not reviewed by a human (D-049)
+    #: "agent_applied": committed by an AI agent in agent mode, not reviewed by a human
     head_status: Literal["draft", "agent_applied", "approved"] | None = None
     revision_count: int | None = None
     #: "broken" if the project's event log fails its hash-chain check (after the crash
@@ -130,7 +130,7 @@ class RevisionInfo(_M):
     message: str
     model_hash: str
     schema_version: int
-    #: approved > agent_applied > draft. ``agent_applied`` is never human approval (D-049)
+    #: approved > agent_applied > draft. ``agent_applied`` is never human approval
     status: Literal["draft", "agent_applied", "approved"]
     approval: Approval | None
     agent_applied: AgentAppliedInfo | None = None
@@ -451,7 +451,7 @@ class ConstraintOut(_M):
     status: Literal["met", "violated", "indeterminate", "unknown", "error"]
     basis: Literal["within_uncertainty", "nominal_only"] | None = None
     method: Literal["interval_arithmetic", "nominal"] | None = Field(
-        default=None, description="How the verdict was obtained (D-015)"
+        default=None, description="How the uncertainty-aware verdict was obtained"
     )
     validity: Literal["validated", "unvalidated"] | None = None
     value: ConstraintValue | None

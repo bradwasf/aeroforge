@@ -5,7 +5,7 @@ Input: a directory holding every target's files and ``artifacts-<target>.json`` 
 ``package_updates.py``). Standard library only, so the release workflow runs it with a bare
 ``python3`` (no project build, DV-1 fact).
 
-``--unsigned`` (the release workflow, DECISIONS D-023) writes
+``--unsigned`` (unsigned draft build before offline maintainer signing) writes
 
 * ``latest.unsigned.json`` — the manifest *template*: version, notes, and for every platform the
   update artifact's file name, URL and SHA-256, but no signature;

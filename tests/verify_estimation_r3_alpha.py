@@ -19,7 +19,7 @@ import pytest
 from aeroforge.estimation import MerweScaledSigmaPoints, UnscentedKalmanFilter
 
 ROOT = Path(__file__).resolve().parents[1]
-MSG = r"alpha is required.*D-035.*docs/modules/estimation\.md §1\.4"
+MSG = r"alpha is required.*has no default.*docs/modules/estimation\.md §1\.4"
 
 
 @pytest.mark.parametrize(

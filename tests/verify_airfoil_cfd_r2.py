@@ -138,18 +138,18 @@ def test_construct2d_far_field_ratio_holds_away_from_the_default_radius(tmp_path
     assert 0.75 * radi <= rf.min() and rf.max() <= 1.2 * radi, (rf.min() / radi, rf.max() / radi)
 
 
-# ----------------------------------------------------------------------------- D5/D7 vs D-045
+# ----------------------------------------------------------------------------- D5/D7 vs platform minimums
 
-# D-045 (owner decision, 2026-12-10, local DECISIONS.md): the supported OS minimum is the
+# Platform-minimum policy: the supported OS minimum is the
 # maximum *measured* floor of the shipped payloads (macOS 26.0, glibc 2.38 for these builds).
 # R2-3 and R2-4 were strict xfails at d29f69a. ec47c55 fixed R2-4 (module doc §4 rewritten for
-# D-045) and the D5 test was re-pinned to 26.0 in this round (R2-3), so both are now regression
+# the measured platform floors) and the D5 test was re-pinned to 26.0 in this round (R2-3), so both are now regression
 # tests: the D5 threshold must stay equal to the floor the build scripts target.
 SH_COMMON = ROOT / "scripts/lib/build_common.sh"
 
 
 def test_d5_check_accepts_the_d045_floor():
-    # R2-3 (fixed): the D5 check uses the D-045 floor, the one the build scripts target.
+    # R2-3 (fixed): the D5 check uses the measured platform floor, the one the build scripts target.
     src = R1_TESTS.read_text()
     m = re.search(r"^D045_MACOS_FLOOR = \((\d+), (\d+)\)$", src, re.M)
     assert m, "D5 floor constant not found"
@@ -161,7 +161,7 @@ def test_d5_check_accepts_the_d045_floor():
 
 
 def test_module_doc_platform_blockers_follow_d045():
-    # R2-4 (fixed in 06f844e): §4 states the D-045 floors and no longer lists D7 as a blocker.
+    # R2-4 (fixed in 06f844e): §4 states the measured platform floors and no longer lists D7 as a blocker.
     sec4 = MODULE_DOC.read_text().split("## 4. Platforms", 1)[1].split("\n## 5", 1)[0]
     assert "D-045" in sec4
     blockers = sec4.split("**Release blockers", 1)[1].split("\n\n", 1)[0]

@@ -1,4 +1,4 @@
-# AeroForge third-party licence policy — single source of truth (DECISIONS.md D-011).
+# AeroForge third-party licence policy — single source of truth (fully open-source, copyleft allowed).
 #
 # Consumers:
 #   * scripts/license_audit.py      Python environment audit (+ shared SPDX/policy engine)
@@ -87,7 +87,7 @@ ids = [
   "Python-2.0",           # PSF stack incl. CNRI/BeOpen terms; GPL-compatible per FSF, review wording
   "libpng-2.0",           # permissive (notice); GPL-compatible
   "libtiff",              # HPND-style permissive notice; GPL-compatible (FSF: HPND)
-  # Component licences bundled in matplotlib (D-021); each needs a per-package acceptance.
+  # Component licences bundled in matplotlib (accepted under GPL-3.0-or-later); each needs a per-package acceptance.
   "LicenseRef-Matplotlib",   # PSF-style matplotlib licence (no SPDX id)
   "LicenseRef-BaKoMa-Fonts", # Computer Modern Type 1 fonts; permits redistribution/embedding
   "LicenseRef-Gist-Yorick",  # LLNL BSD-style notice on gist/yorick colormaps
@@ -142,19 +142,19 @@ reason = "advertising clause is GPL-incompatible (FSF); separate-program use onl
 
 [[deny]]
 id = "LicenseRef-Proprietary"
-reason = "proprietary; excluded by D-011"
+reason = "proprietary; excluded by open-source policy"
 
 [[deny]]
 id = "CC-BY-NC-*"
-reason = "non-commercial only; excluded by D-011"
+reason = "non-commercial only; excluded by open-source policy"
 
 [[deny]]
 id = "CC-BY-NC-SA-*"
-reason = "non-commercial only; excluded by D-011"
+reason = "non-commercial only; excluded by open-source policy"
 
 [[deny]]
 id = "CC-BY-NC-ND-*"
-reason = "non-commercial only; excluded by D-011"
+reason = "non-commercial only; excluded by open-source policy"
 
 [[deny]]
 id = "CC-BY-ND-*"
@@ -162,15 +162,15 @@ reason = "no-derivatives; not free software"
 
 [[deny]]
 id = "PolyForm-Noncommercial-*"
-reason = "non-commercial only; excluded by D-011"
+reason = "non-commercial only; excluded by open-source policy"
 
 [[deny]]
 id = "LicenseRef-Research-Only"
-reason = "research-only; excluded by D-011"
+reason = "research-only; excluded by open-source policy"
 
 [[deny]]
 id = "LicenseRef-Non-Commercial"
-reason = "non-commercial only; excluded by D-011"
+reason = "non-commercial only; excluded by open-source policy"
 
 [[deny]]
 id = "SSPL-1.0"
@@ -307,7 +307,7 @@ bundling = "needs-review"
 # T22-05 external solver builds (separate programs; scripts/build_su2.sh and
 # scripts/build_construct2d.sh build them from source into the git-ignored .tools/). AeroForge
 # never links them; corresponding source is kept as an artifact (.tools/dist/*-source.tar) for
-# any distribution (DECISIONS.md T22 resolution 7). Recorded here, not audited automatically.
+# any distribution (separate-program aggregation with preserved source). Recorded here, not audited automatically.
 # --------------------------------------------------------------------------------------------
 [[override]]
 ecosystem = "external"
@@ -350,7 +350,7 @@ Bundled but NOT compiled by the AeroForge build (options off or removed by patch
   government agencies only. Other organizations are allowed to use ParMETIS only for evaluation
   purposes ... may not be sold or redistributed without prior approval'. SU2's meson.build
   compiles both into every MPI build; AeroForge's MPI variant removes them
-  (patches/su2/mpi/0001-mpi-without-parmetis.patch) because D-011 excludes non-commercial terms;
+  (patches/su2/mpi/0001-mpi-without-parmetis.patch) because AeroForge's licence policy excludes non-commercial terms;
 * catch2 (unit tests, BSL-1.0), externals/autotools (GNU autotools tarballs, unused by meson).
 Git submodules NOT downloaded (they serve disabled options); LICENSE files read at the commits
 pinned by v8.6.0 via the GitHub API, 2026-12-10: CoDiPack a0725b2 (GPL-3.0 text, plus
@@ -383,7 +383,7 @@ other licence-clean parallel route. Licence texts installed with every SU2 build
   the patched files carry a dated notice).
 * Linux builds also ship the GCC runtime they load (libstdc++.so.6, libgcc_s.so.1, and
   libgomp.so.1 for omp; GPL-3.0-or-later WITH GCC-exception-3.1) in lib/, found via RUNPATH
-  $ORIGIN/../lib, because SU2 needs GLIBCXX_3.4.32 (D-045). Shipping the libraries themselves
+  $ORIGIN/../lib, because SU2 needs GLIBCXX_3.4.32 (within the measured platform floor). Shipping the libraries themselves
   brings GPL-3.0's terms: GPL-3.0.txt and GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt (COPYING.RUNTIME,
   pinned) are installed. GCC-RUNTIME-SOURCE.txt names the Ubuntu packages and their source
   package. That is gcc-14 14.2.0-4ubuntu2~24.04.1: Ubuntu 24.04's runtime is GCC 14.2, while
@@ -487,7 +487,7 @@ Arev fonts (Tavmjong Bah licence, no SPDX id: LicenseRef-Arev-Fonts) and DejaVu 
 public domain (LicenseRef-Public-Domain).
 """
 notes = """
-Accepted 2026-12-10 (DECISIONS D-021) as a dependency of the optional `control` extra
+Accepted 2026-12-10 under GPL-3.0-or-later as a dependency of the optional `control` extra
 (python-control hard-requires it) and of the optional `report` extra (PR #31; report-path
 native libraries per service verification §5). Evidence, all on this branch: licenses/evidence/matplotlib-3.11.2.md
 (verbatim copies, with commit provenance, of the independent licence reviews in the service
@@ -506,9 +506,9 @@ GPL-2.0-or-later (FTL is on the review list, so the rank prefers the allowed opt
 Fonts (OFL-1.1, BaKoMa, Bitstream-Charter, Bitstream-Vera, Arev, public-domain
 DejaVu changes) are separate data files shipped by matplotlib's own wheel (aggregation).
 Re-review on any version change.
-Scope of this acceptance: installation of the upstream wheel as a pip dependency (D-021) only.
-Redistribution of matplotlib inside a desktop or installer bundle (D-022) is NEEDS-REVIEW, per
-the DECISIONS D-042 amendment of 2026-12-10 (item 2): the wheel's single LICENSE does not cover
+Scope of this acceptance: installation of the upstream wheel as a pip dependency only.
+Redistribution of matplotlib inside a desktop or installer bundle was initially NEEDS-REVIEW:
+the wheel's single LICENSE does not cover
 the DejaVu fonts, and 41 Adobe AFM files in mpl-data say "All Rights Reserved" with no
 permission text in the wheel. Before bundling: locate the upstream licence texts for the bundled
 fonts and AFM metrics, or strip those files with evidence that the shipped code paths do not use
@@ -1045,7 +1045,7 @@ Used strictly as a separate program: AeroForge writes .avl/.mass/command files a
 AVL's output files (aeroforge.solvers.aero.avl); no AVL code is linked into or shipped with
 AeroForge. AeroForge's only modification is the headless screen driver
 patches/plotlib/Xnull.c (LGPL-2.0-or-later, replaces plotlib's Xwin2.c in the local build).
-GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later (D-016), so
+GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later licence, so
 distribution of the binary would be possible with source, but it is not planned.
 """
 
@@ -1082,7 +1082,7 @@ binary are byte-identical to the upstream-config build.
 """
 
 # --------------------------------------------------------------------------------------------
-# Redistributed component binaries (T23, design docs/design/component-manager.md §7, D-039).
+# Redistributed component binaries (design docs/design/component-manager.md §7; redistribution licence gating).
 # ecosystem "component" = an artifact AeroForge itself distributes through the component index
 # (redistribution, unlike ecosystem "external", which covers running a separately obtained
 # program). Evaluated with distributed = True by scripts/components/build_solver.py.
@@ -1115,7 +1115,7 @@ whose comment cites Numerical Recipes, is covered by XFOIL's published licence.
 """
 notes = """
 Separate program run through files and pipes; never linked into AeroForge (aggregate).
-GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later candidate (D-016).
+GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later licence.
 """
 
 [[override]]
@@ -1145,9 +1145,8 @@ expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included
 """
 notes = """
 Separate program run through files and pipes; never linked into AeroForge (aggregate).
-EISPACK and the Numerical Recipes-cited routines: resolved by D-046 (part of the AVL
-distribution under its published licence; no longer a residual risk, supersedes D-042 item 6's
-wording).
+EISPACK and the Numerical Recipes-cited routines: part of the AVL distribution under AVL's
+published licence (no longer a residual risk).
 """
 
 [[override]]

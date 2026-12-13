@@ -25,7 +25,7 @@ Definition (stored at ``<project>/optimisations/<id>/definition.json``)::
   provenance (each history entry lists the result keys). The base revision, the project head
   and every stored revision are never modified. :func:`propose` offers the optimum as a
   **draft** revision (the head does not move; only a human approves).
-* Budgets follow D-065: the run is checked against the pre-run estimate and the node limits
+* Budgets follow the tighten-only rule: the run is checked against the pre-run estimate and the node limits
   are the human default (graph limits only tighten them) unless a human session passes
   ``override_budget``; agents cannot.
 * **Resuming.** SciPy's drivers do not expose their internal state, so a run is not

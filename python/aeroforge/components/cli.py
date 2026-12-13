@@ -248,7 +248,7 @@ def cmd_sources(args: argparse.Namespace) -> int:
     elif args.action == "add-official":
         from aeroforge.components.distribution import OFFICIAL_INDEX_URL, OFFICIAL_SOURCE_ID
 
-        m.add_source(OFFICIAL_SOURCE_ID, OFFICIAL_INDEX_URL)  # GitHub Releases (D-050)
+        m.add_source(OFFICIAL_SOURCE_ID, OFFICIAL_INDEX_URL)  # GitHub Releases on bradwasf/aeroforge
     elif args.action == "remove":
         m.remove_source(args.value)
     elif args.action == "updates":

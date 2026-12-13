@@ -1,4 +1,4 @@
-"""Geometry import (D-043, Tier 1): AVL, OpenVSP, XFLR5 and CPACS importers and the AVL and
+"""Geometry import (Tier 1 parametric): AVL, OpenVSP, XFLR5 and CPACS importers and the AVL and
 OpenVSP exporters.
 
 Expected values are derived independently in each test from the fixture definitions

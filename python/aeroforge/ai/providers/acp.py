@@ -7,7 +7,7 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
 2. ``initialize`` with **no** client file-system or terminal capability;
 3. ``session/new`` with exactly one MCP server, AeroForge's (stdio, bridge mode);
 4. optionally ``session/set_model``; then ``session/prompt``;
-5. answers agent requests: **every** ``session/request_permission`` is cancelled (D-055: as
+5. answers agent requests: **every** ``session/request_permission`` is cancelled (as
    T3 Code does, AeroForge never grants a permission); ``fs/*`` and ``terminal/*`` are refused;
 6. streams ``agent_message_chunk`` text, and checks **every** ``tool_call`` *and*
    ``tool_call_update`` (and the tool call inside a permission request) by structure only —

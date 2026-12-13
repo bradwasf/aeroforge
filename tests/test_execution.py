@@ -1,4 +1,4 @@
-"""D-018 execution: settings (workers, memory budget), pre-run estimates, budget refusal,
+"""Execution controls: settings (workers, memory budget), pre-run estimates, budget refusal,
 background report jobs with cancellation, and the base install (no optional extras)."""
 
 from __future__ import annotations

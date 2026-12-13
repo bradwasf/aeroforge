@@ -1,4 +1,4 @@
-"""Shape edits ``deflect_flap``, ``move_highpoints`` and ``smooth`` (design §2.4, D-027).
+"""Shape edits ``deflect_flap``, ``move_highpoints`` and ``smooth`` (design §2.4).
 
 Each function takes Selig-ordered coordinates and returns ``(coords, diagnostics)``. The
 definitions below are re-implementations of the *described* behaviour of XFOIL 6.99 GDES

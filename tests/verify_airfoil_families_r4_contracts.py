@@ -1,5 +1,5 @@
-"""Round-4 re-check of VD-16 (extended), the MAX_COUNT cap, VD-17 and D-031 amendment 3 (NACA
-TN 1546 Table II) (report Part E). Expectations and tolerances were committed before these tests
+"""Round-4 re-check of VD-16 (extended), the MAX_COUNT cap, VD-17 and the NACA TN 1546 Table II
+printed check (report Part E). Expectations and tolerances were committed before these tests
 were run (Part E.A, commit a2afe53). Defects are strict xfails that name the defect ID.
 """
 
@@ -276,7 +276,7 @@ def test_S3_schema_and_doc_state_the_measured_figures() -> None:
 
 
 # ------------------------------------------------------------------------------------------
-# T2 / T3: TN 1546 Table II (D-031 amendment 3), own oracle
+# T2 / T3: TN 1546 Table II printed check, own oracle
 # ------------------------------------------------------------------------------------------
 # The verifier's own reading of the page image (PDF p. 18, rendered at 3x, SHA-256 7c8439ab...);
 # equal to the round-3 transcription entry by entry (T2).
@@ -293,7 +293,7 @@ def test_T2_transcription_spot_entries_match_own_reading() -> None:
 
 def test_T3_eleven_discrepancies_from_own_formulas() -> None:
     """Own 4-digit-modified 16-009 and own a = 1 closed form; in printed units (0.001 % chord for
-    the ordinates, 1e-5 for the slopes). D-031 amendment 3 and SOURCES: 11 entries, 0.5-3.1 units;
+    the ordinates, 1e-5 for the slopes). Recorded source discrepancies (SOURCES.md): 11 entries, 0.5-3.1 units;
     thickness about 1.0 and 1.5, a = 1 ordinate about 3, 8 slopes 0.5-1.3."""
     x = np.array(TN1546_STATIONS, dtype=float) / 100
     yt = own_yt(0.09)(x)[0] * 100

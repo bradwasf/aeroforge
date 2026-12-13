@@ -48,7 +48,7 @@ class CaseMargin(Frozen):
     name: str
     x_cg: M
     static_margin: EstOne  # type: ignore[valid-type]
-    """``(x_np − x_cg)/c̄`` with D-015 metadata (fraction of MAC)."""
+    """``(x_np − x_cg)/c̄`` with accuracy metadata (fraction of MAC)."""
     ok: bool
     issues: list[str]
 
@@ -114,7 +114,7 @@ class StaticStabilityNode(AnalysisNode):
         validity: Validity = "unvalidated" if linear else "outside_domain"
         margins = []
         for row, mc in zip(rows, mass_cases, strict=True):
-            # D-015 §3 (defect R5): a mass case outside its domain (e.g. heavier than MTOM)
+            # Upstream domain propagation: a mass case outside its domain (e.g. heavier than MTOM)
             # makes that case's static margin outside_domain too
             case_validity = validity
             bad = outside_domain_estimates(mc)

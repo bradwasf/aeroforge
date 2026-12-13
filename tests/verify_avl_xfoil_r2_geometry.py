@@ -131,7 +131,7 @@ def test_n3_characterisation_cosine_root_clustering_drift():
     default, sspace 1) clusters strips at the dihedral root, and there CL keeps rising by a
     nearly constant amount per doubling: a logarithmic drift that cosine spacing does not cure.
     Recorded: 35° V-tail +7.2e-4 (0.26 %) per doubling, 10° +2.45e-4, 0° none.
-    Requirement (D-015): at a lattice where the drift dominates, the default study flags CL."""
+    Requirement (accuracy policy): at a lattice where the drift dominates, the default study flags CL."""
     cl = [_run(_vtail(0.0, True), {"nchord": 4, "nspan": n, "sspace": 1.0}, alpha=4.0)[0]["CL"]
           for n in (16, 32, 64, 128)]
     inc = [b - a for a, b in itertools.pairwise(cl)]

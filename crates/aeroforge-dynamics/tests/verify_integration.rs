@@ -1,6 +1,6 @@
 //! Independent verification of time integration and robustness: conservation laws of a
 //! non-trivial conservative system (rigid body under gravity and an offset buoyancy force),
-//! observed RK4 order on the full aircraft model, the D-015 integrator error estimate,
+//! observed RK4 order on the full aircraft model, the numerical integrator error estimate,
 //! attitude through θ = ±90°, airspeed → 0, and NaN handling.
 //!
 //! TOLERANCES (fixed before the first run; see validation/reports/dynamics-verification.md §1):

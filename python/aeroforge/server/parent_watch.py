@@ -1,4 +1,4 @@
-"""Shut the server down when the process that started it is gone (desktop shell, D-022).
+"""Shut the server down when the process that started it is gone (desktop shell).
 
 The desktop shell starts the server as a child process. If the shell is killed (SIGKILL,
 a crash, a forced quit), it cannot stop the server, which would keep holding the port and

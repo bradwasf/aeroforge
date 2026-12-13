@@ -4,7 +4,7 @@
 #   linux_docker.sh --target aarch64-unknown-linux-gnu --image IMAGE --src-tar FILE \
 #                   --out DIR --meta DIR [--dl-cache DIR] [--components-bundle FILE] [--test-key]
 #
-# The image is desktop/docker/Dockerfile's (Ubuntu 22.04 = the Linux release baseline, D-045):
+# The image is desktop/docker/Dockerfile's (Ubuntu 22.04 = the Linux release baseline):
 # `aeroforge-desktop-linux-test:22.04`. It is used as it is: never pulled (`--pull never`), never
 # rebuilt here. Its architecture must be the target's; this script does not emulate.
 #

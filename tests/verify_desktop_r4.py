@@ -1,5 +1,5 @@
 """Round-4 independent verification of PR #36 (feat/desktop 0d99bfa): DV-20 job cancellation and
-one service per home, the DV-23 spawn guard, D-050 endpoints. Report: validation/reports/
+one service per home, the DV-23 spawn guard, GitHub Releases endpoints. Report: validation/reports/
 desktop-verification.md §5 (expectations §5.1, committed before any of these ran).
 
 Live, POSIX: a "middle" process stands in for the desktop shell (it holds the server's stdin
@@ -933,7 +933,7 @@ def test_dv28_a_node_holding_the_gil_keeps_the_orphaned_service_alive(tmp_path):
 
 
 # ======================================================================================
-# D-050: the endpoint pins (by reading the Rust constants)
+# GitHub Releases distribution: the endpoint pins (by reading the Rust constants)
 # ======================================================================================
 def test_d050_endpoints_are_github_releases_of_the_repository():
     src = (REPO / "desktop" / "src-tauri" / "src" / "endpoints.rs").read_text()

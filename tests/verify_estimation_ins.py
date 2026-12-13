@@ -238,7 +238,7 @@ def _phi_and_nonlinear(dx0, dt, t_end, noise, t0=4.0):
     disc = filt._disc
 
     def capture(f, qc, h, gm):
-        res = disc(f, qc, h, gm)  # a BoundedDiscretization since D-035 round 2
+        res = disc(f, qc, h, gm)  # returns BoundedDiscretization for declared-error Q_d validation
         phis.append(res.phi)
         return res
 

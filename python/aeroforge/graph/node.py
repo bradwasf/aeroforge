@@ -138,7 +138,7 @@ class ValidityFlag(BaseModel):
 
 
 class Accuracy(BaseModel):
-    """Error bars of one output (DECISIONS D-015), reported by the node via
+    """Error bars of one output (numerical error and model uncertainty), reported by the node via
     :meth:`NodeContext.report_accuracy`.
 
     Both magnitudes are **absolute half-widths in the output's SI unit** (for array outputs
@@ -195,7 +195,7 @@ class ResultRecord(BaseModel):
     validity: list[ValidityFlag] = []
     accuracy: dict[str, Accuracy] = {}
     """Error bars per output pointer (``/field`` or ``/list/*/field`` patterns of ``units``).
-    Outputs without an entry have unquantified error and are unvalidated (D-015)."""
+    Outputs without an entry have unquantified error and are unvalidated."""
     error: ErrorInfo | None = None
     uncacheable: str | None = None
     """Why the node is uncacheable (it always runs and its result is never reused), or None
@@ -3287,7 +3287,7 @@ class AnalysisNode:
 
 @dataclass(frozen=True)
 class NodeLimits:
-    """Run-time resource limits of one node execution (D-018, ARCHITECTURE §8).
+    """Run-time resource limits of one node execution (ARCHITECTURE §8).
 
     A node with any limit runs in its own spawned process (as ``executor = "process"``),
     whatever its ``executor``, so the limit can be enforced and the node killed; the
@@ -3406,7 +3406,7 @@ class NodeSpec:
         """The effective wall-clock timeout under the ceiling ``default`` [s], and whether
         the node's own timeout (:meth:`effective_timeout`) was lowered to it.
 
-        The same rule as :meth:`NodeLimits.within` (D-065): the node's own timeout applies
+        The same rule as :meth:`NodeLimits.within`: the node's own timeout applies
         where ``default`` is unset; with no own timeout the node gets ``default``; otherwise
         ``min(own, default)``, so a graph (agent-writable) can only **tighten** the human's
         ceiling, unless ``may_exceed`` (a human approved the run with ``override_budget``).
@@ -3561,7 +3561,7 @@ class NodeContext:
     ) -> None:
         """Attach error bars to output ``output`` (a pointer such as ``"/cl"``; it must be a
         key of the node's output units map). Magnitudes are absolute, in the output's SI
-        unit, finite and ≥ 0; ``None`` means unquantified (D-015)."""
+        unit, finite and ≥ 0; ``None`` means unquantified."""
         for name, v in (("numerical_error", numerical_error), ("model_uncertainty", model_uncertainty)):
             if v is not None and not (isinstance(v, int | float) and math.isfinite(v) and v >= 0):
                 raise ValueError(f"{self.name}: {name} for {output!r} must be finite and >= 0")

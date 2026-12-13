@@ -1,4 +1,4 @@
-"""Execution settings (D-018): worker count and memory budget, persisted per AeroForge home.
+"""Execution settings: worker count and memory budget, persisted per AeroForge home.
 
 Stored in ``<AEROFORGE_HOME>/config.json`` section ``"execution"``; written atomically
 (:func:`aeroforge.project.fsutil.atomic_write`: temporary file + :func:`os.replace`). Only a
@@ -101,7 +101,7 @@ def _default_workers() -> int:
 
 
 class ExecutionSettings(BaseModel):
-    """User-configurable execution budget (D-018)."""
+    """User-configurable execution budget."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -126,7 +126,7 @@ class ExecutionSettings(BaseModel):
     """Wall-clock timeout ceiling of every analysis node [s] (default
     :data:`DEFAULT_NODE_TIMEOUT_S`, one hour). A node without its own timeout gets it; a node's
     own timeout (the node type's, or ``timeout_s`` in the graph definition) may only tighten
-    it, by the same rule as ``node_cpu_seconds`` (D-065): a larger value is lowered to this
+    it, by the same tighten-only rule as ``node_cpu_seconds``: a larger value is lowered to this
     one unless a human session starts the run with ``override_budget``. ``None``: no ceiling
     (each node's own timeout applies). A node over its timeout is cancelled (a process node
     is killed) and fails with ``TimeoutError``."""

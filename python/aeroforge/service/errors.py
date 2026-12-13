@@ -88,7 +88,7 @@ class ConflictError(ServiceError):
 
 
 class OverBudgetError(ConflictError):
-    """The pre-run resource estimate exceeds the configured budget (D-018)."""
+    """The pre-run resource estimate exceeds the configured memory budget."""
 
     code = "over_budget"
 

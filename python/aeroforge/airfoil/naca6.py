@@ -219,7 +219,7 @@ class ThicknessForm:
     leading_edge_radius
         Radius of curvature at φ = 0 (chord units), from the interpolated ψ''(0) and ε'(0).
     numerical_error
-        D-015 numerical-error estimates (see docs/modules/airfoil-geometry.md).
+        Numerical-error estimates of the generation step (see docs/modules/airfoil-geometry.md).
     """
 
     family: str

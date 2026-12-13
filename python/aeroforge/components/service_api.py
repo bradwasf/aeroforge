@@ -4,8 +4,8 @@ Tools have a tier:
 
 * ``read`` — list, inspect, verify. Agents (MCP, the built-in assistant) may call these.
 * ``human`` — install, update, remove, import/export bundles, lock, register external, gc.
-  Only a human principal may call these; this follows D-019's human/agent split
-  (``feat/model-graph``): agents may list and inspect, installing or removing needs the human.
+  Only a human principal may call these; this follows the human/agent authority split:
+  agents may list and inspect, while installing or removing requires a human.
 
 The module depends on nothing from ``aeroforge.service`` (PR #31, ``feat/service``), so it can
 be wired once that merges:

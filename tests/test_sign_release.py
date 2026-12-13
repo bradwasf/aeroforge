@@ -1,4 +1,4 @@
-"""scripts/release/sign_release.py: local signing of an unsigned draft (DECISIONS D-023).
+"""scripts/release/sign_release.py: offline local signing of an unsigned draft.
 
 Expectations, fixed before running:
 - an unsigned draft made by ``make_release.py --unsigned`` is checked, signed with a THROWAWAY key

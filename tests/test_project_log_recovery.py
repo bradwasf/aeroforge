@@ -1,4 +1,4 @@
-"""Crash consistency of the hash-chained project log, log-bound approvals (D-019) and the
+"""Crash consistency of the hash-chained project log, log-bound approvals and the
 log maintenance commands.
 
 Crashes are simulated by making one step of a write sequence raise (monkeypatching the
@@ -361,7 +361,7 @@ def test_read_only_access_verifies_without_repairing(proj, monkeypatch):
         os.chmod(lock, 0o644)
 
 
-# --- approvals bound to the log (M5, D-019) -----------------------------------------------
+# --- approvals bound to the log (M5) ------------------------------------------------------
 def _approval_doc(rev: str, **kw) -> dict:
     return {
         "revision": rev,

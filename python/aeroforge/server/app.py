@@ -575,7 +575,7 @@ def create_app(
     def cancel_run(run_id: str) -> Any:
         return svc.cancel_run(run_id)
 
-    # --- activity (desktop update deferral, D-022) -------------------------------------------
+    # --- activity (desktop update deferral while jobs or drafts are active) ------------------
     @app.get("/api/activity", response_model=S.ActivityOut, tags=["runs"])
     def activity() -> Any:
         """Running jobs of every kind and UI clients with unsaved work. The desktop app

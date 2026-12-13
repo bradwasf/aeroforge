@@ -17,7 +17,7 @@ function Target({ t }: { t: unknown }) {
   return <span className="mono">{t == null ? '—' : JSON.stringify(t)}</span>;
 }
 
-/** Propagated uncertainty: "± x" or an explicit "± unquantified" (D-015: null is never zero). */
+/** Propagated uncertainty: "± x" or an explicit "± unquantified" (missing uncertainty is never zero). */
 function Pm({ u, unit }: { u: number | null | undefined; unit: string }) {
   return u == null ? (
     <div className="faint" style={{ fontSize: 'var(--fs-xs)' }}>± unquantified</div>

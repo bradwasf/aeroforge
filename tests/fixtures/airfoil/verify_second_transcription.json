@@ -1,5 +1,5 @@
 {
- "note": "Independent second transcription (D-015) by the verifier of PR #35, read by eye from page images rendered with pypdfium2 from PDFs downloaded from NTRS on 2026-12-10 and hash-checked. Each entry was read before the corresponding fixture value was compared. The PDFs are not committed. Licence basis: NTRS records GOV_PUBLIC_USE_PERMITTED (US government works, 17 U.S.C. 105), see docs/design/airfoil-workspace.md section 3.2.",
+ "note": "Independent second transcription (double-transcription check) by the verifier of PR #35, read by eye from page images rendered with pypdfium2 from PDFs downloaded from NTRS on 2026-12-10 and hash-checked. Each entry was read before the corresponding fixture value was compared. The PDFs are not committed. Licence basis: NTRS records GOV_PUBLIC_USE_PERMITTED (US government works, 17 U.S.C. 105), see docs/design/airfoil-workspace.md section 3.2.",
  "units": "percent chord (y); dimensionless (slope)",
  "sources": {
   "NACA-R824": {

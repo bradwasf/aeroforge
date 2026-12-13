@@ -150,7 +150,7 @@ def test_floor_above_the_policy_maximum_is_refused(tmp_path: Path) -> None:
 
 
 def test_committed_platform_policy_is_the_d045_measured_floor() -> None:
-    # D-045: the policy is the maximum measured floor (tests/test_components_build.py checks it
+    # Platform minimums: the policy is the maximum measured floor (tests/test_components_build.py checks it
     # against every catalogued build); every value carries a measurement entry.
     pol = binscan.load_policy(ROOT / "packaging" / "components" / "platform-policy.json")
     assert pol["max_floor"] == {"macos": "26.0", "glibc": "2.38"}

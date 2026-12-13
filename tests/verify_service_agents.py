@@ -100,7 +100,7 @@ HUMAN_ONLY = ("approve", "head", "setting", "graph_definition", "template", "exp
               "session", "override", "budget", "export", "assistant")
 
 
-#: D-049: the autonomous ``agent`` tier may edit the graph and apply templates; reading the
+#: Autonomous ``agent`` tier: may edit the graph and apply templates; reading the
 #: template list is harmless at every tier. Approval, settings, budget, sessions, overrides,
 #: export and the assistant itself stay human-only at every tier.
 D049_ALLOWED = {"list_templates", "apply_graph_template"}

@@ -17,7 +17,7 @@ Written by the verifier, independently of ``tests/_avl_oracle.py`` and of
   with the gain sign derived from AVL's right-hand hinge rule [AVL doc, CONTROL] and the
   canonical convention (docs/conventions.md). It uses none of the importer's helpers.
 
-AVL is GPL-2.0-or-later and runs as a separate program through files (aggregation, D-016).
+AVL is GPL-2.0-or-later and runs as a separate program through files (aggregation).
 """
 
 from __future__ import annotations

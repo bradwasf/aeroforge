@@ -57,7 +57,7 @@ describe('E-S2: approval is reachable only from the Explorer UI', () => {
     expect([...new Set([...a.matchAll(/api\.(\w+)/g)].map((m) => m[1]))].sort()).toEqual([
       'assistantCancel',
       'assistantChat',
-      'assistantConsent', // D-055: one-time consent to a partially restricted provider
+      'assistantConsent', // one-time consent to a partially restricted provider
       'assistantDeleteCreated',
       'assistantRefresh',
       'assistantSettings',

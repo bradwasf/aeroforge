@@ -307,7 +307,7 @@ def test_beta_two_is_exact_for_square_of_gaussian(alpha):
 
 
 def test_ukf_alpha_has_no_default():
-    """alpha is required (DECISIONS D-035 addendum): omission raises an error that points to the
+    """alpha is required (no default): omission raises an error that points to the
     published evidence and selection guidance, never a silent default."""
     for build in (
         lambda: MerweScaledSigmaPoints(2),

@@ -233,10 +233,10 @@ pub struct TrimResult {
     pub underdetermined: bool,
     /// Flags at the trim point.
     pub flags: u32,
-    /// Estimated error of each unknown implied by the final residual: `|J⁺ r|` (D-015).
+    /// Estimated error of each unknown implied by the final residual: `|J⁺ r|`.
     pub unknown_error_estimate: Vec<(String, f64)>,
     /// Sensitivity of each unknown to the tolerance: `tol·‖row_i(J⁺)‖₂`, the largest change of
-    /// unknown i compatible with a residual of norm `tol` (D-015).
+    /// unknown i compatible with a residual of norm `tol`.
     pub unknown_tolerance_sensitivity: Vec<(String, f64)>,
     /// 2-norm condition number of the residual Jacobian at the solution.
     pub jacobian_condition: f64,
@@ -638,7 +638,7 @@ pub fn trim(
         0.0
     };
     let n_f = ev.load_factors();
-    // Error estimate (D-015): J⁺ via SVD of the central-difference Jacobian at the solution.
+    // Numerical error estimate: J⁺ via SVD of the central-difference Jacobian at the solution.
     let jac =
         aeroforge_core::numdiff::jacobian(|z: &[f64], out: &mut [f64]| p.residual(z, out), &z, m);
     let svd = jac.clone().svd(true, true);
