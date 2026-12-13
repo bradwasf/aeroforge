@@ -167,6 +167,53 @@ def test_a_dynamic_relocation_table_it_cannot_read_leaves_the_header_alone():
     assert _ids(f, m) == ("pe:8664-65000000-5000-00000000",) * 2
 
 
+def _with_delay_imports(attrs: int = 1) -> tuple[bytes, bytes]:
+    """:func:`_image` with a delay-load import in ``.rdata`` (read-only): its import address
+    table (two entries), name table and module handle; and the image after both functions
+    were first called, which fills the table and the handle."""
+    f = _image()
+    opt = 0x58
+    struct.pack_into("<I", f, opt + 240 + 40 + 8, 0x100)  # .rdata: 0x100 bytes
+    struct.pack_into("<II", f, opt + 112 + 8 * 13, RDATA + 0x80, 64)
+    struct.pack_into("<QQ", f, 0x440, 0x1_8000_1030, 0x1_8000_1038)  # IAT: the helper thunks
+    struct.pack_into("<QQQ", f, 0x450, RDATA + 0xC0, RDATA + 0xD0, 0)  # name table
+    struct.pack_into("<8I", f, 0x480, attrs, RDATA + 0xE0, RDATA + 0xF0, RDATA + 0x40,
+                     RDATA + 0x50, 0, 0, 0)  # fmt: skip
+    m = bytearray(_loaded(f))
+    m[RDATA + 0x40 : RDATA + 0x100] = f[0x440:0x500]
+    struct.pack_into("<QQ", m, RDATA + 0x40, 0x7FFA_2222_0010, 0x7FFA_2222_0020)
+    struct.pack_into("<Q", m, RDATA + 0xF0, 0x7FFA_2222_0000)
+    return bytes(f), bytes(m)
+
+
+def test_a_delay_load_table_filled_on_first_call_is_left_out():
+    """The delay-load helper writes the table and handle on a function's first call, also
+    where they lie in a section mapped read-only."""
+    f, m = _with_delay_imports()
+    mem, disk = _ids(f, m)
+    assert mem == disk and mem is not None and mem.count("-") == 4
+    g = bytearray(f)
+    g[0x450] ^= 0x01  # the name table is read, not written: a change still counts
+    assert _ids(g, m)[1] != mem
+
+
+def test_a_delay_load_descriptor_holding_addresses_leaves_the_header_alone():
+    f, m = _with_delay_imports(attrs=0)
+    assert _ids(f, m) == ("pe:8664-65000000-4000-00000000",) * 2
+
+
+def test_mutable_read_only_data_is_left_out():
+    """``.mrdata`` is mapped read-only but the DLL reprotects it to change its own state:
+    found by the hosted run, where dbghelp.dll differed from its file there alone once a
+    test had called it."""
+    f = _image()
+    struct.pack_into("<8s", f, 0x58 + 240 + 40, b".mrdata")
+    m = bytearray(_loaded(f))
+    m[RDATA + 0x20] = 0x5A  # state the DLL wrote
+    mem, disk = _ids(f, m)
+    assert mem == disk and mem is not None and mem.count("-") == 4
+
+
 def _header(path: Path) -> tuple[int, int]:
     """(file offset of the COFF ``TimeDateStamp``, ``SizeOfImage``)."""
     data = path.read_bytes()

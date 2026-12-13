@@ -103,10 +103,17 @@ def test_every_loaded_image_has_the_identity_of_its_file():
     the loader writes left out). A difference would make a key read an unchanged library as
     rebuilt. The hosted run found two kinds of writes: base relocations and, in current
     Windows DLLs and vcruntime140.dll, function-override thunks patched through the load
-    configuration's dynamic value relocation table. The interpreter's DLL and its C runtime
-    keep the digest (a table the code cannot read would drop it)."""
+    configuration's dynamic value relocation table; and, once dbghelp.dll has been called,
+    its ``.mrdata`` (mutable read-only data). The interpreter's DLL and its C runtime keep
+    the digest (a table the code cannot read would drop it)."""
+    import ctypes
+
     from aeroforge.graph import _native
 
+    dbghelp = ctypes.WinDLL("dbghelp")  # a system DLL with delay-load imports: call into it
+    process = ctypes.windll.kernel32.GetCurrentProcess()
+    if dbghelp.SymInitializeW(ctypes.c_void_p(process), None, False):
+        dbghelp.SymCleanup(ctypes.c_void_p(process))
     images = _native.loaded_images() or []
     differ, ids = [], {}
     for path, base in images:
@@ -119,11 +126,44 @@ def test_every_loaded_image_has_the_identity_of_its_file():
         disk = _native.image_id_of_bytes(data, mem)
         ids[os.path.basename(path).lower()] = mem
         if mem != disk:
-            differ.append((path, mem, disk))
+            differ.append((path, mem, disk, _where_they_differ(base, data)))
     assert len(ids) > 10, images
     assert differ == []
     for name in (f"python{sys.version_info.major}{sys.version_info.minor}.dll", "vcruntime140.dll"):
         assert ids[name] is not None and ids[name].count("-") == 4, (name, ids[name])
+
+
+def _where_they_differ(base: int, data: bytes) -> list:
+    """For a failure message: per read-only section, the first RVAs where the loaded image
+    differs from its file outside the places ``_native`` leaves out, and the data directories
+    (by index) that hold them."""
+    from aeroforge.graph import _native
+
+    mem = _native._Mem(base)
+    lay = _native._pe_layout(lambda o, n: data[o : o + n] if o >= 0 else b"")
+    if lay is None:
+        return ["no PE layout"]
+    at = _native._pe_file_at(lambda o, n: data[o : o + n] if o >= 0 else b"", lay)
+    masks = _native._pe_masks(lay, at)
+    out: list = [("masks", "unreadable" if masks is None else len(masks))]
+    for name, va, vsize, _rptr, rsize, chars in lay["sections"]:
+        n = min(vsize or rsize, rsize)
+        if chars & 0x80000000 or name in _native._PE_WRITTEN_READ_ONLY or n <= 0:
+            continue
+        a, b = mem(va, n), at(va, n)
+        hits: list[int] = []
+        for off in range(0, n, 4096):
+            if a[off : off + 4096] == b[off : off + 4096]:
+                continue
+            for j in range(off, min(off + 4096, n)):
+                if a[j] != b[j] and not any(m <= va + j < m + k for m, k in masks or []):
+                    hits.append(va + j)
+            if len(hits) >= 8:
+                break
+        if hits:
+            dirs = sorted({i for i, (r, z) in enumerate(lay["dirs"]) for h in hits if r <= h < r + z})
+            out.append((name.decode(errors="replace"), hex(chars), [hex(h) for h in hits[:8]], dirs))
+    return out
 
 
 # --- Job Objects -----------------------------------------------------------------------------

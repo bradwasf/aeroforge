@@ -454,7 +454,11 @@ _SCN_MEM_WRITE = 0x80000000
 #: ``HIGHLOW``, ``DIR64``; any other type is masked as 8 bytes (masking more never hides a
 #: changed byte outside the mask, it only compares less)
 _PE_RELOC_BYTES = {0: 0, 3: 4, 10: 8}
-_PE_RELOC_DIR, _PE_LOAD_CONFIG_DIR, _PE_IAT_DIR = 5, 10, 12
+_PE_RELOC_DIR, _PE_LOAD_CONFIG_DIR, _PE_IAT_DIR, _PE_DELAY_DIR = 5, 10, 12, 13
+#: sections mapped read-only that are written all the same: ``.00cfg`` (the guard-check
+#: pointers the loader sets) and ``.mrdata`` (mutable read-only data: state a DLL keeps
+#: read-only and reprotects to change, as ntdll.dll and dbghelp.dll do)
+_PE_WRITTEN_READ_ONLY = {b".00cfg", b".mrdata"}
 #: dynamic value relocation symbols whose fixups are page blocks laid out like base
 #: relocation blocks (page RVA, block size, entries): import and indirect control transfer,
 #: switch-table branch, ARM64X, ARM64 kernel import call transfer
@@ -593,16 +597,47 @@ def _pe_dynamic_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]
     return out
 
 
+def _pe_delay_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]
+                    ) -> list[tuple[int, int]] | None:
+    """``(rva, size)`` of each delay-load import address table and module handle: the
+    delay-load helper fills them on a function's first call, also where the table lies in a
+    section mapped read-only (CFG's protected delay-load IAT, which current Windows DLLs
+    use). None for a descriptor this does not read (one holding addresses, not RVAs)."""
+    dirs, ptr = layout["dirs"], 8 if layout["plus"] else 4
+    if len(dirs) <= _PE_DELAY_DIR or not dirs[_PE_DELAY_DIR][0]:
+        return []
+    rva, size = dirs[_PE_DELAY_DIR]
+    table = at(rva, size)
+    out: list[tuple[int, int]] = []
+    for pos in range(0, len(table) - 31, 32):
+        attrs, _name, handle, iat, names = struct.unpack_from("<5I", table, pos)
+        if not (attrs or handle or iat or names):
+            break
+        if not attrs & 1:
+            return None
+        count = 0
+        while count < 1 << 16:
+            entry = at(names + ptr * count, ptr)
+            if len(entry) < ptr or not int.from_bytes(entry, "little"):
+                break
+            count += 1
+        out += [(handle, ptr), (iat, ptr * count)]
+    return out
+
+
 def _pe_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]
               ) -> list[tuple[int, int]] | None:
     """``(rva, size)`` of every place the loader writes in a section it maps read-only: the
-    import address table, each base relocation and each page a dynamic value relocation
-    patches (:func:`_pe_dynamic_masks`), read from the image's own tables. None if the
-    dynamic relocations cannot be read."""
+    import address table, the delay-load ones (:func:`_pe_delay_masks`), each base
+    relocation and each page a dynamic value relocation patches
+    (:func:`_pe_dynamic_masks`), read from the image's own tables. None if the delay-load or
+    dynamic relocation tables cannot be read."""
     dirs = layout["dirs"]
     out = _pe_dynamic_masks(layout, at)
-    if out is None:
+    delay = _pe_delay_masks(layout, at)
+    if out is None or delay is None:
         return None
+    out += delay
     if len(dirs) > _PE_IAT_DIR and dirs[_PE_IAT_DIR][0]:
         out.append(dirs[_PE_IAT_DIR])
     if len(dirs) > _PE_RELOC_DIR and dirs[_PE_RELOC_DIR][0]:
@@ -625,8 +660,8 @@ def _pe_masks(layout: dict[str, Any], at: Callable[[int, int], bytes]
 def _pe_read_only_digest(layout: dict[str, Any], at: Callable[[int, int], bytes]) -> str | None:
     """SHA-256 of every section the loader maps read-only (code, read-only data), with the
     places it writes there (:func:`_pe_masks`) zeroed, so a loaded image and the file it came
-    from give the same digest. ``.00cfg`` (the guard-check pointers the loader sets) is left
-    out. None if a section or the loader's tables cannot be read."""
+    from give the same digest. Sections written all the same (``_PE_WRITTEN_READ_ONLY``) are
+    left out. None if a section or the loader's tables cannot be read."""
     masks = _pe_masks(layout, at)
     if masks is None:
         return None
@@ -636,7 +671,7 @@ def _pe_read_only_digest(layout: dict[str, Any], at: Callable[[int, int], bytes]
     total = 0
     for name, va, vsize, _rptr, rsize, chars in layout["sections"]:
         n = min(vsize or rsize, rsize)
-        if chars & _SCN_MEM_WRITE or name == b".00cfg" or n <= 0:
+        if chars & _SCN_MEM_WRITE or name in _PE_WRITTEN_READ_ONLY or n <= 0:
             continue
         total += n
         if total > 1 << 30:
@@ -657,8 +692,8 @@ def _pe_read_only_digest(layout: dict[str, Any], at: Callable[[int, int], bytes]
 
 def _pe(read: Callable[[int, int], bytes], in_memory: bool) -> str | None:
     """Identity of a PE image: the header's machine, time stamp, image size and checksum,
-    plus :func:`_pe_read_only_digest` (the header alone for an image whose dynamic
-    relocations cannot be read). The header alone does not tell two builds apart: the
+    plus :func:`_pe_read_only_digest` (the header alone for an image whose delay-load or
+    dynamic relocation tables cannot be read). The header alone does not tell two builds apart: the
     time stamp counts seconds and the checksum is 0 unless the linker is asked for one, so a
     rebuild within one second that keeps the image size has the same header (found by the
     hosted Windows run: a cffi module rebuilt after import was served from the old build)."""
