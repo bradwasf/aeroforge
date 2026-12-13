@@ -23,6 +23,9 @@ by POSIX semantics on Linux):
 * Processes left in the group when the leader exits **normally** are killed too (``SIGKILL``)
   before the call returns; the leader is reaped only afterwards, so the group ID cannot have
   been recycled (see "Process-tree control" below).
+* Each child is reported to :func:`aeroforge.portable.limits.process_started` (and
+  ``process_ended``): in the supervised server the reaper kills its tree if the server itself
+  is killed while it runs (issue #120).
 * Windows (**untested on Windows until the VM run**; code path written to the Win32 API
   documentation): the child joins a Job Object (:class:`aeroforge.portable.limits.WinJob`)
   with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``; ``cpu_seconds`` becomes the job's
@@ -55,7 +58,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from aeroforge.portable.limits import TreeMonitor, WinJob, apply_rlimits, kill_tree, plan_limits
+from aeroforge.portable.limits import (
+    TreeMonitor,
+    WinJob,
+    apply_rlimits,
+    kill_tree,
+    plan_limits,
+    process_ended,
+    process_started,
+)
 from aeroforge.solvers.base import SolverCancelledError, SolverTimeoutError
 
 
@@ -475,6 +486,8 @@ def run_subprocess(
             start_new_session=True,
             preexec_fn=_make_preexec(limits.cpu_seconds, limits.address_space_bytes, notes_w),
         )
+        # the supervised server's reaper kills this tree if the server itself is killed (#120)
+        process_started(proc.pid)
         os.close(notes_w)
         try:
             if plan.rss is not None:
@@ -508,6 +521,7 @@ def run_subprocess(
             _killpg(proc.pid, signal.SIGKILL)
             if monitor is not None:  # descendants that left the group (setsid), if seen
                 kill_tree(proc.pid, known=monitor.descendants(), include_root=False)
+            process_ended(proc.pid)
             proc.wait()
             if feeder is not None:
                 feeder.join(timeout=1.0)

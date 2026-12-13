@@ -53,6 +53,13 @@ class BurnCPU(AnalysisNode):
         return BurnOut(cpu_s=time.process_time() - t0)
 
 
+class ProcessBurn(BurnCPU):
+    """:class:`BurnCPU` with ``executor = "process"``: a node process without limits."""
+
+    type_id = "test.exec.process_burn"
+    executor = "process"
+
+
 class MemOut(BaseModel):
     mib_touched: U
 

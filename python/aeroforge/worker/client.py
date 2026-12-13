@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from aeroforge.portable.limits import kill_tree
+from aeroforge.portable.limits import kill_tree, process_ended, process_started
 from aeroforge.worker.protocol import (
     JOB_SCHEMA,
     MAX_LINE_BYTES,
@@ -122,6 +122,8 @@ class WorkerClient:
         with tempfile.TemporaryFile() as err:
             proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=err, env=self.env)
+            # the supervised server's reaper kills it if the server itself is killed (#120)
+            process_started(proc.pid)
             lines: queue.Queue[bytes] = queue.Queue()
             assert proc.stdout is not None and proc.stdin is not None
             out = proc.stdout
@@ -155,6 +157,7 @@ class WorkerClient:
                     except subprocess.TimeoutExpired:
                         kill_tree(proc.pid)
                         proc.wait()
+                process_ended(proc.pid)
         if not resp.get("ok"):
             e = resp.get("error") or {}
             raise WorkerError(str(e.get("code")), str(e.get("message")))
