@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from functools import cache
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, create_model
@@ -40,13 +40,28 @@ UNQUANTIFIED = "unquantified"
 class _EstimateBase(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    #: SI unit of the class built by :func:`estimate_type` (``""`` on this base).
+    estimate_unit: ClassVar[str] = ""
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        # The classes are built at run time, so pickle cannot find them by name. An instance
+        # is pickled as "the estimate class of this unit" plus pydantic's own state, so it can
+        # cross a process boundary (a node running in its own process) and come back equal.
+        return (_new_estimate, (type(self).estimate_unit,), self.__getstate__())
+
+
+def _new_estimate(unit: str) -> BaseModel:
+    """Unpickling helper: a bare instance of ``estimate_type(unit)``, filled by ``__setstate__``."""
+    cls = estimate_type(unit)
+    return cls.__new__(cls)
+
 
 @cache
 def estimate_type(unit: str) -> type[BaseModel]:
     """Estimate model class for one SI unit (cached; class name derived from the unit)."""
     u = Annotated[float, Q(unit)]
     safe = "".join(c if c.isalnum() else "_" for c in unit) or "one"
-    return create_model(  # type: ignore[call-overload,no-any-return]
+    cls = create_model(  # type: ignore[call-overload]
         f"Estimate_{safe}",
         __base__=_EstimateBase,
         value=(u, ...),
@@ -60,6 +75,8 @@ def estimate_type(unit: str) -> type[BaseModel]:
         mc_samples=(Annotated[int, Field(json_schema_extra={"unit": "1"})], 0),
         notes=(list[str], []),
     )
+    cls.estimate_unit = unit
+    return cls  # type: ignore[no-any-return]
 
 
 def estimate(

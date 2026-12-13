@@ -163,6 +163,13 @@ the cap. A budget that leaves less than an interpreter's resident set (above) pe
 every node: raise the budget or lower `max_workers`. Remote nodes are not capped (the remote
 worker does not apply resource limits). Nothing is ever changed to make a run fit.
 
+Because every node then runs in its own process, its inputs and outputs must be picklable, as
+for any node with a limit. AeroForge's own outputs are, including the `Estimate_<unit>` classes
+that `aeroforge.analyses.accuracy.estimate_type` builds at run time (they pickle through
+`__reduce__`), and a template graph gives the same results under the same keys as the
+in-thread run (`tests/test_execution_process_isolation.py`). A node class defined inside a
+function cannot be pickled: under a budget or a limit it fails cleanly with `AttributeError`.
+
 ## Checkpointing (`aeroforge.graph.checkpoint`)
 
 A cacheable node gets `ctx.checkpoint`. An uncacheable node gets `None`: its key is unique to

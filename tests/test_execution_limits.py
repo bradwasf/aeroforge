@@ -11,6 +11,7 @@ import sys
 import time
 
 import _execution_nodes as E
+import numpy as np
 import pytest
 
 from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeLimits, NodeSpec
@@ -180,11 +181,14 @@ def test_allow_limits_above_default_keeps_the_nodes_own_limit():
 # --- the run's memory budget: a per-node cap of memory_budget_bytes // max_workers ----------
 def test_memory_budget_validation():
     spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 0.01})
-    for bad in (0, 3, True, 1.5e9, "1"):
+    for bad in (0, 3, True, False, 1.5e9, 4.0, "1", np.float64(4e9), np.bool_(True)):
         with pytest.raises(ValueError):
             _engine(spec, max_workers=4, memory_budget_bytes=bad)
     eng, _ = _engine(spec, max_workers=4, memory_budget_bytes=4)
     assert eng.memory_budget_bytes == 4
+    for ok in (np.int64(4 * 2**30), np.uint32(2**31)):  # NumPy integers are integers
+        eng, _ = _engine(spec, max_workers=4, memory_budget_bytes=ok)
+        assert eng.memory_budget_bytes == int(ok) and type(eng.memory_budget_bytes) is int
 
 
 def test_memory_budget_kills_a_node_over_its_share():

@@ -8,6 +8,7 @@ import hashlib
 import logging
 import math
 import multiprocessing
+import operator
 import os
 import secrets
 import shutil
@@ -1193,8 +1194,10 @@ class Engine:
         at most ``max_workers`` nodes run at once and each runs in its own process, whose
         tree is killed (``ResourceLimitExceeded``) when it goes over its cap, so the nodes
         that run together stay within the budget. The cap is a hard ceiling:
-        ``allow_limits_above_default`` does not lift it. The service passes the human-only
-        execution setting ``memory_budget_bytes``.
+        ``allow_limits_above_default`` does not lift it. Any integer type is accepted (NumPy
+        integers included; never bool, float or str). Every node's inputs and outputs must
+        then be picklable. The service passes the human-only execution setting
+        ``memory_budget_bytes``.
     limit_poll_s
         Sampling interval of the per-node limit watchdog [s].
     start_grace_s
@@ -1243,11 +1246,17 @@ class Engine:
                 math.isfinite(default_timeout_s) and default_timeout_s > 0):
             raise ValueError(f"default_timeout_s must be finite and > 0, got {default_timeout_s!r}")
         self.default_timeout_s = default_timeout_s
-        if memory_budget_bytes is not None and not (
-                isinstance(memory_budget_bytes, int) and not isinstance(memory_budget_bytes, bool)
-                and memory_budget_bytes >= max_workers):
-            raise ValueError("memory_budget_bytes must be an int >= max_workers, got "
-                             f"{memory_budget_bytes!r}")
+        if memory_budget_bytes is not None:
+            try:  # any integer type (int, NumPy integers); never bool, float or str
+                if isinstance(memory_budget_bytes, bool):
+                    raise TypeError
+                memory_budget_bytes = operator.index(memory_budget_bytes)
+            except TypeError:
+                raise ValueError("memory_budget_bytes must be an integer, got "
+                                 f"{memory_budget_bytes!r}") from None
+            if memory_budget_bytes < max_workers:
+                raise ValueError(f"memory_budget_bytes must be >= max_workers ({max_workers}), "
+                                 f"got {memory_budget_bytes!r}")
         self.memory_budget_bytes = memory_budget_bytes
         self.default_limits = default_limits
         self.allow_limits_above_default = bool(allow_limits_above_default)
