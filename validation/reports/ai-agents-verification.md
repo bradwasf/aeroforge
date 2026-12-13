@@ -516,3 +516,13 @@ None is blocking. No path to a granted permission or to a tool outside AeroForge
 - **Files:** no stash, no checkout, no git state changed by me. Sibling verifiers worked on web
   and components in the same worktree; I touched only this section and
   `tests/verify_ai_agents_r3_recheck.py`.
+
+### R3.6 Implementer resolution of AI-R3-1 and AI-R3-2 (`fix/web-round-11`)
+
+Both strict-xfail markers in `tests/verify_ai_agents_r3_recheck.py` were removed, and their bodies
+are unchanged. `tests/verify_ai_agents_r3_recheck.py`: **60 passed**.
+
+| ID | Root cause | Fix | Tests |
+|---|---|---|---|
+| AI-R3-1 (Low) | `probe.fingerprint` was `real:size:mtime_ms:inode`. A user can put the mtime back, so an in-place rewrite of the same size kept the fingerprint and the install id. | The fingerprint now includes `st_ctime_ns`, which only the kernel sets. It feeds `assistant._binary_fp` (the R2-F1 re-check) and `acp.install_id` (consent). Because the format changed, each existing install id changes once: every consent-gated provider asks for consent again once, and cached probes run again once. A chmod or a new hard link also moves the ctime, which only means asking again (this fails closed). | `test_r3_f1_in_place_same_size_rewrite_with_restored_mtime_is_seen` passes. **One verifier test was changed:** `test_r3_f1_fingerprint_ignores_ctime_unit` pinned the defect itself (it asserted that the fingerprint stays *equal*). It is renamed `test_r3_f1_fingerprint_sees_ctime_unit` and now asserts that the fingerprint changes. |
+| AI-R3-2 (Low) | OpenCode `on_event` returned early for any event without a `sessionID` unless it was a `permission.*`, so a `session.tool.*` start was never checked against the allowed tools. | A `session.tool.*` event without a `sessionID` stops the turn ("OpenCode reported a tool outside the turn's session"), as ACP does for an update with no session id. Other server-wide events without a session (text, execution state) are still ignored: they carry nothing that is judged or used. | `test_r3_opencode_tool_event_without_session_id_stops_the_turn` passes |

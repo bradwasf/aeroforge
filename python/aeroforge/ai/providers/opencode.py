@@ -410,6 +410,11 @@ class OpenCodeDriver(Driver):
                 if t.startswith("permission."):  # a permission must name our session
                     violate("OpenCode asked for a permission outside the turn's session; "
                             "the turn was stopped.")
+                elif t.startswith("session.tool."):
+                    # a tool event must name our session too, or its tool is never checked
+                    # against the allowed ones: fail closed, as ACP does (AI-R3-2)
+                    violate("OpenCode reported a tool outside the turn's session; the turn "
+                            "was stopped.")
                 return  # other server-wide events (no session) carry nothing to judge
             with lock:
                 if not sid:

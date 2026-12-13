@@ -335,6 +335,11 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
         except ComponentError as e:
             status = {2: 400, 3: 403, 4: 404}.get(e.exit_code, 409)
             raise HTTPException(status, f"{type(e).__name__}: {e}") from e
+        except OSError as e:
+            # a full disk or another I/O failure is a 409 naming no path, not a 500; after a
+            # partial update its text says what was already updated (C-R7-1)
+            why = e.strerror or (e.args[0] if e.args else "error")
+            raise HTTPException(409, f"{type(e).__name__}: {why}") from e
 
     @router.get("", dependencies=deps_read)
     def list_components(available: bool = False) -> Any:

@@ -301,13 +301,6 @@ def test_r7_o2_a_typed_error_after_a_partial_update_names_what_was_updated(
     assert [x["id"] for x in e.completed] == [first]  # type: ignore[attr-defined]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C-R7-1: O2's 'already updated by this call' note and "
-    "`completed` are added only to ComponentError; an OSError such as ENOSPC while "
-    "the second component is extracted propagates without them (and the service "
-    "answers 500, not 409)",
-)
 def test_r7_o2_a_full_disk_after_a_partial_update_names_what_was_updated(
     tmp_path: Path, ca, monkeypatch
 ) -> None:

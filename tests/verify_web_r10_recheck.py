@@ -393,15 +393,6 @@ def test_rw39_a_create_refused_at_any_step_leaves_no_directory(tmp_path, monkeyp
     assert c.post("/api/projects", headers=AUTH, json={"name": "Neu"}).status_code == 201
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "RW46 (Medium): create_project checks that the directory is free outside any lock, and "
-        "Project.create checks project.json before taking the project lock; the losing creator "
-        "of a same-name race then fails and RW39's rollback (shutil.rmtree(root)) deletes the "
-        "winner's committed project, which was already answered 201."
-    ),
-)
 def test_rw46_a_losing_same_name_create_never_deletes_the_winners_project(tmp_path, monkeypatch):
     a = AeroForgeService(tmp_path / "home")
     b = AeroForgeService(tmp_path / "home")
@@ -422,13 +413,6 @@ def test_rw46_a_losing_same_name_create_never_deletes_the_winners_project(tmp_pa
     assert a.list_projects()[0]["log_integrity"] == "ok"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "RW46 (Medium): two concurrent POST /projects with the same name: one answers 201, "
-        "the other fails, and the 201 project is deleted by the loser's rollback."
-    ),
-)
 def test_rw46_concurrent_same_name_creates_over_http_keep_the_created_project(tmp_path):
     lost = []
     for i in range(20):
@@ -605,14 +589,6 @@ def test_rw42_an_unreadable_project_json_names_no_path(tmp_path, kind):
     assert not [t for t in texts if str(tmp_path) in t], texts
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "RW47 (Low): RW42 covers OSError only. Project.open's ValueError "
-        "f'{root} is not an AeroForge project' reaches _open's 422 and the listing's error "
-        "verbatim, so a project.json with a foreign 'format' discloses the absolute path."
-    ),
-)
 def test_rw47_a_foreign_format_project_json_names_no_path(tmp_path):
     svc, _me, _first, _ = _svc(tmp_path)
     c, pj = _client(svc), _root(svc) / "project.json"
@@ -627,14 +603,6 @@ def test_rw47_a_foreign_format_project_json_names_no_path(tmp_path):
 
 
 @posix_only
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "RW48 (Low): list_projects puts f'{type(e).__name__}: {e}' into a row's error, so an "
-        "OSError raised by _summary (approvals/ unreadable) carries the absolute path; GET of "
-        "the same project answers 500 instead of a typed 422."
-    ),
-)
 def test_rw48_an_unreadable_approvals_dir_is_typed_and_names_no_path(tmp_path):
     svc, _me, _first, _ = _svc(tmp_path)
     c, ap = _client(svc), _root(svc) / "approvals"
@@ -683,14 +651,6 @@ def test_rw44_every_job_kind_in_a_read_only_project_names_no_path(tmp_path):
         assert str(tmp_path) not in (j.get("error") or ""), j.get("error")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "RW50 (Info): runs._job_error maps write errnos and store errors, but formats any other "
-        "OSError (ENOENT, ENOTDIR, EIO, EEXIST) with str(e), which holds its absolute filename. "
-        "No reachable job trigger was found (the synchronous estimate fails first), so Info."
-    ),
-)
 def test_rw50_job_error_text_for_non_write_errnos_names_no_path():
     from aeroforge.service.runs import _job_error
 
@@ -756,14 +716,6 @@ def test_rw43_listings_racing_two_regenerators_never_miss_the_report(tmp_path):
     assert listings > 50 and misses == 0, (listings, misses)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "RW49 (Info, pre-existing): _report_row json.loads a report's evidence.json unguarded, "
-        "so one report whose evidence.json is not JSON makes the whole reports listing a 500 "
-        "(O14 guards crafted entries, not unparsable files)."
-    ),
-)
 def test_rw49_one_unparsable_evidence_file_does_not_break_the_listing(tmp_path):
     svc, _me, _first, rep = _svc(tmp_path, report=True)
     (_root(svc) / "reports" / rep / "evidence.json").write_text("{")

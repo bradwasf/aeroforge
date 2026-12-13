@@ -179,6 +179,11 @@ class HeadConflictError(RuntimeError):
     """The project head moved since the caller read it."""
 
 
+class ProjectExistsError(FileExistsError):
+    """:meth:`Project.create` found a project (or, with ``exclusive=True``, any directory)
+    already at its root. Raised before this call wrote anything there."""
+
+
 class PermissionDeniedError(PermissionError):
     """The actor may not perform this action (e.g. an AI agent approving)."""
 
@@ -358,15 +363,48 @@ class Project:
 
     # --- lifecycle ---------------------------------------------------------------
     @classmethod
-    def create(cls, root: Path | str, name: str, *, clock: Callable[[], str] = _utcnow) -> Project:
-        """Create an empty project at ``root`` (must not already contain one)."""
+    def create(
+        cls,
+        root: Path | str,
+        name: str,
+        *,
+        clock: Callable[[], str] = _utcnow,
+        exclusive: bool = False,
+    ) -> Project:
+        """Create an empty project at ``root`` (must not already contain one).
+
+        With ``exclusive=True`` the call claims ``root`` itself with an exclusive ``mkdir``
+        (its parent must exist): an existing directory, even an empty one or another
+        creator's half-made one, is a :class:`ProjectExistsError` raised before anything is
+        written. The directory is then this call's own, and a create that fails after the
+        claim removes it again, so a refused create leaves the name free (web RW39) and a
+        losing same-name creator never touches the winner's project (web RW46).
+        """
         root = Path(root)
-        root.mkdir(parents=True, exist_ok=True)
+        if not exclusive:
+            root.mkdir(parents=True, exist_ok=True)
+            return cls._create_in(root, name, clock)
+        try:
+            root.mkdir()
+        except FileExistsError:
+            raise ProjectExistsError("a project with this id already exists") from None
+        try:
+            return cls._create_in(root, name, clock)
+        except ProjectExistsError:
+            # another (non-exclusive) creator wrote into the claimed directory: its files are not
+            # this call's to remove
+            raise
+        except BaseException:
+            shutil.rmtree(root, ignore_errors=True)  # made by this call (the mkdir above)
+            raise
+
+    @classmethod
+    def _create_in(cls, root: Path, name: str, clock: Callable[[], str]) -> Project:
         if (root / "project.json").exists():
-            raise FileExistsError(f"{root} already contains a project")
+            raise ProjectExistsError("the directory already contains a project")
         for f in ("log.jsonl", "log.head"):
             if (root / f).exists():  # never a crash state of create (see below)
-                raise FileExistsError(f"{root} contains {f} without project.json")
+                raise ProjectExistsError(f"the directory contains {f} without project.json")
         for d in ("revisions", "approvals", "results", "reports"):
             (root / d).mkdir(exist_ok=True)
         p = cls(root, clock=clock)
@@ -398,7 +436,8 @@ class Project:
         root = Path(root)
         doc = json.loads((root / "project.json").read_text(encoding="utf-8"))
         if doc.get("format") != FORMAT:
-            raise ValueError(f"{root} is not an AeroForge project")
+            # no path in the text: it reaches API errors and listing rows (web RW47)
+            raise ValueError("project.json is not an AeroForge project (unknown 'format')")
         if doc.get("format_version") != FORMAT_VERSION:
             raise ValueError(f"unsupported project format_version {doc.get('format_version')}")
         p = cls(root, clock=clock)

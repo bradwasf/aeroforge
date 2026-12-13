@@ -100,8 +100,12 @@ the `install_id` shown; `DELETE` withdraws). The consent says plainly that Antig
 and write files in its working folder, can run commands the user's own Antigravity settings
 already allow, runs as the user and can act before AeroForge stops the turn — including
 reading AeroForge's own access token. It is stored as the binary's install id (hash of real
-path, size, mtime, inode) in `assistant.providers.antigravity.consent`, written only by that
-route (the settings route refuses `consent`), so a replaced or updated binary asks again.
+path, size, mtime, inode, ctime) in `assistant.providers.antigravity.consent`, written only by that
+route (the settings route refuses `consent`), so a replaced or updated binary asks again. The
+inode change time (ctime) is part of the id, so a `chmod` or a new hard link on the binary also
+asks again, and so does the first start after upgrading to a version that added it. On Windows
+`st_ctime` is the creation time (Python 3.13), so an in-place rewrite that restores size and
+mtime is not seen there.
 
 **Fail closed.** Codex and Gemini CLI ignore unknown configuration keys (Codex warns "unknown
 feature key in config"), so a CLI too old to know a switch would silently keep that tool. Each
@@ -140,7 +144,7 @@ built from the upstream sources above.
   (`~/.local/bin`, `~/.opencode/bin`, Homebrew, …). Re-scan re-reads it.
   `AEROFORGE_AGENT_PATH`, if set, replaces all of this with one fixed PATH (packaging, tests).
 - **Version cache.** `--version` results are cached by a fingerprint of the resolved binary
-  (real path, size, mtime, inode): native binaries persist across restarts in
+  (real path, size, mtime, inode, ctime): native binaries persist across restarts in
   `<home>/cache/ai-probes/`; launchers (shebang scripts, shims, Windows non-`.exe`) are cached
   in memory for 5 minutes with the PATH in the key; failures retry after 60 s.
 - **Binary re-checks.** A turn compares the binary's fingerprint with the one detection
