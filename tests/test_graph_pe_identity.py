@@ -121,21 +121,21 @@ def test_an_image_loaded_elsewhere_is_the_same_image():
     assert mem == _ids(f, m)[1]
 
 
-def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000, lc_dir_size: int = 0x148
-               ) -> tuple[bytes, bytes]:
+def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000, lc_dir_size: int = 0x148,
+               override: int = 1) -> tuple[bytes, bytes]:
     """A PE32+ file with ``.text``, a read-only ``fothk`` section of function-override thunks
     at ``thunks``, ``.rdata`` holding the load configuration and ``.reloc`` holding a dynamic
     value relocation table (DVRT) whose one entry covers the thunk page; and the image as the
-    loader maps it, with the thunk retargeted. ``symbol`` 7 is a function override, 3 an
-    import control transfer (plain page blocks)."""
+    loader maps it, with the thunk retargeted. ``symbol`` 7 is a function override (entry
+    kind ``override``), 3 an import control transfer (DWORD entries)."""
     page = thunks & ~0xFFF
-    block = struct.pack("<IIHH", page, 12, 0xA000 | (thunks + 0x10 - page), 0)
-    if symbol == 7:
+    if symbol == 7:  # an x64 32-bit relative address (kind 1) after the thunk's E9 at + 0x10
+        block = struct.pack("<IIHH", page, 12, (override << 12) | (thunks + 0x11 - page), 0)
         records = struct.pack("<IIII", TEXT, 0, 4, len(block)) + struct.pack("<I", TEXT + 0x20)
         body = struct.pack("<I", len(records) + len(block)) + records + block
         body += struct.pack("<II", 1, 0)  # branch descriptor data: no place the loader writes
-    else:
-        body = block
+    else:  # a DWORD entry naming the instruction at thunk + 0x10
+        body = struct.pack("<III", page, 12, thunks + 0x10 - page)
     table = struct.pack("<II", version, 12 + len(body)) + struct.pack("<QI", symbol, len(body))
     table += body
     rdata, reloc = 0x3000, 0x4000
@@ -168,7 +168,10 @@ def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000, lc_dir_s
     m[0:0x200] = f[0:0x200]
     for _name, va, vsize, rptr, _chars in layout:
         m[va : va + vsize] = f[rptr : rptr + vsize]
-    struct.pack_into("<Q", m, thunks + 0x10, 0x7FFA_0000_1000)  # the loader retargets the thunk
+    if symbol == 7:
+        struct.pack_into("<I", m, thunks + 0x11, 0x7FFA_1000)  # the loader retargets the thunk
+    else:
+        struct.pack_into("<Q", m, thunks + 0x10, 0x7FFA_0000_1000)
     return bytes(f), bytes(m)
 
 
@@ -196,6 +199,12 @@ def test_only_the_bytes_a_dynamic_relocation_names_are_left_out():
         g = bytearray(f)
         g[0x430] ^= 0xFF  # thunk + 0x30: the same page, outside every entry
         assert _ids(g, m)[1] != _ids(f, m)[0], symbol
+
+
+def test_a_function_override_entry_of_an_unknown_kind_is_not_read():
+    f, m = _with_dvrt(override=9)
+    (mem, unread), (disk, _) = _read_only(f, m)
+    assert mem != disk and unread == ["dynamic relocation symbol 7"]
 
 
 def test_the_load_configuration_is_read_by_its_own_size():

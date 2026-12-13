@@ -475,6 +475,10 @@ _PE_DVRT_ARM64X, _PE_DVRT_FUNCTION_OVERRIDE, _PE_DVRT_ARM64_KERNEL_IMPORT = 6, 7
 #: bytes left out from the page offset of an instruction a dynamic relocation names: the
 #: instruction there (an x64 instruction is at most 15 bytes; ARM64 ones are 4)
 _PE_INSTRUCTION_BYTES = 16
+#: bytes a function-override relocation entry rewrites, by its kind (winnt.h
+#: ``IMAGE_FUNCTION_OVERRIDE_*``; 0 is padding): an x64 32-bit relative address, an ARM64
+#: ``B``/``BL`` instruction, an ARM64 thunk (taken as an instruction window)
+_PE_OVERRIDE_BYTES = {1: 4, 2: 4, 3: _PE_INSTRUCTION_BYTES}
 #: offset of ``DynamicValueRelocTableOffset`` in the load configuration (PE32, PE32+)
 _PE_DVRT_FIELD = {False: 0x88, True: 0xE0}
 
@@ -691,8 +695,9 @@ def _pe_dynamic_entry(symbol: int, body: bytes, t: _PeTables) -> bool:
     """Adds the places one DVRT entry names to ``t``; False if it is not read."""
     if symbol == _PE_DVRT_FUNCTION_OVERRIDE:
         # IMAGE_FUNCTION_OVERRIDE_HEADER (size of the records), then records: original RVA,
-        # BDD offset, size of the RVA list, size of the base relocation blocks; the branch
-        # descriptor data after the records holds no place the loader writes
+        # BDD offset, size of the RVA list, size of the relocation blocks (entries: kind in
+        # the top 4 bits, page offset below); the branch descriptor data after the records
+        # holds no place the loader writes
         if len(body) < 4 or struct.unpack_from("<I", body)[0] > len(body) - 4:
             return False
         records = body[4 : 4 + struct.unpack_from("<I", body)[0]]
@@ -709,9 +714,9 @@ def _pe_dynamic_entry(symbol: int, body: bytes, t: _PeTables) -> bool:
             for page, entries in blocks:
                 for (e,) in struct.iter_unpack("<H", entries[: len(entries) & ~1]):
                     kind = e >> 12
-                    if kind in _PE_REL_WIDTH:
-                        found.append((page + (e & 0xFFF), _PE_REL_WIDTH[kind]))
-                    elif kind != _PE_REL_ABSOLUTE:
+                    if kind in _PE_OVERRIDE_BYTES:
+                        found.append((page + (e & 0xFFF), _PE_OVERRIDE_BYTES[kind]))
+                    elif kind:
                         return False
             rp = start + size
         t.masks += found

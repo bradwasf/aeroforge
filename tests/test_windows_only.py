@@ -156,6 +156,7 @@ def _where_they_differ(base: int, data: bytes) -> list:
     out: list = [
         ("mapped file id", _native._nt_mapped_file_id(base)),
         ("unread", t.unread, _native._pe_tables(lay, mem).unread),
+        ("function-override entries (kind, page offset)", _override_entries(lay, at)[:12]),
     ]
     rebased = {r + i: (r, w) for r, w in t.rebase for i in range(w)}
     for name, va, vsize, _rptr, rsize, chars in lay["sections"]:
@@ -182,6 +183,38 @@ def _where_they_differ(base: int, data: bytes) -> list:
         if hits:
             dirs = sorted({i for i, (r, z) in enumerate(lay["dirs"]) for h in hits if r <= h < r + z})
             out.append((name.decode(errors="replace"), hex(chars), [hex(h) for h in hits[:8]], dirs))
+    return out
+
+
+def _override_entries(lay: dict, at) -> list:
+    """For a failure message: ``(kind, rva)`` of the function-override relocation entries of
+    the image's dynamic value relocation table (version 1, PE32+)."""
+    import struct
+
+    from aeroforge.graph import _native
+
+    out: list = []
+    try:
+        lc = lay["dirs"][10][0]
+        offset, section = struct.unpack_from("<IH", at(lc + 0xE0, 6))
+        rva = lay["sections"][section - 1][1] + offset
+        size = struct.unpack_from("<II", at(rva, 8))[1]
+        data, pos = at(rva + 8, size), 0
+        while pos + 12 <= len(data):
+            symbol, n = struct.unpack_from("<QI", data, pos)
+            body, pos = data[pos + 12 : pos + 12 + n], pos + 12 + n
+            if symbol != 7:
+                continue
+            records, rp = body[4 : 4 + struct.unpack_from("<I", body)[0]], 0
+            while rp + 16 <= len(records):
+                _o, _b, rvas, blocks = struct.unpack_from("<IIII", records, rp)
+                start = rp + 16 + rvas
+                for page, entries in _native._pe_blocks(records[start : start + blocks]) or []:
+                    out += [(e >> 12, hex(page + (e & 0xFFF))) for (e,) in
+                            struct.iter_unpack("<H", entries[: len(entries) & ~1])]  # fmt: skip
+                rp = start + blocks
+    except (struct.error, IndexError) as e:
+        out.append(repr(e))
     return out
 
 
