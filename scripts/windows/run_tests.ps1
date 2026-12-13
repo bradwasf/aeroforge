@@ -17,6 +17,10 @@
        out (--no-extra/--no-group): a locked package they need has no win_arm64 wheel and no
        source distribution that builds there (docs/platforms.md, "Windows arm64"). Their tests
        skip with the reason that the extra is not installed.
+       Unless -SkipSuite: the web dependencies from the lockfile, npm ci in web\ (project-local
+       web\node_modules, as scripts/check.sh installs them), for step 4: the C18 live checks
+       of tests/verify_web_recheck_live.py start a real Vite dev server. Needs Node.js 22 or
+       later (web/package.json "engines") with npm.
     2. GATE: the Windows-only tests (pytest -m windows_only, tests/test_windows_only.py).
        Fails if any test fails, errors or is SKIPPED, or if fewer than -MinWindowsTests ran.
     3. GATE: the portable-code tests that also run on POSIX (Job Object fields and layouts,
@@ -187,6 +191,25 @@ Note "`n== install: uv $($syncArgs -join ' ')"
 if ($LASTEXITCODE -ne 0) { Note "install failed (exit $LASTEXITCODE): stopped"; exit 1 }
 Note ("python: {0}" -f (& uv run --locked python -c "import platform, sys, sysconfig; print(sys.version.split()[0], platform.platform(), sysconfig.get_platform())"))
 Note ("psutil: {0}" -f (& uv run --locked python -c "import psutil; print(psutil.__version__)"))
+
+# web dependencies for step 4 (Vite for the C18 live checks), locked, into web\node_modules
+if (-not $SkipSuite) {
+  $ok = (Need "node" "Node.js 22 or later (web/package.json engines); step 4 needs it") -and `
+        (Need "npm" "comes with Node.js")
+  if (-not $ok) { Note "prerequisites missing: stopped"; exit 2 }
+  $nodeVersion = (& node --version)
+  Note ("node: {0}; npm: {1}" -f $nodeVersion, (& npm --version))
+  if ($nodeVersion -notmatch '^v([0-9]+)\.' -or [int]$Matches[1] -lt 22) {
+    Note "node $nodeVersion is older than web/package.json engines (>=22): stopped"
+    exit 2
+  }
+  Note "`n== install: npm ci --no-audit --no-fund (in web)"
+  Push-Location web
+  & npm ci --no-audit --no-fund 2>&1 | Tee-Object -FilePath (Join-Path $OutDir "npm-install.log") | Out-Host
+  $npmCode = $LASTEXITCODE
+  Pop-Location
+  if ($npmCode -ne 0) { Note "npm ci failed (exit $npmCode): stopped"; exit 1 }
+}
 
 # no solver may be found: an empty tools folder
 $tools = Join-Path $OutDir "empty-tools"

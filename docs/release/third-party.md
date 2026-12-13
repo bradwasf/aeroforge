@@ -123,6 +123,32 @@ SNOPT, CONOPT, MOSEK, Xpress, Knitro, WORHP, MATLAB IPC), which cannot load with
 library and on which linuxdeploy stops (`Could not find dependency: libhsl.so`). After this,
 `ldd` finds every library of the runtime.
 
+### Windows x64 and Linux x86_64 wheels (licence inventory only, 2026-12-13)
+
+No installer is built for these targets yet. The locked cp313 / cp311-abi3 wheels were
+inventoried the way the macOS and Linux aarch64 wheels were. Each was downloaded from its
+`uv.lock` URL and its hash checked, then read as data only (RECORD, ELF `NEEDED` and PE import
+tables, `nm`, strings, licence texts compared with the macOS wheel's). The results are in
+`licenses/policy.toml` (the `wheels` comments and the evidence of each override).
+`tests/data/casadi-3.8.2-x64-wheels.json`, written by `scripts/release/wheel_inventory.py`, keeps
+the casadi results checked on any host (`tests/test_bundle_exclusions.py` E7).
+
+| Wheel | Result |
+|---|---|
+| casadi `manylinux_2_28_x86_64`, `manylinux2014_x86_64` | **reviewed and pinned**. Removed (`platform_bundle_exclude`): the Linux aarch64 entries (each reason re-checked on these files), plus COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils, Bonmin, SLEQP and their plugins, SPRAL, the grafted `libgomp` and the MadNLP plugin. The plugins removed are the same set as on macOS. Kept: `libgfortran` and `libquadmath`, because casadi's OpenBLAS needs them. |
+| casadi `win_amd64` | **needs-review**. It is an MXE MinGW build (GCC 11.2.0, mingw-w64 v9.0.0). mingw-w64 code under ZPL-2.1, a licence the policy does not list, is compiled into every DLL, `libcasadi.dll` and `_casadi.pyd` included. The exclusion inventory is done but not applied until that is decided. |
+| matplotlib `win_amd64`, `manylinux_2_17_x86_64` | **reviewed and pinned**. The files are those of the macOS wheel except the extension modules, and no library is bundled. |
+| cadquery-ocp `win_amd64`, vtk `win_amd64` | **needs-review**. Both bundle the Microsoft Visual C++ runtime (`msvcp140.dll`; cadquery-ocp also `vcomp140.dll`); vtk also bundles `openxr_loader.dll`, with no licence text. |
+| cadquery-ocp `manylinux_2_28_x86_64` | **needs-review**. It grafts EL8-era system libraries, among them JasPer, fontconfig and bzip2, whose licences the policy does not list. |
+| vtk `manylinux_2_17_x86_64` | reviewed and pinned since 2026-12-10 (unchanged). |
+
+No `[[copyleft]]` entry covers these tags yet. `installer_notices.py` therefore refuses a runtime
+built from them until the corresponding source of their copyleft object code is identified and
+recorded. That covers the Linux x86_64 casadi `libgfortran`/`libquadmath`, the GCC runtime code
+linked statically by gcc-toolset, and scipy's and numpy's grafted runtimes. Two notice gaps for
+that work: the casadi x86_64 wheels lack the HiGHS AMD and pdqsort licence texts, which the macOS
+wheel of the same HiGHS has, and the CSparse text.
+
 ### Linux AppImage (not built)
 
 Measured 2026-12-12 with Tauri's bundler (linuxdeploy commit 07333c6 and its GTK plugin) on the
