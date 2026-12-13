@@ -400,7 +400,7 @@ Applied here:
   `NOTICES.json` and `NOTICE.txt` list it as part of the AVL distribution under AVL's
   GPL-2.0-or-later with `COPYING` as its licence text; `licenses/policy.toml` and the design record
   this policy. The verifier's `test_eispack_entry_makes_no_licence_claim_and_is_left_to_the_owner`
-  pinned the earlier open state and is now `test_eispack_entry_follows_the_owner_decision_d046`.
+  pinned the earlier open state and is now `test_eispack_entry_follows_the_published_licence_rule`.
 - **Routines whose comments cite Numerical Recipes** (XFOIL `src/sort.f` `HSORT`; AVL
   `src/matrix.f` `LUDCMP`/`BAKSUB`, which the AVL build does not compile: its Makefile selects
   `matrix-lapackdp.o`): part of the XFOIL/AVL distributions under their published licences; not

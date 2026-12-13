@@ -281,7 +281,7 @@ the production converter and its far-field and y⁺ policy.
   `GLIBCXX_3.4.32` need is met by the bundled libstdc++. Ubuntu 22.04, Debian 12 and RHEL 9
   are unsupported.
 - The verifier's D5 test (`verify_airfoil_cfd_builds.py`) was re-pinned to the measured macOS floor
-  (`D045_MACOS_FLOOR = (26, 0)`) in verification round 2 and passes; a regression test keeps it
+  (`STATED_MACOS_FLOOR = (26, 0)`) in verification round 2 and passes; a regression test keeps it
   equal to `AF_DEFAULT_MACOS_MIN` (verification O12).
 
 **Release blockers owned by the T23 component recipes** (verification D6, D9). These block

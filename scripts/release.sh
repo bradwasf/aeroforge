@@ -32,7 +32,7 @@
 #                                          (minisign, or rsign from rsign2)
 #        AEROFORGE_RELEASE_MINISIGN_PUBKEY optional; default: the key path with .pub
 #      Without keys the artifacts stay unsigned and the run says so loudly.
-#   5. --publish (owner only): after typing the tag to confirm, `gh release create --draft
+#   5. --publish (maintainer only): after typing the tag to confirm, `gh release create --draft
 #      --verify-tag` uploads dist/<tag>/assets to a DRAFT release. The tag must already be on
 #      origin (push it yourself); this script never creates or pushes a tag and never publishes
 #      a draft.
