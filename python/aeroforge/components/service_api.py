@@ -40,6 +40,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any
 
 from aeroforge.components.errors import ComponentError, UsageError
@@ -320,7 +321,8 @@ def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
 
 def build_router(get_manager: Callable[[], Any], require_human: Callable[..., Any],
                  require_session: Callable[..., Any] | None = None, *,
-                 confirmations: ConfirmationBroker | None = None) -> Any:
+                 confirmations: ConfirmationBroker | None = None,
+                 into: Any = None, prefix: str = "/components") -> Any:
     """FastAPI router: ``GET /components…`` (read tier), ``POST /components/…`` (human tier).
 
     ``require_human`` / ``require_session`` are FastAPI dependencies supplied by the service
@@ -329,11 +331,19 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
     the host's interactive surface (``confirmations``); without a broker human actions are
     refused (F-1). Errors map to HTTP 400 (usage), 403 (blocked / not human / not confirmed),
     404 (not found), 409/422 (verification and other failures).
+
+    ``into`` registers the routes directly on an existing router (for example ``app.router``)
+    under ``prefix`` instead of returning a new router to include, so the application's route
+    list stays flat (newer FastAPI keeps an included router as one lazy entry).
     """
     from fastapi import APIRouter, Depends, HTTPException
 
     deps_read = [Depends(require_session)] if require_session else []
-    router = APIRouter(prefix="/components", tags=["components"])
+    tags: list[str | Enum] | None
+    if into is None:
+        router, base, tags = APIRouter(prefix=prefix, tags=["components"]), "", None
+    else:
+        router, base, tags = into, prefix, ["components"]
 
     def _run(name: str, args: dict[str, Any], principal: str,
              bound: dict[str, Any] | None = None) -> Any:
@@ -350,15 +360,15 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
             why = e.strerror or (e.args[0] if e.args else "error")
             raise HTTPException(409, f"{type(e).__name__}: {why}") from e
 
-    @router.get("", dependencies=deps_read)
+    @router.get(base + "", dependencies=deps_read, tags=tags)
     def list_components(available: bool = False) -> Any:
         return _run("components_list", {"available": available}, "ai_agent")
 
-    @router.get("/verify", dependencies=deps_read)
+    @router.get(base + "/verify", dependencies=deps_read, tags=tags)
     def verify_components(id: str | None = None) -> Any:
         return _run("components_verify", {"id": id} if id else {}, "ai_agent")
 
-    @router.get("/{cid}", dependencies=deps_read)
+    @router.get(base + "/{cid}", dependencies=deps_read, tags=tags)
     def component_info(cid: str) -> Any:
         return _run("components_info", {"id": cid}, "ai_agent")
 
@@ -368,7 +378,7 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
             raise HTTPException(404, f"unknown action {action!r}")
         return name
 
-    @router.post("/confirm", dependencies=[Depends(require_human)])
+    @router.post(base + "/confirm", dependencies=[Depends(require_human)], tags=tags)
     def confirm(body: dict[str, Any]) -> Any:
         if confirmations is None:
             raise HTTPException(403, "this server has no confirmation prompt for installing, "
@@ -388,7 +398,7 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
                                 f"{type(e).__name__}: {e}") from e
         return {"confirmation": token, "digest": summary["digest"]}
 
-    @router.post("/{action}", dependencies=[Depends(require_human)])
+    @router.post(base + "/{action}", dependencies=[Depends(require_human)], tags=tags)
     def human_action(action: str, body: dict[str, Any]) -> Any:
         name = _human_tool(action)
         if confirmations is None:

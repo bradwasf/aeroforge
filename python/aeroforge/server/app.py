@@ -417,7 +417,7 @@ def create_app(
     # open to the session; everything that changes installed software is human-only (refused
     # in an AI-agent process) and needs a one-time confirmation from the broker's prompt, bound
     # to the exact request; a licence is accepted only for the terms that prompt showed.
-    app.include_router(_components_router(svc, me, component_confirmations), prefix="/api")
+    _components_router(svc, me, component_confirmations, into=app.router)
 
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:
@@ -980,7 +980,8 @@ def _airfoil_import_schema(doc: dict[str, Any]) -> None:
         "schema": {"$ref": "#/components/schemas/ImportAirfoilRequest"}}}}
 
 
-def _components_router(svc: AeroForgeService, me: HumanSession, confirmations: Any) -> Any:
+def _components_router(svc: AeroForgeService, me: HumanSession, confirmations: Any, *,
+                       into: Any) -> Any:
     from fastapi import HTTPException
 
     from aeroforge.components.manager import ComponentManager
@@ -999,7 +1000,7 @@ def _components_router(svc: AeroForgeService, me: HumanSession, confirmations: A
         return me
 
     return build_router(get_manager, require_human, require_session,
-                        confirmations=confirmations)
+                        confirmations=confirmations, into=into, prefix="/api/components")
 
 
 def _add_security_scheme(app: FastAPI) -> None:
