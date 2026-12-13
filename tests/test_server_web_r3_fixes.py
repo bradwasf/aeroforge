@@ -640,3 +640,20 @@ def test_mh1_dry_run_against_the_real_applications_directory():
     assert bool(user_code) == group_writable, user_code
     if group_writable:
         assert "/Applications is group- or world-writable" in user_code[0]
+
+
+def test_aeroforge_ui_without_a_token_names_other_ports_and_where_to_find_the_port(
+        tmp_path, monkeypatch, capsys):
+    """The desktop app may run its service on a fallback port: `aeroforge ui` on 47610 says
+    which other ports left a token here, and where the desktop app shows its port."""
+    from aeroforge.cli import main
+
+    monkeypatch.delenv("AEROFORGE_AGENT_CONTEXT", raising=False)
+    assert main(["ui", "--port", "47610", "--state-dir", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "is aeroforge-server running?" in err
+    assert "--port PORT" in err and "Settings → About" in err and "A server token" not in err
+    write_token_file(token_file(51234, tmp_path), TOK_A)
+    assert main(["ui", "--port", "47610", "--state-dir", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "aeroforge ui --port 51234" in err and TOK_A not in err

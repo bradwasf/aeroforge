@@ -67,7 +67,7 @@ impl updater::Host for Shell {
         self.settings.lock().unwrap().channel
     }
     fn token(&self) -> Option<String> {
-        self.token.lock().unwrap().clone()
+        self.live_token()
     }
     fn port(&self) -> u16 {
         Shell::port(self)
@@ -91,6 +91,19 @@ impl Shell {
     /// The port the service runs on (see [`Shell::port`] field).
     pub fn port(&self) -> u16 {
         self.port.load(Ordering::SeqCst)
+    }
+
+    /// True while the service this shell started is still running. A service that exited
+    /// left its port free for any other program, so nothing is sent there in its name.
+    pub fn service_alive(&self) -> bool {
+        service::child_running(self.child.lock().unwrap().as_mut())
+    }
+
+    /// The service token, only while the service that announced it still runs (see
+    /// [`Shell::service_alive`]): the token never goes to a port another program now holds.
+    pub fn live_token(&self) -> Option<String> {
+        let token = self.token.lock().unwrap().clone()?;
+        self.service_alive().then_some(token)
     }
 
     pub fn stop_service_now(&self) {
@@ -253,7 +266,7 @@ fn exit_on_termination_signal<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>) 
             std::thread::sleep(SIGNAL_DRAIN_TIMEOUT + service::STOP_GRACE + Duration::from_secs(3));
             std::process::exit(0);
         });
-        let token = shell.token.lock().unwrap().clone();
+        let token = shell.live_token();
         let drained = tokio::time::timeout(
             SIGNAL_DRAIN_TIMEOUT,
             service::drain(shell.port(), token.as_deref(), true),
@@ -309,9 +322,12 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
         seed_components(&app, &sidecar);
         // The preferred port when it is free, else a free loopback port; if another program
         // takes the chosen port while the service starts, try again with a new one.
+        // A fallback port that worked before is tried first, so the IDE keeps its origin (and
+        // the page state kept per origin) from one start to the next.
+        let remembered = sidecar.remembered_port();
         let mut tried = Vec::new();
         let (sidecar, child, token) = loop {
-            let Some(port) = service::choose_port_avoiding(sidecar.port, &tried) else {
+            let Some(port) = service::choose_port_from(sidecar.port, remembered, &tried) else {
                 return fail("No free local port was found for the AeroForge service.".into());
             };
             tried.push(port);
@@ -322,7 +338,8 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
             shell.port.store(port, Ordering::SeqCst);
             automation::log(
                 "service_port",
-                json!({"port": port, "preferred": port == service::API_PORT}),
+                json!({"port": port, "preferred": port == service::API_PORT,
+                   "remembered": Some(port) == remembered}),
             );
             let retry = |e: &str| e == service::PORT_TAKEN && tried.len() < START_PORT_ATTEMPTS;
             let (mut child, ready) =
@@ -343,6 +360,9 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
             }
         };
         *shell.child.lock().unwrap() = Some(child);
+        if sidecar.port != service::API_PORT {
+            sidecar.remember_port();
+        }
         let healthy = tauri::async_runtime::block_on(async {
             for _ in 0..300 {
                 if service::get_json(sidecar.port, "/api/health", None, Duration::from_secs(2))
@@ -358,6 +378,11 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
         if !healthy {
             shell.stop_service_now();
             return fail("The AeroForge service started but does not answer.".into());
+        }
+        if !shell.service_alive() {
+            // its port may already belong to another program: the token never goes there
+            shell.stop_service_now();
+            return fail("The AeroForge service stopped while it was starting.".into());
         }
         *shell.token.lock().unwrap() = Some(token.clone());
         // Sign the IDE window in: a one-time code (never the token, never in a URL), handed to
@@ -704,7 +729,7 @@ async fn components_status<R: Runtime>(
         .and_then(|s| s.tools_dir.as_ref())
         .and_then(|t| std::fs::read_to_string(t.join("SOLVERS.json")).ok())
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-    let token = shell.token.lock().unwrap().clone();
+    let token = shell.live_token();
     let solvers = match (&shell.sidecar, token) {
         (Some(_), Some(t)) => {
             service::get_json(

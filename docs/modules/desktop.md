@@ -51,7 +51,11 @@ desktop/
    when something else listens there (a development service, another program), the shell picks
    a free loopback port by itself (`service::choose_port`), and if another program takes that
    port while the service starts (the service exits with code 5), it tries a new one, up to
-   three times. The token file (`api-token-<port>`), the IDE origin, the window's navigation
+   three times. A fallback port that worked is kept in the shell's own state
+   (`<data>/state/desktop/fallback-port`, written by the shell, never by a person) and tried
+   first next time, so the IDE keeps its origin, and the page state kept per origin, across
+   starts. The token is only sent while the service the shell started is still running
+   (`service::child_running`): once it has exited, its port may belong to another program. The token file (`api-token-<port>`), the IDE origin, the window's navigation
    allow-list and every request of the shell follow the port in use; Settings → About shows it
    read-only. Nobody edits a port: there is no port setting and no file to change. Only
    127.0.0.1 is ever bound. The service runs with an allow-listed environment (no

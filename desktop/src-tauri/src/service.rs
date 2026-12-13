@@ -454,6 +454,36 @@ impl Sidecar {
         Ok((child, rx))
     }
 
+    /// Where the shell keeps the fallback port of the last start (its own state, next to the
+    /// service's; nobody edits it).
+    pub fn port_memory(&self) -> PathBuf {
+        self.state_dir.join("desktop").join("fallback-port")
+    }
+
+    /// The fallback port of an earlier start, if one was kept and is still a sensible one.
+    pub fn remembered_port(&self) -> Option<u16> {
+        let text = std::fs::read_to_string(self.port_memory()).ok()?;
+        let port: u16 = text.trim().parse().ok()?;
+        valid_fallback(port, API_PORT).then_some(port)
+    }
+
+    /// Keep this sidecar's port as the fallback to try first next time (best effort: a start
+    /// that cannot write it simply asks the system for a port again later).
+    pub fn remember_port(&self) {
+        if !valid_fallback(self.port, API_PORT) {
+            return;
+        }
+        let path = self.port_memory();
+        let Some(dir) = path.parent() else { return };
+        if std::fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let tmp = path.with_extension("tmp");
+        if std::fs::write(&tmp, format!("{}\n", self.port)).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+
     /// The service's (and the IDE's) origin.
     pub fn origin(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
@@ -569,13 +599,20 @@ fn line_has_launch_code(line: &str) -> bool {
 /// the shell starts the service again on a new port (lib.rs `start_service`). `None` only when
 /// the system gives no port at all.
 pub fn choose_port(preferred: u16) -> Option<u16> {
-    choose_port_avoiding(preferred, &[])
+    choose_port_from(preferred, None, &[])
 }
 
-/// [`choose_port`], never returning a port in `avoid` (ports a failed start already tried).
-pub fn choose_port_avoiding(preferred: u16, avoid: &[u16]) -> Option<u16> {
+/// [`choose_port`] with the fallback port of an earlier start (`remembered`) tried before a new
+/// one, never returning a port in `avoid` (ports a failed start already tried).
+pub fn choose_port_from(preferred: u16, remembered: Option<u16>, avoid: &[u16]) -> Option<u16> {
     if preferred != 0 && !avoid.contains(&preferred) && port_free(preferred) {
         return Some(preferred);
+    }
+    if let Some(p) = remembered.filter(|&p| valid_fallback(p, preferred))
+        && !avoid.contains(&p)
+        && port_free(p)
+    {
+        return Some(p);
     }
     for _ in 0..16 {
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -589,9 +626,20 @@ pub fn choose_port_avoiding(preferred: u16, avoid: &[u16]) -> Option<u16> {
     None
 }
 
+/// A port worth remembering as a fallback: not the preferred one, and not a privileged port.
+fn valid_fallback(port: u16, preferred: u16) -> bool {
+    port >= 1024 && port != preferred
+}
+
 /// True when nothing listens on 127.0.0.1:`port` and this process could bind it.
 pub fn port_free(port: u16) -> bool {
     !port_in_use(port) && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+
+/// True while `child` (the service this shell started) has not exited. Checked before the
+/// token is sent to its port: once it exited, another program may hold that port.
+pub fn child_running(child: Option<&mut Child>) -> bool {
+    matches!(child.map(|c| c.try_wait()), Some(Ok(None)))
 }
 
 /// True when something accepts TCP connections on 127.0.0.1:`port`.
@@ -1333,7 +1381,7 @@ mod tests {
         assert!(bound_once, "the fallback port could be bound");
 
         // ports a failed start already tried are never offered again
-        let next = choose_port_avoiding(free, &[free, other]).expect("a free port");
+        let next = choose_port_from(free, None, &[free, other]).expect("a free port");
         assert!(next != free && next != other && next != 0);
         // port 0 is never "preferred": the system picks one
         assert_ne!(choose_port(0), Some(0));
@@ -1359,6 +1407,73 @@ mod tests {
                 .unwrap_err(),
             PORT_TAKEN
         );
+    }
+
+    /// A fallback port that worked before is tried first when the preferred one is taken, so
+    /// the IDE keeps its origin; a remembered port that is taken, privileged or the preferred one
+    /// is skipped.
+    #[test]
+    fn a_remembered_fallback_port_is_tried_first() {
+        let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let taken = held.local_addr().unwrap().port();
+        // a port that was free a moment ago; a concurrent test may take it, so retry a little
+        let kept = (0..20).find_map(|_| {
+            let p = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            (choose_port_from(taken, Some(p), &[]) == Some(p)).then_some(p)
+        });
+        assert!(kept.is_some(), "the remembered port is used when free");
+        // taken remembered port: another free one
+        let busy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let busy_port = busy.local_addr().unwrap().port();
+        let got = choose_port_from(taken, Some(busy_port), &[]).unwrap();
+        assert!(got != busy_port && got != taken);
+        // never a privileged or the preferred port from memory
+        assert_ne!(choose_port_from(taken, Some(80), &[]), Some(80));
+        assert_ne!(choose_port_from(taken, Some(taken), &[]), Some(taken));
+        // a remembered port already tried by this start is skipped too
+        let k = kept.unwrap();
+        assert_ne!(choose_port_from(taken, Some(k), &[k]), Some(k));
+        drop((held, busy));
+    }
+
+    #[test]
+    fn the_fallback_port_is_kept_in_the_shells_own_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let sc = sidecar_in(dir.path());
+        assert_eq!(sc.remembered_port(), None);
+        let fallback = Sidecar {
+            port: 51234,
+            ..sidecar_in(dir.path())
+        };
+        fallback.remember_port();
+        assert_eq!(sc.remembered_port(), Some(51234));
+        assert!(sc.port_memory().starts_with(dir.path().join("state")));
+        // the preferred port is never remembered as a fallback, nor is junk read back
+        Sidecar {
+            port: API_PORT,
+            ..sidecar_in(dir.path())
+        }
+        .remember_port();
+        assert_eq!(sc.remembered_port(), Some(51234));
+        for junk in ["", "abc", "80", "70000", "47610"] {
+            std::fs::write(sc.port_memory(), junk).unwrap();
+            assert_eq!(sc.remembered_port(), None, "{junk}");
+        }
+    }
+
+    #[test]
+    fn a_service_that_exited_is_not_running() {
+        assert!(!child_running(None));
+        let mut c = exiting_child(0); // on POSIX it runs about a second, then exits
+        if cfg!(unix) {
+            assert!(child_running(Some(&mut c)));
+        }
+        let _ = c.wait();
+        assert!(!child_running(Some(&mut c)));
     }
 
     /// The sidecar's origin, token file and `--ui-origin` all follow the port it was given.
