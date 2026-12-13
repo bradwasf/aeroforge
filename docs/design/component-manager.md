@@ -792,7 +792,7 @@ are not committed; they are published as GitHub Releases assets (§10.1).
 
 ### 10.1 Release assembly
 Official components are distributed through GitHub Releases on `bradwasf/aeroforge`. Nothing here
-creates a release, a tag or a workflow run automatically. Every asset is
+creates a release, a tag or a workflow run, and no agent publishes anything. Every asset is
 addressed in the release-asset URL form
 `https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>`
 (`aeroforge.components.distribution`). Asset names are single path segments

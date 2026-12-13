@@ -348,7 +348,7 @@ corner but leaves a curvature jump of about y_t·6|δ|/L² at 1 − L (≈ 550 c
 
 * The TE points are (1, y_c(1) ± y_t(1)) = (1, ±y_t(1)), as for an uncambered section.
 * **L** (`sixteen_te_blend_length`) is **max(L_min, y_t(1))** (chosen to keep the TE at x = 1
-  while cutting XFOIL panel-sensitivity spread by 2.5–7.3× vs `L_min` alone; verification
+  while cutting XFOIL panel-sensitivity spread by 2.5–7.3× vs `L_min` alone with raw panels (1.7× with `PANE`); verification
   VD-18): the smallest monotone length, but not shorter than the TE half-thickness. It is
   computed directly as the smallest passing length ≥ y_t(1): y_t(1) itself if it passes, otherwise
   doubled from y_t(1) and bisected exactly as for L_min. Both definitions agree because every

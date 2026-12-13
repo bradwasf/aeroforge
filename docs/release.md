@@ -169,7 +169,7 @@ The updater signing step needs the project-local Tauri CLI: `(cd desktop && npm 
 ### Platform signing and notarisation (owner steps, not automated)
 
 Not done by the script, and nothing is bought: the installers are unsigned (macOS: ad-hoc
-signature); the release notes carry the Gatekeeper and SmartScreen
+signature), which the release policy allows; the release notes carry the Gatekeeper and SmartScreen
 instructions. When the owner has certificates:
 
 - **macOS** (Apple Developer Program, Developer ID Application certificate in your keychain, an

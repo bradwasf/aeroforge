@@ -55,7 +55,7 @@ directories in `.venv` (macOS arm64, CPython 3.13).
 
 Total for the extra's closure beyond numpy/scipy: ≈ 314 MiB (casadi alone 172 MiB); the whole
 dev `.venv` with `--extra aero --group oracle` is 564 MiB. casadi is LGPL-3.0+: AeroForge only
-imports it (unmodified, dynamically loaded through AeroSandbox), which is governed by AeroForge's GPL-3.0-or-later licence and copyleft-compatibility policy (see `docs/licensing-compliance.md`).
+imports it (unmodified, dynamically loaded through AeroSandbox), which GPL-3.0-or-later permits: only casadi's own LGPL-3.0-or-later libraries load, and AeroForge never calls casadi `nlpsol`/`Opti`, so its EPL plugins never load (see `docs/licensing-compliance.md`).
 
 ## External solver executables (optional; built locally, separate programs)
 | Program | Built by | Licence (source headers) | Toolchain | Size |

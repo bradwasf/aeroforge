@@ -4,7 +4,7 @@
 
 Generated from benchmark results summarised at 2026-12-10T17:30:17Z.
 
-**Status: PRELIMINARY — not official requirements.** The hardware tiers below are aspirational targets (`ARCHITECTURE.md` §8); official requirements are published only from measured benchmarks on each supported platform, taken on a quiet host. Nothing here claims that an untested platform works.
+**Status: PRELIMINARY — not official requirements.** The hardware tiers below are aspirational targets, not requirements; official requirements are published only from measured benchmarks on each supported platform, taken on a quiet host. Nothing here claims that an untested platform works.
 
 > **All host measurements so far were taken while the benchmark host was loaded by parallel build/agent jobs (`host_loaded = true`: 1-min load average above 0.5 x cores). They show that workloads run and roughly how they scale, but their times are pessimistic and noisy and they are NOT used as requirements. A quiet-host run is pending.**
 

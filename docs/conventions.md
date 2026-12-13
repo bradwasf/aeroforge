@@ -1,6 +1,6 @@
 # AeroForge conventions (binding)
 
-Every module, binding, data file and UI must follow these. Changing a convention requires an explicit architectural decision and updating all affected modules and tests.
+Every module, binding, data file and UI must follow these. Changing a convention requires an explicit, recorded architectural decision.
 
 ## Units and precision
 - SI only inside the library: m, kg, s, rad, N, Pa, K, W. Angles are radians internally;

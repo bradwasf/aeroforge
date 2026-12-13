@@ -1,7 +1,7 @@
 # Module: `aeroforge.control`
 
 Educational civilian flight-control design on top of **python-control** (BSD-3, 0.10.2 locked)
-and **SciPy** (runtime dependencies rather than re-implementing LTI tooling). AeroForge adds named aircraft models, autopilot workflows, a
+and **SciPy** (AeroForge builds on them rather than re-implementing LTI tooling; python-control is an optional extra, see Install). AeroForge adds named aircraft models, autopilot workflows, a
 controller contract executed by the Rust simulator, system identification and uncertainty
 sweeps. Status: **implemented** (validation/reports/control.md). Independently reviewed in
 validation/reports/control-verification.md. The defects found there (D1–D10), in its re-check

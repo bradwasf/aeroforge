@@ -521,7 +521,7 @@ a ±5 % band in tests/test_solvers_xfoil.py.
 ## Software
 - [PYCONTROL] python-control 0.10.2 (BSD-3-Clause), https://python-control.org; S. Fuller et al.,
   "The Python Control Systems Library (python-control)", IEEE CDC 2021. — Used for: LTI
-  tooling in `aeroforge.control` (runtime dependency for aircraft control workflows). — Verified: functions used and their conventions
+  tooling in `aeroforge.control` (optional `control` extra; AeroForge builds aircraft control workflows on it rather than re-implementing LTI tooling). — Verified: functions used and their conventions
   checked by the tests listed in validation/reports/control.md; `stability_margins`
   (method 'best') found to return spurious crossovers on one discrete loop. This is
   KNOWN-FAULTY: the reproducer is in docs/modules/control.md, and AeroForge never uses the

@@ -1,9 +1,7 @@
 # Licence compliance
 
-AeroForge is fully open source: copyleft (GPL/LGPL) dependencies are permitted when their terms are met, while proprietary, non-commercial-only and research-only components are excluded for essential functionality. GPL-3.0-or-later is the primary
-*candidate* project licence; the owner has not yet approved it, so Cargo manifests stay
-`UNLICENSED` and the repository has no LICENSE file. Everything below is written so that it
-holds for GPL-3.0-or-later and still works if a more permissive licence is chosen.
+AeroForge is fully open source: copyleft (GPL/LGPL) dependencies are permitted when their terms are met, while proprietary, non-commercial-only and research-only components are excluded for essential functionality. GPL-3.0-or-later is the project
+licence: the Cargo manifests and `pyproject.toml` declare it, and `LICENSE` holds the GPL-3.0 text.
 
 This document is guidance for contributors, not legal advice.
 

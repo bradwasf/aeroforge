@@ -94,7 +94,7 @@ assertion is false:
     `S + r·I` (pivot `r ≥ 0`). They are removed before the exact test, and the gate is checked
     again on the reduced matrix. Without this, the ESKF's first-order `Q_d`, which has exactly
     zero position rows, opened the gate on every step.
-  * *Exact-work budget* (round 6, R6-D5; following the bounded-exact-work principle). The cost of the exact test is bounded
+  * *Exact-work budget* (round 6, R6-D5). The cost of the exact test is bounded
     in advance from `n` and the bit spread of `S`'s entries (Hadamard's bound on the
     elimination's minors). The budget is 1e10 units, about 0.7 s on the reference host. It
     covers every `n ≤ 20` input, whatever its exponent spread, and `n = 30` at a 2^±500

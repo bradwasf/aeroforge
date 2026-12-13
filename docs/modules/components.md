@@ -2,8 +2,8 @@
 
 Status: **implemented** (T23, branch `feat/component-manager`). Tests and end-to-end evidence are
 in `validation/reports/components.md`. Independently verified once (`validation/reports/components-verification.md`,
-VC-01..VC-16); the fixes are in the same validation report, pending re-verification. Module status is set by the
-orchestrator in `VALIDATION.md`. The design (component model, minisign threshold trust,
+VC-01..VC-16); the fixes are in the same validation report, pending re-verification. Module status uses the
+status classes in `README.md` ("Module status"). The design (component model, minisign threshold trust,
 transactional store, licence gating, and interfaces) is in
 `docs/design/component-manager.md`.
 
