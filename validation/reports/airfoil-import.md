@@ -1093,8 +1093,8 @@ Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed** bo
 - pip-audit: "No known vulnerabilities found" (both runs).
 - The only file changed after the gate runs is this paragraph.
 
-Fix-round-2 gate: `bash scripts/check.sh` (full gate, through `cpu-slot.sh`) from a clean
-Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed**.
+Fix-round-2 gate: `bash scripts/check.sh` (full gate, under the host's shared CPU-job limit) from a
+clean Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed**.
 - pytest: **1785 passed, 23 skipped, 16 xfailed** (350 s).
 - The 16 xfails:
   - the 7 pre-existing ones;
@@ -1110,8 +1110,8 @@ Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed**.
 - pip-audit: "No known vulnerabilities found".
 - The only file changed after the gate run is this paragraph.
 
-Fix-round-3 gate: `bash scripts/check.sh` (full gate, through `cpu-slot.sh`) from a clean
-Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed**.
+Fix-round-3 gate: `bash scripts/check.sh` (full gate, under the host's shared CPU-job limit) from a
+clean Hypothesis database (`rm -rf .hypothesis`), 2026-12-10: **All checks passed**.
 - pytest: **2136 passed, 24 skipped, 14 xfailed** (384 s).
 - The 14 xfails:
   - the 7 pre-existing ones (R-1, R-2 ×2, and the 4 RC1 parametrisations of

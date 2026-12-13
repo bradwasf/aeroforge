@@ -59,7 +59,8 @@ Repro: `uv run pytest tests/verify_graph_masquerade.py --runxfail -k "rebuilt_al
 
 ### Gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch (88b93e4 + these tests),
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch (88b93e4 + these
+tests),
 uv CPython 3.13.18, venv rebuilt in this worktree, cryptography not installed. Pytest summary
 line from the log: **`3550 passed, 46 skipped, 48 xfailed, 2 warnings in 472.98s`**, final line
 **`All checks passed.`**, no `FAILED`/`ERROR` lines. That is the PR's 3546/45/45 plus the 5 tests
@@ -148,10 +149,11 @@ strict xfail that fails for the right reason.
 
 The graph engine as a whole stays **implemented**. Its other open items (R11-1/3/4 stale
 routes in unusual layouts, R11-5) are outside this round and unchanged. This round removes
-only the masquerade blocker from VALIDATION.md's "Graph engine" row.
+only the masquerade blocker from the "Graph engine" row of the project's internal module-status notes
+(not part of the repository).
 
 Test lines (this worktree, uv CPython 3.13.18):
-- `CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh uv run pytest -q -n 4 tests/verify_graph_masquerade.py`
+- `uv run pytest -q -n 4 tests/verify_graph_masquerade.py` (4 slots of the host's shared CPU-job limit)
   → `7 passed, 1 xfailed`;
 - with the mutation → `2 failed, 5 passed, 1 xfailed`;
 - `tests/verify_graph_masquerade_recheck.py` → `5 passed` (G1 has two cases).

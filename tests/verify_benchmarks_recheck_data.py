@@ -371,7 +371,7 @@ def test_r5b_statistics_come_from_their_own_block_only():
 
 
 def test_r5d_no_runtime_code_reads_reference_results():
-    """Merge of #33 (orchestrator): the performance harness has its own, unrelated
+    """Merge of #33: the performance harness has its own, unrelated
     ``benchmarks/results/`` directory (cost-model data, cited in resources/costmodels.py), so the
     path pattern names the accuracy results directory, ``validation/benchmarks/results``."""
     hits = [p for p in (ROOT / "python").rglob("*.py")

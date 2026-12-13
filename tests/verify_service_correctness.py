@@ -295,7 +295,7 @@ def test_repo_has_no_benchmark_results_yet_so_reports_link_none():
 
 
 def test_reports_link_each_scored_solver_to_exactly_its_benchmark_file(monkeypatch):
-    """Replacement added at the #32 merge (orchestrator): with the committed benchmark results,
+    """Replacement added at the #32 merge: with the committed benchmark results,
     the evidence section links every scored solver to exactly its own result file (attribution
     by the documents' structured solver field, never by file name), and the run record
     (run.json, which names no single solver) is linked to none."""

@@ -290,7 +290,7 @@ def test_e14_brep_exact(tmp_path_factory, fmt, shape):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="Superseded by GI-R3-E1 (fix round 3, orchestrator decision): GProp B-rep values are "
+    reason="Superseded by GI-R3-E1 (fix round 3, maintainer decision): GProp B-rep values are "
     "no longer labelled exact, because OCP's adaptive integration converges to wrong values on "
     "rational B-spline faces while its estimate says ~1e-16. The wing's volume still agrees with "
     "the writer's GProp to 1e-9 and the tessellation within δ·A; only the 'exact' word is gone. "

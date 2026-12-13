@@ -6,7 +6,7 @@ tails) and R5-4 (domain edges). Expectations: validation/reports/aero-adapters-v
 Every geometry here is the verifier's own (not the implementer's study rows). Every run is α 4°,
 β 4°. Each run records CL, CD, CY, Cl, Cm, Cn and its flags (code, status, quantities, message).
 
-Usage (each shard is one CPU-heavy job; run each through the machine's cpu-slot wrapper):
+Usage (each shard is one CPU-heavy job):
   uv run python validation/scripts/verify_aero_r6_recheck_study.py run SET K N DIR
       SET = conv | core | main; results appended to DIR/SET-K.jsonl (restartable)
   uv run python validation/scripts/verify_aero_r6_recheck_study.py merge DIR

@@ -1,8 +1,8 @@
 """Round-7 AVL re-check: fresh fold and legitimate-shape cases (report §24.1 R7-1).
 
-Not a test file (its name matches no pytest pattern). Run as a script under the CPU semaphore::
+Not a test file (its name matches no pytest pattern). Run as a script::
 
-    bash .local-tools/cpu-slot.sh uv run python tests/r7_fuzz.py OUT.jsonl [N_PER_FAMILY]
+    uv run python tests/r7_fuzz.py OUT.jsonl [N_PER_FAMILY]
 
 Own generator (``numpy.random.default_rng(20261213)``); no family or parameter is taken from
 §22 or §23. Ground truth, flag and miss definitions: §24.1. Uses the verifier-r6 harness only for

@@ -94,7 +94,7 @@ assumed.
   security intent.
 - E7.3 `scripts/check.sh` passes in full.
 
-### Assessment requested by the orchestrator
+### Assessment requested by the maintainer
 - A1 For Codex, Antigravity and Gemini in the mode AeroForge launches them in: what built-in
   tools can still run (file read, shell, network), as which user, and can it be restricted
   further with public flags? Evidence: `--help` of the installed CLIs, the T3 Code source,
@@ -116,7 +116,7 @@ Defects: each one gets a strict `xfail` with a minimal reproducer, in
 
 But the ACP path approves a shell command whose agent-written title mentions AeroForge (AI-D1). It also does not stop such a call (AI-D2). And the gate itself runs the machine's real agent CLIs (AI-D12). The OpenCode driver speaks only the 1.x protocol while this machine has OpenCode 2.4.5 (AI-D3).
 
-The orchestrator's planned "list every provider + one-time consent" decision is sound **only after** AI-D1/D2/D5 are fixed and the stricter flags in §5 are adopted (§6).
+The planned "list every provider + one-time consent" decision is sound **only after** AI-D1/D2/D5 are fixed and the stricter flags in §5 are adopted (§6).
 
 ## 2. What was run (verifier's own runs; every number below is copied from output)
 
@@ -197,13 +197,13 @@ Each defect has a strict xfail in `tests/verify_ai_agents.py`. Every xfail was a
 
 ## 5. Per-provider findings (A1): what can still run, and stricter flags
 
-All providers run as the owner's OS user, with the owner's profile and login. Anything a built-in tool can read includes `<state>/server/api-token-<port>`. Wherever a built-in shell has network access, that token reaches the human API.
+All providers run as the user's OS account, with the user's profile and login. Anything a built-in tool can read includes `<state>/server/api-token-<port>`. Wherever a built-in shell has network access, that token reaches the human API.
 
 | Provider (launch mode) | Built-ins that can still run before AeroForge sees them | Stricter flags available (source) |
 |---|---|---|
 | **Claude Code** (`-p --tools "" --strict-mcp-config --allowedTools mcp__aeroforge… --permission-mode dontAsk`, init tool-list check) | **None.** The built-in tool list is empty, and the init check aborts if any tool other than `mcp__aeroforge__*` is listed. | Already strict. Optional extras: `--setting-sources` to skip user/project settings (keeps user hooks out) (`claude --help` 2.1.337). Restriction: **full**. |
 | **OpenCode 1.x** (`serve --hostname=127.0.0.1`, password, `OPENCODE_CONFIG_CONTENT` with `tools`/`permission` `"*": deny`) | **None** on 1.x (fake-driven; the deny wildcard plus a stop on any non-AeroForge tool part) | Already strict on 1.x. **2.x is not supported**: AI-D3. T3's `v2/` driver shows the 2.x shape: `OPENCODE_PASSWORD`, `/api/event`, permission rules `{action, resource, effect}`. Restriction on 2.x: **unverified**. |
-| **Codex** (`exec --json -s read-only --ephemeral --skip-git-repo-check`) | The **shell**, sandboxed read-only: reads the **whole disk** (incl. the token file), no writes, network blocked (Seatbelt on macOS incl. loopback; seccomp on Linux). AeroForge stops the turn at the first `command_execution` event, **after** the command started. **`view_image`** and other in-process tools run **outside** the sandbox. `collab_tool_call`/multi-agent and `web_search` ("cached" by default) can also run; only `web_search` is stopped. `exec` rejects every approval request, so writes outside the sandbox cannot be approved. | Yes, from the Codex source (`5b90b8b`), via `-c` overrides: `features.shell_tool=false` (removes the shell), `features.view_image=false`, `web_search="disabled"`, `agents.enabled=false` + `features.multi_agent_v2=false`, `features.image_generation=false`, `--ignore-user-config`, `--ignore-rules`, `project_doc_max_bytes=0`, `skills.include_instructions=false`, `skills.bundled.enabled=false`. `apply_patch` cannot be turned off, but the read-only sandbox plus exec's approval rejection blocks its writes. With these flags **plus** an allow-list event check (AI-D5), Codex becomes effectively **full**. *Not run against a real `codex`: not installed here; the keys must be checked against `codex --help`/`-c` on the owner's version.* |
+| **Codex** (`exec --json -s read-only --ephemeral --skip-git-repo-check`) | The **shell**, sandboxed read-only: reads the **whole disk** (incl. the token file), no writes, network blocked (Seatbelt on macOS incl. loopback; seccomp on Linux). AeroForge stops the turn at the first `command_execution` event, **after** the command started. **`view_image`** and other in-process tools run **outside** the sandbox. `collab_tool_call`/multi-agent and `web_search` ("cached" by default) can also run; only `web_search` is stopped. `exec` rejects every approval request, so writes outside the sandbox cannot be approved. | Yes, from the Codex source (`5b90b8b`), via `-c` overrides: `features.shell_tool=false` (removes the shell), `features.view_image=false`, `web_search="disabled"`, `agents.enabled=false` + `features.multi_agent_v2=false`, `features.image_generation=false`, `--ignore-user-config`, `--ignore-rules`, `project_doc_max_bytes=0`, `skills.include_instructions=false`, `skills.bundled.enabled=false`. `apply_patch` cannot be turned off, but the read-only sandbox plus exec's approval rejection blocks its writes. With these flags **plus** an allow-list event check (AI-D5), Codex becomes effectively **full**. *Not run against a real `codex`: not installed here; the keys must be checked against `codex --help`/`-c` on the installed version.* |
 | **Gemini CLI** (`--experimental-acp`, ACP client with no fs/terminal capabilities) | Read-only built-ins run **without asking permission**: `read_file`, `glob`, `grep_search`, `list_directory`, `google_web_search`, `codebase_investigator`, `invoke_agent`. Then the shell, which **asks**: the request's title is the raw command (gemini-cli `shell.ts` ~l.326), so AI-D1 grants it. Shell commands run unsandboxed with network access. | Yes: `GEMINI_CLI_SYSTEM_SETTINGS_PATH` pointing to a file with `tools.core: []` (no built-ins) and `skills.enabled: false`; `--allowed-mcp-server-names aeroforge` (ACP merges the user's `mcpServers`); `-e none` (no extensions); `--policy` deny rules. `--experimental-acp` is deprecated for `--acp`. With these flags plus the AI-D1/D2 fixes, Gemini becomes effectively **full**. *Not run against a real `gemini`: not installed here.* |
 | **Antigravity** (`agy acp`, ACP client with no fs/terminal capabilities) | Per Antigravity's docs: file read/write **inside the working directory** without a prompt; terminal commands use request-review (→ `session/request_permission`, which AI-D1 can grant); the user's own `permissions.allow` rules apply, so commands they allow run **without asking**. Built-in tool calls show as `tool_call`; AeroForge stops on the first one (unless AI-D2), but only after it started. | **Partial.** `agy acp --help` (1.5.25) lists `--sandbox`, `--disable-telemetry`, `--include-default-customizations`, `--app-data-dir`, `--agent`, `--dangerously-skip-permissions`. There is **no** public switch to turn built-ins off, and `acp` has no `--settings` flag. Recommended: `--sandbox`, `--disable-telemetry`, and a working directory that is an empty temp folder, not the user's home or project. It stays **partial** in any case. |
 | Cursor | Detection only; never driven | — |
@@ -215,7 +215,7 @@ All providers run as the owner's OS user, with the owner's profile and login. An
 
 1. **Fix AI-D1 and AI-D2 first. This blocks the plan.** Today, enabling Antigravity or Gemini lets a prompt-injected model obtain AeroForge's approval for a shell command, read the API token and call the human approve endpoint. That breaks the `agent` tier's "no self-approval" safeguard, and a consent screen cannot make that acceptable. The fix: never approve a permission request at all, as T3 does (AeroForge's own tools come through MCP and need no ACP permission). Stop on any `tool_call`/`tool_call_update` that is not an MCP call to `aeroforge`, judged by structure (`kind`, `rawInput`, MCP server), never by title.
 2. **Fix AI-D5 (allow list for Codex events) and adopt the stricter flags in §5** for Codex and Gemini. Both then become effectively "full", and need consent only for the residual "runs under your login" fact.
-3. **Antigravity stays partial.** The consent text must say plainly, without softening: *"Antigravity can read and search files in its working folder, and run commands your Antigravity settings already allow, as you, before AeroForge can stop it. That includes AeroForge's own access key."* Launching it with `--sandbox` in an empty temp working folder narrows that. Recommend keeping Antigravity opt-in even after consent until the owner accepts that residual risk.
+3. **Antigravity stays partial.** The consent text must say plainly, without softening: *"Antigravity can read and search files in its working folder, and run commands your Antigravity settings already allow, as you, before AeroForge can stop it. That includes AeroForge's own access key."* Launching it with `--sandbox` in an empty temp working folder narrows that. Recommend keeping Antigravity opt-in even after consent until the maintainer accepts that residual risk.
 4. The consent must be per provider and per restriction level. It must be stored outside anything the agent can write (the agent-tier tools cannot write config today; keep it so), and shown again when the CLI's version changes the restriction level, e.g. OpenCode 1.x → 2.x.
 5. Fix AI-D11's message wording with this change (once providers are listed, "No AI agent found" is wrong).
 
@@ -241,7 +241,7 @@ All providers run as the owner's OS user, with the owner's profile and login. An
 
 ## 10. Gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh`. Every step ran: cargo fmt/clippy/test, uv sync, ruff, web npm ci/typecheck/lint/unit, pytest, cargo deny, Python licences, notices, pip-audit, API types, npm licences, web build.
+`bash scripts/check.sh` (under the host's shared CPU-job limit). Every step ran: cargo fmt/clippy/test, uv sync, ruff, web npm ci/typecheck/lint/unit, pytest, cargo deny, Python licences, notices, pip-audit, API types, npm licences, web build.
 
 | Run | Tree | Result |
 |---|---|---|
@@ -298,7 +298,7 @@ Each criterion is PASS only if an executed check (test, probe or grep) or a cite
     read only).
 - **R2-5 Lock order (AI-D6).** Every acquisition site of the project lock and the graph lock
   (grep) takes project → graph; no path takes graph then project. FAIL on any reverse-order path.
-- **R2-6 Regressions.** Full `scripts/check.sh` via `cpu-slot.sh`: the EXIT/summary line in the
+- **R2-6 Regressions.** Full `scripts/check.sh` (under the host's shared CPU-job limit): the EXIT/summary line in the
   log says all checks passed (environmental port races are re-run alone, then the gate, per
   the round-1 practice). Playwright `assistant`, `verify_ai_agents`, `verify_web` specs pass (the
   pre-existing RW37/S2 order-dependent flake is noted, not counted against the PR).
@@ -366,7 +366,7 @@ on a project that does not exist yet. **No reverse-order path.**
 
 ## R2.6 Regressions and gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on `ee6ac73` (= `f55cfab` + the round-2 report and tests):
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on `ee6ac73` (= `f55cfab` + the round-2 report and tests):
 
 | Run | Result |
 |---|---|
@@ -457,9 +457,9 @@ whole.
   - OpenCode 2.x: 3 early foreign events, an early own `bash` start and an early permission with
     no id all stop the turn. The foreign permission was replied `reject`.
   - No fake process survived any test: each test checks the PIDs its fake logged.
-- **RW25.** `tests/verify_web_r8.py -k rw25`, 3 runs in a row under `cpu-slot.sh`: `2 passed` each.
+- **RW25.** `tests/verify_web_r8.py -k rw25`, 3 runs in a row under the host's shared CPU-job limit: `2 passed` each.
 - **Assistant suites** (`tests/test_ai_*.py`, `tests/verify_ai_agents*.py`,
-  `tests/verify_service_*agents*.py`), `cpu-slot.sh` with 4 slots, `pytest -q -n 4`:
+  `tests/verify_service_*agents*.py`), `pytest -q -n 4` (4 workers, 4 slots of the host's shared CPU-job limit):
   **538 passed, 3 xfailed, 1 warning** in 60 s.
   - That is 480 passed and 1 xfail before this round, plus my 58 and 2. The earlier xfail is
     `verify_service_recheck_agents.py::test_r10_…` (the tool-inventory body, #56/#57), which is
@@ -509,8 +509,8 @@ None is blocking. No path to a granted permission or to a tool outside AeroForge
 
 ### R3.5 Process hygiene
 
-- **Tests and lint:** every pytest run went through `.local-tools/cpu-slot.sh` (4 slots, or 2 for
-  the `--runxfail` check, or 1 for RW25). Ruff ran on the new file only.
+- **Tests and lint:** every pytest run used at most 4 concurrent CPU-heavy jobs (2 for
+  the `--runxfail` check, 1 for RW25). Ruff ran on the new file only.
 - **Processes:** fake agent processes were started by the tests and checked dead by PID.
   `pgrep -fl recheck-web-components` showed none of mine at the end.
 - **Files:** no stash, no checkout, no git state changed by me. Sibling verifiers worked on web

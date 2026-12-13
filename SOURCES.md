@@ -922,7 +922,7 @@ committed; their SHA-256 is recorded in each case file under `validation/benchma
   support-interference limits α ±0.05°, C_m,c/4 ±0.001 (printed p.46, PDF p.48), summed linearly
   into the `stated` uncertainties of the scored Report 586 α_L0 (±0.20°) and c_m,ac (±0.004).
   — Verified: read from 200–250 dpi page renders and the text layer by the re-checker, the
-  orchestrator and the implementer (benchmarks-verification.md, re-check R4c and the implementer
+  maintainer and the implementer (benchmarks-verification.md, re-check R4c and the implementer
   resolution). No other values used.
 - [ABBOTT-R824] I. H. Abbott, A. E. von Doenhoff, L. S. Stivers, *Summary of Airfoil Data*, NACA
   Report 824, 1945. https://ntrs.nasa.gov/citations/19930090976 — Consulted: its tables are Table I

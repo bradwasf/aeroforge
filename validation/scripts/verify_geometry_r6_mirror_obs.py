@@ -6,7 +6,7 @@ crossing pairs (a half that crosses itself has no connected interior, so the V±
 is not judged there), the lowest starboard mesh vertex, and the loft's verdict
 (``mirror_plane_overlap``).
 
-Run: ``bash .local-tools/cpu-slot.sh uv run python validation/scripts/verify_geometry_r6_mirror_obs.py
+Run: ``uv run python validation/scripts/verify_geometry_r6_mirror_obs.py
 [first_seed n_seeds levels]``
 """
 

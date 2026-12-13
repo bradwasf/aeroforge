@@ -5,7 +5,7 @@ Development builds and tests run locally via `scripts/check.sh` rather than clou
 GitHub Releases on `bradwasf/aeroforge`.
 
 **`.github/workflows/release.yml` is superseded by `scripts/release.sh`.** It is kept, unchanged
-in behaviour, until the owner decides whether to delete it. Nothing in this pipeline runs or
+in behaviour, until the maintainer decides whether to delete it. Nothing in this pipeline runs or
 needs it. Background, keys and approval: [release/README.md](release/README.md),
 [release/key-management.md](release/key-management.md), [release/code-signing.md](release/code-signing.md).
 
@@ -25,7 +25,7 @@ scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import D
 | 4. Builds | each target from a fresh `git archive` of the tag, with `scripts/release/build_target.sh` (the build steps of the old workflow) | a build fails (its log is named) |
 | 5. Artifacts | per-target outputs collected into `dist/<tag>/assets`; `make_release.py --unsigned` writes `latest.unsigned.json`, the notes copy and `SHA256SUMS`; `release_tools.py verify-sums` re-checks that `SHA256SUMS` covers the directory exactly | two targets produce the same file name, or the sums do not verify |
 | 6. Source SBOMs | `scripts/generate_sbom.sh` into `dist/<tag>/meta/sbom-source` if `cargo-cyclonedx` is installed; otherwise a warning (the per-installer SBOMs are in the assets either way) | — |
-| 7. Signing | only with keys the owner supplies now (below); otherwise a loud **UNSIGNED ARTIFACTS** banner | a given key does not work or the result does not verify |
+| 7. Signing | only with keys the maintainer supplies now (below); otherwise a loud **UNSIGNED ARTIFACTS** banner | a given key does not work or the result does not verify |
 | 8. Report | `dist/<tag>/meta/REPORT.txt`: commit, gate, bundling check, targets built and not built, signing state, every asset with size and SHA-256 | — |
 | 9. `--publish` | a **draft** release, after you type the tag to confirm (below) | anything is not as expected |
 
@@ -127,13 +127,13 @@ for redistribution. `release.sh` checks that this code is present and **refuses 
 it**; a `--test-key` build continues with a warning. With #66 merged the check is present, but
 `build_runtime.py` still bundles every extra (`EXCLUDED_EXTRAS` is empty), so the notices step of
 every target build refuses the runtime (cadquery-ocp and vtk: accepted-with-conditions; casadi:
-needs-review). No release can be built until the owner decides which extras the installer
+needs-review). No release can be built until the maintainer decides which extras the installer
 carries (issue #60, part 2). The pipeline was exercised past that point only in a throwaway clone
 that excluded the `cad` and `aero` extras (below).
 
 ### Components bundle
 
-Once the component manager (T23) is in the tree, a release needs the owner-signed bundle:
+Once the component manager (T23) is in the tree, a release needs the maintainer-signed bundle:
 `--components-bundle FILE` (`aeroforge components export-bundle`, docs/design/component-manager.md
 §9). Without it the run stops in preflight. Test builds may omit it.
 
@@ -166,11 +166,11 @@ key shipped only next to the signature it checks proves nothing. Users verify wi
 
 The updater signing step needs the project-local Tauri CLI: `(cd desktop && npm ci --ignore-scripts)`.
 
-### Platform signing and notarisation (owner steps, not automated)
+### Platform signing and notarisation (maintainer steps, not automated)
 
 Not done by the script, and nothing is bought: the installers are unsigned (macOS: ad-hoc
 signature), which the release policy allows; the release notes carry the Gatekeeper and SmartScreen
-instructions. When the owner has certificates:
+instructions. When the maintainer has certificates:
 
 - **macOS** (Apple Developer Program, Developer ID Application certificate in your keychain, an
   App Store Connect API key): on the `.app` in the dmg and in the `.app.tar.gz` update artifact,
@@ -188,7 +188,8 @@ re-run `make_release.py --unsigned` on the assets (new hashes), then sign.
 ## Windows build (on the Windows VM)
 
 Not automated, and **not yet run**: neither this script nor the old workflow has built Windows.
-The script never starts a VM. The owner starts the Windows 11 VM (UTM) when a Windows build is due.
+The script never starts a VM. The maintainer starts the Windows 11 VM (UTM) when a Windows build is
+due.
 
 1. In the VM, install once: Git for Windows (Git Bash), Visual Studio 2022 Build Tools with
    "Desktop development with C++" (MSVC v143 and the Windows SDK; on an ARM64 VM also the
@@ -228,11 +229,11 @@ The script never starts a VM. The owner starts the Windows 11 VM (UTM) when a Wi
 4. Check the plan: `scripts/release.sh --plan [--gate-log …]`.
 5. Build: `scripts/release.sh [--gate-log …] [--import /path/to/aeroforge-win]`, with the signing
    variables set if you sign now. Read `dist/vX.Y.Z/meta/REPORT.txt`.
-6. Publish a draft (owner only, below), then follow release/process.md "Approval": download the
+6. Publish a draft (maintainer only, below), then follow release/process.md "Approval": download the
    draft into a new directory, `verify_release.py` (with `--sums-pubkey aeroforge-sums.pub` when
    `SHA256SUMS.minisig` is there), smoke-install, publish by hand.
 
-## Publishing (`--publish`, owner only)
+## Publishing (`--publish`, maintainer only)
 
 By default nothing leaves the machine. `--publish` is opt-in and creates only a **draft**:
 

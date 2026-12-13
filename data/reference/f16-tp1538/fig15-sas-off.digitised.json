@@ -1,5 +1,5 @@
 {
- "schema": "aeroforge.digitised-figure/0.1",
+ "schema": "aeroforge.digitised-figure/0.2",
  "source": "NGUYEN-TP1538",
  "pdf_sha256": "aae0ece64474291368c0b4c816d3ab327c6100329e6eb030c2f4545d0913feb3",
  "figure": "Figure 15 (SAS off: hollow squares)",
@@ -8,12 +8,46 @@
  "digitised": true,
  "procedure": "data/reference/f16-tp1538/fig15_digitise.py (module docstring)",
  "render_dpi": 300,
+ "deskewed": true,
+ "history": "2026-12-12: the page rotation is corrected (procedure step 2). 'value' is the corrected reading; 'value_uncorrected' is the superseded first-version reading of the raw render, kept for audit.",
  "panels": {
   "dutch_roll.inv_t_half": {
    "pdf_page": 114,
    "printed_page": 108,
    "panel": "(a) upper",
    "unit": "1/s",
+   "axis_tilt": {
+    "x_axis_px_per_1000": -5.164,
+    "y_axis_px_per_1000": 11.329,
+    "note": "x axis: d(row)/d(column); y axis: d(column)/d(row); raw render, page px",
+    "origin_px": [
+     888.72,
+     1407.71
+    ],
+    "x_axis_fit": {
+     "samples": 829,
+     "span_px": [
+      896.0,
+      1773.0
+     ],
+     "thickness_px": 3.0,
+     "rms_residual_px": 0.482,
+     "max_residual_px": 1.312,
+     "slope_se_px_per_1000": 0.0665
+    },
+    "y_axis_fit": {
+     "samples": 812,
+     "span_px": [
+      248.0,
+      1401.0
+     ],
+     "thickness_px": 6.0,
+     "rms_residual_px": 0.432,
+     "max_residual_px": 1.132,
+     "slope_se_px_per_1000": 0.0516
+    },
+    "value_uncertainty_at_far_marker": 8.3e-05
+   },
    "calibration": {
     "x_ticks_px": [
      1035.5,
@@ -34,7 +68,7 @@
     "y_ticks_px": [
      1066.0,
      721.0,
-     368.5
+     368.0
     ],
     "y_tick_values": [
      0.5,
@@ -42,81 +76,152 @@
      1.5
     ],
     "x_per_px": 0.03486515299110731,
-    "y_per_px": -0.001433636503776785,
+    "y_per_px": -0.001432602026714538,
     "max_residual_x_deg": 0.1468,
-    "max_residual_y": 0.00358
+    "max_residual_y": 0.00382,
+    "x_axis_line_value": 0.0124
    },
    "one_pixel": {
     "alpha_deg": 0.03487,
-    "value": 0.001434
+    "value": 0.001433
    },
-   "reading_uncertainty": 0.00502,
+   "reading_uncertainty": 0.00525,
+   "marker_check": {
+    "max_value_difference": 0.000738,
+    "note": "marker centres found on the raw render, mapped into the affine frame, vs the deskewed reading (value units)"
+   },
+   "uncorrected": {
+    "note": "superseded: raw render, no deskew (the first version)",
+    "calibration": {
+     "x_ticks_px": [
+      1035.5,
+      1181.5,
+      1317.0,
+      1462.0,
+      1606.0,
+      1755.5
+     ],
+     "x_tick_values": [
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      30.0
+     ],
+     "y_ticks_px": [
+      1066.0,
+      721.0,
+      368.5
+     ],
+     "y_tick_values": [
+      0.5,
+      1.0,
+      1.5
+     ],
+     "x_per_px": 0.03486515299110731,
+     "y_per_px": -0.001433636503776785,
+     "max_residual_x_deg": 0.1468,
+     "max_residual_y": 0.00358
+    },
+    "reading_uncertainty": 0.00502
+   },
    "points": [
     {
      "alpha_deg": 5.0,
-     "value": 0.357,
-     "alpha_read_deg": 4.847,
+     "value": 0.3558,
+     "value_uncorrected": 0.357,
+     "alpha_read_deg": 4.951,
      "pixel": [
-      1030,
-      1167
+      1030.3,
+      1167.3
+     ],
+     "pixel_deskewed": [
+      1033,
+      1168
      ],
      "square_side_px": 38,
      "score": 0.952
     },
     {
      "alpha_deg": 10.0,
-     "value": 0.3785,
-     "alpha_read_deg": 9.902,
+     "value": 0.3759,
+     "value_uncorrected": 0.3785,
+     "alpha_read_deg": 10.007,
      "pixel": [
-      1175,
-      1152
+      1175.1,
+      1152.5
+     ],
+     "pixel_deskewed": [
+      1178,
+      1154
      ],
      "square_side_px": 38,
-     "score": 0.85
+     "score": 0.843
     },
     {
      "alpha_deg": 15.0,
-     "value": 0.3613,
-     "alpha_read_deg": 14.888,
+     "value": 0.3587,
+     "value_uncorrected": 0.3613,
+     "alpha_read_deg": 14.993,
      "pixel": [
-      1318,
-      1164
+      1318.3,
+      1163.8
+     ],
+     "pixel_deskewed": [
+      1321,
+      1166
      ],
      "square_side_px": 38,
      "score": 0.863
     },
     {
      "alpha_deg": 20.0,
-     "value": 0.3384,
-     "alpha_read_deg": 19.874,
+     "value": 0.3343,
+     "value_uncorrected": 0.3384,
+     "alpha_read_deg": 19.978,
      "pixel": [
-      1461,
-      1180
+      1461.5,
+      1180.0
+     ],
+     "pixel_deskewed": [
+      1464,
+      1183
      ],
      "square_side_px": 38,
-     "score": 0.884
+     "score": 0.87
     },
     {
      "alpha_deg": 25.0,
-     "value": 0.3226,
-     "alpha_read_deg": 25.034,
+     "value": 0.3171,
+     "value_uncorrected": 0.3226,
+     "alpha_read_deg": 25.104,
      "pixel": [
-      1609,
-      1191
+      1608.6,
+      1191.3
+     ],
+     "pixel_deskewed": [
+      1611,
+      1195
      ],
      "square_side_px": 38,
-     "score": 0.955
+     "score": 0.936
     },
     {
      "alpha_deg": 30.0,
-     "value": 0.1721,
-     "alpha_read_deg": 30.159,
+     "value": 0.1653,
+     "value_uncorrected": 0.1721,
+     "alpha_read_deg": 30.194,
      "pixel": [
-      1756,
-      1296
+      1755.8,
+      1296.5
+     ],
+     "pixel_deskewed": [
+      1757,
+      1301
      ],
      "square_side_px": 38,
-     "score": 0.92
+     "score": 0.914
     }
    ]
   },
@@ -125,9 +230,41 @@
    "printed_page": 108,
    "panel": "(a) lower",
    "unit": "s",
+   "axis_tilt": {
+    "x_axis_px_per_1000": -6.829,
+    "y_axis_px_per_1000": 8.631,
+    "note": "x axis: d(row)/d(column); y axis: d(column)/d(row); raw render, page px",
+    "origin_px": [
+     894.65,
+     2446.87
+    ],
+    "x_axis_fit": {
+     "samples": 820,
+     "span_px": [
+      898.0,
+      1781.0
+     ],
+     "thickness_px": 5.0,
+     "rms_residual_px": 0.722,
+     "max_residual_px": 2.049,
+     "slope_se_px_per_1000": 0.1006
+    },
+    "y_axis_fit": {
+     "samples": 706,
+     "span_px": [
+      1656.0,
+      2442.0
+     ],
+     "thickness_px": 6.0,
+     "rms_residual_px": 0.377,
+     "max_residual_px": 1.25,
+     "slope_se_px_per_1000": 0.0654
+    },
+    "value_uncertainty_at_far_marker": 0.000639
+   },
    "calibration": {
     "x_ticks_px": [
-     1040.5,
+     1041.0,
      1184.0,
      1330.5,
      1470.5,
@@ -147,7 +284,7 @@
      2167.5,
      2025.5,
      1893.0,
-     1756.5
+     1757.0
     ],
     "y_tick_values": [
      1.0,
@@ -156,79 +293,154 @@
      4.0,
      5.0
     ],
-    "x_per_px": 0.034511662192050374,
-    "y_per_px": -0.007279779385848447,
-    "max_residual_x_deg": 0.1273,
-    "max_residual_y": 0.03058
+    "x_per_px": 0.034528586235621044,
+    "y_per_px": -0.007285020246783046,
+    "max_residual_x_deg": 0.129,
+    "max_residual_y": 0.03133,
+    "x_axis_line_value": -0.03838
    },
    "one_pixel": {
-    "alpha_deg": 0.03451,
-    "value": 0.00728
+    "alpha_deg": 0.03453,
+    "value": 0.007285
    },
-   "reading_uncertainty": 0.03785,
+   "reading_uncertainty": 0.03861,
+   "marker_check": {
+    "max_value_difference": 0.000381,
+    "note": "marker centres found on the raw render, mapped into the affine frame, vs the deskewed reading (value units)"
+   },
+   "uncorrected": {
+    "note": "superseded: raw render, no deskew (the first version)",
+    "calibration": {
+     "x_ticks_px": [
+      1040.5,
+      1184.0,
+      1330.5,
+      1470.5,
+      1620.0,
+      1765.0
+     ],
+     "x_tick_values": [
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      30.0
+     ],
+     "y_ticks_px": [
+      2306.0,
+      2167.5,
+      2025.5,
+      1893.0,
+      1756.5
+     ],
+     "y_tick_values": [
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0
+     ],
+     "x_per_px": 0.034511662192050374,
+     "y_per_px": -0.007279779385848447,
+     "max_residual_x_deg": 0.1273,
+     "max_residual_y": 0.03058
+    },
+    "reading_uncertainty": 0.03785
+   },
    "points": [
     {
      "alpha_deg": 5.0,
-     "value": 2.7503,
-     "alpha_read_deg": 4.981,
+     "value": 2.7436,
+     "value_uncorrected": 2.7503,
+     "alpha_read_deg": 5.075,
      "pixel": [
-      1039,
-      2064
+      1038.7,
+      2064.0
+     ],
+     "pixel_deskewed": [
+      1042,
+      2065
      ],
      "square_side_px": 38,
      "score": 0.771
     },
     {
      "alpha_deg": 10.0,
-     "value": 3.1361,
-     "alpha_read_deg": 9.882,
+     "value": 3.1224,
+     "value_uncorrected": 3.1361,
+     "alpha_read_deg": 10.013,
      "pixel": [
-      1181,
-      2011
+      1181.3,
+      2011.0
+     ],
+     "pixel_deskewed": [
+      1185,
+      2013
      ],
      "square_side_px": 38,
      "score": 0.746
     },
     {
      "alpha_deg": 15.0,
-     "value": 3.1725,
-     "alpha_read_deg": 14.886,
+     "value": 3.1515,
+     "value_uncorrected": 3.1725,
+     "alpha_read_deg": 15.02,
      "pixel": [
-      1326,
-      2006
+      1326.2,
+      2006.0
+     ],
+     "pixel_deskewed": [
+      1330,
+      2009
      ],
      "square_side_px": 38,
      "score": 0.669
     },
     {
      "alpha_deg": 20.0,
-     "value": 3.5365,
-     "alpha_read_deg": 19.821,
+     "value": 3.5085,
+     "value_uncorrected": 3.5365,
+     "alpha_read_deg": 19.957,
      "pixel": [
-      1469,
-      1956
+      1468.8,
+      1956.1
+     ],
+     "pixel_deskewed": [
+      1473,
+      1960
      ],
      "square_side_px": 38,
      "score": 0.892
     },
     {
      "alpha_deg": 25.0,
-     "value": 3.5292,
-     "alpha_read_deg": 24.86,
+     "value": 3.4939,
+     "value_uncorrected": 3.5292,
+     "alpha_read_deg": 24.998,
      "pixel": [
-      1615,
-      1957
+      1614.8,
+      1957.1
+     ],
+     "pixel_deskewed": [
+      1619,
+      1962
      ],
      "square_side_px": 36,
      "score": 0.871
     },
     {
      "alpha_deg": 30.0,
-     "value": 4.0024,
-     "alpha_read_deg": 29.967,
+     "value": 3.9602,
+     "value_uncorrected": 4.0024,
+     "alpha_read_deg": 30.143,
      "pixel": [
-      1763,
-      1892
+      1763.3,
+      1892.0
+     ],
+     "pixel_deskewed": [
+      1768,
+      1898
      ],
      "square_side_px": 36,
      "score": 0.692
@@ -240,14 +452,46 @@
    "printed_page": 109,
    "panel": "(b)",
    "unit": "1/s",
+   "axis_tilt": {
+    "x_axis_px_per_1000": -11.586,
+    "y_axis_px_per_1000": 15.398,
+    "note": "x axis: d(row)/d(column); y axis: d(column)/d(row); raw render, page px",
+    "origin_px": [
+     761.97,
+     1378.11
+    ],
+    "x_axis_fit": {
+     "samples": 860,
+     "span_px": [
+      760.0,
+      1737.0
+     ],
+     "thickness_px": 5.0,
+     "rms_residual_px": 0.728,
+     "max_residual_px": 2.223,
+     "slope_se_px_per_1000": 0.0932
+    },
+    "y_axis_fit": {
+     "samples": 841,
+     "span_px": [
+      461.0,
+      1373.0
+     ],
+     "thickness_px": 6.0,
+     "rms_residual_px": 0.509,
+     "max_residual_px": 2.112,
+     "slope_se_px_per_1000": 0.067
+    },
+    "value_uncertainty_at_far_marker": 0.000589
+   },
    "calibration": {
     "x_ticks_px": [
-     924.0,
+     924.5,
      1087.5,
      1245.5,
      1405.0,
      1568.5,
-     1733.0
+     1732.5
     ],
     "x_tick_values": [
      5.0,
@@ -273,82 +517,159 @@
      5.0,
      6.0
     ],
-    "x_per_px": 0.030985724620167698,
+    "x_per_px": 0.031013320750288766,
     "y_per_px": -0.006504789431545721,
-    "max_residual_x_deg": 0.0909,
-    "max_residual_y": 0.01377
+    "max_residual_x_deg": 0.0887,
+    "max_residual_y": 0.01377,
+    "x_axis_line_value": 0.00461
    },
    "one_pixel": {
-    "alpha_deg": 0.03099,
+    "alpha_deg": 0.03101,
     "value": 0.006505
    },
    "reading_uncertainty": 0.02027,
+   "marker_check": {
+    "max_value_difference": 0.003874,
+    "note": "marker centres found on the raw render, mapped into the affine frame, vs the deskewed reading (value units)"
+   },
+   "uncorrected": {
+    "note": "superseded: raw render, no deskew (the first version)",
+    "calibration": {
+     "x_ticks_px": [
+      924.0,
+      1087.5,
+      1245.5,
+      1405.0,
+      1568.5,
+      1733.0
+     ],
+     "x_tick_values": [
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      30.0
+     ],
+     "y_ticks_px": [
+      1225.5,
+      1072.5,
+      915.5,
+      764.5,
+      608.5,
+      458.0
+     ],
+     "y_tick_values": [
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0
+     ],
+     "x_per_px": 0.030985724620167698,
+     "y_per_px": -0.006504789431545721,
+     "max_residual_x_deg": 0.0909,
+     "max_residual_y": 0.01377
+    },
+    "reading_uncertainty": 0.02027
+   },
    "points": [
     {
      "alpha_deg": 5.0,
-     "value": 2.1649,
-     "alpha_read_deg": 4.85,
+     "value": 2.1519,
+     "value_uncorrected": 2.1649,
+     "alpha_read_deg": 4.994,
      "pixel": [
-      919,
-      1046
+      918.9,
+      1046.1
+     ],
+     "pixel_deskewed": [
+      924,
+      1048
      ],
      "square_side_px": 40,
      "score": 0.939
     },
     {
      "alpha_deg": 10.0,
-     "value": 1.1892,
-     "alpha_read_deg": 9.963,
+     "value": 1.1632,
+     "value_uncorrected": 1.1892,
+     "alpha_read_deg": 10.018,
      "pixel": [
-      1084,
-      1196
+      1083.3,
+      1196.2
+     ],
+     "pixel_deskewed": [
+      1086,
+      1200
      ],
      "square_side_px": 40,
-     "score": 0.897
+     "score": 0.892
     },
     {
      "alpha_deg": 15.0,
-     "value": 0.8509,
-     "alpha_read_deg": 14.889,
+     "value": 0.8184,
+     "value_uncorrected": 0.8509,
+     "alpha_read_deg": 14.949,
      "pixel": [
-      1243,
-      1248
+      1243.1,
+      1247.4
+     ],
+     "pixel_deskewed": [
+      1245,
+      1253
      ],
      "square_side_px": 40,
-     "score": 0.949
+     "score": 0.938
     },
     {
      "alpha_deg": 20.0,
-     "value": 0.5322,
-     "alpha_read_deg": 19.94,
+     "value": 0.4867,
+     "value_uncorrected": 0.5322,
+     "alpha_read_deg": 19.973,
      "pixel": [
-      1406,
-      1297
+      1405.9,
+      1296.5
+     ],
+     "pixel_deskewed": [
+      1407,
+      1304
      ],
      "square_side_px": 40,
-     "score": 0.958
+     "score": 0.946
     },
     {
      "alpha_deg": 25.0,
-     "value": 0.311,
-     "alpha_read_deg": 25.053,
+     "value": 0.2525,
+     "value_uncorrected": 0.311,
+     "alpha_read_deg": 25.059,
      "pixel": [
+      1570.4,
+      1330.6
+     ],
+     "pixel_deskewed": [
       1571,
-      1331
+      1340
      ],
      "square_side_px": 40,
      "score": 0.879
     },
     {
      "alpha_deg": 30.0,
-     "value": 0.3761,
-     "alpha_read_deg": 30.134,
+     "value": 0.3045,
+     "value_uncorrected": 0.3761,
+     "alpha_read_deg": 30.146,
      "pixel": [
+      1734.3,
+      1320.7
+     ],
+     "pixel_deskewed": [
       1735,
-      1321
+      1332
      ],
      "square_side_px": 40,
-     "score": 0.732
+     "score": 0.731
     }
    ]
   },
@@ -357,10 +678,42 @@
    "printed_page": 109,
    "panel": "(c)",
    "unit": "1/s",
+   "axis_tilt": {
+    "x_axis_px_per_1000": -7.945,
+    "y_axis_px_per_1000": 10.655,
+    "note": "x axis: d(row)/d(column); y axis: d(column)/d(row); raw render, page px",
+    "origin_px": [
+     775.38,
+     2444.67
+    ],
+    "x_axis_fit": {
+     "samples": 813,
+     "span_px": [
+      780.0,
+      1750.0
+     ],
+     "thickness_px": 6.0,
+     "rms_residual_px": 0.482,
+     "max_residual_px": 1.924,
+     "slope_se_px_per_1000": 0.0598
+    },
+    "y_axis_fit": {
+     "samples": 559,
+     "span_px": [
+      1830.0,
+      2441.0
+     ],
+     "thickness_px": 6.0,
+     "rms_residual_px": 0.316,
+     "max_residual_px": 2.274,
+     "slope_se_px_per_1000": 0.0782
+    },
+    "value_uncertainty_at_far_marker": 3.8e-05
+   },
    "calibration": {
     "x_ticks_px": [
-     920.5,
-     1083.0,
+     920.0,
+     1082.0,
      1421.0,
      1582.0,
      1746.5
@@ -373,8 +726,8 @@
      30.0
     ],
     "y_ticks_px": [
-     2292.0,
-     2143.0,
+     2292.5,
+     2142.5,
      1989.0,
      1835.0
     ],
@@ -384,79 +737,150 @@
      0.3,
      0.4
     ],
-    "x_per_px": 0.030187478792890816,
-    "y_per_px": -0.0006556954133568389,
-    "max_residual_x_deg": 0.1252,
-    "max_residual_y": 0.00131
+    "x_per_px": 0.030156463356237975,
+    "y_per_px": -0.000655282950405043,
+    "max_residual_x_deg": 0.1321,
+    "max_residual_y": 0.00095,
+    "x_axis_line_value": 0.00105
    },
    "one_pixel": {
-    "alpha_deg": 0.03019,
-    "value": 0.000656
+    "alpha_deg": 0.03016,
+    "value": 0.000655
    },
-   "reading_uncertainty": 0.00196,
+   "reading_uncertainty": 0.0016,
+   "marker_check": {
+    "max_value_difference": 0.000287,
+    "note": "marker centres found on the raw render, mapped into the affine frame, vs the deskewed reading (value units)"
+   },
+   "uncorrected": {
+    "note": "superseded: raw render, no deskew (the first version)",
+    "calibration": {
+     "x_ticks_px": [
+      920.5,
+      1083.0,
+      1421.0,
+      1582.0,
+      1746.5
+     ],
+     "x_tick_values": [
+      5.0,
+      10.0,
+      20.0,
+      25.0,
+      30.0
+     ],
+     "y_ticks_px": [
+      2292.0,
+      2143.0,
+      1989.0,
+      1835.0
+     ],
+     "y_tick_values": [
+      0.1,
+      0.2,
+      0.3,
+      0.4
+     ],
+     "x_per_px": 0.030187478792890816,
+     "y_per_px": -0.0006556954133568389,
+     "max_residual_x_deg": 0.1252,
+     "max_residual_y": 0.00131
+    },
+    "reading_uncertainty": 0.00196
+   },
    "points": [
     {
      "alpha_deg": 5.0,
-     "value": 0.0171,
-     "alpha_read_deg": 5.545,
+     "value": 0.0166,
+     "value_uncorrected": 0.0171,
+     "alpha_read_deg": 5.566,
      "pixel": [
+      937.7,
+      2419.7
+     ],
+     "pixel_deskewed": [
       938,
-      2420
+      2421
      ],
      "square_side_px": 38,
      "score": 0.765
     },
     {
      "alpha_deg": 10.0,
-     "value": 0.0269,
-     "alpha_read_deg": 10.435,
+     "value": 0.0251,
+     "value_uncorrected": 0.0269,
+     "alpha_read_deg": 10.482,
      "pixel": [
-      1100,
-      2405
+      1100.6,
+      2405.4
+     ],
+     "pixel_deskewed": [
+      1101,
+      2408
      ],
      "square_side_px": 38,
-     "score": 0.973
+     "score": 0.974
     },
     {
      "alpha_deg": 15.0,
-     "value": 0.0564,
-     "alpha_read_deg": 15.235,
+     "value": 0.0539,
+     "value_uncorrected": 0.0564,
+     "alpha_read_deg": 15.277,
      "pixel": [
-      1259,
-      2360
+      1259.1,
+      2360.1
+     ],
+     "pixel_deskewed": [
+      1260,
+      2364
      ],
      "square_side_px": 38,
      "score": 0.993
     },
     {
      "alpha_deg": 20.0,
-     "value": 0.1449,
-     "alpha_read_deg": 20.065,
+     "value": 0.1417,
+     "value_uncorrected": 0.1449,
+     "alpha_read_deg": 20.132,
      "pixel": [
-      1419,
-      2225
+      1418.7,
+      2224.9
+     ],
+     "pixel_deskewed": [
+      1421,
+      2230
      ],
      "square_side_px": 40,
-     "score": 0.989
+     "score": 0.987
     },
     {
      "alpha_deg": 25.0,
-     "value": 0.2361,
-     "alpha_read_deg": 24.985,
+     "value": 0.2321,
+     "value_uncorrected": 0.2361,
+     "alpha_read_deg": 25.078,
      "pixel": [
-      1582,
-      2086
+      1581.2,
+      2085.6
+     ],
+     "pixel_deskewed": [
+      1585,
+      2092
      ],
      "square_side_px": 40,
-     "score": 0.941
+     "score": 0.928
     },
     {
      "alpha_deg": 30.0,
-     "value": 0.2577,
-     "alpha_read_deg": 29.876,
+     "value": 0.2525,
+     "value_uncorrected": 0.2577,
+     "alpha_read_deg": 29.993,
      "pixel": [
-      1744,
-      2053
+      1743.9,
+      2053.3
+     ],
+     "pixel_deskewed": [
+      1748,
+      2061
      ],
      "square_side_px": 40,
      "score": 0.944

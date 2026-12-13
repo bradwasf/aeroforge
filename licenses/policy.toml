@@ -6,8 +6,8 @@
 #   * deny.toml [licenses]          cargo-deny; its allow list MUST equal the union of the
 #                                   `allowed` categories below (enforced by tests/test_license_audit.py)
 #
-# Project licence: GPL-3.0-or-later is the primary *candidate* (owner approval pending; Cargo
-# manifests stay `UNLICENSED`, no LICENSE file is added until the owner decides). Every allowed
+# Project licence: GPL-3.0-or-later is the primary *candidate* (approval pending; Cargo
+# manifests stay `UNLICENSED`, no LICENSE file is added until it is decided). Every allowed
 # licence below is compatible with distributing the combined work under GPL-3.0-or-later.
 #
 # Rule of evidence: never guess a licence. A licence is taken from package metadata or bundled
@@ -771,7 +771,7 @@ set may carry casadi ONLY without the `bundle_exclude` paths: build_runtime.py r
 and license_audit.bundle_blockers refuses a bundle that still has one
 (tests/test_bundle_exclusions.py). Losing them loses no AeroForge function: nothing in
 python/aeroforge calls a casadi NLP/QP solver plugin (no Opti); a user script calling
-aerosandbox Opti.solve() in the bundled runtime gets "Plugin 'ipopt' is not found" (owner
+aerosandbox Opti.solve() in the bundled runtime gets "Plugin 'ipopt' is not found" (open
 follow-up: an optimisation component with a redistributable Ipopt/MUMPS build). Pinned:
 re-review the other platform wheels (only macOS arm64 cp313 was inventoried) and any other
 version before relying on this entry for them.
@@ -1164,9 +1164,9 @@ records are AeroForge's and ship under the repository licence (pyproject license
 GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.
 """
 notes = """
-The outbound licence for AeroForge's own data compilations is pending-owner
+The outbound licence for AeroForge's own data compilations is pending-decision
 (licenses/data-and-models.md, "AeroForge's own non-code material"). This override follows the
-repository licence candidate; re-evaluate the expression when the owner decides (an open-data
+repository licence candidate; re-evaluate the expression once it is decided (an open-data
 licence such as CC-BY-4.0 or CC0-1.0 would replace it).
 """
 

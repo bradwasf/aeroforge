@@ -28,7 +28,7 @@ Families:
 
 Writes validation/reports/aero-r6-study.json.
 Run: uv run python validation/scripts/aero_r6_study.py run[-extra] K N DIR  (K = 0 … N−1, one CPU-heavy
-job each; the project's machine wraps each in its cpu-slot script), then
+job each), then
 uv run python validation/scripts/aero_r6_study.py merge DIR
 """
 

@@ -137,7 +137,7 @@ def test_isolated_wing_already_carries_the_gap():
 
 
 # ---------------------------------------------------------------------------------------------
-# R8 (orchestrator ruling at the merge of main, 2026-12-11): with #20's final AeroSandbox VLM
+# R8 (maintainer ruling at the merge of main, 2026-12-11): with #20's final AeroSandbox VLM
 # (merged f9d9337) the level-4 CL_α gaps measured on the merge were 1.14 % (cambered wing + tail:
 # AVL 5.1312, ASB 5.1897), 1.10 % (NACA 0012 wing + tail: 5.1377, 5.1940) and 1.00 % (isolated
 # cambered wing: 4.6326, 4.6791). Camber no longer drives the gap.

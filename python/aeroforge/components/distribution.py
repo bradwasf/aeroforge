@@ -3,7 +3,7 @@
 The official index and every artifact it names are GitHub
 Releases assets of the AeroForge repository, addressed in the release-asset URL form
 ``https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>``. The repository
-becomes public by the owner's action; until then (and until the maintainer commits the
+becomes public by a maintainer action; until then (and until the maintainer commits the
 production keyset, design §4.5) the official source cannot be used, and the client never
 carries GitHub credentials.
 

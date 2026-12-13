@@ -61,7 +61,7 @@ Build wall = `build_wall_s` from `build-info.json`: the compile and install step
 total = `/usr/bin/time` for the whole script, including extraction, licence copies, the source
 tar and the build record. It includes downloading the archives when they were not yet cached
 in that tools directory (the first build of each kind there). `build_wall_s` is integer seconds. Parallelism: `JOBS=8`
-(AGENTS.md cap).
+(the project's per-build cap of 8 jobs).
 
 | Platform | Tool / variant | Result | Build wall | Script total | Peak RSS (build) | Main binary | Installed (prefix) | Load before → after |
 |---|---|---|---|---|---|---|---|---|
@@ -348,7 +348,7 @@ Original measurement, at commit 8160015, load 7.86 → 16.44:
   That is about half of the full gate's wall time here. The runs cannot be shortened without
   new reference values: the design's reference is the 5 000-iteration state, and cl first
   settles within 10⁻⁵ at iteration 4 361. If gate time matters more than per-variant
-  coverage, the orchestrator can move the OpenMP and MPI runs (about 83 s) to a separate
+  coverage, the maintainer can move the OpenMP and MPI runs (about 83 s) to a separate
   marker. That change is not made here.
 
 ## 6. Test changes made after a run (none loosened a tolerance)

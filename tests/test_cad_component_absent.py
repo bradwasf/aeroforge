@@ -1,4 +1,4 @@
-"""The ``cad`` extra as an on-demand component (owner decision 2026-12-11; issue #60).
+"""The ``cad`` extra as an on-demand component (project decision 2026-12-11; issue #60).
 
 The base installer excludes the ``cad`` extra (cadquery-ocp + vtk). T23: never sacrifice
 engineering functionality to reduce installer size, so the feature stays one consented

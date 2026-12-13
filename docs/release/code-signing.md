@@ -10,9 +10,10 @@ the [unsigned path](#unsigned-builds-what-users-do) below is what users follow t
 may be bought later (Apple Developer Program: US$99 per year; Windows: Azure Artifact Signing or an
 OV certificate), so platform signing is **optional and conditional on the credentials being
 present**: when they exist, platform signing and notarisation run **on the maintainer's machine**,
-like the updater signature, unless the owner explicitly authorises another arrangement; when they
-do not, the release goes out unsigned. The updater signature (minisign) is required either way. A public repository with
-SignPath Foundation signing (below) is an option only after the owner authorises a public release.
+like the updater signature, unless the maintainer explicitly authorises another arrangement; when
+they do not, the release goes out unsigned. The updater signature (minisign) is required either
+way. A public repository with SignPath Foundation signing (below) is an option only after the
+maintainer authorises a public release.
 
 Order on the maintainer's machine once certificates exist: download the unsigned draft
 (`sign_release.py` does this and checks `SHA256SUMS`), platform-sign the installers and the update
@@ -43,8 +44,8 @@ Options, cheapest first:
    SignPath's service with a certificate issued to the Foundation, after an application and a
    review of the project and its build. Requirements include an OSI licence (GPL-3.0 qualifies), a
    public repository and builds on a public CI (GitHub Actions). So this becomes possible only once
-   the owner authorises making the repository public. It signs in CI by design, so it would need
-   the owner's explicit approval of that exception to "signing happens on the maintainer's
+   the maintainer authorises making the repository public. It signs in CI by design, so it would
+   need the maintainer's explicit approval of that exception to "signing happens on the maintainer's
    machine". Integration then: the build job submits the unsigned installer
    (`signpath/github-action-submit-signing-request`, pinned by SHA) and downloads the signed one,
    before `package_updates.py` collects it.
@@ -83,7 +84,7 @@ No OS-level gate. Offered integrity paths:
 ## Checklist when a certificate arrives
 
 1. Keep it on the maintainer's machine (keychain, hardware token or cloud HSM); never add it to
-   GitHub unless the owner has authorised that.
+   GitHub unless the maintainer has authorised that.
 2. Extend `sign_release.py` with the platform step (before the minisign step) and run it on a
    test draft; check the results with `codesign -dv --verbose=4`, `spctl -a -vv`,
    `xcrun stapler validate`, `Get-AuthenticodeSignature`.

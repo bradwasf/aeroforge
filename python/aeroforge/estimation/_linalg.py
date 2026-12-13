@@ -404,7 +404,7 @@ def _test_vectors(a: FloatArray, lam_out: list[float] | None = None) -> list[Flo
        on the ``k`` largest ``|xᵢ|`` (if its eigenvalue is negative). Sparser vectors pay a
        smaller ``|v|ᵀ atol |v|``. For ``n ≤ 8`` (:data:`_RESTRICTED_MAX_N`) from every vector of
        3; for ``n > 8`` only from the one with the most negative eigenvalue, which bounds the
-       cost at ``n − 2`` small eigen-decompositions. Every ``k`` since round 6 (orchestrator's
+       cost at ``n − 2`` small eigen-decompositions. Every ``k`` since round 6 (project
        decision: round 5 used ``k ∈ {2, 4, 8, n−1}`` for ``n > 8``, which left 48 instead of 28
        slips on the round-6 verifier's n > 8 families; reports §21.4, §22).
 
