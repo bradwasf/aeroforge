@@ -115,7 +115,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 403 | `forbidden_origin`, `permission_denied`, `path_not_allowed` (a server-side file path in an import request: HTTP callers send content only) |
   | 404 | `not_found` |
   | 408 | `request_timeout` (a large upload did not deliver its body within 30 s plus its length at 512 KiB/s of getting the large-body slot; the connection is closed) |
-  | 409 | `conflict` / `over_budget`; `quota_exceeded` (agent tool calls only: a run over a per-run cap of the agent's compute quota, or an agent `define_*` over `max_study_definitions`); `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
+  | 409 | `conflict`; `quota_exceeded` (agent tool calls only: a run over a per-run cap of the agent's compute quota, or an agent `define_*` over `max_study_definitions`); `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` (request body above the limit, refused before parsing), `limit_exceeded` (an import above the upload size, file count or an importer limit) |
   | 415 | `unsupported_media_type` |
   | 421 | `bad_host` |
@@ -123,7 +123,7 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
   | 429 | `quota_exceeded` (agent tool calls only, never HTTP: the agent already has `max_concurrent_jobs` runs in progress; a run over a per-run cap of the agent's compute quota, cases, evaluations or nodes, is 409 `quota_exceeded`, since retrying cannot succeed; see [mcp.md](mcp.md#compute-quota-run_analyses-run_experiment-run_optimisation)) |
   | 503 | `unavailable` |
 - **Revisions:** `?revision=` accepts `head` (the default), a full id, or a unique prefix of 8 or more hex characters.
-- **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`. Resource estimates use units `s` and `B`.
+- **Numbers:** SI values with `unit` and `provenance`. Error bars (`numerical_error`, `model_uncertainty`, `total_uncertainty`, `uncertainty_status`) use `null` for unquantified. `validity` is `validated` or `unvalidated`.
 - **Long work never blocks a request:** `POST …/runs`, `POST …/experiments/{id}/runs`, `POST …/optimisations/{id}/runs` and `POST …/reports` return **202** with a job (`RunInfo`):
   - Progress streams on `/api/events`.
   - Poll with `GET /api/runs/{id}`.
@@ -152,7 +152,6 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | POST | `…/impact` | which analyses edits would invalidate, and why (stores nothing) |
 | GET / PUT | `…/graph`; POST `…/graph/template` | analysis graph definition |
 | GET | `…/graph/status?revision` | node states (fresh, stale, failed, blocked, unavailable) with reasons |
-| POST | `…/estimate` | pre-run resource estimate `{revision?, targets?}` (see below) |
 | POST / GET | `…/runs` | start a run `{revision?, targets?, override_budget?}` → 202 job; list runs |
 | GET | `/api/runs/{id}`; POST `/api/runs/{id}/cancel` | job status and cancellation (all job kinds) |
 | GET | `…/results?revision&nodes` | fresh results with quantities, error bars, solver, input hash and seed |
@@ -279,18 +278,13 @@ base64 (`content_base64`) or UTF-8 `text`.
   `{schema: "aeroforge.airfoil_import/1", definition, result}`; nothing is stored (the
   canonical model has no airfoil documents yet). Limit: `ImportLimits.max_bytes` (2 MB).
 
-## Pre-run estimates and budgets
-`POST …/estimate` returns one entry per selected node: `will_run`, then `estimate` (`cpu_seconds`, `peak_memory_bytes`,
-`disk_bytes`, `parallel_efficiency`, each `{value, unit, provenance, basis}`) or `null` with a
-`reason` that starts `no estimate available`. It also returns `totals`:
-- `budget_status` is `no_budget`, `within`, `incomplete` or `exceeds`.
-- `peak_memory_bound_bytes` is the sum of the `max_workers` largest peaks.
-- `nodes_without_estimate` lists the nodes that could not be estimated.
-- `nodes_over_limit` lists `{node, kind, unit, estimate, limit}` for each node whose estimate is over its own CPU (`cpu_time`, `s`) or memory (`memory`, `B`) limit; any entry makes the status `exceeds`.
+## Execution limits and budgets
+AeroForge makes no pre-run estimate of time or memory. The execution settings are hard limits, enforced while a run executes:
+- `node_cpu_seconds` and `node_memory_bytes`: the default CPU-time and resident-memory limits of every node (its whole process tree). A node with any limit runs in its own process.
+- `node_timeout_s` (default 3600 s, one hour: four times the longest timeout a built-in node declares, 900 s): the wall-clock ceiling of every node, including those that declare no timeout; `null` removes it. A node over its timeout fails with `TimeoutError` (a process node is killed).
+- `memory_budget_bytes`: the resident-memory budget of one run's nodes together. Every node's memory limit is capped at `memory_budget_bytes // max_workers`; at most `max_workers` nodes run at once, so the nodes that run together stay within the budget. `override_budget` never lifts this cap: raise the budget or lower `max_workers`.
 
-Each node entry also has `limits` (its effective CPU and memory limits) and `timeout_s`, its effective wall-clock timeout: its own (the node type's, or `timeout_s` in `graph.json`), at most the `node_timeout_s` setting.
-
-A run whose estimate exceeds `memory_budget_bytes`, or has a node over its limit, is refused with 409 `over_budget`, whose `details.estimate` holds the estimate. Passing `override_budget: true` (human sessions only) starts it anyway, and the job records `budget_overridden`. It also keeps any node limit or `timeout_s` in `graph.json` that exceeds the default per-node limits from the settings. Without it, such a limit is lowered to the default: a graph limit can only tighten a setting, and the estimate lists the lowered fields per node under `limits_above_default`. `node_timeout_s` (default 3600 s, one hour: four times the longest timeout a built-in node declares, 900 s) is the wall-clock ceiling of every node, including those that declare no timeout; `null` removes it. `timeout_s` must be finite (`inf`/`NaN` are refused) in `graph.json` and in the setting. A node over its timeout fails with `TimeoutError` (a process node is killed). The engine measures a limited node's CPU baseline itself (psutil) when the node process reports that it started, never trusting the reported value; the CPU limit stays a lower bound. The per-node limits are still enforced while it runs: a node that exceeds one fails with `ResourceLimitExceeded`, and its `graph.node.failed` event carries `limit: {kind, limit, measured, unit, mechanism}`. Change the budget and the default per-node limits with:
+A node's own limits or `timeout_s` in `graph.json` can only tighten the per-node defaults: a larger value is lowered to the default, and the node's record notes each lowered field. Passing `override_budget: true` (human sessions only) keeps such graph values; the job's `params` record `override_budget`, `max_workers` and `memory_budget_bytes`. `timeout_s` must be finite (`inf`/`NaN` are refused) in `graph.json` and in the setting. The engine measures a limited node's CPU baseline itself (psutil) when the node process reports that it started, never trusting the reported value; the CPU limit stays a lower bound. A node that exceeds a limit fails with `ResourceLimitExceeded`, and its `graph.node.failed` event carries `limit: {kind, limit, measured, unit, mechanism}`. Change the budget and the default per-node limits with:
 ```
 PUT /api/settings  {"execution": {"max_workers": 8, "memory_budget_bytes": 8589934592}}
 PUT /api/settings  {"execution": {"memory_budget_bytes": null}}     # no budget
@@ -326,7 +320,7 @@ The server needs a WebSocket implementation: the `server` extra includes `websoc
 ## CLI (`aeroforge`)
 `aeroforge [--home DIR] [--json] <command>` acts in-process as the OS user's human session (it does not use HTTP, so it needs no token). The commands are:
 - `init`, `list`, `status`, `results`, `check`, `diff`, `export`, `approve`;
-- `estimate`, and `run [--override-budget]` (Ctrl-C cancels the run);
+- `run [--override-budget]` (Ctrl-C cancels the run);
 - `report`;
 - `settings [--max-workers N] [--memory-budget 8GiB|none]`;
 - `ui [--port 47610] [--state-dir DIR]`: reads the running server's token file, mints a new launch code from it **offline** (no request to the server; see [launch codes](#web-ui-token-bootstrap-launch-codes)) and opens the web IDE signed in. The browser is pointed at an owner-only local redirect page (`<state dir>/server/open-ui-<port>.html`), because other users can read process command lines. The page holds only the launch code, which works once and expires within 5 minutes. The server deletes the page at shutdown if its code was minted for that server. Exit 2 if the server has recorded no UI origin (`ui-origin-<port>` missing or invalid).

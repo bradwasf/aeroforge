@@ -7,9 +7,7 @@ check, with the reason, before the numbers were looked at.
 
 from __future__ import annotations
 
-import json
 import math
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -20,7 +18,6 @@ from aeroforge.solvers import CancelToken, RunLimits, SolverInputError, execute
 from aeroforge.solvers.aero._asb import FlightCondition
 from aeroforge.solvers.aero.avl import (
     AVL_LIMITS,
-    COST_MODEL,
     AvlAdapter,
     _check_array_limits,
     _te_motion,
@@ -30,7 +27,6 @@ from aeroforge.solvers.aero.avl import (
 from aeroforge.solvers.base import SolverCancelledError, SolverTimeoutError
 
 R = math.radians
-ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = AvlAdapter()
 HAVE_AVL = ADAPTER.detect().available
 needs_avl = pytest.mark.skipif(not HAVE_AVL, reason="AVL binary not built: run "
@@ -116,30 +112,13 @@ def test_mass_file_columns():
                                                              0, 0.2, 0]
 
 
-def test_cost_model_matches_committed_benchmark_fit():
-    # The manifest coefficients are the benchmark fit rounded to 3 significant figures.
-    res = json.loads((ROOT / "benchmarks/results/avl_xfoil-darwin-arm64.json").read_text())
-    fit = res["fit"]["avl_cpu_s"]["coefficients"]
-    got = [t.coefficient for t in COST_MODEL.cpu_terms]
-    np.testing.assert_allclose(got, list(fit.values()), rtol=5e-3)
-    e1 = COST_MODEL.estimate(n_vortex=500, n_mach=1, n_conditions=1)
-    e2 = COST_MODEL.estimate(n_vortex=1000, n_mach=1, n_conditions=4)
-    assert 0 < e1.cpu_seconds < e2.cpu_seconds and e1.peak_memory_bytes < e2.peak_memory_bytes
-    assert "Apple M5 Pro" in e1.basis and "LOADED" in e1.basis
-    with pytest.raises(ValueError, match="size variables"):
-        COST_MODEL.estimate(n_vortex=10)
-
-
 # ---------------------------------------------------------------------------------------------
 # runs
 # ---------------------------------------------------------------------------------------------
 @needs_avl
-def test_detect_reports_version_and_estimate():
+def test_detect_reports_version():
     av = ADAPTER.detect()
     assert av.version == "3.52" and av.location
-    case = ADAPTER.translate(conventional(), {"conditions": [FlightCondition(velocity=30.0)]})
-    est = ADAPTER.estimate(case)
-    assert est.cpu_seconds > 0 and est.cores == 1
 
 
 @needs_avl

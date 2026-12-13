@@ -311,7 +311,7 @@ task re-reads each from the artefact it builds.
 | F1 | NeuralFoil 0.3.3 (via AeroSandbox wrapper) | neural surrogate of XFOIL | in-process (existing adapter) | MIT | 41-point polar < 1 ms warm (probe A.3) |
 | F2 | **XFOIL 6.99** viscous | panel + two-equation integral BL, envelope e^N, strong VII | subprocess (existing build and adapter) | GPL-2.0-or-later | 0.7 s for a 53-point 0–26° sweep (probe A.2) |
 | F2′ | mfoil (candidate) | XFOIL-like VII re-implementation in Python | in-process, as an **independent cross-check** of XFOIL | §3.4 | not measured |
-| F3 | **SU2 8.6.0** RANS (SA, SST; LM and SA-BCM transition), Euler | finite-volume | subprocess, project-local build | LGPL-2.1-or-later measured 0.7–7 min to cl within 10⁻⁵ and 2–8 min to full convergence on 3.6k–57k-cell grids, serial, on a loaded host (probe A.4); indications, not cost-model data |
+| F3 | **SU2 8.6.0** RANS (SA, SST; LM and SA-BCM transition), Euler | finite-volume | subprocess, project-local build | LGPL-2.1-or-later measured 0.7–7 min to cl within 10⁻⁵ and 2–8 min to full convergence on 3.6k–57k-cell grids, serial, on a loaded host (probe A.4); indications only |
 | — | OpenFOAM | finite-volume toolbox | not integrated now (§4.4.5) | GPL-3.0-or-later | — |
 | — | MSES | Euler + integral BL, multi-element, transonic | reference only: "licensed for commercial use by the MIT Technology Licensing Office" (MSES page) | proprietary | — |
 
@@ -430,7 +430,7 @@ validation of either code; it shows that the mesh node must enforce a large far 
 
 **4.4.4 Measured run cost** (probe A.4; serial SU2, SA-noft2, NACA 0012, M 0.15, Re 6×10⁶,
 α 10°, adaptive CFL 10 → 1000, target ρ-residual 10⁻¹¹; four runs **concurrently** on a host with
-load 11–13 from other work, so these are upper-bound indications, not cost-model data):
+load 11–13 from other work, so these are upper-bound indications only):
 
 | Grid (cells) | s/iter | iterations to cl within 10⁻⁵ (final) | wall to that point | full run | peak RSS | cl | cd |
 |---|---|---|---|---|---|---|---|
@@ -918,14 +918,13 @@ The classifier's thresholds are versioned settings; they are part of the node's 
   by a zero band. An unquantified model-form uncertainty is drawn as a dashed band edge labelled
   "model-form not quantified for this regime".
 - Escalation hints follow the fidelity-escalation policy: when a point is `unvalidated` for the current solver and a
-  higher-fidelity solver has a validated cell covering it, the UI offers that solver with its
-  pre-run resource estimate (adapter `estimate()`, `ARCHITECTURE.md` §8).
+  higher-fidelity solver has a validated cell covering it, the UI offers that solver.
 
 ### 9.4 Solver cards
 Each solver has a card (also returned by MCP `list_solvers` and `aeroforge airfoil solvers`)
 generated from its manifest: method, licence, version detected, validated domain table with the
 benchmark cells that define it, known limitations (quoted from the solver's own documentation
-where it states them, e.g. xfoil_doc's failure scenarios), cost model and its basis. The text is
+where it states them, e.g. xfoil_doc's failure scenarios). The text is
 data in the manifest, not UI copy, so the four front-ends cannot drift.
 
 ### 9.5 Failure reporting for whole runs
@@ -962,7 +961,7 @@ Effort is a rough size class (S ≤ 1 day, M 2–4 days, L ≥ 1 week of one wor
 | T22-06 | Geometry core: robust `.dat` import extensions, normaliser fix (true-LE by spline), edit operations, constraints, checks (§2) | #27, #18 | after | M | property tests (round trip, invariants), import corpus of synthetic malformed files |
 | T22-07 | **XFOIL adapter v2**: BL dump/VPLO parsing, CPWR, polar types 2/3, cl-specified points, up/down hysteresis sweeps, MRCHDU/VISCAL state, paneling triple; fixes D2 (normalise coordinates) and D4 (manifest model-form); **spike** on scripted MDES/QDES (probe A.2 crash) | #34 | after | L | log-vs-state equality (as E-X1), DUMP column parser on all row kinds, BL invariants (θ, δ* > 0; H ≥ 1), Cp integration vs reported cl |
 | T22-08 | NeuralFoil adapter v2: BL outputs (θ, H, Ue at 32 stations), confidence policy, domain flags | #20 | after | S | vs XFOIL on the cross-validation set (existing tolerances) |
-| T22-09 | **SU2 adapter + mesh pipeline**: Construct2D driver (or TMR grids for validation), Plot3D→SU2 converter, config templates (SA, SST, SA-BCM/LM transition per §4.4), grid-triplet runner, history parsing, Cauchy/residual convergence states, cost model | T22-05, #20 | after | L | TMR NACA 0012 grid family vs published CFL3D/FUN3D values (§7.1); iterative-convergence and grid-convergence checks |
+| T22-09 | **SU2 adapter + mesh pipeline**: Construct2D driver (or TMR grids for validation), Plot3D→SU2 converter, config templates (SA, SST, SA-BCM/LM transition per §4.4), grid-triplet runner, history parsing, Cauchy/residual convergence states | T22-05, #20 | after | L | TMR NACA 0012 grid family vs published CFL3D/FUN3D values (§7.1); iterative-convergence and grid-convergence checks |
 | T22-10 | Analysis nodes (§5.1) + numerical-error node + regime classifier (§9.2) | #18, #31, T22-07/08 | after | L | graph invalidation tests; classifier unit tests on synthetic polars |
 | T22-11 | Airfoil project document type + migrations + store `document_type` | #18 | after | M | migration of existing fixtures; diff/approval unchanged |
 | T22-12 | **Validation campaign** (§7): extend benchmark DB with further 2-D cases, score XFOIL/NeuralFoil/SU2, derive model-form cells, write manifests | #32, T22-07/08/09 | after | L | double transcription; pre-registered tolerances; verifier re-runs |
@@ -988,8 +987,8 @@ Recommended order:
   (c) cross-code checks, (d) experiment checks in the validation campaign only.
 - Each task gets an independent verification branch (`verify/airfoil-*`), as for the existing
   modules.
-- Probes in Appendix A are *not* tests; tasks re-measure on a quiet host before any cost model
-  or requirement is published (`docs/system-requirements.md`).
+- Probes in Appendix A are *not* tests, and their timings are not published as performance
+  figures.
 
 ### 10.4 Risks
 | Risk | Likelihood | Impact | Mitigation |

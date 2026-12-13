@@ -546,19 +546,12 @@ def create_app(
               responses=ERR, tags=["runs"])
     def start_run(project: str, body: S.RunRequest) -> Any:
         """Start bringing analyses up to date; progress streams on ``/api/events``.
-        409 ``over_budget`` if the pre-run estimate exceeds the memory budget (see
-        ``/estimate``) unless ``override_budget``."""
+        The execution settings' limits are enforced while it runs; ``override_budget``
+        (human sessions only) keeps graph limits above the defaults."""
         return svc.run_analyses(
             project, body.revision, targets=body.targets, by=me,
             override_budget=body.override_budget,
         )
-
-    @app.post("/api/projects/{project}/estimate", response_model=S.EstimateResponse,
-              responses=ERR, tags=["runs"])
-    def estimate(project: str, body: S.EstimateRequest) -> Any:
-        """Pre-run resource estimate (CPU time, peak memory, disk) and budget check.
-        Nodes without a cost model report ``no estimate available``."""
-        return svc.estimate_run(project, body.revision, targets=body.targets)
 
     @app.get("/api/projects/{project}/runs", response_model=list[S.RunInfo], responses=ERR,
              tags=["runs"])
@@ -631,7 +624,8 @@ def create_app(
         project: str,
         experiment: str,
         override_budget: Annotated[
-            bool, Query(description="Start even if the estimate exceeds the memory budget")
+            bool, Query(description="Keep graph limits above the execution defaults (human "
+                                "sessions only); limits stay enforced")
         ] = False,
     ) -> Any:
         """Run every case in the background (cancel via ``/api/runs/{id}/cancel``)."""
@@ -677,7 +671,8 @@ def create_app(
         project: str,
         optimisation: str,
         override_budget: Annotated[
-            bool, Query(description="Start even if the estimate exceeds the memory budget")
+            bool, Query(description="Keep graph limits above the execution defaults (human "
+                                "sessions only); limits stay enforced")
         ] = False,
     ) -> Any:
         """Run the optimisation in the background (cancel via ``/api/runs/{id}/cancel``).

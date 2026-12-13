@@ -112,74 +112,6 @@ class DomainBound:
 
 
 @dataclass(frozen=True)
-class ResourceEstimate:
-    """Pre-run resource estimate (ARCHITECTURE §8, DECISIONS D-018).
-
-    ``parallel_efficiency`` is the expected speed-up efficiency of one run on ``cores`` cores
-    (1.0 for the serial codes, which use exactly one core). ``basis`` names the benchmark the
-    cost model was fitted to and the machine (and load) it was measured on.
-    """
-
-    cpu_seconds: float
-    peak_memory_bytes: float
-    disk_bytes: float
-    parallel_efficiency: float = 1.0
-    cores: int = 1
-    basis: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"cpu_seconds": self.cpu_seconds, "peak_memory": self.peak_memory_bytes,
-                "disk": self.disk_bytes, "parallel_efficiency": self.parallel_efficiency,
-                "cores": self.cores, "basis": self.basis}
-
-
-@dataclass(frozen=True)
-class CostTerm:
-    """``coefficient · Π size[var] ** power`` (an empty ``powers`` is a constant)."""
-
-    coefficient: float
-    powers: tuple[tuple[str, float], ...] = ()
-
-    def value(self, size: Mapping[str, float]) -> float:
-        v = self.coefficient
-        for var, pw in self.powers:
-            v *= float(size[var]) ** pw
-        return v
-
-
-@dataclass(frozen=True)
-class CostModel:
-    """Data-only cost model fitted to benchmark measurements (so the registry can list it).
-
-    ``size_variables`` documents the problem-size measures the terms use (e.g. vortex count,
-    number of flight conditions). Estimates are sums of non-negative terms; they describe the
-    measured machine and are scaled by nothing else.
-    """
-
-    size_variables: tuple[tuple[str, str], ...]  # (name, description)
-    cpu_terms: tuple[CostTerm, ...]
-    memory_terms: tuple[CostTerm, ...]
-    disk_terms: tuple[CostTerm, ...]
-    measured_on: str
-    benchmark: str
-    parallel_efficiency: float = 1.0
-    cores: int = 1
-
-    def estimate(self, **size: float) -> ResourceEstimate:
-        missing = [n for n, _ in self.size_variables if n not in size]
-        if missing:
-            raise ValueError(f"cost model needs size variables {missing}")
-
-        def total(terms: tuple[CostTerm, ...]) -> float:
-            return float(sum(max(t.value(size), 0.0) for t in terms))
-
-        return ResourceEstimate(
-            cpu_seconds=total(self.cpu_terms), peak_memory_bytes=total(self.memory_terms),
-            disk_bytes=total(self.disk_terms), parallel_efficiency=self.parallel_efficiency,
-            cores=self.cores, basis=f"{self.benchmark}; measured on {self.measured_on}")
-
-
-@dataclass(frozen=True)
 class ModelFormUncertainty:
     """Model-form error of one output metric against experiment, in one regime (D-015 §2).
 
@@ -234,8 +166,6 @@ class Manifest:
     known_limitations: tuple[str, ...]
     homepage: str = ""
     version_source: str = ""  # how ``detect`` finds the version, e.g. "importlib.metadata"
-    #: Benchmark-fitted resource model (D-018); ``None`` until the adapter has been measured.
-    cost_model: CostModel | None = None
     #: Model-form uncertainty from comparisons with experiment (D-015 §2), per output metric and
     #: regime. Empty = no benchmark has been compared, so every result is unvalidated.
     model_form_uncertainty: tuple[ModelFormUncertainty, ...] = ()

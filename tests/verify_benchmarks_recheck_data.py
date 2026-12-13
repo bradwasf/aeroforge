@@ -371,9 +371,8 @@ def test_r5b_statistics_come_from_their_own_block_only():
 
 
 def test_r5d_no_runtime_code_reads_reference_results():
-    """Merge of #33 (orchestrator): the performance harness has its own, unrelated
-    ``benchmarks/results/`` directory (cost-model data, cited in resources/costmodels.py), so the
-    path pattern names the accuracy results directory, ``validation/benchmarks/results``."""
+    """The path pattern names the accuracy results directory, ``validation/benchmarks/results``
+    (the only benchmark results directory in the repository)."""
     hits = [p for p in (ROOT / "python").rglob("*.py")
             if re.search(r"reference_(statistics|points)|validation/benchmarks/results",
                          p.read_text(encoding="utf-8"))]

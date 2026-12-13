@@ -177,6 +177,57 @@ def test_allow_limits_above_default_keeps_the_nodes_own_limit():
     assert started.detail["limits"] == {"cpu_seconds": 0.5, "memory_bytes": 4096 * MiB}
 
 
+# --- the run's memory budget: a per-node cap of memory_budget_bytes // max_workers ----------
+def test_memory_budget_validation():
+    spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 0.01})
+    for bad in (0, 3, True, 1.5e9, "1"):
+        with pytest.raises(ValueError):
+            _engine(spec, max_workers=4, memory_budget_bytes=bad)
+    eng, _ = _engine(spec, max_workers=4, memory_budget_bytes=4)
+    assert eng.memory_budget_bytes == 4
+
+
+def test_memory_budget_kills_a_node_over_its_share():
+    # 800 MiB over 2 workers: 400 MiB per node; a node touching 600 MiB is killed
+    spec = NodeSpec("eat", E.EatMemory, settings={"mib": 600, "hold_s": 30})
+    eng, events = _engine(spec, max_workers=2, memory_budget_bytes=800 * MiB)
+    t0 = time.monotonic()
+    rep = eng.run({})
+    assert time.monotonic() - t0 < 25
+    rec = rep.records["eat"]
+    assert rec.error.type == "ResourceLimitExceeded" and "resident memory limit" in rec.error.message
+    started = next(e for e in events if e.kind == "started")
+    assert started.detail["executor"] == "process"  # isolated although it sets no limit
+    assert started.detail["limits"] == {"cpu_seconds": None, "memory_bytes": 400 * MiB}
+    lim = next(e for e in events if e.kind == "failed").detail["limit"]
+    assert lim["kind"] == "memory" and lim["limit"] == 400 * MiB and lim["measured"] > 400 * MiB
+    assert any(f"memory_bytes capped at {400 * MiB}" in w for w in rec.warnings)
+
+
+def test_memory_budget_is_not_lifted_by_allow_limits_above_default():
+    spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 60},
+                    limits=NodeLimits(cpu_seconds=0.5, memory_bytes=8192 * MiB))
+    eng, events = _engine(spec, max_workers=4, memory_budget_bytes=4096 * MiB,
+                          default_limits=NodeLimits(memory_bytes=2048 * MiB),
+                          allow_limits_above_default=True)
+    rec = eng.run({}).records["burn"]
+    assert rec.error.type == "ResourceLimitExceeded" and "CPU time" in rec.error.message
+    started = next(e for e in events if e.kind == "started")
+    assert started.detail["limits"] == {"cpu_seconds": 0.5, "memory_bytes": 1024 * MiB}
+    assert any(f"memory_bytes capped at {1024 * MiB}" in w and f"node limit {8192 * MiB}" in w
+               for w in rec.warnings)
+
+
+def test_a_node_limit_below_the_memory_budget_share_is_kept():
+    spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 60},
+                    limits=NodeLimits(cpu_seconds=0.5, memory_bytes=512 * MiB))
+    eng, events = _engine(spec, max_workers=2, memory_budget_bytes=4096 * MiB)
+    rec = eng.run({}).records["burn"]
+    started = next(e for e in events if e.kind == "started")
+    assert started.detail["limits"] == {"cpu_seconds": 0.5, "memory_bytes": 512 * MiB}
+    assert not any("capped" in w for w in rec.warnings)
+
+
 def test_cancel_kills_a_limited_node_promptly():
     import threading
 

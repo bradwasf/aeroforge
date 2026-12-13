@@ -528,86 +528,10 @@ class RunRequest(BaseModel):
     targets: list[str] | None = Field(default=None, description="Node names; default all")
     override_budget: bool = Field(
         default=False,
-        description="Start even if the pre-run estimate exceeds the memory budget or a "
-                    "node limit, and keep node limits in the graph that exceed the execution "
-                    "settings' defaults (human sessions only); limits stay enforced",
+        description="Keep node limits and timeouts in the graph that exceed the execution "
+                    "settings' defaults (human sessions only); every limit is still enforced "
+                    "at run time and the memory budget is never lifted",
     )
-
-
-class EstimateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: str | None = None
-    targets: list[str] | None = Field(default=None, description="Node names; default all")
-
-
-class EstimateQuantity(_M):
-    value: float
-    unit: Literal["s", "B", "1"]
-    provenance: str
-    basis: str
-
-
-class NodeEstimate(_M):
-    source: str
-    basis: str
-    cpu_seconds: EstimateQuantity | None
-    peak_memory_bytes: EstimateQuantity | None
-    disk_bytes: EstimateQuantity | None
-    parallel_efficiency: EstimateQuantity | None
-
-
-class NodeLimitsOut(_M):
-    cpu_seconds: float | None = Field(description="CPU-time limit [s]; null: none")
-    memory_bytes: int | None = Field(description="Resident-memory limit [B]; null: none")
-
-
-class NodeEstimateEntry(_M):
-    node: str
-    state: str
-    will_run: bool
-    estimate: NodeEstimate | None
-    reason: str = Field(description="Why there is no estimate ('no estimate available: …')")
-    limits: NodeLimitsOut | None = Field(
-        default=None, description="The node's effective per-node limits, enforced at run time")
-    timeout_s: float | None = Field(
-        default=None,
-        description="The node's effective wall-clock timeout [s] (its own, at most the "
-                    "execution settings' node_timeout_s); null: none")
-    limits_above_default: dict[str, float] | None = Field(
-        default=None,
-        description="The node's own limits (graph limits, or its timeout_s) that exceed the "
-                    "execution settings' defaults and were lowered to them: a node's own "
-                    "limit may only tighten a default; only a run a human starts with "
-                    "override_budget keeps them")
-
-
-class NodeOverLimit(_M):
-    node: str
-    kind: Literal["cpu_time", "memory"]
-    unit: Literal["s", "B"]
-    estimate: float
-    limit: float
-
-
-class EstimateTotals(_M):
-    nodes_to_run: int
-    nodes_without_estimate: list[str]
-    complete: bool
-    cpu_seconds: EstimateQuantity | None
-    disk_bytes: EstimateQuantity | None
-    peak_memory_bound_bytes: EstimateQuantity | None
-    known_peak_memory_bound_bytes: EstimateQuantity | None
-    max_workers: int
-    memory_budget_bytes: EstimateQuantity | None
-    nodes_over_limit: list[NodeOverLimit] = Field(
-        default_factory=list, description="Nodes whose estimate is over their own limit")
-    budget_status: Literal["no_budget", "within", "incomplete", "exceeds"]
-
-
-class EstimateResponse(_M):
-    revision: str
-    nodes: list[NodeEstimateEntry]
-    totals: EstimateTotals
 
 
 class ExecutionSettingsOut(_M):
@@ -636,7 +560,9 @@ class ExecutionSettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_workers: int | None = Field(default=None, ge=1, le=256)
     memory_budget_bytes: int | None = Field(
-        default=None, ge=64 * 1024**2, description="Peak-memory budget per run; null clears it"
+        default=None, ge=64 * 1024**2,
+        description="Resident-memory budget of one run's nodes together [B], enforced at run "
+                    "time as a per-node cap of memory_budget_bytes // max_workers; null clears it"
     )
     node_cpu_seconds: float | None = Field(
         default=None, gt=0, allow_inf_nan=False,

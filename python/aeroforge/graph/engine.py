@@ -1187,6 +1187,14 @@ class Engine:
         timeout may only tighten it (:meth:`NodeSpec.timeout_within`), as for
         ``default_limits``. The service passes the human-only execution setting
         ``node_timeout_s``.
+    memory_budget_bytes
+        Resident-memory budget of the run's analysis nodes together [bytes] (``None``: none).
+        Each local node's memory limit is capped at ``memory_budget_bytes // max_workers``:
+        at most ``max_workers`` nodes run at once and each runs in its own process, whose
+        tree is killed (``ResourceLimitExceeded``) when it goes over its cap, so the nodes
+        that run together stay within the budget. The cap is a hard ceiling:
+        ``allow_limits_above_default`` does not lift it. The service passes the human-only
+        execution setting ``memory_budget_bytes``.
     limit_poll_s
         Sampling interval of the per-node limit watchdog [s].
     start_grace_s
@@ -1219,6 +1227,7 @@ class Engine:
         default_limits: NodeLimits | None = None,
         allow_limits_above_default: bool = False,
         default_timeout_s: float | None = None,
+        memory_budget_bytes: int | None = None,
         limit_poll_s: float = 0.05,
         start_grace_s: float = 10.0,
         remote: Any = None,
@@ -1234,6 +1243,12 @@ class Engine:
                 math.isfinite(default_timeout_s) and default_timeout_s > 0):
             raise ValueError(f"default_timeout_s must be finite and > 0, got {default_timeout_s!r}")
         self.default_timeout_s = default_timeout_s
+        if memory_budget_bytes is not None and not (
+                isinstance(memory_budget_bytes, int) and not isinstance(memory_budget_bytes, bool)
+                and memory_budget_bytes >= max_workers):
+            raise ValueError("memory_budget_bytes must be an int >= max_workers, got "
+                             f"{memory_budget_bytes!r}")
+        self.memory_budget_bytes = memory_budget_bytes
         self.default_limits = default_limits
         self.allow_limits_above_default = bool(allow_limits_above_default)
         self.limit_poll_s = limit_poll_s
@@ -1576,12 +1591,23 @@ class Engine:
         spec = self.graph.specs[name]
         lim, lowered = (spec.limits or NodeLimits()).within(
             self.default_limits, may_exceed=self.allow_limits_above_default)
+        share = self._memory_share()
+        capped = (share is not None and not spec.remote
+                  and (lim.memory_bytes is None or lim.memory_bytes > share))
+        if capped:
+            lim_before = lim.memory_bytes
+            lim = NodeLimits(lim.cpu_seconds, share)
         isolate = not spec.remote and (spec.node.executor == "process" or not lim.empty)
         notes: list[str] = []
         for f in lowered:
             notes.append(f"limit {f}={getattr(spec.limits, f)} lowered to the default "
                          f"{getattr(lim, f)}: a node's own limit may only tighten the default "
                          "(raising it needs a human override)")
+        if capped:
+            notes.append(f"memory_bytes capped at {share} (memory_budget_bytes "
+                         f"{self.memory_budget_bytes} // max_workers {self.max_workers}"
+                         + ("" if lim_before is None else f"; node limit {lim_before}")
+                         + "): the run's nodes together stay within the memory budget")
         timeout, t_lowered = spec.timeout_within(
             self.default_timeout_s, may_exceed=self.allow_limits_above_default)
         if t_lowered:
@@ -1635,6 +1661,12 @@ class Engine:
                 notes.append("resource limits are not applied on the remote worker")
         r.future = pool.submit(_worker, r, r.executor)
         return r
+
+    def _memory_share(self) -> int | None:
+        """Per-node memory cap from the run's memory budget (``None``: no budget)."""
+        if self.memory_budget_bytes is None:
+            return None
+        return self.memory_budget_bytes // self.max_workers
 
     # --- checkpoints (aeroforge.graph.checkpoint) ----------------------------------
     def _load_checkpoint(self, key: str, notes: list[str]) -> tuple[int, Any] | None:

@@ -74,14 +74,11 @@ from aeroforge.solvers.base import (
     AnalysisOutput,
     Availability,
     CostClass,
-    CostModel,
-    CostTerm,
     DomainBound,
     Fidelity,
     Manifest,
     Quantity,
     RawOutput,
-    ResourceEstimate,
     ResultFlag,
     SolverCancelledError,
     SolverError,
@@ -1852,29 +1849,6 @@ def _check_array_limits(geom: AvlGeometry) -> None:
                                    "(src/ADIMEN.INC). Reduce nchord/nspan.")
 
 
-#: Machine on which the AVL and XFOIL cost models were measured (benchmarks/avl_xfoil.py).
-BENCHMARK_MACHINE = (
-    "Apple M5 Pro (18 cores, 48 GiB), macOS 27.2.1 arm64, GNU Fortran 16.2 upstream Makefile flags (-O), 2026-12-10; serial runs, min of 3; host LOADED by parallel builds (load average 14-30), so times are not for system requirements")
-
-#: Fitted to benchmarks/results/avl_xfoil-darwin-arm64.json (relative-error NNLS; max fit
-#: error 22 % CPU, 24 % memory, 12 % disk). N = vortex count (both halves), M = number of
-#: distinct Mach numbers (AVL refactors the AIC per Mach), K = flight conditions; runs with
-#: derivatives, strip and hinge output (the adapter defaults).
-COST_MODEL = CostModel(
-    size_variables=(("n_vortex", "horseshoe vortices N"),
-                    ("n_mach", "distinct Mach numbers M"),
-                    ("n_conditions", "flight conditions K")),
-    cpu_terms=(CostTerm(4.71e-3), CostTerm(3.52e-8, (("n_mach", 1), ("n_vortex", 2))),
-               CostTerm(8.74e-11, (("n_mach", 1), ("n_vortex", 3))),
-               CostTerm(1.63e-7, (("n_conditions", 1), ("n_vortex", 2)))),
-    memory_terms=(CostTerm(1.72e7), CostTerm(87.0, (("n_vortex", 2),))),
-    disk_terms=(CostTerm(1.78e4, (("n_conditions", 1),)),
-                CostTerm(18.7, (("n_conditions", 1), ("n_vortex", 1)))),
-    measured_on=BENCHMARK_MACHINE,
-    benchmark="benchmarks/avl_xfoil.py (rectangular wing, N 96-2880, K 1 and 10, M 1)",
-)
-
-
 class AvlAdapter:
     """AVL 3.52 vortex-lattice adapter (subprocess, project-local binary)."""
 
@@ -1930,7 +1904,6 @@ class AvlAdapter:
             "quasi-steady: no alpha-dot derivatives",
         ),
         homepage="https://web.mit.edu/drela/Public/web/avl/",
-        cost_model=COST_MODEL,
         version_source="banner of the executable ('Version 3.52')",
     )
 
@@ -1942,20 +1915,6 @@ class AvlAdapter:
             return Availability(False, reason=f"detect failed: {e}")
 
     # ---- translate -----------------------------------------------------------------------------
-    def estimate(self, case: AvlCase) -> ResourceEstimate:
-        """Pre-run resource estimate for a translated case (D-018; see :data:`COST_MODEL`)."""
-        n_mach = len({float(m) for m in case.mach})
-        ests = [COST_MODEL.estimate(n_vortex=g.n_vortex, n_mach=n_mach,
-                                    n_conditions=len(case.conditions))
-                for g in (case.geometry, *case.study)]
-        if len(ests) == 1:
-            return ests[0]
-        return ResourceEstimate(  # runs are sequential: CPU and disk add, memory is the peak
-            cpu_seconds=sum(e.cpu_seconds for e in ests),
-            peak_memory_bytes=max(e.peak_memory_bytes for e in ests),
-            disk_bytes=sum(e.disk_bytes for e in ests), basis=ests[0].basis
-            + f"; includes the lattice study ({len(case.study)} coarser lattices)")
-
     def translate(self, model_view: Any, settings: Mapping[str, Any]) -> AvlCase:
         """Build an :class:`AvlCase`.
 

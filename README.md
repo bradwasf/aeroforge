@@ -65,8 +65,7 @@ on the binaries ([docs/design/desktop-updater.md](docs/design/desktop-updater.md
 
 No desktop release has been published yet. From source, development and the local gate run on
 macOS on Apple silicon. Linux arm64 is exercised in containers for the solver and component
-builds. Linux x86_64 and Windows are not yet tested from source. Measured performance and hardware
-tiers are in [docs/system-requirements.md](docs/system-requirements.md) (preliminary).
+builds. Linux x86_64 and Windows are not yet tested from source.
 
 ## Install from source
 

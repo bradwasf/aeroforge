@@ -860,7 +860,7 @@ trim, linearise and simulate.
 - Flat, non-rotating Earth. No Coriolis or transport-rate terms, so the model is not suitable for
   long-range navigation or high speed. Gravity is directed along NED down.
   Measured against JSBSim's rotating WGS-84 Earth (T18, case c3): a 10 s, 490 m fall at 45° N
-  lands 0.17 m east (Coriolis) and 0.16 m higher than AeroForge predicts (weaker effective gravity); see §15.
+  lands 0.17 m east (Coriolis) and 0.16 m higher than AeroForge predicts (weaker effective gravity); see §14.
 - Rigid body with constant mass, CG and inertia. No fuel burn, no flexible modes, no slosh.
 - Aero validity is whatever the table or derivative set declares. Outside it, values are clamped
   and flagged, never extrapolated.
@@ -901,13 +901,7 @@ trim, linearise and simulate.
 - Mode labels are heuristics for conventional fixed-wing aircraft.
 - The commanded inputs use a zero-order hold, so switching times are quantised to dt.
 
-## 14. Performance
-`cargo bench -p aeroforge-dynamics --bench sim_throughput` runs a 17-state model with RK4 at
-dt = 0.01 s. The same bench times one rotor operating point in axial and in edgewise flight
-(`rotor_operating_point_axial`, `rotor_operating_point_edgewise`). Edgewise flight needs the
-edgewise inflow solve of §6. The measured numbers are in `validation/reports/dynamics.md` §9.
-
-## 15. Cross-validation against JSBSim (T18)
+## 14. Cross-validation against JSBSim (T18)
 `validation/reports/jsbsim-crossval.md` compares AeroForge trajectories with JSBSim 1.3.3
 (`validation/scripts/jsbsim_crossval.py`; tests `tests/verify_jsbsim_crossval.py`, which skip
 with a named reason when the `oracle` dependency group is not installed). The cases, metrics and

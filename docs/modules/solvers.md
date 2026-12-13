@@ -36,18 +36,8 @@ description)` — SI units, `"1"` = dimensionless), `conventions`, `valid_domain
 (`DomainBound(variable, lo, hi, unit, note)`), `fidelity` (empirical / surrogate /
 potential_flow / potential_flow_viscous / cfd), `cost_class` (trivial < 10 ms, seconds,
 minutes, hours), `validation_status` (AGENTS.md vocabulary), `known_limitations`, `homepage`,
-`version_source`, `cost_model`. Version detection is in `detect()` (`importlib.metadata` for
+`version_source`. Version detection is in `detect()` (`importlib.metadata` for
 packages; for executables, by running the binary and parsing its banner — AVL, XFOIL).
-
-### Resource estimates (`ARCHITECTURE.md` §8)
-`cost_model: CostModel | None` is data: named size variables plus non-negative
-`CostTerm(coefficient, ((var, power), …))` sums for CPU seconds, peak memory and disk, the
-benchmark it was fitted to and the machine (and host load) it was measured on.
-`CostModel.estimate(**size) → ResourceEstimate(cpu_seconds, peak_memory_bytes, disk_bytes,
-parallel_efficiency, cores, basis)`; adapters expose `estimate(case)` that computes the size
-variables from a translated case. Fitted so far: AVL and XFOIL
-(benchmarks/avl_xfoil.py → benchmarks/results/avl_xfoil-darwin-arm64.json; measured on a
-loaded host, labelled as such, not for system requirements).
 
 ### Results and domain warnings
 `AnalysisOutput(values, units, provenance="solver_output", warnings, domain_warnings,

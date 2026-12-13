@@ -351,24 +351,3 @@ def test_concurrent_xfoil_runs_match_serial(tmp_path):
         t.join()
     assert not errs and got == serial
     assert len(list((tmp_path / "runs" / "xfoil").iterdir())) == 4
-
-
-# ---------------------------------------------------------------------------------------------
-# 5. cost model
-# ---------------------------------------------------------------------------------------------
-def test_xfoil_cost_model_label_and_fit_errors():
-    # E-C: stated maxima CPU 29 %, memory 6 %, disk 7 % (+1 % for coefficient rounding).
-    from aeroforge.solvers.aero.xfoil import COST_MODEL
-
-    est = COST_MODEL.estimate(npan=160, n_points=10)
-    assert "LOADED" in est.basis and "not for system requirements" in est.basis
-    res = json.loads((ROOT / "benchmarks/results/avl_xfoil-darwin-arm64.json").read_text())
-    rows = [r for r in res["rows"] if r["solver"] == "xfoil"]
-    assert rows
-    cpu, mem, disk = [], [], []
-    for r in rows:
-        e = COST_MODEL.estimate(npan=r["npan"], n_points=r["n_points"])
-        cpu.append(abs(e.cpu_seconds / r["cpu_s"] - 1))
-        mem.append(abs(e.peak_memory_bytes / r["peak_rss_bytes"] - 1))
-        disk.append(abs(e.disk_bytes / r["disk_bytes"] - 1))
-    assert max(cpu) <= 0.30 and max(mem) <= 0.07 and max(disk) <= 0.08

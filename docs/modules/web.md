@@ -70,15 +70,10 @@ web/src
   `GET /api/runs/{id}` from 250 ms, doubling up to 2 s, until the job leaves `running`. The job's
   `result` is the report summary. The Report tab shows the job and its stage and can cancel it. The
   state lives in `state/reports.ts`, so a job keeps going while the tab is hidden.
-- **Run budget.** `POST …/runs` can refuse with 409 `over_budget` when the pre-run estimate exceeds the
-  memory budget. The graph view then shows:
-  - the service's message and estimate: known peak-memory bound, budget, node count, workers, and the
-    nodes without an estimate;
-  - that only a human can override the budget, here in the UI.
-  
-  "Run anyway" is enabled only after an explicit confirmation checkbox, and it resends the same run with
-  `override_budget: true`. The service also accepts that flag only from a human session. No command,
-  shortcut or assistant path sends it, and a unit test checks the call sites.
+- **Run limits.** The service enforces the execution limits (per-node CPU time, memory and timeout,
+  and the memory budget) while a run executes; a node over one fails, and the graph view shows its
+  typed error. There is no pre-run estimate. The UI never sends `override_budget` (the service accepts
+  it only from a human session), and a unit test checks that no call site does.
 - **Units.** The service stores SI. `lib/units.ts` mirrors the Python unit table, and a parity test
   compares the two. You can type input such as `36 ft`, `1.2 m`, `250 kt` or a bare number. A bare
   number takes the display unit chosen for that quantity. The text is sent unchanged to

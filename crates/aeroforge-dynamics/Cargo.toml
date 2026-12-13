@@ -20,7 +20,3 @@ thiserror = "2.0.21"
 [dev-dependencies]
 approx = "0.5.1"
 proptest = "1.11.0"
-
-[[bench]]
-name = "sim_throughput"
-harness = false
