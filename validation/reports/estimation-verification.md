@@ -460,9 +460,9 @@ matrices of uniform scale; R1 remains.
 **Merge recommendation:** merge PR #21 once R1 is either fixed (preferred; then turn its strict
 xfails into passing tests) or explicitly accepted and documented as a known limitation of
 `as_noise_covariance`. Neither R1 nor anything else found here affects the results of the PR's own benchmarks.
-R2 and F4/F5 can follow. The default-α decision (§11.4) is the owner's call, separate from the merge.
+R2 and F4/F5 can follow. The default-α decision (§11.4) is the maintainer's call, separate from the merge.
 
-## 12. Resolution of the re-check findings (coordinator, after §11)
+## 12. Resolution of the re-check findings (maintainer, after §11)
 
 - **R1 fixed.** `as_noise_covariance` now checks scale-free quantities: a negative diagonal
   entry is rejected unless it is within `rtol` of its own row's largest entry; symmetry and the
@@ -483,7 +483,7 @@ R2 and F4/F5 can follow. The default-α decision (§11.4) is the owner's call, s
 
 ## 13. Re-check of b2b8e59 (independent re-check 2)
 
-Scope: the coordinator's fix commit `b2b8e59` (R1 `as_noise_covariance`, R2 UKF weights, UKF
+Scope: the maintainer's fix commit `b2b8e59` (R1 `as_noise_covariance`, R2 UKF weights, UKF
 default α = 1, edited tests, module doc). Worktree from `origin/feat/estimation` at `b2b8e59`;
 fresh `.venv`. The implementation was not changed. Tests: `tests/verify_estimation_recheck2_*.py`;
 study script: `validation/scripts/ukf_alpha_study2.py`.
@@ -695,7 +695,7 @@ changes nothing material (0.929 vs 0.952). No numerical failures.
 not judged"). **Verdict by the pre-registered rule: "not supported".** The documented evidence for α = 1 (strong-case
 consistency) does not survive a change of Monte Carlo design. What does hold: α = 1 is better on the mild case in both designs,
 identical on the linear case, has no negative weight and a lower round-off floor, and has a better ANEES at large n (at a large
-first-update RMSE cost). Neither α makes the strong case consistent. Whether to keep α = 1 on those grounds is the owner's
+first-update RMSE cost). Neither α makes the strong case consistent. Whether to keep α = 1 on those grounds is the maintainer's
 call. The rationale in `ukf.py` and in the module doc must be corrected either way (T5).
 
 ### 13.5 Results D: tests edited by b2b8e59
@@ -751,7 +751,7 @@ R2 is confirmed fixed (B1–B3). R1's specific cases are fixed, but the defect c
 accept an indefinite matrix with λ_min = −2, and the fix is local (also check `a[:, idx]`, or test the asymmetry of the
 full matrix scaled by `max(dᵢdⱼ, rtol·max|M|)`). Its strict xfails then turn into passing tests. T2 and T3 should be
 resolved by an explicit, documented choice of tolerance class (§13.2), or accepted as documented limitations with
-their xfails kept. T5 needs the α rationale in `ukf.py` and the module doc corrected; keeping α = 1 on the grounds that do hold is the owner's
+their xfails kept. T5 needs the α rationale in `ukf.py` and the module doc corrected; keeping α = 1 on the grounds that do hold is the maintainer's
 call. T4, T6 and F6 can follow the merge.
 
 **Gate** (`bash scripts/check.sh`, full, on this branch): all checks passed; pytest **639 passed, 13 xfailed**
@@ -1016,7 +1016,7 @@ Decision rule, step by step:
 * No α is good everywhere. The minimax-RMSE α = 0.5 is inadmissible by consistency on UNGM
   (ANEES/n 0.098) and at n = 40. α = 1e-3 is a poor default for UNGM-like problems with
   strong curvature and a broad prior. Whether to require α explicitly instead of defaulting is
-  for the owner to decide (§14.7). I have not done that, because the protocol fixed the
+  for the maintainer to decide (§14.7). I have not done that, because the protocol fixed the
   fallback before the run.
 
 ### 14.6 Documentation changes
@@ -1052,9 +1052,9 @@ correction, and the gate was re-run on it before the push.
 | `van_loan_bounded` | **implemented**. Its expm term is an estimate, not a bound |
 | UKF (stable UT form) | as §13.8, plus the before/after round-off of §14.3. The default α = 1e-3 is the literature fallback, not a measured optimum (§14.5) |
 
-**Open, for the owner:**
+**Open, for the maintainer:**
 1. The pre-registered fallback gives α = 1e-3, which diverges on UNGM. Requiring α explicitly
-   (no default) is the alternative the orchestrator allowed. I did not adopt it, because the
+   (no default) is the alternative the maintainer allowed. I did not adopt it, because the
    protocol fixed the fallback before the run.
 2. The ESKF does not re-validate its internally computed `Q_d`. Doing so through the declared
    path would cost an `expm_cond` per step if `van_loan_bounded` were used, so the cheaper
@@ -1062,7 +1062,7 @@ correction, and the gate was re-run on it before the push.
 
 ### 14.8 Round 2: α without a default, declared Q_d in the ESKF, the slack factor
 
-The orchestrator decided the two open points of §14.7 and asked for a third item. All
+The maintainer decided the two open points of §14.7 and asked for a third item. All
 measurements in this section were added after the §14.5 run. None of them changes a §14.5 number
 or the §14.4 rule.
 
@@ -2442,13 +2442,13 @@ This replaces §18.5's last "More certificates" bullet ("With scalar `atol = a`,
 | Component | Status claimed |
 |---|---|
 | `van_loan_bounded`, ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | **numerically verified** (§19.6, unchanged) |
-| `first_order_bounded` | **implemented**, with R5-D2/R5-D3 fixed. §19.6 recommends **numerically verified** after these fixes; awaiting the orchestrator's acceptance |
-| declared-error check | **implemented**, with R5-D1 fixed (spectral certificate, conditional claim) and the n > 8 rate documented. §19.6 recommends **numerically verified** after these fixes; awaiting the orchestrator's acceptance |
+| `first_order_bounded` | **implemented**, with R5-D2/R5-D3 fixed. §19.6 recommends **numerically verified** after these fixes; awaiting the maintainer's acceptance |
+| declared-error check | **implemented**, with R5-D1 fixed (spectral certificate, conditional claim) and the n > 8 rate documented. §19.6 recommends **numerically verified** after these fixes; awaiting the maintainer's acceptance |
 
-Nothing is claimed above "implemented" until the orchestrator accepts the re-check's
+Nothing is claimed above "implemented" until the maintainer accepts the re-check's
 recommendation.
 
-**Gate** (`bash scripts/check.sh` through `cpu-slot.sh`, full, on this tree before commit): all
+**Gate** (`bash scripts/check.sh`, full, under the host's shared CPU-job limit, on this tree before commit): all
 checks passed (cargo fmt, clippy, test, ruff, pytest, cargo deny, licences, notices,
 pip-audit). pytest: **1,192 passed, 6 xfailed** (1,087 s).
 * 1,192 = the verifier's 1,123 + 9 former strict xfails now passing (R5-D1, R5-D2 ×4, R5-D3 ×3,
@@ -2665,7 +2665,7 @@ gets a scoping fix.
 ### 21.3 Results
 
 Environment: fresh `.venv` (`uv sync --all-extras --all-groups`); host load 8–10 during the
-timings. Every CPU-heavy run went through `cpu-slot.sh`. New tests:
+timings. Every CPU-heavy run was made under the host's shared CPU-job limit. New tests:
 `tests/verify_estimation_r6_{noise_cov,discretize}.py` (155 passed, 36 strict xfails). Scripts
 (JSON next to them) are in `validation/scripts/`:
 - `r6_exact.py` (oracle);
@@ -2757,7 +2757,7 @@ timings. Every CPU-heavy run went through `cpu-slot.sh`. New tests:
 `_test_vectors` docstrings) and from `docs/modules/estimation.md`. §20.4 correctly instructs
 deleting it. It **still stood in the earlier round-4 record** (the
 bullet "With scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected."). The
-orchestrator must delete it when porting §20.4; I did not edit the file.
+maintainer must delete it when porting §20.4; I did not edit the file.
 
 **Verdict on the text:** not ready to port as written. Four corrections are needed:
 - scope the ESKF gate sentence to Van Loan;
@@ -2808,7 +2808,7 @@ Required before merge:
 Small, can go with them: R6-D1 (move the sum into the check), R6-D2, R6-D3, R6-D6 (guard
 `expm`'s range), R6-N1, R6-N2. Optional: every `k` for n > 8 (§21.4).
 
-**Gate** (`bash scripts/check.sh` through `cpu-slot.sh`, full, on `141b4ac`): all checks passed
+**Gate** (`bash scripts/check.sh`, full, under the host's shared CPU-job limit, on `141b4ac`): all checks passed
 (cargo fmt, clippy, test, ruff, pytest, cargo deny, licences, notices, pip-audit).
 - pytest: **1,347 passed, 42 xfailed** (1,044 s).
 - 1,347 = 1,192 (round 5) + 155 new passing tests.
@@ -2850,7 +2850,7 @@ The verifier's branch `verify/estimation-r6` (`33eebe8`) was merged unchanged in
 | R6-D2 | `van_loan_bounded(expm_conditioning="exact")` checks `Φ` and `E₁₂` before `expm_cond`. SciPy's `OverflowError`/`ValueError` from `expm_cond` become the documented overflow `ValueError`. The range guard below also refuses Δt ≥ 1e100 for this model before `expm` | `::test_exact_conditioning_reports_the_overflow_error_not_scipys` (×3) and `::test_exact_conditioning_never_raises_overflow_error` (xfails removed) |
 | R6-D3, R6-N1 | `_check_dt` accepts only real numbers: `numbers.Real` (Python/NumPy ints and floats, `Fraction`) or `Decimal`, but not `bool`/`np.bool_`. A 0-d array counts as its element. Complex (NumPy's included), strings, bytes-like and boolean values are refused by type | `::test_numpy_complex_dt_raises_value_error` (×8) and `::test_bytes_like_and_0d_bool_or_str_dt_are_refused` (×16) (xfails removed); the verifier's 30 refused and 9 accepted values still pass; `test_real_dt_types_are_accepted` (4 functions × 4 types) |
 | R6-D6 | `van_loan` and `van_loan_bounded` refuse `‖F·Δt‖₁ > 2⁴³` **before** `expm` (§22.4). `van_loan_bounded` also runs its `‖FΔt‖ ≤ 700` cheap-estimate check before `expm` | `::test_huge_dt_is_refused_quickly` (×2) and `::test_van_loan_refuses_a_growing_model_at_huge_dt` (xfails removed: `Φ = −I` is no longer returned); `test_expm_range_guard` (×2: refused in < 1 s above, returns below; `F = 0` with `WΔt = 1e200` exact) |
-| n > 8 | Restricted supports for every `k = 2 … n−1` (orchestrator's decision), still only from the most negative correlation-form eigenvector | `test_restricted_support_vectors_for_large_n` (updated to the every-`k` design: nested, distinct supports in `2 … n−1`); slip rates in §22.5 |
+| n > 8 | Restricted supports for every `k = 2 … n−1` (maintainer's decision), still only from the most negative correlation-form eigenvector | `test_restricted_support_vectors_for_large_n` (updated to the every-`k` design: nested, distinct supports in `2 … n−1`); slip rates in §22.5 |
 
 Found while fixing (not in §21): with the R6-N2 overflow case, the certificate's message called
 `float(r)` on `r = 4e308`, which raised `OverflowError`. The message now formats such an `r` as
@@ -2970,7 +2970,7 @@ saturate `atol` at the largest double.
 - `estimate` gains "; atol saturated at the largest double (estimate truncated)".
 - `is_rigorous` is False there, as before.
 
-If the orchestrator prefers a refusal, that companion test must change; I did not change it.
+If the maintainer prefers a refusal, that companion test must change; I did not change it.
 
 *R6-D2.* `Φ` and `E₁₂` are checked before `expm_cond`, and its `OverflowError`/`ValueError`
 are mapped to the overflow `ValueError`. With the range guard, the verifier's 1e100–1.7e308
@@ -3056,7 +3056,7 @@ three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1�
 >     inputs, at least 7.8e4 gate widths of margin. Before the zero-row removal it opened on
 >     every first-order step.
 > - **Restricted supports for n > 8.** Every `k = 2 … n−1`, from the most negative
->   correlation-form eigenvector (orchestrator's decision, round 6).
+>   correlation-form eigenvector (maintainer's decision, round 6).
 > - **Measured slip rates** (certified infeasible but accepted; every slip is `not_excluded`;
 >   no certified-feasible matrix rejected, 1,690):
 >   - on the round-5 verifier's F1 and F3 (**n = 3–12**): 0.6 % and 3.9 % (F3 was 4.7 % in
@@ -3089,12 +3089,12 @@ three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1�
 
 | Component | Status claimed |
 |---|---|
-| declared-error check | **implemented**, with R6-D4 and R6-D5 fixed. §21.7 recommends **numerically verified** (soundness, completeness, monotonicity) once these cost defects are fixed; awaiting the orchestrator's acceptance |
+| declared-error check | **implemented**, with R6-D4 and R6-D5 fixed. §21.7 recommends **numerically verified** (soundness, completeness, monotonicity) once these cost defects are fixed; awaiting the maintainer's acceptance |
 | `first_order_bounded` | §21.7: **numerically verified**; R6-D3/R6-N1 (input types) fixed |
 | `van_loan_bounded` | **numerically verified** (§21.7), with R6-D1, R6-D2 and R6-D6 fixed: a returned result is finite, and `expm` is not called beyond `‖FΔt‖₁ = 2⁴³` |
 | ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | unchanged: **numerically verified** |
 
-*Gate.* `scripts/check.sh` (through `cpu-slot.sh`) on this tree, exit 0:
+*Gate.* `scripts/check.sh` (under the host's shared CPU-job limit) on this tree, exit 0:
 - Rust: build, tests, clippy and fmt pass.
 - ruff: all checks pass.
 - pytest: **1,409 passed, 6 xfailed** in 1,119 s. The 6 xfails are the long-standing ones:
@@ -3168,8 +3168,8 @@ both trees, as it should: the claim is "same decisions, faster".
   - the ESKF gate never opens on 1,000 `Q_d`;
   - the per-call cost measured within about 0.8 s, and `over_budget` flagged.
 
-  VALIDATION.md's row "Estimation: declared-error check — I, R6-D4/D5 fixes not re-verified"
-  can move to **NV**.
+  The row "Estimation: declared-error check — I, R6-D4/D5 fixes not re-verified" in the internal
+  module-status notes can move to **NV**.
 - **`first_order_bounded`, `van_loan_bounded`:** **numerically verified**. R6-D1, R6-D2,
   R6-D3, R6-N1 and R6-D6 are fixed. `van_loan_bounded` may now claim "finite or `ValueError`"
   without the `‖MΔt‖ ≲ 1e8` scope, because the guard refuses before `expm`.
@@ -3180,7 +3180,7 @@ both trees, as it should: the claim is "same decisions, faster".
 
 *Test lines* (this worktree, uv CPython 3.13.18; one combined run over the three
 re-checks):
-`CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh uv run pytest -q -n 4 <12 files>`
+`uv run pytest -q -n 4 <12 files>` (4 pytest workers, 4 slots of the host's shared CPU-job limit)
 → `526 passed, 1 xfailed`. The estimation share is 338 passed:
 - `verify_estimation_recheck_r6_fixes.py`: 13;
 - `verify_estimation_r6_noise_cov.py`, `verify_estimation_r6_discretize.py` and

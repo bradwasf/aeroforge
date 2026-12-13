@@ -788,7 +788,7 @@ the verifier's direct substitution (cosine replaced by uniform in `_panel_fracti
 verifier's twisted rectangle (unmirrored, NACA 2412, −2°) converges monotonically. What is
 measured is a non-monotone residual of ≤ 3e-5 relative, under either spacing, around one
 resolution-independent value (the cosine sequence stays below 0.461072 to 320). Accepted
-(orchestrator ruling, round 5): the winglet's +1.4e-5 relative rise from 128 to 256 strips is a
+(maintainer ruling, round 5): the winglet's +1.4e-5 relative rise from 128 to 256 strips is a
 residual of that size, not a singular lattice; the singular mechanism is fixed.
 
 The lattice flag now also fires on the geometric onset (`LATTICE_STRIP_RATIO_MIN` 0.25, see D12
@@ -1177,7 +1177,7 @@ per section panel):
   * no D12 flag at 64 on either wing;
   * uncambered surfaces converge at any resolution (NACA 0012 in the same study: 4 → 64
     panels changes CL by 3.8e-4 relative, 32 → 64 by 4e-6).
-* **The default was not changed (10 stays): decision for the orchestrator.** 64 was tried and
+* **The default was not changed (10 stays): decision for the maintainer.** 64 was tried and
   measured:
   * Cost: `aero_canonical.conventional()` with derivatives takes 1.33 s at 10, 3.99 s at 32
     and 14.8 s at 64 (×11). CL moves 0.3326 → 0.3458 (+4.0 %); CL_α is unchanged (5.2212 →

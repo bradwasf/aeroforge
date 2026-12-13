@@ -14,8 +14,9 @@ Reference values:
   validation/reports/airfoil-cfd-builds.md).
 - Construct2D: its own source code and user manual (defaults, wall-spacing formula).
 
-Tolerances are fixed in each test with their justification, before the first run (AGENTS.md
-rules 1-2); changes made after a run are listed in the validation report.
+Tolerances are fixed in each test with their justification, before the first run (CONTRIBUTING.md,
+"Every formula and dataset is cited" and "Tolerances are pre-registered"); changes made after a
+run are listed in the validation report.
 """
 
 from __future__ import annotations

@@ -22,16 +22,6 @@ from aeroforge.analyses.structures import CellSection
 TOL = 1e-12
 TOL_FLOW = 1e-11
 
-SV2 = ("SV-2 (low): the shear centre and the closing shear flow are computed from moments about "
-       "the global origin and lose precision quadratically with the section's distance from it "
-       "(exact float input: 1e-12 of the width at 100 widths, 1e-10 at 1000, 1e-6 at 1e5); "
-       "5.8e-9 of the width at 1000 widths and 2.4e-10 on a near-flat triangle 10 widths out")
-
-
-def _cases(ks, bad):
-    return [pytest.param(k, marks=pytest.mark.xfail(strict=True, reason=SV2)) if k in bad else k for k in ks]
-
-
 def module(cell: ThinCell) -> CellSection:
     return CellSection(
         np.array([[float(x), float(z)] for x, z in cell.nodes]),
@@ -258,7 +248,8 @@ def test_S6_unsymmetric_bending(k):
 # --------------------------------------------------------------------------------------------
 # S7 shear centre
 # --------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("k", _cases(range(len(CELLS)), {36}))
+# Cell 36 was a strict xfail for SV-2 (shear centre from moments about the global origin): fixed.
+@pytest.mark.parametrize("k", range(len(CELLS)))
 def test_S7a_shear_centre_random_polygons(k):
     c = CELLS[k]
     width = max(x for x, _ in c.nodes) - min(x for x, _ in c.nodes)
@@ -323,7 +314,8 @@ def test_S8_pure_torsion(k):
 # --------------------------------------------------------------------------------------------
 # S9 shear flow at an arbitrary shear position with torque
 # --------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("k", _cases(range(len(CELLS)), {36}))
+# Cell 36 was a strict xfail for SV-2: fixed.
+@pytest.mark.parametrize("k", range(len(CELLS)))
 def test_S9_shear_flow_against_exact(k):
     c = CELLS[k]
     s = module(c)
@@ -382,7 +374,7 @@ def test_S11_translation_properties(offset):
         _close(_props(s1), _props(s0), 1e-9)
 
 
-@pytest.mark.parametrize("offset", [1e2, pytest.param(1e3, marks=pytest.mark.xfail(strict=True, reason=SV2))])
+@pytest.mark.parametrize("offset", [1e2, 1e3])  # 1e3 was a strict xfail for SV-2: fixed
 def test_S11_translation_shear_centre(offset):
     for k in (0, 1, 3, 7, 11):
         s0, s1, d, w = _translated(k, offset)
@@ -511,9 +503,7 @@ def test_S13_booms_only_without_booms_rejected_on_use():
         _ = s.second_moments
 
 
-@pytest.mark.xfail(strict=True, reason="SV-1 (low): CellSection accepts a self-intersecting "
-                   "midline polygon (documented as required to be simple, not checked); Bredt–Batho "
-                   "results for it are meaningless")
+# Was a strict xfail for SV-1 (self-intersecting midline accepted): fixed.
 @pytest.mark.parametrize("nodes", [
     np.array([[0.0, 0.0], [2.0, 1.0], [2.0, 0.0], [0.0, 2.0]]),  # bow-tie, unequal lobes
     np.array([[np.cos(a), np.sin(a)] for a in np.pi / 2 + 4 * np.pi / 5 * np.arange(5)]),  # pentagram

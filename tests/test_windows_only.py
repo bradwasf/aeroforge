@@ -1,7 +1,7 @@
 """Windows-only checks of the Job Object, ``msvcrt`` lock and process-tree code (issue #25,
 #90 Windows items).
 
-**Not run yet**: there is no Windows host. These tests are the gate of the owner-approved
+**Not run yet**: there is no Windows host. These tests are the gate of the approved
 Windows VM session (``docs/platforms.md``, "Windows test plan"), run by
 ``scripts/windows/run_tests.ps1``. That script fails if any test here is skipped there.
 Everywhere else every test is skipped, and the reason (shown by ``-ra``) names the plan. Until
@@ -28,7 +28,7 @@ WINDOWS = sys.platform == "win32"
 pytestmark = [
     pytest.mark.windows_only,
     pytest.mark.skipif(not WINDOWS, reason=(
-        "Windows-only: run in the owner-approved Windows VM session by "
+        "Windows-only: run in the approved Windows VM session by "
         "scripts/windows/run_tests.ps1 (docs/platforms.md, 'Windows test plan')")),
 ]
 

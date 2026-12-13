@@ -471,7 +471,7 @@ the defect, and is not vacuous. I counted the assertions each test executes on t
 - **PR #32: merge after R-D1 is fixed.** It is a data-and-scorer change of a few lines: cite
   Report 460 p.45–46, or flag the estimate in `statistics`.
   - R-D2 to R-D5 are small. Fix them in the same pass if convenient; none blocks the merge.
-  - If the owner prefers to merge first, that is acceptable only with a tracked follow-up for
+  - If the maintainer prefers to merge first, that is acceptable only with a tracked follow-up for
     R-D1, because nothing on this branch consumes `statistics` yet (R5d).
 
 ## R6. What the re-check did not cover
@@ -508,7 +508,7 @@ is left unchanged as instructed.
 
 ## Source reading (Report 460)
 
-The copy at the path the orchestrator gave was hashed and read only. Its SHA-256 equals the
+The copy at the path given for this check was hashed and read only. Its SHA-256 equals the
 re-checker's value. I rendered PDF pp.47–48 with PyMuPDF at 200–250 dpi and compared them with
 the text layer.
 

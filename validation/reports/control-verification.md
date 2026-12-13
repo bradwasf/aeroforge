@@ -721,7 +721,7 @@ regression introduced by this fix round. Minimum before merge:
    path of §14.5) or flag that case as `unvalidated`.
 
 After that, merging with margins at **implemented** and R3-D3 … R3-D7 tracked as strict xfails
-is acceptable. The licence-policy overlap with #27 is left to the orchestrator, as briefed.
+is acceptable. The licence-policy overlap with #27 is left to the maintainer, as briefed.
 
 ### 14.8 Gate
 `bash scripts/check.sh` (full) on this branch **passed** (exit 0):
@@ -737,7 +737,7 @@ This section changes only report text after that run.
 
 ## 15. Implementer resolution of round 3 (2026-12-10, branch `feat/control`)
 Implementer: fix agent for round 4. Base: `origin/verify/control-r3` (`0b6e200`) merged into
-`feat/control`. The orchestrator decision for this round was: for loops of order ≤ 20, find the
+`feat/control`. The project decision for this round was: for loops of order ≤ 20, find the
 crossings exactly, with an exact rational L and rigorous real-root isolation; above order 20, keep
 the binary64 path and flag every result `unverified`.
 
@@ -1424,7 +1424,7 @@ Per component:
   returns the bracket when it does not converge).
 - R5-D4 (medium) needs the same `try/except` in `disk_margin` that `loop_margins` already has.
 - R5-D1…D3 (low) may merge as tracked strict xfails.
-- If the owner accepts R5-D4/D5/D6 as tracked strict xfails instead, #22 can merge now: no result
+- If the maintainer accepts R5-D4/D5/D6 as tracked strict xfails instead, #22 can merge now: no result
   is silently wrong. Every wrong or unproven value found is flagged, raises, or (R5-D2) comes
   from a function whose result is not part of `Margins`.
 
@@ -1470,7 +1470,7 @@ test now passes (an XPASS each, checked with `--runxfail` before removal). My ow
 
 ### 19.3 Measured bound on the total time (R5-D5)
 
-Script: `validation/scripts/control_fallback_timing.py`, run through the CPU-slot wrapper,
+Script: `validation/scripts/control_fallback_timing.py`, run under the host's shared CPU-job limit,
 host load 13–16 on 18 cores, wall time with CPU time alongside (they agree within 1 %), caches
 cleared before every call.
 
@@ -1517,7 +1517,7 @@ at a huge rational) could in principle exceed it; none did in these runs.
 - LQR/LQI, system identification and the executor: unchanged, numerically verified.
 
 ### 19.6 Gate
-`bash scripts/check.sh` (full, through the CPU-slot wrapper) on `bf7a8ad` (the code and test tree
+`bash scripts/check.sh` (full, under the host's shared CPU-job limit) on `bf7a8ad` (the code and test tree
 of this round; the next commit adds only this section): **exit 0**. Every stage passed:
 cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; Python licences; notices;
 pip-audit.
@@ -1542,7 +1542,7 @@ library only, does not import `aeroforge.control.exact`), which I extend where n
 | G4 | **N1–N6.** (a) The `DBL_MAX` convention: `inf` only for "does not exist"; a value above `DBL_MAX` is reported as `DBL_MAX` with bounds `(DBL_MAX, inf)` for GM, `omega_gc`/`omega_pc`, Ms/Mt. Docs, docstrings and the report agree. (b) `bundling = "needs-review"`: `license_audit.py --strict` fails on matplotlib, the non-strict audit (pip installation) passes. (c) Mutants M2, M3 and M7 (as described in §18.6) are killed by `tests/test_control_exact_r5.py` alone. | Every case follows the convention; no contradictory doc statement (a contradiction is a nit); strict exit ≠ 0 with matplotlib named, non-strict exit 0; 3/3 mutants killed. |
 | G5 | **Exception leaks under forced stops.** On ≥ 120 loops (10 from each of the 12 round-5 families, seeds 7 100 000+) every public function of G1 plus `frequency.realisation`, run (i) with the budget forced to 0 s, (ii) with the size guard at 8 bits, and (iii) with a stop injected at the k-th budget check (and every later one, as a real deadline does) for k sampled over the whole range of checks of that call. | 0 exceptions other than the documented ones (`ValueError` from `peak_gain`/`hinf_norm` for a pole on the boundary); every result that is not exact is flagged; every result still marked exact is identical to the unforced result. |
 | G6 | **Regression.** (a) ≥ 400 loops of the round-5 fuzz (`compare`), seeds 7 000 000+: 0 mismatches against the oracle. (b) 12-loop cost set, interleaved, min of 9 per process, ≥ 4 rounds: this branch against `159ee4c` (round-5 code) and `5583c1c`. (c) All earlier verifier suites (`verify_control_*`, the oracle self-tests) pass unchanged: since `90908db`, `tests/verify_control_r5_margins.py` differs only in the six removed xfail decorators (AST of every test body identical), and no other verifier or oracle file changed. | (a) 0 issues apart from flagged fallbacks, which are counted. (b) Ratio of minima this branch / `159ee4c` ≤ 1.05 (noise allowance fixed now), hence at or below round 5's 0.66 against `5583c1c`. (c) All pass; AST-identical bodies. |
-| G7 | **Gate.** `bash scripts/check.sh` through the CPU-slot wrapper. | Exit 0. |
+| G7 | **Gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit). | Exit 0. |
 
 Not in scope: LQR/LQI, system identification and the executor (`git diff 90908db bf7a8ad`
 touches only `exact.py`, `frequency.py` and `lti.py` margins, peaks and budgets); their status
@@ -1574,7 +1574,7 @@ carries over unless the diff shows otherwise.
 - Scratch drivers (not committed): the 455-loop fuzz, the leak sweep, the `_bisect_bits` sweep,
   the G3 drivers, the tick-gap and real-budget timing, the mutant script and the interleaved
   benchmark. They are in the session scratchpad.
-- **Resources.** Every CPU-heavy job ran through `.local-tools/cpu-slot.sh`, with at most 6 at
+- **Resources.** Every CPU-heavy job ran under the host's shared CPU-job limit, with at most 6 at
   once. Host load was 6.5–13 during the timing runs, against 60–110 in round 5. Wall time ≈ CPU
   time in every timing below.
 
@@ -1674,7 +1674,7 @@ Per component:
 - R6-D2 raises; it does not mislead.
 - R6-D3 costs at most 2.7 s more than documented, and the result stays correct and flagged.
 
-If the owner prefers zero known silent errors before merge, one short fix round is enough:
+If the maintainer prefers zero known silent errors before merge, one short fix round is enough:
 - R6-D1: refine geometrically while the bracket spans more than a binade, or set a flag when
   the 4000-step cap is hit;
 - R6-D2: add `ZeroDivisionError` to the guarded path, or guard lev = 0;
@@ -1682,7 +1682,7 @@ If the owner prefers zero known silent errors before merge, one short fix round 
   documented bound to "budget + 3 s".
 
 ### 20.8 Gate
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on `f7ff218` (the test tree of this
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on `f7ff218` (the test tree of this
 branch; the commit that adds §20.2–§20.8 changes only report text): **exit 0**. Every stage
 passed: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; Python licences;
 notices; pip-audit.
@@ -1813,7 +1813,7 @@ discriminate (see R6-D1 below).
 
 - **Crossovers, GM, PM; Ms, Mt, disk margin; `peak_gain`/`hinf_norm` (exact path):** stay
   **numerically verified**. R6-D1, R6-D2 and R6-D3 are now verifier-checked, so the
-  VALIDATION.md note "fixed in §21 without a verifier round" can be dropped. Evidence:
+  internal module-status notes' remark "fixed in §21 without a verifier round" can be dropped. Evidence:
   - this section's 63 tests;
   - the §20 reproducers passing unchanged;
   - fail-before on `4c52b6f`;

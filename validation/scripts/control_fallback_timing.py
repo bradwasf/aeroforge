@@ -1,6 +1,6 @@
 """Wall/CPU time of the exact-path budget fallback (R5-D5; report §19).
 
-Usage (from the repository root; CPU-heavy, run through the CPU-slot wrapper)::
+Usage (from the repository root; CPU-heavy)::
 
     uv run python validation/scripts/control_fallback_timing.py [--real [--budget S]]
 

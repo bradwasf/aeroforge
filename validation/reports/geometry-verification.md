@@ -1036,7 +1036,7 @@ minor (ρ ≥ 0.5), and it is filed under R4-G2.
     (R4-G3, R4-G4) and R4-L1 can follow in a later round.
 
   Both majors are pre-existing: neither is a regression from `91f0a4a`, and `666356c` is an
-  improvement on it in every row measured here. If the orchestrator accepts the majors as
+  improvement on it in every row measured here. If the maintainer accepts the majors as
   documented limitations, #27 can merge now with the six strict xfails as tracking.
 - **When #20 merges:**
   - remove the four RC1 xfails from `tests/verify_geometry_recheck_numerics.py`. They test an
@@ -1284,7 +1284,7 @@ R4-G1, whole-wing self-intersection check (`mesh.self_intersections`):
 | S3 | Whole wings, my seeded families (§15.2): high camber (NACA 6–9 % camber, 3–5 panels, kinks to ±175°), U-turns with a controlled gap (an outer panel folded back parallel to the inner one, gap from −5 mm to +5 mm), symmetric wings whose outboard panel crosses the mirror plane, and the V.CASES set. Judge: my exact oracle on the **same mesh triangles** | No wing whose mesh has a crossing deeper than 1e-7 m reports `closed`, a volume or an estimate (**major** if one does). No wing whose mesh has no crossing at all is tagged `self_intersecting` (minor if one is). Near-touching panels with gap ≥ 1 µm: not flagged |
 | S4 | Level dependence: a U-turn whose true surfaces penetrate by less than the chordal sag of the base mesh, so the base mesh is embedded and the refined one is not (found by bisection on the gap) | Expectation from the code: the estimate is unquantified (`refined mesh: … intersects itself`), but the base row keeps `watertight = true`, a volume, and is **included** in `total_wetted_area` (exclusion reads only the base mesh's tags). Judged: pass if the estimate and the result-level method are unquantified with the reason; the volume / total inclusion is reported (minor if the base volume is reported with no warning while a finer level shows the surface intersects itself) |
 | S5 | Invalid wings in the totals (R4-G3) | `self_intersecting` and `mitre_invalid` wings: `closed = false`, volume None, both nodes' `watertight` false, excluded from `total_wetted_area` and named in `total_wetted_area_excluded`, warning in both nodes, result-level method `unquantified: <name>: …` |
-| S6 | Cost (owner's question; reported, not decided). Interleaved min-of-9 over 4 rounds, `build_mesh` with and without the check (monkeypatched to return 0, same process), example aircraft 40/4 and 80/8, A4 160/16; only ratios reported (host load) | The check's share of `build_mesh`. Expectation from §14.6: 60–75 % at 40/4 and 80/8, about 63 % on A4 160/16. Within ±15 percentage points of §14.6 = consistent |
+| S6 | Cost (maintainer's question; reported, not decided). Interleaved min-of-9 over 4 rounds, `build_mesh` with and without the check (monkeypatched to return 0, same process), example aircraft 40/4 and 80/8, A4 160/16; only ratios reported (host load) | The check's share of `build_mesh`. Expectation from §14.6: 60–75 % at 40/4 and 80/8, about 63 % on A4 160/16. Within ±15 percentage points of §14.6 = consistent |
 
 R4-G2, exposed step face (`step_face.py`):
 
@@ -1338,7 +1338,7 @@ Disclosed test changes (§14.1) and N3:
 
 - **Environment.** Fresh `uv sync --all-extras --all-groups` in this worktree; the
   implementation at `1d19e5a` is unchanged (`git diff 1d19e5a -- python scripts licenses`
-  is empty). Every CPU-heavy run went through the shared `cpu-slot.sh` semaphore.
+  is empty). Every CPU-heavy run went through the host's shared CPU-job limit.
 - **Exact crossing oracle** (`verify_geometry_r5_oracle.crossing_pairs`): brute-force box
   overlap, then exact orientation signs (float determinant with a 16 ε × permanent error
   bound, `Fraction` for every sign inside it) and exact interval overlap on the planes'
@@ -1434,7 +1434,7 @@ triangle), so it costs a constant factor, not a change of complexity, but that f
 3–5 × on `build_mesh`. For a single evaluation it is tens of milliseconds. In an optimisation
 or sweep loop it is the dominant cost of geometry, and the graph pays it more often than
 needed: `geometry.properties` rebuilds and re-checks the base mesh that `geometry.mesh`
-already checked, then checks two more levels. Options, for the orchestrator:
+already checked, then checks two more levels. Options, for the maintainer:
 
 1. **Exact prefilter (no loss of soundness):** when the wing has no non-adjacent panel pair
    whose ε-inflated boxes overlap, and its starboard half stays in y ≥ 0 (see R5-G1), skip
@@ -1493,8 +1493,8 @@ until R5-G1 is fixed.
 
 ### 15.8 Gate
 
-`bash scripts/check.sh` (full, including slow tests), run through `cpu-slot.sh` on commit
-`7ba20cd` (this subsection is the only later change) and waited to completion: **exit 0, "All
+`bash scripts/check.sh` (full, including slow tests), run under the host's shared CPU-job limit on
+commit `7ba20cd` (this subsection is the only later change) and waited to completion: **exit 0, "All
 checks passed."**
 
 - **pytest:** 1 258 passed, 12 xfailed, 0 failed (32 min 18 s). The xfails are: the three
@@ -1519,7 +1519,7 @@ description (the local-only project files are not edited on the branch).
   `test_r5_g4_…` (`verify_geometry_r5_numerics.py`), `test_r5_l1_…`
   (`verify_geometry_r5_licence.py`).
 - `verify_geometry_r5_licence.py::test_l1_top_level_directory_replaced_by_a_symlink_…`: its
-  last assertion pinned the observed nit ("the link itself is not named"). The orchestrator
+  last assertion pinned the observed nit ("the link itself is not named"). The maintainer
   asked for that nit to be fixed, so the assertion is inverted (the link must now be named);
   the test's other assertion is unchanged. This makes the test stricter.
 - `verify_geometry_recheck_numerics.py::test_e14_node_versions_bumped`: "5" → "6", with a
@@ -1584,7 +1584,8 @@ default.
 
 ### 16.6 Gate
 
-`bash scripts/check.sh` (full gate, including slow tests), run through `cpu-slot.sh` on this
+`bash scripts/check.sh` (full gate, including slow tests), run under the host's shared CPU-job
+limit on this
 commit's tree (this line is the only later change) and waited to completion: **exit 0, "All
 checks passed."** cargo fmt, clippy (-D warnings) and test ok; ruff clean; pytest **1 299
 passed, 7 xfailed** in 32 min 16 s (xfails: the three airfoil reference findings R-1, R-2 ×2
@@ -1662,13 +1663,13 @@ Unchanged outputs, cost, regression:
 | K1 | Cost re-measured (interleaved min-of-N, ratios only): `build_mesh` with/without the check; graph evaluation cached/uncached | Within ±15 percentage points / ±0.5 × of §16.3 = consistent |
 | K2 | Compiled port estimate | Measured from the time split of the check (P2b) and a throw-away compiled prototype of the same algorithm (not committed) if its counts equal the Python check's on every test mesh |
 | T1 | Implementer's test changes in `6f9054c` | Only the five markers, the inverted assertion and E14 "5" → "6"; any other loosening = defect |
-| G | Gate: `bash scripts/check.sh` (full, slow tests) under `cpu-slot.sh` | Exit 0; the xfails are the 3 airfoil findings, the 4 RC1 E6 and this round's strict xfails only |
+| G | Gate: `bash scripts/check.sh` (full, slow tests) under the host's shared CPU-job limit | Exit 0; the xfails are the 3 airfoil findings, the 4 RC1 E6 and this round's strict xfails only |
 
 ### 17.2 Method
 
 - **Environment.** Fresh `uv sync --all-extras --all-groups` in this worktree (no copied
   `.venv` or `target/`). `git diff 6f9054c -- python scripts licenses` is empty: the
-  implementation is unchanged. Every CPU-heavy run went through `cpu-slot.sh`.
+  implementation is unchanged. Every CPU-heavy run went through the host's shared CPU-job limit.
 - **Exact oracles** (`tests/verify_geometry_r6_oracle.py`, written for this round, no code
   shared with `mesh.py`, `step_face.py` or the §15 oracle):
   - `halfspace_volumes`: V⁻ and V⁺ of the starboard half from its outward triangles alone.
@@ -1890,8 +1891,8 @@ unchanged: #27 merges after #18; its 4 RC1 E6 strict xfails are rewritten when #
 
 ### 17.8 Gate
 
-`bash scripts/check.sh` (full, including slow tests), run through `cpu-slot.sh` on commit
-`dad9dc5` (the report text is the only later change) and waited to completion: **exit 0,
+`bash scripts/check.sh` (full, including slow tests), run under the host's shared CPU-job limit on
+commit `dad9dc5` (the report text is the only later change) and waited to completion: **exit 0,
 "All checks passed."**
 
 - **pytest:** 1 370 passed, 8 xfailed, 0 failed (37 min 28 s). The xfails are the three

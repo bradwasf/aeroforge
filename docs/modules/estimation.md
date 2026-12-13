@@ -6,11 +6,11 @@ Pure NumPy/SciPy (no other runtime dependency). Frames, units and the quaternion
 follow [`docs/conventions.md`](../conventions.md): NED, body FRD, Hamilton scalar-first
 quaternion body → NED, SI units, explicit seeds.
 
-Status: **implemented** (all checks in [`validation/reports/estimation.md`](../../validation/reports/estimation.md)
-pass). The independent review ([`validation/reports/estimation-verification.md`](../../validation/reports/estimation-verification.md))
-found defects D1–D9; all nine are fixed on `feat/estimation` (§10 of that report lists each fix and
-its tests). A re-check by the verifier is pending before the module can be called *numerically
-verified*.
+Status: **numerically verified**, per the independent verification
+([`validation/reports/estimation-verification.md`](../../validation/reports/estimation-verification.md)):
+the filters, sensors and GNSS/INS filter in §11.6 and §21.7, and the declared-error check in the §23
+re-check. Not benchmark validated: no comparison with published data. The implementer's own checks
+are in [`validation/reports/estimation.md`](../../validation/reports/estimation.md).
 
 | File | Contents |
 |---|---|
@@ -116,7 +116,7 @@ states the certificate. The vectors are chosen from `M` alone, never from `e`:
 * restricted supports: the min-eigenvectors of that correlation form restricted to the `k`
   largest components of each of those vectors, for every `k = 2 … n−1`. For `n > 8` they are
   built only from the most negative vector, which bounds the cost. Round 5 used only
-  `k ∈ {2, 4, 8, n−1}` for `n > 8`; every `k` is used since round 6 (orchestrator's decision,
+  `k ∈ {2, 4, 8, n−1}` for `n > 8`; every `k` is used since round 6 (maintainer's decision,
   report §21.4).
 
 Before deciding, `M` and `e` are rescaled by an exact power of two `2ᵏ` (round 4, R4-D1/D2).
@@ -172,7 +172,7 @@ Round 5 re-measured with the round-5 verifier's harness and its own exact classi
 | F3 clustered negative eigenvalues, n = 3–12 | 16/337 (4.7 %) | 14/337 (4.2 %) | 14/202 (6.9 %) |
 | the three round-4 families above, classified completely by the verifier | 6/622, 6/219, 5/139 | unchanged | — |
 
-Round 6 uses every support size `k = 2 … n−1` for `n > 8` (orchestrator's decision) and
+Round 6 uses every support size `k = 2 … n−1` for `n > 8` (maintainer's decision) and
 re-measured the same harness plus the round-6 verifier's families G1–G4
 (`validation/scripts/r6_fix_measure.py slip`, report §22.5):
 

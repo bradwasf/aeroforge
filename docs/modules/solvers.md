@@ -35,9 +35,9 @@ result. `AnalysisOutput.wall_time_s` is the adapter's own solver time.
 description)` — SI units, `"1"` = dimensionless), `conventions`, `valid_domain`
 (`DomainBound(variable, lo, hi, unit, note)`), `fidelity` (empirical / surrogate /
 potential_flow / potential_flow_viscous / cfd), `cost_class` (trivial < 10 ms, seconds,
-minutes, hours), `validation_status` (AGENTS.md vocabulary), `known_limitations`, `homepage`,
-`version_source`, `cost_model`. Version detection is in `detect()` (`importlib.metadata` for
-packages; for executables, by running the binary and parsing its banner — AVL, XFOIL).
+minutes, hours), `validation_status` (the status classes in CONTRIBUTING.md),
+`known_limitations`, `homepage`, `version_source`, `cost_model`. Version detection is in
+`detect()` (`importlib.metadata` for packages; for executables, by running the binary and parsing its banner — AVL, XFOIL).
 
 ### Resource estimates (`ARCHITECTURE.md` §8)
 `cost_model: CostModel | None` is data: named size variables plus non-negative

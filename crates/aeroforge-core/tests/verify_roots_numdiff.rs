@@ -285,7 +285,7 @@ fn v_roots_newton_no_root_and_bad_inputs() {
 
 #[test]
 fn v_roots_user_jacobian_wrong_shape_is_an_error_not_a_panic() {
-    // AGENTS.md: no panics on user-reachable input paths. A 3×3 Jacobian for a 2-unknown
+    // CONTRIBUTING.md: no panics on user-reachable input paths. A 3×3 Jacobian for a 2-unknown
     // system is a user error that must come back as Err(InvalidInput).
     let r = std::panic::catch_unwind(|| {
         newton_system_with_jacobian(

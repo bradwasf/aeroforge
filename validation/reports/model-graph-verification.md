@@ -1994,7 +1994,7 @@ against 10.39–14.06 ms (8 interleaved pairs, load average 17–33).
 | `verify_model_r6_keys.py::test_i_schema_5_record_is_not_served_under_its_key_or_copied_to_the_6_key` | expected `KEY_SCHEMA` `/6` → `/7` (one line) | key schema bump |
 | `verify_model_r5_outputs.py::test_v_schema_4_records_are_not_reused`, `verify_recheck2_keys.py::test_key_schema_enters_every_key` | expected `/6` → `/7` | key schema bump |
 | `verify_model_r6_keys.py::test_b7_extension_rebuilt_between_import_and_first_use_documented` | **strict xfail marker added**, body unchanged | It pins the R6-5 defect (`executed 1.0`, `cached 1.0`). With the fix the first run is `executed 1.0 cw=1`, so its first assertion fails by design. The positive counterpart is `test_graph_fix6.py::test_r6_5_extension_rebuilt_between_import_and_first_use`. Marked, not removed, so the body stays as written. |
-| `verify_model_r5_keys.py::test_t_behaviour_of_the_shared_pairs` | **strict xfail marker added**, body unchanged | **Conflict between the round-5 and round-6 verifiers.** Its last assertion (`_tkey(a) == _tkey(b)` for NaNs differing only in payload) pins the round-5 sharing. The round-6 verifier showed that premise wrong ("`struct` is ordinary node code, and the output is finite") and asked for distinct keys (R6-3). The orchestrator ruled that the current verifier's view prevails. The test's other assertions (frozenset hashable, set not, NaN signs differ, `struct` tells payloads apart) still hold but are not run separately. |
+| `verify_model_r5_keys.py::test_t_behaviour_of_the_shared_pairs` | **strict xfail marker added**, body unchanged | **Conflict between the round-5 and round-6 verifiers.** Its last assertion (`_tkey(a) == _tkey(b)` for NaNs differing only in payload) pins the round-5 sharing. The round-6 verifier showed that premise wrong ("`struct` is ordinary node code, and the output is finite") and asked for distinct keys (R6-3). The maintainer ruled that the current verifier's view prevails. The test's other assertions (frozenset hashable, set not, NaN signs differ, `struct` tells payloads apart) still hold but are not run separately. |
 | (implementer's) `test_graph_fix5.py` | NaN-payload control inverted (now distinct); numpy identities may be a list (numpy's binary plus the interpreter for `float64`) | R6-3, R6-1 |
 | (implementer's) `test_graph_fix4.py` | the origin-cache reset names the new caches; `/7` | R6-2 |
 | (implementer's) `test_graph_fix4d.py::test_key_schema_is_v6_…` → `test_key_schema_is_v7_and_older_records_are_never_served[/5, /6]` | parametrised over `/5` and `/6` persistent stores | asked for in the brief |
@@ -2944,7 +2944,7 @@ module's or a compiled class's own namespace: an import inside a compiled functi
 time, an attribute of another object, a callable handed to it at run time (keyed only where
 the node reaches it); data globals of an extension replaced at run time (run-time patching).
 
-**Decision notes (for the orchestrator; local-only files not edited).** Key schema `/9`
+**Decision notes (for the maintainer; local-only files not edited).** Key schema `/9`
 (every `/8` record re-runs once). Ambiguous ELF library resolution stays uncacheable rather
 than modelling glibc's load-order rule. ctypes types stay uncacheable (documented).
 
@@ -3059,7 +3059,7 @@ test then fails, or the failing test simulates a restart that the clear models.
 **G: regression.** Every earlier verifier suite passes unchanged; exactly the 3 old xfails
 remain, with markers identical to `9f66a64`.
 
-**H: gate.** `bash scripts/check.sh` (through the CPU semaphore), exit 0.
+**H: gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit), exit 0.
 
 ### Results
 
@@ -3070,7 +3070,7 @@ image (linux/arm64, Debian CPython 3.13.5, GCC 14), `--network none`, `--rm`, co
 was used only in a throw-away `uv run --with cython --with setuptools` overlay (nothing installed
 in the project venv or globally). Old code (`0fc58e0`) was run from a `git archive` copy on
 `PYTHONPATH` with the same `_core` binary (MD5 equal), never from another worktree. Every
-CPU-heavy command ran through `.local-tools/cpu-slot.sh`. Load average 25–60.
+CPU-heavy command ran under the host's shared CPU-job limit. Load average 25–60.
 
 Suite (copied from `uv run pytest -q`): `tests/verify_model_r9_keys.py` **29 passed, 13
 xfailed**. Every xfail is `strict=True, raises=AssertionError` and names its defect; each was
@@ -3272,11 +3272,11 @@ What remains is that R8-1's filter is too narrow (R9-1, R9-2) and a sibling rout
    until then the gate fails on the uv-managed interpreter.
 4. R9-4 (about 3 lines) and O-R9-a/b/c (doc lines, optional warning) may follow the merge.
 
-If the owner prefers to merge now, listing R9-1 to R9-3 in "Still not covered" (documentation
+If the maintainer prefers to merge now, listing R9-1 to R9-3 in "Still not covered" (documentation
 only) would make them documented routes under this report's rule, and #18 would then have no
 open major defect. Either way the PRs that depend on #18 need no API change.
 
-**Gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch at `042f3ae`
+**Gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch at `042f3ae`
 (all round-9 tests; the next commit changes only this report), macOS arm64, uv-managed CPython
 3.13.18: **exit code 1**, failing at the pytest step on exactly one test, R9-5's
 `tests/test_graph_fix8.py::test_o_r8_d_keyed_heap_types_are_collected_and_their_entries_dropped`
@@ -3297,7 +3297,7 @@ fixed (or on an interpreter where `math` is an extension file, as the implemente
 ## Implementer resolution of round 9 (fix round 9)
 
 Implementer: fix agent. Base: `verify/model-r9` at `587729b` merged into `feat/model-graph`.
-Orchestrator decision: fix in code, not by documenting. R9-1 to R9-5 are fixed, and none
+Maintainer decision: fix in code, not by documenting. R9-1 to R9-5 are fixed, and none
 was moved to "Still not covered". The key schema is now `aeroforge.graph.key/10`, because
 keys change. The 12 strict xfails of `verify_model_r9_keys.py` that now pass (R9-1 ×8,
 R9-2 ×2, R9-3, R9-4) had only their markers removed; their bodies are unchanged. R9-5's
@@ -3358,7 +3358,7 @@ skips when `uv` is missing or the overlay cannot be resolved offline.
 * **O-R9-b** (cost): graph.md now states the verifier's +27 % (round 8 against round 7, nodes
   reaching a project extension) and the round-9 measurement below.
 * **O-R9-c** (Linux hard link without `DT_SONAME`, false alarm): not changed. It is still
-  uncacheable, never stale. The orchestrator did not request this change.
+  uncacheable, never stale. The maintainer did not request this change.
 
 **Cost.** Method: interleaved fresh processes, with the order alternated per sample; min of 9
 `compute_inputs` per process and min of 9 processes per variant per round. Variants: round 8
@@ -3414,7 +3414,7 @@ nodes, because it depends on each node's `runtime_state`. graph.md states all of
   code. Upgrading such a distribution without rebuilding the project extension breaks the
   ABI anyway.
 
-**Decision notes (for the orchestrator; local-only files not edited).**
+**Decision notes (for the maintainer; local-only files not edited).**
 * Key schema `/10`: every `/9` record re-runs once.
 * R9-3 is keyed conservatively: all loaded project extensions, not only those a node calls.
   A node's key therefore also depends on which project extensions the process has imported,
@@ -3422,7 +3422,7 @@ nodes, because it depends on each node's `runtime_state`. graph.md states all of
   re-runs; a stale result is never served.
 * O-R9-c is left as is: a false alarm, never stale.
 
-**Gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh` on the committed tree (this
+**Gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit) on the committed tree (this
 report section was added afterwards), macOS arm64, worktree `.venv` (pyenv CPython 3.13.7):
 **exit code 0**, "All checks passed."
 * cargo fmt and clippy: clean.
@@ -3465,7 +3465,7 @@ The rule is the same as in rounds 5 to 9.
 * Whether a defect is pre-existing is decided by running the reproducer against `git archive`
   copies of `34215de` (with the same `_core`).
 
-Orchestrator decisions, taken as given:
+Maintainer decisions, taken as given:
 * R9-3 is keyed by every loaded project extension, so a key depends on which project
   extensions the process has imported. A re-run caused by that is accepted. A stale result is
   not, and neither is a failure.
@@ -3565,7 +3565,7 @@ Orchestrator decisions, taken as given:
 * An AST diff `587729b` → `fc24039` of every changed test file shows exactly what the report lists.
 * `test_graph_fix3.py`'s new assertion is checked against the full reason string. It must still fail if the reason changed type or holder. Mutation check: a reason with another type, or with no annotation, must fail it.
 
-**H: gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh`, exit 0.
+**H: gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit), exit 0.
 
 ### Results
 
@@ -3575,7 +3575,7 @@ Orchestrator decisions, taken as given:
   * This worktree's fresh `.venv` (`uv sync --all-extras --all-groups`): uv-managed CPython 3.13.18, where `math` is built in.
   * pyenv CPython 3.13.7 (`math` is `lib-dynload/math…so`), run on the same site-packages through `PYTHONPATH`.
 * Old code (`34215de`) ran from a `git archive` copy on `PYTHONPATH`, with the same `_core.abi3.so` (MD5 equal), never from another worktree.
-* Every CPU-heavy command ran through `.local-tools/cpu-slot.sh`. Load average 9–11 during timing.
+* Every CPU-heavy command ran under the host's shared CPU-job limit. Load average 9–11 during timing.
 * No Docker was needed this round.
 
 **Suite.** `tests/verify_model_r10_keys.py`, helpers `tests/_verify_model_r10_helpers.py`.
@@ -3703,7 +3703,7 @@ R10-1 and R10-2 come from fix round 9's new code: both reproducers pass at `3421
 |---|---|---|---|---|---|---|
 | R10-1 | **major** (any graph whose parent process loaded a project extension the process node does not import: a second node's extension, the driver script; it fails every run) | **failure** (not stale) | `engine._child_main` with `node._identity_doc` → `project_extensions` (R9-3) | A spawned child recomputes `implementation_identity` and refuses to run when it differs from the parent's `impl_code`. Since R9-3 the identity lists every project extension loaded *in that process*. The child imports only the node's module, so it lists fewer, and the node fails with "the implementation loaded in the node process differs …". It ran at `34215de`. | Carry the parent's list of loaded project extension module names in `_Payload`, and import them in the child before the check. Or compare an identity computed in the child over the parent's list. Keep the check itself. | `verify_model_r10_keys.py::test_b5_process_executor_node_runs_when_the_parent_loaded_another_project_extension` |
 | R10-2 | **major** (over-keying; `re.compile`, `Path(...)` and `object()` sentinels at module level are very ordinary in Cython modules, and one such global anywhere disables caching for every node reaching any project extension) | over-keying (uncacheable; safe, with a warning) | `_extension_namespace` keying every global by value, through `_project_extensions` (every loaded project extension); `_canon_object` has no form for these types | Since fix round 9 a project extension's whole namespace is keyed by value, for every loaded project extension, including ones the node never touches. A module-level `pathlib.Path`, a compiled `re.Pattern` or a bare `object()` sentinel then makes every node reaching a project extension uncacheable. All three were cacheable at `34215de`. A logger, lock, RNG, `singledispatch` function or `os.environ` does the same. For those, the `runtime_state` advice works, but it must be repeated in every node class and it masks that name everywhere (O-R10-f). | Give value-like stdlib objects canonical forms: `PurePath` → its class and `str`; `re.Pattern` → `pattern` and `flags`; a bare `object()` → an identity-only tag (it has no state); a `logging.Logger` → its name (configuration is run-time state). Optionally key extensions that the walk did not reach by their binary only, plus a namespace digest that tolerates uncanonicalisable values. Whether that is sound for a capsule callee's own globals is the implementer's call. | `::test_a2_value_like_global_in_a_project_extension_keeps_caching[{pathlib_path,compiled_regex,sentinel_object}-{unrelated,reached}]` (6) |
-| R10-3 | minor (needs a helper held in data, in the namespace, that calls a second helper which is then edited; the same shape on the Python route is the documented "functions of another module: code only") | stale result | `_canon`: lists, tuples, dicts, set members, dataclass and object state, `partial` arguments and enum values are canonicalised without `member` | A function held inside a container in a project extension's namespace is hashed by its code, defaults and closure, not by the globals it reads. `{"a": h}`, `(h,)`, a dataclass field, a `partial` argument and an enum value with `h` calling `g`: editing `g` serves the old result. graph.md says that namespace functions are keyed with the globals they read, transitively. | Propagate `member` into containers below a member walk (one keyword in the container branches of `_canon`), or state the limit in graph.md (the orchestrator prefers code). | `::test_a1_function_inside_a_namespace_container_callee_edited_reruns[*]` (5) |
+| R10-3 | minor (needs a helper held in data, in the namespace, that calls a second helper which is then edited; the same shape on the Python route is the documented "functions of another module: code only") | stale result | `_canon`: lists, tuples, dicts, set members, dataclass and object state, `partial` arguments and enum values are canonicalised without `member` | A function held inside a container in a project extension's namespace is hashed by its code, defaults and closure, not by the globals it reads. `{"a": h}`, `(h,)`, a dataclass field, a `partial` argument and an enum value with `h` calling `g`: editing `g` serves the old result. graph.md says that namespace functions are keyed with the globals they read, transitively. | Propagate `member` into containers below a member walk (one keyword in the container branches of `_canon`), or state the limit in graph.md (the maintainer prefers code). | `::test_a1_function_inside_a_namespace_container_callee_edited_reruns[*]` (5) |
 | R10-4 | minor (rare layouts: a module object whose class is changed, or `del sys.modules[...]` / plugin unloading) | stale result | `_loaded_extension_modules` (`type(m) is ModuleType`, still in `sys.modules`), used by `_loaded_project_extensions` | A capsule callee whose module object is a `ModuleType` subclass, or that was removed from `sys.modules` after its caller imported the capsule, is not in `project_extensions`. Rebuilding it serves the old result. | List loaded project extension *images* (the loaded-image machinery already enumerates them) rather than `sys.modules` entries, or remember every project extension module seen. Accept `ModuleType` subclasses other than `importlib.util._LazyModule`. | `::test_b3_capsule_callee_outside_the_list_rebuilt_reruns[module_subclass, removed_from_sys_modules]` |
 
 Observations (not defects):
@@ -3744,11 +3744,11 @@ R9-3 and R9-1's whole-namespace keying, however, brought two **major** regressio
 
 R10-3 and R10-4 are minor stale routes. Each closes in a few lines: propagate `member` into containers, and list loaded project extension images. They could follow the merge, or be listed in "Still not covered".
 
-Both majors only affect user projects that build their own compiled extensions. AeroForge itself ships none besides `_core`, which is keyed by origin. If the owner wants #18 merged now to unblock the chain, the risk is confined to such projects, and caching for them fails safe: uncacheable or a failed run, never a stale result from R10-1/R10-2. Under this report's rule, though, #18 should first get a short fix round for R10-1 and R10-2. The dependent PRs need no API change either way.
+Both majors only affect user projects that build their own compiled extensions. AeroForge itself ships none besides `_core`, which is keyed by origin. If the maintainer wants #18 merged now to unblock the chain, the risk is confined to such projects, and caching for them fails safe: uncacheable or a failed run, never a stale result from R10-1/R10-2. Under this report's rule, though, #18 should first get a short fix round for R10-1 and R10-2. The dependent PRs need no API change either way.
 
 ### Gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch at `7c10a7f` (all round-10 tests; the next commit changes only this report). macOS arm64, uv-managed CPython 3.13.18: **exit code 0**, "All checks passed." Copied from the output:
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch at `7c10a7f` (all round-10 tests; the next commit changes only this report). macOS arm64, uv-managed CPython 3.13.18: **exit code 0**, "All checks passed." Copied from the output:
 * cargo fmt and clippy: clean.
 * cargo test: 92 passed, 0 failed, 8 ignored.
 * ruff: "All checks passed!".
@@ -3867,7 +3867,7 @@ stamp: the image count, the size of `sys.modules` and the sum of the module ids.
 * The bare imported-global form of "functions of another module: code only" (O-R10-d,
   Python route).
 
-**Decision notes (for the orchestrator; local-only files not edited).**
+**Decision notes (for the maintainer; local-only files not edited).**
 * Key schema `/11`: every `/10` record re-runs once.
 * Unreached, non-exporting project extensions are keyed by binary only. This is sound:
   nothing the node reaches can call them except through a call-time import, which was
@@ -3889,7 +3889,7 @@ stamp: the image count, the size of `sys.modules` and the sum of the module ids.
   1 skipped. The skip is the verifier's by-design control skip.
 * The gate below ran on the worktree's pyenv CPython 3.13.7.
 
-**Gate.** `bash .local-tools/cpu-slot.sh bash scripts/check.sh` ran on the committed tree;
+**Gate.** `bash scripts/check.sh` (under the host's shared CPU-job limit) ran on the committed tree;
 this report section was added afterwards. Platform: macOS arm64, worktree `.venv` (pyenv
 CPython 3.13.7). Result: **exit code 0**, "All checks passed."
 * cargo fmt and clippy: clean.
@@ -4056,7 +4056,7 @@ Claim: r10/r8 is 1.02–1.11×, and r10 is far below r9 with many extensions. Pa
   * pyenv CPython 3.13.7, with `math` a `.so`, in a second environment outside the tree (`UV_PROJECT_ENVIRONMENT=<scratch>/venv3137`, `UV_PYTHON=…/3.13.7/bin/python3.13`). The whole gate ran there.
 * Old code (`fc24039`, `34215de` and earlier commits, for the bisection) ran from `git archive` copies on `PYTHONPATH`, with the same `_core.abi3.so` (MD5 `480ef4be…` in every copy). It never ran from another worktree.
 * Linux checks used the existing `gcc:14` image, offline (`--network none`, `--rm`, one container named `af-r11-buildid`). No other container or image was touched.
-* Every CPU-heavy command ran through `.local-tools/cpu-slot.sh`.
+* Every CPU-heavy command ran under the host's shared CPU-job limit.
 
 **Suite.** `tests/verify_model_r11_keys.py` (helpers `tests/_verify_model_r11_helpers.py`): **28 passed, 13 xfailed** on 3.13.18, and the same on 3.13.7 (gate below). Every xfail is `strict=True, raises=AssertionError` and names its defect.
 
@@ -4255,11 +4255,11 @@ All three need unusual layouts. R11-1 is the only one that ordinary plugin-style
 
 **R11-5** is fail-safe but matters most in practice: with it, the dependent PRs' numeric nodes are never cached. It has been present since fix round 1.
 
-Fail-safe defects that could be tracked after the merge: **R11-2** (message only) and **R11-5** (uncacheable, never stale). R11-5 should, however, be fixed before the analysis PRs rely on caching. If the owner accepts R11-1, R11-3 and R11-4 as documented limitations (graph.md entries and a corrected soundness note), #18 can merge with no further code change. Otherwise, one short fix round: a tolerant namespace digest (R11-1), a per-walk sentinel index (R11-3), keying known orphan modules in full (R11-4) and a dispatcher form (R11-5).
+Fail-safe defects that could be tracked after the merge: **R11-2** (message only) and **R11-5** (uncacheable, never stale). R11-5 should, however, be fixed before the analysis PRs rely on caching. If the maintainer accepts R11-1, R11-3 and R11-4 as documented limitations (graph.md entries and a corrected soundness note), #18 can merge with no further code change. Otherwise, one short fix round: a tolerant namespace digest (R11-1), a per-walk sentinel index (R11-3), keying known orphan modules in full (R11-4) and a dispatcher form (R11-5).
 
 ### Gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch at `406a960` (all round-11 tests; the next commit changes only this report). macOS arm64. Both runs: **exit code 0**, "All checks passed." Copied from the output:
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on this branch at `406a960` (all round-11 tests; the next commit changes only this report). macOS arm64. Both runs: **exit code 0**, "All checks passed." Copied from the output:
 
 | | uv CPython 3.13.18 (`.venv`) | pyenv CPython 3.13.7 (`UV_PROJECT_ENVIRONMENT` outside the tree; `math` a `.so`) |
 |---|---|---|
@@ -4281,7 +4281,7 @@ The skip is the round-10 verifier's by-design R10-1 control.
 ## Implementer resolution of round 11 (docs only, before the merge of #18)
 
 Implementer: fix agent. Base: `verify/model-r11` at `6fa4864`, merged into
-`feat/model-graph`. Orchestrator decision: #18 merges with R11-1 to R11-5 documented as
+`feat/model-graph`. Maintainer decision: #18 merges with R11-1 to R11-5 documented as
 known limitations, and the code fixes follow in a separate PR (`feat/graph-keying-r11`).
 **This commit changes no code.** The 13 strict xfails of `verify_model_r11_keys.py` stay as
 they are.

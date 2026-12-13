@@ -1,7 +1,7 @@
 """Windows portability checks that run on every host (issue #25, #90 Windows items).
 
 Nothing here runs Windows code: the Job Object and ``msvcrt`` paths are **implemented,
-untested on Windows** until the owner-approved VM run (``docs/platforms.md``,
+untested on Windows** until the approved VM run (``docs/platforms.md``,
 ``scripts/windows/run_tests.ps1``, ``tests/test_windows_only.py``). What is checked here:
 
 * every ``aeroforge`` module imports when the interpreter looks like Windows (``sys.platform``

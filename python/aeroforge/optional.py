@@ -1,6 +1,6 @@
 """Features provided by on-demand components instead of the base installer (T23).
 
-Owner decision 2026-12-11: the ``cad`` extra (cadquery-ocp + vtk, 813.5 MiB) is not bundled in
+Project decision 2026-12-11: the ``cad`` extra (cadquery-ocp + vtk, 813.5 MiB) is not bundled in
 the installer; it is the on-demand component ``cad`` (``packaging/components/cad.json``). T23
 rule: *never sacrifice engineering functionality or solver fidelity to reduce installer size*.
 The feature is therefore still available, one consented download away:

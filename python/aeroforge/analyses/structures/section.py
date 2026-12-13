@@ -126,11 +126,33 @@ class CellSection:
         object.__setattr__(self, "booms", b)
         if abs(self.signed_enclosed_area) <= 0.0:
             raise ValueError("degenerate cell (zero enclosed area)")
+        if _self_intersects(p):
+            raise ValueError(
+                "self-intersecting midline: the walls must form a simple polygon (no two walls "
+                "may cross or touch except adjacent walls at their shared node)"
+            )
 
     # --- geometry -------------------------------------------------------------------------
+    # Every integral is evaluated in coordinates relative to a local pole P₀ inside the cell's
+    # bounding box (``_pole``) and only absolute positions (centroid, shear centre, moments
+    # about the origin) are translated back. In global coordinates the area, the centroid,
+    # the torque equivalence and the shear centre of a section far from the origin are small
+    # differences of large terms, which loses precision quadratically with the distance.
+    @cached_property
+    def _pole(self) -> tuple[float, float]:
+        """Local reference point ``P₀ = (x₀, z₀)``: the mean of the nodes."""
+        return float(np.mean(self.nodes[:, 0])), float(np.mean(self.nodes[:, 1]))
+
+    @cached_property
+    def _local_nodes(self) -> np.ndarray:
+        """Nodes relative to the pole, ``P_i − P₀``."""
+        return self.nodes - np.array(self._pole)
+
     @cached_property
     def _ends(self) -> tuple[np.ndarray, np.ndarray]:
-        return self.nodes, np.roll(self.nodes, -1, axis=0)
+        """Start and end of each wall, relative to the pole."""
+        p = self._local_nodes
+        return p, np.roll(p, -1, axis=0)
 
     @cached_property
     def lengths(self) -> np.ndarray:
@@ -168,17 +190,29 @@ class CellSection:
         return float(np.sum(self._direct_wall_area) + np.sum(self.booms))
 
     @cached_property
-    def centroid(self) -> tuple[float, float]:
-        """Centroid of the direct-stress area, (x, z) in m."""
+    def _centroid_local(self) -> tuple[float, float]:
+        """Centroid of the direct-stress area relative to the pole, m."""
         a, b = self._ends
         w = self._direct_wall_area
         A = self.direct_area
         if A <= 0.0:
             raise ValueError("section has no direct-stress area")
         mid = 0.5 * (a + b)
-        cx = (np.sum(w * mid[:, 0]) + np.sum(self.booms * self.nodes[:, 0])) / A
-        cz = (np.sum(w * mid[:, 1]) + np.sum(self.booms * self.nodes[:, 1])) / A
+        p = self._local_nodes
+        cx = (np.sum(w * mid[:, 0]) + np.sum(self.booms * p[:, 0])) / A
+        cz = (np.sum(w * mid[:, 1]) + np.sum(self.booms * p[:, 1])) / A
         return float(cx), float(cz)
+
+    @cached_property
+    def centroid(self) -> tuple[float, float]:
+        """Centroid of the direct-stress area, (x, z) in m."""
+        (x0, z0), (cx, cz) = self._pole, self._centroid_local
+        return x0 + cx, z0 + cz
+
+    @cached_property
+    def _centroidal_nodes(self) -> np.ndarray:
+        """Node offsets from the centroid ``(x̃, z̃)``, formed from pole-relative values."""
+        return self._local_nodes - np.array(self._centroid_local)
 
     @cached_property
     def second_moments(self) -> tuple[float, float, float]:
@@ -188,15 +222,14 @@ class CellSection:
         Straight wall of area ``w`` from ``(x₁, z₁)`` to ``(x₂, z₂)`` (centroidal):
         ``∫ z² = w (z₁² + z₁z₂ + z₂²)/3``, ``∫ x z = w (2x₁z₁ + x₁z₂ + x₂z₁ + 2x₂z₂)/6``.
         """
-        cx, cz = self.centroid
-        a, b = self._ends
-        x1, z1 = a[:, 0] - cx, a[:, 1] - cz
-        x2, z2 = b[:, 0] - cx, b[:, 1] - cz
+        c = self._centroidal_nodes
+        x1, z1 = c[:, 0], c[:, 1]
+        x2, z2 = np.roll(x1, -1), np.roll(z1, -1)
         w = self._direct_wall_area
         izz = np.sum(w * (z1 * z1 + z1 * z2 + z2 * z2) / 3.0)
         ixx = np.sum(w * (x1 * x1 + x1 * x2 + x2 * x2) / 3.0)
         ixz = np.sum(w * (2 * x1 * z1 + x1 * z2 + x2 * z1 + 2 * x2 * z2) / 6.0)
-        xn, zn = self.nodes[:, 0] - cx, self.nodes[:, 1] - cz
+        xn, zn = x1, z1
         izz += np.sum(self.booms * zn * zn)
         ixx += np.sum(self.booms * xn * xn)
         ixz += np.sum(self.booms * xn * zn)
@@ -222,8 +255,8 @@ class CellSection:
         """Direct stress at each node (Pa). Walls are straight and ``σ`` is linear in
         ``(x, z)``, so the extremes over the section occur at nodes."""
         a, b = self.stress_coefficients(moment)
-        cx, cz = self.centroid
-        return a * (self.nodes[:, 0] - cx) + b * (self.nodes[:, 1] - cz)
+        c = self._centroidal_nodes
+        return a * c[:, 0] + b * c[:, 1]
 
     def curvatures(self, moment: float, youngs_modulus: float) -> tuple[float, float]:
         """``(w'', u'')``: vertical and chordwise curvature of the beam axis, 1/m, from
@@ -245,16 +278,15 @@ class CellSection:
         of wall 0 (``q_b = 0`` there): ``dq/ds = S t (a₁ x̃ + b₁ z̃)`` along a wall, jump
         ``B S (a₁ x̃ + b₁ z̃)`` at a boom (from ``∂σ/∂y = −S (a₁ x̃ + b₁ z̃)``)."""
         a1, b1 = self._unit_bending
-        cx, cz = self.centroid
-        a, b = self._ends
+        c = self._centroidal_nodes
         n = len(self.nodes)
         L = self.lengths
-        f1 = a1 * (a[:, 0] - cx) + b1 * (a[:, 1] - cz)  # a₁x̃ + b₁z̃ at the wall start
-        f2 = a1 * (b[:, 0] - cx) + b1 * (b[:, 1] - cz)  # ... at the wall end
+        fn = a1 * c[:, 0] + b1 * c[:, 1]  # a₁x̃ + b₁z̃ at each node
+        f1 = fn  # ... at the wall start
+        f2 = np.roll(fn, -1)  # ... at the wall end
         tw = self.thickness if self.walls_carry_direct_stress else np.zeros(n)
         c1 = tw * f1
         c2 = tw * (f2 - f1) / (2.0 * L)
-        fn = a1 * (self.nodes[:, 0] - cx) + b1 * (self.nodes[:, 1] - cz)
         q_start = np.zeros(n)
         q_end = np.zeros(n)
         q = 0.0
@@ -271,9 +303,9 @@ class CellSection:
 
     @cached_property
     def _moment_arms(self) -> np.ndarray:
-        """``c_i = ((P_i − O) × e_i)_y`` about the origin ``O = (0, 0)``: the moment about
-        ``+y`` of a unit flow along wall ``i`` per unit length (constant on a straight
-        wall). ``(r × F)_y = r_z F_x − r_x F_z``."""
+        """``c_i = ((P_i − P₀) × e_i)_y`` about the local pole ``P₀`` (:attr:`_pole`): the
+        moment about ``+y`` of a unit flow along wall ``i`` per unit length (constant on a
+        straight wall). ``(r × F)_y = r_z F_x − r_x F_z``."""
         a, b = self._ends
         e = (b - a) / self.lengths[:, None]
         return a[:, 1] * e[:, 0] - a[:, 0] * e[:, 1]
@@ -295,11 +327,12 @@ class CellSection:
         """Shear flow for a vertical shear ``shear`` (N, +z) acting at chordwise position
         ``x_shear`` plus a torque ``torque`` (N m, about +y).
 
-        ``q = S q_b + q₀`` with ``q₀`` from torque equivalence about the origin:
-        ``Σ c_i ∫ q ds = −x_shear S + T``.
+        ``q = S q_b + q₀`` with ``q₀`` from torque equivalence, written about the local pole
+        ``P₀ = (x₀, z₀)`` (the same statement as about the origin, since the flow's force
+        resultant is ``(0, S)``): ``Σ c_i ∫ q ds = −(x_shear − x₀) S + T``.
         """
         base = self._open_unit
-        rhs = -x_shear * shear + torque
+        rhs = -(x_shear - self._pole[0]) * shear + torque
         q0 = (rhs - shear * float(np.sum(self._moment_arms * base.integral()))) / self._sum_c_l
         return self._with_constant(base, q0, shear)
 
@@ -318,7 +351,7 @@ class CellSection:
         inv_t = float(np.sum(self.lengths / self.thickness))
         q0 = -float(np.sum(base.integral() / self.thickness)) / inv_t  # ∮ q/t ds = 0
         moment = float(np.sum(self._moment_arms * base.integral())) + q0 * self._sum_c_l
-        return -moment  # Σ c ∫q ds = −x_sc · (S = 1)
+        return self._pole[0] - moment  # about P₀: Σ c ∫q ds = −(x_sc − x₀) · (S = 1)
 
     @property
     def torsion_constant(self) -> float:
@@ -340,5 +373,93 @@ class CellSection:
         integ = flow.integral()
         fx = float(np.sum(e[:, 0] * integ))
         fz = float(np.sum(e[:, 1] * integ))
-        ty = float(np.sum(self._moment_arms * integ))
+        x0, z0 = self._pole
+        # moment about P₀, translated to the origin: T_O = T_P₀ + (P₀ × F)_y
+        ty = float(np.sum(self._moment_arms * integ)) + (z0 * fx - x0 * fz)
         return fx, fz, ty
+
+
+def _orient(o, a, b):
+    """Sign of the cross product ``(a − o) × (b − o)`` (row-wise on ``(..., 2)`` arrays):
+    +1 left turn, −1 right turn, 0 collinear."""
+    return np.sign((a[..., 0] - o[..., 0]) * (b[..., 1] - o[..., 1])
+                   - (a[..., 1] - o[..., 1]) * (b[..., 0] - o[..., 0]))
+
+
+def _on_segment(o, a, p):
+    """For a point ``p`` collinear with segment ``o–a``: whether it lies on the segment."""
+    return ((np.minimum(o[..., 0], a[..., 0]) <= p[..., 0])
+            & (p[..., 0] <= np.maximum(o[..., 0], a[..., 0]))
+            & (np.minimum(o[..., 1], a[..., 1]) <= p[..., 1])
+            & (p[..., 1] <= np.maximum(o[..., 1], a[..., 1])))
+
+
+def _segments_meet(p1, p2, p3, p4):
+    """Whether closed segments ``p1–p2`` and ``p3–p4`` share a point (proper crossing, a
+    touching end point or a collinear overlap), row-wise; the standard orientation test."""
+    d1 = _orient(p3, p4, p1)
+    d2 = _orient(p3, p4, p2)
+    d3 = _orient(p1, p2, p3)
+    d4 = _orient(p1, p2, p4)
+    proper = (d1 * d2 < 0) & (d3 * d4 < 0)
+    touch = (((d1 == 0) & _on_segment(p3, p4, p1)) | ((d2 == 0) & _on_segment(p3, p4, p2))
+             | ((d3 == 0) & _on_segment(p1, p2, p3)) | ((d4 == 0) & _on_segment(p1, p2, p4)))
+    return proper | touch
+
+
+def _meet_scalar(p1, p2, p3, p4) -> bool:
+    """:func:`_segments_meet` for one pair of segments given as ``(x, z)`` float tuples."""
+
+    def orient(o, a, b):
+        c = (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+        return (c > 0.0) - (c < 0.0)
+
+    def on(o, a, r):
+        return (min(o[0], a[0]) <= r[0] <= max(o[0], a[0])
+                and min(o[1], a[1]) <= r[1] <= max(o[1], a[1]))
+
+    d1, d2 = orient(p3, p4, p1), orient(p3, p4, p2)
+    d3, d4 = orient(p1, p2, p3), orient(p1, p2, p4)
+    if d1 * d2 < 0 and d3 * d4 < 0:
+        return True
+    return ((d1 == 0 and on(p3, p4, p1)) or (d2 == 0 and on(p3, p4, p2))
+            or (d3 == 0 and on(p1, p2, p3)) or (d4 == 0 and on(p1, p2, p4)))
+
+
+_PAIR_CHUNK = 1 << 18
+
+
+def _self_intersects(nodes: np.ndarray) -> bool:
+    """Whether the closed polygon ``nodes`` is not simple: two non-adjacent walls meet
+    (cross, touch or overlap), or two adjacent walls fold back onto each other (collinear and
+    pointing apart from their shared node, so they overlap). Evaluated exactly on the floating-
+    point coordinates taken relative to the first node, over all O(n²) wall pairs."""
+    p = nodes - nodes[0]
+    n = len(p)
+    if n <= 8:  # small cells (wing boxes have n = 4): plain floats, no array overhead
+        pts = [(float(x), float(z)) for x, z in p]
+        for k in range(n):
+            a, b, c = pts[k], pts[(k + 1) % n], pts[(k + 2) % n]
+            ux, uz, vx, vz = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
+            if ux * vz - uz * vx == 0.0 and ux * vx + uz * vz < 0.0:
+                return True
+        return any(
+            _meet_scalar(pts[i], pts[i + 1], pts[j], pts[(j + 1) % n])
+            for i in range(n - 2)
+            for j in range(i + 2, n if i > 0 else n - 1)
+        )
+    q = np.roll(p, -1, axis=0)
+    u = q - p
+    v = np.roll(u, -1, axis=0)
+    cross = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+    if np.any((cross == 0.0) & (np.sum(u * v, axis=1) < 0.0)):
+        return True
+    # non-adjacent wall pairs (i, j): j ≥ i + 2, and not (0, n − 1)
+    i, j = np.triu_indices(n, k=2)
+    keep = ~((i == 0) & (j == n - 1))
+    i, j = i[keep], j[keep]
+    for k in range(0, len(i), _PAIR_CHUNK):
+        ii, jj = i[k:k + _PAIR_CHUNK], j[k:k + _PAIR_CHUNK]
+        if np.any(_segments_meet(p[ii], q[ii], p[jj], q[jj])):
+            return True
+    return False

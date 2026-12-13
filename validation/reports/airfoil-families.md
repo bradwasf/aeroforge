@@ -462,11 +462,11 @@ sections.
    is reachable only through the blend's rotation rate, which is what opened round 1's angle to
    +51 %. R1.8 therefore stays a strict xfail.
 2. *The coarse-spacing excursion comes from choosing the minimal L.* With L = 3.1×10⁻⁴ c, the last
-   panel at 100 intervals (2.5×10⁻⁴ c) spans the whole blend: 16-212 +59.8 %. The orchestrator
+   panel at 100 intervals (2.5×10⁻⁴ c) spans the whole blend: 16-212 +59.8 %. The design
    specified the smallest monotone L. The alternative is a floor L ≥ y_t(1). Measured with the
    same C2 weight, it gives 16-212 31.16 / 30.46 / 29.88° (−0.0 / −2.3 / −4.2 %) and 16-512
    31.04 / 27.15 / 24.43° at 100 / 200 / 1000 intervals. The cost is a blend about 4 times longer
-   for 16-212. It is a one-line change in `sixteen_te_blend_length` if the owner prefers it.
+   for 16-212. It is a one-line change in `sixteen_te_blend_length` if the maintainer prefers it.
 
 Bounds at the station counts measured (20, 100, 200 and 1000 cosine intervals), against 16-012: 16-212 −4.1 % to +59.8 %;
 16-512 −21.6 % to +30.6 %.

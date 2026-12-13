@@ -136,9 +136,9 @@ def test_default_symmetric_rudder_equals_explicit_antisymmetric(conv):
     # R2-1: schema default mirror='symmetric' → SgnDup −1 with one parity warning; every output
     # equal to the explicit "antisymmetric" run to 1e-12.
     g = aircraft_to_avl(_conventional())
-    assert sum("D-020" in w and "rud" in w for w in g.warnings) == 1
+    assert sum("Mirrored control surfaces" in w and "rud" in w for w in g.warnings) == 1
     o2 = solve(_conventional(rudder_mirror="antisymmetric"))
-    assert not any("D-020" in w for w in aircraft_to_avl(
+    assert not any("Mirrored control surfaces" in w for w in aircraft_to_avl(
         _conventional(rudder_mirror="antisymmetric")).warnings)
     keys = [k for k in conv.values if np.asarray(conv[k]).dtype.kind == "f"]
     assert len(keys) > 50

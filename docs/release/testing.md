@@ -117,7 +117,7 @@ on the first VM or workflow run.
 | DMG build and sizes | **measured** | `sizes.md` |
 | Windows (install, update, refusals, deferral, migration, rollback, uninstall) | **not tested** — script ready, needs a Windows build machine/VM or the workflow | above |
 | macOS x86_64, Linux x86_64/arm64 lifecycle, Windows arm64 | **not tested** (no Linux lifecycle driver; others need the workflow) | |
-| `release.yml` | **never run** (owner decides; private repo minutes); `actionlint` clean | |
+| `release.yml` | **never run** (maintainer decides); `actionlint` clean | |
 | Real code signing / notarisation | **not tested** (no certificates) | `code-signing.md` |
 | Real GitHub endpoints | **not tested** (private repository; nothing published) | `README.md` |
 | Guided solver install on Windows (MSYS2) | **not tested** | `docs/install/solvers.md` |

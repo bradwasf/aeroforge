@@ -403,7 +403,7 @@ def test_rw7_an_unfinished_request_cannot_hold_shutdown_open(tmp_path):
 
 
 # =========================================================================================
-# Follow-up (orchestrator decision): an explicit --ui-dir may be root-owned; the default may not
+# Follow-up (project decision): an explicit --ui-dir may be root-owned; the default may not
 # =========================================================================================
 def _as_owner(monkeypatch, under: Path, uid: int) -> None:
     """Make every entry at or below ``under`` look owned by ``uid`` (no sudo: tests cannot
