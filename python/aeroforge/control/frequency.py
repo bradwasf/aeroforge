@@ -29,21 +29,30 @@ value of the same realisation at the same binary64 point. For ``n > 20``, and in
 floating-point path of :func:`crossings` / :func:`hinf_norm` for any ``n`` (R5-D5), it is the
 first-order estimate
 
-    err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|) + 4 |y|' |B - M x|
+    err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|)
+             + 4 [max((|y| + 2^-1074)' |r|, |C| |M^-1 r|) + 2^-1074 ||C||_1]
              + 2 u |G| + 2^-1074,
-    gamma  = 4 (3n + 4) u,  u = 2^-53,
+    r = B - M x,  gamma = 4 (3n + 4) u,  u = 2^-53,
 
 with ``x = M^-1 B`` and ``y' = C M^-1`` (an adjoint solve). The first term is from LU
 backward stability (Higham 2002, Thm 9.4 [HIGHAM2002]) and first-order componentwise
-perturbation theory; it also covers the rounding of the residual in the second. The second
-term (#121) uses ``C x - C x_exact = -y' (B - M x)``, exact for the exact ``y``: it carries
-the actual error of the solve, including componentwise growth ``|L^||U^|`` much larger than
-``|pI - A|`` and the normwise (not componentwise) backward error of the equilibrated solve on
-extreme-range data. Before it was added, round 3 measured actual/estimate up to 26.7 on
-companion forms and 1.1e14 on an all-pass (R3-D4), and #121 found misses on 133 of 2300
-extreme realisations. The last two terms cover the rounding of the value to binary64. It is
-still **not** a bound: ``y`` is a computed solution, and the result is first order in its
-error.
+perturbation theory; it also covers the rounding of the residual. The bracket (#121, PR #123
+review) rests on the identity ``C x - C x_exact = -y*' r = -C (M^-1 r)``, exact for the exact
+adjoint ``y*`` and the exact ``M^-1``. It is estimated twice: with the computed adjoint, and
+with one more solve for ``M^-1 r`` (a refinement step used only for the estimate). The
+``2^-1074`` parts cover adjoint and solution components below the binary64 range
+(:func:`_solve_error` has the derivation and what is not covered). The last two terms cover
+the rounding of the value to binary64.
+
+It is **not** a bound. Without the bracket, round 3 measured actual/estimate up to 26.7 on
+companion forms and 1.1e14 on an all-pass (R3-D4). #121 found misses on 133 of 2300 extreme
+realisations, and the first version of the bracket still missed on 8 of about 7100 points in
+the PR #123 review corpus. Measured with the bracket: 0 misses in the four seeded corpora of
+the validation report (18 881 evaluated points). Remaining limit: the computed adjoint and the
+correction solve are accurate in equilibrated units, not componentwise. A point where both
+are wrong componentwise (``M`` ill conditioned in those units, or worse) can still be missed,
+and the value ``G`` itself can be wrong there until componentwise refinement exists (#121
+follow-up).
 
 Floating-point crossover search (:func:`crossings`, ``n > 20``)
 ---------------------------------------------------------------
@@ -428,7 +437,9 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     ``bad_12_558``: entry exponents ``[[57, -343], [-60, -457]]``, ``R = (1.03e-296, 0)``;
     the forward substitution underflowed and ``x_2`` came back 0 instead of about ``-4.5e-194``.
     A matrix that the unscaled LU finds exactly singular (a pivot lost to underflow) goes to
-    the scaled path too, which raises only if it is singular there as well.
+    the scaled path too, which raises only if it is singular there as well; a recomputed
+    column whose scaled factorisation is exactly singular raises too (it is not kept
+    silently).
 
     **Scaled path** (other matrices, and the columns not kept above). Rows and then columns
     are scaled by powers of two (``M2 = Dr M Dc``, row and column maxima in ``[1/2, 1)``; row
@@ -457,8 +468,8 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     scaled path (0 failures in 1920 well-conditioned extreme systems, worst 0.13 of the
     bound). It is not componentwise: a component whose column of ``M2`` is small relative to
     the others can be inaccurate in absolute terms even when ``M`` is well conditioned
-    componentwise. :func:`evaluate_with_error`'s residual term carries that error into the
-    estimate.
+    componentwise. :func:`evaluate_with_error`'s solve-error term (:func:`_solve_error`)
+    estimates that error, with the limits stated there.
     """
     M = np.asarray(M, complex)
     single = M.ndim == 2
@@ -489,26 +500,11 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     if not pairs.any():
         return out[0] if single else out
     items = pairs.any(axis=1)
-    try:
-        xs = _scaled_solve(M[items], R[items], mag[items], e[items], nz[items], pairs[items])
-        out[items] = np.where(pairs[items][:, None, :], xs, out[items])
-    except np.linalg.LinAlgError:
-        if not redo.any():
-            raise
-        # A recomputation hit an exactly singular scaled factorisation: keep the unscaled
-        # result there; the matrices of main's scaled path raise as before.
-        if bad.any():
-            xs = _scaled_solve(M[bad], R[bad], mag[bad], e[bad], nz[bad], pairs[bad])
-            out[bad] = xs
-        for i in np.nonzero(redo.any(axis=1))[0]:
-            try:
-                xs = _scaled_solve(M[i:i + 1], R[i:i + 1], mag[i:i + 1], e[i:i + 1],
-                                   nz[i:i + 1], redo[i:i + 1])
-            except np.linalg.LinAlgError:
-                if sing[i]:
-                    raise
-                continue
-            out[i] = np.where(redo[i][None, :], xs[0], out[i])
+    # A matrix that the scaled path finds exactly singular raises LinAlgError like
+    # np.linalg.solve, even if the unscaled LU did not (its column failed the residual test,
+    # so it is not kept); callers report a pole, as for any singular matrix.
+    xs = _scaled_solve(M[items], R[items], mag[items], e[items], nz[items], pairs[items])
+    out[items] = np.where(pairs[items][:, None, :], xs, out[items])
     return out[0] if single else out
 
 
@@ -646,18 +642,52 @@ def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
 _SUBNORMAL = 2.0**-1074
 
 
-def _residual_error(M: np.ndarray, x: np.ndarray, y: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """The residual term ``|y|' |b - M x|`` of the error estimate, per point (#121).
+def _log2sum(t: np.ndarray) -> np.ndarray:
+    """``log2(sum_i 2^t_i)`` over the last axis (``-inf`` entries allowed)."""
+    tmax = t.max(axis=-1)
+    safe = np.where(np.isfinite(tmax), tmax, 0.0)
+    return tmax + np.log2(np.sum(np.exp2(t - safe[..., None]), axis=-1))
 
-    ``M`` is ``(k, n, n)``; the computed ``x`` (``M x ~ b``) and ``y`` (``y' M ~ C``) are
-    ``(k, n)``; ``b`` is ``(n,)``. With the exact adjoint ``y``, ``C x - C x_exact = -y' (b -
-    M x)`` exactly, so this term (with the rounding of the residual, which the componentwise
-    term covers) is the error of the solve, whatever the backward error of the LU was: it
-    covers pivot growth ``|L||U| >> |M|`` and the normwise (not componentwise) backward
-    error of the equilibrated solve, which the componentwise model ``|E| <= gamma |M|`` does
-    not. Only the use of the computed ``y`` makes it first order. Each row of the residual is
-    formed after an exact power-of-two shift by its largest term (no product over- or
-    underflows that matters), and the sum over rows in base-2 logarithms.
+
+def _solve_error(M: np.ndarray, x: np.ndarray, y: np.ndarray, b: np.ndarray,
+                 c: np.ndarray) -> np.ndarray:
+    """Solve-error term of the estimate, per point (#121, PR #123 review):
+
+        max((|y| + 2^-1074)' |r|,  |c|' |M^-1 r|) + 2^-1074 sum_j |c_j|,   r = b - M x.
+
+    ``M`` is ``(k, n, n)``; the computed ``x`` (``M x ~ b``) and ``y`` (``y' M ~ c'``) are
+    ``(k, n)``; ``b`` and ``c`` are ``(n,)``. The caller multiplies the term by
+    ``ERR_SAFETY = 4``.
+
+    Derivation. For the exact residual ``r`` of the computed ``x`` and the exact adjoint
+    ``y*``, ``c'x - c'x_exact = c' M^-1 (M x - b) = -y*' r = -c' (M^-1 r)`` exactly, whatever
+    the backward error of the LU was: pivot growth ``|L||U| >> |M|``, or the normwise but not
+    componentwise accuracy of the equilibrated solve. Two estimates of that one quantity are
+    formed, and the larger is used:
+
+    * ``(|y| + 2^-1074)' |r|`` with the computed ``y``. Times 4, it covers adjoint errors
+      ``|y*_i - y_i| <= 3 |y_i| + 4 * 2^-1074``. The ``2^-1074`` part is for adjoint components
+      below the binary64 range or in its subnormal part, which come back as 0 or off by
+      units of ``2^-1074`` however large ``r_i`` is. In the review's repro, ``y*_2`` ≈ 1e-456 came
+      back 0 and hid ``r_2`` ≈ 2.6e252.
+    * ``|c|' |d|`` with ``d = M^-1 r`` from one more :func:`_csolve` (one step of iterative
+      refinement, used only for the estimate). The solver is accurate in equilibrated
+      units, so ``d`` approximates ``x - x_exact`` up to a relative weighted error of the same
+      size. That error is second order where the first estimate is first order, which covers
+      an adjoint that is wrong componentwise (#121 E1: ``y_2`` off by 20 orders).
+
+    ``2^-1074 sum |c_j|`` covers solution components below the binary64 range. Their rounding
+    (at most a few units of ``2^-1074``, the allowance of test C1) is lost to cancellation in
+    the computed residual, but ``c`` can amplify it (#121 E1: exact ``x_1`` ≈ 5e-448, ``c_1`` ≈
+    2^463).
+
+    Not covered: a correction ``d`` that is itself inaccurate, which needs ``M`` to be ill
+    conditioned in equilibrated units, or componentwise errors beyond these allowances. The
+    rounding of the computed residual is covered by the componentwise term of the estimate.
+    Each row of the residual is formed after an exact power-of-two shift by its largest term
+    (no product over- or underflows that matters). The right-hand side of the correction
+    solve is shifted by one power of two per point, only when its largest entry lies outside
+``[2^-1000, 2^1000]``. Sums are taken in base-2 logarithms.
     """
     with np.errstate(all="ignore"):
         xm = np.maximum(np.abs(x.real), np.abs(x.imag))
@@ -673,10 +703,26 @@ def _residual_error(M: np.ndarray, x: np.ndarray, y: np.ndarray, b: np.ndarray) 
         P = np.where(P <= _NO_EXP, 0, P)
         Ms = _shift(M, ex[:, None, :] - P[:, :, None])  # |M_ij x_j| 2^-P_i <= 1 after xn
         rs = _shift(np.asarray(b, complex)[None, :], -P) - np.einsum("kij,kj->ki", Ms, xn)
-        t = np.log2(np.abs(y)) + np.log2(np.abs(rs)) + P  # log2 |y_i| |r_i|
-        tmax = t.max(axis=1)
-        safe = np.where(np.isfinite(tmax), tmax, 0.0)
-        out = np.exp2(tmax + np.log2(np.sum(np.exp2(t - safe[:, None]), axis=1)))
+        # r_i = rs_i 2^P_i
+        lr = np.log2(np.abs(rs)) + P  # log2 |r_i|
+        ty = _log2sum(np.log2(np.abs(y) + _SUBNORMAL) + lr)
+        # correction d = M^-1 r, solved for r 2^-top: the largest |r_i| is shifted into
+        # [2^-1000, 2^1000] only if it lies outside (no shift otherwise); d = M^-1 r can be
+        # far larger or smaller than r, so r is not normalised further
+        rsm = np.maximum(np.abs(rs.real), np.abs(rs.imag))
+        er = np.where(rsm > 0, np.frexp(rsm)[1] + P, _NO_EXP)
+        emax = er.max(axis=1)
+        top = np.where(emax > 1000, emax - 1000,
+                       np.where((emax < -1000) & (emax > _NO_EXP), emax + 1000, 0))
+        try:
+            d = _csolve(M, _shift(rs, P - top[:, None])[:, :, None])[:, :, 0]
+            tc = _log2sum(np.log2(np.abs(c))[None, :] + np.log2(np.abs(d))) + top
+        except np.linalg.LinAlgError:
+            tc = np.full(ty.shape, np.inf)
+        csum = float(np.sum(np.abs(c)))
+        tsub = math.log2(csum) - 1074.0 if 0.0 < csum < math.inf else (
+            -math.inf if csum == 0.0 else math.inf)
+        out = np.exp2(np.maximum(ty, tc)) + np.exp2(tsub)
     return np.where(np.isnan(out), np.inf, out)  # NaN only from inf * 0: undetermined
 
 
@@ -715,7 +761,7 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
         gj = complex(C[0] @ xj)
         ax, ay = np.abs(xj), np.abs(yj)
         t = ay @ absA @ ax + abs(pj) * (ay @ ax) + ay @ absB + ax @ absC
-        rt = ERR_SAFETY * _residual_error(Mj[None], xj[None], yj[None], B[:, 0])[0]
+        rt = ERR_SAFETY * _solve_error(Mj[None], xj[None], yj[None], B[:, 0], C[0])[0]
         return gj, float(gam * t + rt + 2.0 * _U * abs(gj) + _SUBNORMAL)
 
     with np.errstate(all="ignore"):
@@ -724,8 +770,7 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
             M = p[:, None, None] * eye - A
             try:
                 x = _csolve(M, np.broadcast_to(Bc, (p.size, n, 1)))[..., 0]
-                y = _csolve(M.transpose(0, 2, 1),
-                                    np.broadcast_to(Ct, (p.size, n, 1)))[..., 0]
+                y = _csolve(M.transpose(0, 2, 1), np.broadcast_to(Ct, (p.size, n, 1)))[..., 0]
             except np.linalg.LinAlgError:
                 for j, pj in enumerate(p):
                     G[k + j], err[k + j] = one(complex(pj))
@@ -735,7 +780,7 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
             t = (np.einsum("ki,ij,kj->k", ay, absA, ax) + np.abs(p) * np.sum(ay * ax, axis=1)
                  + ay @ absB + ax @ absC)
             G[k:k + chunk] = g
-            err[k:k + chunk] = (gam * t + ERR_SAFETY * _residual_error(M, x, y, B[:, 0])
+            err[k:k + chunk] = (gam * t + ERR_SAFETY * _solve_error(M, x, y, B[:, 0], C[0])
                                 + 2.0 * _U * np.abs(g) + _SUBNORMAL)
     bad = ~(np.isfinite(G) & np.isfinite(err))
     G[bad] = complex(math.inf, 0.0)

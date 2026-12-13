@@ -479,8 +479,9 @@ def _estimate_misses(A: np.ndarray, B: np.ndarray, C: np.ndarray, pts: np.ndarra
 def test_estimates_only_covers_extreme_realisations(chunk: int) -> None:
     """300 realisations of the design corpus (seeds 121 700+): ``n`` in {2, 3}, entries of
     ``A``, ``B``, ``C`` with exponents in ``[-400, 400]`` and 20% zeros, one point ``j w`` with
-    ``w`` in {0, 1, 2^k}. Main missed 133 of the 2300 (some by 1e14); now 0 of 2300, and 0 of
-    the 2300 of the holdout corpus."""
+    ``w`` in {0, 1, 2^k}. Main missed 133 of the 2300 (some by 1e14). Measured with the
+    PR #123 fix-round estimate: 0 misses here and in the holdout corpus (the estimate is still
+    not a bound; see ``tests/test_frequency_estimate_coverage.py``)."""
     rng = np.random.default_rng(121_700 + chunk)
     misses = []
     for _ in range(100):
