@@ -5,15 +5,14 @@
 import { useMemo, useState } from 'react';
 import { GraphEditor } from './GraphEditor';
 import { useStatus } from '../api/hooks';
-import type { EstimateQuantity, GraphNodeStatus } from '../api/types';
+import type { GraphNodeStatus } from '../api/types';
 import { ErrorBanner, Loading, Provenance, StateTag, Unavailable } from '../components/bits';
 import { useCommands } from '../lib/commands';
 import { layoutDag } from '../lib/dag';
-import { displaySolverVersion, formatNumber, shortHash } from '../lib/format';
-import { useStore } from '../lib/store';
+import { displaySolverVersion } from '../lib/format';
 import { app, patch, useApp } from '../state/app';
 import { activeRun, displayState } from '../state/events';
-import { cancelActive, dismissRefusal, overrideBudgetAndRun, runNodes, runStore, type BudgetRefusal } from '../state/runs';
+import { cancelActive, runNodes } from '../state/runs';
 
 const W = 168;
 const H = 44;
@@ -51,7 +50,6 @@ export function GraphView() {
   if (q.data.nodes.length === 0)
     return (
       <>
-        <BudgetRefusalPanel project={project} />
         <Unavailable title="This project has no analysis graph" capability="graph definition (project graph.json)">
           Create the project with a graph template, or add analysis nodes from the node types installed in the service.
           <div style={{ marginTop: 8 }}>
@@ -109,7 +107,6 @@ export function GraphView() {
           Edit graph…
         </button>
       </div>
-      <BudgetRefusalPanel project={project} />
       {editor}
       <div className="split split-row" style={{ flex: 1, minHeight: 0 }}>
         <div className="pane" style={{ flex: 1, overflow: 'auto' }}>
@@ -248,68 +245,6 @@ export function GraphView() {
             </div>
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-const MiB = 2 ** 20;
-function bytes(q: EstimateQuantity | null | undefined): string {
-  if (!q) return 'unknown';
-  return `${formatNumber(q.value / MiB, 4)} MiB`;
-}
-
-/**
- * The service refused a run because its pre-run estimate exceeds the memory budget (409
- * `over_budget`). Overriding is a human decision: it is offered only here, behind an explicit
- * confirmation, and the service itself accepts `override_budget` only from a human session.
- */
-function BudgetRefusalPanel({ project }: { project: string }) {
-  const refusal = useStore(runStore, (s) => s.refusal);
-  if (!refusal || refusal.project !== project) return null;
-  return <BudgetRefusalBody key={`${refusal.revision}:${refusal.targets?.join(',') ?? '*'}:${refusal.message}`} refusal={refusal} />;
-}
-
-function BudgetRefusalBody({ refusal }: { refusal: BudgetRefusal }) {
-  const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const t = refusal.totals;
-  return (
-    <div className="banner warn" role="alert" data-testid="over-budget" style={{ display: 'block' }}>
-      <div>
-        <b>Run refused: over the memory budget.</b> {refusal.message}
-      </div>
-      {t && (
-        <div className="mono" style={{ fontSize: 'var(--fs-sm)', marginTop: 4 }} data-testid="over-budget-estimate">
-          estimated peak memory (known bound) {bytes(t.known_peak_memory_bound_bytes)} · budget {bytes(t.memory_budget_bytes)} · {t.nodes_to_run} node(s) ·{' '}
-          {t.max_workers} worker(s)
-          {t.nodes_without_estimate.length > 0 && <> · no estimate for: {t.nodes_without_estimate.join(', ')}</>}
-        </div>
-      )}
-      <div style={{ marginTop: 4 }}>
-        Targets: {refusal.targets ? refusal.targets.join(', ') : 'all nodes'} · revision {refusal.revision ? shortHash(refusal.revision, 7) : 'head'}. You can raise the budget or lower
-        the worker count in the service settings. Overriding the budget is a human decision: only a person can do it, here in the UI, with the confirmation below. The
-        assistant and agent tools cannot override it.
-      </div>
-      <label className="hstack" style={{ marginTop: 6 }}>
-        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} data-testid="over-budget-confirm" />
-        I have reviewed the estimate and accept that this run may exceed the memory budget.
-      </label>
-      <div className="hstack" style={{ marginTop: 6 }}>
-        <button
-          className="btn danger"
-          disabled={!confirmed || busy}
-          data-testid="over-budget-override"
-          onClick={() => {
-            setBusy(true);
-            void overrideBudgetAndRun(refusal).finally(() => setBusy(false));
-          }}
-        >
-          Run anyway (override budget)
-        </button>
-        <button className="btn ghost" onClick={dismissRefusal} data-testid="over-budget-dismiss">
-          Dismiss
-        </button>
       </div>
     </div>
   );

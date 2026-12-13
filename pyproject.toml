@@ -91,9 +91,8 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 testpaths = ["tests"]
 # verifier tests are named verify_*.py; they must run in the gate (dynamics re-check R7)
 python_files = ["test_*.py", "verify_*.py"]
-# benchmarks/ holds the benchmark harness (aeroforge_bench), tested in tests/test_bench_*.py.
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
-pythonpath = ["scripts", "benchmarks"]
+pythonpath = ["scripts"]
 addopts = "-ra --strict-markers"
 markers = [
   "oracle: cross-check against an independent third-party implementation",

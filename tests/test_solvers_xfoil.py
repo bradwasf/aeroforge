@@ -7,9 +7,7 @@ reasons next to each check.
 
 from __future__ import annotations
 
-import json
 import math
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,7 +15,6 @@ from aero_checks import naca4_thin_airfoil
 
 from aeroforge.solvers import CancelToken, RunLimits, SolverInputError, execute
 from aeroforge.solvers.aero.xfoil import (
-    COST_MODEL,
     MAX_PANEL_NODES,
     XfoilAdapter,
     naca_coordinates,
@@ -27,7 +24,6 @@ from aeroforge.solvers.aero.xfoil import (
 from aeroforge.solvers.base import SolverCancelledError, SolverTimeoutError
 
 R = math.radians
-ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = XfoilAdapter()
 HAVE_XFOIL = ADAPTER.detect().available
 needs_xfoil = pytest.mark.skipif(not HAVE_XFOIL, reason="XFOIL binary not built: run "
@@ -50,15 +46,6 @@ def test_parse_polar_reads_rows_after_dashes():
     assert rows.shape == (2, 7) and rows[1, 1] == 0.4870 and rows[0, 4] == -0.0541
 
 
-def test_cost_model_matches_committed_benchmark_fit():
-    res = json.loads((ROOT / "benchmarks/results/avl_xfoil-darwin-arm64.json").read_text())
-    fit = res["fit"]["xfoil_cpu_s"]["coefficients"]
-    got = [t.coefficient for t in COST_MODEL.cpu_terms]
-    np.testing.assert_allclose(got, list(fit.values()), rtol=5e-3)
-    assert COST_MODEL.estimate(npan=160, n_points=10).cpu_seconds < COST_MODEL.estimate(
-        npan=320, n_points=10).cpu_seconds
-
-
 @needs_xfoil
 def test_detect_and_input_validation():
     av = ADAPTER.detect()
@@ -70,9 +57,6 @@ def test_detect_and_input_validation():
                                              "npan": MAX_PANEL_NODES + 1})
     with pytest.raises(SolverInputError):
         ADAPTER.translate({"naca": "25112"}, {"alpha": [0.0], "reynolds": 1e6})
-    est = ADAPTER.estimate(ADAPTER.translate({"naca": "0012"}, {"alpha": [0.0, 0.1],
-                                                                "reynolds": 1e6}))
-    assert est.cpu_seconds > 0 and "LOADED" in est.basis
 
 
 @needs_xfoil

@@ -47,7 +47,6 @@ from typing import Any
 import numpy as np
 
 from aeroforge.solvers.aero.avl import (
-    BENCHMARK_MACHINE,
     _detect_exe,
     raise_for_subprocess,
     solver_identity,
@@ -56,15 +55,12 @@ from aeroforge.solvers.base import (
     AnalysisOutput,
     Availability,
     CostClass,
-    CostModel,
-    CostTerm,
     DomainBound,
     Fidelity,
     Manifest,
     ModelFormUncertainty,
     Quantity,
     RawOutput,
-    ResourceEstimate,
     ResultFlag,
     SolverError,
     SolverInputError,
@@ -344,23 +340,6 @@ _DOMAIN = (
 )
 
 
-#: Fitted to benchmarks/results/avl_xfoil-darwin-arm64.json (relative-error NNLS; max fit
-#: error 29 % CPU, 6 % memory, 7 % disk): NACA 2412, Re 3e6, α 0-15°, one process, no retry
-#: pass. Each failed point that is retried costs about one more process with up to
-#: |Δα|/retry_step_deg + 1 points.
-COST_MODEL = CostModel(
-    size_variables=(("npan", "panel nodes"), ("n_points", "angles of attack")),
-    cpu_terms=(CostTerm(4.32e-3), CostTerm(6.46e-10, (("npan", 3),)),
-               CostTerm(2.37e-7, (("n_points", 1), ("npan", 2))),
-               CostTerm(5.03e-10, (("n_points", 1), ("npan", 3)))),
-    memory_terms=(CostTerm(5.63e6), CostTerm(40.3, (("npan", 2),))),
-    disk_terms=(CostTerm(239.0), CostTerm(44.6, (("npan", 1),)),
-                CostTerm(136.0, (("n_points", 1),))),
-    measured_on=BENCHMARK_MACHINE,
-    benchmark="benchmarks/avl_xfoil.py (NACA 2412, Re 3e6, npan 80-360, 1-31 points)",
-)
-
-
 _LADSON = ("Ladson, NASA TM-4074 (1988) Table I [LADSON-TM4074], benchmark case "
            "ladson1988.naca0012.m015.free (validation/benchmarks, feat/benchmarks); comparison: "
            "validation/reports/avl-xfoil-verification.md §5.3, reproduced by the implementer "
@@ -508,7 +487,6 @@ class XfoilAdapter:
             "NACA 5-digit: non-reflexed 210–250 mean lines only (naca.f)",
         ),
         homepage="https://web.mit.edu/drela/Public/web/xfoil/",
-        cost_model=COST_MODEL,
         model_form_uncertainty=MODEL_FORM,
         version_source="banner of the executable ('XFOIL Version 6.99')",
     )
@@ -519,11 +497,6 @@ class XfoilAdapter:
                                supported=SUPPORTED_VERSIONS)
         except Exception as e:  # never raise from detect
             return Availability(False, reason=f"detect failed: {e}")
-
-    def estimate(self, case: XfoilCase) -> ResourceEstimate:
-        """Pre-run resource estimate for a translated case (time, memory, disk; see
-        :data:`COST_MODEL`)."""
-        return COST_MODEL.estimate(npan=case.npan, n_points=int(case.alpha_deg.size))
 
     def translate(self, model_view: Any, settings: Mapping[str, Any]) -> XfoilCase:
         """Settings: ``alpha`` [rad] (required), ``reynolds`` (required if viscous), ``mach``

@@ -108,9 +108,13 @@ class ExecutionSettings(BaseModel):
     max_workers: int = Field(default_factory=_default_workers, ge=1, le=MAX_WORKERS_LIMIT)
     """Analysis nodes that may run concurrently within one run."""
     memory_budget_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
-    """Peak-memory budget per run. ``None``: no budget. A run whose pre-run estimate exceeds
-    it is refused unless the user overrides; nodes without an estimate cannot be checked
-    (reported as such)."""
+    """Resident-memory budget of one run's analysis nodes together [bytes], enforced at run
+    time: every node's memory limit is capped at ``memory_budget_bytes // max_workers`` (at
+    most ``max_workers`` nodes run at once), so every node runs in its own process and one
+    over its cap is killed and fails with ``ResourceLimitExceeded``. ``override_budget`` does
+    not lift the cap: raise the budget or lower ``max_workers``. Every node's inputs and
+    outputs must then be picklable (a node class defined inside a function fails with
+    ``AttributeError``). ``None``: no budget."""
     node_cpu_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     """Default CPU-time limit of every analysis node [s] (user + system time of the node's
     process tree), enforced at run time: a node over it is killed and fails with

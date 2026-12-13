@@ -35,7 +35,6 @@ from aeroforge.service.errors import (
     ImportLimitError,
     InvalidRequestError,
     NotFoundError,
-    OverBudgetError,
     PathNotAllowedError,
     PermissionDeniedError,
     ProjectUnreadableError,
@@ -1245,7 +1244,8 @@ class AeroForgeService:
     ) -> Engine:
         # the execution settings' node limits are human-only; graph.json is agent-writable,
         # so a node's own limit may only tighten them unless a human approved the run
-        # (``override_budget``, which ``require_human`` gates) (review B1)
+        # (``override_budget``, which ``require_human`` gates) (review B1). The memory
+        # budget caps every node's memory whatever the approval.
         return Engine.for_project(
             p,
             built.graph,
@@ -1257,6 +1257,7 @@ class AeroForgeService:
             default_limits=self._default_limits(),
             allow_limits_above_default=limits_above_default,
             default_timeout_s=self._settings.node_timeout_s,
+            memory_budget_bytes=self._settings.memory_budget_bytes,
         )
 
     # =====================================================================================
@@ -1465,91 +1466,15 @@ class AeroForgeService:
             else set(targets) | built.graph.ancestors(targets)
         )
 
-    def _estimate(
-        self,
-        p: Project,
-        rid: str,
-        built: BuiltGraph,
-        targets: list[str] | None,
-        *,
-        assume_stale: bool = False,
-    ) -> dict[str, Any]:
-        from aeroforge.service.estimate import budget_check, node_estimate
-
-        selected = self._selection(built, targets)
-        aircraft = p.model(rid)
-        states = self._node_records(p, built, aircraft.to_canonical_dict())
-        nodes: list[dict[str, Any]] = []
-        for name in built.graph.order:
-            if name not in selected:
-                continue
-            st = states[name]["state"]
-            if st == "fresh" and not assume_stale:
-                nodes.append({"node": name, "state": st, "will_run": False, "estimate": None,
-                              "reason": "fresh result in the store: will not run"})
-                continue
-            spec = built.graph.specs[name]
-            est, reason = node_estimate(spec, aircraft, self.plugins.solvers)
-            lim, lowered = (spec.limits or NodeLimits()).within(self._default_limits())
-            timeout, t_lowered = spec.timeout_within(self._settings.node_timeout_s)
-            entry = {"node": name, "state": st, "will_run": True, "estimate": est,
-                     "reason": reason,
-                     "limits": {"cpu_seconds": lim.cpu_seconds,
-                                "memory_bytes": lim.memory_bytes},
-                     "timeout_s": timeout}
-            above: dict[str, Any] = {f: getattr(spec.limits, f) for f in lowered}
-            if t_lowered:
-                above["timeout_s"] = spec.effective_timeout()
-            if above:
-                # the graph asks for more than the human's default: it runs under the
-                # default unless a human session overrides (override_budget)
-                entry["limits_above_default"] = above
-            nodes.append(entry)
-        s = self._settings
-        totals = budget_check(
-            [n for n in nodes if n["will_run"]], s.max_workers, s.memory_budget_bytes
-        )
-        return {"revision": rid, "nodes": nodes, "totals": totals}
-
-    def estimate_run(
-        self, project_id: str, revision: str | None = None, *, targets: list[str] | None = None
-    ) -> dict[str, Any]:
-        """Pre-run resource estimate for :meth:`run_analyses` with the same arguments
-        (see :mod:`aeroforge.service.estimate`). Nodes without a cost model say
-        ``"no estimate available"``; nothing is guessed."""
-        p = self._open(project_id)
-        rid = self._resolve(p, revision)
-        return self._estimate(p, rid, self._graph(p), targets)
-
     def _default_limits(self) -> NodeLimits:
         s = self._settings
         return NodeLimits(s.node_cpu_seconds, s.node_memory_bytes)
 
-    def _check_budget(self, estimate: dict[str, Any], override: bool) -> dict[str, Any]:
-        budget = estimate["totals"]
-        if budget["budget_status"] == "exceeds" and not override:
-            why = []
-            known = budget["known_peak_memory_bound_bytes"]
-            mb = budget["memory_budget_bytes"]
-            if mb is not None and known is not None and known["value"] > mb["value"]:
-                why.append("the estimated peak memory exceeds the memory budget "
-                           f"({known['value']:.0f} B > {mb['value']} B); raise the budget "
-                           "or lower max_workers")
-            for o in budget.get("nodes_over_limit", []):
-                what = "CPU time" if o["kind"] == "cpu_time" else "peak memory"
-                why.append(f"node {o['node']!r}: estimated {what} {o['estimate']:.6g} "
-                           f"{o['unit']} exceeds its limit {o['limit']:.6g} {o['unit']}; "
-                           "raise the node limit")
-            raise OverBudgetError(
-                "; ".join(why) + " (or override: limits stay enforced while it runs)",
-                details={"estimate": estimate},
-            )
-        return {
-            "max_workers": budget["max_workers"],
-            "budget_status": budget["budget_status"],
-            "budget_overridden": bool(override and budget["budget_status"] == "exceeds"),
-            "nodes_without_estimate": budget["nodes_without_estimate"],
-        }
+    def _run_params(self, override_budget: bool) -> dict[str, Any]:
+        """Execution limits a run starts under, recorded in its job parameters."""
+        return {"max_workers": self.max_workers,
+                "memory_budget_bytes": self._settings.memory_budget_bytes,
+                "override_budget": bool(override_budget)}
 
     def run_analyses(
         self,
@@ -1566,9 +1491,12 @@ class AeroForgeService:
         """Bring ``targets`` (default: every node) up to date in the background.
 
         Independent nodes run in parallel (``max_workers`` from the execution settings);
-        progress is published as ``graph.*`` events; :meth:`cancel_run` cancels. The pre-run
-        estimate is checked against the memory budget first: a run that exceeds it is
-        refused (409 ``over_budget``) unless a human session passes ``override_budget``.
+        progress is published as ``graph.*`` events; :meth:`cancel_run` cancels. The
+        execution settings' limits are enforced while it runs (per-node CPU time, memory and
+        wall-clock timeout, and the memory budget as a per-node cap; see
+        :class:`~aeroforge.graph.Engine`). A node's own limits in the graph definition may
+        only tighten the per-node defaults unless a human session passes
+        ``override_budget``; the memory budget is never lifted.
         An agent principal is held to ``quota`` (:mod:`aeroforge.service.quota`; default
         quota if ``None``): a selection (targets and their ancestors) over
         ``max_nodes_per_run`` is refused (409 ``quota_exceeded``), and so is a run over
@@ -1576,7 +1504,7 @@ class AeroForgeService:
         seconds.
         """
         actor = (
-            self._authority.require_human(by, "override the resource budget")
+            self._authority.require_human(by, "approve node limits above the defaults")
             if override_budget
             else self._actor(by)
         )
@@ -1587,7 +1515,6 @@ class AeroForgeService:
         selected = self._selection(built, targets)
         if q is not None:  # the agent's per-run node cap (issue #101), before anything runs
             q.check_nodes(len(selected))
-        budget = self._check_budget(self._estimate(p, rid, built, targets), override_budget)
         model = p.model(rid)
 
         def fn(job: Job, emit: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:
@@ -1640,7 +1567,7 @@ class AeroForgeService:
             "run",
             project_id,
             actor.name,
-            {"revision": rid, "targets": targets, **budget},
+            {"revision": rid, "targets": targets, **self._run_params(override_budget)},
             fn,
             **self._job_kw(actor, q),
         )
@@ -1880,15 +1807,14 @@ class AeroForgeService:
         override_budget: bool = False,
         quota: AgentQuota | None = None,
     ) -> dict[str, Any]:
-        """Run every case in the background (job kind ``experiment``, cancellable). The
-        memory budget is checked against the estimate for the experiment's base revision
-        (every target treated as running); per-case variation is not re-estimated. An
-        agent principal is held to ``quota`` (cases per run, concurrent runs; default quota
+        """Run every case in the background (job kind ``experiment``, cancellable). Every
+        case's graph run is held to the execution settings' limits as in
+        :meth:`run_analyses` (``override_budget`` needs a human session). An agent principal is held to ``quota`` (cases per run, concurrent runs; default quota
         if ``None``)."""
         from aeroforge.service import experiments
 
         actor = (
-            self._authority.require_human(by, "override the resource budget")
+            self._authority.require_human(by, "approve node limits above the defaults")
             if override_budget
             else self._actor(by)
         )
@@ -1950,14 +1876,14 @@ class AeroForgeService:
     ) -> dict[str, Any]:
         """Run the optimisation in the background (job kind ``optimisation``, cancellable).
         Every evaluation runs through the graph on an in-memory copy of the base model;
-        no revision is created or changed. Budget and node limits as for experiments
+        no revision is created or changed. Limits as for experiments
         (``override_budget`` needs a human session). An agent principal is held to
         ``quota`` (``max_evaluations`` per run, concurrent runs; default quota if
         ``None``)."""
         from aeroforge.service import optimisations
 
         actor = (
-            self._authority.require_human(by, "override the resource budget")
+            self._authority.require_human(by, "approve node limits above the defaults")
             if override_budget
             else self._actor(by)
         )

@@ -388,7 +388,7 @@ fn linspace(a: f64, b: f64, n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// The bench's table (benches/sim_throughput.rs, copied) with roll damping ×10 (as the
+/// A 30×11×3 contract aero table of the fictional academic GA with roll damping ×10 (as the
 /// stiff-roll GA) and a Mach-dependent `Cl_p`: −4.7 at M ≤ 0.2, −7.0 at M = 0.4.
 fn mach_damping_table() -> AeroTable {
     let (alpha, beta, mach) = (

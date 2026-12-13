@@ -515,7 +515,7 @@ def test_agent_tools_never_return_the_token_or_its_path(svc, tmp_path, monkeypat
         "list_solvers": {}, "list_node_types": {}, "graph_status": {"project": pid},
         "get_results": {"project": pid},
         "compare_revisions": {"project": pid, "a": head, "b": draft["revision"]["id"]},
-        "check_constraints": {"project": pid}, "estimate_run": {"project": pid},
+        "check_constraints": {"project": pid},
         "impact_preview": {"project": pid, "edits": [{"op": "replace",
                                                       "path": "/mass/items/pilot/mass",
                                                       "value": "83 kg"}]},

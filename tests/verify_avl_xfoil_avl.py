@@ -19,7 +19,6 @@ import subprocess
 import tempfile
 import threading
 import time
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -629,39 +628,3 @@ def test_concurrent_runs_use_separate_dirs_and_match_serial(tmp_path):
     assert not errs
     assert [res[a] for a in alphas] == serial
     assert len(list((tmp_path / "runs" / "avl").iterdir())) == 4
-
-
-# ---------------------------------------------------------------------------------------------
-# 5. cost model label and fit honesty
-# ---------------------------------------------------------------------------------------------
-def test_cost_model_label_and_fit_errors_against_committed_benchmarks():
-    # E-C: the basis must say the host was loaded and not for requirements; recompute the fit
-    # error of the shipped coefficients on the committed measurements (stated maxima: CPU 22 %,
-    # memory 24 %, disk 12 %; +1 % for 3-significant-figure rounding).
-    import json
-
-    from aeroforge.solvers.aero.avl import COST_MODEL
-
-    est = COST_MODEL.estimate(n_vortex=1000, n_mach=1, n_conditions=1)
-    assert "LOADED" in est.basis and "not for system requirements" in est.basis
-    root = Path(__file__).resolve().parents[1]
-    res = json.loads((root / "benchmarks/results/avl_xfoil-darwin-arm64.json").read_text())
-    rows = _avl_rows(res)
-    assert rows, "no AVL rows in the benchmark file"
-    errs = {"cpu": [], "mem": [], "disk": []}
-    for r in rows:
-        e = COST_MODEL.estimate(n_vortex=r["n_vortex"], n_mach=1, n_conditions=r["n_conditions"])
-        errs["cpu"].append(abs(e.cpu_seconds / r["cpu_s"] - 1))
-        errs["mem"].append(abs(e.peak_memory_bytes / r["rss_bytes"] - 1))
-        if r.get("disk_bytes"):
-            errs["disk"].append(abs(e.disk_bytes / r["disk_bytes"] - 1))
-    assert max(errs["cpu"]) <= 0.23 and max(errs["mem"]) <= 0.25
-    if errs["disk"]:
-        assert max(errs["disk"]) <= 0.13
-
-
-def _avl_rows(res) -> list[dict]:
-    """Normalise the committed benchmark JSON (layout read from the file, see report §5)."""
-    return [{"n_vortex": r["n_vortex"], "n_conditions": r["n_conditions"], "cpu_s": r["cpu_s"],
-             "rss_bytes": r["peak_rss_bytes"], "disk_bytes": r.get("disk_bytes")}
-            for r in res["rows"] if r["solver"] == "avl"]
