@@ -1,9 +1,13 @@
 # Validation report: `aeroforge.analyses.multirotor` (M3 quadcopter scope)
 
-Implementer's report. Nobody else has reviewed it yet. Under AGENTS.md, "numerically verified"
-and "benchmark validated" need a reviewer other than the implementer, so every module here is
-**implemented** until that review happens. Where a check passed, the class it would support
-after review is given as a *candidate*.
+Implementer's report. PR #75 was reviewed by a reviewer other than the implementer before it
+was merged, but that review is not recorded in the repository: there is no verification report,
+and the PR carries no review comments. Its findings F1–F5 and their fixes are recorded only by
+the implementer, in PR #75 ("Review fixes") and here (§1.2: the B1 cut and the B5 caveat; §1.4:
+the inertia reading). Under CONTRIBUTING.md ("Status claims"), "numerically verified" and
+"benchmark validated" need a review by someone other than the implementer; with no
+independent verification record, every module here stays **implemented**. Where a check passed,
+the class it would support after a recorded independent verification is given as a *candidate*.
 
 Reference vehicle: Bitcraze Crazyflie 2.0 nano quadcopter
 (`aeroforge.analyses.multirotor.crazyflie2`). Every value used, with its source, page and table,
@@ -154,7 +158,7 @@ already fails.
 - The 0.05 % agreement is partly luck, given the ±25 % budget (rounded 7 min, 240 vs 250 mAh,
   27 vs 28 g, usable fraction 1.0 assumed).
 
-### 1.3 Candidate status (pending independent review; everything is **implemented** until then)
+### 1.3 Candidate status (pending a recorded independent verification; everything is **implemented** until then)
 
 | Item | Candidate class | Basis |
 |---|---|---|
@@ -169,7 +173,8 @@ Nothing here is claimed as benchmark validated.
 
 ### 1.4 Review fixes (2026-12-12): inertia reading
 
-The independent review found that Förster's eq. 2.18 had been misread. Both findings were
+The pre-merge review of PR #75 (finding F1; not recorded in the repository, see the header) found
+that Förster's eq. 2.18 had been misread. Both findings were
 confirmed by re-running his App. C.1.4 solve from his printed inputs
 (`validation/scripts/foerster_inertia_solve.py`), which reproduces eq. 2.18 to every printed digit.
 - **Sign.** Eq. 2.1 defines the printed matrix as the inertia tensor (off-diagonals `−I_ij`).

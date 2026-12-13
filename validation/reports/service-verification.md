@@ -12,8 +12,17 @@
 - **Fix status (added by the implementer after verification, 2026-12-10):** every defect
   D1–D11 and D13 is fixed on `feat/service`; see §8. All 20 strict xfails were removed and pass.
   Test adaptations required by the fixes are listed in §8.2; none weakens an assertion.
-- Threat model: the one in the verification brief. D-019 is cited for it, but I could not find
-  D-019 in `DECISIONS.md` on any branch: `git log --all -S"D-019"` returns nothing.
+- Threat model: the one in the verification brief, which cited project decision D-019 for it.
+  At `147c6a5` that decision had not yet been written on any branch (`git log --all -S"D-019"`
+  returned nothing), so this round checks against the brief only. The decision was written later
+  the same day (PR #18). Its content: approval integrity holds against any actor using
+  AeroForge's APIs, MCP tools or project files through normal operations (reading, writing,
+  copying, renaming, symlinking and text-editing files in the project directory, and copying
+  files or log lines from another project); an adversary executing arbitrary code under the same
+  OS account as the human-facing process is out of scope, and an actor who computes hashes over
+  project files counts as such code. Approvals are valid only with a matching entry in the
+  project's hash-chained log that names the project. Public statement: `docs/modules/graph.md`
+  ("Companion: project store trust and integrity", "In and out of scope") and `docs/mcp.md`.
 
 ## 1. Expectations (written before any check)
 I wrote these from code reading before running anything. The outcome column was added afterwards.
@@ -118,7 +127,7 @@ All tests are in `tests/verify_service_*.py`. "live" means a real `aeroforge-ser
 What holds (no finding):
 - **Approval is unreachable from MCP and the assistant.** I tried every path in the brief: the tool list, hidden names, argument injection, path tricks, forged, replayed and cross-instance sessions, and a real session inside agent scope. None worked.
 - **No route from MCP to HTTP.** No MCP or assistant tool makes HTTP requests. The assistant endpoint comes only from `config.json`.
-- **Accepted residual risk under the brief's threat model:** an AI agent that also has a shell under the user's account can run `aeroforge approve` or `curl` the API. That is "arbitrary code under the same OS account" and out of scope. It should be stated explicitly when D-019 is written.
+- **Accepted residual risk under the brief's threat model:** an AI agent that also has a shell under the user's account can run `aeroforge approve` or `curl` the API. That is "arbitrary code under the same OS account" and out of scope. It should be stated explicitly when D-019 is written. (It now is: see the threat model in the header, `docs/mcp.md` and `docs/modules/graph.md`.)
 - **Informational:** `/api/health` (`home`) and report summaries (`path`) return absolute paths. MCP internal errors return the exception text. All of this goes only to the local user or agent.
 
 ## 4. Correctness findings
@@ -194,7 +203,7 @@ Housekeeping:
 - **Process-node cancellation.** Only cooperative thread-node cancellation was tested independently. Killing process nodes was not re-tested (the implementer's graph tests cover it).
 - **Real cost models and benchmarks.** None ship on this branch, so "no estimate available" was the only real-world path. There is no `validation/benchmarks/results`.
 - **The assistant against a real model endpoint.** Not run (separately billed APIs are prohibited). I used scripted `httpx.MockTransport` endpoints.
-- **D-019.** Not present on any branch, so I could not check the implementation against its text.
+- **D-019.** Not yet written on any branch at `147c6a5`, so I could not check the implementation against its text (its content, written later, is summarised in the header).
 - **Licence.** §5 is a technical assessment of the shipped licence texts, not legal advice. There is no FSF ruling on Qhull.
 - **The web UI (T10).** Not present.
 
@@ -228,8 +237,9 @@ Licence housekeeping (§5): `licenses/policy.toml` now accepts matplotlib 3.11.2
 extra (`status = "resolved"`, `accepted = true`), citing §5 as evidence; the custom licence ids
 found only in the matplotlib wheel are on the review list so they stay blocked for any other
 package. `scripts/license_audit.py` reports matplotlib `accepted`; `THIRD_PARTY_NOTICES.md` was
-regenerated (status column). D-019 now exists on `feat/model-graph`; the residual risk in §3
-("an agent with a shell under the user's account") is stated in `docs/mcp.md` against it.
+regenerated (status column). D-019 (the threat model summarised in the header) was written on
+`feat/model-graph`; the residual risk in §3 ("an agent with a shell under the user's account") is stated in
+`docs/mcp.md` against it.
 
 ### 8.2 Test adaptations (verifier tests)
 Needed because the fixes add layers in front of the behaviour the tests probed. No assertion was

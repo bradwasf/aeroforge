@@ -2,10 +2,18 @@
 
 Status: **implemented** (task T22-06 and its follow-up, design `docs/design/airfoil-workspace.md`
 §2.2, §2.4, §2.5, §2.6 on `feat/airfoil-workspace`); unit, corpus, property, fuzz and
-XFOIL-oracle tests pass. Independent verification (`validation/reports/airfoil-import-verification.md`)
-found defects VA-1…VA-18; fix round 1 addresses all of them (validation report, "Fix round 1").
-The follow-up (flap, high-point and smoothing edits; section properties and error estimates)
-is not yet independently reviewed. Validation: `validation/reports/airfoil-import.md`.
+XFOIL-oracle tests pass. Validation: `validation/reports/airfoil-import.md`.
+
+Independent verification: four rounds, recorded in
+`validation/reports/airfoil-import-verification.md`. Round 1 found VA-1…VA-18 (Part 2,
+"Defects"); rounds 2 and 3 re-checked fix rounds 1 and 2 and found VB-1…VB-7 and VC-1…VC-4;
+each of rounds 1–3 recommends keeping **implemented** ("Recommendation", "R2 Recommendation",
+"R3 Recommendation"). The final round 4 ("R4 Recommendation") records **merge-ready: yes** for
+fix round 3 (c172c9a), with status staying **implemented** until a follow-up fixes VD-F1 and
+VD-F2, two silent misreads in rare LE-start file kinds (kept as strict xfails in
+`tests/verify_airfoil_import_r4.py`). The follow-up commit 753ff98 (flap, high-point and
+smoothing edits; section properties and error estimates) has not been independently
+verified in any round (N-R2-3 in "R2 Recommendation"; N-R3-3 in R3 Part 2).
 
 Provenance of imported geometry: `imported` (a user file) or `database` (with a `dataset`
 record), as the `airfoil_definition-1` contract requires.

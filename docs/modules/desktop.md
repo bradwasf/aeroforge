@@ -1,9 +1,16 @@
 # Module: desktop app (`desktop/`)
 
-Status: **experimental**. The macOS arm64 build passes its unit tests and the full update
+Status: **implemented**. The macOS arm64 build passes its unit tests and the full update
 lifecycle test (L0–L11) on this machine. Windows, Linux and macOS x86_64 builds, real code signing
-and the release workflow have **not been run** (`docs/release/testing.md`). Not independently
-verified.
+and the release workflow have **not been run** (`docs/release/testing.md`).
+
+Independent verification: five rounds by independent verifiers, recorded in
+`validation/reports/desktop-verification.md` (§1–§2 round 1, §3 round 2, §4 round 3, §5 round 4,
+§6 round 5). Rounds 2–4 each record the status as **implemented** ("Status and merge
+recommendation" in §3.2, §4.2, §5.2); round 2 adds that "numerically verified" does not apply to
+this module. Round 5 (§6.2, "Status and merge recommendation") found fix round 5 holds, recorded
+merge-ready: yes, and did not change the status. Windows never ran in any round, and the release
+workflow was never triggered (§2.6, §5.2).
 
 Design and evidence: `docs/design/desktop-updater.md`; decisions D-022 and D-023 (proposed);
 maintainer procedures: `docs/release/`.
