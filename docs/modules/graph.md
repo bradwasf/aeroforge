@@ -212,7 +212,9 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       uncacheable; so is a required library that matches no loaded image. Each matched
       library must be the file that was hashed (the loaded-image check, below). Libraries
       of the operating system (macOS `/usr/lib`, `/System`; Linux `/lib*`, `/usr/lib*`;
-      Windows `%SystemRoot%`) and the interpreter's are not keyed; a library listed with a
+      Windows `%SystemRoot%`) and the interpreter's (on Windows also the DLLs next to its
+      executable: `python3XX.dll` and the C runtime it ships, `vcruntime140.dll`) are not
+      keyed; a library listed with a
       hash in the `RECORD` of the extension's own distribution (casadi's bundled
       `libcasadi` and `libc++`, pyarrow's `libarrow`) is covered by that `RECORD` hash,
       and one inside AeroForge's package by its tree digest;
@@ -355,8 +357,16 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       fails the check and the nodes reaching it are uncacheable: a false alarm, never a
       stale result. Link with `-Wl,--build-id` or keep such binaries on the container's
       own file system;
-    * PE (Windows): by the header's time stamp, image size and checksum (not exercised by
-      the test suite).
+    * PE (Windows): by the header's time stamp, image size and checksum, and a SHA-256 of
+      every section the loader maps read-only (code, read-only data), with the places it
+      writes there (the import address table, each base relocation) zeroed, so the image in
+      memory and its file give one digest. The header alone does not tell two builds apart:
+      its time stamp counts seconds and the checksum is 0 unless the linker is asked for one,
+      so a rebuild within one second that keeps the image size has the same header (found by
+      the hosted Windows run: a cffi module rebuilt after import was served from the old
+      build). A change of writable data alone (`.data`) is not seen. Windows does not let a
+      loaded DLL's file be overwritten, but it may be renamed, which is how installers
+      replace one; the tests replace binaries that way there.
 
     The module's own `PyModuleDef`, which lies in its binary, locates the loaded image of an
     extension module. Code reached through an object (a function, a type) is attributed to
