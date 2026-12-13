@@ -1262,7 +1262,7 @@ Merge rule: C.A.8 (merge if no Major is open; Minors become follow-up issues).
 * **B1 pin.** A count written into the test before its first run (the floor binds on 114 of 180
   sections) was wrong; the measured count is 106. This was a pin, not an E.A expectation: the
   pre-registered check, bit-exact equality, passed on all 180 sections.
-* **B10.** The study ran as one XFOIL job, one CPU-heavy job at a time. Its controls are 16-012 and
+* **B10.** The study ran as one XFOIL job, holding one slot of the host's shared CPU-job limit. Its controls are 16-012 and
   option A, as pre-registered; C and U were not re-run, because they do not depend on the code.
 * **T1.** The pages were rendered at 3×, not 4×. Every digit of Table II is legible at 3×.
 * **VD-21** came from V3 (valid `Decimal`/`Fraction` inputs, a pre-registered category). The

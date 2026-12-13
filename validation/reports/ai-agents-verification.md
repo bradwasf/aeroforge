@@ -459,7 +459,7 @@ whole.
   - No fake process survived any test: each test checks the PIDs its fake logged.
 - **RW25.** `tests/verify_web_r8.py -k rw25`, 3 runs in a row under the host's shared CPU-job limit: `2 passed` each.
 - **Assistant suites** (`tests/test_ai_*.py`, `tests/verify_ai_agents*.py`,
-  `tests/verify_service_*agents*.py`), `pytest -q -n 4` (4 workers):
+  `tests/verify_service_*agents*.py`), `pytest -q -n 4` (4 workers, 4 slots of the host's shared CPU-job limit):
   **538 passed, 3 xfailed, 1 warning** in 60 s.
   - That is 480 passed and 1 xfail before this round, plus my 58 and 2. The earlier xfail is
     `verify_service_recheck_agents.py::test_r10_…` (the tool-inventory body, #56/#57), which is

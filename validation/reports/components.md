@@ -1248,7 +1248,7 @@ that held before and must still hold.
 
 ### 19.2 Results
 
-**Suites** (each run with 4 pytest workers, `-n 4`):
+**Suites** (each run with 4 pytest workers, `-n 4`, under the host's shared CPU-job limit):
 - `uv run pytest -q -n 4 -k component tests`: **953 passed, 17 skipped, 2 xfailed**, EXIT 0. The two xfails are estimation tests whose names contain "component", not component-manager tests. This run was collected before my file existed.
 - `uv run pytest -q -n 4 tests/verify_components_*.py tests/test_components*.py -rs`: **970 passed, 5 skipped, 1 xfailed** (C-R7-1). The 5 skips:
   - the rsign oracle is not built in this worktree (3). Building it needs the network, so the independent minisign oracle cross-check did not run here;
@@ -1333,7 +1333,7 @@ that held before and must still hold.
 
 ### 19.6 Hygiene
 
-- Every pytest run used 4 pytest workers.
+- Every pytest run used 4 pytest workers and 4 slots of the host's shared CPU-job limit.
 - Scratch probes ran in the session scratchpad. The HTTPS test servers ran in-process on 127.0.0.1 with ephemeral ports.
 - No Docker, no network, no git state change by me, and no process left behind (`pgrep -fl recheck-web-components` is empty for my processes).
 - Changed files: this section, one pointer line in `components-verification.md`, and `tests/verify_components_r6_recheck.py` (new).

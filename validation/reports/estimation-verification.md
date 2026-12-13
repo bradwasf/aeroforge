@@ -3180,7 +3180,7 @@ both trees, as it should: the claim is "same decisions, faster".
 
 *Test lines* (this worktree, uv CPython 3.13.18; one combined run over the three
 re-checks):
-`uv run pytest -q -n 4 <12 files>` (4 pytest workers)
+`uv run pytest -q -n 4 <12 files>` (4 pytest workers, 4 slots of the host's shared CPU-job limit)
 → `526 passed, 1 xfailed`. The estimation share is 338 passed:
 - `verify_estimation_recheck_r6_fixes.py`: 13;
 - `verify_estimation_r6_noise_cov.py`, `verify_estimation_r6_discretize.py` and

@@ -1574,7 +1574,7 @@ carries over unless the diff shows otherwise.
 - Scratch drivers (not committed): the 455-loop fuzz, the leak sweep, the `_bisect_bits` sweep,
   the G3 drivers, the tick-gap and real-budget timing, the mutant script and the interleaved
   benchmark. They are in the session scratchpad.
-- **Resources.** At most 6 CPU-heavy jobs ran at
+- **Resources.** Every CPU-heavy job ran under the host's shared CPU-job limit, with at most 6 at
   once. Host load was 6.5–13 during the timing runs, against 60–110 in round 5. Wall time ≈ CPU
   time in every timing below.
 

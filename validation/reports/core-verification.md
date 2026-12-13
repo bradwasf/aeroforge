@@ -1,7 +1,7 @@
 # Independent verification — `aeroforge-core` (PR #15)
 
 Verifier: independent review sub-agent (not the implementer). Branch `verify/core`, based on the
-PR head `13f296d`. Binding references: the project's contributor instructions, `docs/conventions.md`.
+PR head `13f296d`. Binding references: the project's internal contributor instructions (not in the repository), `docs/conventions.md`.
 
 **Method.** I did not rely on the implementer's docs, comments or `validation/reports/core.md`.
 Every reference value comes from one of these:

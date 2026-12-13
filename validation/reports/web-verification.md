@@ -1,7 +1,7 @@
 # Independent verification — `web/` engineering IDE (PR #28)
 
 Verifier: an independent review sub-agent, not the implementer. Branch `verify/web`, from the
-`feat/web` PR head `a3efb39`. Binding references: the project's contributor instructions, `docs/conventions.md`,
+`feat/web` PR head `a3efb39`. Binding references: the project's internal contributor instructions (not in the repository), `docs/conventions.md`,
 `ARCHITECTURE.md` and `docs/modules/web.md`.
 
 **Method.** I did not rely on the PR description or the implementer's tests. Each check below

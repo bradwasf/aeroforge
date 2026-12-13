@@ -153,7 +153,7 @@ only the masquerade blocker from the "Graph engine" row of the project's interna
 (not part of the repository).
 
 Test lines (this worktree, uv CPython 3.13.18):
-- `uv run pytest -q -n 4 tests/verify_graph_masquerade.py`
+- `uv run pytest -q -n 4 tests/verify_graph_masquerade.py` (4 slots of the host's shared CPU-job limit)
   → `7 passed, 1 xfailed`;
 - with the mutation → `2 failed, 5 passed, 1 xfailed`;
 - `tests/verify_graph_masquerade_recheck.py` → `5 passed` (G1 has two cases).
