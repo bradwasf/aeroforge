@@ -307,15 +307,11 @@ def test_r7_4_an_already_loaded_copy_the_loader_reuses_is_the_one_keyed(tmp_path
 
 @needs_cc
 def test_r7_4_two_loaded_copies_are_ambiguous(tmp_path):
-    """dyld and glibc: which copy was bound depends on load order, so the node is
-    uncacheable. Windows binds an import to the loaded module of that base name, which is the
-    extension's own copy here (loaded with it, before ``b``'s is loaded by its full path), and
-    the key must name that copy and no other (the reverse order is the test above)."""
+    """Which copy was bound cannot be read back, so the node is uncacheable: dyld and glibc
+    (it depends on load order), and Windows, which binds an import to a loaded module of that
+    base name; with two loaded, ``GetModuleHandleW`` may return either."""
     got = _links(tmp_path, "both_loaded")
-    if os.name == "nt":
-        assert got == {"f": 1.0, "links": [["libr7core" + _so(), ["a"]]]}, got
-    else:
-        assert got["f"] == 1.0 and "matches several loaded images" in got["uncacheable"], got
+    assert got["f"] == 1.0 and "matches several loaded images" in got["uncacheable"], got
 
 
 @needs_cc
@@ -324,13 +320,24 @@ def test_r7_4_linked_library_rebuilt_after_load_is_uncacheable(tmp_path):
     assert got["f"] == 1.0 and "is not the file on disk" in got["uncacheable"], got
 
 
+def test_r7_4_windows_binding_by_base_name_is_ambiguous_with_two_loaded():
+    """The Windows rule (``_resolve_by_base_name``, case ignored), checked on every platform."""
+    one = [("C:/p/LibX.dll", 1), ("C:/q/liby.dll", 2)]
+    got = node_mod._resolve_by_base_name("libx.DLL", "C:/e/ext.pyd", one, "w")
+    assert got == (node_mod._real("C:/p/LibX.dll"), 1)
+    assert node_mod._resolve_by_base_name("libz.dll", "C:/e/ext.pyd", one, "w") is None
+    two = [("C:/p/libx.dll", 1), ("C:/q/libx.dll", 2)]
+    with pytest.raises(node_mod.UnattributableCodeError, match="several loaded images"):
+        node_mod._resolve_by_base_name("libx.dll", "C:/e/ext.pyd", two, "w")
+
+
 def _so() -> str:
     return native.SHLIB
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the glibc/dyld rules of _resolve_linked; on Windows it "
                     "takes another path (the loader reuses a module by base name: "
-                    "module_by_name_nt)")
+                    "_resolve_by_base_name)")
 def test_r7_4_resolution_rules():
     elf = {"format": "elf", "needed": [], "rpaths": []}
     one = [("/p/libx.so.1", 1), ("/q/liby.so", 2)]
