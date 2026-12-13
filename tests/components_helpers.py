@@ -409,7 +409,7 @@ def snapshot(root: Path) -> dict[str, tuple[int, int]]:
                 st = p.lstat()
             except FileNotFoundError:
                 continue
-            out[str(p.relative_to(root))] = (st.st_size, st.st_mtime_ns)
+            out[p.relative_to(root).as_posix()] = (st.st_size, st.st_mtime_ns)
     return out
 
 

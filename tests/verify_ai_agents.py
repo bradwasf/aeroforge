@@ -601,7 +601,9 @@ def test_E3_5_wall_limit_kills_tree(svc, tmp_path):
     fk.install("claude")
     fk.script({"steps": [{"spawn_sleeper": True}, {"sleep": 60}]})
     a = make_assistant(svc, fk)
-    a.update_settings({"limits": {"max_wall_s": 3}}, by=a.svc.local_session())
+    # 6 s: on Windows the fake (launcher, interpreter, MCP server) needs about 3 s to reach
+    # the sleeper step, which a 3 s limit cut short before the sleeper existed
+    a.update_settings({"limits": {"max_wall_s": 6}}, by=a.svc.local_session())
     t0 = time.monotonic()
     ev = list(a.chat("hi"))
     took = time.monotonic() - t0

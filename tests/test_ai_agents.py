@@ -61,7 +61,8 @@ def test_detects_every_fake_cli_with_version_auth_and_defaults(svc, fakes):
     assert {k: (v["found"], v["version"]) for k, v in st.items() if v["found"]} == {
         "claude": (True, "2.1.0"), "codex": (True, "0.177.0"), "opencode": (True, "1.0.0"),
         "antigravity": (True, "1.2.3")}
-    assert st["claude"]["path"] == str(fakes.path("claude"))
+    # Windows spells the suffix as PATHEXT does (claude.EXE); its file names ignore case
+    assert os.path.normcase(st["claude"]["path"]) == os.path.normcase(str(fakes.path("claude")))
     assert st["claude"]["auth"] == "signed_in" and st["codex"]["auth"] == "signed_in"
     assert st["opencode"]["auth"] == "unknown" and st["antigravity"]["auth"] == "unknown"
     # fully restricted providers are on and usable (Codex hardened, so full)

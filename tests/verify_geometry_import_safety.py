@@ -405,9 +405,9 @@ with open({pidf!r}, "w") as f:
     f.write(str(os.getpid()))
 if {mode!r} == "hang":
     time.sleep(600)
-elif os.name == "nt":
+elif os.name == "nt":  # a read outside ctypes' guarded foreign calls, which would raise
     import ctypes
-    ctypes.string_at(0)
+    ctypes.c_char.from_address(8).value
 else:
     import signal
     os.kill(os.getpid(), signal.SIGSEGV)
