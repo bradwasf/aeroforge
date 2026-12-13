@@ -884,3 +884,11 @@ def test_a_second_installed_copy_makes_the_package_need_review(
     got = next(x for x in rep["packages"] if x["name"] == "Some_Pkg")
     assert got["status"] == la.NEEDS_REVIEW and not got["acknowledged"]
     assert any("2 installed copies" in r for r in got["reasons"]), got
+
+
+def test_openaerostruct_override_is_not_cleared_for_bundling(policy: la.Policy) -> None:
+    """Issue #86: openaerostruct's licence review covers pip installation for the oracle tests
+    only (oas-oracle group, never distributed), so its override says bundling is not cleared."""
+    oas = [o for o in policy.overrides if o.ecosystem == "python" and o.name == "openaerostruct"]
+    assert len(oas) == 1 and oas[0].bundling == la.NEEDS_REVIEW
+    assert not policy.errors

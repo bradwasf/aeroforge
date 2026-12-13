@@ -75,7 +75,7 @@ n = 20 elements unless stated.
 | Lift ahead of the shear centre twists the tip nose-up; positive n deflects up | sign check | — | pass |
 | Basic/additional fit recovers exactly affine data; one condition → a = 0 | least squares | 1e-12 rel | pass |
 | Box depth of the example's NACA 0012 tail at x/c = 0.15 and 0.6 equals 2y_t c | thickness coefficients as printed in [NASA-TM4741] p. 3 | 1e-4 rel | pass |
-| Typical materials validate as canonical `Material` and equal the transcribed values (1 ksi = 6.894757293168e6 Pa, 1 lb/in³ = 27679.9047102 kg/m³) | [MIL-HDBK-5J] Tables 3.2.3.0(b1), 3.7.6.0(b1) | 1e-12 rel (density 1e-10) | pass |
+| Handbook materials (MIL-HDBK-5J B-basis allowables; keys `*_mil5j_b`, earlier keys kept as aliases) validate as canonical `Material` and equal the transcribed values (1 ksi = 6.894757293168e6 Pa, 1 lb/in³ = 27679.9047102 kg/m³) | [MIL-HDBK-5J] Tables 3.2.3.0(b1), 3.7.6.0(b1) | 1e-12 rel (density 1e-10) | pass |
 
 ## 4. Convergence of the spanwise discretisation
 
@@ -94,12 +94,33 @@ node's estimate |m(40) − m(20)| lies within a factor 2 of the first-order Rich
 | observed order | 1.31, 1.18 | 1.08, 1.06 |
 
 Estimator ratio: 1.134. On this case, whose strip stations sit on every uniform mesh, the
-`numerical_error` the node reports (halved mesh) is a realistic error estimate at the node's own
-`n`. **It can under-estimate on real span loads** (review of #72): the beam mesh also gets a node
-at every VLM strip centre, so n → n/2 is not a true halving. Measured true ÷ estimate (truth at
-640 elements): example aircraft at asb.vlm resolution 4, 1.06 (mass) and 1.12 (tip deflection);
-resolution 12, 1.27 and 1.35; a synthetic case with 31 off-grid strips, 2.1 and 2.25. Treat the
-reported error as indicative, not a bound, until the estimator uses the actual element ratio. At n = 40 the box mass is still about 0.2 %
+`numerical_error` the node reported (halved mesh) was a realistic error estimate at the node's
+own `n`. **It under-estimated on real span loads** (review of #72): the beam mesh also gets a
+node at every VLM strip centre, so n → n/2 was not a true halving.
+
+**Fix (issue #86).** The node's mesh is now a coarse mesh (⌈n/2⌉ uniform elements plus every
+load breakpoint) with every element bisected, and the convergence check sizes on the coarse
+mesh too, so the two meshes differ by exactly a factor 2 in every element length
+(`wingbox._mesh(..., bisect=True)`); the estimate `|v(fine) − v(coarse)|` is then the
+first-order Richardson estimate of the reported value's error. Measured at the default
+`n_elements = 40`, truth = first-order Richardson extrapolation `2 v(1920) − v(960)` of the
+node at 1920 and 960 elements (box half mass; limit + tip deflection). The script that produced
+these numbers built the three graphs: the example aircraft with `aero.span_load` (asb.vlm,
+chordwise resolution 4, spanwise 4 or 12, α = 0° and 4°) and the stub loading at 31 strip
+stations `y = 0.25 + 5 (k + 0.37)/31` that lie off the uniform meshes:
+
+| case | elements (before → after) | true ÷ estimate before #86 | after #86 |
+|---|---|---|---|
+| example, resolution 4 | 60 → 80 | 1.14, 1.21 | 0.967, 1.042 |
+| example, resolution 12 | 100 → 160 | 1.38, 1.47 | 0.967, 1.036 |
+| 31 off-grid strips | 71 → 102 | 2.01, 2.31 | 0.969, 1.013 |
+
+(The review measured 1.06/1.12, 1.27/1.35 and 2.1/2.25 against a truth at 640 elements.) The
+estimate is now within 4 % of the true error on these cases, but it remains indicative, not a
+bound: the deflection's locally observed order is slightly below 1. Regression test
+`tests/test_structures_nodes.py::test_wing_box_error_estimate_on_off_grid_strips`
+(pre-registered true ÷ estimate in [0.5, 1.1] at n = 20, truth from the node's nested pair at
+n = 320): measured 0.9716 (mass) and 1.0200 (deflection). At n = 40 the box mass is still about 0.2 %
 (≈ 0.04 kg) above the extrapolated value. The scheme over-estimates mass, which is
 conservative.
 
@@ -108,7 +129,9 @@ conservative.
 **Licence.** openaerostruct 2.12.2 is Apache-2.0. The wheel's METADATA says "License: BSD-3",
 but the only licence file in the wheel is the full Apache License 2.0 text (LICENSE.md, 176
 lines), and the long description states "Copyright 2018 MDO Lab / Licensed under the Apache
-License, Version 2.0". This is recorded as a `[[override]]` in licenses/policy.toml.
+License, Version 2.0". This is recorded as a `[[override]]` in licenses/policy.toml, with
+`bundling = "needs-review"` (issue #86): the review covers pip installation for these oracle
+tests, not redistribution in a bundle.
 - OpenMDAO 3.45.2 declares `License-Expression: Apache-2.0`, networkx 3.7 is BSD-3-Clause, and
   the remaining dependencies (numpy, scipy, matplotlib, requests) were already in the lock.
 - All are allowed under D-011, and `scripts/license_audit.py` exits 0. The group is never

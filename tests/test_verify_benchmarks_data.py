@@ -37,9 +37,11 @@ VERIFIED_CASE_IDS = frozenset({
     "neely1947.wing-3.5-8-44.14.7", "suit1972.navion.flight-derivatives",
 })
 LATER_CASES = {
-    # NASA TP 1538 Table III (feat/military-ref). Not independently verified. Its checks are its
-    # own transcription record (OCR cross-check, blind third and 30 % second reads), the
-    # validator, tests/test_f16_tp1538.py and crates/aeroforge-dynamics/tests/f16_tp1538.rs.
+    # NASA TP 1538 Table III (feat/military-ref). Not independently verified as a benchmark case.
+    # Its checks are its own transcription record (OCR cross-check, blind third and 30 % second
+    # reads), the validator, tests/test_f16_tp1538.py and
+    # crates/aeroforge-dynamics/tests/f16_tp1538.rs, plus the generic provenance, licence and
+    # honesty checks below (T1, T2, T3 spot check, T15; issue #95).
     "nguyen1979.f16.tp1538-table3": "reference_only aircraft data, not scored by any adapter",
 }
 ALL_CASES = {c["id"]: c for c in bl.load_cases()}
@@ -327,3 +329,75 @@ def test_r586_a0_is_below_tm4074_and_the_0_96_tip_factor_accounts_for_about_half
 def test_scope_every_case_is_either_verified_here_or_listed_as_later():
     assert set(ALL_CASES) == VERIFIED_CASE_IDS | set(LATER_CASES)
     assert len(CASES) == 14 and not VERIFIED_CASE_IDS & set(LATER_CASES)
+
+
+# ---- Generic checks on the cases added after PR #32 (issue #95) -------------------------------
+# T1/T2/T3/T15 applied to LATER_CASES. Facts obtained 2026-12-12 by the #95 follow-up (not by the
+# PR #32 verifier, and not by the TP 1538 implementer's own tools): the PDF downloaded fresh from
+# https://ntrs.nasa.gov/api/citations/19800005879/downloads/19800005879.pdf into an empty
+# scratch directory, hashed with `shasum -a 256`, page count read with pypdf; the NTRS record
+# https://ntrs.nasa.gov/api/citations/19800005879 fetched the same day (copyright
+# .determinationType GOV_PUBLIC_USE_PERMITTED, distribution PUBLIC, containsThirdPartyMaterial
+# false; report numbers NASA-TP-1538 and L-12854). Table pages rendered with PyMuPDF and read
+# by eye (the scan is printed upside down): table title, quantity and printed folio.
+LATER_VERIFIED_SOURCES = {
+    "NGUYEN-TP1538": {"ntrs": "19800005879", "pages": 233,
+                      "sha": "aae0ece64474291368c0b4c816d3ab327c6100329e6eb030c2f4545d0913feb3"},
+}
+# (source, table) -> {pdf_page: (printed_page, dataset ids on that page)}: the first, a middle
+# and the last page of Table III ("TABLE III.- AERODYNAMIC DATA USED IN SIMULATION",
+# C_X(alpha, beta, delta_h = -25 deg); "TABLE III.- Continued", C_Y(alpha, beta);
+# "TABLE III.- Concluded", C_l_p(alpha) and Delta C_l_p,lef(alpha)).
+LATER_TABLE_SPOT_PAGES = {
+    ("NGUYEN-TP1538", "III"): {51: (45, {"CX.dh=-25"}), 74: (68, {"CY"}),
+                               97: (91, {"Clp", "dClp.lef"})},
+}
+LATER = {k: c for k, c in ALL_CASES.items() if k in LATER_CASES}
+
+
+def test_later_cases_t1_pdf_hash_ntrs_id_and_page_count_match_fresh_download():
+    assert LATER
+    for c in LATER.values():
+        src = c["source"]
+        v = LATER_VERIFIED_SOURCES[src["key"]]
+        assert (src["pdf_sha256"], src["ntrs_id"], src["pdf_pages"]) == (v["sha"], v["ntrs"],
+                                                                        v["pages"]), c["id"]
+
+
+def test_later_cases_t2_licence_evidence_matches_ntrs_rights_fields():
+    for c in LATER.values():
+        ev = c["source"]["licence"]["evidence"]
+        assert NTRS_RIGHTS["determinationType"] in ev and NTRS_RIGHTS["distribution"] in ev, c["id"]
+
+
+def test_later_cases_t3_table_locators_agree_with_the_spot_checked_pages():
+    """The spot-checked pages carry the datasets they name, with the printed folio read off
+    the page; every other locator of the table lies between them with the same pdf-to-printed
+    offset (the scan has one physical page per printed page there)."""
+    for c in LATER.values():
+        by_table: dict[str, list[dict]] = defaultdict(list)
+        for ds in c["measurements"]:
+            if ds["kind"] != "references":
+                by_table[ds["location"]["table"]].append(ds)
+        for table, dss in by_table.items():
+            spots = LATER_TABLE_SPOT_PAGES[(c["source"]["key"], table)]
+            for pdf_page, (printed, ids) in spots.items():
+                here = [ds for ds in dss if ds["location"]["pdf_page"] == pdf_page]
+                assert ids <= {ds["id"] for ds in here}, (c["id"], pdf_page)
+                assert all(int(ds["location"]["printed_page"]) == printed for ds in here)
+            offsets = {pdf - pr for pdf, (pr, _) in spots.items()}
+            assert len(offsets) == 1, offsets
+            (off,) = offsets
+            lo, hi = min(spots), max(spots)
+            for ds in dss:
+                loc = ds["location"]
+                assert lo <= loc["pdf_page"] <= hi, (c["id"], ds["id"])
+                assert int(loc["printed_page"]) == loc["pdf_page"] - off, (c["id"], ds["id"])
+
+
+def test_later_cases_t15_nothing_digitised_and_every_number_comes_from_a_table():
+    for c in LATER.values():
+        assert c["transcription"]["digitised"] is False, c["id"]
+        for ds in c["measurements"]:
+            if ds["kind"] != "references":
+                assert "table" in ds["location"] and "figure" not in ds["location"], ds["id"]

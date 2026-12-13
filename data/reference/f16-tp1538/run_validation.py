@@ -14,6 +14,9 @@ import argparse
 import json
 import math
 from pathlib import Path
+from typing import Any
+
+import numpy as np
 
 from aeroforge.reference import f16_tp1538 as f16
 
@@ -86,6 +89,68 @@ def roll_spiral_pair(rows: list[dict]) -> list[dict]:
                     "model_sum": s_m, "model_product": p_m,
                     "model_disc_over_s2": (s_m**2 - 4 * p_m) / s_m**2,
                     "model_roots": [[e.real, e.imag] for e in lat]})  # fmt: skip
+    return out
+
+
+def roll_spiral_sensitivity(model: dict, alphas: tuple[float, ...] = (25.0, 30.0)) -> list[dict]:
+    """POST HOC (issue #95): do two 3-DOF details TP 1538 leaves open separate the roll and
+    spiral roots at α 25° and 30°?
+
+    TP 1538 says only that Fig. 15 comes from "three degree-of-freedom linearized
+    lateral-directional equations and the aerodynamic data of appendix B" (PDF p.19, printed
+    p.13), at 1g level flight, h = 9144 m (Fig. 15 caption). For Fig. 12 it states that Cnβ and
+    Clβ "were computed by sloping Cn and Cl between β = ±4°" (PDF p.18, printed p.12). The
+    pre-registered linearisation takes central differences of a few 1e-6 rad at β = 0, a table
+    breakpoint (β = 0, ±2°, ±4° …), which equals the ±2° secant there. Variants of the
+    pre-registered lateral 4×4 ``[β, p, r, φ]``:
+
+    * ``beta_pm<d>``: the β slopes of CY, Cl and Cn (whole build-up at the trim controls)
+      replaced by the secant over ±d° (d = 2 must reproduce the base);
+    * ``ixz_dropped``: the roll and yaw equations without the product of inertia.
+
+    Each entry gives the roll/spiral pair (the two roots with |Im| < 1 rad/s) of each variant.
+    """
+    from aeroforge import dynamics
+
+    doc = model["elements"][0]["table"]
+    rf, ms = model["reference"], model["mass"]
+    s_ref, span, mass, i = rf["S"], rf["b"], ms["mass"], ms["inertia"]
+    jm = np.array([[i["ixx"], -i["ixz"]], [-i["ixz"], i["izz"]]])
+    j0 = np.diag([i["ixx"], i["izz"]])
+
+    def pair(a: np.ndarray) -> list[list[float]]:
+        ev = sorted((e for e in np.linalg.eigvals(a) if abs(e.imag) < 1.0), key=lambda e: (e.real, e.imag))
+        return [[float(e.real), float(e.imag)] for e in ev]
+
+    out = []
+    for a_deg in alphas:
+        st = f16.trim_1g_at_alpha(model, math.radians(a_deg), H)
+        tr = st.trim
+        lat = dynamics.linearize(model, st.spec, {"velocity": "wind"},
+                                 lat_inputs=["aileron", "rudder"]).lateral  # fmt: skip
+        assert lat is not None and lat.state_names[:4] == ["beta", "p", "r", "phi"]
+        a0 = np.asarray(lat.A)
+
+        def coef(beta: float, tr: Any = tr, st: Any = st) -> np.ndarray:
+            c = f16.evaluate_buildup(doc, alpha=tr.alpha, beta=beta, controls=tr.controls, mach=st.mach)
+            return np.array([c["CY"], c["Cl"], c["Cn"]])
+
+        h = 1e-7
+        slope0 = (coef(h) - coef(-h)) / (2 * h)
+        qs = st.qbar * s_ref
+        row: dict[str, Any] = {"alpha_deg": a_deg, "airspeed": tr.airspeed, "lef_deg": st.lef_deg,
+                               "base": pair(a0)}  # fmt: skip
+        for d in (2.0, 4.0, 5.0):
+            db = math.radians(d)
+            dd = (coef(db) - coef(-db)) / (2 * db) - slope0
+            a = a0.copy()
+            a[0, 0] += qs * dd[0] / (mass * tr.airspeed)
+            a[1:3, 0] += np.linalg.solve(jm, qs * span * dd[1:])
+            row[f"beta_pm{d:g}"] = pair(a)
+        a = a0.copy()
+        a[1:3, :] = np.linalg.solve(j0, jm @ a0[1:3, :])
+        row["ixz_dropped"] = pair(a)
+        out.append(row)
     return out
 
 
@@ -169,6 +234,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  alpha {q['alpha_deg']:4.0f}: roll+spiral sum model {q['model_sum']:+.4f} Fig.15 {q['fig15_sum']:+.4f};"
               f" product model {q['model_product']:.5f} Fig.15 {q['fig15_product']:.5f};"
               f" disc/s^2 model {q['model_disc_over_s2']:+.3f} Fig.15 {q['fig15_disc_over_s2']:+.3f}")  # fmt: skip
+    sens = roll_spiral_sensitivity(model)
+    result["post_hoc"]["roll_spiral_sensitivity"] = sens
+    for q in sens:
+        print(f"  alpha {q['alpha_deg']:4.0f} roll/spiral pair (re, im): base {q['base']}")
+        for k in ("beta_pm2", "beta_pm4", "beta_pm5", "ixz_dropped"):
+            print(f"      {k:12s} {[[round(x, 5) for x in e] for e in q[k]]}")
     if a.json:
         a.json.write_text(json.dumps(result, indent=1, default=float) + "\n", encoding="utf-8")
     return 0

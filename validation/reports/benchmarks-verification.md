@@ -585,6 +585,28 @@ then 0.00724.
     suffix and be an ancestor of HEAD, and the scoring inputs must be unchanged since that SHA.
     The old test pinned a run that this fix legitimately superseded.
 
+## Cases added after PR #32: generic checks (issue #95)
+
+The provenance, licence and honesty checks of this verification were applied on 2026-12-12 to
+the one case added since, `nguyen1979.f16.tp1538-table3`
+(`tests/test_verify_benchmarks_data.py`, `test_later_cases_*`). This is not an independent
+verification of that case as a benchmark: no third read was taken here.
+- **T1.** PDF downloaded fresh from NTRS into an empty directory: sha256 `aae0ece6…feb3` and 233
+  pages (pypdf), as in the case file; NTRS id 19800005879; report numbers NASA-TP-1538 and
+  L-12854.
+- **T2.** NTRS record: `copyright.determinationType` GOV_PUBLIC_USE_PERMITTED, `distribution`
+  PUBLIC, `containsThirdPartyMaterial` false. The case's licence evidence names both.
+- **T3 (spot check).** PDF pages rendered and read: p. 51 is printed p. 45, "TABLE III.-
+  AERODYNAMIC DATA USED IN SIMULATION", C_X(α, β, δh = −25°); p. 74 is printed p. 68, "TABLE
+  III.- Continued", C_Y(α, β); p. 97 is printed p. 91, "TABLE III.- Concluded", C_l_p(α) and
+  ΔC_l_p,lef(α). Each matches the datasets that the case file places there. All 64 dataset
+  locators lie on pp. 51–97 with printed = PDF − 6.
+- **T15.** `digitised` is false, and every dataset is located in a table, none in a figure.
+
+Not done: the licence evidence of the benchmarks *component* in `licenses/policy.toml` still
+lacks TP 1538. That waits for the next component rebuild (the component is pinned to an older
+commit).
+
 ## Not covered
 
 - Applying Report 460's 1933 VDT limits to Report 586 Table I still rests on Report 586 p.4's

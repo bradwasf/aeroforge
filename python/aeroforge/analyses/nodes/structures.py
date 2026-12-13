@@ -177,9 +177,12 @@ class WingBoxSettings(Frozen):
     wing_box: str | None = None
     """Key in ``/structures/wing_boxes`` (default: the only one)."""
     n_elements: int = Field(40, ge=4, le=2000)
-    """Uniform beam elements on the box span (load breakpoints are added as nodes)."""
+    """Nominal uniform beam elements on the box span. The beam mesh is ``m = ⌈n_elements/2⌉``
+    uniform elements plus a node at every load breakpoint (strip centres, sections, masses),
+    with every element then bisected: ``2m`` uniform elements, refined around breakpoints."""
     convergence_check: bool = True
-    """Also size with ``n_elements // 2`` and report the change as the discretisation error."""
+    """Also size on the mesh before bisection (an exact halving of every element) and report
+    the change as the discretisation error (first-order Richardson estimate, issue #86)."""
     design_mass: float | None = Field(None, gt=0.0)
     """Aircraft mass for the load cases, kg (default ``/mass/max_takeoff_mass``)."""
     equivalent_airspeed: float | None = Field(None, gt=0.0)
@@ -199,8 +202,12 @@ class WingBoxSettings(Frozen):
     point_masses: list[PointMassSetting] = Field(default_factory=list)
     distributed_masses: list[DistributedMassSetting] = Field(default_factory=list)
     mass_items: list[str] = Field(default_factory=list)
-    """Ids in ``/mass/items`` carried by the box as point masses at their CG (|y| = span
-    station, x = chordwise position); they must lie inside the box span."""
+    """Ids in ``/mass/items`` carried by the box as point masses at their CG (y = span
+    station, x = chordwise position); they must lie inside the box span. Items at y < 0 (left
+    half) are rejected: the box is the right half under symmetric loading, whose mirror image
+    is implied, so list the starboard item of a symmetric pair (issue #86). An item at y = 0
+    (on the plane of symmetry) is carried with half its mass, the share of the right half,
+    with a warning. ``point_masses`` are half-model values and are taken as given."""
     box_mass_relief: bool = True
     root_y: float | None = None
     """Span station of the box root (clamped), m (default: the wing's first section)."""
@@ -290,7 +297,7 @@ class WingBoxNode(AnalysisNode):
     """Preliminary wing-box sizing (thin-walled single cell, Euler–Bernoulli + Bredt–Batho)."""
 
     type_id = "structures.wing_box"
-    version = "1"
+    version = "2"
     needs = ("span_load",)
     reads = (
         "/structures",
@@ -402,14 +409,33 @@ class WingBoxNode(AnalysisNode):
             if iid not in items:
                 raise ValueError(f"unknown mass item {iid!r}")
             it = items[iid]
-            pms.append(PointMass(abs(float(it["cg"][1])), float(it["mass"]), float(it["cg"][0]), iid))
+            y_it = float(it["cg"][1])
+            if y_it < 0.0:
+                # Issue #86: the box is the right (starboard, y >= 0) half under symmetric
+                # loading, so the mirror image of every item it carries is already implied on
+                # the left half. Mirroring a y < 0 item with |y| (as before) made a box listed
+                # with both engines carry both: twice the inertia relief, which unloads the
+                # box (unconservative). List the starboard item instead.
+                raise ValueError(
+                    f"mass item {iid!r} is at y = {y_it:g} m (left half): the wing box is the "
+                    "right half (y >= 0) under symmetric loading and already implies the "
+                    "mirror image of each item it carries; list the starboard (y >= 0) item")
+            m_it = float(it["mass"])
+            if y_it == 0.0:
+                # An item on the plane of symmetry is one item, not a mirrored pair: half of
+                # its mass belongs to each half wing, so the right-half box carries half of it
+                # (the full mass, mirrored, would double its inertia relief: unconservative).
+                m_it *= 0.5
+                ctx.warn(f"mass item {iid!r} is on the centreline (y = 0): the half-wing box "
+                         f"carries half of its mass ({m_it:g} kg)")
+            pms.append(PointMass(y_it, m_it, float(it["cg"][0]), iid))
         dms = [DistributedMass(d.y_start, d.y_end, d.mass_per_span, d.x, d.name)
                for d in st.distributed_masses]
         if not shape.decomposition()[2]:
             ctx.warn("span loading has one C_L only: loading scaled in proportion (basic "
                      "loading from twist/camber not separated)")
 
-        def run_at(n_el: int) -> WingBoxResult:
+        def run_at(n_el: int, bisect: bool) -> WingBoxResult:
             return size_wing_box(
                 geo, mat, shape, cases, float(mass),
                 t_cover_min=float(box["skin_thickness"]),
@@ -421,10 +447,17 @@ class WingBoxNode(AnalysisNode):
                 point_masses=pms,
                 distributed_masses=dms,
                 box_mass_relief=st.box_mass_relief,
+                bisect_elements=bisect,
             )
 
-        r = run_at(st.n_elements)
-        coarse = run_at(max(st.n_elements // 2, 2)) if st.convergence_check else None
+        # Issue #86: the reported mesh is the coarse mesh (m uniform elements plus every load
+        # breakpoint) with every element bisected, so the convergence check compares two meshes
+        # whose element lengths differ by exactly 2. Halving the uniform count alone was not a
+        # halving: the breakpoint nodes stay in both meshes (true error up to ×2.3 the
+        # estimate on 31 off-grid strips).
+        m_half = -(-st.n_elements // 2)
+        r = run_at(m_half, True)
+        coarse = run_at(m_half, False) if st.convergence_check else None
 
         cl_lo, cl_hi = float(np.min(shape.CL)), float(np.max(shape.CL))
         for c in r.cases:
@@ -439,8 +472,9 @@ class WingBoxNode(AnalysisNode):
         validity: Validity = "outside_domain" if ctx.validity else "unvalidated"
         basis = ("preliminary model: thin-walled single cell, Euler–Bernoulli bending, "
                  "St Venant/Bredt torsion, no buckling; model-form error unquantified")
-        method = (f"|value(n={st.n_elements}) − value(n={max(st.n_elements // 2, 2)})| "
-                  "(halved beam mesh)") if coarse else ""
+        method = (f"|value(n={2 * m_half}) − value(n={m_half})| (every beam element halved: "
+                  f"{len(r.y_mid)} vs {len(coarse.y_mid)} elements; first-order Richardson "
+                  "estimate, indicative)") if coarse else ""
 
         def err(get: Any) -> float | None:
             return None if coarse is None else abs(get(r) - get(coarse))

@@ -1384,7 +1384,14 @@ SHA-256 hashes are recorded in the JSON.
 - [ASM-A1] NASA TM X-73305 (as [ASM-B4]), Section A1 "Material properties". — Used for: A1.1.2
   p. 4 (1 Mar 1965): shear proportional limit ≈ 0.577 × the tensile one, `G = E/(2(1+ν))`;
   A1.1.1 p. 3: F_cu taken as F_tu unless governed by instability (the shear and compression
-  allowables of `wingbox.py`). — Verified: pages read in the PDF.
+  allowables of `wingbox.py`). — Verified: pages read in the PDF. Re-verified 2026-12-12
+  (issue #86) in the NTRS PDF of Vol. I (sha256 432967ac…b417, the [ASM-B4] file), PDF pp.
+  13–14 = Section A1 pp. 3–4, dated March 1, 1965: p. 4, §A1.1.2, "F_sp: Proportional limit in
+  shear; usually taken equal to 0.577 times the proportional limit in tension for ductile
+  materials", and `G = E/(2(1 + ν))`; p. 3 (§A1.1.1, cont'd), "F_cu: Ultimate compressive
+  stress; taken as F_tu unless governed by instability". The 0.577 ratio is stated for the
+  proportional limit; AeroForge applies the same ratio to yield as the von Mises criterion
+  (`τ_y = F_y/√3`), which the source does not state.
 - [LAGACE-U14] P. A. Lagace, *Unit 14: Behavior of General (including Unsymmetric
   Cross-section) Beams*, MIT OCW 16.20 Structural Mechanics, Fall 2002 (notes © 2001).
   https://ocw.mit.edu/courses/16-20-structural-mechanics-fall-2002/pages/lecture-notes/ (PDF
