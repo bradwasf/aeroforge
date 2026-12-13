@@ -341,7 +341,9 @@ Each `Diagnostic` has `code`, `severity` (`error`/`warning`/`info`), `message`, 
   `no_coordinates`, `non_finite`, `not_a_file`, `surface_order_conflict`, `table_columns`,
   `too_few_points`, `unknown_format`, `unsupported_family`, `zero_area`, `zero_chord`,
   `extra_columns`, `coordinate_out_of_range`, `table_header_unknown`, `file_unreadable`
-  (permission or I/O error), `degenerate_spacing` (a segment below the round-off of the arc
+  (permission or I/O error), `path_not_allowed` (the caller's import rules refused the file
+  that was opened, e.g. an AI agent's path that a symbolic link re-pointed outside the
+  approved folders), `degenerate_spacing` (a segment below the round-off of the arc
   length before it), `degenerate_points` (fewer than 4 finite, distinct consecutive points
   for the loop spline), `leading_edge_not_interior` (the point farthest from the
   trailing-edge midpoint is an end point of the assembled loop, so the data are not ordered

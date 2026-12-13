@@ -85,7 +85,7 @@ What an agent might try, and why it fails:
 | The CLI, run by an agent | agent CLIs run with `AEROFORGE_AGENT_CONTEXT=1`, inherited by their children: `aeroforge settings set` cannot create a human session there and exits with `permission_denied` |
 | The assistant's own settings route | `Assistant.update_settings` and the consent routes require a human session themselves, not only through the HTTP route |
 | The `aeroforge-mcp` flags in the MCP client's configuration (for example `--tier agent` written into a project's `.mcp.json`) | `--tier`, `--allow-run` and `--import-root` are **tighten-only**: the tier is the lower of the flag and Settings; only allow-list patterns that are also in Settings and only import folders inside a folder approved in Settings are kept, as resolved directories (never the link). Each ignored value is reported on stderr. This covers those flags only; see *Residual risk* for the rest of that configuration |
-| Import folders | every file an agent imports is checked, when it is read and with symbolic links resolved, against the project folder and the folders approved in Settings, so a narrower `--import-root` or a link swapped in later never reaches outside them. The import guard refuses the AeroForge home (where the settings file lives) and the state directories (the one the service uses and the one the environment names: token, saved key), even when an approved folder contains them, and every link to those files; imports only read |
+| Import folders | every file an agent imports is judged on its open descriptor (the operating system reports which file is open) against the project folder and the folders approved in Settings, and read from that descriptor, so a narrower `--import-root` or a link swapped in at any time never returns an outside file; without a descriptor path, agents' path imports are refused. Approved folders may not be nested, and their parent folders must not be writable by agents (see *Residual risk*). The import guard refuses the AeroForge home (where the settings file lives) and the state directories (the one the service uses and the one the environment names: token, saved key), even when an approved folder contains them, and every link to those files; imports only read |
 
 **Raising an AI agent limit needs a confirmation.** A change that loosens an `agent_limit`
 field (a larger number, `null` for "no limit", a higher permission level, a pattern or folder
@@ -100,7 +100,9 @@ can read the API token and call the API with the confirmation flag, or write the
 directly. The confirmation stops accidents and the audit log records what went through
 AeroForge. The MCP client's configuration is in the same position: an agent that can edit it
 can change `--home`, the environment (`AEROFORGE_HOME`) or the command itself, and so run any
-program as the user, which no check inside AeroForge can prevent. Users should keep MCP client
+program as the user, which no check inside AeroForge can prevent. Likewise, an agent that can
+write the parent of an approved import folder can replace that folder with a link, so approved
+folders must sit below folders only the user writes. Users should keep MCP client
 configuration out of folders agents can write (the client's per-user configuration rather than
 a project file in an agent's working folder) and run agents under a separate OS user for real
 separation (SECURITY.md).

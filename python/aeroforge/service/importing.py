@@ -43,18 +43,20 @@ The same rules apply to every file the import reads besides the main file (an AV
 with the approved roots of the main file (for uploads: the staging directory). Importers open
 only regular files, without blocking, so a FIFO is never waited on.
 
-Time of check and time of use (documented in ``docs/modules/geometry-import.md``):
-:func:`resolve_import_path` checks the path before the import, but what counts is the read
-policy (:func:`import_read_policy`), which runs on every file *after* it is opened: the
-importer opens the file (without blocking), ``fstat``s the open descriptor, and the policy
-applies the rules above to the path resolved again and requires it to be the same file
-(device and inode) as the open descriptor. A process of the same user that swaps a path
-component for a symbolic link around the open (outside while it opens, back inside while it
-is checked) is therefore refused. What remains is narrower: a swap of a component between
-the policy's resolution and its own ancestor checks (microseconds, and only by a process of
-the same user, which can read that file itself anyway); on a file system that reports no
-inode numbers, and on Windows, the identity comparison is skipped (:func:`_has_identity`). Importers resolve the files a file
-references inside the imported file's own directory
+Time of check and time of use ("Residual risk", documented in
+``docs/modules/geometry-import.md``): :func:`resolve_import_path` checks the path before the
+import, but what counts is the read policy (:func:`import_read_policy`), which judges every
+file *on its open descriptor*: the file is opened (resolved path, ``O_NOFOLLOW``, without
+blocking), and the rules above apply to the path the operating system reports for that
+descriptor (:func:`aeroforge.io.safety.descriptor_path`), which must also still name the
+descriptor's file; the bytes are then read from the same descriptor. A component swapped for
+a symbolic link at any moment therefore cannot make an import return an outside file. What
+remains: the open itself can reach an outside file before it is refused; the ancestors of the
+descriptor's path are stat'ed by path, which matters only if an agent can write the parent of
+an approved folder (unsupported; nested approved folders are refused); where no descriptor
+path is available, agents' path imports are refused; on a file system that reports no inode
+numbers, and on Windows, the identity comparison is skipped (:func:`_has_identity`).
+Importers resolve the files a file references inside the imported file's own directory
 (:func:`aeroforge.io.safety.resolve_reference`), which the checks above place inside an
 approved root, and the read policy re-checks each of them when it is opened.
 """
@@ -432,15 +434,23 @@ def import_read_policy(
     bound_stats = None if bound is None else _dir_stats(bound)
     protected = _protected_files(home, state_dir)
 
-    def policy(path: Path, st: os.stat_result) -> None:
-        try:
-            target = Path(path).resolve()
-        except (OSError, RuntimeError, ValueError):
-            raise UnsafeInputError(f"{Path(path).name}: the file cannot be resolved") from None
-        # ``st`` is the fstat of the descriptor already open: the rules below judge the
-        # resolved path, so it must still name that same file. A component swapped for a
-        # symbolic link around the open (pointing outside while it opened, back inside while
-        # it is checked) is refused here (module docstring, "Residual risk")
+    def policy(path: Path, st: os.stat_result, fd: int) -> None:
+        from aeroforge.io.safety import descriptor_path
+
+        # the rules judge the file that is open on ``fd``, located by the operating system
+        # from the descriptor itself: no path re-resolved after the open, so a component
+        # swapped for a symbolic link around the open (outside while it opened, back inside
+        # while it is checked) cannot pass (module docstring, "Residual risk")
+        target = descriptor_path(fd)
+        if target is None:
+            if bound is not None:
+                raise UnsafeInputError(
+                    f"{Path(path).name}: this system cannot confirm which file was opened, so "
+                    "AI agents cannot import files by path here; send the file content")
+            try:  # uploads (staging folder we created): the path, re-resolved and compared
+                target = Path(path).resolve()
+            except (OSError, RuntimeError, ValueError):
+                raise UnsafeInputError(f"{Path(path).name}: the file cannot be resolved") from None
         now = _stat(target)
         if now is None or (_has_identity(st) and _has_identity(now)
                            and not os.path.samestat(now, st)):

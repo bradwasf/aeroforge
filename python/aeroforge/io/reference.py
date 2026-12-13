@@ -33,6 +33,7 @@ import base64
 import io
 import json
 import math
+import os
 import re
 import struct
 from dataclasses import dataclass, field
@@ -731,10 +732,16 @@ class CadImportUnavailableError(GeometryImportError, ComponentRequiredError):
 
 
 def read_cad(
-    path: Path, fmt: str, src: str, opts: ImportOptions, rep: ImportReport
+    path: Path, fmt: str, src: str, opts: ImportOptions, rep: ImportReport,
+    data: bytes | None = None,
 ) -> tuple[np.ndarray, np.ndarray, str, dict[str, Any]]:
     """STEP/IGES via OCP in an isolated child process (see :mod:`aeroforge.io._cad_worker`):
-    read, tessellate, weld. Returns vertices in metres."""
+    read, tessellate, weld. Returns vertices in metres.
+
+    ``data``: the file's bytes, already read (and checked by the active read policy, and
+    hashed) by the caller. The child is given a private copy of exactly these bytes, never
+    the original path, so it reads the file that was checked even if the path is re-pointed
+    afterwards."""
     import subprocess
     import sys
     import tempfile
@@ -747,13 +754,20 @@ def read_cad(
     lim = opts.limits
     with tempfile.TemporaryDirectory(prefix="aeroforge-cad-") as td:
         out = Path(td) / "mesh.npz"
+        if data is None:
+            data = read_limited(path, lim.max_binary_bytes)
+        given = Path(td) / f"input.{fmt}"
+        fd = os.open(given, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+                     0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
         cmd = [
             sys.executable,
             "-I",
             "-m",
             "aeroforge.io._cad_worker",
             fmt,
-            str(path.resolve()),
+            str(given),
             str(out),
             str(lim.max_vertices),
             str(lim.max_triangles),
@@ -972,7 +986,7 @@ def import_reference(
     elif fmt in ("gltf", "glb"):
         v, t, sub = read_gltf(path, data, src, opts, rep, refs)
     elif fmt in ("step", "iges"):
-        v, t, sub, extra = read_cad(path, fmt, src, opts, rep)
+        v, t, sub, extra = read_cad(path, fmt, src, opts, rep, data)
     else:
         raise GeometryImportError(f"{src}: {fmt!r} is not a reference-geometry format")
 

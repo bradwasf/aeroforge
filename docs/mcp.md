@@ -130,9 +130,15 @@ agents may import from*, `agent.import_roots`; a client's `--import-root` may on
 them). The built-in assistant uses the same folders. If the AI agent limits cannot be read
 (an invalid folder list included), nothing falls back to defaults: no chat starts and
 `aeroforge-mcp` refuses to start until a person repairs them in Settings. Agents cannot change
-the list. Every file is also checked, at the moment it is read and with symbolic links
-resolved, against the folders approved in Settings, so a narrower `--import-root` or a link
-re-pointed later never reaches outside them. A path
+the list. Approved folders may not be nested (Settings refuses a folder inside another), and
+an approved folder's parent folders must not be writable by agents: an agent that can write
+the parent can replace the approved folder itself with a link. Every file an import reads is
+judged on its open descriptor, not on its path: the operating system reports which file is
+open (macOS, Linux, Windows), that file must be inside the folders approved in Settings (and
+inside the narrower `--import-root` folders, if any), and its bytes are read from that same
+descriptor. A folder or link an agent swaps while the import runs therefore cannot make it
+return an outside file; on a system that cannot report a descriptor's path, path imports by
+agents are refused (send the content instead). A path
 is refused with `path_not_allowed` when:
 - it contains `..`, a NUL byte, or is a URL;
 - after resolving symbolic links it is outside every approved directory. Containment is

@@ -640,3 +640,26 @@ def test_cli_reads_the_api_key_from_stdin_into_the_given_state_dir(svc, tmp_path
     rc, out, _ = _cli(svc, "settings", "--state-dir", str(desktop_state), "get",
                       "assistant.custom.api_key")
     assert rc == 0 and "sk-from-stdin" not in out
+
+
+def test_cli_sets_several_settings_in_one_write(svc):
+    """A custom endpoint's URL and model need each other: one command, one validated write."""
+    rc, out, err = _cli(svc, "settings", "set", "assistant.custom.base_url",
+                        "https://llm.example/v1", "assistant.custom.model", "123")
+    assert rc == 0, err
+    v = svc.settings_manager.values()
+    assert v["assistant.custom.base_url"] == "https://llm.example/v1"
+    assert v["assistant.custom.model"] == "123"
+    assert "assistant.custom.model = \"123\"" in out
+
+
+@pytest.mark.parametrize("argv", [
+    ("execution.max_workers", "2", "execution.node_timeout_s", "-5"),  # one invalid value
+    ("execution.max_workers", "2", "no.such.key", "1"),
+    ("execution.max_workers", "2", "execution.max_workers", "3"),  # given twice
+    ("execution.max_workers", "2", "execution.node_timeout_s"),  # a value missing
+])
+def test_cli_multi_set_is_all_or_nothing(svc, argv):
+    rc, _out, err = _cli(svc, "settings", "set", *argv)
+    assert rc == 2 and "Traceback" not in err
+    assert not (svc.home / "config.json").exists()

@@ -1460,8 +1460,11 @@ def test_a_component_swapped_around_the_open_is_refused(area, monkeypatch):
     """#91 (carried from round 1), time of check and time of use: a folder inside the
     approved directory is a symbolic link that a same-user process points outside just while
     the importer opens the file and back inside before the read policy resolves the path. The
-    policy checks the opened descriptor's identity (fstat) against the path it judges, so the
-    outside file is never read (before the fix its content came back)."""
+    outside file is never read (before the fix its content came back). Since the PR #143
+    review the path is resolved before the open (and opened with O_NOFOLLOW) and the policy
+    judges the descriptor's own path, so this swap no longer even changes which file is
+    opened: the inside file is read, or the read is refused; never the outside content.
+    ``tests/test_import_race.py`` swaps a component of the resolved path itself."""
     from aeroforge.io import safety
     from aeroforge.io.safety import UnsafeInputError, read_regular
     from aeroforge.service.importing import import_read_policy
@@ -1485,9 +1488,12 @@ def test_a_component_swapped_around_the_open_is_refused(area, monkeypatch):
             link.symlink_to(root / "real")  # ... back inside before it is checked
 
     monkeypatch.setattr(safety.os, "open", swapping_open)
-    with safety.read_policy(import_read_policy([root])), pytest.raises(UnsafeInputError,
-                                                                       match="changed"):
-        read_regular(link / "secret.dat")
+    with safety.read_policy(import_read_policy([root])):
+        try:
+            got = read_regular(link / "secret.dat")
+        except UnsafeInputError:
+            got = None
+    assert got in (None, b"inside")
     monkeypatch.undo()
     with safety.read_policy(import_read_policy([root])):  # without the swap it is read
         assert read_regular(link / "secret.dat") == b"inside"

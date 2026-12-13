@@ -1125,15 +1125,29 @@ class AeroForgeService:
                     "file paths are not accepted from this caller; send the file content "
                     "('text' or 'content_base64')")
             p = self._open(project) if project is not None else None
+            roots = self._import_roots(p, path_roots)
+            bound = self._import_bound(actor, p)
             req["path"] = str(resolve_import_path(
-                str(req["path"]), self._import_roots(p, path_roots), home=self.home,
+                str(req["path"]), roots, home=self.home,
                 project_root=None if p is None else p.root,
-                bound=self._import_bound(actor, p), state_dir=self.state_dir))
+                bound=bound, state_dir=self.state_dir))
+            # the same rules again on the file actually opened (its descriptor), as for
+            # geometry: a component swapped between the check above and the open is refused
+            policy: Any = import_read_policy(roots, home=self.home,
+                                             project_root=None if p is None else p.root,
+                                             bound=bound, state_dir=self.state_dir)
+        else:
+            policy = None
+        from aeroforge.io.safety import read_policy
+
         try:
-            return import_airfoil_use_case(req, allow_paths=allow_paths)
+            with read_policy(policy) if policy is not None else contextlib.nullcontext():
+                return import_airfoil_use_case(req, allow_paths=allow_paths)
         except AirfoilServiceError as e:
             details = e.details if isinstance(e.details, dict) else None
             code = None if details is None else details.get("import_code")
+            if code == "path_not_allowed":
+                raise PathNotAllowedError(e.message) from None
             if code == "limit_exceeded" or (details is not None and "max_bytes" in details):
                 raise ImportLimitError(e.message, details=e.details) from None
             if code is not None:

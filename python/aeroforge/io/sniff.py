@@ -50,11 +50,10 @@ def sniff_format(path: Path, fmt: str | None = None, head: bytes | None = None) 
             raise GeometryImportError(f"unknown format {fmt!r}; supported: {', '.join(FORMATS)}")
         return f
     if head is None:
-        try:
-            with path.open("rb") as fh:
-                head = fh.read(4096)
-        except OSError as e:
-            raise GeometryImportError(f"cannot read {path}: {e.strerror or e}") from None
+        from aeroforge.io.safety import read_head
+
+        # regular files only, without blocking, under the caller's read policy
+        head = read_head(path, 4096)
     ext = path.suffix.lower()
     if ext == ".mass":
         raise GeometryImportError("an AVL .mass file is imported together with its .avl file")

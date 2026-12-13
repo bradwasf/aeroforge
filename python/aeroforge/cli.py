@@ -179,12 +179,26 @@ def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
                           ("execution", "agent", "assistant", "imports", "ui")):
         _usage(f"unknown setting {a.key!r}")
     if a.action == "reset":
+        if a.value:
+            _usage("settings reset takes one key or section")
         changes: dict[str, Any] = {}
         reset = [a.key]
         if f is not None and f.type == "secret":
             changes, reset = {a.key: None}, []
     else:
-        changes, reset = {a.key: _setting_value(f, a.value)}, []
+        # KEY VALUE [KEY VALUE ...]: one write, validated together (a custom endpoint's URL
+        # and model need each other); a lone last key is allowed for the API key (prompted)
+        tokens = [a.key, *a.value]
+        pairs = [(tokens[i], tokens[i + 1] if i + 1 < len(tokens) else None)
+                 for i in range(0, len(tokens), 2)]
+        changes, reset = {}, []
+        for key, text in pairs:
+            fk = field_by_key(key)
+            if fk is None:
+                _usage(f"unknown setting {key!r}")
+            if key in changes:
+                _usage(f"settings set: {key} is given twice")
+            changes[key] = _setting_value(fk, text)
     try:
         out = svc.apply_settings(changes, by=me, reset=reset, confirm_loosen=a.yes)
     except ConfirmationRequiredError as e:
@@ -201,6 +215,9 @@ def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
         out = svc.apply_settings(changes, by=me, reset=reset, confirm_loosen=True)
     if a.json:
         _print(out, True)
+    elif a.action == "set":
+        for key in changes:
+            _say(f"{key} = {json.dumps(out['values'][key], sort_keys=True)}")
     elif f is not None:
         _say(f"{a.key} = {json.dumps(out['values'][a.key], sort_keys=True)}")
     else:
@@ -312,7 +329,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser(
         "settings", help="show or change settings (the same ones as the Settings screen)",
-        description="aeroforge settings get [KEY] | set KEY VALUE [--yes] | reset KEY. Keys as "
+        description="aeroforge settings get [KEY] | set KEY VALUE [KEY VALUE ...] [--yes] | "
+        "reset KEY. Several pairs are written at once, all or nothing. Keys as "
         "in GET /api/settings, e.g. agent.max_cases_per_run. VALUE is read by the setting's "
         "type: text as typed, numbers, true/false, sizes with KiB/MiB/GiB, durations with "
         "s/min/h, lists as JSON ([\"/data\"]) or one item; none clears a setting that may be "
@@ -320,7 +338,9 @@ def main(argv: list[str] | None = None) -> int:
         "give - and type it without echo, or pipe it on standard input.")
     p.add_argument("action", nargs="?", choices=["get", "set", "reset"])
     p.add_argument("key", nargs="?")
-    p.add_argument("value", nargs="?")
+    p.add_argument("value", nargs="*",
+                   help="the value; for set, more KEY VALUE pairs may follow and are written "
+                   "together (e.g. assistant.custom.base_url URL assistant.custom.model NAME)")
     p.add_argument("--yes", action="store_true",
                    help="confirm raising an AI agent limit (otherwise asked on a terminal)")
     p.add_argument("--state-dir", type=Path, default=None,

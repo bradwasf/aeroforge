@@ -161,7 +161,21 @@ class AgentPermissions(BaseModel):
     @field_validator("import_roots")
     @classmethod
     def _roots(cls, v: list[str]) -> list[str]:
-        return [check_root(r) for r in v]
+        out = [check_root(r) for r in v]
+        # No approved folder inside another: a folder an agent may write in could otherwise
+        # hold a nested approved folder that the agent swaps for a symbolic link to anywhere,
+        # since every check follows the approved folders as they are at the time
+        resolved = [(r, Path(r).expanduser().resolve()) for r in out]
+        for i, (a, ra) in enumerate(resolved):
+            for b, rb in resolved[i + 1:]:
+                if ra == rb:
+                    raise ValueError(f"import directory {b!r} is listed twice (as {a!r})")
+                if ra.is_relative_to(rb) or rb.is_relative_to(ra):
+                    inner, outer = (a, b) if ra.is_relative_to(rb) else (b, a)
+                    raise ValueError(
+                        f"import directory {inner!r} is inside {outer!r}; approve only the "
+                        "outer folder (an approved folder may not contain another)")
+        return out
 
 
 def load_agent_permissions(home: Path) -> AgentPermissions:
@@ -220,7 +234,10 @@ def tighten(perms: AgentPermissions, *, tier: str | None = None,
             # import against the Settings roots, ``AeroForgeService._import_bound``)
             res = Path(r).expanduser().absolute().resolve()
             if any(res == root or res.is_relative_to(root) for root in policy_roots):
-                kept_roots.append(str(res))
+                # a flag inside (or equal to) one already kept adds nothing: keep the outer
+                if not any(res == Path(k) or res.is_relative_to(k) for k in kept_roots):
+                    kept_roots = [k for k in kept_roots if not Path(k).is_relative_to(res)]
+                    kept_roots.append(str(res))
             else:
                 notes.append(f"--import-root {r} is not inside a folder approved in AeroForge "
                              "Settings; ignored")

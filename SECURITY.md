@@ -93,8 +93,14 @@ Known limits:
   calls the same human-only check (refused inside an AI-agent process, whose children inherit
   `AEROFORGE_AGENT_CONTEXT`, so an agent that runs `aeroforge settings set` is refused too), and
   the MCP server's `--tier`, `--allow-run` and `--import-root` flags may only narrow the policy
-  set in Settings, never widen it. Every file an agent imports is checked, when it is read and
-  with symbolic links resolved, against the folders approved in Settings. Raising an AI agent
+  set in Settings, never widen it. Every file an agent imports is judged on the open file
+  descriptor (the operating system reports which file is open; macOS, Linux and Windows)
+  against the folders approved in Settings, and its bytes are read from that descriptor, so a
+  folder or link an agent swaps while the import runs cannot make it return an outside file;
+  where the system cannot report a descriptor's path, agents' path imports are refused.
+  Approved folders may not be nested, and an approved folder's parent folders must not be
+  writable by agents (an agent that can write the parent can replace the folder itself; keep
+  approved folders below folders only you write). Raising an AI agent
   limit needs an explicit confirmation and is appended to `<home>/settings-audit.jsonl`.
   **Residual risk:** this is not a boundary against code that runs as the same OS user. Such a
   process can read the API token (above) and call `PUT /api/settings` with the confirmation flag

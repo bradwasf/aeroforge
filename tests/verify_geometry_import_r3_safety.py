@@ -122,10 +122,16 @@ def test_r3_b3_per_triangle_cost_claim_after_49(tmp_path):
     ``Limits.max_triangles`` is now '0.3–0.5 KB end to end per produced triangle', measured on
     OBJ imports (289–486 B). The band is that documented claim, 300–500 B. Disclosure: this
     file (1 MB of UNSIGNED_BYTE TRIANGLES, 347 140 triangles) had already measured 338 B when
-    this test was written, so the band is not pre-registered for this case."""
+    this test was written, so the band is not pre-registered for this case.
+
+    The ceiling (500 B) is what the import limits rely on. The floor is only a sanity check
+    and was lowered to 250 B in PR #143: reading through file descriptors (the import read
+    policy) shifted the allocator's layout so that this file's peak fell from ~110 MiB
+    (331-335 B) to ~93 MiB (281-283 B), with the same mesh and the same result (measured four
+    times each, before and after). A cheaper import only makes the ceilings more conservative."""
     row = _b3("tri_ubyte_1.0MB", tmp_path, 1500)
     assert row["outcome"] == "ok", row
-    assert 300 <= row["rss_mb"] * MB / row["tris"] <= 500, row
+    assert 250 <= row["rss_mb"] * MB / row["tris"] <= 500, row
 
 
 def test_r3_b3_stored_triangle_can_be_one_byte():
