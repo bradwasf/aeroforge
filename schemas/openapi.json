@@ -7288,6 +7288,7 @@
     },
     "/api/components/verify": {
       "get": {
+        "description": "Re-hash installed components (fast, starts nothing). ``smoke=true`` also runs each\ncomponent's detection smoke test, which starts the installed programs and can take a\nwhile; it is never the default.",
         "operationId": "verify_components_api_components_verify_get",
         "parameters": [
           {
@@ -7304,6 +7305,16 @@
                 }
               ],
               "title": "Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "smoke",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Smoke",
+              "type": "boolean"
             }
           }
         ],

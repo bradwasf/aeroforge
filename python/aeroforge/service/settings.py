@@ -36,6 +36,9 @@ __all__ = [
 MAX_WORKERS_LIMIT = 256
 #: Floor of ``memory_budget_bytes`` and ``node_memory_bytes`` [B].
 MIN_MEMORY_BUDGET = 64 * 1024**2
+#: Largest run memory budget [bytes] (4 EiB): far above any machine, and well inside the
+#: signed 64-bit limits of the operating systems' memory limits.
+MAX_MEMORY_BUDGET = 2**62
 # The engine accepts a run memory budget that is an integer >= max_workers
 # (``aeroforge.graph.engine.Engine``); with this floor every valid budget is that for every
 # valid ``max_workers``, so no later change of ``max_workers`` (the setting or ``--workers``)
@@ -117,7 +120,8 @@ class ExecutionSettings(BaseModel):
 
     max_workers: int = Field(default_factory=_default_workers, ge=1, le=MAX_WORKERS_LIMIT)
     """Analysis nodes that may run concurrently within one run."""
-    memory_budget_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET)
+    memory_budget_bytes: int | None = Field(default=None, ge=MIN_MEMORY_BUDGET,
+                                            le=MAX_MEMORY_BUDGET)
     """Resident-memory budget of one run's analysis nodes together [bytes], enforced at run
     time: every node's memory limit is capped at ``memory_budget_bytes // max_workers`` (at
     most ``max_workers`` nodes run at once), so every node runs in its own process and one

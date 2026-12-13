@@ -108,6 +108,20 @@ _TIGHTEN = (("max_triangles", "--max-triangles", "triangles"),
             ("cad_timeout_s", "--cad-timeout", "seconds"))
 
 
+def _num(v: float) -> str:
+    """A limit as people read it: whole numbers in full (999999999999, not 1e+12)."""
+    if isinstance(v, int) or (isinstance(v, float) and v.is_integer() and abs(v) < 1e18):
+        return str(int(v))
+    return f"{v:g}"
+
+
+def _same_dir(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return False
+
+
 def import_limits_for(a: argparse.Namespace) -> Any:
     """The importers' limits for this command: Settings → Imports of the home (as the service
     reads them), lowered by the limit flags. A flag above the setting is refused; while the
@@ -115,10 +129,18 @@ def import_limits_for(a: argparse.Namespace) -> Any:
     what the user saved) and a person gets the defaults with a note on stderr."""
     from aeroforge.service.identity import in_agent_scope
     from aeroforge.service.paths import default_home
-    from aeroforge.service.settings import import_limits, load_import_settings
+    from aeroforge.service.settings import ImportSettings, import_limits, load_import_settings
 
     home = getattr(a, "home", None)
-    settings, problem = load_import_settings(Path(home) if home is not None else default_home())
+    home_path = Path(home) if home is not None else default_home()
+    settings, problem = load_import_settings(home_path)
+    if in_agent_scope() and not _same_dir(home_path, default_home()):
+        # an AI agent names another home: its settings may lower the limits, never raise them
+        # above the defaults (the agent could have written that home itself)
+        defaults = ImportSettings()
+        settings = settings.model_copy(update={
+            f: min(getattr(settings, f), getattr(defaults, f))
+            for f in ImportSettings.model_fields})
     if problem is not None:
         if in_agent_scope():
             raise _LimitError(f"the import settings cannot be used ({problem}); AI agents cannot "
@@ -134,10 +156,10 @@ def import_limits_for(a: argparse.Namespace) -> Any:
         if (isinstance(v, float) and not math.isfinite(v)) or v <= 0:
             raise _LimitError(f"{flag} must be a positive number", 2)
         if v > current:
-            shown = f"{current:g}" if isinstance(current, float) else str(current)
             raise _LimitError(
-                f"{flag} {v:g} is above the limit in Settings ({shown} {what}); a flag may only "
-                "lower it. Raise the limit in Settings → Advanced → Imports instead", 2)
+                f"{flag} {_num(v)} is above the limit in Settings ({_num(current)} {what}); a "
+                "flag may only lower it. Raise the limit in Settings → Advanced → Imports "
+                "instead", 2)
         changes[attr] = v
     if changes:
         settings = settings.model_copy(update=changes)

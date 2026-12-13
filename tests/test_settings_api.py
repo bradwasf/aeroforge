@@ -139,7 +139,7 @@ def test_the_run_memory_budget_is_an_advanced_run_limit():
     assert (f.section, f.level, f.type, f.unit) == ("run_limits", "advanced", "bytes", "B")
     assert f.nullable and f.null_label == "No limit" and f.default is None
     assert f.human_only and f.guard == "human"
-    assert f.bounds() == {"minimum": 64 * 1024**2}
+    assert f.bounds() == {"minimum": 64 * 1024**2, "maximum": 2**62}
     # the help says what setting it does: one process per node, a hard cap of budget ÷
     # workers, stopped when over, and not lifted by overrides
     h = f.help.lower()
@@ -177,7 +177,8 @@ def test_memory_budget_matches_what_the_engine_accepts():
         Loose.model_validate({"memory_budget_bytes": 4, "max_workers": 8})
 
 
-@pytest.mark.parametrize("value", [64 * 1024**2 - 1, 0, -1, True, 1.5, "1GiB", [1]])
+@pytest.mark.parametrize("value", [64 * 1024**2 - 1, 0, -1, True, 1.5, "1GiB", [1],
+                                   2**62 + 1, 2**70])
 def test_invalid_memory_budgets_name_the_key_and_write_nothing(client, svc, value):
     before = cfg_bytes(svc)
     r = client.put("/api/settings", json={"changes": {"execution.memory_budget_bytes": value}})
@@ -185,6 +186,14 @@ def test_invalid_memory_budgets_name_the_key_and_write_nothing(client, svc, valu
     fields_ = r.json()["error"]["details"]["fields"]
     assert [x["field"] for x in fields_] == ["execution.memory_budget_bytes"]
     assert cfg_bytes(svc) == before
+
+
+def test_the_memory_budget_has_an_upper_bound_in_the_registry(client):
+    f = next(f for s in client.get("/api/settings").json()["sections"] for f in s["fields"]
+             if f["key"] == "execution.memory_budget_bytes")
+    assert f["maximum"] == 2**62 and f["minimum"] == 64 * 1024**2
+    r = client.put("/api/settings", json={"changes": {"execution.memory_budget_bytes": 2**62}})
+    assert r.status_code == 200, r.text
 
 
 def test_memory_budget_round_trip_and_no_limit(client, svc):

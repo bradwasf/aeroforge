@@ -147,3 +147,30 @@ def test_without_home_the_default_home_is_read(tmp_path, monkeypatch):
     monkeypatch.setenv("AEROFORGE_HOME", str(home))
     _set(home, tmp_path, max_vertices=4000)
     assert import_limits_for(_ns(None)).max_vertices == 4000
+
+
+def test_whole_numbers_are_printed_in_full(home, tmp_path, capsys):
+    _set(home, tmp_path, max_vertices=4000)
+    assert io_cli(["--home", str(home), "import", str(R / "box.glb"),
+                   "--max-vertices", "999999999999"]) == 2
+    err = capsys.readouterr().err
+    assert "--max-vertices 999999999999 is above" in err and "(4000 vertices)" in err
+    assert "e+" not in err
+
+
+def test_an_agent_naming_another_home_cannot_raise_limits_above_the_defaults(
+        home, tmp_path, monkeypatch):
+    """A home other than the default one may have been written by the agent itself: its
+    settings may only lower the limits for an AI agent; for a person they apply as saved."""
+    monkeypatch.setenv("AEROFORGE_HOME", str(tmp_path / "default-home"))
+    raised = DEFAULT_MAX_TRIANGLES * 2
+    _set(home, tmp_path, max_triangles=raised, max_vertices=2000)
+    assert import_limits_for(_ns(home)).max_triangles == raised  # a person
+    with agent_scope():
+        lim = import_limits_for(_ns(home))
+    assert lim.max_triangles == DEFAULT_MAX_TRIANGLES and lim.max_vertices == 2000
+    # the default home keeps its own settings for agents too
+    default = tmp_path / "default-home"
+    _set(default, tmp_path, max_triangles=raised)
+    with agent_scope():
+        assert import_limits_for(_ns(None)).max_triangles == raised

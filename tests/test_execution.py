@@ -165,6 +165,31 @@ def test_a_stored_budget_stays_valid_whatever_max_workers_becomes(svc, me, proje
     assert (eng.max_workers, eng.memory_budget_bytes) == (MAX_WORKERS_LIMIT, MIN_MEMORY_BUDGET)
 
 
+def test_the_largest_budget_starts_a_run_without_overflowing_a_limit(svc, me, project):
+    # the largest budget the setting accepts, on one worker: the node's limit is the whole
+    # budget, and nothing passes it to a limit too narrow to hold it
+    from aeroforge.service.settings import MAX_MEMORY_BUDGET
+
+    svc.apply_settings({"execution.max_workers": 1,
+                        "execution.memory_budget_bytes": MAX_MEMORY_BUDGET}, by=me)
+    job = svc.run_analyses(project, targets=["wing"], by=me, wait=True, timeout=120)
+    assert job["state"] == "completed", job
+    assert job["params"]["memory_budget_bytes"] == MAX_MEMORY_BUDGET
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX rlimits")
+def test_an_address_space_limit_too_large_for_the_kernel_is_a_note_not_a_crash():
+    from aeroforge.portable.limits import apply_rlimits
+
+    code = ("from aeroforge.portable.limits import apply_rlimits;"
+            "print(apply_rlimits(None, 2**70))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert "RLIMIT_AS not applied" in out.stdout
+    assert apply_rlimits(None, None) == []
+
+
 def test_no_memory_budget_leaves_nodes_unlimited(svc, me, project):
     job = svc.run_analyses(project, targets=["wing"], by=me, wait=True, timeout=60)
     assert job["state"] == "completed" and job["params"]["memory_budget_bytes"] is None

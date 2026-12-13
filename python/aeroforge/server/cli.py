@@ -305,15 +305,30 @@ class _UvicornRecordsOnly:
         return True
 
 
+def _workers(text: str) -> int:
+    """``--workers``: the same bounds as the setting (1 to ``MAX_WORKERS_LIMIT``)."""
+    from aeroforge.service.settings import MAX_WORKERS_LIMIT
+
+    try:
+        n = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if not 1 <= n <= MAX_WORKERS_LIMIT:
+        raise argparse.ArgumentTypeError(f"must be between 1 and {MAX_WORKERS_LIMIT}, not {n}")
+    return n
+
+
 def main(argv: list[str] | None = None) -> None:
     from aeroforge.server.security import DEFAULT_MAX_BODY_BYTES
+    from aeroforge.service.settings import MAX_WORKERS_LIMIT
 
     ap = argparse.ArgumentParser(prog="aeroforge-server", description="Serve the AeroForge API on 127.0.0.1 only.")
     ap.add_argument("--port", type=int, default=PORT, help=f"TCP port on {HOST} (default {PORT})")
     ap.add_argument("--home", help="AeroForge home (default: $AEROFORGE_HOME or <repo>/.aeroforge)")
-    ap.add_argument("--workers", type=int, default=None,
-                    help="concurrent analysis nodes per run for this process only (never "
-                    "saved; Settings shows it as an override; default: the setting)")
+    ap.add_argument("--workers", type=_workers, default=None,
+                    help="concurrent analysis nodes per run for this process only, 1 to "
+                    f"{MAX_WORKERS_LIMIT} (never saved; Settings shows it as an override; "
+                    "default: the setting)")
     ap.add_argument("--max-body-bytes", type=int, default=DEFAULT_MAX_BODY_BYTES,
                     help=f"largest accepted request body (default {DEFAULT_MAX_BODY_BYTES}, "
                     "10 MiB); larger requests get 413")

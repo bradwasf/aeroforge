@@ -99,7 +99,7 @@ const F = {
   temp: fd({ key: 'assistant.custom.temperature', type: 'float', nullable: true, null_label: 'Server default', minimum: 0, maximum: 2 }),
   key: fd({ key: 'assistant.custom.api_key', type: 'secret', nullable: true, null_label: 'No key' }),
   units: fd({ key: 'ui.display_units', type: 'unit_map', default: {}, level: 'basic' }),
-  budget: fd({ key: 'execution.memory_budget_bytes', type: 'bytes', unit: 'B', nullable: true, null_label: 'No limit', minimum: 64 * 1024 ** 2, label: 'Memory budget per run' }),
+  budget: fd({ key: 'execution.memory_budget_bytes', type: 'bytes', unit: 'B', nullable: true, null_label: 'No limit', minimum: 64 * 1024 ** 2, maximum: 2 ** 62, label: 'Memory budget per run' }),
   wall: fd({ key: 'assistant.limits.max_wall_s', type: 'duration', unit: 's', guard: 'agent_limit', apply: 'next_chat', default: 3600 }),
 };
 const byKey = new Map(Object.values(F).map((f) => [f.key, f] as const));
@@ -507,10 +507,12 @@ describe('run memory budget', () => {
     expect(set).not.toMatch(/type="checkbox"[^>]*checked=""/);
   });
   it('is checked against its floor on the client too', () => {
-    expect(checkValue(F.budget, 64 * 1024 ** 2 - 1)).toMatch(/at least/);
+    expect(checkValue(F.budget, 64 * 1024 ** 2 - 1)).toMatch(/^Must be from 64 MiB to /);
     expect(checkValue(F.budget, 1.5)).not.toBeNull();
     expect(checkValue(F.budget, null)).toBeNull();
     expect(checkValue(F.budget, 8 * GiB)).toBeNull();
+    expect(checkValue(F.budget, 2 ** 62)).toBeNull();
+    expect(checkValue(F.budget, 2 ** 63)).toMatch(/^Must be from 64 MiB to /);
   });
   it('shows the per-node cap: budget ÷ analyses at the same time, rounded down', () => {
     expect(budgetShare(8 * GiB, 4)).toBe(2 * GiB);

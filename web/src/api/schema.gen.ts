@@ -368,7 +368,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Verify Components */
+        /**
+         * Verify Components
+         * @description Re-hash installed components (fast, starts nothing). ``smoke=true`` also runs each
+         *     component's detection smoke test, which starts the installed programs and can take a
+         *     while; it is never the default.
+         */
         get: operations["verify_components_api_components_verify_get"];
         put?: never;
         post?: never;
@@ -4681,6 +4686,7 @@ export interface operations {
         parameters: {
             query?: {
                 id?: string | null;
+                smoke?: boolean;
             };
             header?: never;
             path?: never;

@@ -39,7 +39,7 @@ the model's defaults and bounds, and has help text without file names.
 - *Performance*: analyses that may run at the same time.
 
 **Advanced**
-- *Run limits*: the memory budget of one run, and time, CPU time and memory per analysis node.
+- *Run limits*: the memory budget of one run (64 MiB to 4 EiB, or no limit), and time, CPU time and memory per analysis node.
   With a budget, every node runs in its own process with a hard cap of budget ÷ the analyses that
   may run at the same time; overriding a run's limits never lifts it. The budget must be at
   least `max_workers` bytes, the engine's rule; the 64 MiB floor already implies it for every
