@@ -304,7 +304,17 @@ fn start_service<R: Runtime>(app: AppHandle<R>, shell: Arc<Shell>, first: bool) 
         let Some(sidecar) = shell.sidecar.clone() else {
             return fail(shell.missing.clone().unwrap_or_default());
         };
-        let home = sidecar.migrate_home();
+        // another AeroForge process (a restore) holds the home and reports progress: say so
+        // in the starting window while the migrate waits for it (issue #152)
+        let home = sidecar.migrate_home(&|progress: &str| {
+            if let Some(w) = app.get_webview_window("main") {
+                let text = format!("Waiting for another AeroForge process to finish: {progress}…");
+                let _ = w.eval(format!(
+                    "document.getElementById('msg').textContent = {};",
+                    serde_json::to_string(&text).unwrap_or_default()
+                ));
+            }
+        });
         automation::log(
             "home_state",
             serde_json::to_value(&home).unwrap_or_default(),

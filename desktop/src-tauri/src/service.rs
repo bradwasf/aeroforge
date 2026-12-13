@@ -38,6 +38,11 @@ pub const EXIT_PORT_IN_USE: i32 = 5;
 pub const PORT_TAKEN: &str = "the port chosen for the AeroForge service was taken by another \
      program while it was starting";
 
+/// Prefix of the stderr line `datastore migrate` prints for each heartbeat of a holder it waits
+/// for (a restore or migration reporting progress; `WAITING_PREFIX` in
+/// `python/aeroforge/project/datastore.py`). The rest of the line says what the holder does.
+pub const DATASTORE_WAITING_PREFIX: &str = "aeroforge-datastore: waiting: ";
+
 /// What the shell reports when the home is held by another process (O-8 wording kept).
 pub const HOME_IN_USE: &str = "AeroForge is already running with this data folder: its data is \
      already in use by another AeroForge process. Switch to that window, or quit it and start \
@@ -306,11 +311,18 @@ impl Sidecar {
         c
     }
 
-    /// Run the home migration with backup (downgrade guard included). Blocks.
-    pub fn migrate_home(&self) -> HomeState {
-        let out = self
+    /// Run the home migration with backup (downgrade guard included). Blocks. While it waits
+    /// for another AeroForge process that reports progress on the home (a restore, issue
+    /// #152), `on_waiting` gets each progress line ("restoring backup: 1200 of 20000 files").
+    pub fn migrate_home(&self, on_waiting: &(dyn Fn(&str) + Sync)) -> HomeState {
+        let child = self
             .python_cmd()
             .args([
+                // UTF-8 stderr and stdout: under -I, PYTHONIOENCODING is ignored, and a Windows
+                // pipe would otherwise get the ANSI code page (a home path such as
+                // C:\Users\José would not even be encodable there)
+                "-X",
+                "utf8",
                 "-m",
                 "aeroforge.project.datastore",
                 "--json",
@@ -322,7 +334,23 @@ impl Sidecar {
             .arg(&self.home_backups)
             .args(["--app-version", &self.app_version])
             .stdin(Stdio::null())
-            .output();
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                return HomeState::Error {
+                    message: format!("cannot run the service runtime: {e}"),
+                };
+            }
+        };
+        let stderr = child.stderr.take();
+        let (out, stderr) = std::thread::scope(|s| {
+            let reader = s.spawn(move || read_datastore_stderr(stderr, on_waiting));
+            let out = child.wait_with_output(); // stdout only: stderr is the reader's
+            (out, reader.join().unwrap_or_default())
+        });
         let out = match out {
             Ok(o) => o,
             Err(e) => {
@@ -349,7 +377,7 @@ impl Sidecar {
             },
             Some(EXIT_DOWNGRADE) => HomeState::NewerThanSupported { message: msg },
             Some(EXIT_HOME_IN_USE) => HomeState::InUse {
-                message: HOME_IN_USE.into(),
+                message: home_in_use_message(&doc),
             },
             Some(1) if doc["error"] == "migration_failed" => HomeState::MigrationFailed {
                 message: msg,
@@ -357,10 +385,7 @@ impl Sidecar {
             },
             _ => HomeState::Error {
                 message: if msg.is_empty() {
-                    String::from_utf8_lossy(&out.stderr)
-                        .chars()
-                        .take(2000)
-                        .collect()
+                    stderr.chars().take(2000).collect()
                 } else {
                     msg
                 },
@@ -372,7 +397,7 @@ impl Sidecar {
     pub fn datastore(&self, args: &[&str]) -> Result<serde_json::Value, String> {
         let out = self
             .python_cmd()
-            .args(["-m", "aeroforge.project.datastore", "--json"])
+            .args(["-X", "utf8", "-m", "aeroforge.project.datastore", "--json"]) // see migrate_home
             .args(args)
             .stdin(Stdio::null())
             .output()
@@ -542,6 +567,60 @@ impl Sidecar {
                 return Err("the AeroForge service did not start in time".into());
             }
         }
+    }
+}
+
+/// All of `datastore`'s stderr, calling `on_waiting` with the rest of each
+/// [`DATASTORE_WAITING_PREFIX`] line as it arrives. Read to the end whatever the bytes are:
+/// each line is split on `\n` and decoded lossily, so a line that is not UTF-8 never stops
+/// the reading (a stopped reader would close the pipe and break the datastore's next write).
+fn read_datastore_stderr<R: std::io::Read>(
+    stderr: Option<R>,
+    on_waiting: &(dyn Fn(&str) + Sync),
+) -> String {
+    use std::io::BufRead as _;
+    let mut all = String::new();
+    let Some(e) = stderr else {
+        return all;
+    };
+    let mut r = std::io::BufReader::new(e);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match r.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break, // the pipe itself failed: nothing more can come
+        }
+        let text = String::from_utf8_lossy(&buf);
+        let line = text.trim_end_matches(['\n', '\r']);
+        if let Some(rest) = line.strip_prefix(DATASTORE_WAITING_PREFIX) {
+            on_waiting(rest);
+        }
+        all.push_str(line);
+        all.push('\n');
+    }
+    all
+}
+
+/// The message for `datastore`'s `home_in_use`: [`HOME_IN_USE`], or, when the holder reported
+/// its work (a restore or migration, issue #152), what it was doing and whether it stopped.
+pub fn home_in_use_message(doc: &serde_json::Value) -> String {
+    let a = &doc["activity"];
+    let Some(progress) = a["progress"].as_str() else {
+        return HOME_IN_USE.into();
+    };
+    if a["state"] == "stale" {
+        format!(
+            "Another AeroForge process holds this data folder and stopped making progress \
+             ({progress}). If it does not finish, end it, then start AeroForge again."
+        )
+    } else {
+        format!(
+            "Another AeroForge process is still working on this data folder ({progress}). \
+             Start AeroForge again when it has finished."
+        )
     }
 }
 
@@ -1328,6 +1407,121 @@ mod tests {
             }
             // Before the server bound lands (feat/web), nothing may set a different one.
             None => assert!(!cli.contains("timeout_graceful_shutdown")),
+        }
+    }
+
+    /// The waiting line and the `home_in_use` activity the shell reads match the datastore's.
+    #[test]
+    fn datastore_waiting_line_and_activity_match_the_datastore() {
+        let ds = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../python/aeroforge/project/datastore.py"),
+        )
+        .expect("datastore source");
+        assert!(ds.contains(&format!(
+            "\nWAITING_PREFIX = \"{DATASTORE_WAITING_PREFIX}\"\n"
+        )));
+        assert!(ds.contains("\"activity\": e.activity"));
+        let lock = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../python/aeroforge/service/home_lock.py"),
+        )
+        .expect("home lock source");
+        assert!(lock.contains("\"progress\": describe(d)") && lock.contains("\"state\": state"));
+        assert!(lock.contains("watch.record(\"stale\")"));
+    }
+
+    #[test]
+    fn home_in_use_says_what_a_reporting_holder_does() {
+        assert_eq!(
+            home_in_use_message(&serde_json::json!({"error": "home_in_use"})),
+            HOME_IN_USE
+        );
+        assert_eq!(
+            home_in_use_message(&serde_json::json!({"activity": null})),
+            HOME_IN_USE
+        );
+        let p = "restoring backup: 1200 of 20000 files";
+        let running = home_in_use_message(
+            &serde_json::json!({"activity": {"progress": p, "state": "running"}}),
+        );
+        assert!(
+            running.contains(p) && running.contains("when it has finished"),
+            "{running}"
+        );
+        let stale = home_in_use_message(
+            &serde_json::json!({"activity": {"progress": p, "state": "stale"}}),
+        );
+        assert!(
+            stale.contains(p) && stale.contains("stopped making progress"),
+            "{stale}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn datastore_waiting_lines_reach_the_callback_and_stderr_is_kept() {
+        let mut c = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "echo 'aeroforge-datastore: waiting for the home' >&2; \
+                 echo 'aeroforge-datastore: waiting: restoring backup: 1 of 2 files' >&2; \
+                 echo other >&2",
+            ])
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let seen = std::sync::Mutex::new(Vec::new());
+        let all = read_datastore_stderr(c.stderr.take(), &|l: &str| {
+            seen.lock().unwrap().push(l.to_string())
+        });
+        c.wait().unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec!["restoring backup: 1 of 2 files".to_string()]
+        );
+        assert!(all.contains("other\n") && all.contains("waiting for the home"));
+    }
+
+    /// A line that is not UTF-8 (a Windows pipe in the ANSI code page) never stops the reading.
+    #[test]
+    fn datastore_stderr_is_read_past_bytes_that_are_not_utf8() {
+        let mut bytes = b"aeroforge-datastore: waiting for the home C:\\Users\\Jos".to_vec();
+        bytes.extend_from_slice(&[0xe9, 0xff, 0xfe]); // cp1252 'é', then invalid bytes
+        bytes.extend_from_slice(b" (PID 1)\r\n");
+        bytes
+            .extend_from_slice(b"aeroforge-datastore: waiting: restoring backup: 1 of 2 files\r\n");
+        bytes.extend_from_slice(&[0x80, b'\n']);
+        bytes.extend_from_slice(b"aeroforge-datastore: waiting: restoring backup: 2 of 2 files");
+        let seen = std::sync::Mutex::new(Vec::new());
+        let all = read_datastore_stderr(Some(&bytes[..]), &|l: &str| {
+            seen.lock().unwrap().push(l.to_string())
+        });
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![
+                "restoring backup: 1 of 2 files".to_string(),
+                "restoring backup: 2 of 2 files".to_string()
+            ]
+        );
+        assert!(
+            all.contains("Jos\u{fffd}") && all.contains("(PID 1)\n"),
+            "{all}"
+        );
+        assert_eq!(all.lines().count(), 4);
+    }
+
+    /// Both datastore commands run Python with UTF-8 standard streams.
+    #[test]
+    fn datastore_commands_use_utf8_streams() {
+        let src = include_str!("service.rs");
+        let body = |name: &str| {
+            let start = src.find(&format!("pub fn {name}(")).unwrap();
+            src[start..].split("\n    }\n").next().unwrap().to_string()
+        };
+        for name in ["migrate_home", "datastore"] {
+            let b = body(name);
+            assert!(b.contains("\"-X\"") && b.contains("\"utf8\""), "{name}");
         }
     }
 

@@ -48,6 +48,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import errno
+import math
 import os
 import socket
 import sys
@@ -72,8 +73,12 @@ SHUTDOWN_GRACE_S = 10
 
 #: How long a server waits for the lock of its home (one service per home, DV-20) before it
 #: refuses to start: an orphaned service that is still shutting down gets its whole bound
-#: (``SHUTDOWN_GRACE_S`` after the parent watchdog's poll) to finish.
+#: (``SHUTDOWN_GRACE_S`` after the parent watchdog's poll) to finish. A holder that reports
+#: progress (a ``datastore restore`` or ``migrate``) is waited for as long as it makes progress
+#: (issue #152, :meth:`aeroforge.service.home_lock.HomeLock.acquire`).
 HOME_LOCK_WAIT_S = SHUTDOWN_GRACE_S + 10
+#: At most one "still waiting" progress line per this many seconds [s]
+HOME_LOCK_PROGRESS_EVERY_S = 10.0
 
 #: Exit status when the home is in use by another service.
 EXIT_HOME_IN_USE = 4
@@ -420,12 +425,23 @@ def main(argv: list[str] | None = None) -> None:
     from aeroforge.service.paths import default_home
 
     home = Path(args.home).expanduser() if args.home else default_home()
+    told_at = [-math.inf]
+
+    def on_activity(rec: dict[str, Any]) -> None:  # the holder reports progress (#152)
+        now = time.monotonic()
+        if now - told_at[0] >= HOME_LOCK_PROGRESS_EVERY_S:
+            told_at[0] = now
+            print(f"aeroforge-server: still waiting: another AeroForge process (PID "
+                  f"{rec['pid']}) is {rec['progress']}", file=sys.stderr, flush=True)
+
     try:  # one service per home, held until this process exits (DV-20)
         home_lock = HomeLock.acquire(
             home, wait_s=max(0.0, args.home_lock_wait),
             on_wait=lambda holder: print(f"aeroforge-server: waiting up to {args.home_lock_wait:g} s "
-                                         f"for the service using {home} ({holder}) to stop",
+                                         f"for the service using {home} ({holder}) to stop "
+                                         "(longer while it reports progress)",
                                          file=sys.stderr, flush=True),
+            on_activity=on_activity,
             give_up=(parent_watch.fired.is_set if parent_watch is not None else None))
     except HomeInUseError as e:
         print(f"aeroforge-server: {e}", file=sys.stderr, flush=True)
