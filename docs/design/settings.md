@@ -76,6 +76,10 @@ hardware AeroForge detects):
 
 The derivation, with its sources, is in `aeroforge.service.settings`.
 
+`aeroforge import` reads the same limits from the home's Settings (`import_limits` builds them
+for the service and the command); its `--max-triangles`, `--max-vertices` and `--cad-timeout`
+flags may only lower them, and a larger value is refused with a pointer to Settings.
+
 ## 2. Authority
 
 **Only a person can change a setting.** Every write goes through

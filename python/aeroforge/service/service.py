@@ -78,6 +78,7 @@ from aeroforge.service.settings import (
     ImportSettings,
     SettingsStore,
     hardware,
+    import_limits,
 )
 from aeroforge.service.settings_manager import SettingsManager
 from aeroforge.textsafe import printable
@@ -261,13 +262,7 @@ class AeroForgeService:
     def import_limits(self) -> Any:
         """The importers' :class:`~aeroforge.io.safety.Limits` with the user's import
         settings applied (largest mesh, CAD read timeout)."""
-        import dataclasses
-
-        from aeroforge.io.safety import DEFAULT_LIMITS
-
-        s = self.import_settings
-        return dataclasses.replace(DEFAULT_LIMITS, max_triangles=s.max_triangles,
-                                   max_vertices=s.max_vertices, cad_timeout_s=s.cad_timeout_s)
+        return import_limits(self.import_settings)
 
     def _require_section_for_agent(self, actor: Actor, section: str, what: str) -> None:
         """Fail closed for agents: while ``section`` of the settings cannot be used, its

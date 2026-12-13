@@ -29,6 +29,8 @@ __all__ = [
     "SettingsStore",
     "UiSettings",
     "hardware",
+    "import_limits",
+    "load_import_settings",
 ]
 
 MAX_WORKERS_LIMIT = 256
@@ -230,6 +232,33 @@ class ImportSettings(BaseModel):
     cad_timeout_s: float = Field(default=DEFAULT_CAD_TIMEOUT_S, ge=MIN_CAD_TIMEOUT_S,
                                  le=MAX_CAD_TIMEOUT_S, allow_inf_nan=False)
     """Wall-clock limit for reading one STEP/IGES file [s]."""
+
+
+def load_import_settings(home: Path) -> tuple[ImportSettings, str | None]:
+    """The import limits of ``home`` (section ``imports``) for a caller outside the service,
+    such as ``aeroforge import``: the stored values, or, when the section (or the file) cannot
+    be used, the defaults and the reason, exactly as the service reads them. Reads only."""
+    from aeroforge.service.settings_manager import _parse_section
+
+    snap = ConfigFile(home).read()
+    sec = _parse_section("imports", snap.doc.get("imports"), snap.error)
+    if sec.model is None:
+        return ImportSettings(), sec.message or "the import settings cannot be used"
+    assert isinstance(sec.model, ImportSettings)
+    return sec.model, None
+
+
+def import_limits(settings: ImportSettings) -> Any:
+    """The importers' :class:`~aeroforge.io.safety.Limits` with ``settings`` applied (largest
+    mesh, CAD read timeout); every other limit is the importers' fixed default. The service
+    and ``aeroforge import`` both build their limits here."""
+    import dataclasses
+
+    from aeroforge.io.safety import DEFAULT_LIMITS  # only then (imports every importer)
+
+    return dataclasses.replace(DEFAULT_LIMITS, max_triangles=settings.max_triangles,
+                               max_vertices=settings.max_vertices,
+                               cad_timeout_s=settings.cad_timeout_s)
 
 
 # =========================================================================================

@@ -242,7 +242,9 @@ base64 (`content_base64`) or UTF-8 `text`.
     the importers' text-format limit) and 1001 files, else 413 `limit_exceeded`; this route's
     request-body limit is sized from it (base64 plus 1 MiB) and applies to this route only.
     The importers' own limits (`aeroforge.io.Limits`: sizes, element, vertex and triangle
-    counts) apply as well. Larger CAD or mesh files are imported with `aeroforge import`.
+    counts) apply as well, with the mesh and CAD limits from Settings → Advanced → Imports.
+    Larger CAD or mesh files are imported with `aeroforge import`, which reads the same
+    Settings (its limit flags may only lower them).
   - **One large upload at a time.** A request to this route whose body may exceed
     `--max-body-bytes` (declared larger, or sent without `Content-Length`) waits for the
     server's single large-body slot before any of its body is read, for at most 10 s, and is
