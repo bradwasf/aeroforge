@@ -8,12 +8,11 @@ provide ``run_node``, ``node_module`` and ``make_dist``.
 
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 import sysconfig
 from pathlib import Path
 
+import _native_build as native
 import _verify_model_r6_helpers as H6
 
 EXT = H6.EXT
@@ -28,23 +27,12 @@ def cc(dest: Path, src: str, out: str, extra: list[str] | None = None) -> Path:
     flags = ["-shared", "-fPIC"]
     if DARWIN:
         flags += ["-undefined", "dynamic_lookup"]
-    subprocess.run(
-        [
-            "cc",
-            *flags,
-            "-I",
-            sysconfig.get_paths()["include"],
-            *(extra or []),
-            "-o",
-            str(tmp),
-            str(c),
-        ],
-        check=True,
-        capture_output=True,
+    native.cc(
+        [*flags, "-I", sysconfig.get_paths()["include"], *(extra or []), "-o", str(tmp), str(c)]
     )
     c.unlink()
     target = dest / out
-    os.replace(tmp, target)
+    native.replace(tmp, target)
     return target
 
 
@@ -150,7 +138,7 @@ def build_a4(dest: Path, value: float) -> Path:
 
 # --- A5: a project extension calling a separately built project shared library ----------
 def core_lib_name() -> str:
-    return "libr7core" + (".dylib" if DARWIN else ".so")
+    return native.shlib("r7core")
 
 
 def build_a5_core(dest: Path, value: float) -> Path:

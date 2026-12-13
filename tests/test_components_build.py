@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))
@@ -288,6 +289,7 @@ def test_solver_definitions_declare_licence_texts_for_every_static_library() -> 
             assert binscan.parse_spdx(s.get("spdx", s["licence"])) is not None, s
 
 
+@build_host_only
 def test_ccwrap_logs_whole_lines_and_drops_m64(tmp_path: Path) -> None:
     import os
     import subprocess

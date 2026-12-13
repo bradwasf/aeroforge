@@ -200,7 +200,8 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       forms), ELF `DT_NEEDED`, PE imports. Each name is matched to the loaded image the
       loader bound it to, as the loader matches: dyld by install name or by the path the
       name resolves to (`@rpath` through the binary's `LC_RPATH` entries, `@loader_path`,
-      `@executable_path`), glibc by file name or `DT_SONAME`, Windows by base name. On
+      `@executable_path`), glibc by file name or `DT_SONAME`, Windows by base name (case
+      ignored; two loaded modules of that base name are ambiguous, below). On
       Linux both kinds of candidate are collected together and told apart by the file they
       are (device and inode): two names of one file are one candidate, two different files
       (a library loaded under its full name `libx.so.1.2` whose `DT_SONAME` is the
@@ -212,7 +213,10 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       uncacheable; so is a required library that matches no loaded image. Each matched
       library must be the file that was hashed (the loaded-image check, below). Libraries
       of the operating system (macOS `/usr/lib`, `/System`; Linux `/lib*`, `/usr/lib*`;
-      Windows `%SystemRoot%`) and the interpreter's are not keyed; a library listed with a
+      Windows `%SystemRoot%`) and the interpreter's (on Windows also the DLLs CPython ships
+      next to its executable, by name and place: `python3.dll`, `python3XX.dll` and its C
+      runtime, `vcruntime140*.dll`; another DLL there, or one of those names elsewhere, is
+      keyed) are not keyed; a library listed with a
       hash in the `RECORD` of the extension's own distribution (casadi's bundled
       `libcasadi` and `libc++`, pyarrow's `libarrow`) is covered by that `RECORD` hash,
       and one inside AeroForge's package by its tree digest;
@@ -355,8 +359,36 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       fails the check and the nodes reaching it are uncacheable: a false alarm, never a
       stale result. Link with `-Wl,--build-id` or keep such binaries on the container's
       own file system;
-    * PE (Windows): by the header's time stamp, image size and checksum (not exercised by
-      the test suite).
+    * PE (Windows): as for an ELF image without a build-id, by the file it was mapped from.
+      That file (`GetMappedFileNameW`, which follows a rename) must be the file at the path
+      it was loaded from: the same volume and file ID, on NTFS or ReFS (FAT and exFAT
+      derive a file ID from a directory entry that a new file may reuse, so there the check
+      is not made). Windows refuses to open a file for
+      writing while an image section maps it, so the bytes of that file are the ones mapped,
+      writable data included, and the identity is a SHA-256 of everything the file maps
+      (headers and every section's data). A rebuild that replaces the file, renaming the
+      loaded one aside as installers do (Windows does not let a loaded DLL's file be
+      overwritten; the tests replace binaries that way there), is a new file ID, whatever it
+      changed: code, a relocated pointer, `.data` alone, with or without a new time stamp.
+      As a second check, the code (the executable sections) must be the file's, compared
+      as at load address 0: each address the loader relocated (`HIGHLOW`, `DIR64`) has the load
+      address taken off (the file's preferred base for the file), so a changed pointer is
+      seen and ASLR is not; the places it overwrites are left out (the import address
+      table, the delay-load tables the helper fills on a function's first call, and the
+      bytes each dynamic value relocation of the load configuration names, such as the
+      function-override thunks of current Windows DLLs and of vcruntime140.dll). Read-only
+      data is not compared in memory, since an image may write it itself (`.mrdata`; MinGW's
+      runtime pseudo-relocator fills the `.refptr` slots of auto-imported data in `.rdata`,
+      as the hosted x64 run showed in casadi's extension and `libcasadi.dll`); the file ID
+      already covers it. A table that
+      cannot be read (another version, an unknown relocation type, one that runs past its
+      section) leaves its places in the comparison, with a warning naming the image: a
+      false alarm at worst. Where the file IDs cannot be read, or memory outside the image
+      would be read, the check is not made and the node is uncacheable, with a warning. The
+      header alone did not tell two builds apart: its time stamp counts seconds and the
+      checksum is 0 unless the linker is asked for one, so a rebuild within one second that
+      kept the image size had the same header (found by the hosted Windows run: a cffi
+      module rebuilt after import was served from the old build).
 
     The module's own `PyModuleDef`, which lies in its binary, locates the loaded image of an
     extension module. Code reached through an object (a function, a type) is attributed to
@@ -607,7 +639,8 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
     otherwise bump `version` or delete `results/`. (Extension binaries are checked against
     the loaded image, above; project Python code is keyed by its code objects, so its
     edits in this window are seen.) The loaded-image check itself does not run where the
-    image cannot be read: not CPython, or an image that is not Mach-O, ELF or PE;
+    image cannot be read: not CPython, or an image that is not Mach-O, ELF or PE (a PE image
+    whose check cannot be made makes the node uncacheable instead);
   * **a loaded binary overwritten in place** (the same inode: `cp` onto an existing file,
     `open(path, "r+b")`), instead of being replaced by a new file. On Linux the read-only
     pages in memory then show the new bytes while the writable pages already copied keep

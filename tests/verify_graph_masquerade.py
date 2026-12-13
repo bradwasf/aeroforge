@@ -16,12 +16,13 @@ import sysconfig
 from pathlib import Path
 from typing import Any
 
+import _native_build as native
 import _verify_model_r6_helpers as H6
 import pytest
 
 HERE = Path(__file__).parent
 needs_cc = pytest.mark.skipif(not H6.have_cc(), reason="no C compiler (cc) on PATH")
-DYLIB = ".dylib" if sys.platform == "darwin" else ".so"
+DYLIB = native.SHLIB
 
 
 def _py(script: str, paths: tuple[Path, ...] = ()) -> Any:
@@ -38,7 +39,7 @@ def _py(script: str, paths: tuple[Path, ...] = ()) -> Any:
 
 
 def _cc(args: list[str]) -> None:
-    subprocess.run(["cc", *args], check=True, capture_output=True)
+    native.cc(args)
 
 
 def _assert_never_stale(runs: list[dict[str, Any]], what: str) -> None:
@@ -229,7 +230,7 @@ def _build_cffi(dest: Path, body: str, k: int, link: str | None = None) -> None:
         args += ["-L", str(dest), f"-l{link}", f"-Wl,-rpath,{dest}"]
     _cc(args)
     src.unlink()
-    os.replace(tmp, dest / ("_vmc" + H6.EXT))
+    native.replace(tmp, dest / ("_vmc" + H6.EXT))
 
 
 @needs_cc
@@ -267,7 +268,7 @@ def test_project_cffi_wrapping_a_project_library_rebuilt_alone(tmp_path: Path):
         if sys.platform == "darwin":
             args += ["-install_name", str(lib)]
         _cc(args)
-        os.replace(tmp, lib)
+        native.replace(tmp, lib)
         if k == 1:  # the cffi module is built once, against the first library
             _build_cffi(
                 tmp_path,
@@ -289,7 +290,8 @@ from aeroforge.graph import AnalysisNode
 from aeroforge.graph import node as N
 from _vmc import lib
 if sys.argv[-1] == "rebuild":  # a rebuild while the process (a notebook kernel) runs
-    os.replace(NEXT, CUR)
+    import _native_build
+    _native_build.replace(NEXT, CUR)
 
 class ViaLib(AnalysisNode):
     type_id, version, produces = "vm.cffi.r65", "1", V.Val
@@ -490,7 +492,7 @@ def test_dlopen_lib_is_uncacheable_with_a_named_reason(tmp_path: Path):
         core.write_text(f"int core(int x) {{ return x * {k}; }}\n")
         tmp = tmp_path / "core.tmp"
         _cc(["-shared", "-fPIC", "-o", str(tmp), str(core)])
-        os.replace(tmp, lib)
+        native.replace(tmp, lib)
         runs.append(_py(DLOPEN_NODE.replace("LIBPATH", repr(str(lib))), (tmp_path,)))
     assert runs[0]["ol_type"] == "_cffi_backend.Lib"  # the masquerading case is exercised
     for name, held in (

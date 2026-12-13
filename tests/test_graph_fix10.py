@@ -160,10 +160,12 @@ def test_r10_3_function_in_a_container_is_keyed_with_its_globals_below_a_namespa
 GATE_SOURCE = r"""
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
-#include <unistd.h>
+#include <stdio.h>
 static struct PyModuleDef md = {PyModuleDef_HEAD_INIT, "r10gate", NULL, -1, NULL};
 PyMODINIT_FUNC PyInit_r10gate(void) {
-  if (access("MARKER", F_OK) == 0) {
+  FILE* marker = fopen("MARKER", "rb");
+  if (marker != NULL) {
+    fclose(marker);
     PyErr_SetString(PyExc_ImportError, "r10gate: blocked in this process");
     return NULL;
   }
@@ -195,7 +197,7 @@ def test_r10_1_child_that_cannot_load_a_parent_extension_fails_cleanly(tmp_path)
     nodes.mkdir()
     _ext(ext)
     marker = tmp_path / "blocked"
-    H7.cc(ext, GATE_SOURCE.replace("MARKER", str(marker)), "r10gate" + H6.EXT)
+    H7.cc(ext, GATE_SOURCE.replace("MARKER", marker.as_posix()), "r10gate" + H6.EXT)
     H6.node_module(nodes, "r10p", "r10.p", "from r8cb import f", "f()", '    executor = "process"')
     env_script = PROC.replace("sys.argv[1]", repr(str(marker)))
     got = _py(env_script, [nodes, ext])

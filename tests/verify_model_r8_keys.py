@@ -515,7 +515,7 @@ def test_c4_weak_library_present_rebuilt_reruns(tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="the glibc/dyld rules of _resolve_linked; on Windows it "
                     "takes another path (the loader reuses a module by base name: "
-                    "module_by_name_nt)")
+                    "_resolve_by_base_name)")
 def test_c5_soname_and_file_name_candidates_are_ambiguous(monkeypatch):
     bound, other = "/proj/build/libx.so.1.2", "/opt/other/libx.so.1"
     monkeypatch.setattr(node_mod, "_soname", lambda p: "libx.so.1")

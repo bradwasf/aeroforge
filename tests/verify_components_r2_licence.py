@@ -18,6 +18,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 from components_helpers import OTHER_PLATFORM, HttpsServer, Publisher, ThrowawayCA
 
 from aeroforge.components.bundle import import_bundle
@@ -255,10 +256,10 @@ def _ccwrap_link(tmp_path: Path, link_args: list[str]) -> tuple[Path, str]:
     """Build libfoo.a, link main through ccwrap with ``link_args``; return (arglog, nm output)."""
     cc = _cc()
     assert cc
-    (tmp_path / "foo.c").write_text("int aeroforge_r2_foo(void){return 42;}\n")
+    (tmp_path / "foo.c").write_text("int aeroforge_r2_foo(void){return 42;}\n", newline="")
     (tmp_path / "main.c").write_text(
         "int aeroforge_r2_foo(void);\nint main(void){return aeroforge_r2_foo()==42?0:1;}\n"
-    )
+    , newline="")
     subprocess.run([cc, "-c", "foo.c", "-o", "foo.o"], cwd=tmp_path, check=True)
     subprocess.run(["ar", "rcs", "libfoo.a", "foo.o"], cwd=tmp_path, check=True)
     log = tmp_path / "arglog.txt"
@@ -277,6 +278,7 @@ def _ccwrap_link(tmp_path: Path, link_args: list[str]) -> tuple[Path, str]:
     return log, nm
 
 
+@build_host_only
 @pytest.mark.skipif(_cc() is None, reason="needs a C compiler")
 def test_static_archive_by_path_is_refused_unless_declared(tmp_path: Path) -> None:
     log, nm = _ccwrap_link(tmp_path, ["libfoo.a"])
@@ -286,6 +288,7 @@ def test_static_archive_by_path_is_refused_unless_declared(tmp_path: Path) -> No
     assert check_static_links(log, [{"name": "foo", "archive": r"libfoo\.a$"}])["used"] == ["foo"]
 
 
+@build_host_only
 @pytest.mark.skipif(_cc() is None, reason="needs a C compiler")
 def test_static_archive_found_through_dash_l_is_refused_unless_declared(tmp_path: Path) -> None:
     log, nm = _ccwrap_link(tmp_path, ["-L.", "-lfoo"])
@@ -296,7 +299,7 @@ def test_static_archive_found_through_dash_l_is_refused_unless_declared(tmp_path
 
 def test_gnu_colon_archive_form_is_refused_unless_declared(tmp_path: Path) -> None:
     log = tmp_path / "arglog.txt"
-    log.write_text("gcc -c main.c -o main.o\ngcc -o main main.o -L. -l:libfoo.a\n")
+    log.write_text("gcc -c main.c -o main.o\ngcc -o main main.o -L. -l:libfoo.a\n", newline="")
     with pytest.raises(SystemExit, match="not declared"):
         check_static_links(log, [])
 

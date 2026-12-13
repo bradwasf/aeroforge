@@ -29,7 +29,7 @@ import threading
 import types
 import warnings
 import weakref
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Literal, Protocol
@@ -787,8 +787,9 @@ def _check_image(path: str, base: int, sig: tuple[int, ...] | None, what: str) -
     """Raise :class:`UnattributableCodeError` unless the image loaded at ``base`` is the
     version of ``path`` with signature ``sig`` (the version whose digest enters the key).
     Compared by Mach-O ``LC_UUID``, ELF build-id (without one: the mapping's device and inode
-    plus every read-only segment's bytes, R7-6) and the PE header; a format that cannot be
-    read is not checked (graph.md, 'Still not covered')."""
+    plus every read-only segment's bytes, R7-6) and PE (the mapped file's volume and file ID,
+    then everything it maps; a PE image whose check cannot be made is never equal); another
+    format is not checked (graph.md, 'Still not covered')."""
     with _file_lock:
         known = base in _memory_image_ids
         mem = _memory_image_ids.get(base)
@@ -1183,7 +1184,33 @@ def _interpreter_files() -> frozenset[str]:
         lib = sysconfig.get_config_var(var)
         if lib:
             out.add(os.path.join(libdir, lib))
+    if os.name == "nt":
+        homes = {sys.base_prefix, os.path.dirname(getattr(sys, "_base_executable", "") or "")}
+        out.update(_interpreter_dlls(filter(None, homes)))
     return frozenset(os.path.realpath(f) for f in out if f)
+
+
+#: the DLLs CPython ships next to its executable on Windows: ``python3.dll``,
+#: ``python3XY.dll`` (``t``: free-threaded, ``_d``: debug) and the C runtime
+#: (``vcruntime140.dll``, ``vcruntime140_1.dll``, ...)
+_INTERPRETER_DLL = re.compile(
+    rf"(python3|python3{sys.version_info.minor})t?(_d)?\.dll|vcruntime140[^\\/]*\.dll", re.I
+)
+
+
+def _interpreter_dlls(homes: Iterable[str]) -> set[str]:
+    """The interpreter's own DLLs in its directories ``homes``: only the names CPython ships
+    there (:data:`_INTERPRETER_DLL`), so another DLL placed next to the interpreter is still
+    a library a key names. Every MSVC-built extension imports that C runtime; without this it
+    was keyed as a project library (found by the hosted Windows run, R7-4)."""
+    out: set[str] = set()
+    for home in homes:
+        try:
+            names = os.listdir(home)
+        except OSError:
+            continue
+        out.update(os.path.join(home, n) for n in names if _INTERPRETER_DLL.fullmatch(n))
+    return out
 
 
 #: ``real path of an extension binary -> (module name, module)``; validated on every use.
@@ -1785,8 +1812,7 @@ def _resolve_linked(
     R8-3), Windows by base name. Exactly one loaded image (one file) must match. If several do, which one was bound depends on the order they were loaded in, which
     cannot be read back: :class:`UnattributableCodeError` (R7-4: ambiguous)."""
     if os.name == "nt":  # pragma: no cover - Windows: the loader reuses a module by base name
-        got = _native.module_by_name_nt(name)
-        return None if got is None else (_real(got[0]), got[1])
+        return _resolve_by_base_name(name, loader, images, what)
     by_base: dict[int, str] = {}
     if lib.get("format") == "macho":
         order = _expand_macho(name, loader, list(lib.get("rpaths", ())))
@@ -1812,6 +1838,26 @@ def _resolve_linked(
                 files.setdefault(_file_key(real), (real, b))
         for real, b in files.values():
             by_base[b] = real
+    if not by_base:
+        return None
+    if len(by_base) == 1:
+        b, p = next(iter(by_base.items()))
+        return p, b
+    raise UnattributableCodeError(
+        f"{what}: the library {name!r} that {loader} links matches several loaded images "
+        f"({', '.join(sorted(set(by_base.values())))}); which one the code calls cannot be "
+        "told, so the node is uncacheable (graph.md, 'Compiled code')"
+    )
+
+
+def _resolve_by_base_name(
+    name: str, loader: str, images: list[tuple[str, int]], what: str
+) -> tuple[str, int] | None:
+    """Windows: the loader binds an import to a loaded module of that base name (case
+    ignored). With more than one loaded, which one the code calls cannot be read back
+    (``GetModuleHandleW`` returns either), so that is ambiguous, as on POSIX (R7-4)."""
+    leaf = name.lower()
+    by_base = {b: _real(n) for n, b in images if os.path.basename(n).lower() == leaf}
     if not by_base:
         return None
     if len(by_base) == 1:
@@ -1857,7 +1903,10 @@ def _linked_identities(
             like = _memory_image_id(b)
             needed: list[tuple[str, bool]]
             if os.name == "nt":  # pragma: no cover - Windows only
-                needed = _native.pe_imports(b) or []
+                imports = _native.pe_imports(b)
+                if imports is None:
+                    raise UnattributableCodeError(f"{what}: the imports of {p} cannot be read")
+                needed = imports
                 lib: dict[str, Any] | None = {"format": "pe", "rpaths": []}
             else:
                 lib = _lib_info(p, s, like) if like is not None else None

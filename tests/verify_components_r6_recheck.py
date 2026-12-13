@@ -22,6 +22,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 SC = ROOT / "scripts" / "components"
@@ -65,6 +66,7 @@ def _wrap(
         "-Wl,a b,c",
     ],
 )
+@build_host_only
 def test_r7_odd_arguments_read_back_exactly(tmp_path: Path, odd: str) -> None:
     log = tmp_path / "args.log"
     r = _wrap(["-c", odd, "x.c"], log, tmp_path)
@@ -75,6 +77,7 @@ def test_r7_odd_arguments_read_back_exactly(tmp_path: Path, odd: str) -> None:
     assert Path(cwd).resolve() == tmp_path.resolve()
 
 
+@build_host_only
 @pytest.mark.parametrize("bad", ["a\tb", "a\nb"])
 def test_r7_tab_or_newline_stops_the_call_before_the_tool_runs(tmp_path: Path, bad: str) -> None:
     log, marker = tmp_path / "args.log", tmp_path / "ran"
@@ -83,11 +86,12 @@ def test_r7_tab_or_newline_stops_the_call_before_the_tool_runs(tmp_path: Path, b
     assert not marker.exists() and not log.exists()
 
 
+@build_host_only
 def test_r7_log_path_with_space_and_quote_round_trips_its_copies(tmp_path: Path) -> None:
     d = tmp_path / "it's a dir"
     d.mkdir()
     log = d / "args.log"
-    (tmp_path / "f.rsp").write_text("-c x.c\n")
+    (tmp_path / "f.rsp").write_text("-c x.c\n", newline="")
     r = _wrap(["@f.rsp"], log, tmp_path)
     assert r.returncode == 0, r.stderr
     [(_, _, fields)] = linkcheck.parse_log(log, every_call=True, require_quoting=True)
@@ -104,18 +108,20 @@ def _check_build(log: Path) -> None:
     check_static_links(log, DECL, linker="ld64", require_quoting=True, require_rsp_copies=True)
 
 
+@build_host_only
 def test_r7_nested_name_with_a_newline_has_no_copy_and_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "top.rsp").write_text("'@in\nner.rsp'\n")
-    (tmp_path / "in\nner.rsp").write_text(str(tmp_path / "libundecl.a") + "\n")
+    (tmp_path / "top.rsp").write_text("'@in\nner.rsp'\n", newline="")
+    (tmp_path / "in\nner.rsp").write_text(str(tmp_path / "libundecl.a") + "\n", newline="")
     log = tmp_path / "args.log"
     assert _wrap(["@top.rsp", "-o", "app"], log, tmp_path).returncode == 0
     with pytest.raises(SystemExit, match="has no call-time copy"):
         _check_build(log)
 
 
+@build_host_only
 def test_r7_unparsable_nested_file_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "top.rsp").write_text("@inner.rsp\n")
-    (tmp_path / "inner.rsp").write_text("'unterminated\n")
+    (tmp_path / "top.rsp").write_text("@inner.rsp\n", newline="")
+    (tmp_path / "inner.rsp").write_text("'unterminated\n", newline="")
     log = tmp_path / "args.log"
     assert _wrap(["@top.rsp", "-o", "app"], log, tmp_path).returncode == 0
     with pytest.raises(SystemExit, match=r"cannot be parsed|cannot be read|no call-time copy"):
@@ -129,10 +135,10 @@ def test_r7_driver_resolves_a_nested_response_file_against_the_working_directory
     """ccwrap copies a nested ``@name`` relative to the call's directory. That is right only if
     the driver resolves it there too, not against the including file's directory (measured)."""
     (tmp_path / "dir").mkdir()
-    (tmp_path / "dir" / "top.rsp").write_text("@sub.rsp\n")
-    (tmp_path / "dir" / "sub.rsp").write_text("-DFROMDIR\n")
-    (tmp_path / "sub.rsp").write_text("-DFROMCWD\n")
-    (tmp_path / "x.c").write_text("int x;\n")
+    (tmp_path / "dir" / "top.rsp").write_text("@sub.rsp\n", newline="")
+    (tmp_path / "dir" / "sub.rsp").write_text("-DFROMDIR\n", newline="")
+    (tmp_path / "sub.rsp").write_text("-DFROMCWD\n", newline="")
+    (tmp_path / "x.c").write_text("int x;\n", newline="")
     out = subprocess.run(
         ["cc", "-E", "-dM", "@dir/top.rsp", "x.c"],
         cwd=tmp_path,
@@ -162,7 +168,8 @@ def test_r7_forged_hash_without_a_written_map_ties_nothing(tmp_path: Path) -> No
     empty_map.write_bytes(b"")
     log.write_text(
         f"{tmp_path}\t'cc' 'x.o' '-o' 'app'\tquoting=sh\tmap={empty_map}\tstatus=0\t"
-        f"out_sha256={sha}\n"
+        f"out_sha256={sha}\n",
+        newline="",
     )
     assert linkcheck.linked_outputs(log, linker="ld64") == {}
 
@@ -456,7 +463,7 @@ def test_r7_verify_reports_a_modified_and_a_missing_installed_file(tmp_path: Pat
         tree = m.store.object_dir(rec["object"].split("/")[-1])
         lic = next(tree.rglob("LICENSE"))
         lic.chmod(0o644)
-        lic.write_text("MIT test licencf\n")  # same size, one byte changed
+        lic.write_text("MIT test licencf\n", newline="")  # same size, one byte changed
         assert [r.status for r in m.verify(smoke=False)] == ["modified"]
         lic.unlink()
         assert [r.status for r in m.verify(smoke=False)] in (["modified"], ["missing"])

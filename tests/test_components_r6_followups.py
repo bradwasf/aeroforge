@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 SC = ROOT / "scripts" / "components"
@@ -71,7 +72,7 @@ def _wrap(args: list[str], log: Path, cwd: Path, tool: str = "true", stdin: str 
 
 def _fake_ld(d: Path) -> str:
     p = d / "fake-ld"
-    p.write_text(FAKE_LD)
+    p.write_text(FAKE_LD, newline="")
     p.chmod(0o755)
     return str(p)
 
@@ -90,27 +91,29 @@ def _ar(path: Path) -> Path:
 # =============================================================================================
 # #89: response files named inside response files are copied when the call runs
 # =============================================================================================
+@build_host_only
 def test_a_nested_response_file_is_judged_from_its_call_time_copy(tmp_path: Path) -> None:
     """Argument check only (no map): the nested file named an undeclared archive when the call
     ran and was rewritten afterwards. Before #89 the rewritten file was read and passed."""
     _ar(tmp_path / "lib" / "libundecl.a")
-    (tmp_path / "link.rsp").write_text("-o p m.o @libs.rsp\n")
-    (tmp_path / "libs.rsp").write_text("lib/libundecl.a\n")
+    (tmp_path / "link.rsp").write_text("-o p m.o @libs.rsp\n", newline="")
+    (tmp_path / "libs.rsp").write_text("lib/libundecl.a\n", newline="")
     log = tmp_path / "log"
     assert _wrap(["@link.rsp"], log, tmp_path).returncode == 0
-    (tmp_path / "libs.rsp").write_text("\n")
+    (tmp_path / "libs.rsp").write_text("\n", newline="")
     (tmp_path / "link.rsp").unlink()
     with pytest.raises(SystemExit, match="libundecl"):
         check_static_links(log, [], linker="ld64")
 
 
+@build_host_only
 def test_every_nested_form_is_copied_and_a_cycle_ends(tmp_path: Path) -> None:
-    (tmp_path / "a.rsp").write_text("-o p m.o @b.rsp '-Wl,-x,@c.rsp' @a.rsp\n")
-    (tmp_path / "b.rsp").write_text("-Xlinker @d.rsp @a.rsp\n")
-    (tmp_path / "c.rsp").write_text("x\n")
-    (tmp_path / "d.rsp").write_text("y\n")
-    (tmp_path / "with space.rsp").write_text("z\n")
-    (tmp_path / "e.rsp").write_text('"@with space.rsp"\n')
+    (tmp_path / "a.rsp").write_text("-o p m.o @b.rsp '-Wl,-x,@c.rsp' @a.rsp\n", newline="")
+    (tmp_path / "b.rsp").write_text("-Xlinker @d.rsp @a.rsp\n", newline="")
+    (tmp_path / "c.rsp").write_text("x\n", newline="")
+    (tmp_path / "d.rsp").write_text("y\n", newline="")
+    (tmp_path / "with space.rsp").write_text("z\n", newline="")
+    (tmp_path / "e.rsp").write_text('"@with space.rsp"\n', newline="")
     log = tmp_path / "log"
     assert _wrap(["@a.rsp", "@e.rsp"], log, tmp_path).returncode == 0
     copies = linkcheck.response_copies(_fields(log)[0])
@@ -119,31 +122,32 @@ def test_every_nested_form_is_copied_and_a_cycle_ends(tmp_path: Path) -> None:
         assert Path(copy).read_text() == (tmp_path / name).read_text()
 
 
+@build_host_only
 def test_build_mode_refuses_a_response_file_without_a_call_time_copy(tmp_path: Path) -> None:
-    (tmp_path / "x.rsp").write_text("-o p m.o @y.rsp\n")
-    (tmp_path / "y.rsp").write_text("m2.o\n")
+    (tmp_path / "x.rsp").write_text("-o p m.o @y.rsp\n", newline="")
+    (tmp_path / "y.rsp").write_text("m2.o\n", newline="")
     log = tmp_path / "log"
     copy = tmp_path / "log.rsp.AAAAAAAAAA"
-    copy.write_text("-o p m.o @y.rsp\n")
+    copy.write_text("-o p m.o @y.rsp\n", newline="")
     # the top-level file has a copy, the nested one (as an older ccwrap wrote it) has none
-    log.write_text(f"{tmp_path}\t'cc' '@x.rsp'\tquoting=sh\trsp='x.rsp' '{copy}'\n")
+    log.write_text(f"{tmp_path}\t'cc' '@x.rsp'\tquoting=sh\trsp='x.rsp' '{copy}'\n", newline="")
     assert check_static_links(log, [], linker="ld64")["link_lines"] == 1  # the old reading
     with pytest.raises(SystemExit, match=r"y\.rsp has no call-time copy"):
         check_static_links(log, [], linker="ld64", require_rsp_copies=True)
-    log.write_text(f"{tmp_path}\t'cc' '@x.rsp'\tquoting=sh\n")
+    log.write_text(f"{tmp_path}\t'cc' '@x.rsp'\tquoting=sh\n", newline="")
     with pytest.raises(SystemExit, match=r"x\.rsp has no call-time copy"):
         check_static_links(log, [], linker="ld64", require_rsp_copies=True)
 
 
 @needs_ld64
 def test_a_real_link_through_deleted_nested_response_files_is_checked(tmp_path: Path) -> None:
-    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")
-    (tmp_path / "und.c").write_text("int und(void){return 1;}\n")
+    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n", newline="")
+    (tmp_path / "und.c").write_text("int und(void){return 1;}\n", newline="")
     subprocess.run(["cc", "-c", "m.c", "und.c"], cwd=tmp_path, check=True)
     (tmp_path / "lib").mkdir()
     subprocess.run(["ar", "rcs", "lib/libdecl.a", "und.o"], cwd=tmp_path, check=True)
-    (tmp_path / "link.rsp").write_text("-o p m.o @libs.rsp\n")
-    (tmp_path / "libs.rsp").write_text("lib/libdecl.a\n")
+    (tmp_path / "link.rsp").write_text("-o p m.o @libs.rsp\n", newline="")
+    (tmp_path / "libs.rsp").write_text("lib/libdecl.a\n", newline="")
     log = tmp_path / "log"
     p = _wrap(["@link.rsp"], log, tmp_path, tool="cc")
     assert p.returncode == 0, p.stderr
@@ -158,6 +162,7 @@ def test_a_real_link_through_deleted_nested_response_files_is_checked(tmp_path: 
 # =============================================================================================
 # #89 O6: the link's output is hashed when the tool exits; an overwrite later is not tied
 # =============================================================================================
+@build_host_only
 def test_ccwrap_logs_the_status_and_the_hash_of_what_the_link_wrote(tmp_path: Path) -> None:
     log = tmp_path / "log"
     p = _wrap(["-o", "bin-app", "m.o"], log, tmp_path, tool=_fake_ld(tmp_path), stdin="hi\n",
@@ -198,15 +203,15 @@ def test_a_compile_is_logged_without_an_output_hash(tmp_path: Path) -> None:
 def test_a_mapped_line_without_a_logged_hash_ties_nothing(tmp_path: Path) -> None:
     """An older ccwrap line (no out_sha256): the file's content now is not evidence."""
     (tmp_path / "app").write_bytes(b"binary")
-    (tmp_path / "app.map").write_text("# Path: app\n")
+    (tmp_path / "app.map").write_text("# Path: app\n", newline="")
     log = tmp_path / "log"
-    log.write_text(f"{tmp_path}\t'cc' '-o' 'app' 'm.o'\tquoting=sh\tmap={tmp_path / 'app.map'}\n")
+    log.write_text(f"{tmp_path}\t'cc' '-o' 'app' 'm.o'\tquoting=sh\tmap={tmp_path / 'app.map'}\n", newline="")
     assert linkcheck.linked_outputs(log, linker="ld64") == {}
 
 
 @needs_ld64
 def test_a_real_link_logs_the_hash_of_its_binary(tmp_path: Path) -> None:
-    (tmp_path / "m.c").write_text("int main(void){return 0;}\n")
+    (tmp_path / "m.c").write_text("int main(void){return 0;}\n", newline="")
     log = tmp_path / "log"
     assert _wrap(["-o", "app", "m.c"], log, tmp_path, tool="cc").returncode == 0
     sha = hashlib.sha256((tmp_path / "app").read_bytes()).hexdigest()
