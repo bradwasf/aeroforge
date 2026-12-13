@@ -1,5 +1,5 @@
 """Round-4 verification (Part E.A.1, B10): XFOIL 6.99 re-run of the 16-series TE study on the
-code's own output after D-047 (option B, L = max(L_min, y_t(1))).
+code's own output under the adopted 16-series TE blend (option B, L = max(L_min, y_t(1))).
 
 Observation script, not a test. Run from the repository root:
 
@@ -10,7 +10,7 @@ the case matrix are those of ``verify_r3_te16_xfoil.py`` (round 3), unchanged.
 
 Treatments:
 
-* ``B``  the code's own ``naca16_section`` output (D-047), not modified;
+* ``B``  the code's own ``naca16_section`` output (option B, L = max(L_min, y_t(1))), not modified;
 * ``A``  control: the code with ``sixteen_te_blend_length`` replaced in-process by
          ``sixteen_te_min_monotone_length`` (round-2 option A);
 * ``U0`` uncambered 16-012 at the same stations.

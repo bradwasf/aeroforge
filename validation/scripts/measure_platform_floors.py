@@ -1,4 +1,4 @@
-"""Measure the OS floor of everything a component release ships (D-045).
+"""Measure the OS floor of everything a component release ships (platform minimums follow the maximum measured dependency floor).
 
 Usage (from the repository root):
 

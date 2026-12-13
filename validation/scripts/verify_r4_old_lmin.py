@@ -1,4 +1,4 @@
-"""Round-4 verification (Part E.A.1, B2 and B8): compare the D-047 code with the round-2 code.
+"""Round-4 verification (Part E.A.1, B2 and B8): compare the option-B 16-series TE blend (L = max(L_min, y_t(1))) with the round-2 code.
 
 Observation script; run from the repository root (needs git history):
 

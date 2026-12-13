@@ -2,7 +2,7 @@
 
 Module: `validation/benchmarks/` (docs/modules/benchmarks.md). Status claimed: **implemented**
 (the database validates; transcriptions are second-read; scoring runs). Human review is still
-needed before these scores set adapter validated domains (D-015 §2).
+needed before these scores set adapter validated domains and model-form uncertainty in the adapter manifests.
 
 **Current state (2026-12-12, fix/avl-xfoil-accuracy, #62 round 2).** The committed results are
 the re-score at `9a01481` (fix round of #116; `results/run.json`): `scored 1052 points (+133

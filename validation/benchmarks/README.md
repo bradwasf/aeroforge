@@ -1,7 +1,8 @@
 # Experimental benchmark database
 
 Published wind-tunnel and flight-test results, transcribed with full provenance, plus a harness
-that scores AeroForge's solver adapters against them (DECISIONS.md D-015). The full method is in
+that scores AeroForge's solver adapters against them to establish each solver's validated domain
+and model-form uncertainty. The full method is in
 [`docs/modules/benchmarks.md`](../../docs/modules/benchmarks.md). The current database, the
 transcription checks and the scores are in
 [`validation/reports/benchmarks.md`](../reports/benchmarks.md).

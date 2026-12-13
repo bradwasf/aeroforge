@@ -7,7 +7,7 @@ first-read transcription files.
 Values in case files are stored exactly as printed in the source (``as_printed``) and as numbers
 (``value`` / ``rows``); the checks here guarantee the two agree, that printed derived columns
 (e.g. l/d) are consistent with the transcribed columns, and that the case equals the
-transcriber's first-read record. They also enforce the honesty invariants of D-015: print
+transcriber's first-read record. They also enforce the benchmark-honesty invariants: print
 resolution is kept apart from measurement uncertainty, every compared value carries a measurement
 uncertainty (possibly ``not_stated``), figure-located data are flagged as digitised, a first-read
 record exists, and each dataset's Reynolds number equals the one printed in the source.
@@ -354,7 +354,7 @@ def validate_case(case: dict[str, Any], path: Path | None = None, *, root: Path 
         errs += _first_read_errors(case, root / tr["first_read_file"])
     elif any(True for _ in iter_entries(case)):
         errs.append("transcription.first_read_file is required: the case has transcribed entries "
-                    "(D-015 double transcription)")
+                    "(independent double transcription)")
     if tr.get("second_read_file"):
         sp2 = root / tr["second_read_file"]
         if not sp2.is_file():
@@ -369,7 +369,7 @@ def validate_case(case: dict[str, Any], path: Path | None = None, *, root: Path 
 
 
 def _honesty_errors(case: dict[str, Any]) -> list[str]:
-    """D-015 invariants that the schema alone cannot express (defect D5 of the PR #32 review)."""
+    """Benchmark-honesty invariants that the schema alone cannot express (defect D5 of the PR #32 review)."""
     errs: list[str] = []
     digitised = case["transcription"]["digitised"]
     for ds in case["measurements"]:
