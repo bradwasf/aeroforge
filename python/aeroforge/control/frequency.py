@@ -29,13 +29,21 @@ value of the same realisation at the same binary64 point. For ``n > 20``, and in
 floating-point path of :func:`crossings` / :func:`hinf_norm` for any ``n`` (R5-D5), it is the
 first-order estimate
 
-    err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|) + 2 u |G|,
+    err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|) + 4 |y|' |B - M x|
+             + 2 u |G| + 2^-1074,
     gamma  = 4 (3n + 4) u,  u = 2^-53,
 
-with ``x = M^-1 B`` and ``y' = C M^-1`` (an adjoint solve), from LU backward stability
-(Higham 2002, Thm 9.4 [HIGHAM2002]) and first-order componentwise perturbation theory. It is
-**not** a bound: componentwise growth ``|L^||U^|`` much larger than ``|pI - A|`` is not covered
-(round-3 re-check R3-D4: actual/estimate up to 26.7 on companion forms, 1.1e14 on an all-pass).
+with ``x = M^-1 B`` and ``y' = C M^-1`` (an adjoint solve). The first term is from LU
+backward stability (Higham 2002, Thm 9.4 [HIGHAM2002]) and first-order componentwise
+perturbation theory; it also covers the rounding of the residual in the second. The second
+term (#121) uses ``C x - C x_exact = -y' (B - M x)``, exact for the exact ``y``: it carries
+the actual error of the solve, including componentwise growth ``|L^||U^|`` much larger than
+``|pI - A|`` and the normwise (not componentwise) backward error of the equilibrated solve on
+extreme-range data. Before it was added, round 3 measured actual/estimate up to 26.7 on
+companion forms and 1.1e14 on an all-pass (R3-D4), and #121 found misses on 133 of 2300
+extreme realisations. The last two terms cover the rounding of the value to binary64. It is
+still **not** a bound: ``y`` is a computed solution, and the result is first order in its
+error.
 
 Floating-point crossover search (:func:`crossings`, ``n > 20``)
 ---------------------------------------------------------------
@@ -442,6 +450,15 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
 
     Power-of-two scalings are exact unless an entry leaves the binary64 range, so the solution
     is that of the data handed in. Raises ``LinAlgError`` like ``np.linalg.solve``.
+
+    Accuracy (#121) is normwise in the units of ``M2``: ``||Dc^-1 (x^ - x)||_inf`` is at most
+    ``128 n u kappa(M2) ||Dc^-1 x||_inf``, plus ``4 * 2^-1074`` per component for subnormal
+    results. This holds by proof for accepted unscaled columns and was measured for the
+    scaled path (0 failures in 1920 well-conditioned extreme systems, worst 0.13 of the
+    bound). It is not componentwise: a component whose column of ``M2`` is small relative to
+    the others can be inaccurate in absolute terms even when ``M`` is well conditioned
+    componentwise. :func:`evaluate_with_error`'s residual term carries that error into the
+    estimate.
     """
     M = np.asarray(M, complex)
     single = M.ndim == 2
@@ -624,6 +641,45 @@ def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
     return out
 
 
+#: Rounding a value to binary64 errs by at most ``u |G|`` in the normal range and by at most
+#: ``2^-1075`` in the subnormal range; the estimate adds ``2 u |G|`` and this (#121).
+_SUBNORMAL = 2.0**-1074
+
+
+def _residual_error(M: np.ndarray, x: np.ndarray, y: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The residual term ``|y|' |b - M x|`` of the error estimate, per point (#121).
+
+    ``M`` is ``(k, n, n)``; the computed ``x`` (``M x ~ b``) and ``y`` (``y' M ~ C``) are
+    ``(k, n)``; ``b`` is ``(n,)``. With the exact adjoint ``y``, ``C x - C x_exact = -y' (b -
+    M x)`` exactly, so this term (with the rounding of the residual, which the componentwise
+    term covers) is the error of the solve, whatever the backward error of the LU was: it
+    covers pivot growth ``|L||U| >> |M|`` and the normwise (not componentwise) backward
+    error of the equilibrated solve, which the componentwise model ``|E| <= gamma |M|`` does
+    not. Only the use of the computed ``y`` makes it first order. Each row of the residual is
+    formed after an exact power-of-two shift by its largest term (no product over- or
+    underflows that matters), and the sum over rows in base-2 logarithms.
+    """
+    with np.errstate(all="ignore"):
+        xm = np.maximum(np.abs(x.real), np.abs(x.imag))
+        # a zero x_j gets the lowest exponent, so its column of M is shifted to 0 (not inf)
+        ex = np.where(xm > 0, np.frexp(xm)[1], -_EXP_CLIP)  # (k, n)
+        xn = _shift(x, -ex)  # |xn|_box in [1/2, 1) or 0
+        mm = np.maximum(np.abs(M.real), np.abs(M.imag))
+        em = np.where(mm > 0, np.frexp(mm)[1], _NO_EXP)
+        pe = np.where((xm[:, None, :] > 0) & (mm > 0), em + ex[:, None, :], _NO_EXP)
+        bm = np.abs(b)
+        eb = np.where(bm > 0, np.frexp(bm)[1], _NO_EXP)
+        P = np.maximum(pe.max(axis=2), eb[None, :])  # (k, n)
+        P = np.where(P <= _NO_EXP, 0, P)
+        Ms = _shift(M, ex[:, None, :] - P[:, :, None])  # |M_ij x_j| 2^-P_i <= 1 after xn
+        rs = _shift(np.asarray(b, complex)[None, :], -P) - np.einsum("kij,kj->ki", Ms, xn)
+        t = np.log2(np.abs(y)) + np.log2(np.abs(rs)) + P  # log2 |y_i| |r_i|
+        tmax = t.max(axis=1)
+        safe = np.where(np.isfinite(tmax), tmax, 0.0)
+        out = np.exp2(tmax + np.log2(np.sum(np.exp2(t - safe[:, None]), axis=1)))
+    return np.where(np.isnan(out), np.inf, out)  # NaN only from inf * 0: undetermined
+
+
 def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
                         pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """``G = C (pI - A)^-1 B`` (no feedthrough) at ``pts`` and its evaluation error.
@@ -659,7 +715,8 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
         gj = complex(C[0] @ xj)
         ax, ay = np.abs(xj), np.abs(yj)
         t = ay @ absA @ ax + abs(pj) * (ay @ ax) + ay @ absB + ax @ absC
-        return gj, float(gam * t + 2.0 * _U * abs(gj))
+        rt = ERR_SAFETY * _residual_error(Mj[None], xj[None], yj[None], B[:, 0])[0]
+        return gj, float(gam * t + rt + 2.0 * _U * abs(gj) + _SUBNORMAL)
 
     with np.errstate(all="ignore"):
         for k in range(0, pts.size, chunk):
@@ -678,7 +735,8 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
             t = (np.einsum("ki,ij,kj->k", ay, absA, ax) + np.abs(p) * np.sum(ay * ax, axis=1)
                  + ay @ absB + ax @ absC)
             G[k:k + chunk] = g
-            err[k:k + chunk] = gam * t + 2.0 * _U * np.abs(g)
+            err[k:k + chunk] = (gam * t + ERR_SAFETY * _residual_error(M, x, y, B[:, 0])
+                                + 2.0 * _U * np.abs(g) + _SUBNORMAL)
     bad = ~(np.isfinite(G) & np.isfinite(err))
     G[bad] = complex(math.inf, 0.0)
     err[bad] = math.inf

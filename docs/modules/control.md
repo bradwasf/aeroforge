@@ -234,10 +234,17 @@ uses a log grid bounded by the loop gain:
   loops.
 
 Sign changes are *resolved* against the first-order error estimate
-`err = γ (|y|ᵀ(|A| + |p| I)|x| + |y|ᵀ|B| + |C||x|) + 2u|G|`, `γ = 4(3n + 4)u` (from LU backward
-stability, Higham 2002 Thm 9.4 [HIGHAM2002]), and polished with Brent's method. The estimate is
-**not a bound**: the round-3 re-check measured actual/estimate up to 26.7 on companion forms and
-1.1e14 on an all-pass (R3-D4). A discrete loop with poles at both `z = ±1` gets no seeds
+`err = γ (|y|ᵀ(|A| + |p| I)|x| + |y|ᵀ|B| + |C||x|) + 4|y|ᵀ|B − M x| + 2u|G| + 2⁻¹⁰⁷⁴`,
+`γ = 4(3n + 4)u` (the first term from LU backward stability, Higham 2002 Thm 9.4
+[HIGHAM2002]), and polished with Brent's method. The residual term (issue #121) comes from
+`C x − C x_exact = −yᵀ(B − M x)`, exact for the exact adjoint `y`. The residual is formed row by
+row after an exact power-of-two shift, so it does not under- or overflow. The term carries
+the actual error of the solve, including pivot growth `|L||U| ≫ |pI − A|`. Without it, the
+round-3 re-check measured actual/estimate up to 26.7 on companion forms and 1.1e14 on an
+all-pass (R3-D4). Issue #121 found misses on 133 of 2300 extreme realisations; now there are
+none in two corpora of 2300 each. On ordinary loops the term changes the estimate by under 2%.
+The estimate is still **not a bound**: `y` is a computed solution, and the estimate is first
+order in its error. A discrete loop with poles at both `z = ±1` gets no seeds
 (R3-D1). The H∞ `upper` is a floating-point pencil result, and a sharp resonance can be missed
 (R3-D3). Every result of this path therefore carries the flag `unverified` (severity `error`, so
 `status = "unvalidated"`). Unresolvable intervals and endpoints are flagged

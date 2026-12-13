@@ -451,3 +451,62 @@ def test_c5b_scaled_path_passes_bit_identical_to_main() -> None:
         ref = _csolve_main(M, R)
         out = fr._csolve(M, R)
     assert np.array_equal(_bits(out), _bits(ref))
+
+
+# ------------------------------------------------------------------------------------------
+# Item 2 (regression guards, added after the measurement in the validation report): the
+# estimates_only error estimate covers the exact error on extreme realisations
+# ------------------------------------------------------------------------------------------
+def _estimate_misses(A: np.ndarray, B: np.ndarray, C: np.ndarray, pts: np.ndarray) -> list:
+    with fr.estimates_only(), np.errstate(all="ignore"):
+        G, err = fr.evaluate_with_error(A, B, C, pts)
+    out = []
+    for p, g, e in zip(pts, G, err, strict=True):
+        if not (np.isfinite(g) and np.isfinite(e)):
+            continue  # flagged (inf), not a silent miss
+        try:
+            gr, gi = fr.exact_evaluate(A, B, C, 0.0, Fraction(float(p.real)),
+                                       Fraction(float(p.imag)))
+        except ZeroDivisionError:
+            continue
+        dr, di = Fraction(float(g.real)) - gr, Fraction(float(g.imag)) - gi
+        if dr * dr + di * di > Fraction(float(e)) ** 2:
+            out.append((p, g, e))
+    return out
+
+
+@pytest.mark.parametrize("chunk", range(3))
+def test_estimates_only_covers_extreme_realisations(chunk: int) -> None:
+    """300 realisations of the design corpus (seeds 121 700+): ``n`` in {2, 3}, entries of
+    ``A``, ``B``, ``C`` with exponents in ``[-400, 400]`` and 20% zeros, one point ``j w`` with
+    ``w`` in {0, 1, 2^k}. Main missed 133 of the 2300 (some by 1e14); now 0 of 2300, and 0 of
+    the 2300 of the holdout corpus."""
+    rng = np.random.default_rng(121_700 + chunk)
+    misses = []
+    for _ in range(100):
+        n = int(rng.integers(2, 4))
+        A = _rand_part(rng, (n, n), -400, 400, 0.2)
+        B = _rand_part(rng, (n, 1), -400, 400, 0.2)
+        C = _rand_part(rng, (1, n), -400, 400, 0.2)
+        while not B.any():
+            B = _rand_part(rng, (n, 1), -400, 400, 0.2)
+        while not C.any():
+            C = _rand_part(rng, (1, n), -400, 400, 0.2)
+        t = rng.integers(0, 3)
+        w = 0.0 if t == 0 else 1.0 if t == 1 else float(np.ldexp(1.0, int(rng.integers(-400, 401))))
+        misses += _estimate_misses(A, B, C, np.array([1j * w]))
+    assert not misses, misses[:5]
+
+
+def test_estimates_only_covers_all_pass_and_bad_12_558() -> None:
+    """The round-3 all-pass case (R3-D4: actual/estimate 1.1e14 at ``p = 0``) and the
+    ``bad_12_558`` system as a transfer function, under ``estimates_only``."""
+    import scipy.signal as sig
+
+    num = np.polymul([-1.0, 2.0], [1.0, -3.0])
+    den = np.polymul([1.0, 2.0], [1.0, 3.0])
+    A, B, C, _ = sig.tf2ss(np.polydiv(num, den)[1], den)
+    pts = np.concatenate([[0j], 1j * np.geomspace(1e-3, 1e3, 41)])
+    assert not _estimate_misses(A, B, C, pts)
+    M, R = _bad_12_558()
+    assert not _estimate_misses(-M, R, np.array([[0.0, 1.0]]), np.array([0j, 1j, 1e3j]))
