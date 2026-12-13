@@ -119,6 +119,6 @@ on the first VM or workflow run.
 | macOS x86_64, Linux x86_64/arm64 lifecycle, Windows arm64 | **not tested** (no Linux lifecycle driver; others need the workflow) | |
 | `release.yml` | **never run** (maintainer decides); `actionlint` clean | |
 | Real code signing / notarisation | **not tested** (no certificates) | `code-signing.md` |
-| Real GitHub endpoints | **not tested** (private repository; nothing published) | `README.md` |
+| Real GitHub endpoints | **not tested** (nothing published yet; the repository is public since 2026-12-13) | `README.md` |
 | Guided solver install on Windows (MSYS2) | **not tested** | `docs/install/solvers.md` |
 | T23 components import on first start | unit-tested marker logic only; T23 is not merged on this branch | |

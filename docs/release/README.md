@@ -21,26 +21,25 @@ build steps on the maintainer's machine.
 | [testing.md](testing.md) | the lifecycle test (macOS, Windows VM, workflow), what was and was not tested |
 | [notes/](notes/) | release notes, one file per version (`notes/<version>.md`, required by the workflow) |
 
-## Private repository: what works and what does not (now)
+## Public repository, no release yet (status 2026-12-13)
 
-The repository `bradwasf/aeroforge` is private. Release assets of a private repository are served
-only to authenticated requests, and the app never sends credentials (`privacy.md`). Consequences:
+The repository `bradwasf/aeroforge` became public on 2026-12-13. Nothing in the app changes: the
+URLs compiled into it (`github.com/bradwasf/aeroforge/releases/...`) are now reachable without
+credentials, and the app still never sends any (`privacy.md`). Consequences until the first
+release is published:
 
-- **The update check cannot reach the manifest.** `releases/latest/download/latest.json` answers
-  404 to the app. The check fails silently (the Updates window shows the error; nothing else
-  happens), exactly like being offline.
-- Testers with repository access install by hand: download the installer from the (published or
-  draft) release in the browser, check `SHA256SUMS`, install over the previous version. Data is
-  migrated with backups on first start like any update.
-- Nothing has been published. CI creates unsigned drafts only, and no workflow has been run.
+- **The update check finds no manifest.** No release exists yet, so
+  `releases/latest/download/latest.json` answers 404. The check fails silently (the Updates window
+  shows the error; nothing else happens), exactly like being offline.
+- Testers install by hand from a draft or published release, check `SHA256SUMS`, and install over
+  the previous version. Data is migrated with backups on first start like any update.
+- Nothing has been published. The release workflow creates unsigned drafts only, and it has not
+  been run.
 
-**At public release** nothing in the app changes: the URLs compiled into it
-(`github.com/bradwasf/aeroforge/releases/...`) start answering, and installed apps begin to find
-updates at their next check. Before that day:
+Before the first release:
 1. commit the production public key (`key-management.md`) and cut the first release with it —
    only apps built with that key can verify later updates;
-2. reinstate hosted CI (currently development checks run locally via `scripts/check.sh`);
-   environment protection becomes available on every plan, but the updater private key still stays
-   offline and off GitHub;
+2. development checks keep running locally (`scripts/check.sh`); GitHub-hosted runners are used for
+   the Windows tests (x64 and arm64). The updater private key stays offline and off GitHub;
 3. the maintainer decides on code signing (`code-signing.md`); SignPath Foundation for Windows needs
    a public repository and signs in CI, so it needs the maintainer's explicit authorisation.
