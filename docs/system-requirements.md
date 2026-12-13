@@ -15,7 +15,7 @@ Generated from benchmark results summarised at 2026-12-10T17:30:17Z.
 | macOS arm64 (Apple Silicon) | measured on: Apple M5 Pro (Darwin 27.2.1) |
 | Linux arm64 | emulated only (Docker Desktop VM on the macOS host, tier containers); no native Linux arm64 machine measured |
 | Linux x86_64 | **untested** |
-| Windows (x86_64 / arm64) | **untested** — the harness uses portable psutil sampling and Job Objects, but has never been run on Windows; the POSIX-only audit and the VM test plan are in `docs/platforms.md` (issue #25) |
+| Windows (x86_64 / arm64) | **untested** for benchmarks — the harness uses portable psutil sampling and Job Objects but has not been run on Windows; the test gates run on Windows x64 (`docs/platforms.md`, issue #25) |
 | macOS x86_64 | **untested** |
 | GPU acceleration | **untested** — no GPU code exists; a GPU is never required |
 

@@ -330,4 +330,4 @@ def test_eispack_entry_follows_the_owner_decision_d046() -> None:
     assert "EISPACK and the Numerical Recipes-cited routines: part of the AVL distribution" in pol and "Flagged for" not in pol
     design = (ROOT / "docs" / "design" / "component-manager.md").read_text()
     assert "EISPACK's missing licence statement (AVL)" not in design
-    assert "D-046" in design
+    assert "XFOIL and AVL licensing follows their published licences" in design

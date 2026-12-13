@@ -193,7 +193,7 @@ def render(summary: dict[str, Any]) -> str:
         f"Generated from benchmark results summarised at {summary['generated_utc']}.",
         "",
         "**Status: PRELIMINARY — not official requirements.** The hardware tiers below are aspirational "
-        "tiers; official requirements are published only from measured benchmarks on each supported "
+        "targets, not requirements; official requirements are published only from measured benchmarks on each supported "
         "platform, taken on a quiet host. Nothing here claims that an untested platform works.",
         "",
     ]
@@ -221,11 +221,11 @@ def render(summary: dict[str, Any]) -> str:
         f"| macOS arm64 (Apple Silicon) | measured on: {hosts} |",
         "| Linux arm64 | emulated only (Docker Desktop VM on the macOS host, tier containers); no native Linux arm64 machine measured |",
         "| Linux x86_64 | **untested** |",
-        "| Windows (x86_64 / arm64) | **untested** — the harness uses portable psutil sampling, but has never been run on Windows; cross-platform portability of remaining POSIX-only primitives is tracked separately |",
+        "| Windows (x86_64 / arm64) | **untested** for benchmarks — the harness uses portable psutil sampling and Job Objects but has not been run on Windows; the test gates run on Windows x64 (`docs/platforms.md`, issue #25) |",
         "| macOS x86_64 | **untested** |",
         "| GPU acceleration | **untested** — no GPU code exists; a GPU is never required |",
         "",
-        "## Tiers (aspirational targets vs. evidence)",
+        "## Tiers (target tiers vs. evidence)",
         "",
     ]
     for name, target in D018_TIERS:

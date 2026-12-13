@@ -89,7 +89,7 @@ from the class definition: fixed_wing/glider/lift_cruise_evtol need a `main_wing
 rotorcraft a `main_rotor`; multirotor ≥ 2 `lift_rotor`s; lift_cruise_evtol a `lift_rotor`;
 tiltrotor a rotor with `tilt`; lighter_than_air a body with `lifting_gas`; `other` nothing.
 
-**Vehicle-class scope (D-012 amendment, 2026-12-10).** Active scope is airplanes
+**Vehicle-class scope (scope amendment, 2026-12-10).** Active scope is airplanes
 (`fixed_wing`, civil and military; `glider`, which shares the fixed-wing code path) and
 quadcopters (`multirotor`). The values `rotorcraft`, `tiltrotor`, `lift_cruise_evtol` and
 `lighter_than_air` are **schema only**. They stay in the schema with the structural checks

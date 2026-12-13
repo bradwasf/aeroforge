@@ -686,13 +686,13 @@ DRIFTS = {
     ),
     "testing-md": (
         "docs/release/testing.md",
-        "D-045 minimum (macOS 26.0)",
-        "D-045 minimum (macOS 15.0)",
+        "stated minimum (macOS 26.0)",
+        "stated minimum (macOS 15.0)",
     ),
     "code-signing-md": (
         "docs/release/code-signing.md",
-        "(26.0 or later, D-045)",
-        "(15.0 or later, D-045)",
+        "(26.0 or later, the stated minimum)",
+        "(15.0 or later, the stated minimum)",
     ),
 }
 

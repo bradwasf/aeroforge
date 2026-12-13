@@ -163,7 +163,7 @@ def test_d5_check_accepts_the_d045_floor():
 def test_module_doc_platform_blockers_follow_d045():
     # R2-4 (fixed in 06f844e): §4 states the measured platform floors and no longer lists D7 as a blocker.
     sec4 = MODULE_DOC.read_text().split("## 4. Platforms", 1)[1].split("\n## 5", 1)[0]
-    assert "D-045" in sec4
+    assert "measured-dependency policy" in sec4
     blockers = sec4.split("**Release blockers", 1)[1].split("\n\n", 1)[0]
     assert "D7" not in blockers and "D5" not in blockers
 

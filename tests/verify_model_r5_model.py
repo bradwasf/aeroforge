@@ -103,6 +103,6 @@ def test_canonical_dump_is_a_fixed_point():
 
 def test_d012_schema_only_paragraph_is_documented():
     text = (ROOT / "docs" / "modules" / "model.md").read_text(encoding="utf-8")
-    assert "D-012 amendment" in text and "**schema only**" in text
+    assert "scope amendment" in text and "**schema only**" in text
     for cls in ("rotorcraft", "tiltrotor", "lift_cruise_evtol", "lighter_than_air"):
         assert f"`{cls}`" in text

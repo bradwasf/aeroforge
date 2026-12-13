@@ -1035,8 +1035,8 @@ installation directory is relative to the configure prefix. The plan:
   acceptance covers an optional dependency that AeroForge does not bundle); the outbound licence
   of AeroForge's data compilations (benchmarks); the kept `isa_table.csv`; the LGPL-2.1-or-later
   election for Xplot11. *(EISPACK in AVL and the routines whose comments cite Numerical Recipes,
-  XFOIL `sort.f` HSORT and AVL `matrix.f` LUDCMP/BAKSUB, are resolved by the owner's decision
-  D-046: XFOIL and AVL licensing follows their published licences, not comments in individual
+  XFOIL `sort.f` HSORT and AVL `matrix.f` LUDCMP/BAKSUB, are resolved by the published-licence
+  rule: XFOIL and AVL licensing follows their published licences, not comments in individual
   source files. LAPACK in AVL keeps its own BSD-3-Clause notice.)*
 - **SU2, Open MPI, Construct2D** (§11.1): definitions and recipes with deployment target,
   relocation and bundled runtimes; the `openmpi` relocation design of §11.1 (compile prefix,

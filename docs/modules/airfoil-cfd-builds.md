@@ -274,7 +274,7 @@ the production converter and its far-field and y⁺ policy.
 | Linux x86_64 | not built here (no x86_64 host); same scripts and container recipe | SU2 publishes linux64 binaries built by its release workflow |
 | Windows x86_64 | **release requirement (cross-platform policy); untested until the release workflow runs it** | below |
 
-**Platform floors (D-045), formerly D5 and D7:**
+**Platform floors (measured-dependency policy), formerly D5 and D7:**
 - **D5** is resolved: macOS 26.0 is set by the scripts and measured over every linked object
   (report §9).
 - **D7** is resolved as follows: the floor is glibc 2.38, following the measured platform policy. The
