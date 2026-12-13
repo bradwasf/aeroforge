@@ -284,15 +284,21 @@ def _bracket(d: float, k: float) -> float:
 @pytest.mark.parametrize("blend", [1.0, 0.5, 0.1, 0.05, 0.02, 0.01])
 def test_vb5_close_te_never_crosses_and_reimports(code, blend):
     """Closing the TE: the end points never pass each other (signed gap along the old gap
-    direction ≥ 0), the gap reached keeps the size of XFOIL's TGAP miss
-    (½g·bracket, rel 1e-9 + 1e-15 c: round-off, as the verifier's derivation test), and the
-    edited section re-imports."""
+    direction ≥ 0, up to the same 1e-15 c of round-off), the gap reached keeps the size of
+    XFOIL's TGAP miss (½g·bracket, rel 1e-9 + 1e-15 c: round-off, as the verifier's derivation
+    test), and the edited section re-imports.
+
+    At blend 1 the miss is exactly 0 (the end points sit at x̄ = 1 ± δ, so W = w₀ − w_N = 2):
+    the end points meet in exact arithmetic and the sign of the computed gap is round-off
+    (−4.3e-19 c on one Windows x64 runner for 23015, #131). Each end point is moved by one
+    rounded update of size ≤ g ≤ 3.2e-3 c, and the projection on u rounds coordinates of size
+    ≤ 1, so the computed signed gap is within a few u ≈ 1e-16 of the exact one: 1e-15 c."""
     p = normalise_coordinates(naca(code, 100).selig())[0]
     g0 = float(np.hypot(*(p[0] - p[-1])))
     u = (p[0] - p[-1]) / g0
     r = edit_coordinates(p, {"op": "set_te_gap", "gap": 0.0, "blend": blend})
     q = r.coordinates
-    assert float((q[0] - q[-1]) @ u) >= 0.0
+    assert float((q[0] - q[-1]) @ u) >= -1e-15
     miss = abs(0.5 * g0 * _bracket(0.5 * float(p[0, 0] - p[-1, 0]), 1 / blend - 1))
     assert float(np.hypot(*(q[0] - q[-1]))) == pytest.approx(miss, rel=1e-9, abs=1e-15)
     assert import_airfoil(export_text(q, code)).ok
