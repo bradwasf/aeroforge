@@ -533,7 +533,7 @@ def test_r4_20a_vii_app_killed_during_a_restore(tmp_path, delay):
 
     The migrate runs with the product's defaults: the restore copies 20000 files and took up to
     34 s on a loaded host (issue #142), longer than the 20 s lock wait, but it reports progress
-    through the home lock's heartbeat, so the migrate waits for it as long as it makes progress
+    through the home lock (per file), so the migrate waits for it as long as it makes progress
     (issue #152)."""
     home, backups, name = _migrated_with_backup(tmp_path)
     middle = subprocess.Popen(

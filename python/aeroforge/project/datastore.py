@@ -51,10 +51,10 @@ Exit codes: 0 success, 1 migration or restore failed (data restored where possib
 in use (``home_in_use``).
 
 ``migrate`` and ``restore`` hold the home's lock (:mod:`aeroforge.service.home_lock`) and
-report their work through its heartbeat, so a second one (or a server) started meanwhile
-waits for them as long as they make progress, not only :data:`HOME_LOCK_WAIT_S` (issue #152).
+report their progress through it (per file and per chunk), so a second one (or a server)
+started meanwhile waits for them as long as they make progress, not only :data:`HOME_LOCK_WAIT_S` (issue #152).
 While it waits, a line ``aeroforge-datastore: waiting: <what the holder does>`` goes to
-stderr for each new heartbeat (the desktop app shows it, :data:`WAITING_PREFIX`); a
+stderr for each new report (the desktop app shows it, :data:`WAITING_PREFIX`); a
 ``home_in_use`` result then carries the holder's last report as ``activity``.
 """
 
@@ -67,13 +67,15 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from aeroforge.project.fsutil import atomic_write
+from aeroforge.project.fsutil import atomic_write, fsync_dir
+from aeroforge.project.fsutil import replace as _replace
 
 __all__ = [
     "CURRENT_DATA_VERSION",
@@ -282,15 +284,61 @@ def _links(home: Path) -> dict[str, str]:
     return {str(rel): os.readlink(p) for kind, rel, p in _walk(home) if kind == "link"}
 
 
-def _sha256(path: Path) -> str:
+#: What a progress callback is given: ``(step, done, total)``; ``done``/``total`` count
+#: files, ``None`` where a step has no count. Each call is progress (the home lock's report,
+#: issue #152); long files are reported per chunk.
+Progress = Callable[[str, int | None, int | None], None]
+#: chunk of a copy between two progress reports [bytes]
+COPY_CHUNK = 4 << 20
+
+
+def _nothing() -> None:
+    return None
+
+
+def _sha256(path: Path, tick: Callable[[], None] = _nothing) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
+            tick()
     return h.hexdigest()
 
 
-def _immutable_listing(home: Path) -> dict[str, tuple[int, int]]:
+def _copy_chunks(src: Path, out: Any, tick: Callable[[], None]) -> None:
+    with src.open("rb") as inp:
+        for chunk in iter(lambda: inp.read(COPY_CHUNK), b""):
+            out.write(chunk)
+            tick()
+
+
+def _copy2(src: Path, dst: Path, tick: Callable[[], None] = _nothing) -> None:
+    """``shutil.copy2`` (contents, then ``copystat``), copied in chunks with ``tick()``."""
+    with dst.open("wb") as out:
+        _copy_chunks(src, out, tick)
+    shutil.copystat(src, dst)
+
+
+def _atomic_copy(src: Path, dst: Path, tick: Callable[[], None] = _nothing) -> None:
+    """``atomic_write(dst, src's bytes)`` then ``copystat``, copied in chunks with ``tick()``
+    (a temporary file beside ``dst``, fsynced, renamed over it)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=dst.parent, prefix=f".{dst.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            _copy_chunks(src, out, tick)
+            out.flush()
+            os.fsync(out.fileno())
+        _replace(tmp, dst)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+    fsync_dir(dst.parent)
+    shutil.copystat(src, dst)
+
+
+def _immutable_listing(home: Path, tick: Callable[[], None] = _nothing) -> dict[str, tuple[int, int]]:
     """Path → (size, mtime_ns) of every file in the write-once directories."""
     out: dict[str, tuple[int, int]] = {}
     projects = home / "projects"
@@ -305,25 +353,32 @@ def _immutable_listing(home: Path) -> dict[str, tuple[int, int]]:
                 if p.is_file():
                     st = p.stat()
                     out[p.relative_to(home).as_posix()] = (st.st_size, st.st_mtime_ns)
+                    tick()
     return out
 
 
 def create_backup(home: Path, backups: Path, *, from_version: int, to_version: int,
-                  app_version: str | None = None) -> Path:
-    """Copy every mutable file of ``home`` into a new backup directory and verify it."""
+                  app_version: str | None = None, progress: Progress | None = None) -> Path:
+    """Copy every mutable file of ``home`` into a new backup directory and verify it
+    (``progress``: see :data:`Progress`)."""
+    report = progress or (lambda step, done, total: None)
     suffix = f"-{app_version}" if app_version else ""
     dest = backups / f"{_now()}-v{from_version}-to-v{to_version}{suffix}"
     dest.mkdir(parents=True, exist_ok=False)
     files: dict[str, str] = {}
     links = _links(home)
-    for rel, src in _mutable_files(home):
+    for i, (rel, src) in enumerate(_mutable_files(home)):
+        def tick(i: int = i) -> None:
+            report(BACKING_UP, i, None)
+
         target = dest / "files" / Path(*rel.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, target)
-        digest = _sha256(src)
-        if _sha256(target) != digest:
+        _copy2(src, target, tick)
+        digest = _sha256(src, tick)
+        if _sha256(target, tick) != digest:
             raise OSError(f"backup copy of {rel} does not match the original")
         files[str(rel)] = digest
+        report(BACKING_UP, i + 1, None)
     manifest = {
         "format": BACKUP_FORMAT,
         "home": str(home),
@@ -338,7 +393,7 @@ def create_backup(home: Path, backups: Path, *, from_version: int, to_version: i
     return dest
 
 
-def _load_backup(backup: Path) -> dict[str, Any]:
+def _load_backup(backup: Path, progress: Progress | None = None) -> dict[str, Any]:
     doc = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
     if doc.get("format") != BACKUP_FORMAT or not isinstance(doc.get("files"), dict):
         raise ValueError(f"{backup}: not an AeroForge home backup")
@@ -349,11 +404,15 @@ def _load_backup(backup: Path) -> dict[str, Any]:
         p = PurePosixPath(rel)
         if p.is_absolute() or ".." in p.parts or not p.parts:
             raise ValueError(f"{backup}: unsafe path {rel!r} in manifest")
-    for rel, digest in doc["files"].items():
+    n = len(doc["files"])
+    report = progress or (lambda step, done, total: None)
+    for i, (rel, digest) in enumerate(doc["files"].items()):
         p = PurePosixPath(rel)
         if p.is_absolute() or ".." in p.parts:
             raise ValueError(f"{backup}: unsafe path {rel!r} in manifest")
-        if _sha256(backup / "files" / Path(*p.parts)) != digest:
+        report(CHECKING_BACKUP, i, n)
+        if _sha256(backup / "files" / Path(*p.parts),
+                   lambda i=i: report(CHECKING_BACKUP, i, n)) != digest:
             raise ValueError(f"{backup}: {rel} is damaged (hash mismatch)")
     return doc
 
@@ -376,9 +435,14 @@ def list_backups(backups: Path) -> list[dict[str, Any]]:
     return out
 
 
-#: progress steps of :func:`restore` (as the home lock's heartbeat shows them)
+#: progress steps of :func:`restore`, :func:`create_backup` and :func:`migrate` (as the home
+#: lock's report shows them)
 RESTORING = "restoring backup"
 VERIFYING = "verifying the restored files"
+CHECKING_BACKUP = "checking the backup"
+BACKING_UP = "backing up"
+MIGRATING = "migrating the data folder"
+CHECKING_HOME = "checking the migrated data"
 
 
 def _displace(p: Path, rel: str, displaced_dir: Path) -> None:
@@ -388,20 +452,22 @@ def _displace(p: Path, rel: str, displaced_dir: Path) -> None:
 
 
 def restore(home: Path, backup: Path, *, displaced_root: Path | None = None,
-            progress: Callable[[str, int, int], None] | None = None) -> dict[str, Any]:
+            progress: Progress | None = None) -> dict[str, Any]:
     """Put the links and files of ``backup`` back into ``home`` and verify them.
 
     Mutable files (and links) present in ``home`` but not in the backup are *moved* to
     ``<displaced_root>/displaced-<UTC>/`` (default: next to the backup), never deleted.
     Write-once directories are left untouched. Raises ``OSError`` unless every recorded link
     and every file is back exactly as backed up. ``progress(step, done, total)`` is called as
-    files are restored and verified (the home lock's heartbeat, issue #152).
+    the backup is checked and files are restored and verified, per file and per chunk of a
+    large one (:data:`Progress`; the home lock's report, issue #152).
     """
-    doc = _load_backup(backup)
+    doc = _load_backup(backup, progress)
     wanted: dict[str, str] = doc["files"]
     links: dict[str, str] = doc["links"]
+    n = len(wanted)
     report = progress or (lambda step, done, total: None)
-    report(RESTORING, 0, len(wanted))
+    report(RESTORING, 0, n)
     displaced_dir = (displaced_root or backup.parent) / f"displaced-{_now()}"
     displaced: list[str] = []
     # 1. links first (shallowest first), so the files below are written through them
@@ -424,21 +490,21 @@ def restore(home: Path, backup: Path, *, displaced_root: Path | None = None,
             displaced.append(str(rel))
     # 3. contents, written through any link to the file it leads to
     for i, (rel, digest) in enumerate(wanted.items()):
-        report(RESTORING, i, len(wanted))
+        def tick(i: int = i) -> None:
+            report(RESTORING, i, n)
+
         src = backup / "files" / Path(*PurePosixPath(rel).parts)
         dst = Path(os.path.realpath(home / Path(*PurePosixPath(rel).parts)))
-        if dst.is_file() and _sha256(dst) == digest:
-            continue
-        atomic_write(dst, src.read_bytes())
-        shutil.copystat(src, dst)
+        if not (dst.is_file() and _sha256(dst, tick) == digest):
+            _atomic_copy(src, dst, tick)
+        report(RESTORING, i + 1, n)
     # 4. verify everything, links included
     bad = []
     for i, (rel, digest) in enumerate(wanted.items()):
-        report(VERIFYING, i, len(wanted))
         f = home / Path(*PurePosixPath(rel).parts)
-        if not f.is_file() or _sha256(f) != digest:
+        if not f.is_file() or _sha256(f, lambda i=i: report(VERIFYING, i, n)) != digest:
             bad.append(rel)
-    report(VERIFYING, len(wanted), len(wanted))
+        report(VERIFYING, i + 1, n)
     bad += [rel for rel, target in links.items()
             if not (home / Path(*PurePosixPath(rel).parts)).is_symlink()
             or os.readlink(home / Path(*PurePosixPath(rel).parts)) != target]
@@ -462,7 +528,7 @@ def _clear_journal(home: Path) -> None:
     (home / JOURNAL_NAME).unlink(missing_ok=True)
 
 
-def _recover_interrupted(home: Path) -> Path | None:
+def _recover_interrupted(home: Path, progress: Progress | None = None) -> Path | None:
     """Undo a migration that was killed part-way; return its (verified) backup.
 
     Returns ``None`` when no journal exists. Raises :class:`MigrationFailed` with
@@ -478,7 +544,7 @@ def _recover_interrupted(home: Path) -> Path | None:
         if not isinstance(doc, dict) or doc.get("format") != JOURNAL_FORMAT:
             raise ValueError("not a migration journal")
         backup = Path(str(doc["backup"]))
-        restore(home, backup)
+        restore(home, backup, progress=progress)
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as e:
         raise MigrationFailed(
             f"an earlier migration of {home} was interrupted and could not be undone ({e}); "
@@ -491,9 +557,10 @@ def _recover_interrupted(home: Path) -> Path | None:
 # =========================================================================================
 # migrate
 # =========================================================================================
-def _verify_home(home: Path) -> None:
+def _verify_home(home: Path, tick: Callable[[], None] = _nothing) -> None:
     """Every JSON document a migration may have touched must still parse."""
     for rel, p in _mutable_files(home):
+        tick()
         if p.suffix == ".json":
             try:
                 json.loads(p.read_text(encoding="utf-8"))
@@ -508,13 +575,16 @@ def migrate(
     app_version: str | None = None,
     migrations: Mapping[int, Migration] = MIGRATIONS,
     target: int = CURRENT_DATA_VERSION,
+    progress: Progress | None = None,
 ) -> dict[str, Any]:
     """Bring ``home`` to ``target`` (see the module docstring for the protocol).
 
     Returns ``{"state", "from", "to", "backup", "steps"}``. Raises :class:`DowngradeError`
     (nothing written) or :class:`MigrationFailed` (backup restored when possible).
+    ``progress``: see :data:`Progress`.
     """
-    resumed = _recover_interrupted(home)
+    report = progress or (lambda step, done, total: None)
+    resumed = _recover_interrupted(home, progress)
     st = status(home, supported=target)
     if st.state == "newer_than_supported":
         raise DowngradeError(st.data_version or 0, target, home)
@@ -532,24 +602,30 @@ def migrate(
                               restored=True)
     reuse = resumed is not None and _backup_covers(resumed, start, target)
     backup = resumed if reuse and resumed is not None else create_backup(
-        home, backups, from_version=start, to_version=target, app_version=app_version)
+        home, backups, from_version=start, to_version=target, app_version=app_version,
+        progress=progress)
     _write_journal(home, backup, start, target)
-    immutable_before = _immutable_listing(home)
+
+    def tick() -> None:
+        report(CHECKING_HOME, None, None)
+
+    immutable_before = _immutable_listing(home, tick)
     steps = []
     try:
         for v in range(start, target):
             m = migrations[v]
+            report(MIGRATING, None, None)
             m.apply(home)
             steps.append({"from": v, "to": v + 1, "description": m.description})
         _write_manifest(home, target, app_version)
-        _verify_home(home)
+        _verify_home(home, tick)
         if read_data_version(home) != target:
             raise ValueError("data_version not updated")
-        if _immutable_listing(home) != immutable_before:
+        if _immutable_listing(home, tick) != immutable_before:
             raise ValueError("a migration modified write-once revisions/results")
     except BaseException as e:
         try:
-            restore(home, backup)
+            restore(home, backup, progress=progress)
         except Exception as re:
             # the journal stays: the next start tries the restore again, never the migration
             raise MigrationFailed(
@@ -574,6 +650,25 @@ def _backup_covers(backup: Path, start: int, target: int) -> bool:
 # =========================================================================================
 # CLI
 # =========================================================================================
+def _tell(line: str) -> None:
+    """One line to stderr while waiting, never fatal: if no one reads stderr any more (a
+    closed pipe), fd 2 is pointed at the null device so this and the final flush succeed and
+    the command still ends with its own result; a line the stream cannot encode is escaped."""
+    try:
+        try:
+            print(line, file=sys.stderr, flush=True)
+        except UnicodeEncodeError:
+            print(line.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr,
+                  flush=True)
+    except (OSError, ValueError):
+        try:
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, sys.stderr.fileno())
+            os.close(null)
+        except (OSError, ValueError):
+            pass
+
+
 def _emit(obj: dict[str, Any], as_json: bool, text: str) -> None:
     print(json.dumps(obj) if as_json else text, flush=True)
 
@@ -606,13 +701,11 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 lock = HomeLock.acquire(
                     args.home, wait_s=HOME_LOCK_WAIT_S,
-                    on_wait=lambda holder: print(
-                        f"aeroforge-datastore: waiting for the home {args.home} ({holder})",
-                        file=sys.stderr, flush=True),
-                    on_activity=lambda rec: print(
-                        f"{WAITING_PREFIX}{rec['progress']} (PID {rec['pid']})",
-                        file=sys.stderr, flush=True))
-                # heartbeat while this works, so a second datastore or server waits for it
+                    on_wait=lambda holder: _tell(
+                        f"aeroforge-datastore: waiting for the home {args.home} ({holder})"),
+                    on_activity=lambda rec: _tell(
+                        f"{WAITING_PREFIX}{rec['progress']} (PID {rec['pid']})"))
+                # report progress while this works, so a second datastore or server waits for it
                 work = lock.activity("restore" if args.cmd == "restore" else "migration")
             except HomeLockUnavailable as e:  # DV-26: as the server does, go on and say so
                 print(f"aeroforge-datastore: warning: no lock can be taken on the home "
@@ -623,8 +716,9 @@ def main(argv: list[str] | None = None) -> int:
                                    f"supported {st.supported})")
             return EXIT_DOWNGRADE if st.state == "newer_than_supported" else 0
         if args.cmd == "migrate":
-            with work:
-                res = migrate(args.home, args.backups, app_version=args.app_version)
+            with work as act:
+                res = migrate(args.home, args.backups, app_version=args.app_version,
+                              progress=act.update if act is not None else None)
             _emit({"ok": True, **res}, j, f"{res['state']}: {res['from']} -> {res['to']}"
                   + (f" (backup {res['backup']})" if res["backup"] else ""))
             return 0

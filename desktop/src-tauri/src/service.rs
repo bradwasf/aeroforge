@@ -318,6 +318,11 @@ impl Sidecar {
         let child = self
             .python_cmd()
             .args([
+                // UTF-8 stderr and stdout: under -I, PYTHONIOENCODING is ignored, and a Windows
+                // pipe would otherwise get the ANSI code page (a home path such as
+                // C:\Users\José would not even be encodable there)
+                "-X",
+                "utf8",
                 "-m",
                 "aeroforge.project.datastore",
                 "--json",
@@ -392,7 +397,7 @@ impl Sidecar {
     pub fn datastore(&self, args: &[&str]) -> Result<serde_json::Value, String> {
         let out = self
             .python_cmd()
-            .args(["-m", "aeroforge.project.datastore", "--json"])
+            .args(["-X", "utf8", "-m", "aeroforge.project.datastore", "--json"]) // see migrate_home
             .args(args)
             .stdin(Stdio::null())
             .output()
@@ -566,21 +571,35 @@ impl Sidecar {
 }
 
 /// All of `datastore`'s stderr, calling `on_waiting` with the rest of each
-/// [`DATASTORE_WAITING_PREFIX`] line as it arrives.
-fn read_datastore_stderr(
-    stderr: Option<std::process::ChildStderr>,
+/// [`DATASTORE_WAITING_PREFIX`] line as it arrives. Read to the end whatever the bytes are:
+/// each line is split on `\n` and decoded lossily, so a line that is not UTF-8 never stops
+/// the reading (a stopped reader would close the pipe and break the datastore's next write).
+fn read_datastore_stderr<R: std::io::Read>(
+    stderr: Option<R>,
     on_waiting: &(dyn Fn(&str) + Sync),
 ) -> String {
     use std::io::BufRead as _;
     let mut all = String::new();
-    if let Some(e) = stderr {
-        for line in std::io::BufReader::new(e).lines().map_while(Result::ok) {
-            if let Some(rest) = line.strip_prefix(DATASTORE_WAITING_PREFIX) {
-                on_waiting(rest);
-            }
-            all.push_str(&line);
-            all.push('\n');
+    let Some(e) = stderr else {
+        return all;
+    };
+    let mut r = std::io::BufReader::new(e);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match r.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break, // the pipe itself failed: nothing more can come
         }
+        let text = String::from_utf8_lossy(&buf);
+        let line = text.trim_end_matches(['\n', '\r']);
+        if let Some(rest) = line.strip_prefix(DATASTORE_WAITING_PREFIX) {
+            on_waiting(rest);
+        }
+        all.push_str(line);
+        all.push('\n');
     }
     all
 }
@@ -1462,6 +1481,48 @@ mod tests {
             vec!["restoring backup: 1 of 2 files".to_string()]
         );
         assert!(all.contains("other\n") && all.contains("waiting for the home"));
+    }
+
+    /// A line that is not UTF-8 (a Windows pipe in the ANSI code page) never stops the reading.
+    #[test]
+    fn datastore_stderr_is_read_past_bytes_that_are_not_utf8() {
+        let mut bytes = b"aeroforge-datastore: waiting for the home C:\\Users\\Jos".to_vec();
+        bytes.extend_from_slice(&[0xe9, 0xff, 0xfe]); // cp1252 'é', then invalid bytes
+        bytes.extend_from_slice(b" (PID 1)\r\n");
+        bytes
+            .extend_from_slice(b"aeroforge-datastore: waiting: restoring backup: 1 of 2 files\r\n");
+        bytes.extend_from_slice(&[0x80, b'\n']);
+        bytes.extend_from_slice(b"aeroforge-datastore: waiting: restoring backup: 2 of 2 files");
+        let seen = std::sync::Mutex::new(Vec::new());
+        let all = read_datastore_stderr(Some(&bytes[..]), &|l: &str| {
+            seen.lock().unwrap().push(l.to_string())
+        });
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![
+                "restoring backup: 1 of 2 files".to_string(),
+                "restoring backup: 2 of 2 files".to_string()
+            ]
+        );
+        assert!(
+            all.contains("Jos\u{fffd}") && all.contains("(PID 1)\n"),
+            "{all}"
+        );
+        assert_eq!(all.lines().count(), 4);
+    }
+
+    /// Both datastore commands run Python with UTF-8 standard streams.
+    #[test]
+    fn datastore_commands_use_utf8_streams() {
+        let src = include_str!("service.rs");
+        let body = |name: &str| {
+            let start = src.find(&format!("pub fn {name}(")).unwrap();
+            src[start..].split("\n    }\n").next().unwrap().to_string()
+        };
+        for name in ["migrate_home", "datastore"] {
+            let b = body(name);
+            assert!(b.contains("\"-X\"") && b.contains("\"utf8\""), "{name}");
+        }
     }
 
     /// The exit codes the shell reads match the server's.
