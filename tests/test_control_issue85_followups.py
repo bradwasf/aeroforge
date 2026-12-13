@@ -12,7 +12,9 @@ References are analytic (derived in each test). Tolerances (fixed before running
   for the one complex division at ``w != 0``). The first version of the F1 fix flushed such
   entries to 0.
 * F1, right-hand sides whose scaled copy stays in range: bit-identical (signed zeros
-  included) to the pre-F1 formula, on 3000 seeded random scaled systems.
+  included) to the pre-F1 formula, on 3000 seeded random scaled systems. Since #121, the
+  unscaled draws whose pre-F1 result fails the row-scaled residual test (125 columns of 58
+  draws) are compared against the #121 accuracy criterion C1 instead.
 * F2, the peak gain of a ``G`` that is identically zero: exactly ``0`` for value and upper
   bound (the identity ``G = 0`` is proven, so no tolerance applies).
 """
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from test_frequency_extreme_range import _c1_error
 
 from aeroforge.control import frequency as fr
 
@@ -192,7 +195,25 @@ def test_csolve_in_range_systems_bit_identical_to_pre_f1() -> None:
     # a few ill-conditioned draws have solutions beyond binary64 (9 of 3000 with this seed);
     # they are compared too: the same bits, NaN payloads included
     assert np.isfinite(ref).all(axis=(1, 2)).sum() >= 2950
-    assert np.array_equal(_bits(fr._csolve(M, R)), _bits(ref))
+    out = fr._csolve(M, R)
+    # Issue #121 (restriction pre-registered in tests/test_frequency_extreme_range.py, C5):
+    # on main's unscaled path a column is kept only where main's result passes the
+    # row-scaled residual test. With row scales up to 2^+-480 some do not: 125 columns of 58
+    # draws, all unscaled, with row-scale spreads of 130-809 binary orders. They are left out
+    # of the bit comparison, and the #121 accuracy criterion C1 is asserted on them instead.
+    kept = np.ones((N, m), bool)
+    kept[~scaled] = fr._unscaled_accepted(M[~scaled], R[~scaled], ref[~scaled], mag[~scaled])
+    assert (~kept).any(axis=1).sum() == 58 and (~kept).sum() == 125
+    assert kept[:300].all() and kept[scaled].all()  # unscaled-unscaled and scaled draws
+    keep_bits = np.broadcast_to(kept[None, :, None, :], (2, N, n, m))
+    assert np.array_equal(_bits(out)[keep_bits], _bits(ref)[keep_bits])
+    asserted = 0
+    for i, c in zip(*np.nonzero(~kept), strict=True):
+        err, tau, _ = _c1_error(M[i], R[i][:, [c]], out[i][:, [c]])
+        if tau <= 0.25:
+            asserted += 1
+            assert err <= tau, (i, c, err, tau)
+    assert asserted == 95  # left-out columns with tau <= 1/4 (the others are counted only)
 
 
 # ------------------------------------------------------------------------------------------

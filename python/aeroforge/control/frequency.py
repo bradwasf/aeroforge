@@ -29,13 +29,30 @@ value of the same realisation at the same binary64 point. For ``n > 20``, and in
 floating-point path of :func:`crossings` / :func:`hinf_norm` for any ``n`` (R5-D5), it is the
 first-order estimate
 
-    err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|) + 2 u |G|,
-    gamma  = 4 (3n + 4) u,  u = 2^-53,
+    err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|)
+             + 4 [max((|y| + 2^-1074)' |r|, |C| |M^-1 r|) + 2^-1074 ||C||_1]
+             + 2 u |G| + 2^-1074,
+    r = B - M x,  gamma = 4 (3n + 4) u,  u = 2^-53,
 
-with ``x = M^-1 B`` and ``y' = C M^-1`` (an adjoint solve), from LU backward stability
-(Higham 2002, Thm 9.4 [HIGHAM2002]) and first-order componentwise perturbation theory. It is
-**not** a bound: componentwise growth ``|L^||U^|`` much larger than ``|pI - A|`` is not covered
-(round-3 re-check R3-D4: actual/estimate up to 26.7 on companion forms, 1.1e14 on an all-pass).
+with ``x = M^-1 B`` and ``y' = C M^-1`` (an adjoint solve). The first term is from LU
+backward stability (Higham 2002, Thm 9.4 [HIGHAM2002]) and first-order componentwise
+perturbation theory; it also covers the rounding of the residual. The bracket (#121, PR #123
+review) rests on the identity ``C x - C x_exact = -y*' r = -C (M^-1 r)``, exact for the exact
+adjoint ``y*`` and the exact ``M^-1``. It is estimated twice: with the computed adjoint, and
+with one more solve for ``M^-1 r`` (a refinement step used only for the estimate). The
+``2^-1074`` parts cover adjoint and solution components below the binary64 range
+(:func:`_solve_error` has the derivation and what is not covered). The last two terms cover
+the rounding of the value to binary64.
+
+It is **not** a bound. Without the bracket, round 3 measured actual/estimate up to 26.7 on
+companion forms and 1.1e14 on an all-pass (R3-D4). #121 found misses on 133 of 2300 extreme
+realisations, and the first version of the bracket still missed on 8 of about 7100 points in
+the PR #123 review corpus. Measured with the bracket: 0 misses in the four seeded corpora of
+the validation report (18 881 evaluated points). Remaining limit: the computed adjoint and the
+correction solve are accurate in equilibrated units, not componentwise. A point where both
+are wrong componentwise (``M`` ill conditioned in those units, or worse) can still be missed,
+and the value ``G`` itself can be wrong there until componentwise refinement exists (#121
+follow-up).
 
 Floating-point crossover search (:func:`crossings`, ``n > 20``)
 ---------------------------------------------------------------
@@ -329,27 +346,130 @@ def _balance_exact(A: np.ndarray, B: np.ndarray, C: np.ndarray
 #: room for pivot growth (R6-D2).
 _SOLVE_SAFE_EXP = 480
 
+#: A solution of the unscaled LU is kept when its row-scaled backward error is at most
+#: ``_RESID_FACTOR * n * u`` (issue #121; see :func:`_unscaled_accepted`).
+_RESID_FACTOR = 32
+
+_NO_EXP = -(1 << 30)  # stands for the exponent of 0 in max reductions
+_EXP_CLIP = 4000  # shifts beyond this send every binary64 value to 0 or inf
+
+
+def _shift(z: np.ndarray, k: np.ndarray) -> np.ndarray:
+    """``z * 2^k`` for complex ``z``, each part by an exact ``ldexp`` (rounded only if it
+    leaves the normal range)."""
+    k = np.clip(k, -_EXP_CLIP, _EXP_CLIP)
+    out = np.empty(np.broadcast_shapes(np.shape(z), np.shape(k)), complex)
+    out.real = np.ldexp(z.real, k)
+    out.imag = np.ldexp(z.imag, k)
+    return out
+
+
+def _unscaled_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
+                       mag: np.ndarray) -> np.ndarray:
+    """Which columns of ``X = np.linalg.solve(M, R)`` are kept (``(k, m)`` bool; issue #121).
+
+    The test is the normwise backward error in the units of the power-of-two equilibration
+    ``M2 = Dr M Dc`` (row exponents ``er_i = max_j e_ij``, column exponents ``ec_j =
+    max_i (e_ij - er_i)``; every row and column maximum of ``M2`` lies in ``[1/2, 1)``), with
+    ``z = Dc^-1 X`` and ``r = Dr R``:
+
+        eta = ||r - M2 z||_inf / (||M2||_inf ||z||_inf + ||r||_inf) <= _RESID_FACTOR n u.
+
+    It is evaluated after a common power-of-two shift of ``r`` and ``z`` that brings their
+    largest entry into ``[1/2, 1)``, so an entry dropped below ``2^-1074`` by that shift is
+    negligible against the denominator (``>= 1/4``). The denominator is taken from below
+    (``||M2||_inf`` by box row sums, ``||z||`` and ``||r||`` by the exponent of their largest
+    entry), which only makes the test stricter, by at most a factor ``2 sqrt 2``. If ``eta <= theta`` then
+    ``||Dc^-1 (X - x)|| <= 2 kappa eta / (1 - kappa eta) ||Dc^-1 x||`` with ``kappa`` the
+    condition number of ``M2`` (Rigal & Gaches 1967), the accuracy the equilibrated solve
+    attains. The unscaled LU misses it when an intermediate leaves the binary64 range: in
+    ``bad_12_558`` the forward substitution forms ``-l21 y1`` of about ``2^-1100`` (0 in
+    binary64), the only source of ``x_2``, which comes back 0 instead of about ``-4.5e-194``. It
+    also misses it when the rows are badly scaled for partial pivoting. Columns of ``R`` with a
+    NaN or inf, and systems whose ``M`` is not finite, keep the unscaled result (its NaN and
+    inf semantics are main's); a non-finite ``X`` from finite data is not kept.
+    """
+    n = M.shape[-1]
+    with np.errstate(all="ignore"):
+        # mag has entries in [2^-481, 2^480) or 0 here (main's unscaled path), so the
+        # products with rs and cs are exact
+        er = np.frexp(mag.max(axis=2))[1]  # (k, n)
+        rs = np.ldexp(1.0, -er)
+        m1 = mag * rs[:, :, None]
+        ec = np.frexp(m1.max(axis=1))[1]  # (k, n)
+        # ||M2||_inf from below by box row sums (|v| >= |v|_box): a smaller denominator
+        # only makes the test stricter
+        norm2 = (m1 * np.ldexp(1.0, -ec)[:, None, :]).sum(axis=2).max(axis=1)
+        fin = np.isfinite(R).all(axis=1) & np.isfinite(mag).all(axis=(1, 2))[:, None]  # (k, m)
+        xfin = np.isfinite(X).all(axis=1)
+        Xs = np.where(np.isfinite(X), X, 0.0)
+        Rs = np.where(np.isfinite(R), R, 0.0)
+        rmag = np.maximum(np.abs(Rs.real), np.abs(Rs.imag))
+        xmag = np.maximum(np.abs(Xs.real), np.abs(Xs.imag))
+        rex = np.where(rmag > 0, np.frexp(rmag)[1] - er[:, :, None], _NO_EXP)
+        xex = np.where(xmag > 0, np.frexp(xmag)[1] + ec[:, :, None], _NO_EXP)
+        rtop, xtop = rex.max(axis=1), xex.max(axis=1)  # (k, m)
+        top = np.maximum(rtop, xtop)
+        top = np.where(top == _NO_EXP, 0, top)
+        # denominator from below: |r_i|, |z_j| >= 2^(exponent - 1) after the shift
+        scale = (norm2[:, None] * np.ldexp(1.0, np.maximum(xtop - top - 1, -_EXP_CLIP))
+                 + np.ldexp(1.0, np.maximum(rtop - top - 1, -_EXP_CLIP)))
+        top = top[:, None, :]
+        # r - M2 z = Dr (R - M x) 2^-top. With |M2|, |r|, |z| <= 1 after the shift, every
+        # term of R 2^-top - M (x 2^-top) is below 2^(er_i) <= 2^480 (no overflow), and
+        # what underflows is below 2^-1074 2^-er_i <= 2^-594 of the denominator (>= 1/4)
+        v = _shift(Rs, -top) - np.einsum("kij,kjm->kim", M, _shift(Xs, -top))
+        res = _shift(v, -er[:, :, None])
+        small = np.abs(res).max(axis=1) <= _RESID_FACTOR * n * _U * scale
+    return ~fin | (xfin & small)
+
 
 def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     """``np.linalg.solve(M, R)`` (complex; batched ``(k, n, n)`` or single ``(n, n)``), robust
-    to pencils scaled far from 1 (R6-D2).
+    to pencils scaled far from 1 (R6-D2) and to right-hand sides and solutions that span the
+    binary64 range (#85 F1, #121).
 
-    A matrix whose nonzero entries all have binary exponents within ``+-_SOLVE_SAFE_EXP`` is
-    solved as is, so results there are bit-identical to a plain ``np.linalg.solve``. Otherwise
-    rows and then columns are scaled by powers of two (``M2 = Dr M Dc``, row and column maxima
-    in ``[1/2, 1)``; the scale exponents are clipped to ``+-1020``) and ``x = Dc solve(M2,
-    Dr R)``. A right-hand-side column whose scaled entries ``Dr R`` are all normal and within
-    ``2^+-_SOLVE_SAFE_EXP`` (some of them at least ``2^-_SOLVE_SAFE_EXP``) is solved exactly that
-    way, bit-identical to before #85 F1. Any other column is formed in exponent arithmetic
-    and solved in passes (#85 F1): each pass shifts by the least ``2^-k`` that brings the
-    largest remaining entry within ``2^+-_SOLVE_SAFE_EXP``, solves for the entries that stay
-    normal after the shift, and the passes are summed (linearity), so a large right-hand side
-    cannot overflow and a small entry beside it is not flushed to 0. Power-of-two scalings are
-    exact unless an entry leaves the binary64 range, so
-    the solution is that of the data handed in. Example: ``M = 1e300 + j w``
-    used to give ``x = 0`` (the complex reciprocal of the pivot underflowed), so the peak gain
-    of ``2/(1e-300 s + 1)`` was evaluated as 0 everywhere. Raises ``LinAlgError`` like
-    ``np.linalg.solve``.
+    **Unscaled path.** A matrix whose nonzero entries all have binary exponents within
+    ``+-_SOLVE_SAFE_EXP`` is solved as is. A column of that solution is kept, bit-identical to
+    a plain ``np.linalg.solve``, when its backward error in equilibrated units is at most
+    ``_RESID_FACTOR n u`` (:func:`_unscaled_accepted`), or when its right-hand side or the
+    matrix is not finite. Otherwise (#121) it is recomputed on the scaled path below. Example
+    ``bad_12_558``: entry exponents ``[[57, -343], [-60, -457]]``, ``R = (1.03e-296, 0)``;
+    the forward substitution underflowed and ``x_2`` came back 0 instead of about ``-4.5e-194``.
+    A matrix that the unscaled LU finds exactly singular (a pivot lost to underflow) goes to
+    the scaled path too, which raises only if it is singular there as well; a recomputed
+    column whose scaled factorisation is exactly singular raises too (it is not kept
+    silently).
+
+    **Scaled path** (other matrices, and the columns not kept above). Rows and then columns
+    are scaled by powers of two (``M2 = Dr M Dc``, row and column maxima in ``[1/2, 1)``; row
+    exponents clipped to ``+-1020``) and ``x = Dc solve(M2, Dr R)``. ``M2`` is formed as
+    ``(M Dr) Dc`` unless an entry of ``M Dr`` that matters would leave the normal range or a
+    column exponent would exceed ``1020``; then it is formed by one exact ``ldexp`` per entry
+    from the exponents (#121: before, a column could underflow to 0 and raise
+    ``LinAlgError`` for a nonsingular ``M``). A right-hand-side column whose scaled entries
+    ``Dr R`` are all normal and within ``2^+-_SOLVE_SAFE_EXP`` (some of them at least
+    ``2^-_SOLVE_SAFE_EXP``), of a matrix whose ``M2`` is ``(M Dr) Dc``, is solved exactly that
+    way, bit-identical to before #85 F1. Any other column is formed in exponent arithmetic and
+    solved in passes (#85 F1): each pass shifts by the least ``2^-k`` that brings the largest
+    remaining entry within ``2^+-_SOLVE_SAFE_EXP``, solves for the entries that stay normal
+    after the shift, and the passes are summed (linearity), so a large right-hand side cannot
+    overflow and a small entry beside it is not flushed to 0. Only unfinished columns are
+    solved in a pass (#121), and a NaN entry is carried (#121: it used to be dropped). Example:
+    ``M = 1e300 + j w`` used to give ``x = 0`` (the complex reciprocal of the pivot
+    underflowed), so the peak gain of ``2/(1e-300 s + 1)`` was evaluated as 0 everywhere.
+
+    Power-of-two scalings are exact unless an entry leaves the binary64 range, so the solution
+    is that of the data handed in. Raises ``LinAlgError`` like ``np.linalg.solve``.
+
+    Accuracy (#121) is normwise in the units of ``M2``: ``||Dc^-1 (x^ - x)||_inf`` is at most
+    ``128 n u kappa(M2) ||Dc^-1 x||_inf``, plus ``4 * 2^-1074`` per component for subnormal
+    results. This holds by proof for accepted unscaled columns and was measured for the
+    scaled path (0 failures in 1920 well-conditioned extreme systems, worst 0.13 of the
+    bound). It is not componentwise: a component whose column of ``M2`` is small relative to
+    the others can be inaccurate in absolute terms even when ``M`` is well conditioned
+    componentwise. :func:`evaluate_with_error`'s solve-error term (:func:`_solve_error`)
+    estimates that error, with the limits stated there.
     """
     M = np.asarray(M, complex)
     single = M.ndim == 2
@@ -357,81 +477,139 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
         M = M[None]
         R = np.asarray(R, complex)[None]
     R = np.broadcast_to(np.asarray(R, complex), (M.shape[0], *np.shape(R)[1:]))
+    if M.shape[-1] == 0:
+        out = np.linalg.solve(M, R)
+        return out[0] if single else out
     with np.errstate(all="ignore"):
         mag = np.maximum(np.abs(M.real), np.abs(M.imag))
         nz = mag > 0
         e = np.frexp(np.where(nz, mag, 1.0))[1]
     bad = np.any(nz & (np.abs(e) > _SOLVE_SAFE_EXP), axis=(1, 2))
+    ok = ~bad
+    redo = np.zeros((M.shape[0], R.shape[2]), bool)  # (batch, column) pairs to recompute
+    sing = np.zeros(M.shape[0], bool)  # exactly singular in the unscaled LU
     if not bad.any():
-        out = np.linalg.solve(M, R)
+        out, sing = _unscaled_solve(M, R)
+        redo = ~_unscaled_accepted(M, R, out, mag) | sing[:, None]
     else:
         out = np.empty(R.shape, complex)
-        ok = ~bad
         if ok.any():
-            out[ok] = np.linalg.solve(M[ok], R[ok])
-
-        def pow2_inv(v: np.ndarray) -> np.ndarray:
-            ex = np.frexp(np.where(v > 0, v, 1.0))[1]
-            return np.ldexp(1.0, -np.clip(ex, -1020, 1020))
-
-        with np.errstate(all="ignore"):
-            rs = pow2_inv(mag[bad].max(axis=2))
-            M1 = M[bad] * rs[:, :, None]
-            cs = pow2_inv(np.maximum(np.abs(M1.real), np.abs(M1.imag)).max(axis=1))
-            M2 = M1 * cs[:, None, :]
-            Rb = R[bad]
-            # Main's formula, kept bit for bit (signed zeros included) for every right-hand-
-            # side column whose scaled entries Dr R stay inside the normal binary64 range and
-            # within 2^+-_SOLVE_SAFE_EXP.
-            base = np.linalg.solve(M2, Rb * rs[:, :, None]) * cs[:, :, None]
-            # Other columns (#85 F1): with row scales up to 2^1020, R * rs can overflow (large
-            # right-hand side) or underflow, so Dr R is formed in exponent arithmetic instead.
-            # Each pass takes the largest remaining |Dr R| exponent kmax of a column, shifts by
-            # the least 2^-k that brings it within 2^+-_SOLVE_SAFE_EXP (k = kmax -+ 480, or 0),
-            # and solves for the remaining entries that stay normal after that shift (the
-            # others are zeroed in this pass). By linearity the solutions of the passes sum to
-            # x; an entry below 2^-1021 of the largest one is solved in a later pass instead
-            # of being flushed to 0. Every scaling is an exact ldexp.
-            ers = np.frexp(rs)[1] - 1  # rs = 2^ers exactly
-            ecs = np.frexp(cs)[1] - 1  # cs = 2^ecs exactly
-            rmag = np.maximum(np.abs(Rb.real), np.abs(Rb.imag))
-            rnz = rmag > 0
-            er = np.frexp(np.where(rnz, rmag, 1.0))[1] + ers[:, :, None]  # |Dr R| < 2^er
-            low = -1021  # 2^(er - 1) >= 2^-1022, the smallest normal number
-            out_of_range = rnz & ((er > _SOLVE_SAFE_EXP) | (er < low))
-            all_small = np.all(~rnz | (er < -_SOLVE_SAFE_EXP), axis=1) & np.any(rnz, axis=1)
-            needy = np.any(out_of_range, axis=1) | all_small  # (batch, column)
-            if needy.any():
-                bi, ci = np.nonzero(needy)
-                Rn = Rb[bi, :, ci]  # (pairs, n)
-                ern = er[bi, :, ci]
-                left = rnz[bi, :, ci]
-                sh_r = ers[bi]  # (pairs, n): row scale exponents
-                Mn = M2[bi]
-                ox_c = ecs[bi]  # (pairs, n): column scale exponents
-                xr = np.zeros(Rn.shape)
-                xi = np.zeros(Rn.shape)
-                while left.any():
-                    kmax = np.where(left, ern, -(1 << 30)).max(axis=1)
-                    k = np.where(kmax > _SOLVE_SAFE_EXP, kmax - _SOLVE_SAFE_EXP,
-                                 np.where(kmax < -_SOLVE_SAFE_EXP, kmax + _SOLVE_SAFE_EXP, 0))
-                    k = np.where(left.any(axis=1), k, 0)
-                    take = left & (ern - k[:, None] >= low)
-                    sh = sh_r - k[:, None]
-                    rhs = np.zeros(Rn.shape, complex)
-                    rhs.real = np.where(take, np.ldexp(Rn.real, sh), 0.0)
-                    rhs.imag = np.where(take, np.ldexp(Rn.imag, sh), 0.0)
-                    y = np.linalg.solve(Mn, rhs[:, :, None])[:, :, 0]
-                    ox = ox_c + k[:, None]
-                    xr += np.ldexp(y.real, ox)
-                    xi += np.ldexp(y.imag, ox)
-                    left &= ~take
-                xn = np.empty(Rn.shape, complex)
-                xn.real = xr
-                xn.imag = xi
-                base[bi, :, ci] = xn
-            out[bad] = base
+            out[ok], sing[ok] = xo, so = _unscaled_solve(M[ok], R[ok])
+            redo[ok] = ~_unscaled_accepted(M[ok], R[ok], xo, mag[ok]) | so[:, None]
+    pairs = redo | bad[:, None]
+    if not pairs.any():
+        return out[0] if single else out
+    items = pairs.any(axis=1)
+    # A matrix that the scaled path finds exactly singular raises LinAlgError like
+    # np.linalg.solve, even if the unscaled LU did not (its column failed the residual test,
+    # so it is not kept); callers report a pole, as for any singular matrix.
+    xs = _scaled_solve(M[items], R[items], mag[items], e[items], nz[items], pairs[items])
+    out[items] = np.where(pairs[items][:, None, :], xs, out[items])
     return out[0] if single else out
+
+
+def _unscaled_solve(M: np.ndarray, R: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``np.linalg.solve(M, R)`` and which matrices of the batch it found exactly singular
+    (their solutions are NaN). A matrix that is nonsingular can still lose a pivot to
+    underflow in the unscaled LU (#121: ``[[-4.1e-137, 0], [-8.3e106, 9.9e-91]]``); the
+    scaled path then decides."""
+    try:
+        return np.linalg.solve(M, R), np.zeros(M.shape[0], bool)
+    except np.linalg.LinAlgError:
+        X = np.full(R.shape, np.nan, complex)
+        sing = np.zeros(M.shape[0], bool)
+        for i in range(M.shape[0]):
+            try:
+                X[i] = np.linalg.solve(M[i], R[i])
+            except np.linalg.LinAlgError:
+                sing[i] = True
+        return X, sing
+
+
+def _scaled_solve(M: np.ndarray, R: np.ndarray, mag: np.ndarray, e: np.ndarray,
+                  nz: np.ndarray, cols: np.ndarray) -> np.ndarray:
+    """The scaled path of :func:`_csolve` for the ``(batch, column)`` pairs in ``cols``
+    (other columns of the result are unspecified)."""
+
+    def pow2_inv(v: np.ndarray) -> np.ndarray:
+        ex = np.frexp(np.where(v > 0, v, 1.0))[1]
+        return np.ldexp(1.0, -np.clip(ex, -1020, 1020))
+
+    out = np.zeros(R.shape, complex)
+    with np.errstate(all="ignore"):
+        rs = pow2_inv(mag.max(axis=2))
+        M1 = M * rs[:, :, None]
+        cs = pow2_inv(np.maximum(np.abs(M1.real), np.abs(M1.imag)).max(axis=1))
+        M2 = M1 * cs[:, None, :]
+        ers = np.frexp(rs)[1] - 1  # rs = 2^ers exactly
+        ecs = np.frexp(cs)[1] - 1  # cs = 2^ecs exactly
+        # Exponent of |M Dr|_ij and the exact column exponents. (M Dr) Dc is exact unless an
+        # entry of M Dr that ends up normal in M2 is not normal itself (it was rounded or
+        # flushed before the column scaling brought it back), or a column exponent exceeds
+        # the clip; then M2 is formed by one ldexp per entry (#121).
+        d = np.where(nz, e + ers[:, :, None], _NO_EXP)
+        col = d.max(axis=1)
+        lost = nz & (d < -1021) & (d - col[:, None, :] >= -1021)
+        exotic = np.any(lost, axis=(1, 2)) | np.any(np.abs(col) > 1020, axis=1)
+        if exotic.any():
+            M2[exotic] = _shift(M[exotic], ers[exotic][:, :, None] - col[exotic][:, None, :])
+            ecs[exotic] = -col[exotic]
+        rmag = np.maximum(np.abs(R.real), np.abs(R.imag))
+        rnz = (rmag > 0) | np.isnan(rmag)  # a NaN entry is carried (#121)
+        er = np.frexp(np.where(rnz, rmag, 1.0))[1] + ers[:, :, None]  # |Dr R| < 2^er
+        low = -1021  # 2^(er - 1) >= 2^-1022, the smallest normal number
+        out_of_range = rnz & ((er > _SOLVE_SAFE_EXP) | (er < low))
+        all_small = np.all(~rnz | (er < -_SOLVE_SAFE_EXP), axis=1) & np.any(rnz, axis=1)
+        needy = (np.any(out_of_range, axis=1) | all_small | exotic[:, None]) & cols
+        # Main's formula, kept bit for bit (signed zeros included) for every right-hand-side
+        # column whose scaled entries Dr R stay inside the normal binary64 range and within
+        # 2^+-_SOLVE_SAFE_EXP; only the matrices that have such a column are factored (#121).
+        bsel = np.any(cols & ~needy, axis=1)
+        if bsel.any():
+            out[bsel] = (np.linalg.solve(M2[bsel], R[bsel] * rs[bsel][:, :, None])
+                         * cs[bsel][:, :, None])
+        # Other columns (#85 F1): with row scales up to 2^1020, R * rs can overflow (large
+        # right-hand side) or underflow, so Dr R is formed in exponent arithmetic instead.
+        # Each pass takes the largest remaining |Dr R| exponent kmax of a column, shifts by
+        # the least 2^-k that brings it within 2^+-_SOLVE_SAFE_EXP (k = kmax -+ 480, or 0),
+        # and solves for the remaining entries that stay normal after that shift (the
+        # others are zeroed in this pass). By linearity the solutions of the passes sum to
+        # x; an entry below 2^-1021 of the largest one is solved in a later pass instead
+        # of being flushed to 0. Every scaling is an exact ldexp. A pass solves only the
+        # columns that still have entries left (#121).
+        if needy.any():
+            bi, ci = np.nonzero(needy)
+            Rn = R[bi, :, ci]  # (pairs, n)
+            ern = er[bi, :, ci]
+            left = rnz[bi, :, ci]
+            sh_r = ers[bi]  # (pairs, n): row scale exponents
+            Mn = M2[bi]
+            ox_c = ecs[bi]  # (pairs, n): column scale exponents
+            xr = np.zeros(Rn.shape)
+            xi = np.zeros(Rn.shape)
+            act = left.any(axis=1)
+            while act.any():
+                a = np.nonzero(act)[0]
+                la, ea = left[a], ern[a]
+                kmax = np.where(la, ea, _NO_EXP).max(axis=1)
+                k = np.where(kmax > _SOLVE_SAFE_EXP, kmax - _SOLVE_SAFE_EXP,
+                             np.where(kmax < -_SOLVE_SAFE_EXP, kmax + _SOLVE_SAFE_EXP, 0))
+                take = la & (ea - k[:, None] >= low)
+                sh = sh_r[a] - k[:, None]
+                rhs = np.zeros((a.size, Rn.shape[1]), complex)
+                rhs.real = np.where(take, np.ldexp(Rn[a].real, sh), 0.0)
+                rhs.imag = np.where(take, np.ldexp(Rn[a].imag, sh), 0.0)
+                y = np.linalg.solve(Mn[a], rhs[:, :, None])[:, :, 0]
+                ox = ox_c[a] + k[:, None]
+                xr[a] += np.ldexp(y.real, ox)
+                xi[a] += np.ldexp(y.imag, ox)
+                left[a] = la & ~take
+                act = left.any(axis=1)
+            xn = np.empty(Rn.shape, complex)
+            xn.real = xr
+            xn.imag = xi
+            out[bi, :, ci] = xn
+    return out
 
 
 def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
@@ -457,6 +635,95 @@ def evaluate(A: np.ndarray, B: np.ndarray, C: np.ndarray, D: float,
                 except np.linalg.LinAlgError:
                     out[k + j] = complex(math.inf, 0.0)
     return out
+
+
+#: Rounding a value to binary64 errs by at most ``u |G|`` in the normal range and by at most
+#: ``2^-1075`` in the subnormal range; the estimate adds ``2 u |G|`` and this (#121).
+_SUBNORMAL = 2.0**-1074
+
+
+def _log2sum(t: np.ndarray) -> np.ndarray:
+    """``log2(sum_i 2^t_i)`` over the last axis (``-inf`` entries allowed)."""
+    tmax = t.max(axis=-1)
+    safe = np.where(np.isfinite(tmax), tmax, 0.0)
+    return tmax + np.log2(np.sum(np.exp2(t - safe[..., None]), axis=-1))
+
+
+def _solve_error(M: np.ndarray, x: np.ndarray, y: np.ndarray, b: np.ndarray,
+                 c: np.ndarray) -> np.ndarray:
+    """Solve-error term of the estimate, per point (#121, PR #123 review):
+
+        max((|y| + 2^-1074)' |r|,  |c|' |M^-1 r|) + 2^-1074 sum_j |c_j|,   r = b - M x.
+
+    ``M`` is ``(k, n, n)``; the computed ``x`` (``M x ~ b``) and ``y`` (``y' M ~ c'``) are
+    ``(k, n)``; ``b`` and ``c`` are ``(n,)``. The caller multiplies the term by
+    ``ERR_SAFETY = 4``.
+
+    Derivation. For the exact residual ``r`` of the computed ``x`` and the exact adjoint
+    ``y*``, ``c'x - c'x_exact = c' M^-1 (M x - b) = -y*' r = -c' (M^-1 r)`` exactly, whatever
+    the backward error of the LU was: pivot growth ``|L||U| >> |M|``, or the normwise but not
+    componentwise accuracy of the equilibrated solve. Two estimates of that one quantity are
+    formed, and the larger is used:
+
+    * ``(|y| + 2^-1074)' |r|`` with the computed ``y``. Times 4, it covers adjoint errors
+      ``|y*_i - y_i| <= 3 |y_i| + 4 * 2^-1074``. The ``2^-1074`` part is for adjoint components
+      below the binary64 range or in its subnormal part, which come back as 0 or off by
+      units of ``2^-1074`` however large ``r_i`` is. In the review's repro, ``y*_2`` ≈ 1e-456 came
+      back 0 and hid ``r_2`` ≈ 2.6e252.
+    * ``|c|' |d|`` with ``d = M^-1 r`` from one more :func:`_csolve` (one step of iterative
+      refinement, used only for the estimate). The solver is accurate in equilibrated
+      units, so ``d`` approximates ``x - x_exact`` up to a relative weighted error of the same
+      size. That error is second order where the first estimate is first order, which covers
+      an adjoint that is wrong componentwise (#121 E1: ``y_2`` off by 20 orders).
+
+    ``2^-1074 sum |c_j|`` covers solution components below the binary64 range. Their rounding
+    (at most a few units of ``2^-1074``, the allowance of test C1) is lost to cancellation in
+    the computed residual, but ``c`` can amplify it (#121 E1: exact ``x_1`` ≈ 5e-448, ``c_1`` ≈
+    2^463).
+
+    Not covered: a correction ``d`` that is itself inaccurate, which needs ``M`` to be ill
+    conditioned in equilibrated units, or componentwise errors beyond these allowances. The
+    rounding of the computed residual is covered by the componentwise term of the estimate.
+    Each row of the residual is formed after an exact power-of-two shift by its largest term
+    (no product over- or underflows that matters). The right-hand side of the correction
+    solve is shifted by one power of two per point, only when its largest entry lies outside
+``[2^-1000, 2^1000]``. Sums are taken in base-2 logarithms.
+    """
+    with np.errstate(all="ignore"):
+        xm = np.maximum(np.abs(x.real), np.abs(x.imag))
+        # a zero x_j gets the lowest exponent, so its column of M is shifted to 0 (not inf)
+        ex = np.where(xm > 0, np.frexp(xm)[1], -_EXP_CLIP)  # (k, n)
+        xn = _shift(x, -ex)  # |xn|_box in [1/2, 1) or 0
+        mm = np.maximum(np.abs(M.real), np.abs(M.imag))
+        em = np.where(mm > 0, np.frexp(mm)[1], _NO_EXP)
+        pe = np.where((xm[:, None, :] > 0) & (mm > 0), em + ex[:, None, :], _NO_EXP)
+        bm = np.abs(b)
+        eb = np.where(bm > 0, np.frexp(bm)[1], _NO_EXP)
+        P = np.maximum(pe.max(axis=2), eb[None, :])  # (k, n)
+        P = np.where(P <= _NO_EXP, 0, P)
+        Ms = _shift(M, ex[:, None, :] - P[:, :, None])  # |M_ij x_j| 2^-P_i <= 1 after xn
+        rs = _shift(np.asarray(b, complex)[None, :], -P) - np.einsum("kij,kj->ki", Ms, xn)
+        # r_i = rs_i 2^P_i
+        lr = np.log2(np.abs(rs)) + P  # log2 |r_i|
+        ty = _log2sum(np.log2(np.abs(y) + _SUBNORMAL) + lr)
+        # correction d = M^-1 r, solved for r 2^-top: the largest |r_i| is shifted into
+        # [2^-1000, 2^1000] only if it lies outside (no shift otherwise); d = M^-1 r can be
+        # far larger or smaller than r, so r is not normalised further
+        rsm = np.maximum(np.abs(rs.real), np.abs(rs.imag))
+        er = np.where(rsm > 0, np.frexp(rsm)[1] + P, _NO_EXP)
+        emax = er.max(axis=1)
+        top = np.where(emax > 1000, emax - 1000,
+                       np.where((emax < -1000) & (emax > _NO_EXP), emax + 1000, 0))
+        try:
+            d = _csolve(M, _shift(rs, P - top[:, None])[:, :, None])[:, :, 0]
+            tc = _log2sum(np.log2(np.abs(c))[None, :] + np.log2(np.abs(d))) + top
+        except np.linalg.LinAlgError:
+            tc = np.full(ty.shape, np.inf)
+        csum = float(np.sum(np.abs(c)))
+        tsub = math.log2(csum) - 1074.0 if 0.0 < csum < math.inf else (
+            -math.inf if csum == 0.0 else math.inf)
+        out = np.exp2(np.maximum(ty, tc)) + np.exp2(tsub)
+    return np.where(np.isnan(out), np.inf, out)  # NaN only from inf * 0: undetermined
 
 
 def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
@@ -494,7 +761,8 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
         gj = complex(C[0] @ xj)
         ax, ay = np.abs(xj), np.abs(yj)
         t = ay @ absA @ ax + abs(pj) * (ay @ ax) + ay @ absB + ax @ absC
-        return gj, float(gam * t + 2.0 * _U * abs(gj))
+        rt = ERR_SAFETY * _solve_error(Mj[None], xj[None], yj[None], B[:, 0], C[0])[0]
+        return gj, float(gam * t + rt + 2.0 * _U * abs(gj) + _SUBNORMAL)
 
     with np.errstate(all="ignore"):
         for k in range(0, pts.size, chunk):
@@ -502,8 +770,7 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
             M = p[:, None, None] * eye - A
             try:
                 x = _csolve(M, np.broadcast_to(Bc, (p.size, n, 1)))[..., 0]
-                y = _csolve(M.transpose(0, 2, 1),
-                                    np.broadcast_to(Ct, (p.size, n, 1)))[..., 0]
+                y = _csolve(M.transpose(0, 2, 1), np.broadcast_to(Ct, (p.size, n, 1)))[..., 0]
             except np.linalg.LinAlgError:
                 for j, pj in enumerate(p):
                     G[k + j], err[k + j] = one(complex(pj))
@@ -513,7 +780,8 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
             t = (np.einsum("ki,ij,kj->k", ay, absA, ax) + np.abs(p) * np.sum(ay * ax, axis=1)
                  + ay @ absB + ax @ absC)
             G[k:k + chunk] = g
-            err[k:k + chunk] = gam * t + 2.0 * _U * np.abs(g)
+            err[k:k + chunk] = (gam * t + ERR_SAFETY * _solve_error(M, x, y, B[:, 0], C[0])
+                                + 2.0 * _U * np.abs(g) + _SUBNORMAL)
     bad = ~(np.isfinite(G) & np.isfinite(err))
     G[bad] = complex(math.inf, 0.0)
     err[bad] = math.inf

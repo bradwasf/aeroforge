@@ -120,9 +120,10 @@ B4.1.1-2, Vol. I §B4 pp. 3–4).
   of every carried mass is implied: a `mass_items` entry at `y < 0` is rejected (issue #86;
   it used to be mirrored with `|y|`, so a box listed with both engines carried both, doubling
   the inertia relief, which is unconservative). List the starboard item of a symmetric pair.
-  An item at `y = 0` lies on the plane of symmetry: it is one item, not a mirrored pair, so
-  the right-half box carries half of its mass, with a warning (carried whole, the implied
-  mirror would count it twice). `point_masses` are half-model values, taken as given. The box mass depends on the sizing, so a fixed-point iteration runs on the
+  An item at exactly `y = 0` lies on the plane of symmetry: it is one item, not a mirrored
+  pair, so the right-half box carries half of its mass, with a warning (carried whole, the
+  implied mirror would count it twice). Only `y = 0` exactly is halved: an item at any
+  `y > 0`, even `y = 1e-12`, is carried whole, and its mirror image is implied. `point_masses` are half-model values, taken as given. The box mass depends on the sizing, so a fixed-point iteration runs on the
   per-element mass until the relative change is ≤ 1e-10.
 - **Torque about `x_ref`.** It has three parts:
   - the lift acting at `lift_chord_fraction` (default 0.25) of the local chord;
