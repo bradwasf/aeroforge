@@ -140,7 +140,7 @@ def test_floor_above_the_policy_maximum_is_refused(tmp_path: Path) -> None:
     t = tree(tmp_path, {"bin/su2": macho(minos="15.0")})
     assert binscan.scan(t, MAC, policy=POLICY).problems == []
     probs = binscan.scan(t, {**MAC, "macos_min": "26.0"}, policy=POLICY).problems
-    assert probs == ["declared macOS floor 26.0 is above the policy maximum 15.0 (D-045 platform minimum)"]
+    assert probs == ["declared macOS floor 26.0 is above the policy maximum 15.0 (stated platform minimum)"]
     t2 = tree(tmp_path / "b", {"bin/su2": macho(minos="27.2")})  # no deployment target set
     probs = binscan.scan(t2, {**MAC, "macos_min": "27.2"}, policy=POLICY).problems
     assert any("measured macOS floor 27.2 is above the policy maximum 15.0" in p for p in probs)
@@ -149,12 +149,12 @@ def test_floor_above_the_policy_maximum_is_refused(tmp_path: Path) -> None:
     assert any("glibc floor 2.38 is above the policy maximum 2.35" in p for p in probs)
 
 
-def test_committed_platform_policy_is_the_d045_measured_floor() -> None:
+def test_committed_platform_policy_is_the_measured_floor() -> None:
     # Platform minimums: the policy is the maximum measured floor (tests/test_components_build.py checks it
     # against every catalogued build); every value carries a measurement entry.
     pol = binscan.load_policy(ROOT / "packaging" / "components" / "platform-policy.json")
     assert pol["max_floor"] == {"macos": "26.0", "glibc": "2.38"}
-    assert "D-045" in pol["decision"]
+    assert "stated platform minimums" in pol["decision"].lower()
     floors = " ".join(m["floor"] for m in pol["measurements"])
     assert "macOS 26.0" in floors and "glibc 2.38" in floors
 
@@ -167,7 +167,7 @@ def test_pe_subsystem_version_is_the_windows_floor(tmp_path: Path) -> None:
     assert rep.facts()["measured_windows_min"] == "10.0"
     probs = binscan.scan(t, win, policy={"max_floor": {"windows": "6.1"}}).problems
     assert probs == ["measured Windows floor 10.0 (PE subsystem version) is above the policy maximum 6.1 "
-                     "(D-045 platform minimum)"]
+                     "(stated platform minimum)"]
 
 
 # ---- C++ ABI versions (D7) -------------------------------------------------------------------

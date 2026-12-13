@@ -110,7 +110,7 @@ def test_module_doc_states_o10_to_o12():
     doc = " ".join(MODULE_DOC.read_text().split())
     assert "__isoc23_" in doc and "glibc 2.39 headers" in doc  # O10: what sets the 2.38 floor
     assert "libz.so.1" in doc and "ZLIB_1.2.0" in doc  # O11: mpi runtime need
-    assert "still xfails" not in doc and "D045_MACOS_FLOOR = (26, 0)" in doc  # O12
+    assert "still xfails" not in doc and "STATED_MACOS_FLOOR = (26, 0)" in doc  # O12
 
 
 # ----------------------------------------------------------------------------- D10 far field
@@ -148,19 +148,19 @@ def test_construct2d_far_field_ratio_holds_away_from_the_default_radius(tmp_path
 SH_COMMON = ROOT / "scripts/lib/build_common.sh"
 
 
-def test_d5_check_accepts_the_d045_floor():
+def test_d5_check_accepts_the_stated_floor():
     # R2-3 (fixed): the D5 check uses the measured platform floor, the one the build scripts target.
     src = R1_TESTS.read_text()
-    m = re.search(r"^D045_MACOS_FLOOR = \((\d+), (\d+)\)$", src, re.M)
+    m = re.search(r"^STATED_MACOS_FLOOR = \((\d+), (\d+)\)$", src, re.M)
     assert m, "D5 floor constant not found"
     target = re.search(r'^AF_DEFAULT_MACOS_MIN="(\d+)\.(\d+)"$', SH_COMMON.read_text(), re.M)
     assert target, "AF_DEFAULT_MACOS_MIN not found"
     assert (int(m.group(1)), int(m.group(2))) == (int(target.group(1)), int(target.group(2)))
-    assert "@pytest.mark.xfail" not in src.split("D045_MACOS_FLOOR = ", 1)[1].split(
+    assert "@pytest.mark.xfail" not in src.split("STATED_MACOS_FLOOR = ", 1)[1].split(
         "def test_macos_binaries_target_a_supported_older_macos", 1)[0]
 
 
-def test_module_doc_platform_blockers_follow_d045():
+def test_module_doc_platform_blockers_follow_the_stated_floor():
     # R2-4 (fixed in 06f844e): §4 states the measured platform floors and no longer lists D7 as a blocker.
     sec4 = MODULE_DOC.read_text().split("## 4. Platforms", 1)[1].split("\n## 5", 1)[0]
     assert "measured-dependency policy" in sec4

@@ -26,11 +26,11 @@
    "tree_sha256": "e2a7a68f82d641c4547ca2a549a59a4d0269158e37f97e40c77496d429160dee"
   }
  ],
- "built_at": "2026-12-12T16:49:39Z",
+ "built_at": "2026-12-13T06:27:48Z",
  "component": "cad",
  "licence": {
   "expression": "Apache-2.0 AND BSD-3-Clause",
-  "policy_sha256": "da14d5c0907b9dedc48f287b9decfb55c7cfe4bb8b3cb09bb51204f3c342bb96",
+  "policy_sha256": "a11f9a72ef663d4591d83c00d3c78debe2b159a759eed1a364d84d839930fc2e",
   "reasons": [
    "cadquery-ocp 8.0.1.1.0: accepted (Apache-2.0)",
    "cadquery-ocp-proxy 8.0.1.1.0: pass (Apache-2.0)",
@@ -82,7 +82,7 @@
      "MIT: allowed (permissive)",
      "Apache-2.0 WITH LLVM-exception: allowed (permissive)",
      "Optional: the `cad` extra and the on-demand component `cad` (aeroforge.geometry.cad STEP export, aeroforge.io.reference STEP/IGES import); never a dependency of the base runtime. Verifier recommendation: allow-with-conditions (validation/reports/geometry-verification.md \u00a74).",
-     "condition: Not in the AeroForge base installer (desktop/scripts/build_runtime.py EXCLUDED_EXTRAS: owner decision 2026-12-11). AeroForge redistributes these binaries only as the on-demand component `cad` (packaging/components/cad.json), which the user installs on request; developers may still use the `cad` extra from PyPI (uv sync --extra cad).",
+     "condition: Not in the AeroForge base installer (desktop/scripts/build_runtime.py EXCLUDED_EXTRAS, since 2026-12-11). AeroForge redistributes these binaries only as the on-demand component `cad` (packaging/components/cad.json), which the user installs on request; developers may still use the `cad` extra from PyPI (uv sync --extra cad).",
      "condition: Whatever redistributes the wheel ships licence and notice texts for every bundled library (packaging/components/cad/notices: NOTICES.md, texts/, inventory.json; the component payload carries it as NOTICES/).",
      "condition: Licence elections: FreeImage under GPL-3.0-or-later (not the FreeImage Public Licence); LibRaw under LGPL-2.1-only (not CDDL-1.0); FreeType under FTL, with its source published as well (so the GPL-2.0-or-later option's obligations are met too).",
      "condition: Publish the corresponding source of the LGPL/GPL parts next to the binaries: OCCT 8.0.1 (tag archive and the ocp-build-system scripts), FreeImage 3.18.0 and LibRaw 0.22.2 with their conda-forge recipes and patches, FreeType 2.12.1 (the component's source artifact; archives pinned by SHA-256 in packaging/components/cad.json).",
@@ -185,7 +185,7 @@
      "MPL-2.0: allowed (weak-copyleft)",
      "BSL-1.0: allowed (permissive)",
      "Hard dependency of cadquery-ocp (the OCP extension module links vtk). The metadata 'BSD' alone hides the bundled third-party code, hence this override.",
-     "condition: Not in the AeroForge base installer (EXCLUDED_EXTRAS `cad`, owner decision 2026-12-11). Redistributed only inside the on-demand component `cad` (packaging/components/cad.json), installed on user request.",
+     "condition: Not in the AeroForge base installer (EXCLUDED_EXTRAS `cad`, since 2026-12-11). Redistributed only inside the on-demand component `cad` (packaging/components/cad.json), installed on user request.",
      "condition: Whatever redistributes the wheel ships the notices of VTK and every vendored library (packaging/components/cad/notices; the wheel itself carries only the VTK BSD-3-Clause text).",
      "condition: Licence elections: gl2ps under LGPL-2.0-or-later (not the GL2PS Licence); vtkfreetype under FTL, with source published.",
      "condition: Publish VTK-9.6.2.tar.gz (the source of gl2ps, vtkfreetype and the MPL-2.0 Eigen headers) next to the binaries (the component's source artifact).",
@@ -329,7 +329,7 @@
    "files": [
     {
      "path": "uv.lock",
-     "sha256": "b5b41186340a6a3f66e9c503b08c7cc29e3ba1aa1a56b3af249a640d63a4a55b"
+     "sha256": "c61297005479100b8bc1077fdfe5079b46f4bd78c50988e7f9607b2de1f4f363"
     },
     {
      "path": "scripts/components/build_wheelset.py",
@@ -349,11 +349,11 @@
     },
     {
      "path": "desktop/scripts/build_runtime.py",
-     "sha256": "e73f50eb9eff6d7c2f9eee6b1705cd116c7f71ac5a47cf6695bf99a10ba2d295"
+     "sha256": "bea942f995e3b3b055297116ec17c8845f6fee510fe08837b786dc0b3bb42bad"
     },
     {
      "path": "pyproject.toml",
-     "sha256": "5988539a38bff2c3e0feb9a30349574721a91e30d85246a4a4e580635e64e9c6"
+     "sha256": "4708597b339c0b27aa6b45525fea6b2011a80c37f50a15148b81fd88f41e7de0"
     },
     {
      "path": "python/aeroforge/components/publish.py",
@@ -365,7 +365,7 @@
     },
     {
      "path": "packaging/components/platform-policy.json",
-     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
+     "sha256": "7df46f5892fbeb2ac90cf57646a59d86500d9135278337490e99025655bab0ad"
     },
     {
      "path": "packaging/components/cad/notices/NOTICES.md",

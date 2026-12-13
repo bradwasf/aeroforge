@@ -571,7 +571,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="build for linux-aarch64 in this image (must provide gfortran, make, patch; e.g. gcc:14)")
     ap.add_argument("--macos-min", default=binscan.load_policy(binscan.POLICY_FILE)["max_floor"]["macos"],
                     help="requested deployment target (default: the platform policy's macOS floor, "
-                         "D-045: %(default)s); the measured floor may be higher")
+                         "the stated platform minimum: %(default)s); the measured floor may be higher")
     ap.add_argument("--allow-floor-above-policy", action="store_true",
                     help="local build only: keep a payload whose OS floor exceeds the platform policy "
                          "(recorded as release_eligible=false; make_index skips it unless --test)")

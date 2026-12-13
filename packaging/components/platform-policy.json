@@ -1,6 +1,6 @@
 {
  "format": "aeroforge-platform-policy/1",
- "decision": "D-045 (owner, 2026-12-10): the supported OS minimums are the maximum of the floors measured on everything shipped; this file is the single source of truth. Supersedes the macOS 15.0 / glibc 2.35 baseline (D-022, D-038 amendment).",
+ "decision": "Stated platform minimums (since 2026-12-10): the supported OS minimums are the maximum of the floors measured on everything shipped; this file is the single source of truth. Supersedes the earlier macOS 15.0 / glibc 2.35 baseline.",
  "comment": "max_floor is the highest floor measured on the component catalogue (validation/scripts/measure_platform_floors.py; validation/reports/components-platform-floors.json). Enforced by build_solver.py (which also uses max_floor.macos as the deployment target), make_index.py and check_release.py; tests/test_components_build.py::test_policy_equals_the_measured_catalogue_floor fails if a shipped binary needs more, or if the policy is higher than anything shipped needs. No Windows artifact is built, so no Windows floor is set.",
  "max_floor": {
   "macos": "26.0",

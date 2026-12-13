@@ -80,7 +80,7 @@
    {
     "name": "EISPACK (netlib routines in AVL's eispack directory, part of the AVL distribution)",
     "archive": "(^|/)libeispack\\.a$",
-    "licence": "GPL-2.0-or-later: shipped by AVL's authors inside AVL and distributed under AVL's published licence (owner decision D-046)",
+    "licence": "GPL-2.0-or-later: shipped by AVL's authors inside AVL and distributed under AVL's published licence (published-licence rule)",
     "licence_files": [
      "COPYING"
     ],

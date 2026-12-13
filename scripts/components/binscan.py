@@ -20,7 +20,7 @@ Measured and checked against the artifact's declared platform:
 - the highest ``LC_BUILD_VERSION``/``LC_VERSION_MIN_MACOSX`` minimum over all Mach-O slices
   and the highest ``GLIBC_x.y`` needed by any ELF file: the declared ``macos_min`` /
   ``libc_min`` must be at least that, and (with a platform policy) at most the policy maximum,
-  the measured maximum the owner set as the platform minimum (D5, D-045);
+  the measured maximum, which is the stated platform minimum (D5);
 - ``GLIBCXX_*`` / ``CXXABI_*`` (and any other versioned) needs on a *bundled* library: the
   bundled copy must define each needed version (D7);
 - with ``notices=True``: ``NOTICES.json`` lists every statically linked library (declared by the
@@ -484,7 +484,7 @@ POLICY_FILE = Path(__file__).resolve().parents[2] / "packaging" / "components" /
 
 
 def load_policy(path: Path) -> dict[str, Any]:
-    """Platform policy (D5, D-045): ``{"max_floor": {"macos": "26.0", "glibc": "2.38"}, ...}``."""
+    """Platform policy (D5, stated platform minimums): ``{"max_floor": {"macos": "26.0", "glibc": "2.38"}, ...}``."""
     doc = json.loads(Path(path).read_text())
     if doc.get("format") != "aeroforge-platform-policy/1" or not isinstance(doc.get("max_floor"), dict):
         raise ValueError(f"{path}: not an aeroforge-platform-policy/1 document")
@@ -699,7 +699,7 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
                 for what, v in (("declared", declared), ("measured", rep.macos_min)):
                     if v and _vkey(str(v)) > _vkey(maxf["macos"]):
                         problems.append(f"{what} macOS floor {v} is above the policy maximum "
-                                        f"{maxf['macos']} (D-045 platform minimum)")
+                                        f"{maxf['macos']} (stated platform minimum)")
         elif os_ == "linux":
             declared = platform.get("libc_min")
             if rep.glibc_min and (platform.get("libc") != "glibc" or declared is None
@@ -709,11 +709,11 @@ def scan(tree: Path, platform: dict[str, Any] | str | None = None, *,
                 for what, v in (("declared", declared), ("measured", rep.glibc_min)):
                     if v and _vkey(str(v)) > _vkey(maxf["glibc"]):
                         problems.append(f"{what} glibc floor {v} is above the policy maximum "
-                                        f"{maxf['glibc']} (D-045 platform minimum)")
+                                        f"{maxf['glibc']} (stated platform minimum)")
         elif os_ == "windows":
             if "windows" in maxf and rep.windows_min and _vkey(rep.windows_min) > _vkey(maxf["windows"]):
                 problems.append(f"measured Windows floor {rep.windows_min} (PE subsystem version) is above "
-                                f"the policy maximum {maxf['windows']} (D-045 platform minimum)")
+                                f"the policy maximum {maxf['windows']} (stated platform minimum)")
         elif bins:
             problems.append(f"native files in a {os_} payload are not checked by this scanner")
     elif platform == "any" and bins:

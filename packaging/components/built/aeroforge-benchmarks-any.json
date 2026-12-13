@@ -12,13 +12,13 @@
    "tree_sha256": "b0246ba4d8943550b0e76caf918fdaaa262e902b615498a908b768ba75c26d76"
   }
  ],
- "built_at": "2026-12-12T20:36:54Z",
+ "built_at": "2026-12-13T06:25:47Z",
  "component": "aeroforge-benchmarks",
  "licence": {
   "expression": "GPL-3.0-or-later",
-  "policy_sha256": "d492947610a3c9f45ce0e200d16aaf77fc1f6c39357f44349885e5a5d81d93bd",
+  "policy_sha256": "a11f9a72ef663d4591d83c00d3c78debe2b159a759eed1a364d84d839930fc2e",
   "reasons": [
-   "override: AeroForge's own transcription of public primary sources (validation/benchmarks on feat/benchmarks, D-015): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED / distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The measured values are facts from U.S. Government works; the arrangement, notes and transcription records are AeroForge's and ship under the repository licence (pyproject license = GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.",
+   "override: AeroForge's own transcription of public primary sources (validation/benchmarks on feat/benchmarks): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED / distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The measured values are facts from U.S. Government works; the arrangement, notes and transcription records are AeroForge's and ship under the repository licence (pyproject license = GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.",
    "GPL-3.0-or-later: allowed (strong-copyleft)"
   ],
   "verdict": "pass"
@@ -163,7 +163,7 @@
     },
     {
      "path": "packaging/components/platform-policy.json",
-     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
+     "sha256": "7df46f5892fbeb2ac90cf57646a59d86500d9135278337490e99025655bab0ad"
     }
    ],
    "git_commit": "404d5b7c385d6aec1a735d23d8b829747ea7b513",

@@ -112,7 +112,7 @@ def test_verneed_total_entry_cap_is_exact(tmp_path: Path) -> None:
     "bin/x: built for x86_64, the payload is for aarch64",
     "ELF file in a macos payload",
     "declared macos_min 11.0 is below the measured 14.0",
-    "measured macOS floor 27.0 is above the policy maximum 26.0 (D-045 platform minimum)",
+    "measured macOS floor 27.0 is above the policy maximum 26.0 (stated platform minimum)",
     "declared glibc floor 2.17 is below the measured 2.38",
     "native files in a windows payload are not checked by this scanner",
 ])
