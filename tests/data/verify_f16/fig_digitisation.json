@@ -549,6 +549,16 @@
    "not_read": {
     "alpha": 0.0,
     "reason": "circle on the axis intersection"
+   },
+   "alpha0_by_extents": {
+    "alpha_nominal": 0.0,
+    "alpha_read": 0.08527958353360177,
+    "value": -0.01636257446560041,
+    "px": [
+     785.5,
+     2238.5
+    ],
+    "diameter_px": 50
    }
   }
  }

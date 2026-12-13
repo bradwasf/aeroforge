@@ -167,6 +167,23 @@ def circles(b: np.ndarray, xs: list[float], ylo: int, yhi: int, r: float = 21.0,
     return out
 
 
+def circle_on_axes(b: np.ndarray, xa: int, ya: int) -> dict:
+    """Centre of a circle drawn on the axis intersection, from its outer extents away from the
+    axis lines: diameter = widest dark span in rows ya+6..ya+25 (the centre row lies there),
+    bottom = lowest dark pixel in columns 12..25 px either side of the y axis; centre y =
+    bottom - diameter/2, centre x = middle of the widest span."""
+    best = (0, 0, 0)
+    for y in range(ya + 6, ya + 26):
+        left = [j for j in range(xa - 40, xa - 5) if b[y, j]]
+        right = [j for j in range(xa + 6, xa + 41) if b[y, j]]
+        if left and right and right[-1] - left[0] > best[0]:
+            best = (right[-1] - left[0], left[0], right[-1])
+    cols = [*range(xa - 25, xa - 11), *range(xa + 12, xa + 26)]  # y axis is ~9 px wide
+    bottom = max(y for y in range(ya, ya + 46) for j in cols if b[y, j])
+    d = best[0] + 1
+    return {"x": (best[1] + best[2]) / 2, "y": bottom - (d - 1) / 2, "diameter_px": d}
+
+
 def calib(ticks: list[float], values: list[float]) -> tuple[float, float]:
     """Least-squares value = a + k * pixel."""
     k, a = np.polyfit(ticks, values, 1)
@@ -262,6 +279,12 @@ def main() -> None:
                                 "y_ticks_px": yt, "units_per_px": abs(ky), "u_read": U_PX * abs(ky),
                                 "points": pts,
                                 "not_read": {"alpha": 0.0, "reason": "circle on the axis intersection"}}  # fmt: skip
+    # the alpha = 0 circle, read from its outer extents (circle_on_axes); kept apart from the
+    # template-read points and used only for the figure-implied static margin (Part 2, V7)
+    c0 = circle_on_axes(b, xa, ya)
+    res["panels"]["fig9.cl"]["alpha0_by_extents"] = {
+        "alpha_nominal": 0.0, "alpha_read": ax + kx * c0["x"], "value": ay + ky * c0["y"],
+        "px": [c0["x"], c0["y"]], "diameter_px": c0["diameter_px"]}  # fmt: skip
 
     with open(sys.argv[2], "w") as f:
         json.dump(res, f, indent=1)
