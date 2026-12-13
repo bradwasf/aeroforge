@@ -3,6 +3,10 @@
 Module: docs/modules/f16-reference.md, `aeroforge.reference.f16_tp1538`, and the dynamics element
 `aero_buildup` (docs/contracts/aero-buildup.md).
 
+*Note 2026-12-12: the independent verification is now recorded in
+`validation/reports/f16-verification.md`; its status recommendations supersede the candidate
+classes below. The paragraph that follows is kept as written.*
+
 Status claimed: **implemented**. No independent verification report exists for this module, so
 no class above implemented is claimed. The candidate classes below are what the checks would
 support once an independent verification is recorded in the repository.
@@ -12,12 +16,57 @@ support once an independent verification is recorded in the repository.
   re-derived the equations, and found 12 random off-grid points agreeing to 3e-14. That supports
   the candidate class but is not a verification record in the repository.
 - Lateral modes: 20 of 24 pre-registered comparisons pass (candidate **benchmark validated** for
-  those 20). The other 4 fail (§4.2). This is a code-to-code comparison: Fig. 15 is NASA's own
+  those 20). The other 4 fail (§4.2). The count is unchanged by the 2026-12-12 correction of the
+  Fig. 15 digitisation (fix note below). This is a code-to-code comparison: Fig. 15 is NASA's own
   linear analysis of the same data, not flight data. An independent verification of the TP 1538
   benchmark case is still open (issue #95); PR #115 added only the generic verifier checks on the
   case (source hash, NTRS id and rights, page count, a spot check of PDF pp. 51, 74 and 97).
 - Static margin: fails (§4.3).
 - Deep-stall trims: pass.
+
+**Fix note, 2026-12-12: Fig. 15 digitisation corrected for the page tilt (finding FV-3 of the
+independent verification, validation/reports/f16-verification.md).**
+- The scanned pages of Fig. 15 are slightly rotated and sheared. In the raw 300-dpi render the
+  x axes rise 5.2, 6.8, 11.6 and 7.9 px per 1000 px (Dutch-roll 1/t½, period, roll, spiral).
+  The first digitisation calibrated y at the y axis and read the symbols' raw rows, up to about
+  1000 px to the right of it, so values read high. The error grew with α, up to 0.072 1/s for
+  the roll mode at α = 30°.
+- `fig15_digitise.py` now fits a straight line to each axis, resamples each panel into the
+  axes' affine frame and then reads it with the same, unchanged procedure (ticks, calibration,
+  hollow-square search). The superseded reading is kept in the data file as
+  `value_uncorrected` and reproduces the first version's values exactly. The pre-registered
+  tolerances (rel, floor) and the definition of the reading uncertainty are unchanged; the
+  recomputed uncertainties differ by at most 0.0008 in the period panel.
+- Re-run of the plan (`run_validation.py`): **still 20 of 24 pass**, the same 20. The Dutch-roll
+  1/t½ pass at α = 30° had a margin of 0.0004 1/s (0.1474 against 0.1721 ± 0.0250); it is now
+  0.0074 (0.1474 against 0.1653 ± 0.0253).
+- §4.2's diagnosis changes. The earlier statement was that the product of the roll and spiral
+  roots agrees and the sum is 17–22 % short. That held only for the tilted reading. With the
+  corrected reading the model's sum is 7–12 % smaller in magnitude and its product 16–25 %
+  larger, and each difference alone would make the pair complex. The cause is still not
+  determined. FV-2 (the four failing roll/spiral comparisons) is unaffected.
+- Cross-check with the verifier's own deskewed reading (`value_local_axis` in
+  `tests/data/verify_f16/fig_digitisation.json`): the differences no longer grow with distance
+  from the y axis. Fitted slope against the tilt-predicted slope: −0.08, +0.03 and −0.02 for
+  Dutch-roll 1/t½, roll and spiral, against 0.93, 0.99 and 1.03 before. A constant offset per
+  panel remains: +0.009 to +0.013 (Dutch-roll 1/t½), −0.027 to −0.005 s (period), −0.002 to
+  +0.010 (roll), +0.0015 to +0.0020 (spiral). It comes from the zero: the verifier takes the
+  drawn x axis as exactly 0, while this digitisation calibrates from the printed ticks only,
+  which put the axis line at +0.012, −0.038 s, +0.005 and +0.001. On a common zero every point
+  agrees within the two readings' combined uncertainty (post hoc; a common zero cannot see the
+  tick-fit intercept). Sources: the differences are printed by
+  `tests/data/verify_f16/report_numbers.py` (FV-3 section), the slope ratios by
+  `test_v8_repository_fig15_offsets_follow_the_scan_rotation`, and the axis-line values are
+  `calibration.x_axis_line_value` in the data file. The same-zero comparison is
+  `test_v8_post_hoc_repository_fig15_agrees_with_verifier_on_a_common_zero`.
+- **FV-3 status: tilt part fixed; zero-offset residual left for verifier review.** On the
+  published values, without the common zero, the Dutch-roll 1/t½ panel still differs from the
+  verifier's local-axis reading by more than the combined uncertainty at α = 5° (+0.0112
+  against 0.0110) and α = 20° (+0.0125). That is the constant offset of about +0.012 from the
+  ticks-only calibration, present at α = 5° before and after the deskew. It changes no verdict
+  (20 of 24 with either reading). `test_v8_repository_fig15_digitisation_agrees_with_verifier`
+  records it as a strict xfail.
+- Earlier text that the correction changes is kept below, marked *superseded 2026-12-12*.
 
 Analysis only: flight dynamics and handling. No weapons, targeting, guidance, interception or
 engagement functionality.
@@ -40,7 +89,7 @@ and kept as strict `xfail` tests.
 
 | Comparison | Reference | Tolerance |
 |---|---|---|
-| Dutch-roll period | Fig. 15 (digitised) | 5 % + reading uncertainty (±0.038 s) |
+| Dutch-roll period | Fig. 15 (digitised) | 5 % + reading uncertainty (±0.039 s; ±0.038 s before the 2026-12-12 fix) |
 | Dutch-roll 1/t½ | Fig. 15 | max(10 %, 0.02 1/s) + reading uncertainty (±0.005) |
 | Roll 1/t½ | Fig. 15 | max(10 %, 0.05 1/s) + reading uncertainty (±0.020) |
 | Spiral 1/t½ | Fig. 15 | max(20 %, 0.02 1/s) + reading uncertainty (±0.002) |
@@ -93,16 +142,32 @@ the Rust trims:
 
 ## 4. Results
 ### 4.1 Fig. 15 lateral modes without the SAS: 20 of 24 pass
-Model / digitised Fig. 15 (tolerance):
+Model / digitised Fig. 15 (tolerance), tilt-corrected reading (2026-12-12):
 
 | α (°) | DR period (s) | DR 1/t½ (1/s) | Roll 1/t½ (1/s) | Spiral 1/t½ (1/s) |
 |---|---|---|---|---|
-| 5 | 2.692 / 2.750 (0.175) ✓ | 0.347 / 0.357 (0.041) ✓ | 2.129 / 2.165 (0.237) ✓ | 0.0211 / 0.0171 (0.022) ✓ |
-| 10 | 3.087 / 3.136 (0.195) ✓ | 0.352 / 0.379 (0.043) ✓ | 1.211 / 1.189 (0.139) ✓ | 0.0082 / 0.0269 (0.022) ✓ |
-| 15 | 3.182 / 3.173 (0.197) ✓ | 0.342 / 0.361 (0.041) ✓ | 0.850 / 0.851 (0.105) ✓ | 0.0374 / 0.0564 (0.022) ✓ |
-| 20 | 3.493 / 3.537 (0.215) ✓ | 0.326 / 0.338 (0.039) ✓ | 0.489 / 0.532 (0.074) ✓ | 0.124 / 0.145 (0.031) ✓ |
-| 25 | 3.502 / 3.529 (0.214) ✓ | 0.310 / 0.323 (0.037) ✓ | — / 0.311 ✗ | — / 0.236 ✗ |
-| 30 | 4.155 / 4.002 (0.238) ✓ | 0.147 / 0.172 (0.025) ✓ | — / 0.376 ✗ | — / 0.258 ✗ |
+| 5 | 2.692 / 2.744 (0.176) ✓ | 0.347 / 0.356 (0.041) ✓ | 2.129 / 2.152 (0.235) ✓ | 0.0211 / 0.0166 (0.022) ✓ |
+| 10 | 3.087 / 3.122 (0.195) ✓ | 0.352 / 0.376 (0.043) ✓ | 1.211 / 1.163 (0.137) ✓ | 0.0082 / 0.0251 (0.022) ✓ |
+| 15 | 3.182 / 3.151 (0.196) ✓ | 0.342 / 0.359 (0.041) ✓ | 0.850 / 0.818 (0.102) ✓ | 0.0374 / 0.0539 (0.022) ✓ |
+| 20 | 3.493 / 3.509 (0.214) ✓ | 0.326 / 0.334 (0.039) ✓ | 0.489 / 0.487 (0.070) ✓ | 0.124 / 0.142 (0.030) ✓ |
+| 25 | 3.502 / 3.494 (0.213) ✓ | 0.310 / 0.317 (0.037) ✓ | — / 0.253 ✗ | — / 0.232 ✗ |
+| 30 | 4.155 / 3.960 (0.237) ✓ | 0.147 / 0.165 (0.025) ✓ | — / 0.304 ✗ | — / 0.253 ✗ |
+
+The smallest margins are spiral α = 10° (0.0047), spiral α = 15° (0.0051) and Dutch-roll 1/t½
+α = 30° (0.0074).
+
+> *Superseded 2026-12-12* (reading not corrected for the page tilt; same model values):
+>
+> Model / digitised Fig. 15 (tolerance):
+>
+> | α (°) | DR period (s) | DR 1/t½ (1/s) | Roll 1/t½ (1/s) | Spiral 1/t½ (1/s) |
+> |---|---|---|---|---|
+> | 5 | 2.692 / 2.750 (0.175) ✓ | 0.347 / 0.357 (0.041) ✓ | 2.129 / 2.165 (0.237) ✓ | 0.0211 / 0.0171 (0.022) ✓ |
+> | 10 | 3.087 / 3.136 (0.195) ✓ | 0.352 / 0.379 (0.043) ✓ | 1.211 / 1.189 (0.139) ✓ | 0.0082 / 0.0269 (0.022) ✓ |
+> | 15 | 3.182 / 3.173 (0.197) ✓ | 0.342 / 0.361 (0.041) ✓ | 0.850 / 0.851 (0.105) ✓ | 0.0374 / 0.0564 (0.022) ✓ |
+> | 20 | 3.493 / 3.537 (0.215) ✓ | 0.326 / 0.338 (0.039) ✓ | 0.489 / 0.532 (0.074) ✓ | 0.124 / 0.145 (0.031) ✓ |
+> | 25 | 3.502 / 3.529 (0.214) ✓ | 0.310 / 0.323 (0.037) ✓ | — / 0.311 ✗ | — / 0.236 ✗ |
+> | 30 | 4.155 / 4.002 (0.238) ✓ | 0.147 / 0.172 (0.025) ✓ | — / 0.376 ✗ | — / 0.258 ✗ |
 
 The text claim that all three SAS-off modes are stable up to α = 30° passes: every model root
 has Re λ < 0.
@@ -119,27 +184,57 @@ four comparisons fail, as their plan rule requires.
 **Diagnosis (post hoc, not part of the plan).** Write the two roots as the factor
 `λ² − sλ + p`, with sum `s` and product `p`. The normalised discriminant is `(s² − 4p)/s²`.
 
+Tilt-corrected reading (2026-12-12):
+
 | α (°) | s model / Fig. 15 | p model / Fig. 15 | (s² − 4p)/s² model / Fig. 15 |
 |---|---|---|---|
-| 5 | −1.490 / −1.512 | 0.0216 / 0.0178 | +0.961 / +0.969 |
-| 10 | −0.845 / −0.843 | 0.0048 / 0.0154 | +0.973 / +0.913 |
-| 15 | −0.615 / −0.629 | 0.0153 / 0.0231 | +0.838 / +0.767 |
-| 20 | −0.425 / −0.469 | 0.0291 / 0.0371 | +0.354 / +0.327 |
-| 25 | −0.313 / −0.379 | 0.03515 / 0.03528 | −0.435 / +0.019 |
-| 30 | −0.342 / −0.439 | 0.0429 / 0.0466 | −0.473 / +0.035 |
+| 5 | −1.490 / −1.503 | 0.0216 / 0.0172 | +0.961 / +0.970 |
+| 10 | −0.845 / −0.824 | 0.0048 / 0.0140 | +0.973 / +0.917 |
+| 15 | −0.615 / −0.605 | 0.0153 / 0.0212 | +0.838 / +0.768 |
+| 20 | −0.425 / −0.436 | 0.0291 / 0.0331 | +0.354 / +0.301 |
+| 25 | −0.313 / −0.336 | 0.03515 / 0.02816 | −0.435 / +0.002 |
+| 30 | −0.341 / −0.386 | 0.04294 / 0.03694 | −0.473 / +0.009 |
 
-- The **product** agrees to 0.4 % at α = 25° and 8 % at α = 30°.
-- **TP 1538's own pair sits on the edge of coalescence**: normalised discriminant +0.019 and
-  +0.035, so its two real roots are close to merging.
-- The model's **sum (trace) is 17 % (α = 25°) and 22 % (α = 30°) smaller in magnitude**. With
-  the product nearly equal, that small trace deficit is enough to turn the discriminant
-  negative.
+- **TP 1538's own pair sits on the edge of coalescence**: normalised discriminant +0.002 and
+  +0.009, so its two real roots have nearly merged.
+- The model's **sum (trace) is 6.8 % (α = 25°) and 11.6 % (α = 30°) smaller in magnitude**,
+  and its **product is 25 % (α = 25°) and 16 % (α = 30°) larger**. Against the reading
+  uncertainty of each (4.5 % and 3.9 % for the sum, 8.7 % and 7.3 % for the product, from the
+  roll and spiral panels' reading uncertainties), these are 1.5–2.9 times larger.
+- Both differences push the discriminant negative, and either alone is enough. The model's sum
+  with Fig. 15's product gives −0.150 (α = 25°) and −0.267 (α = 30°); Fig. 15's sum with the
+  model's product gives −0.246 and −0.152.
+- The verifier's independent reading gives the same picture: sum 5 % and 10 % smaller, product
+  29 % and 20 % larger (validation/reports/f16-verification.md, V8).
 
-So the failure is a modest trace difference amplified by a near-degenerate root pair. It is not
-an error in the transcribed data or in the build-up, which §2 verifies exactly.
+So the failure is a moderate difference in both the sum and the product of the pair, amplified
+by a near-degenerate root pair. It does not single out one of them. It is not an error in the
+transcribed data or in the build-up, which §2 verifies exactly.
 
-**Cause of the trace difference: not determined.** The candidates are details TP 1538 does not
-give:
+> *Superseded 2026-12-12* (this diagnosis held only for the reading that was not corrected for
+> the page tilt):
+>
+> | α (°) | s model / Fig. 15 | p model / Fig. 15 | (s² − 4p)/s² model / Fig. 15 |
+> |---|---|---|---|
+> | 5 | −1.490 / −1.512 | 0.0216 / 0.0178 | +0.961 / +0.969 |
+> | 10 | −0.845 / −0.843 | 0.0048 / 0.0154 | +0.973 / +0.913 |
+> | 15 | −0.615 / −0.629 | 0.0153 / 0.0231 | +0.838 / +0.767 |
+> | 20 | −0.425 / −0.469 | 0.0291 / 0.0371 | +0.354 / +0.327 |
+> | 25 | −0.313 / −0.379 | 0.03515 / 0.03528 | −0.435 / +0.019 |
+> | 30 | −0.342 / −0.439 | 0.0429 / 0.0466 | −0.473 / +0.035 |
+>
+> - The **product** agrees to 0.4 % at α = 25° and 8 % at α = 30°.
+> - **TP 1538's own pair sits on the edge of coalescence**: normalised discriminant +0.019 and
+>   +0.035, so its two real roots are close to merging.
+> - The model's **sum (trace) is 17 % (α = 25°) and 22 % (α = 30°) smaller in magnitude**. With
+>   the product nearly equal, that small trace deficit is enough to turn the discriminant
+>   negative.
+>
+> So the failure is a modest trace difference amplified by a near-degenerate root pair. It is not
+> an error in the transcribed data or in the build-up, which §2 verifies exactly.
+
+**Cause of the difference: not determined.** (Before 2026-12-12: "Cause of the trace
+difference".) The candidates are details TP 1538 does not give:
 - the axes and assumptions of its 3-DOF lateral equations (it states only that they were used);
 - whether its flap was held or scheduled during the perturbation;
 - the trim speed and thrust line;
@@ -178,7 +273,8 @@ Re-run with the open details (`run_validation.py`, `roll_spiral_sensitivity`; te
 - The ±2° secant reproduces the pre-registered linearisation exactly (β = 0 is a table
   breakpoint and the central-difference step is tiny).
 - The ±4° convention moves the pair towards the real axis, but the roots stay complex, and the
-  trace moves further from Fig. 15's (−0.307 and −0.288 against −0.379 and −0.439).
+  trace moves further from Fig. 15's (−0.307 and −0.288 against −0.336 and −0.386; −0.379 and
+  −0.439 with the reading superseded on 2026-12-12).
 - Dropping Ixz changes little.
 
 So neither stated nor commonly simplified 3-DOF details explain the coalescence. The cause
@@ -238,7 +334,7 @@ and the divergence.
 
 | Item | Result | Root cause | Status |
 |---|---|---|---|
-| Roll 1/t½, α 25°, 30° | no real root | roll and spiral coalesce; model trace 17–22 % smaller; TP 1538 itself is close to coalescence (§4.2) | strict xfail; cause of the trace difference open |
+| Roll 1/t½, α 25°, 30° | no real root | roll and spiral coalesce; model trace 7–12 % smaller and product 16–25 % larger (tilt-corrected reading; superseded 2026-12-12: "model trace 17–22 % smaller"); TP 1538 itself is close to coalescence (§4.2) | strict xfail; cause open |
 | Spiral 1/t½, α 25°, 30° | no real root | same | strict xfail |
 | Static margin | −0.36 % vs −4 % | plan definition moves the flap with α; flap fixed at 0° gives −3.9 % (25°: −2.4 %) (§4.3) | strict xfail |
 | α = 5° trim Mach 0.613 | flag 4 | above the declared 0.6 bound; no value changes | reported |
