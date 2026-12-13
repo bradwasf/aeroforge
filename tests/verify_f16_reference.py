@@ -532,10 +532,11 @@ def test_v8_coalescence_survives_sensitivities(trims: dict, alpha: int) -> None:
 # FV-3 (medium) was: "the repository's Fig. 15 digitisation does not correct the scan's rotation
 # (axes tilted 5-11 px per 1000 px in the raw render); values far from the y axis are biased high
 # by up to ~0.07 (roll, alpha 30) and its reading_uncertainty omits this. The report's
-# trace/product diagnosis (sec. 4.2) rests on those values." Resolved 2026-12-12: the repository's
-# digitisation now deskews each panel (fig15_digitise.py, step 2) and keeps the superseded raw
-# reading as ``value_uncorrected``; the report's sec. 4.2 was revised. The strict xfails are
-# removed; the tests below check the corrected reading.
+# trace/product diagnosis (sec. 4.2) rests on those values." 2026-12-12: tilt part fixed;
+# zero-offset residual left for verifier review. The repository's digitisation now deskews each
+# panel (fig15_digitise.py, step 2) and keeps the superseded raw reading as
+# ``value_uncorrected``; the report's sec. 4.2 was revised. The raw agreement check below stays a
+# strict xfail for the zero-offset residual; the other tests check the corrected reading.
 REPO_FIG15 = ROOT / "data/reference/f16-tp1538/fig15-sas-off.digitised.json"
 
 
@@ -545,17 +546,31 @@ def _repo_pair(repo: dict, alpha: int, key: str = "value") -> tuple[float, float
     return lr + ls, lr * ls
 
 
-def test_v8_repository_fig15_digitisation_agrees_with_verifier(dig: dict) -> None:
-    """FV-3 (resolved): the repository's corrected reading agrees with the verifier's local-axis
-    reading within the two reading uncertainties, once both use the same zero.
+_FV3_ZERO = pytest.mark.xfail(strict=True, reason=(
+    "FV-3 tilt part fixed; a constant zero offset of about +0.012 remains in the Dutch-roll "
+    "1/t1/2 panel (ticks-only calibration vs the drawn axis line, present at alpha 5 deg before "
+    "and after the deskew); exceeds the combined uncertainty at alpha 5 deg (+0.0112) and "
+    "alpha 20 deg (+0.0125); verdicts unaffected (20/24 either way)"))  # fmt: skip
 
-    ``value_local_axis`` takes the drawn x-axis line as exactly 0. The repository's calibration
-    (pre-registered) uses only the printed ticks, which on these hand-drawn panels put the axis
-    line slightly off 0 (``calibration.x_axis_line_value``: +0.012 Dutch-roll 1/t_half, -0.038 s
-    period, +0.005 roll, +0.001 spiral). That constant per-panel offset is a calibration choice,
-    not the scan's rotation: it is already present at alpha = 5 deg, next to the y axis, where
-    the tilt does almost nothing. It is removed here using the repository's own number, not
-    fitted to the differences.
+
+@_FV3_ZERO
+def test_v8_repository_fig15_digitisation_agrees_with_verifier(dig: dict) -> None:
+    """The repository's published values (the ones run_validation.py compares) against the
+    verifier's local-axis reading, within the two reading uncertainties."""
+    repo = json.loads(REPO_FIG15.read_text())
+    for q, panel in repo["panels"].items():
+        u = panel["reading_uncertainty"] + dig[q]["u_read"]
+        for a, b in zip(panel["points"], dig[q]["points"], strict=True):
+            assert abs(a["value"] - b["value_local_axis"]) <= u, (q, a["alpha_deg"])
+
+
+def test_v8_post_hoc_repository_fig15_agrees_with_verifier_on_a_common_zero(dig: dict) -> None:
+    """Post hoc (FV-3 fix round): the same comparison with both readings referred to the drawn
+    x-axis line as zero, i.e. the repository's value minus the value its own tick calibration
+    gives that line (``calibration.x_axis_line_value``: +0.012 Dutch-roll 1/t_half, -0.038 s
+    period, +0.005 roll, +0.001 spiral). This isolates the shape of the reading (tilt, scale,
+    symbol centres). By construction it cannot see the tick-fit intercept, which is what the
+    strict xfail above still records; it does not check the published values.
     """
     repo = json.loads(REPO_FIG15.read_text())
     assert repo["deskewed"] is True
@@ -598,17 +613,20 @@ def test_v8_repository_fig15_offsets_follow_the_scan_rotation(dig: dict) -> None
 
 
 def test_v8_report_sum_product_claim_with_both_readings(trims: dict, dig: dict) -> None:
-    """Report sec. 4.2 as revised for FV-3 (2026-12-12): with a tilt-corrected reading of
-    Fig. 15, at alpha = 25 and 30 deg the model's roll+spiral sum is 5-12 % smaller in
-    magnitude and its product 16-29 % larger, by the repository's corrected reading and by the
-    verifier's. (This replaces the strict xfail of the withdrawn claim "the product agrees to
-    0.4 % at alpha = 25 deg and 8 % at 30 deg", which held only for the tilted reading.)"""
+    """Report sec. 4.2 as revised for FV-3 (2026-12-12). With the repository's corrected reading,
+    at alpha = 25 and 30 deg the model's roll+spiral sum is 6.8 % and 11.6 % smaller in magnitude
+    and its product 25 % and 16 % larger (the report's figures, checked to +-0.5 points). The
+    verifier's reading gives the same qualitative picture (sum smaller, product larger, both by
+    more than 4 %). The withdrawn claim "the product agrees to 0.4 % at alpha = 25 deg and 8 % at
+    30 deg" held only for the tilted reading (``value_uncorrected``), which is checked too."""
     repo = json.loads(REPO_FIG15.read_text())["panels"]
+    report = {25: (0.068, 0.25), 30: (0.116, 0.16)}  # sum deficit, product excess (sec. 4.2)
     for al in (25, 30):
         s_m, p_m = _pair_from_model(vf.lateral_eigs(trims[al][0]))
-        for who, (s_f, p_f) in (("repository", _repo_pair(repo, al)),
-                                ("verifier", _pair_from_fig(dig, al))):  # fmt: skip
-            assert 0.045 <= 1 - s_m / s_f <= 0.125, (who, al, s_m, s_f)  # 5-12 %, rounded
-            assert 0.155 <= p_m / p_f - 1 <= 0.295, (who, al, p_m, p_f)  # 16-29 %, rounded
+        s_f, p_f = _repo_pair(repo, al)
+        assert abs((1 - s_m / s_f) - report[al][0]) <= 0.005, (al, s_m, s_f)
+        assert abs((p_m / p_f - 1) - report[al][1]) <= 0.005, (al, p_m, p_f)
+        s_v, p_v = _pair_from_fig(dig, al)
+        assert 1 - s_m / s_v > 0.04 and p_m / p_v - 1 > 0.04, (al, s_m, s_v, p_m, p_v)
         s_u, p_u = _repo_pair(repo, al, "value_uncorrected")  # the superseded claim's basis
         assert abs(p_m / p_u - 1) <= 0.08 and 0.17 <= 1 - s_m / s_u <= 0.23

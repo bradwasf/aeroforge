@@ -49,11 +49,19 @@ independent verification, validation/reports/f16-verification.md).**
   +0.010 (roll), +0.0015 to +0.0020 (spiral). It comes from the zero: the verifier takes the
   drawn x axis as exactly 0, while this digitisation calibrates from the printed ticks only,
   which put the axis line at +0.012, −0.038 s, +0.005 and +0.001. On a common zero every point
-  agrees within the two readings' combined uncertainty. Sources: the differences are printed by
+  agrees within the two readings' combined uncertainty (post hoc; a common zero cannot see the
+  tick-fit intercept). Sources: the differences are printed by
   `tests/data/verify_f16/report_numbers.py` (FV-3 section), the slope ratios by
   `test_v8_repository_fig15_offsets_follow_the_scan_rotation`, and the axis-line values are
   `calibration.x_axis_line_value` in the data file. The same-zero comparison is
-  `test_v8_repository_fig15_digitisation_agrees_with_verifier`.
+  `test_v8_post_hoc_repository_fig15_agrees_with_verifier_on_a_common_zero`.
+- **FV-3 status: tilt part fixed; zero-offset residual left for verifier review.** On the
+  published values, without the common zero, the Dutch-roll 1/t½ panel still differs from the
+  verifier's local-axis reading by more than the combined uncertainty at α = 5° (+0.0112
+  against 0.0110) and α = 20° (+0.0125). That is the constant offset of about +0.012 from the
+  ticks-only calibration, present at α = 5° before and after the deskew. It changes no verdict
+  (20 of 24 with either reading). `test_v8_repository_fig15_digitisation_agrees_with_verifier`
+  records it as a strict xfail.
 - Earlier text that the correction changes is kept below, marked *superseded 2026-12-12*.
 
 Analysis only: flight dynamics and handling. No weapons, targeting, guidance, interception or
