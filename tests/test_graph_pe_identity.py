@@ -9,8 +9,11 @@ and never serve the old build's result to the next one.
 
 from __future__ import annotations
 
+import ctypes
 import os
 import struct
+import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import _native_build as native
@@ -23,7 +26,9 @@ windows = pytest.mark.skipif(os.name != "nt", reason="loads PE images: Windows")
 needs_cc = pytest.mark.skipif(not native.have_cc(), reason="no C compiler")
 
 TEXT, RDATA, RELOC = 0x1000, 0x2000, 0x3000
-DELTA = 0x7FF6_0000_0000 - 0x1_8000_0000  # where the loader put it, minus the preferred base
+PREFERRED = 0x1_8000_0000
+LOADED = 0x7FF6_0000_0000  # where the loader put it
+DELTA = LOADED - PREFERRED
 
 
 def _image() -> bytearray:
@@ -72,7 +77,7 @@ def _loaded(f: bytes) -> bytes:
 
 def _ids(f: bytes, m: bytes) -> tuple[str | None, str | None]:
     return (
-        _native._pe(lambda o, n: m[o : o + n], in_memory=True),
+        _native._pe(lambda o, n: m[o : o + n] if o >= 0 else b"", in_memory=True, base=LOADED),
         _native._pe(lambda o, n: f[o : o + n], in_memory=False),
     )
 
@@ -95,7 +100,29 @@ def test_a_rebuild_with_the_same_header_is_told_apart():
     assert _ids(h, loaded)[1] != _ids(f, loaded)[0]
 
 
-def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000) -> tuple[bytes, bytes]:
+def test_a_changed_pointer_the_loader_relocates_is_told_apart():
+    """A relocated address is compared as an offset from the load address, not left out: a
+    ``static const`` table of function pointers with two entries swapped, rebuilt within the
+    same second, is a different image (the pointer at 0x410 now names 0x1020, not 0x1010)."""
+    f = _image()
+    loaded = _loaded(f)
+    g = bytearray(f)
+    struct.pack_into("<Q", g, 0x410, PREFERRED + 0x1020)
+    assert _ids(g, loaded)[1] != _ids(f, loaded)[0]
+    assert _ids(g, _loaded(g)) == (_ids(g, _loaded(g))[1],) * 2  # and is itself when loaded
+
+
+def test_an_image_loaded_elsewhere_is_the_same_image():
+    """ASLR: the loader's address does not enter the identity."""
+    f = _image()
+    m = bytearray(_loaded(f))
+    struct.pack_into("<Q", m, RDATA + 0x10, 0x5000_0000 + 0x1010)
+    mem = _native._pe(lambda o, n: m[o : o + n] if o >= 0 else b"", True, base=0x5000_0000)
+    assert mem == _ids(f, m)[1]
+
+
+def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000, lc_dir_size: int = 0x148
+               ) -> tuple[bytes, bytes]:
     """A PE32+ file with ``.text``, a read-only ``fothk`` section of function-override thunks
     at ``thunks``, ``.rdata`` holding the load configuration and ``.reloc`` holding a dynamic
     value relocation table (DVRT) whose one entry covers the thunk page; and the image as the
@@ -122,7 +149,7 @@ def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000) -> tuple
     struct.pack_into("<Q", f, opt + 24, 0x1_8000_0000)
     struct.pack_into("<I", f, opt + 56, 0x5000)
     struct.pack_into("<I", f, opt + 108, 16)
-    struct.pack_into("<II", f, opt + 112 + 8 * 10, rdata, 0x148)
+    struct.pack_into("<II", f, opt + 112 + 8 * 10, rdata, lc_dir_size)
     layout = [
         (b".text", TEXT, 0x40, 0x200, 0x60000020),
         (b"fothk", thunks, 0x40, 0x400, 0x60000020),
@@ -160,11 +187,46 @@ def test_pages_the_loader_patches_through_dynamic_relocations_are_left_out(symbo
     assert _ids(g, m)[1] != mem
 
 
-def test_a_dynamic_relocation_table_it_cannot_read_leaves_the_header_alone():
-    """Another table version: no place the loader writes is known, so the read-only sections
-    are not compared and the identity is the header (what it was before the digest)."""
+def test_only_the_bytes_a_dynamic_relocation_names_are_left_out():
+    """The places are the entries' own (a function-override relocation's 8 bytes, the
+    instruction at an import-control-transfer offset), not their whole page: a change
+    elsewhere in the thunk page still counts."""
+    for symbol in (7, 3):
+        f, m = _with_dvrt(symbol)
+        g = bytearray(f)
+        g[0x430] ^= 0xFF  # thunk + 0x30: the same page, outside every entry
+        assert _ids(g, m)[1] != _ids(f, m)[0], symbol
+
+
+def test_the_load_configuration_is_read_by_its_own_size():
+    """The loader reads the structure's ``Size``, not the data directory's (old linkers
+    write 0x40 there for compatibility)."""
+    f, m = _with_dvrt(lc_dir_size=0x40)
+    mem, disk = _ids(f, m)
+    assert mem == disk and mem.count("-") == 4
+
+
+def _read_only(f: bytes, m: bytes, base: int = LOADED) -> tuple[tuple, tuple]:
+    return (
+        _native._pe_read_only(lambda o, n: m[o : o + n] if o >= 0 else b"", True, base),
+        _native._pe_read_only(lambda o, n: f[o : o + n] if o >= 0 else b"", False),
+    )
+
+
+def test_a_table_it_cannot_read_keeps_its_places_in_the_comparison():
+    """Another table version: where the loader writes is not known, so nothing is left out
+    and the table is reported. The thunk the loader patched then differs (a false alarm:
+    the node is uncacheable); it never falls back to the header alone, which a same-second
+    rebuild shares."""
     f, m = _with_dvrt(version=2)
-    assert _ids(f, m) == ("pe:8664-65000000-5000-00000000",) * 2
+    (mem, unread), (disk, _) = _read_only(f, m)
+    assert mem != disk and mem.count("-") == 4
+    assert unread == ["dynamic relocation table version 2"]
+    unpatched = bytes(m[:0x2010]) + f[0x410:0x418] + bytes(m[0x2018:])
+    assert _read_only(f, unpatched)[0][0] == disk  # not patched: the same image
+    g = bytearray(f)
+    g[0x210] ^= 0xFF
+    assert _read_only(g, unpatched)[1][0] != disk  # and a rebuild is still seen
 
 
 def _with_delay_imports(attrs: int = 1) -> tuple[bytes, bytes]:
@@ -197,9 +259,73 @@ def test_a_delay_load_table_filled_on_first_call_is_left_out():
     assert _ids(g, m)[1] != mem
 
 
-def test_a_delay_load_descriptor_holding_addresses_leaves_the_header_alone():
+def test_a_delay_load_descriptor_holding_addresses_keeps_its_places_in_the_comparison():
     f, m = _with_delay_imports(attrs=0)
-    assert _ids(f, m) == ("pe:8664-65000000-4000-00000000",) * 2
+    (mem, unread), (disk, _) = _read_only(f, m)
+    assert mem != disk and mem.count("-") == 4
+    assert unread == ["delay-load descriptor holding addresses"]
+
+
+def test_an_import_address_table_past_its_section_is_not_read():
+    """A table that runs past the section holding it is not left out (it would hide bytes
+    of another section)."""
+    f = _image()
+    struct.pack_into("<II", f, 0x58 + 112 + 8 * 12, RDATA, 0x100)  # .rdata maps 0x40 bytes
+    (mem, unread), (disk, _) = _read_only(f, _loaded(f))
+    assert mem != disk and unread == ["import address table"]
+
+
+def test_a_read_outside_the_image_is_unreadable_not_skipped():
+    """Memory is read within ``SizeOfImage`` only; a section that cannot be read gives an
+    identity that equals no file's."""
+    f = _image()
+    short = _loaded(f)[: RDATA + 0x20]
+    mem, disk = _ids(f, short)
+    assert mem.endswith("-unreadable-memory") and mem != disk
+    buf = ctypes.create_string_buffer(b"0123456789")
+    read = _native._Mem(ctypes.addressof(buf), 10)
+    assert read(6, 4) == b"6789" and read(6, 5) == b"" and read(-1, 2) == b""
+
+
+def _imports_in(m: bytes) -> list:
+    buf = ctypes.create_string_buffer(bytes(m), len(m))
+    return _native._pe_imports_in_memory(ctypes.addressof(buf))
+
+
+def test_the_imports_of_a_loaded_image_are_read_within_it():
+    """``_pe_imports_in_memory`` reads within ``SizeOfImage`` only: a name outside the image
+    raises (the caller then makes the node uncacheable) instead of reading other memory."""
+    f = _image()
+    struct.pack_into("<I", f, 0x58 + 240 + 40 + 8, 0x100)  # .rdata: 0x100 bytes
+    struct.pack_into("<II", f, 0x58 + 112 + 8 * 1, RDATA + 0x40, 40)
+    struct.pack_into("<5I", f, 0x440, 0, 0, 0, RDATA + 0x80, RDATA)  # name, first thunk
+    f[0x480:0x489] = b"libx.dll\0"
+    m = bytearray(_loaded(f))
+    m[RDATA + 0x40 : RDATA + 0x100] = f[0x440:0x500]
+    assert _imports_in(m) == [("libx.dll", False)]
+    struct.pack_into("<I", m, RDATA + 0x40 + 12, 0x3FFC)  # the name runs past the image
+    m[0x3FFC:0x4000] = b"abcd"
+    with pytest.raises(ValueError, match="outside the image"):
+        _imports_in(m)
+
+
+def test_only_the_dlls_cpython_ships_next_to_the_interpreter_are_its_own(tmp_path):
+    """python3.dll, python3XY.dll and the vcruntime140 DLLs in the interpreter's directory
+    are the interpreter's; any other DLL there, and a vcruntime140.dll anywhere else, is a
+    library a key names."""
+    from aeroforge.graph import node
+
+    minor = sys.version_info.minor
+    shipped = {"python3.dll", f"python3{minor}.dll", "VCRUNTIME140.dll", "vcruntime140_1.dll"}
+    for n in [*shipped, "other.dll", "msvcp140.dll", "python39.dll", "python3.exe"]:
+        (tmp_path / n).touch()
+    got = {os.path.basename(p) for p in node._interpreter_dlls([str(tmp_path)])}
+    assert got == shipped
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "vcruntime140.dll").touch()
+    assert not node._is_interpreter_image(os.path.realpath(project / "vcruntime140.dll"), 1)
+    assert not node._is_interpreter_image(os.path.realpath(tmp_path / "other.dll"), 1)
 
 
 def test_mutable_read_only_data_is_left_out():
@@ -252,4 +378,122 @@ def test_rebuild_with_an_identical_pe_header_is_still_seen(tmp_path):
         H.run_node([nodes, ext], "pe1", "N", store),
         H.run_node([nodes, ext], "pe1", "N", store),
     ]
+    assert got == ["executed 1.0 cw=1", "executed 2.0", "cached 2.0"]
+
+
+#: ``amod.f()`` calls the first entry of a ``static const`` table of function pointers
+#: (``.rdata``, relocated by the loader); ``pick`` keeps the compiler from folding the call
+POINTER_SOURCE = r"""
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+static double one(void) { return 1.0; }
+static double two(void) { return 2.0; }
+static double (*const table[2])(void) = { FIRST, SECOND };
+static volatile int pick = 0;
+static PyObject* f(PyObject* s, PyObject* a) { return PyFloat_FromDouble(table[pick]()); }
+static PyMethodDef M[] = {{"f", f, METH_NOARGS, NULL}, {NULL, NULL, 0, NULL}};
+static struct PyModuleDef D = {PyModuleDef_HEAD_INIT, "amod", NULL, -1, M};
+PyMODINIT_FUNC PyInit_amod(void) { return PyModule_Create(&D); }
+"""
+
+#: ``amod.f()`` returns the first value of a writable initialised array (``.data``)
+DATA_SOURCE = r"""
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+static double values[2] = { VALUE, 0.0 };
+static volatile int pick = 0;
+static PyObject* f(PyObject* s, PyObject* a) { return PyFloat_FromDouble(values[pick]); }
+static PyMethodDef M[] = {{"f", f, METH_NOARGS, NULL}, {NULL, NULL, 0, NULL}};
+static struct PyModuleDef D = {PyModuleDef_HEAD_INIT, "amod", NULL, -1, M};
+PyMODINIT_FUNC PyInit_amod(void) { return PyModule_Create(&D); }
+"""
+
+
+def _same_build(*paths: Path) -> None:
+    """Give every file the same PE time stamps and build hash, as two builds in one second
+    by a linker without ``/Brepro`` have: the COFF, debug-directory and export time stamps,
+    and the ``/Brepro`` hash in the REPRO debug entry (zeroed)."""
+    for p in paths:
+        data = bytearray(p.read_bytes())
+        layout = _native._pe_layout(lambda o, n, d=data: bytes(d[o : o + n]) if o >= 0 else b"")
+        assert layout is not None
+
+        def offset(rva: int, layout: dict = layout) -> int:
+            for _name, va, vsize, rptr, rsize, _chars in layout["sections"]:
+                if va <= rva < va + max(vsize, rsize):
+                    return rptr + rva - va
+            raise AssertionError(hex(rva))
+
+        struct.pack_into("<I", data, _header(p)[0], 0x65000000)
+        dirs = layout["dirs"]
+        if dirs[0][0]:  # export directory: its TimeDateStamp
+            struct.pack_into("<I", data, offset(dirs[0][0]) + 4, 0x65000000)
+        if len(dirs) > 6 and dirs[6][0]:  # debug directory: 28-byte entries
+            at = offset(dirs[6][0])
+            for e in range(dirs[6][1] // 28):
+                struct.pack_into("<I", data, at + 28 * e + 4, 0x65000000)
+                kind, size, _rva, ptr = struct.unpack_from("<IIII", data, at + 28 * e + 12)
+                if kind == 16:  # IMAGE_DEBUG_TYPE_REPRO
+                    data[ptr : ptr + size] = bytes(size)
+        p.write_bytes(bytes(data))
+
+
+def _differ_only_in(old: Path, new: Path, section: bytes) -> None:
+    a, b = old.read_bytes(), new.read_bytes()
+    layout = _native._pe_layout(lambda o, n: a[o : o + n] if o >= 0 else b"")
+    assert layout is not None and len(a) == len(b)
+    where = {
+        next((s[0] for s in layout["sections"] if s[3] <= i < s[3] + s[4]), b"?")
+        for i in range(len(a))
+        if a[i] != b[i]
+    }
+    count = sum(x != y for x, y in zip(a, b, strict=True))
+    assert where == {section} and 0 < count <= 16, (where, count)
+
+
+def _rebuilt_after_import(tmp_path: Path, build: Callable[[Path, float], Path], section: bytes):
+    ext, nxt, nodes = tmp_path / "ext", tmp_path / "next", tmp_path / "nodes"
+    for d in (ext, nxt, nodes):
+        d.mkdir()
+    old, new = build(ext, 1.0), build(nxt, 2.0)
+    _same_build(old, new)
+    _differ_only_in(old, new, section)
+    H.node_module(nodes, "pe2", "pe2", "import amod", "amod.f()")
+    pre = (
+        "import amod, _native_build\n"
+        f"_native_build.replace({str(new)!r}, {str(old)!r})"  # rebuilt after the import
+    )
+    store = tmp_path / "results"
+    return [
+        H.run_node([nodes, ext], "pe2", "N", store, pre),
+        H.run_node([nodes, ext], "pe2", "N", store),
+        H.run_node([nodes, ext], "pe2", "N", store),
+    ]
+
+
+@windows
+@needs_cc
+def test_a_rebuild_that_swaps_relocated_pointers_is_seen(tmp_path):
+    """Identical headers and build hashes; only two relocated pointers in ``.rdata`` swapped."""
+
+    def build(d: Path, value: float) -> Path:
+        first, second = ("one", "two") if value == 1.0 else ("two", "one")
+        src = POINTER_SOURCE.replace("FIRST", first).replace("SECOND", second)
+        return H._cc(d, src, "amod" + H.EXT)
+
+    got = _rebuilt_after_import(tmp_path, build, b".rdata")
+    assert got == ["executed 1.0 cw=1", "executed 2.0", "cached 2.0"]
+
+
+@windows
+@needs_cc
+def test_a_rebuild_that_changes_only_writable_data_is_seen(tmp_path):
+    """Identical headers and build hashes; only an initialised writable array changed. The
+    read-only sections are the same, so only the file ID of the mapped file tells the
+    builds apart (the file at the path is a new file: the loaded one was renamed aside)."""
+
+    def build(d: Path, value: float) -> Path:
+        return H._cc(d, DATA_SOURCE.replace("VALUE", repr(value)), "amod" + H.EXT)
+
+    got = _rebuilt_after_import(tmp_path, build, b".data")
     assert got == ["executed 1.0 cw=1", "executed 2.0", "cached 2.0"]

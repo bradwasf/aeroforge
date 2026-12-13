@@ -99,14 +99,16 @@ def test_the_dlls_next_to_the_interpreter_are_the_interpreters_own():
 
 def test_every_loaded_image_has_the_identity_of_its_file():
     """Each DLL and extension in this process, system DLLs included, has one identity in
-    memory and on disk (``_native._pe``: header plus the read-only sections, with every place
-    the loader writes left out). A difference would make a key read an unchanged library as
-    rebuilt. The hosted run found two kinds of writes: base relocations and, in current
-    Windows DLLs and vcruntime140.dll, function-override thunks patched through the load
-    configuration's dynamic value relocation table; and, once dbghelp.dll has been called,
-    its ``.mrdata`` (mutable read-only data). The interpreter's DLL and its C runtime keep
-    the digest (a table the code cannot read would drop it)."""
+    memory and on disk (``_native._pe_id_in_memory``): its mapped file is the file at its
+    path (same file ID) and its read-only sections in memory are the file's, compared as at
+    load address 0 (relocated addresses rebased, the places the loader overwrites left out).
+    A difference would make a key read an unchanged library as rebuilt. The hosted run found
+    function-override thunks patched through the load configuration's dynamic value
+    relocation table (current Windows DLLs, vcruntime140.dll) and, once dbghelp.dll has been
+    called, its ``.mrdata`` (mutable read-only data). Every table of the interpreter's DLL and
+    of its C runtime is read (no warning names them)."""
     import ctypes
+    import warnings
 
     from aeroforge.graph import _native
 
@@ -116,36 +118,46 @@ def test_every_loaded_image_has_the_identity_of_its_file():
         dbghelp.SymCleanup(ctypes.c_void_p(process))
     images = _native.loaded_images() or []
     differ, ids = [], {}
-    for path, base in images:
-        mem = _native.image_id_in_memory(base)
-        try:
-            with open(path, "rb") as f:
-                data = f.read()
-        except OSError:
-            continue
-        disk = _native.image_id_of_bytes(data, mem)
-        ids[os.path.basename(path).lower()] = mem
-        if mem != disk:
-            differ.append((path, mem, disk, _where_they_differ(base, data)))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for path, base in images:
+            mem = _native.image_id_in_memory(base)
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError:
+                continue
+            disk = _native.image_id_of_bytes(data, mem)
+            ids[os.path.basename(path).lower()] = mem
+            if mem != disk:
+                differ.append((path, mem, disk, _where_they_differ(base, data)))
+    notes = sorted({str(w.message) for w in caught})
     assert len(ids) > 10, images
-    assert differ == []
-    for name in (f"python{sys.version_info.major}{sys.version_info.minor}.dll", "vcruntime140.dll"):
+    assert differ == [], notes
+    own = (f"python{sys.version_info.major}{sys.version_info.minor}.dll", "vcruntime140.dll")
+    for name in own:
         assert ids[name] is not None and ids[name].count("-") == 4, (name, ids[name])
+    assert [n for n in notes if any(o in n.lower() for o in own)] == [], notes
 
 
 def _where_they_differ(base: int, data: bytes) -> list:
-    """For a failure message: per read-only section, the first RVAs where the loaded image
-    differs from its file outside the places ``_native`` leaves out, and the data directories
+    """For a failure message: whether the mapped file is the file at the path, the tables
+    not read, and per read-only section the first RVAs where the loaded image differs from
+    its file outside the places ``_native`` leaves out or rebases, with the data directories
     (by index) that hold them."""
     from aeroforge.graph import _native
 
-    mem = _native._Mem(base)
     lay = _native._pe_layout(lambda o, n: data[o : o + n] if o >= 0 else b"")
     if lay is None:
         return ["no PE layout"]
+    mem = _native._Mem(base, lay["size_of_image"])
     at = _native._pe_file_at(lambda o, n: data[o : o + n] if o >= 0 else b"", lay)
-    masks = _native._pe_masks(lay, at)
-    out: list = [("masks", "unreadable" if masks is None else len(masks))]
+    t = _native._pe_tables(lay, at)
+    out: list = [
+        ("mapped file id", _native._nt_mapped_file_id(base)),
+        ("unread", t.unread, _native._pe_tables(lay, mem).unread),
+    ]
+    rebased = {r + i: (r, w) for r, w in t.rebase for i in range(w)}
     for name, va, vsize, _rptr, rsize, chars in lay["sections"]:
         n = min(vsize or rsize, rsize)
         if chars & 0x80000000 or name in _native._PE_WRITTEN_READ_ONLY or n <= 0:
@@ -156,8 +168,15 @@ def _where_they_differ(base: int, data: bytes) -> list:
             if a[off : off + 4096] == b[off : off + 4096]:
                 continue
             for j in range(off, min(off + 4096, n)):
-                if a[j] != b[j] and not any(m <= va + j < m + k for m, k in masks or []):
-                    hits.append(va + j)
+                if a[j] == b[j] or any(m <= va + j < m + k for m, k in t.masks):
+                    continue
+                if va + j in rebased:
+                    r, w = rebased[va + j]
+                    x = int.from_bytes(a[r - va : r - va + w], "little") - base
+                    y = int.from_bytes(b[r - va : r - va + w], "little") - lay["image_base"]
+                    if (x - y) % (1 << 8 * w) == 0:
+                        continue
+                hits.append(va + j)
             if len(hits) >= 8:
                 break
         if hits:
