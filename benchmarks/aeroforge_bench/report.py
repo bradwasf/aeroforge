@@ -1,7 +1,7 @@
 """Generate ``docs/system-requirements.md`` from ``benchmarks/results/summary.json``.
 
 Everything in the generated page comes from the summary; nothing is typed in by hand except the
-D-018 tier *targets* (quoted as targets) and the list of platforms that exist. A platform or
+preliminary hardware tier *targets* (quoted as targets) and the list of platforms that exist. A platform or
 tier without measurements is reported as untested, never as supported.
 """
 
@@ -192,8 +192,8 @@ def render(summary: dict[str, Any]) -> str:
         "",
         f"Generated from benchmark results summarised at {summary['generated_utc']}.",
         "",
-        "**Status: PRELIMINARY — not official requirements.** DECISIONS.md D-018 sets aspirational "
-        "tiers; official requirements are published only from measured benchmarks on each supported "
+        "**Status: PRELIMINARY — not official requirements.** The hardware tiers below are aspirational "
+        "targets, not requirements; official requirements are published only from measured benchmarks on each supported "
         "platform, taken on a quiet host. Nothing here claims that an untested platform works.",
         "",
     ]
@@ -221,11 +221,11 @@ def render(summary: dict[str, Any]) -> str:
         f"| macOS arm64 (Apple Silicon) | measured on: {hosts} |",
         "| Linux arm64 | emulated only (Docker Desktop VM on the macOS host, tier containers); no native Linux arm64 machine measured |",
         "| Linux x86_64 | **untested** |",
-        "| Windows (x86_64 / arm64) | **untested** — the harness uses portable psutil sampling, but has never been run on Windows; POSIX-only primitives in the codebase are tracked under D-018 |",
+        "| Windows (x86_64 / arm64) | **untested** for benchmarks — the harness uses portable psutil sampling and Job Objects but has not been run on Windows; the test gates run on Windows x64 (`docs/platforms.md`, issue #25) |",
         "| macOS x86_64 | **untested** |",
-        "| GPU acceleration | **untested** — no GPU code exists; a GPU is never required (D-018) |",
+        "| GPU acceleration | **untested** — no GPU code exists; a GPU is never required |",
         "",
-        "## Tiers (D-018 targets vs. evidence)",
+        "## Tiers (target tiers vs. evidence)",
         "",
     ]
     for name, target in D018_TIERS:

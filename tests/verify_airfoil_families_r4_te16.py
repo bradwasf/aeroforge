@@ -1,4 +1,4 @@
-"""Round-4 re-check of D-047 (option B, L = max(L_min, y_t(1)); VD-18) and the re-pinned values
+"""Round-4 re-check of the 16-series TE blend (option B, L = max(L_min, y_t(1)); VD-18) and the re-pinned values
 (report Part E). Expectations and tolerances were committed before these tests were run (Part E.A,
 commit a2afe53).
 

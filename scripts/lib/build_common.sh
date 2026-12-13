@@ -101,7 +101,7 @@ af_python() {
   else af_die "no Python found (needed for scripts/lib/build_info.py)"; fi
 }
 
-# af_load : one-line host load record (D-018: measurements on a loaded host are labelled).
+# af_load : one-line host load record (measurements taken on a loaded host are labelled).
 af_load() {
   if [[ -r /proc/loadavg ]]; then echo "loadavg $(cut -d' ' -f1-3 /proc/loadavg)"
   else uptime | sed 's/.*load average[s]*: */loadavg /'; fi
@@ -110,9 +110,9 @@ af_load() {
 # af_ncpu : logical CPU count.
 af_ncpu() { getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1; }
 
-# ---------------------------------------------------------------- platform floors (D-045)
-# The supported OS minimums are the highest floor any shipped dependency needs (owner decision
-# D-045). The single source of truth is packaging/components/platform-policy.json (T23, PR #38),
+# ---------------------------------------------------------------- platform floors
+# The supported OS minimums are the highest floor any shipped dependency needs.
+# The single source of truth is packaging/components/platform-policy.json,
 # `max_floor`. Until that file is on this branch, the values measured there are used:
 # macOS 26.0 (Homebrew GCC 16.2's libgfortran/libquadmath/libstdc++/libgomp objects are all
 # minos 26.0) and glibc 2.38. tests/test_cfd_builds.py checks that these defaults equal the

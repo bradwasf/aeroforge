@@ -1,4 +1,4 @@
-"""Fix round 4 regression tests for the project store (D-019).
+"""Regression tests for the project store (project identity and log consistency).
 
 R4-4  ``project.json`` ``name``/``created`` must match the log's ``project_created`` (or the
       last ``log_resealed``); what stays undetectable without a keyed secret is pinned as a
@@ -72,7 +72,7 @@ def test_project_created_records_the_identity_of_project_json(tmp_path):
 
 
 def test_known_limit_byte_copied_twin_accepts_lines_that_do_not_move_the_head(tmp_path):
-    """D-019 Known limits: two directories with the same id, name, creation time and head
+    """Known threat-model limit: two directories with the same id, name, creation time and head
     (a byte copy) are one project to the store. A line that moves no head (here an approval
     of a revision both copies hold) copied from one to the other is accepted. Pinned so the
     list stays honest; detection would need a keyed secret."""

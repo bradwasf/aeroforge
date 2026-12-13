@@ -1,6 +1,6 @@
 """Opt-in network test (T22-06): import a few files from the UIUC Airfoil Coordinates Database.
 
-Skipped unless ``AEROFORGE_NETWORK_TESTS=1``. No UIUC file is committed (design §3, D-025);
+Skipped unless ``AEROFORGE_NETWORK_TESTS=1``. No UIUC file is committed (design §3: no bundled third-party coordinates);
 the files are fetched at test time into a pytest temp dir and treated as **untrusted**: the
 download is size-capped, the bytes are only ever passed to ``import_airfoil`` with its default
 ``ImportLimits``, and nothing in the download directory is executed or imported.

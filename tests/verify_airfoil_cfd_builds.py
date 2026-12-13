@@ -115,7 +115,7 @@ def _defined_symbols(binary: Path) -> str:
     (SU2_MPI, "scripts/build_su2.sh --variant mpi"),
 ])
 def test_excluded_components_have_no_symbols_in_su2(binary, script):
-    # ParMETIS/METIS (non-commercial terms, D-011) and TecIO (Tecplot agreement) must not be
+    # ParMETIS/METIS (non-commercial terms, excluded by open-source policy) and TecIO (Tecplot agreement) must not be
     # linked. SU2's own `*WorkEstimateMetis*` members (FEM work estimates, SU2 code) are not
     # METIS symbols and do not match the pattern.
     _need(binary, script)
@@ -222,8 +222,8 @@ def _macho_files(tree: Path) -> list[Path]:
 
 
 # D5, re-pinned in verification round 2. The round-1 threshold (minos <= 14.0, "the oldest macOS
-# Apple still patched in 2026") predates the owner's decision D-045 (2026-12-10, local
-# DECISIONS.md): the supported OS minimum is the highest floor any shipped dependency needs, and
+# Apple still patched in 2026") predates the measured-floor platform-minimum policy:
+# the supported OS minimum is the highest floor any shipped dependency needs, and
 # Homebrew GCC 16.2's runtime objects (static libgfortran/libquadmath in Construct2D, libstdc++/
 # libgomp in the omp variant) are all minos 26.0. 26.0 is therefore the policy floor
 # (packaging/components/platform-policy.json max_floor.macos on T23); under the old threshold the

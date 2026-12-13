@@ -155,7 +155,7 @@ def test_d12_guard_has_no_false_rejection(case, alpha, kw):
 # (200, flagged) → SolverError (256). The untwisted V-tail converges monotonically to 240.
 # Round 5 (implementer): Q6 fixed (strip floor in ``presubdivided_wing``); marker removed.
 def test_q6_twisted_root_converges_or_is_flagged_under_refinement():
-    """Requirement (D-015, N3/N5 'monotone convergence' claim): CL at 200 strips within 0.5 % of
+    """Requirement (accuracy policy, N3/N5 'monotone convergence' claim): CL at 200 strips within 0.5 % of
     128 strips, or the 200-strip result is flagged unvalidated (camber flag excluded)."""
     import verify_aero_r4_n3 as m
 

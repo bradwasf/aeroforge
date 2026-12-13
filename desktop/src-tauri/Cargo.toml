@@ -1,5 +1,5 @@
 # AeroForge desktop shell (Tauri v2). A separate Cargo workspace (own Cargo.lock and target/),
-# so the main workspace build never compiles Tauri (DECISIONS D-022).
+# so the main workspace build never compiles Tauri.
 [package]
 name = "aeroforge-desktop"
 version = "0.1.0"

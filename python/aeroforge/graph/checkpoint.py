@@ -1,4 +1,4 @@
-"""Checkpoints for long analysis nodes (D-018, ARCHITECTURE §8): save progress to the
+"""Checkpoints for long analysis nodes (ARCHITECTURE §8): save progress to the
 result store and resume deterministically.
 
 A node receives ``ctx.checkpoint`` (a :class:`Checkpoint`, or ``None`` for an uncacheable

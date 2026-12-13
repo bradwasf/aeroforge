@@ -22,7 +22,7 @@
 # Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
 # macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
 #
-# Windows (D-018; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
+# Windows (cross-platform support; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
 # "MINGW64" shell after `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`
 # (or the mingw-w64-x86_64-* equivalents). The build is the same; the binary is installed as
 # <tools>/bin/xfoil.exe, which the adapter finds through PATHEXT. On Windows LDFLAGS_EXTRA

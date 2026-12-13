@@ -2,8 +2,8 @@
 
 Data only; see :mod:`aeroforge.airfoil.naca6` for their use.
 
-Provenance (D-015, AGENTS.md rule 1)
-------------------------------------
+Provenance (primary sources and verification)
+---------------------------------------------
 * The functions were defined by NACA (R824 refs. 1-2; NASA TM X-3069 pp. 3-4): 21 values of
   psi and epsilon for each 6-series family (26 for 6A) were "enriched" by a parametric linked
   cubic spline to 201 (6-series) or 251 (6A) stored points, printed as FORTRAN DATA statements

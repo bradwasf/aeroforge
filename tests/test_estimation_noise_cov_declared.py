@@ -1,4 +1,4 @@
-"""Declared-error path of the noise-covariance check (decision D-035) and its error bounds.
+"""Declared-error path of the noise-covariance check (``atol``) and its error bounds.
 
 * The congruence bound (:func:`congruence_bound`) is checked against the exact rational value of
   ``A B Aᵀ`` (``fractions.Fraction``: every float is an exact rational).
@@ -113,7 +113,7 @@ SEED_T3 = 13_2026 + 4  # the seed of verify_estimation_recheck2_noise_cov.py::te
 def test_t3_cancelling_products_accepted_with_declared_atol(delta):
     """Same 200 matrices as the T3 test (same seed, same draws, same ``phi @ p @ phi.T``).
 
-    The strict rule rejects most of them by design (D-035); with the declared error they are all
+    The strict rule rejects most of them by design (round-off must be declared via ``atol``); with the declared error they are all
     accepted. Declared error: the congruence bound of ``(Φ P) Φᵀ`` plus the rounding of forming
     ``P = fl(fl(v vᵀ)·s)``, which is within ``γ_2|v vᵀ s| ≤ γ_3|P|`` of the exactly PSD ``s·v vᵀ``
     (two roundings; doubled for the rounding of the bound).
@@ -889,7 +889,7 @@ def test_spectral_gate_uses_the_scaled_atol():
 
 
 def test_bits_allowed_covers_every_input_up_to_n20():
-    """R6-D5 / D-041: for ``n ≤ 20`` the budget admits a bit spread larger than any binary64
+    """Exact-work budget: for ``n ≤ 20`` the budget admits a bit spread larger than any binary64
     matrix can have (2⁻¹⁰⁷⁴ … 2¹⁰²⁴, plus carries), so the exact test is never skipped there."""
     for n in range(1, 21):
         assert la._bits_allowed(n) >= 2200

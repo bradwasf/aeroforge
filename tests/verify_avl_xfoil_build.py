@@ -116,7 +116,7 @@ def _licence_scan(name: str) -> dict[str, list[str]]:
 
 @pytest.mark.parametrize("name", ["avl", "xfoil"])
 def test_no_gpl2_only_source_in_distribution(name):
-    # D-016 (GPL-3.0-or-later project): compatible only with "v2 or later". Every source file
+    # GPL-3.0-or-later project licence: compatible only with "v2 or later". Every source file
     # in the tarball that carries a GPL/LGPL statement must have the "or later" clause; the
     # program sources are GPL, the plotlib sources LGPL.
     if not TARBALL[name].is_file():

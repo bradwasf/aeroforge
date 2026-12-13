@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local quality gate (replaces hosted CI, removed 2026-12-10 per owner; DECISIONS D-017).
+# Local quality gate (development checks run locally rather than on hosted CI).
 # Run from the repository root before every merge to main.
 #   scripts/check.sh          # full gate
 #   scripts/check.sh --fast   # skip slow tests, licence/SBOM steps and the web build
@@ -37,7 +37,7 @@ step "uv sync";      uv sync --locked --all-extras --all-groups
 step "ruff";         uv run ruff check python tests scripts benchmarks desktop/scripts desktop/tests
 step "version consistency"; uv run python scripts/version.py check
 step "no telemetry";        uv run python scripts/check_no_telemetry.py
-# Desktop shell: its own Cargo workspace and target directory (D-022)
+# Desktop shell: its own Cargo workspace and target directory (isolated from main workspace)
 dm=(--manifest-path desktop/src-tauri/Cargo.toml)
 step "desktop: fmt";    cargo fmt "${dm[@]}" --all --check
 step "desktop: clippy"; cargo clippy "${dm[@]}" --all-targets --locked -- -D warnings

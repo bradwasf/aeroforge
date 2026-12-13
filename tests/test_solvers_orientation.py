@@ -346,10 +346,10 @@ def test_ventral_fin_side_force_matches_dorsal_reflection(method, beta_deg):
     assert scalar(ventral, "Cl") > 0.0
 
 
-# ---------------------------------------------------------------- D-020 signs on σ = −1 surfaces
+# ---------------------------------------------------------------- control signs on σ = −1 surfaces
 @pytest.mark.parametrize("method", ("asb.aerobuildup", "asb.liftingline"))
 def test_control_signs_hold_on_reversed_surfaces(method):
-    """Stevens & Lewis signs (docs/conventions.md; D-020) on surfaces that are now emitted in
+    """Stevens & Lewis signs (docs/conventions.md) on surfaces that are now emitted in
     reverse order: +δe → ΔCm < 0 (tail halves entered separately, port half toward −y), +δa →
     ΔCl < 0 (single wings entered root → tip toward +y and toward −y), +δr → ΔCn < 0 on a
     ventral fin (TE left, aft of the reference), and ΔCY > 0 (force opposite to the TE motion).

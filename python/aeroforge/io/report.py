@@ -1,4 +1,4 @@
-"""Import diagnostics: report entries, unit and frame records, provenance (D-043).
+"""Import diagnostics: report entries, unit and frame records, provenance.
 
 Every import returns an :class:`ImportReport`. Each source item the importer looked at gets
 an entry with one of five statuses:

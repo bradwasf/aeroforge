@@ -1,4 +1,4 @@
-"""CPACS 3.x import (Tier 1, D-043): wings, fuselages, trailing-edge devices.
+"""CPACS 3.x import (Tier 1 parametric import): wings, fuselages, trailing-edge devices.
 
 Written from the CPACS 3.5.1 schema documentation (Apache-2.0) [CPACS]; TiGL (Apache-2.0)
 was consulted only to confirm semantics [TIGL]. No code was copied.

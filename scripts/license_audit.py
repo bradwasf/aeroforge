@@ -1274,7 +1274,7 @@ def judge(
     ``distributed`` is False for packages that only appear in development, oracle or
     notebook groups. Such packages are never shipped, so GPL-linking restrictions and
     review-list licences do not apply to them; proprietary / non-commercial / research-only
-    and unknown licences still fail (D-011: all tooling must be open source).
+    and unknown licences still fail (all tooling must be open source).
     """
     reasons: list[str] = []
     if (ecosystem, normalize_name(name)) in policy.conflicted:
@@ -1891,7 +1891,7 @@ def failures(report: dict[str, Any], strict: bool) -> list[dict[str, Any]]:
         ):
             out.append(p)
         elif strict and p["distributed"] and p.get("bundle_review"):
-            out.append(p)  # release build: a bundle may not carry it (D-042 amendment)
+            out.append(p)  # release build: a bundle may not carry a bundling=needs-review package
     return out
 
 
@@ -1907,7 +1907,7 @@ def bundle_blockers(
     * its verdict is ``accepted-with-conditions``: the conditions recorded so far bind when
       AeroForge distributes the package, and no tool here can show that they are met;
     * its override has ``bundling = "needs-review"`` (accepted for pip installation only,
-      DECISIONS D-042 amendment);
+      not cleared for installer redistribution);
     * it still contains files its override's ``bundle_exclude`` lists (content that may not
       be redistributed in a bundle; ``build_runtime.py`` removes it);
     * it is not a runtime or extra dependency in ``uv.lock`` (only a dependency group, or not
@@ -1950,7 +1950,7 @@ def bundle_blockers(
         elif p.get("bundle_review"):
             problem = (
                 f"{head}: bundling = \"needs-review\" in licenses/policy.toml: accepted for pip "
-                "installation only, redistribution inside an installer is not cleared (D-042)"
+                "installation only, redistribution inside an installer is not cleared"
             )
         elif p.get("bundle_exclude_present"):
             files = p["bundle_exclude_present"]

@@ -23,7 +23,7 @@ models across revisions.
 Status is ``draft`` until a *verified* approval exists. Every revision is created as a
 draft; approval requires a :class:`~aeroforge.project.authority.HumanApprovalCapability`,
 which only the human-facing service layer can mint (see ``authority.py`` for the trust
-boundary and DECISIONS D-019 for the threat model). ``commit(approve=capability)`` is a
+boundary and threat model). ``commit(approve=capability)`` is a
 convenience for a human author and is refused for AI agents. An approval is valid only if the
 hash-chained log holds a matching ``revision_approved`` entry (which carries the full record);
 ``approvals/<id>.json`` is a readable copy, and one without a matching log entry is rejected
@@ -232,7 +232,7 @@ class Revision(BaseModel):
 
 
 class AgentApplied(BaseModel):
-    """Marker: an AI agent in the autonomous tier applied this revision (D-049)."""
+    """Marker: an AI agent in the autonomous tier applied this revision (never human approval)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     revision: str
@@ -664,7 +664,7 @@ class Project:
 
     def clear_head(self, *, expected: str | Literal["any"] | None = "any") -> None:
         """Back to no head, the state of a project created without a model (an undo of
-        everything since then, D-049). Revisions are kept."""
+        everything since then, e.g. agent session undo). Revisions are kept."""
         with self._lock():
             self._set_head(None, expected=self.head if expected == "any" else expected)
 
@@ -802,7 +802,7 @@ class Project:
                 raise ApprovalIntegrityError(
                     f"approval for {rev_id} failed its integrity check: logged record mismatch"
                 )
-        elif on_disk is None:  # entry from before D-019: only the record's hash was logged
+        elif on_disk is None:  # legacy entry: only the record's hash was logged, not the record body
             raise ApprovalIntegrityError(
                 f"approval for {rev_id} failed its integrity check: the log records an "
                 "approval but approvals/{rev_id}.json is missing"
@@ -819,14 +819,14 @@ class Project:
     def status(self, rev_id: str) -> Literal["draft", "agent_applied", "approved"]:
         """``approved`` only for a verified approval (see :meth:`approval`, which raises on
         an approval file that the log does not confirm); ``agent_applied`` if an AI agent in
-        the autonomous ``agent`` tier committed it and moved the head (*not* reviewed,
-        D-049); else ``draft``. An agent-applied revision is never ``approved`` until a human
+        the autonomous ``agent`` tier committed it and moved the head (*not* human-reviewed);
+        else ``draft``. An agent-applied revision is never ``approved`` until a human
         approves it through :meth:`approve`."""
         if self.approval(rev_id) is not None:
             return "approved"
         return "agent_applied" if self.agent_applied(rev_id) is not None else "draft"
 
-    # --- agent-applied marker (D-049) -------------------------------------------------
+    # --- agent-applied marker (autonomous agent tier) ---------------------------------
     def mark_agent_applied(self, rev_id: str, *, agent: str, session: str | None) -> AgentApplied:
         """Record that an AI agent applied ``rev_id`` (committed it and moved the head).
 
@@ -1195,7 +1195,7 @@ class Project:
         restates them). A ``project.json`` edited or copied over another project's log, or a
         log copied under another ``project.json`` of the same id, differs here. Projects
         that share an id *and* these fields (a byte copy of a directory) cannot be told
-        apart without a keyed secret (D-019, Known limits)."""
+        apart without a keyed secret (see docs/modules/graph.md, approval threat-model limits)."""
         doc = self._project_doc()
         ident: tuple[Any, Any] | None = None
         for e in entries:

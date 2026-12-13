@@ -2,7 +2,7 @@
 
 Implementer's tests (validation/reports/avl-xfoil-verification.md, "Implementer resolution").
 Expectations are physical identities (mirror symmetry, sign conventions of
-docs/conventions.md, D-020 channel parity) or exact arithmetic, stated next to each check;
+docs/conventions.md, mirrored control-surface channel parity) or exact arithmetic, stated next to each check;
 tolerances were fixed before running.
 """
 
@@ -88,10 +88,10 @@ def run(ac, conds, **settings):
 
 
 # ---------------------------------------------------------------------------------------------
-# D1 / D-020: mirrored parity follows the channel
+# D1: mirrored control-surface parity follows the channel
 # ---------------------------------------------------------------------------------------------
 def test_mixed_kinds_get_one_avl_control_per_channel():
-    # D-020: elevon = elevator (symmetric, SgnDup +1) + aileron (antisymmetric, −1);
+    # elevon = elevator (symmetric, SgnDup +1) + aileron (antisymmetric, −1);
     # ruddervator = elevator (+1) + rudder (−1). The stated `mirror` of a mixed kind is ignored.
     wing = _wing([((0, 0, 0), 1.0), ((0.5, 5, 0), 0.6)], ctrl={"ev": _ctrl("elevon")})
     g = aircraft_to_avl(_aircraft({"w": wing}))
@@ -133,7 +133,7 @@ def test_explicit_parity_contradictions_raise():
 @needs_avl
 def test_ventral_twin_fins_rudder_gives_negative_yaw():
     # docs/conventions.md: +δr is TE left → ΔCY > 0, ΔCn < 0 (fins aft of the reference).
-    # Ventral fins (defined downward) exercise D-020 parity on a reversed (σ = −1) surface: the
+    # Ventral fins (defined downward) exercise mirrored channel parity on a reversed (σ = −1) surface: the
     # AVL gain is derived from the hinge vector as written, so the sign must survive reversal.
     fin = _wing([((5, 1, 0), 1.0), ((5.3, 1, -1.2), 0.7)], role="vertical_tail",
                 ctrl={"rud": _ctrl("rudder", "antisymmetric")})
@@ -228,7 +228,7 @@ def test_elevator_on_a_left_tail_half_pitches_nose_down():
 
 
 # ---------------------------------------------------------------------------------------------
-# D3: lattice refinement study (D-015 §3a)
+# D3: lattice refinement study (numerical error estimate)
 # ---------------------------------------------------------------------------------------------
 def test_lattice_error_richardson_on_exact_power_laws():
     # f(h) = f* + C h^p on h = 1, 1/2, 1/4, observed order exact. Round-2 D9: the indicator never

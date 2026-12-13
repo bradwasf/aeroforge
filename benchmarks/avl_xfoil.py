@@ -1,4 +1,4 @@
-"""Measure AVL and XFOIL cost versus problem size (D-018 resource estimates).
+"""Measure AVL and XFOIL cost versus problem size for calibrated pre-run resource estimates.
 
 Each solver run is executed by a fresh helper interpreter so that ``getrusage(RUSAGE_CHILDREN)``
 reports the CPU time and peak resident set of exactly one solver process. Results, with the

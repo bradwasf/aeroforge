@@ -1,4 +1,4 @@
-"""Tier-2 import: CAD and mesh files as **reference geometry** (D-043).
+"""Tier-2 import: CAD and mesh files as **reference geometry**.
 
 STL (ASCII and binary), OBJ, glTF 2.0 (``.gltf`` + buffers, ``.glb``) and — with the ``cad``
 extra (OCP) — STEP and IGES are read into a triangle :class:`~aeroforge.geometry.mesh.Mesh`
@@ -937,7 +937,7 @@ def compare_with_model(ref: Mesh, model: Aircraft) -> MeshComparison:
 def slice_wing_sections(mesh: Mesh, stations: Any, **_: Any) -> Any:
     """EXPERIMENTAL extension point (not implemented): fit canonical wing sections to a
     reference mesh by slicing it at spanwise stations, returning the sections together with
-    the fit error and the assumptions made, for explicit user acceptance (D-043). Reference
+    the fit error and the assumptions made, for explicit user acceptance. Reference
     geometry is never converted into aerodynamic surfaces automatically."""
     raise NotImplementedError(
         "wing-section slicing is a documented extension point (docs/modules/geometry-import.md)"

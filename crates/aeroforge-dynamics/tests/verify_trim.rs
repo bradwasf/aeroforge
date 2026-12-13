@@ -1,7 +1,7 @@
 //! Independent verification of trim: residual definitions re-checked with the verifier's
 //! reference RHS, coordinated-turn kinematics against an own derivation and the Stevens & Lewis
 //! turn-coordination constraint, the local Levenberg–Marquardt path (under-determined and
-//! rank-deficient systems, honest failure), and the D-015 error estimates.
+//! rank-deficient systems, honest failure), and the numerical error estimates.
 //!
 //! TOLERANCES (fixed before the first run; see validation/reports/dynamics-verification.md §1):
 //! * T-TR-RES: reference-RHS accelerations at the trim point: |v̇|/g0 ≤ 1e-8, |ω̇| ≤ 1e-8 rad/s²

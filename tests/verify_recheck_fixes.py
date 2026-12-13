@@ -357,7 +357,7 @@ if __name__ == "__main__":
 
 
 def test_agent_context_is_not_irreversible_in_process():
-    """Characterisation, updated for D-019. Clearing the environment variable and the old
+    """Characterisation of latched agent context. Clearing the environment variable and the old
     module flag no longer leaves agent context (the state is latched, and reload keeps it).
     What remains (documented limit): code in the agent process can deliberately reset the
     private latch with ``object.__setattr__`` and then mint."""

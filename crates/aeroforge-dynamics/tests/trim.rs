@@ -302,7 +302,7 @@ fn hexacopter_underdetermined_trim_uses_least_squares() {
 
 #[test]
 fn trim_error_estimates_reported() {
-    // D-015: |J⁺r| (actual) must not exceed the tolerance sensitivity tol·‖row(J⁺)‖ when
+    // Numerical error estimate: |J⁺r| (actual) must not exceed the tolerance sensitivity tol·‖row(J⁺)‖ when
     // ‖r‖ ≤ tol (Cauchy–Schwarz), and both must be finite with a finite condition number.
     let m = ga();
     let r = trim(&m, &std_env(), &TrimSpec::turn_bank(50.0, 1000.0, 0.5)).unwrap();

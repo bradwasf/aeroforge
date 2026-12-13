@@ -1,4 +1,4 @@
-"""XFLR5 plane XML (``<explane version="1.0">``) import (Tier 1, D-043).
+"""XFLR5 plane XML (``<explane version="1.0">``) import (Tier 1 parametric import).
 
 Written from the public XFLR5 documentation (Guidelines v6.02) and the published element
 names and semantics of the plane XML writer/reader, without copying XFLR5 code [XFLR5]. The

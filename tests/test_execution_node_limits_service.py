@@ -178,7 +178,7 @@ def test_run_time_limit_fails_the_node_with_a_typed_error(svc, me, project):
     assert err["type"] == "ResourceLimitExceeded" and "CPU time limit" in err["message"]
 
 
-# --- node wall-clock timeout (issue #90: the D-065 rule for timeout_s) ----------------------
+# --- node wall-clock timeout (issue #90: tighten-only rule for timeout_s) -------------------
 CHORD0 = "/geometry/wings/main_wing/sections/0/chord"
 
 

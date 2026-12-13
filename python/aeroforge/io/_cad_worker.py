@@ -1,4 +1,4 @@
-"""Child process that reads a STEP/IGES file with OCP and tessellates it (D-043, Tier 2).
+"""Child process that reads a STEP/IGES file with OCP and tessellates it (Tier 2 reference geometry).
 
 OpenCASCADE's STEP/IGES readers are large C++ parsers that can crash the process
 (segmentation fault) on malformed input. Untrusted CAD files are therefore never parsed in the

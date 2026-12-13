@@ -2,7 +2,7 @@
 
 Written by the round-2 verifier, not the implementer. Expectations and tolerances were written
 in validation/reports/avl-xfoil-verification.md §14.1 (R2-1, R2-2, R2-4, R2-7) before any of
-these checks ran. References are physical identities (mirror symmetry of the lattice, D-020
+these checks ran. References are physical identities (mirror symmetry of the lattice, mirrored
 channel parity, Stevens & Lewis control signs) checked in AVL itself; no number is taken from
 the implementer's tests. Confirmed defects are ``xfail(strict=True)`` naming their ID.
 """
@@ -88,7 +88,7 @@ FLAT_MAIN = _wing([((0, 0, 0), 1.0), ((0, 5, 0), 1.0)], af="flat")
 
 
 # ---------------------------------------------------------------------------------------------
-# R2-1  D1: channel parity (D-020) and Stevens & Lewis signs, in AVL
+# R2-1  D1: mirrored channel parity and Stevens & Lewis signs, in AVL
 # ---------------------------------------------------------------------------------------------
 def _conventional(fin_cant_deg=0.0, rudder_mirror=None):
     """Wing (flap inboard, aileron outboard) + mirrored tail (elevator) + mirrored twin fins
@@ -133,7 +133,7 @@ def test_channel_signs_and_parity_on_mirrored_surfaces(conv, key, sign_checks, z
 
 @needs_avl
 def test_default_symmetric_rudder_equals_explicit_antisymmetric(conv):
-    # R2-1: schema default mirror='symmetric' → SgnDup −1 with one D-020 warning; every output
+    # R2-1: schema default mirror='symmetric' → SgnDup −1 with one parity warning; every output
     # equal to the explicit "antisymmetric" run to 1e-12.
     g = aircraft_to_avl(_conventional())
     assert sum("D-020" in w and "rud" in w for w in g.warnings) == 1
@@ -301,7 +301,7 @@ def half_wings():
 @needs_avl
 def test_left_half_wing_is_the_mirror_of_the_right(half_wings):
     # R2-2: reflection y → −y: CL, CD, Cm equal; CY, Cl, Cn opposite (1e-9). The left +δa is
-    # the mirror image of the right −δa (D-020), so the lateral aileron derivatives (CY, Cl,
+    # the mirror image of the right −δa (antisymmetric aileron parity), so the lateral aileron derivatives (CY, Cl,
     # Cn) are equal (Cl_δa < 0 on both) and the longitudinal ones (CL, Cm) opposite.
     r, l_ = half_wings[+1], half_wings[-1]
     for k in ("CL", "CD", "Cm"):
@@ -376,7 +376,7 @@ def test_gain_follows_the_written_hinge_direction():
                 te = gain * np.cross(h, [1.0, 0.0, 0.0])
                 want = {"flp": [0, 0, -1], "elev": [0, 0, -1], "rud": [0, -1, 0]}.get(name)
                 if name == "ail":  # defined half: right if the written hinge runs at y > 0
-                    want = [0, 0, -1]  # mirrored wing: defined half (+y or −y) per D-020
+                    want = [0, 0, -1]  # mirrored wing: defined half (+y or −y) channel parity
                     secs = next(s for s in g.surfaces if s.name == _surf).sections
                     yside = np.sign(np.mean([s.le[1] for s in secs]))
                     want = [0, 0, -yside]

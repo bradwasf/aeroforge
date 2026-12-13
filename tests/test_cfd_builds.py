@@ -285,12 +285,12 @@ def test_source_tar_is_bit_reproducible(tmp_path):
 # ----------------------------------------------------------------------------- build records
 
 # ----------------------------------------------------------------------------- platform floors
-# D-045 (owner): the supported OS minimums are the highest floor any shipped dependency needs;
-# packaging/components/platform-policy.json (T23, PR #38) is the single source of truth.
+# The supported OS minimums are the highest floor any shipped dependency needs;
+# packaging/components/platform-policy.json is the single source of truth.
 
 def _floors_of(frag: dict) -> dict[str, list[str]]:
-    """Verbatim copy of feat/component-manager tests/test_components_build.py::_floors_of (the
-    D-045 equality guard's reader), so the build records here stay readable by it."""
+    """Verbatim copy of tests/test_components_build.py::_floors_of (the
+    platform-floor equality guard's reader), so the build records here stay readable by it."""
     out: dict[str, list[str]] = {"macos": [], "glibc": [], "windows": []}
     for a in frag["artifacts"]:
         if a["role"] == "payload" and isinstance(a["platform"], dict):
@@ -318,8 +318,8 @@ def _policy_floor() -> dict[str, str]:
 
 
 def test_platform_floor_defaults_equal_the_policy():
-    """The scripts' fallback floors are D-045's measured maxima, and equal the policy file
-    whenever it is on the branch (it arrives with PR #38)."""
+    """The scripts' fallback floors are the measured platform maxima, and equal the policy file
+    whenever it is present."""
     d = dict(re.findall(r'^(AF_DEFAULT_[A-Z_]+)="([^"]*)"', COMMON.read_text(), re.M))
     assert (d["AF_DEFAULT_MACOS_MIN"], d["AF_DEFAULT_GLIBC_MAX"]) == ("26.0", "2.38")
     pol = ROOT / "packaging/components/platform-policy.json"
@@ -443,7 +443,7 @@ def test_su2_build_record_is_self_describing():
         readme = t.extractfile(f"{srcart.name[:-4]}/README").read().decode()
     assert "How to rebuild from this archive" in readme
     assert f"bash recipe/scripts/build_su2.sh --variant {info['variant']}" in readme
-    # D-045: measured floors (whole load closure) in the component-manager layout.
+    # Measured OS floors (whole load closure) in the component-manager layout.
     for b in (SU2_SERIAL, SU2_OMP, SU2_MPI):
         if b.is_file():
             rec = build_info(b)
@@ -489,7 +489,7 @@ def test_construct2d_build_record_is_self_describing():
         assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl and "Version 2.1" in lgpl
         assert "source release" in (lic / "libquadmath-SOURCE.txt").read_text()
         assert "share/licenses/construct2d/libquadmath-LGPL-2.1.txt" in info["licence_files"]
-    _assert_floor_record(info)  # D-045
+    _assert_floor_record(info)  # measured OS floors
     if info["platform"].startswith("macos") and "static" in " ".join(
             info["provenance"]["build_flags"]):
         # The static GCC runtime archives were measured member by member.

@@ -79,7 +79,7 @@ class JobManager:
         self._clock = clock
         self._drain_until: float | None = None
 
-    # -- draining (desktop update install, D-022 / P-1) ------------------------------------
+    # -- draining (desktop update install: refuse new jobs before stop) --------------------
     def set_draining(self, on: bool, ttl_s: float = 60.0) -> bool:
         """While draining, :meth:`start` refuses new jobs. The flag expires after ``ttl_s``
         seconds unless set again, so a shell that crashed mid-install cannot leave the service

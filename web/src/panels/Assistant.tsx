@@ -1,5 +1,5 @@
 /**
- * Assistant panel (D-049 and its amendment 1). Always present; nothing to enable.
+ * Assistant panel (always present, autonomous agent mode on by default; nothing to enable).
  *
  * The service detects the agent CLIs installed on this machine (Claude Code, Codex, OpenCode,
  * Antigravity, …) and picks one automatically; the pickers here save the user's preference.

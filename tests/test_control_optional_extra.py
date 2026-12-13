@@ -1,4 +1,4 @@
-"""D-021: python-control is an optional extra; aeroforge.control must fail with a clear message without it."""
+"""python-control is an optional extra; aeroforge.control must fail with a clear message without it."""
 
 import subprocess
 import sys

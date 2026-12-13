@@ -214,7 +214,7 @@ class ControlSurface(AFModel):
     (left TE up), rudder TE left, flap TE down. ``mirror`` tells how the mirrored (port) half of
     a symmetric surface moves for a positive command.
 
-    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces", DECISIONS D-020): the
+    Mirrored surfaces (docs/conventions.md "Mirrored control surfaces"): the
     port half is the x–z reflection of the defined half; ``"symmetric"`` means its deflected
     shape is the mirror image, ``"antisymmetric"`` the negated mirror image. By reflection a
     symmetric pair produces only CL/CD/Cm and an antisymmetric pair only CY/Cl/Cn, whatever the
@@ -508,7 +508,7 @@ class ReferenceTransform(AFModel):
 
 
 class ReferenceGeometry(AFModel):
-    """Imported CAD or mesh geometry attached as a **reference component** (D-043, Tier 2).
+    """Imported CAD or mesh geometry attached as a **reference component** (Tier 2 reference geometry).
 
     It is shown in the 3-D view, gives wetted area, volume and (closed solids, uniform density)
     inertia, and can be compared with the parametric model. It is never converted into

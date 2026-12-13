@@ -1,6 +1,6 @@
-"""Re-check round 3: attacks on log-bound approvals (M5) within the D-019 threat model.
+"""Re-check round 3: attacks on log-bound approvals (M5) within the approval-integrity threat model.
 
-In scope (D-019): actors using AeroForge's APIs, MCP tools or project files through normal
+In scope: actors using AeroForge's APIs, MCP tools or project files through normal
 operations, including writing, copying or editing files in the project directory. Out of
 scope: arbitrary code under the owner's account (it can mint capabilities and rebuild the
 unkeyed chain). File-level attacks below therefore use only reading, copying and text
@@ -12,7 +12,7 @@ A1  No event name accepted by ``log_event`` (case, whitespace, Unicode confusabl
     characters, nested payloads, keyword collisions) makes a revision approved.
 A2  Hand-written, copied or symlinked approval files are rejected.
 A3  Copying or replaying log entries from another project, or within the project, does
-    not approve a revision and is not adopted as a genuine event: per D-019, "crash
+    not approve a revision and is not adopted as a genuine event: "crash
     leftovers are repaired and recorded, any other damage makes every write fail closed".
 A4  Reordering log entries is detected and writes fail closed.
 A5  ``reseal-log`` is refused in agent context (even with a capability minted earlier);
@@ -135,7 +135,7 @@ def test_reserved_name_cannot_be_smuggled_through_keywords_or_payloads(proj):
 
 
 def test_str_subclass_is_refused_as_an_event_name(proj):
-    """Observation O2 (out of scope by D-019: requires in-process code, which can mint a
+    """Observation O2 (out of scope of the file-level threat model: requires in-process code, which can mint a
     capability anyway). The check was ``event in RESERVED_EVENTS``; a ``str`` subclass with
     another hash was not found and was serialised as the reserved name, approving the
     revision. Fix round 3 applies the one-line hardening (``type(event) is str``): the call
@@ -221,7 +221,7 @@ def _transplant(tmp: Path) -> tuple[Project, str]:
 
 
 R5 = (
-    "defect R5 (major, M5/D-019): crash recovery rolls log.head forward over ANY complete "
+    "defect R5 (major, M5 approval integrity): crash recovery rolls log.head forward over ANY complete "
     "last line whose prev equals log.head, and log.head is readable. A file-level actor "
     "can therefore append arbitrary events without computing a hash; it is adopted as a "
     "crash leftover (store.py:_plan_recovery, roll_head_forward). Log entries and approval "

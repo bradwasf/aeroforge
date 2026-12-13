@@ -1,5 +1,5 @@
 """Independent verification of the T08 graph nodes: reads / cache invalidation, determinism,
-input immutability and D-015 accuracy metadata.
+input immutability and accuracy metadata.
 
 Tolerances, fixed BEFORE the first run: graph bookkeeping checks are exact (sets of executed
 nodes, equality of JSON outputs); numerical comparisons are analytic identities at 1e-12
@@ -215,7 +215,7 @@ def test_nodes_do_not_mutate_inputs() -> None:
     )
 
 
-# ----------------------------------------------------------------------------- D-015
+# ----------------------------------------------------------------------------- accuracy metadata
 def _estimates(x: Any, path: str = "") -> Iterator[tuple[str, dict]]:
     if isinstance(x, dict):
         if "value" in x and "numerical_error_method" in x:
@@ -242,7 +242,7 @@ def test_every_estimate_has_d015_fields() -> None:
                 # mass buildup: exact relations; input uncertainty carried by the MC section
                 or "uncertainty section" in e["model_uncertainty_basis"]
             ), where
-            # no invented percentages anywhere yet (no benchmark exists): D-015 §3
+            # no invented percentages anywhere yet (no benchmark exists)
             assert e["model_uncertainty"] is None, where
             assert e["validity"] != "validated", where
             if e["numerical_error"] is not None:

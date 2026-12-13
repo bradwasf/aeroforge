@@ -84,7 +84,7 @@ def test_r10_every_tool_output_is_free_of_the_token_and_state_dir(env):
         "generate_report": {"project": a}, "get_model_schema": {}, "list_templates": {},
         "get_graph": {"project": a},
     }
-    agent_tier = {t.name for t in tool_catalog() if t.tier == "agent"}  # D-049, own tests
+    agent_tier = {t.name for t in tool_catalog() if t.tier == "agent"}  # autonomous agent tier, own tests
     studies = TP.study_tool_outputs(g, a)
     assert set(calls) | {"propose_change", "run_analyses"} | set(studies) | agent_tier == {
         t.name for t in tool_catalog()}

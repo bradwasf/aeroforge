@@ -333,7 +333,7 @@ def test_check_release_uses_the_committed_policy_unless_test(tmp_path: Path, cap
 
 
 # ---------------------------------------------------------------------------------------------
-# D-045: the platform policy equals the highest floor any catalogued build needs
+# Platform minimums: the platform policy equals the highest floor any catalogued build needs
 # ---------------------------------------------------------------------------------------------
 def _floors_of(frag: dict) -> dict[str, list[str]]:
     """Every floor a build fragment declares or measured, per policy key."""
@@ -357,7 +357,7 @@ def test_policy_equals_the_measured_catalogue_floor() -> None:
     """Fails if a shipped build needs a newer OS than the policy, or the policy asks for more.
 
     The policy (packaging/components/platform-policy.json) is the single source of truth for the
-    supported OS minimums (D-045). The desktop app's ``minimumSystemVersion``, ``MIN_MACOS`` and
+    supported OS minimums. The desktop app's ``minimumSystemVersion``, ``MIN_MACOS`` and
     Linux baseline must equal it; that side is asserted on feat/desktop when it merges.
     """
     import binscan
@@ -374,7 +374,7 @@ def test_policy_equals_the_measured_catalogue_floor() -> None:
             assert vals, f"policy sets a {key} floor but no catalogued build measures one"
             top = max((v for v, _ in vals), key=binscan._vkey)
             assert binscan._vkey(top) == binscan._vkey(policy[key]), \
-                f"{key}: policy {policy[key]} is above the highest measured floor {top} (D-045: equal)"
+                f"{key}: policy {policy[key]} is above the highest measured floor {top} (must be equal)"
 
 
 def test_committed_floor_measurement_agrees_with_the_policy() -> None:

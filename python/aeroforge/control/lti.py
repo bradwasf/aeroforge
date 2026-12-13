@@ -3,8 +3,8 @@
 The Rust 6-DOF worker will return a linearisation as ``A, B, C, D`` plus state, input and
 output names. :class:`LinearModel` holds exactly that and converts to a named
 :class:`control.StateSpace`. Every numerical operation (transfer functions, responses,
-margins, LQR, pole placement, discretisation) is delegated to python-control / SciPy
-(DECISIONS D-009); this module adds names, aircraft subsystem extraction, and result
+margins, LQR, pole placement, discretisation) is delegated to python-control / SciPy;
+this module adds names, aircraft subsystem extraction, and result
 containers with units.
 
 Units follow docs/conventions.md: SI, angles in rad, rates in rad/s, time in s, frequency in
@@ -304,7 +304,7 @@ def step_metrics(sys: ct.LTI, t: np.ndarray | None = None,
 # ---------------------------------------------------------------------------------------
 # Margins never use python-control's ``stability_margins`` (see docs/modules/control.md,
 # "python-control 0.10.2 stability_margins defect"). Loops of order <= 20 use the exact path of
-# :mod:`aeroforge.control.exact` (DECISIONS D-041); larger loops use the floating-point search
+# :mod:`aeroforge.control.exact` (exact rational arithmetic); larger loops use the floating-point search
 # of :mod:`aeroforge.control.frequency` and are flagged ``unverified``.
 def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
     """Peak ``sup_w |G|`` of a SISO system with no pole on the stability boundary.
@@ -315,8 +315,8 @@ def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
     the budget) it is a proven lower bound; the supremum is at most ``PeakGain.upper``, about
     ``(1 + 2 rtol)`` times larger. Otherwise -- more than 20 states, or the exact path's budget
     ran out -- it is an unproven floating-point estimate, and a
-    :class:`aeroforge.control.frequency.NumericalConditioningWarning` carrying the D-015
-    ``unverified`` message says so (R5-D2); use ``frequency.hinf_norm`` for the bounds and
+    :class:`aeroforge.control.frequency.NumericalConditioningWarning` carrying the
+    ``unverified`` message says so; use ``frequency.hinf_norm`` for the bounds and
     ``PeakGain.exact`` / ``PeakGain.fallback``. Raises ``ValueError`` if ``sys`` has a pole on
     the stability boundary (the peak is then infinite); after a budget fallback the
     floating-point search can also raise it (a pole on the boundary within the floating-point
@@ -345,7 +345,7 @@ class DiskMargin:
     proven for loops of at most 20 states (exact path), estimates above. ``alpha`` is
     ``1/value`` rounded to nearest (inside the bounds).
 
-    ``flags`` are D-015 findings as in :class:`Margins` (``unverified`` with a ``reason`` when
+    ``flags`` are accuracy/conditioning findings as in :class:`Margins` (``unverified`` with a ``reason`` when
     the floating-point path was used: more than 20 states, or the exact path's budget was
     exhausted; ``closed_loop_ill_posed``); ``method`` is ``"exact"`` or ``"float"``
     (R4-D2). ``status`` is ``"unvalidated"`` if any flag has severity ``"error"``.
@@ -362,7 +362,7 @@ class DiskMargin:
 
     @property
     def status(self) -> str:
-        """``"unvalidated"`` if any flag has severity ``"error"`` (DECISIONS D-015), else ``"ok"``."""
+        """``"unvalidated"`` if any flag has severity ``"error"``, else ``"ok"``."""
         return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
 
 
@@ -452,7 +452,7 @@ def disk_margin(L: ct.LTI, skew: float = 0.0, rtol: float = 1e-10) -> DiskMargin
 def _peak_failed_flag(exc: BaseException, what: str) -> dict[str, Any]:
     return {"code": "peak_failed", "severity": "error", "kind": "peak",
             "interval": [0.0, math.inf],
-            "message": f"peak search failed ({exc}); {what} not available (D-015 flag)"}
+            "message": f"peak search failed ({exc}); {what} not available"}
 
 
 def _disk_margin(r: fr.Realisation, skew: float, rtol: float) -> DiskMargin:
@@ -528,7 +528,7 @@ class Margins:
         Largest evaluation-error estimate of ``L`` on the crossover grid relative to
         ``max(|L|, 1)`` (floating-point path; 0 on the exact path).
     flags : tuple of dict
-        D-015 findings (``code``, ``severity``, ``kind``, ``interval``, ``message``):
+        Accuracy/conditioning findings (``code``, ``severity``, ``kind``, ``interval``, ``message``):
         ``crossing_ill_conditioned`` (warning), ``crossing_unresolved`` (error; on the exact
         path a degenerate crossing set, see :mod:`aeroforge.control.exact`; ``reason =
         "float_failed"`` when the floating-point search failed), ``unverified`` (error;
@@ -565,7 +565,7 @@ class Margins:
 
     @property
     def status(self) -> str:
-        """``"unvalidated"`` if any flag has severity ``"error"`` (DECISIONS D-015), else ``"ok"``."""
+        """``"unvalidated"`` if any flag has severity ``"error"``, else ``"ok"``."""
         return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
 
 
@@ -652,7 +652,7 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
       delay that rotates some crossover onto -1; ``0`` if the closed loop is unstable.
     * Ms, Mt: H-infinity norms of ``1/(1+L)`` and ``L/(1+L)`` with ``ms_upper`` / ``mt_upper``;
       disk margin (skew 0). These need a stable closed loop (``inf``/0 otherwise).
-    * ``flags`` / ``status``: D-015 findings; per-margin intervals in ``gain_margin_bounds`` /
+    * ``flags`` / ``status``: accuracy/conditioning findings; per-margin intervals in ``gain_margin_bounds`` /
       ``phase_margin_bounds``.
 
     At most 20 states: exact path (crossings complete, closed-loop stability exact, peak bounds

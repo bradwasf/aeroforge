@@ -116,7 +116,7 @@ def _rev_info(project: Project, rev: P.Revision, head: str | None) -> dict[str, 
         "message": rev.message,
         "model_hash": rev.model_hash,
         "schema_version": rev.schema_version,
-        # approved > agent_applied > draft; agent_applied is never human_approved (D-049)
+        # approved > agent_applied > draft; agent_applied is never human approval
         "status": "approved" if ap is not None else (
             "agent_applied" if applied is not None else "draft"),
         "approval": None if ap is None else ap.model_dump(),
@@ -211,7 +211,7 @@ class AeroForgeService:
         self._authority = SessionAuthority()
 
     # =====================================================================================
-    # execution settings (D-018)
+    # execution settings (worker count and memory budget)
     # =====================================================================================
     @property
     def max_workers(self) -> int:
@@ -222,7 +222,7 @@ class AeroForgeService:
         return self._settings
 
     # =====================================================================================
-    # activity: running jobs and unsaved client work (desktop update deferral, D-022)
+    # activity: running jobs and unsaved client work (desktop update deferral)
     # =====================================================================================
     def activity(self) -> dict[str, Any]:
         """Running jobs of every kind and clients that reported unsaved work."""
@@ -757,7 +757,7 @@ class AeroForgeService:
         return {"project": project_id, "head": None}
 
     # =====================================================================================
-    # autonomous agent tier (D-049): agent-applied revisions, graph edits, head moves
+    # autonomous agent tier: agent-applied revisions, graph edits, head moves
     # =====================================================================================
     def _require_agent(self, by: object, action: str) -> AgentPrincipal:
         """The agent-tier methods below are for AI agents only (humans use the normal
@@ -777,7 +777,7 @@ class AeroForgeService:
         session: str | None = None,
     ) -> dict[str, Any]:
         """Apply edits to the head and commit them as an **agent_applied** revision that
-        becomes the new head. Never approved: a human reviews it later (D-049)."""
+        becomes the new head. Never approved: a human may review and approve it later."""
         agent = self._require_agent(by, "apply_change")
         actor = self._actor(agent)
         _check_message(message)  # issue #101
@@ -1035,8 +1035,8 @@ class AeroForgeService:
         message: str | None = None,
         options: dict[str, Any] | GeometryImportOptions | None = None,
     ) -> dict[str, Any]:
-        """Import a geometry file into a project as a new **draft** revision (issue #57,
-        D-043): OpenVSP, AVL, XFLR5 and CPACS become the canonical model; STEP, IGES, STL,
+        """Import a geometry file into a project as a new **draft** revision (issue #57;
+        parametric Tier 1 and reference Tier 2): OpenVSP, AVL, XFLR5 and CPACS become the canonical model; STEP, IGES, STL,
         OBJ and glTF are attached as reference geometry.
 
         The import goes through :func:`aeroforge.io.import_into_project`: the source files
@@ -1666,7 +1666,7 @@ class AeroForgeService:
     def _constraints_for(
         self, aircraft: Aircraft, results: dict[str, dict[str, Any]]
     ) -> dict[str, Any]:
-        """Uncertainty-aware compliance (D-015); see :func:`evaluate_constraint`."""
+        """Uncertainty-aware compliance evaluation; see :func:`evaluate_constraint`."""
         model = aircraft.to_canonical_dict()
         constraints = []
         for cid in sorted(aircraft.constraints):
@@ -2125,7 +2125,7 @@ LINEARISED_LABEL = (
 
 
 def evaluate_constraint(c: Any, inputs: list[dict[str, Any]]) -> dict[str, Any]:
-    """Value, margin and uncertainty-aware status of a constraint (D-015).
+    """Value, margin and uncertainty-aware status of a constraint.
 
     Each input ``x_i`` with half-width ``u_i`` (``total_uncertainty``) spans the interval
     ``[x_i − u_i, x_i + u_i]``. The expression is evaluated with outward-rounded interval

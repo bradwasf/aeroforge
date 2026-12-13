@@ -6,7 +6,7 @@
   gives ``status = "no_lofted_geometry"`` (bounds None) rather than an error.
 * ``geometry.properties`` — needs ``mesh``; rebuilds the mesh with the upstream settings,
   checks the hash, and reports wetted areas, volumes and planform cross-checks, each area and
-  volume with a numerical-error estimate (two-level Richardson extrapolation, D-015 §3a; see
+  volume with a numerical-error estimate (two-level Richardson extrapolation; see
   :mod:`aeroforge.geometry.properties`). With ``numerical_error = "off"`` the errors are
   reported as ``"unquantified"`` (None), never 0.
 * :func:`export_geometry` — on-demand (not cached in the graph) export to STL/OBJ/glTF/JSON

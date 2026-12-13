@@ -345,7 +345,7 @@ def _git(*args):
 
 def test_r3_d5_no_tracked_text_claims_preregistration_uncorrected():
     """R3-D5 (retargeted): every tracked text that says the slack rule was fixed before the
-    measurement also carries the round-3 correction (the D-035 log is append-only)."""
+    measurement also carries the round-3 correction."""
     claim = "fixed before the measurement"
     files = _git("grep", "-l", "-i", claim).stdout.split()
     files = [f for f in files if not f.startswith("tests/")]

@@ -60,7 +60,7 @@ class UncertaintyResult:
         gain margin is ``|GM|`` in dB (distance from 0 dB in either direction) and the phase
         margin ``|PM|`` in deg, so smaller is always worse.
     flags : list of dict
-        Every D-015 flag of every sample's :func:`~aeroforge.control.analysis.analyse` (trim
+        Every accuracy/conditioning flag of every sample's :func:`~aeroforge.control.analysis.analyse` (trim
         flags and margin flags such as ``unverified`` or ``crossing_unresolved``), each with
         the key ``sample`` (its index) added; none is dropped (R4-D2).
     sample_status : numpy.ndarray
@@ -81,7 +81,7 @@ class UncertaintyResult:
 
     @property
     def status(self) -> str:
-        """``"unvalidated"`` if any sample is (D-015), else ``"ok"``."""
+        """``"unvalidated"`` if any sample is unvalidated, else ``"ok"``."""
         return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
 
     def flag_counts(self) -> dict[str, int]:

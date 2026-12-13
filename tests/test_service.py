@@ -296,7 +296,7 @@ def test_progress_events(svc, me, project):
     assert [e["seq"] for e in mine] == sorted(e["seq"] for e in mine)
 
 
-# --- compliance with uncertainty (D-015) -------------------------------------------------------
+# --- uncertainty-aware compliance --------------------------------------------------------------
 def test_constraints_and_traceability_nominal(svc, me, project):
     c = svc.check_constraints(project)
     by = {x["id"]: x for x in c["constraints"]}

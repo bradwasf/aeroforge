@@ -30,7 +30,7 @@ from aeroforge.estimation import (
 
 
 def _ukf(x0, p0):
-    """UKF with alpha = 1e-3, the default these tests ran with until alpha lost it (D-035)."""
+    """UKF with explicit alpha = 1e-3 (alpha has no default)."""
     return UnscentedKalmanFilter(x0, p0, alpha=1e-3)
 
 

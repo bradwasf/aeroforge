@@ -1,7 +1,7 @@
 """Activity: running jobs and unsaved client work, so updates never interrupt either.
 
 The desktop app asks ``GET /api/activity`` before installing an update and defers the
-install while ``busy`` is true (DECISIONS D-022, docs/design/desktop-updater.md §3.8).
+install while ``busy`` is true (docs/design/desktop-updater.md §3.8).
 
 * **Jobs** come from the service's job manager: every job still ``running`` (analysis runs,
   experiments, reports).

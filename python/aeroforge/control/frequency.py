@@ -1,6 +1,6 @@
 """Frequency-domain numerics for SISO loops: crossover location and H-infinity peaks.
 
-Used by :func:`aeroforge.control.lti.loop_margins` and friends. Two paths (DECISIONS D-041):
+Used by :func:`aeroforge.control.lti.loop_margins` and friends. Two paths:
 
 * **Exact path, loop order ``n <= EXACT_MAX_STATES`` (20).** The binary64 data (matrices, or
   transfer-function coefficients when a transfer function is handed in) are converted to an
@@ -143,7 +143,7 @@ ERR_SAFETY = 4.0
 CROSSING_RTOL = 1e-6
 CROSSING_PM_TOL_DEG = 1e-4
 CROSSING_GM_RTOL = 1e-6
-#: Largest loop order handled by the exact path (DECISIONS D-041).
+#: Largest loop order handled by the exact path.
 EXACT_MAX_STATES = ex.EXACT_MAX_STATES
 
 
@@ -1084,7 +1084,7 @@ class CrossingSet:
 
     ``gain_bounds`` / ``phase_bounds`` are ``(k, 2)`` arrays: the bracket of each crossing
     (exact path: proven to contain it; float path: resolved against the error estimate).
-    ``flags`` are D-015 findings (``code``, ``severity``, ``kind``, ``interval``,
+    ``flags`` are accuracy/conditioning findings (``code``, ``severity``, ``kind``, ``interval``,
     ``message``). ``eval_error`` is the largest evaluation-error estimate of ``L`` on the grid,
     divided by ``max(|L|, 1)`` (0 on the exact path). ``L_gain`` / ``L_phase`` are ``L`` at the
     crossings and ``pm_bounds`` (deg) / ``gm_bounds`` the per-crossing margin intervals
@@ -1377,7 +1377,7 @@ def _probe_bounds(x: float, lo: float, hi: float, s_lo: int, s_hi: int,
 
 
 def unverified_flag(what: str, reason: str | None = None, kind: str = "all") -> dict[str, Any]:
-    """D-015 flag on every floating-point-path result.
+    """Error-severity flag attached to every floating-point-path result.
 
     ``reason`` is ``None`` for ``n > EXACT_MAX_STATES``; otherwise why the exact path stopped
     (:class:`aeroforge.control.exact.ExactBudgetExceeded`, R4-D3).
@@ -1389,8 +1389,7 @@ def unverified_flag(what: str, reason: str | None = None, kind: str = "all") -> 
             "reason": "order_above_20" if reason is None else "exact_budget",
             "message": f"{what}: {why}, so the floating-point path was used; its sign "
                        "decisions rest on an error estimate that is not a bound above 20 "
-                       "states, so crossings or peaks may be missed (DECISIONS D-041; D-015 "
-                       "flag)"}
+                       "states, so crossings or peaks may be missed"}
 
 
 def exact_loop(r: Realisation) -> tuple[ex.RationalLoop | None, str | None]:
@@ -1436,7 +1435,7 @@ def _fallback_crossings(r: Realisation, n_grid: int, reason: str | None) -> Cros
         fail = {"code": "crossing_unresolved", "severity": "error", "kind": "all",
                 "reason": "float_failed", "interval": [0.0, r.nyquist],
                 "message": f"crossovers and margins: the floating-point search failed ({exc}); "
-                           "no crossing is reported, and none is excluded (D-015 flag)"}
+                           "no crossing is reported, and none is excluded"}
         return CrossingSet(np.zeros(0), np.zeros(0), (0.0, r.nyquist), np.zeros(0), 0, e, e,
                            (fail, unverified_flag("crossovers and margins", reason)), math.inf,
                            np.zeros(0, complex), np.zeros(0, complex), e, e, "float")
@@ -1539,8 +1538,7 @@ def _float_crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
                 "omega": x, "interval": [lo, hi], "margin_spread": spread,
                 "message": f"{kind} crossover at {x:.10g} rad/s is located only to "
                            f"[{lo:.10g}, {hi:.10g}] rad/s ({what} across it): the "
-                           "evaluation of L is ill-conditioned there (D-015 conditioning "
-                           "flag)"})
+                           "evaluation of L is ill-conditioned there"})
 
     def flag_unresolved(kind: str, lo: float, hi: float) -> None:
         what = "|L| - 1" if kind == "gain" else "Im L (with Re L <= 0)"
@@ -1550,7 +1548,7 @@ def _float_crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
             "message": f"sign of {what} cannot be resolved on [{lo:.6g}, {hi:.6g}] rad/s: L "
                        "is evaluated there with an error comparable to the quantity tested "
                        "(ill-conditioned realisation, or |D| close to 1); "
-                       f"{kind} crossovers there may be missing (D-015 conditioning flag)"})
+                       f"{kind} crossovers there may be missing (ill-conditioned evaluation)"})
 
     # -- gain crossings --
     f, ef = _gain_fn(D, G, eG)
@@ -1906,7 +1904,7 @@ def closed_loop_stable(r: Realisation) -> bool | None:
 
 
 def closed_loop_stability(r: Realisation) -> tuple[bool | None, dict[str, Any] | None]:
-    """``(stable, flag)``: :func:`closed_loop_stable` and the D-015 flag of a fallback.
+    """``(stable, flag)``: :func:`closed_loop_stable` and any fallback accuracy flag.
 
     ``flag`` is ``None`` on the exact path and above 20 states (that path is flagged by its
     callers); ``unverified`` (``reason = "exact_budget"``, kind ``"stability"``) when the exact
@@ -1941,6 +1939,6 @@ def closed_loop_stability(r: Realisation) -> tuple[bool | None, dict[str, Any] |
                                   + ("" if reason is None else
                                      f"the exact test stopped ({reason}) and ")
                                   + f"the floating-point test failed ({exc}); the loop is "
-                                  "treated as unstable (D-015 flag)"}
+                                  "treated as unstable"}
     stable = bool(np.all(np.abs(p) < 1.0)) if r.dt else bool(np.all(p.real < 0.0))
     return stable, flag

@@ -7,7 +7,7 @@ Expectations (fixed before running; validation/reports/geometry-verification.md 
     integrating |y/a|^n + |z/b|^n ≤ 1 with the Beta function, times the length; ellipse
     perimeter 4a E(e²).
   - On smooth shapes at K ≥ 16, rho ∈ [0.95, 1.05] reproduces the implementer's claim.
-  - At default settings on any valid model, rho ≥ 0.5. Below that is a defect (D-015 §3a).
+  - At default settings on any valid model, rho ≥ 0.5. Below that is a defect (numerical error estimate).
 * E8: the round-off floor bounds |float − exact| for the same float vertices, evaluated
   exactly with ``fractions.Fraction``; areas use a 60-digit Decimal sqrt.
 * E9: ``numerical_error = "off"`` gives None (null), never 0, and an "unquantified" method.

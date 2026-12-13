@@ -10,7 +10,7 @@ version is recorded in ``<home>/datastore.json``::
 A home without ``datastore.json`` that already has content is version 0 (it was created
 before versioning existed). An empty or missing home is *new* and is simply stamped.
 
-Protocol (DECISIONS D-022, docs/design/desktop-updater.md §3.7):
+Protocol (docs/design/desktop-updater.md §3.7):
 
 1. version **newer** than this build supports → :class:`DowngradeError`; nothing is written
    (the downgrade guard). ``aeroforge-server`` refuses such a home too.

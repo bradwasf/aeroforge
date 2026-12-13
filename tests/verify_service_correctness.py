@@ -1,9 +1,9 @@
-"""Independent verification (T09 / PR #31): D-015 compliance logic, reports (XSS, evidence),
-D-018 settings / estimates / budgets / cancellation, OpenAPI contract and CLI.
+"""Independent verification (T09 / PR #31): uncertainty-aware compliance logic, reports (XSS, evidence),
+execution settings / estimates / budgets / cancellation, OpenAPI contract and CLI.
 
 Reference values are analytic: for each constraint the exact range of the expression over
 the input box ``[x_i - u_i, x_i + u_i]`` is derived in the test (monotonicity or a dense
-grid over the box), and the expected verdict follows from the D-015 definition used by the
+grid over the box), and the expected verdict follows from the interval-arithmetic definition used by the
 service and its docs: *met* if every point of the range satisfies the bound, *violated*
 if none does, otherwise *indeterminate*. Confirmed defects are ``xfail(strict=True)``.
 """
@@ -49,7 +49,7 @@ def exact_verdict(fn, comparator, bound, boxes, n=201):
 
 
 # =========================================================================================
-# D-015 compliance: interval logic
+# Uncertainty-aware compliance: interval logic
 # =========================================================================================
 LINEAR_CASES = [
     # expression, comparator, bound, inputs (x, u), python fn
@@ -328,7 +328,7 @@ def test_plots_are_real_svgs_from_data(svc, me, xss_project):
 
 
 # =========================================================================================
-# D-018: settings, estimates, budget, cancellation, jobs
+# Execution settings, estimates, budget, cancellation, jobs
 # =========================================================================================
 @pytest.fixture
 def client(svc, me):

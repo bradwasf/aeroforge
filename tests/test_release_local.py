@@ -61,7 +61,7 @@ def test_consistent_manifests_pass(tmp_path: Path) -> None:
 
 
 def test_prerelease_uses_pep440_in_pyproject(tmp_path: Path) -> None:
-    # SemVer 1.2.0-beta.3 is PEP 440 1.2.0b3 (scripts/version.py mapping, D-022)
+    # SemVer 1.2.0-beta.3 is PEP 440 1.2.0b3 (scripts/version.py mapping)
     assert rt.version_errors(_manifests(tmp_path, version="1.2.0-beta.3"), "v1.2.0-beta.3") == []
     errs = rt.version_errors(_manifests(tmp_path, version="1.2.0-beta.3", pyproject="1.2.0-beta.3"),
                              "v1.2.0-beta.3")

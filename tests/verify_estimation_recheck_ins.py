@@ -167,7 +167,7 @@ def _phi_and_fd_jacobian(dt, tau):
     captured = {}
 
     def disc(f, qc, h, g):
-        res = van_loan_bounded(f, qc, h, g)  # the filter's hook returns this since D-035 round 2
+        res = van_loan_bounded(f, qc, h, g)  # the filter's hook returns BoundedDiscretization for declared-error Q_d validation
         captured["phi"] = res.phi
         return res
 

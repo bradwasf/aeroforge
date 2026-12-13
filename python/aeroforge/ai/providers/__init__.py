@@ -1,7 +1,7 @@
 """Provider drivers and the automatic choice order.
 
 ``PREFERENCE_ORDER`` is how the assistant picks a provider when the user has not chosen one
-(D-049 amendment 1): the first *usable* provider in this order — found, enabled, turns
+(automatic provider selection): the first *usable* provider in this order — found, enabled, turns
 supported, and signed in (or sign-in not checkable) — wins::
 
     claude → codex → opencode → antigravity → gemini → custom

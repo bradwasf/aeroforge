@@ -1,4 +1,4 @@
-"""Hinge-axis control deflections on the AeroSandbox path (#81, docs/conventions.md D-020).
+"""Hinge-axis control deflections on the AeroSandbox path (#81, docs/conventions.md).
 
 AeroForge's δ is a rotation about the hinge axis; AeroSandbox 4.2.10's AeroBuildup and
 LiftingLine apply ``ControlSurface.deflection`` as the flap angle of the streamwise airfoil

@@ -278,7 +278,7 @@ class Driver:
     unsupported_reason: str | None = None
     consent_text: str | None = None
     """Set by providers with partial restriction that become usable after a one-time consent
-    in the assistant panel (D-055: Antigravity)."""
+    in the assistant panel (for example, Antigravity)."""
 
     @property
     def enabled_by_default(self) -> bool:

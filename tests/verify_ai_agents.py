@@ -1,11 +1,11 @@
-"""Independent verification of PR #47 (feat/ai-agents, T25: D-048, D-049, D-049 amendment 1).
+"""Independent verification of local agent CLI integration, autonomous agent tier, and always-present assistant.
 
 Written by the verifier, not the implementer. Criteria were committed before testing
 (validation/reports/ai-agents-verification.md §0). Every defect is a strict xfail with a
 minimal reproducer; the passing tests are independent re-checks of the claims in
 docs/design/ai-agents.md.
 
-Fix round 1 (PR #47, D-055): every defect is fixed and its marker removed. Test *setup*
+Fix round 1 (provider restriction policy): every defect is fixed and its marker removed. Test *setup*
 changed only where the hardened drivers now refuse what the fakes offered (lines marked
 "fix round 1 setup"): the fake ``agy`` lists ``--sandbox``/``--disable-telemetry`` and is
 made usable by the one-time consent instead of ``enabled``; the fake Codex reports 0.177.0
@@ -255,7 +255,7 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print("1.5.25"); sys.exit(0)
 if args[:1] == ["acp"] and "--help" in args:
-    # fix round 1 setup (D-055): the driver refuses an agy whose help lacks these flags
+    # fix round 1 setup: the hardened driver refuses an agy whose help lacks these flags
     print("  --sandbox\n  --disable-telemetry"); sys.exit(0)
 if args[:1] != ["acp"]:
     sys.exit(2)
@@ -299,7 +299,7 @@ def _acp_assistant(svc, tmp_path, scenario):
 
     a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
                   detect_on_start=False)
-    # fix round 1 setup (D-055): Antigravity is usable after the one-time panel consent
+    # fix round 1 setup: Antigravity is usable after the one-time panel consent
     # (was: update_settings enabled=True)
     ag = next(p for p in a.status()["providers"] if p["id"] == "antigravity")
     a.grant_consent("antigravity", ag["install_id"])
@@ -384,7 +384,7 @@ FAKE_CODEX = r'''#!{py}
 import json, sys, time
 args = sys.argv[1:]
 if args == ["--version"]:
-    # fix round 1 setup (D-055): the hardened driver needs Codex >= 0.147.0 and an
+    # fix round 1 setup: the hardened driver needs Codex >= 0.147.0 and an
     # `exec --help` listing its flags (was: 0.60.0, no help)
     print("codex-cli 0.177.0"); sys.exit(0)
 if args == ["exec", "--help"]:
@@ -740,7 +740,7 @@ def test_E4_3_bridge_rejects_chunked_bodies(bridge):
 
 
 # =========================================================================================
-# E5 D-049 amendment 1
+# E5 Always-present assistant and default agent mode
 # =========================================================================================
 def test_E5_no_enabled_flag_and_agent_mode_default(svc, tmp_path):
     from aeroforge.ai.config import AssistantConfig

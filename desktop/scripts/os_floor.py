@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the operating-system floor of what we ship (D-045), from the binaries themselves.
+"""Measure the operating-system floor of what we ship, from the binaries themselves.
 
 * **Mach-O** (macOS): the ``minos`` of ``LC_BUILD_VERSION`` (platform macOS) or the version
   of ``LC_VERSION_MIN_MACOSX``, for every architecture of a universal file. **Static
@@ -16,7 +16,7 @@ Standard library only (runs on any host, and inside the Linux build container).
     os_floor.py PATH... [--json OUT] [--top N] [--minimums desktop/platform-minimums.json]
                 [--max-macos 26.0] [--max-glibc 2.38] [--max-windows 10.0]
 
-With ``--minimums`` (the stated minimums, D-045) or ``--max-*`` it exits 1 if anything measured
+With ``--minimums`` (the stated platform minimums) or ``--max-*`` it exits 1 if anything measured
 needs more than the stated minimum.
 """
 

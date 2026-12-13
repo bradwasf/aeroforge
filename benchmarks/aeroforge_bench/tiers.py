@@ -33,7 +33,7 @@ from aeroforge_bench.machine import REPO_ROOT, describe_machine, load_avg
 from aeroforge_bench.schema import validate
 
 TIERS: dict[str, dict[str, Any]] = {
-    # D-018 Minimum tier: 4 cores, 8 GB.
+    # Minimum hardware tier target: 4 cores, 8 GB.
     "minimum": {"cpus": 4, "memory_gb": 8},
     # Stress tier below Minimum, to locate failure points.
     "stress": {"cpus": 2, "memory_gb": 4},

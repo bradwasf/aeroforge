@@ -2,7 +2,7 @@
  * Analysis run actions, shared by the graph view toolbar and the global shortcuts
  * (Mod+Shift+Enter, Mod+R, Mod+.), so they work whichever panel is shown (verify/web D12).
  *
- * Budget refusal (service D-018): `POST …/runs` answers 409 `over_budget` when the pre-run
+ * Budget refusal (pre-run memory budget): `POST …/runs` answers 409 `over_budget` when the pre-run
  * estimate exceeds the memory budget. The refusal is kept here and shown in the graph view.
  * Overriding it is a human decision: the service accepts `override_budget` only from a human
  * session, and the UI sends it only from `overrideBudgetAndRun`, which the graph view calls

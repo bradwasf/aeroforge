@@ -148,7 +148,7 @@ def test_r4_no_silent_reading_is_a_different_airfoil(sname):
     """Forward and backward (mirrored, 180°-rotated) files, TE-start and LE-start, at 0°, 31°
     and −64°, 6 decimals: a file imported without an error or a ``backwards_suspected``
     warning is the forward airfoil within 1e-4 c (own brute-force distance), unless the
-    section's own forward Selig file is refused by the heuristic (D-044: a TE blunter than the
+    section's own forward Selig file is refused by the heuristic (a TE blunter than the
     nose; the user must turn the heuristic off)."""
     loop, le = S.BACK_SECTIONS[sname]()
     ref, o_ref = _ref(loop, le)

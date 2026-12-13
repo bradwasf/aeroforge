@@ -1,4 +1,4 @@
-"""Driver for the project-local PDAS naca456 build (test oracle only, DECISIONS D-031).
+"""Driver for the project-local PDAS naca456 build (independent test oracle only).
 
 The binary is built by ``scripts/build_naca456.sh`` into ``.tools/bin``. It is run as a separate
 program in a fresh temporary directory with a namelist input written by this module; nothing
@@ -328,7 +328,7 @@ def generate() -> dict:
     ).stdout.splitlines()
     return {
         "provenance": {
-            "program": "PDAS naca456 (R. L. Carmichael), public domain; test oracle only (D-031)",
+            "program": "PDAS naca456 (R. L. Carmichael), public domain; independent test oracle only",
             "archive": "https://www.pdas.com/packages/naca456.zip",
             "archive_sha256": ARCHIVE_SHA256,
             "build": "scripts/build_naca456.sh (gfortran -O2 -fdefault-real-8)",

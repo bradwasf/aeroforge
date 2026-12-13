@@ -2,7 +2,7 @@
 
 Every file is synthetic: coordinates come from AeroForge's own NACA generators
 (``aeroforge.geometry.airfoil``) or are hand-written below. **No UIUC or other third-party
-coordinate file is included** (design §3, D-025).
+coordinate file is included** (design §3: no bundled third-party airfoil databases).
 
 ``python tests/airfoil_import_corpus.py`` (re)writes ``tests/fixtures/airfoil_import/``;
 ``tests/test_airfoil_import.py::test_corpus_files_are_reproducible`` checks that the committed

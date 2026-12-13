@@ -304,7 +304,7 @@ fn actuator_states_in_linear_model() {
 
 #[test]
 fn step_study_reported() {
-    // D-015: default linearisation carries a step study; for this smooth model the variation is
+    // Default linearisation carries a step study; for this smooth model the variation is
     // at the FD noise level (≤ 1e-6 relative, as in a_matrix_step_size_insensitive).
     let (m, r) = level();
     let lm = linearize(&m, &std_env(), &r, &LinearizeOptions::default()).unwrap();

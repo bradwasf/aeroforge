@@ -319,15 +319,15 @@ def test_every_licence_in_the_avl_expression_has_a_notice_entry_and_text() -> No
 
 
 def test_eispack_entry_follows_the_owner_decision_d046() -> None:
-    """Round 2 pinned EISPACK as NOASSERTION awaiting the owner. The owner then decided (D-046):
-    XFOIL/AVL licensing follows their published licences, so EISPACK is part of AVL's
-    distribution under GPL-2.0-or-later, with AVL's COPYING as its licence text."""
+    """Round 2 pinned EISPACK as NOASSERTION awaiting review. XFOIL/AVL licensing follows their
+    published licences, so EISPACK is part of AVL's distribution under GPL-2.0-or-later, with
+    AVL's COPYING as its licence text."""
     d = _definition("avl")
     e = next(s for s in d["build"]["static_libraries"] if s["name"].startswith("EISPACK"))
     assert e["licence"].startswith("GPL-2.0-or-later") and "D-046" in e["licence"]
     assert e["licence_files"] == ["COPYING"]
     pol = (ROOT / "licenses" / "policy.toml").read_text()
-    assert "resolved by D-046" in pol and "Flagged for" not in pol
+    assert "EISPACK and the Numerical Recipes-cited routines: part of the AVL distribution" in pol and "Flagged for" not in pol
     design = (ROOT / "docs" / "design" / "component-manager.md").read_text()
     assert "EISPACK's missing licence statement (AVL)" not in design
-    assert "D-046" in design
+    assert "XFOIL and AVL licensing follows their published licences" in design

@@ -457,7 +457,7 @@ fn rc_a4_step_size_instability_entered_after_start_is_not_silent() {
     );
 }
 
-/// Mitigation check (informative, expected to pass): when the D-015 error estimate is requested,
+/// Mitigation check (informative, expected to pass): when the numerical error estimate is requested,
 /// the step-doubling estimate for `p` exposes the instability of RC-A4 (estimate ≥ 0.1 × the true
 /// error against Dopri5 at rtol 1e-9).
 #[test]

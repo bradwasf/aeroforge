@@ -1,4 +1,4 @@
-"""Untrusted-input safety for geometry importers (D-043).
+"""Untrusted-input safety for geometry importers.
 
 Every importer reads files that may come from anywhere. This module provides the shared
 defences:
@@ -28,7 +28,7 @@ defences:
   or plugins found in input (VSP scripts, CPACS tool-specific blocks, glTF extensions are
   reported as unsupported).
 
-The standard-library choice instead of ``defusedxml`` is recorded in D-043: the same
+The standard-library XML parser is used instead of ``defusedxml``: it provides the same
 protection with no new dependency, and the hardening is tested directly
 (``tests/test_io_safety.py``: billion laughs, quadratic blow-up, XXE, external DTD,
 parameter entities, depth and element bombs).
@@ -81,7 +81,7 @@ class LimitExceededError(GeometryImportError):
 class Limits:
     """Resource limits applied to every import (all counts are maxima).
 
-    Defaults are sized for real aircraft files on a laptop (D-018 minimum tier: 8 GB). Raise
+    Defaults are sized for real aircraft files on a laptop (minimum tier: 8 GB RAM). Raise
     them explicitly for larger inputs.
     """
 

@@ -166,7 +166,7 @@ fn rate_limit_flagged_and_bad_inputs_rejected() {
 
 #[test]
 fn integrator_error_estimate_is_consistent_with_true_error() {
-    // D-015: the step-doubling (Richardson) estimate must track the true error of the dt run,
+    // The step-doubling (Richardson) estimate must track the true error of the dt run,
     // measured against a dt/32 reference. Richardson is asymptotically exact; with the fastest
     // eigenvalue |λ|·dt ≈ 0.2 (actuator τ = 0.05 s) higher-order terms are ~10–30 %, so we
     // require true/estimate ∈ [0.5, 2] for channels whose estimate exceeds rounding (1e-12).

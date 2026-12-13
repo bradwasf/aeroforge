@@ -75,7 +75,7 @@ _ON_PLANE = 1e-9  # m, root and tip of the "in-plane" fin (1e-9 c)
 @pytest.mark.parametrize("y_root,y_tip", [(_ON_PLANE, _ON_PLANE), (0.0, 0.5e-6), (0.0, 1e-6)])
 def test_in_plane_mirrored_surface_is_written_once_with_a_flag(y_root, y_tip):
     # |y_LE| ≤ 1e-6 × chord on every section → no YDUPLICATE, one warning, one flag; the
-    # rudder is then a single surface's (SgnDup unused, no D-020 parity warning).
+    # rudder is then a single surface's (SgnDup unused, no mirrored-parity warning).
     ac = _fin_aircraft(y_tip, y_root=y_root)
     g = aircraft_to_avl(ac)
     (fin,) = g.surfaces

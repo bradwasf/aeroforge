@@ -261,7 +261,7 @@ def test_surface_defined_along_x_is_rejected_by_the_model():
 
 
 def test_d020_rudder_sign_is_uniform_on_dorsal_and_ventral_fins_in_geometry_frame():
-    """D-020 (origin/feat/adapters-aero docs/conventions.md) fixes +δr by the absolute TE
+    """Mirrored control-surface conventions (docs/conventions.md) fix +δr by the absolute TE
     direction: TE toward −y, the left. Geometry has no deflection model; grep of geometry/ and
     of origin/feat/web for "deflect" finds nothing. What the geometry frame can do is make that
     rule uniform. Since û₀ = −ŷ for dorsal and ventral fins alike, +δr means "TE toward +û₀"

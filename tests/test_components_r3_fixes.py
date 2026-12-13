@@ -1,6 +1,6 @@
 """Round-3 fixes beyond the verifier's own tests (validation/reports/components-verification.md,
 Round 3): R3-L1 (the linker's own map), R3-B1, R3-S1, R3-S2, the plan-bound update, the
-D7 platform message and D-050 (GitHub Releases distribution)."""
+D7 platform message and GitHub Releases distribution."""
 
 from __future__ import annotations
 
@@ -390,7 +390,7 @@ def test_update_with_an_expected_plan(tmp_path: Path, ca: ThrowawayCA) -> None:
 
 
 # =============================================================================================
-# D-050: GitHub Releases distribution
+# GitHub Releases distribution
 # =============================================================================================
 def test_release_asset_urls_and_tags() -> None:
     tag = distribution.component_tag("xfoil", "6.99.0", 1)

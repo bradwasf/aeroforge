@@ -1,4 +1,4 @@
-"""Checkpointing of long nodes (T19, D-018, ARCH §8): resume is bit-identical.
+"""Checkpointing of long nodes (ARCH §8): resume is bit-identical.
 
 Reference for every comparison: the same node run uninterrupted in a fresh store. Outputs
 are compared as exact JSON text (insertion order, float bits; ``exact_json``) and the float

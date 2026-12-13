@@ -6,7 +6,7 @@
   "pdf_sha256": "9f27283b704821192fc9dba4ed625f62002903b5127bc869cd04ac0a5cc54efd"
  },
  "units": "percent chord",
- "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10, T22-01 implementer; one transcription (D-015 double transcription is for the verifier)",
+ "transcription": "read by eye from page images rendered at 230 dpi, 2026-12-10; first transcription (paired with independent second transcription in verify_second_transcription.json)",
  "note": "Basic thickness forms; the subscript of e.g. 63_3-018 (low-drag range) does not change the thickness form. 67,1-015 is R824's designation of the 67-series form.",
  "tables": [
   {

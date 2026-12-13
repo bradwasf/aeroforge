@@ -91,7 +91,7 @@ def test_v1_exactly_mapped_sections(imp):
 @pytest.mark.xfail(
     strict=True,
     reason="O-1 (pre-existing, geometry module, not the importer): the canonical loft of a "
-    "cambered NACA section uses the farthest-sample LE normalisation (D-044; "
+    "cambered NACA section uses the farthest-sample LE normalisation (le='sample' default; "
     "verify/avl-xfoil D2), which rotates NACA 2413 by 1.9e-3 rad; the 'mapped' root TE "
     "differs from OpenVSP by 2.5e-8 m (> 1e-8 pre-registered).",
 )

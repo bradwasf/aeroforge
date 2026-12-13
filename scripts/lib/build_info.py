@@ -13,9 +13,9 @@ runtime archive linked into the payload), ``bundled_lib`` (prefix-relative path 
 library shipped inside the payload), ``scan_tree`` (absolute directory of a runtime the payload
 needs, e.g. the project-local Open MPI: every native file in it is measured too, including
 modules loaded at run time that no load command names). Everything else is a scalar; ``floor_macos``/``floor_glibc``
-are the policy maxima (D-045) that the measured floors must not exceed.
+are the policy maxima (maximum measured OS floors) that the measured floors must not exceed.
 
-Platform floors (D-045) are measured over the whole load closure, not just the executables:
+Platform floors are measured over the whole load closure, not just the executables:
 - macOS: Mach-O ``LC_BUILD_VERSION`` minos (or ``LC_VERSION_MIN_MACOSX``) of every payload
   binary, every non-system dylib it loads (recursively, resolving ``@rpath``/``@loader_path``),
   and every member of each static runtime archive;
@@ -24,7 +24,7 @@ Platform floors (D-045) are measured over the whole load closure, not just the e
   resolve inside the payload (bundled, RUNPATH ``$ORIGIN``-relative), and the bundled copy must
   define every GLIBCXX/CXXABI/GCC/GOMP version the closure needs.
 The results go to ``provenance.facts`` and ``artifacts`` in the layout the component manager's
-D-045 equality guard reads (feat/component-manager ``tests/test_components_build.py``
+platform-floor equality guard reads (``tests/test_components_build.py``
 ``_floors_of``). A floor above the policy makes this script exit 3 after writing the record.
 """
 
@@ -444,7 +444,7 @@ def main() -> int:
     out_path.write_text(json.dumps(info, indent=2) + "\n")
     print(f"wrote {out_path}")
     if floor_errors:
-        print("error: platform floor check failed (D-045):", file=sys.stderr)
+        print("error: platform floor check failed:", file=sys.stderr)
         for e in floor_errors:
             print(f"  {e}", file=sys.stderr)
         return 3

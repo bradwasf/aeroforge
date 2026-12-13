@@ -58,7 +58,7 @@ def test_n1_just_outside_band_is_mirrored_without_warning(method):
 # wing→tail downwash only. LiftingLine is +70 % but flagged unvalidated (N4, the fin is swept).
 # Round 5 (implementer): Q4 fixed (asb.*_mirrored_pair_interference flags); marker removed.
 def test_q4_aerobuildup_just_outside_band_is_accurate_or_flagged():
-    """Requirement (D-015): CY at α 4°, β 4° within 25 % of VLM 80 × 20 (reference; 40 → 80 →
+    """Requirement (accuracy policy): CY at α 4°, β 4° within 25 % of VLM 80 × 20 (reference; 40 → 80 →
     160 spanwise changes it by −0.9 % / −0.4 %), or the result is flagged unvalidated."""
     from verify_aero_r4_near_plane import coeffs, fin
 

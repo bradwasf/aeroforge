@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign a draft release on the maintainer's machine (DECISIONS D-023, docs/release/process.md).
+"""Sign a draft release offline on the maintainer's machine (docs/release/process.md).
 
 The release workflow builds UNSIGNED artifacts into a DRAFT GitHub release, with ``SHA256SUMS``
 and the manifest template ``latest.unsigned.json``. The minisign updater key never enters GitHub.

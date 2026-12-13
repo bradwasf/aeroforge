@@ -25,7 +25,7 @@ Permission tiers (cumulative; default ``propose``)::
              (``max_cases_per_run``, ``max_evaluations_per_run``,
              ``max_nodes_per_run``, ``max_concurrent_jobs``;
              :mod:`aeroforge.service.quota`), refused with ``quota_exceeded``.
-    agent    autonomous (D-049): + create_project, apply_change, set_model, set_graph,
+    agent    autonomous: + create_project, apply_change, set_model, set_graph,
              add_analysis_node, remove_analysis_node, connect_nodes, set_node_parameters,
              apply_graph_template, import_file, revert_to; run_analyses for any node (no
              allow-list; budget still enforced). Revisions it commits move the head and are
@@ -581,7 +581,7 @@ class AgentGateway:
             a.project, by=self.principal, files=a.files, path=a.path, allow_paths=True,
             path_roots=self.permissions.import_roots, message=a.message, options=opts)
 
-    # --- agent tier (D-049) ---------------------------------------------------------------
+    # --- autonomous agent tier ------------------------------------------------------------
     def _create_project(self, a: CreateProjectArgs) -> dict[str, Any]:
         out = self._svc.agent_create_project(
             a.name, by=self.principal, model=a.model, template=a.template,
@@ -805,7 +805,7 @@ def tool_catalog() -> list[ToolSpec]:
                  "budget. Below the 'agent' tier the objective/constraint nodes and their "
                  "ancestors must be in the run allow-list.",
                  RunOptimisationArgs, _h(lambda g, a: g._run_optimisation(a)), read_only=False),
-        # --- agent tier (autonomous, D-049) ---------------------------------------------
+        # --- autonomous agent tier ------------------------------------------------------
         ToolSpec("create_project", "agent",
                  "Create a project, optionally with an initial canonical model and a graph "
                  "template. Its initial revision is labelled agent_applied (not reviewed).",

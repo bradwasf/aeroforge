@@ -47,7 +47,7 @@ RAD = Annotated[float, Q("rad")]
 KG_M = Annotated[float, Q("kg/m")]
 _Count = Annotated[int, Field(json_schema_extra={"unit": "1"})]
 
-#: Method-domain limits of the beam model (D-015 domain flags, not test tolerances): the
+#: Method-domain limits of the beam model (validity domain flags, not test tolerances): the
 #: spanwise integration uses the projected span ``y`` with loads normal to it, so sweep and
 #: dihedral enter as cos Λ, cos Γ ≈ 1; at 10° the error of that projection is 1 − cos 10° =
 #: 1.5 %. Thin-walled theory needs wall thickness ≪ box depth: flagged above 10 %.
@@ -468,7 +468,7 @@ class WingBoxNode(AnalysisNode):
                              f"wall thickness/box depth {r.max_t_over_h:.3f} > {MAX_T_OVER_H}: "
                              "thin-walled theory outside its domain")
         # any domain flag of this node (sweep, dihedral, C_L extrapolation, wall ratio) makes
-        # every estimate outside_domain (D-015)
+        # every estimate outside_domain (flagged unvalidated/outside domain)
         validity: Validity = "outside_domain" if ctx.validity else "unvalidated"
         basis = ("preliminary model: thin-walled single cell, Euler–Bernoulli bending, "
                  "St Venant/Bredt torsion, no buckling; model-form error unquantified")

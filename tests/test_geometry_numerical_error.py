@@ -1,4 +1,4 @@
-"""Numerical-error estimates of lofted areas and volumes (D-015 §3a; defect D5), empty and
+"""Numerical-error estimates of lofted areas and volumes (Richardson extrapolation; defect D5), empty and
 degenerate geometry (D2, D3) and the rotor pitch-axis assumption in results (D4).
 
 Method under test (``aeroforge.geometry.properties``): two-level Richardson extrapolation with

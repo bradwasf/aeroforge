@@ -8,8 +8,8 @@
 #                                        # NOTE: no ParMETIS (excluded, licence): ranks own
 #                                        # linear point ranges (patches/su2/mpi/0002).
 #
-# SU2 is AeroForge's RANS/Euler route for 2-D sections (T22 design §4.4, D-026). AeroForge runs
-# SU2_CFD only as a separate program through files (resolution 7 in DECISIONS.md); nothing is
+# SU2 is AeroForge's RANS/Euler route for 2-D sections (docs/design/airfoil-workspace.md §4.4). AeroForge runs
+# SU2_CFD only as a separate program through files (corresponding source kept for any distribution); nothing is
 # linked into AeroForge.
 #
 # Inputs (all pinned by URL + SHA-256, downloaded over HTTPS into a fresh staging directory and
@@ -37,7 +37,7 @@
 # digest-pinned Ubuntu 24.04 base and records their versions (see its header). Every tool version
 # used is recorded in build-info.json.
 #
-# Platform floors (D-045; scripts/lib/build_common.sh): on macOS every compile and link, and the
+# Platform floors (maximum measured floors; scripts/lib/build_common.sh): on macOS every compile and link, and the
 # Open MPI build, use MACOSX_DEPLOYMENT_TARGET = the policy's max_floor.macos (26.0). The Open
 # MPI build is redone when its recorded target differs. A linker warning about an object built
 # for a newer macOS fails the build. On Linux the GCC runtime libraries the binaries load
@@ -78,7 +78,7 @@
 # MACOSX_DEPLOYMENT_TARGET (honoured by the compiler and recorded; unset = the SDK version, so
 # the binary's macOS floor is the build host's, see build-info.json `macos_min`).
 #
-# Windows (D-018: release requirement; NOT YET EXERCISED on Windows): SU2 documents a MinGW-w64
+# Windows (cross-platform release requirement; NOT YET EXERCISED on Windows): SU2 documents a MinGW-w64
 # build (https://su2code.github.io/docs_v7/Build-SU2-Windows/) and publishes win64 release
 # binaries (SU2_v8.6.0_win64-omp.zip, SU2_v8.6.0_win64-mpi.zip). The route for this script is an
 # MSYS2 UCRT64 shell with
@@ -137,7 +137,7 @@ PLATFORM="$(af_platform)"
 MACOS_MIN="$(af_policy_floor "$ROOT" macos "$AF_DEFAULT_MACOS_MIN")"
 GLIBC_MAX="$(af_policy_floor "$ROOT" glibc "$AF_DEFAULT_GLIBC_MAX")"
 FLOOR_SOURCE="packaging/components/platform-policy.json"
-[[ -f "$ROOT/$FLOOR_SOURCE" ]] || FLOOR_SOURCE="scripts/lib/build_common.sh defaults (D-045)"
+[[ -f "$ROOT/$FLOOR_SOURCE" ]] || FLOOR_SOURCE="scripts/lib/build_common.sh defaults"
 if [[ "$(uname -s)" == Darwin ]]; then export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"; fi
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
@@ -190,7 +190,7 @@ build_openmpi() {
   # (3rd-party/romio341, MPICH-derived MPI-IO); Open MPI's own OMPIO provides MPI-IO.
   # --disable-cairo (passed through to the bundled hwloc): otherwise hwloc's lstopo links the
   # host's cairo when one is installed (Homebrew's, minos 27.0 here). That is a host-dependent
-  # dependency that MPI does not need, and it raised the macOS floor above D-045's 26.0.
+  # dependency that MPI does not need, and it raised the macOS floor above the stated 26.0 minimum.
   ( cd "$ob/build"
     "$ob/src/openmpi-$OMPI_VERSION/configure" --prefix="$OMPI_PREFIX" \
       --disable-mpi-fortran --disable-oshmem --disable-sphinx \

@@ -1,4 +1,4 @@
-"""Quadcopter / multirotor analyses (M3, D-012 amendment): hover, endurance, forward flight,
+"""Quadcopter / multirotor analyses: hover, endurance, forward flight,
 control allocation and the 6-DOF reference-vehicle simulation.
 
 Modules

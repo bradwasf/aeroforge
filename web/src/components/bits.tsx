@@ -35,7 +35,7 @@ export function Provenance({ value, long = false }: { value: string | null | und
 
 /**
  * Review status of a revision: `approved` (by a human), `agent_applied` (committed by an AI
- * agent in agent mode, not reviewed: never shown as approved, D-049) or `draft`.
+ * agent in agent mode, not reviewed: never shown as approved) or `draft`.
  */
 export function RevisionStatus({ status }: { status: string }) {
   if (status === 'agent_applied')

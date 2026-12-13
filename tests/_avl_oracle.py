@@ -4,7 +4,7 @@ Runs the project-local AVL build (``<repo>/.tools/bin/avl``, built with
 ``scripts/build_avl.sh`` from feat/avl-xfoil; override with ``AEROFORGE_AVL``) on a file
 with a fixed command script and returns every number printed in the stability-derivative
 (``ST``) output, keyed by label. AVL is a separate GPL-2.0-or-later program driven through
-files (aggregation, D-016).
+files (separate-program aggregation, compatible with GPL-3.0-or-later).
 """
 
 from __future__ import annotations

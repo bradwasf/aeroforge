@@ -30,7 +30,7 @@ release.
 
 **Unsigned (now)**: Apple silicon refuses to run unsigned code, so the build is *ad-hoc* signed
 (`APPLE_SIGNING_IDENTITY=-`). Gatekeeper blocks a downloaded ad-hoc app ("cannot be opened because
-Apple cannot check it for malicious software"). On the supported macOS (26.0 or later, D-045)
+Apple cannot check it for malicious software"). On the supported macOS (26.0 or later, the stated minimum)
 the Control-click → Open bypass no longer exists (removed in macOS 15): users try to open the app
 once, then choose System Settings → Privacy & Security → "Open Anyway" and confirm. Updates
 installed by the app are not quarantined.

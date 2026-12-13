@@ -191,7 +191,7 @@ if [[ $os == windows ]]; then
   cp "$exe" "$out/AeroForge_${version}_${target%%-*}-offline-setup.exe"
 fi
 
-step "nothing shipped needs a newer OS than the stated minimums (D-045)"
+step "nothing shipped needs a newer OS than the stated minimums"
 paths=(desktop/runtime "$bundle")
 for f in "desktop/src-tauri/target/$target/release/aeroforge-desktop" "desktop/src-tauri/target/$target/release/aeroforge-desktop.exe"; do
   if [[ -f $f ]]; then paths+=("$f"); fi

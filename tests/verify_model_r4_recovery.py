@@ -1,8 +1,7 @@
-"""Round-4 re-check: the announced-hash recovery design against D-019's in-scope actor.
+"""Round-4 re-check: the announced-hash recovery design against the in-scope threat-model actor.
 
-The owner accepted the design (``log.head`` announces each line's hash before the append;
-recovery adopts only announced, chained, same-project lines consistent with the disk). D-019
-is the contract. The actor edits, copies, renames and symlinks files and copies lines from
+Design contract: ``log.head`` announces each line's hash before the append;
+recovery adopts only announced, chained, same-project lines consistent with the disk. The actor edits, copies, renames and symlinks files and copies lines from
 other projects, but never computes a hash. Every hash used below is *read* from a file
 (``prev`` fields, ``log.head``), never computed by the attack.
 
@@ -10,7 +9,7 @@ Expectations, fixed in writing before the first run (also in the report, "Round-
 
 A   Every attack either makes reads raise (``LogIntegrityError``/``ApprovalIntegrityError``)
     and writes fail closed, and never reports an approval no human gave in *this* project, or
-    it is one of the cases in D-019 "Known limits (m3)". Anything else is a defect.
+    it is one of the documented threat-model "Known limits (m3)". Anything else is a defect.
 L   The "Known limits (m3)" list is complete (every undetected attack is on it) and honest
     (every listed limit is really undetected, and the documented detections really happen).
 
@@ -356,7 +355,7 @@ def test_known_limit_deleted_files(tmp_path):
 
 
 def test_reseal_retry_after_a_crash_records_a_different_old_head(tmp_path, monkeypatch):
-    """Docs check (graph.md/D-019: the announcement "keeps the old first token"): reseal
+    """Docs check (docs/modules/graph.md: the announcement "keeps the old first token"): reseal
     announces with the *kept prefix's* tip as first token. When the chain is broken the two
     differ, so a reseal retried after a crash at that step records ``old_head`` = the kept
     tip, not the ``log.head`` value the human's first attempt saw. The kept prefix is the

@@ -1,6 +1,6 @@
-"""Where official components are distributed: GitHub Releases on ``bradwasf/aeroforge`` (D-050).
+"""Where official components are distributed: GitHub Releases on ``bradwasf/aeroforge``.
 
-The owner decided (D-050) that the official index and every artifact it names are GitHub
+The official index and every artifact it names are GitHub
 Releases assets of the AeroForge repository, addressed in the release-asset URL form
 ``https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>``. The repository
 becomes public by the owner's action; until then (and until the maintainer commits the

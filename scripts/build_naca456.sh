@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the PDAS naca456 program (R. L. Carmichael, Public Domain Aeronautical Software) into
-# <repo>/.tools/ as a TEST ORACLE ONLY (DECISIONS D-031). AeroForge's NACA generators are written
+# <repo>/.tools/ as an independent TEST ORACLE ONLY. AeroForge's NACA generators are written
 # from the NACA/NASA reports; this program is an independent implementation used to check them.
 #
 # Licence evidence (read 2026-12-10): readme.txt in the archive, "All of the source code is public
@@ -18,7 +18,7 @@
 #
 # Requirements: bash, curl, unzip, gfortran (tested: GNU Fortran 16.2, Homebrew, arm64 macOS).
 # Environment overrides: AEROFORGE_TOOLS_DIR, FC.
-# Windows (D-018, not yet exercised): run from an MSYS2 UCRT64/MINGW64 shell with
+# Windows (cross-platform support; not yet exercised): run from an MSYS2 UCRT64/MINGW64 shell with
 # mingw-w64 gfortran; the binary is installed as naca456.exe.
 set -euo pipefail
 

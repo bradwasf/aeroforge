@@ -204,7 +204,7 @@ class ClosedLoopAnalysis:
     system : control.StateSpace
         Closed-loop system (inputs: references and undriven actuators).
     flags : list of dict
-        D-015 findings: trim flags (:func:`trim_flags`) and the conditioning flags of each
+        Accuracy and conditioning findings: trim flags (:func:`trim_flags`) and the conditioning flags of each
         margin computation (:attr:`~aeroforge.control.lti.Margins.flags`, with ``channel``
         set to the actuator where the loop is broken).
     """
@@ -222,7 +222,7 @@ class ClosedLoopAnalysis:
 
     @property
     def status(self) -> str:
-        """``"unvalidated"`` if any flag has severity ``"error"`` (DECISIONS D-015), else ``"ok"``."""
+        """``"unvalidated"`` if any flag has severity ``"error"``, else ``"ok"``."""
         return "unvalidated" if any(f["severity"] == "error" for f in self.flags) else "ok"
 
     def summary(self) -> dict[str, Any]:
@@ -305,7 +305,7 @@ def analyse(plant: LinearModel, spec: Mapping[str, Any],
             t = None if t_final is None else np.arange(0.0, t_final + ts / 2, ts)
             step[f"{out}/{inp}"] = step_metrics(g, t)
     for a, m in margins.items():
-        for f in m.flags:  # conditioning of the margin computation (D-015)
+        for f in m.flags:  # conditioning of the margin computation
             flags.append({**f, "block": None, "channel": a})
             warnings.append(f"{a}: {f['message']}")
         if abs(m.phase_margin_deg) < 30.0:

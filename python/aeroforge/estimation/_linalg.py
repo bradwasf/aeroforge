@@ -125,7 +125,7 @@ class NoiseCovarianceInfo:
         but the exact test would exceed the per-call budget, so it was **skipped**). With
         ``"over_budget"`` or ``"rounded"`` the acceptance is **not** backed by the complete
         spectral test: an ``M`` with ``λ_min(S)`` just below ``−r`` may be accepted. Never the
-        case for ``n ≤ 20`` (the D-041 size limit for exact work).
+        case for ``n ≤ 20`` (the exact-arithmetic order limit).
     """
 
     atol: FloatArray | None
@@ -344,7 +344,7 @@ def _candidate_search(
 
 
 def _declared(a: FloatArray, atol: FloatArray, name: str) -> tuple[FloatArray, bool, float]:
-    """The candidate search alone (the D-035 round-1/2 rule, kept for comparison): the first
+    """The candidate search alone (earlier rule, kept for comparison): the first
     candidate that passes the strict rule and is within atol, else ``CovarianceError``.
 
     Since round 3 :func:`check_noise_covariance` decides with :func:`_declared_decide`, which
@@ -556,8 +556,8 @@ def _pair_certificate(a: FloatArray, atol: FloatArray) -> str | None:
 #: generous multiple of the backward error of a symmetric eigensolver (of order ``n·u·‖S‖``).
 _SPECTRAL_GATE = 64.0
 
-#: Exact-work budget of one declared check (round 6, R6-D5; the D-041 principle that exact work
-#: is bounded): the largest :func:`_bareiss_work` for which the exact PSD test of
+#: Exact-work budget of one declared check (bounding exact arithmetic per call): the largest
+#: :func:`_bareiss_work` for which the exact PSD test of
 #: :func:`_spectral_certificate` runs. 1e10 units is about 0.7 s on the reference host (measured
 #: 6.5–7.3e-11 s per unit for n = 10–100, ``validation/scripts/r6_fix_measure.py calib``,
 #: report §22). It covers every ``n ≤ 20`` input whatever
@@ -682,7 +682,7 @@ def _spectral_test(
     on ``M`` only and ``r̂`` is non-decreasing in ``atol``, so the gate only closes as ``atol``
     grows.
 
-    *Budget (round 6, R6-D5; D-041).* The exact test runs on integers whose bit spread is that
+    *Budget.* Exact arithmetic is bounded per call: the exact test runs on integers whose bit spread is that
     of ``S``'s entries plus ``r``'s. Its cost bound :func:`_bareiss_work` must not exceed
     :data:`_EXACT_BUDGET`. The decision uses ``M`` alone: the spread of ``S`` (lowest set bit to
     an upper bound of ``max(|Sᵢⱼ|, r)`` that holds whenever the gate is open,
@@ -1021,7 +1021,8 @@ def check_noise_covariance(
     A matrix is a covariance iff it is symmetric positive semi-definite (PSD). Exact PSD-ness
     of a floating-point matrix formed by arithmetic cannot be decided from the matrix alone:
     a product with cancellation can equal, bit for bit, an indefinite input. The caller
-    therefore chooses between two rules (decision D-035 in ``DECISIONS.md``).
+    therefore chooses between two rules: strict unit-invariant acceptance by default, or
+    declared round-off via ``atol``.
 
     **Strict rule** (``atol=None``, the default): the matrix is taken as exact up to a few
     ulps in its own units. With ``S = (M + Mᵀ)/2``, ``dᵢ = √Mᵢᵢ``, ``C = D⁻¹ S D⁻¹`` and
@@ -1037,7 +1038,7 @@ def check_noise_covariance(
     Every quantity in 2–4 is invariant under ``M → D M D`` (``D`` positive diagonal), so the
     verdict does not depend on units (up to the rounding of the scaling itself).
 
-    **Declared-error rule** (``atol`` given; redesigned in round 3, D-035 addendum):
+    **Declared-error rule** (``atol`` given; exact-certificate rejection):
     ``atol`` (scalar or array broadcastable to ``(n, n)``, ``≥ 0``, in M's units) is the
     caller's bound on the absolute error of each entry of ``M``; the caller asserts that some
     symmetric PSD matrix ``P`` satisfies ``|Mᵢⱼ − Pᵢⱼ| ≤ atolᵢⱼ``.

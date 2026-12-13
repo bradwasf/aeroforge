@@ -1,4 +1,4 @@
-"""Implementer tests for the exact margin path (DECISIONS D-041) and the n > 20 float path.
+"""Implementer tests for the exact margin path (n <= 20, stdlib arithmetic) and the n > 20 float path.
 
 Written by the implementer (not independent evidence). References are analytic, NumPy (on
 cases whose answer is far from any rounding threshold, so binary64 decides them correctly), or

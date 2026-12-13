@@ -1,4 +1,4 @@
-"""D-045: the platform minimums are the maximum of the measured floors, stated once
+"""Platform minimums are the maximum of the measured floors, stated once
 (``desktop/platform-minimums.json``) and equal everywhere they are stated; nothing built may need
 more. The measurement itself (``desktop/scripts/os_floor.py``) is tested on synthetic binaries."""
 
@@ -177,11 +177,11 @@ STATEMENTS: list[tuple[str, str, int, tuple[str, ...]]] = [
     ("docs/design/desktop-updater.md", r"3\. `lifecycle` \(`macos-(\d+)` and `windows-2022`\)", 1,
      (MAJOR,)),
     ("docs/release/process.md", r"\| `build` × 5 targets \| macos-(\d+), macos-(\d+)-intel, "
-     r"ubuntu-22\.04, ubuntu-22\.04-arm, windows-2022 \(D-045 minimums;", 1, (MAJOR, MAJOR)),
+     r"ubuntu-22\.04, ubuntu-22\.04-arm, windows-2022 \(stated platform minimums;", 1, (MAJOR, MAJOR)),
     ("docs/release/process.md", r"\| `lifecycle` \| macos-(\d+), windows-2022 \|", 1, (MAJOR,)),
-    ("docs/release/testing.md", r"on fresh builds with the D-045 minimum \(macOS (\S+)\)", 1,
+    ("docs/release/testing.md", r"on fresh builds with the stated minimum \(macOS (\S+)\)", 1,
      (M["macos"],)),
-    ("docs/release/code-signing.md", r"On the supported macOS \((\S+) or later, D-045\)", 1,
+    ("docs/release/code-signing.md", r"On the supported macOS \((\S+) or later, the stated minimum\)", 1,
      (M["macos"],)),
 ]
 #: documents swept for any statement of a minimum, so a new one cannot drift unparsed
@@ -219,9 +219,9 @@ SWEEP = [
     (_ATLEAST + r"(?:the\s+)?" + _OS + r"\s*" + _VER, lambda m: _minimum_ok(m[1], m[2])),
     (_OS + r"\s*(?:>=|≥)\s*" + _VER, lambda m: _minimum_ok(m[1], m[2])),
     (r"(macOS)\s+(" + "|".join(MACOS_NAMES) + r")" + _LATER, lambda m: _minimum_ok(m[1], m[2])),
-    (r"\((\d+(?:\.\d+)*) or later, D-045\)", lambda m: m[1] == M["macos"]),
+    (r"\((\d+(?:\.\d+)*) or later, the stated minimum\)", lambda m: m[1] == M["macos"]),
     (r"\bmacos-(\d+)\b", lambda m: m[1] == MAJOR),
-    (r"D-045 minimum \(macOS (\S+)\)", lambda m: m[1] == M["macos"]),
+    (r"stated minimum \(macOS (\S+)\)", lambda m: m[1] == M["macos"]),
 ]
 
 
@@ -312,7 +312,7 @@ def test_equal_to_the_component_policy_when_present():
     is in this tree, the desktop minimums must equal its max_floor."""
     policy = REPO / "packaging" / "components" / "platform-policy.json"
     if not policy.is_file():
-        return  # before #38 merges: equal by hand to its D-045 values (PR #36 port note)
+        return  # fallback when platform-policy.json is absent
     floor = json.loads(policy.read_text())["max_floor"]
     assert {k: floor[k] for k in ("macos", "glibc")} == {"macos": M["macos"], "glibc": M["glibc"]}
 

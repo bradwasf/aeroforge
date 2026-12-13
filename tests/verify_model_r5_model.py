@@ -1,5 +1,5 @@
 """Round-5 re-check: the model follow-up of fix round 4 (centre-line fins, ``ModelWarning``)
-and the D-012 "schema only" documentation.
+and the "schema only" documentation for secondary vehicle classes.
 
 Expectations, fixed in writing before the first run (report, "Round-5 re-check", M). The
 model's own tolerance ``IN_PLANE_REL_TOL`` = 1e-6 chord is probed at 0.5e-6 and 2e-6 chord
@@ -103,6 +103,6 @@ def test_canonical_dump_is_a_fixed_point():
 
 def test_d012_schema_only_paragraph_is_documented():
     text = (ROOT / "docs" / "modules" / "model.md").read_text(encoding="utf-8")
-    assert "D-012 amendment" in text and "**schema only**" in text
+    assert "scope amendment" in text and "**schema only**" in text
     for cls in ("rotorcraft", "tiltrotor", "lift_cruise_evtol", "lighter_than_air"):
         assert f"`{cls}`" in text

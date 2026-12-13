@@ -195,7 +195,7 @@ def _ref(model, k):
 
 
 def test_r5_1_vlm_fine_spanwise_low_ar_fin_is_regular_or_flagged():
-    """Requirement (D-015, as for Q6): a refined VLM result is within 2 % of 80 × 20 (CY) with
+    """Requirement (accuracy policy, as for Q6): a refined VLM result is within 2 % of 80 × 20 (CY) with
     |CL| ≤ 0.01 (a vertical fin), or it is flagged unvalidated. Fin AR 0.3, λ 0.3, NACA 0012,
     no twist (the Q6 strip floor does not apply: zero collocation offset)."""
     m = _m()
@@ -271,7 +271,7 @@ def test_r5_5_low_ar_driver_spread_is_within_the_claimed_2_pp():
 
 
 def test_r5_6_vlm_fin_rooted_inboard_on_a_tailplane_converges_or_is_flagged():
-    """Requirement (D-015): spanwise 20 and 40 (chordwise default) agree within 5 % in CL, or
+    """Requirement (accuracy policy): spanwise 20 and 40 (chordwise default) agree within 5 % in CL, or
     the results are flagged unvalidated. Tailplane chord 1, semispan 2; rectangular fins (chord
     1, height 1.2) rooted on it at y ±1.2."""
     m = _m()

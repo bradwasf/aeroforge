@@ -13,7 +13,7 @@
 //! * Aero force at low airspeed: |F| ≤ q̄S·C_max with C_max = 4.85 derived from the GA data
 //!   and the clamps (see `d3_aero_force_bounded_by_qbar`).
 //! * Trim solutions compared with each other: 1e-8 (both solved to the default 1e-10 residual
-//!   tolerance; the D-015 sensitivity of the unknowns is O(1)).
+//!   tolerance; the numerical sensitivity of the unknowns is O(1)).
 mod common;
 use aeroforge_core::integrate::{FixedMethod, FixedWorkspace, OdeSystem, step_fixed};
 use aeroforge_dynamics::mass::{Inertia, MassProperties};

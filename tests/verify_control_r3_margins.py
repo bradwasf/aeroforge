@@ -129,7 +129,7 @@ FLAGGED = {
 
 # Round-4 adjudication (validation/reports/control-verification.md §16.2, verifier-owned edit):
 # these crossings are unresolvable for the floating-point path only. A transversal crossing that
-# the exact path (n <= 20, D-041) resolves must not be flagged; flagging a proven crossing would
+# the exact path (n <= 20, rational arithmetic) resolves must not be flagged; flagging a proven crossing would
 # be a false "unresolved". For these cases the test now requires: the exact path reports the
 # crossing with an enclosure containing the exact margin of the round-4 oracle, and the
 # floating-point path (the one this test was written for) still flags it. Degenerate sets

@@ -158,7 +158,7 @@ function NodeResult({ r }: { r: ResultEntry }) {
                 <th>output</th>
                 <th className="num">value</th>
                 <th>unit</th>
-                <th title="error bars (D-015): numerical error + model uncertainty; * partial">uncertainty</th>
+                <th title="error bars: numerical error + model uncertainty; * partial">uncertainty</th>
                 <th>prov.</th>
               </tr>
             </thead>

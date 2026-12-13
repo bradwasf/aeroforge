@@ -1,6 +1,6 @@
 """The built-in AI assistant: provider detection, automatic choice and streamed agent turns.
 
-* **Always present** (D-049 amendment 1): nothing to enable. At start-up the installed agent
+* **Always present**: nothing to enable. At start-up the installed agent
   CLIs are detected in the background (local probes only: ``--version`` and each CLI's own
   sign-in status command; no network). The panel re-scans on open (cached probes) and on
   demand (forced), so a CLI installed later is picked up without a restart.
@@ -281,7 +281,7 @@ class Assistant:
                              if ps.consent else "."))
 
     def grant_consent(self, provider: str, install_id: str) -> dict[str, Any]:
-        """Record the user's consent to a partially restricted provider (D-055), for the
+        """Record the user's one-time consent to a partially restricted provider, for the
         installed binary they saw (``install_id`` from the status)."""
         d = self.drivers.get(provider)
         if d is None:

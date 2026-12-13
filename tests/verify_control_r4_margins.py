@@ -1,4 +1,4 @@
-"""Round-4 re-check of the exact margin path (D-041) against an independent exact oracle.
+"""Round-4 re-check of the exact margin path (n <= 20, rational arithmetic) against an independent exact oracle.
 
 Reference values come from ``tests/control_r4_oracle.py`` (round-4 verifier). It shares no method
 with ``aeroforge.control.exact`` or with the round-3 oracle: characteristic polynomials by

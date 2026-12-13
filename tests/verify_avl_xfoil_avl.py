@@ -289,7 +289,7 @@ def test_sideslip_signs_physical():
 
 @needs_avl
 def test_twin_fin_rudder_parity_follows_channel_d020():
-    # D-020 (feat/adapters-aero): rudder parity on a mirrored surface is fixed by the channel
+    # Channel-parity rule: rudder parity on a mirrored surface is fixed by the channel
     # (antisymmetric: both TEs left), whatever the schema default says. Physically +δr on twin
     # fins must give ΔCn < 0 about twice a single fin's (here: ≥ 1.5× single fin).
     tw = _wing([((5, 1, 0), 1.0), ((5.3, 1, 1.5), 0.7)], sym=True, ctrl=RUD,
@@ -515,7 +515,7 @@ def test_units_mach_dynamic_pressure_and_hinge_moment(tmp_path):
 
 
 # ---------------------------------------------------------------------------------------------
-# 4c. convergence flag on outputs (D-015)
+# 4c. convergence flag on outputs (numerical error / accuracy policy)
 # ---------------------------------------------------------------------------------------------
 @needs_avl
 def test_wing_tail_outputs_flag_lattice_dependence():

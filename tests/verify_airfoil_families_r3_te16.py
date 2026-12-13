@@ -212,7 +212,7 @@ L_CASES = ((0.12, 0.2), (0.12, 0.5), (0.3999, 1.5), (0.02, -0.9), (0.001, 0.2))
 @pytest.mark.slow
 @pytest.mark.parametrize("case", L_CASES)
 def test_R11_3_code_length_is_the_smallest_on_a_denser_grid(case) -> None:
-    # D-047 (round 3): the blend uses max(L_min, y_t(1)); the bisected minimum this test checks
+    # Round 3 (option B): the blend uses max(L_min, y_t(1)); the bisected minimum this test checks
     # is sixteen_te_min_monotone_length (was sixteen_te_blend_length in round 2, same value).
     t, cl = case
     lc, lo = nm.sixteen_te_min_monotone_length(t, cl), own_min_length(t, cl)
@@ -227,7 +227,7 @@ def test_R11_3_code_length_is_the_smallest_on_a_denser_grid(case) -> None:
 @pytest.mark.parametrize("case", L_CASES)
 def test_R11_4_every_longer_blend_also_passes(case) -> None:
     t, cl = case
-    lc = nm.sixteen_te_min_monotone_length(t, cl)  # D-047: L_min, as in round 2
+    lc = nm.sixteen_te_min_monotone_length(t, cl)  # L_min, as in round 2
     for length in np.logspace(math.log10(lc * (1 + 1e-3)), math.log10(0.5), 300):
         assert own_min_xprime(t, cl, float(length), 2000) >= MARGIN, length
 
@@ -279,7 +279,7 @@ TE_B = {0.2: {20: 30.87, 100: 31.16, 200: 30.46, 1000: 29.88},
 
 
 def test_R11_7_te_angles_reproduced() -> None:
-    # Round 3 (D-047): the code implements option B, L = max(L_min, y_t(1)). Round 2 checked the
+    # Round 3: the code implements option B, L = max(L_min, y_t(1)). Round 2 checked the
     # code against TE_A (option A, L = L_min) and the own re-implementation of B against TE_B;
     # now option A is reproduced by the own re-implementation at L_min, and the code is checked
     # against TE_B (20-interval values added: equal to TE_A, the second-last station lies ahead of
@@ -388,7 +388,7 @@ def _te_angle_ratio(cl: float, length: float, n: int) -> float:
 
 
 def test_VD18_16_212_te_angle_stable_over_xfoil_station_counts() -> None:
-    # strict xfail (VD-18) removed in round 3: the code now implements option B (D-047)
+    # strict xfail (VD-18) removed in round 3: the code now implements option B (L = max(L_min, y_t(1)))
     sec = [nm.naca16_section(0.12, 0.2, stations=n) for n in XFOIL_COUNTS]
     s0 = [nm.naca16_section(0.12, 0.0, stations=n) for n in XFOIL_COUNTS]
     for a, b in zip(sec, s0, strict=True):

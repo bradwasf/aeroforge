@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Python runtime bundled with the desktop app (DECISIONS D-022, design §3.2).
+"""Build the Python runtime bundled with the desktop app (docs/design/desktop-updater.md §3.2).
 
 The runtime is a python-build-standalone CPython (downloaded and SHA-256 verified by
 ``uv python install``, which embeds the checksums of every distribution it offers) plus the
@@ -84,7 +84,7 @@ STRIP_REASONS = {
     "test": "CPython's own regression test suite: run only by CPython's developers",
     "ensurepip": "installs pip, which the runtime does not carry (pip is removed too: the app "
                  "installs nothing with pip; components install wheels with the `installer` "
-                 "package, D-037)",
+                 "package into the isolated component store)",
 }
 
 
@@ -170,8 +170,8 @@ def runtime_extras() -> list[str]:
 STRIP_PACKAGE_DATA: dict[str, list[tuple[str, str, str]]] = {
     "aerosandbox": [
         ("aerosandbox/geometry/airfoil/airfoil_database", "*.dat",
-         "UIUC airfoil coordinate files (.dat) carry no licence (needs-review); not redistributed "
-         "(T22 resolution 6, D-025)"),
+         "UIUC airfoil coordinate files (.dat) carry no licence (needs-review); third-party "
+         "airfoil databases are never bundled (user-initiated fetch only)"),
         ("aerosandbox/dynamics/visualization/default_assets", "*.stl",
          "talon.stl / yf23.stl: Thingiverse models (things 4726493, 3322220) with attribution but "
          "no licence in the package; used only by the default of draw(), never by AeroForge"),
@@ -602,7 +602,7 @@ def strip_pip(root: Path, site: Path) -> list[dict]:
                     *scripts.glob("pip3*"), *scripts.glob("pip.exe")],
           "pip (site-packages/pip, its dist-info and launchers)",
           "the app installs nothing with pip: the runtime is built by uv, components install "
-          "wheels with the `installer` package (D-037); RUNTIME.json lists packages with "
+          "wheels with the `installer` package into the component store; RUNTIME.json lists packages with "
           "importlib.metadata")
     return removed
 

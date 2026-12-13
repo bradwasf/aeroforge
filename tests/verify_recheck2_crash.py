@@ -1,7 +1,7 @@
 """Re-check round 3: crash consistency of the project store (log, revisions, approvals,
 recovery and reseal), attacked by crashing at every write step.
 
-Expectations, fixed before the first run (from DECISIONS D-019 and
+Expectations, fixed before the first run (from the approval-integrity threat model and
 ``docs/modules/graph.md``, "Tamper-evident, crash-consistent log"):
 
 E1  After a crash at any write step of commit, commit+approve, approve, log_event,

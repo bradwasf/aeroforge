@@ -46,7 +46,7 @@ from aeroforge.estimation.sensors import ILLUSTRATIVE_ACCEL, ILLUSTRATIVE_GYRO
 
 
 def _ukf(x0, p0):
-    """UKF with alpha = 1e-3, the default these tests ran with until alpha lost it (D-035)."""
+    """UKF with explicit alpha = 1e-3 (alpha has no default)."""
     return UnscentedKalmanFilter(x0, p0, alpha=1e-3)
 
 
@@ -87,7 +87,7 @@ def test_ins_process_noise_g_qc_gt_is_accepted():
 
 
 @pytest.mark.xfail(
-    strict=True, reason="by design: round-off must be declared via atol (DECISIONS D-035)"
+    strict=True, reason="by design: round-off must be declared via atol"
 )
 def test_round_off_negative_eigenvalue_is_accepted():
     rng = np.random.default_rng(RNG_SEED + 1)

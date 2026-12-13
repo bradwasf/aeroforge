@@ -56,7 +56,7 @@ pub struct LinearizeOptions {
     #[serde(default = "step_d")]
     pub step: f64,
     /// Repeat the Jacobians with steps ×10 and ÷10 and report the variation as the numerical
-    /// error estimate (D-015). Default true.
+    /// error estimate. Default true.
     #[serde(default = "true_b")]
     pub step_study: bool,
 }
@@ -65,7 +65,7 @@ fn true_b() -> bool {
     true
 }
 
-/// Finite-difference step study (D-015): maximum deviation of the matrices and eigenvalues
+/// Finite-difference step study: maximum deviation of the matrices and eigenvalues
 /// computed with steps `10·h` and `h/10` from those with `h`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StepStudy {

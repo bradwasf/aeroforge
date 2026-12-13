@@ -69,7 +69,7 @@ def test_t12_duplicate_case_id_and_malformed_json_across_files(tmp_path):
     assert not any(v for k, v in res.items() if not k.startswith("zz-"))
 
 
-# Defect D5 (validator did not enforce these D-015 / honesty invariants) was fixed in
+# Defect D5 (validator did not enforce these benchmark-honesty invariants) was fixed in
 # benchlib._honesty_errors; the four tests below were strict xfails before the fix.
 
 

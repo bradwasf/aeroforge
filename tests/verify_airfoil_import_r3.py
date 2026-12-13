@@ -168,7 +168,7 @@ def test_r3_kept_vb_xfails_fall_outside_the_domain():
     assert not le["resolved"] and "|b/a|" in le["unresolved_reason"]
 
 
-@xfail("VC-4: the docs and D-044 call the kink error 'always an underestimate' of the radius. "
+@xfail("VC-4: the docs originally called the kink error 'always an underestimate' of the radius. "
        "That holds for b < 0 (NACA noses). The domain |b/a| ≤ 0.45 also admits b > 0, where "
        "the 7-node fit overestimates (own nose y = a√x + 0.4a·x, 300 intervals, LE half-way "
        "between nodes: +0.38 %). The bound itself still holds (same sign for input and output)")

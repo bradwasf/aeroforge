@@ -1,4 +1,4 @@
-"""Rigorous range bounds and dimensional analysis for constraint expressions (D-015).
+"""Rigorous range bounds and dimensional analysis for uncertainty-aware constraint expressions.
 
 Interval evaluation
 -------------------

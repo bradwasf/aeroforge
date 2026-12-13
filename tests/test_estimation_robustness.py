@@ -45,7 +45,7 @@ from aeroforge.estimation.trajectory import coordinated_turn
 
 
 def _ukf(x0, p0):
-    """UKF with alpha = 1e-3, the default these tests ran with until alpha lost it (D-035)."""
+    """UKF with explicit alpha = 1e-3 (alpha has no default)."""
     return UnscentedKalmanFilter(x0, p0, alpha=1e-3)
 
 
@@ -109,7 +109,7 @@ def _in_units(m, d):
 def test_as_noise_covariance_tolerance_edges():
     """Asymmetry / negative eigenvalue at 0.1x the documented tolerance pass, at 10x fail.
 
-    The strict tolerance is scale-free (D-035): ``noise_cov_rtol(n)`` on the correlation form,
+    The strict tolerance is scale-free (unit-invariant): ``noise_cov_rtol(n)`` on the correlation form,
     so every case is also run in other units (``D M D``, D up to 1e±30) and must give the same
     verdict. A negative variance on a component with no other scale is always rejected.
     """

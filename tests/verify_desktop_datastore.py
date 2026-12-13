@@ -3,7 +3,7 @@
 Adversarial cases beyond tests/test_datastore.py: an interrupted migration (SIGKILL inside a
 step), an injected ENOSPC during the backup, an unreadable file, symlinks inside the home, a
 symlinked home and backup-name traversal. Synthetic chains are used because the production
-chain is only the 0 -> 1 stamp; they stand for the future migrations D-022 promises to protect.
+chain is only the 0 -> 1 stamp; they stand for the future home migrations the desktop app protects.
 
 Expectations E4.1-E4.9 were committed before these tests ran. Defects are strict xfails (DV-n).
 """
