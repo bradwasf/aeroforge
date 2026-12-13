@@ -3,7 +3,7 @@
   {
    "files": 6021,
    "format": "wheelset.tar",
-   "installed_size": 235715413,
+   "installed_size": 235715429,
    "name": "neuralfoil-0.3.3-r1-macos-aarch64-cp313.wheelset.tar",
    "platform": {
     "arch": "aarch64",
@@ -15,11 +15,11 @@
    "size": 78745600
   }
  ],
- "built_at": "2026-12-12T16:48:48Z",
+ "built_at": "2026-12-13T06:26:43Z",
  "component": "neuralfoil",
  "licence": {
   "expression": "Apache-2.0 AND (Apache-2.0 OR BSD-2-Clause) AND BSD-3-Clause AND LGPL-3.0-or-later AND (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain) AND MIT AND MIT-CMU AND (MPL-2.0 AND MIT)",
-  "policy_sha256": "da14d5c0907b9dedc48f287b9decfb55c7cfe4bb8b3cb09bb51204f3c342bb96",
+  "policy_sha256": "a11f9a72ef663d4591d83c00d3c78debe2b159a759eed1a364d84d839930fc2e",
   "reasons": [
    "AeroSandbox 4.2.10: pass (MIT)",
    "casadi 3.8.2: pass (LGPL-3.0-or-later)",
@@ -981,7 +981,7 @@
    }
   },
   "facts": {
-   "install_seconds": 1.9,
+   "install_seconds": 2.9,
    "modified_wheels": [
     "aerosandbox-4.2.10-py3-none-any.whl",
     "casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl",
@@ -990,7 +990,7 @@
    "removed_bytes": 58429494,
    "removed_files": 2550,
    "smoke_test": "CL=0.8086",
-   "tree_bytes": 235715413,
+   "tree_bytes": 235715429,
    "uncompressed_member_bytes": 235713542,
    "wheels": 18,
    "wheels_compressed_bytes": 77757059
@@ -2012,7 +2012,7 @@
    "files": [
     {
      "path": "uv.lock",
-     "sha256": "b5b41186340a6a3f66e9c503b08c7cc29e3ba1aa1a56b3af249a640d63a4a55b"
+     "sha256": "c61297005479100b8bc1077fdfe5079b46f4bd78c50988e7f9607b2de1f4f363"
     },
     {
      "path": "scripts/components/build_wheelset.py",
@@ -2040,7 +2040,7 @@
     },
     {
      "path": "packaging/components/platform-policy.json",
-     "sha256": "4865ca8c08755169aa12dd6bfd78ede4340ce97c8de5e62d2b49dfa4580918d3"
+     "sha256": "7df46f5892fbeb2ac90cf57646a59d86500d9135278337490e99025655bab0ad"
     }
    ],
    "source_ref": "uv.lock"
