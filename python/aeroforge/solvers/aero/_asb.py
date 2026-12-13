@@ -278,7 +278,7 @@ class ControlBinding:
     """Maps one AeroForge control channel to AeroSandbox control surfaces.
 
     δ is a rotation about each surface's hinge axis, in radians (AeroForge sign convention,
-    D-020); :func:`apply_controls` converts it to the AeroSandbox deflection
+    docs/conventions.md); :func:`apply_controls` converts it to the AeroSandbox deflection
     ``degrees(streamwise_deflection(sign(gain)·δ, target.hinge_cos))``. Gains are ``±180/π``;
     the sign is inferred per surface from the geometry by :func:`infer_binding`, so a channel
     may drive surfaces of opposite AeroSandbox sign (e.g. both halves of an explicitly entered
@@ -512,7 +512,7 @@ def apply_controls(
 ) -> asb.Airplane:
     """Deep copy of ``airplane`` with control deflections (AeroForge δ [rad]) applied.
 
-    δ is a rotation about the surface's hinge axis (docs/conventions.md, D-020). AeroBuildup and
+    δ is a rotation about the surface's hinge axis (docs/conventions.md). AeroBuildup and
     LiftingLine apply ``ControlSurface.deflection`` as the flap angle of the streamwise airfoil
     section (aerosandbox 4.2.10 ``Airfoil.get_aero_from_neuralfoil``: a section α shift
     ``deflection·(1 − x_h^2.75)`` and a drag factor), so each surface receives

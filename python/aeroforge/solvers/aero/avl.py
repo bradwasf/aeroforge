@@ -151,7 +151,7 @@ DEFAULT_OPTIONS: dict[str, Any] = {
 #: bound. Reported in ``settings["lattice_study"]["num_err_kind"]``. See :func:`lattice_error`.
 NUM_ERR_KIND = "indicator"
 
-#: Lattice-refinement study run with every AVL case (DECISIONS D-015 §3a), unless
+#: Lattice-refinement study run with every AVL case (numerical error estimate), unless
 #: ``settings["convergence"] = False``. The case is also solved on the lattice halved once and
 #: twice in both directions (``nchord``, ``nspan`` and every ``nspan_by_surface`` / 2 and / 4,
 #: refinement ratio r = 2), and every scalar output gets a discretisation-error indicator of
@@ -308,7 +308,8 @@ def _te_motion(h: np.ndarray) -> np.ndarray:
 
 
 def _required_te(kind: str, side: float) -> np.ndarray:
-    """TE direction of a positive AeroForge command on a panel of the given side (D-020):
+    """TE direction of a positive AeroForge command on a panel of the given side, for
+    every surface orientation:
     elevator/flap −z, rudder −y, aileron −z on a right-hand panel and +z on a left-hand one."""
     if kind in ("elevator", "flap"):
         return np.array([0.0, 0.0, -1.0])
@@ -328,16 +329,19 @@ def _panel_side(y0: float, y1: float) -> float:
     return 0.0
 
 
-#: Smallest-|cos| for which a channel's sign is considered defined (D-020): sin 15°. Below it
-#: the TE moves within 15° of perpendicular to the direction the channel acts along.
+#: Smallest-|cos| for which a channel's sign is considered defined: sin 15°. Below it
+#: the TE moves within 15° of perpendicular to the direction the channel acts along, and the
+#: channel is rejected as ambiguous.
 SIGN_DEFINITE_MIN = math.sin(math.radians(15.0))
 
-#: Parity each control channel needs on a mirrored surface (D-020, docs/conventions.md
-#: "Mirrored control surfaces"): True = the port half is the mirror image (AVL SgnDup +1),
-#: False = the negated mirror image (SgnDup −1). Same table as the AeroSandbox translation.
+#: Parity each control channel needs on a mirrored surface, fixed by the channel
+#: (docs/conventions.md "Mirrored control surfaces"): True = the port half is the mirror
+#: image (AVL SgnDup +1), False = the negated mirror image (SgnDup −1). Same table as the
+#: AeroSandbox translation.
 CHANNEL_SYMMETRIC = {"elevator": True, "flap": True, "aileron": False, "rudder": False}
 
-#: Control channels per canonical control kind (D-020): mixed kinds are two channels.
+#: Control channels per canonical control kind: mixed kinds are two channels, each with its
+#: own parity.
 KIND_CHANNELS = {"elevator": ("elevator",), "aileron": ("aileron",), "rudder": ("rudder",),
                  "flap": ("flap",), "ruddervator": ("elevator", "rudder"),
                  "elevon": ("elevator", "aileron")}
@@ -345,7 +349,7 @@ KIND_CHANNELS = {"elevator": ("elevator",), "aileron": ("aileron",), "rudder": (
 
 def _channel_parity(wid: str, cid: str, cs: Any, channel: str, n_channels: int,
                     mirrored: bool, warnings: list[str]) -> float:
-    """AVL ``SgnDup`` for one channel (D-020: the channel fixes the parity).
+    """AVL ``SgnDup`` for one channel (the channel fixes the parity).
 
     Explicit contradictions of a single-channel surface raise (elevator/flap
     ``antisymmetric``, aileron ``symmetric``). A rudder's ``symmetric`` is the schema-v1 default
@@ -353,7 +357,7 @@ def _channel_parity(wid: str, cid: str, cs: Any, channel: str, n_channels: int,
     warning. Mixed kinds ignore ``mirror``. On a non-mirrored surface SgnDup is unused (+1).
     """
     want_sym = CHANNEL_SYMMETRIC[channel]
-    if not mirrored:  # each panel is its own half (D-020); the per-panel TE rule sets the sign
+    if not mirrored:  # each panel is its own half; the per-panel TE rule sets the sign
         return 1.0
     if n_channels == 1:
         stated_sym = cs.mirror != "antisymmetric"
@@ -362,7 +366,7 @@ def _channel_parity(wid: str, cid: str, cs: Any, channel: str, n_channels: int,
                 f"{wid}.{cid}: rudder on a mirrored surface translated with antisymmetric "
                 "parity (both trailing edges move left for +δr); mirror='symmetric' is the "
                 "schema-v1 default for rudders and would cancel the yaw moment "
-                "(D-020, docs/conventions.md 'Mirrored control surfaces')")
+                "(the channel fixes the parity; docs/conventions.md 'Mirrored control surfaces')")
         elif stated_sym != want_sym:
             if channel == "aileron":
                 raise SolverInputError(f"aileron {cid!r} must be antisymmetric on a mirrored "
@@ -1360,8 +1364,8 @@ def aircraft_to_avl(
         avl_secs = [out_secs[i] for i in order]
         pos = {i_canon: k for k, i_canon in enumerate(order)}
         # controls: declared on every section whose eta lies in [eta_start, eta_end], one AVL
-        # control variable per channel (D-020: ruddervator = elevator + rudder, elevon =
-        # elevator + aileron)
+        # control variable per channel, each with its own parity (ruddervator = elevator +
+        # rudder, elevon = elevator + aileron)
         for cid, cs in wing.control_surfaces.items():
             channels = KIND_CHANNELS.get(cs.kind)
             if channels is None:  # pragma: no cover - ControlKind is a closed Literal
@@ -1395,7 +1399,7 @@ def aircraft_to_avl(
                             f"cannot infer AVL sign of the {ch} channel of {wid}.{cid}: its TE "
                             f"moves along {_te_motion(h).round(3)}, nearly perpendicular to the "
                             f"direction {want} the {ch} channel acts along (|cos| = "
-                            f"{abs(proj):.3f} < sin 15°, D-020)")
+                            f"{abs(proj):.3f} < sin 15°)")
                     signs.append(math.copysign(1.0, proj))
                 if len(set(signs)) != 1:
                     raise SolverInputError(f"{wid}.{cid}: hinge line changes orientation along "
@@ -1943,7 +1947,8 @@ class AvlAdapter:
 
     # ---- translate -----------------------------------------------------------------------------
     def estimate(self, case: AvlCase) -> ResourceEstimate:
-        """Pre-run resource estimate for a translated case (D-018; see :data:`COST_MODEL`)."""
+        """Pre-run resource estimate for a translated case (time, memory, disk; see
+        :data:`COST_MODEL`)."""
         n_mach = len({float(m) for m in case.mach})
         ests = [COST_MODEL.estimate(n_vortex=g.n_vortex, n_mach=n_mach,
                                     n_conditions=len(case.conditions))
@@ -2207,7 +2212,7 @@ class AvlAdapter:
         flags = [ResultFlag(
             code="avl.no_experimental_benchmark",
             message="AVL has not been compared with experiment in AeroForge, so its model-form "
-                    "uncertainty is unknown (DECISIONS D-015); evidence so far is code-to-code "
+                    "uncertainty is unknown; evidence so far is code-to-code "
                     "(validation/reports/cross-validation-aero.md)")]
         flags += list(g.flags)
         xnp = [k for k in ("x_np_struct", "x_np_avl_struct")
@@ -2307,7 +2312,9 @@ class AvlAdapter:
     def _lattice_study(self, raw: RawOutput, case: AvlCase, vals: dict[str, Any],
                        units: dict[str, str], warnings: list[str], flags: list[ResultFlag]
                        ) -> dict[str, Any]:
-        """Add ``<q>_num_err``, ``<q>_num_order`` and ``lattice_converged`` (D-015 §3a)."""
+        """Add ``<q>_num_err``, ``<q>_num_order`` and ``lattice_converged``.
+
+        The numerical error estimate from the lattice-refinement study."""
         n = len(case.conditions)
         if case.convergence is None or not raw.payload["study"]:
             why = ("settings['convergence'] = False" if case.convergence is None
