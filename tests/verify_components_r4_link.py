@@ -146,7 +146,9 @@ LLD_MAP = """             VMA              LMA     Size Align Out     In      Sy
 def test_maps_in_other_formats_are_refused(tmp_path: Path, text: str) -> None:
     (tmp_path / "p.map").write_text(text, newline="")
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tgcc -fuse-ld=lld main.o -o app\tmap={tmp_path / 'p.map'}\n", newline="")
+    log.write_text(
+        f"{tmp_path}\tgcc -fuse-ld=lld main.o -o app\tmap={tmp_path / 'p.map'}\n", newline=""
+    )
     with pytest.raises(SystemExit, match="missing or not understood"):
         check_static_links(log, [], linker="gnu", require_maps=True)
 
@@ -273,13 +275,14 @@ def test_truncated_ld64_map_is_refused(tmp_path: Path) -> None:
 
 def test_two_links_cannot_share_one_map(tmp_path: Path) -> None:
     (tmp_path / "p.map").write_text(
-        "# Object files:\n[  0] linker synthesized\n[  1] b.o\n# Sections:\n"
-    , newline="")
+        "# Object files:\n[  0] linker synthesized\n[  1] b.o\n# Sections:\n", newline=""
+    )
     log = tmp_path / "arglog.txt"
     log.write_text(
         f"{tmp_path}\tcc a.o -o a\tmap={tmp_path / 'p.map'}\n"
-        f"{tmp_path}\tcc b.o -o b\tmap={tmp_path / 'p.map'}\n"
-    , newline="")
+        f"{tmp_path}\tcc b.o -o b\tmap={tmp_path / 'p.map'}\n",
+        newline="",
+    )
     with pytest.raises(SystemExit):
         check_static_links(log, [], linker="ld64", require_maps=True)
 
@@ -304,7 +307,9 @@ R4_L4 = (
 )
 def test_gnu_link_line_with_a_source_file_is_accepted(tmp_path: Path, src: str, text: str) -> None:
     (tmp_path / src).write_text(text, newline="")
-    (tmp_path / "p.map").write_text("Memory Configuration\n\nLinker script and memory map\n", newline="")
+    (tmp_path / "p.map").write_text(
+        "Memory Configuration\n\nLinker script and memory map\n", newline=""
+    )
     log = tmp_path / "arglog.txt"
     log.write_text(f"{tmp_path}\tgcc {src} -o app\tmap={tmp_path / 'p.map'}\n", newline="")
     assert check_static_links(log, [], linker="gnu", require_maps=True)["linker_map_archives"] == []

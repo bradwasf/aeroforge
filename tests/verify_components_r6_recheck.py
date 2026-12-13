@@ -168,8 +168,9 @@ def test_r7_forged_hash_without_a_written_map_ties_nothing(tmp_path: Path) -> No
     empty_map.write_bytes(b"")
     log.write_text(
         f"{tmp_path}\t'cc' 'x.o' '-o' 'app'\tquoting=sh\tmap={empty_map}\tstatus=0\t"
-        f"out_sha256={sha}\n"
-    , newline="")
+        f"out_sha256={sha}\n",
+        newline="",
+    )
     assert linkcheck.linked_outputs(log, linker="ld64") == {}
 
 

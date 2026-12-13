@@ -27,7 +27,9 @@ def cc(dest: Path, src: str, out: str, extra: list[str] | None = None) -> Path:
     flags = ["-shared", "-fPIC"]
     if DARWIN:
         flags += ["-undefined", "dynamic_lookup"]
-    native.cc([*flags, "-I", sysconfig.get_paths()["include"], *(extra or []), "-o", str(tmp), str(c)])
+    native.cc(
+        [*flags, "-I", sysconfig.get_paths()["include"], *(extra or []), "-o", str(tmp), str(c)]
+    )
     c.unlink()
     target = dest / out
     native.replace(tmp, target)

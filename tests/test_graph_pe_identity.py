@@ -121,8 +121,13 @@ def test_an_image_loaded_elsewhere_is_the_same_image():
     assert mem == _ids(f, m)[1]
 
 
-def _with_dvrt(symbol: int = 7, version: int = 1, thunks: int = 0x2000, lc_dir_size: int = 0x148,
-               override: int = 1) -> tuple[bytes, bytes]:
+def _with_dvrt(
+    symbol: int = 7,
+    version: int = 1,
+    thunks: int = 0x2000,
+    lc_dir_size: int = 0x148,
+    override: int = 1,
+) -> tuple[bytes, bytes]:
     """A PE32+ file with ``.text``, a read-only ``fothk`` section of function-override thunks
     at ``thunks``, ``.rdata`` holding the load configuration and ``.reloc`` holding a dynamic
     value relocation table (DVRT) whose one entry covers the thunk page; and the image as the
@@ -347,6 +352,26 @@ def test_mutable_read_only_data_is_left_out():
     m[RDATA + 0x20] = 0x5A  # state the DLL wrote
     mem, disk = _ids(f, m)
     assert mem == disk and mem is not None and mem.count("-") == 4
+
+
+def test_in_memory_only_the_code_is_compared_with_the_file():
+    """Read-only data an image writes itself is not compared in memory: MinGW's runtime
+    pseudo-relocator fills ``.refptr`` slots in ``.rdata`` at start-up (found by the hosted
+    x64 run, in casadi's extension and ``libcasadi.dll``). The file ID covers that data;
+    the code must still be the file's, a relocated address in it rebased."""
+    f = _image()
+    m = bytearray(_loaded(f))
+    m[RDATA + 0x28 : RDATA + 0x30] = struct.pack("<Q", 0x7FFA_0000_0040)  # a filled slot
+
+    def code(image: bytes, in_memory: bool) -> str | None:
+        got = _native._pe_read_only(lambda o, n: image[o : o + n] if o >= 0 else b"",
+                                    in_memory, LOADED if in_memory else None, code_only=True)  # fmt: skip
+        return got and got[0]
+
+    assert code(bytes(m), True) == code(bytes(f), False)
+    assert _ids(f, m)[0] != _ids(f, m)[1]  # everything mapped read-only: it differs
+    m[TEXT + 0x10] ^= 0xFF  # code changed in memory
+    assert code(bytes(m), True) != code(bytes(f), False)
 
 
 def _header(path: Path) -> tuple[int, int]:

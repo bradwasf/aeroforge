@@ -361,21 +361,26 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       own file system;
     * PE (Windows): as for an ELF image without a build-id, by the file it was mapped from.
       That file (`GetMappedFileNameW`, which follows a rename) must be the file at the path
-      it was loaded from: the same volume and file ID. Windows refuses to open a file for
+      it was loaded from: the same volume and file ID, on NTFS or ReFS (FAT and exFAT
+      derive a file ID from a directory entry that a new file may reuse, so there the check
+      is not made). Windows refuses to open a file for
       writing while an image section maps it, so the bytes of that file are the ones mapped,
       writable data included, and the identity is a SHA-256 of everything the file maps
       (headers and every section's data). A rebuild that replaces the file, renaming the
       loaded one aside as installers do (Windows does not let a loaded DLL's file be
       overwritten; the tests replace binaries that way there), is a new file ID, whatever it
       changed: code, a relocated pointer, `.data` alone, with or without a new time stamp.
-      As a second check, the sections mapped read-only must be the file's, compared as at
-      load address 0: each address the loader relocated (`HIGHLOW`, `DIR64`) has the load
+      As a second check, the code (the executable sections) must be the file's, compared
+      as at load address 0: each address the loader relocated (`HIGHLOW`, `DIR64`) has the load
       address taken off (the file's preferred base for the file), so a changed pointer is
       seen and ASLR is not; the places it overwrites are left out (the import address
       table, the delay-load tables the helper fills on a function's first call, and the
       bytes each dynamic value relocation of the load configuration names, such as the
-      function-override thunks of current Windows DLLs and of vcruntime140.dll); `.00cfg`
-      and `.mrdata`, mapped read-only but written all the same, are left out. A table that
+      function-override thunks of current Windows DLLs and of vcruntime140.dll). Read-only
+      data is not compared in memory, since an image may write it itself (`.mrdata`; MinGW's
+      runtime pseudo-relocator fills the `.refptr` slots of auto-imported data in `.rdata`,
+      as the hosted x64 run showed in casadi's extension and `libcasadi.dll`); the file ID
+      already covers it. A table that
       cannot be read (another version, an unknown relocation type, one that runs past its
       section) leaves its places in the comparison, with a warning naming the image: a
       false alarm at worst. Where the file IDs cannot be read, or memory outside the image
