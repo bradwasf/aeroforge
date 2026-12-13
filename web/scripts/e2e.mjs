@@ -43,6 +43,7 @@ mkdirSync(home, { recursive: true });
 rmSync(state, { recursive: true, force: true });
 mkdirSync(state, { recursive: true, mode: 0o700 });
 rmSync(apiLog, { force: true });
+rmSync(path.join(cache, 'e2e-components'), { recursive: true, force: true });
 
 // The `served` project needs the production build (strict CSP, no dev allowances).
 if (!process.env.AEROFORGE_E2E_SKIP_BUILD) {

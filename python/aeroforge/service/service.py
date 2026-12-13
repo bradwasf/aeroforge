@@ -22,6 +22,7 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from aeroforge import project as P
+from aeroforge.components.distribution import OFFICIAL_INDEX_URL
 from aeroforge.graph import Engine, GraphEvent, NodeLimits, ResultRecord
 from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
@@ -159,6 +160,10 @@ def _check_message(message: str, empty: str = "a change needs a message") -> Non
             details={"max_chars": MAX_IMPORT_MESSAGE_CHARS})
 
 
+def _str_or_none(p: Path | None) -> str | None:
+    return None if p is None else str(p)
+
+
 class AeroForgeService:
     """Service facade over projects, revisions, the analysis graph and reports.
 
@@ -186,6 +191,9 @@ class AeroForgeService:
     host_app
         ``"desktop"`` when the desktop app hosts this service (reported in
         :meth:`get_settings`); ``None`` otherwise.
+    components_dir
+        The component store whose settings Settings shows and changes (default: the store
+        this process uses, :func:`~aeroforge.components.store.default_root`).
     """
 
     def __init__(
@@ -199,6 +207,7 @@ class AeroForgeService:
         max_upload_bytes: int | None = None,
         state_dir: Path | str | None = None,
         host_app: str | None = None,
+        components_dir: Path | str | None = None,
     ) -> None:
         if max_upload_bytes is not None:
             from aeroforge.io.safety import DEFAULT_LIMITS  # only then (imports every importer)
@@ -215,8 +224,9 @@ class AeroForgeService:
         self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
         self.host_app = host_app
         self.secrets = SecretStore(self.state_dir, self.home)
-        self.settings_manager = SettingsManager(self.home, self.secrets,
-                                                workers_override=max_workers)
+        self.settings_manager = SettingsManager(
+            self.home, self.secrets, workers_override=max_workers,
+            components_dir=None if components_dir is None else Path(components_dir))
         self.settings_store = SettingsStore(self.home)
         self._clock = clock
         self.bus = bus or EventBus()
@@ -325,7 +335,8 @@ class AeroForgeService:
                **m.describe(_parsed),
                "context": {"host_app": self.host_app, "home": str(self.home),
                            "state_dir": str(self.state_dir),
-                           "components_dir": install_info.components_dir(),
+                           "components_dir": _str_or_none(m.components_dir()),
+                           "official_source_url": OFFICIAL_INDEX_URL,
                            "tools_dir": install_info.tools_dir(),
                            "mcp_client": install_info.mcp_client(self.home)}}
         return out
@@ -380,6 +391,12 @@ class AeroForgeService:
     # =====================================================================================
     # identity
     # =====================================================================================
+    def require_human(self, by: Principal, action: str) -> None:
+        """Refuse (``permission_denied``) unless ``by`` is a verified human session outside
+        any AI-agent context; for routes that act outside the service, such as installing
+        components."""
+        self._authority.require_human(by, action)
+
     def local_session(self, user: str | None = None) -> HumanSession:
         """Mint a verified human session (default: the OS user running this process).
 

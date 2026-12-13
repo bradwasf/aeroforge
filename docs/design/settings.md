@@ -54,9 +54,18 @@ the model's defaults and bounds, and has help text without file names.
 - *Custom endpoint*: server URL, model, API key, timeout, temperature, and, for managed
   installations, a process variable to read the key from instead.
 - *Imports*: largest upload, largest mesh (triangles, vertices), CAD read timeout.
+- *Components*: whether the component manager checks its sources for newer versions, whether
+  the official source is used (its address shown read-only), and other https sources. Below
+  them, read-only: the component store and the external tools registered. Installing, updating
+  and removing components stays in *Updates & Data*; About lists the solvers this service can
+  use.
 
 **Not settings, and why.** The data folder (`--home`) chooses *which* settings apply, so it
-cannot live inside them. The listening address is always loopback (a security invariant). The
+cannot live inside them. Likewise the component store's location (`--root`, or the packaging
+variable the desktop and tests set) chooses which component settings apply; it is shown in
+About. The trust root override of the component manager exists for tests and local builds only.
+Registering an external tool runs it once to check its version and is confirmed on a terminal,
+so it stays an action (`aeroforge components register-external`), listed read-only in Settings. The listening address is always loopback (a security invariant). The
 port, UI origins, state directory and supervision flags are launch parameters of the process
 that serves the page. The desktop app's update channel and automatic checks stay in its own
 *Updates & Data* window, which the web page cannot reach by design. Settings of the pre-run
@@ -133,6 +142,28 @@ defaults could be looser than what the user wrote:
 | `imports` | agent imports are refused; people's imports use the defaults |
 | `assistant` | the assistant uses its defaults and the panel says why |
 | `ui` | default display preferences |
+
+### Component settings
+
+They belong to the component store, not to a home: `aeroforge.service.component_settings` reads
+and writes the same document the component manager and `aeroforge components sources` use
+(`updates` on or off, the list of sources with their ids), under the store's lock. Ids are kept
+for addresses that already have one; a new address gets `source-<hash>`; keys Settings does not
+manage are kept. A change is checked without the lock first (an invalid one never creates the
+store), then again under the lock, held until the write. An unreadable document is reported in
+`errors` (section `components`) with Keep the valid fields and Reset; before it is replaced, its
+bytes are kept as a copy.
+
+| Found | Where it was changed | Where it lives now |
+|---|---|---|
+| Component update checks on/off | `aeroforge components sources updates on\|off` (the store's sources document) | Settings → Advanced → Components → *Check for component updates* (`components.update_checks`) |
+| The official source | `aeroforge components sources add-official` / `remove` | *Use the official source* (`components.official_source`); its address is shown read-only |
+| Other sources (index URLs) | `aeroforge components sources add ID URL` / `remove` | *Other sources* (`components.sources`), https only, validated |
+| Update check interval | none exists (checks run when a person updates) | — |
+| External tools (user-built AVL, XFOIL, …) | `aeroforge components register-external ID PATH` | still that action (it runs the program and asks on a terminal); listed read-only under *External tools* |
+| Component store location | `AEROFORGE_COMPONENTS_DIR` / `--root` | a launch parameter (packaging and tests); shown in About and in Components |
+| Trust root override | `--trust-root` | tests and local builds only, never a setting |
+| Solver tools folder | `AEROFORGE_TOOLS_DIR` (set by the desktop app) | a launch parameter; shown in About |
 
 ## 3. Storage
 

@@ -560,3 +560,34 @@ export interface McpClient {
 export function mcpClientSnippet(cfg: Pick<McpClient, 'command' | 'args'>): string {
   return JSON.stringify({ mcpServers: { aeroforge: { command: cfg.command, args: [...cfg.args] } } }, null, 2);
 }
+
+// --- components (read-only: installing, updating and removing stays in Updates & Data) ----------
+/** One installed component, as `GET /api/components` lists it. */
+export interface InstalledComponent {
+  id: string;
+  version: string;
+  revision: number;
+  origin: string;
+  kind: string;
+  /** A user-provided tool (`origin` "external"): the program registered, and its version. */
+  path?: string;
+  detected_version?: string | null;
+}
+
+/** `GET /api/components` (untyped in the API contract), keeping only well-formed entries. */
+export function componentsOf(body: unknown): InstalledComponent[] {
+  const list = (body as { installed?: unknown } | null)?.installed;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (c): c is InstalledComponent => !!c && typeof c === 'object' && typeof (c as InstalledComponent).id === 'string' && typeof (c as InstalledComponent).version === 'string' && typeof (c as InstalledComponent).origin === 'string',
+  );
+}
+
+/** The user-provided tools among the installed components. */
+export const externalTools = (list: readonly InstalledComponent[]): InstalledComponent[] => list.filter((c) => c.origin === 'external' && typeof c.path === 'string');
+
+/** A solver's status line in About: "6.99 · available", or why it is not. */
+export function solverLine(s: { available: boolean; version?: string | null; reason?: string }): string {
+  if (s.available) return s.version ? `${s.version} · available` : 'available';
+  return s.reason ? `not available: ${s.reason}` : 'not available';
+}

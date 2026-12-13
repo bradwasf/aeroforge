@@ -491,11 +491,19 @@ def main(argv: list[str] | None = None) -> None:
         for pid, problem in service.log_problems():  # project text: control chars escaped (O15)
             print(f"WARNING: project '{printable(pid)}': event log integrity check failed: "
                   f"{printable(problem)}", file=sys.stderr, flush=True)
+        # Installing, updating or removing components over the API needs a confirmation
+        # typed on this server's terminal; a server without one (the desktop app's) refuses.
+        confirmations = None
+        if sys.stdin.isatty() and sys.stderr.isatty():
+            from aeroforge.components.service_api import ConfirmationBroker, tty_prompt
+
+            confirmations = ConfirmationBroker(tty_prompt)
         # The built-in assistant detects agent CLIs when its panel first asks, locally.
         app = create_app(
             service,
             token=token, port=args.port, max_body_bytes=args.max_body_bytes,
             ui_origins=ui_origins, ui_dir=pinned, launch_codes=codes,
+            component_confirmations=confirmations,
         )
         written[tfile] = (write_token_file(tfile, token), token)
         origin = app.state.launch_origin

@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -60,7 +61,11 @@ class ToolSpec:
 def _list(m: Any, available: bool = False) -> dict[str, Any]:
     out: dict[str, Any] = {"installed": [
         {"id": r["id"], "version": r["version"], "revision": r["revision"], "origin": r["origin"],
-         "kind": r["kind"], "validation_status": r["manifest"]["validation_status"]}
+         "kind": r["kind"], "validation_status": r["manifest"]["validation_status"],
+         # a user-provided tool: the program registered, and the version it reported
+         **({"path": r["external"]["path"],
+             "detected_version": r["external"].get("detected_version")}
+            if r["origin"] == "external" and isinstance(r.get("external"), dict) else {})}
         for r in m.installed()]}
     if available:
         out["available"] = [
@@ -299,10 +304,14 @@ def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
         raise PermissionError(f"{name} changes installed software and requires the human user; "
                               "agents may only list, inspect and verify components")
     args = dict(arguments or {})
-    allowed = set(spec.parameters.get("properties", {}))
-    unknown = set(args) - allowed
+    props = spec.parameters.get("properties", {})
+    unknown = set(args) - set(props)
     if unknown:
         raise UsageError(f"{name}: unknown arguments {sorted(unknown)}")
+    for k, v in args.items():  # a component id must be one (it may name store paths later)
+        pattern = props[k].get("pattern")
+        if pattern and not (isinstance(v, str) and re.fullmatch(pattern, v)):
+            raise UsageError(f"{name}: invalid value for {k}")
     missing = set(spec.parameters.get("required", [])) - set(args)
     if missing:
         raise UsageError(f"{name}: missing arguments {sorted(missing)}")
@@ -362,8 +371,9 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
     @router.post("/confirm", dependencies=[Depends(require_human)])
     def confirm(body: dict[str, Any]) -> Any:
         if confirmations is None:
-            raise HTTPException(403, "no interactive confirmation surface is configured; use "
-                                "the desktop app or the command line")
+            raise HTTPException(403, "this server has no confirmation prompt for installing, "
+                                "updating or removing components; use aeroforge components "
+                                "in a terminal")
         action, args = body.get("action"), body.get("arguments") or {}
         if not isinstance(action, str) or not isinstance(args, dict):
             raise HTTPException(400, "expected {action, arguments}")
@@ -382,8 +392,9 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
     def human_action(action: str, body: dict[str, Any]) -> Any:
         name = _human_tool(action)
         if confirmations is None:
-            raise HTTPException(403, "no interactive confirmation surface is configured; use "
-                                "the desktop app or the command line")
+            raise HTTPException(403, "this server has no confirmation prompt for installing, "
+                                "updating or removing components; use aeroforge components "
+                                "in a terminal")
         args = dict(body)
         token = args.pop("confirmation", None)
         try:

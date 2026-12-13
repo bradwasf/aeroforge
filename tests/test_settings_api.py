@@ -79,11 +79,18 @@ def test_every_key_is_unique_and_resolves_to_storage():
         if f.type == "secret":
             assert f.storage == ("secret", CUSTOM_ENDPOINT_KEY)
             continue
+        if f.storage[0] == "components":  # the component store's own settings
+            assert f.key == "components." + f.storage[1] and len(f.storage) == 2, f.key
+            continue
         assert f.storage[0] == "config" and f.config_section in (*MODELS, "assistant"), f.key
         assert f.key == ".".join(f.storage[1:]), f.key  # the key is the storage path
 
 
 def _model_field(f):
+    if f.storage[0] == "components":
+        from aeroforge.service.component_settings import ComponentSettings
+
+        return ComponentSettings.model_fields[f.storage[1]], ComponentSettings
     if f.config_section == "assistant":
         root = f.path[0]
         if root == "providers":
@@ -102,7 +109,7 @@ def test_defaults_and_bounds_equal_the_models():
         if f.type == "secret":
             continue
         info, model = _model_field(f)
-        assert f.model is model and f.attr == f.path[-1], f.key
+        assert f.model is model and f.attr == (f.path or f.storage)[-1], f.key
         if not f.has_default_override:
             default = info.get_default(call_default_factory=True)
             assert f.default == (default.model_dump() if hasattr(default, "model_dump")

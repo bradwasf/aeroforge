@@ -624,6 +624,9 @@ class SettingsContext(_M):
     state_dir: str
     components_dir: str | None = Field(
         default=None, description="Component store (solvers and databases)")
+    official_source_url: str | None = Field(
+        default=None, description="Index address of the official component source (shown "
+        "read-only; Settings turns it on or off with components.official_source)")
     tools_dir: str | None = Field(
         default=None, description="Folder searched first for solver programs")
     mcp_client: McpClientConfig | None = Field(

@@ -284,6 +284,11 @@ client keeps no list of settings.
   typed is in no attribute of the page); the display-unit table with SI and Imperial presets;
   read-only values with Copy (About this installation: data and state folders, component store,
   tools folder, version, this computer).
+- **Components** (Advanced): the update-check switch, the official source and other https
+  sources are settings; below them, read-only, the official source's address, the component
+  store and the external tools registered (`GET /api/components`). Installing, updating and
+  removing components is not in the web page. **About** lists the solvers the service can use
+  (`GET /api/solvers`), each available or why not.
 - **External AI clients (MCP)** ends with "Connect a client": the `mcpServers` entry that starts
   this installation's `aeroforge-mcp` for this home (`context.mcp_client`), read-only, with
   Copy.

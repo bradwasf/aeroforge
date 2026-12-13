@@ -137,6 +137,8 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 | GET | `/api/session` | `{user, kind: "human"}` |
 | GET / PUT | `/api/settings` | every setting: its description, value, overrides and problems (see [Settings](#settings)); also, as before, `execution` (the execution settings in force) and `hardware` (CPU count, physical memory, with their sources). Human session only for `PUT`; `Cache-Control: no-store` |
 | GET | `/api/solvers`, `/api/node-types`, `/api/graph-templates` | registries (availability, manifests, output units) |
+| GET | `/api/components?available`, `/api/components/verify?id`, `/api/components/{id}` | the component manager's read tier: installed components (with the program and version of each registered external tool), those available from verified indexes, re-hash and smoke-test results, one component's details (see [Components](#components)) |
+| POST | `/api/components/confirm`; `/api/components/{action}` | install, update, remove, import or export a bundle, lock, register an external tool, gc: human session only, each with a one-time confirmation (see [Components](#components)) |
 | GET / POST | `/api/projects` | list projects; create `{name, id?, model?, template?, message?}`. Each summary has `log_integrity` (`ok`/`broken`) and `log_problem`: the event log's hash-chain check after the crash recovery done on open (RW10, [service.md](modules/service.md)). A project that cannot be loaded or read is listed as `{id, error}`; the error names no path (RW47, RW48). Creating a name (id) that exists answers 409 `conflict`. The project directory is claimed with an exclusive `mkdir`, so of two concurrent creates of the same name exactly one answers 201 and the other 409 `conflict`, and the 201 project is kept (RW46). A create refused part-way removes only the directory it made itself (RW39). If the creating process is killed after the claim and before `project.json` is written, the leftover directory under the projects directory blocks that id: the project is not listed, GET answers 404 and a new create answers 409 `conflict` until the directory is removed by hand |
 | GET | `/api/projects/{p}` | summary, head and graph summary |
 | GET | `…/model?revision&path` | canonical model plus `units` (JSON pointer → unit) and `provenance` |
@@ -314,13 +316,15 @@ knowing the fields in advance ([design/settings.md](design/settings.md)):
  "errors": [{"section": "agent", "message": "…", "fields": [...],
              "effect": "AI agents cannot start until this is repaired."}],
  "context": {"host_app": "desktop", "home": "…", "state_dir": "…",
-             "components_dir": "…", "tools_dir": "…",
+             "components_dir": "…", "official_source_url": "https://…/index.json",
+             "tools_dir": "…",
              "mcp_client": {"command": "uv", "args": ["--directory", "…", "run",
                             "aeroforge-mcp", "--home", "…"], "available": true}}}
 ```
 
-`context` is read-only: the data and state folders, the component store and the tools folder
-searched first for solver programs (`null` where there is none), and `mcp_client`, the command
+`context` is read-only: the data and state folders, the component store, the official component
+source's index address, the tools folder searched first for solver programs (`null` where there
+is none), and `mcp_client`, the command
 an MCP client uses to start this installation's MCP server for this home (`available` is false
 when the server is not installed). It holds paths and a command line only, never a key or the
 token.
@@ -348,7 +352,7 @@ token.
   consequence}`. Lowering never needs it. Every change to such a field is appended to
   `<home>/settings-audit.jsonl`.
 - `reset` puts keys back to their defaults, or a whole section (`execution`, `agent`,
-  `assistant`, `imports`, `ui`). Before a section that cannot be read is replaced, the file's
+  `assistant`, `imports`, `ui`, `components`). Before a section that cannot be read is replaced, the file's
   bytes are kept beside it as `config.json.invalid-<UTC time>`.
 - `repair` names sections listed in `errors` and keeps their valid keys: only the keys that do
   not validate (unknown keys, values of the wrong type or out of range, single bad list items)
@@ -357,12 +361,34 @@ token.
   run again under that section's limits, so every AI agent limit in it needs `confirm_loosen`.
   The dropped keys are written to the audit log, and the old bytes are kept as for `reset`. A file that is not JSON at all cannot be
   repaired key by key (`422`); reset it instead.
+- `components.*` (update checks, the official source, other sources) are kept in the component
+  store itself (the document `aeroforge components sources` also writes), under the store's
+  lock, and shared by every home on the computer; source addresses must be `https://` with a
+  host and no credentials or fragment, at most 20. They can be reset and repaired like a
+  section (`components`).
 - `assistant.custom.api_key` is write-only: a string saves the key for the origin of the
   current `assistant.custom.base_url`, `null` removes it; it is never returned, never in an
   event and never logged.
 - A successful change publishes `settings.updated` with `{fields, by, execution}` (plus
   `repaired`, the sections repaired; no secret values) and answers the full `GET` body; `dry_run` answers the values the change would
   produce and saves nothing.
+
+## Components
+The component manager's routes (`aeroforge.components.service_api`, wired in
+`aeroforge.server.app`) pass the same guard as every route: the API token, the `Host` and
+`Origin` checks and the JSON content type. Listing, inspecting and verifying are open to the
+session. Every action that changes installed software is refused unless it is made by the human
+session in a process outside any AI-agent context (`403 permission_denied`), and it needs a
+one-time confirmation: `POST /api/components/confirm {action, arguments}` shows the request (the
+plan, sizes and the full text of every licence to accept) on the server's own confirmation
+prompt and returns `{confirmation}` only if the person answers yes there; the action then sends
+`{…arguments, confirmation}`. The token works once, for a few minutes, for exactly that request;
+an install or update runs only the plan the prompt showed, and a licence is accepted only for
+the terms the prompt displayed. `aeroforge-server` started in a terminal asks on that terminal; a
+server without one (the desktop app's sidecar) has no prompt and refuses every such action
+(`403`, "use aeroforge components in a terminal"). A component id must match
+`[a-z0-9][a-z0-9._-]{0,63}` (`400 invalid_request`). Errors use the usual
+`{"error": {code, message}}` body.
 
 ## Compliance
 Each constraint input `x_i ± u_i` (`total_uncertainty`) spans the interval `[x_i − u_i, x_i + u_i]`. The expression is evaluated with **interval arithmetic** over that box (exact rational endpoints, outward rounding where an operation is not exact; `abs`, even powers and division handled exactly; Moore, Kearfott & Cloud, *Introduction to Interval Analysis*, SIAM 2009). The result encloses every value the expression can take. It may be wider than the true range, never narrower.

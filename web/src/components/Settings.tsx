@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
-import { useHealth, useProjects, useSettings } from '../api/hooks';
+import { useHealth, useProjects, useSettings, useSolvers } from '../api/hooks';
 import { queryCache, useQuery } from '../api/query';
 import type { AssistantStatus } from '../api/types';
 import { providerLine } from '../lib/assistant';
@@ -28,6 +28,7 @@ import {
   CONFIG_SECTIONS,
   dropDrafts,
   editDraft,
+  externalTools,
   formatBytes,
   formatValue,
   isVisible,
@@ -53,7 +54,7 @@ import { app, closeSettings, useApp, type SettingsView } from '../state/app';
 import { useDraft } from '../state/drafts';
 import { uiSyncStore } from '../state/uiprefs';
 import { ErrorBanner, Loading, Tabs } from './bits';
-import { FieldControl, McpConnect, ReadOnlyRow } from './settings/controls';
+import { ExternalTools, FieldControl, McpConnect, ReadOnlyRow, SolverList } from './settings/controls';
 
 /** The read-only section added to the registry's: where this installation keeps its data. */
 const ABOUT: SectionDesc = { id: 'about', level: 'basic', title: 'About this installation', description: 'Where AeroForge keeps its data on this computer.', fields: [] };
@@ -328,6 +329,7 @@ function SettingsSheet({ view }: { view: SettingsView }) {
         {immediate && sync.error && <div className="banner warn">Display preferences are used here but could not be saved: {sync.error}</div>}
         <SectionFields section={s} fields={fields} ctx={ctx} />
         {s.id === 'mcp' && doc?.context?.mcp_client && <McpConnect client={doc.context.mcp_client} />}
+        {s.id === 'components' && <ComponentsInfo doc={doc} />}
         <p className="sr-only" role="status" aria-live="polite" data-testid={`settings-errors-${s.id}`}>
           {errs.length === 0 ? '' : `${errs.length === 1 ? '1 setting needs' : `${errs.length} settings need`} attention: ${errs.join(', ')}.`}
         </p>
@@ -688,11 +690,27 @@ function ProblemBanner({ problem: p, fieldsByKey, busy, onRepair }: { problem: P
 }
 
 // ---------------------------------------------------------------------------------------------
+// Components: what the component manager keeps that is not a setting (read-only)
+// ---------------------------------------------------------------------------------------------
+function ComponentsInfo({ doc }: { doc: SettingsDoc | undefined }) {
+  const ctx = doc?.context;
+  const installed = useQuery('components', api.listComponents);
+  return (
+    <div className="settings-fields" data-testid="settings-components-info">
+      {ctx?.official_source_url && <ReadOnlyRow label="Official source address" value={ctx.official_source_url} help="Used when Use the official source is on. It cannot be changed." />}
+      {ctx?.components_dir && <ReadOnlyRow label="Component store" value={ctx.components_dir} help="Where installed components and these settings are kept on this computer." />}
+      <ExternalTools tools={installed.data ? externalTools(installed.data) : installed.error ? null : []} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // About this installation (read-only)
 // ---------------------------------------------------------------------------------------------
 function About({ doc, version }: { doc: SettingsDoc | undefined; version: string | null }) {
   const ctx = doc?.context;
   const hw = doc?.hardware;
+  const solvers = useSolvers();
   return (
     <section className="settings-section" aria-labelledby="settings-h-about" data-testid="settings-section-about">
       <h3 id="settings-h-about" className="settings-title">
@@ -705,6 +723,7 @@ function About({ doc, version }: { doc: SettingsDoc | undefined; version: string
         {ctx?.components_dir && <ReadOnlyRow label="Component store" value={ctx.components_dir} help="Solvers and databases installed through Updates & Data." />}
         {ctx?.tools_dir && <ReadOnlyRow label="Tools folder" value={ctx.tools_dir} help="Searched first for solver programs (for example a build of AVL or XFOIL)." />}
         {version && <ReadOnlyRow label="Version" value={version} mono={false} />}
+        <SolverList solvers={solvers.data ?? (solvers.error ? null : [])} />
         {hw && (
           <ReadOnlyRow
             label="This computer"

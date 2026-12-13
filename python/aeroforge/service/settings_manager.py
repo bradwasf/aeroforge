@@ -36,6 +36,7 @@ dropped keys are written to the audit log; the old bytes are kept as an ``invali
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import json
 from collections.abc import Iterable, Mapping
@@ -47,6 +48,15 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from aeroforge.project.fsutil import append_line
+from aeroforge.service.component_settings import (
+    ComponentSettings,
+    ComponentSnapshot,
+    components_root,
+    read_component_settings,
+    repair_component_settings,
+    validate_component_settings,
+    write_component_settings,
+)
 from aeroforge.service.config_file import ConfigFile, ConfigSnapshot
 from aeroforge.service.errors import ConflictError, InvalidRequestError
 from aeroforge.service.secret_store import (
@@ -88,6 +98,10 @@ CONFIG_SECTIONS: dict[str, str] = {
                "use the default limits.",
     "ui": "The default display preferences are used until this is repaired.",
 }
+#: The component store's settings (not in the settings file), and the effect of invalid ones.
+COMPONENTS_SECTION = "components"
+COMPONENTS_EFFECT = ("The component manager cannot use its sources until this is repaired; "
+                     "installed components keep working.")
 
 
 class UnknownSettingError(InvalidRequestError):
@@ -162,6 +176,8 @@ class ParsedSection:
 class Parsed:
     snap: ConfigSnapshot
     sections: dict[str, ParsedSection]
+    components: ComponentSnapshot | None = None
+    """The component store's settings (read on demand: they live in their own file)."""
 
 
 @dataclass
@@ -172,6 +188,17 @@ class ApplyResult:
     """``dry_run`` only: the state the change would produce."""
     repaired: dict[str, list[str]] = field(default_factory=dict)
     """``repair`` only: per section, the keys that were dropped."""
+
+
+@dataclass
+class _ComponentChange:
+    root: Path
+    new: ComponentSettings | None
+    """What to write (``None``: nothing changes)."""
+    changed: list[str]
+    after: ComponentSnapshot
+    dropped: list[str] | None
+    """``repair`` only: the keys dropped."""
 
 
 #: Most rounds of dropping invalid keys (a model-level check runs only once the fields pass).
@@ -317,11 +344,13 @@ class SettingsManager:
     """Effective settings of one home, and the only writer of them (see the module docs)."""
 
     def __init__(self, home: Path, secrets: SecretStore, *,
-                 workers_override: int | None = None) -> None:
+                 workers_override: int | None = None,
+                 components_dir: Path | None = None) -> None:
         self.home = Path(home)
         self.config = ConfigFile(self.home)
         self.secrets = secrets
         self.workers_override = workers_override
+        self._components_dir = None if components_dir is None else Path(components_dir)
         self.audit_file = self.home / AUDIT_NAME
         self._parsed: Parsed | None = None
 
@@ -339,6 +368,18 @@ class SettingsManager:
         self._parsed = p
         return p
 
+    def components_dir(self) -> Path | None:
+        """The component store whose settings Settings shows (``None``: it cannot be
+        located on this computer)."""
+        return self._components_dir if self._components_dir is not None else components_root()
+
+    def components(self) -> ComponentSnapshot:
+        return read_component_settings(self.components_dir())
+
+    def _with_components(self, p: Parsed) -> Parsed:
+        return p if p.components is not None else dataclasses.replace(
+            p, components=self.components())
+
     def section(self, name: str) -> BaseModel:
         """The section's model: the stored values, or the defaults if it is invalid."""
         s = self.parsed().sections[name]
@@ -353,6 +394,10 @@ class SettingsManager:
         section the value written in the file (default if absent), for display."""
         if f.storage[0] == "secret":
             return self.secret_state(parsed)
+        if f.storage[0] == "components":
+            comp = parsed.components if parsed is not None and parsed.components is not None \
+                else self.components()
+            return copy.deepcopy(comp.values().get(f.storage[1], f.default))
         p = parsed or self.parsed()
         sec = p.sections[f.storage[1]]
         if sec.model is not None:
@@ -361,7 +406,7 @@ class SettingsManager:
         return copy.deepcopy(v) if found else f.default
 
     def values(self, parsed: Parsed | None = None) -> dict[str, Any]:
-        p = parsed or self.parsed()
+        p = self._with_components(parsed or self.parsed())
         return {f.key: self.value(f, p) for f in fields()}
 
     def secret_state(self, parsed: Parsed | None = None) -> dict[str, Any]:
@@ -393,17 +438,23 @@ class SettingsManager:
             if s.message is not None:
                 out.append({"section": name, "message": s.message, "fields": s.errors,
                             "effect": CONFIG_SECTIONS[name]})
+        comp = self._with_components(p).components
+        assert comp is not None
+        if comp.message is not None:
+            out.append({"section": COMPONENTS_SECTION, "message": comp.message,
+                        "fields": comp.errors, "effect": COMPONENTS_EFFECT})
         return out
 
     def revision(self, parsed: Parsed | None = None) -> str:
-        p = parsed or self.parsed()
+        p = self._with_components(parsed or self.parsed())
+        comp = p.components.stamp if p.components is not None else None
         h = hashlib.sha256(f"{p.snap.revision}\0{self.secrets.stamp(CUSTOM_ENDPOINT_KEY)}"
-                           .encode()).hexdigest()
+                           f"\0{comp}".encode()).hexdigest()
         return f"sha256:{h}"
 
     def describe(self, parsed: Parsed | None = None) -> dict[str, Any]:
         """The registry, the values and the problems: the new part of ``GET /api/settings``."""
-        p = parsed or self.parsed()
+        p = self._with_components(parsed or self.parsed())
         by_section: dict[str, list[dict[str, Any]]] = {s.id: [] for s in SECTIONS}
         for f in fields():
             by_section[f.section].append(f.describe())
@@ -448,8 +499,9 @@ class SettingsManager:
         reset = list(reset)
         repair = list(dict.fromkeys(repair))
         unknown = [k for k in [*changes, *expected] if field_by_key(k) is None]
-        unknown += [k for k in reset if field_by_key(k) is None and k not in CONFIG_SECTIONS]
-        unknown += [k for k in repair if k not in CONFIG_SECTIONS]
+        sections = (*CONFIG_SECTIONS, COMPONENTS_SECTION)
+        unknown += [k for k in reset if field_by_key(k) is None and k not in sections]
+        unknown += [k for k in repair if k not in sections]
         if unknown:
             raise UnknownSettingError(
                 f"unknown setting{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}",
@@ -469,6 +521,102 @@ class SettingsManager:
         if bad:
             raise InvalidSettingsError(_count(bad), details={"fields": bad})
 
+        # the component store's settings live in their own file, under its own lock (held
+        # from the compare-and-swap to the write); the rest goes to the settings file
+        def is_comp(k: str) -> bool:
+            f = field_by_key(k)
+            return f is not None and f.storage[0] == "components"
+
+        comp_changes = {k: v for k, v in changes.items() if is_comp(k)}
+        comp_expected = {k: v for k, v in expected.items() if is_comp(k)}
+        comp_reset = [k for k in reset if k == COMPONENTS_SECTION or is_comp(k)]
+        comp_repair = COMPONENTS_SECTION in repair
+        changes = {k: v for k, v in changes.items() if k not in comp_changes}
+        expected = {k: v for k, v in expected.items() if k not in comp_expected}
+        reset = [k for k in reset if k not in comp_reset]
+        repair = [k for k in repair if k != COMPONENTS_SECTION]
+        comp = self._components_change(comp_changes, comp_expected, comp_reset, comp_repair)
+        res = self._write_config(changes, expected, reset, repair, actor=actor,
+                                 confirm_loosen=confirm_loosen, dry_run=dry_run, comp=comp)
+        if comp is not None and comp.new is not None and not dry_run:
+            # checked again under the store's lock (the same lock as the component manager's
+            # own writes), held until the write; an invalid change never got here, so it never
+            # creates the store
+            from aeroforge.components.store import Store
+
+            with Store(comp.root).locked():
+                again = self._component_values(comp.root, comp_changes, comp_expected,
+                                               comp_reset, comp_repair)
+                if again.new is not None:
+                    write_component_settings(comp.root, again.new, lock_held=True)
+        return res
+
+    def _components_change(self, changes: dict[str, Any], expected: dict[str, Any],
+                           reset: list[str], repair: bool) -> _ComponentChange | None:
+        """Check a change of the component settings (types are already checked) and what it
+        would write; ``None`` if the batch has none."""
+        if not (changes or expected or reset or repair):
+            return None
+        root = self.components_dir()
+        if root is None:
+            keys = [*changes, *reset] or [COMPONENTS_SECTION]
+            raise InvalidSettingsError(
+                "The component store cannot be located on this computer.",
+                details={"fields": [{"field": k, "message": "The component store cannot be "
+                                     "located on this computer."} for k in keys]})
+        return self._component_values(root, changes, expected, reset, repair)
+
+    def _component_values(self, root: Path, changes: dict[str, Any], expected: dict[str, Any],
+                          reset: list[str], repair: bool) -> _ComponentChange:
+        snap = read_component_settings(root)
+        cur = snap.values()
+        conflicts = []
+        for k, want in expected.items():
+            f = field_by_key(k)
+            assert f is not None
+            have = cur.get(f.storage[1], f.default)
+            if not _same(have, want):
+                conflicts.append({"field": k, "label": f.label, "expected": want,
+                                  "current": have})
+        if conflicts:
+            raise SettingsConflictError(
+                "settings changed since they were loaded: "
+                + ", ".join(c["label"] for c in conflicts), details={"fields": conflicts})
+        dropped: list[str] | None = None
+        if repair:
+            if snap.model is None:
+                fixed, dropped = repair_component_settings(snap)
+                new = fixed.model_dump(mode="json")
+            else:
+                new, dropped = dict(cur), []
+        elif COMPONENTS_SECTION in reset:
+            new = ComponentSettings().model_dump(mode="json")
+        else:
+            new = dict(cur)
+        for k in reset:
+            f = field_by_key(k)
+            if f is not None:
+                new[f.storage[1]] = copy.deepcopy(f.default)
+        for k, v in changes.items():
+            f = field_by_key(k)
+            assert f is not None
+            new[f.storage[1]] = copy.deepcopy(v)
+        errs = validate_component_settings(new)
+        if errs:
+            raise InvalidSettingsError(_count(errs), details={"fields": errs})
+        model = ComponentSettings.model_validate(new)
+        after = model.model_dump(mode="json")
+        changed = [f.key for f in fields() if f.storage[0] == "components"
+                   and not _same(cur.get(f.storage[1]), after[f.storage[1]])]
+        # writing over invalid component settings repairs them, even with equal values
+        write = bool(changed) or (snap.message is not None and bool(changes or reset or repair))
+        return _ComponentChange(root, model if write else None, changed,
+                                ComponentSnapshot(root, snap.doc, model), dropped)
+
+    def _write_config(self, changes: dict[str, Any], expected: dict[str, Any],
+                      reset: list[str], repair: list[str], *, actor: str, confirm_loosen: bool,
+                      dry_run: bool, comp: _ComponentChange | None) -> ApplyResult:
+        """Steps 2 to 5 for the settings file (see :meth:`apply`)."""
         with self.config.transaction() as txn:
             before = self.parsed(txn.before)
             # --- 3. compare-and-swap, per key ----------------------------------------------
@@ -614,7 +762,13 @@ class SettingsManager:
                         entry = {"field": k, "loosened": False}
                         audit.append(entry)
                     entry.update({"repair": section_name, "dropped": True})
+            if comp is not None:
+                changed_keys += comp.changed
+                if comp.dropped is not None:
+                    repaired[COMPONENTS_SECTION] = comp.dropped
             if dry_run:
+                if comp is not None:
+                    after.components = comp.after
                 return ApplyResult(changed_keys, after, repaired)
             # --- 5. write once ---------------------------------------------------------------
             txn.doc = new_doc

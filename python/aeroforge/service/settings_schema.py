@@ -83,6 +83,11 @@ SECTIONS: tuple[Section, ...] = (
     Section("custom_endpoint", "advanced", "Custom endpoint",
             "An OpenAI-compatible server for the assistant (llama.cpp, Ollama, vLLM, …)."),
     Section("imports", "advanced", "Imports", "Size limits of geometry imports."),
+    Section("components", "advanced", "Components",
+            "Where AeroForge looks for optional solvers and data, and whether it checks for "
+            "newer versions. Installing, updating and removing components stays in Updates & "
+            "Data. These settings belong to this computer's component store, so every AeroForge "
+            "home on it shares them."),
 )
 
 
@@ -102,7 +107,8 @@ class SettingField:
     type: FieldType
     storage: tuple[str, ...]
     """``("config", <section>, <key>, …)``: a path in the settings file; ``("secret", name)``:
-    the secret store (never the settings file)."""
+    the secret store (never the settings file); ``("components", <key>)``: the component
+    store's own settings (:mod:`aeroforge.service.component_settings`)."""
     model: type[BaseModel] | None = None
     """The pydantic model whose field ``attr`` supplies the default and the bounds."""
     attr: str | None = None
@@ -239,6 +245,7 @@ def fields() -> tuple[SettingField, ...]:
         Limits,
         ProviderSettings,
     )
+    from aeroforge.service.component_settings import ComponentSettings
     from aeroforge.service.settings import ExecutionSettings, ImportSettings, UiSettings
     from aeroforge.service.tools import AgentPermissions
 
@@ -436,6 +443,19 @@ def fields() -> tuple[SettingField, ...]:
         F("imports.cad_timeout_s", "imports", "advanced", "CAD read timeout",
           "Longest time reading one STEP or IGES file may take.", "duration",
           ("config", "imports", "cad_timeout_s"), ImportSettings, "cad_timeout_s", unit="s"),
+        F("components.update_checks", "components", "advanced", "Check for component updates",
+          "Whether AeroForge contacts the sources below to look for newer versions of "
+          "installed components. Off: no source is contacted. Nothing is ever installed "
+          "without your confirmation.", "bool", ("components", "update_checks"),
+          ComponentSettings, "update_checks"),
+        F("components.official_source", "components", "advanced", "Use the official source",
+          "Components published by the AeroForge project. Every index and every download is "
+          "checked against AeroForge's signing keys, whichever source it comes from.", "bool",
+          ("components", "official_source"), ComponentSettings, "official_source"),
+        F("components.sources", "components", "advanced", "Other sources",
+          "The https address of another signed component index, for example a mirror inside "
+          "your organisation. Components from it are checked against the same signing keys.",
+          "string_list", ("components", "sources"), ComponentSettings, "sources"),
     ]
     return tuple(out)
 

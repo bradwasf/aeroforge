@@ -1141,6 +1141,7 @@ h4.settings-title {
 }
 .settings-problem ul,
 .settings-loosen,
+.settings-readonly-list,
 .settings-offending {
   margin: 0;
   padding-left: var(--sp-6);

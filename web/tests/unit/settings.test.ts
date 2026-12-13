@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryCache } from '../../src/api/query';
-import { FieldControl, McpConnect, type ControlProps } from '../../src/components/settings/controls';
+import { ExternalTools, FieldControl, McpConnect, SolverList, type ControlProps } from '../../src/components/settings/controls';
 import {
   bestUnit,
   BYTE_UNITS,
@@ -25,7 +25,10 @@ import {
   isVisible,
   loosens,
   budgetShare,
+  componentsOf,
+  externalTools,
   machineHelp,
+  solverLine,
   matchesSearch,
   normalizeSettings,
   parseNumber,
@@ -625,5 +628,49 @@ describe('controls by registry type', () => {
     expect(html).toContain('Length');
     expect(html).toMatch(/<option value="ft" selected="">ft<\/option>/);
     expect(html).toContain('Custom');
+  });
+});
+
+describe('components and solvers (read-only)', () => {
+  const listing = {
+    installed: [
+      { id: 'xfoil', version: '6.99.0', revision: 1, origin: 'remote', kind: 'solver-binary', validation_status: 'validated' },
+      { id: 'avl', version: '3.52.0', revision: 1, origin: 'external', kind: 'solver-binary', path: '/opt/avl/bin/avl', detected_version: '3.52' },
+      { id: 42 },
+      null,
+    ],
+  };
+  it('keeps well-formed entries and finds the user-provided tools', () => {
+    const list = componentsOf(listing);
+    expect(list.map((c) => c.id)).toEqual(['xfoil', 'avl']);
+    expect(externalTools(list).map((c) => c.id)).toEqual(['avl']);
+    expect(componentsOf(null)).toEqual([]);
+    expect(componentsOf({ installed: 'x' })).toEqual([]);
+  });
+  it('lists external tools with their program and version, or says there are none', () => {
+    const html = renderToStaticMarkup(createElement(ExternalTools, { tools: externalTools(componentsOf(listing)) }));
+    expect(html).toContain('avl');
+    expect(html).toContain('/opt/avl/bin/avl');
+    expect(html).toContain('3.52');
+    expect(html).not.toContain('<input');
+    expect(renderToStaticMarkup(createElement(ExternalTools, { tools: [] }))).toContain('None registered.');
+    expect(renderToStaticMarkup(createElement(ExternalTools, { tools: null }))).toContain('Could not be listed.');
+  });
+  it('shows each solver as available or why not, read-only', () => {
+    expect(solverLine({ available: true, version: '6.99' })).toBe('6.99 · available');
+    expect(solverLine({ available: false, reason: 'avl executable not found' })).toBe('not available: avl executable not found');
+    const html = renderToStaticMarkup(
+      createElement(SolverList, {
+        solvers: [
+          { id: 'xfoil', name: 'XFOIL', available: true, version: '6.99', reason: '' },
+          { id: 'avl', name: 'AVL', available: false, version: null, reason: 'not found' },
+        ],
+      }),
+    );
+    expect(html).toContain('XFOIL');
+    expect(html).toContain('6.99 · available');
+    expect(html).toContain('not available: not found');
+    expect(html).toContain('Updates &amp; Data');
+    expect(html).not.toMatch(/<(input|button)[^>]*>(?!.*Copy)/);
   });
 });

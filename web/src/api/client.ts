@@ -21,7 +21,7 @@ import { authHeaders, markUnauthorized } from './auth';
 import { ndjsonParser } from '../lib/ndjson';
 import type { ChatEvent } from '../lib/assistant';
 import type { paths } from './schema.gen';
-import { normalizeSettings } from '../lib/settings';
+import { componentsOf, normalizeSettings } from '../lib/settings';
 import type { AssistantChatRequest, AssistantSettings, Edit, ErrorBody, SettingsUpdate } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
@@ -155,6 +155,8 @@ export const api = {
   /** Cheap authenticated call: confirms the token still works (401 → sign-in screen). */
   session: () => call(http.GET('/api/session')),
   listSolvers: () => call(http.GET('/api/solvers')),
+  /** Components installed by the component manager (read-only here; installing is in Updates & Data). */
+  listComponents: () => call(http.GET('/api/components', {})).then((d) => componentsOf(d)),
   /** Every setting: the registry (labels, help, bounds, placement), values, overrides, problems. */
   getSettings: () => call(http.GET('/api/settings')).then(normalizeSettings),
   /**
