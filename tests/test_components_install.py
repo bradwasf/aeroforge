@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -384,3 +387,34 @@ def test_find_executable_never_uses_path(pub: Publisher, tmp_path: Path,
 
 def test_host_platform_fixture_is_consistent() -> None:
     assert HOST_PLATFORM["os"] in ("macos", "linux", "windows")
+
+
+_HOST_UNDER_AUDIT = textwrap.dedent("""
+    import json, sys
+    events = []
+    sys.addaudithook(lambda e, a: e.startswith("socket.") and events.append(e))
+    sys.path[:0] = [sys.argv[1]]
+    from aeroforge.components.platforms import host_machine, host_platform
+    from aeroforge.components.wheels import _script_kind
+    print(json.dumps({"machine": host_machine(), "arch": host_platform().arch,
+                      "script_kind": _script_kind(), "events": events}))
+""")
+
+
+def test_host_detection_matches_platform_machine_without_a_socket_call() -> None:
+    """Host detection asks for the architecture alone. platform.machine() on Windows goes
+    through platform.uname(), which also calls socket.gethostname(): the offline bundle import
+    must make no socket call (verify_components_licence's audit-hook guard)."""
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run([sys.executable, "-c", _HOST_UNDER_AUDIT, str(root / "python")],
+                         capture_output=True, text=True, check=True, timeout=60)
+    doc = json.loads(out.stdout)
+    assert doc["events"] == []
+    assert doc["machine"] == platform.machine()  # the same name, here read the usual way
+    m = platform.machine().lower()
+    assert doc["arch"] == {"amd64": "x86_64", "x64": "x86_64", "arm64": "aarch64"}.get(m, m)
+    if os.name == "nt":
+        arm = platform.machine().lower() in ("arm64", "aarch64")
+        assert doc["script_kind"] == ("win-arm64" if arm else "win-amd64")
+    else:
+        assert doc["script_kind"] == "posix"

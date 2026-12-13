@@ -194,6 +194,10 @@ Prerequisites, installed per user:
   `rust-toolchain.toml` installs on first use); the MSVC C++ build tools (for the Rust
   extension and any sdist). The hosted runner image has all of them but `uv`, which the
   workflow installs.
+* For the step-4 report: Node.js 22 or later with npm (`web/package.json` "engines"). The
+  script installs the web dependencies with `npm ci` from `web/package-lock.json` into
+  `web/node_modules`; the C18 live checks start a real Vite dev server. The workflow installs
+  Node.js 24, the version the release workflow builds with.
 * No AI-agent CLI on `PATH` (the suite's agent-CLI sentinels are POSIX shell scripts and do not
   shadow `.exe`/`.cmd` files on Windows).
 * No AVL or XFOIL. The script points `AEROFORGE_TOOLS_DIR` at an empty folder.

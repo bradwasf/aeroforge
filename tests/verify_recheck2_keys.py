@@ -597,6 +597,13 @@ def _mixin_case(d: Path) -> tuple[tuple[str, float], tuple[str, float]]:
     importlib.import_module("r2mod_mix")  # a long-running process loaded the mixin earlier
     (d / "r2mod_mix.py").write_text(MIXIN_NEW)  # the user edits it on disk (no reload)
     (d / "r2mod_sub.py").write_text(textwrap.dedent(SUB))
+    # The import of r2mod_mix cached this directory's listing in its FileFinder, which re-reads
+    # it only when the directory's mtime differs from the cached one. Windows takes file times
+    # from a clock that by default advances in steps of about 15.6 ms, so r2mod_sub.py, created
+    # a few milliseconds after r2mod_mix.py, can leave the directory's mtime unchanged, and the
+    # import fails with ModuleNotFoundError. The documented remedy for a module created after
+    # the interpreter started (importlib docs): invalidate the finders' caches.
+    importlib.invalidate_caches()
     sub = importlib.import_module("r2mod_sub")  # a node module imported later
     here = (
         _key(sub.S),

@@ -13,6 +13,9 @@
 # slow and not network"), in 3 shards of test files so each job stays well inside its timeout on
 # a 2-vCPU runner. The suite jobs are continue-on-error: their failures are listed for triage
 # and do not fail the run, whose conclusion is the gates'.
+# The suite jobs also install Node.js (the version release.yml builds with) so that step 4
+# installs the web dependencies with npm ci from web/package-lock.json: the C18 live checks
+# start a real Vite dev server.
 #
 # Security: read-only token (contents: read), no secrets, no signing, no publishing; the checkout
 # does not persist credentials; every third-party action is pinned to a full commit SHA (the tag in
@@ -153,6 +156,13 @@ jobs:
           # the whole history, as a developer clone has it: some tests read commits that the
           # build fragments and the reports pin (git merge-base, git show <commit>:<path>)
           fetch-depth: 0
+
+      # Node.js for step 4's npm ci in web/ (engines: node >= 22; 24 as in release.yml)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
