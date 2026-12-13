@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _real_python import PYTHON, python_env
 
 from aeroforge.portable.procs import process_alive, process_start_time
 from aeroforge.project import datastore as d
@@ -107,17 +108,20 @@ def _wait_for(pred, timeout: float = 30.0) -> None:
         time.sleep(0.01)
 
 
+# The holders are started with the interpreter itself (tests/_real_python.py): behind a Windows
+# venv launcher, Popen.pid would be the launcher's, not the pid of the process that takes the
+# lock and writes it into its activity report, and killing it would leave the holder running.
 def _holder(home: Path, trigger: Path, then: str = "stall",
             interval: float = 0.1) -> subprocess.Popen[str]:
-    p = subprocess.Popen([sys.executable, "-c", HOLDER, str(home), str(interval), str(trigger),
-                          then], stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([PYTHON, "-c", HOLDER, str(home), str(interval), str(trigger),
+                          then], stdout=subprocess.PIPE, text=True, env=python_env())
     assert p.stdout is not None and p.stdout.readline().strip() == "held"
     return p
 
 
 def _plain(home: Path) -> subprocess.Popen[str]:
-    p = subprocess.Popen([sys.executable, "-c", PLAIN, str(home)], stdout=subprocess.PIPE,
-                         text=True)
+    p = subprocess.Popen([PYTHON, "-c", PLAIN, str(home)], stdout=subprocess.PIPE,
+                         text=True, env=python_env())
     assert p.stdout is not None and p.stdout.readline().strip() == "held"
     return p
 
