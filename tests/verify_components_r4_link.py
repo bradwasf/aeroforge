@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))
@@ -60,9 +61,9 @@ def sh(cmd: str, cwd: Path, env: dict[str, str] | None = None) -> subprocess.Com
 def _prep(d: Path, cc: str = "cc", member: str = "foo.o", lto: bool = False) -> None:
     """An undeclared archive libfoo.a whose foo() main needs (main exits 7 when it is linked)."""
     fl = "-flto" if lto else ""
-    (d / "foo.c").write_text("int foo(void){return 42;}\n")
-    (d / "main.c").write_text("int foo(void);\nint main(void){return foo()==42?7:1;}\n")
-    (d / "other.c").write_text("int main(void){return 0;}\n")
+    (d / "foo.c").write_text("int foo(void){return 42;}\n", newline="")
+    (d / "main.c").write_text("int foo(void);\nint main(void){return foo()==42?7:1;}\n", newline="")
+    (d / "other.c").write_text("int main(void){return 0;}\n", newline="")
     for cmd in (
         f"{cc} {fl} -c foo.c -o '{member}'",
         f"{cc} {fl} -c main.c -o main.o",
@@ -109,8 +110,8 @@ def _refused(log: Path) -> str:
 )
 def test_ld64_variants_are_refused_through_the_map(tmp_path: Path, variant: str, args: str) -> None:
     _prep(tmp_path)
-    (tmp_path / "inner.rsp").write_text("libfoo.a\n")
-    (tmp_path / "outer.rsp").write_text("main.o @inner.rsp\n")
+    (tmp_path / "inner.rsp").write_text("libfoo.a\n", newline="")
+    (tmp_path / "outer.rsp").write_text("main.o @inner.rsp\n", newline="")
     shutil.copy(tmp_path / "libfoo.a", tmp_path / "vendor.o")
     msg = _refused(_wrapped_link(tmp_path, "cc", args))
     assert "(loaded by the linker, per its map)" in msg, msg
@@ -127,7 +128,7 @@ def test_ld64_lto_bitcode_archive_is_refused_through_the_map(tmp_path: Path) -> 
 def test_archive_only_a_config_file_names_is_refused_by_the_map(tmp_path: Path) -> None:
     """clang --config: the argument layer cannot see the archive; the map layer does."""
     _prep(tmp_path)
-    (tmp_path / "x.cfg").write_text(f"{tmp_path}/libfoo.a\n")
+    (tmp_path / "x.cfg").write_text(f"{tmp_path}/libfoo.a\n", newline="")
     msg = _refused(_wrapped_link(tmp_path, "cc", "--config=./x.cfg main.o -o app"))
     assert "libfoo.a (loaded by the linker, per its map)" in msg, msg
 
@@ -143,9 +144,11 @@ LLD_MAP = """             VMA              LMA     Size Align Out     In      Sy
 
 @pytest.mark.parametrize("text", [LLD_MAP, "", "\x00\xff garbage"], ids=["lld", "empty", "binary"])
 def test_maps_in_other_formats_are_refused(tmp_path: Path, text: str) -> None:
-    (tmp_path / "p.map").write_text(text)
+    (tmp_path / "p.map").write_text(text, newline="")
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tgcc -fuse-ld=lld main.o -o app\tmap={tmp_path / 'p.map'}\n")
+    log.write_text(
+        f"{tmp_path}\tgcc -fuse-ld=lld main.o -o app\tmap={tmp_path / 'p.map'}\n", newline=""
+    )
     with pytest.raises(SystemExit, match="missing or not understood"):
         check_static_links(log, [], linker="gnu", require_maps=True)
 
@@ -153,7 +156,7 @@ def test_maps_in_other_formats_are_refused(tmp_path: Path, text: str) -> None:
 def test_unreadable_map_is_refused(tmp_path: Path) -> None:
     (tmp_path / "p.map").mkdir()  # a directory where the map should be
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'p.map'}\n")
+    log.write_text(f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'p.map'}\n", newline="")
     with pytest.raises(SystemExit, match="missing or not understood"):
         check_static_links(log, [], linker="ld64", require_maps=True)
 
@@ -247,7 +250,7 @@ def test_gnu_archive_path_with_a_parenthesis_is_kept() -> None:
 @needs_ld64
 def test_ld64_real_link_member_with_parentheses_through_a_config_file(tmp_path: Path) -> None:
     _prep(tmp_path, member="x(1).o")
-    (tmp_path / "x.cfg").write_text(f"{tmp_path}/libfoo.a\n")
+    (tmp_path / "x.cfg").write_text(f"{tmp_path}/libfoo.a\n", newline="")
     log = _wrapped_link(tmp_path, "cc", "--config=./x.cfg main.o -o app")
     mp = re.findall(r"map=(\S+)", log.read_text())[-1]
     assert (
@@ -263,21 +266,22 @@ def test_truncated_ld64_map_is_refused(tmp_path: Path) -> None:
     """The real ld64 map of `cc main.o libbar.a libfoo.a`, cut after `main.o` (as a crash or a
     concurrent overwrite would leave it); the arguments name no archive (as with --config)."""
     cut = "# Path: app\n# Arch: arm64\n# Object files:\n[  0] linker synthesized\n[  1] main.o\n"
-    (tmp_path / "p.map").write_text(cut)
+    (tmp_path / "p.map").write_text(cut, newline="")
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'p.map'}\n")
+    log.write_text(f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'p.map'}\n", newline="")
     with pytest.raises(SystemExit):
         check_static_links(log, [], linker="ld64", require_maps=True)
 
 
 def test_two_links_cannot_share_one_map(tmp_path: Path) -> None:
     (tmp_path / "p.map").write_text(
-        "# Object files:\n[  0] linker synthesized\n[  1] b.o\n# Sections:\n"
+        "# Object files:\n[  0] linker synthesized\n[  1] b.o\n# Sections:\n", newline=""
     )
     log = tmp_path / "arglog.txt"
     log.write_text(
         f"{tmp_path}\tcc a.o -o a\tmap={tmp_path / 'p.map'}\n"
-        f"{tmp_path}\tcc b.o -o b\tmap={tmp_path / 'p.map'}\n"
+        f"{tmp_path}\tcc b.o -o b\tmap={tmp_path / 'p.map'}\n",
+        newline="",
     )
     with pytest.raises(SystemExit):
         check_static_links(log, [], linker="ld64", require_maps=True)
@@ -295,14 +299,17 @@ R4_L4 = (
 )
 
 
+@build_host_only
 @pytest.mark.parametrize(
     "src,text",
     [("other.c", "int main(void){return 0;}\n"), ("prog.f90", "program p\nend program p\n")],
     ids=["c", "fortran"],
 )
 def test_gnu_link_line_with_a_source_file_is_accepted(tmp_path: Path, src: str, text: str) -> None:
-    (tmp_path / src).write_text(text)
-    (tmp_path / "p.map").write_text("Memory Configuration\n\nLinker script and memory map\n")
+    (tmp_path / src).write_text(text, newline="")
+    (tmp_path / "p.map").write_text(
+        "Memory Configuration\n\nLinker script and memory map\n", newline=""
+    )
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tgcc {src} -o app\tmap={tmp_path / 'p.map'}\n")
+    log.write_text(f"{tmp_path}\tgcc {src} -o app\tmap={tmp_path / 'p.map'}\n", newline="")
     assert check_static_links(log, [], linker="gnu", require_maps=True)["linker_map_archives"] == []

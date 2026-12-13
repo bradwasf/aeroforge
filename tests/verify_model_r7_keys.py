@@ -201,7 +201,11 @@ def test_a4_old_image_function_after_reimport_is_not_keyed_by_the_new_file(tmp_p
     pre = (
         "import sys, hold4, _verify_model_r7_helpers as H7\nfrom pathlib import Path\n"
         f"H7.build_a4(Path({str(ext)!r}), 2.0)\n"
-        "del sys.modules['r7mp']\nimport r7mp\nassert (r7mp.f(), hold4.f()) == (2.0, 1.0), (r7mp.f(), hold4.f())\n"
+        "del sys.modules['r7mp']\n"
+        # Windows reuses a loaded module for the same path string: the re-import names the
+        # rebuilt file by its real path (the old file was moved aside, as installers do)
+        + (f"sys.path.insert(0, {str(real)!r})\n" if sys.platform == "win32" else "")
+        + "import r7mp\nassert (r7mp.f(), hold4.f()) == (2.0, 1.0), (r7mp.f(), hold4.f())\n"
     )
     store = tmp_path / "results"
     got = [

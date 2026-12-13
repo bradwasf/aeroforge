@@ -78,6 +78,146 @@ def test_every_module_imports_natively():
     assert failed == {} and n > 200
 
 
+# --- graph keys ------------------------------------------------------------------------------
+def test_the_dlls_next_to_the_interpreter_are_the_interpreters_own():
+    """python3XX.dll and the C runtime the interpreter ships (vcruntime140.dll) are the
+    interpreter's, which graph keys do not list as linked libraries (docs/modules/graph.md).
+    Before, every MSVC-built project extension listed vcruntime140.dll under ``links``."""
+    from aeroforge.graph import _native
+    from aeroforge.graph import node as N
+
+    home = os.path.normcase(os.path.realpath(sys.base_prefix))
+    mine = [
+        (os.path.realpath(p), b) for p, b in _native.loaded_images() or []
+        if p.lower().endswith(".dll")
+        and os.path.normcase(os.path.dirname(os.path.realpath(p))) == home
+    ]
+    names = {os.path.basename(p).lower() for p, _ in mine}
+    assert f"python{sys.version_info.major}{sys.version_info.minor}.dll" in names, names
+    assert all(N._is_interpreter_image(p, b) for p, b in mine), mine
+
+
+def test_every_loaded_image_has_the_identity_of_its_file():
+    """Each DLL and extension in this process, system DLLs included, has one identity in
+    memory and on disk (``_native._pe_id_in_memory``): its mapped file is the file at its
+    path (same file ID) and its read-only sections in memory are the file's, compared as at
+    load address 0 (relocated addresses rebased, the places the loader overwrites left out).
+    A difference would make a key read an unchanged library as rebuilt. The hosted run found
+    function-override thunks patched through the load configuration's dynamic value
+    relocation table (current Windows DLLs, vcruntime140.dll) and, once dbghelp.dll has been
+    called, its ``.mrdata`` (mutable read-only data). Every table of the interpreter's DLL and
+    of its C runtime is read (no warning names them)."""
+    import ctypes
+    import warnings
+
+    from aeroforge.graph import _native
+
+    dbghelp = ctypes.WinDLL("dbghelp")  # a system DLL with delay-load imports: call into it
+    process = ctypes.windll.kernel32.GetCurrentProcess()
+    if dbghelp.SymInitializeW(ctypes.c_void_p(process), None, False):
+        dbghelp.SymCleanup(ctypes.c_void_p(process))
+    images = _native.loaded_images() or []
+    differ, ids = [], {}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for path, base in images:
+            mem = _native.image_id_in_memory(base)
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError:
+                continue
+            disk = _native.image_id_of_bytes(data, mem)
+            ids[os.path.basename(path).lower()] = mem
+            if mem != disk:
+                differ.append((path, mem, disk, _where_they_differ(base, data)))
+    notes = sorted({str(w.message) for w in caught})
+    assert len(ids) > 10, images
+    assert differ == [], notes
+    own = (f"python{sys.version_info.major}{sys.version_info.minor}.dll", "vcruntime140.dll")
+    for name in own:
+        assert ids[name] is not None and ids[name].count("-") == 4, (name, ids[name])
+    assert [n for n in notes if any(o in n.lower() for o in own)] == [], notes
+
+
+def _where_they_differ(base: int, data: bytes) -> list:
+    """For a failure message: whether the mapped file is the file at the path, the tables
+    not read, and per read-only section the first RVAs where the loaded image differs from
+    its file outside the places ``_native`` leaves out or rebases, with the data directories
+    (by index) that hold them."""
+    from aeroforge.graph import _native
+
+    lay = _native._pe_layout(lambda o, n: data[o : o + n] if o >= 0 else b"")
+    if lay is None:
+        return ["no PE layout"]
+    mem = _native._Mem(base, lay["size_of_image"])
+    at = _native._pe_file_at(lambda o, n: data[o : o + n] if o >= 0 else b"", lay)
+    t = _native._pe_tables(lay, at)
+    out: list = [
+        ("mapped file id", _native._nt_mapped_file_id(base)),
+        ("unread", t.unread, _native._pe_tables(lay, mem).unread),
+        ("function-override entries (kind, page offset)", _override_entries(lay, at)[:12]),
+    ]
+    rebased = {r + i: (r, w) for r, w in t.rebase for i in range(w)}
+    for name, va, vsize, _rptr, rsize, chars in lay["sections"]:
+        n = min(vsize or rsize, rsize)
+        if chars & 0x80000000 or name in _native._PE_WRITTEN_READ_ONLY or n <= 0:
+            continue
+        a, b = mem(va, n), at(va, n)
+        hits: list[int] = []
+        for off in range(0, n, 4096):
+            if a[off : off + 4096] == b[off : off + 4096]:
+                continue
+            for j in range(off, min(off + 4096, n)):
+                if a[j] == b[j] or any(m <= va + j < m + k for m, k in t.masks):
+                    continue
+                if va + j in rebased:
+                    r, w = rebased[va + j]
+                    x = int.from_bytes(a[r - va : r - va + w], "little") - base
+                    y = int.from_bytes(b[r - va : r - va + w], "little") - lay["image_base"]
+                    if (x - y) % (1 << 8 * w) == 0:
+                        continue
+                hits.append(va + j)
+            if len(hits) >= 8:
+                break
+        if hits:
+            dirs = sorted({i for i, (r, z) in enumerate(lay["dirs"]) for h in hits if r <= h < r + z})
+            out.append((name.decode(errors="replace"), hex(chars), [hex(h) for h in hits[:8]], dirs))
+    return out
+
+
+def _override_entries(lay: dict, at) -> list:
+    """For a failure message: ``(kind, rva)`` of the function-override relocation entries of
+    the image's dynamic value relocation table (version 1, PE32+)."""
+    import struct
+
+    from aeroforge.graph import _native
+
+    out: list = []
+    try:
+        lc = lay["dirs"][10][0]
+        offset, section = struct.unpack_from("<IH", at(lc + 0xE0, 6))
+        rva = lay["sections"][section - 1][1] + offset
+        size = struct.unpack_from("<II", at(rva, 8))[1]
+        data, pos = at(rva + 8, size), 0
+        while pos + 12 <= len(data):
+            symbol, n = struct.unpack_from("<QI", data, pos)
+            body, pos = data[pos + 12 : pos + 12 + n], pos + 12 + n
+            if symbol != 7:
+                continue
+            records, rp = body[4 : 4 + struct.unpack_from("<I", body)[0]], 0
+            while rp + 16 <= len(records):
+                _o, _b, rvas, blocks = struct.unpack_from("<IIII", records, rp)
+                start = rp + 16 + rvas
+                for page, entries in _native._pe_blocks(records[start : start + blocks]) or []:
+                    out += [(e >> 12, hex(page + (e & 0xFFF))) for (e,) in
+                            struct.iter_unpack("<H", entries[: len(entries) & ~1])]  # fmt: skip
+                rp = start + blocks
+    except (struct.error, IndexError) as e:
+        out.append(repr(e))
+    return out
+
+
 # --- Job Objects -----------------------------------------------------------------------------
 def test_kill_on_close_ends_the_whole_tree(tmp_path):
     import psutil

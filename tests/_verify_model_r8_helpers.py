@@ -10,12 +10,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import _native_build as native
 import _verify_model_r6_helpers as H6
 import _verify_model_r7_helpers as H7
 
 EXT = H6.EXT
 DARWIN = sys.platform == "darwin"
-SO = ".dylib" if DARWIN else ".so"
+SO = native.SHLIB
 cc = H7.cc
 
 

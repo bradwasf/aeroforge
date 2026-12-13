@@ -189,7 +189,7 @@ def test_r8_2_metaclass_keyed_once():
 # =========================================================================================
 @pytest.mark.skipif(os.name == "nt", reason="the glibc/dyld rules of _resolve_linked; on Windows it "
                     "takes another path (the loader reuses a module by base name: "
-                    "module_by_name_nt)")
+                    "_resolve_by_base_name)")
 def test_r8_3_two_names_of_one_file_are_one_candidate(tmp_path, monkeypatch):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()

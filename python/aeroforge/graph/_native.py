@@ -22,8 +22,10 @@ Three questions are answered here, using only the standard library (``ctypes``):
   :func:`image_id_of_bytes`) Mach-O: ``LC_UUID``. ELF: the GNU build-id note; without one,
   the bytes of every loaded segment of the file the image was mapped from (found by device
   and inode in ``/proc/self/maps``), after checking that its read-only segments are the
-  ones in memory (R7-6). PE (Windows, not exercised by the test suite): the header's time
-  stamp, image size and checksum.
+  ones in memory (R7-6). PE (Windows): likewise, the bytes of everything the file maps, once
+  the file the image is mapped from is shown to be the file at its path (same volume and
+  file ID) and its read-only sections to be the ones in memory, compared as at load
+  address 0 (relocated addresses rebased, the places the loader overwrites left out).
 * **Which shared libraries does a binary link, and which loaded images are they?**
   (:func:`linked_libraries`, :func:`loaded_images`, :func:`install_name_in_memory`):
   Mach-O ``LC_LOAD_DYLIB`` (and its weak, re-export, lazy and upward forms) with ``LC_RPATH``,
@@ -35,6 +37,7 @@ image format); callers treat None as "cannot tell" (see ``graph/node.py``).
 
 from __future__ import annotations
 
+import bisect
 import ctypes
 import functools
 import hashlib
@@ -290,12 +293,17 @@ _DT_NEEDED, _DT_STRTAB, _DT_STRSZ, _DT_SONAME, _DT_RPATH, _DT_RUNPATH = 1, 5, 10
 
 
 class _Mem:
-    """Reads bytes from the loaded image (only within its headers and segments)."""
+    """Reads bytes from the loaded image (only within its headers and segments). With
+    ``size`` (a PE image's ``SizeOfImage``), a read outside ``[0, size)`` returns nothing,
+    which the caller counts as unreadable."""
 
-    def __init__(self, base: int) -> None:
+    def __init__(self, base: int, size: int | None = None) -> None:
         self.base = base
+        self.size = size
 
     def __call__(self, off: int, n: int) -> bytes:
+        if self.size is not None and (off < 0 or n < 0 or off + n > self.size):
+            return b""
         return ctypes.string_at(self.base + off, n)
 
 
@@ -447,40 +455,578 @@ def _elf_dynamic(read: Callable[[int, int], bytes], info: dict[str, Any]) -> dic
     return out
 
 
-def _pe(read: Callable[[int, int], bytes]) -> str | None:  # pragma: no cover - Windows only
+_SCN_MEM_WRITE, _SCN_MEM_EXECUTE = 0x80000000, 0x20000000
+#: file systems whose file IDs name one file for its lifetime (FAT and exFAT derive theirs
+#: from a directory entry, which a new file may reuse; network shares need not keep them)
+_NT_STABLE_FILE_IDS = {"NTFS", "ReFS"}
+_PE_RELOC_DIR, _PE_LOAD_CONFIG_DIR, _PE_IAT_DIR, _PE_DELAY_DIR = 5, 10, 12, 13
+#: base relocation types: padding, and the two the loader adds its load delta to (32- and
+#: 64-bit addresses); an image with another type has a relocation table this does not read
+_PE_REL_ABSOLUTE, _PE_REL_HIGHLOW, _PE_REL_DIR64 = 0, 3, 10
+_PE_REL_WIDTH = {_PE_REL_HIGHLOW: 4, _PE_REL_DIR64: 8}
+#: sections mapped read-only that are written all the same: ``.00cfg`` (the guard-check
+#: pointers the loader sets) and ``.mrdata`` (mutable read-only data: state a DLL keeps
+#: read-only and reprotects to change, as ntdll.dll and dbghelp.dll do)
+_PE_WRITTEN_READ_ONLY = {b".00cfg", b".mrdata"}
+#: dynamic value relocation symbols (winnt.h ``IMAGE_DYNAMIC_RELOCATION_*``): import control
+#: transfer (DWORD entries), indirect control transfer and switch-table branch (WORD
+#: entries), each giving the page offset of an instruction the loader may rewrite; ARM64X
+#: and ARM64 kernel import call transfer (variable-size records: their whole pages are left
+#: out); function override (records holding base relocation blocks)
+_PE_DVRT_IMPORT_CONTROL, _PE_DVRT_INDIR_CONTROL, _PE_DVRT_SWITCHTABLE = 3, 4, 5
+_PE_DVRT_ARM64X, _PE_DVRT_FUNCTION_OVERRIDE, _PE_DVRT_ARM64_KERNEL_IMPORT = 6, 7, 8
+#: bytes left out from the page offset of an instruction a dynamic relocation names: the
+#: instruction there (an x64 instruction is at most 15 bytes; ARM64 ones are 4)
+_PE_INSTRUCTION_BYTES = 16
+#: bytes a function-override relocation entry rewrites, by its kind (winnt.h
+#: ``IMAGE_FUNCTION_OVERRIDE_*``; 0 is padding): an x64 32-bit relative address, an ARM64
+#: ``B``/``BL`` instruction, an ARM64 thunk (taken as an instruction window)
+_PE_OVERRIDE_BYTES = {1: 4, 2: 4, 3: _PE_INSTRUCTION_BYTES}
+#: offset of ``DynamicValueRelocTableOffset`` in the load configuration (PE32, PE32+)
+_PE_DVRT_FIELD = {False: 0x88, True: 0xE0}
+
+
+def _pe_layout(read: Callable[[int, int], bytes]) -> dict[str, Any] | None:
+    """Header fields, data directories and section table of a PE image (file or memory)."""
     dos = read(0, 64)
     if len(dos) < 64 or dos[:2] != b"MZ":
         return None
     lfanew = struct.unpack_from("<I", dos, 0x3C)[0]
-    nt = read(lfanew, 24 + 68)
-    if len(nt) < 92 or nt[:4] != b"PE\0\0":
+    coff = read(lfanew, 24)
+    if len(coff) < 24 or coff[:4] != b"PE\0\0":
         return None
-    machine, _nsec, stamp = struct.unpack_from("<HHI", nt, 4)
-    size_of_image = struct.unpack_from("<I", nt, 24 + 56)[0]
-    checksum = struct.unpack_from("<I", nt, 24 + 64)[0]
-    return f"pe:{machine:x}-{stamp:08x}-{size_of_image:x}-{checksum:08x}"
+    machine, nsec, stamp = struct.unpack_from("<HHI", coff, 4)
+    opt_size = struct.unpack_from("<H", coff, 20)[0]
+    opt = read(lfanew + 24, opt_size)
+    dd = {0x10B: 96, 0x20B: 112}.get(struct.unpack_from("<H", opt, 0)[0] if len(opt) >= 2 else 0)
+    if dd is None or len(opt) < dd:
+        return None
+    plus = dd == 112
+    count = min(struct.unpack_from("<I", opt, dd - 4)[0], 16, (len(opt) - dd) // 8)
+    table = read(lfanew + 24 + opt_size, 40 * nsec)
+    if len(table) < 40 * nsec:
+        return None
+    sections = []
+    for i in range(nsec):
+        name, vsize, va, rsize, rptr = struct.unpack_from("<8sIIII", table, 40 * i)
+        chars = struct.unpack_from("<I", table, 40 * i + 36)[0]
+        sections.append((name.rstrip(b"\0"), va, vsize, rptr, rsize, chars))
+    size_of_image, size_of_headers = struct.unpack_from("<II", opt, 56)
+    return {
+        "plus": plus,
+        "image_base": struct.unpack_from("<Q", opt, 24)[0]
+        if plus
+        else struct.unpack_from("<I", opt, 28)[0],
+        "size_of_image": size_of_image,
+        "size_of_headers": size_of_headers,
+        "head": f"pe:{machine:x}-{stamp:08x}-{size_of_image:x}-"
+        f"{struct.unpack_from('<I', opt, 64)[0]:08x}",
+        "dirs": [struct.unpack_from("<II", opt, dd + 8 * i) for i in range(count)],
+        "sections": sections,
+    }
+
+
+def _pe_file_at(
+    read: Callable[[int, int], bytes], layout: dict[str, Any]
+) -> Callable[[int, int], bytes]:
+    """``at(rva, n)`` on a PE file: the bytes the loader maps at ``rva``."""
+
+    def at(rva: int, n: int) -> bytes:
+        for _name, va, vsize, rptr, rsize, _chars in layout["sections"]:
+            if va <= rva < va + max(vsize, rsize) and rva - va < rsize:
+                return read(rptr + rva - va, min(n, rsize - (rva - va)))
+        return b""
+
+    return at
+
+
+def _pe_in_one_section(layout: dict[str, Any], rva: int, n: int) -> bool:
+    """True if ``[rva, rva + n)`` lies inside one section as mapped."""
+    return any(
+        va <= rva and rva + n <= va + (vsize or rsize)
+        for _name, va, vsize, _rptr, rsize, _chars in layout["sections"]
+    )
+
+
+class _PeTables:
+    """Where the loader writes into a PE image as it maps it, read from the image's tables:
+    ``masks`` (``(rva, size)`` it overwrites: left out), ``rebase`` (``(rva, width)`` of each
+    address it adds its load delta to) and ``unread`` (tables that could not be read; their
+    places stay in the comparison, so they can only cause a false alarm)."""
+
+    def __init__(self) -> None:
+        self.masks: list[tuple[int, int]] = []
+        self.rebase: list[tuple[int, int]] = []
+        self.unread: list[str] = []
+
+
+def _pe_blocks(data: bytes) -> list[tuple[int, bytes]] | None:
+    """``(page rva, entries)`` of a list of relocation blocks (page RVA, block size, entries),
+    or None if it is malformed."""
+    out, pos = [], 0
+    while pos + 8 <= len(data):
+        page, block = struct.unpack_from("<II", data, pos)
+        if block < 8 or pos + block > len(data):
+            return None
+        out.append((page, data[pos + 8 : pos + block]))
+        pos += block
+    return out if pos == len(data) else None
+
+
+def _pe_base_relocations(
+    layout: dict[str, Any], at: Callable[[int, int], bytes], t: _PeTables
+) -> None:
+    dirs = layout["dirs"]
+    if len(dirs) <= _PE_RELOC_DIR or not dirs[_PE_RELOC_DIR][0]:
+        return
+    rva, size = dirs[_PE_RELOC_DIR]
+    data = at(rva, size)
+    blocks = (
+        _pe_blocks(data) if len(data) == size and _pe_in_one_section(layout, rva, size) else None
+    )
+    if blocks is None:
+        t.unread.append("base relocation table")
+        return
+    other = set()
+    for page, entries in blocks:
+        for (e,) in struct.iter_unpack("<H", entries[: len(entries) & ~1]):
+            kind, where = e >> 12, page + (e & 0xFFF)
+            if kind in _PE_REL_WIDTH:
+                t.rebase.append((where, _PE_REL_WIDTH[kind]))
+            elif kind != _PE_REL_ABSOLUTE:
+                other.add(kind)
+    t.unread += [f"base relocation type {k}" for k in sorted(other)]
+
+
+def _pe_import_address_table(layout: dict[str, Any], t: _PeTables) -> None:
+    dirs = layout["dirs"]
+    if len(dirs) <= _PE_IAT_DIR or not dirs[_PE_IAT_DIR][0]:
+        return
+    rva, size = dirs[_PE_IAT_DIR]
+    if _pe_in_one_section(layout, rva, size):
+        t.masks.append((rva, size))
+    else:
+        t.unread.append("import address table")
+
+
+def _pe_delay_load(layout: dict[str, Any], at: Callable[[int, int], bytes], t: _PeTables) -> None:
+    """The delay-load import address tables and module handles: the delay-load helper fills
+    them on a function's first call, also where they lie in a section mapped read-only."""
+    dirs, ptr = layout["dirs"], 8 if layout["plus"] else 4
+    if len(dirs) <= _PE_DELAY_DIR or not dirs[_PE_DELAY_DIR][0]:
+        return
+    rva, size = dirs[_PE_DELAY_DIR]
+    table = at(rva, size)
+    if len(table) != size or not _pe_in_one_section(layout, rva, size):
+        t.unread.append("delay-load import table")
+        return
+    for pos in range(0, size - 31, 32):
+        attrs, _name, handle, iat, names = struct.unpack_from("<5I", table, pos)
+        if not (attrs or handle or iat or names):
+            return
+        if not attrs & 1:
+            t.unread.append("delay-load descriptor holding addresses")
+            continue
+        count = 0
+        while count < 1 << 16:
+            entry = at(names + ptr * count, ptr)
+            if len(entry) < ptr or not int.from_bytes(entry, "little"):
+                break
+            count += 1
+        if len(entry) < ptr or count >= 1 << 16:
+            t.unread.append("delay-load name table")
+            continue
+        for where, n in ((handle, ptr if handle else 0), (iat, ptr * count)):
+            if not n:
+                continue
+            if _pe_in_one_section(layout, where, n):
+                t.masks.append((where, n))
+            else:
+                t.unread.append("delay-load import address table")
+
+
+def _pe_dynamic_relocations(
+    layout: dict[str, Any], at: Callable[[int, int], bytes], t: _PeTables
+) -> None:
+    """The places the load configuration's dynamic value relocation table (DVRT) lets the
+    loader patch: the function-override thunks of current Windows DLLs and of the MSVC
+    runtime DLLs (``fothk``), and the instructions of the other symbols it reads."""
+    dirs, plus = layout["dirs"], layout["plus"]
+    if len(dirs) <= _PE_LOAD_CONFIG_DIR or not dirs[_PE_LOAD_CONFIG_DIR][0]:
+        return
+    lc_rva = dirs[_PE_LOAD_CONFIG_DIR][0]
+    field = _PE_DVRT_FIELD[plus]
+    head = at(lc_rva, 4)
+    if len(head) < 4:
+        t.unread.append("load configuration")
+        return
+    if struct.unpack_from("<I", head)[0] < field + 6:  # its own Size, as the loader reads it
+        return  # a load configuration from before the table existed
+    where = at(lc_rva + field, 6)
+    if len(where) < 6:
+        t.unread.append("load configuration")
+        return
+    offset, section = struct.unpack_from("<IH", where)
+    if not section:
+        return
+    if section > len(layout["sections"]):
+        t.unread.append("dynamic relocation table")
+        return
+    rva = layout["sections"][section - 1][1] + offset
+    hdr = at(rva, 8)
+    version, size = struct.unpack_from("<II", hdr) if len(hdr) == 8 else (0, -1)
+    data = at(rva + 8, size) if size >= 0 else b""
+    if len(data) != size or not _pe_in_one_section(layout, rva, 8 + size):
+        t.unread.append("dynamic relocation table")
+        return
+    if version != 1:
+        t.unread.append(f"dynamic relocation table version {version}")
+        return
+    entry = "<QI" if plus else "<II"
+    step, pos = struct.calcsize(entry), 0
+    while pos < size:
+        if pos + step > size:
+            t.unread.append("dynamic relocation table")
+            return
+        symbol, n = struct.unpack_from(entry, data, pos)
+        body = data[pos + step : pos + step + n]
+        pos += step + n
+        if len(body) != n:
+            t.unread.append("dynamic relocation table")
+            return
+        if not _pe_dynamic_entry(symbol, body, t):
+            t.unread.append(f"dynamic relocation symbol {symbol}")
+
+
+def _pe_dynamic_entry(symbol: int, body: bytes, t: _PeTables) -> bool:
+    """Adds the places one DVRT entry names to ``t``; False if it is not read."""
+    if symbol == _PE_DVRT_FUNCTION_OVERRIDE:
+        # IMAGE_FUNCTION_OVERRIDE_HEADER (size of the records), then records: original RVA,
+        # BDD offset, size of the RVA list, size of the relocation blocks (entries: kind in
+        # the top 4 bits, page offset below); the branch descriptor data after the records
+        # holds no place the loader writes
+        if len(body) < 4 or struct.unpack_from("<I", body)[0] > len(body) - 4:
+            return False
+        records = body[4 : 4 + struct.unpack_from("<I", body)[0]]
+        found: list[tuple[int, int]] = []
+        rp = 0
+        while rp < len(records):
+            if rp + 16 > len(records):
+                return False
+            _orig, _bdd, rvas, size = struct.unpack_from("<IIII", records, rp)
+            start = rp + 16 + rvas
+            blocks = _pe_blocks(records[start : start + size])
+            if start + size > len(records) or blocks is None:
+                return False
+            for page, entries in blocks:
+                for (e,) in struct.iter_unpack("<H", entries[: len(entries) & ~1]):
+                    kind = e >> 12
+                    if kind in _PE_OVERRIDE_BYTES:
+                        found.append((page + (e & 0xFFF), _PE_OVERRIDE_BYTES[kind]))
+                    elif kind:
+                        return False
+            rp = start + size
+        t.masks += found
+        return True
+    blocks = _pe_blocks(body)
+    if blocks is None:
+        return False
+    if symbol in (_PE_DVRT_ARM64X, _PE_DVRT_ARM64_KERNEL_IMPORT):
+        t.masks += [(page, 0x1000) for page, _entries in blocks]
+        return True
+    width = {_PE_DVRT_IMPORT_CONTROL: 4, _PE_DVRT_INDIR_CONTROL: 2, _PE_DVRT_SWITCHTABLE: 2}
+    if symbol not in width:
+        return False
+    fmt = "<I" if width[symbol] == 4 else "<H"
+    for page, entries in blocks:
+        usable = len(entries) - len(entries) % width[symbol]
+        for (e,) in struct.iter_unpack(fmt, entries[:usable]):
+            t.masks.append((page + (e & 0xFFF), _PE_INSTRUCTION_BYTES))
+    return True
+
+
+def _pe_tables(layout: dict[str, Any], at: Callable[[int, int], bytes]) -> _PeTables:
+    t = _PeTables()
+    _pe_base_relocations(layout, at, t)
+    _pe_import_address_table(layout, t)
+    _pe_delay_load(layout, at, t)
+    _pe_dynamic_relocations(layout, at, t)
+    t.masks.sort()
+    t.rebase.sort()
+    return t
+
+
+def _pe_read_only_digest(
+    layout: dict[str, Any],
+    at: Callable[[int, int], bytes],
+    t: _PeTables,
+    base: int,
+    code_only: bool = False,
+) -> str | None:
+    """SHA-256 of every section the loader maps read-only (code, read-only data) as it would
+    be at load address 0: each address the loader relocated has ``base`` (the address the
+    image was loaded at, or the preferred base for a file) taken off, and the places it
+    overwrites (``t.masks``) are zeroed, so a loaded image and the file it came from give the
+    same digest and a changed pointer is still seen. Sections written all the same
+    (``_PE_WRITTEN_READ_ONLY``) are left out; with ``code_only``, every section that is not
+    executable too. None if a section cannot be read."""
+    mstarts = [m[0] for m in t.masks]
+    reach = max((k for _m, k in t.masks), default=0)
+    rstarts = [r[0] for r in t.rebase]
+    h = hashlib.sha256()
+    total = 0
+    for name, va, vsize, _rptr, rsize, chars in layout["sections"]:
+        n = min(vsize or rsize, rsize)
+        if chars & _SCN_MEM_WRITE or name in _PE_WRITTEN_READ_ONLY or n <= 0:
+            continue
+        if code_only and not chars & _SCN_MEM_EXECUTE:
+            continue
+        total += n
+        if total > 1 << 30:
+            return None
+        data = bytearray(at(va, n))
+        if len(data) != n:
+            return None
+        for r, w in t.rebase[bisect.bisect_left(rstarts, va) :]:
+            if r + w > va + n:
+                break
+            value = int.from_bytes(data[r - va : r - va + w], "little")
+            data[r - va : r - va + w] = ((value - base) % (1 << 8 * w)).to_bytes(w, "little")
+        for m, k in t.masks[max(0, bisect.bisect_left(mstarts, va - reach)) :]:
+            if m >= va + n:
+                break
+            lo, hi = max(m, va) - va, min(m + k, va + n) - va
+            if lo < hi:
+                data[lo:hi] = bytes(hi - lo)
+        h.update(struct.pack("<II", va, n))
+        h.update(data)
+    return h.hexdigest()
+
+
+def _pe_read_only(
+    read: Callable[[int, int], bytes],
+    in_memory: bool,
+    base: int | None = None,
+    code_only: bool = False,
+) -> tuple[str, list[str]] | None:
+    """``(identity, tables not read)`` of a PE image's read-only sections
+    (:func:`_pe_read_only_digest`, after the header's machine, time stamp, image size and
+    checksum); None if it is not a PE image. ``base``: where the image in memory was loaded
+    (``read.base`` by default); a file is taken at its preferred base. A section that cannot
+    be read gives an identity of its side alone, which equals no identity of the other."""
+    layout = _pe_layout(read)
+    if layout is None:
+        return None
+    if in_memory:
+        at, base = read, getattr(read, "base", None) if base is None else base
+        if base is None:
+            raise ValueError("the load address of an image in memory is needed")
+    else:
+        at, base = _pe_file_at(read, layout), layout["image_base"]
+    t = _pe_tables(layout, at)
+    digest = _pe_read_only_digest(layout, at, t, base, code_only)
+    if digest is None:
+        return f"{layout['head']}-unreadable-{'memory' if in_memory else 'file'}", t.unread
+    return f"{layout['head']}-{digest}", t.unread
+
+
+def _pe(read: Callable[[int, int], bytes], in_memory: bool, base: int | None = None) -> str | None:
+    """The identity :func:`_pe_read_only` gives (without the tables not read)."""
+    got = _pe_read_only(read, in_memory, base)
+    return None if got is None else got[0]
+
+
+def _pe_file_digest(read: Callable[[int, int], bytes]) -> str | None:
+    """``pe:<header fields>-<SHA-256>`` of everything a PE file maps (its headers and every
+    section's raw data, writable data included), or ``pe-unreadable-file`` if part of it
+    cannot be read; None if it is not a PE file."""
+    layout = _pe_layout(read)
+    if layout is None:
+        return None
+    h = hashlib.sha256()
+    total = 0
+    for off, n in [(0, layout["size_of_headers"])] + [
+        (rptr, rsize) for _name, _va, _vsize, rptr, rsize, _chars in layout["sections"]
+    ]:
+        total += n
+        data = read(off, n) if total <= 1 << 30 else b""
+        if len(data) != n:
+            return "pe-unreadable-file"
+        h.update(struct.pack("<QQ", off, n))
+        h.update(data)
+    return f"{layout['head']}-{h.hexdigest()}"
+
+
+_warned_images: set[tuple[str, str]] = set()
+
+
+def _warn_image(path: str, what: str) -> None:
+    """A warning, once per image and reason, that part of an image's check was not made."""
+    if (path, what) in _warned_images:
+        return
+    _warned_images.add((path, what))
+    import warnings
+
+    warnings.warn(f"{path}: {what}", RuntimeWarning, stacklevel=3)
+
+
+def _nt_file_id(handle: int) -> bytes | None:  # pragma: no cover - Windows only
+    """The volume and file ID of an open file (``FileIdInfo``; without it, the volume serial
+    number and file index), or None."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    ex = k32.GetFileInformationByHandleEx
+    ex.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    ex.restype = ctypes.c_int
+    buf = ctypes.create_string_buffer(24)  # FILE_ID_INFO
+    if ex(handle, 18, buf, 24):
+        return b"id:" + buf.raw
+    old = k32.GetFileInformationByHandle
+    old.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    old.restype = ctypes.c_int
+    info = ctypes.create_string_buffer(52)  # BY_HANDLE_FILE_INFORMATION
+    if old(handle, info):
+        serial = struct.unpack_from("<I", info.raw, 28)[0]
+        high, low = struct.unpack_from("<II", info.raw, 44)
+        return b"ix:" + struct.pack("<IQ", serial, high << 32 | low)
+    return None
+
+
+def _nt_file_system(handle: int) -> str | None:  # pragma: no cover - Windows only
+    """The name of the file system of an open file (``NTFS``, ``ReFS``, ``FAT32``, ...)."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    get = k32.GetVolumeInformationByHandleW
+    get.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p,
+                    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]  # fmt: skip
+    get.restype = ctypes.c_int
+    name = ctypes.create_unicode_buffer(64)
+    return name.value if get(handle, None, 0, None, None, None, name, len(name)) else None
+
+
+def _nt_mapped_file_id(base: int) -> bytes | None:  # pragma: no cover - Windows only
+    """The volume and file ID of the file the image at ``base`` is mapped from. Its name is
+    the file's current one (``GetMappedFileNameW``: a renamed file is followed), as an NT
+    device path, opened through ``\\\\?\\GLOBALROOT``."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    mapped = k32.K32GetMappedFileNameW
+    mapped.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    mapped.restype = ctypes.c_uint32
+    buf = ctypes.create_unicode_buffer(32768)
+    if not mapped(k32.GetCurrentProcess(), base, buf, len(buf)):
+        return None
+    create = k32.CreateFileW
+    create.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                       ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]  # fmt: skip
+    create.restype = ctypes.c_void_p
+    # FILE_READ_ATTRIBUTES, every share mode, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS
+    h = create("\\\\?\\GLOBALROOT" + buf.value, 0x80, 7, None, 3, 0x02000000, None)
+    if h in (None, ctypes.c_void_p(-1).value):
+        return None
+    try:
+        return _nt_file_id(h)
+    finally:
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle(h)
+
+
+def _nt_module_file_name(base: int) -> str | None:  # pragma: no cover - Windows only
+    """The path the image at ``base`` was loaded from (``GetModuleFileNameW``, fixed at
+    load), or None."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    get = k32.GetModuleFileNameW
+    get.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    get.restype = ctypes.c_uint32
+    buf = ctypes.create_unicode_buffer(32768)
+    return buf.value if get(base, buf, len(buf)) else None
+
+
+def _pe_id_in_memory(base: int) -> str | None:  # pragma: no cover - Windows only
+    """Identity of the loaded PE image at ``base``, the counterpart of
+    :func:`_elf_id_in_memory`.
+
+    The file the image is mapped from must be the file now at the path it was loaded from:
+    the same volume and file ID, on a file system whose file IDs name one file for its
+    lifetime (``_NT_STABLE_FILE_IDS``). Windows refuses to open a file for writing while an
+    image section maps it, so that file's bytes are the ones mapped, writable and read-only
+    data included; a rebuild that replaces the file (renaming the loaded one aside, as
+    installers and these tests do) is a new file ID. As a second check, the code in memory
+    must be the file's (:func:`_pe_read_only` of the executable sections, relocated
+    addresses rebased and the places the loader overwrites left out). Read-only data is not
+    compared in memory: an image may rewrite it itself (``.mrdata``; MinGW's runtime
+    pseudo-relocator fills the ``.refptr`` slots of auto-imported data, as casadi's
+    extension and ``libcasadi.dll`` show), and the file ID already covers it. The identity
+    is then :func:`_pe_file_digest` of the file, which :func:`image_id_of_file` computes for
+    the file that was hashed. Otherwise it is ``pe-stale:`` or, where the check cannot be
+    made, ``pe-unverified:`` (with a warning); neither equals a file's identity, so the node
+    is uncacheable: a false alarm at worst."""
+    head = _Mem(base, 0x1000)  # the header page
+    layout = _pe_layout(head)
+    if layout is None:
+        return f"pe-unverified:{base:x}"
+    mem = _Mem(base, layout["size_of_image"])
+    path = _nt_module_file_name(base)
+    if not path:
+        return f"pe-unverified:{base:x}"
+    import msvcrt
+
+    try:
+        with open(path, "rb") as f:
+            handle = msvcrt.get_osfhandle(f.fileno())  # type: ignore[attr-defined]
+            here, system = _nt_file_id(handle), _nt_file_system(handle)
+            data = f.read()
+    except OSError:
+        return f"pe-stale:{base:x}"
+    if system not in _NT_STABLE_FILE_IDS:
+        _warn_image(path, f"on a {system or 'unknown'} file system a file ID may name another "
+                    "file later, so the loaded image cannot be checked; keys that include it "
+                    "are uncacheable")  # fmt: skip
+        return f"pe-unverified:{base:x}"
+    mapped = _nt_mapped_file_id(base)
+    if here is None or mapped is None:
+        _warn_image(path, "the file ID of the image or of its file could not be read; "
+                    "keys that include it are uncacheable")  # fmt: skip
+        return f"pe-unverified:{base:x}"
+    if here != mapped:
+        return f"pe-stale:{base:x}"
+
+    def read(off: int, n: int) -> bytes:
+        return data[off : off + n] if off >= 0 else b""
+
+    in_memory = _pe_read_only(mem, True, base, code_only=True)
+    on_disk = _pe_read_only(read, False, code_only=True)
+    if in_memory is None or on_disk is None:
+        return f"pe-unverified:{base:x}"
+    for what in sorted(set(in_memory[1] + on_disk[1])):
+        _warn_image(path, f"{what} not read; its places are compared as they are")
+    if in_memory[0] != on_disk[0]:
+        return f"pe-stale:{base:x}"
+    return _pe_file_digest(read)
 
 
 def _pe_imports_in_memory(base: int) -> list[tuple[str, bool]]:  # pragma: no cover - Windows
-    """Names of the DLLs a loaded PE32+ image imports (delay-loaded ones are weak)."""
-    read = _Mem(base)
-    lfanew = struct.unpack_from("<I", read(0x3C, 4))[0]
-    opt = lfanew + 24
-    if struct.unpack_from("<H", read(opt, 2))[0] != 0x20B:  # PE32+ only
-        return []
-    dirs = opt + 112
+    """Names of the DLLs a loaded PE32+ image imports (delay-loaded ones are weak). Every
+    read stays within the image (``SizeOfImage``); a read outside it raises."""
+    layout = _pe_layout(_Mem(base, 0x1000))
+    if layout is None or not layout["plus"]:  # PE32+ only
+        raise ValueError("not a PE32+ image")
+    read = _Mem(base, layout["size_of_image"])
     out: list[tuple[str, bool]] = []
     for index, size, name_at, weak in ((1, 20, 12, False), (13, 32, 4, True)):
-        rva, _n = struct.unpack_from("<II", read(dirs + 8 * index, 8))
+        rva = layout["dirs"][index][0] if len(layout["dirs"]) > index else 0
         if not rva:
             continue
         for i in range(4096):
             desc = read(rva + size * i, size)
+            if len(desc) < size:
+                raise ValueError("import descriptor outside the image")
             if not any(desc):
                 break
             name_rva = struct.unpack_from("<I", desc, name_at)[0]
             if name_rva:
-                out.append((os.fsdecode(ctypes.string_at(base + name_rva)), weak))
+                name = read(name_rva, min(260, layout["size_of_image"] - name_rva))
+                if b"\0" not in name:
+                    raise ValueError("import name outside the image")
+                out.append((os.fsdecode(name.split(b"\0", 1)[0]), weak))
     return out
 
 
@@ -579,7 +1125,10 @@ def image_id_in_memory(base: int) -> str | None:
     try:
         head = read(0, 4)
         if head[:2] == b"MZ":  # pragma: no cover - Windows only
-            return _pe(read)
+            try:
+                return _pe_id_in_memory(base)
+            except Exception:
+                return f"pe-unverified:{base:x}"  # equals no file's identity
         if head == _ELF_MAGIC:
             info = _elf(read, in_memory=True)
             if info is not None and not info["uuid"]:
@@ -671,7 +1220,7 @@ def image_id_of_file(read: Callable[[int, int], bytes], like: str | None) -> str
         return None
     try:
         if like.startswith("pe:"):  # pragma: no cover - Windows only
-            return _pe(read)
+            return _pe_file_digest(read)
         if like.startswith("elf-"):
             info = _elf(read, in_memory=False)
             if info is None:
@@ -889,20 +1438,3 @@ def _loaded_images_nt() -> list[tuple[str, int]]:  # pragma: no cover - Windows 
         if h and get_name(h, buf, len(buf)):
             out.append((buf.value, h))
     return out
-
-
-def module_by_name_nt(name: str) -> tuple[str, int] | None:  # pragma: no cover - Windows only
-    """The loaded DLL the Windows loader binds the import ``name`` to (it reuses a loaded
-    module of that base name): ``(file name, base)``, or None."""
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    get = k32.GetModuleHandleW
-    get.argtypes = [ctypes.c_wchar_p]
-    get.restype = ctypes.c_void_p
-    h = get(name)
-    if not h:
-        return None
-    get_name = k32.GetModuleFileNameW
-    get_name.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
-    get_name.restype = ctypes.c_uint32
-    buf = ctypes.create_unicode_buffer(32768)
-    return (buf.value, h) if get_name(h, buf, len(buf)) else None

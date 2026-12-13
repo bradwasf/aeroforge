@@ -21,6 +21,8 @@ import sys
 import sysconfig
 from pathlib import Path
 
+import _native_build as native
+
 HERE = Path(__file__).parent
 
 PROC = r"""
@@ -85,11 +87,7 @@ def node_module(d: Path, name: str, tid: str, imports: str, expr: str, body: str
 
 
 def have_cc() -> bool:
-    try:
-        subprocess.run(["cc", "--version"], capture_output=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    return True
+    return native.have_cc()
 
 
 def _cc(dest: Path, src: str, out: str) -> Path:
@@ -99,14 +97,10 @@ def _cc(dest: Path, src: str, out: str) -> Path:
     flags = ["-shared", "-fPIC"]
     if sys.platform == "darwin":
         flags += ["-undefined", "dynamic_lookup"]
-    subprocess.run(
-        ["cc", *flags, "-I", sysconfig.get_paths()["include"], "-o", str(tmp), str(c)],
-        check=True,
-        capture_output=True,
-    )
+    native.cc([*flags, "-I", sysconfig.get_paths()["include"], "-o", str(tmp), str(c)])
     c.unlink()
     target = dest / out
-    os.replace(tmp, target)  # a new inode, as compilers and installers write binaries
+    native.replace(tmp, target)  # a new inode, as compilers and installers write binaries
     return target
 
 
@@ -180,7 +174,7 @@ def build_reexporter(dest: Path) -> Path:
 
 
 def plain_lib_name() -> str:
-    return "libr6plain" + (".dylib" if sys.platform == "darwin" else ".so")
+    return native.shlib("r6plain")
 
 
 def build_plain_lib(dest: Path, value: float) -> Path:

@@ -13,7 +13,9 @@ import tarfile
 import urllib.parse
 from pathlib import Path
 
+import _build_host as build_host
 import pytest
+from _build_host import build_host_only
 from components_helpers import HttpsServer, Publisher, ThrowawayCA
 from verify_components_r2_binscan import LINUX, _problems, elf
 from verify_components_r2_service import _client
@@ -88,12 +90,13 @@ def test_maps_of_both_linkers_list_the_loaded_archives() -> None:
 
 
 def _log_with_map(tmp: Path, map_text: str, args: str = "-o p a.o") -> Path:
-    (tmp / "p.map").write_text(map_text)
+    (tmp / "p.map").write_text(map_text, newline="")
     log = tmp / "arglog.txt"
-    log.write_text(f"{tmp}\tcc {args}\tmap={tmp / 'p.map'}\n")
+    log.write_text(f"{tmp}\tcc {args}\tmap={tmp / 'p.map'}\n", newline="")
     return log
 
 
+@build_host_only
 def test_an_archive_only_the_map_shows_is_refused(tmp_path: Path) -> None:
     """Whatever spelling brought it in (here: none visible in the arguments), the map decides."""
     log = _log_with_map(tmp_path, GNU_MAP)
@@ -106,13 +109,14 @@ def test_an_archive_only_the_map_shows_is_refused(tmp_path: Path) -> None:
     assert res["used"] == ["foo", "libgcc", "libgfortran"] and len(res["linker_map_archives"]) == 3
 
 
+@build_host_only
 def test_builds_require_a_readable_map_for_every_link(tmp_path: Path) -> None:
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tcc -o p a.o\n")
+    log.write_text(f"{tmp_path}\tcc -o p a.o\n", newline="")
     assert check_static_links(log, [], linker="ld64")["used"] == []
     with pytest.raises(SystemExit, match="link with no linker map"):
         check_static_links(log, [], linker="ld64", require_maps=True)
-    log.write_text(f"{tmp_path}\tcc -o p a.o\tmap={tmp_path / 'gone.map'}\n")
+    log.write_text(f"{tmp_path}\tcc -o p a.o\tmap={tmp_path / 'gone.map'}\n", newline="")
     with pytest.raises(SystemExit, match="missing or not understood"):
         check_static_links(log, [], linker="ld64", require_maps=True)
     with pytest.raises(SystemExit, match="missing or not understood"):
@@ -126,7 +130,7 @@ def test_ccwrap_records_the_map_of_a_real_link_and_the_libgcc_family_is_declared
     fc = shutil.which("gfortran")
     if fc is None:
         pytest.skip("needs gfortran")
-    (tmp_path / "p.f").write_text("      program p\n      write(*,*) sqrt(2.0d0)\n      end\n")
+    (tmp_path / "p.f").write_text("      program p\n      write(*,*) sqrt(2.0d0)\n      end\n", newline="")
     log = tmp_path / "arglog.txt"
     subprocess.run(["sh", WRAP, fc, "-O2", "-o", "p", "p.f", "-static-libgfortran", "-static-libgcc"],
                    cwd=tmp_path, check=True, env={**os.environ, "AEROFORGE_ARGLOG": str(log)})
@@ -157,10 +161,10 @@ def _arch(p: Path) -> Path:
 def test_more_ld64_spellings_are_judged_by_content(tmp_path: Path, args: str, files: list[str]) -> None:
     for f in files:
         _arch(tmp_path / f)
-    (tmp_path / "a.rsp").write_text("@b.rsp\n")
-    (tmp_path / "b.rsp").write_text("'libfoo.a'\n")
+    (tmp_path / "a.rsp").write_text("@b.rsp\n", newline="")
+    (tmp_path / "b.rsp").write_text("'libfoo.a'\n", newline="")
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tcc -o p a.o {args}\n")
+    log.write_text(f"{tmp_path}\tcc -o p a.o {args}\n", newline="")
     with pytest.raises(SystemExit, match="not declared"):
         check_static_links(log, [], linker="ld64")
 
@@ -170,10 +174,12 @@ def test_more_ld64_spellings_are_judged_by_content(tmp_path: Path, args: str, fi
                                      "linker_rsp"])
 def test_argument_forms_without_a_map(tmp_path: Path, linker: str, variant: str) -> None:
     """The argument-list layer alone (logs without a map) sees every R3-L1 form."""
+    if os.name == "nt" and variant in ("filelist", "library_path"):
+        pytest.skip(build_host.REASON)  # these two name an absolute host path in the log
     extra = ""
     if variant == "filelist":
         _arch(tmp_path / "libfoo.a")
-        (tmp_path / "list.txt").write_text(f"{tmp_path}/libfoo.a\n")
+        (tmp_path / "list.txt").write_text(f"{tmp_path}/libfoo.a\n", newline="")
         args = "-Wl,-filelist,list.txt"
     elif variant == "library_path":
         _arch(tmp_path / "d" / "libm.a")
@@ -186,14 +192,14 @@ def test_argument_forms_without_a_map(tmp_path: Path, linker: str, variant: str)
         args = "vendor.o"
     elif variant == "driver_rsp":
         _arch(tmp_path / "libfoo.a")
-        (tmp_path / "args.rsp").write_text("-Wl,-L.,-lfoo\n")
+        (tmp_path / "args.rsp").write_text("-Wl,-L.,-lfoo\n", newline="")
         args = "@args.rsp"  # driver syntax inside: only the driver's expansion reads it
     else:
         _arch(tmp_path / "libfoo.a")
-        (tmp_path / "ld.rsp").write_text("-L. -lfoo\n")
+        (tmp_path / "ld.rsp").write_text("-L. -lfoo\n", newline="")
         args = "-Wl,@ld.rsp"
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tcc -o p a.o {args}{extra}\n")
+    log.write_text(f"{tmp_path}\tcc -o p a.o {args}{extra}\n", newline="")
     with pytest.raises(SystemExit, match="not declared"):
         check_static_links(log, [], linker=linker)
 
@@ -203,33 +209,33 @@ def test_unreadable_inputs_and_scripts_fail_closed(tmp_path: Path) -> None:
     for args, why in (("@missing.rsp", "response file missing.rsp cannot be read"),
                       ("-Wl,-filelist,nolist.txt", "-filelist nolist.txt cannot be read"),
                       ("-Wl,-T,link.ld", "linker script link.ld cannot be read")):
-        log.write_text(f"{tmp_path}\tgcc -o p a.o {args}\n")
+        log.write_text(f"{tmp_path}\tgcc -o p a.o {args}\n", newline="")
         with pytest.raises(SystemExit, match=why):
             check_static_links(log, [], linker="gnu")
-    (tmp_path / "libbar.so").write_text("SEARCH_DIR(/opt/x)\nGROUP ( libbar.so.1 )\n")
-    log.write_text(f"{tmp_path}\tgcc -o p a.o -L. -lbar\n")
+    (tmp_path / "libbar.so").write_text("SEARCH_DIR(/opt/x)\nGROUP ( libbar.so.1 )\n", newline="")
+    log.write_text(f"{tmp_path}\tgcc -o p a.o -L. -lbar\n", newline="")
     with pytest.raises(SystemExit, match="linker script command SEARCH_DIR"):
         check_static_links(log, [], linker="gnu")
     # the C library's own script names shared objects only: accepted
     (tmp_path / "libc.so").write_text("/* GNU ld script */\nOUTPUT_FORMAT(elf64-littleaarch64)\n"
-                                      f"GROUP ( {tmp_path}/libc.so.6 AS_NEEDED ( {tmp_path}/ld.so.1 ) )\n")
+                                      f"GROUP ( {tmp_path}/libc.so.6 AS_NEEDED ( {tmp_path}/ld.so.1 ) )\n", newline="")
     for n in ("libc.so.6", "ld.so.1"):
         (tmp_path / n).write_bytes(b"\x7fELF\x02\x01\x01")
-    log.write_text(f"{tmp_path}\tgcc -o p a.o -L. -lc\n")
+    log.write_text(f"{tmp_path}\tgcc -o p a.o -L. -lc\n", newline="")
     assert check_static_links(log, [], linker="gnu")["used"] == []
 
 
 def test_content_not_name_decides(tmp_path: Path) -> None:
     (tmp_path / "libfoo.a").write_bytes(b"\x7fELF\x02\x01\x01")   # an ELF named .a is not an archive
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tgcc -o p a.o libfoo.a\n")
+    log.write_text(f"{tmp_path}\tgcc -o p a.o libfoo.a\n", newline="")
     assert check_static_links(log, [], linker="gnu")["used"] == []
     # a universal (fat) file holding an archive slice is an archive
     fat = bytearray(b"\xca\xfe\xba\xbe" + (1).to_bytes(4, "big") + bytes(20))
     fat[8 + 8:8 + 12] = (64).to_bytes(4, "big")
     (tmp_path / "libfat.dylib").write_bytes(bytes(fat) + bytes(64 - len(fat)) + b"!<arch>\n")
     assert linkcheck.file_kind(tmp_path / "libfat.dylib") == "archive"
-    log.write_text(f"{tmp_path}\tcc -o p a.o -L. -lfat\n")
+    log.write_text(f"{tmp_path}\tcc -o p a.o -L. -lfat\n", newline="")
     with pytest.raises(SystemExit, match=r"libfat\.dylib"):
         check_static_links(log, [], linker="ld64")
 
