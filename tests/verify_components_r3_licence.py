@@ -20,6 +20,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))
@@ -36,9 +37,9 @@ needs_ld64 = pytest.mark.skipif(not DARWIN or shutil.which("cc") is None, reason
 # R2-L2 variants: static archives that reach the link without "-lfoo" / "*.a" on the log line
 # =============================================================================================
 def _prep(d: Path) -> None:
-    (d / "foo.c").write_text("int aeroforge_r3_probe(void){return 42;}\n")
+    (d / "foo.c").write_text("int aeroforge_r3_probe(void){return 42;}\n", newline="")
     (d / "main.c").write_text(
-        "int aeroforge_r3_probe(void);\nint main(void){return aeroforge_r3_probe()==42?0:1;}\n")
+        "int aeroforge_r3_probe(void);\nint main(void){return aeroforge_r3_probe()==42?0:1;}\n", newline="")
     for src, obj in (("foo.c", "foo.o"), ("main.c", "main.o")):
         subprocess.run(["cc", "-c", src, "-o", obj], cwd=d, check=True)
     subprocess.run(["ar", "rcs", "libfoo.a", "foo.o"], cwd=d, check=True)
@@ -55,6 +56,7 @@ def _link(d: Path, args: list[str], env: dict[str, str] | None = None) -> Path:
     return log
 
 
+@build_host_only
 @needs_cc
 def test_control_dash_l_archive_is_refused(tmp_path: Path) -> None:
     """The verifier's round-2 case still holds (control for the variants below)."""
@@ -63,6 +65,7 @@ def test_control_dash_l_archive_is_refused(tmp_path: Path) -> None:
         check_static_links(_link(tmp_path, ["-L.", "-lfoo"]), [])
 
 
+@build_host_only
 @needs_cc
 def test_force_load_and_xlinker_dash_l_are_refused(tmp_path: Path) -> None:
     _prep(tmp_path)
@@ -83,10 +86,11 @@ _R3_L1 = ("R3-L1: check_static_links reads the ccwrap argument log literally and
 
 
 def _rsp(d: Path, text: str) -> list[str]:
-    (d / "args.rsp").write_text(text)
+    (d / "args.rsp").write_text(text, newline="")
     return ["@args.rsp"]
 
 
+@build_host_only
 @needs_cc
 @pytest.mark.parametrize("variant", ["rsp_dash_l", "rsp_archive", "wl_rsp", "archive_named_dot_o",
                                      "os_named_archive_after_L"])
@@ -97,7 +101,7 @@ def test_static_archive_variants_are_refused_unless_declared(tmp_path: Path, var
     elif variant == "rsp_archive":
         args = _rsp(tmp_path, "libfoo.a\n")
     elif variant == "wl_rsp":          # linker-expanded response file
-        (tmp_path / "ld.rsp").write_text("-L.\n-lfoo\n")
+        (tmp_path / "ld.rsp").write_text("-L.\n-lfoo\n", newline="")
         args = ["-Wl,@ld.rsp"]
     elif variant == "archive_named_dot_o":   # both linkers choose by content, not by suffix
         shutil.copy(tmp_path / "libfoo.a", tmp_path / "vendor.o")
@@ -116,7 +120,7 @@ def test_ld64_static_archive_variants_are_refused_unless_declared(tmp_path: Path
     _prep(tmp_path)
     env = None
     if variant == "filelist":
-        (tmp_path / "list.txt").write_text(f"{tmp_path}/libfoo.a\n")
+        (tmp_path / "list.txt").write_text(f"{tmp_path}/libfoo.a\n", newline="")
         args = ["-Wl,-filelist,list.txt"]
     elif variant == "dylib_that_is_an_archive":
         shutil.copy(tmp_path / "libfoo.a", tmp_path / "libfoo.dylib")
@@ -146,10 +150,10 @@ def test_gnu_static_archive_variants_are_refused_unless_declared(tmp_path: Path,
     else:
         (tmp_path / "sub").mkdir()
         (tmp_path / "sub" / "libbar_impl.a").write_bytes(b"!<arch>\n")
-        (tmp_path / "libbar.so").write_text(f"GROUP ( {tmp_path}/sub/libbar_impl.a )\n")
+        (tmp_path / "libbar.so").write_text(f"GROUP ( {tmp_path}/sub/libbar_impl.a )\n", newline="")
         args = "-L. -lbar"
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tgcc -c main.c -o main.o\n{tmp_path}\tgcc -o main main.o {args}\n")
+    log.write_text(f"{tmp_path}\tgcc -c main.c -o main.o\n{tmp_path}\tgcc -o main main.o {args}\n", newline="")
     with pytest.raises(SystemExit, match="not declared"):
         check_static_links(log, [], linker="gnu")
 
@@ -170,15 +174,15 @@ def _notice_problems(expr: str, entries: list[tuple[str, str]],
     program's licence is named, as every build writes it (round 3); None leaves it out."""
     d = Path(tempfile.mkdtemp())
     try:
-        (d / "COPYING").write_text("x")
-        (d / "L").write_text("x")
+        (d / "COPYING").write_text("x", newline="")
+        (d / "L").write_text("x", newline="")
         doc = {
             "format": "aeroforge-notices/1", "licence": expr, "licence_files": ["COPYING"],
             "static_libraries": [{"name": n, "licence": lic, "licence_files": ["L"]} for n, lic in entries],
             "bundled_libraries": []}
         if program is not None:
             doc["program_licence"] = program
-        (d / "NOTICES.json").write_text(json.dumps(doc))
+        (d / "NOTICES.json").write_text(json.dumps(doc), newline="")
         return [p for p in binscan.check_notices(d, {"COPYING", "L", "NOTICES.json"}, [])
                 if "has no notice entry" in p or "program_licence" in p]
     finally:
@@ -259,7 +263,7 @@ def test_exceptions_need_pattern_and_reason(tmp_path: Path, monkeypatch: pytest.
     import _common
     import check_release
 
-    (tmp_path / "x.json").write_text(json.dumps({"build": {"binscan_exceptions": [{"pattern": "a"}]}}))
+    (tmp_path / "x.json").write_text(json.dumps({"build": {"binscan_exceptions": [{"pattern": "a"}]}}), newline="")
     monkeypatch.setattr(_common, "PACKAGING", tmp_path)
     from aeroforge.components.errors import ComponentError
     with pytest.raises(ComponentError, match="pattern and a reason"):

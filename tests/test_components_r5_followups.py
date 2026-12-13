@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 SC = ROOT / "scripts" / "components"
@@ -52,7 +53,7 @@ def _wrap(args: list[str], log: Path, cwd: Path, tool: str = "true", **env: str,
 def _archive(d: Path, name: str) -> Path:
     """A real ``ar`` archive (judged by content) named ``name`` in ``d``."""
     d.mkdir(parents=True, exist_ok=True)
-    (d / "und.c").write_text("int und(void){return 1;}\n")
+    (d / "und.c").write_text("int und(void){return 1;}\n", newline="")
     subprocess.run(["cc", "-c", "-o", str(d / "und.o"), str(d / "und.c")], check=True)
     subprocess.run(["ar", "rcs", str(d / name), str(d / "und.o")], check=True)
     return d / name
@@ -66,6 +67,7 @@ ODD = ["", " ", "a b", "'", "it's", '"', "\\", "\\'", "$HOME", "`id`", "$(id)", 
        "--", "-c d", "é", "\x01", "x=y", "'''", "a''b"]
 
 
+@build_host_only
 def test_ccwrap_logs_every_argument_exactly(tmp_path: Path) -> None:
     log = tmp_path / "log"
     for i, a in enumerate(ODD):
@@ -87,6 +89,7 @@ def test_quoted_stop_word_does_not_hide_a_link(tmp_path: Path) -> None:
     assert len(calls) == 7 and all("map" in f for _, _, f in calls)
 
 
+@build_host_only
 @pytest.mark.parametrize("bad", ["a\tb", "a\nb", "\t", "\n", "x\n"])
 def test_an_argument_with_a_tab_or_newline_stops_the_call(tmp_path: Path, bad: str) -> None:
     log = tmp_path / "log"
@@ -97,6 +100,7 @@ def test_an_argument_with_a_tab_or_newline_stops_the_call(tmp_path: Path, bad: s
     assert not log.exists() or log.read_text() == ""
 
 
+@build_host_only
 @pytest.mark.parametrize("name", ["dir\twith tab", "dir\nwith newline", "ends with newline\n"])
 def test_a_working_directory_with_a_tab_or_newline_stops_the_call(tmp_path: Path, name: str,
                                                                     ) -> None:
@@ -113,6 +117,7 @@ def test_library_path_or_log_path_with_a_newline_stops_the_call(tmp_path: Path) 
     assert p.returncode != 0 and "tab or newline" in p.stderr, p
 
 
+@build_host_only
 def test_without_a_log_ccwrap_only_runs_the_tool(tmp_path: Path) -> None:
     """Control: the tab/newline refusal is about the log; with no log ccwrap is transparent."""
     p = subprocess.run(["sh", WRAP, "printf", "%s|", "a\tb", "c\nd"], capture_output=True,
@@ -122,7 +127,7 @@ def test_without_a_log_ccwrap_only_runs_the_tool(tmp_path: Path) -> None:
 
 def test_a_tampered_quoted_line_is_refused(tmp_path: Path) -> None:
     log = tmp_path / "log"
-    log.write_text(f"{tmp_path}\t'cc' '-o' 'p\tquoting=sh\n")  # unbalanced quote
+    log.write_text(f"{tmp_path}\t'cc' '-o' 'p\tquoting=sh\n", newline="")  # unbalanced quote
     with pytest.raises(SystemExit, match="cannot be read"):
         linkcheck.parse_log(log)
 
@@ -130,7 +135,7 @@ def test_a_tampered_quoted_line_is_refused(tmp_path: Path) -> None:
 def test_legacy_space_joined_lines_still_parse(tmp_path: Path) -> None:
     """Hand-written logs in the old format (tests, older tools) keep their meaning."""
     log = tmp_path / "log"
-    log.write_text(f"{tmp_path}\tcc -o p m.o -lfoo\tmap=/x\n")
+    log.write_text(f"{tmp_path}\tcc -o p m.o -lfoo\tmap=/x\n", newline="")
     assert linkcheck.parse_log(log) == [(str(tmp_path), ["cc", "-o", "p", "m.o", "-lfoo"],
                                          {"map": "/x"})]
 
@@ -141,18 +146,18 @@ def test_mapped_link_is_checked_even_if_its_logged_line_reads_as_a_compile(tmp_p
     """Part 1 of the R5-L1 fix, independent of the log format: a call whose linker map exists
     is checked, here with a legacy line re-split on spaces into a "compile"."""
     _archive(tmp_path, "libundecl.a")
-    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")
+    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n", newline="")
     mp = tmp_path / "p.map"
     subprocess.run(["cc", "-o", "p", "m.c", "libundecl.a", f"-Wl,-map,{mp}"], cwd=tmp_path,
                    check=True)
     log = tmp_path / "log"
     log.write_text(f"{tmp_path}\tcc -o h ok.o\tmap={tmp_path / 'h.map'}\n"
                    f"{tmp_path}\tcc -DUSAGE=\"try --help for usage\" -o p m.c libundecl.a"
-                   f"\tmap={mp}\n")
+                   f"\tmap={mp}\n", newline="")
     assert not linkcheck.is_link(["cc", "-DUSAGE=\"try", "--help", "for", "usage\""])
     (tmp_path / "h.map").write_text(
         "# Path: h\n# Arch: arm64\n# Object files:\n[  0] linker synthesized\n[  1] ok.o\n"
-        "# Sections:\n# Address\tSize    \tSegment\tSection\n# Symbols:\n# Address\tSize\n")
+        "# Sections:\n# Address\tSize    \tSegment\tSection\n# Symbols:\n# Address\tSize\n", newline="")
     with pytest.raises(SystemExit, match="libundecl"):
         check_static_links(log, [], linker="ld64", require_maps=True)
 
@@ -161,13 +166,13 @@ def test_unwritten_map_of_a_compile_through_a_response_file_is_not_required(tmp_
                                                                             ) -> None:
     """Control: ccwrap asks for a map for ``cc @c.rsp`` (it cannot see inside); the file holds
     ``-c``, no map is written, and the call is no link (unchanged since round 4)."""
-    (tmp_path / "c.rsp").write_text("-c main.c\n")
+    (tmp_path / "c.rsp").write_text("-c main.c\n", newline="")
     ld = ("# Path: p\n# Arch: arm64\n# Object files:\n[  0] linker synthesized\n[  1] main.o\n"
           "# Sections:\n# Address\tSize\n# Symbols:\n# Address\tSize\n")
-    (tmp_path / "p.map").write_text(ld)
+    (tmp_path / "p.map").write_text(ld, newline="")
     log = tmp_path / "log"
     log.write_text(f"{tmp_path}\tcc @c.rsp\tmap={tmp_path / 'never-written.map'}\n"
-                   f"{tmp_path}\tcc -o p main.o\tmap={tmp_path / 'p.map'}\n")
+                   f"{tmp_path}\tcc -o p main.o\tmap={tmp_path / 'p.map'}\n", newline="")
     assert check_static_links(log, [], linker="ld64", require_maps=True)["link_lines"] == 1
 
 
@@ -176,7 +181,7 @@ def test_unwritten_map_of_a_compile_through_a_response_file_is_not_required(tmp_
 def test_L_directory_with_spaces_is_judged_not_refused(tmp_path: Path, d: str) -> None:
     """Round 5 B5.2 refused these fail closed (the log split the -L value); now the declared
     archive is accepted and an undeclared one refused, through ccwrap and real ld64."""
-    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")
+    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n", newline="")
     for name, ok in (("libdecl.a", True), ("libundecl.a", False)):
         case = tmp_path / name
         _archive(case / d, name)
@@ -201,14 +206,14 @@ def test_L_directory_with_spaces_is_judged_not_refused(tmp_path: Path, d: str) -
 @pytest.mark.parametrize("form", ["driver", "wl", "xlinker"])
 def test_link_through_a_deleted_response_file_is_checked_from_its_copy(tmp_path: Path,
                                                                        form: str) -> None:
-    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")
+    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n", newline="")
     subprocess.run(["cc", "-c", "m.c"], cwd=tmp_path, check=True)
     _archive(tmp_path / "lib", "libdecl.a")
     if form == "driver":
-        (tmp_path / "link.rsp").write_text("-o p m.o lib/libdecl.a\n")
+        (tmp_path / "link.rsp").write_text("-o p m.o lib/libdecl.a\n", newline="")
         args = ["@link.rsp"]
     else:
-        (tmp_path / "link.rsp").write_text("lib/libdecl.a\n")
+        (tmp_path / "link.rsp").write_text("lib/libdecl.a\n", newline="")
         args = ["-o", "p", "m.o", *(["-Wl,@link.rsp"] if form == "wl"
                                     else ["-Xlinker", "@link.rsp"])]
     log = tmp_path / "log"
@@ -222,37 +227,38 @@ def test_link_through_a_deleted_response_file_is_checked_from_its_copy(tmp_path:
     assert not list(tmp_path.glob("log.rsp.*")) and not list(tmp_path.glob("log.map.*"))
 
 
+@build_host_only
 def test_the_call_time_copy_is_judged_not_a_rewritten_file(tmp_path: Path) -> None:
     """Without a map (argument check only), the archive the response file named when the
     call ran is found although the file was rewritten afterwards."""
     if shutil.which("cc") is None:
         pytest.skip("needs cc and ar")
     _archive(tmp_path / "lib", "libundecl.a")
-    (tmp_path / "link.rsp").write_text("-o p m.o lib/libundecl.a\n")
+    (tmp_path / "link.rsp").write_text("-o p m.o lib/libundecl.a\n", newline="")
     log = tmp_path / "log"
     assert _wrap(["@link.rsp"], log, tmp_path).returncode == 0
-    (tmp_path / "link.rsp").write_text("-o p m.o\n")
+    (tmp_path / "link.rsp").write_text("-o p m.o\n", newline="")
     with pytest.raises(SystemExit, match="libundecl"):
         check_static_links(log, [], linker="ld64")
 
 
 def test_a_missing_response_file_without_a_copy_is_still_refused(tmp_path: Path) -> None:
     log = tmp_path / "log"
-    log.write_text(f"{tmp_path}\tcc @gone.rsp\n")
+    log.write_text(f"{tmp_path}\tcc @gone.rsp\n", newline="")
     with pytest.raises(SystemExit, match="cannot be read"):
         check_static_links(log, [], linker="ld64")
     # and a recorded copy that is gone is refused too
     log.write_text(f"{tmp_path}\t'cc' '@gone.rsp'\tquoting=sh\trsp='gone.rsp' "
-                   f"'{tmp_path}/log.rsp.AAAAAAAAAA'\n")
+                   f"'{tmp_path}/log.rsp.AAAAAAAAAA'\n", newline="")
     with pytest.raises(SystemExit, match="cannot be read"):
         check_static_links(log, [], linker="ld64")
 
 
 def test_a_relative_copy_path_is_not_followed(tmp_path: Path) -> None:
     """ccwrap writes absolute copy paths; a relative one in the log is refused."""
-    (tmp_path / "x.rsp").write_text("-o p m.o\n")
+    (tmp_path / "x.rsp").write_text("-o p m.o\n", newline="")
     log = tmp_path / "log"
-    log.write_text(f"{tmp_path}\t'cc' '@gone.rsp'\tquoting=sh\trsp='gone.rsp' 'x.rsp'\n")
+    log.write_text(f"{tmp_path}\t'cc' '@gone.rsp'\tquoting=sh\trsp='gone.rsp' 'x.rsp'\n", newline="")
     with pytest.raises(SystemExit, match="cannot be read"):
         check_static_links(log, [], linker="ld64")
 
@@ -362,13 +368,14 @@ def test_a_single_platform_build_with_recipe_commit_does_not_resolve_a_ref(monke
     assert got == ["d" * 40]
 
 
+@build_host_only
 def test_compiled_source_check_reads_the_quoted_log(tmp_path: Path) -> None:
     """check_compiled_sources finds a compiled file in a quoted log line (its argument list,
     not the raw text: a quoted name ends in a quote)."""
     log = tmp_path / "log"
     assert _wrap(["-c", "src/matrix-lapacksubs.f", "-o", "x.o"], log, tmp_path).returncode == 0
     assert "matrix-lapacksubs.f" in build_solver._compiled_basenames(log)
-    log.write_text(f"{tmp_path}\t'gfortran' '-c' 'a b/eispack.f'\tquoting=sh\n")
+    log.write_text(f"{tmp_path}\t'gfortran' '-c' 'a b/eispack.f'\tquoting=sh\n", newline="")
     assert "eispack.f" in build_solver._compiled_basenames(log)
     assert "b/eispack.f'" not in build_solver._compiled_basenames(log)
     assert os.path.basename("a b/eispack.f") == "eispack.f"
@@ -379,7 +386,7 @@ def test_compiled_source_check_reads_the_quoted_log(tmp_path: Path) -> None:
 # =============================================================================================
 @needs_ld64
 def test_binary_is_tied_to_a_mapped_link(tmp_path: Path) -> None:
-    (tmp_path / "m.c").write_text("int main(void){return 0;}\n")
+    (tmp_path / "m.c").write_text("int main(void){return 0;}\n", newline="")
     (tmp_path / "bin").mkdir()
     log = tmp_path / "log"
     assert _wrap(["-o", "bin/app", "m.c"], log, tmp_path, tool="cc").returncode == 0
@@ -396,8 +403,8 @@ def test_an_unmapped_or_unwritten_link_ties_nothing(tmp_path: Path) -> None:
     (tmp_path / "app").write_bytes(b"\xcf\xfa\xed\xfe binary")
     log = tmp_path / "log"
     log.write_text(f"{tmp_path}\tcc -o app m.o\n"  # no map: not a checked link
-                   f"{tmp_path}\tcc -o app m.o\tmap={tmp_path / 'empty.map'}\n")
-    (tmp_path / "empty.map").write_text("")  # mktemp's file, never written by a linker
+                   f"{tmp_path}\tcc -o app m.o\tmap={tmp_path / 'empty.map'}\n", newline="")
+    (tmp_path / "empty.map").write_text("", newline="")  # mktemp's file, never written by a linker
     assert linkcheck.linked_outputs(log, linker="ld64") == {}
 
 
@@ -405,7 +412,7 @@ def test_build_refuses_a_binary_no_mapped_link_produced(tmp_path: Path) -> None:
     exe = tmp_path / "avl"
     exe.write_bytes(b"swapped")
     log = tmp_path / "log"
-    log.write_text(f"{tmp_path}\tcc -o avl m.o\n")
+    log.write_text(f"{tmp_path}\tcc -o avl m.o\n", newline="")
     with pytest.raises(SystemExit, match="no checked link"):
         build_solver._tie_binary(exe, log, linker="ld64", path_map=None)
 
@@ -417,6 +424,7 @@ LINE_BREAKS = ["a\rb", "\r", "x\r", "a\x0bb", "a\x0cb", "a\x1cb", "a\x1db", "a\x
                "a\u0085b", "a b", "a b"]
 
 
+@build_host_only
 def test_ccwrap_log_reads_back_exactly_with_other_line_breaks(tmp_path: Path) -> None:
     """``ccwrap`` refuses only tab and newline; every other character ``str.splitlines`` breaks
     at must read back inside its argument, with the line's fields (``map=``) intact."""
@@ -429,9 +437,10 @@ def test_ccwrap_log_reads_back_exactly_with_other_line_breaks(tmp_path: Path) ->
     assert all("map" in f and f.get("quoting") == "sh" for _, _, f in calls)
 
 
+@build_host_only
 def test_a_carriage_return_in_a_response_file_name_keeps_the_map_field(tmp_path: Path) -> None:
     log = tmp_path / "log"
-    (tmp_path / "rsp\r").write_text("")
+    (tmp_path / "rsp\r").write_text("", newline="")
     assert _wrap(["-o", "p", "m.o", "@rsp\r"], log, tmp_path).returncode == 0
     [(_, argv, fields)] = linkcheck.parse_log(log, every_call=True)
     assert argv[-1] == "@rsp\r" and "map" in fields
@@ -444,9 +453,9 @@ def test_carriage_return_cannot_hide_a_partial_links_map(tmp_path: Path) -> None
     archive and names a response file ending in ``\\r``; the final link only names the object.
     Before the fix the ``\\r`` cut ``map=`` off the partial link's line and the build passed."""
     _archive(tmp_path, "libundecl.a")
-    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n")
+    (tmp_path / "m.c").write_text("int und(void); int main(void){return und();}\n", newline="")
     subprocess.run(["cc", "-c", "-o", "m.o", "m.c"], cwd=tmp_path, check=True)
-    (tmp_path / "rsp\r").write_text("")
+    (tmp_path / "rsp\r").write_text("", newline="")
     log = tmp_path / "arglog.txt"
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
     p = _wrap(["-r", "-o", "big.o", "m.o", "-Wl,-force_load,libundecl.a", "-DQ= -c ", "@rsp\r"],
@@ -465,8 +474,8 @@ _LD64_MAP = ("# Path: p\n# Arch: arm64\n# Object files:\n[  0] linker synthesize
 def _one_link_log(tmp_path: Path) -> Path:
     log = tmp_path / "arglog.txt"
     mp = tmp_path / "arglog.txt.map.AAAAAAAAAA"
-    mp.write_text(_LD64_MAP)
-    log.write_text(f"{tmp_path}\t'cc' '-o' 'p' 'm.o'\tquoting=sh\tmap={mp}\n")
+    mp.write_text(_LD64_MAP, newline="")
+    log.write_text(f"{tmp_path}\t'cc' '-o' 'p' 'm.o'\tquoting=sh\tmap={mp}\n", newline="")
     return log
 
 
@@ -475,7 +484,7 @@ def test_a_written_map_no_log_line_claims_is_refused(tmp_path: Path) -> None:
     that no checked link names is a link that was never checked."""
     log = _one_link_log(tmp_path)
     assert check_static_links(log, [], linker="ld64", require_maps=True)["link_lines"] == 1
-    (tmp_path / "arglog.txt.map.BBBBBBBBBB").write_text(_LD64_MAP)
+    (tmp_path / "arglog.txt.map.BBBBBBBBBB").write_text(_LD64_MAP, newline="")
     with pytest.raises(SystemExit, match="named by no checked link"):
         check_static_links(log, [], linker="ld64", require_maps=True)
     # without require_maps (reports on old logs) nothing on disk is consulted
@@ -487,7 +496,7 @@ def test_an_empty_unclaimed_map_is_accepted_and_deleted(tmp_path: Path) -> None:
     (a compile through a response file) is not a link, and a build deletes it."""
     log = _one_link_log(tmp_path)
     empty = tmp_path / "arglog.txt.map.CCCCCCCCCC"
-    empty.write_text("")
+    empty.write_text("", newline="")
     assert check_static_links(log, [], linker="ld64", require_maps=True,
                               delete_maps=True)["link_lines"] == 1
     assert not empty.exists() and not (tmp_path / "arglog.txt.map.AAAAAAAAAA").exists()

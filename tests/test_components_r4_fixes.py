@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _build_host import build_host_only
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "components"))
@@ -86,14 +87,14 @@ def test_these_calls_are_not_links(args: str) -> None:
 def test_a_response_file_holding_a_compile_flag_is_a_compile(tmp_path: Path) -> None:
     """ccwrap cannot see inside @file and asks for a map; linkcheck reads the file and leaves a
     compile out. An unreadable response file keeps the call a link (and is refused)."""
-    (tmp_path / "c.rsp").write_text("-c x.c -o x.o\n")
-    (tmp_path / "l.map").write_text(LD64_OK)
-    (tmp_path / "unused.map").write_text("")
+    (tmp_path / "c.rsp").write_text("-c x.c -o x.o\n", newline="")
+    (tmp_path / "l.map").write_text(LD64_OK, newline="")
+    (tmp_path / "unused.map").write_text("", newline="")
     log = tmp_path / "arglog.txt"
     log.write_text(f"{tmp_path}\tcc @c.rsp\tmap={tmp_path / 'unused.map'}\n"
-                   f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'l.map'}\n")
+                   f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'l.map'}\n", newline="")
     assert check_static_links(log, [], linker="ld64", require_maps=True)["link_lines"] == 1
-    log.write_text(log.read_text() + f"{tmp_path}\tcc @missing.rsp\tmap={tmp_path / 'unused.map'}\n")
+    log.write_text(log.read_text() + f"{tmp_path}\tcc @missing.rsp\tmap={tmp_path / 'unused.map'}\n", newline="")
     with pytest.raises(SystemExit, match=r"missing\.rsp cannot be read"):
         check_static_links(log, [], linker="ld64", require_maps=True)
 
@@ -102,7 +103,7 @@ def test_a_response_file_holding_a_compile_flag_is_a_compile(tmp_path: Path) -> 
 def test_real_link_with_xlinker_s_and_dumpdir_through_ccwrap_is_checked(tmp_path: Path) -> None:
     for name, src in (("foo.c", "int foo(void){return 42;}\n"),
                       ("main.c", "int foo(void);\nint main(void){return foo()==42?7:1;}\n")):
-        (tmp_path / name).write_text(src)
+        (tmp_path / name).write_text(src, newline="")
         subprocess.run(["cc", "-c", name], cwd=tmp_path, check=True)
     subprocess.run(["ar", "rcs", "libfoo.a", "foo.o"], cwd=tmp_path, check=True)
     log = tmp_path / "arglog.txt"
@@ -154,13 +155,14 @@ def test_gnu_short_entries_with_parentheses(tmp_path: Path) -> None:
     "Archive member included to satisfy reference by file (symbol)\n\nlibfoo.a(foo.o)\n",
 ], ids=["ld64-no-sections", "ld64-no-symbols", "ld64-no-final-newline", "gnu-no-memory-configuration"])
 def test_incomplete_maps_are_refused(tmp_path: Path, cut: str) -> None:
-    (tmp_path / "p.map").write_text(cut)
+    (tmp_path / "p.map").write_text(cut, newline="")
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'p.map'}\n")
+    log.write_text(f"{tmp_path}\tcc main.o -o app\tmap={tmp_path / 'p.map'}\n", newline="")
     with pytest.raises(SystemExit, match=r"incomplete|missing or not understood"):
         check_static_links(log, [], linker="gnu" if "Archive" in cut else "ld64", require_maps=True)
 
 
+@build_host_only
 def test_complete_maps_pass_and_are_deleted_when_asked(tmp_path: Path) -> None:
     log = tmp_path / "arglog.txt"
     env = {**os.environ, "AEROFORGE_ARGLOG": str(log)}
@@ -169,16 +171,16 @@ def test_complete_maps_pass_and_are_deleted_when_asked(tmp_path: Path) -> None:
     maps = [Path(m) for m in re.findall(r"map=(\S+)", log.read_text())]
     assert len(set(maps)) == 2 and all(m.is_file() for m in maps)
     for m in maps:
-        m.write_text(LD64_OK)
+        m.write_text(LD64_OK, newline="")
     res = check_static_links(log, [], linker="ld64", require_maps=True, delete_maps=True)
     assert res["link_lines"] == 2 and not any(m.exists() for m in maps)
 
 
 def test_one_map_named_by_two_links_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "p.map").write_text(GNU_OK)
+    (tmp_path / "p.map").write_text(GNU_OK, newline="")
     log = tmp_path / "arglog.txt"
     log.write_text(f"{tmp_path}\tgcc a.o -o a\tmap={tmp_path / 'p.map'}\n"
-                   f"{tmp_path}\tgcc b.o -o b\tmap={tmp_path}/./p.map\n")
+                   f"{tmp_path}\tgcc b.o -o b\tmap={tmp_path}/./p.map\n", newline="")
     with pytest.raises(SystemExit, match="named by more than one link"):
         check_static_links(log, [], linker="gnu", require_maps=True)
 
@@ -187,9 +189,9 @@ def test_one_map_named_by_two_links_is_refused(tmp_path: Path) -> None:
 # R4-L4: inputs the driver compiles are not linker inputs; the rest is still checked
 # =============================================================================================
 def _gnu(tmp_path: Path, args: str) -> dict:
-    (tmp_path / "p.map").write_text(GNU_OK)
+    (tmp_path / "p.map").write_text(GNU_OK, newline="")
     log = tmp_path / "arglog.txt"
-    log.write_text(f"{tmp_path}\tgcc {args}\tmap={tmp_path / 'p.map'}\n")
+    log.write_text(f"{tmp_path}\tgcc {args}\tmap={tmp_path / 'p.map'}\n", newline="")
     return check_static_links(log, [], linker="gnu", require_maps=True)
 
 
@@ -198,14 +200,14 @@ def _gnu(tmp_path: Path, args: str) -> dict:
 def test_sources_on_a_gnu_link_line_are_compiled_not_scripts(tmp_path: Path, args: str) -> None:
     for f in args.split():
         if not f.startswith("-") and f != "app":
-            (tmp_path / f).write_text("int main(void){return 0;}\n")
+            (tmp_path / f).write_text("int main(void){return 0;}\n", newline="")
     assert _gnu(tmp_path, args)["linker_map_archives"] == []
 
 
 def test_after_x_none_a_text_input_is_a_linker_script_again(tmp_path: Path) -> None:
-    (tmp_path / "prog.txt").write_text("int main(void){return 0;}\n")
+    (tmp_path / "prog.txt").write_text("int main(void){return 0;}\n", newline="")
     (tmp_path / "libfoo.a").write_bytes(b"!<arch>\n")
-    (tmp_path / "s.ld").write_text("GROUP ( libfoo.a )\n")
+    (tmp_path / "s.ld").write_text("GROUP ( libfoo.a )\n", newline="")
     with pytest.raises(SystemExit, match=r"s\.ld -> libfoo\.a"):
         _gnu(tmp_path, "-x c prog.txt -x none s.ld -o app")
     # an archive named like a source on the line is compiled by the driver (and fails there);
@@ -217,8 +219,8 @@ def test_after_x_none_a_text_input_is_a_linker_script_again(tmp_path: Path) -> N
 
 @needs_ld64
 def test_real_compile_and_link_in_one_call_is_checked_by_the_map(tmp_path: Path) -> None:
-    (tmp_path / "foo.c").write_text("int foo(void){return 42;}\n")
-    (tmp_path / "main.c").write_text("int foo(void);\nint main(void){return foo()==42?7:1;}\n")
+    (tmp_path / "foo.c").write_text("int foo(void){return 42;}\n", newline="")
+    (tmp_path / "main.c").write_text("int foo(void);\nint main(void){return foo()==42?7:1;}\n", newline="")
     subprocess.run(["cc", "-c", "foo.c"], cwd=tmp_path, check=True)
     subprocess.run(["ar", "rcs", "libfoo.a", "foo.o"], cwd=tmp_path, check=True)
     log = tmp_path / "arglog.txt"

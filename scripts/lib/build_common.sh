@@ -15,9 +15,19 @@
 
 af_die() { echo "error: $*" >&2; exit 1; }
 
+# af_sha256 FILE : the file's SHA-256 (hex). The file is read from stdin, so the output never
+# depends on its name (GNU sha256sum escapes a name holding a backslash, such as a Windows path,
+# and then prefixes the line with "\").
 af_sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
-  else shasum -a 256 "$1" | awk '{print $1}'; fi
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1" | awk '{print $1}'
+  else shasum -a 256 < "$1" | awk '{print $1}'; fi
+}
+
+# af_local_path PATH : PATH in the shell's own form. Under MSYS2/Git Bash on Windows a path such
+# as C:\x\a.tar becomes /c/x/a.tar (cygpath), which GNU tar would otherwise read as the remote
+# file "x\a.tar" on host "C"; elsewhere (no cygpath) PATH is unchanged.
+af_local_path() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s\n' "$1"; fi
 }
 
 # af_fetch URL SHA256 DEST_FILE
@@ -56,7 +66,7 @@ af_check_members() {
   local a="$1" list
   case "$a" in
     *.zip) list="$(unzip -Z1 "$a")" || af_die "cannot list $a" ;;
-    *)     list="$(tar -tf "$a")"   || af_die "cannot list $a" ;;
+    *)     list="$(tar -tf "$(af_local_path "$a")")" || af_die "cannot list $a" ;;
   esac
   if grep -Eq '(^/|(^|/)\.\.(/|$))' <<<"$list"; then
     af_die "archive $a contains absolute or parent-directory paths; refusing to extract"
@@ -71,7 +81,7 @@ af_extract() {
   [[ -z "$(ls -A "$d")" ]] || af_die "extract target $d is not empty"
   case "$a" in
     *.zip) unzip -q "$a" -d "$d" ;;
-    *)     tar -xf "$a" -C "$d" ;;
+    *)     tar -xf "$(af_local_path "$a")" -C "$d" ;;
   esac
   # Symbolic links (none in the pinned archives) must be relative and must not climb out.
   local l t
