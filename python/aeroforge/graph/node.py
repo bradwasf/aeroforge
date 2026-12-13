@@ -1183,6 +1183,18 @@ def _interpreter_files() -> frozenset[str]:
         lib = sysconfig.get_config_var(var)
         if lib:
             out.add(os.path.join(libdir, lib))
+    if os.name == "nt":
+        # The DLLs next to the interpreter's executable are its own: python3.dll,
+        # python3XX.dll and the C runtime it ships (vcruntime140.dll, vcruntime140_1.dll).
+        # Every MSVC-built extension imports that C runtime; without this it was keyed as a
+        # project library (found by the hosted Windows run, tests/test_graph_fix7.py R7-4).
+        homes = {sys.base_prefix, os.path.dirname(getattr(sys, "_base_executable", "") or "")}
+        for home in filter(None, homes):
+            try:
+                names = os.listdir(home)
+            except OSError:
+                continue
+            out.update(os.path.join(home, n) for n in names if n.lower().endswith(".dll"))
     return frozenset(os.path.realpath(f) for f in out if f)
 
 

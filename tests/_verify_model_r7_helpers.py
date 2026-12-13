@@ -8,7 +8,6 @@ provide ``run_node``, ``node_module`` and ``make_dist``.
 
 from __future__ import annotations
 
-import os
 import sys
 import sysconfig
 from pathlib import Path
@@ -31,7 +30,7 @@ def cc(dest: Path, src: str, out: str, extra: list[str] | None = None) -> Path:
     native.cc([*flags, "-I", sysconfig.get_paths()["include"], *(extra or []), "-o", str(tmp), str(c)])
     c.unlink()
     target = dest / out
-    os.replace(tmp, target)
+    native.replace(tmp, target)
     return target
 
 

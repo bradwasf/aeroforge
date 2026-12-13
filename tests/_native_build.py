@@ -44,6 +44,29 @@ def shlib(stem: str) -> str:
     return f"lib{stem}{SHLIB}"
 
 
+def replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+    """Put the new binary ``src`` at ``dst`` as a new file, as compilers and installers do.
+
+    POSIX: ``os.replace``. Windows does not let a loaded DLL's file be overwritten or deleted,
+    but it may be renamed; so an installer (pip) moves the old file aside first and writes the
+    new one in its place. Here an existing ``dst`` is moved into a fresh temporary directory
+    on the same volume (it stays there while a process has it loaded)."""
+    if WINDOWS and os.path.lexists(dst):
+        aside = Path(tempfile.mkdtemp(prefix="replaced-", dir=_aside_root(Path(dst))))
+        os.replace(dst, aside / Path(dst).name)
+    os.replace(src, dst)
+
+
+def _aside_root(dst: Path) -> str | None:
+    """A directory on ``dst``'s volume for the files :func:`replace` moves aside: the system
+    temporary directory when it is on that volume, else ``dst``'s parent."""
+    tmp = tempfile.gettempdir()
+    same = os.path.splitdrive(os.path.abspath(tmp))[0].lower() == (
+        os.path.splitdrive(os.path.abspath(dst))[0].lower()
+    )
+    return tmp if same else str(dst.parent)
+
+
 def have_cc() -> bool:
     """A C compiler the tests can use: ``cc`` on POSIX, MSVC on Windows."""
     if WINDOWS:

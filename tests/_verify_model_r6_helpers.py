@@ -100,7 +100,7 @@ def _cc(dest: Path, src: str, out: str) -> Path:
     native.cc([*flags, "-I", sysconfig.get_paths()["include"], "-o", str(tmp), str(c)])
     c.unlink()
     target = dest / out
-    os.replace(tmp, target)  # a new inode, as compilers and installers write binaries
+    native.replace(tmp, target)  # a new inode, as compilers and installers write binaries
     return target
 
 

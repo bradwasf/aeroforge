@@ -78,6 +78,25 @@ def test_every_module_imports_natively():
     assert failed == {} and n > 200
 
 
+# --- graph keys ------------------------------------------------------------------------------
+def test_the_dlls_next_to_the_interpreter_are_the_interpreters_own():
+    """python3XX.dll and the C runtime the interpreter ships (vcruntime140.dll) are the
+    interpreter's, which graph keys do not list as linked libraries (docs/modules/graph.md).
+    Before, every MSVC-built project extension listed vcruntime140.dll under ``links``."""
+    from aeroforge.graph import _native
+    from aeroforge.graph import node as N
+
+    home = os.path.normcase(os.path.realpath(sys.base_prefix))
+    mine = [
+        (os.path.realpath(p), b) for p, b in _native.loaded_images() or []
+        if p.lower().endswith(".dll")
+        and os.path.normcase(os.path.dirname(os.path.realpath(p))) == home
+    ]
+    names = {os.path.basename(p).lower() for p, _ in mine}
+    assert f"python{sys.version_info.major}{sys.version_info.minor}.dll" in names, names
+    assert all(N._is_interpreter_image(p, b) for p, b in mine), mine
+
+
 # --- Job Objects -----------------------------------------------------------------------------
 def test_kill_on_close_ends_the_whole_tree(tmp_path):
     import psutil

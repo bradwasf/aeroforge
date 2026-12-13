@@ -303,8 +303,15 @@ def test_r7_4_an_already_loaded_copy_the_loader_reuses_is_the_one_keyed(tmp_path
 
 @needs_cc
 def test_r7_4_two_loaded_copies_are_ambiguous(tmp_path):
+    """dyld and glibc: which copy was bound depends on load order, so the node is
+    uncacheable. Windows binds an import to the loaded module of that base name, which is the
+    extension's own copy here (loaded with it, before ``b``'s is loaded by its full path), and
+    the key must name that copy and no other (the reverse order is the test above)."""
     got = _links(tmp_path, "both_loaded")
-    assert got["f"] == 1.0 and "matches several loaded images" in got["uncacheable"], got
+    if os.name == "nt":
+        assert got == {"f": 1.0, "links": [["libr7core" + _so(), ["a"]]]}, got
+    else:
+        assert got["f"] == 1.0 and "matches several loaded images" in got["uncacheable"], got
 
 
 @needs_cc
