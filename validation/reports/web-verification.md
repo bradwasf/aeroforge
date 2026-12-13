@@ -1436,9 +1436,9 @@ It covered:
 ## 13. Implementer resolution of RW12–RW16 and the §12.4 observations
 
 Base: `origin/verify/web-r5` at 31866c0, merged into `feat/web` (fast-forward from 876f21e).
-My regression tests are in `tests/test_server_web_r6_fixes.py` (41 tests). The local-only state
-files (AGENTS.md, DECISIONS.md and the others) were read from the main checkout and not
-edited. Decision text is in this section and in the PR description.
+My regression tests are in `tests/test_server_web_r6_fixes.py` (41 tests). Local-only project
+state files were not edited on this branch; relevant design rationale is recorded in this section
+and in the PR description.
 
 ### 13.1 Defect → fix → test
 
@@ -1592,7 +1592,7 @@ service.md, web.md, §12–§13 and the "Round 6" section of the PR description.
 | G10 | Items left open | O18 `acl_get_entry`, F4(b) and NFS: expect them documented in the report and PR; I will check whether SECURITY.md/service.md state the NFS and forged-record limits to users. |
 | G11 | L1/L2 | **PASS.** `layout.spec.ts` passes in `dev` and `served`. My own screenshots at 1600×1000 and 1100×800: labels and fields share rows, the unit select is unclipped, console sources stay one line in an 18ch column with an ellipsis. |
 | G12 | Merge 66559df | The tree equals `git merge-tree 741ed2a 93f4696` except AGENTS.md (dropped; its one feat/web line is in the local file), SOURCES.md, pyproject.toml, THIRD_PARTY_NOTICES.md and the four dynamics tests, whose ASTs are identical (one blank line each). **Expected finding:** the SOURCES.md "union" is malformed: main's longer `[SLJ2016]` text (the 6-DOF use cited by docs/modules/dynamics.md) is left as an orphaned continuation after `[MKC2009]` and a blank line, so `[SLJ2016]` reads as before main (Low, provenance docs). Notices: the gate's freshness check passes. |
-| G13 | #36 port note | It applies to 66559df: the conflicts are exactly cli.py, security.py, api.md and DECISIONS.md; with the three cli.py/security.py steps applied, `tests/test_parent_watch.py` passes, and `SHUTDOWN_GRACE_S == 10`, `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` and `PARENT_GONE_GRACE_S == SHUTDOWN_GRACE_S` hold. |
+| G13 | #36 port note | It applies to 66559df: the conflicts are exactly cli.py, security.py, api.md and a local-only state file; with the three cli.py/security.py steps applied, `tests/test_parent_watch.py` passes, and `SHUTDOWN_GRACE_S == 10`, `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` and `PARENT_GONE_GRACE_S == SHUTDOWN_GRACE_S` hold. |
 | G14 | e2e | 30 passed, 1 failed (`workflow.spec.ts`, C22), 1 skipped (B7 `dev`). |
 | G15 | Gate | `scripts/check.sh` with `web/dist` built passes apart from my strict xfails. |
 
@@ -1750,8 +1750,8 @@ Info:
 - **SOURCES.md:** no entry id of either side is lost. **New, M1:** the "union" is malformed. The `[SLJ2016]` entry keeps feat/web's one-line use. Main's longer text, which names the 6-DOF equations, the stability→body transform and the inertia convention in `aeroforge-dynamics` that docs/modules/dynamics.md cites `[SLJ2016]` for, is left as a headless continuation after `[MKC2009]` and a blank line.
 
 **#36 port note (head 4ad6e88) against 66559df.**
-- **Conflicts.** `git merge-tree 66559df 4ad6e88` conflicts in exactly cli.py, security.py, docs/api.md and DECISIONS.md (modify/delete), as the note says.
-- **Scratch tree (not a worktree).** The merged tree was exported to a scratch directory, with feat/web's security.py and cli.py and DECISIONS.md deleted. The two cli.py edits were applied at their exact anchors. The parent watch is armed straight after `parse_args`; `server = _Server(…)`, then `parent_watch.attach(server)`, then `server.run(sockets=[sock])`.
+- **Conflicts.** `git merge-tree 66559df 4ad6e88` conflicts in exactly cli.py, security.py, docs/api.md and a local-only state file (modify/delete), as the note says.
+- **Scratch tree (not a worktree).** The merged tree was exported to a scratch directory, with feat/web's security.py and cli.py and the local-only state file deleted. The two cli.py edits were applied at their exact anchors. The parent watch is armed straight after `parse_args`; `server = _Server(…)`, then `parent_watch.attach(server)`, then `server.run(sockets=[sock])`.
 - **Grace contract:**
   - `SHUTDOWN_GRACE_S = 10`, parsed the way the desktop's Rust test parses it;
   - `timeout_graceful_shutdown=SHUTDOWN_GRACE_S` is present;

@@ -14,6 +14,12 @@ Result on this branch: **all pass, 10 strict xfails = open defects**. Three furt
 trivial, and I fixed them in separate commits (see §8). Full suite: 133 passed, 13 xfailed before
 those fixes.
 
+## Decisions this report relies on
+
+- **Accuracy policy:** Results outside a verified regime or computed without rigorous bounds must be flagged (`unverified` / `unvalidated`); bounds are called "proven" only where exact arithmetic proves them (never "certified").
+- **Optional `control` extra and `matplotlib` acceptance:** `python-control` (which requires `matplotlib`) is an optional `aeroforge[control]` extra so `import aeroforge` stays lean and loads neither package. `matplotlib` 3.11.2 and its closure are accepted for pip installation under GPL-3.0-or-later (FreeType elected GPL-2.0-or-later; Qhull not loaded on the control path; fonts as separate data files; component licence IDs on the per-package review list). Bundling/redistribution of `matplotlib` remains `needs-review` pending DejaVu and Adobe AFM licence texts.
+- **Exact margins for loops of order ≤ 20 (stdlib integer arithmetic):** Loops with ≤ 20 states (or transfer-function degree ≤ 20) are analysed in `aeroforge.control.exact` using Python stdlib `int`/`Fraction`/`math` (Berkowitz/determinant-lemma rational TF, Descartes/VCA real-root isolation, exact Routh stability, exact level-set peak bounds with `value ≤ peak ≤ upper`); loops above order 20 use the floating-point path flagged `unverified`. *Round-6 budget amendment (§19.4):* one shared 20 s wall-time budget per public call, a 60 000-bit polynomial-coefficient guard, and Mahler root-separation bisection caps; exhausting any guard falls back to the first-order floating-point path flagged `unverified` (`reason = "exact_budget"`).
+
 ## 1. The python-control `stability_margins` claim (reproduced, genuine)
 The loop is the pitch-attitude-hold loop broken at the elevator. It is built from the PR's
 synthetic longitudinal model at ts = 0.02 s and is 5th order, with poles at |z| = 1, 0.9781 (×2)
@@ -327,7 +333,7 @@ GM ½), `5(s²+4)/(s+1)³` (GM 1.6 exactly) and `k(s+2)/(s+1)` (closed-form cros
 | E5 | Riccati refined forward error ≤ 1e-9; docs table reproduced; correction ≈ Schur forward error (10 %) | met |
 | E6 | A spec-only executor matches the reference bit for bit; faults raise, roll back and continue bit-identically | met for steps and input faults; **not met** for engagement reads (R8) and internal non-finite values (R6, R7) |
 | E7 | D4, D5, D6, D9 behave as claimed | met (D9 apart from N5) |
-| E8 | D-021: lean import, clear error, licence evidence consistent | met; nit N6 |
+| E8 | Optional `control` extra: lean import, clear error, licence evidence consistent | met; nit N6 |
 
 ### 12.3 Pass/fail table
 | Area | Check | Result | Measured | Test |
@@ -360,11 +366,11 @@ GM ½), `5(s²+4)/(s+1)³` (GM 1.6 exactly) and `k(s+2)/(s+1)` (closed-form cros
 | D4 | unknown measured channel, missing actuator, bad step input/output; no false positive on 7 workflows | PASS | — | `test_d4_…` |
 | D5 | z = 0 → ζ = 1, ωn = ∞, τ = 0; limit along 4 rays matches `|ln r|/√(ln²r+φ²)` to 1e-12; summary and Monte Carlo finite | PASS | — | `test_d5_…` |
 | D6 | default altitude hold: `trim_at_limit` (error) on throttle, status `unvalidated`, `raise` policy refuses; trim 0.5 clears it | PASS | — | `test_d6_…` |
-| D-021 | `import aeroforge` (+ `_core`) loads no `control` / `matplotlib` | PASS | `[]` | `test_d021_base_import_is_lean` |
-| D-021 | blocked python-control → ImportError naming `aeroforge[control]` and D-021, chained cause | PASS | — | `test_d021_missing_extra_message` |
-| D-021 | pyproject; notices scope `extra:control` for the closure, none `runtime` | PASS | — | `test_d021_pyproject_extra`, `test_d021_notices_scope_matches_closure` |
-| D-021 | control path does not load `matplotlib._qhull` (an acceptance premise) | PASS | native libs measured with `lsof`: `_c_internal_utils`, `_image`, `_path`, `ft2font`, `_backend_agg`, `_macosx`, PIL `_imaging` + 7 permissive dylibs, kiwisolver; no Qhull | `test_d021_control_path_does_not_load_qhull` |
-| D-021 | review-list IDs = non-allowed IDs of matplotlib's declared expression | PASS (principled) | — | `test_d021_review_ids_…` |
+| `control` extra | `import aeroforge` (+ `_core`) loads no `control` / `matplotlib` | PASS | `[]` | `test_d021_base_import_is_lean` |
+| `control` extra | blocked python-control → ImportError naming `aeroforge[control]` and the optional-extra rationale, chained cause | PASS | — | `test_d021_missing_extra_message` |
+| `control` extra | pyproject; notices scope `extra:control` for the closure, none `runtime` | PASS | — | `test_d021_pyproject_extra`, `test_d021_notices_scope_matches_closure` |
+| `control` extra | control path does not load `matplotlib._qhull` (an acceptance premise) | PASS | native libs measured with `lsof`: `_c_internal_utils`, `_image`, `_path`, `ft2font`, `_backend_agg`, `_macosx`, PIL `_imaging` + 7 permissive dylibs, kiwisolver; no Qhull | `test_d021_control_path_does_not_load_qhull` |
+| `control` extra | review-list IDs = non-allowed IDs of matplotlib's declared expression | PASS (principled) | — | `test_d021_review_ids_…` |
 | Regression | first verifier's tests unchanged except removed xfail markers (`git diff df09a0b..90c89d0 -- tests/verify_control_*.py`) | PASS | 204 control tests pass | — |
 | Gate | `scripts/check.sh` (full) | see §12.7 | | |
 
@@ -374,7 +380,7 @@ GM ½), `5(s²+4)/(s+1)³` (GM 1.6 exactly) and `k(s+2)/(s+1)` (closed-form cros
 | R1 | **high** | `python/aeroforge/control/frequency.py:440` (cf. 437) | A phase crossing is bracketed only by a strict sign change of Im L. A grid point where Im L evaluates to **exactly 0.0** drops the crossing. This happens when a pencil seed lands exactly on the root, or on underflow. Gain crossings handle `g == 0` (line 437); phase crossings do not. Effect: GM is reported as ∞ instead of 1.6 for `5(s²+4)/(s+1)³`, and one of 120 random modal loops (GM 38) is affected. | `verify_control_recheck_margins.py::test_r1_phase_crossover_on_exact_zero` |
 | R2 | medium | `frequency.py:104`, `:455` | "Exact Nyquist handling" evaluates `exp(1j·π) = −1 + 1.2e-16j`, not `z = −1`. Near a pole at `−1 + δ`, Im L/\|L\| ≈ 1.2e-16/δ, so for δ ≲ 1e-4 the 1e-12 realness test rejects the endpoint. `0.5/(z + 0.999999)`: GM ∞ instead of 2e-6. | `test_r2_nyquist_crossover_near_minus_one` |
 | R3 | low | `frequency.py:431-437`, `:333` | As \|D\| → 1 the crossover moves to ω ∝ (1−\|D\|)^(−½), where \|L\|−1 has slope O(ω⁻³). Float noise then creates many sign changes; each is Brent-polished and reported as a separate crossover (13, 29, 10). There is no clustering and no conditioning flag. PM is unaffected (≤ 2e-6°). The delay margin moves by up to 1e-4 relative. | `test_r3_biproper_near_unit_feedthrough_single_crossover` |
-| R4 | medium | `frequency.py:142-164`; `lti.py:447` | No evaluation-error or conditioning check. A transfer-function input is realised in companion form by `ct.ss`. With poles clustered near z = 1 (the module's normal use case: slow aircraft modes at 0.01–0.02 s), L is evaluated with relative error up to ~1. The result is 202 spurious crossovers and missed phase crossings, with no warning. D-015 requires a flag. The crossing claim ("every crossing a verified sign change") is only as good as the evaluation. | `test_r4_ill_conditioned_realisation_is_flagged` |
+| R4 | medium | `frequency.py:142-164`; `lti.py:447` | No evaluation-error or conditioning check. A transfer-function input is realised in companion form by `ct.ss`. With poles clustered near z = 1 (the module's normal use case: slow aircraft modes at 0.01–0.02 s), L is evaluated with relative error up to ~1. The result is 202 spurious crossovers and missed phase crossings, with no warning. The accuracy policy requires a flag. The crossing claim ("every crossing a verified sign change") is only as good as the evaluation. | `test_r4_ill_conditioned_realisation_is_flagged` |
 | R5 | low | `frequency.py:522-530`; docs/modules/control.md (Margins) | `hinf_norm.value` is documented as a value of \|G\| "never larger than the true norm", certified by `upper`. With closed-loop poles 1e-9 from the unit circle, the polish maximises noisy evaluations and exceeds the exact peak by 2.0e-8, so `[value, upper]` excludes the true Ms. `Margins` does not expose `upper`, and 35/240 random peaks were certified only by the 1e-8…1e-4 fallback (the values were still accurate to 3.8e-13). | `test_r5_peak_certificate_contains_true_value` |
 | R6 | low | `contract.py:366` (restores only on `KeyError`); `pid.py:146` | A non-finite **internal** `sig_*` (overflow) makes `DiscretePID.update` raise mid-step. The snapshot is not restored, so earlier blocks keep their updated state (integrator 0.01 → 10.01), while the message says "state unchanged". This contradicts contract "Faults". | `verify_control_recheck_contract.py::test_r6_…` |
 | R7 | low | `contract.py:246-252` | A state-space block passes a non-finite internal input. Python's `min(max(nan, lo), hi)` returns NaN, so the actuator is commanded `nan` and the state stays ∞. No error is raised. | `test_r7_…` |
@@ -405,8 +411,8 @@ R6 and R7 need an overflow (\|value\| > 1.8e308) to trigger, which is why they a
     only on `feat/service` / `verify/service` and `feat/geometry` / `verify/geometry`, not on this
     branch or `main`.
   - Otherwise the evidence agrees with that report: FreeType elected GPL-2.0-or-later, Qhull not loaded
-    (re-measured for the control path), fonts are data. D-021 on `main` records the acceptance that
-    the service report deferred to the owner.
+    (re-measured for the control path), fonts are data. The `control`-extra acceptance on `main` records the acceptance that
+    the service report had deferred.
 - **N7** `are_residual` is a scaled residual (‖ΣTᵢ‖/Σ‖Tᵢ‖), not a rigorous structured backward
   error. Forward error ≈ condition × this number: the DARE Schur solution has 8.4e-12 against a
   forward error of 3.6e-7. The docs table states the forward errors correctly, but "normwise
@@ -456,7 +462,7 @@ would be honest for this set. Rate of the exact oracle on the same work: 120 ran
   with a spec-only executor). Fix R8 (contract/reference mismatch) before the Rust parity work.
   R6, R7 and N1–N3 are low.
 - **analysis** (D4, D6), **modes** (D5): verified.
-- **D-021 packaging/licence**: pass, with nit N6.
+- **Optional `control` extra / licence**: pass, with nit N6.
 
 **Merge recommendation:** do not merge PR #22 with the claim "D1–D10 fixed, numerically
 verified". R1 is a one-site fix with a regression test already in place. It is acceptable to merge
@@ -465,7 +471,7 @@ after R1 and R8 are fixed (or with margins at **implemented** and R1–R8 tracke
 ## 13. Implementer resolution of the re-check (2026-12-10, branch `feat/control`)
 Author: the implementer, so this is **not** independent evidence. Every number below comes from
 a run on this branch. Base: `90c89d0`, then merged `verify/control-fixes` (`03b4b0f`, merge
-`32df3b3`) and `origin/main` (merge `3d72fc5`, which brings D-021). Fix commits:
+`32df3b3`) and `origin/main` (merge `3d72fc5`, which brings the optional `control` extra and matplotlib acceptance). Fix commits:
 
 | Commit | Content |
 |---|---|
@@ -588,7 +594,7 @@ implementation. My oracles share no code with the module or with the earlier ver
 | X2 | R4: there are no **silent** misses, i.e. an exact crossing that is neither reported nor inside a flagged interval of its kind. This must hold for my own seeds and realisations: balanced, companion, modal, dense similarity with cond 1e±k, diagonal scaling 1e±k, near pole-zero cancellation, near-tangent bands, and discrete loops with poles at both z = ±1. | Any silent miss that changes the reported GM or PM is a defect. |
 | X3 | The evaluation-error model (`evaluate_with_error`) bounds the actual error \|G_float − G_exact\| at every probed point. | actual/estimate ≤ 1. |
 | X4 | R5: `value ≤ true sup ≤ upper` for Ms, Mt and the disk α on adversarial loops near the stability boundary: discrete and continuous, stiff and lightly damped, non-exact (> 20 states) and exact paths. | Any violation is a defect. |
-| X5 | D-015 wording: no doc, docstring, API name or report calls something "certified" or "rigorous" unless it is proven. Proven means exact arithmetic, or a bound derived without a first-order truncation. | Each overstatement is a finding. |
+| X5 | Accuracy wording: no doc, docstring, API name or report calls something "certified" or "rigorous" unless it is proven. Proven means exact arithmetic, or a bound derived without a first-order truncation. | Each overstatement is a finding. |
 | X6 | R6–R8: my reference executor, written from docs/contracts/controller.md only, matches `ControllerExecutor` bit for bit on fuzzed specs and signals. This covers overflow, NaN/inf, missing channels, engagement at any k and multi-rate blocks. On a fault, both raise, and the state after the fault is unchanged (continuation bitwise). | 0 differing bits; identical raise/no-raise. |
 | X7 | N1–N9 are resolved as §13 states. For N8, SOURCES.md says that the papers were not re-read, the bibliographic data matches Crossref, and no attribution goes beyond what is cited. | Each item pass/fail. |
 | X8 | Performance. `loop_margins` cost on a 12-loop set (8 autopilot actuator loops plus 4 analytic) is measured against `90c89d0` in separate processes, median of 5. | Acceptable if per-loop median ≤ 0.1 s and the ratio to `90c89d0` ≤ 3×. |
@@ -657,7 +663,7 @@ small next to the rest of an `analyse` call.
 | R3-D5 | medium | `lti.py:576-579`, `frequency.py:1068-1072`, `:469`, `:480-481` | `loop_margins` raises on valid, closed-loop-stable inputs: (a) closed-loop damping below the 1e-10 boundary tolerance raises `ValueError` "pole on the stability boundary" (33/400 near-boundary loops); (b) closed-loop poles near both z = ±1 raise `ValueError`; (c) the TF realisation of `(z−1)²(z+1)` raises numpy `LinAlgError` in `cayley`, because the z = 1 test uses raw eigenvalues 1.7e-8 away instead of the N5 cluster mean. | pre-existing (same at `90c89d0`) | `test_r3_d5_…` ×3 |
 | R3-D6 | low | `lti.py:568-574` | GM and PM are float `\|L\|` and `arg L` at the crossing, with no per-margin error bar or flag. `eval_error` is only a loop-wide number. On a 2-state ill-conditioned loop GM is off by 5.7e-5 relative (eval_error 0.52) with status `ok`. Fuzz: 16 further unflagged GM mismatches above 1e-9 (besides the R3-D2 case), up to 5.7e-5. | pre-existing | `test_r3_d6_…` |
 | R3-D7 | nit | `lti.py:426` | `alpha = 1/value` is rounded to nearest, so the upper end of `alpha_bounds` can be 1 ulp below the true α (4 loops). Round up instead. | new | `test_r3_d7_…` |
-| R3-D8 | medium (D-015 wording) | lti.py:312, 451, 456, 550; frequency.py:117, 1000, 1004; docs/modules/control.md:150; SOURCES.md:124; validation/reports/control.md:65 | Text calls things "certified" or "rigorous" that are not proven. (a) `ms_upper` / `mt_upper` are documented as "**certified** upper bounds", but they come from a floating-point pencil test and are wrong in R3-D3. (b) `value` is called "the rigorous side" or "certified lower bound", but unless `exact=True` it rests on the first-order model, which R3-D4 shows is not a bound. (c) `PeakGain` "certified `value <= sup <= upper`". docs/modules/control.md describes `upper` honestly as "a computed bound"; the API docstrings do not. | new | — (docs) |
+| R3-D8 | medium (accuracy wording) | lti.py:312, 451, 456, 550; frequency.py:117, 1000, 1004; docs/modules/control.md:150; SOURCES.md:124; validation/reports/control.md:65 | Text calls things "certified" or "rigorous" that are not proven. (a) `ms_upper` / `mt_upper` are documented as "**certified** upper bounds", but they come from a floating-point pencil test and are wrong in R3-D3. (b) `value` is called "the rigorous side" or "certified lower bound", but unless `exact=True` it rests on the first-order model, which R3-D4 shows is not a bound. (c) `PeakGain` "certified `value <= sup <= upper`". docs/modules/control.md describes `upper` honestly as "a computed bound"; the API docstrings do not. | new | — (docs) |
 
 Nits (no xfail):
 - **R3-N1** Contract "Faults" lists "engage_from channels". The Python executor also checks each
@@ -700,7 +706,7 @@ from an upstream TF→SS conversion, that is a modelling error, outside this com
 | Ms, Mt, disk margin (`hinf_norm`) | **implemented** | The lower bound held in 259/259 loops, but the "certified" upper fails (R3-D3) and near-boundary loops crash (R3-D5). |
 | LQR/LQI with refinement | numerically verified (unchanged) | Only docstrings changed; the round-2 exact-Newton tests still pass. |
 | PID / contract executor (R6–R8, N1–N3) | **numerically verified** | Bitwise parity with a spec-only executor over 27 000 fuzzed operations, including 7 856 faults and 1 201 engagements. |
-| D-021 / licence (N6) | pass | — |
+| Optional `control` extra / licence (N6) | pass | — |
 | System identification | numerically verified (unchanged) | Untouched by these commits. |
 
 ### 14.7 Merge recommendation for PR #22
@@ -733,16 +739,16 @@ This section changes only report text after that run.
 Implementer: fix agent for round 4. Base: `origin/verify/control-r3` (`0b6e200`) merged into
 `feat/control`. The orchestrator decision for this round was: for loops of order ≤ 20, find the
 crossings exactly, with an exact rational L and rigorous real-root isolation; above order 20, keep
-the binary64 path and flag every result `unverified`. The tool choice is recorded as **D-041**.
+the binary64 path and flag every result `unverified`.
 
-### 15.1 Tool choice (D-041)
+### 15.1 Tool choice (stdlib integer arithmetic)
 - `uv.lock` contains no exact-arithmetic package: no sympy, no python-flint, no mpmath.
 - The integer and rational kernels needed are small: Berkowitz characteristic polynomial,
   primitive-PRS gcd, Yun square-free decomposition, Descartes/VCA isolation, and Routh/Schur
   tests. So `python/aeroforge/control/exact.py` implements them with the standard library
   (`int`, `fractions.Fraction`).
 - This avoids adding a dependency, and with it any licence-record or pinning change.
-- Cost is measured in §15.4. python-flint (MIT; it bundles FLINT, LGPL-3.0-or-later; both GPL-compatible) is noted in D-041 as
+- Cost is measured in §15.4. python-flint (MIT; it bundles FLINT, LGPL-3.0-or-later; both GPL-compatible) is noted as
   a later option if order > 20 ever has to be exact.
 
 Method (docs/modules/control.md "Margins"):
@@ -880,7 +886,7 @@ oracle:
 | E7 | R3-D5: no raise on valid closed-loop-stable inputs: 400 near-boundary loops with n ≤ 20 (continuous and discrete), plus 100 loops with n > 20. `closed_loop_ill_posed` appears iff 1 + D = 0; `peak_failed` appears only on the float path. | 0 raises. |
 | E8 | Performance: §15.4's timings reproduce within 2× (interleaved, min of N, separate processes). I expect that a worst case at n = 20 exists (wide exponent spread, clustered roots) taking > 60 s or > 1 GB, because I see no time or bit-length guard in `exact.py`. | Timing reproduces within 2×. A case > 60 s or > 1 GB with no guard and no fallback is a defect. |
 | E9 | `git diff 4541217 33bdead -- tests/`: only xfail markers are removed from `verify_control_*`; the implementer-test changes are justified in their docstrings. | Anything else is a finding. |
-| E10 | The merge `0966ee5` kept both D-041 and D-042. The licence-policy union with #27 is compatible with #27's "exactly one override per pinned package" rule. | Both sections present; a combined policy text is given. |
+| E10 | The merge `0966ee5` kept both the exact-margins and component-redistribution records. The licence-policy union with #27 is compatible with #27's "exactly one override per pinned package" rule. | Both sections present; a combined policy text is given. |
 
 ### 16.2 Adjudication of the two failing verifier tests
 **1. `verify_control_r3_margins::test_unresolvable_cases_are_flagged_not_hidden[phase_crossing_next_to_axis_zero]`: the implementer is right, and the test is retargeted (not deleted).**
@@ -967,7 +973,7 @@ The justification is in its docstring.
 | E3c | **Pass.** 0 disagreements. | 1500 random polynomials + the singular cases; `test_e3c`. |
 | E3d | **Pass.** 0 missed and 0 spurious crossings, 0 bracket or enclosure violations, 0 flag or stability mismatches. | 1010 loops; `test_e3d`. Completeness criterion met where the module returns a result; on extreme inputs it raises instead (R4-D3/D4). |
 | E3e | **Fail.** 11 violations (`upper = 0 < sup`). | R4-D1 |
-| E4 | **Pass on wording.** "certified" and "rigorous" occur only negated. "Proven" refers to exact arithmetic, and the libm `atan2`/`atan` assumption is stated (exact.py:66–68, docs/modules/control.md:70–72, DECISIONS:283–285). | The "proven" peak bound is false in practice (R4-D1), and so are the exact results under R4-D4/D5. |
+| E4 | **Pass on wording.** "certified" and "rigorous" occur only negated. "Proven" refers to exact arithmetic, and the libm `atan2`/`atan` assumption is stated (exact.py:66–68, docs/modules/control.md:70–72). | The "proven" peak bound is false in practice (R4-D1), and so are the exact results under R4-D4/D5. |
 | E5 | **Pass.** All 7 degenerate cases are flagged with the right `reason` (tangency, identically_one, identically_real), in both TF and SS form. | The second-order all-pass with D = −1 also carries `closed_loop_ill_posed`. |
 | E6 | **Fail.** | `loop_margins` and `crossovers` with n = 21/22/24 and a degree-21 TF carry `unverified`, and `analysis.analyse` propagates it. But `lti.disk_margin` returns a `DiskMargin` with no flag, and `robustness.monte_carlo` drops all flags: R4-D2. |
 | E7 | **Pass on the stated sample.** 900 calls (800 near-boundary with n ≤ 20, 100 with n > 20): 0 raises. `peak_failed` appears 2× (float path only). `closed_loop_ill_posed` appears exactly when 1 + D = 0. | Outside the sample, valid loops raise: R4-D3 and R4-D4. |
@@ -1020,7 +1026,7 @@ No case reached minutes or 1 GB. `exact.py` has no time or bit-length guard. Its
 R3-N3 is resolved. On the exact path the round-2 R4 loop's crossing counts agree with the oracle without the "or a warning was raised" disjunct, and `test_r3_n3_…` pins this.
 
 ### 16.8 Merge state (E10) and the licence-policy union with #27
-At `0966ee5`, the merge of main touched only DECISIONS, ENVIRONMENT, PROGRESS and ROADMAP. D-041 (DECISIONS:238) and D-042 (DECISIONS:287) are both present.
+At `0966ee5`, the merge of main touched only local-only project state files; both the exact-margins and component-redistribution records were preserved.
 
 `git merge-tree 0966ee5 origin/feat/geometry` (#27, 666356c) conflicts in:
 
@@ -1036,7 +1042,7 @@ The policy resolution:
 
 1. **Review-list hunk.** Take the union. Keep control's eight component ids, then geometry's two:
    ```toml
-     # Component licences bundled in matplotlib (D-021); each needs a per-package acceptance.
+     # Component licences bundled in matplotlib; each needs a per-package acceptance.
      "LicenseRef-Matplotlib",   # PSF-style matplotlib licence (no SPDX id)
      "LicenseRef-BaKoMa-Fonts", # Computer Modern Type 1 fonts; permits redistribution/embedding
      "LicenseRef-Gist-Yorick",  # LLNL BSD-style notice on gist/yorick colormaps
@@ -1077,7 +1083,7 @@ The union is compatible with R3-L2. SOURCES, NOTICES, pyproject and uv.lock need
   - seed `best` from the exact value at a strictly positive point, or from max(U/V) on a coarse exact grid;
   - never accept `best = 0` as an upper bound.
 
-  R4-D2…D5 may merge as tracked strict xfails, with a DECISIONS entry. Resolve the #27 conflict with the policy union in §16.8.
+  R4-D2…D5 may merge as tracked strict xfails, with the design rationale recorded. Resolve the #27 conflict with the policy union in §16.8.
 
 Gate (`bash scripts/check.sh`, run on the test tree of this commit; this section is docs only): **exit 0**. Every stage passed: cargo fmt, clippy and test; uv sync; ruff; pytest; cargo deny; python licences; notices; pip-audit. pytest: 468 passed, 8 xfailed (R4-D1…D5), and 1 warning (scipy `matrix_balance` cast inside the R4-D5 reproducer, part of that defect). The two previously failing verifier tests now pass, retargeted per §16.2.
 
@@ -1094,9 +1100,8 @@ Fuzz totals: 1230 loops, 257 of them closed-loop stable.
 
 ## 17. Implementer resolution of round 4 (2026-12-10, branch `feat/control`)
 Implementer: fix agent for round 5. Base: `origin/verify/control-r4` (`5583c1c`), fast-forwarded
-into `feat/control`. Owner rule of this round: AGENTS/CLAUDE/DECISIONS/PROGRESS/ROADMAP/HANDOFF/
-ENVIRONMENT/VALIDATION are local-only. This branch does not edit them, and the D-041 amendment
-below is recorded here and in the PR description instead.
+into `feat/control`. The exact-path budget amendment below is recorded in this report and in the
+PR description.
 
 ### 17.1 Defects
 | Defect | Fix | Test status |
@@ -1171,11 +1176,11 @@ versions, exact-TF caches cleared before every call, host load 17–33.
 | order-20 cascade (ζ = 2e-3) | 11.8–13.1 ms | 52.2–54.8 ms |
 | order-20 dense, cond 1e4 | 151–171 ms | 202–212 ms |
 
-### 17.5 D-041 amendment (proposed; DECISIONS.md is local-only)
+### 17.5 Exact-path budget amendment (round 5, superseded by §19.4)
 Superseded by the revised text in §19.4: the "20 s per exact computation" below allowed several
 budgets per call and an unbounded fallback (R5-D5).
 
-> D-041 amendment (round 5). The exact path has three guards: a wall-time budget of 20 s per
+> Exact-margins budget amendment (round 5). The exact path has three guards: a wall-time budget of 20 s per
 > exact computation, a size guard of 60 000 bits on the boundary-polynomial coefficients, and
 > bisection caps from Mahler's root-separation bound. Exhausting any of them falls back to the
 > floating-point path, flagged `unverified` with `reason = "exact_budget"`. A failing fallback is
@@ -1186,9 +1191,9 @@ budgets per call and an unbounded fallback (R5-D5).
 
 ### 17.6 Licence (matplotlib)
 The `licenses/policy.toml` override stays `accepted = true`, for installation as a pip
-dependency only (D-021). Its notes, and a scope paragraph added to
+dependency only. Its notes, and a scope paragraph added to
 `licenses/evidence/matplotlib-3.11.2.md`, now say that redistribution in a desktop or installer
-bundle is **needs-review**, per the local D-042 amendment of 2026-12-10, item 2: the DejaVu
+bundle is **needs-review** (per the component-catalogue matplotlib review of 2026-12-10): the DejaVu
 fonts are not covered by the wheel's LICENSE, and 41 Adobe AFM files are marked "All Rights
 Reserved". They also say what would resolve it. The §16.8 policy union is the target for the #27
 merge and is not applied on this branch, which does not need it.
@@ -1230,7 +1235,7 @@ method with it (see §18.2).
 | F6 | **Crossovers, GM, PM.** Fuzz ≥ 1000 loops (≥ 400 continuous, ≥ 400 discrete), n ≤ 20, seeds 6 000 000+. Families: modal, companion TF, poles/zeros at s = 0 and z = ±1, D ≠ 0 including \|D\| → 1, near-cancellation, clustered roots, similarity-transformed dense, exponent spread up to 2^±60, the Tustin-PID loops of F1. The oracle forms the TF by integer Faddeev–LeVerrier (not Berkowitz), finds crossings by Sturm sequences (continuous in x = ω², discrete in c = cos θ), refines roots to 2^-200, and encloses GM and PM with `mpmath.iv`. | Exact TF equality; 0 missed and 0 spurious crossings; every frequency bracket contains the oracle root; every GM and PM enclosure contains the oracle value (no slack beyond the module's own 1e-12°); degenerate sets flagged; closed-loop stability equal (oracle: `mpmath.polyroots` at ≥ 200 digits with its error estimate; undecided cases reported). |
 | F7 | **Cost.** 12-loop set, this branch vs `5583c1c`, interleaved, min of 9 per process, ≥ 3 rounds. Worst case: dense n = 20, `k ∈ [−600, 600]` (§17.3: 8.0 s, 147 MB), with `/usr/bin/time -l`. | 12-loop total within 2× of 0.083–0.088 s, and the ratio to `5583c1c` ≤ 1. Worst case ≤ 16 s and ≤ 300 MB. None of my constructions > 60 s or > 1 GB. |
 | F8 | **Test integrity.** Between `5583c1c` and `159ee4c`, `tests/verify_control_r4_margins.py` differs only in xfail decorators (AST comparison of every test with decorators removed), and no other `verify_control_*` or oracle file changes. Mutation check: ≥ 5 mutants of the round-5 fixes (seeding, directed rounding, balancing guard, DiskMargin flags, monte_carlo flags, budget fallback). | AST-identical bodies. Every mutant is killed by at least one new test; a surviving mutant is a test-gap finding. |
-| F9 | **Licence.** The matplotlib override in `licenses/policy.toml` stays `accepted = true` for pip installation (D-021), and its notes and evidence say redistribution is needs-review, per the D-042 amendment, item 2. | No contradictory statement in policy, evidence, notices or docs. |
+| F9 | **Licence.** The matplotlib override in `licenses/policy.toml` stays `accepted = true` for pip installation, and its notes and evidence say redistribution is needs-review (DejaVu and Adobe AFM gaps). | No contradictory statement in policy, evidence, notices or docs. |
 | F10 | **Gate.** `bash scripts/check.sh` on this branch. | Exit 0. |
 
 LQR/LQI and system identification: I expect no change since round 4 (`git diff 5583c1c 159ee4c`
@@ -1313,7 +1318,7 @@ The wall-time budget makes the results depend on the host load (documented in §
 ### 18.4 Defects
 | ID | Severity | New or pre-existing | Location | Defect | Reproducer (strict xfail) |
 |---|---|---|---|---|---|
-| R5-D5 | **medium** | new in `0d762a8` | `frequency._float_crossings` → `evaluate_with_error` → `_exact_errors` | The fallback after an exhausted budget evaluates the error of every grid point (> 20 000) *exactly*, with no budget. The "cheap flagged float path" then runs for minutes: 442 s for `crossovers` and 366 s for `loop_margins` on one n = 20 loop (421 s CPU in total). So the runtime is not bounded by the 20 s budget plus a float path, as §17.3 and the D-041 amendment state. | `test_r5_d5_fallback_after_budget_is_bounded` (`_dense_spread(300)`, forced budget, 30 s alarm) |
+| R5-D5 | **medium** | new in `0d762a8` | `frequency._float_crossings` → `evaluate_with_error` → `_exact_errors` | The fallback after an exhausted budget evaluates the error of every grid point (> 20 000) *exactly*, with no budget. The "cheap flagged float path" then runs for minutes: 442 s for `crossovers` and 366 s for `loop_margins` on one n = 20 loop (421 s CPU in total). So the runtime is not bounded by the 20 s budget plus a float path, as §17.3 and the round-5 budget amendment state. | `test_r5_d5_fallback_after_budget_is_bounded` (`_dense_spread(300)`, forced budget, 30 s alarm) |
 | R5-D6 | **medium** | the catch list is new in `0d762a8`; the brentq cap is pre-existing | `frequency._brent` (`brentq(maxiter=200)`), `frequency.crossings` | The fallback catches `ValueError`, `LinAlgError`, `OverflowError` and `FloatingPointError`, but not scipy's `RuntimeError('Failed to converge after 200 iterations')`. A valid n = 6 loop that the exact path handles instantly raises out of `crossovers` and `loop_margins` once the budget trips. Under load that happens to any loop whose exact computation exceeds 20 s wall, and the float path is the default above 20 states. | `test_r5_d6_float_fallback_root_finder_failure_is_flagged` |
 | R5-D4 | **medium** | pre-existing guard gap, reachable through the new fallback | `lti.disk_margin` | No guard around the float peak search: with the exact path fallen back (budget) and closed-loop poles within 1e-8 of z = 1 and z = −1, `ValueError('no Cayley centre')` escapes, while `loop_margins` flags the same loop `peak_failed`. | `test_r5_d4_disk_margin_never_raises_after_fallback` |
 | R5-D2 | low | the fallback part is new | `lti.peak_gain` | Returns a bare `(value, omega)`. After a budget fallback, or above 20 states, the value is an unproven float, with no flag or warning, and the docstring says "for at most 20 states a proven lower bound". | `test_r5_d2_peak_gain_fallback_is_signalled` |
@@ -1412,7 +1417,7 @@ Per component:
   Status carries over: numerically verified.
 
 **Merge recommendation: one short fix round before merge.**
-- R5-D5 (medium, introduced by `0d762a8`) breaks the bound that the D-041 amendment states
+- R5-D5 (medium, introduced by `0d762a8`) breaks the bound that the round-5 budget amendment states
   ("bounded by 20 s plus the float fallback"). The fix: give `_exact_errors` the same budget,
   or fall back to the float error estimate when the exact path has already run out.
 - R5-D6 (medium) needs `RuntimeError` in the fallback's catch list (or a `brentq` wrapper that
@@ -1450,7 +1455,7 @@ test now passes (an XPASS each, checked with `--runxfail` before removal). My ow
 | R5-D5 (medium) | **One budget per public call**: `loop_margins`, `crossovers`, `disk_margin`, `peak_gain` and `frequency.crossings` / `hinf_norm` / `closed_loop_stability` enter `exact.budget()`; nested calls share the outer deadline. Budget checks were added to Berkowitz (`charpoly`), the gcd (`_gcd`, `_prem`) and Yun (`_sqf`), so forming the exact transfer function counts too; `realisation()` and the feedback transfer functions of `lti` record a budget stop instead of raising. **The fallback does no exact arithmetic**: the floating-point paths run inside `frequency.estimates_only()`, where `evaluate_with_error` returns the first-order estimate for every `n`. Closed-loop stability falls back to floating-point eigenvalues with the flag `unverified` (`kind = "stability"`). The float crossover search polishes at most `2n + 8` brackets per kind (a loop of order `n` has at most `n` crossings of each kind); the rest are flagged `crossing_unresolved`. | `test_r5_d5_fallback_after_budget_is_bounded` (0.15 s, was > 400 s); `test_one_shared_deadline_for_every_exact_step_of_a_call`, `test_budget_fallback_never_evaluates_exact_errors`, `test_stability_fallback_is_flagged`, `test_forced_fallback_on_a_hard_n20_loop_is_fast`; timing in §19.3 |
 | R5-D6 (medium) | `frequency._brent` catches `RuntimeError`/`ValueError` from `brentq` and finishes with `_bisect_bits`: bisection between the bit patterns of the bracket ends (ordered like the values for non-negative floats), so at most 64 halvings, never a raise. The fallback's catch list is now `FLOAT_FAILURES = (ValueError, LinAlgError, ArithmeticError, RuntimeError)`, used by `crossings`, `loop_margins` and `disk_margin`. | `test_r5_d6_float_fallback_root_finder_failure_is_flagged`; `test_brent_falls_back_to_bit_bisection` (√2 to adjacent floats in ≤ 65 evaluations; 0…DBL_MAX; no sign change; NaN) |
 | R5-D4 (medium) | `disk_margin` guards the peak search like `loop_margins`: a float failure gives `alpha = 0`, method `float` and the flag `peak_failed`. | `test_r5_d4_disk_margin_never_raises_after_fallback`; `test_disk_margin_peak_failure_is_a_flag` |
-| R5-D2 (low) | `peak_gain` keeps its `(value, omega)` return (public API) and emits a `NumericalConditioningWarning` carrying the D-015 `unverified` message whenever the peak is not exact (budget fallback or more than 20 states). The docstring now says when the value is proven and points to `frequency.hinf_norm` for the bounds. | `test_r5_d2_peak_gain_fallback_is_signalled`; `test_peak_gain_warns_only_when_not_exact` (no warning on the exact path) |
+| R5-D2 (low) | `peak_gain` keeps its `(value, omega)` return (public API) and emits a `NumericalConditioningWarning` carrying the `unverified` message whenever the peak is not exact (budget fallback or more than 20 states). The docstring now says when the value is proven and points to `frequency.hinf_norm` for the bounds. | `test_r5_d2_peak_gain_fallback_is_signalled`; `test_peak_gain_warns_only_when_not_exact` (no warning on the exact path) |
 | R5-D3 (low) | `exact._between` returns the geometric mean of the gap ends (`sqrt_bounds(a b)` lower bound, strictly inside the gap) while the gap spans more than a binade, else the arithmetic midpoint as before. Any interior point is a valid sample (`lev V − U < 0` there). | `test_r5_d3_exact_peak_converges_on_wide_level_sets` (exact, Mt enclosed, 0.75 s); `test_between_uses_geometric_midpoint_across_binades` |
 | R5-D1 (low) | `realisation()` keeps a transfer function's exact `tf` when python-control's realisation is not finite; the floating-point realisation is then marked unusable (`Realisation.finite`), and only the floating-point path needs it: it raises `ValueError` internally, which becomes `crossing_unresolved` / `peak_failed` / `stability_unresolved` with `reason = "float_failed"`. `ct.ss`'s overflow `RuntimeWarning` is suppressed (the result is checked). | `test_r5_d1_tf_with_overflowing_realisation_does_not_raise`; `test_overflowing_realisation_keeps_exact_path_and_flags_fallback` |
 
@@ -1460,7 +1465,7 @@ test now passes (an XPASS each, checked with `--runxfail` before removal). My ow
 |---|---|
 | N1 | SOURCES.md [MAHLER1964]: states that Theorem 2 was read in the paper (round-5 verifier, §18.3 F3c), quotes it and how `_sep_bits` follows from it. |
 | N2/N3 | Convention: a value above `DBL_MAX` is **reported as `DBL_MAX`** with bounds `(DBL_MAX, inf)`; `inf` is reserved for "does not exist". The exact GM enclosure and `loop_margins` clip a GM above `DBL_MAX` to `DBL_MAX` (`1e-310/(s+1)³`: `gain_margin = DBL_MAX`, 6165.5 dB, bounds `(DBL_MAX, inf)`); no phase crossing still gives `inf`. Docs (Range, Limitations) and the `Margins` docstring updated. Test: `test_gain_margin_above_dbl_max_is_dbl_max_not_inf`. |
-| N4 | `Override.bundling` in `scripts/license_audit.py`; the matplotlib override has `bundling = "needs-review"` (D-042 amendment, item 2). It is accepted for pip installation, and `--strict` (release/bundle audits) fails on it; the reason line says so. THIRD_PARTY_NOTICES.md shows "accepted (pip install only; bundling needs-review, D-042)". licenses/data-and-models.md:39 now describes the amendment (DejaVu not covered by the wheel's LICENSE; 41 AFM files "All Rights Reserved"). Test: `test_bundling_needs_review_blocks_only_strict_release_audits`. `license_audit.py --strict` now exits 1 with matplotlib listed; the gate's non-strict audit passes. |
+| N4 | `Override.bundling` in `scripts/license_audit.py`; the matplotlib override has `bundling = "needs-review"` (component-catalogue review). It is accepted for pip installation, and `--strict` (release/bundle audits) fails on it; the reason line says so. THIRD_PARTY_NOTICES.md marks matplotlib as accepted for pip install only with bundling needs-review. licenses/data-and-models.md:39 now describes the finding (DejaVu not covered by the wheel's LICENSE; 41 AFM files "All Rights Reserved"). Test: `test_bundling_needs_review_blocks_only_strict_release_audits`. `license_audit.py --strict` now exits 1 with matplotlib listed; the gate's non-strict audit passes. |
 | N5/N6 | `test_control_exact_r5.py` alone kills M2 (f_down round-to-nearest), M3 (f_down = inf above DBL_MAX) and M7 (monte_carlo drops `unverified`), plus reverts of the D3, D5 and D6 fixes: 6 / 6 killed (each mutant applied to the source, the file run, the source restored; `git status` checked). |
 
 ### 19.3 Measured bound on the total time (R5-D5)
@@ -1489,8 +1494,8 @@ check, which sits in every bisection, root-isolation, gcd, Routh and Berkowitz l
 measured bound, not a proven one: a single non-checking step (one exact polynomial evaluation
 at a huge rational) could in principle exceed it; none did in these runs.
 
-### 19.4 D-041 amendment (revised text; replaces §17.5; DECISIONS.md is local-only)
-> D-041 amendment (round 6). The exact path has three guards: **one** wall-time budget of 20 s
+### 19.4 Exact-path budget amendment (round 6; replaces §17.5)
+> Exact-margins budget amendment (round 6). The exact path has three guards: **one** wall-time budget of 20 s
 > per public call, shared by all of its exact work (exact transfer function, crossings,
 > closed-loop stability, peaks), a size guard of 60 000 bits on the boundary-polynomial
 > coefficients, and bisection caps from Mahler's root-separation bound. Exhausting any of
@@ -1589,7 +1594,7 @@ carries over unless the diff shows otherwise.
 |---|---|---|---|---|---|
 | R6-D1 | **medium** | pre-existing since `33bdead` (round 4) | `exact.Root.refine` | Refinement stops silently after 4000 bisections. A root bracket from the Cauchy bound can span ~4140 binades when the coefficient spread reaches ~1e1200 in \|L\|², so the cap leaves the bracket loose. Example: `L = 1e300/(5e-324 s² + 1e300 s + 1)` reports ω_gc = 2.36e21 with bracket [0.5, 3.34e21] and delay margin 6.65e-22 s. The oracle gives ω_gc = 1 and delay margin π/2. The result is `method = "exact"`, unflagged, `status = ok`. The 1e-310 variant gives 1.34e8. Earlier rounds checked that the bracket contains the root, not its width. Only extreme coefficient spreads are affected; 0 of 455 + 1340 fuzz loops. | `test_r6_d1_exact_crossing_bracket_is_refined_or_flagged` |
 | R6-D2 | low | reachable through the budget fallback | `frequency._float_hinf_norm` (through `lti.peak_gain`, `hinf_norm`) | `peak_gain(2/(1e-300 s + 1))` raises `ZeroDivisionError` after a budget fallback: it divides by √lev with lev = 0. The exact peak is 2. That exception type is undocumented and is not in `FLOAT_FAILURES`. | `test_r6_d2_peak_gain_fallback_raises_only_documented_errors` (`raises=ZeroDivisionError`) |
-| R6-D3 | low | the gap predates round 6; the documented bound is new | `exact._gcd` → `_prim` (and `_prem`) | No budget check inside one pseudo-remainder or content step. With a truly hidden degree-k factor and entries 2^−1074…2^1023, one step runs up to 2.7 s CPU. Overshoot under the real 20 s budget: up to 2.66 s (22.66 s wall, 22.61 s CPU, load 7.5), against the "budget + 1 s for n ≤ 20" bound of §19.3 and D-041. The results stay correct and flagged. | `test_r6_d3_no_single_exact_step_exceeds_one_second` (CPU between two checks ≤ 1 s while `from_ss` forms the TF of `true_hidden(2, 4)`; it stops at the first gap above 1 s, 1.04 s here) |
+| R6-D3 | low | the gap predates round 6; the documented bound is new | `exact._gcd` → `_prim` (and `_prem`) | No budget check inside one pseudo-remainder or content step. With a truly hidden degree-k factor and entries 2^−1074…2^1023, one step runs up to 2.7 s CPU. Overshoot under the real 20 s budget: up to 2.66 s (22.66 s wall, 22.61 s CPU, load 7.5), against the "budget + 1 s for n ≤ 20" bound of §19.3 and §19.4. The results stay correct and flagged. | `test_r6_d3_no_single_exact_step_exceeds_one_second` (CPU between two checks ≤ 1 s while `from_ss` forms the TF of `true_hidden(2, 4)`; it stops at the first gap above 1 s, 1.04 s here) |
 
 Nits (no test):
 - N7. docs/modules/control.md:136 and §19.2 give `gain_margin_db` = 6165.5 dB for a GM at `DBL_MAX`; it is 6165.09.
@@ -1658,7 +1663,7 @@ Per component:
   stable loop. No open defect.
 - **`peak_gain` / `hinf_norm`**: **numerically verified on the exact path**; the warning
   contract holds. Open: R6-D2 (low; an undocumented exception after a fallback) and N9.
-- **Budget (D-041 amendment)**: the shared per-call budget works; every fallback is flagged
+- **Budget (§19.4 amendment)**: the shared per-call budget works; every fallback is flagged
   and fast (≤ 0.33 s). The stated "budget + 1 s" bound is exceeded by up to 1.66 s on
   truly hidden factors with extreme entries (R6-D3).
 - **LQR/LQI, system identification**: not touched by `90908db..bf7a8ad`; they remain numerically verified.

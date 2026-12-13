@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Evidence for the candidate list of the declared-error rule (report §14.1, decision D-035).
+"""Evidence for the candidate list of the declared-error rule (report §14.1; noise-covariance acceptance strict by default, round-off declared via ``atol``).
 
 For several families of matrices that are PSD up to a declared error ``atol``, count how often
 each PSD candidate of :func:`aeroforge.estimation._linalg._declared_candidate` (taken alone) is

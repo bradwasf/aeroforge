@@ -5,10 +5,17 @@ Verifier: independent adversarial review sub-agent. Branch `verify/desktop`, fro
 changed; tests live in `tests/verify_desktop_*.py` and `desktop/src-tauri/tests/verify_*.rs`.
 Defects are strict xfails (Python) or `#[ignore = "defect DV-n"]` (Rust).
 
+## Decisions this report relies on
+
+- **Desktop architecture and updater (`docs/design/desktop-updater.md`):** Tauri v2 shell serving the bundled web UI from the bundled Python service (`--ui-dir`, `-I -B`, allow-listed environment), minisign-signed HTTPS-only updates from GitHub Releases (stable never offers pre-releases, newer-only SemVer, 1 MiB manifest / 1 GiB download caps, no test/placeholder keys in release builds), drain-before-stop deferral for running jobs and unsaved drafts, `STOP_GRACE = SHUTDOWN_GRACE_S (10 s) + 5 s`, parent-pipe exit watchdog, versioned/journalled data migration with backup and symlink handling, per-user installers, and zero telemetry (`scripts/check_no_telemetry.py`). *Service-lifetime amendment (rounds 4–5):* shutdown cancels active runs within `SHUTDOWN_GRACE_S` (10 s), an OS lock (`<home>.lock`) enforces one service per home (20 s wait, exit 4), and a parent-death reaper bounds exit at `SHUTDOWN_GRACE_S + 1.5 s`.
+- **Release approval and offline signing (`docs/release/`):** The minisign updater private key never enters GitHub (no secrets in workflows). The release workflow builds unsigned artifacts into a GitHub draft release (`permissions: {}`, SHA-pinned actions, no caches, no secrets); the maintainer signs locally (`scripts/release/sign_release.py`), verifies (`verify_release.py`), and publishes manually. Code signing stays local on the maintainer's machine.
+- **Platform minimums from measured dependency floors:** Supported OS minimums equal the maximum floor measured across all shipped binaries, runtimes, and wheels (`packaging/components/platform-policy.json`: macOS 26.0, glibc 2.38), enforced across desktop config, build scripts, release notes, and release runners.
+- **GitHub Releases distribution:** App updates and component downloads are served from GitHub Releases on `bradwasf/aeroforge` (no separate releases repo); unsigned macOS builds document the Gatekeeper path (open once → System Settings → Privacy & Security → Open Anyway).
+
 ## 1. Expectations and tolerances (written and committed BEFORE any test was run)
 
 Everything below was fixed from reading the code, the design (`docs/design/desktop-updater.md`),
-D-022/D-023, `docs/release/*` and the owner requirements. Only environment set-up (`uv sync`,
+the desktop, updater, and release-signing specifications above, and `docs/release/*`. Only environment set-up (`uv sync`,
 `npm ci`) had run when this section was written. Tolerances are binary unless stated: a
 security property either holds for every case or it is a defect.
 
@@ -213,13 +220,13 @@ printed, deleted at the end. No real GitHub endpoint was contacted by the app; n
 | ID | Severity | Area | Finding | Test |
 |---|---|---|---|---|
 | DV-1 | **High** | release | Sign step runs `uv run --locked` (project build + dependency install) with the minisign private key in env; contradicts the design's T5 ("no build in the sign job"). Fix: `uv run --no-project --with minisign-deps` or a pre-built verifier, secret set only on the one command | `test_sign_step_executes_no_project_build` (xfail) |
-| DV-2 | **High** (design, D-023) | release | Repository secrets + agents using the maintainer's credential (`repo`, `workflow` scopes): any agent can push a workflow or tag that reads `TAURI_SIGNING_PRIVATE_KEY`, or publish/promote a draft. On GitHub Free private the draft gate is procedural only. Fix: maintainer signs offline (key never in GitHub) or a fine-grained agent token without `workflow`/contents:write on tags plus tag protection | report only |
+| DV-2 | **High** (release-signing design) | release | Repository secrets + agents using the maintainer's credential (`repo`, `workflow` scopes): any agent can push a workflow or tag that reads `TAURI_SIGNING_PRIVATE_KEY`, or publish/promote a draft. On GitHub Free private the draft gate is procedural only. Fix: maintainer signs offline (key never in GitHub) or a fine-grained agent token without `workflow`/contents:write on tags plus tag protection | report only |
 | DV-3 | Medium | release | `verify_release.py` version binding is a substring test | 2 xfails |
 | DV-4 | Low | keys | `testkeys.py` leaves an unmarked throwaway `.key.pub` on disk, which build.rs classifies as Production | `test_no_unmarked_public_key_file_is_left_on_disk` (xfail) |
 | DV-5 | Low | updater | Stable channel offers a validly signed pre-release | live E1.9 (xfail) |
 | DV-6 | Low | release | Platform signing secrets are job-wide in `build` | xfail |
 | DV-7a/b/c | Low | telemetry | No-telemetry guard skips code after a Rust test module, `build.rs` and the Python sidecar | 3 xfails |
-| DV-8 | Low | shell | `PYTHON*` variables other than PATH/HOME are not stripped (`-I` protects the sidecar itself; solver/child processes inherit them). D-022 text "no `PYTHON*`" is inaccurate | live xfail |
+| DV-8 | Low | shell | `PYTHON*` variables other than PATH/HOME are not stripped (`-I` protects the sidecar itself; solver/child processes inherit them). The desktop architecture claim "no `PYTHON*`" is inaccurate | live xfail |
 | DV-9 | Low (latent; Medium once a non-idempotent step exists) | data | Interrupted migration is not detected on restart | xfail |
 | DV-10 | Medium (latent) | data | Symlinks in the home: content not backed up; symlinked `config.json` missing after a "successful" restore | 2 xfails |
 | DV-11 | Low | updater | No size cap on manifest (or artefact) | live xfail |
@@ -229,9 +236,9 @@ printed, deleted at the end. No real GitHub endpoint was contacted by the app; n
 | P-3 | Medium (plausible) | non-interruption | E3.8 unsaved work outside staged edits is not reported | code review |
 | P-4 | Low (docs) | privacy | `docs/release/privacy.md:32` says nothing else uses the network; the AI assistant uses a user-configured endpoint | code review |
 
-### 2.4 D-022 and D-023 as written
+### 2.4 Desktop architecture and release-signing specifications as written
 
-- **D-022: accept with amendments.** The architecture holds up under attack. Trust chain, HTTPS
+- **Desktop architecture: accept with amendments.** The architecture holds up under attack. Trust chain, HTTPS
   policy, newer-only, deferral, backups and downgrade guards, offline operation and the absence of
   telemetry were all measured. Amend: (a) "no `PYTHON*`" is not true today (DV-8): fix the code or
   the text; (b) "stable and beta channels" should state that stable never offers a pre-release, and
@@ -239,7 +246,7 @@ printed, deleted at the end. No real GitHub endpoint was contacted by the app; n
   failure" needs the interrupted-migration and symlink cases (DV-9, DV-10); (d) "work is never
   interrupted" holds only for jobs and staged edits (P-1, P-3); (e) the `--ui-dir` contract with #28
   (§2.5) must be settled before both merge.
-- **D-023: do not accept as written.** The draft gate and the workflow hygiene are sound
+- **Release signing: do not accept as written.** The draft gate and the workflow hygiene are sound
   (permissions, pins, dispatch cannot sign, no injection). But "stored as repository secrets read
   only by the `sign` job" is not an approval boundary when agents hold the maintainer's `repo` and
   `workflow` scopes (DV-2). The sign job also runs a project build next to the key (DV-1). Accept
@@ -335,7 +342,7 @@ every case; anything above that but within the bound is an observation.
 | O-10 | Flag off | without `--exit-with-parent-pipe` stdin EOF is ignored (a server started from a terminal is unaffected) |
 | O-11 | Windows paths (reading only) | console handler covers Ctrl-C/Break/Close/Logoff/Shutdown; the parent handle is opened with SYNCHRONIZE at start-up and waited on correctly; the pipe write end is not inheritable by other children; `stop()` has a graceful path. Any path that cannot work as written is a defect (severity by impact); untested ≠ defect |
 
-**C. D-023 scripts** (throwaway keys in a temporary directory, deleted afterwards).
+**C. Offline release-signing scripts** (throwaway keys in a temporary directory, deleted afterwards).
 `sign_release.py --from-dir … --no-upload` and `verify_release.py` must reject: a tampered artifact
 (1 byte), a tampered `SHA256SUMS`, a tampered template (version, URL, base, platform key, SHA-256),
 an unlisted or missing file, a symlink, stale signing output, a wrong key, a wrong or prefix
@@ -432,7 +439,7 @@ the end. No GitHub endpoint was contacted by the app, no workflow ran, nothing w
 | O-9 stop bound | PASS | `stop()` kills after `grace` + ≤ 0.5 s; shell fallback 20 s (code) |
 | O-10 flag off | PASS | EOF and a dead parent are ignored |
 | O-11 Windows (reading) | PASS with **DV-18** and observations W-1…W-3 | see below |
-| C D-023 scripts | PASS | round-1 + implementer + my 9 `check_draft` and 6 tag forms; **DV-17** (Nit). Downgrade / pre-release-on-stable / size: not checked by the scripts; the client refuses all three (observation, as committed) |
+| C release-signing scripts | PASS | round-1 + implementer + my 9 `check_draft` and 6 tag forms; **DV-17** (Nit). Downgrade / pre-release-on-stable / size: not checked by the scripts; the client refuses all three (observation, as committed) |
 | D privacy | PASS | measured, exact: manifest GET `{host, accept: application/json, user-agent: tauri-plugin-updater/2.14.1}`; artifact GET `{host, accept: application/octet-stream, user-agent: tauri-plugin-updater/2.14.1}`; no cookie, query, `content-length` or body; the shell's own manifest client sends the plugin's exact headers. L10a: zero requests with auto-check off; round-1 E2.1 (loopback-only sockets at start) and E2.5 (allow-listed sidecar env, `OTEL_SDK_DISABLED=true`) pass. The shell adds only `OTEL_SDK_DISABLED` and `AEROFORGE_TOOLS_DIR`; no identifier anywhere |
 | E port note | PASS | complete and correct against `876f21e`; see above |
 
@@ -503,14 +510,14 @@ reverted (table above), except DV-11's caps, which only the opt-in live test gua
   measured with stated tolerances and mutation-checked, but Windows, x86_64 and the release
   workflow have never run, and DV-15/DV-18 are open. "Numerically verified" does not apply to
   this module.
-- D-022: accept as amended, after correcting "forced after 10 s" (true only with feat/web's
-  `timeout_graceful_shutdown`). D-023 (rewritten): **accept**. No secret in any workflow, signing
+- Desktop architecture: accept as amended, after correcting "forced after 10 s" (true only with feat/web's
+  `timeout_graceful_shutdown`). Offline release signing (rewritten): **accept**. No secret in any workflow, signing
   is local and verified, the draft gate holds.
 - Merge: **merge after #28**, in the stated order (#18 → #31 → #28 → #36), applying the port
   note: on that tree DV-14 and DV-15 are fixed (measured). Do not merge #36 before #28: on its own
   it ships DV-15. Fix DV-18 before the first Windows build, and DV-13/DV-16/DV-17 at leisure.
 
-## 4. Round 3 re-check (verify/desktop-r3; feat/desktop `4ad6e88`: D-045 minimums and fix round 3)
+## 4. Round 3 re-check (verify/desktop-r3; feat/desktop `4ad6e88`: measured platform minimums and fix round 3)
 
 Independent verifier, fresh worktree, own `.venv`, `target/`, `node_modules` and app builds. Keys:
 throwaway only, in a temporary directory, deleted afterwards. No workflow run, nothing published,
@@ -520,8 +527,8 @@ run its own app on port 47610: my live tests use other ports and never touch it.
 
 ### 4.1 Expectations and tolerances (committed BEFORE any test was run)
 
-Written after reading the code, the PR #36 description (fix round 3, D-045, the rewritten #28
-port note), D-022/D-023/D-045 and §1–§3; only `uv sync` had run. Severity scale as in §2.3.
+Written after reading the code, the PR #36 description (fix round 3, measured platform minimums, the rewritten #28
+port note), the desktop, release-signing, and platform-floor specifications, and §1–§3; only `uv sync` had run. Severity scale as in §2.3.
 "Mutation check" = revert the fix locally (never committed), run the guarding test(s), expect a
 FAIL, restore with `git checkout`; a fix whose tests still pass when it is reverted is a weak
 guard (Low). Tolerances (from the code, not from measurements): `SHUTDOWN_GRACE_S` = 10 s,
@@ -542,7 +549,7 @@ guard (Low). Tolerances (from the code, not from measurements): `SHUTDOWN_GRACE_
 | R3-17 | `TAG_RE` rejects every Unicode decimal digit other than ASCII 0–9 in every numeric position, accepts ASCII tags; non-SemVer ASCII forms (leading zeros, empty pre-release identifiers) are recorded as observations, not defects (the client's SemVer parser refuses them) | `\d` → round-2 tag test fails |
 | R3-11 | Cap unit tests run in the gate (not only opt-in live) and hold at the boundary | remove the streamed cap → unit tests fail |
 
-**B. D-045 minimums**
+**B. Measured platform minimums**
 
 | ID | Expectation |
 |---|---|
@@ -559,7 +566,7 @@ check PASS (28/28); L13 service command lines carry `--parent-pid <app pid>`; L1
 
 **D. #28 port note (three steps).** Throwaway local merge of `4ad6e88` with origin/feat/web
 `66559df` in a scratch worktree (never pushed): conflicts exactly `cli.py`, `security.py`,
-`docs/api.md` (+ `DECISIONS.md` modify/delete); applying steps 1–4 verbatim gives a tree where
+`docs/api.md` (+ a local-only state file modify/delete); applying steps 1–4 verbatim gives a tree where
 `tests/test_parent_watch.py`, the server/security/activity tests, round-2 orphan tests and the
 desktop `stop_grace_matches_the_server_contract` pass. A needed change the note does not mention
 = note incomplete (Low).
@@ -593,7 +600,7 @@ no workflow ran, nothing was published; the only container (`af-recheck-desktop3
 | `tests/verify_desktop_r3.py` (new, 63 tests) | 48 passed, 15 strict xfails (DV-19 ×4, DV-20, DV-21 ×2, DV-22 ×7, DV-23), in the gate run below |
 | rustc-oracle fuzz of the lexer (`scratchpad/fuzz/fuzz_lexer.py`, seeds 11–14) | 8000 token streams, 6384 accepted by rustc 1.100.1 (edition 2024), **3 misses**, all minimising to `'r"…"` or `r#r"…"` (DV-21) |
 | Live tests on my builds (`AEROFORGE_VERIFY_DESKTOP_WORK`): round-1 `verify_desktop_live.py`, round-2 `verify_desktop_r2_live.py`, `verify_desktop_orphans_live.py` | 39 passed; 1 **XPASS(strict)**: the round-2 live DV-15 test still carried its xfail marker (T-r3-2; marker removed here) |
-| Trial merge 4ad6e88 + origin/feat/web `66559df` (scratch worktree, own venv, never committed or pushed, removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, `DECISIONS.md` (modify/delete). Port note applied: 803 passed, 14 xfailed, **2 failed** (feat/web's `verify_web_r4_unit.py::test_e5_…` pins the CLI argument set; round-2 `test_o5b` race, T-r3-3). Desktop `stop_grace_matches_the_server_contract` passes on the merged `cli.py` |
+| Trial merge 4ad6e88 + origin/feat/web `66559df` (scratch worktree, own venv, never committed or pushed, removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, local-only state file (modify/delete). Port note applied: 803 passed, 14 xfailed, **2 failed** (feat/web's `verify_web_r4_unit.py::test_e5_…` pins the CLI argument set; round-2 `test_o5b` race, T-r3-3). Desktop `stop_grace_matches_the_server_contract` passes on the merged `cli.py` |
 | Offline Linux shell build (image `aeroforge-desktop-linux-test:22.04`, aarch64, `--network none`, host crate cache copied in read-only) | debug profile (the release profile refuses to build without the production updater key, by design): highest need **GLIBC_2.34** (`__libc_start_main`, `pthread_*`, `dlopen`), no GLIBCXX |
 | `gcc:14` image (offline): a Fortran program with `-static-libgfortran -static-libgcc -static-libquadmath` | needs **GLIBC_2.38** (`__isoc23_strtol`, `fmod`); build host Debian glibc 2.41 |
 | `bash scripts/check.sh` (full, under `cpu-slot.sh`; live tests not enabled) | **PASS** (exit 0): pytest 1477 passed, 40 skipped, 15 xfailed (exactly the new strict xfails); vitest 214/214; desktop Rust incl. `verify_policy` 7/7 and `verify_r2` 5/5; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
@@ -640,11 +647,11 @@ no workflow ran, nothing was published; the only container (`af-recheck-desktop3
 
 | ID | Severity | New / pre-existing | Finding | Reproducer |
 |---|---|---|---|---|
-| DV-20 | **Medium** | pre-existing mechanism, newly found | An orphaned service with an analysis job running does not exit within the bound. After the parent watch fires, uvicorn shuts down, the port closes and the cleanup runs, but graph nodes run on a `ThreadPoolExecutor` (`graph/engine.py`), whose non-daemon workers Python joins at interpreter exit, and nothing cancels active runs at shutdown. The process (and any solver it started) lives until the job ends: up to the run's own timeout. Meanwhile the next app start launches a second service on the same home. D-022's "the service never outlives the shell" is false while a job runs. Fix: in supervised mode, cancel active runs at shutdown (each job has `cancel`) and kill their solver children, or `os._exit` after the cleanup; and/or a home lock so a second service refuses a home in use | `verify_desktop_r3.py::test_dv20_…` (strict xfail), plus the observation test pinning what holds |
+| DV-20 | **Medium** | pre-existing mechanism, newly found | An orphaned service with an analysis job running does not exit within the bound. After the parent watch fires, uvicorn shuts down, the port closes and the cleanup runs, but graph nodes run on a `ThreadPoolExecutor` (`graph/engine.py`), whose non-daemon workers Python joins at interpreter exit, and nothing cancels active runs at shutdown. The process (and any solver it started) lives until the job ends: up to the run's own timeout. Meanwhile the next app start launches a second service on the same home. The desktop specification's "the service never outlives the shell" is false while a job runs. Fix: in supervised mode, cancel active runs at shutdown (each job has `cancel`) and kill their solver children, or `os._exit` after the cleanup; and/or a home lock so a second service refuses a home in use | `verify_desktop_r3.py::test_dv20_…` (strict xfail), plus the observation test pinning what holds |
 | DV-24 | Low | new (port note) | #28 port note incomplete: (a) feat/web's argument-set test must be updated; (b) step 4 would drop the `/api/activity` docs; (c) help texts elided | trial merge (report only; not reproducible on this branch) |
 | DV-19 | Low | residual of DV-7a/DV-16 | Telemetry guard: the test-module head is found by a regex on the raw text, so `#[cfg(test)] mod x {` in a comment, string or raw string of non-test code hides the code after it | `verify_desktop_r3.py::test_dv19_…` ×4 |
 | DV-21 | Low | residual of DV-16 | Lexer: `'r` (lifetime) or `r#r` (raw identifier) followed by a string literal is lexed as a raw string; the module's closing brace is lost and all later code is hidden. Found by the rustc-oracle fuzz | `verify_desktop_r3.py::test_dv21_…` ×2 |
-| DV-22 | Low | new (D-045) | D-045 equality test: notes and design doc only by substring presence; `process.md`, `testing.md`, `code-signing.md` not at all; 7/16 drifts pass | `verify_desktop_r3.py::test_dv22_…` ×7 |
+| DV-22 | Low | new (platform-floor check) | Platform-floor equality test: notes and design doc only by substring presence; `process.md`, `testing.md`, `code-signing.md` not at all; 7/16 drifts pass | `verify_desktop_r3.py::test_dv22_…` ×7 |
 | DV-23 | Nit | new (DV-18 guard) | The spawn guard is textual; an aliased `Command` import passes. No such spawn exists today | `verify_desktop_r3.py::test_dv23_…` |
 | DV-25 | Nit | new (docs) | PR text and design doc §3.15 say Homebrew GCC's `libgcc.a` members are 26.0; measured 11.0 (414/414). The floor is unchanged | report only |
 
@@ -656,15 +663,15 @@ Round-2 defects DV-11 (gate guard), DV-13, DV-14, DV-15, DV-16 (its three forms)
 - T-r3-1b: my first `wrong --parent-pid` test passed the test process's own PID, which *is* the parent. It now uses a live sibling.
 - T-r3-2: `verify_desktop_orphans_live.py::test_dv15_sigterm_with_an_open_request…` still had its strict xfail (fix round 3 removed the other DV-15 markers, but missed this one in the opt-in module). It XPASSed on my builds. Marker removed here.
 - T-r3-3: round-2 `test_o5b` waits for the server to come up after the parent was already killed. Since DV-13's fix, the server may stop before it is ever "up". On the trial merge 4 of 5 runs failed waiting 90 s, although the server was gone with no file left (my R3-13 sweep). The test now waits for "up or gone"; then 5/5 pass. Its assertions (gone within the bound, no file left) are unchanged.
-- The D-045 drift and the #28 trial merge ran in scratch copies, because the full lifecycle (L14) and other live runs read the worktree at the same time.
+- The platform-floor drift and the #28 trial merge ran in scratch copies, because the full lifecycle (L14) and other live runs read the worktree at the same time.
 
 #### Status and merge recommendation
 
 - Status: **implemented** (unchanged). Fix round 3 holds on every measured path (L13a ×25, held connections, start-up deaths, cleanup ownership, caps), mutation-checked. Still: DV-20 is open, Windows has never run (DV-18's runtime half is untested), x86_64 macOS and the Linux bundle floors were not measured here, and the release workflow has never run.
-- D-022: accept as amended, adding that a running analysis keeps an orphaned service alive until DV-20 is fixed. D-045 as implemented: accept; tighten the equality test (DV-22) and fix the `libgcc.a` wording (DV-25).
+- Desktop architecture: accept as amended, adding that a running analysis keeps an orphaned service alive until DV-20 is fixed. Measured platform floors as implemented: accept; tighten the equality test (DV-22) and fix the `libgcc.a` wording (DV-25).
 - Merge: **merge after #28**, in the stated order (#18 → #31 → #28 → #36). Amend the port note first (DV-24: update feat/web's argument-set test; keep the `/api/activity` rows; take the help texts from this branch). Fix DV-20 before the first public release; DV-19/21/22/23/25 at leisure.
 
-## 5. Round 4 re-check (verify/desktop-r4; feat/desktop `0d99bfa`: fix round 4 and D-050)
+## 5. Round 4 re-check (verify/desktop-r4; feat/desktop `0d99bfa`: fix round 4 and GitHub Releases distribution)
 
 Independent verifier, fresh worktree (`.worktrees/recheck-desktop4`), own `.venv`, `target/`,
 `node_modules` and app builds. Keys: throwaway only, in a temporary directory, deleted afterwards.
@@ -676,8 +683,8 @@ needs it) runs only while it is free, and my own live tests use other ports.
 ### 5.1 Expectations and tolerances (committed BEFORE any test was run)
 
 Written after reading the code diff `69613c9..0d99bfa`, the PR #36 description ("Fix round 4 +
-D-050", the rewritten #28 port note, the #38 note), D-022/D-023/D-045/D-050 and its two
-amendments, and §1–§4; only `uv sync --all-extras --all-groups` and `npm ci` (web, desktop) had
+GitHub Releases distribution", the rewritten #28 port note, the #38 note), the desktop, release-signing,
+platform-floor, and GitHub Releases distribution specifications, and §1–§4; only `uv sync --all-extras --all-groups` and `npm ci` (web, desktop) had
 run. Severity scale as in §2.3. "Mutation check" = revert or weaken the fix locally (never
 committed), run the guarding test(s), expect a FAIL, restore with `git checkout`.
 
@@ -718,7 +725,7 @@ positions are real code). Pass: for every accepted file, every non-test sentinel
 and none inside a test module is (a test-module URL reported = false positive, recorded, Nit).
 Any miss = defect (Low).
 
-**C. DV-22: the D-045 equality test.** (1) The 16 statements and the sweep pass on the tree,
+**C. DV-22: the platform-floor equality test.** (1) The 16 statements and the sweep pass on the tree,
 and `test_any_single_drift_…` passes. (2) My own drifts, outside the implementer's 64-change set:
 phrasing variants of a lower minimum in a swept document ("macOS 15+", "macOS 15 and later",
 "macOS 15 or newer", "at least macOS 15", "macOS ≥ 15", "requires macOS 15", "macOS **15.0** or
@@ -742,7 +749,7 @@ retarget my test to the new rule, pinned to the Rust function's text.
 
 **E. DV-24: the #28 port note.** Throwaway local merge of `0d99bfa` with origin/feat/web
 (`1d68808` today, ≥ `3a35833`), by `git merge-tree` and `git archive` into a scratch directory,
-never committed or pushed. Conflicts exactly `cli.py`, `security.py`, `docs/api.md`, `DECISIONS.md`
+never committed or pushed. Conflicts exactly `cli.py`, `security.py`, `docs/api.md`, local-only state file
 (modify/delete). The note applied verbatim (my own application, not the implementer's script)
 gives a merged `cli.py` with the DV-20 shutdown, the home lock (exit 4) and the downgrade guard
 (exit 3) before `bind_listener`. In the scratch tree: the native extension **built from the merged
@@ -751,7 +758,7 @@ tree** (own scratch venv) and `npm ci` in `web/`, so the 6 dynamics modules and 
 the scratch `PYTHONPATH`, as the memory note requires); desktop `stop_grace_matches_the_server_contract`
 passes against the merged `cli.py`. A needed change the note does not mention = note incomplete (Low).
 
-**F. D-050.** (1) `endpoints::tests::manifests_are_github_releases_assets_of_the_repository` pins
+**F. GitHub Releases distribution.** (1) `endpoints::tests::manifests_are_github_releases_assets_of_the_repository` pins
 `REPO`, the stable/beta manifest URLs and the releases page, and fails when any of them is changed
 (mutation). (2) Signature verification unchanged: `git diff 69613c9..0d99bfa` touches no updater
 verification code (`updater.rs`, `version.rs`, the pubkey, `build.rs`, plugin config), and the
@@ -801,8 +808,8 @@ mounted under the scratch directory and detached.
 | `tests/verify_desktop_r4.py` (new) | see the gate row; DV-20 rows below |
 | rustc-oracle fuzz, my own whole-file generator (`scratchpad/fuzz4/gen.py`, seeds 4101–4110) | 11,000 files, all accepted by rustc 1.100.1 (edition 2024, `--emit=metadata`: they type-check). **0 misses, 0 false positives.** Control, the pre-fix lexer (`69613c9`): 7,146 misses (6,517 DV-19 class, 229 DV-21 class, 397 both) |
 | DV-23 mutations on the **real Rust test** (A0–A8, restored with `git checkout`) | A0 direct, A1 alias, A2 multi-line alias, A3 glob, A4 type alias: **flagged**. A5 `("//", std::process::Command::new("x"))`: **not flagged (DV-32, regression)**. A6 spawn after the `mod tests` block, A7 marker inside a multi-line string, A8 sub-directory module: **not flagged (DV-33, pre-existing)** |
-| D-050 endpoint mutations on the Rust test | `REPO`, `STABLE_MANIFEST`, `BETA_MANIFEST`, `RELEASES_PAGE` each changed alone: **4/4 fail** `manifests_are_github_releases_assets_of_the_repository` |
-| Trial merge `0d99bfa` + origin/feat/web **`1d68808`** (merge-tree, scratch only, never committed or pushed, removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, `DECISIONS.md` (modify/delete); note applied by my own script (every anchor matched once); native extension **built from the merged tree**, `npm ci` + `npm run build` in `web/`, `npm ci` in `desktop/`: **2244 passed, 60 skipped (opt-in/environment), 2 xfailed (round-3 DV-23; feat/web's own I1), 0 failed**. The 6 dynamics modules (40 tests) and both `verify_web_recheck_live.py::test_c18…` **ran and passed**. Desktop `stop_grace_matches_the_server_contract` passes against the merged `cli.py` (and fails when the scratch copy's `SHUTDOWN_GRACE_S` is set to 11, so it reads the merged file) |
+| GitHub Releases endpoint mutations on the Rust test | `REPO`, `STABLE_MANIFEST`, `BETA_MANIFEST`, `RELEASES_PAGE` each changed alone: **4/4 fail** `manifests_are_github_releases_assets_of_the_repository` |
+| Trial merge `0d99bfa` + origin/feat/web **`1d68808`** (merge-tree, scratch only, never committed or pushed, removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, local-only state file (modify/delete); note applied by my own script (every anchor matched once); native extension **built from the merged tree**, `npm ci` + `npm run build` in `web/`, `npm ci` in `desktop/`: **2244 passed, 60 skipped (opt-in/environment), 2 xfailed (round-3 DV-23; feat/web's own I1), 0 failed**. The 6 dynamics modules (40 tests) and both `verify_web_recheck_live.py::test_c18…` **ran and passed**. Desktop `stop_grace_matches_the_server_contract` passes against the merged `cli.py` (and fails when the scratch copy's `SHUTDOWN_GRACE_S` is set to 11, so it reads the merged file) |
 | `otool -l` on Homebrew GCC 16.2.0 archives | `libgfortran.a` 903/903 members minos 26.0, `libquadmath.a` 114/114 26.0, `libgcc.a` 414/414 **11.0**, `libgcc_eh.a` 11/11 11.0 (one more archive member each: the symbol table) |
 | Apple documentation (read online as untrusted data) | developer.apple.com/news/?id=saqachfa (6 Aug 2024): "In macOS Sequoia, users will no longer be able to Control-click to override Gatekeeper …; they'll need to visit System Settings > Privacy & Security"; support.apple.com/en-us/102445 ("Safely open apps on your Mac"): after trying to open the app, System Settings → Privacy & Security → **Open Anyway**, then **Open** in the warning; support guide mh40616: "Open Anyway" stays available about an hour after the attempt, login password asked |
 | `bash scripts/check.sh` | **PASS** (exit 0, 11 min 15 s, on `fe18cb0`; live tests not enabled): pytest **1548 passed, 42 skipped, 28 xfailed** (exactly my new strict xfails: DV-26 ×4, DV-27, DV-28, DV-29 ×5, DV-30 ×12, DV-32, DV-33 ×3, DV-34), 0 XPASS; the round-3 DV-23 test passes after retargeting; vitest 214/214; desktop Rust 41 unit + 7 `verify_policy` + 5 `verify_r2`; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
@@ -853,7 +860,7 @@ mounted under the scratch directory and detached.
 | C DV-22 | **PASS** for the 16 statements and the 64-change self-mutation; **FAIL → DV-29** (in coverage: a version with another component, a quoted or `runs-on:` runner) and **DV-30** (Nit: other phrasings) | |
 | D DV-23 | **PASS** for aliases, glob, type alias (DV-23 fixed); **FAIL → DV-32** (regression of the DV-18 rule) and **DV-33** (Nit, pre-existing) | the round-3 `test_dv23` xfail did re-apply the old rule (its reason was stale); retargeted to the new rule, pinned to the Rust text by SHA-256; marker removed |
 | E DV-24 | **PASS** | note complete. Wording only (Nit, no defect number): the three imports for the lock/guard block (`DowngradeError, guard`, `HomeInUseError, HomeLock`, `default_home`) and keeping feat/web's `pinned`/`ui_origins` `create_app` arguments are implied by "copied verbatim", not stated |
-| F D-050 | **PASS** | (1) pins mutation-checked 4/4; (2) `git diff 69613c9..0d99bfa` touches only `endpoints.rs` (a test) and `service.rs` (a test) in `desktop/src-tauri`: no verification code, no config, no key; lifecycle L2/L3/L4/L5a–c refusals pass; (3) docs (code-signing.md, notes 0.1.0, design §5.4) give "open once → Privacy & Security → Open Anyway → confirm", name Control-click only as removed, and SmartScreen "More info → Run anyway": matches Apple's pages; (4) no `secrets.` in `.github/` (one comment says "No secrets."), no tag, release or run |
+| F GitHub Releases distribution | **PASS** | (1) pins mutation-checked 4/4; (2) `git diff 69613c9..0d99bfa` touches only `endpoints.rs` (a test) and `service.rs` (a test) in `desktop/src-tauri`: no verification code, no config, no key; lifecycle L2/L3/L4/L5a–c refusals pass; (3) docs (code-signing.md, notes 0.1.0, design §5.4) give "open once → Privacy & Security → Open Anyway → confirm", name Control-click only as removed, and SmartScreen "More info → Run anyway": matches Apple's pages; (4) no `secrets.` in `.github/` (one comment says "No secrets."), no tag, release or run |
 | G DV-25 / #38 | **PASS** | measurements as corrected. #38's `platform-policy.json` (`0a0f8eb`) `max_floor` = macOS 26.0 / glibc 2.38 = `platform-minimums.json`. Observation: the note's "(Windows 10)" is not in #38's file, which sets no Windows floor ("No Windows artifact is built"); when `platform-minimums.json` is deleted for the single source, the Windows minimum needs a home |
 | H lifecycle + privacy | **PASS** | 29/29; L10a 0 requests; L10b exactly `{accept: application/json, user-agent: tauri-plugin-updater/2.14.1, host}`; every request including the artifact GET is asserted by round-1 `verify_desktop_live.py` to carry only `{host, user-agent, accept, accept-encoding, connection}`, the fixed user-agent and no query (passed on my builds); the lock is a local file, no network |
 | I regression | **PASS** apart from DV-31 and DV-32 | rounds 1–3 suites pass in the gate; the only change to an earlier test's strength is DV-18's rule now applied to comment-stripped lines (DV-32). `test_platform_minimums.py`'s substring checks were replaced by strictly stronger statements |
@@ -864,7 +871,7 @@ mounted under the scratch directory and detached.
 |---|---|---|---|---|
 | DV-31 | **Medium** | new, **regression of O-8** (rounds 2–3 PASS) by the DV-20 lock | A second app instance is no longer refused as "already in use". Started while the first runs: its `migrate` waits 20 s for the first service's home lock, exits 4, and the shell shows "Your AeroForge data needs attention before the service can start: see Data below" (the recovery UI) although nothing is wrong. Started together: the second service waits for the lock without binding, its shell's `wait_token` reads the shared `api-token-47610` written by the **first** service and reports ready, i.e. it adopts the other instance's service (its drain/stop then act on it); its own service exits 4 about 18 s later. Fix: the shell should tell the home-in-use case apart (exit 4 / `home_in_use` → "AeroForge is already running"), and read the token only from its own child (stdout or a per-PID file), or refuse a token whose writer is not its child | `verify_desktop_r4_live.py::test_dv31_…` ×2; round-2 `test_o8a`/`test_o8b` (strict xfail, bodies unchanged) |
 | DV-26 | Low | new, regression | The home lock crashes the server with a traceback (exit 1) when `<home>.lock` cannot be created or locked: a home whose parent is not writable (a home at a volume root: `/Volumes/X` → `/Volumes/X.lock`), a read-only volume, a lock-file symlink, flock `ENOTSUP`/`ENOLCK` (network filesystems; simulated). Round 3 served the same homes. The desktop's own home (`<app data>/home`) is not affected | `verify_desktop_r4.py::test_dv26_…` ×4 |
-| DV-28 | Low | pre-existing mechanism, newly found | A node stuck in a C call that holds the GIL keeps an orphaned service alive until the call returns (measured 109–122 s; bound 13 s): the parent watch, the pipe reader and uvicorn are Python threads. The D-022 amendment's "even when a node ignores cancellation" holds only for nodes that release the GIL (sleeps, I/O, numpy, CasADi/IPOPT measured to release it). A fix needs a watcher outside the GIL (e.g. a tiny native thread, or a kernel-level timer armed when the shutdown starts) | `verify_desktop_r4.py::test_dv28_…` |
+| DV-28 | Low | pre-existing mechanism, newly found | A node stuck in a C call that holds the GIL keeps an orphaned service alive until the call returns (measured 109–122 s; bound 13 s): the parent watch, the pipe reader and uvicorn are Python threads. The service-lifetime amendment's "even when a node ignores cancellation" holds only for nodes that release the GIL (sleeps, I/O, numpy, CasADi/IPOPT measured to release it). A fix needs a watcher outside the GIL (e.g. a tiny native thread, or a kernel-level timer armed when the shutdown starts) | `verify_desktop_r4.py::test_dv28_…` |
 | DV-29 | Low | residual of DV-22 | Within the stated coverage: `macOS 15.0.1 or later`, `glibc 2.35.1 or later`, `Windows 8.1 or later` escape the sweep (the regexes need " or later" right after one or two numbers); the runner check reads only unquoted `os: macos-N`, so `os: "macos-15"` on one build row or a new job `runs-on: macos-15` passes | `test_dv29_…` ×5 |
 | DV-32 | Low | new, regression of the DV-18 rule | `spawn_offenders` strips comments with `split("//")`, which also cuts at `//` inside a string literal, and applies DV-18's own `Command::new(` rule to the cut line: `let _ = ("//", std::process::Command::new("x"));` compiles, passes rustfmt and the guard (real Rust test, mutation A5); the round-3 rule flagged it | `test_dv32_…` |
 | DV-34 | Low | new | The lock is an flock on the path, opened with `O_CREAT`: if `<home>.lock` is deleted while held, the next service locks a new file and serves beside the first (two services on one home). feat/web's own lock has the same property (its I1, Info) | `test_dv34_…` |
@@ -886,7 +893,7 @@ Round-3 defects **DV-19, DV-21, DV-22 (as specified in round 3), DV-23, DV-24, D
 
 - Status: **implemented** (unchanged). Fix round 4 holds on every measured DV-20 path (L13d 22/22, every kill point, exit statuses, lock races, stale locks), the lexer (11,000 fuzz files, 0 misses), the pins (mutation-checked) and the port note (0 failures on the full merged tree). Windows still never ran, and the release workflow has never run (by design here).
 - **Before merge: fix DV-31** (Medium, a regression of a property verified in rounds 2 and 3: a second instance adopts the first's service, or sends a user with healthy data to the recovery UI). DV-26 (Low regression) should be fixed with it: a clear message and a documented exit, or serving without the lock where it cannot be taken. DV-28, DV-29, DV-32, DV-34 before the first public release; DV-27, DV-30, DV-33 at leisure.
-- D-022 DV-20 amendment: accept, qualified: "even when a node ignores cancellation, provided it releases the GIL (DV-28)"; add that a second instance is refused as "already running" once DV-31 is fixed. D-050 and amendment 2: confirmed as implemented (Apple's documentation agrees with the macOS path).
+- Service-lifetime (DV-20) amendment: accept, qualified: "even when a node ignores cancellation, provided it releases the GIL (DV-28)"; add that a second instance is refused as "already running" once DV-31 is fixed. GitHub Releases distribution and unsigned macOS Gatekeeper wording: confirmed as implemented (Apple's documentation agrees with the macOS path).
 - Merge: **#36 merges after #18 → #31 → #28**, as stated, **once DV-31 (and DV-26) are fixed**, with the #28 port note as written (checked at feat/web `1d68808`: complete).
 
 ### 5.3 Resolution (implementer, fix round 5; not a verification)
@@ -917,7 +924,7 @@ normal flow), a regression, or a broken gate/lifecycle; everything else is a fol
 ### 6.1 Expectations and tolerances (committed BEFORE any test was run)
 
 Written after reading `git diff 1056fc5..b7a6bd6`, the PR #36 "Fix round 5" section, §5 and
-§5.3, D-022/D-023/D-045/D-050, and Tauri 2.13.0's `restart` (`app.rs`, `process.rs`: the
+§5.3, the desktop, release-signing, platform-floor, and GitHub Releases specifications, and Tauri 2.13.0's `restart` (`app.rs`, `process.rs`: the
 `ExitRequested`/`Exit` events run first, the `Exit` handler stops the service, then the new
 process is started with `open -n -g` and the old one calls `exit(0)`). Only `uv sync`, `npm ci`
 and the lifecycle build had been started. Tolerances from the code: `RACE_WAIT` 1 s,
@@ -940,7 +947,7 @@ simulated `ENOTSUP`/`ENOLCK` on both locks (monkeypatched, labelled). Pass: the 
 with exactly one `note:` line (one lock missing) or one `warning:` line (`HomeLockUnavailable`,
 neither lock), no traceback, no new exit code; where one lock is still held, a second service is
 refused (exit 4). Where neither lock can be taken, two services on one home **are** possible by
-design; pass if that is stated in D-022's amendment text and the user docs (`docs/api.md` or
+design; pass if that is stated in the service-lifetime amendment text and the user docs (`docs/api.md` or
 desktop docs), otherwise a docs follow-up. `datastore migrate`/`restore` warn and continue.
 Regression check: `HomeLock.acquire` now creates the home directory; `migrate`/`restore`/`status`
 on a missing home behave as at `1056fc5` (a difference = regression).
@@ -955,7 +962,7 @@ SIGTERM, server SIGKILLed directly): reaper gone ≤ 1 s after the server, nobod
 safety: the reaper kills only while `getppid()` is the server (server dead → reparented → no
 kill); (4) no orphan after 20 cycles (process table); (5) the reaper's command line never matches
 the lifecycle's service filter and it holds no lock descriptor or socket; (6) Windows qualifier
-stated in D-022 text, `docs/api.md`, the design doc and `docs/modules/desktop.md`.
+stated in the service-lifetime specification, `docs/api.md`, the design doc and `docs/modules/desktop.md`.
 
 **E. DV-29/30/32/33**: the round-4 tests pass; my own Rust-vs-Python differential, **3,000 inputs,
 seed 5501**, a different generator from the implementer's (random byte-level mixes of code,
@@ -968,7 +975,7 @@ in `src/x/mod.rs` make the real Rust test fail.
 
 **F. MSRV 1.89**: `File::try_lock` is stable since 1.89; the declared `rust-version` must be ≥ the
 highest `rust-version` of the desktop's resolved dependencies (`cargo metadata`). A dependency
-needing more = understated minimum (Low, follow-up: D-045 covers OS minimums; no test checks the
+needing more = understated minimum (Low, follow-up: the measured-floor policy covers OS minimums; no test checks the
 toolchain minimum).
 
 **G. #28 port note**: throwaway merge with origin/feat/web `a5f15e8` in a scratch tree (never
@@ -998,8 +1005,8 @@ with `hdiutil`, mounted with `-nobrowse` under pytest's temporary directory and 
 | Mutations on the real Rust tests (restored with `git checkout`, never committed) | M1 PID check removed from `wait_token`, M2 digest check removed: `the_token_is_bound_to_the_shells_own_service` **fails** both; M3 a spawn after a test module in `src/r5mut/mod.rs`: `every_child_process_starts_without_a_console_window` **fails**; baseline passes |
 | Rust-vs-Python guard differential, **my generator, seed 5501, 3,000 inputs** (the 4 functions extracted verbatim from `service.rs`, compiled standalone with rustc 1.100.1) | `mask_rust` and `strip_test_modules`: **identical on 3,000/3,000**. `spawn_offenders`: **0 differences on 2,000 ASCII inputs**; 160/1,000 inputs with `\r`, `\x0b`, `\x0c`, `\x1c`, `\x85`, ` ` or NBSP differ in the reported line text/numbers, 1 of them in the flagged/not-flagged verdict: Rust `lines()`/`trim()` vs Python `splitlines()`/`strip()` in the **Python copy** (FU-5, Nit). The Rust guard is the authority |
 | Declared MSRV vs dependencies (`cargo metadata --locked`, aarch64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu) | declared **1.89**; highest dependency `rust-version` **1.92** on all three (tauri-runtime 2.13.0, tauri-runtime-wry 2.13.0, tauri-utils 2.11.0, wry 0.58.2, tray-icon 0.27.0; webkit2gtk 3.1.0 on Linux). Same `Cargo.lock` as round 4, so 1.88 was understated too (FU-2) |
-| #28 trial merge: `b7a6bd6` + origin/feat/web **`a5f15e8`** (`git merge-tree`, `git archive` into a scratch directory, `git init` there for `check-ignore`; never committed or pushed; removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, `DECISIONS.md` (modify/delete). The note applied **by me** (feat/web's `cli.py` + `patch` of this branch's hunks; the 5 rejected hunks resolved by the note's step 4 text, including the round-5 bullet; `security.py` feat/web's; `docs/api.md` feat/web's reports row + the three `/api/activity` rows; E5 argument set; `DECISIONS.md` deleted). **Own venv** in the scratch tree, so the native extension was **built from the merged tree** (`_core.abi3.so` from `merge/python`) and spawned servers run the merged code without any `PYTHONPATH` trick; `npm ci` + `npm run build` in `web/`, `npm ci` in `desktop/`. **Whole suite: 2439 passed, 50 skipped, 1 xfailed (feat/web's own I1), 0 failed**. The 6 dynamics modules and both `verify_web_recheck_live.py::test_c18…` **ran and passed**. The 50 skips are opt-in/environment (live desktop work dir, Docker, browser, `verify_web_r6_merge` needing a commit the scratch repository lacks, L14 with no bundle). Desktop `stop_grace_matches_the_server_contract` passes against the merged `cli.py` (copied into my worktree for the run) and fails when its `SHUTDOWN_GRACE_S` is 11 |
-| `bash scripts/check.sh` (under `cpu-slot.sh`, alone) | **PASS** (exit 0, 970 s): pytest **1601 passed, 58 skipped, 3 xfailed** (my strict xfails FU-1 ×2, FU-2; 0 XPASS); desktop Rust 50 unit + 7 `verify_policy` + 5 `verify_r2`; vitest 214/214; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
+| #28 trial merge: `b7a6bd6` + origin/feat/web **`a5f15e8`** (`git merge-tree`, `git archive` into a scratch directory, `git init` there for `check-ignore`; never committed or pushed; removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, local-only state file (modify/delete). The note applied **by me** (feat/web's `cli.py` + `patch` of this branch's hunks; the 5 rejected hunks resolved by the note's step 4 text, including the round-5 bullet; `security.py` feat/web's; `docs/api.md` feat/web's reports row + the three `/api/activity` rows; E5 argument set; local-only state file deleted). **Own venv** in the scratch tree, so the native extension was **built from the merged tree** (`_core.abi3.so` from `merge/python`) and spawned servers run the merged code without any `PYTHONPATH` trick; `npm ci` + `npm run build` in `web/`, `npm ci` in `desktop/`. **Whole suite: 2439 passed, 50 skipped, 1 xfailed (feat/web's own I1), 0 failed**. The 6 dynamics modules and both `verify_web_recheck_live.py::test_c18…` **ran and passed**. The 50 skips are opt-in/environment (live desktop work dir, Docker, browser, `verify_web_r6_merge` needing a commit the scratch repository lacks, L14 with no bundle). Desktop `stop_grace_matches_the_server_contract` passes against the merged `cli.py` (copied into my worktree for the run) and fails when its `SHUTDOWN_GRACE_S` is 11 |
+| `bash scripts/check.sh` | **PASS** (exit 0, 970 s): pytest **1601 passed, 58 skipped, 3 xfailed** (my strict xfails FU-1 ×2, FU-2; 0 XPASS); desktop Rust 50 unit + 7 `verify_policy` + 5 `verify_r2`; vitest 214/214; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
 
 #### DV-31 on the real app (R5-31a–f)
 
@@ -1028,7 +1035,7 @@ with `hdiutil`, mounted with `-nobrowse` under pytest's temporary directory and 
 | Stubborn (GIL-free) node + pipe EOF, ×5 | exit **1** after 10.08–10.11 s, "did not stop within", no file left, reaper never fired (margin to `REAPER_BOUND_S` 11.5 s: ~1.4 s; FU-4) |
 | GIL-holding node (round-4 `test_dv28_…`) | PASS in the gate (gone within the 13 s bound) |
 | PID safety (reading) | the reaper exits on EOF of its own stdin, whose only write end the server holds (non-inheritable; the engine's process nodes use the `spawn` context), and kills only while `os.getppid()` is the server; once the server has exited the reaper is re-parented, so a reused PID can never be targeted |
-| Windows qualifier | stated in `docs/api.md`, `docs/modules/desktop.md`, `docs/design/desktop-updater.md` and the PR's D-022 text |
+| Windows qualifier | stated in `docs/api.md`, `docs/modules/desktop.md`, `docs/design/desktop-updater.md` and the PR's service-lifetime text |
 
 #### Pass/fail per expectation (§6.1)
 
@@ -1077,4 +1084,4 @@ with `hdiutil`, mounted with `-nobrowse` under pytest's temporary directory and 
   - The #28 port note is complete at feat/web `a5f15e8`.
 - **Merge-ready: yes.** Order: **#31 → #28 → #36**, with the #28 port note as written. Then run L12a on the merged tree (#28's MH-1 merge-order note).
 - FU-1 and FU-4 before the first public release; the rest at leisure.
-- D-022 amendment text in the PR: accept as written.
+- Service-lifetime amendment text in the PR: accept as written.

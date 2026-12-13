@@ -24,8 +24,8 @@ not tolerated. They are pinned exactly in `tests/fixtures/airfoil/recorded_excee
 
 ## 0. Oracle and reference data
 
-**naca456 (D-031).** The oracle is the PDAS naca456 package, built locally by
-`scripts/build_naca456.sh`:
+**naca456 (project-local test oracle).** The oracle is the public-domain PDAS naca456 package, built locally by
+`scripts/build_naca456.sh` (a test oracle; its `epspsi.f90` is also the source of the 6/6A ψ/ε arrays in `_naca6_data`, so it is not independent of that data, see §3):
 
 * Fresh directory under the git-ignored `.tools/`.
 * Zip SHA-256 `327f9dae…62f2c9`, verified before unpacking.
@@ -44,7 +44,7 @@ the printed page, PDF page and PDF SHA-256:
 * R537 Table I.
 * TM X-3069 PHEP63 and PHEP63A.
 
-The PDFs are not committed. Each fixture records a single transcription; D-015 double
+The PDFs are not committed. Each fixture records a single transcription; independent double
 transcription is left to the verifier.
 
 ## 1. NACA 6/6A thickness vs naca456: `test_thickness_matches_naca456`, `test_oracle_thickness_summary_is_within_tolerance`
@@ -119,7 +119,7 @@ AeroForge vs naca456 at the stations of the 12 published thickness tables, at ma
 **Tolerance**: 1×10⁻⁶. **Pass.** The deviations in §4 are therefore shared by a separate
 implementation of the same algorithm **using the same data**: the ψ/ε arrays in `_naca6_data` were
 extracted from naca456's `epspsi.f90`. This agreement is not independent evidence for the data
-(correction from verification VD-10; D-031 amendment). The independent evidence is:
+(correction from verification VD-10; naca456 shares the ψ/ε data for 6/6A thickness and serves as an independent oracle only for mean lines, 4-digit-modified, 16-series, and reflexed forms). The independent evidence is:
 
 * For the 63 and 63A arrays: the printed PHEP63 and PHEP63A listings in [NASA-TMX3069] (§6).
 * For the 64–67 and 64A/65A arrays: the printed [NACA-R824]/[NACA-R903] ordinate tables, with the
@@ -297,7 +297,7 @@ LE radius = a₀²/2, and TM-4741's R expression = 1/y″.
 | B-spline control-point recovery | 1×10⁻¹⁰ | 5.55e-17, **pass** |
 | Bernstein and B-spline partition of unity, local support, class-function limits | 1×10⁻¹² | **pass** |
 
-## 9. D-015 numerical-error records and cost
+## 9. Numerical-error records and cost
 
 | Section | thickness_ratio | ordinate | ordinate_data_rounding_bound |
 |---|---|---|---|
@@ -340,7 +340,7 @@ All **pass**, at 1×10⁻¹² unless stated in the test. The checked invariants 
 
 ## What a verifier should re-check
 
-* Transcribe the fixture tables a second time from the page images (D-015). The PDF SHA-256 of
+* Transcribe the fixture tables a second time from the page images (independent double transcription). The PDF SHA-256 of
   each source is in the fixture and in `SOURCES.md`.
 * The R824 a = 1.0 value at x = 0.5 (printed p. 97).
 * The a = 0.5 table deviations (§4.3).
@@ -366,7 +366,7 @@ were not changed.
 | VD-05 | Note | Every cambered 6A section carries a warning stating the ordinate step, +5.908×10⁻⁴·c_li (`SIX_A_ORDINATE_STEP`), for its c_li. | Regression: step constant equals the measured jump; warning text |
 | VD-06 | Note | `monotonicity_warnings` adds a warning with the largest reversal when a surface's x fails to increase aft of x/c = 0.05. Geometry is unchanged. Standard cambered 6A sections trigger it only at fine spacing (1000 intervals: 3.8×10⁻⁷ to 1.78×10⁻⁶ c overshoot of x = 1); 65A t 0.39 c_li 1.5 at 120 intervals: 1.66×10⁻⁴ c. | The verifier's reflexed extreme test is renamed `..._with_warning`; it and the 65A extreme test assert the warning; regression records the 6A fine-spacing overshoot |
 | VD-07 | Doc | The `mean_line_6a_modified` docstring and module doc §2.2 now cite the listing's own latch (`IF6XA`, A3420, and A3170), TM X-3284 printed pp. 20–21. | — |
-| VD-10 | Doc | D-031 amended; §0, §3 and §4.1 of this report and module doc §2.1, §8.2 corrected: naca456 shares the ψ/ε data, so its 6/6A thickness agreement checks algorithm and interpolation only. | — |
+| VD-10 | Doc | Oracle-independence record amended; §0, §3 and §4.1 of this report and module doc §2.1, §8.2 corrected: naca456 shares the ψ/ε data, so its 6/6A thickness agreement checks algorithm and interpolation only. | — |
 
 **Verifier tests that were changed beyond removing a marker.** In each case the measured values
 before the fix are kept in a comment next to the new ones.
@@ -411,7 +411,7 @@ changed.
 
 ### 13.1 VD-11: C2 blend weight, per-section minimal L
 
-*Superseded in part by §14.1 (round 3, D-047): the blend now uses L = max(L_min, y_t(1)). The
+*Superseded in part by §14.1 (round 3): the 16-series TE blend now uses option B, L = max(L_min, y_t(1)). The
 weight, the derivation of L_min and the corner results below still hold; the L and TE-angle
 figures quoted for 16-212 and 16-512 are round-2 values.*
 
@@ -528,11 +528,9 @@ Both edges were tested:
 The generator still accepts larger |c_li| while a monotone blend with L ≤ 0.5 exists. The limits
 were re-measured with the new blend: 16.1 (t/c 0.39), 52.3 (0.12), 315 (0.02).
 
-### 13.6 Decision text for the owner (D-031, not edited here)
+### 13.6 Primary-listing check record (64-family ε array)
 
-DECISIONS.md is local-only now, so this text is proposed for it:
-
-> *D-031 amendment 2 (PR #35, round-2 verification).* The 64-family ε array is also checked
+> *PR #35, round-2 verification.* The 64-family ε array is also checked
 > against a primary listing. The verifier transcribed TM X-3069 PHEP64 (PDF p. 43, printed p. 39),
 > ε for I = 1–50: 39 entries equal the stored values and 11 differ by one unit of the last
 > printed digit. Re-gridding the printed (φ, ε) onto iπ/200 reproduces all 50. The 64 ψ array and
@@ -591,13 +589,13 @@ The round-1 values are kept in comments next to each re-pinned value.
 
 The round-3 re-check (`validation/reports/airfoil-families-verification.md` Part D, merged at
 42eef32) confirmed VD-11, VD-12, VD-14 and VD-15 fixed and VD-13 fixed for its 21 routes. It
-raised three Minors, VD-16 to VD-18, and recommended option B for the 16-series TE. The
-orchestrator adopted option B as decision D-047 (text in the PR #35 description; the decision log
-is local-only). All three defects are fixed. Their 15 strict xfails now pass (VD-16 ×13, VD-17,
+raised three Minors, VD-16 to VD-18, and recommended option B for the 16-series TE, which was
+adopted (L = max(L_min, y_t(1)), keeping the trailing edge at x = 1; option C is documented as an
+alternative). All three defects are fixed. Their 15 strict xfails now pass (VD-16 ×13, VD-17,
 VD-18) and their markers were removed; R1.8 stays a strict xfail as a documented limitation
 (§14.1). No tolerance was loosened; every re-pinned value is listed in §14.4 with the old value.
 
-### 14.1 VD-18 / D-047: L = max(L_min, y_t(1))
+### 14.1 VD-18 (option B): L = max(L_min, y_t(1))
 
 `sixteen_te_blend_length(t, c_li)` now returns the smallest length ≥ y_t(1) that meets the
 monotonicity criterion: y_t(1) itself when it passes, otherwise the length is doubled from y_t(1)
@@ -678,7 +676,7 @@ Tolerances are unchanged unless stated; none was loosened.
   and the criterion at L (stricter).
 * `TE_ANGLE_R2` → `TE_ANGLE_R3` (abs 10⁻³): 16-212 at 100 / 200 / 1000 intervals 49.804 / 33.719 /
   29.889 → 31.162 / 30.455 / 29.880°; 16-512 40.697 / 28.240 / 24.431 → 31.038 / 27.150 /
-  24.427°. 20 intervals unchanged. Reason: L changed (D-047).
+  24.427°. 20 intervals unchanged. Reason: L changed to max(L_min, y_t(1)).
 
 **`tests/verify_airfoil_families_properties.py`**
 * `test_A5_1_cambered_sixteen_series_te_measured`: L of 16-212 3.100008×10⁻⁴ (rel 10⁻⁶) →
@@ -716,7 +714,7 @@ Tolerances are unchanged unless stated; none was loosened.
 verifier's `test_TN1546_*` tests pin the 11 entries that differ from the formulas by more than
 half a printed unit as source discrepancies: the 16-009 thickness at 0.6 % and 25 %, the a = 1
 ordinate at 0.6 % (printed .295 against .2919) and 8 slopes (0.5–1.3 units of the 5th decimal).
-The proposed D-031 amendment is in the PR #35 description.
+These TN 1546 Table II printed-check findings are recorded alongside the naca456 oracle scope in the PR #35 description.
 
 ### 14.6 Test counts after round 3
 

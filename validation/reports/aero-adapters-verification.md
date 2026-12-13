@@ -27,7 +27,7 @@ New tests (all collected by pytest; `pyproject.toml` now also collects `verify_*
 | `tests/verify_aero_derivatives.py` | 9 | derivative signs, dihedral effect, step-halving, rotation centre, body-axis rates, neutral point |
 | `tests/verify_aero_analytic.py` | 8 | own Glauert LLT (self-checked), VLM vs LLT, elliptic wing via canonical model, Mach scaling, thin-airfoil limits |
 | `tests/verify_aero_framework.py` | 16 (2 xfail) | subprocess kill/escalation, cancel, stdin, rlimits, RSS watchdog, in-process timeout/cancel, domain warnings, units/provenance |
-| `tests/test_licence_guard_casadi.py` | 8 | D-016 guard: no GPL-incompatible casadi plugin mapped on any aero path (orchestrator request) |
+| `tests/test_licence_guard_casadi.py` | 8 | GPL-3.0-or-later licence guard: no GPL-incompatible casadi plugin mapped on any aero path |
 
 ## Defects
 
@@ -126,7 +126,7 @@ loading — so it over-predicts CL_α at low AR; the measured gap falls from 9.6
 | Domain warnings: none inside; α 12° and M 0.35 (VLM), β −25° and Re_c̄ < 311 (AB) fire for exactly the right variable; warnings in `to_json_dict` | pass |
 | Units and provenance: every value key has a unit, `provenance = solver_output`, solver version set, leading axis = condition (VLM, AB, LL, NeuralFoil) | pass |
 
-### 6. Licence guard (D-016), `test_licence_guard_casadi.py`
+### 6. Licence guard (GPL-3.0-or-later / CasADi plugin boundary), `test_licence_guard_casadi.py`
 Each path runs in a fresh interpreter that lists its own mapped files (`lsof -p` on macOS,
 `/proc/self/maps` on Linux). Measured 2026-12-10 for NeuralFoil polar, VLM + derivatives,
 AeroBuildup + derivatives + elevator, LiftingLine + derivatives + aileron, and the AB/VLM table
@@ -378,7 +378,7 @@ re-verify. The R-tests above run without xfail now; regression tests are in
 | # | Status | Change |
 |---|---|---|
 | R1 | fixed in the translation layer | `translate.mirroring`: a mirrored surface whose LE trace lies in y = 0 (|y_LE| ≤ 1e-6 × largest chord) is translated unmirrored, with a warning and a `ResultFlag` `translate.symmetric_ignored_in_plane` (status `"warning"`, not unvalidated); partly-in-plane or crossing mirrored surfaces raise. A centre-line fin gives identical results with `symmetric` true or false (1e-12, AB and LL). **Model follow-up for PR #18 (not done here):** add a validation warning (or error) in `aircraft.py` `Wing._check` for `symmetric=True` surfaces whose sections all have y = 0, and consider defaulting `symmetric` to false for `role="vertical_tail"` sections on y = 0. |
-| R2 | flagged (D-015) | `asb3d.mixed_channel_flag`: `asb.control_mixed_channel_drag`, unvalidated on CD and the moments the drag error reaches (Cm if the section's z-arm is ≥ 1 % of its y–z arm, Cn likewise for y). A superposition re-representation (one surface per half at the combined deflection) is exact only on explicit halves, which AeroBuildup misreads for swept wings (R3), so it was not adopted. |
+| R2 | flagged (unvalidated domain) | `asb3d.mixed_channel_flag`: `asb.control_mixed_channel_drag`, unvalidated on CD and the moments the drag error reaches (Cm if the section's z-arm is ≥ 1 % of its y–z arm, Cn likewise for y). A superposition re-representation (one surface per half at the combined deflection) is exact only on explicit halves, which AeroBuildup misreads for swept wings (R3), so it was not adopted. |
 | R3 | fixed for AeroBuildup where exact; flagged otherwise | `asb3d.as_mirrored_wing`: an unmirrored wing whose sections are pairwise mirror images and whose deflected surfaces pair with equal or opposite deflections is solved as a mirrored wing (identical to round-off; swept/tapered verifier case passes at 1e-3 and the regression test at 1e-9, odd and even section counts). Otherwise a crossing, non-straight wing carries `asb.aerobuildup_unmirrored_wing_planform` on all six coefficients. Fix-notes claim corrected. |
 | R4 | fixed | Band redefined as 0.5 × the deflected surface's local chord (no reference chord, no resolution dependence), from a sweep to resolution 128 over seven geometries; data in docs/modules/aero-adapters.md item 8 and `validation/scripts/aero_coplanar_wake_sweep.py`. `test_coplanar_flag_band` edges moved accordingly (see its comment). |
 | R5 | fixed | `asb3d.section_moment_reach`: pair sum `(I − sR) m h` with the strip axis `h` (h_x = 0 in AeroSandbox), so symmetric → Cm, antisymmetric → Cn, unmirrored → Cm and Cn; reach threshold 1 % of the section moment. Derivation in docs/modules/aero-adapters.md item 6. |
@@ -411,7 +411,7 @@ is evaluated on an airfoil and on its flipped twin, so round-off only).
   is not `unvalidated`, and a table built from it has `provenance.unvalidated == false`.
 * E-R1.2 (tolerance boundary 1e-6 c): tip LE at y = 0.9e-6 c behaves as E-R1.1; at
   y = 1.1e-6 c the surface is mirrored, i.e. two practically coincident fins. Expected (and
-  required by D-015 item 3, since the user cannot see that the surface is counted twice): a
+  required by AeroForge's accuracy policy, since the user cannot see that the surface is counted twice): a
   structured flag or an error. A free-text warning alone is a defect if the side force at
   β = 2° is ≥ 1.5× the unmirrored fin's.
 * E-R1.3 (5 % boundary): a mirrored fin leaning so its tip LE is at 4.9 % c_max gets the
@@ -433,7 +433,7 @@ does not enter). At α = 2° and α = 10°, AeroBuildup and LiftingLine:
   difference is ≤ 1 % of that coefficient's control increment (or ≤ 1e-5 absolute when the
   increment is below 1e-3). At α = 10° the drag vector has a body-z component, so Cl is
   reached by `r_y ΔD sin α`; expected ≪ 1 % of the aileron ΔCl.
-* Judgement (D-015): flag instead of fix is acceptable if no exact representation exists in
+* Judgement (accuracy policy): flag instead of fix is acceptable if no exact representation exists in
   the solver; it is not acceptable if one exists and is cheap.
 
 **R3 — AeroBuildup tip-to-tip wings.** Wing: LE sweep 20°, taper 0.4, dihedral 4°, NACA 2412,
@@ -487,13 +487,13 @@ order), `quantities_by_block` = {elevator: ["Cm"], rudder: ["Cn"]}.
   (mirror: lateral-by-longitudinal and longitudinal-by-lateral derivatives change sign, the
   others are equal). Includes a swept (25°), tapered (0.5), dihedral (6°), twisted (−3°)
   cambered wing, so sweep, taper and dihedral are covered in AeroBuildup.
-* E-RC1.3 (D-020 and Stevens & Lewis on σ = −1): exact relations, AeroBuildup and
+* E-RC1.3 (mirrored-control parity and Stevens & Lewis signs on σ = −1; `docs/conventions.md` "Mirrored control surfaces"): exact relations, AeroBuildup and
   LiftingLine, α = 2°: (a) a left-half elevator (port half entered toward −y) at +δe equals the
   mirror of the right-half elevator at +δe (ΔCL, ΔCm equal; ΔCl, ΔCn opposite) and ΔCm < 0;
   (b) a left aileron at −δa equals the mirror of the right aileron at +δa, and +δa on the left
   gives ΔCl < 0; (c) at α = 0, a ventral-fin rudder at +δr equals the Z-reflection of the
   dorsal-fin rudder at +δr (ΔCY, ΔCn equal, ΔCl opposite) and ΔCn < 0.
-* Residual classes. Criterion for "must be flagged under D-015": the class changes CL by
+* Residual classes. Criterion for "must be flagged `unvalidated`": the class changes CL by
   more than 0.5 % of CL, Cm by more than 0.002, or Cl (at β = 4°) by more than 1 % of Cl, for a
   realistic configuration, in any of the three solvers. Configurations: (V) a mirrored V-tail,
   Γ = 35°, root on y = 0, root chord 1.0 m, tip 0.6 m, span 1.5 m, NACA 0012, incidence −2°
@@ -543,7 +543,7 @@ stretched by 1/cos Γ). The geometry comparison and the residual classes are rep
 | Versioning | Canonical models | `translate/2` is in the key, so every canonical hash changed at ee98a56. That is conservative: σ = +1 models' outputs did not change, but their hash did. No canonical output changed without a hash change |
 | E-RC1.1 | 36 configurations vs `build_mesh` (3ea0146), every model section | **pass** (on the merge): LE identical (distance 0); over all 84 model sections, TE and the NACA 4412 x/c = 0.5 mean-line point equal the geometry plus the predicted difference to ≤ 5.0e-16 m (TE) and ≤ 4.6e-16 m (camber) (formulas in the test docstring). The camber point at kinks now agrees exactly (old class 1 closed by 3ea0146) |
 | E-RC1.2 | 17 ±y pairs (16 from the list + a 25°-swept, tapered, 6°-dihedral, −3°-twisted cambered wing) × VLM, AB, LL; β 0 and ±3°; VLM β, p, r derivatives | **pass**: 51/51, exact. Mutation check: with σ forced to +1 all 51 fail |
-| E-RC1.3 | D-020 / Stevens & Lewis on σ = −1 surfaces, AB and LL | **pass**: (a) left-half elevator = mirror of right half, ΔCm < 0, with 0° and 8° dihedral; (b) left aileron −δa = mirror of right +δa, +δa on the left gives ΔCl < 0; (c) ventral rudder = Z-reflection of the dorsal one, ΔCn < 0 |
+| E-RC1.3 | Mirrored-control parity / Stevens & Lewis on σ = −1 surfaces, AB and LL | **pass**: (a) left-half elevator = mirror of right half, ΔCm < 0, with 0° and 8° dihedral; (b) left aileron −δa = mirror of right +δa, +δa on the left gives ΔCl < 0; (c) ventral rudder = Z-reflection of the dorsal one, ΔCn < 0 |
 | Cross-module | Implementer's `verify_geometry_recheck_orientation_aero.py` on the 3ea0146 merge | **6/38 fail** (kink sections with twist: TE 0.023–0.072 m, class T below). It skips on this branch, so this gate passes, but the test will fail once #27 merges |
 
 **R4: independent sweep.** Flap ΔCm in LiftingLine. Reference: resolution 128. Offsets are in
@@ -575,7 +575,7 @@ Findings:
   Both are reported: relative it passes for H–J, trivially, because ΔCm(3 c) is small;
   absolute it fails for all five geometries (2.4–50×).
 * **Judgement.** 0.5 c is supported as the band for the singular cross-coupling. It is not
-  supported as "unflagged ⇒ converged like the far field". Under D-015 item 3(a) the remedy is
+  supported as "unflagged ⇒ converged like the far field". Under the accuracy policy's numerical-error requirement the remedy is
   a numerical error estimate (ΔC between resolution N and 2N) on LiftingLine results, not a
   wider band.
 
@@ -640,7 +640,7 @@ Cambered wing with dihedral, no twist: VLM as-translated vs tip-to-tip, NACA 241
 NACA 0012 gives identical results. The Navion reference data (`data/reference/navion`: NACA
 4415 root, 7.5° dihedral) is exactly this case.
 
-**Must the classes be flagged (D-015)?**
+**Must the classes be flagged `unvalidated`?**
 * **M (N3):** yes, or fixed. It is large, unconverged and invisible, and it hits the most
   common canonical wing: mirrored, cambered, dihedral, root on y = 0. The fix is available in
   VLM and LL: translate such surfaces tip to tip.
@@ -649,12 +649,12 @@ NACA 0012 gives identical results. The Navion reference data (`data/reference/na
 * **Old class 2:** no separate flag. It reduces to T at the sections.
 * **Old class 1:** closed.
 
-**Control signs on σ = −1 surfaces (D-020).** E-RC1.3 passes:
+**Control signs on σ = −1 surfaces (mirrored-control convention, `docs/conventions.md`).** E-RC1.3 passes:
 * Infer_binding reads AeroSandbox's frame, which the flip leaves unchanged.
 * The flipped airfoil is consistent with zg = −û.
 * Exact mirror and Z-reflection relations hold in AB and LL.
 
-**R2/R3, "flag rather than fix" (D-015).**
+**R2/R3, "flag rather than fix" (accuracy policy).**
 * **R2: defensible.** AeroBuildup has no exact single-surface representation of a mixed
   command on a mirrored wing. An explicit-halves rewrite would be exact in LiftingLine, which
   agrees to 1e-9 for tip-to-tip wings, so LL could be fixed instead of flagged (suggestion).
@@ -674,7 +674,7 @@ reading. Still unverified.
 | N1 | minor | `translate.mirroring` (`NEAR_PLANE_REL` branch) | A mirrored surface with 1e-6 c < max\|y_LE\| < 5 % c nearly coincides with its image and is analysed twice: CY ×2.00 (AB), ×1.35 (LL) at 1.1e-6 c. Only a free-text warning is given, with no `ResultFlag` and no unvalidated status, so R1's silent doubling remains one micrometre outside its tolerance | `verify_aero_r3_flags.py::test_n1_near_plane_mirrored_surface_is_flagged_or_rejected[*]` (strict xfail ×3) |
 | N2 | minor | `database.build_aero_table` (`inputs_hash`) | The hash holds the AeroSandbox version and the translation version but no adapter implementation version. efe45cf changed AeroBuildup outputs (R3 re-representation) for native AeroSandbox input with an identical hash: CL(α 0.05) 0.7724 → 0.7554. Future adapter changes will do the same for canonical input | `::test_n2_adapter_output_change_changes_inputs_hash` (strict xfail) |
 | N3 | **major** | `translate._wing_to_asb` (mirrored wings) + AeroSandbox VLM/LiftingLine | A mirrored surface with dihedral whose root LE is on y = 0, with camber or root twist, has root sections that cross y = 0 into the other half. VLM CL is +0.4 % (4°) / +0.7 % (7°) at the default resolution and erratic under refinement (+7.8 % at 40 strips). A −2° V-tail is 19 % (VLM) or 26 % (LL) above the regular form, and LL is erratic. Unflagged and undocumented. The implementer's class 3 says "zero without root twist", which misses camber. Affects the Navion-type wing. Fix: tip-to-tip translation for VLM/LL, which equals the geometry mitre | `verify_aero_r3_flags.py::test_n3_*`, `verify_aero_r3_orientation.py::test_n3_twisted_*` (strict xfail ×4); characterisation tests pass |
-| N4 | **major** (upstream, undocumented) | AeroSandbox `LiftingLine`; manifest `asb3d.py` | LiftingLine does not converge on swept surfaces: 30° sweep CL −7.9 % (res 8) → −18.6 % (res 128) vs VLM, still falling at 256; also without the root apex. Not in the manifest, no flag, no numerical error estimate (D-015 3a). It also dominates control increments (flap → tail ΔCm 30–70 % off resolution 128 at the default resolution) | `verify_aero_r3_flags.py::test_n4_liftingline_swept_wing_converged_or_flagged` (strict xfail) |
+| N4 | **major** (upstream, undocumented) | AeroSandbox `LiftingLine`; manifest `asb3d.py` | LiftingLine does not converge on swept surfaces: 30° sweep CL −7.9 % (res 8) → −18.6 % (res 128) vs VLM, still falling at 256; also without the root apex. Not in the manifest, no flag, no numerical error estimate. It also dominates control increments (flap → tail ΔCm 30–70 % off resolution 128 at the default resolution) | `verify_aero_r3_flags.py::test_n4_liftingline_swept_wing_converged_or_flagged` (strict xfail) |
 | N5 | medium | `translate._wing_to_asb` (kink xsecs) | At a kink with twist the translation under-twists both adjacent panels to `atan(tan θ cos(κ/2))` against the geometry mitre section (3ea0146). Winglet, κ 75°, θ −2°: CL −5.0 % VLM, −4.5 % LL, −2.8 % AB; ΔCm up to +0.0028. Representable (kink xsec twist/chord), unflagged | `verify_aero_r3_orientation.py::test_n5_*` (strict xfail ×3) |
 | N6 | minor | `asb3d.COPLANAR_WAKE_BAND_CHORD` | On an independent unswept geometry the first unflagged offset (0.6 c) has 2.05–3.76× the error at 1 c, against the pre-agreed ≤ 2×. The absolute error is small (2.2 % at res 8) and smooth. The band is right for the singularity, but the unflagged result has no numerical error estimate | `verify_aero_r3_flags.py::test_n6_first_unflagged_offset_meets_round2_criterion` (strict xfail) |
 
@@ -701,7 +701,7 @@ All runs are on 2026-12-10.
 ### Recommended status (after round 3)
 | Component | Recommendation |
 |---|---|
-| Translation (`translate.py`): orientation σ, parity, signs, R1 | **numerically verified** for section orientation (36 configurations vs the geometry module, three-solver mirror tests, D-020 signs on σ = −1). Open: N1 (near-plane), N3 (dihedral root on y = 0), N5 (twisted kinks) |
+| Translation (`translate.py`): orientation σ, parity, signs, R1 | **numerically verified** for section orientation (36 configurations vs the geometry module, three-solver mirror tests, mirrored-control signs on σ = −1). Open: N1 (near-plane), N3 (dihedral root on y = 0), N5 (twisted kinks) |
 | `asb.vlm` | **implemented** (downgrade from numerically verified) until N3 is fixed or flagged. Numerically verified only for surfaces without a mirrored, dihedral, cambered or twisted root on y = 0 |
 | `asb.aerobuildup` | **implemented**: R3 fixed (exact or flagged) and R5 correct; N5 applies |
 | `asb.liftingline` | **implemented**: N4 (swept surfaces), N3, N6 |
@@ -716,7 +716,7 @@ Two new major findings are pre-existing, not introduced by these commits:
 * N4: LiftingLine on swept wings.
 
 Both silently affect the most common configurations, including the Navion reference wing, so
-D-015 is not met for VLM and LiftingLine results on them.
+the accuracy policy (error-bounded, domain-flagged results) is not met for VLM and LiftingLine results on them.
 
 **Recommendation: do not merge as-is.** A short fix round first:
 1. N3: tip-to-tip translation of mirrored surfaces with a dihedral root on y = 0 for VLM and
@@ -1362,7 +1362,7 @@ Documentation notes (not defects):
   resolution) and N4 (flag carried everywhere). The D12 singular-lattice root cause is
   confirmed on the verifier's exact wing, and the camber estimate is accurate to < 0.01 %.
 * **Regressions.** None found against round 3 at default settings.
-* **Merge.** Textual conflicts only: with #18 in DECISIONS.md (local-only), THIRD_PARTY_NOTICES
+* **Merge.** Textual conflicts only: with #18 in local-only project notes, THIRD_PARTY_NOTICES
   and pyproject.toml (extras); with #27 in pyproject.toml, uv.lock and THIRD_PARTY_NOTICES. The
   notices must be regenerated from both extras, not taken from one side (the licence test fails
   otherwise; see the regression runs). No conflict in solver, model or graph code. The two keys do not interact: the aero `inputs_hash`
@@ -1489,17 +1489,17 @@ V-tail at 200 strips is no longer near-singular (ratio ≥ 0.95, κ₁ 1.5e3 at 
 * Implementer's own round-3 test `test_n5_solver_stations_use_panel_frame_sections` rewritten
   for the Q6 station rule; `test_n2_versions_are_reported_in_run_settings` asserts version 3.
 
-### Decision text (recorded by the orchestrator as D-051 … D-054, pending the round-5 re-check)
+### Round-5 design decisions (pending the round-5 re-check)
 
-* D-aero-r5-1: The aero inputs hash and the adapter fingerprint include the solver
+* **Solver distribution identity in hashes:** The aero inputs hash and the adapter fingerprint include the solver
   distributions' identities: file-content digests for AeroSandbox and NeuralFoil, RECORD
   digests for CasADi, NumPy and SciPy.
-* D-aero-r5-2: Accuracy limits for mirrored surfaces close to their mirror image are measured
+* **Mirrored-pair interference regions:** Accuracy limits for mirrored surfaces close to their mirror image are measured
   regions (25 % against converged VLM), flagged per solver with an estimate. The 5 % c rejection
   stays as an ambiguity rule.
-* D-aero-r5-3: VLM strips are never narrower than half their collocation offset (canonical
+* **VLM minimum strip width:** VLM strips are never narrower than half their collocation offset (canonical
   input); the lattice flag also uses the strip/offset ratio (< 0.25).
-* D-aero-r5-4: The coplanar-wake band scales with max(deflected chord, downstream chord).
+* **Coplanar-wake band:** The coplanar-wake band scales with max(deflected chord, downstream chord).
 
 ### Integration note for #18
 
@@ -1717,7 +1717,7 @@ Exclusions, each stated before its numbers:
 | R5-3 | minor | `vtail_cy_flag` (`w.symmetric`) | The same V entered tip to tip (`symmetric=false`) gives identical LiftingLine results (+67 % CY) but no flag. AeroBuildup is flagged, since it re-represents the wing as mirrored | `test_r5_3_*` (+ passing precondition) |
 | R5-4 | minor (messages) | `low_aspect_ratio_flag`, `junction_flag` | Estimates applied outside their measured domain are stated as numbers: delta AR 1, +54 % against −57 %; 60°-canted winglet, ≤ −48 % against +65 % (aircraft CY); 40°-swept fin, +48 % against +2.6 %; AR 0.3 fin, +79 % against +100 % (clamped). The flags still fire (coverage holds); the estimates mislead | `test_r5_4_*` ×2 |
 | R5-5 | documentation | docs / report / flag message | "Fins, flat wings, 45° surfaces and twin fins agree within 2 pp": the spread is 3.2–6 pp in the study and up to 16 pp at AR ≤ 0.6; flat wings cross 25 % at AR 2.3, not 2.77 | `test_r5_5_*` |
-| R5-6 | **major (VLM, pre-existing)** | VLM lattice for a surface rooted on another surface away from its stations | Twin fins rooted at y ±1.2 on a 2-semispan tailplane: CL 0.76 … 1.21, Cl −0.53 … +0.70, Cn changing sign across spanwise 10 … 120. This includes the **default** 10 × 10 (CL 1.159 against 0.990 at 20), with no flag at any resolution. Fins rooted on the tailplane's y = 0 joint, on its tips, or on `conventional()` are regular. VLM is the D-015 cross-check reference, so it cannot serve as one on such layouts either | `test_r5_6_*` |
+| R5-6 | **major (VLM, pre-existing)** | VLM lattice for a surface rooted on another surface away from its stations | Twin fins rooted at y ±1.2 on a 2-semispan tailplane: CL 0.76 … 1.21, Cl −0.53 … +0.70, Cn changing sign across spanwise 10 … 120. This includes the **default** 10 × 10 (CL 1.159 against 0.990 at 20), with no flag at any resolution. Fins rooted on the tailplane's y = 0 joint, on its tips, or on `conventional()` are regular. VLM is the cross-validation reference, so it cannot serve as one on such layouts either | `test_r5_6_*` |
 | R5-7 | minor | `junction_flag` region | An H-tail tailplane end-plated by fins through its tips: AeroBuildup CL −28.4 %, unflagged. It is −49 % with a smaller plate, flagged at −27 %. The "tip" table is the T-tail fin's, reused for a tailplane | `test_r5_7_*` |
 | R5-8 | documentation | docs "Round-5 fixes", Q6 | "Uniform spacing converges monotonically" and "a plain twisted rectangle shows the same undershoot" do not reproduce with a direct uniform substitution or with my rectangle. The amplitude is ≤ 3e-5 relative, so the ruling's substance (no singular mechanism; a resolution-independent value to 3e-5) stands. Reword | inspection |
 

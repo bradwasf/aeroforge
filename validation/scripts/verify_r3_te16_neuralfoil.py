@@ -1,4 +1,4 @@
-"""Round-3 verification, exploratory addition to D.A.6: NeuralFoil (D-026 screening tier) on the
+"""Round-3 verification, exploratory addition to D.A.6: NeuralFoil (screening tier of the airfoil fidelity ladder) on the
 16-series TE treatments A, B, C and U0 of verify_r3_te16_xfoil.py over station counts.
 
     uv run python validation/scripts/verify_r3_te16_neuralfoil.py
