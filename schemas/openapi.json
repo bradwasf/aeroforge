@@ -1000,7 +1000,7 @@
                 "type": "null"
               }
             ],
-            "description": "How the verdict was obtained (D-015)",
+            "description": "How the uncertainty-aware verdict was obtained",
             "title": "Method"
           },
           "reason": {

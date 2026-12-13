@@ -1487,7 +1487,7 @@ export interface components {
             margin: components["schemas"]["ConstraintValue"] | null;
             /**
              * Method
-             * @description How the verdict was obtained (D-015)
+             * @description How the uncertainty-aware verdict was obtained
              */
             method?: ("interval_arithmetic" | "nominal") | null;
             /** Reason */
