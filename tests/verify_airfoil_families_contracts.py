@@ -542,18 +542,70 @@ def _snapshot(d: Path) -> set[str]:
     return {str(p.relative_to(d)) for p in d.rglob("*")}
 
 
-# serial: compares `git status --ignored` of the whole checkout before and after; under
-# pytest-xdist other workers' tests write ignored files there (e.g. .hypothesis/) meanwhile.
+#: Prepended to the script under test: records every write the process attempts, on any path
+#: (PEP 578 audit hooks see every Python-level file operation), and every process it starts
+#: (a child's writes would escape the hook); printed as JSON on the last line by WRITES_REPORT.
+WRITES_HOOK = r"""
+import json as _json, os as _os, sys as _sys
+_WRITE_FLAGS = _os.O_WRONLY | _os.O_RDWR | _os.O_APPEND | _os.O_CREAT | _os.O_TRUNC
+_MUTATING = {
+    "os.chflags", "os.chmod", "os.chown", "os.link", "os.mkdir", "os.remove", "os.removexattr",
+    "os.rename", "os.rmdir", "os.setxattr", "os.symlink", "os.truncate", "os.utime",
+    "tempfile.mkdtemp", "tempfile.mkstemp",
+    "os.exec", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn", "os.system",
+    "subprocess.Popen",
+}
+_writes = []
+def _hook(event, args):
+    if event == "open":
+        path, mode, flags = args
+        if (isinstance(mode, str) and any(c in mode for c in "wax+")) or (flags or 0) & _WRITE_FLAGS:
+            _writes.append([event, repr(path), mode, flags])
+    elif event in _MUTATING or event.startswith("shutil."):
+        _writes.append([event, repr(args)[:300]])
+    elif event == "mmap.__new__" and args[0] != -1 and args[2] != 1:  # a file mapped writable
+        _writes.append([event, repr(args)])
+_sys.addaudithook(_hook)
+"""
+WRITES_REPORT = "\nprint(_json.dumps(_writes))\n"
+
+
+def _writes_of(code: str, cwd: Path) -> list[list[object]]:
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    r = subprocess.run([sys.executable, "-c", WRITES_HOOK + code + WRITES_REPORT], cwd=cwd,
+                       env=env, capture_output=True, text=True, check=True)
+    return json.loads(r.stdout.splitlines()[-1])
+
+
+# serial: compares `git status` of the whole checkout before and after (see the docstring).
 @pytest.mark.serial
 def test_A6_7_generators_write_nothing(tmp_path: Path) -> None:
+    """The generators write no file, anywhere.
+
+    How it is observed (issue #142): every write the generator process attempts is recorded by
+    an audit hook in that process (``WRITES_HOOK``), whatever the path, and must be none; its
+    working directory must stay empty; and ``git status`` of the checkout's tracked and
+    untracked files must not change (a backstop for a write the hook cannot see). This used to
+    compare the ignored files too (``--ignored``), but other pytest workers write ignored files
+    there meanwhile (``.pyc`` files in ``.venv`` and ``__pycache__``, ``.hypothesis/``), so a
+    plain ``pytest -n 8`` run failed on writes this process never made. Those paths are now
+    covered by the hook, for this process only. A control run first checks that the hook
+    records a file write and a directory creation."""
+
     def status() -> str:
         return subprocess.run(
-            ["git", "status", "--porcelain", "--ignored", "--untracked-files=all"],
+            ["git", "status", "--porcelain", "--untracked-files=all"],
             cwd=ROOT, capture_output=True, text=True, check=True,
         ).stdout  # fmt: skip
 
+    control = tmp_path / "control"
+    control.mkdir()
+    seen = _writes_of("open('f', 'w').close(); _os.mkdir('d')", control)
+    assert {e[0] for e in seen} >= {"open", "os.mkdir"}, seen
+
+    gen = tmp_path / "gen"
+    gen.mkdir()
     before = status()
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    subprocess.run([sys.executable, "-c", GEN_SCRIPT], cwd=tmp_path, env=env, check=True)
-    assert _snapshot(tmp_path) == set()
+    assert _writes_of(GEN_SCRIPT, gen) == []
+    assert _snapshot(gen) == set()
     assert status() == before

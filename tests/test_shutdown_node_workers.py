@@ -7,7 +7,8 @@ shell does. A test plugin (written into a private ``sys.path`` entry) provides t
 * ``t120.proc``: ``executor = "process"``; starts a grandchild in its own session (as solver
   subprocesses run) and sleeps 600 s;
 * ``t120.solver``: ``executor = "thread"``; runs a 600 s child through the solver runner
-  (``aeroforge.solvers.execution.run_subprocess``, its own session);
+  (``aeroforge.solvers.execution.run_subprocess``, its own session), and marks ``registered``
+  once the reaper has taken in that child's start report (:func:`_reaper_caught_up` below);
 * ``t120.gil``: ``executor = "thread"``; after 3 s, holds the GIL in one C call.
 
 Every process records its PID in ``$T120_PIDDIR``. The test captures the server's whole
@@ -52,7 +53,7 @@ STOP_GRACE_S = SHUTDOWN_GRACE_S + 5.0
 REAPED_S = 5.0
 
 PLUGIN = '''
-import os, subprocess, sys, tempfile, time
+import os, subprocess, sys, tempfile, threading, time
 from typing import Annotated
 from pydantic import BaseModel
 from aeroforge.graph import AnalysisNode, NodeContext
@@ -85,14 +86,50 @@ class Proc(AnalysisNode):
         return Out(held=600.0)
 
 
+def _reaper_unread(fd):
+    # bytes written to the reaper's pipe and not read yet, seen from the write end
+    if sys.platform == "darwin":
+        return os.fstat(fd).st_size
+    import fcntl, struct, termios
+    return struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, b"\\0" * 4))[0]
+
+
+def _reaper_caught_up(pid):
+    # The reaper takes a start report only while the server is alive, and drops one it judges
+    # after the server died (parent_watch, review B1): a kill right after the solver starts
+    # may come before the reaper has read the report. The reaper reads its pipe again only
+    # after it has judged everything it read before, so: wait until the report is read, write
+    # a no-op line ("-0": no such process is ever reported), and wait until that is read too.
+    from aeroforge.server import parent_watch as pw
+
+    w = pw._REAPER_PIPES[-1]
+    for line in (None, b"-0\\n"):
+        if line:
+            os.write(w, line)
+        while _reaper_unread(w):
+            time.sleep(0.01)
+    _mark_pid("registered", pid)
+
+
+def _on_report(started, pid):
+    if started:  # called right after the reaper's own tracker wrote the report
+        threading.Thread(target=_reaper_caught_up, args=(pid,), daemon=True).start()
+
+
+def _mark_pid(kind, pid):
+    open(os.path.join(os.environ["T120_PIDDIR"], f"{kind}-{pid}"), "w").close()
+
+
 class Solver(AnalysisNode):
     type_id = "t120.solver"
     version = "1"
     produces = Out
 
     def run(self, ctx: NodeContext) -> Out:
+        from aeroforge.portable.limits import add_process_tracker
         from aeroforge.solvers.execution import run_subprocess
 
+        add_process_tracker(_on_report)  # after the reaper's (installed at server start)
         _mark("solvernode")
         with tempfile.TemporaryDirectory() as d:
             run_subprocess([sys.executable, "-c", SLEEPER, os.environ["T120_PIDDIR"], "solver"],
@@ -263,8 +300,13 @@ def test_the_reaper_ends_process_nodes_when_the_server_is_killed(server):
 
 
 def test_the_reaper_ends_solver_subprocesses_of_thread_nodes(server):
+    """The server is killed once the solver runs AND the reaper has taken in its start report
+    (the ``registered`` mark). Without that wait the kill can land while the reaper is still
+    judging the report (one ``ps`` snapshot, slow on a loaded host); it then drops the report
+    by design, and the solver survives because it was never covered, not because the reaper
+    failed (issue #142)."""
     s = server(["t120.solver"])
-    s.wait_marks("solvernode", "solver")
+    s.wait_marks("solvernode", "solver", "registered")
     tree = s.capture()
     s.p.kill()
     s.p.wait(10)
