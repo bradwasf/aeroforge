@@ -233,9 +233,15 @@ def cmd_source(args: argparse.Namespace) -> int:
 def cmd_gc(args: argparse.Namespace) -> int:
     plan = _mgr(args).gc(forget_missing=args.forget_missing, dry_run=args.dry_run)
     verb = "would remove" if args.dry_run else "removed"
+    in_use = plan.get("in_use", [])
     _out(args, plan, f"{verb} {len(plan['versions'])} versions and {len(plan['artifacts'])} "
          f"cached artifacts ({_fmt_size(plan['bytes'])})"
-         + "".join(f"\n  {v}" for v in plan["versions"]))
+         + "".join(f"\n  {v}" for v in plan["versions"])
+         + (f"\nkept {len(in_use)} in use (close the programs using them and run gc again):"
+            + "".join(f"\n  {v}" for v in in_use) if in_use else "")
+         + (f"\n{len(plan['pending_trash'])} removed trees are still in use (a program run "
+            "from them is running); they are deleted once it has exited"
+            if plan.get("pending_trash") else ""))
     return 0
 
 

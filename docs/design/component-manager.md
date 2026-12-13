@@ -219,6 +219,7 @@ backup.
 <store>/
   store.json                         {"format": "aeroforge.components.store", "layout_version": 1}
   .lock                              exclusive lock for mutations (fcntl / msvcrt)
+  .index.lock                        short lock ordering readers and writers of index/ and trust/
   sources.json                       configured remote sources (HTTPS index URLs), update setting
   trust/keyset.json                  newest verified keyset (never moves back)
   trust/index-state.json             per source: highest index version accepted + its SHA-256
@@ -248,12 +249,51 @@ standard library. The OS releases the lock when a process dies.
   5. `os.replace` the tree to `objects/…`.
   6. Write the install record (temp file + `os.replace`). **This is the commit point.**
   7. Delete the journal.
-- **Remove**:
+- **Remove** (#160):
   1. Write the journal.
-  2. `os.replace` the record into the txn. **This is the commit point**: the component is no
+  2. If no other record references the object, `os.replace` its tree into the txn
+     (`txn/<id>/object`). On Windows this fails while another process holds a file of the tree
+     open without `FILE_SHARE_DELETE` (how Python and most programs open files: a `verify`
+     hashing the tree, a program reading its data). After a short retry the txn is deleted and
+     the remove refused with `InUseError` ("in use; close the program and try again"):
+     **nothing was committed**.
+  3. `os.replace` the record into the txn. **This is the commit point**: the component is no
      longer installed.
-  3. If no other record references the object, `os.replace` it into `trash/` and delete it.
-  4. Delete the journal.
+  4. Move the tree into `trash/` and delete it; delete the txn.
+
+  Windows has a second case: a running program's image can be moved, with its directory, but
+  not deleted until the program exits. Such a remove commits; what cannot be deleted stays in
+  `trash/` ("pending trash") and every later recovery and `gc` deletes it once the program has
+  exited (`gc` lists it in `pending_trash`). Nothing refers to `trash/`: no record, and it is
+  not in `objects/`, so a reinstall of the same artifact extracts and verifies a fresh tree.
+
+  Before this, the tree was moved after the commit point, and a failed move raised there: the
+  record was committed as removed, the tree stayed in `objects/` and the txn could not finish,
+  so every later mutation failed in recovery with the same `PermissionError`. Moving the tree
+  first keeps the recovery rule unchanged (the record decides) and turns the case that cannot
+  proceed (an open file) into a refusal before the commit point; the case that can proceed (a
+  running program) commits and defers only the deletion of files the store no longer refers
+  to. On POSIX open and running files can be moved and deleted, so a remove behaves as before.
+  `gc` keeps a version whose tree cannot be moved (listed in `in_use`) and removes the rest; a
+  later `gc` removes it. `gc` also deletes object trees that no record references.
+- **Trust snapshot** (#161): `index/<source>/` (index, signature, keyset transitions,
+  `origin.json`), `trust/keyset.json` and `trust/index-state.json` are read together: an index
+  verifies only with its own signature and is checked against the rollback state. Accepting an
+  index (refresh, bundle import) writes them as one step: each file is staged in a txn
+  (`txn/<id>/stage/`), `commit.json` listing them is written (**the commit point**), and they
+  are moved into place under `.index.lock`. Readers (`stored_sources`, behind every install,
+  list and info) read and verify every file of the snapshot under `.index.lock`, so they never
+  see one version's index with another's signature or rollback state. The lock is held for file
+  reads and writes only, never for a download; the store lock may be held when it is taken,
+  never the other way round. A retry or a re-read always verifies again in full.
+- **Files in use on Windows.** Windows refuses to replace a file another process has open, and
+  to open a file whose replacement is pending. Every replacement and read of a store file retries
+  such a sharing violation for a bounded time (`aeroforge.portable.files.replace` and
+  `read_bytes`, at most 2 s); on POSIX these errors do not occur and nothing is retried. A
+  directory that holds an open file is not retried for long (0.5 s): that is reported as in use.
+  `open()` reports a sharing violation as `PermissionError` with errno `EACCES` and no
+  `winerror`; on Windows that errno counts as one too (a real access denial is then raised after
+  the bound).
 - **Decisions are made under the lock.** Every operation that acts on an install record reads
   it while holding the store lock: `remove` (VC-16), `install`'s returned record, and
   `lock_component`, which chooses the version to pin under the lock so a concurrent remove
@@ -267,11 +307,20 @@ standard library. The OS releases the lock when a process dies.
   the reinstalled component is verified again (at most three times) instead of being reported
   `failed` (R3-S2).
 - **Recovery** runs under the lock whenever the store is opened for writing:
-  - a txn whose record exists is completed;
-  - a txn whose record does not exist is rolled back (its staging is deleted);
-  - objects that no record references and that were created by a rolled-back txn are deleted;
-  - `trash/` is emptied.
-  Readers never take the lock, because records appear and disappear atomically.
+  - an install txn whose record exists is completed; one whose record does not exist is rolled
+    back (its staging is deleted);
+  - a remove txn whose record is gone is completed (its staged tree is deleted); one whose
+    record still exists is rolled back: its staged tree is moved back into `objects/`;
+  - an index txn with `commit.json` is completed (the staged files still there are moved into
+    place under `.index.lock`); one without it is rolled back. A `commit.json` naming a path
+    outside `index/` and `trust/` refuses the whole txn;
+  - objects that no record references and that were created by a rolled-back txn are deleted
+    (one still in use on Windows is kept and logged, for a later `gc`: recovery never fails
+    because a program is running);
+  - a remove txn whose record is gone moves its staged tree into `trash/` first;
+  - `trash/` is emptied (what a running program still holds stays until a later recovery).
+  Readers never take the store lock, because records appear and disappear atomically; they take
+  `.index.lock` only to read the trust snapshot.
 - **Concurrency**: two processes installing at the same time serialise on the lock. The second
   finds the component installed and reports it unchanged.
 

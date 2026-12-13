@@ -514,3 +514,130 @@ def test_ui_dir_pinning_runs(tmp_path):
     (ui / "index.html").write_text("<!doctype html>", encoding="utf-8")
     pinned = pin_ui_dir(ui, full_tree=True)
     pinned.check(pinned.path / "index.html")
+
+
+# --- component store: files in use (#160, #161) -------------------------------------------------
+def test_replace_waits_for_a_reader_to_close_the_file(tmp_path):
+    """``os.replace`` onto a file another handle has open fails on Windows (no
+    ``FILE_SHARE_DELETE``); :func:`aeroforge.portable.files.replace` waits for the handle to go
+    and then replaces the file, within its time bound."""
+    import threading
+
+    from aeroforge.portable import files
+
+    dst, src = tmp_path / "f", tmp_path / "new"
+    dst.write_bytes(b"old")
+    src.write_bytes(b"new")
+    fh = open(dst, "rb")  # closed by the timer below, or at the end
+    try:
+        with pytest.raises(PermissionError) as ei:
+            files.replace(src, dst, timeout_s=0.1)
+        assert files.is_sharing_violation(ei.value), ei.value
+        timer = threading.Timer(0.3, fh.close)
+        timer.start()
+        t0 = time.monotonic()
+        files.replace(src, dst)
+        assert 0.2 < time.monotonic() - t0 < files.DEFAULT_RETRY_S
+        timer.join()
+    finally:
+        fh.close()
+    assert dst.read_bytes() == b"new" and not src.exists()
+
+
+def _component_store(tmp_path, versions=("1.2.0",)):
+    from components_helpers import HttpsServer, Publisher, ThrowawayCA
+
+    ca = ThrowawayCA(tmp_path / "ca")
+    pub = Publisher(tmp_path / "repo")
+    for v in versions:
+        pub.add_solver("fakesolver", v)
+    pub.publish(1)
+    with HttpsServer(pub.out, ca) as srv:
+        m = pub.manager(tmp_path / "store", srv, ca)
+        m.refresh()
+        recs = [m.install("fakesolver", v) for v in versions]
+    return m, recs
+
+
+def _run_component(m, rec):
+    """Start the component's program from its installed tree; it runs until its stdin ends."""
+    exe = m.store.object_dir(rec["object"].split("/")[-1]) / "bin" / "fakesolver.exe"
+    p = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
+    assert p.stdout is not None and p.stdout.readline().startswith("FAKESOLVER Version")
+    return p
+
+
+def _store_dirs(m):
+    return {d: sorted(x.name for x in m.store.p(*d.split("/")).iterdir())
+            for d in ("txn", "trash", "objects/sha256")}
+
+
+def test_remove_refuses_a_component_with_a_file_open(tmp_path):
+    """#160: a tree in which another process holds a file open cannot be moved on Windows (the
+    ``WinError 5`` of PR #159's run: ``gc`` while a ``verify`` read the tree). ``remove`` is
+    refused before its commit point; the store is unchanged and consistent; once the file is
+    closed the same ``remove`` succeeds."""
+    from aeroforge.components.errors import InUseError
+
+    m, (rec,) = _component_store(tmp_path)
+    before = _store_dirs(m)
+    fh = open(m.store.object_dir(rec["object"].split("/")[-1]) / "LICENSE", "rb")
+    try:
+        with pytest.raises(InUseError, match="close the program and try again"):
+            m.remove("fakesolver")
+        assert [r["install_id"] for r in m.installed()] == [rec["install_id"]]
+        assert _store_dirs(m) == before
+        with m.store.locked():  # recovery has nothing to do and does not fail
+            pass
+        assert [r.status for r in m.verify()] == ["ok"]
+    finally:
+        fh.close()
+    assert m.remove("fakesolver") == ["1.2.0+1"]
+    assert _store_dirs(m) == {"txn": [], "trash": [], "objects/sha256": []}
+
+
+def test_remove_of_a_running_component_defers_deleting_its_program(tmp_path):
+    """#160: a running program's tree can be moved on Windows but its image cannot be deleted.
+    The remove commits (no record, nothing in ``objects/``, no transaction left); the program
+    keeps running; what cannot be deleted waits in ``trash/``, referred to by nothing, and the
+    first ``gc`` after the program has exited deletes it. Before the fix such a remove raised
+    after its commit point and left a transaction every later mutation failed on."""
+    m, (rec,) = _component_store(tmp_path)
+    p = _run_component(m, rec)
+    try:
+        assert m.remove("fakesolver") == ["1.2.0+1"]
+        assert m.installed() == []
+        dirs = _store_dirs(m)
+        assert dirs["txn"] == [] and dirs["objects/sha256"] == []
+        assert len(dirs["trash"]) == 1, dirs  # the running program's tree, pending
+        with m.store.locked():  # every mutation retries the trash and does not fail
+            pass
+        plan = m.gc()
+        assert plan["pending_trash"] == dirs["trash"], plan
+        assert p.poll() is None  # still running
+    finally:
+        p.communicate("quit\n", timeout=60)
+    assert p.returncode == 0
+    plan = m.gc()
+    assert plan["pending_trash"] == [], plan
+    assert _store_dirs(m) == {"txn": [], "trash": [], "objects/sha256": []}
+    assert m.verify() == []
+
+
+def test_gc_of_a_running_version_and_a_later_gc_empties_the_trash(tmp_path):
+    m, recs = _component_store(tmp_path, ("1.0.0", "1.1.0", "1.2.0"))
+    p = _run_component(m, recs[0])
+    try:
+        plan = m.gc()
+        assert plan["versions"] == ["fakesolver@1.0.0+1", "fakesolver@1.1.0+1"], plan
+        assert plan["in_use"] == [] and len(plan["pending_trash"]) == 1, plan
+        assert [r["version"] for r in m.installed()] == ["1.2.0"]
+        assert _store_dirs(m)["txn"] == []
+        assert all(r.status == "ok" for r in m.verify())
+    finally:
+        p.communicate("quit\n", timeout=60)
+    plan = m.gc()
+    assert plan["versions"] == [] and plan["pending_trash"] == [], plan
+    dirs = _store_dirs(m)
+    assert dirs["txn"] == [] and dirs["trash"] == [] and len(dirs["objects/sha256"]) == 1

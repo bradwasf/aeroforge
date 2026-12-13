@@ -40,14 +40,25 @@ CHILD = textwrap.dedent('''
             os._exit(9)
         mgr.extract_tar = boom2
     elif crash == "after-remove-commit":
-        def boom3(self, path):
+        # the record has been moved into the transaction (the commit point); the tree, moved
+        # in before it, is deleted with the transaction by finish()
+        def boom3(self, txn):
             os._exit(9)
-        store_mod.Store.discard_tree = boom3
+        store_mod.Store.finish = boom3
+    elif crash == "after-remove-stage":
+        # the tree has been moved into the transaction; the record not yet (#160)
+        import aeroforge.portable.files as pfiles
+        real_replace = pfiles.replace
+        def boom4(src, dst, **kw):
+            if Path(dst).name == "record.json":
+                os._exit(9)
+            return real_replace(src, dst, **kw)
+        pfiles.replace = boom4
     if action == "install":
-        try:
-            m.add_source("test-source", url)
-        except Exception:
-            pass
+        # not wrapped in try/except: a failure here (a Windows sharing violation on a store
+        # file, #161) used to be swallowed, so refresh() found no source and the install
+        # failed later with a misleading NotFoundError
+        m.add_source("test-source", url)
         m.refresh()
         m.install(cid)
     elif action == "remove":
@@ -117,9 +128,35 @@ def test_crash_after_remove_commit_is_completed(tmp_path: Path, ca: ThrowawayCA)
         _, err = p.communicate(timeout=120)
         assert p.returncode == 9, err
     assert m.installed() == []  # committed: the record is gone
-    assert _state(store)["objects/sha256"] == 1 and _state(store)["txn"] == 1
+    # the tree was moved into the transaction before the commit point
+    assert _state(store)["objects/sha256"] == 0 and _state(store)["txn"] == 1
     with m.store.locked():
         pass
+    assert _state(store) == {"txn": 0, "objects/sha256": 0, "installed": 0, "trash": 0}
+
+
+def test_crash_after_remove_staged_its_tree_is_rolled_back(tmp_path: Path, ca: ThrowawayCA) -> None:
+    """#160: a remove moves the tree into its transaction before the commit point. A crash
+    between the two leaves the record with its tree in the transaction; recovery moves the
+    tree back, and the component is installed and verifies as before."""
+    pub = Publisher(tmp_path)
+    pub.add_solver()
+    pub.publish(1)
+    store = tmp_path / "store"
+    with HttpsServer(pub.out, ca) as srv:
+        m = pub.manager(store, srv, ca)
+        m.refresh()
+        rec = m.install("fakesolver")
+        p = _child(tmp_path, pub, ca, srv, "remove", "fakesolver", "after-remove-stage")
+        _, err = p.communicate(timeout=120)
+        assert p.returncode == 9, err
+    assert [r["install_id"] for r in m.installed()] == [rec["install_id"]]  # not committed
+    assert _state(store)["objects/sha256"] == 0 and _state(store)["txn"] == 1
+    with m.store.locked():  # recovery
+        pass
+    assert _state(store) == {"txn": 0, "objects/sha256": 1, "installed": 1, "trash": 0}
+    assert [r.status for r in m.verify()] == ["ok"]
+    assert m.remove("fakesolver") == ["1.2.0+1"]
     assert _state(store) == {"txn": 0, "objects/sha256": 0, "installed": 0, "trash": 0}
 
 

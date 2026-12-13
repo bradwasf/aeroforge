@@ -11,6 +11,7 @@ __all__ = [
     "ComponentError",
     "ConflictError",
     "ExpiredIndexError",
+    "InUseError",
     "LicenceBlockedError",
     "ManifestError",
     "NetworkError",
@@ -57,6 +58,11 @@ class ManifestError(VerificationError):
 
 class UnsafeArchiveError(VerificationError):
     """An archive entry would escape the target, is a link/device, or exceeds limits."""
+
+
+class InUseError(ComponentError):
+    """A component's files are in use, so it cannot be removed now (on Windows, another
+    process has one of its files open). Nothing was changed."""
 
 
 class NetworkError(ComponentError):

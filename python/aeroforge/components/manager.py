@@ -7,6 +7,7 @@ crash recovery.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -30,6 +31,7 @@ from aeroforge.components.errors import (
     ComponentError,
     ConflictError,
     ExpiredIndexError,
+    InUseError,
     LicenceBlockedError,
     ManifestError,
     NetworkError,
@@ -60,6 +62,7 @@ from aeroforge.components.store import (
     read_json,
     utcnow,
 )
+from aeroforge.portable import files as _files
 
 __all__ = ["ComponentManager", "IndexSource", "RuntimeInfo", "VerifyResult"]
 
@@ -220,17 +223,10 @@ class ComponentManager:
                     return stored
         return base
 
-    def _advance_keyset(self, chain: list[Keyset]) -> None:
-        if not chain:
-            return
-        base = self.base_keyset()
-        newest = chain[-1]
-        atomic_write_json(self.store.p("trust", "keyset.json"), {
-            "root_sha256": base.sha256,
-            "keyset": newest.raw.decode("utf-8"),
-            "updated": utcnow(),
-        })
-        self.store.log("keyset-advanced", version=newest.version, keys=newest.key_ids)
+    def _keyset_doc(self, newest: Keyset) -> dict[str, Any]:
+        """The ``trust/keyset.json`` that records ``newest`` as verified from the trust root."""
+        return {"root_sha256": self.base_keyset().sha256, "keyset": newest.raw.decode("utf-8"),
+                "updated": utcnow()}
 
     def _index_state(self) -> dict[str, Any]:
         f = self.store.p("trust", "index-state.json")
@@ -303,24 +299,39 @@ class ComponentManager:
     def _accept_index(self, src: IndexSource, raw: bytes, sig: bytes,
                       transitions: dict[int, tuple[bytes, bytes]], chain: list[Keyset],
                       origin: dict[str, Any]) -> None:
-        """Persist a verified index (store lock held)."""
+        """Persist a verified index (store lock held).
+
+        The index, its signature, the keyset transitions, ``origin.json``, the advanced keyset
+        and the rollback state are written as one crash-atomic step under the index lock
+        (:meth:`Store.write_index_files`), so a reader (:meth:`stored_sources`) never sees an
+        index with another version's signature or rollback state, and a crash leaves the old
+        or the new snapshot (#161)."""
         idx = src.index
         d = self.store.p("index", idx.source)
         state = self._index_state()
         prev = state.get(idx.source)
         if prev and prev.get("version", 0) > idx.version and prev.get("root_sha256") == self.base_keyset().sha256:
             raise RollbackError(f"index v{idx.version} older than trusted v{prev['version']}")
+
+        def js(doc: Any) -> bytes:
+            return (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode("utf-8")
+
+        files: dict[Path, bytes] = {}
         for v, (kraw, ksig) in transitions.items():
-            atomic_write_bytes(d / "keysets" / f"keyset-{v}.json", kraw)
-            atomic_write_bytes(d / "keysets" / f"keyset-{v}.json.minisig", ksig)
-        atomic_write_bytes(d / "index.json.minisig", sig)
-        atomic_write_bytes(d / "index.json", raw)
-        atomic_write_json(d / "origin.json", {**origin, "allow_expired": src.allow_expired,
-                                              "accepted": utcnow()})
-        self._advance_keyset(chain)
+            files[d / "keysets" / f"keyset-{v}.json"] = kraw
+            files[d / "keysets" / f"keyset-{v}.json.minisig"] = ksig
+        files[d / "index.json.minisig"] = sig
+        files[d / "index.json"] = raw
+        files[d / "origin.json"] = js({**origin, "allow_expired": src.allow_expired,
+                                       "accepted": utcnow()})
+        if chain:
+            files[self.store.p("trust", "keyset.json")] = js(self._keyset_doc(chain[-1]))
         state[idx.source] = {"version": idx.version, "sha256": src.sha256,
                              "root_sha256": self.base_keyset().sha256, "accepted": utcnow()}
-        atomic_write_json(self.store.p("trust", "index-state.json"), state)
+        files[self.store.p("trust", "index-state.json")] = js(state)
+        self.store.write_index_files(files, source=idx.source, version=idx.version)
+        if chain:
+            self.store.log("keyset-advanced", version=chain[-1].version, keys=chain[-1].key_ids)
         self.store.log("index-accepted", source=idx.source, version=idx.version, origin=origin)
 
     def _stored_transitions(self, source: str) -> dict[int, tuple[bytes, bytes]]:
@@ -331,39 +342,46 @@ class ComponentManager:
                 m = re.match(r"^keyset-(\d+)\.json$", f.name)
                 sigf = f.with_name(f.name + ".minisig")
                 if m and sigf.exists():
-                    out[int(m.group(1))] = (f.read_bytes(), sigf.read_bytes())
+                    out[int(m.group(1))] = (_files.read_bytes(f), _files.read_bytes(sigf))
         return out
 
     def stored_sources(self) -> list[IndexSource]:
         """Every index accepted into the store, re-verified from disk (signature + schema).
 
         Expiry is evaluated by the caller (installing needs a fresh index; listing does not).
+
+        The whole trust snapshot (each index and its signature, keyset transitions and origin,
+        the trusted keyset and the rollback state) is read and verified under the store's index
+        lock (:meth:`Store.index_lock`), which every writer of the snapshot holds while it
+        replaces those files: a reader sees the old or the new snapshot, never a mixture (#161).
+        Every read is verified in full; nothing is cached across calls.
         """
         out = []
         self.stale_sources = {}
         idir = self.store.p("index")
         if not idir.is_dir():
             return out
-        for d in sorted(idir.iterdir()):
-            f = d / "index.json"
-            if not f.is_file():
-                continue
-            raw, sig = f.read_bytes(), (d / "index.json.minisig").read_bytes()
-            origin = read_json(d / "origin.json") if (d / "origin.json").exists() else {}
-            try:
-                index, ks, _ = self.verify_index(raw, sig, self._stored_transitions(d.name),
-                                                 allow_expired=True, check_rollback=True,
-                                                 stored=True)
-            except TrustError as e:
-                # One source's stale trust state must not hide every other source (VC-02);
-                # it is reported and ignored until refreshed.
-                self.stale_sources[d.name] = str(e)
-                continue
-            out.append(IndexSource(
-                index, ks,
-                base_url=origin.get("url") if origin.get("kind") == "remote" else None,
-                allow_expired=bool(origin.get("allow_expired")),
-            ))
+        with self.store.index_lock():
+            for d in sorted(idir.iterdir()):
+                f = d / "index.json"
+                if not f.is_file():
+                    continue
+                raw, sig = _files.read_bytes(f), _files.read_bytes(d / "index.json.minisig")
+                origin = read_json(d / "origin.json") if (d / "origin.json").exists() else {}
+                try:
+                    index, ks, _ = self.verify_index(raw, sig, self._stored_transitions(d.name),
+                                                     allow_expired=True, check_rollback=True,
+                                                     stored=True)
+                except TrustError as e:
+                    # One source's stale trust state must not hide every other source (VC-02);
+                    # it is reported and ignored until refreshed.
+                    self.stale_sources[d.name] = str(e)
+                    continue
+                out.append(IndexSource(
+                    index, ks,
+                    base_url=origin.get("url") if origin.get("kind") == "remote" else None,
+                    allow_expired=bool(origin.get("allow_expired")),
+                ))
         return out
 
     # ==================================================================================
@@ -808,7 +826,7 @@ class ComponentManager:
                 atomic_write_bytes(sigf, bsig.read_bytes())
             tmp = self.store.p("downloads", f"{art.sha256}.copy")
             shutil.copyfile(bfile, tmp)
-            os.replace(tmp, cache)
+            _files.replace(tmp, cache)
             return cache
         url = art.url if "://" in art.url else None
         if url is None:
@@ -824,7 +842,7 @@ class ComponentManager:
                                      max_bytes=_MAX_SIG, ssl_context=self.ssl_context)
             self._require_artifact_sig(part_dest, sig, src, art)
             atomic_write_bytes(sigf, sig)
-        os.replace(part_dest, cache)
+        _files.replace(part_dest, cache)
         return cache
 
     def _artifact_sig_ok(self, f: Path, sigf: Path, src: IndexSource) -> bool:
@@ -1087,6 +1105,14 @@ class ComponentManager:
         return refs
 
     def remove(self, cid: str, version: str | None = None, *, force: bool = False) -> list[str]:
+        """Remove installed versions of ``cid``; returns the refs removed.
+
+        A version whose tree cannot be moved (on Windows: another process has one of its
+        files open) raises :class:`InUseError` and is left installed and unchanged: its tree is
+        moved out of the store *before* the commit point, and a move that fails is the refusal
+        (see :meth:`_remove_locked`). Close the program and try again. A version whose program
+        is running (Windows) is removed; its image is deleted once the program has exited.
+        """
         removed = []
         with self.store.locked():
             # The records are read under the lock (VC-16): another process may have removed
@@ -1114,16 +1140,63 @@ class ComponentManager:
         return removed
 
     def _remove_locked(self, r: dict[str, Any]) -> None:
+        """Remove one installed version (store lock held; design §5.3, #160).
+
+        1. Write the journal.
+        2. If no other record uses the version's object, move the object's tree into the
+           transaction (``txn/<id>/object``). On Windows this fails while another process has
+           a file of the tree open (a ``verify`` hashing it, an editor, a program reading its
+           data): after a short retry the transaction is dropped and :class:`InUseError`
+           raised, with nothing changed.
+        3. Move the record into the transaction: **the commit point**.
+        4. Move the tree into ``trash/`` and delete it, then delete the transaction. On Windows
+           a program still running from the tree can be moved but its image not deleted: what
+           cannot be deleted stays in ``trash/`` (pending trash, referred to by nothing) and
+           every later recovery and ``gc`` deletes it once the program has exited.
+
+        Recovery: a remove transaction whose record still exists is rolled back, its staged
+        tree moved back into ``objects/``; one whose record is gone is completed (its staged
+        tree goes to ``trash/``). Readers can see the record without its tree only while a
+        remove runs (or until the next recovery after a crash in step 2 or 3), as a reader
+        could already find the tree of a just-removed record gone. On POSIX open and running
+        files can be moved and deleted, so a remove succeeds there as it always did.
+        """
         ref = f"{r['version']}+{r['revision']}"
-        txn = self.store.begin({"op": "remove", "id": r["id"], "ref": ref, "object": r.get("object")})
-        os.replace(self.store.record_path(r["id"], ref), txn / "record.json")  # commit point
-        if r.get("object") and r["object"] not in self.store.referenced_objects():
-            self.store.discard_tree(self.store.object_dir(r["object"].split("/")[-1]))
+        obj = r.get("object")
+        others = {x.get("object") for x in self.store.records()
+                  if (x.get("id"), f"{x.get('version')}+{x.get('revision')}") != (r["id"], ref)}
+        odir = self.store.object_dir(obj.split("/")[-1]) if obj and obj not in others else None
+        txn = self.store.begin({"op": "remove", "id": r["id"], "ref": ref, "object": obj})
+        staged = txn / "object"
+        if odir is not None and odir.exists():
+            try:
+                _files.replace(odir, staged, timeout_s=0.5)
+            except OSError as e:
+                self.store.finish(txn)
+                if _files.is_sharing_violation(e):
+                    raise InUseError(
+                        f"{r['id']} {ref} is in use (another program has one of its files "
+                        f"open): close the program and try again. Nothing was changed. ({e})"
+                    ) from e
+                raise ComponentError(f"cannot remove {r['id']} {ref}: its files cannot be "
+                                     f"moved ({e}); nothing was changed") from e
+        try:
+            _files.replace(self.store.record_path(r["id"], ref), txn / "record.json")  # commit point
+        except BaseException:
+            if staged.exists():
+                with contextlib.suppress(OSError):  # else recovery moves it back
+                    _files.replace(staged, odir)  # type: ignore[arg-type]
+            if not staged.exists():
+                self.store.finish(txn)
+            raise
+        if staged.exists():
+            self.store.discard_tree(staged, in_use_ok=True)  # else recovery does it
         acc = self.store.acceptance_path(r["id"], ref)
         acc.unlink(missing_ok=True)
         d = self.store.p("installed", r["id"])
         if d.is_dir() and not any(d.iterdir()):
-            d.rmdir()
+            with contextlib.suppress(OSError):  # a reader listing it (Windows): recovery does it
+                d.rmdir()
         self.store.finish(txn)
         self.store.log("removed", id=r["id"], ref=ref)
 
@@ -1178,8 +1251,16 @@ class ComponentManager:
 
         A version is removed only if no registered project lock pins it **and** it is not the
         newest installed version of its component.
+
+        A version in use (:class:`InUseError`: on Windows, another program has one of its files
+        open) is kept, listed in ``in_use`` and left for a later ``gc``; the rest of the plan
+        goes ahead. ``gc`` also deletes object trees that no record references (``objects``),
+        keeping one in use the same way, and empties ``trash/``: ``pending_trash`` lists what
+        is still there (on Windows, the trees of removed versions whose program is still
+        running), which a later ``gc`` or any other mutation deletes.
         """
-        plan: dict[str, Any] = {"versions": [], "artifacts": [], "bytes": 0}
+        plan: dict[str, Any] = {"versions": [], "artifacts": [], "objects": [], "in_use": [],
+                                "pending_trash": [], "bytes": 0}
         with self.store.locked():
             refs = self.project_refs(forget_missing=forget_missing)
             recs = self.installed()
@@ -1195,19 +1276,44 @@ class ComponentManager:
                 if (r["id"], ref) in refs or k == newest[r["id"]]:
                     keep_artifacts.add(r["artifact"]["name"])
                     continue
+                if not dry_run:
+                    try:
+                        self._remove_locked(r)
+                    except InUseError:
+                        plan["in_use"].append(f"{r['id']}@{ref}")
+                        keep_artifacts.add(r["artifact"]["name"])
+                        continue
                 plan["versions"].append(f"{r['id']}@{ref}")
                 plan["bytes"] += (r.get("tree") or {}).get("bytes", 0)
-                if not dry_run:
-                    self._remove_locked(r)
+            referenced = self.store.referenced_objects()
+            objects = self.store.objects
+            for odir in sorted(objects.iterdir()) if objects.is_dir() else []:
+                obj = f"sha256/{odir.name}"
+                if obj in referenced or not odir.is_dir():
+                    continue
+                if not dry_run and not self.store.discard_tree(odir, in_use_ok=True):
+                    plan["in_use"].append(obj)
+                    continue
+                plan["objects"].append(obj)
             for f in sorted(self.store.artifacts.glob("*")):
                 if f.name.endswith(".minisig") or f.name in keep_artifacts:
                     continue
-                plan["artifacts"].append(f.name)
-                plan["bytes"] += f.stat().st_size
+                size = f.stat().st_size
                 if not dry_run:
-                    f.unlink(missing_ok=True)
+                    try:
+                        f.unlink(missing_ok=True)
+                    except OSError as e:
+                        if not _files.is_sharing_violation(e):
+                            raise
+                        plan["in_use"].append(f"artifacts/{f.name}")
+                        continue
                     Path(str(f) + ".minisig").unlink(missing_ok=True)
-            if not dry_run:
+                plan["artifacts"].append(f.name)
+                plan["bytes"] += size
+            if dry_run:
+                plan["pending_trash"] = sorted(t.name for t in self.store.p("trash").iterdir())
+            else:
+                plan["pending_trash"] = self.store.empty_trash()
                 self.store.log("gc", **plan)
         return plan
 
