@@ -219,3 +219,23 @@ def test_c_r7_1_an_oserror_from_a_component_action_is_a_409_without_a_path():
     r = TestClient(app, raise_server_exceptions=False).get("/api/components/verify")
     assert r.status_code == 409, r.text[:200]
     assert "No space left on device" in r.text and "/abs/store" not in r.text
+
+
+def test_exclusive_rollback_keeps_a_project_another_creator_wrote_into_the_claim(tmp_path, monkeypatch):
+    """Re-check of #133, N2: when a non-exclusive creator fills the directory an exclusive create
+    claimed, the exclusive call is refused and must not remove the other creator's project."""
+    from aeroforge.project import ProjectExistsError
+    from aeroforge.project.store import Project
+
+    root = tmp_path / "p"
+    real = Project._create_in.__func__
+
+    def interleave(cls, r, name, clock):
+        monkeypatch.setattr(Project, "_create_in", classmethod(real))
+        Project.create(r, "B")
+        return real(cls, r, name, clock)
+
+    monkeypatch.setattr(Project, "_create_in", classmethod(interleave))
+    with pytest.raises(ProjectExistsError):
+        Project.create(root, "A", exclusive=True)
+    assert Project.open(root).name == "B"

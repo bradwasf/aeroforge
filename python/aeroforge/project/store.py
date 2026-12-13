@@ -390,6 +390,10 @@ class Project:
             raise ProjectExistsError("a project with this id already exists") from None
         try:
             return cls._create_in(root, name, clock)
+        except ProjectExistsError:
+            # another (non-exclusive) creator wrote into the claimed directory: its files are not
+            # this call's to remove
+            raise
         except BaseException:
             shutil.rmtree(root, ignore_errors=True)  # made by this call (the mkdir above)
             raise
