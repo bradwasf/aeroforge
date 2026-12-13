@@ -8,8 +8,9 @@ repository, and does not state which section or beam checks it re-ran. Those fin
 in PR #115 (§4, "Fix (issue #86)").
 
 **Update.** An independent verification report now exists:
-validation/reports/structures-verification.md. Its findings SV-1 to SV-8 are fixed in the fix
-round of §7. The rest of this report is unchanged from the original run.
+validation/reports/structures-verification.md. Its findings SV-1 to SV-7 are fixed in the fix
+round of §7, and SV-8 is accepted there as a documented limitation. The rest of this report is
+unchanged from the original run.
 
 - **Tolerances** were fixed in each test module's docstring before the first run, and none was
   loosened afterwards. One assertion was corrected after the first run: it checked a
@@ -210,24 +211,26 @@ bracket the case C_L, or the flag accepted knowingly.
 ## 7. Fix round: independent verification findings (SV-1 to SV-8)
 
 The verification report (validation/reports/structures-verification.md) recorded every
-confirmed defect as a strict xfail test. This round fixed each one and removed its xfail
-marker. The verifier's test bodies are unchanged, except for one (SV-8, below).
+confirmed defect as a strict xfail test. This round fixed SV-1 to SV-7 and removed their xfail
+markers. SV-8 (low) is accepted as a documented limitation, and its strict xfail stays, with
+an updated reason. The verifier's test bodies are unchanged.
 
 - **Run:** 2026-12-12 on branch fix/structures-sv, with Python 3.13.18, numpy 2.5.5 and scipy
   1.18.1.
-- **Result:** the four verifier files and the five implementer files give 415 passed, 0
-  xfailed (`tests/verify_structures*.py`, slow tests included, and `tests/test_structures_*.py`).
+- **Result:** the four verifier files and the five implementer files give
+  416 passed and 1 strict xfail (284 + 1 of the 285 verifier tests, 132 implementer tests) (`tests/verify_structures*.py`, slow tests included, and
+  `tests/test_structures_*.py`). The one strict xfail is SV-8 case (B).
 
 | ID | Severity | Root cause | Fix | Test |
 |---|---|---|---|---|
 | SV-1 | low | `CellSection` documented that the midline must be a simple polygon but never checked it. | Exact orientation test on every wall pair: non-adjacent walls that cross, touch or overlap, and adjacent walls that fold back, raise `ValueError`. Plain-float path for n ≤ 8 (wing boxes have n = 4). | `verify_structures_section.py::test_S13_self_intersecting_rejected` (2); `test_structures_section.py::test_self_intersecting_midline_rejected` (5), `test_simple_non_convex_midlines_accepted` (3) |
 | SV-2 | low | Torque equivalence and the shear centre took moments about the global origin, as did the area and centroid sums. Far from the origin these are small differences of large terms. | Every integral uses coordinates relative to a pole `P₀` (the mean of the nodes); only absolute positions are translated back. | `test_S7a…[36]`, `test_S9…[36]`, `test_S11_translation_shear_centre[1000.0]`; `test_structures_section.py::test_shear_centre_and_flow_far_from_the_origin` (2) |
-| SV-3 | medium | `solve_cantilever` matched a point load to a node with `argmin` on distances; with a NaN `y` that picked the root, and the off-node test compared against NaN. | Point-load `y`, force and torque must be finite (`ValueError`); the node-match tolerance is the documented `NODE_MATCH_REL = 1e-12`. | `verify_structures_beam.py::test_B8_nan_point_load_position_rejected`; `test_structures_beam.py::test_rejects_nonfinite_and_nonphysical_input[nan-point-y]` |
-| SV-4 | low | No checks on node finiteness, `x_ref` or stiffness arrays. | Nodes and `x_ref` must be finite. Stiffness arrays need one value per element (`ValueError`, not `IndexError`), with EI and GJ finite and > 0, f_s/G finite and ≥ 0, and x_sc finite. | `test_B8_nonfinite_and_nonphysical_rejected` (6); `test_rejects_nonfinite_and_nonphysical_input` (9 more) |
+| SV-3 | medium | `solve_cantilever` matched a point load to a node with `argmin` on distances; with a NaN `y` that picked the root, and the off-node test compared against NaN. | Point-load `y`, force and torque must be finite. The node-match tolerance is the documented `NODE_MATCH_REL = 1e-12`. Errors are `BeamInputError`, a `ValueError` with a `field` attribute (e.g. `point_loads[0].y`). | `verify_structures_beam.py::test_B8_nan_point_load_position_rejected`; `test_structures_beam.py::test_rejects_nonfinite_and_nonphysical_input[nan-point-y]`, `test_off_node_point_load_names_its_index` |
+| SV-4 | low | No checks on node finiteness, `x_ref` or stiffness arrays. | Nodes and `x_ref` must be finite. Stiffness arrays need one value per element (`BeamInputError`, not `IndexError`), with EI and GJ finite and > 0, f_s/G finite and ≥ 0, and x_sc finite. | `test_B8_nonfinite_and_nonphysical_rejected` (6); `test_rejects_nonfinite_and_nonphysical_input` (9 more) |
 | SV-5 | medium | `lift_half` integrated the extended lift polygon from its first node. With `root_y` outboard of strips, that node is the first strip, not the box root. | `lift_half` (`lift_half_wing`) is `∫ L' dy` over [box root, tip] of the same piecewise-linear `L'` the beam carries: the polygon is clipped at the root, with `L'(y₀)` by linear interpolation. Defined in docs/modules/structures.md §4. | `test_W1_case_C_root_cut_reported_lift` (3), `test_W1_node_root_y_lift_balance`; `test_structures_wingbox.py::test_root_cut_lift_is_the_lift_the_beam_carries`; `test_structures_nodes.py::test_wing_box_root_cut_lift_balances_root_shear` (stub) and `test_span_load_node_with_asb_vlm_root_cut_balance` (real asb.vlm strips, end to end) |
 | SV-6 | medium | `size_wing_box` validated only the design mass and the spans of point and distributed masses. | `WingBoxInputError`, a `ValueError` with a `field` attribute, for: load cases (kind, load factor, q > 0); `cm_ac`; `lift_chord_fraction` in [0, 1]; point and distributed mass fields; minimum gauges; `n_elements`; the relief settings. | `test_W10_invalid_inputs_rejected` (8); `test_structures_wingbox.py::test_invalid_inputs_raise_a_typed_error_naming_the_field` (18) |
 | SV-7 | low | `_mesh` merged a point-mass station within 1e-9 of the span into a neighbour node, then `solve_cantilever` refused the load as off-node. | Every point-mass station is a mesh point. Merging is clustered against the last kept node, so a merged station is always within `MESH_MERGE_REL × span` (1e-9) of a node, and the point mass is applied at that node. On meshes without chained near-duplicates the mesh is unchanged. | `test_W10_point_mass_near_node_carried`; `test_structures_wingbox.py::test_point_mass_merged_into_a_mesh_node_is_applied_at_that_node` |
-| SV-8 | low | The tip-deflection `numerical_error` is the first-order Richardson value `|v(h) − v(2h)|`. At observed order p it equals (2^p − 1) times the true error. | No change to the estimate. It is documented as indicative, not a bound (docs §5, this report §4, the node's method string), and the basis is now stated: true ÷ estimate = 1/(2^p − 1). | `verify_structures_wingbox_convergence.py::test_W7ii_estimate_bounds_true_error_A` (unchanged check) and `test_W7ii_estimate_within_documented_indicative_range_B` (changed, see below) |
+| SV-8 | low | The tip-deflection `numerical_error` is the first-order Richardson value `|v(h) − v(2h)|`. At observed order p it equals (2^p − 1) times the true error. | **Accepted as a documented limitation; not fixed.** The estimate is unchanged and documented as indicative, not a bound (docs §5, this report §4, the node's method string), with the basis now stated: true ÷ estimate = 1/(2^p − 1). | `verify_structures_wingbox_convergence.py::test_W7ii_estimate_bounds_true_error`: case (A) passes; case (B) stays a **strict xfail** (pre-registered ≤ 1 check unchanged, reason updated). Drift guard: `test_structures_nodes.py::test_wing_box_error_estimates_within_indicative_range_at_default_n` |
 
 **SV-2 measured** on exactly representable integer polygons translated by integer offsets, so
 the float input itself is exact (worst of three polygons):
@@ -247,7 +250,7 @@ about ε × offset. Verifier cell 36, the near-flat triangle, went from 2.35e-10
 limit +, it went from 20741.7 N to 16922.6 N. Lift − relief now equals the root shear to 1e-11
 in both. The beam loads, sizing, deflection and twist did not change.
 
-**SV-8: why the estimate was kept and the verifier test changed.** Measured on the issue #86
+**SV-8: why the estimate was kept and the limitation accepted.** Measured on the issue #86
 case with 31 off-grid strips at n = 40:
 
 | estimate | true ÷ estimate |
@@ -259,25 +262,44 @@ case with 31 off-grid strips at n = 40:
 - **Why the deflection ratio exceeds 1.** The deflection's observed order on the node's nested
   pair is 0.990 (n = 40) and 0.981 (n = 80). The relation true ÷ estimate = 1/(2^p − 1)
   predicts 1.014 at p = 0.990, so the excess is fully explained by p being slightly below 1.
+  The ratio is ≤ 1.1 only for p ≥ log₂(1 + 1/1.1) = 0.933 (1.23 at p = 0.86, 1.35 at
+  p = 0.8).
 - **Why the estimate is not inflated.** A safety factor (for example a grid-convergence
   index) would make the estimate conservative but not a proven bound. It would also change
   every reported `numerical_error`, and this round leaves results for valid inputs unchanged.
 - **What the docs promise.** docs/modules/structures.md §5 already said "indicative, not a
-  bound" before the verification was written. The verification's Part 1 §1.5 classes exactly
-  that situation as low severity when true ÷ estimate ≤ 1.1.
-- **How the test changed.** The case-(B) parametrisation of
-  `test_W7ii_estimate_bounds_true_error`, which checked true ÷ estimate ≤ 1, became
-  `test_W7ii_estimate_within_documented_indicative_range_B`. That test asserts the documented
-  claim: every case-(B) ratio is ≤ 1.1 (the report's own threshold), and the node labels the
-  estimate as indicative. Case (A) keeps the ≤ 1 check, which it passes.
+  bound" before the verification was written. The verification's severity rule (Part 1 §1.5)
+  grades a ratio ≤ 1.1 on an estimate documented as not a bound as a **low** finding. It
+  grades the failure; it does not turn it into a pass.
+- **How it is tested.** The verifier's pre-registered check, true ÷ estimate ≤ 1 for every
+  reported `numerical_error` (W7(ii)), is unchanged. Case (B) remains a strict xfail, whose
+  reason now records SV-8 as an accepted documented limitation. The guard against drift is a
+  separate implementer test,
+  `test_structures_nodes.py::test_wing_box_error_estimates_within_indicative_range_at_default_n`.
+  It runs on the same off-grid node case at n = 40 and checks every estimate (mass, and the
+  deflection and twist of each case) at ≤ 1.1 against a truth at n = 320. Measured: mass
+  0.971, deflections 1.012, twists 0.955.
 
 **Implementer tests corrected.** `test_structures_section.py::_random_cell` drew vertex angles
 at random and sorted them. When every angle fell in an arc shorter than π, the closing wall
 could cross another wall. Seeds 103, 201 and 203 gave self-intersecting cells, checked by hand,
-which the SV-1 check now rejects. The generator now redraws the angles until every angular gap
-is below π. The polygon is then star-shaped about its centre, and so simple. Seeds whose first
-draw was already valid are unchanged. Re-measured with `validation/scripts/structures_measure.py`:
-equipollence worst 1.8e-15 and twist/Bredt worst 3.2e-16, within the §1 tolerances.
+which the SV-1 check now rejects. The generator now redraws the angles and radii only when the
+draw self-intersects. The test is an independent one in the test file (segment-pair parameter
+solve), not the module's check, although the two agree on 20,000 seeds.
+- Of the 32 seeds the tests use, only 103, 201 and 203 change. Every other seed, including 1,
+  101, 106, 107 and 207, reproduces main exactly: nodes, thicknesses and booms.
+- Across 20,000 seeds, 674 first draws are redrawn, all of them self-intersecting.
+- Re-measured with `validation/scripts/structures_measure.py`: equipollence worst
+  1.8e-15 and twist/Bredt worst 3.2e-16, within the §1 tolerances.
+
+**Independent re-check of this round.** The re-check asked for four changes, all made:
+- The SV-8 case-(B) check had been relaxed to ≤ 1.1 after the fact. The pre-registered ≤ 1
+  check is restored as a strict xfail, and the ≤ 1.1 drift guard moved to the implementer's
+  tests.
+- The order bound for a ratio ≤ 1.1 had been given as p ≥ 0.86. It is p ≥ 0.933.
+- The random-cell generator had redrawn simple polygons that were not star-shaped. It now
+  redraws only self-intersecting draws.
+- `solve_cantilever` errors are now the typed `BeamInputError` with a `field` attribute.
 
 **Results for valid inputs unchanged.** Key outputs were compared before (origin/main 8d523f86)
 and after, on ten configurations:

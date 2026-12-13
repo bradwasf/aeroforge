@@ -124,7 +124,8 @@ Point loads must sit on nodes, to `NODE_MATCH_REL × max(span, |y|, 1)` with
 `NODE_MATCH_REL = 1e-12`. The validation report lists the closed forms ([ASM-B4] Table
 B4.1.1-2, Vol. I §B4 pp. 3–4).
 
-`solve_cantilever` raises `ValueError` for:
+`solve_cantilever` raises `BeamInputError`, a `ValueError` whose `field` attribute and message
+name the field (e.g. `y`, `point_loads[2].y`, `stiffness.ei`), for:
 - nodes that are non-finite or not strictly increasing;
 - a non-finite `x_ref`;
 - a point load whose `y`, force or torque is non-finite, or which is off a node;
@@ -256,10 +257,12 @@ worst load over the element, which makes the scheme first order in the element l
   `|v(h) − v(2h)|` equals `(2^p − 1)` times the true error. So true ÷ estimate is
   `1/(2^p − 1)`, which is above 1 whenever `p < 1`. The tip deflection's observed order is
   about 0.99 on the 31 off-grid strips of issue #86. That predicts 1.014, against 1.0136
-  measured by the independent verification (finding SV-8). The ratio stays ≤ 1.1 while
-  `p ≥ 0.86`. The estimate is kept as the unscaled Richardson value, not inflated by a
-  safety factor: a factor would make it conservative but not a proven bound, and would
-  change every reported `numerical_error`.
+  measured by the independent verification (finding SV-8). The ratio is ≤ 1.1 only while
+  `p ≥ log₂(1 + 1/1.1) = 0.933`; it is 1.23 at `p = 0.86` and 1.35 at `p = 0.8`. The
+  estimate is kept as the unscaled Richardson value, not inflated by a safety factor: a
+  factor would make it conservative but not a proven bound, and would change every reported
+  `numerical_error`. SV-8 (low) is accepted as this documented limitation: the verifier's
+  check that every estimate bounds its error stays in place as a strict xfail on that case.
 
 ## 6. Materials (`materials.py`)
 

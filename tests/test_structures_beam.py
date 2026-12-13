@@ -28,7 +28,12 @@ import math
 import numpy as np
 import pytest
 
-from aeroforge.analyses.structures.beam import ElementStiffness, PointLoad, solve_cantilever
+from aeroforge.analyses.structures.beam import (
+    BeamInputError,
+    ElementStiffness,
+    PointLoad,
+    solve_cantilever,
+)
 
 L = 3.7
 EI = 2.3e5
@@ -187,13 +192,15 @@ def test_rejects_bad_input():
         solve_cantilever([0.0, 1.0, 2.0], zero, zero, [PointLoad(0.5, force=1.0)], None, 0.0)
 
 
-@pytest.mark.parametrize("case", [
-    "nan-point-y", "inf-point-torque", "nan-x-ref", "inf-node", "negative-shear-flex",
-    "nan-x-sc", "short-ei", "short-gj", "long-shear-flex", "short-x-sc",
+@pytest.mark.parametrize("case,field", [
+    ("nan-point-y", "point_loads[0].y"), ("inf-point-torque", "point_loads[0].torque"),
+    ("nan-x-ref", "x_ref"), ("inf-node", "y"), ("negative-shear-flex", "stiffness.shear_flex"),
+    ("nan-x-sc", "stiffness.x_sc"), ("short-ei", "stiffness.ei"), ("short-gj", "stiffness.gj"),
+    ("long-shear-flex", "stiffness.shear_flex"), ("short-x-sc", "stiffness.x_sc"),
 ])
-def test_rejects_nonfinite_and_nonphysical_input(case):
-    """SV-3, SV-4: every invalid input raises ValueError (never IndexError or a silent
-    result)."""
+def test_rejects_nonfinite_and_nonphysical_input(case, field):
+    """SV-3, SV-4: every invalid input raises BeamInputError, a ValueError naming the field
+    (never IndexError or a silent result)."""
     y = [0.0, 1.0, 2.0]
     pls: list[PointLoad] = []
     st = stiff(2)
@@ -211,13 +218,21 @@ def test_rejects_nonfinite_and_nonphysical_input(case):
     elif case == "nan-x-sc":
         st = stiff(2, xsc=math.nan)
     else:
-        field, size = {"short-ei": ("ei", 1), "short-gj": ("gj", 1),
-                       "long-shear-flex": ("shear_flex", 3), "short-x-sc": ("x_sc", 1)}[case]
+        name, size = {"short-ei": ("ei", 1), "short-gj": ("gj", 1),
+                      "long-shear-flex": ("shear_flex", 3), "short-x-sc": ("x_sc", 1)}[case]
         kw = {k: getattr(st, k) for k in ("ei", "gj", "shear_flex", "x_sc")}
-        kw[field] = np.resize(kw[field], size)
+        kw[name] = np.resize(kw[name], size)
         st = ElementStiffness(**kw)
-    with pytest.raises(ValueError):
+    with pytest.raises(BeamInputError) as e:
         solve_cantilever(y, const(1.0), zero, pls, st, x_ref)
+    assert isinstance(e.value, ValueError) and e.value.field == field
+
+
+def test_off_node_point_load_names_its_index():
+    with pytest.raises(BeamInputError) as e:
+        solve_cantilever([0.0, 1.0, 2.0], zero, zero,
+                         [PointLoad(1.0, force=1.0), PointLoad(1.5, force=1.0)], None, 0.0)
+    assert e.value.field == "point_loads[1].y"
 
 
 def test_loads_only_needs_no_stiffness_check():

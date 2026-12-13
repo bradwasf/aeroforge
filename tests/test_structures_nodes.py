@@ -379,3 +379,36 @@ def test_span_load_node_with_asb_vlm_root_cut_balance():
     assert wb.status == "ok", wb.error
     for c in wb.outputs["cases"]:
         assert c["root_shear"] == pytest.approx(c["lift_half_wing"] - c["relief_half_wing"], rel=1e-11)
+
+
+def test_wing_box_error_estimates_within_indicative_range_at_default_n(monkeypatch):
+    """Drift guard for the documented indicative error estimate. SV-8 (low) is accepted as a
+    limitation: the estimate is not a bound, and on this case the verifier measured
+    true ÷ estimate 1.0136 for the tip deflection. Pre-registered: with 31 off-grid strips at
+    the default n_elements = 40, true ÷ estimate ≤ 1.1 for every reported estimate (box mass,
+    and the tip deflection and tip twist of each case). The estimate is the first-order
+    Richardson value; at observed order p, true ÷ estimate = 1/(2^p − 1), which is ≤ 1.1 for
+    p ≥ log₂(1 + 1/1.1) = 0.933. Truth: 2 v(fine) − v(coarse) of the node's nested pair at
+    n_elements = 320."""
+    calls = _recording_sizer(monkeypatch)
+
+    def run(n):
+        g = AnalysisGraph([NodeSpec("span_load", OffGridSpanLoad),
+                           NodeSpec("wing_box", WingBoxNode,
+                                    settings={"equivalent_airspeed": 60.0, "n_elements": n})])
+        rec = Engine(g).run(aircraft()).records["wing_box"]
+        assert rec.status == "ok", rec.error
+        return rec.outputs
+
+    o = run(40)
+    calls.clear()
+    run(320)
+    (_, fine), (_, coarse) = calls
+    pairs = [(o["box_mass_half_wing"], 2 * fine.box_mass_half - coarse.box_mass_half)]
+    for i, c in enumerate(o["cases"]):
+        fb, cb = fine.cases[i].beam, coarse.cases[i].beam
+        pairs.append((c["tip_deflection"], 2 * fb.deflection[-1] - cb.deflection[-1]))
+        pairs.append((c["tip_twist"], 2 * fb.twist[-1] - cb.twist[-1]))
+    ratios = [abs(est["value"] - truth) / est["numerical_error"] for est, truth in pairs]
+    print(f"[measure] off-grid n=40 true/estimate {[round(float(r), 4) for r in ratios]}")
+    assert max(ratios) <= 1.1, ratios

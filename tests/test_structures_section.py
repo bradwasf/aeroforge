@@ -102,16 +102,39 @@ def test_thin_walled_rectangle_web_shear_flow_parabolic():
 
 
 # --- random polygons: equilibrium and consistency ---------------------------------------------
+def _crosses(nodes: np.ndarray) -> bool:
+    """Independent simplicity test for the random cells (not the module's): whether two
+    non-adjacent walls intersect, by solving P + t (Q − P) = R + u (S − R) for each pair; walls
+    meet when 0 ≤ t, u ≤ 1. Random float cells have no collinear wall pairs."""
+    n = len(nodes)
+    for i in range(n):
+        p, q = nodes[i], nodes[(i + 1) % n]
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue  # adjacent through the closing wall
+            r, s = nodes[j], nodes[(j + 1) % n]
+            d = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0])
+            if d == 0.0:
+                continue
+            t = ((r[0] - p[0]) * (s[1] - r[1]) - (r[1] - p[1]) * (s[0] - r[0])) / d
+            u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d
+            if 0.0 <= t <= 1.0 and 0.0 <= u <= 1.0:
+                return True
+    return False
+
+
 def _random_cell(rng: np.random.Generator, walls: bool) -> CellSection:
     n = int(rng.integers(3, 9))
-    # every angular gap < π keeps the centre inside, so the polygon is star-shaped about it
-    # and therefore simple (a cell must not self-intersect: SV-1)
+    # vertices sorted by angle about (0.3, −0.2) at random radii: the polygon is simple unless
+    # the angles fit in an arc shorter than π and the closing wall crosses another wall. A cell
+    # must not self-intersect (SV-1), so only a crossing draw is redrawn; every simple first
+    # draw is kept as it was.
     while True:
         ang = np.sort(rng.uniform(0, 2 * math.pi, n))
-        if np.max(np.diff(np.append(ang, ang[0] + 2 * math.pi))) < math.pi:
+        r = rng.uniform(0.5, 1.5, n)
+        nodes = np.column_stack([0.3 + r * np.cos(ang), -0.2 + 0.4 * r * np.sin(ang)])
+        if not _crosses(nodes):
             break
-    r = rng.uniform(0.5, 1.5, n)
-    nodes = np.column_stack([0.3 + r * np.cos(ang), -0.2 + 0.4 * r * np.sin(ang)])
     if rng.random() < 0.5:
         nodes = nodes[::-1]  # either orientation
     return CellSection(nodes, rng.uniform(1e-3, 5e-3, n), rng.uniform(0, 2e-3, n), walls)
