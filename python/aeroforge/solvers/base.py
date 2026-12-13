@@ -168,7 +168,7 @@ class Manifest:
     known_limitations: tuple[str, ...]
     homepage: str = ""
     version_source: str = ""  # how ``detect`` finds the version, e.g. "importlib.metadata"
-    #: Model-form uncertainty from comparisons with experiment (D-015 §2), per output metric and
+    #: Model-form uncertainty from comparisons with experiment (validation/benchmarks/), per output metric and
     #: regime. Empty = no benchmark has been compared, so every result is unvalidated.
     model_form_uncertainty: tuple[ModelFormUncertainty, ...] = ()
 
