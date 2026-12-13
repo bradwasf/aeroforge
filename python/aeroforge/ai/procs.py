@@ -14,10 +14,13 @@ import os
 import queue
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator, Mapping
 from typing import IO, Any
+
+from aeroforge.ai.probe import launch_argv
 
 __all__ = ["AgentProcess", "descendants"]
 
@@ -73,6 +76,8 @@ class AgentProcess:
         else:
             kw["start_new_session"] = True
         self.argv = list(argv)
+        # Windows batch files: started without cmd.exe re-reading the arguments, or refused
+        argv = launch_argv(self.argv, env, sys.platform)
         self.proc = subprocess.Popen(
             argv, env=dict(env), cwd=cwd,
             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,

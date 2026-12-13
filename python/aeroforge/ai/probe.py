@@ -2,6 +2,11 @@
 
 * :func:`resolve_command` searches each PATH entry (Windows: ``PATHEXT`` spellings, and npm
   ``.cmd`` shims that only launch a native ``.exe`` are resolved to that ``.exe``).
+* :func:`launch_argv` is what every agent process and probe is started with. On Windows a
+  ``.cmd``/``.bat`` file is run by ``cmd.exe``, which reads the command line again with its
+  own rules (``&``, ``|``, ``%VAR%``, quotes, line breaks), so arguments could be cut short or
+  run as commands. An npm shim that starts a Node script is started as ``node <script>``
+  instead; any other batch file is started only with arguments ``cmd.exe`` leaves alone.
 * :func:`is_launcher` recognises version-manager shims (volta, mise, aqua; Windows non-.exe
   launchers and bun/scoop shim markers; POSIX ``#!`` scripts). A launcher's answer depends on
   the environment, so its probe result expires after 5 minutes and is not persisted.
@@ -23,6 +28,7 @@ import re
 import signal
 import stat
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -34,10 +40,13 @@ from aeroforge.portable.files import change_time_ns
 
 __all__ = [
     "VERSION_PATTERN",
+    "BatchArgumentsRefused",
     "ProbeCache",
     "fingerprint",
     "is_launcher",
+    "launch_argv",
     "npm_shim_executable",
+    "npm_shim_node_script",
     "parse_version",
     "resolve_command",
     "resolve_command_all",
@@ -113,6 +122,103 @@ def npm_shim_executable(shim: str) -> str | None:
         return None
     exe = os.path.join(os.path.dirname(shim), m.group(1))
     return exe if os.path.isfile(exe) else None
+
+
+_NPM_SHIM_NODE = ['IF EXIST "%dp0%\\node.exe" (', 'SET "_prog=%dp0%\\node.exe"', ') ELSE (',
+                  'SET "_prog=node"', "SET PATHEXT=%PATHEXT:;.JS;=;%", ")"]
+_NPM_SHIM_NODE_RUN = re.compile(r'^endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & '
+                                r'"%_prog%" +"%dp0%\\([^"%]+)" %\*$')
+
+
+def npm_shim_node_script(shim: str) -> str | None:
+    """The script an npm ``.cmd`` shim only runs with Node (``"%_prog%" "%dp0%\\<script>"
+    %*``, the shim npm writes for a package's ``bin`` with a ``node`` shebang), else
+    ``None``."""
+    if not shim.lower().endswith(".cmd"):
+        return None
+    try:
+        lines = [x.strip() for x in Path(shim).read_text(encoding="utf-8").splitlines()]
+    except (OSError, UnicodeDecodeError):
+        return None
+    lines = [x for x in lines if x]
+    n = len(_NPM_SHIM_PREFIX)
+    if (len(lines) != n + len(_NPM_SHIM_NODE) + 1 or lines[:n] != _NPM_SHIM_PREFIX
+            or lines[n:-1] != _NPM_SHIM_NODE):
+        return None
+    m = _NPM_SHIM_NODE_RUN.match(lines[-1])
+    if not m:
+        return None
+    base = os.path.abspath(os.path.dirname(shim))
+    script = os.path.abspath(os.path.join(base, *m.group(1).split("\\")))
+    # confined to the shim's folder: a drive-relative or rooted part ("C:x.js", "\\x.js")
+    # would otherwise resolve somewhere the shim itself never runs
+    try:
+        inside = os.path.commonpath([os.path.normcase(base), os.path.normcase(script)]) == \
+            os.path.normcase(base)
+    except ValueError:  # another drive (Windows)
+        inside = False
+    if not inside:
+        return None
+    return script if os.path.isfile(script) else None
+
+
+class BatchArgumentsRefused(OSError):
+    """A Windows batch file was to be started with arguments ``cmd.exe`` would re-read."""
+
+
+#: Arguments ``cmd.exe`` passes on as they are: no metacharacter, quote, variable, space,
+#: line break or argument delimiter (``=``, ``,``, ``;`` split a batch file's ``%1``); an
+#: empty argument is written as ``""``, which it also leaves alone.
+_BATCH_INERT = re.compile(r"[A-Za-z0-9_.:/\\+@~-]*")
+
+#: Characters that make ``cmd.exe`` split or act on the batch file's own path. Python quotes
+#: the path only when it holds a space or tab, so the metacharacters matter only without one
+#: (``C:\\Program Files (x86)\\...`` is quoted and safe); ``%`` (variable expansion) and line
+#: breaks matter even inside quotes.
+_BATCH_PATH_UNSAFE_UNQUOTED = re.compile(r'[&|<>^()!]')
+_BATCH_PATH_UNSAFE = re.compile(r'[%"\r\n]')
+
+
+def _batch_path_safe(path: str) -> bool:
+    if _BATCH_PATH_UNSAFE.search(path):
+        return False
+    return bool(re.search(r"[ \t]", path)) or not _BATCH_PATH_UNSAFE_UNQUOTED.search(path)
+
+
+def _is_batch(path: str) -> bool:
+    # CreateProcess also runs "x.cmd." and "x.cmd " as batch files
+    return os.path.splitext(path.rstrip(" ."))[1].lower() in (".bat", ".cmd")
+
+
+def launch_argv(argv: list[str], env: Mapping[str, str], platform: str) -> list[str]:
+    """The command line to start ``argv`` with.
+
+    Unchanged except on Windows for a batch file: an npm shim that runs a Node script becomes
+    ``[node, script, *args]`` (the ``node.exe`` beside the shim, else the first one on
+    ``env``'s PATH; unlike the shim's own ``cmd.exe`` lookup, never the working folder);
+    any other batch file is started as it is if every
+    argument is inert to ``cmd.exe``, and :class:`BatchArgumentsRefused` is raised otherwise.
+    Python quotes arguments for the program's C runtime, not for ``cmd.exe``, which would
+    act on ``&``, ``|``, ``%VAR%`` or a line break in an argument (the "BatBadBut" class).
+    """
+    if platform != "win32" or not argv or not _is_batch(argv[0]):
+        return list(argv)
+    script = npm_shim_node_script(argv[0])
+    if script:
+        beside = os.path.join(os.path.dirname(argv[0]), "node.exe")
+        exts = [e for e in _pathext(env) if e != ".JS"]
+        node = beside if os.path.isfile(beside) else resolve_command(
+            "node", {**env, "PATHEXT": ";".join(exts)}, platform)
+        if node and os.path.splitext(node)[1].lower() in (".exe", ".com"):
+            return [node, script, *argv[1:]]
+    if _batch_path_safe(argv[0]) and all(
+            _BATCH_INERT.fullmatch(a) for a in argv[1:]):
+        return list(argv)
+    raise BatchArgumentsRefused(
+        f"{argv[0]} is a batch file, and Windows would pass its arguments through cmd.exe, "
+        "which can change them or run part of them as commands; AeroForge does not start it "
+        "with these arguments. Install the program's native .exe (or its npm package, whose "
+        "Node script AeroForge starts directly), or point AeroForge at that program.")
 
 
 def resolve_command_all(command: str, env: Mapping[str, str], platform: str) -> list[str]:
@@ -195,6 +301,7 @@ def run_capture(argv: list[str], *, env: Mapping[str, str], timeout: float, cwd:
     else:
         kw["start_new_session"] = True
     try:
+        argv = launch_argv(argv, env, sys.platform)
         proc = subprocess.Popen(
             argv, env=dict(env), cwd=cwd or os.path.expanduser("~"),
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,

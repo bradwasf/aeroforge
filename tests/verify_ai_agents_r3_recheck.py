@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 import sys
 import time
 from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
-from ai_fakes import FAKE, Fakes, alive, done, errors, make_assistant, run_chat
+from _fake_exe import change_fake, write_fake
+from ai_fakes import FAKE, WINDOWS_BASE_ENV, Fakes, alive, done, errors, make_assistant, run_chat
 
 from aeroforge.ai.assistant import _binary_changed
 from aeroforge.ai.probe import fingerprint
@@ -88,8 +88,7 @@ def _rewrite_in_place_same_size_and_mtime(path: Path, old: bytes, new: bytes) ->
 
 def _install_padded_agy(fakes) -> Path:
     agy = fakes.install("agy")[0]
-    agy.write_text(agy.read_text() + "# build AAAA\n", encoding="utf-8")
-    return agy
+    return change_fake(agy, "# build AAAA\n")
 
 
 def test_r3_f1_in_place_same_size_rewrite_with_restored_mtime_is_seen(svc, fakes):
@@ -117,7 +116,7 @@ def test_r3_f1_rename_replacement_with_same_size_and_mtime_is_seen(svc, fakes):
     assert done(run_chat(a))["ok"]
     before = len(_launches(fakes, "agy"))
     st0 = os.stat(agy)
-    new = agy.with_name("agy.new")
+    new = agy.with_name(agy.name + ".new")
     new.write_bytes(agy.read_bytes().replace(b"# build AAAA", b"# build BBBB"))
     new.chmod(st0.st_mode)
     os.utime(new, ns=(st0.st_atime_ns, st0.st_mtime_ns))
@@ -135,10 +134,10 @@ def test_r3_f1_re_pointed_path_directory_symlink_is_seen(svc, fakes, tmp_path):
     da, db = tmp_path / "da", tmp_path / "db"
     fakes.install("agy", where=da)
     b = fakes.install("agy", where=db)[0]
-    b.write_text(b.read_text() + "# other build\n", encoding="utf-8")
+    change_fake(b, "# other build\n")
     link = tmp_path / "linkdir"
     link.symlink_to(da, target_is_directory=True)
-    env = {**fakes.env, "PATH": f"{link}:/usr/bin:/bin"}
+    env = {**fakes.env, "PATH": os.pathsep.join([str(link), "/usr/bin", "/bin"])}
     from aeroforge.ai import Assistant
 
     a = Assistant(svc, env=env, detect_on_start=False)
@@ -292,8 +291,7 @@ def test_r3_tool_update_named_by_its_earlier_call_must_keep_the_tool():
 # =============================================================================================
 # Foreign session ids (ACP)
 # =============================================================================================
-FAKE_ACP_PRE = r"""#!{py}
-import json, sys
+FAKE_ACP_PRE = r"""import json, sys
 SCEN = json.load(open({scen!r}))
 LOG = {log!r}
 def log(**r):
@@ -343,14 +341,14 @@ def _acp_pre_assistant(svc, tmp_path, scenario):
     scen = tmp_path / "scen.json"
     scen.write_text(json.dumps(scenario), encoding="utf-8")
     logf = tmp_path / "acp-log.jsonl"
-    b = tmp_path / "acpbin" / "agy"
-    b.parent.mkdir(parents=True, exist_ok=True)
-    b.write_text(FAKE_ACP_PRE.format(py=PY, scen=str(scen), log=str(logf)), encoding="utf-8")
-    b.chmod(b.stat().st_mode | stat.S_IXUSR)
+    b = write_fake(tmp_path / "acpbin" / "agy", FAKE_ACP_PRE.format(scen=str(scen), log=str(logf)))
     from aeroforge.ai import Assistant
 
     a = Assistant(
-        svc, env={"PATH": f"{b.parent}:/usr/bin:/bin", "HOME": str(tmp_path)}, detect_on_start=False
+        svc,
+        env={"PATH": os.pathsep.join([str(b.parent), "/usr/bin", "/bin"]), "HOME": str(tmp_path),
+             **WINDOWS_BASE_ENV},
+        detect_on_start=False,
     )
     a.grant_consent("antigravity", _status(a, "antigravity")["install_id"], by=a.svc.local_session())
     return a, logf
@@ -500,13 +498,11 @@ def _opencode_variant(fakes, tmp_path) -> None:
     vdir = tmp_path / "variant"
     vdir.mkdir()
     (vdir / "fake_agent.py").write_text(src, encoding="utf-8")
-    f = fakes.bin / "opencode"
-    f.write_text(
-        f"#!{PY}\nimport sys\nsys.path.insert(0, {str(vdir)!r})\n"
+    write_fake(
+        fakes.bin / "opencode",
+        f"import sys\nsys.path.insert(0, {str(vdir)!r})\n"
         "import fake_agent\nfake_agent.main('opencode')\n",
-        encoding="utf-8",
     )
-    f.chmod(f.stat().st_mode | stat.S_IXUSR)
 
 
 def _oc_pids(fakes):

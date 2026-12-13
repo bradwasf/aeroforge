@@ -124,7 +124,11 @@ class Runner:
             elif "sleep" in st:
                 time.sleep(float(st["sleep"]))
             elif st.get("spawn_sleeper"):
-                c = subprocess.Popen(["sleep", "300"], start_new_session=True)
+                # a grandchild in a session/process group of its own, as a CLI's helper can be
+                c = subprocess.Popen(
+                    [sys.executable, "-c", "import time; time.sleep(300)"],
+                    **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                       else {"start_new_session": True}))
                 log(sleeper=c.pid)
             elif st.get("foreign"):
                 self.on_foreign()

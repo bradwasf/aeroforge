@@ -7,6 +7,7 @@ import stat
 from pathlib import Path
 
 import pytest
+from _fake_exe import write_fake
 
 #: Every agent CLI name the assistant's drivers look up (aeroforge.ai.providers).
 AGENT_CLI_NAMES = ("claude", "codex", "opencode", "agy", "antigravity", "gemini", "cursor-agent")
@@ -33,9 +34,12 @@ def _real_agent_cli_guard(tmp_path_factory):
     bin_ = root / "bin"
     bin_.mkdir()
     log = root / "executed.log"
-    for name in AGENT_CLI_NAMES:
-        _script(bin_ / name, f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit 1\n')
-    shell = root / "login-shell"
+    for name in AGENT_CLI_NAMES:  # a real program on every platform (tests/_fake_exe.py)
+        write_fake(bin_ / name, "import sys\n"
+                                f"with open({str(log)!r}, 'a', encoding='utf-8') as f:\n"
+                                f"    f.write(' '.join([{name!r}, *sys.argv[1:]]) + '\\n')\n"
+                                "sys.exit(1)\n")
+    shell = root / "login-shell"  # read on POSIX only; Windows reads PATH from the registry
     _script(shell, "#!/bin/sh\nprintf '%s\\n' __AEROFORGE_ENV_PATH_START__ "
                    f"\"{bin_}:$PATH\" __AEROFORGE_ENV_PATH_END__\n")
     saved = {k: os.environ.get(k) for k in ("PATH", "SHELL")}

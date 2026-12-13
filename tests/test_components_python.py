@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from _fake_exe import change_fake, write_fake
 from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
 from aeroforge.components import activate_python, component_provenance, find_executable, resolve
@@ -200,13 +201,8 @@ def test_register_external_tool(tmp_path: Path, ca: ThrowawayCA) -> None:
     pub.add_solver("fakesolver", "1.2.0", platforms=[OTHER_PLATFORM],
                    guidance={"default": ["Build from source, then register it."]})
     pub.publish(1)
-    tool = tmp_path / "usertools" / "fakesolver"
-    tool.parent.mkdir()
-    tool.write_text("#!/bin/sh\necho 'FAKESOLVER Version 1.2.0'\n")
-    tool.chmod(0o755)
-    wrong = tmp_path / "usertools" / "old"
-    wrong.write_text("#!/bin/sh\necho 'FAKESOLVER Version 0.9'\n")
-    wrong.chmod(0o755)
+    tool = write_fake(tmp_path / "usertools" / "fakesolver", "print('FAKESOLVER Version 1.2.0')\n")
+    wrong = write_fake(tmp_path / "usertools" / "old", "print('FAKESOLVER Version 0.9')\n")
     with HttpsServer(pub.out, ca) as srv:
         m = pub.manager(tmp_path / "store", srv, ca)
         m.refresh()
@@ -220,7 +216,7 @@ def test_register_external_tool(tmp_path: Path, ca: ThrowawayCA) -> None:
     prov = component_provenance(resolve(m, "fakesolver"))
     assert prov["external"]["sha256"] == rec["external"]["sha256"]
     assert m.verify()[0].status == "ok"
-    tool.write_text("#!/bin/sh\necho 'FAKESOLVER Version 1.2.0'\n# changed\n")
+    change_fake(tool, "# changed\n")
     assert m.verify()[0].status == "modified"
     os.unlink(tool)
     assert m.verify()[0].status == "missing"

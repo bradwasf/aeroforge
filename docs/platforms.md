@@ -75,6 +75,7 @@ changed here.
 | `ai/shellenv.py:143`, `:163`, `:112` | login shell `-ilc`, `setsid`, `killpg`, `2>/dev/null` in a POSIX shell | not reached on Windows (`:251` returns first) | POSIX-only branch |
 | `ai/procs.py:70`, `:172`, `:181` | `start_new_session`, `os.killpg`, `ps -A` | `CREATE_NEW_PROCESS_GROUP`, `taskkill /T /F` | portable |
 | `ai/probe.py:186`, `:213` | `start_new_session`, `os.killpg` | `CREATE_NEW_PROCESS_GROUP`, `taskkill /T /F` | portable |
+| `ai/probe.py` (`launch_argv`), used by `ai/procs.py` and `run_capture` | `exec` of the resolved file with the argument vector as given | a `.cmd`/`.bat` is run by `cmd.exe`, which re-parses the arguments (Python quotes them for the C runtime only): an npm Node shim is started as `node <script>`, any other batch file only with arguments `cmd.exe` leaves alone, else refused | **fixed**: `tests/test_ai_batch_launch.py` (real batch files on Windows) |
 | `ai/bridge.py:239`, `worker/client.py:65` | permission bits `& 0o077` | skipped on Windows | guarded |
 | `ai/assistant.py:425` | `chmod 0700` | read-only bit only; harmless | guarded by semantics |
 | `components/publish.py:57`, `components/archive.py:293` | executable bit | ignored on Windows | guarded |

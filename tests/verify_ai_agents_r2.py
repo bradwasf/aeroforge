@@ -16,8 +16,9 @@ import time
 
 import pytest
 import service_toy_plugins as TP
+from _fake_exe import change_fake, fake_path, fake_source
 from ai_fakes import done, errors
-from verify_ai_agents import FAKE_CODEX, PY, _acp_assistant, _acp_log, _script
+from verify_ai_agents import FAKE_CODEX, _acp_assistant, _acp_log, _env, _fake
 
 from aeroforge.ai import Assistant
 from aeroforge.ai.probe import parse_version
@@ -141,8 +142,8 @@ def test_R2_2c_permission_requests_are_never_granted(svc, tmp_path, tool_call, o
 def test_R2_3_codex_item_not_on_the_allow_list_stops_the_turn(svc, tmp_path, item):
     assert item_violation(item) is not None
     bin_ = tmp_path / "cbin"
-    _script(bin_ / "codex", FAKE_CODEX.format(py=PY, item=json.dumps(item)))
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    _fake(bin_ / "codex", FAKE_CODEX.format(item=json.dumps(item)))
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     ev = list(a.chat("hi"))
     assert _stopped(ev), ev
@@ -163,9 +164,10 @@ def test_R2_3_codex_version_with_suffix_compares_numerically(text, ok):
 
 def test_R2_3_codex_suffixed_old_version_is_not_usable(svc, tmp_path):
     bin_ = tmp_path / "cbin"
-    _script(bin_ / "codex", "#!/bin/sh\n[ \"$1\" = --version ] && echo 'codex-cli 0.146.9-beta' "
-            "&& exit 0\n[ \"$1\" = login ] && exit 0\nexit 3\n")
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    _fake(bin_ / "codex", "import sys\na = sys.argv[1:2]\n"
+          "if a == ['--version']:\n    print('codex-cli 0.146.9-beta'); sys.exit(0)\n"
+          "sys.exit(0 if a == ['login'] else 3)\n")
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     st = next(p for p in a.refresh()["providers"] if p["id"] == "codex")
     assert st["found"] and not st["usable"] and not st["turns_supported"]
@@ -180,11 +182,12 @@ GEMINI_FLAGS = ["--acp", "--experimental-acp", "--policy", "--admin-policy",
 
 def _gemini(svc, tmp_path, version: str, flags: list[str]):
     bin_ = tmp_path / "gbin"
-    _script(bin_ / "gemini", "#!/bin/sh\n"
-            f"[ \"$1\" = --version ] && echo '{version}' && exit 0\n"
-            f"[ \"$1\" = --help ] && printf '%s\\n' {' '.join(flags) or '-h'} && exit 0\n"
-            "echo RAN >> \"$HOME/gemini-ran\"; exit 3\n")
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    _fake(bin_ / "gemini", "import os, sys\na = sys.argv[1:2]\n"
+          f"if a == ['--version']:\n    print({version!r}); sys.exit(0)\n"
+          f"if a == ['--help']:\n    print('\\n'.join({flags or ['-h']!r})); sys.exit(0)\n"
+          "with open(os.path.join(os.environ['HOME'], 'gemini-ran'), 'a') as f:\n"
+          "    f.write('RAN\\n')\nsys.exit(3)\n")
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     return next(p for p in a.refresh()["providers"] if p["id"] == "gemini")
 
@@ -224,11 +227,11 @@ def test_R2_4_gemini_flag_named_only_as_a_prefix_does_not_count(svc, tmp_path):
 ])
 def test_R2_4_opencode_2x_fails_closed(svc, tmp_path, version, help_flags):
     bin_ = tmp_path / "obin"
-    _script(bin_ / "opencode", "#!/bin/sh\n"
-            f"[ \"$1\" = --version ] && echo '{version}' && exit 0\n"
-            f"[ \"$1\" = serve ] && [ \"$2\" = --help ] && echo '{help_flags}' && exit 0\n"
-            "exit 3\n")
-    a = Assistant(svc, env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path)},
+    _fake(bin_ / "opencode", "import sys\na = sys.argv[1:]\n"
+          f"if a[:1] == ['--version']:\n    print({version!r}); sys.exit(0)\n"
+          f"if a[:1] == ['serve'] and a[1:2] == ['--help']:\n    print({help_flags!r}); sys.exit(0)\n"
+          "sys.exit(3)\n")
+    a = Assistant(svc, env=_env(bin_, tmp_path),
                   detect_on_start=False)
     st = next(p for p in a.refresh()["providers"] if p["id"] == "opencode")
     assert st["found"] and not st["usable"], st
@@ -296,9 +299,9 @@ def test_R2_4_consent_is_asked_again_when_the_binary_changes(svc, tmp_path):
     a, st = _agy(svc, tmp_path)
     a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
     assert _ag(a)["usable"]
-    agy = tmp_path / "acpbin" / "agy"
+    agy = fake_path(tmp_path / "acpbin" / "agy")
     time.sleep(0.01)
-    agy.write_text(agy.read_text() + "\n# updated\n")
+    change_fake(agy, "\n# updated\n")
     after = _ag(a)
     assert after["install_id"] != st["install_id"]
     assert not after["consented"] and not after["usable"]
@@ -308,8 +311,7 @@ def test_R2_4_consent_is_asked_again_when_the_binary_changes(svc, tmp_path):
 def test_R2_4_consent_does_not_follow_a_different_binary_path(svc, tmp_path):
     a, st = _agy(svc, tmp_path)
     a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
-    other = tmp_path / "other" / "agy"
-    _script(other, (tmp_path / "acpbin" / "agy").read_text())
+    other = _fake(tmp_path / "other" / "agy", fake_source(fake_path(tmp_path / "acpbin" / "agy")))
     a.update_settings({"providers": {"antigravity": {"binary_path": str(other)}}}, by=a.svc.local_session())
     assert not _ag(a)["consented"]
 
@@ -319,8 +321,8 @@ def test_R2_4_consent_does_not_follow_a_different_binary_path(svc, tmp_path):
 def test_R2_4_turn_rechecks_the_install_id_before_launch(svc, tmp_path):
     a, st = _agy(svc, tmp_path)
     a.grant_consent("antigravity", st["install_id"], by=a.svc.local_session())
-    agy = tmp_path / "acpbin" / "agy"
-    agy.write_text(agy.read_text() + "\n# swapped\n")
+    agy = fake_path(tmp_path / "acpbin" / "agy")
+    change_fake(agy, "\n# swapped\n")
     ev = list(a.chat("hi"))
     assert not done(ev)["ok"], ev
 

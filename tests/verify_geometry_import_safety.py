@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from _fake_exe import write_fake
 
 from aeroforge.io import GeometryImportError, Limits, import_geometry
 
@@ -383,25 +384,45 @@ def _step_box(tmp_path: Path) -> Path:
 def _gone(pid: int, within: float = 5.0) -> bool:
     t0 = time.monotonic()
     while time.monotonic() - t0 < within:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
+        if os.name == "nt":  # os.kill(pid, 0) would terminate the process there
+            import psutil
+
+            if not psutil.pid_exists(pid):
+                return True
+        else:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
         time.sleep(0.05)
     return False
+
+
+#: what the stand-in worker does: record its PID, then crash (SIGSEGV on POSIX; an access
+#: violation on Windows, which has no signals) or hang
+_STAND_IN = """import os, sys, time
+with open({pidf!r}, "w") as f:
+    f.write(str(os.getpid()))
+if {mode!r} == "hang":
+    time.sleep(600)
+elif os.name == "nt":  # a read outside ctypes' guarded foreign calls, which would raise
+    import ctypes
+    ctypes.c_char.from_address(8).value
+else:
+    import signal
+    os.kill(os.getpid(), signal.SIGSEGV)
+"""
 
 
 @pytest.mark.parametrize("mode", ["segv", "hang"])
 def test_s5_worker_crash_and_timeout_contained(tmp_path, monkeypatch, mode):
     """The worker is started as `sys.executable -I -m aeroforge.io._cad_worker`; a stand-in
-    executable records its PID, then kills itself with SIGSEGV or hangs. The import must raise
-    a GeometryImportError and the stand-in must be gone afterwards."""
+    executable records its PID, then kills itself with SIGSEGV (Windows: an access violation)
+    or hangs. The import must raise a GeometryImportError and the stand-in must be gone
+    afterwards."""
     stp = _step_box(tmp_path)
     pidf = tmp_path / "pid"
-    fake = tmp_path / "fake_python"
-    act = "kill -SEGV $$" if mode == "segv" else "exec sleep 600"
-    fake.write_text(f"#!/bin/bash\necho $$ > '{pidf}'\n{act}\n")
-    fake.chmod(0o755)
+    fake = write_fake(tmp_path / "fake_python", _STAND_IN.format(pidf=str(pidf), mode=mode))
     before = _children()
     monkeypatch.setattr(sys, "executable", str(fake))
     with pytest.raises(GeometryImportError) as ei:
@@ -410,7 +431,9 @@ def test_s5_worker_crash_and_timeout_contained(tmp_path, monkeypatch, mode):
     pid = int(pidf.read_text())
     assert _gone(pid), f"worker stand-in {pid} still running"
     assert _children() <= before
-    assert ("signal 11" in str(ei.value)) if mode == "segv" else ("cad_timeout_s" in str(ei.value))
+    # an access violation ends a Windows process with STATUS_ACCESS_VIOLATION (0xC0000005)
+    crash = "exit status 3221225477" if os.name == "nt" else "signal 11"
+    assert (crash in str(ei.value)) if mode == "segv" else ("cad_timeout_s" in str(ei.value))
 
 
 def test_s5_real_worker_timeout_leaves_no_child(tmp_path):
