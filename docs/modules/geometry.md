@@ -386,7 +386,7 @@ only on the model slices and the settings (on one platform's floating-point libr
 "right"; det = +1). three.js uses the same axes, so the viewport applies the same matrix to
 its root object.
 
-**STEP (optional `cad` component; developers: `cad` extra).** Since issue #60 (owner decision of
+**STEP (optional `cad` component; developers: `cad` extra).** Since issue #60 (project decision of
 2026-12-11), the desktop installer does not bundle cadquery-ocp and vtk. Under the T23 rule
 "Never sacrifice engineering functionality or solver fidelity to reduce installer size", STEP
 export stays available, one consented download away: `aeroforge components install cad`

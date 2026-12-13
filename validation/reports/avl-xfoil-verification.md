@@ -461,7 +461,7 @@ Issues:
 | Robustness: timeout, cancel, missing binary, temp cleanup, concurrency | pass; memory-kill message (D8) |
 | Windows route (inspection) | not run; D7 plus minor notes |
 
-## 12. Recommended status (AGENTS.md vocabulary)
+## 12. Recommended status (status classes in CONTRIBUTING.md)
 
 - **AVL adapter:** *implemented*. It becomes *numerically verified* once D1 is fixed. The
   other checks above already pass at the stated tolerances. D3 should be tracked under the accuracy policy.
@@ -1150,7 +1150,7 @@ New tests: `tests/verify_avl_xfoil_r2_{avl,xfoil,lattice,crossval,build,geometry
 
 All xfails are strict. Each was re-run with `--runxfail` and fails on its intended assertion.
 
-### 14.6 Recommended status (AGENTS.md vocabulary)
+### 14.6 Recommended status (status classes in CONTRIBUTING.md)
 - **AVL adapter:** *numerically verified* for:
   - geometry translation (incl. RC1, N3, N5);
   - control parity and signs;
@@ -1346,7 +1346,7 @@ The verifier's ratio test stays xfail.**
   M 0.15, and that Tables II–V are not used because they have not been transcribed and checked
   twice. The regime is **not** extended.
 
-**W4 (orchestrator, T21 desktop worker): XFOIL fails to build on Linux aarch64. Fixed.**
+**W4 (reported from the T21 desktop work): XFOIL fails to build on Linux aarch64. Fixed.**
 - Cause: XFOIL's plotlib `config.make.gfortranDP` (not `bin/Makefile_gfortran`) sets
   `FFLAGS = -m64 -O2 $(DP)` and `CFLAGS = -m64 -O2 $(DEFINE) -I/usr/X11/include`. AVL's
   plotlib config has `-m64` commented out upstream.
@@ -1481,8 +1481,8 @@ expectation turns out to be wrong, §16.3 says so; the tolerance is not changed.
   doc says "~5×").
 - The new rule must not create a false "converged" flag: the round-2
   `test_no_false_converged_flag_on_single_wings` must still pass.
-- Decision rule for the tapered-wing xfail. AGENTS.md rule 3 needs an issue reference for an
-  xfail that documents a known failure. If the relabelling is complete and honest, I recommend
+- Decision rule for the tapered-wing xfail. The project rule for known failures needs an issue
+  reference for an xfail that documents a known failure. If the relabelling is complete and honest, I recommend
   keeping it as a documented known limitation with an issue reference. If any consumer treats
   `num_err` as a bound, I recommend keeping it merge-blocking.
 
@@ -1682,8 +1682,9 @@ reproduced by a committed test or was read from a command's output.
   unreliable. It decides only "pass" vs "inconclusive".
 - **Recommendation on the tapered-wing xfail: keep it**, as a documented known limitation.
   The relabelling is complete, and no consumer treats the indicator as a bound.
-  - AGENTS.md rule 3 needs an issue reference and a PROGRESS.md entry. No GitHub issue exists
-    yet (open issues: #25, #26). The orchestrator should file one, e.g. "AVL lattice-study
+  - The project rule that an ignored (or xfailed) test needs an issue reference and a
+    progress-log entry applies. No GitHub issue exists yet (open issues: #25, #26). The
+    maintainer should file one, e.g. "AVL lattice-study
     indicator under-estimates where chordwise/spanwise errors cancel; evaluate the
     directional study". Its number then goes in the xfail reason.
   - I re-worded the reason to the current numbers (17/22, worst 0.18×). The assertion is
@@ -1913,7 +1914,7 @@ N1c coefficients.
      other surfaces' panels, giving `SolverInputError`;
    - or, as a backstop, an output sanity check (|coefficient| > 1e3 → `SolverError`).
 
-   If the orchestrator prefers to merge first, track it as a release blocker with an issue
+   If the maintainer prefers to merge first, track it as a release blocker with an issue
    and keep the strict xfails.
 2. **Merge hazards:**
    - **M1**: keep #20's `translate.py`, then un-mark the round-2 ventral-fin tripwire.
@@ -2607,7 +2608,7 @@ settings (N1d) or silent (N1e). Accuracy is the top priority. Both fixes are loc
    spread over an area (not all on one line), or the normals to be parallel within a tight
    angle. Otherwise flag instead of raising.
 
-If the orchestrator merges first, track N1d and N1e as release blockers with an issue, and keep
+If the maintainer merges first, track N1d and N1e as release blockers with an issue, and keep
 the strict xfails.
 
 **Merge hazards (#34 after #18 and #20):**
@@ -2925,7 +2926,7 @@ D5 cross-validation, D9 tapered ratio #39, D9-r, round-2 D8b trigger, D12, M1).
 Only this §19.9 was written after the gate.
 
 ### 19.10 Round-4 addition (after `abdae72`): Q9 alignment, #18 fixtures, exact detection, O4 derivation
-Requested by the orchestrator after `abdae72`. Inputs: the aero round-4 verifier's finding Q9
+Requested by the maintainer after `abdae72`. Inputs: the aero round-4 verifier's finding Q9
 (`origin/verify/aero-r4` `ec42776`) and items queued from §19's limits.
 
 **Q9: one mirroring rule for every adapter.**
@@ -2956,7 +2957,7 @@ Requested by the orchestrator after `abdae72`. Inputs: the aero round-4 verifier
 
 Six verifier cases in `tests/verify_avl_xfoil_r3_mirroring.py` pinned the old outcome. They
 compare against `ASB_EE98A56`, #20's `ee98a56` snapshot, which mirrored these surfaces. With
-the orchestrator's approval they now carry the strict-xfail reason "superseded by Q9 alignment
+the maintainer's approval they now carry the strict-xfail reason "superseded by Q9 alignment
 with #20 66e3572; verifier to re-pin to the current #20 rule". Their bodies are unchanged.
 
 | verifier case | pinned (old) | now |
@@ -3054,7 +3055,7 @@ their intent.
 Only this §19.11 was written after the gate.
 
 ### 19.12 Round-4 follow-up (after `799b7a6`): exact detection everywhere, flap study, O4 error meaning
-**Fully exact overlap detection** (orchestrator decision (A): no tuned constant).
+**Fully exact overlap detection** (maintainer decision (A): no tuned constant).
 - Every pair of surface panels whose normals are within 30° is tested by exact polygon
   clipping (both panels inset by 1e-6 × edge), behind a bounding-box prefilter.
 - The prefilter skips pairs more than 0.1 c / cos 30° apart. Their separation over any common
@@ -3081,7 +3082,7 @@ Results:
 | genuine strake on the wing root | rejected (unchanged) |
 | narrow panel across a wing at 0 / 1e-4 / 5e-4 / 0.01 m | coincide error / un-cored lattice error / same / near-coincident warning |
 
-With the orchestrator's approval, the verifier case
+With the maintainer's approval, the verifier case
 `verify_avl_xfoil_r4_overlap.py::test_legitimate_configurations_are_not_flagged[slotted_flap_0.05c_overlap]`
 is strict xfail with the reason "superseded: exact detection warns on a 0.05 c lap at 0.02 c
 gap; verifier to re-pin". Its body is unchanged.
@@ -3149,8 +3150,7 @@ Only this §19.13 was written after the gate.
 - Environment: worktree `.worktrees/recheck-avl5`. `uv sync --locked --all-extras --all-groups`
   built this worktree's own `.venv`; `scripts/build_avl.sh` and `scripts/build_xfoil.sh` built
   AVL 3.52 (SHA-256 `e57bb29d…`) and XFOIL 6.99 (`252d783a…`) into this worktree's `.tools/`.
-  Nothing was copied from another worktree. Every CPU-heavy command ran under the shared
-  `cpu-slot.sh` semaphore.
+  Nothing was copied from another worktree.
 - Scope: the round-4 addition and follow-up (`799b7a6`, `9029bcb`, report §19.10–19.13).
   Tests: `tests/verify_avl_xfoil_r5_*.py`.
 - Branch names: the brief's `origin/feat/aero` and `origin/feat/model` are
@@ -3158,7 +3158,7 @@ Only this §19.13 was written after the gate.
 
 ### 20.1 Expectations and tolerances (written 2026-12-10T23:47Z, before any measurement)
 Before writing this section I read §18 and §19 in full, the PR #34 description (fix round 4,
-addition and follow-up), the local AGENTS.md, the diff `bb9617a..9029bcb`, `translate.py` on
+addition and follow-up), the local instructions file, the diff `bb9617a..9029bcb`, `translate.py` on
 this branch and at #20 `66e3572`, `avl.py`'s overlap code (`_Panel`, `_clip`,
 `_pair_separation`, `surface_overlaps`, `junction_components`, `lattices_coincide`), the O4
 code, and #18's `Wing._check` at `origin/feat/model-graph` `0fc58e0`. Nothing had been run
@@ -3467,7 +3467,7 @@ One new detection gap outside its stated scope (N1g, medium, pre-existing).**
     Adjacent panels share an edge and are inset apart, so only a fold counts. Before relying
     on it, check for false positives on single-surface box and C-wings.
   - The AeroSandbox path (#20) and #18's model were not probed beyond the acceptance check;
-    the owners should be told.
+    their maintainers should be told.
 - **Timing** (stress model: biplane + tail + fin, 11/31/61 sections each; interleaved, 4
   rounds, min of 9; exact `9029bcb` / sampled `abdae72`):
 
@@ -3642,7 +3642,7 @@ inter-component vortex core; the unlapped case is flagged by the study (no detec
 | R5-5 O4 derivation, arithmetic, rows, empirical bound | **pass** (nit O4-w) |
 | R5-6 regression (642 passed, 19 justified strict xfails) | **pass** |
 
-### 20.6 Recommended status (AGENTS.md vocabulary)
+### 20.6 Recommended status (status classes in CONTRIBUTING.md)
 - **AVL adapter:** *numerically verified*, as in §14.6, now including:
   - the shared mirroring rule;
   - overlap detection between different surfaces (exact; oracle-checked);
@@ -3671,8 +3671,7 @@ Merge steps (in addition to §18.6 M1–M3, which still apply):
    O4-w and W text corrections.
 
 ### 20.8 Gate
-`bash scripts/check.sh` on this branch with all new tests (`b232e3f`), run under the shared CPU
-semaphore: **exit 0**.
+`bash scripts/check.sh` on this branch with all new tests (`b232e3f`): **exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **973 passed, 1 skipped, 23 xfailed** (§19.13: 866 passed, 1 skipped, 19 xfailed).
   - +107 passing tests: `verify_avl_xfoil_r5_q9.py` 70 and `verify_avl_xfoil_r5_overlap.py`
@@ -3686,8 +3685,7 @@ Only this §20.8 was written after the gate.
 
 ## 21. Fix round 5 (implementer, after `9029bcb` + verifier `223ed27`)
 
-`origin/verify/avl-r5` (`223ed27`) merged without conflicts. Every CPU-heavy command (AVL
-runs, pytest, the gate) ran under `cpu-slot.sh`. Scratch scripts are not committed. Every
+`origin/verify/avl-r5` (`223ed27`) merged without conflicts. Scratch scripts are not committed. Every
 number below was read from a command's output, and the tests named here pin each claim.
 
 ### 21.1 N1g (medium): a surface folded back over itself
@@ -3863,11 +3861,10 @@ this round):
 | #18 prep | conditional strict xfail on the 3 y = 0 originals; r5 forms merged | the 3 originals (pass here), `…_post18` ×3, `test_exact_y0_…` |
 
 The AeroSandbox path (#20) and #18's model were not changed. Neither rejects a folded
-surface. The owners should be told (verifier §20.2).
+surface. Their maintainers should be told (verifier §20.2).
 
 ### 21.6 Gate (fix round 5)
-`bash scripts/check.sh` on the §21 code, tests, docs and report text, run under the shared CPU
-semaphore: **exit 0**.
+`bash scripts/check.sh` on the §21 code, tests, docs and report text: **exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **1020 passed, 1 skipped, 19 xfailed**. §20.8 had 973 passed, 1 skipped, 23 xfailed.
   - +4 passing, −4 xfail: the N1g verifier tests, markers removed.
@@ -3885,8 +3882,7 @@ Only this §21.6 was written after the gate.
   **No implementation code is changed.**
 - Environment: worktree `.worktrees/recheck-avl6`. `uv sync --all-extras --all-groups` built
   this worktree's own `.venv`; `scripts/build_avl.sh` and `scripts/build_xfoil.sh` built AVL
-  3.52 and XFOIL 6.99 into its own `.tools/`. Nothing was copied from another worktree. Every
-  CPU-heavy command runs under the shared `cpu-slot.sh` semaphore.
+  3.52 and XFOIL 6.99 into its own `.tools/`. Nothing was copied from another worktree.
 - Scope: fix round 5 (§21): N1g, the tapered C-wing scale question, Q9-m, Q9-c, MSG, O4-w, W,
   the #18 merge prep, the cost of the overlap check, regression. Tests:
   `tests/verify_avl_xfoil_r6_*.py`.
@@ -4078,7 +4074,7 @@ test is loosened.
 Measured on macOS arm64 with this worktree's AVL 3.52 and XFOIL 6.99 builds. Scratch scripts
 are not committed. Every number below was read from a command's output or is pinned by
 `tests/verify_avl_xfoil_r6.py` (helpers: `tests/r6_harness.py`). Timing is from a loaded
-host (load average ≈ 10; the 6-slot semaphore was full throughout).
+host (load average ≈ 10; 6 concurrent CPU-heavy jobs ran throughout).
 
 **R6-1 — N1g fuzz: the translation equals the exact oracle everywhere. A new miss: hairpin folds
 just beyond 0.1 C (N1h). A new false positive: joined wings (FP-J).**
@@ -4367,7 +4363,7 @@ Severity by §18.1: a false rejection of plausible configurations, loud, so **me
 | R6-9 regression | **pass** (796 / 1 / 19) |
 | found: default settings on ordinary models | **fail: L1** (pre-existing) |
 
-### 22.6 Recommended status (AGENTS.md vocabulary)
+### 22.6 Recommended status (status classes in CONTRIBUTING.md)
 - **AVL adapter:** *numerically verified*, as in §20.6, now including self-overlap detection
   for coplanar and near folds (exact, oracle-checked). Exceptions until fixed or accepted as
   documented limitations:
@@ -4394,8 +4390,7 @@ Merge steps, in addition to §20.7:
    the overlap check and AVL.
 
 ### 22.8 Gate
-`bash scripts/check.sh` on this branch with all new tests (`a7f864c`), run under the shared CPU
-semaphore: **exit 0**.
+`bash scripts/check.sh` on this branch with all new tests (`a7f864c`): **exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **1129 passed, 1 skipped, 27 xfailed** (§21.6: 1020 / 1 / 19).
   - +109 passing: `verify_avl_xfoil_r6.py`.
@@ -4413,8 +4408,7 @@ Only this §22.8 was written after the gate.
 
 ## 23. Fix round 6 (implementer, after `2d09d08` + verifier `origin/verify/avl-r6`)
 
-`origin/verify/avl-r6` merged without conflicts. Every CPU-heavy command (AVL runs, pytest, the
-gate) ran under `cpu-slot.sh`. The scratch scripts (case families, AVL ground truth, features,
+`origin/verify/avl-r6` merged without conflicts. The scratch scripts (case families, AVL ground truth, features,
 evaluation) are not committed. Every number below was read from their output, and the tests
 named here pin each claim that does not need AVL.
 
@@ -4622,8 +4616,8 @@ C-wing extension exactly 0.1 c above the wing is unflagged, as before
 | cost (observation) | numpy prefilter, 2.0–3.8× faster; O(n²) documented | `test_vectorised_prefilter_equals_…` ×4, `test_prefilter_handles_empty_inputs`, r5 oracle |
 
 ### 23.6 Gate (fix round 6)
-**This branch.** `bash scripts/check.sh` on `66ace77` (the §23 code, tests and docs), under the
-shared CPU semaphore: **exit 0**.
+**This branch.** `bash scripts/check.sh` on `66ace77` (the §23 code, tests and docs):
+**exit 0**.
 - cargo fmt, clippy and test: clean. ruff: clean.
 - pytest: **1159 passed, 1 skipped, 21 xfailed** (§22.8: 1129 / 1 / 27).
   - Markers removed after the tests passed: N1h, L1, P18, MSG-X ×2, O4-w2 (−6 xfail, +6
@@ -4651,17 +4645,16 @@ Only this §23.6 was written after the gates.
   session. Branch `verify/avl-r7`, created from `origin/feat/avl-xfoil` at `e649fd1`.
   **No implementation code is changed.** (The brief said "§23"; §23 is the implementer's fix
   round 6, so this round is §24.)
-- Focused, final-style round (owner instruction): the merge is blocked only by (a) a silent
+- Focused, final-style round: the merge is blocked only by (a) a silent
   wrong result on a realistic configuration, (b) a regression, or (c) a broken gate. Everything
   else is a follow-up.
 - Environment: worktree `.worktrees/recheck-avl7`, its own `.venv` (`uv sync --all-extras
-  --all-groups`) and its own `.tools` (AVL 3.52, XFOIL 6.99 built here). Every CPU-heavy
-  command runs under `cpu-slot.sh`.
+  --all-groups`) and its own `.tools` (AVL 3.52, XFOIL 6.99 built here).
 - Refs at the start: #34 `origin/feat/avl-xfoil` = `e649fd1`; #18 `origin/feat/model-graph` =
   `ebd61b2` (open, not in `origin/main` = `b170543`; §23.6 used `c08352d`).
 
 ### 24.1 Expectations and tolerances (written before any measurement)
-Read before writing: §22 and §23 in full, the PR #34 "Fix round 6" description, AGENTS.md, the
+Read before writing: §22 and §23 in full, the PR #34 "Fix round 6" description, the local instructions file, the
 diff `2d09d08..66ace77` of `avl.py`, and `tests/r6_harness.py`. Nothing had been run apart
 from the environment set-up.
 
@@ -4873,11 +4866,12 @@ and off.
 - **L1 brute force:** my first brute force searched from m = 1. For the C-wing it found 16,
   below the default, because placeability is not monotone. The adapter only raises nspan.
   Against the intended "smallest multiple of 4 ≥ the default", the result matches.
-- **Process:** in the throwaway merge, one `uv sync` (extension build) ran outside
-  `cpu-slot.sh` by mistake. Every other CPU-heavy command used the semaphore.
+- **Process:** in the throwaway merge, one `uv sync` (extension build) ran without
+  the host's limit on concurrent CPU-heavy jobs by mistake. Every other CPU-heavy command ran
+  under that limit.
 
 ### 24.4 Defects and follow-ups (round 7)
-**Blocking defect: P34-M, a broken merged gate (owner category c).** The fix is a merge-step
+**Blocking defect: P34-M, a broken merged gate (scope category c).** The fix is a merge-step
 inventory change, not code.
 
 | ID | severity | where | summary | reproducer (strict xfail) |
@@ -4928,7 +4922,7 @@ docs correction plus a message tweak. Status: *numerically verified*, as §22.6,
 closed and FP-J and F-1 documented as conservative limitations.
 
 ### 24.7 Gate
-**This branch, `26ee607`.** `bash scripts/check.sh` under `cpu-slot.sh`: **exit 0**.
+**This branch, `26ee607`.** `bash scripts/check.sh`: **exit 0**.
 - Every step is clean: cargo fmt, clippy and test, ruff, cargo deny, licences, notices and
   pip-audit.
 - pytest: **1177 passed, 1 skipped, 22 xfailed** (§23.6: 1159 / 1 / 21).
@@ -4952,9 +4946,9 @@ closed and FP-J and F-1 documented as conservative limitations.
 
 Only this §24.7 was written after the final gate.
 
-## 25. Orchestrator note: merge of main (2026-12-11)
+## 25. Maintainer note: merge of main (2026-12-11)
 
-Written by the implementer on the orchestrator's rulings, during the merge of `origin/main`
+Written by the implementer on the maintainer's rulings, during the merge of `origin/main`
 (#18, #20, #31, #21, #38, #27, #52, then #55, #42, #41) into feat/avl-xfoil. Not a verifier
 round.
 

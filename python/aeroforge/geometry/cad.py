@@ -1,6 +1,6 @@
 """Optional B-rep lofting and STEP export through OCP (OpenCASCADE bindings).
 
-Installed app: the on-demand component ``cad`` (``aeroforge components install cad``; owner
+Installed app: the on-demand component ``cad`` (``aeroforge components install cad``; project
 decision 2026-12-11, not part of the base installer; :mod:`aeroforge.optional`).
 Source checkout: the ``cad`` extra (``uv sync --extra cad``, package ``cadquery-ocp``,
 Apache-2.0 bindings to OpenCASCADE Technology, LGPL-2.1 with exception; pulls ``vtk``,

@@ -1,9 +1,9 @@
 # Installer and update sizes (measured)
 
-Owner constraints (T23, binding): **never sacrifice engineering functionality or solver fidelity to
-reduce installer size**, and require no AI, telemetry, accounts or subscriptions. A heavy optional
-component may move to the T23 component manager (on-demand, user-initiated, SHA-pinned) only if
-the base product still works fully for its core workflows without it, and only with a
+Project constraints (T23, binding): **never sacrifice engineering functionality or solver fidelity
+to reduce installer size**, and require no AI, telemetry, accounts or subscriptions. A heavy
+optional component may move to the T23 component manager (on-demand, user-initiated, SHA-pinned)
+only if the base product still works fully for its core workflows without it, and only with a
 functional-impact analysis. Sizes are measured, never budgeted against functionality.
 
 ## 1. Python runtime after the merge wave (issue #60)
@@ -149,10 +149,10 @@ The four blockers of #66 were cleared like this:
 | cadquery-ocp 8.0.1.1.0 | `accepted-with-conditions` | Not in the base installer. It is the on-demand component `cad` (§4), whose payload carries the notices and whose release carries the source. |
 | vtk 9.6.2 | `accepted-with-conditions` | As for cadquery-ocp. |
 
-`EXCLUDED_EXTRAS` in `build_runtime.py` holds `cad`, with the owner decision of 2026-12-11 as its
-reason. Nothing else is excluded.
+`EXCLUDED_EXTRAS` in `build_runtime.py` holds `cad`, with the project decision of 2026-12-11 as
+its reason. Nothing else is excluded.
 
-## 4. The `cad` extra is an on-demand component (owner decision 2026-12-11)
+## 4. The `cad` extra is an on-demand component (project decision 2026-12-11)
 
 T23 rule: "Never sacrifice engineering functionality or solver fidelity to reduce installer
 size". **STEP export and STEP/IGES import are still available, one consented download away.**
@@ -212,7 +212,7 @@ extra brings.
 
 | Option | Saving (macOS arm64) | Functional impact | Notes |
 |---|---:|---|---|
-| `aero` (AeroSandbox, NeuralFoil, CasADi, pandas, seaborn, …) as a component | about 170 MiB after the casadi exclusions | the AeroSandbox VLM/AeroBuildup/LiftingLine and NeuralFoil adapters, and aero databases built with them, would need the component; AVL and XFOIL (bundled solvers) and the Rust core keep working | owner decision: `aero` stays bundled |
+| `aero` (AeroSandbox, NeuralFoil, CasADi, pandas, seaborn, …) as a component | about 170 MiB after the casadi exclusions | the AeroSandbox VLM/AeroBuildup/LiftingLine and NeuralFoil adapters, and aero databases built with them, would need the component; AVL and XFOIL (bundled solvers) and the Rust core keep working | project decision: `aero` stays bundled |
 | `io` (pyarrow) as a component | 122.1 MiB | Parquet export would need the component; CSV export is unaffected | Apache-2.0, no licence blocker |
 | matplotlib (report, control) as a component | 57.8 MiB with its own dependencies (fonttools, Pillow, contourpy, …) | **not acceptable**: python-control imports `matplotlib.pyplot` on import, so control design and analysis (a core workflow) would stop working | |
 | Linux: strip symbols from third-party ELF files | measured in the `manylinux` x86_64 cp313 wheels (uv.lock hashes, read as zip): `.debug_*` 16.3 MiB (fonttools 13.0, Pillow 3.3); `.symtab`+`.strtab` 244.6 MiB, of which vtk 171.2 (RECORD-pinned, now in the component), pyarrow 33.1, casadi 26.7, scipy 7.6, cryptography 2.8 | none expected (Debian convention: `strip --strip-unneeded` on shared libraries) | not done: it rewrites auditwheel/patchelf-repaired binaries (a known corruption hazard) and was not verified on a Linux runtime here. macOS binaries carry no DWARF (`otool -l`: no `__DWARF` segment), and modifying a signed Mach-O invalidates its signature |

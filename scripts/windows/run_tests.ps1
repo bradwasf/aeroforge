@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  AeroForge Windows test run (issue #25, #90 Windows items): the script of the owner-approved
+  AeroForge Windows test run (issue #25, #90 Windows items): the script of the approved
   Windows VM session described in docs/platforms.md ("Windows test plan").
 
 .DESCRIPTION

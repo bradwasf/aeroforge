@@ -1,7 +1,7 @@
 # Airfoil geometry (`aeroforge.airfoil`)
 
-Status: **implemented** (claimed by the implementer of T22-01 and T22-03; the module status is set
-by the orchestrator in `VALIDATION.md` after independent verification). Checks and measured
+Status: **implemented** (claimed by the implementer of T22-01 and T22-03; the module status is
+recorded in README.md "Module status" after independent verification). Checks and measured
 results: `validation/reports/airfoil-families.md`. Design: `docs/design/airfoil-workspace.md`
 §2.1–2.3, §7.1. Data contracts (T22-02): `docs/contracts/airfoil-project.md`,
 `docs/contracts/section-polar.md`.

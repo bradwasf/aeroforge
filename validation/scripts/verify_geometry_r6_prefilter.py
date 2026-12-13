@@ -1,7 +1,7 @@
 """§17 P1/P2/K2: the single-slab counterexample, onset twist per slab, and where the
 whole-wing check spends its time (observation).
 
-Run: ``bash .local-tools/cpu-slot.sh uv run python validation/scripts/verify_geometry_r6_prefilter.py
+Run: ``uv run python validation/scripts/verify_geometry_r6_prefilter.py
 [p1|onset|split|dump DIR]``
 """
 

@@ -7,7 +7,7 @@ service, signed updater architecture, and release approval / key-management mode
 Evidence sources are listed in §9 and recorded in `SOURCES.md`. Facts marked *(source)* were read
 in the dependency source code at the pinned version, under `~/.cargo/registry/src/*/`.
 
-## 1. Requirements (owner, binding) and where each is met
+## 1. Requirements (binding) and where each is met
 
 | # | Requirement | Where |
 |---|---|---|
@@ -120,7 +120,7 @@ webview.
 | Size | larger (whole interpreter) | smaller |
 
 The runtime installs **every** extra of `pyproject.toml` (the whole audited lock: no functionality is
-dropped to shrink the installer, owner instruction). Every package that ships is judged by
+dropped to shrink the installer). Every package that ships is judged by
 `scripts/license_audit.py` again, from the built runtime's own `dist-info`
 (`desktop/scripts/installer_notices.py`, §3.12). One modification: AeroSandbox's bundled UIUC
 airfoil coordinate directory (`aerosandbox/geometry/airfoil/airfoil_database/`) is removed, after
@@ -158,7 +158,7 @@ the licence audit (`cargo deny`) on the desktop lock too.
 - **Distribution**: GitHub Releases on `bradwasf/aeroforge` is the only distribution
   channel. Installers, update artifacts and the manifests are assets of its releases, and the
   updater reads them in the URL form Tauri's updater uses with GitHub Releases
-  (`releases/latest/download/latest.json`). The repository becomes public later, by the owner's
+  (`releases/latest/download/latest.json`). The repository becomes public later, by the maintainer's
   action; the implementation creates no release, tag or workflow run and publishes nothing.
 - **Tags**: `vX.Y.Z` = stable; `vX.Y.Z-beta.N` (or `-rc.N`) = beta (GitHub prerelease).
 - **Manifests** (Tauri static JSON, `platforms.<os>-<arch>` with `url` and `signature`):
@@ -491,8 +491,7 @@ rebuilding on older toolchains, never reducing solver fidelity.
 
 ## 5. Release pipeline (R2, R3, R7, R13)
 
-`.github/workflows/release.yml`. It is **not run** by the implementer: the repository is private and
-Actions minutes are billed.
+`.github/workflows/release.yml`. It is **not run** by the implementer.
 
 ### 5.1 Triggers and permissions
 - `on: push: tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']` and `workflow_dispatch`
@@ -565,8 +564,8 @@ may be bought later (Apple Developer Program, yearly; Windows: Azure Artifact Si
 certificate). Platform signing is therefore optional and conditional: it runs only when the
 credentials are present, on the maintainer's machine, before the minisign step (Tauri signs a local
 build when `APPLE_SIGNING_IDENTITY`/`APPLE_API_*` or a Windows `signCommand` are set; without them
-the build is unsigned), unless the owner authorises otherwise; SignPath Foundation (Windows,
-CI-based) is an option only after the owner authorises a public release. The updater signature
+the build is unsigned), unless the maintainer authorises otherwise; SignPath Foundation (Windows,
+CI-based) is an option only after the maintainer authorises a public release. The updater signature
 (minisign) is required in every case and unchanged. Linux: `SHA256SUMS`, minisign and optional
 detached GPG signatures made locally.
 
@@ -641,8 +640,8 @@ installation that is not one of its own test versions.
 - The real GitHub endpoints (private repository; nothing published).
 
 ### 6.5 Windows lifecycle in a VM (prepared, not run here)
-The orchestrator will create a Windows 11 ARM64 VM later; the implementer does not create or start
-one. What the run needs (procedure in `docs/release/testing.md`):
+A Windows 11 ARM64 VM will be created later; the implementer does not create or start one.
+What the run needs (procedure in `docs/release/testing.md`):
 1. **Installer artifacts**: the `prepared/` directory from `--stages build,prepare` run **on
    Windows** (the NSIS test installers N and N+1 are Windows builds; they cannot be cross-built on
    macOS). Either the workflow's `lifecycle` job (its artifact) or a Windows build machine.

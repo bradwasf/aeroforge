@@ -2,7 +2,7 @@
 
 Status: recommendation, 2026-12-10. Aim: the **smallest** set of reliable, complementary solvers.
 Licences and evidence: [landscape.md](landscape.md), [capability-matrix.md](capability-matrix.md),
-[licensing.md](licensing.md). Owner directive: copyleft is acceptable, so solvers are ranked on
+[licensing.md](licensing.md). Project policy: copyleft is acceptable, so solvers are ranked on
 engineering merit and integration cost.
 
 ## (a) Vertical slice now (Navion; all in-process, pip-installable, arm64 wheels or pure Python)

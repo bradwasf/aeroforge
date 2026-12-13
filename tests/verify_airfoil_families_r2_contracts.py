@@ -121,13 +121,13 @@ def test_R3_6_no_production_json_writer_on_this_branch() -> None:
     """Every serialisation of these contracts on the branch is in tests; the canonical helper of
     the implementer's suite refuses NaN (test_contract_schemas.canonical_hash).
 
-    Scoped to the airfoil package (orchestrator, merge of main 37f6ad0): the original scan
+    Scoped to the airfoil package (merge of main 37f6ad0): the original scan
     covered all of python/aeroforge, which on this branch held only the airfoil package. After
     main (with #30) was merged in, aeroforge/dynamics.py's JSON bridge to the Rust core is also
     present; it does not serialise the airfoil contracts, so it is outside this check's intent.
     The assertion itself is unchanged.
 
-    Merge of PR #41 (airfoil import; orchestrator): the import CLI and the definition evaluator
+    Merge of PR #41 (airfoil import): the import CLI and the definition evaluator
     are production writers of these contracts. The intent (no non-finite number reaches contract
     JSON) is kept by pinning each one: the CLI's contract outputs pass ``allow_nan=False``, and
     the evaluator's in-memory round trip goes through the importer, which refuses NaN/Infinity

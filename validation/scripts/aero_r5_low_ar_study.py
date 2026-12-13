@@ -36,8 +36,8 @@ sweep flag N4 does not apply; aspect ratio AR as the adapters' flags define it
 F-R5 flags existed); tests/test_solvers_r5_fixes.py recomputes the geometry flags.
 
 Writes validation/reports/aero-r5-low-ar-study.json.
-Run (each shard is one CPU-heavy job; the project's machine runs them through its cpu-slot
-wrapper): uv run python validation/scripts/aero_r5_low_ar_study.py run K N DIR  (K = 0 … N−1;
+Run (each shard is one CPU-heavy job):
+uv run python validation/scripts/aero_r5_low_ar_study.py run K N DIR  (K = 0 … N−1;
 jobs already in DIR/part*.json are skipped; start all shards together), then:
 uv run python validation/scripts/aero_r5_low_ar_study.py merge DIR
 """

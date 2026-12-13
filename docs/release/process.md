@@ -1,14 +1,13 @@
 # Release process (maintainer)
 
 > **Superseded for building:** releases are now built, checked and (optionally) signed on the
-> owner's machine with `scripts/release.sh` ([../release.md](../release.md)), which replaces the
-> workflow described below. The workflow file is kept until the owner decides whether to delete
-> it. The signing, approval, beta-channel and download-count sections below still apply.
+> maintainer's machine with `scripts/release.sh` ([../release.md](../release.md)), which replaces
+> the workflow described below. The workflow file is kept until the maintainer decides whether to
+> delete it. The signing, approval, beta-channel and download-count sections below still apply.
 
 The workflow is `.github/workflows/release.yml`. It runs **only** when the maintainer pushes a
 version tag, or starts it by hand (`workflow_dispatch`: verify, build and lifecycle tests only; it
-never signs or creates a release). Actions minutes may be billed for this private repository; no
-run happens unless the maintainer starts one.
+never signs or creates a release). No run happens unless the maintainer starts one.
 
 ## Prerequisites (once)
 
@@ -25,7 +24,7 @@ run happens unless the maintainer starts one.
   "unsigned build" instructions in the release notes.
 - Distribution is GitHub Releases on `bradwasf/aeroforge`: the release assets are what
   users download and what the updater reads. While the repository is private, anonymous downloads
-  and the update check fail; it works unchanged once the owner makes the repository public.
+  and the update check fail; it works unchanged once the maintainer makes the repository public.
 
 ## Cutting a release
 

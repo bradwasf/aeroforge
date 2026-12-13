@@ -98,7 +98,7 @@ matching `[[override]]` (ecosystem `"rust"`) with evidence in `policy.toml`.
 
 ## 5. Obligations when distributing under GPL-3.0-or-later
 
-These apply once the owner adopts the licence and AeroForge publishes wheels, binaries or
+These apply once the project adopts the licence and AeroForge publishes wheels, binaries or
 images.
 
 1. **Licence and notices.** Ship the GPL-3.0 text (`LICENSE`), keep every copyright notice,
@@ -209,7 +209,7 @@ conda-forge recipes, and measured which libraries are loaded into the AeroForge 
 dependency, is installed but not loaded. With the elections below, no component is
 GPL-incompatible or non-free.
 
-**1. How it is distributed (owner decision 2026-12-11, issue #60).**
+**1. How it is distributed (project decision 2026-12-11, issue #60).**
 - **The base installer.** It does not contain cadquery-ocp or vtk:
   `desktop/scripts/build_runtime.py` lists `cad` in `EXCLUDED_EXTRAS`, and the licence gate
   refuses a runtime that still holds a package of an excluded extra.

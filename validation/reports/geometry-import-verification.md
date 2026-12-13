@@ -262,7 +262,7 @@ Each is first run unchanged, to confirm that it fails only on the pinned value.
 ### H2 and regression
 
 - **H2.** "Lossless round trip" appears nowhere as a claim; every `approximated` entry that states a magnitude ("up to X m") has a test against an oracle; the error-handling claims match E3.
-- **Regression.** Every round-1 verifier test passes or is a strict xfail with a justified reason. The diff of `tests/verify_geometry_import_*.py` between bf307a3 and 489f898 removes markers only and changes no assertion or tolerance. `cpu-slot.sh bash scripts/check.sh` passes.
+- **Regression.** Every round-1 verifier test passes or is a strict xfail with a justified reason. The diff of `tests/verify_geometry_import_*.py` between bf307a3 and 489f898 removes markers only and changes no assertion or tolerance. `bash scripts/check.sh` (under the host's shared CPU-job limit) passes.
 
 ## R2.2 Results
 
@@ -395,7 +395,7 @@ The moderates (B1, B5, C1, C2, C3) should be fixed or reported with correct boun
 
 ### R2.5 Gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on 69ee752 (the round-2 tests; this report is the only change after it) passed. It ran cargo fmt, clippy and test, uv sync, ruff, pytest, cargo deny, the licence audit, notices and pip-audit, and ended "All checks passed."
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on 69ee752 (the round-2 tests; this report is the only change after it) passed. It ran cargo fmt, clippy and test, uv sync, ruff, pytest, cargo deny, the licence audit, notices and pip-audit, and ended "All checks passed."
 
 pytest: **1467 passed, 4 skipped, 38 xfailed, 0 XPASS, 240 s**.
 - The 4 skips are the TiGL regeneration tests (round 1: 1; round 2: 3), which need `AEROFORGE_TIGL_PYTHON`. They ran and passed in R2.2 with TiGL set.
@@ -469,7 +469,7 @@ cause stated, or a defect with a strict-xfail reproducer.
 - Every earlier verifier and implementer suite passes, or is a strict xfail with a justified reason.
 - Between cb4054d and 290c43c, the verifier's test files change only by marker removals. A diff
   read before this commit shows that this holds.
-- `cpu-slot.sh bash scripts/check.sh` passes.
+- `bash scripts/check.sh` (under the host's shared CPU-job limit) passes.
 - The 4 TiGL tests pass with `AEROFORGE_TIGL_PYTHON` set.
 
 ## R3.2 Results
@@ -642,7 +642,8 @@ as an XPASS in `scripts/check.sh`.
 
 ### R3.5 Gate
 
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on c08084a passed. That commit holds the
+`bash scripts/check.sh` (under the host's shared CPU-job limit) on c08084a passed. That commit
+holds the
 round-3 tests; this report is the only change after it. The gate ran cargo fmt, clippy and test,
 uv sync, ruff, pytest, cargo deny, the licence audit, notices and pip-audit, and ended "All
 checks passed."

@@ -1,5 +1,6 @@
 """Airfoil import (T22-06): corpus of every format and §2.2 edge case, API, CLI, service and
-contract checks. Tolerances are stated next to each check (AGENTS.md rule 2)."""
+contract checks. Tolerances are stated next to each check (CONTRIBUTING.md, "Tolerances are
+pre-registered")."""
 
 from __future__ import annotations
 

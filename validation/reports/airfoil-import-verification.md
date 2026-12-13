@@ -259,7 +259,7 @@ verifies well:
 - the 18 UIUC files read correctly.
 
 What blocks promotion:
-- the owner's headline requirement, robust custom-file import with "refuse rather than
+- the project's headline requirement, robust custom-file import with "refuse rather than
   guess", is broken by silent misreads (VA-1, VA-2, VA-3);
 - the untyped-error contract is broken, including from the service (VA-5, VA-6, VA-8, VA-18);
 - one airfoil-import specification claim is false (VA-11).
@@ -433,7 +433,7 @@ tolerance in any round-1 or PR test was loosened between f1a151b and 0af532b (di
 inspected line by line); E-1…E-4 still strict xfails with unchanged assertions.
 
 ### Gate
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch with the round-2 tests
+`bash scripts/check.sh` on this branch with the round-2 tests
 (strict xfails for defects) must pass.
 
 ## R2 Part 2 — Results
@@ -441,8 +441,7 @@ inspected line by line); E-1…E-4 still strict xfails with unchanged assertions
 Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`. Tests:
 `tests/verify_airfoil_import_r2.py` (48 tests); oracles `tests/_verify_r2_oracle.py`; generator
 `tests/_verify_r2_fuzzgen.py`. Larger sweeps were run once in scratch with the same oracles
-(numbers quoted below); the gate tests run representative subsets. Every CPU-heavy run used
-`.local-tools/cpu-slot.sh`. XFOIL: the same 6.99 binary as round 1 (md5
+(numbers quoted below); the gate tests run representative subsets. XFOIL: the same 6.99 binary as round 1 (md5
 72e0f3c7d91c6817831ec79cb7a7d614), scratch copy.
 
 **Oracle check.** The jet oracle's exact NACA LE radius agrees with a 40-digit mpmath run of
@@ -571,7 +570,7 @@ high points, smooth, §2.6 properties, estimates) needs its own independent veri
 before any status above `implemented` is claimed for it (N-R2-3).
 
 ### R2 Gate
-`bash .local-tools/cpu-slot.sh bash scripts/check.sh` on ed9bfc5 (the round-2 tests; the later
+`bash scripts/check.sh` on ed9bfc5 (the round-2 tests; the later
 commits change only this report), run from a clean Hypothesis database with `AEROFORGE_XFOIL`
 set to the scratch XFOIL 6.99 copy. Result: **All checks passed**. The steps were cargo fmt,
 clippy, cargo test, uv sync, ruff, pytest, cargo deny, the licence audit, the notices check
@@ -591,20 +590,19 @@ VB-1…VB-7, on top of the round-2 merge 66abfe2). Read: rounds 1 and 2 above, t
 "Fix round 2" section of `validation/reports/airfoil-import.md`, the PR #41 "Fix round 2"
 description with the proposed final airfoil-import specification text, and `validation/cross_checks/airfoil_backwards_rates.py`.
 
-Orchestrator decision taken in round 2 and checked here: the backwards heuristic **refuses
+Project decision taken in round 2 and checked here: the backwards heuristic **refuses
 only unambiguous cases and otherwise accepts with a warning**.
 
 ## R3 Part 1 — Expectations and pass/fail criteria (pre-registered)
 
 Committed **before** this verifier ran any PR code or any measurement. Done before this
 commit: reading code, docs, reports and the PR; starting this worktree's own `uv sync
---all-extras --all-groups` (queued on a CPU slot). Oracles are the verifier's own:
+--all-extras --all-groups`. Oracles are the verifier's own:
 exact rationals (`fractions.Fraction`) for the interpolation constants; own section
 generators (analytic curves, own CST, own Joukowski/conformal maps, own plates); index-based
 identity of the true TE and LE points (no use of the importer's normaliser as the reference
 for orientation); XFOIL 6.99 (SHA-256 252d783a…32ae, scratch copy) for TGAP; `uv run --with`
-for any observation-only extra package. Every CPU-heavy run goes through
-`.local-tools/cpu-slot.sh`. New tests go in `tests/verify_airfoil_import_r3.py`; study
+for any observation-only extra package. New tests go in `tests/verify_airfoil_import_r3.py`; study
 scripts in `validation/scripts/airfoil_import_r3_study.py` (distinct basename). Each defect is
 a strict xfail with a minimal reproducer (reason starts `VC-n`).
 
@@ -720,14 +718,13 @@ Each factual clause checked against R3.1–R3.8. **Pass:** no false or overstate
 * Diff a3de64a (round-2 tests) → e5d8629: only the disclosed changes (9 strict-xfail
   markers removed; two strict xfails added; the listed round-1 implementer test edits). No
   tolerance loosened beyond the two disclosed floors.
-* `bash .local-tools/cpu-slot.sh bash scripts/check.sh` passes with this round's tests.
+* `bash scripts/check.sh` passes with this round's tests.
 * With `AEROFORGE_XFOIL` set: the oracle tests give the claimed 21 passed, 5 xfailed (plus
   this round's oracle tests).
 
 ## R3 Part 2 — Results
 
-Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`; every CPU-heavy
-run through `.local-tools/cpu-slot.sh`. Gate tests: `tests/verify_airfoil_import_r3.py`
+Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`. Gate tests: `tests/verify_airfoil_import_r3.py`
 (75 tests). Study scripts (committed): `validation/scripts/airfoil_import_r3_study.py`
 (rotation and backwards sweeps, own generators), `…_kink_exact.py` (VB-1, Fractions),
 `…_tgap_study.py` (XFOIL), `…_le_study.py` (nose family, coverage, floors),
@@ -832,7 +829,7 @@ variants, unchanged): 4 diamond files give the same airfoil, 128 do not (table a
 same bevelled sharp plate **forward** is warned (57 of the 90 forward sharp-plate files),
 while its mirror image is silent.
 
-**VC-2.** The orchestrator's decision is "refuse only unambiguous cases, otherwise accept with
+**VC-2.** The project's decision is "refuse only unambiguous cases, otherwise accept with
 a warning". The implementer's band warns only when the ratio exceeds 1.1 or the ends are ≥ 15°
 blunter, so shapes whose two ends look alike are accepted with no warning. For those shapes
 the reading does matter: the bevel moves to the nose, camber is inverted, or a TE gap is
@@ -955,7 +952,7 @@ Notes (not defects):
   their reason strings describe defects that are now fixed by narrowing, and they fail at
   `assert resolved`, so they can never XPASS and no longer guard anything. Round 2 made the
   same argument for VA-15. `test_r3_kept_vb_xfails_fall_outside_the_domain` now asserts the
-  fixed behaviour (unresolved, true reason). The orchestrator may retire the three markers.
+  fixed behaviour (unresolved, true reason). The maintainer may retire the three markers.
 
 ### Verdict on the final airfoil-import specification text
 **Not acceptable as written; three clauses need changes.** The rest is verified.
@@ -985,7 +982,7 @@ Notes (not defects):
   family) and 0.462 % (6-series), all inside the claim.
 
 ### Gate and oracle runs
-- `bash .local-tools/cpu-slot.sh bash scripts/check.sh` on this branch (df15925 = e5d8629 + this round's
+- `bash scripts/check.sh` on this branch (df15925 = e5d8629 + this round's
   criteria and tests): **rc 0**. pytest: **1853 passed, 24 skipped, 22 xfailed** (414.7 s). Also green:
   cargo fmt, clippy, cargo test, ruff, cargo deny, Python licences, notices, pip-audit. The 22 xfails are the PR's 16 plus this
   round's 6 (VC-1, VC-2 × 3, VC-3, VC-4).
@@ -1029,7 +1026,7 @@ feat/airfoil-import c172c9a (fix round 3, VC-1…VC-4). Read: R3 Part 2 and reco
 above, the "Fix round 3" section of PR #41 with the final airfoil-import specification text, and the diff
 31077f5 → c172c9a.
 
-**Scope (orchestrator, final-style round).** Block the merge only for (a) a silent misread
+**Scope (final-style round).** Block the merge only for (a) a silent misread
 (a realistic file that imports as a different airfoil with no warning), (b) a regression or
 (c) a broken gate. Everything else is a follow-up.
 
@@ -1037,7 +1034,7 @@ above, the "Fix round 3" section of PR #41 with the final airfoil-import specifi
 
 Committed **before** this verifier ran any PR code or measurement. Done before this commit:
 reading the code diff, the reports and the PR; this worktree's own `uv sync --all-extras
---all-groups` (through `cpu-slot.sh`). Oracles: own section generators (NACA 4-digit from the
+--all-groups`. Oracles: own section generators (NACA 4-digit from the
 R460 equations, ellipses, wedges, biconvex arcs, plates, flatback, cusped and reflexed
 sections), index identity of the true rows, an own brute-force point-to-polygon distance
 (every sample against every segment). New tests go in `tests/verify_airfoil_import_r4.py`,
@@ -1062,8 +1059,7 @@ strict xfail (reason starts `VD-n`) with a minimal reproducer.
 
 ## R4 Part 2 — Results
 
-Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`; every CPU-heavy
-run through `.local-tools/cpu-slot.sh`. Own code: `validation/scripts/airfoil_import_r4_study.py`
+Measured 2026-12-10, macOS arm64, CPython 3.13, this worktree's own `.venv`. Own code: `validation/scripts/airfoil_import_r4_study.py`
 (generators; `dup` and `back` sweeps), `tests/verify_airfoil_import_r4.py` (51 tests + 2 strict
 xfails). XFOIL 6.99 SHA-256 252d783a…32ae (scratch copy).
 

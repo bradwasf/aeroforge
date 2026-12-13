@@ -87,7 +87,7 @@ def test_conclusion_holds_with_every_neglected_term_and_a_larger_alpha() -> None
         assert _shift_mac(c, _full_bound(c, max(a, ALPHA))) < gap[c]
 
 
-# T1 fixed by the orchestrator (report §8 now includes the −C_Zα(cos α − 1) term); strict
+# T1 fixed by the maintainer (report §8 now includes the −C_Zα(cos α − 1) term); strict
 # xfail removed because the test passes unchanged.
 def test_report_bound_covers_every_neglected_term() -> None:
     sec = _section()

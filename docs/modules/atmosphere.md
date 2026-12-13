@@ -4,7 +4,7 @@ Status: **implemented**, with numerical checks against primary-source tables and
 (`validation/reports/atmosphere.md`). An independent verification
 (`validation/reports/atmosphere-verification.md`) found defects D1–D5. D1, D2, D4 and D5 are fixed
 on this branch, and D3 was fixed by the verifier. The fixes have not yet been independently
-re-checked. Module status is set by the orchestrator in `VALIDATION.md`.
+re-checked. Module status is recorded in README.md "Module status".
 
 Units are SI. Altitude is **geometric** altitude above mean sea level unless a name says
 otherwise. Every function that can leave its validity domain returns `Result<_, AtmosError>`.

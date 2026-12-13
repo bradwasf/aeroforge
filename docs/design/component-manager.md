@@ -8,7 +8,7 @@ pre-seed components and to wire the manager into the desktop app. Sections marke
 
 ## 1. Requirements and where each is met
 
-| # | Requirement (owner, binding) | Where |
+| # | Requirement (binding) | Where |
 |---|---|---|
 | R1 | End users never install languages, compilers, environments, package managers or essential solvers by hand | §2, §7, §9 |
 | R2 | Download, install, update, verify and remove optional computational packages and databases | §6, §10 |
@@ -558,7 +558,7 @@ Archives are untrusted until verified, and verified archives are still extracted
     8-row layer table (base altitudes, lapse rates, base temperatures) that *defines* the
     standard atmosphere, i.e. facts of ISO 2533 / U.S. Standard Atmosphere 1976. It is kept;
     `isa_sample_values.csv` (copied from engineeringtoolbox.com, read only by AeroSandbox's
-    tests) is removed. Recorded in `licenses/data-and-models.md` for the owner.
+    tests) is removed. Recorded in `licenses/data-and-models.md` for the maintainer.
   - It **fails if an excluded path is not found**, so that a change in the upstream layout gets
     noticed.
   - It records the upstream wheel's PyPI SHA-256, the list of removed files with their hashes,
@@ -805,7 +805,7 @@ addressed in the release-asset URL form
 | `components-<id>-<version>-r<revision>` | immutable, one per component revision | every artifact of the manifest (payloads for each platform, the source artifact, the toolchain source a GPL binary needs) and each artifact's `.minisig` |
 
 How a release is assembled (maintainer, on a build host; the production signing key is
-generated and held by the owner, offline, and never seen by agents):
+generated and held offline by the maintainer, and never handled by automated tooling or AI agents):
 1. Build the fragments (§10 table) and commit them.
 2. `make_index.py --out DIR --version N --keyset-version K` writes `index.json` with
    release-asset URLs, copies the artifacts it names into `DIR`, and writes
@@ -813,14 +813,14 @@ generated and held by the owner, offline, and never seen by agents):
    whether the release's assets are replaced (`components-index` only). An artifact's
    `signature` in the index is the name `<artifact>.minisig`, resolved relative to its URL, so
    it lies in the same release.
-3. The owner signs `index.json` and every artifact with the components key
+3. The maintainer signs `index.json` and every artifact with the components key
    (`minisign -S -s components.key -m <file>`; §4.5), producing the `.minisig` files the plan lists.
    A keyset transition adds `keyset-<N>.json` signed by the previous keyset's threshold.
 4. `check_release.py --keyset python/aeroforge/components/trust/keyset.json DIR` verifies the
    directory exactly as a client does, refuses an index whose source is not
    `aeroforge-official`, and refuses any artifact URL other than its release-asset URL or a
    signature that is not `<name>.minisig`.
-5. The owner creates the releases and uploads the assets as `release-plan.json` lists them
+5. The maintainer creates the releases and uploads the assets as `release-plan.json` lists them
    (component releases first, then the `components-index-v<N>` copy, then the rolling
    `components-index` assets).
 
@@ -849,7 +849,7 @@ Built and measured on this branch on 2026-12-10 (§12 E3–E6). Sizes in bytes.
 | `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels (rebuilt 2026-12-12 without the policy's casadi/matplotlib exclusions) | 78 745 600 | 235 715 413 | worst of 18 per-wheel verdicts: **accepted** |
 | `cad` 8.0.1 r1 (cadquery-ocp 8.0.1.1.0, vtk 9.6.2) | python-wheels, resolved against the installer runtime | macos-aarch64 cp313 (macOS ≥ 11.1): 3 unmodified wheels + `NOTICES/` | 171 304 960 | 852 826 986 | Apache-2.0 AND BSD-3-Clause (**accepted**; cadquery-ocp and vtk accepted-with-conditions, met by the component) |
 | | | source (any): OCCT, ocp-build-system, FreeImage, LibRaw, FreeType, VTK + conda-forge recipes | 113 133 584 | — | |
-| `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound data licence pending-owner) |
+| `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound data licence pending-decision) |
 | SU2, JSBSim | — | **not available** | | | not built or verified here (§13) |
 | UIUC coordinates | — | **never bundled** | | | T22's user-initiated per-file fetch with provenance; not a component |
 
@@ -1030,7 +1030,7 @@ installation directory is relative to the configure prefix. The plan:
 - **Cross-branch equality**: when #36 (`feat/desktop`) merges, a test must assert that the
   desktop app's `minimumSystemVersion`, `MIN_MACOS` and Linux baseline equal
   `platform-policy.json`.
-- **Licence decisions for the owner**: casadi 3.8.2 and matplotlib 3.11.2 overrides (NeuralFoil
+- **Licence decisions for the maintainer**: casadi 3.8.2 and matplotlib 3.11.2 overrides (NeuralFoil
   stays blocked until both are `pass`/`accepted` *for redistribution*; the feat/service
   acceptance covers an optional dependency that AeroForge does not bundle); the outbound licence
   of AeroForge's data compilations (benchmarks); the kept `isa_table.csv`; the LGPL-2.1-or-later

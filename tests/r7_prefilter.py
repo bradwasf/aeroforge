@@ -3,7 +3,7 @@ pre-round-6 per-pair loop of ``2d09d08``.
 
 Not a test file. Run from the repository root (needs git)::
 
-    bash .local-tools/cpu-slot.sh uv run python tests/r7_prefilter.py
+    uv run python tests/r7_prefilter.py
 
 The old ``avl.py`` is read with ``git show 2d09d08:…`` and imported as a separate module; both
 modules get the same panels (built by each module's own ``_Panel``) and must give the same

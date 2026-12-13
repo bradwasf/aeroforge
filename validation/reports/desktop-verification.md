@@ -19,7 +19,7 @@ the desktop, updater, and release-signing specifications above, and `docs/releas
 `npm ci`) had run when this section was written. Tolerances are binary unless stated: a
 security property either holds for every case or it is a defect.
 
-### 1.1 Updater trust chain (owner: signature verification + HTTPS; stable/beta; newer only)
+### 1.1 Updater trust chain (requirement: signature verification + HTTPS; stable/beta; newer only)
 Driven through the real test-build app (`throwaway-test-key`, automation mode `check`) against
 a local HTTPS server with a throwaway CA, plus Rust/Python unit tests where the code is
 reachable without the app. Keys: throwaway, made in a temp dir under the scratchpad, deleted
@@ -35,7 +35,7 @@ afterwards, never printed.
 | E1.6 | rollback: manifest version lower than the running app (validly signed older build) | not offered (`found: null`) |
 | E1.7 | same-version replay (manifest version = running version) | not offered |
 | E1.8 | manifest announces a newer version than the signature's trusted comment | refused (`SignedVersionMismatch`) |
-| E1.9 | channel confusion: stable channel receives a manifest whose version is a pre-release (`-beta.N`), validly signed | stable must not offer a pre-release (owner: stable and beta are separate channels) |
+| E1.9 | channel confusion: stable channel receives a manifest whose version is a pre-release (`-beta.N`), validly signed | stable must not offer a pre-release (requirement: stable and beta are separate channels) |
 | E1.10 | `http://` manifest endpoint | refused before any request |
 | E1.11 | `http://` download URL in the manifest | refused before any request (AeroForge policy) |
 | E1.12 | manifest endpoint 302 → `http://` | refused, the plain-HTTP target receives no request |
@@ -49,7 +49,7 @@ afterwards, never printed.
 | E1.20 | release build with a *throwaway* test key that lost its marker (e.g. the unmarked `.key.pub` `testkeys.py` leaves on disk) | refused (the design says release builds refuse test keys) |
 | E1.21 | `requireSignedVersion` semantics, read in tauri-plugin-updater 2.14.1 source (treated as untrusted data) | the version is read from the trusted comment only after the global signature verifies, and compared to the manifest version; a signature without a version is refused |
 
-### 1.2 No telemetry (owner: ABSOLUTELY none; no fingerprinting, tracking ids, analytics)
+### 1.2 No telemetry (requirement: ABSOLUTELY none; no fingerprinting, tracking ids, analytics)
 | ID | Check | Expected |
 |---|---|---|
 | E2.1 | requests captured by my own HTTPS recorder during: start with `auto_check` = ask; = off; = on (auto check); manual check; download; offline (endpoint down) | ask/off: **zero** requests. on/check: exactly one GET of the manifest per channel URL; download: one GET of the artifact. Offline: start-up completes, no retry storm (≤ 1 attempt per URL) |
@@ -58,7 +58,7 @@ afterwards, never printed.
 | E2.4 | `check_no_telemetry.py` robustness | a guard that misses code placed after a Rust test module, the Python sidecar, or `build.rs` is a defect (Low) because the privacy doc relies on it |
 | E2.5 | the sidecar environment | `-I -B`, no `PYTHON*`, no `OTEL_*`/`FASTAPI_OTEL*`, `OTEL_SDK_DISABLED=true` (measured on the live child process) |
 
-### 1.3 Non-interruption (owner: never interrupt simulations, optimisation, unsaved work)
+### 1.3 Non-interruption (requirement: never interrupt simulations, optimisation, unsaved work)
 | ID | Check | Expected |
 |---|---|---|
 | E3.1 | install requested while a job runs | deferred; no install until idle **and** confirmed |
@@ -70,7 +70,7 @@ afterwards, never printed.
 | E3.7 | install fails after the service was stopped | the service is restarted (or the user told the IDE is offline); silently leaving the IDE without its service is a defect (Low) |
 | E3.8 | unsaved work beyond staged parameter edits (other editors' local state) | reported as dirty; unreported in-memory edits are a defect (Low) |
 
-### 1.4 Data safety (owner: preserve projects/settings/solver configs/data; safe migrations, recovery, rollback)
+### 1.4 Data safety (requirement: preserve projects/settings/solver configs/data; safe migrations, recovery, rollback)
 Synthetic migration chains (the production home chain is only the 0 → 1 stamp).
 | ID | Check | Expected |
 |---|---|---|
@@ -522,7 +522,7 @@ reverted (table above), except DV-11's caps, which only the opt-in live test gua
 Independent verifier, fresh worktree, own `.venv`, `target/`, `node_modules` and app builds. Keys:
 throwaway only, in a temporary directory, deleted afterwards. No workflow run, nothing published,
 no sudo, nothing installed globally; only processes started by this verifier are signalled, by
-PID; every CPU-heavy command runs under the shared `cpu-slot.sh` semaphore. Another session may
+PID; every CPU-heavy command runs under the host's shared CPU-job limit. Another session may
 run its own app on port 47610: my live tests use other ports and never touch it.
 
 ### 4.1 Expectations and tolerances (committed BEFORE any test was run)
@@ -585,10 +585,10 @@ or `#[ignore = "defect …"]`.
 
 Host: macOS 27.2 (Darwin 27.2.0) arm64, load average 40–57 from other workers throughout. Fresh
 `uv sync --all-extras --all-groups`, `npm ci` (web, desktop), desktop `target/` and app builds in
-this worktree; every CPU-heavy command under `cpu-slot.sh`. Throwaway keys and certificates only,
-in the scratch work directory, deleted at the end. No GitHub endpoint was contacted by the app,
-no workflow ran, nothing was published; the only container (`af-recheck-desktop3-*`, `--rm`,
-`--network none`) is gone.
+this worktree; every CPU-heavy command under the host's shared CPU-job limit. Throwaway keys and
+certificates only, in the scratch work directory, deleted at the end. No GitHub endpoint was
+contacted by the app, no workflow ran, nothing was published; the only container
+(`af-recheck-desktop3-*`, `--rm`, `--network none`) is gone.
 
 #### Evidence
 
@@ -603,7 +603,7 @@ no workflow ran, nothing was published; the only container (`af-recheck-desktop3
 | Trial merge 4ad6e88 + origin/feat/web `66559df` (scratch worktree, own venv, never committed or pushed, removed) | conflicts exactly `cli.py`, `security.py`, `docs/api.md`, local-only state file (modify/delete). Port note applied: 803 passed, 14 xfailed, **2 failed** (feat/web's `verify_web_r4_unit.py::test_e5_…` pins the CLI argument set; round-2 `test_o5b` race, T-r3-3). Desktop `stop_grace_matches_the_server_contract` passes on the merged `cli.py` |
 | Offline Linux shell build (image `aeroforge-desktop-linux-test:22.04`, aarch64, `--network none`, host crate cache copied in read-only) | debug profile (the release profile refuses to build without the production updater key, by design): highest need **GLIBC_2.34** (`__libc_start_main`, `pthread_*`, `dlopen`), no GLIBCXX |
 | `gcc:14` image (offline): a Fortran program with `-static-libgfortran -static-libgcc -static-libquadmath` | needs **GLIBC_2.38** (`__isoc23_strtol`, `fmod`); build host Debian glibc 2.41 |
-| `bash scripts/check.sh` (full, under `cpu-slot.sh`; live tests not enabled) | **PASS** (exit 0): pytest 1477 passed, 40 skipped, 15 xfailed (exactly the new strict xfails); vitest 214/214; desktop Rust incl. `verify_policy` 7/7 and `verify_r2` 5/5; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
+| `bash scripts/check.sh` (full, under the host's shared CPU-job limit; live tests not enabled) | **PASS** (exit 0): pytest 1477 passed, 40 skipped, 15 xfailed (exactly the new strict xfails); vitest 214/214; desktop Rust incl. `verify_policy` 7/7 and `verify_r2` 5/5; fmt, clippy (incl. test features), cargo-deny, licences, notices, telemetry guard, pip-audit, web build green |
 
 #### Mutation checks (fix reverted locally, never committed; restored with `git checkout`)
 
@@ -677,7 +677,7 @@ Independent verifier, fresh worktree (`.worktrees/recheck-desktop4`), own `.venv
 `node_modules` and app builds. Keys: throwaway only, in a temporary directory, deleted afterwards.
 No workflow run, nothing published, no tag, no release, no sudo, nothing installed globally; only
 processes started by this verifier are signalled, by PID; every CPU-heavy command runs under the
-shared `cpu-slot.sh` semaphore. Port 47610 may belong to another session: the lifecycle (which
+host's shared CPU-job limit. Port 47610 may belong to another session: the lifecycle (which
 needs it) runs only while it is free, and my own live tests use other ports.
 
 ### 5.1 Expectations and tolerances (committed BEFORE any test was run)
@@ -789,12 +789,12 @@ bound of an earlier test (marker removals for fixed defects only).
 
 Host: macOS 27.2 (Darwin 27.2.0) arm64, load average about 10, shared with other workers. Fresh
 `uv sync --all-extras --all-groups`, `npm ci` (web, desktop), desktop `target/` and app builds in
-this worktree; every CPU-heavy command under `cpu-slot.sh`. Throwaway keys only, in a temporary
-work directory, deleted at the end (checked). No GitHub endpoint was contacted by the app; no tag,
-release or workflow run exists or was created (`git ls-remote --tags origin`: 0; `gh release
-list`: empty; `gh run list`: only GitHub's automatic Dependency Graph runs); nothing published; no
-container created. Disk images for the filesystem cases were made with `hdiutil` (no sudo),
-mounted under the scratch directory and detached.
+this worktree; every CPU-heavy command under the host's shared CPU-job limit. Throwaway keys
+only, in a temporary work directory, deleted at the end (checked). No GitHub endpoint was contacted
+by the app; no tag, release or workflow run exists or was created (`git ls-remote --tags origin`:
+0; `gh release list`: empty; `gh run list`: only GitHub's automatic Dependency Graph runs); nothing
+published; no container created. Disk images for the filesystem cases were made with `hdiutil` (no
+sudo), mounted under the scratch directory and detached.
 
 #### Evidence
 
@@ -916,10 +916,11 @@ Independent verifier, fresh worktree (`.worktrees/recheck-desktop5`), own `.venv
 3.13.7, not another worktree's interpreter), `target/`, `node_modules` and app builds. Throwaway
 keys only, in a temporary directory, deleted afterwards. No workflow run, tag, release or sudo;
 nothing installed globally; only my own processes are signalled, by PID; every CPU-heavy command
-runs under `cpu-slot.sh`; ports 47610/47611 are used only by the lifecycle and the live app tests,
-and only while free. **Focused round** (owner): block only for a realistic user-facing failure
-(data loss, wrong instance or service adoption, updater/signature weakness, hang or crash in a
-normal flow), a regression, or a broken gate/lifecycle; everything else is a follow-up.
+runs under the host's shared CPU-job limit; ports 47610/47611 are used only by the lifecycle and
+the live app tests, and only while free. **Focused round** (project rule): block only for a
+realistic user-facing failure (data loss, wrong instance or service adoption, updater/signature
+weakness, hang or crash in a normal flow), a regression, or a broken gate/lifecycle; everything
+else is a follow-up.
 
 ### 6.1 Expectations and tolerances (committed BEFORE any test was run)
 
@@ -988,11 +989,12 @@ tests run; whole suite 0 failed.
 
 ### 6.2 Results
 
-Host: macOS 27.2 (Darwin 27.2.0) arm64, load average 7–9, shared with other sessions (all six
-CPU slots busy most of the time). Fresh `uv sync` (base pyenv 3.13.7), `npm ci` (web, desktop),
-desktop builds N = 0.0.1 / N+1 = 0.0.2 with throwaway keys in a scratch work directory, deleted at
-the end (checked). No tag, release or workflow run; nothing published; no sudo; disk images made
-with `hdiutil`, mounted with `-nobrowse` under pytest's temporary directory and detached.
+Host: macOS 27.2 (Darwin 27.2.0) arm64, load average 7–9, shared with other sessions (six
+concurrent CPU-heavy jobs running most of the time). Fresh `uv sync` (base pyenv 3.13.7), `npm ci`
+(web, desktop), desktop builds N = 0.0.1 / N+1 = 0.0.2 with throwaway keys in a scratch work
+directory, deleted at the end (checked). No tag, release or workflow run; nothing published; no
+sudo; disk images made with `hdiutil`, mounted with `-nobrowse` under pytest's temporary directory
+and detached.
 
 #### Evidence
 
