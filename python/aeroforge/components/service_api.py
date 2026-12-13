@@ -35,6 +35,7 @@ import json
 import os
 import re
 import secrets
+import select
 import sys
 import threading
 import time
@@ -46,8 +47,8 @@ from typing import Any
 from aeroforge.components.errors import ComponentError, UsageError
 from aeroforge.components.manager import plan_digest
 
-__all__ = ["TOOLS", "ConfirmationBroker", "ToolSpec", "agent_tools", "build_router", "call_tool",
-           "request_digest", "tty_prompt"]
+__all__ = ["PROMPT_TIMEOUT_S", "TOOLS", "ConfirmationBroker", "ConfirmationBusy", "ToolSpec",
+           "agent_tools", "build_router", "call_tool", "request_digest", "tty_prompt"]
 
 
 @dataclass(frozen=True)
@@ -78,8 +79,8 @@ def _list(m: Any, available: bool = False) -> dict[str, Any]:
     return out
 
 
-def _verify(m: Any, id: str | None = None) -> list[dict[str, Any]]:
-    return [r.as_dict() for r in m.verify(id)]
+def _verify(m: Any, id: str | None = None, smoke: bool = False) -> list[dict[str, Any]]:
+    return [r.as_dict() for r in m.verify(id, smoke=bool(smoke))]
 
 
 def _install(m: Any, id: str, version: str | None = None, accept_licence: Any = False,
@@ -129,9 +130,11 @@ TOOLS: dict[str, ToolSpec] = {t.name: t for t in [
              "redistribution verdict, provenance, artifacts and sizes, guided-install steps.",
              {"type": "object", "properties": {"id": _ID}, "required": ["id"],
               "additionalProperties": False}, lambda m, id: m.info(id)),
-    ToolSpec("components_verify", "read", "Re-hash installed components and run their "
-             "detection smoke tests; reports ok / modified / missing / revoked.",
-             {"type": "object", "properties": {"id": _ID}, "additionalProperties": False},
+    ToolSpec("components_verify", "read", "Re-hash installed components; reports ok / "
+             "modified / missing / revoked. With smoke=true it also runs each component's "
+             "detection smoke test (it starts the installed programs, so it is opt-in).",
+             {"type": "object", "properties": {"id": _ID, "smoke": {"type": "boolean"}},
+              "additionalProperties": False},
              _verify),
     ToolSpec("components_install", "human", "Install a component (human only).",
              {"type": "object", "properties": {"id": _ID, "version": _VER,
@@ -185,8 +188,26 @@ class _Grant:
     plan_digest: str | None = None  # the install/update plan the prompt displayed (R2-F1)
 
 
+#: How long a confirmation prompt waits for an answer before it counts as declined (the same
+#: as a grant's lifetime): an unanswered prompt never holds a request thread for longer.
+PROMPT_TIMEOUT_S = 300.0
+
+
+BUSY_MESSAGE = ("another confirmation prompt is open on this computer; answer it first, then "
+                "try again")
+
+
+class ConfirmationBusy(RuntimeError):
+    """Another confirmation prompt is open; this request was refused, not queued."""
+
+
 class ConfirmationBroker:
     """One-time confirmations for human-tier service requests (F-1).
+
+    Only one prompt is open at a time: while the person is answering one, every other
+    :meth:`request` raises :class:`ConfirmationBusy` at once (HTTP 409) instead of opening a
+    second prompt on the same terminal, where a typed answer could reach the wrong request, or
+    waiting in a request thread.
 
     ``prompt(summary) -> bool`` is the host's interactive surface: it must show ``summary``
     (action, arguments, the planned components with sizes, and the full text of every licence
@@ -205,9 +226,20 @@ class ConfirmationBroker:
         self._clock = clock
         self._grants: dict[str, _Grant] = {}
         self._lock = threading.Lock()
+        self._prompting = threading.Lock()  # held while a prompt is open
+
+    def busy(self) -> bool:
+        """True while a prompt is open (a new request would be refused)."""
+        return self._prompting.locked()
 
     def request(self, summary: dict[str, Any], accepted_terms: dict[str, str]) -> str:
-        if not self._prompt(summary):
+        if not self._prompting.acquire(blocking=False):
+            raise ConfirmationBusy(BUSY_MESSAGE)
+        try:
+            answered = self._prompt(summary)
+        finally:
+            self._prompting.release()
+        if not answered:
             raise PermissionError("the request was declined at the confirmation prompt")
         token = secrets.token_urlsafe(32)
         with self._lock:
@@ -256,13 +288,46 @@ def _summary(m: Any, action: str, args: dict[str, Any]) -> tuple[dict[str, Any],
     return s, terms
 
 
-def tty_prompt(summary: dict[str, Any]) -> bool:
+def _read_line(fd: int, timeout_s: float) -> str | None:
+    """One line from the terminal ``fd``, or None when none is complete within ``timeout_s``."""
+    deadline = time.monotonic() + timeout_s
+    buf = b""
+    while b"\n" not in buf:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], left)
+        if not ready:
+            return None
+        chunk = os.read(fd, 4096)
+        if not chunk:  # end of input
+            break
+        buf += chunk
+    return buf.split(b"\n", 1)[0].decode("utf-8", "replace")
+
+
+def _read_line_windows(fin: Any, timeout_s: float) -> str | None:
+    """``CONIN$`` cannot be polled: read in a helper thread and stop waiting at the deadline
+    (a line typed later is discarded)."""
+    out: list[str] = []
+    t = threading.Thread(target=lambda: out.append(fin.readline()), daemon=True)
+    t.start()
+    t.join(timeout_s)
+    return out[0] if out else None
+
+
+def tty_prompt(summary: dict[str, Any], *, timeout_s: float = PROMPT_TIMEOUT_S,
+               device: str | None = None) -> bool:
     """Interactive surface for a service run in a terminal: asks on the controlling TTY.
 
-    Reads from ``/dev/tty`` (``CONIN$`` on Windows), never from stdin, and requires the action
-    word to be typed. Returns False when there is no terminal.
+    Reads from ``/dev/tty`` (``CONIN$`` on Windows; ``device`` for tests), never from stdin,
+    and requires the action word to be typed. Returns False when there is no terminal, and
+    when no answer arrives within ``timeout_s`` (declined: no grant).
     """
-    tin, tout = ("CONIN$", "CONOUT$") if os.name == "nt" else ("/dev/tty", "/dev/tty")
+    if device is not None:
+        tin = tout = device
+    else:
+        tin, tout = ("CONIN$", "CONOUT$") if os.name == "nt" else ("/dev/tty", "/dev/tty")
     try:
         with open(tin, encoding="utf-8") as fin, open(tout, "w", encoding="utf-8") as fout:
             fout.write(f"\nAeroForge components: confirm {summary['action']} "
@@ -273,9 +338,16 @@ def tty_prompt(summary: dict[str, Any]) -> bool:
             for lt in summary.get("licence_terms", []):
                 fout.write(f"\n--- licence terms of {lt['id']} (accepted by confirming) ---\n"
                            f"{lt['terms']}\n--- end of terms ---\n")
-            fout.write(f"Type '{summary['action']}' to confirm, anything else to decline: ")
+            fout.write(f"Type '{summary['action']}' within {timeout_s:.0f} s to confirm, "
+                       "anything else to decline: ")
             fout.flush()
-            return fin.readline().strip() == summary["action"]
+            line = (_read_line_windows(fin, timeout_s) if os.name == "nt"
+                    else _read_line(fin.fileno(), timeout_s))
+            if line is None:
+                fout.write("\nno answer in time; request declined\n")
+                fout.flush()
+                return False
+            return line.strip() == summary["action"]
     except OSError:
         print("no terminal for the confirmation prompt; request declined", file=sys.stderr)
         return False
@@ -365,8 +437,14 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
         return _run("components_list", {"available": available}, "ai_agent")
 
     @router.get(base + "/verify", dependencies=deps_read, tags=tags)
-    def verify_components(id: str | None = None) -> Any:
-        return _run("components_verify", {"id": id} if id else {}, "ai_agent")
+    def verify_components(id: str | None = None, smoke: bool = False) -> Any:
+        """Re-hash installed components (fast, starts nothing). ``smoke=true`` also runs each
+        component's detection smoke test, which starts the installed programs and can take a
+        while; it is never the default."""
+        args: dict[str, Any] = {"id": id} if id else {}
+        if smoke:
+            args["smoke"] = True
+        return _run("components_verify", args, "ai_agent")
 
     @router.get(base + "/{cid}", dependencies=deps_read, tags=tags)
     def component_info(cid: str) -> Any:
@@ -388,9 +466,13 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
         if not isinstance(action, str) or not isinstance(args, dict):
             raise HTTPException(400, "expected {action, arguments}")
         _human_tool(action)
+        if confirmations.busy():  # refused before any planning (request() checks again)
+            raise HTTPException(409, BUSY_MESSAGE)
         try:
             summary, terms = _summary(get_manager(), action, args)
             token = confirmations.request(summary, terms)
+        except ConfirmationBusy as e:
+            raise HTTPException(409, str(e)) from e
         except PermissionError as e:
             raise HTTPException(403, str(e)) from e
         except ComponentError as e:

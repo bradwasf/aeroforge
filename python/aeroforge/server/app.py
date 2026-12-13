@@ -359,6 +359,20 @@ def create_app(
         return JSONResponse(status_code=exc.status_code, content={"error": {
             "code": code, "message": str(exc.detail), "details": None}})
 
+    from fastapi.exception_handlers import request_validation_exception_handler
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
+        if not request.url.path.startswith("/api/components"):
+            return await request_validation_exception_handler(request, exc)
+        problems = [{"field": ".".join(str(p) for p in e.get("loc", ())),
+                     "message": str(e.get("msg", "invalid"))} for e in exc.errors()]
+        message = "invalid request: " + "; ".join(
+            f"{p['field']}: {p['message']}" for p in problems[:5])
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "invalid_request", "message": message,
+            "details": {"fields": problems}}})
+
     def run(fn: Any, *a: Any, **kw: Any) -> Any:
         return fn(*a, **kw)
 

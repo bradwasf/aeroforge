@@ -536,19 +536,25 @@ class SettingsManager:
         reset = [k for k in reset if k not in comp_reset]
         repair = [k for k in repair if k != COMPONENTS_SECTION]
         comp = self._components_change(comp_changes, comp_expected, comp_reset, comp_repair)
-        res = self._write_config(changes, expected, reset, repair, actor=actor,
-                                 confirm_loosen=confirm_loosen, dry_run=dry_run, comp=comp)
-        if comp is not None and comp.new is not None and not dry_run:
-            # checked again under the store's lock (the same lock as the component manager's
-            # own writes), held until the write; an invalid change never got here, so it never
-            # creates the store
-            from aeroforge.components.store import Store
+        locked = comp is not None and not dry_run and (
+            comp.new is not None or (bool(comp_expected) and comp.root.exists()))
+        if comp is None or not locked:
+            return self._write_config(changes, expected, reset, repair, actor=actor,
+                                      confirm_loosen=confirm_loosen, dry_run=dry_run, comp=comp)
+        # A batch that writes component settings holds the store's lock (the same lock as the
+        # component manager's own writes) around the whole save: the component values are
+        # checked again under it (compare-and-swap) before the settings file's transaction
+        # starts, and written after it, so a conflict on either side saves nothing. An invalid
+        # change never got here, so it never creates the store. Lock order: store, then file.
+        from aeroforge.components.store import Store
 
-            with Store(comp.root).locked():
-                again = self._component_values(comp.root, comp_changes, comp_expected,
-                                               comp_reset, comp_repair)
-                if again.new is not None:
-                    write_component_settings(comp.root, again.new, lock_held=True)
+        with Store(comp.root).locked():
+            again = self._component_values(comp.root, comp_changes, comp_expected,
+                                           comp_reset, comp_repair)
+            res = self._write_config(changes, expected, reset, repair, actor=actor,
+                                     confirm_loosen=confirm_loosen, dry_run=False, comp=again)
+            if again.new is not None:
+                write_component_settings(comp.root, again.new, lock_held=True)
         return res
 
     def _components_change(self, changes: dict[str, Any], expected: dict[str, Any],

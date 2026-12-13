@@ -140,6 +140,37 @@ def test_a_stale_value_conflicts_and_writes_nothing(svc, me, store):
     assert (store / "sources.json").read_bytes() == before
 
 
+def test_a_mixed_save_racing_a_sources_change_saves_nothing(svc, me, store):
+    """The sources change between the first check and the save (another writer, e.g.
+    ``aeroforge components sources add``): the batch is a 409 and the settings file is not
+    written either, so no half of it is saved and no event goes out."""
+    svc.apply_settings({"execution.max_workers": 2}, by=me)
+    ComponentManager(store).add_source("company", MIRROR)
+    cfg = svc.home / "config.json"
+    before_cfg, seen = cfg.read_bytes(), []
+    svc.bus.subscribe(lambda e: seen.append(e))
+    manager = svc.settings_manager
+    original = manager._components_change
+
+    def then_someone_else_writes(*a, **kw):
+        out = original(*a, **kw)  # checked, before the store's lock is taken
+        ComponentManager(store).add_source("other", "https://other.example/index.json")
+        return out
+
+    manager._components_change = then_someone_else_writes  # type: ignore[method-assign]
+    with pytest.raises(SettingsConflictError):
+        svc.apply_settings({"execution.max_workers": 3, "components.update_checks": False},
+                           by=me, expected={"components.sources": [MIRROR]})
+    assert cfg.read_bytes() == before_cfg
+    assert sources_doc(store)["updates"] != "off"
+    assert not [e for e in seen if e["type"] == "settings.updated"]
+    # without the race the same batch saves both halves
+    manager._components_change = original  # type: ignore[method-assign]
+    svc.apply_settings({"execution.max_workers": 3, "components.update_checks": False}, by=me)
+    assert svc.get_settings()["values"]["execution.max_workers"] == 3
+    assert sources_doc(store)["updates"] == "off"
+
+
 def test_dry_run_shows_the_result_and_writes_nothing(client, store):
     r = client.put("/api/settings", json={"changes": {"components.sources": [MIRROR]},
                                           "dry_run": True})
@@ -276,6 +307,20 @@ def test_an_id_that_is_not_a_component_id_is_refused(svc, me):
     assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_request"
 
 
+def test_invalid_requests_get_the_error_body_of_the_api(svc, me):
+    c = api_client(create_app(svc, session=me, component_confirmations=ConfirmationBroker(
+        lambda s: False)))
+    for r in (c.get("/api/components", params={"available": "perhaps"}),
+              c.post("/api/components/confirm", json=["install"])):
+        assert r.status_code == 422, r.text
+        err = r.json()["error"]
+        assert err["code"] == "invalid_request" and err["message"].startswith("invalid request")
+        assert err["details"]["fields"] and "detail" not in r.json()
+    # other routes keep their own validation answer
+    r = c.put("/api/settings", json={"changes": "x"})
+    assert r.status_code == 422 and "detail" in r.json()
+
+
 @pytest.fixture(scope="module")
 def ca(tmp_path_factory):
     return ThrowawayCA(tmp_path_factory.mktemp("ca"))
@@ -307,6 +352,15 @@ def test_install_and_remove_through_the_api_need_the_confirmed_request(tmp_path,
         r = c.post("/api/components/install", json={"id": "fakesolver", "confirmation": tok})
         assert r.status_code == 200, r.text
         assert c.get("/api/components").json()["installed"][0]["id"] == "fakesolver"
+        # verifying re-hashes only; the smoke test (which starts the program) is opt-in
+        from unittest import mock
+
+        with mock.patch.object(manager_mod.subprocess, "run",
+                               wraps=manager_mod.subprocess.run) as run:
+            assert c.get("/api/components/verify").json()[0]["status"] == "ok"
+            assert run.call_count == 0
+            r = c.get("/api/components/verify", params={"smoke": "true"})
+            assert r.json()[0]["status"] == "ok" and run.call_count == 1
         # one use only, and bound to the exact request
         assert c.post("/api/components/install",
                       json={"id": "fakesolver", "confirmation": tok}).status_code == 403
