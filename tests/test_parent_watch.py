@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -28,6 +29,25 @@ def test_pipe_eof_fires_once():
     assert fired.wait(5)
     time.sleep(0.2)
     assert len(reasons) == 1 and "pipe" in reasons[0]
+    os.close(r)
+
+
+def test_the_pipe_watch_leaves_the_pipe_usable_by_other_threads():
+    # Windows: a read blocked on the pipe held its file object's lock, so other calls on it
+    # waited too; the service hung in `import numpy` (a DLL's C runtime calls GetFileType on
+    # stdin while loading). os.fstat calls GetFileType on Windows.
+    r, w = os.pipe()
+    fired = watch_parent(lambda _reason: None, pipe_fd=r, poll_s=0.05,
+                         probe=lambda s: (time.sleep(s), True)[1])
+    time.sleep(0.3)
+    done = threading.Event()
+    threading.Thread(target=lambda: (os.fstat(r), done.set()), daemon=True).start()
+    try:
+        assert done.wait(5), "a call on the watched pipe waited for the watch"
+        assert not fired.is_set()
+    finally:
+        os.close(w)
+    assert fired.wait(5)
     os.close(r)
 
 

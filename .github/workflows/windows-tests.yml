@@ -6,7 +6,13 @@
 # Triggers: a push to a branch named windows-ci/** runs the workflow file of that commit (no merge
 # to main needed); workflow_dispatch runs it on any branch:
 #   gh workflow run windows-tests.yml --ref <branch> [-f suite=false]
-# A push whose head commit message contains "[windows-ci skip-suite]" runs steps 0-3 only.
+# A push whose head commit message contains "[windows-ci skip-suite]" runs the gates only.
+#
+# Jobs: "gates" runs scripts/windows/run_tests.ps1 steps 0-3 (the gates: the Windows-only tests
+# and the portable-code tests). "suite" runs its step 4, the whole-suite REPORT (pytest -m "not
+# slow and not network"), in 3 shards of test files so each job stays well inside its timeout on
+# a 2-vCPU runner. The suite jobs are continue-on-error: their failures are listed for triage
+# and do not fail the run, whose conclusion is the gates'.
 #
 # Security: read-only token (contents: read), no secrets, no signing, no publishing; the checkout
 # does not persist credentials; every third-party action is pinned to a full commit SHA (the tag in
@@ -42,10 +48,10 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
-  windows:
-    name: windows (${{ matrix.arch }})
+  gates:
+    name: gates (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -92,13 +98,9 @@ jobs:
           "ImageOS=$env:ImageOS ImageVersion=$env:ImageVersion"
           (Get-CimInstance Win32_OperatingSystem) | Format-List Caption, Version, BuildNumber, OSArchitecture
 
-      - name: scripts/windows/run_tests.ps1
-        env:
-          SUITE: ${{ github.event_name == 'workflow_dispatch' && inputs.suite || github.event_name == 'push' && !contains(github.event.head_commit.message, '[windows-ci skip-suite]') }}
+      - name: scripts/windows/run_tests.ps1 -SkipSuite (steps 0-3, the gates)
         run: |
-          $runArgs = @{ OutDir = "windows-test-results" }
-          if ($env:SUITE -ne "true") { $runArgs.SkipSuite = $true }
-          & .\scripts\windows\run_tests.ps1 @runArgs
+          & .\scripts\windows\run_tests.ps1 -OutDir windows-test-results -SkipSuite
           exit $LASTEXITCODE
 
       - name: Summary
@@ -115,7 +117,90 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-test-results-${{ matrix.arch }}
+          name: windows-gates-${{ matrix.arch }}
+          path: |
+            windows-test-results/**/*.xml
+            windows-test-results/**/*.log
+            windows-test-results/summary.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+  suite:
+    name: suite report (${{ matrix.arch }}, shard ${{ matrix.shard }}/3)
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.suite) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[windows-ci skip-suite]')) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    # a REPORT, not a gate: failures are triaged, they do not fail the run
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+        arch: [x64]
+        include:
+          - arch: x64
+            runner: windows-latest
+          # Windows arm64 standard runners (windows-11-arm) are free for public repositories only;
+          # this repository is private. Enable when the repo is public:
+          # - arch: arm64
+          #   runner: windows-11-arm
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ matrix.arch }}-
+
+      - name: Runner image
+        run: |
+          "ImageOS=$env:ImageOS ImageVersion=$env:ImageVersion"
+          (Get-CimInstance Win32_OperatingSystem) | Format-List Caption, Version, BuildNumber, OSArchitecture
+
+      - name: scripts/windows/run_tests.ps1 -SuiteOnly (step 4, shard ${{ matrix.shard }}/3)
+        run: |
+          & .\scripts\windows\run_tests.ps1 -OutDir windows-test-results -SuiteOnly `
+            -SuiteShard "${{ matrix.shard }}/3" -SuiteWorkers ([Environment]::ProcessorCount)
+          exit $LASTEXITCODE
+
+      - name: Summary
+        if: always()
+        run: |
+          if (Test-Path windows-test-results/summary.txt) {
+            Get-Content windows-test-results/summary.txt
+            "``````" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+            Get-Content windows-test-results/summary.txt | Out-File -Append $env:GITHUB_STEP_SUMMARY
+            "``````" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload test logs and JUnit XML
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-suite-${{ matrix.arch }}-shard-${{ matrix.shard }}
           path: |
             windows-test-results/**/*.xml
             windows-test-results/**/*.log
