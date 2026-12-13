@@ -20,13 +20,12 @@ import json
 import os
 import re
 import select
-import signal
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
-from _live_server import run_server, start_server
+from _live_server import run_server, start_server, stop_server
 from _worker_ports import describe, worker_ports
 from fastapi.testclient import TestClient
 
@@ -407,13 +406,7 @@ def _ready(proc: subprocess.Popen, port: int, tfile: Path) -> str:
 
 
 def _stop(proc: subprocess.Popen) -> None:
-    if proc.poll() is None:
-        proc.send_signal(signal.SIGTERM)
-        try:
-            proc.wait(20)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(10)
+    stop_server(proc)  # SIGTERM on POSIX; on Windows the parent-pipe close (both graceful)
 
 
 def _exchange(port: int, code: str, origin: str) -> tuple[int, bytes]:

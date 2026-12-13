@@ -57,6 +57,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from aeroforge.portable.console import is_terminal
 from aeroforge.server import HOST, PORT
 from aeroforge.textsafe import printable
 
@@ -170,28 +171,9 @@ def choose_ui_dir(ui_dir: Path | None, ui_origins: list[str] | None, *, no_serve
 
 
 def _is_terminal(stream: Any) -> bool:
-    """Whether ``stream`` is an interactive terminal (the launch link is printed only there).
-    On Windows ``isatty()`` is true for every character device, the ``NUL`` device included
-    (output sent to ``subprocess.DEVNULL``): there only a console handle counts."""
-    try:
-        if stream is None or not stream.isatty():
-            return False
-        return sys.platform != "win32" or _windows_console(stream.fileno())
-    except (AttributeError, OSError, ValueError):
-        return False
-
-
-def _windows_console(fd: int) -> bool:  # pragma: no cover - Windows only
-    """True if ``fd`` is a console handle: ``GetConsoleMode`` succeeds on it."""
-    import ctypes
-    import msvcrt
-    from ctypes import wintypes
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    k32.GetConsoleMode.restype = wintypes.BOOL
-    mode = wintypes.DWORD()
-    return bool(k32.GetConsoleMode(msvcrt.get_osfhandle(fd), ctypes.byref(mode)))
+    """Whether ``stream`` is an interactive terminal (the launch link is printed only there);
+    a ``NUL`` device on Windows is not (:func:`aeroforge.portable.console.is_terminal`)."""
+    return is_terminal(stream)
 
 
 def _server_class() -> type:
@@ -530,7 +512,7 @@ def main(argv: list[str] | None = None) -> None:
         # Installing, updating or removing components over the API needs a confirmation
         # typed on this server's terminal; a server without one (the desktop app's) refuses.
         confirmations = None
-        if sys.stdin.isatty() and sys.stderr.isatty():
+        if _is_terminal(sys.stdin) and _is_terminal(sys.stderr):
             from aeroforge.components.service_api import ConfirmationBroker, tty_prompt
 
             confirmations = ConfirmationBroker(tty_prompt)

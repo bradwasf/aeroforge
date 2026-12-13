@@ -76,7 +76,7 @@ def test_transplant_with_text_edited_project_ids_is_still_refused(tmp_path):
     created = next(x for x in lines if '"revision_created"' in x and r in x)
     head = (b.root / "log.head").read_text().split()[0]
     forged = _PID.sub(f'"project":"{b.project_id}"', _PREV.sub(f'"prev":"{head}"', created))
-    with open(b.root / "log.jsonl", "a") as f:
+    with open(b.root / "log.jsonl", "a", newline="") as f:
         f.write(forged + "\n")
     q = Project.open(b.root)
     with pytest.raises(LogIntegrityError, match=r"log\.head"):
@@ -88,7 +88,7 @@ def test_transplant_with_text_edited_project_ids_is_still_refused(tmp_path):
     text = (a.root / "approvals" / f"{r}.json").read_text()
     d = c.commit(named("d"), author="bot", author_kind="ai_agent", message="m").id
     (c.root / "approvals" / f"{d}.json").write_text(
-        text.replace(r, d).replace(a.project_id, c.project_id)
+        text.replace(r, d).replace(a.project_id, c.project_id), newline=""
     )
     with pytest.raises(ApprovalIntegrityError):
         c.status(d)
@@ -101,8 +101,8 @@ def _announce_and_append(root: Path, obj: dict) -> str:
     line = canonical_json(
         {**obj, "project": json.loads((root / "project.json").read_text())["id"], "prev": tip}
     )
-    (root / "log.head").write_text(f"{tip} {_sha(line)}\n")
-    with open(root / "log.jsonl", "a") as f:
+    (root / "log.head").write_text(f"{tip} {_sha(line)}\n", newline="")
+    with open(root / "log.jsonl", "a", newline="") as f:
         f.write(line + "\n")
     return line
 
@@ -147,7 +147,7 @@ def test_log_resealed_is_never_adopted_by_recovery_but_reseal_completes_it(tmp_p
     p.commit(named("a"), author="bot", author_kind="ai_agent", message="m")
     p.log_event("note_a")
     log = p.root / "log.jsonl"
-    log.write_text(log.read_text().replace('"note_a"', '"note_x"'))  # damage
+    log.write_text(log.read_text().replace('"note_a"', '"note_x"'), newline="")  # damage
     real = store_mod.atomic_write
     seen = []
 
@@ -175,7 +175,7 @@ def test_project_without_an_id_fails_closed(tmp_path):
     p = Project.create(tmp_path / "p", "x")
     doc = json.loads((p.root / "project.json").read_text())
     del doc["id"]
-    (p.root / "project.json").write_text(json.dumps(doc))
+    (p.root / "project.json").write_text(json.dumps(doc), newline="")
     q = Project.open(p.root)
     with pytest.raises(LogIntegrityError, match="project id"):
         q.verify_log()

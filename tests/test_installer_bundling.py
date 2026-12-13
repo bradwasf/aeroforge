@@ -45,6 +45,7 @@ from __future__ import annotations
 import importlib.metadata as im
 import importlib.util
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -434,10 +435,15 @@ def test_s2_strip_interpreter(tmp_path, loaded):
 # ---------------------------------------------------------------------------------------------
 # F2: build_runtime.main, driven with the external tools replaced (no download, no build)
 # ---------------------------------------------------------------------------------------------
+#: the standard library folder of a python-build-standalone tree, relative to its root
+_LIB = ("Lib",) if os.name == "nt" else ("lib", "python3.13")
+
+
 def _fake_build(tmp_path: Path, monkeypatch, br, blockers: list[str], allow: bool):
-    """Run ``br.main`` against a fake python-build-standalone tree; return (out, calls, gate)."""
+    """Run ``br.main`` against a fake python-build-standalone tree (the layout of this
+    platform's: ``python.exe``, ``Lib`` and ``Scripts`` on Windows); return (out, calls, gate)."""
     src = tmp_path / "pbs" / "python"
-    lib = src / "lib" / "python3.13"
+    lib = src.joinpath(*_LIB)
     site = lib / "site-packages"
     for rel, text in {"ensurepip/__init__.py": "x", "ensurepip/_bundled/pip.whl": "w",
                       "json/__init__.py": "x"}.items():
@@ -447,9 +453,17 @@ def _fake_build(tmp_path: Path, monkeypatch, br, blockers: list[str], allow: boo
     _dist(site, "pip", {"pip/__init__.py": "x", "pip/_vendor/rich/tests/test_x.py": "t",
                         "pip/_vendor/typing_extensions.pyi": "s"})
     _dist(site, "Pkg", {"pkg/__init__.py": "x", "pkg/tests/test_a.py": "t"})
-    (src / "bin").mkdir(parents=True)
-    for f in ("python3", "pip3", "pip3.13"):
-        (src / "bin" / f).write_text("#!")
+    if os.name == "nt":
+        (src / "Scripts").mkdir(parents=True)
+        (src / "python.exe").write_text("MZ")
+        for f in ("pip.exe", "pip3.exe", "pip3.13.exe"):
+            (src / "Scripts" / f).write_text("MZ")
+        python = src / "python.exe"
+    else:
+        (src / "bin").mkdir(parents=True)
+        for f in ("python3", "pip3", "pip3.13"):
+            (src / "bin" / f).write_text("#!")
+        python = src / "bin" / "python3"
     calls: list[list[str]] = []
     gate: list[dict] = []
 
@@ -474,7 +488,7 @@ def _fake_build(tmp_path: Path, monkeypatch, br, blockers: list[str], allow: boo
     (tmp_path / "desktop").mkdir()
     monkeypatch.setattr(br, "DESKTOP", tmp_path / "desktop")
     monkeypatch.setattr(br, "run", fake_run)
-    monkeypatch.setattr(br, "find_python", lambda d: src / "bin" / "python3")
+    monkeypatch.setattr(br, "find_python", lambda d: python)
     monkeypatch.setattr(br, "check_bundle", fake_gate)
     monkeypatch.setattr(br, "pinned_record_packages", lambda: set())
     out = tmp_path / "runtime"
@@ -501,7 +515,7 @@ def test_f2_main_strips_policy_exclusions_before_the_gate(tmp_path, monkeypatch)
     (The real gate would refuse the runtime; the stubbed gate here records what it saw.)"""
     br = _load("build_runtime")
     out, _calls, gate = _fake_build(tmp_path, monkeypatch, br, [], allow=False)
-    site = tmp_path / "pbs" / "python" / "lib" / "python3.13" / "site-packages"
+    site = tmp_path.joinpath("pbs", "python", *_LIB, "site-packages")
     casadi = br.la.Policy.load().find_override("python", "casadi", "3.8.2")
     assert casadi is not None and casadi.bundle_exclude, "casadi 3.8.2 bundle_exclude entries"
     info = _dist(site, "casadi", {"casadi/__init__.py": "x", "casadi/libcoinmetis.2.dylib": "metis"})
@@ -513,8 +527,8 @@ def test_f2_main_strips_policy_exclusions_before_the_gate(tmp_path, monkeypatch)
         seen.append((Path(s) / "casadi" / "libcoinmetis.2.dylib").exists()) or gate_fn(s, ex)))
     assert br.main() == 0
     assert seen == [False] and len(gate) == 1, "the METIS library must be gone before the licence gate runs"
-    assert not (out / "lib" / "python3.13" / "site-packages" / "casadi" / "libcoinmetis.2.dylib").exists()
-    assert (out / "lib" / "python3.13" / "site-packages" / "casadi" / "__init__.py").exists()
+    assert not out.joinpath(*_LIB, "site-packages", "casadi", "libcoinmetis.2.dylib").exists()
+    assert out.joinpath(*_LIB, "site-packages", "casadi", "__init__.py").exists()
     manifest = json.loads((out / "RUNTIME.json").read_text())
     mods = [m for m in manifest["package_modifications"] if m["package"] == "casadi"]
     assert [m["removed"] for m in mods] == ["casadi/libcoinmetis.2.dylib"], mods
@@ -545,8 +559,8 @@ def test_f2_main_gate_gets_excluded_extras_and_pip_goes_first(tmp_path, monkeypa
     assert any(w.endswith("ensurepip") for w in what), what
     ens = next(r for r in manifest["interpreter_removals"] if r["removed"].endswith("ensurepip"))
     assert ens["files"] == 2 and "pip" in ens["reason"]
-    assert not (out / "lib" / "python3.13" / "ensurepip").exists()
-    assert (out / "lib" / "python3.13" / "json" / "__init__.py").exists()
+    assert not out.joinpath(*_LIB, "ensurepip").exists()
+    assert out.joinpath(*_LIB, "json", "__init__.py").exists()
 
 
 def test_f2_test_builds_record_their_blockers(tmp_path, monkeypatch):

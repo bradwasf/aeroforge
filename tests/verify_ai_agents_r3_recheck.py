@@ -159,7 +159,7 @@ def test_r3_f1_fingerprint_sees_ctime_unit(tmp_path):
     f = tmp_path / "bin"
     f.write_bytes(b"#!/bin/sh\n# AAAA\n")
     fp = fingerprint(str(f))
-    time.sleep(0.01)  # a ctime tick on file systems with coarse timestamps
+    time.sleep(0.05)  # a ctime tick on coarse clocks (NTFS ChangeTime: the 15.6 ms system tick)
     _rewrite_in_place_same_size_and_mtime(f, b"AAAA", b"BBBB")
     assert fingerprint(str(f)) != fp
 

@@ -37,6 +37,12 @@ def _model(i: int) -> dict:
     return d
 
 
+def _kill_self() -> None:
+    """A real ``kill -9`` of this process. Windows has no SIGKILL: ``os.kill`` there is
+    ``TerminateProcess(handle, 9)``, as abrupt (no ``finally``, no flush), exit status 9."""
+    os.kill(os.getpid(), getattr(signal, "SIGKILL", 9))
+
+
 def _arm(kill_at: int | None, torn: bool) -> None:
     count = [0]
 
@@ -45,14 +51,15 @@ def _arm(kill_at: int | None, torn: bool) -> None:
             count[0] += 1
             if kill_at is not None and count[0] == kill_at and torn and name == "append_line":
                 raw = (data + "\n").encode("utf-8")
-                fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+                fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT  # binary: no CRLF on Windows
+                             | getattr(os, "O_BINARY", 0), 0o644)
                 os.write(fd, raw[: len(raw) // 2])
                 os.fsync(fd)
                 os.close(fd)
-                os.kill(os.getpid(), signal.SIGKILL)
+                _kill_self()
             out = fn(path, data, *a, **k)
             if kill_at is not None and count[0] == kill_at:
-                os.kill(os.getpid(), signal.SIGKILL)
+                _kill_self()
             return out
 
         return inner

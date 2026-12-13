@@ -91,11 +91,11 @@ def _append_chained(
         {"ts": "2026-12-10T00:00:00+00:00", "event": event, "project": pid, "prev": tip}
     )
     if announce and not move_head:
-        (root / "log.head").write_text(f"{tip} {sha(line)}\n")
+        (root / "log.head").write_text(f"{tip} {sha(line)}\n", newline="")
     with open(log, "ab") as f:
         f.write(line.encode() + (b"\n" if newline else b""))
     if move_head:
-        (root / "log.head").write_text(sha(line) + "\n")
+        (root / "log.head").write_text(sha(line) + "\n", newline="")
     return line
 
 
@@ -140,7 +140,7 @@ def setup_edited(root: Path) -> dict[str, Any]:
     log = root / "log.jsonl"
     lines = log.read_text().splitlines()
     lines[-2] = lines[-2].replace('"note_a"', '"note_x"')  # breaks the link to the next line
-    log.write_text("\n".join(lines) + "\n")
+    log.write_text("\n".join(lines) + "\n", newline="")
     return ctx
 
 

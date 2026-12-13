@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
-from _live_server import start_server
+from _live_server import start_server, stop_server
 from _worker_ports import describe, worker_ports
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
@@ -564,13 +564,7 @@ class Live:
         return status, out
 
     def stop(self, sig=signal.SIGTERM):
-        if self.proc.poll() is None:
-            self.proc.send_signal(sig)
-            try:
-                self.proc.wait(20)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(10)
+        stop_server(self.proc, sig)  # on Windows: the parent-pipe close (no graceful signal)
 
 
 @pytest.fixture

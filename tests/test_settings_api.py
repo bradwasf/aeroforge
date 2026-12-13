@@ -296,7 +296,8 @@ ROUND_TRIPS = [
     ("ui.theme", "dark"),                               # enum
     ("assistant.providers.codex.enabled", False),       # bool
     ("assistant.providers.claude.model", "claude-opus-5-5"),  # string
-    ("assistant.providers.claude.binary_path", "/opt/claude/bin/claude"),  # path
+    ("assistant.providers.claude.binary_path",                    # path (absolute here)
+     r"C:\opt\claude\bin\claude.exe" if os.name == "nt" else "/opt/claude/bin/claude"),
     ("agent.run_allowlist", ["planform", "aero.*"]),    # string list
     ("agent.projects", ["demo"]),                       # project list
     ("ui.display_units", {"m": "ft", "kg": "lb"}),      # unit map

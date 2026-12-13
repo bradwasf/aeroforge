@@ -161,6 +161,8 @@ def test_w2_valid_aircraft_exports_without_warning(w2):
 site = R5L.site
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: chmod cannot make a "
+                    "directory unlistable on Windows (access there is an ACL)")
 def test_l1_unlistable_directories_at_any_depth_are_reported(site):
     s, di, _ = site
     deep = s / "some_pkg/lib/a/b"
@@ -176,6 +178,8 @@ def test_l1_unlistable_directories_at_any_depth_are_reported(site):
     assert any("some_pkg/shut: directory cannot be listed" in x for x in p), p
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: chmod cannot make a "
+                    "directory unlistable on Windows (access there is an ACL)")
 def test_l1_unlistable_top_level_package_directory_is_reported(site):
     s, di, _ = site
     (s / "some_pkg").chmod(0o300)

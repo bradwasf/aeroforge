@@ -184,10 +184,12 @@ def test_l2_sourceless_bytecode_beside_the_package_is_reported(site):
 # ------------------------------------------------------------------------- L3 sneak attempts
 def test_l3_fifo_and_broken_symlink_are_reported(site):
     s, di, _ = site
-    os.mkfifo(s / "some_pkg/lib/pipe")
+    fifo = hasattr(os, "mkfifo")  # a FIFO in a directory is POSIX-only (Windows pipes are not files)
+    if fifo:
+        os.mkfifo(s / "some_pkg/lib/pipe")
     os.symlink(s / "nowhere", s / "some_pkg/lib/dangling.dylib")
     p = _problems(di)
-    assert any("pipe: not in RECORD" in x for x in p) and any("dangling" in x for x in p), p
+    assert (not fifo or any("pipe: not in RECORD" in x for x in p)) and any("dangling" in x for x in p), p
 
 
 # R5-L1 fixed (implementer, §16): os.walk(onerror=...) reports a directory it cannot list.

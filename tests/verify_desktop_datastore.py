@@ -14,7 +14,6 @@ import errno
 import hashlib
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -110,7 +109,7 @@ def _kill_mid_migration(tmp_path: Path, home: Path) -> Path:
             assert p.poll() is None, "migration subprocess died early"
             assert time.time() < deadline
             time.sleep(0.05)
-        os.kill(p.pid, signal.SIGKILL)  # our own child
+        p.kill()  # our own child; SIGKILL on POSIX, TerminateProcess on Windows: no clean-up runs
     finally:
         p.wait(30)
     return backups
@@ -176,7 +175,9 @@ def test_cli_reports_enospc_as_a_failure(tmp_path, monkeypatch, capsys):
     assert "No space left" in out["message"] and _tree(home) == before
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads mode-000 files")
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: chmod(0) does not make a "
+                    "file unreadable on Windows (access there is an ACL)")
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="root reads mode-000 files")
 def test_unreadable_file_aborts_before_any_change(tmp_path):
     home = _v1_home(tmp_path)
     secret = home / "projects" / "alpha" / "graph.json"

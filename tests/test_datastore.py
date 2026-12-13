@@ -286,7 +286,12 @@ def test_restore_moves_aside_whatever_replaced_a_link(tmp_path, legacy_home):
     (legacy_home / "config.json").unlink()
     (legacy_home / "config.json").symlink_to(target)
     backup = DS.create_backup(legacy_home, tmp_path / "b", from_version=0, to_version=1)
-    assert json.loads((backup / "manifest.json").read_text())["links"] == {"config.json": str(target)}
+    links = json.loads((backup / "manifest.json").read_text())["links"]
+    # the target as the OS reports the link (os.readlink): str(target) on POSIX, the
+    # extended-length form (\\?\C:\...) on Windows; either way it names this file
+    assert links == {"config.json": os.readlink(legacy_home / "config.json")}
+    names = (str(target), "\\\\?\\" + str(target)) if os.name == "nt" else (str(target),)
+    assert links["config.json"] in names
     (legacy_home / "config.json").unlink()
     (legacy_home / "config.json").mkdir()  # something that cannot simply be replaced
     (legacy_home / "config.json" / "x").write_text("x")

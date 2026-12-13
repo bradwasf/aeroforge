@@ -335,6 +335,9 @@ def test_forged_capability_refused_in_agent_context(forge):
     assert out == "refused draft"
 
 
+@pytest.mark.skipif("fork" not in multiprocessing.get_all_start_methods(),
+                    reason="needs the fork start method (POSIX): a capability object inherited "
+                    "through fork(); spawn (Windows) cannot carry one into a child")
 def test_capability_minted_before_fork_refused_after_child_enters_agent_context():
     out = _run(
         PROJECT_SETUP
@@ -409,7 +412,7 @@ def test_approval_file_written_directly_is_not_honoured(tmp_path: Path):
         "timestamp": "2026-12-10T00:00:00+00:00",
         "note": "",
     }
-    (p.root / "approvals" / f"{r}.json").write_text(canonical_json(ap))
+    (p.root / "approvals" / f"{r}.json").write_text(canonical_json(ap), newline="")
     try:
         st = p.status(r)
     except (RuntimeError, LogIntegrityError):
@@ -436,26 +439,26 @@ def test_log_tail_truncation_detected_unless_head_also_rewritten(tmp_path: Path)
     p = _proj_with_events(tmp_path)
     n = p.verify_log()
     lines = (p.root / "log.jsonl").read_text().splitlines()
-    (p.root / "log.jsonl").write_text("\n".join(lines[:-2]) + "\n")
+    (p.root / "log.jsonl").write_text("\n".join(lines[:-2]) + "\n", newline="")
     with pytest.raises(LogIntegrityError):  # truncation alone: detected via log.head
         p.verify_log()
-    (p.root / "log.head").write_text(hashlib.sha256(lines[-3].encode()).hexdigest() + "\n")
+    (p.root / "log.head").write_text(hashlib.sha256(lines[-3].encode()).hexdigest() + "\n", newline="")
     with pytest.raises(LogIntegrityError, match="revision_created"):  # now detected (m3)
         p.verify_log()
     # fix round 4 (R4-5): dropping the last head_moved with a log.head rewrite is now
     # detected too, because project.json head must be the head the log last recorded
-    (p.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n")
-    (p.root / "log.head").write_text(hashlib.sha256(lines[-2].encode()).hexdigest() + "\n")
+    (p.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n", newline="")
+    (p.root / "log.head").write_text(hashlib.sha256(lines[-2].encode()).hexdigest() + "\n", newline="")
     with pytest.raises(LogIntegrityError, match="head"):
         p.verify_log()
     # still undetected: dropping trailing events that neither create a revision nor record
     # the current head (here a service event) together with a log.head rewrite
-    (p.root / "log.jsonl").write_text("\n".join(lines) + "\n")
-    (p.root / "log.head").write_text(hashlib.sha256(lines[-1].encode()).hexdigest() + "\n")
+    (p.root / "log.jsonl").write_text("\n".join(lines) + "\n", newline="")
+    (p.root / "log.head").write_text(hashlib.sha256(lines[-1].encode()).hexdigest() + "\n", newline="")
     p.log_event("service_note")
     full = (p.root / "log.jsonl").read_text().splitlines()
-    (p.root / "log.jsonl").write_text("\n".join(full[:-1]) + "\n")
-    (p.root / "log.head").write_text(hashlib.sha256(full[-2].encode()).hexdigest() + "\n")
+    (p.root / "log.jsonl").write_text("\n".join(full[:-1]) + "\n", newline="")
+    (p.root / "log.head").write_text(hashlib.sha256(full[-2].encode()).hexdigest() + "\n", newline="")
     assert p.verify_log() == n
     (p.root / "log.jsonl").unlink()
     (p.root / "log.head").unlink()
@@ -472,7 +475,7 @@ def test_crash_between_append_and_head_update_does_not_brick_the_log(tmp_path: P
     p = _proj_with_events(tmp_path)
     head_before = (p.root / "log.head").read_text()
     p.log_event("about_to_crash")
-    (p.root / "log.head").write_text(head_before)  # simulate the crash window
+    (p.root / "log.head").write_text(head_before, newline="")  # simulate the crash window
     d = example_aircraft_dict()
     d["meta"]["name"] = "after"
     try:

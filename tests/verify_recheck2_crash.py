@@ -186,7 +186,7 @@ def run_in_subprocess(op: str, tmp: Path) -> dict[str, list[str]]:
     for n, (i, call, mode) in enumerate(_cases(op, tmp)):
         root = tmp / f"s{n}" / "p"
         ctx = H.OPS[op][0](root)
-        (root.parent / "ctx.json").write_text(json.dumps(ctx))
+        (root.parent / "ctx.json").write_text(json.dumps(ctx), newline="")
         pre = (root / "log.jsonl").read_bytes()
         pre_head = (root / "log.head").read_text().strip()
         r = subprocess.run(

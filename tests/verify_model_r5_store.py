@@ -268,10 +268,10 @@ def test_s3_reannounced_head_move_with_project_json_on_previous_is_restored(trai
     # every hash below is read from a file (prev fields, log.head), none is computed
     tip = (p.root / "log.head").read_text().split()[0]
     hashes_after = [json.loads(raw)["prev"] for raw in lines[idx + 1 :]] + [tip]
-    (p.root / "log.head").write_text(" ".join([moved["prev"], *hashes_after]) + "\n")
+    (p.root / "log.head").write_text(" ".join([moved["prev"], *hashes_after]) + "\n", newline="")
     doc = json.loads((p.root / "project.json").read_text())
     doc["head"] = r0
-    (p.root / "project.json").write_text(json.dumps(doc, indent=2))
+    (p.root / "project.json").write_text(json.dumps(doc, indent=2), newline="")
     q = Project.open(p.root, clock=H4.clock)
     evs = list(q.events())
     assert q.head == r1
@@ -286,7 +286,7 @@ def test_s3_head_edit_without_reannouncing_is_detected(tmp_path):
     p.commit(H4.named("b"), author="ana", author_kind="human", message="m")
     doc = json.loads((p.root / "project.json").read_text())
     doc["head"] = r0
-    (p.root / "project.json").write_text(json.dumps(doc, indent=2))
+    (p.root / "project.json").write_text(json.dumps(doc, indent=2), newline="")
     with pytest.raises(LogIntegrityError, match="head"):
         Project.open(p.root, clock=H4.clock).verify_log()
 
@@ -306,7 +306,7 @@ def test_s1_oracle_is_not_vacuous_with_this_injector(tmp_path):
     root, _ = _crash("set_head", tmp_path, 2, "after")  # project.json written, head not moved
     data = H4.read_log(root)
     (root / "log.jsonl").write_bytes(data[: data[:-1].rfind(b"\n") + 1])
-    (root / "log.head").write_text((root / "log.head").read_text().split()[0] + "\n")
+    (root / "log.head").write_text((root / "log.head").read_text().split()[0] + "\n", newline="")
     v = R4._check_ordinary(root, pre, intended2, [data], pre_head)
     assert v and v[0].startswith("C4 open/verify"), v
 

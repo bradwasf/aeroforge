@@ -110,8 +110,10 @@ def _wait_files(L, env, timeout: float = 20) -> list[str]:
 # ---------------------------------------------------------------------------------------------
 # O-1: SIGTERM, SIGINT, SIGHUP to the app
 # ---------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP], ids=lambda s: s.name)
-def test_o1_termination_signal_stops_the_service_and_exits_zero(L, prepared, tmp_path, sig):
+# by name: signal.SIGHUP does not exist on Windows, where this module still has to import
+@pytest.mark.parametrize("signame", ["SIGTERM", "SIGINT", "SIGHUP"])
+def test_o1_termination_signal_stops_the_service_and_exits_zero(L, prepared, tmp_path, signame):
+    sig = getattr(signal, signame)
     env = L.Env(tmp_path, "sig", prepared["n"], prepared["ca"])
     p = _start_idle(L, env)
     try:

@@ -133,7 +133,7 @@ def test_R3_6_no_production_json_writer_on_this_branch() -> None:
     the evaluator's in-memory round trip goes through the importer, which refuses NaN/Infinity
     (test_R3_6_definition_round_trip_refuses_non_finite)."""
     hits = sorted(
-        str(p.relative_to(ROOT))
+        p.relative_to(ROOT).as_posix()
         for p in (ROOT / "python" / "aeroforge" / "airfoil").rglob("*.py")
         if re.search(r"json\.dumps?\(", p.read_text())
     )

@@ -90,16 +90,16 @@ def test_r3_strip_removes_only_the_listed_directory(tmp_path):
     site = tmp_path / "site-packages"
     db = site / "aerosandbox" / "geometry" / "airfoil" / "airfoil_database"
     db.mkdir(parents=True)
-    (db / "s1223.dat").write_text("S1223\n1 0\n")
-    (db / "e423.dat").write_text("E423\n1 0\n")
+    (db / "s1223.dat").write_text("S1223\n1 0\n", newline="")
+    (db / "e423.dat").write_text("E423\n1 0\n", newline="")
     keep = site / "aerosandbox" / "geometry" / "airfoil" / "airfoil.py"
-    keep.write_text("# code\n")
+    keep.write_text("# code\n", newline="")
     info = site / "aerosandbox-4.2.9.dist-info"
     info.mkdir()
     (info / "RECORD").write_text(
         "aerosandbox/geometry/airfoil/airfoil.py,sha256=x,7\n"
         "aerosandbox/geometry/airfoil/airfoil_database/s1223.dat,sha256=y,11\n"
-        "aerosandbox/geometry/airfoil/airfoil_database/e423.dat,sha256=z,10\n")
+        "aerosandbox/geometry/airfoil/airfoil_database/e423.dat,sha256=z,10\n", newline="")
     done = br.strip_package_data(site)
     assert not db.exists() and keep.exists()
     assert (info / "RECORD").read_text() == "aerosandbox/geometry/airfoil/airfoil.py,sha256=x,7\n"
@@ -112,7 +112,7 @@ def test_r3_strip_removes_only_the_listed_directory(tmp_path):
     # fail closed: if upstream moves the database, the build stops instead of shipping it
     moved = site / "aerosandbox" / "data" / "airfoil_database"
     moved.mkdir(parents=True)
-    (moved / "naca0012.dat").write_text("NACA0012\n1 0\n")
+    (moved / "naca0012.dat").write_text("NACA0012\n1 0\n", newline="")
     with pytest.raises(SystemExit, match="update STRIP_PACKAGE_DATA"):
         br.strip_package_data(site)
 
@@ -207,10 +207,10 @@ def test_r6_every_rule_fails_closed_when_its_data_moves(tmp_path):
     for rel, sentinel, _reason in br.STRIP_PACKAGE_DATA["aerosandbox"]:
         site = tmp_path / rel.replace("/", "_") / "site-packages"
         (site / "aerosandbox-9.9.9.dist-info").mkdir(parents=True)
-        (site / "aerosandbox-9.9.9.dist-info" / "RECORD").write_text("")
+        (site / "aerosandbox-9.9.9.dist-info" / "RECORD").write_text("", newline="")
         name = sentinel.replace("*", "moved")
         moved = site / "aerosandbox" / "somewhere_new" / name
         moved.parent.mkdir(parents=True)
-        moved.write_text("data")
+        moved.write_text("data", newline="")
         with pytest.raises(SystemExit, match="update STRIP_PACKAGE_DATA"):
             br.strip_package_data(site)

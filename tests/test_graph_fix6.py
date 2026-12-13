@@ -193,7 +193,8 @@ def test_r6_5_loaded_image_identity_matches_the_file_for_real_binaries():
         path, base = _native.address_info(md)
         assert path == os.path.realpath(mod.__file__)
         mem = _native.image_id_in_memory(base)
-        assert mem is not None and mem.split(":", 1)[0] in ("macho-uuid", "elf-uuid")
+        kinds = ("pe",) if os.name == "nt" else ("macho-uuid", "elf-uuid")  # the platform's format
+        assert mem is not None and mem.split(":", 1)[0] in kinds
         assert _native.image_id_of_bytes(Path(path).read_bytes(), mem) == mem
 
 

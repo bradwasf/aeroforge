@@ -377,7 +377,7 @@ def test_e5_owner_seam_is_unreachable_from_config_env_or_cli():
     """c6160f8 retarget (verifier, §10): the seam is ``_meta`` and the explicit rule takes a
     ``code_dir`` (tests and ``dry_run_ui_dir`` only); neither is reachable from production."""
     pkg = ROOT / "python" / "aeroforge"
-    users = [str(f.relative_to(ROOT)) for f in pkg.rglob("*.py")
+    users = [f.relative_to(ROOT).as_posix() for f in pkg.rglob("*.py")
              if re.search(r"\b_meta\b|code_dir=", f.read_text())]
     assert users == ["python/aeroforge/server/uitree.py"], users
     src = (pkg / "server" / "uitree.py").read_text()
@@ -666,7 +666,7 @@ def test_e3_every_production_create_app_call_is_safe():
     calls = {}
     for f in pkg.rglob("*.py"):
         for m in re.finditer(r"(?:=|return)\s*create_app\((.*?)\)\s*(?:\n|\.)", f.read_text(), re.S):
-            calls.setdefault(str(f.relative_to(ROOT)), []).append(" ".join(m.group(1).split()))
+            calls.setdefault(f.relative_to(ROOT).as_posix(), []).append(" ".join(m.group(1).split()))
     assert set(calls) == {"python/aeroforge/server/cli.py", "python/aeroforge/server/openapi.py"}, calls
     assert calls["python/aeroforge/server/openapi.py"] == ["svc"]  # dev mode, no ui_dir
     (cli_call,) = calls["python/aeroforge/server/cli.py"]
@@ -693,7 +693,7 @@ def test_e3_library_default_still_includes_the_dev_origins(tmp_path):
 def test_e7_c16_scan_is_not_vacuous():
     pkg = ROOT / "python" / "aeroforge"
     scanned = [f for f in pkg.rglob("*.py") if "server" not in f.parts]
-    names = {str(f.relative_to(pkg)) for f in scanned}
+    names = {f.relative_to(pkg).as_posix() for f in scanned}
     assert {"cli.py", "mcp/server.py", "service/tools.py"} <= names, sorted(names)[:10]
     pat = re.compile(r"ui_origin|LaunchCodes|write_launch_origin|ALLOWED_ORIGINS")
     assert [f for f in scanned if pat.search(f.read_text())] == []  # today: none match

@@ -38,7 +38,7 @@ from collections.abc import Sequence
 from typing import Any
 
 __all__ = ["ENTRY", "TETHER_GRACE_S", "free_port", "run_server", "start_server",
-           "start_tethered", "stop_tethered"]
+           "start_tethered", "stop_server", "stop_tethered"]
 
 #: The server's entry point, as ``python -c`` code (``aeroforge-server`` = ``aeroforge.server.cli:main``).
 ENTRY = "from aeroforge.server.cli import main; main()"
@@ -77,6 +77,27 @@ def start_server(*args: object, code: str = ENTRY, **popen: Any) -> subprocess.P
     (``proc.stdin``), and closing it is a graceful stop."""
     _no_stdin(popen)
     return subprocess.Popen(_server_argv(args, code), stdin=subprocess.PIPE, **popen)
+
+
+def stop_server(proc: subprocess.Popen, sig: int = signal.SIGTERM, timeout: float = 20.0) -> None:
+    """Stop a server from :func:`start_server` gracefully (it removes its token, launch-link and
+    origin files), killing it only if it has not exited within ``timeout``.
+
+    On POSIX the stop is ``sig`` (SIGTERM by default, as a service manager or a terminal sends).
+    On Windows no signal is a graceful stop (``send_signal(SIGTERM)`` is ``TerminateProcess``:
+    no clean-up runs), so the stop is the one the desktop shell uses there: close the parent
+    pipe; the server reads end-of-file and shuts down the same way."""
+    if proc.poll() is None:
+        if os.name == "nt":
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+        else:
+            proc.send_signal(sig)
+        try:
+            proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(10)
 
 
 def run_server(*args: object, code: str = ENTRY, timeout: float,

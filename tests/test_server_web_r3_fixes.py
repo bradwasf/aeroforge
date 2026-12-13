@@ -257,6 +257,26 @@ def test_rw8_a_rebuild_in_place_is_served(tmp_path):
     assert c.get("/").status_code == 200 and "REBUILT" in c.get("/").text
 
 
+def test_ui_file_types_are_fixed_whatever_the_host_mimetypes_say(tmp_path, monkeypatch):
+    """Windows takes guessed media types from the registry, where ``.js`` is often
+    ``text/plain``; with ``nosniff`` a browser then refuses the UI's module script. The UI's
+    own types do not depend on the host (the guess is forced wrong here)."""
+    import starlette.responses
+
+    root = _checkout(tmp_path)
+    (root / "web" / "dist" / "assets" / "app.css").write_text("p {}")
+    (root / "web" / "dist" / "assets" / "logo.png").write_bytes(b"\x89PNG")
+    monkeypatch.setattr(starlette.responses, "guess_type", lambda *_a, **_k: ("text/plain", None))
+    c = _served(tmp_path, root)
+    for target, ctype in (("/", "text/html; charset=utf-8"),
+                          ("/assets/app.js", "text/javascript; charset=utf-8"),
+                          ("/assets/app.css", "text/css; charset=utf-8"),
+                          ("/assets/logo.png", "text/plain; charset=utf-8")):  # not pinned
+        r = c.get(target)
+        assert r.status_code == 200 and r.headers["content-type"] == ctype, (target, r.headers)
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+
 @posix_only
 def test_rw8_a_file_or_ancestor_loosened_after_start_is_refused(tmp_path):
     root = _checkout(tmp_path)
@@ -534,7 +554,8 @@ def test_followup_no_symlink_inside_an_explicit_tree_is_followed(tmp_path):
 # MH-1 / MH-2 (desktop verifier): an explicit --ui-dir is no more writable than the code
 # =========================================================================================
 ADMIN = 80  # macOS's admin gid; only a number here, nothing is created with it
-INSTALLER = os.getuid() + 4242  # another (fake) user who installed the bundle
+# another (fake) user who installed the bundle (the tests that use it are POSIX-only)
+INSTALLER = (os.getuid() if POSIX else 0) + 4242
 
 
 def _bundle(tmp: Path) -> tuple[Path, Path, Path]:

@@ -281,13 +281,33 @@ def test_r5_d5_fallback_after_budget_is_bounded(monkeypatch):
     def boom(*_):
         raise TimeoutError("float fallback still running after 30 s")
 
-    old = signal.signal(signal.SIGALRM, boom)
-    signal.alarm(30)
-    try:
-        cr = _quiet(lti.crossovers, _dense_spread())
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, old)
+    if hasattr(signal, "SIGALRM"):
+        old = signal.signal(signal.SIGALRM, boom)
+        signal.alarm(30)
+        try:
+            cr = _quiet(lti.crossovers, _dense_spread())
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, old)
+    else:  # Windows has no SIGALRM: the same 30 s bound on a worker thread
+        import threading
+
+        box: dict = {}
+
+        def run():
+            try:
+                box["cr"] = _quiet(lti.crossovers, _dense_spread())
+            except BaseException as e:  # re-raised below, in the test thread
+                box["exc"] = e
+
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+        th.join(30)
+        if th.is_alive():
+            boom()
+        if "exc" in box:
+            raise box["exc"]
+        cr = box["cr"]
     assert cr.method == "float"
 
 

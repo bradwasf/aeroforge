@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any, NoReturn
 
+from aeroforge.portable.console import is_terminal
 from aeroforge.textsafe import printable
 
 __all__ = ["main"]
@@ -83,7 +84,7 @@ def _setting_value(f: Any, text: str | None) -> Any:
                    "it would stay in your shell history and be visible in the process list. "
                    f"Run 'aeroforge settings set {f.key} -' and type it at the prompt, or pipe "
                    "it on standard input")
-        if sys.stdin.isatty():
+        if is_terminal(sys.stdin):  # not a NUL device on Windows
             import getpass
 
             return getpass.getpass(f"{f.label}: ") or None
@@ -210,7 +211,7 @@ def _settings_command(svc: Any, me: Any, a: argparse.Namespace) -> int:
         for x in (e.details or {}).get("fields", []):
             _say(f"{x['label']}: {json.dumps(x['old'])} -> {json.dumps(x['new'])}. "
                  f"{x['consequence']}", file=sys.stderr)
-        if not sys.stdin.isatty():
+        if not is_terminal(sys.stdin):  # stdin from NUL on Windows is no terminal either
             _say("aeroforge: confirmation_required: this raises an AI agent limit; run again "
                  "with --yes to confirm", file=sys.stderr)
             return 2

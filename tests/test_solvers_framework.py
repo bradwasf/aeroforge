@@ -227,21 +227,34 @@ def test_run_subprocess_timeout_kills_process_group(tmp_path):
     t0 = time.monotonic()
     r = run_subprocess([PY, "-I", "-c", script], cwd=tmp_path,
                        limits=RunLimits(timeout_s=1.0), kill_grace_s=1.0)
-    assert r.timed_out and r.killed_by_signal == signal.SIGTERM
+    assert r.timed_out
+    if os.name == "nt":  # no signals: the Job Object ends the tree, with an exit status
+        assert r.returncode is not None and r.killed_by_signal is None
+    else:
+        assert r.killed_by_signal == signal.SIGTERM
     assert time.monotonic() - t0 < 10
     gc = int((tmp_path / "gc.pid").read_text())
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        try:
-            os.kill(gc, 0)
-        except ProcessLookupError:
-            break
+        if os.name == "nt":  # os.kill(pid, 0) is TerminateProcess there, not a probe
+            import psutil
+
+            if not psutil.pid_exists(gc):
+                break
+        else:
+            try:
+                os.kill(gc, 0)
+            except ProcessLookupError:
+                break
         # a killed grandchild may linger as a zombie of init briefly; poll
         time.sleep(0.05)
     else:
         pytest.fail(f"grandchild {gc} survived the process-group kill")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal escalation (SIGTERM ignored, then "
+                    "SIGKILL); the Windows runner's Job Object tree kill is tested in "
+                    "tests/test_windows_only.py::test_runner_timeout_kills_the_grandchild")
 def test_run_subprocess_sigkill_after_grace(tmp_path):
     script = ("import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
               "open('ready','w').close(); time.sleep(60)")
@@ -258,6 +271,9 @@ def test_run_subprocess_cancel(tmp_path):
     assert r.cancelled and not r.timed_out and r.wall_time_s < 10
 
 
+@pytest.mark.skipif(os.name == "nt", reason="RLIMIT_CPU and SIGXCPU are POSIX-only; the Windows "
+                    "Job Object CPU limit is tested in "
+                    "tests/test_windows_only.py::test_runner_cpu_limit_via_the_job")
 def test_run_subprocess_cpu_limit_enforced(tmp_path):
     # RLIMIT_CPU: the kernel sends SIGXCPU at the soft limit (macOS and Linux).
     r = run_subprocess([PY, "-I", "-c", "while True: pass"], cwd=tmp_path,
@@ -286,7 +302,12 @@ def test_run_subprocess_rss_watchdog(tmp_path):
             "time.sleep(30)")
     r = run_subprocess([PY, "-I", "-c", code], cwd=tmp_path,
                        limits=RunLimits(timeout_s=60, max_rss_bytes=100 * 1024**2))
-    assert r.rss_exceeded and r.returncode is not None and r.returncode < 0
+    # killed by a signal on POSIX; on Windows by TerminateJobObject(job, 1): exit status 1
+    assert r.rss_exceeded and r.returncode is not None
+    if os.name == "nt":
+        assert r.returncode == 1
+    else:
+        assert r.returncode < 0
     assert r.wall_time_s < 30
 
 

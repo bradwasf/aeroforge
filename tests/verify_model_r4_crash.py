@@ -49,7 +49,7 @@ def _prepared(op: str, base: Path) -> tuple[Path, dict[str, Any]]:
     root = base / f"pre-{op}"
     if not root.exists():
         ctx = H.OPS[op][0](root)
-        (base / f"pre-{op}.ctx.json").write_text(json.dumps(ctx))
+        (base / f"pre-{op}.ctx.json").write_text(json.dumps(ctx), newline="")
     return root, json.loads((base / f"pre-{op}.ctx.json").read_text())
 
 
@@ -340,7 +340,7 @@ def test_os_exit_matches_the_in_process_crash(op, step, mode, tmp_path):
     a, ctx = _run_crash(op, tmp_path, step, mode, "inproc")
     (tmp_path / "child").mkdir()
     b, _ = _copy(op, tmp_path, "child/p")
-    (b.parent / "ctx.json").write_text(json.dumps(ctx))
+    (b.parent / "ctx.json").write_text(json.dumps(ctx), newline="")
     code = "import _verify_model_r4_crash as H; H.child_main()"
     r = subprocess.run(
         [sys.executable, "-c", code, str(b), op, str(step), mode],
@@ -385,7 +385,7 @@ def test_oracle_detects_planted_violations(tmp_path):
     root, ctx = _run_crash("set_head", tmp_path, 0, "before", "planted-head")
     doc = json.loads((root / "project.json").read_text())
     doc["head"] = ctx["r0"]
-    (root / "project.json").write_text(json.dumps(doc))
+    (root / "project.json").write_text(json.dumps(doc), newline="")
     pre2, int2, head2 = _intended("set_head", tmp_path)
     got = _check_ordinary(root, pre2, int2, [H.read_log(root)], head2)
     assert got and got[0].startswith("C4 open/verify: project.json head")

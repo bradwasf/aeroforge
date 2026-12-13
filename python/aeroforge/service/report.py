@@ -43,6 +43,7 @@ from aeroforge.model.derived import (
     planform_area,
     span,
 )
+from aeroforge.portable.files import change_time_ns
 from aeroforge.project import Actor
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
 from aeroforge.service.errors import NotFoundError
@@ -1000,7 +1001,7 @@ def _dir_stamp(d: Path) -> tuple[int, int, int] | None:
         st = os.stat(d)
     except OSError:
         return None
-    return (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+    return (st.st_ino, st.st_mtime_ns, change_time_ns(d, st))
 
 
 def _report_row(d: Path) -> dict[str, Any] | object | None:

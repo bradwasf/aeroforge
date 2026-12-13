@@ -652,7 +652,9 @@ def test_e5_rw22_lock_file_error_keeps_errno_and_stays_an_oserror(tmp_path):
         with ProjectLock(root)():
             pass
     e = ei.value
-    assert isinstance(e, OSError) and e.errno == errno.EISDIR and e.filename == ".lock"
+    # opening a directory as a file: EISDIR on POSIX, EACCES (ERROR_ACCESS_DENIED) on Windows
+    expected = errno.EACCES if os.name == "nt" else errno.EISDIR
+    assert isinstance(e, OSError) and e.errno == expected and e.filename == ".lock"
     assert str(tmp_path) not in str(e)
     # a "report only" caller that catches OSError around the lock keeps doing so: a broken
     # log is re-checked under the lock (O10), the lock fails, the lock-free answer stands

@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _bash import bash
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 REPO = Path(__file__).resolve().parents[1]
@@ -311,7 +312,7 @@ def test_inline_assignment_reaches_the_function_and_no_later_step() -> None:
     script = ('set -euo pipefail; f() { (env | grep -c "^CI_PROBE=true$"); }; '
               'CI_PROBE=true f; echo "after=${CI_PROBE-unset}"')
     env = {k: v for k, v in os.environ.items() if k != "CI_PROBE"}
-    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True, env=env).stdout
+    out = subprocess.run([bash(), "-c", script], capture_output=True, text=True, check=True, env=env).stdout
     assert out.split() == ["1", "after=unset"]
 
 
@@ -340,7 +341,7 @@ def test_build_target_bundles_from_an_empty_bundle_directory() -> None:
 def test_build_target_refuses_a_linux_appimage(tmp_path: Path, bundles: str) -> None:
     """linuxdeploy rewrites the bundled runtime's libraries (docs/release/third-party.md), so the
     Linux release is deb + rpm and an AppImage is refused before anything is built."""
-    r = subprocess.run(["bash", "scripts/release/build_target.sh", "--target", "aarch64-unknown-linux-gnu",
+    r = subprocess.run([bash(), "scripts/release/build_target.sh", "--target", "aarch64-unknown-linux-gnu",
                         "--out", str(tmp_path / "out"), "--bundles", bundles],
                        cwd=REPO, capture_output=True, text=True, timeout=60)
     assert r.returncode == 2 and "no AppImage for Linux" in r.stderr, r.stderr
@@ -393,7 +394,7 @@ def test_build_target_reads_provenance_from_git(tmp_path: Path) -> None:
     subprocess.run([*git, "commit", "-qm", "c"], cwd=repo, check=True, env=env)
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, env=env,
                           capture_output=True, text=True).stdout.strip()
-    run = lambda *a: subprocess.run(["bash", str(script), *a], cwd=repo, env=env,  # noqa: E731
+    run = lambda *a: subprocess.run([bash(), str(script), *a], cwd=repo, env=env,  # noqa: E731
                                     capture_output=True, text=True)
     assert run().stdout.split() == [head, "yes"]
     (repo / "untracked").write_text("y")
@@ -402,7 +403,7 @@ def test_build_target_reads_provenance_from_git(tmp_path: Path) -> None:
     assert bad.returncode == 2 and "not this checkout's HEAD" in bad.stderr
     outside = tmp_path / "archive"
     outside.mkdir()
-    r = subprocess.run(["bash", str(script), SHA], cwd=outside, env={**env, "GIT_CEILING_DIRECTORIES": str(tmp_path)},
+    r = subprocess.run([bash(), str(script), SHA], cwd=outside, env={**env, "GIT_CEILING_DIRECTORIES": str(tmp_path)},
                        capture_output=True, text=True)
     assert r.stdout.split() == [SHA, "archive"]
 
@@ -434,7 +435,7 @@ def gate_repo(tmp_path: Path) -> Path:
 
 def _run_gate(repo: Path) -> tuple[int, str]:
     log = repo / "logs" / "gate.log"
-    p = subprocess.run(["bash", str(repo / "scripts/release/gate.sh"), str(log)], cwd=repo,
+    p = subprocess.run([bash(), str(repo / "scripts/release/gate.sh"), str(log)], cwd=repo,
                        capture_output=True, text=True)
     return p.returncode, log.read_text()
 
@@ -462,7 +463,7 @@ def test_gate_sh_clears_the_variables_that_change_pytests_scope(gate_repo: Path)
     env = {**os.environ, "PYTEST_ADDOPTS": "-k secret-selection", "PYTEST_PLUGINS": "evil_plugin",
            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
     log = gate_repo / "logs" / "gate.log"
-    p = subprocess.run(["bash", str(gate_repo / "scripts/release/gate.sh"), str(log)], cwd=gate_repo,
+    p = subprocess.run([bash(), str(gate_repo / "scripts/release/gate.sh"), str(log)], cwd=gate_repo,
                        capture_output=True, text=True, env=env)
     text = log.read_text()
     assert p.returncode == 0 and "LEAKED" not in text, text
@@ -472,7 +473,7 @@ def test_gate_sh_clears_the_variables_that_change_pytests_scope(gate_repo: Path)
     assert rt.gate_log_errors(text, _git(gate_repo, "rev-parse", "HEAD")) == []
     # nothing set: recorded as none
     clean_env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
-    subprocess.run(["bash", str(gate_repo / "scripts/release/gate.sh"), str(log)], cwd=gate_repo,
+    subprocess.run([bash(), str(gate_repo / "scripts/release/gate.sh"), str(log)], cwd=gate_repo,
                    capture_output=True, text=True, env=clean_env, check=True)
     assert "# pytest-env-was-set: none\n" in log.read_text()
 
@@ -688,7 +689,7 @@ def test_bundling_check_missing_files(tmp_path: Path) -> None:
 
 
 def _release_sh(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["bash", str(REPO / "scripts/release.sh"), *args], cwd=REPO,
+    return subprocess.run([bash(), str(REPO / "scripts/release.sh"), *args], cwd=REPO,
                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
 
 
@@ -706,7 +707,7 @@ def test_release_sh_argument_guards(args: list[str], needle: str) -> None:
 
 def test_release_scripts_parse_with_bash_3_2_syntax() -> None:
     for f in ["scripts/release.sh", *sorted(str(p.relative_to(REPO)) for p in (REPO / "scripts/release").glob("*.sh"))]:
-        subprocess.run(["bash", "-n", str(REPO / f)], check=True)
+        subprocess.run([bash(), "-n", str(REPO / f)], check=True)
 
 
 def _code_lines(path: Path) -> list[str]:

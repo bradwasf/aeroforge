@@ -14,6 +14,7 @@ import dataclasses
 import json
 import re
 import socket
+import threading
 
 import anyio
 import httpx
@@ -431,9 +432,21 @@ def test_assistant_settings_api_refuses_secrets(svc, tmp_path):
 def test_full_flow_makes_no_outbound_connection(svc, monkeypatch):
     attempts: list = []
     real_connect = socket.socket.connect
+    real_pair = socket.socketpair
+    pairing = threading.local()
+
+    def pair(*a, **k):
+        # Windows has no native socketpair: Python's emulation connects two loopback sockets
+        # in-process (asyncio's self-pipe). That connection never leaves this process.
+        pairing.on = True
+        try:
+            return real_pair(*a, **k)
+        finally:
+            pairing.on = False
 
     def guard(self, addr):
-        attempts.append(addr)
+        if not getattr(pairing, "on", False):
+            attempts.append(addr)
         return real_connect(self, addr)
 
     def guard_cc(addr, *a, **k):
@@ -441,6 +454,7 @@ def test_full_flow_makes_no_outbound_connection(svc, monkeypatch):
         raise OSError("blocked by verification test")
 
     monkeypatch.setattr(socket.socket, "connect", guard)
+    monkeypatch.setattr(socket, "socketpair", pair)
     monkeypatch.setattr(socket, "create_connection", guard_cc)
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: attempts.append(a) or [])
     c = api_client(create_app(svc, session=svc.local_session("alice"),

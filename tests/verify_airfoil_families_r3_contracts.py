@@ -347,11 +347,11 @@ JSON_WRITERS = {
 
 def test_M5_json_writers_are_known_and_none_serialises_airfoil_contracts() -> None:
     pkg = ROOT / "python" / "aeroforge"
-    writers = {str(p.relative_to(ROOT)) for p in pkg.rglob("*.py")
+    writers = {p.relative_to(ROOT).as_posix() for p in pkg.rglob("*.py")
                if re.search(r"json\.dumps?\(", p.read_text())}  # fmt: skip
     assert writers == JSON_WRITERS
     ids = ("airfoil_project", "section_polar", "airfoil_definition", "AirfoilDefinition")
-    outside = [str(p.relative_to(ROOT)) for p in pkg.rglob("*.py")
+    outside = [p.relative_to(ROOT).as_posix() for p in pkg.rglob("*.py")
                if "airfoil" not in p.parts and any(i in p.read_text() for i in ids)]  # fmt: skip
     assert outside == []
 

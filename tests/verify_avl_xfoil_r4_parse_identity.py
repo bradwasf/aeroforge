@@ -24,6 +24,7 @@ import os
 import random
 import re
 import shutil
+import time
 
 import numpy as np
 import pytest
@@ -193,6 +194,7 @@ def test_k1_in_place_rewrite_is_rehashed(tmp_path):
     p.write_bytes(b"A" * 4096)
     h1 = execution.executable_sha256(p)
     st = os.stat(p)
+    time.sleep(0.05)  # a change-time tick on coarse clocks (NTFS: the 15.6 ms system tick)
     with open(p, "r+b") as f:
         f.write(b"B" * 4096)
     os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))

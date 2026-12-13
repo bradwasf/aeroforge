@@ -61,6 +61,7 @@ from typing import Any
 
 import numpy as np
 
+from aeroforge.portable.files import change_time_ns
 from aeroforge.solvers.aero import translate as _translate
 from aeroforge.solvers.aero._asb import (
     CONTROL_ROLES,
@@ -1739,7 +1740,8 @@ def _detect_exe(name: str, pattern: str, timeout_s: float = 15.0, *,
             f"{name} executable not found in the tools folder or on PATH; see Updates & Data → "
             f"Solvers in the app for where to put it (or build it with scripts/build_{name}.sh)"))
     st = exe.stat()
-    key = (str(exe), st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    key = (str(exe), st.st_ino, st.st_dev, st.st_size, st.st_mtime_ns,
+           change_time_ns(exe, st))
     if key in _DETECT_CACHE:
         return _DETECT_CACHE[key]
     with tempfile.TemporaryDirectory(prefix=f"aeroforge-detect-{name}-") as td:

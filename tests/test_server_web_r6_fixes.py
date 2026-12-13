@@ -492,6 +492,8 @@ def test_o15_the_cli_escapes_project_names(tmp_path, capsys):
     assert "Evil\\x1b]0;pwn\\x07\\x1b[2J" in out
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX-only file name: a directory name holding control "
+                    "characters (ESC) cannot exist on Windows, which forbids characters 1-31")
 def test_o15_store_warnings_are_escaped(tmp_path, caplog):
     root = tmp_path / "proj\x1b[2J"
     p = Project.create(root, "Demo")

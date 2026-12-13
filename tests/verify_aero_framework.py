@@ -7,6 +7,7 @@ created by the test itself; any survivor is killed by PID at the end of the test
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import sys
@@ -23,6 +24,10 @@ PY = sys.executable
 
 
 def _alive(pid: int) -> bool:
+    if os.name == "nt":  # no signal 0 there (os.kill would be TerminateProcess) and no zombies
+        import psutil
+
+        return psutil.pid_exists(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -39,10 +44,19 @@ def _alive(pid: int) -> bool:
 
 def _reap(pid: int) -> None:
     if _alive(pid):
-        os.kill(pid, signal.SIGKILL)
+        if os.name == "nt":
+            import psutil
+
+            with contextlib.suppress(psutil.NoSuchProcess):
+                psutil.Process(pid).kill()
+        else:
+            os.kill(pid, signal.SIGKILL)
 
 
 # ---- subprocess runner ---------------------------------------------------------------------
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal escalation (SIGTERM ignored, then "
+                    "SIGKILL); the Windows runner's Job Object tree kill is tested in "
+                    "tests/test_windows_only.py::test_runner_timeout_kills_the_grandchild")
 def test_timeout_escalates_to_sigkill_and_kills_grandchild(tmp_path: Path):
     """Child ignores SIGTERM and spawns a grandchild; timeout 0.5 s, grace 0.5 s. Both must be
     dead and the call must return well before the 30 s the child would sleep (bound 5 s)."""
@@ -102,6 +116,9 @@ def test_timeout_enforced_with_large_stdin(tmp_path: Path):
     assert box["r"].timed_out and box["wall"] < 3.0
 
 
+@pytest.mark.skipif(os.name == "nt", reason="RLIMIT_CPU and SIGXCPU are POSIX-only; the Windows "
+                    "Job Object CPU limit is tested in "
+                    "tests/test_windows_only.py::test_runner_cpu_limit_via_the_job")
 def test_cpu_limit(tmp_path: Path):
     """RLIMIT_CPU = 1 s on a busy loop: killed by SIGXCPU (macOS/Linux)."""
     from aeroforge.solvers.execution import RunLimits, run_subprocess

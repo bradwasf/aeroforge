@@ -82,6 +82,17 @@ def import_body_limit(max_upload_bytes: int, files: int = 1) -> int:
 NO_STORE = {"Cache-Control": "no-store"}
 
 
+#: Media types of the UI's own files, fixed instead of guessed: :mod:`mimetypes` takes them from
+#: the host's configuration (on Windows the registry, where ``.js`` is often ``text/plain`` or
+#: ``application/x-javascript``), and with ``nosniff`` a browser refuses a script or style sheet
+#: served with a wrong type. The values are what :mod:`mimetypes` itself defaults to (``.map``,
+#: which it does not know, as JSON).
+UI_MEDIA_TYPES = {".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
+                  ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm",
+                  ".map": "application/json", ".md": "text/markdown",
+                  ".svg": "image/svg+xml", ".ico": "image/x-icon", ".woff2": "font/woff2"}
+
+
 def ui_csp(host: str) -> str:
     """``Content-Security-Policy`` header for the built web UI served by this app.
 
@@ -105,9 +116,21 @@ class _UiFiles:
 
     def __init__(self, pinned: PinnedUiDir) -> None:
         from starlette.exceptions import HTTPException
+        from starlette.responses import FileResponse
         from starlette.staticfiles import StaticFiles
 
         class _PinnedFiles(StaticFiles):
+            def file_response(self, full_path: Any, stat_result: Any, scope: Any,
+                              status_code: int = 200) -> Any:
+                response = super().file_response(full_path, stat_result, scope, status_code)
+                media = UI_MEDIA_TYPES.get(Path(full_path).suffix.lower())
+                if media is not None and isinstance(response, FileResponse):
+                    response.media_type = media
+                    response.headers["content-type"] = (
+                        f"{media}; charset={response.charset}" if media.startswith("text/")
+                        else media)
+                return response
+
             def lookup_path(self, path: str) -> tuple[str, Any]:
                 if pinned.passes_symlink(path):
                     return "", None  # no symlinks inside the served tree: 404

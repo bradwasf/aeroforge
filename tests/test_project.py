@@ -111,7 +111,7 @@ def test_tamper_detection(tmp_path):
     p = make(tmp_path)
     r0 = p.commit(example_aircraft(), author="ana", author_kind="human", message="init")
     path = p.root / "revisions" / f"{r0.id}.json"
-    path.write_text(path.read_text().replace('"ana"', '"eve"'))
+    path.write_text(path.read_text().replace('"ana"', '"eve"'), newline="")
     with pytest.raises(RuntimeError, match="integrity"):
         p.revision(r0.id)
 
@@ -208,7 +208,7 @@ def test_result_store(tmp_path):
     with pytest.raises(ValueError):
         s.get("../../etc/passwd")
     path = tmp_path / "results" / "ab" / f"{k}.json"
-    path.write_text(path.read_text().replace("1.0", "3.0"))
+    path.write_text(path.read_text().replace("1.0", "3.0"), newline="")
     with pytest.raises(CorruptResultError):
         s.get(k)
     s.put_failure(k, {"error": "boom"})
@@ -225,9 +225,9 @@ def test_log_hash_chain(tmp_path):
     n = p.verify_log()
     assert n == 3  # project_created, revision_created, head_moved
     lines = (p.root / "log.jsonl").read_text().splitlines()
-    (p.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n")  # drop the last event
+    (p.root / "log.jsonl").write_text("\n".join(lines[:-1]) + "\n", newline="")  # drop the last event
     with pytest.raises(LogIntegrityError, match=r"log\.head"):
         p.verify_log()
-    (p.root / "log.jsonl").write_text("\n".join([lines[1], lines[0], lines[2]]) + "\n")
+    (p.root / "log.jsonl").write_text("\n".join([lines[1], lines[0], lines[2]]) + "\n", newline="")
     with pytest.raises(LogIntegrityError, match="hash chain"):
         p.verify_log()

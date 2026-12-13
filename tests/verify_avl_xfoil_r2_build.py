@@ -103,8 +103,12 @@ def test_autocrlf_clone_keeps_lf_scripts_and_byte_exact_patches(tmp_path):
     if shutil.which("git") is None:
         pytest.skip("git not available")
     dst = tmp_path / "clone"
-    subprocess.run(["git", "-c", "core.autocrlf=true", "clone", "-q", "--no-hardlinks",
-                    str(ROOT), str(dst)], check=True, capture_output=True)
+    # core.longpaths (kept in the clone): on Windows the temporary directory plus the deepest
+    # repository paths pass the 260-character limit; elsewhere git ignores the setting
+    r = subprocess.run(["git", "-c", "core.autocrlf=true", "clone", "-q", "--no-hardlinks",
+                        "--config", "core.longpaths=true", str(ROOT), str(dst)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-2000:]
     subprocess.run(["git", "-C", str(dst), "config", "core.autocrlf", "true"], check=True)
     subprocess.run(["git", "-C", str(dst), "rm", "-rq", "--cached", "."], check=True)
     subprocess.run(["git", "-C", str(dst), "reset", "-q", "--hard"], check=True)

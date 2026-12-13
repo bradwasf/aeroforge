@@ -34,6 +34,9 @@ ZERO = "0" * 64
 # revision file; head_moved announce, append, project.json (effect), head move
 OPS_PER_COMMIT = 8
 APPEND_OPS = (2, 6)
+# the exit status of a child that killed itself (_verify_web_store_child._kill_self): -SIGKILL
+# on POSIX, 9 on Windows (TerminateProcess with exit code 9)
+KILLED = 9 if os.name == "nt" else -9
 
 
 def child(args: dict, *, timeout: float = 120) -> subprocess.CompletedProcess:
@@ -91,7 +94,7 @@ def crash_cases() -> list[tuple[int, bool]]:
 def test_c1_crash_state_lock_free_read_is_committed_or_declined(tmp_path, kill_at, torn):
     root = new_project(tmp_path)
     r = child({"mode": "commit", "root": str(root), "n": 1, "kill_at": kill_at, "torn": torn})
-    assert r.returncode == -9, (r.returncode, r.stderr)
+    assert r.returncode == KILLED, (r.returncode, r.stderr)
     hashes, head, tail = disk(root)
     pending = (len(head) > 1 and head[1] in hashes) or bool(tail)
     snap = child_json({"mode": "snapshot", "root": str(root)})["snap"]
@@ -151,7 +154,7 @@ def _race(tmp_path: Path, *, n: int, kill_at: int | None, torn: bool) -> dict:
         if kill_at is None:
             assert w.returncode == 0, w.stderr
         else:
-            assert w.returncode == -9, (w.returncode, w.stderr)
+            assert w.returncode == KILLED, (w.returncode, w.stderr)
         time.sleep(1.0)  # readers keep reading the crash state (and recover it, locked)
     finally:
         stop.touch()
@@ -208,10 +211,10 @@ def test_c3_torn_append_under_live_readers(tmp_path):
 def test_c4_read_of_an_interrupted_recovery(tmp_path, rk, kill_at, torn):
     root = new_project(tmp_path)
     assert child({"mode": "commit", "root": str(root), "n": 1, "kill_at": kill_at,
-                  "torn": torn}).returncode == -9
+                  "torn": torn}).returncode == KILLED
     # the next writer recovers first; kill it at recovery op rk
     r = child({"mode": "commit", "root": str(root), "n": 1, "kill_at": rk, "base": 50})
-    assert r.returncode == -9, r.stderr
+    assert r.returncode == KILLED, r.stderr
     hashes, head, tail = disk(root)
     snap = child_json({"mode": "snapshot", "root": str(root)})["snap"]
     if snap is not None:
@@ -230,7 +233,7 @@ def test_c5_child_kill_points_match_the_documented_op_order(tmp_path):
     root = new_project(tmp_path)
     before, _, _ = disk(root)
     r = child({"mode": "commit", "root": str(root), "n": 1, "kill_at": OPS_PER_COMMIT})
-    assert r.returncode == -9
+    assert r.returncode == KILLED
     hashes, head, tail = disk(root)
     assert len(hashes) == len(before) + 2 and head == [hashes[-1]] and not tail
     r = child({"mode": "commit", "root": str(root), "n": 1, "kill_at": OPS_PER_COMMIT + 1,
@@ -279,7 +282,7 @@ def test_c6_rw14_symlinked_log_never_followed_or_written(tmp_path):
 
 def test_c6_rw15_no_cross_process_lock_never_repairs_and_refuses_writes(tmp_path):
     root = new_project(tmp_path)
-    assert child({"mode": "commit", "root": str(root), "n": 1, "kill_at": 7}).returncode == -9
+    assert child({"mode": "commit", "root": str(root), "n": 1, "kill_at": 7}).returncode == KILLED
     before = _files(root)
     code = (
         "import sys, aeroforge.project.fsutil as f\n"
@@ -328,6 +331,7 @@ def test_c6_rw27_rw41_corrupt_or_invalid_revision_never_becomes_head(tmp_path):
     assert q.head == head
 
 
+@pytest.mark.skipif(os.name == "nt", reason="directory fsync is POSIX-only: fsutil.fsync_dir does nothing on Windows (no directory handles for fsync; NTFS journals metadata itself)")
 def test_c6_rw38_failed_dir_fsync_after_rename_is_not_a_failure(tmp_path, monkeypatch, caplog):
     import aeroforge.project.fsutil as fsutil
     p = _proj(tmp_path)
