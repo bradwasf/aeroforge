@@ -37,7 +37,8 @@ ukf.update(z, h, R, residual=None, z_mean_fn=None, x_residual=None)
 ```
 
 Noise is additive Gaussian in all three. Covariance numerics: `P` is symmetrised after every
-predict/update; the gain is formed from a Cholesky solve of `S` (never `S⁻¹`); every
+predict/update (without overflow: entries above DBL_MAX/2 are halved before the sum, so a finite
+`P` stays finite; the ESKF raises `CovarianceError` and commits nothing if `Φ P Φᵀ + Q_d` overflows); the gain is formed from a Cholesky solve of `S` (never `S⁻¹`); every
 factorisation goes through `checked_cholesky`, which reports the matrix name, the smallest
 eigenvalue and the relative asymmetry when it fails.
 

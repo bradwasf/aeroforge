@@ -506,29 +506,34 @@ _SQRT_MAX = 1.3407807929942596e154  # largest binary64 whose square is finite
 
 
 @pytest.mark.parametrize(
-    ("disc", "dt", "density", "outcome"),
+    ("disc", "dt", "outcome"),
     [
-        ("van_loan", 0.01, _SQRT_MAX, ValueError),  # the expm error estimate overflows
-        ("van_loan", 10.0, _SQRT_MAX, CovarianceError),  # the congruence bound overflows
-        # Q_d ≈ 4.5e305: finite, validated and committed. At √max itself the first congruence
-        # G Q_c Gᵀ has exact entries of DBL_MAX·Σⱼ Gᵢⱼ², with Σⱼ Gᵢⱼ² = 1 up to the rounding of
-        # the attitude matrix: whether |G| Q_c |G|ᵀ rounds to inf was decided by its last bit
-        # (finite with Accelerate, inf with OpenBLAS: #131). At √max/2 those entries are
-        # DBL_MAX/4, a factor 4 from overflow whatever the rounding.
-        ("first_order", 0.01, _SQRT_MAX / 2, None),
-        ("first_order", 10.0, _SQRT_MAX, CovarianceError),  # the congruence bound overflows
+        ("van_loan", 0.01, (ValueError, "expm error estimate overflows")),
+        ("van_loan", 10.0, (ValueError, "the result overflows")),
+        ("first_order", 0.01, None),  # Q_d ≈ 1.1e305: finite, validated and committed
+        ("first_order", 10.0, (ValueError, "the result overflows")),
     ],
 )
-def test_huge_finite_densities_fail_cleanly_at_propagate(disc, dt, density, outcome):
+def test_huge_finite_densities_fail_cleanly_at_propagate(disc, dt, outcome):
     """N2, propagate side (restored in round 4; the round-3 adaptation of the verifier's test
-    moved the check to ``InsNoise`` and dropped this path). Densities just below √max pass
+    moved the check to ``InsNoise`` and dropped this path). A density of √max/2 passes
     ``InsNoise``; ``propagate`` then either raises the measured library error with nothing
-    changed, or commits only finite, validated values. The outcomes were measured once and
-    are asserted exactly, so a change of path is noticed; each is decided with a margin of at
-    least a factor 2 in ``Q_c``, not by rounding."""
+    changed, or commits only finite, validated values. The outcomes (exception class and
+    path) are asserted exactly, so a change of path is noticed.
+
+    Each is decided with a margin of at least a factor 2.5 in ``Q_c`` (``∝ density²``),
+    not by rounding: sweeping the density over [0.25, 1)·√max (301 points), on Accelerate
+    and on OpenBLAS, every row has the outcome below throughout ``Q_c ∈ [DBL_MAX/10,
+    DBL_MAX)`` (here ``Q_c = DBL_MAX/4``). The only change below is ``first_order``/10 s,
+    which commits a finite ``P`` below ``Q_c = 0.1·DBL_MAX`` (factor 2.5). At √max itself
+    (``Q_c`` within an ulp of ``DBL_MAX``) the outcome is decided by the last bit: the
+    ``van_loan`` rows and ``first_order``/10 s raise ``CovarianceError`` from the congruence
+    bound there with OpenBLAS (and ``van_loan``/0.01 the expm-estimate ``ValueError`` with
+    Accelerate), and the first congruence of ``first_order``/0.01 rounds to inf with OpenBLAS
+    only (#131). The rows used to sit there."""
     gy, ac = np.array([0.01, 0.02, 0.1]), np.array([0.1, 0.0, -9.8])
     s0 = NavState(np.zeros(3), np.array([50.0, 0.0, 0.0]), quat_from_euler(0.1, 0.05, 1.0))
-    lim = density
+    lim = _SQRT_MAX / 2
     f = GnssInsEskf(s0, np.eye(15) * 1e-2, InsNoise(lim, lim, lim, lim), discretization=disc)
     before = (
         [np.copy(getattr(f.state, k)) for k in ("p", "v", "q", "bg", "ba")],
@@ -544,8 +549,9 @@ def test_huge_finite_densities_fail_cleanly_at_propagate(disc, dt, density, outc
             assert np.all(np.isfinite(f.last_process_noise[0].qd))
             assert f.last_process_noise[1].decision in ("within_atol", "not_excluded")
             return
-        with pytest.raises(outcome):
+        with pytest.raises(outcome[0], match=outcome[1]) as exc:
             f.propagate(gy, ac, gy, ac, dt)
+        assert type(exc.value) is outcome[0]
     after = (
         [getattr(f.state, k) for k in ("p", "v", "q", "bg", "ba")],
         f.P,
@@ -557,3 +563,38 @@ def test_huge_finite_densities_fail_cleanly_at_propagate(disc, dt, density, outc
     assert np.array_equal(before[1], after[1])
     assert before[2:4] == after[2:4]
     assert after[4] is before[4]
+
+
+def test_symmetrize_does_not_overflow_a_finite_matrix():
+    """``(P + Pᵀ)/2`` of finite entries above DBL_MAX/2 is finite; the sum must not be formed
+    first. Wherever the plain formula is finite the result is that, bit for bit."""
+    from aeroforge.estimation import symmetrize
+
+    big = np.array([[1.5e308, 1.0e308], [1.0e308 * (1 + 2**-52), 1.7e308]])
+    s = symmetrize(big)
+    assert np.all(np.isfinite(s)) and np.array_equal(s, s.T)
+    assert s[0, 0] == 1.5e308 and s[1, 1] == 1.7e308
+    rng = np.random.default_rng(5)
+    for scale in (1.0, 1e-300, 1e300):
+        a = rng.normal(size=(6, 6)) * scale
+        assert np.array_equal(symmetrize(a), 0.5 * (a + a.T))
+
+
+def test_eskf_prediction_commits_only_a_finite_covariance():
+    """Q_d of about 1.1e308 at first-order 10 s (density √max/4) and Φ P Φᵀ + Q_d finite: the
+    predicted P is committed and finite (its symmetrisation used to overflow to inf on the
+    diagonal and commit it). With P₀ = 1e307·I, Φ P Φᵀ overflows: CovarianceError, nothing
+    committed (it used to commit an infinite P)."""
+    gy, ac = np.array([0.01, 0.02, 0.1]), np.array([0.1, 0.0, -9.8])
+    s0 = NavState(np.zeros(3), np.array([50.0, 0.0, 0.0]), quat_from_euler(0.1, 0.05, 1.0))
+    d = _SQRT_MAX / 4
+    f = GnssInsEskf(s0, np.eye(15) * 1e-2, InsNoise(d, d, d, d), discretization="first_order")
+    with np.errstate(all="ignore"):
+        f.propagate(gy, ac, gy, ac, 10.0)
+    assert np.all(np.isfinite(f.P)) and np.max(np.diag(f.P)) > 1e308
+    f = GnssInsEskf(s0, np.eye(15) * 1e307, InsNoise(1e-3, 1e-3, 1e-4, 1e-4),
+                    discretization="first_order")  # fmt: skip
+    p_before, t_before = f.P.copy(), f.t
+    with pytest.raises(CovarianceError, match="predicted covariance"):
+        f.propagate(gy, ac, gy, ac, 1.0)
+    assert np.array_equal(f.P, p_before) and f.t == t_before
