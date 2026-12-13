@@ -1,0 +1,13 @@
+{
+ "schema": "aeroforge.verify-f16-table3-adjudication/1",
+ "rule": "Report Part 1, V1: a cell where the blind reading and the repository differ is re-read six times from independent crops (300 and 600 dpi, rotated and deskewed) before it is called an error.",
+ "date": "2026-12-12",
+ "cells": [
+  {
+   "id": "Cl.da=20.lef", "pdf_page": 94, "row_key": -20.0, "column": "BETA +25.0",
+   "blind_reading": ".00520",
+   "re_read": "-.00520",
+   "finding": "verifier misread: the 600-dpi crops show a faint minus sign crossed by the dotted leader rule; the repository value -0.0052 is correct"
+  }
+ ]
+}
