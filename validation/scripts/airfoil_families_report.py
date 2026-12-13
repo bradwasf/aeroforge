@@ -247,7 +247,7 @@ def main() -> None:
     fit, _res = bspline.fit_bspline_surface(xs, bspline.BSplineSurface(ctrl)(xs), len(ctrl))
     print(f"B-spline control-point recovery {np.max(np.abs(np.array(fit.control) - ctrl)):.2e}")
 
-    h("9. D-015 numerical-error records and cost")
+    h("9. Numerical-error records and cost")
     for d in ("64-010", "63-018", "65-021", "64A010", "66-006"):
         sec = naca6(d)
         print(d, {e.quantity: f"{e.value:.2e}" for e in sec.numerical_error})

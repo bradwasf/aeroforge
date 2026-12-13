@@ -23,6 +23,16 @@ exact moments, exact discrete-time quadratic forms). No literature value is used
 entry is added to `SOURCES.md`. I did not re-read Solà (2017) or Wan & van der Merwe (2000);
 the conventions they are cited for were re-derived instead.
 
+## Decisions this report relies on
+
+- **Accuracy policy:** Claims labelled "rigorous" or "pre-registered" must be backed by proof or git-history evidence; unsupported claims are defects.
+- **Noise-covariance acceptance and UKF α policy (`docs/modules/estimation.md` §1, §5):**
+  - *Strict by default, unit-invariant:* `as_noise_covariance(M, n, name)` rejects negative variances, requires zero-variance rows/columns to be identically zero, enforces asymmetry / `|corr| - 1` / `-λ_min(corr) ≤ τ(n) = 2n(n+2)·u`, rejects overflowing scaled intermediates, and projects numerically indefinite accepted matrices to Gram form. Undeclared round-off on cancellation-dominated products is rejected by design.
+  - *Declared round-off (`atol`):* `as_noise_covariance(..., atol=...)` / `check_noise_covariance` accepts computed matrices using rigorous/labelled bounds (`congruence_bound`, `first_order_bounded`, `van_loan_bounded` with separated `atol_rigorous`/`atol_estimated`). Redesigned across rounds 3–6 (§16, §18.5, §22.7) to reject only on an exact certificate of infeasibility (asymmetric pair, exact-rational test vectors from `M` alone, exact 2×2 submatrix check, and fraction-free Bareiss integer spectral certificate on `sym(M) + r·I` with zero rows removed first, power-of-two rescaling across the full binary64 range, and a per-call cost budget of ~0.7 s covering every `n ≤ 20`).
+  - *No default UKF α:* `MerweScaledSigmaPoints` and `UnscentedKalmanFilter` require `alpha` explicitly (omitting it raises `TypeError` pointing to `docs/modules/estimation.md` §1.4), because the pre-registered 8-benchmark study found no single α consistency-admissible everywhere.
+  - *Internal computed covariances:* every ESKF step validates its discretised `Q_d` via the declared path.
+- **Bounded exact-arithmetic budget principle:** Consistent with AeroForge's exact control-margin path (exact rational work bounded per call and covering every `n ≤ 20` input), exact arithmetic in the covariance spectral certificate carries a stated per-call cost budget and falls back cleanly with an explicit flag (`spectral_test = "over_budget"`) above it.
+
 ## 1. Generic filter equations (`verify_estimation_equations.py`)
 
 | Check | Independent reference | Tolerance (why) | Result |
@@ -749,8 +759,8 @@ call. T4, T6 and F6 can follow the merge.
 
 ## 14. Implementer resolution of §13
 
-Scope: the orchestrator's decisions on T1–T6 and F6 (noise-covariance rule, decision D-035 in
-`DECISIONS.md`; stable UT form; α default chosen on data). Sub-sections 14.1–14.3 and 14.5–14.7
+Scope: the adopted decisions on T1–T6 and F6 (noise-covariance acceptance strict by default with
+round-off declared via `atol`; stable UT form; UKF α chosen on data). Sub-sections 14.1–14.3 and 14.5–14.7
 are filled in after the work; **14.4 (the α protocol) was written and committed before the α
 study was first run**.
 
@@ -760,12 +770,12 @@ study was first run**.
 |---|---|---|---|
 | T1 (high) | Zero-variance components need an exactly zero row **and** column. `[[1, 5], [0, 0]]` is rejected | `verify_estimation_recheck2_noise_cov.py::test_a5b_*` (3) pass; `test_estimation_robustness.py::test_zero_variance_component_needs_exactly_zero_row_and_column` (6) | T1 strict xfails removed (they pass) |
 | T2 (medium) | Strict rule, unit-invariant: negative variances rejected outright; asymmetry, \|C\| − 1 and −λ_min(C) ≤ τ(n) = 2n(n+2)u on the correlation form | A1/A2: 0 verdict mismatches, 0 false acceptances over 300 matrices × 6 random D ∈ [1e-30, 1e30]; A6 matrices rejected in every unit system | T2 strict xfails removed (they pass); `test_a6_same_matrices_rejected_in_other_units` first assertion inverted (it encoded the defect) |
-| T3 (medium) | Decision **D-035**: undeclared round-off on a cancelling product is rejected by design; declared round-off (`atol`) accepted; rigorous `congruence_bound` | §14.1–14.2; T3 matrices: strict rule rejects 200/200 (δ = 0) and 200/200 (δ = 1e-6), declared path accepts 200/200 each | T3 strict xfails kept, reason "by design: round-off must be declared via atol (DECISIONS D-035)"; companion `test_estimation_noise_cov_declared.py::test_t3_cancelling_products_accepted_with_declared_atol` |
+| T3 (medium) | Noise-covariance rule: undeclared round-off on a cancelling product is rejected by design; declared round-off (`atol`) accepted; rigorous `congruence_bound` | §14.1–14.2; T3 matrices: strict rule rejects 200/200 (δ = 0) and 200/200 (δ = 1e-6), declared path accepts 200/200 each | T3 strict xfails kept (by design: round-off must be declared via `atol`); companion `test_estimation_noise_cov_declared.py::test_t3_cancelling_products_accepted_with_declared_atol` |
 | T4 (low) | Overflow guard: every scaled intermediate must be finite; symmetrisation cannot overflow | `test_a4_overflowing_correlation_indefinite_rejected`, `test_a4_huge_valid_matrix_returns_finite_or_is_rejected` pass | T4 strict xfails removed |
 | T5 (medium) | Stable UT form implemented and measured (§14.3); α chosen by the pre-registered protocol (§14.4–14.5): no admissible α, so **α = 1e-3** (literature fallback). The α = 1 rationale is removed from `ukf.py` and the docs | §14.3, §14.5 | T5 strict xfail kept (the α = 1 claim is false, and is no longer made) |
 | T6 (nit) | "[3.92, 4.20]" is now described as the 95 % CI of the α = 1 value; the band is [3.850, 4.153] | `docs/modules/estimation.md` §1.4; `ukf.py` docstring rewritten | — |
 | F6 | Edge tests cover zero-variance rows, columns and both; tiny (1e-300) covariances; in-row negative variances; units up to 1e±30; the declared path | `test_estimation_robustness.py` (4 new or rewritten tests) | pass |
-| earlier test | `verify_estimation_recheck_noise_cov.py::test_round_off_negative_eigenvalue_is_accepted` (λ_min = −1e-13 assumed to be round-off) contradicts D-035's few-ulp tolerance | companion `test_round_off_eigenvalue_accepted_when_declared` | made strict xfail with the D-035 reason |
+| earlier test | `verify_estimation_recheck_noise_cov.py::test_round_off_negative_eigenvalue_is_accepted` (λ_min = −1e-13 assumed to be round-off) contradicts the strict rule's few-ulp tolerance | companion `test_round_off_eigenvalue_accepted_when_declared` | made strict xfail (by design: undeclared round-off rejected) |
 
 ### 14.1 Noise covariance: the strict rule (T1, T2, T4, F6)
 
@@ -795,7 +805,7 @@ The rule is in the docstring and in `docs/modules/estimation.md` §1, with the d
   design) and the earlier verifier's −1e-13 eigenvalue. The full gate (§14.7) shows no other
   test, example or internal path depends on the old 1e-9 tolerance.
 
-### 14.2 Declared round-off and error bounds (T3, decision D-035)
+### 14.2 Declared round-off and error bounds (T3)
 
 * `congruence_bound(A, B, b_atol)` bounds `fl(fl(A B) Aᵀ)` and its symmetrisation:
   `2γ_{2k+1}|A||B||A|ᵀ + (1 + 2γ_{4k+2})|A| b_atol |A|ᵀ + 2η(k(1 + ‖A‖_∞) + 1)`. The source is
@@ -827,12 +837,12 @@ The rule is in the docstring and in `docs/modules/estimation.md` §1, with the d
 
   The last family declares an `atol` with no slack: it is exactly the true deviation plus the
   product's rounding. The reconstruction's own rounding then exceeds it in 12/100 cases. This
-  is the "sufficient, not necessary" limit, documented in D-035; a caller should not declare an
+  is the "sufficient, not necessary" limit of the candidate rule; a caller should not declare an
   error bound with zero margin. The order (plain, white, corr ¼, mixed) is fixed in
   `_DECLARED_CANDIDATES`. It was chosen after these measurements and is not tuned per test.
 * **Where it is used.** No internal path currently passes a computed matrix to
   `as_noise_covariance`. The filters validate caller-supplied `Q`/`R`, and the ESKF's own `Q_d`
-  (`van_loan`/`first_order` from validated scalar densities) is not re-validated. D-035 makes
+  (`van_loan`/`first_order` from validated scalar densities) is not re-validated. The policy makes
   the declared path mandatory for any future internal caller.
 
 ### 14.3 Stable UT form and its round-off (T5, first part)
@@ -1025,13 +1035,12 @@ Decision rule, step by step:
   Theorem 3.4) and [ARULAMPALAM2002] (read: §VI eqs. 79–83 from the page image; the prior is not
   stated). Higham 2002, Al-Mohy & Higham 2009 and the UNGM's earlier sources are cited as
   attributions only and are marked as not consulted.
-* `DECISIONS.md`: D-035 (number allocated by the orchestrator).
 
 ### 14.7 Gate, status and open points
 
 **Gate** (`bash scripts/check.sh`, full, at `4ec988e`): all checks passed. pytest: **664 passed,
 6 xfailed**. Re-check 2 had 639 passed and 13 xfailed. The six remaining strict xfails are:
-T3 ×2 (by design, D-035), the earlier −1e-13 round-off test (by design, D-035), T5 (the α = 1
+T3 ×2 (by design, undeclared round-off), the earlier −1e-13 round-off test (by design), T5 (the α = 1
 claim, which is false and no longer made), and H2 ×2 (UKF inconsistency on strong
 range–bearing, a method limitation). The final commit adds only this section and a comment
 correction, and the gate was re-run on it before the push.
@@ -1057,11 +1066,11 @@ The orchestrator decided the two open points of §14.7 and asked for a third ite
 measurements in this section were added after the §14.5 run. None of them changes a §14.5 number
 or the §14.4 rule.
 
-**1. α has no default (D-035 addendum).**
+**1. α has no default (round-2 addendum).**
 - `MerweScaledSigmaPoints(n, alpha, …)` and `UnscentedKalmanFilter(x0, p0, points)` require α.
   The filter also accepts the shorthand `alpha=`; passing both `points` and `alpha` is a
   `ValueError`.
-- Omitting α raises `TypeError`. The message says that α is required, cites D-035, and points to
+- Omitting α raises `TypeError`. The message says that α is required and points to
   `docs/modules/estimation.md` §1.4.
 - Tested in `test_ukf_alpha_has_no_default`.
 - Internal callers that relied on the default now pass α explicitly, with the value they ran with
@@ -1171,7 +1180,7 @@ reproduced exactly.
 - The library's own bounds (`congruence_bound`, `*_bounded`) need none: their rounding terms
   already carry a factor ≥ 2, and they had 0 rejections in 1,200 matrices.
 - Both points are documented in the docstrings of `check_noise_covariance` and
-  `as_noise_covariance`, in module doc §1 and §5, and in D-035.
+  `as_noise_covariance`, and in module doc §1 and §5.
 
 **Status update to §14.7.** The UKF row now reads: *α required (no default); evidence and
 guidance in doc §1.4*. `van_loan_bounded`: *implemented; the expm term is an estimate, labelled
@@ -1239,9 +1248,9 @@ underflow term (unlike `congruence_bound`), and it is not symmetrised although `
   *unsymmetrised* product; for `sym` the error at (i, j) is ≤ ½γ_n(Bᵢⱼ + Bⱼᵢ), B = |Φ||E₁₂|, which
   the doubled `γ_n Bᵢⱼ` covers only if Bⱼᵢ ≤ 3Bᵢⱼ — I expect to find reachable inputs with
   Bⱼᵢ > 3Bᵢⱼ (a proof gap) but no measured violation on normal-range inputs. A measured violation
-  of `atol_rigorous`, or a reachable input outside its proof, is a defect (D-015: no unsupported
+  of `atol_rigorous`, or a reachable input outside its proof, is a defect (no unsupported
   "rigorous" claims). The labels (`estimate`, `is_rigorous`, `excludes`) must agree with the
-  module doc, D-035 and the report.
+  module doc, the policy specification, and the report.
 * 2b *Fréchet bound* `‖L‖ ≤ e^φ(1 + ω + ω²/6)`, φ = `_norm2_upper(FΔt)` ≥ ‖FΔt‖₂,
   ω = `_norm2_upper(WΔt)` ≥ ‖WΔt‖₂, ‖L‖ the operator norm of `E ↦ L(A, E)` induced by the
   Frobenius norm (the norm in which `expm_cond`'s κ is defined: ‖L‖ = κ‖e^A‖_F/‖A‖_F). I derive
@@ -1272,7 +1281,7 @@ underflow term (unlike `congruence_bound`), and it is not symmetrised although `
 **3. Slack factor.**
 * 3a *History.* Pre-registration of the slack rule is verifiable only if a commit before the
   results contains the rule. Observation (i) above says it is not; if confirmed, the claim "the
-  rule was fixed before the measurement" is unsupported by evidence (finding, D-015), unlike §14.4,
+  rule was fixed before the measurement" is unsupported by evidence (accuracy-policy finding), unlike §14.4,
   which was committed separately in `36a5169`.
 * 3b *Is 2× enough for its own family?* The eig-1e-13 family re-run with 10,000 matrices (my seed).
   Expected: maximum required slack < 2 (the excess is reconstruction rounding). If any case needs
@@ -1349,12 +1358,12 @@ shared with other workers (load average 10–25 on 18 cores). New tests:
 
 | # | Check (pre-registered in §15.1) | Result | Verdict |
 |---|---|---|---|
-| 1a | No silent α default | Seven constructor paths without α raise `TypeError` citing D-035 and §1.4. `replace`, `copy`, `deepcopy` and pickle keep the caller's α, and `replace(alpha=None)` raises. An AST scan of 56 call sites in `python/`, `tests/`, `validation/`, `scripts/` and `data/` found none relying on a default (the only omissions are the two tests of the error). There is no service, MCP or CLI package on this branch: `aeroforge.estimation` is the only subpackage | **pass** |
+| 1a | No silent α default | Seven constructor paths without α raise `TypeError` naming the required-α policy and §1.4. `replace`, `copy`, `deepcopy` and pickle keep the caller's α, and `replace(alpha=None)` raises. An AST scan of 56 call sites in `python/`, `tests/`, `validation/`, `scripts/` and `data/` found none relying on a default (the only omissions are the two tests of the error). There is no service, MCP or CLI package on this branch: `aeroforge.estimation` is the only subpackage | **pass** |
 | 1b | §1.4 tables = raw JSON | 520 numbers and ✗ marks checked at printed precision: 0 mismatches | **pass** |
 | 1c | CI method | ANEES/n: normal CI over the N per-run time means (independent runs, not epochs). RMSE ratio: paired percentile bootstrap over runs (same indices for all α) | **pass** |
 | 1d | Independent reproduction (own UKF, own seeds) | UNGM: all 20 comparisons within z ≤ 1.8; the divergent RMSE_T at α ≤ 1e-2 has ratio mine/published 1.000, best-ratio 1.44e5 and 1838. RB-S40: 16 of 20 within z ≤ 3. **The pre-registered criterion failed for RMSE_T at α ≤ 0.5** (z = 3.06–3.54; mine is 8 % lower). Diagnostic (added after the run): my filter on the study's own random streams reproduces those four values to ≤ 1.2e-6 relative. The published sample's standard error is 0.145–0.168, against my 0.046–0.061 (a heavier tail). With both sample SEs, z = 1.45–1.53, so the gap is Monte-Carlo sampling. Qualitative conclusions reproduced: on RB-S40 only α = 1 has ANEES/n in [0.9, 1.1] (mine 0.951; the others 2.80–5.24), its RMSE₁ ratio is 2.72; UNGM α ≤ 1e-2 diverge | **pass with a documented miss** (O1) |
 | 1e | "No new random draws, reproduced exactly" | `_ratio_ci` uses no RNG and runs after the benchmark's only `rng.integers`. All 595 fields present at `57c18e6` are bit-identical at `ba3866f`. My re-run of `ukf_alpha_study3.py` at `ba3866f` (8 workers, 129 s) is **byte-identical** to the committed JSON | **pass** |
-| 2a | Proven vs estimated `atol` | The labels are consistent (`estimate` / `is_rigorous` / `excludes`, docs, D-035). But `van_loan_bounded`'s `atol_rigorous` is **violated** against exact rationals in 7 entries of 5 of 300 normal-range cases (seed 7; up to 77×). In a separate 3,000-case sample, `(|Φ||E₁₂|)ⱼᵢ/(|Φ||E₁₂|)ᵢⱼ` reaches 1.6e24: **R3-D1**. There is no underflow term in either bounded function, and `first_order_bounded([[0]], [[3η]], 0.5)` returns 2η against an exact 1.5η with `atol = 0` while `is_rigorous=True`: **R3-D2**. The total `atol` (with the estimate) covers every R3-D1 entry: error/total atol ≤ 7.2e-18 | **fail** (R3-D1, R3-D2) |
+| 2a | Proven vs estimated `atol` | The labels are consistent (`estimate` / `is_rigorous` / `excludes`, docs, policy). But `van_loan_bounded`'s `atol_rigorous` is **violated** against exact rationals in 7 entries of 5 of 300 normal-range cases (seed 7; up to 77×). In a separate 3,000-case sample, `(|Φ||E₁₂|)ⱼᵢ/(|Φ||E₁₂|)ᵢⱼ` reaches 1.6e24: **R3-D1**. There is no underflow term in either bounded function, and `first_order_bounded([[0]], [[3η]], 0.5)` returns 2η against an exact 1.5η with `atol = 0` while `is_rigorous=True`: **R3-D2**. The total `atol` (with the estimate) covers every R3-D1 entry: error/total atol ≤ 7.2e-18 | **fail** (R3-D1, R3-D2) |
 | 2b | Cheap Fréchet bound | Derived independently (§15.2): **correct**, in the Frobenius-induced operator norm. 131 cases against the exact Kronecker 2-norm, cross-checked with `expm_cond` (agreement 1e-6): random, nilpotent (superdiagonal up to 300), non-normal triangular, skew, ω up to 1e3, F = ±cI. Plus ESKF 30 × 30 at Δt = 0.01 and 1 s. Minimum bound/‖L‖ = 1 − 6.7e-15, at F = cI where the bound is attained exactly. φ > 700 raises (nilpotent superdiagonal 1e3). No counterexample | **pass** |
 | 2c | Failure changes nothing | `propagate` with a poisoned `Q_d`: `CovarianceError` naming Q_d; state, P, t, history, rejections and `last_process_noise` unchanged. Delayed-measurement replay failing at its second step: state, P, t and the whole history unchanged, **but `last_process_noise` is overwritten** by a step of the aborted replay: **R3-D3**. A density of 1e160 raises with no state change: `CovarianceError` for a NumPy float, a bare `OverflowError` from `float**2` in `error_dynamics` for a Python float (pre-existing, N2) | **fail** (R3-D3, low) |
 | 2d | 60/300 | Script's seed (1), my loop: exactly 60 strict rejections, all at Δt = 1 s, 0 declared rejections, max change/atol 1.4280e-11. Own seed (2026_3): 61, all at Δt = 1 s, 0 declared rejections, max 7.7e-12. My "order −1e-38" expectation was **not met**: the most negative variance is −9.2e-37 (seed 1) and −1.6e-36 (own seed). Only 29 of the 60 rejections are negative variances; 29 are correlations > 1 and 2 are negative correlation eigenvalues, all inside the bias block that is exactly zero in exact arithmetic. The docs' "variances ≈ −1.4e-38" is incomplete (N3) | **pass** (claim reproduced; N3) |
@@ -1380,11 +1389,11 @@ shared with other workers (load average 10–25 on 18 cores). New tests:
 
 | ID | Severity | Defect | Evidence | Suggested fix |
 |---|---|---|---|---|
-| R3-D1 | medium (unsupported "rigorous" claim, D-015; no effect on acceptance measured) | `van_loan_bounded.atol_rigorous` bounds the unsymmetrised `fl(Φ·E₁₂)`, but `Q_d = sym(·)`: the (i, j) error includes ½γ_n(\|Φ\|\|E₁₂\|)ⱼᵢ | `verify_estimation_r3_discretize.py::test_van_loan_atol_rigorous_bounds_the_symmetrised_qd` (strict xfail): 7 entries in 5 of 300 normal-range cases, up to 77× | Use `max(B, Bᵀ)` (B = \|Φ\|\|E₁₂\|) in `e_round`, as is already done for the estimate |
+| R3-D1 | medium (unsupported "rigorous" claim; no effect on acceptance measured) | `van_loan_bounded.atol_rigorous` bounds the unsymmetrised `fl(Φ·E₁₂)`, but `Q_d = sym(·)`: the (i, j) error includes ½γ_n(\|Φ\|\|E₁₂\|)ⱼᵢ | `verify_estimation_r3_discretize.py::test_van_loan_atol_rigorous_bounds_the_symmetrised_qd` (strict xfail): 7 entries in 5 of 300 normal-range cases, up to 77× | Use `max(B, Bᵀ)` (B = \|Φ\|\|E₁₂\|) in `e_round`, as is already done for the estimate |
 | R3-D2 | low | No underflow term in `first_order_bounded` (labelled rigorous) or in `van_loan_bounded.atol_rigorous` | `test_rigorous_terms_cover_gradual_underflow` (strict xfail): `first_order_bounded([[0]], [[3η]], 0.5)` gives 2η vs exact 1.5η with atol 0 | Add the η terms of `congruence_bound` (or state "excludes: gradual underflow") |
 | R3-D3 | low | A failed delayed-measurement replay overwrites `last_process_noise` (contradicts "if anything raises … left exactly as they were") | `verify_estimation_r3_eskf.py::test_failed_replay_leaves_last_process_noise_unchanged` (strict xfail) | Set it only when a step is committed, or restore it in `update` on failure |
 | R3-D4 | medium (basis of a published recommendation; failure mode is a spurious rejection, never a false acceptance) | The declared verdict is not monotone in atol, and 2× does not cover its own family (1/10,000 rejected at 2× and 4×, accepted at 1.5×). The "required slack" metric uses candidates built from 1·atol, which does not imply acceptance at k·atol | `verify_estimation_r3_noise_cov.py::test_recommended_two_times_slack_covers_its_own_family`, `::test_declared_verdict_is_monotone_in_atol` (strict xfails) | Either make acceptance monotone (for example, also try the candidates built from the unscaled atol when a slack is declared, or test candidates built at atol against k·atol), or document the non-monotonicity and replace the recommendation with a measured acceptance rate at 2× on ≥ 10⁴ cases |
-| R3-D5 | low (D-015) | "The rule was fixed before the measurement" (D-035 addendum, doc §1, report §14.8, script docstring) is not evidenced: the rule and the results are in the same commit `ba3866f` | `::test_slack_rule_was_committed_before_its_results` (strict xfail) | Reword to "stated with the results in ba3866f", or pre-register in a separate commit before any re-measurement |
+| R3-D5 | low (evidence claim) | "The rule was fixed before the measurement" (round-2 addendum, doc §1, report §14.8, script docstring) is not evidenced: the rule and the results are in the same commit `ba3866f` | `::test_slack_rule_was_committed_before_its_results` (strict xfail) | Reword to "stated with the results in ba3866f", or pre-register in a separate commit before any re-measurement |
 | N1 | nit | `GnssModel`, `altitude_events` and `heading_events` silently square a negative σ | `test_gnss_r_is_psd_or_rejected`, `test_scalar_aiding_variances_from_sigma` | Validate σ ≥ 0 as `InsNoise` does |
 | N2 | nit, pre-existing | `InsNoise` accepts a finite Python-float density whose square overflows; `error_dynamics` then raises a bare `OverflowError` | `test_natural_qd_overflow_surfaces_without_state_change` | Reject σ with σ² = inf in `InsNoise.__post_init__` |
 | N3 | nit | "van_loan returns variances like −1.4e-38" explains only 29 of the 60 rejections. The extreme is −9.2e-37; 29 are correlations > 1 and 2 are negative correlation eigenvalues in the zero bias block | §15.3 2d | Describe it as round-off in the exactly-zero bias block |
@@ -1406,7 +1415,7 @@ shared with other workers (load average 10–25 on 18 cores). New tests:
 PR #21 is independent of the merge chain. **Merge after small fixes**, without re-running the α
 study:
 - **R3-D1:** symmetrise the rounding bound (one line).
-- **R3-D4:** either fix the monotonicity, or correct D-035, the module doc and the docstrings so
+- **R3-D4:** either fix the monotonicity, or correct the policy text, the module doc and the docstrings so
   that they no longer present 2× as sufficient by construction.
 - **R3-D5:** reword the pre-registration claim.
 
@@ -1435,7 +1444,7 @@ behaviour; they were adapted as described in §16.3.
 | R3-D2 | An underflow term in both rigorous bounds, with `η = 2⁻¹⁰⁷⁴` (`UNDERFLOW_UNIT`, exported). Model: `fl(x op y) = (x op y)(1+δ) + ε`, `\|ε\| ≤ η/2`, and subnormal sums exact. `first_order_bounded`: `(1 + 4γ₃)Δt·e_W + 2u\|Q_d\| + 4η`. `_noise_input` adds `2η` for a non-symmetric `Qc` | `verify_estimation_r3_discretize.py::test_rigorous_terms_cover_gradual_underflow` (xfail removed; covers `first_order_bounded([[0]], [[3η]], 0.5)`); `test_estimation_noise_cov_declared.py::test_rigorous_bounds_hold_with_gradual_underflow` (subnormal fuzz in exact rationals, > 100 subnormal cases) |
 | R3-D3 | The ESKF step is split into a pure `_step` returning `(state, P, record)`. `propagate` and the delayed-measurement replay commit `last_process_noise` only together with state, P and history, so a failed replay leaves all four unchanged | `verify_estimation_r3_eskf.py::test_failed_replay_leaves_last_process_noise_unchanged` (xfail removed) |
 | R3-D4 | The declared verdict was redesigned (§16.2): rejection only on an exact certificate of infeasibility, with test vectors from `M` alone. It is complete and monotone in `atol`. Candidates only choose the returned matrix (`decision` = `within_atol` or `not_excluded`). The slack recommendation is withdrawn | `verify_estimation_r3_noise_cov.py::test_recommended_two_times_slack_covers_its_own_family`, `::test_declared_verdict_is_monotone_in_atol` (xfails removed); `test_estimation_noise_cov_declared.py::test_declared_verdict_is_complete_and_monotone`, `::test_not_excluded_acceptance_is_flagged` |
-| R3-D5 | The claim is corrected in the D-035 addendum, the module doc, §14.8 (inline note) and the script docstring. They now state what happened (§16.2) | `verify_estimation_r3_noise_cov.py::test_slack_rule_was_committed_before_its_results` **stays a strict xfail**: it tests git history, which a fix cannot change |
+| R3-D5 | The claim is corrected in the round-3 addendum, the module doc, §14.8 (inline note) and the script docstring. They now state what happened (§16.2) | `verify_estimation_r3_noise_cov.py::test_slack_rule_was_committed_before_its_results` **stays a strict xfail**: it tests git history, which a fix cannot change |
 | N1 | `GnssModel`, `altitude_events` and `heading_events` raise `ValueError` for a negative σ | `verify_estimation_r3_noise_cov.py::test_gnss_r_is_psd_or_rejected`, `::test_scalar_aiding_variances_from_sigma` (adapted, §16.3) |
 | N2 | `InsNoise` raises `ValueError` when a density's square overflows (Python float or NumPy scalar) | `verify_estimation_r3_eskf.py::test_natural_qd_overflow_surfaces_without_state_change` (adapted, §16.3) |
 | N3 | The explanation now covers all 60 rejections: round-off in the exactly-zero bias block. The breakdown is 29 negative variances (down to −9.2e-37), 29 correlations > 1 and 2 negative correlation eigenvalues. `eskf_qd_declared.py` now reports this breakdown | `validation/scripts/eskf_qd_declared_results.json` (`strict_rejected_by_cause`) |
@@ -1665,7 +1674,7 @@ every future gate although the defect (an unsupported claim) was fixed by correc
 wording. I replace it by two passing tests: (a) the historical fact the correction relies on
 (the rule and its results first appear in the same commit `ba3866f`) and (b) every tracked text
 that mentions the slack rule's provenance either does not claim pre-registration or carries the
-correction. Expected: (b) passes, with the round-2 addendum in the tracked `DECISIONS.md` keeping
+correction. Expected: (b) passes, with the round-2 addendum in the then-tracked decision log keeping
 its original sentence followed by the round-3 correction (acceptable for an append-only log).
 
 **6. N1–N3 and the four adapted tests.**
@@ -1765,7 +1774,7 @@ xfails = 6 by-design + my new strict xfails (R3-D5's xfail is retargeted, item 5
 | 4d | Exact nearest-PSD thresholds (scalar atol, exact LDLᵀ of `S + aI`, `S + naI`) | Spectral distance ≤ a: all accepted (pass). λ_min(S) < −n·a: **8 of 392 accepted** as not_excluded, up to −9.2a at n = 5. The min-eigenvector of S certifies each of them exactly, because `vᵀMv + a‖v‖₁² ≤ (λ_min + na)‖v‖² < 0`. But `_test_vectors` adds S's own eigenvectors only when a zero-variance component is coupled. Among the 59 gray-zone slips of 4c, S's min-eigenvector catches only 1 | **fail** of the pre-registered "0 far slips" (R4-D4) |
 | 4e | `within_atol` in exact arithmetic (observation) | 127 `within_atol` results: **0** outside atol exactly. **79** are not exactly PSD, because the Gram product's rounding leaves a tiny negative eigenvalue. The docs disclose this ("PSD up to the rounding of one product") | observation |
 | 4f | Cheap exact decision for small n? | **No, not by clipping.** For 49 of the 98 certified-feasible matrices, the Frobenius-nearest PSD matrix (eigenvalue clip) is **outside** atol: entrywise feasibility is an SDP. An exact rational LDLᵀ at n = 15 costs 4–12 ms. That makes it a cheap *one-sided* proof (it could upgrade `within_atol` to "proven" by checking the returned matrix). It is not a decision. An exact decision needs primal (Gram) and dual (`Z = VVᵀ`) certificates found by optimisation and verified exactly, as in `r4_declared_verdict.py`, and that still left 115/800 undecided near the boundary | finding |
-| 5 | R3-D5 disposition | **Retargeted** (decided in §17.1 before any run). `verify_estimation_r3_noise_cov.py::test_slack_rule_was_committed_before_its_results` keeps its node ID. It now asserts the fact that the corrected wording states: the rule and its results first appear in the same commit, `ba3866f`, so neither is a strict ancestor of the other. It passes. `verify_estimation_r4_noise_cov.py::test_r3_d5_no_tracked_text_claims_preregistration_uncorrected` passes. The only tracked texts with the phrase are `DECISIONS.md` (the round-2 sentence, followed in the same file by the round-3 correction) and this report | **pass** |
+| 5 | R3-D5 disposition | **Retargeted** (decided in §17.1 before any run). `verify_estimation_r3_noise_cov.py::test_slack_rule_was_committed_before_its_results` keeps its node ID. It now asserts the fact that the corrected wording states: the rule and its results first appear in the same commit, `ba3866f`, so neither is a strict ancestor of the other. It passes. `verify_estimation_r4_noise_cov.py::test_r3_d5_no_tracked_text_claims_preregistration_uncorrected` passes. The only tracked texts with the phrase were the then-tracked decision log (the round-2 sentence, followed in the same file by the round-3 correction) and this report | **pass** |
 | 6 | N1 | Negative σ (including −1e-300) raises `ValueError` for GNSS position, GNSS velocity, altitude and heading. `−0.0` is accepted with variance 0. A grep finds no other σ-squaring site in `aeroforge.estimation` | **pass** |
 | 6 | N2 | The boundary is exactly `√max = 1.3407807929942596e154` (accepted). The next double is rejected, for both Python and NumPy floats. Densities at the boundary with Δt ∈ {0.01, 10}, Van Loan and first order: `propagate` either raises with no state change or commits only finite values (4/4) | **pass** |
 | 6 | N3 | JSON: 60 = 29 + 29 + 2 (+0 other, +0 zero-variance), all at Δt = 1 s | **pass** |
@@ -1796,7 +1805,7 @@ xfails = 6 by-design + my new strict xfails (R3-D5's xfail is retargeted, item 5
 
 | ID | Severity | Defect | Reproducer (strict xfail) | New / pre-existing | Suggested fix |
 |---|---|---|---|---|---|
-| R4-D1 | low (extreme scaling only; contradicts the documented claim "rejected only on an exact certificate" / "complete") | Uncertified rejections at the edges of the range. (a) `_candidate_search` computes `Dₐ⁻¹SDₐ⁻¹` before the certificate stage and raises on overflow. (b) When every Gram candidate underflows, `_declared_decide` rejects with "no PSD candidate could be formed (overflow)" | `verify_estimation_r4_noise_cov.py::test_overflowing_scaled_form_is_not_rejected_without_certificate` (`[[1e-200,1e200],[1e200,1e-200]]`, `atol` off-diagonal 1e200); `::test_subnormal_scale_feasible_matrices` (257/1,500) | new (the round-3 claim) | Rescale `M` and `atol` by an exact power of two into mid-range before deciding, and scale the result back. Where no candidate can be formed and no certificate exists, accept as `not_excluded` (or return the rescaled projection). Or scope the claim to "entries and products in the normal range" in D-035, the docstring and the module doc |
+| R4-D1 | low (extreme scaling only; contradicts the documented claim "rejected only on an exact certificate" / "complete") | Uncertified rejections at the edges of the range. (a) `_candidate_search` computes `Dₐ⁻¹SDₐ⁻¹` before the certificate stage and raises on overflow. (b) When every Gram candidate underflows, `_declared_decide` rejects with "no PSD candidate could be formed (overflow)" | `verify_estimation_r4_noise_cov.py::test_overflowing_scaled_form_is_not_rejected_without_certificate` (`[[1e-200,1e200],[1e200,1e-200]]`, `atol` off-diagonal 1e200); `::test_subnormal_scale_feasible_matrices` (257/1,500) | new (the round-3 claim) | Rescale `M` and `atol` by an exact power of two into mid-range before deciding, and scale the result back. Where no candidate can be formed and no certificate exists, accept as `not_excluded` (or return the rescaled projection). Or scope the claim to "entries and products in the normal range" in the policy text, the docstring and the module doc |
 | R4-D2 | low | Non-monotone in `atol` at the overflow edge: `|Sᵢᵢ| + atolᵢᵢ` overflows only for the larger `atol`, so a PSD matrix accepted at `atol = 1` is rejected at `atol = 1.7e308` | `::test_monotone_at_overflow_edge` | new (the round-3 claim) | Same rescaling as R4-D1, or clamp `atol` at a finite cap that keeps the scaled forms finite (this changes no verdict) |
 | R4-D3 | low | `first_order_bounded` (and `first_order`) accept Δt < 0, NaN and inf. The "rigorous" `atol` can be negative or NaN while `is_rigorous` is True | `verify_estimation_r4_discretize.py::test_first_order_bounded_rejects_invalid_dt` | pre-existing (since `455d797`) | Validate `dt > 0` and finite, as `van_loan` does |
 | R4-D4 | low–medium (documented incompleteness, but cheap to narrow) | `_test_vectors` omits S's own eigenvectors unless a zero-variance component is coupled. Matrices more than n·atol from PSD (exactly decided) are accepted as `not_excluded`: 8 of 392 | `::test_spectral_distance_beyond_n_atol_is_rejected` (diagnosis: `::test_r4_d4_the_s_eigenvector_certifies_every_slip`) | new (round-3 design) | Always add S's eigenvectors with negative eigenvalues. They depend on `M` only, so the verdict stays monotone. They catch the far cases, but only 1 of the 59 gray-zone slips. Document the measured gray-zone slip rate (≈ 10 % of certified-infeasible in §17.3, 4c) next to "not exact" |
@@ -1816,7 +1825,7 @@ xfails = 6 by-design + my new strict xfails (R3-D5's xfail is retargeted, item 5
 
 **Merge after small fixes**, which need no new study:
 - R4-D1/R4-D2: either rescale by powers of two (a few lines), or scope the
-  "complete / monotone / no false rejection" wording to the normal range in D-035, the
+  "complete / monotone / no false rejection" wording to the normal range in the policy text, the
   `check_noise_covariance` docstring and module doc §1;
 - R4-D3: validate Δt (one line).
 
@@ -1841,9 +1850,7 @@ xfails) and `validation/scripts/r4_*.py`.
 
 * Each strict xfail that a fix makes pass lost only its marker.
 * One diagnosis test needed adapting (§18.3).
-* Per the owner's new rule, the project-state files (`DECISIONS.md` and the others) are
-  local-only: this round does not edit them. The D-035 round-4 addendum is in §18.5, for the
-  orchestrator to port.
+* The round-4 noise-covariance policy addendum is recorded in §18.5.
 
 ### 18.1 Defect → fix → test
 
@@ -1992,7 +1999,7 @@ The added work per 15-state `Q_d`:
 The round-3 cost claim (1.80×) was measured by the verifier as 1.66×, +0.05 ms. The module doc
 now quotes the verifier's figure.
 
-### 18.5 D-035 addendum, round 4 (text for the orchestrator to port to the local `DECISIONS.md`)
+### 18.5 Noise-covariance policy addendum, round 4
 
 > **Addendum (2026-12-10, round 4; resolving report §17).**
 > - **Whole double range (R4-D1, R4-D2).**
@@ -2245,7 +2252,7 @@ Environment: fresh `.venv` (`uv sync --all-extras --all-groups`), host load 8–
 
 | ID | Severity | Defect | Reproducer (strict xfail) | New / pre-existing | Suggested fix |
 |---|---|---|---|---|---|
-| R5-D1 | low (documentation; the verdict stays sound) | The claim "with scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected" (docstring, module doc, D-035 addendum §18.5) is false close to the threshold. The certificate is a computed eigenvector: 29/400 slips at the last double, up to 2,004 ulps (4.5e-13 relative) below it | `verify_estimation_r5_noise_cov.py::test_every_matrix_beyond_n_atol_is_rejected_at_the_threshold` | new (round-4 claim) | Scope the claim: "every `M` with `λ_min(S) < −n·a − 2n·u·‖S‖_F` (measured; an exact statement needs the exact eigenvector)". The margin is what `test_beyond_n_atol_rejected_with_a_rounding_margin` checks |
+| R5-D1 | low (documentation; the verdict stays sound) | The claim "with scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected" (docstring, module doc, round-4 addendum §18.5) is false close to the threshold. The certificate is a computed eigenvector: 29/400 slips at the last double, up to 2,004 ulps (4.5e-13 relative) below it | `verify_estimation_r5_noise_cov.py::test_every_matrix_beyond_n_atol_is_rejected_at_the_threshold` | new (round-4 claim) | Scope the claim: "every `M` with `λ_min(S) < −n·a − 2n·u·‖S‖_F` (measured; an exact statement needs the exact eigenvector)". The margin is what `test_beyond_n_atol_rejected_with_a_rounding_margin` checks |
 | R5-D2 | low | `_check_dt` catches only `TypeError`/`ValueError`; `float(10**400)` raises `OverflowError`, not the documented `ValueError` (all four discretisations) | `verify_estimation_r5_discretize.py::test_huge_python_int_dt_raises_value_error` (×4) | new (round-4 code) | Add `OverflowError` to the caught exceptions |
 | R5-D3 | low | For a finite Δt > 0 large enough to overflow, `van_loan`, `first_order` and `first_order_bounded` return non-finite Φ / Q_d / atol without an error. `first_order_bounded` has `is_rigorous = True` and `atol = inf`; `van_loan_bounded` raises `ValueError`. The ESKF is not affected | `::test_huge_finite_dt_never_returns_non_finite_output` (×3) | pre-existing | Raise `ValueError` (or `CovarianceError`) when Φ, Q_d or atol is not finite, as `van_loan_bounded` does |
 | R5-N1 | nit | RuntimeWarnings from float operations outside `np.errstate` in the declared rule when `atol` is near the largest double. Under `-W error::RuntimeWarning` the call raises instead of returning a verdict | `::test_declared_verdict_emits_no_runtime_warning_at_extreme_atol` | new (round-4 paths) | Wrap the body of `_declared_decide` in `np.errstate(all="ignore")` (every overflow there is already handled) |
@@ -2254,7 +2261,7 @@ Environment: fresh `.venv` (`uv sync --all-extras --all-groups`), host load 8–
 
 | Component | Recommended status |
 |---|---|
-| declared-error check | **numerically verified**. The rescaling proof is correct. The 2×2 screen margins are sound. There are 0 false rejections in 12,344 exactly feasible matrices, including mixed subnormal / near-overflow matrices and `atol` = the largest double, and 0 monotonicity violations over full-range sweeps. The 2×2 test agrees with an independent exact decision in 27,000 ulp-tight comparisons. The slip rates reproduce. R5-D1 is a wording fix that does not touch soundness, completeness or monotonicity. Fix the wording before porting the D-035 addendum, and add the n > 8 slip rate |
+| declared-error check | **numerically verified**. The rescaling proof is correct. The 2×2 screen margins are sound. There are 0 false rejections in 12,344 exactly feasible matrices, including mixed subnormal / near-overflow matrices and `atol` = the largest double, and 0 monotonicity violations over full-range sweeps. The 2×2 test agrees with an independent exact decision in 27,000 ulp-tight comparisons. The slip rates reproduce. R5-D1 is a wording fix that does not touch soundness, completeness or monotonicity. Fix the wording in the round-4 addendum, and add the n > 8 slip rate |
 | `first_order_bounded` | **numerically verified for finite Δt > 0 whose results do not overflow**. The bound holds exactly at subnormal Δt and on the round-4 families; Δt validation is correct for every invalid value except a huge `int` (R5-D2). R5-D3 (non-finite output at absurd Δt) should be fixed, or the label scoped to "results that do not overflow" |
 | `van_loan_bounded`, ESKF transactional steps, N1–N3, UKF α, `_frechet_norm_bound` | unchanged: **numerically verified** |
 
@@ -2286,8 +2293,7 @@ The verifier's branch `verify/estimation-r5` (`0216757`) was merged unchanged in
 xfails) and `validation/scripts/r5_*.py`.
 
 * Each strict xfail that a fix makes pass lost only its marker; no test body was changed.
-* The project-state files are local-only and are not edited. The final D-035 addendum text
-  (round 4 corrected, plus round 5) is in §20.4, for the orchestrator to port.
+* The round-5 noise-covariance policy addendum (round 4 corrected, plus round 5) is recorded in §20.4.
 
 ### 20.1 Defect → fix → test
 
@@ -2398,7 +2404,7 @@ verifier's `r4_cost.qd_cases`, random order per round, min of 9, 8 rounds, load 
   restricted-support decompositions: 1.12×. With every `k` it was 1.21× (same harness, load
   13.8–14.6), which is why the smaller `k` set was adopted.
 
-### 20.4 D-035 addendum (text for the orchestrator to port to the local `DECISIONS.md`)
+### 20.4 Noise-covariance policy addendum (round 5, superseded by §22.7)
 
 This replaces §18.5's last "More certificates" bullet ("With scalar `atol = a`, every `M` with
 `λ_min(S) < −n·a` is rejected"), which was false near the threshold (R5-D1), and adds round 5.
@@ -2455,7 +2461,7 @@ After the gate, only this paragraph was added.
 
 Scope: the round-5 fixes in `253ea5a`. These are R5-D1 (the spectral certificate), R5-D2
 (`_check_dt`), R5-D3 (overflow refusal), R5-N1 (error state), the n > 8 restricted-support
-vectors, the D-035 addendum text of §20.4, and the cost claims. Worktree `.worktrees/recheck-est6`,
+vectors, the round-5 addendum text of §20.4, and the cost claims. Worktree `.worktrees/recheck-est6`,
 branch `verify/estimation-r6`, from `feat/estimation` at `253ea5a`. Fresh `.venv` built in this
 worktree (`uv sync --all-extras --all-groups`). The implementation is not changed. New tests:
 `tests/verify_estimation_r6_*.py`; scripts `validation/scripts/r6_*.py`. Every defect gets a
@@ -2464,7 +2470,7 @@ strict xfail naming its ID (`R6-Dk`).
 ### 21.1 Expectations and pass/fail criteria (written and committed before any check was run)
 
 Before writing this I only **read** the diff of `253ea5a`, §19–§20, `r5_fix_measure.py`, the
-module doc, and D-035/D-041 in the local `DECISIONS.md`. Nothing was executed. Oracles:
+module doc, and the noise-covariance and bounded-exact-arithmetic policies. Nothing was executed. Oracles:
 * exact rationals for every decision;
 * my own PSD oracle: fraction-free Bareiss elimination on integers (every double is an integer
   multiple of η = 2⁻¹⁰⁷⁴) with symmetric pivoting on the largest remaining diagonal. This is a
@@ -2519,14 +2525,14 @@ module doc, and D-035/D-041 in the local `DECISIONS.md`. Nothing was executed. O
     `M` with `atol` below `64u‖S‖_F/n` per row (`atol = 0` included) has `λ̂ ≈ 0 ≤` gate width.
     So the exact `LDLᵀ` runs on ordinary rank-deficient covariances, for example the
     piecewise-white-noise `Q = σ²ggᵀ`.
-  - Nothing bounds `n` or the time (no cap, no budget, unlike D-041's order ≤ 20). Fraction
+  - Nothing bounds `n` or the time (no cap, no budget, unlike exact control margins' order ≤ 20). Fraction
     sizes grow with the exponent spread.
   I time `_spectral_certificate` and the public call for n = 15, 30, 60 and 100, normal range
   and with mixed exponents (`D P D`, `D` from 2⁻⁵⁰⁰ to 2⁵⁰⁰). Predicted:
   - n = 30, normal range: 0.05–1 s;
   - n = 30, mixed exponents: 1–60 s;
   - n = 100: tens of seconds or more.
-  *Pass/fail:* a defect (against D-041's principle that exact work has a stated bound) if
+  *Pass/fail:* a defect (against the principle that exact arithmetic has a stated per-call bound) if
   either holds:
   - the exact path has no `n` cap or budget **and** one public call at n ≤ 30 takes > 1 s;
   - growth makes n = 100 take > 10 s.
@@ -2590,7 +2596,7 @@ extreme-`atol` and mixed-range inputs. Expected: pass, apart from what item 2 pr
   rate on G1–G4 and its cost on the VRW-only `Q_d` with my harness. Expected: F2 11/276; on
   my data 30–60 % fewer slips than the adopted set; cost 1.1–1.3× the adopted set on VRW-only.
 
-**6. D-035 addendum (§20.4).** Each claim is checked against my measurements. Predicted
+**6. Noise-covariance policy addendum (§20.4).** Each claim is checked against my measurements. Predicted
 inaccuracies:
 - "The n ≤ 8 rates are unchanged (0.6–4.2 % on the verifier's F1/F3 …)". F1 and F3 span
   n = 3–12, not n ≤ 8, and F3 changed (16 → 14), so the wording is not accurate;
@@ -2598,7 +2604,7 @@ inaccuracies:
 - "no result is inf/NaN" may be false if the predicted `van_loan_bounded` sum overflow is real.
 
 I also check that the false round-4 bullet is gone from the code, the module doc and §20.4, and
-whether it still stands in the local `DECISIONS.md` (to port, not to edit).
+whether it had yet been withdrawn from the earlier round-4 record.
 
 **7. Cost.** My harness compares round 4 (`_linalg.py` at `00c3f86`) with round 5
 (`253ea5a`): interleaved, random order per round, min of 9, ≥ 8 rounds, ratios only.
@@ -2678,7 +2684,7 @@ timings. Every CPU-heavy run went through `cpu-slot.sh`. New tests:
 | 3 | Overflow refusal, all four | `first_order`, `first_order_bounded`: finite or `ValueError` everywhere, up to the largest double. The Van Loan pair has three findings. **R6-D1:** `van_loan_bounded([[1]], [[3.0454157328279324e-14]], 370.129543405548)` returns **`atol = inf`**. `e_est` is the largest double and `e_round = 2.1e292`; both parts pass the finiteness check, and `atol = e_round + e_est` is summed after it (with a RuntimeWarning). `is_rigorous` is False, so no "rigorous" `atol` is infinite. **R6-D2:** `expm_conditioning="exact"` with `FΔt` finite but `expm` overflowing leaks SciPy's `"array must not contain infs or NaNs"` (from `expm_cond`, which runs before the check) at Δt = 1e100 … 1e307. At Δt = 1.7e308 it raises **`OverflowError`** from `expm_frechet`. §20.1 says this path now raises the overflow error; that holds only when `FΔt` itself is infinite. **R6-D6 (pre-existing, exposed by the "finite or refuse" contract):** `scipy.linalg.expm` far outside its range is unreliable. `van_loan(0.001·I₂, I₂, 1e60)` runs **101 s** before refusing, and `van_loan_bounded` calls `expm` before its `‖FΔt‖ > 700` check, so it runs as long. `van_loan([[0.5, 1], [−1, 0.5]], I, 1e100)` returns a **finite, wrong** `Φ = −I`, `Q_d = 0` with no warning, though the true `Φ` overflows. The `rng(1)` 3×3 case gives `Q_d` with eigenvalue −8.3e-13. The ESKF uses `van_loan_bounded`, which refuses the garbage case after the slow `expm`. Within `‖MΔt‖ ≲ 1e8` (25 random models per function, bisection to the boundary, `-W error`) every Van Loan return is finite and correct in kind | **fail** (R6-D1, R6-D2, R6-D6; low) |
 | 4 | R5-N1, warnings as errors | `pytest -W error -m "not slow"` on every estimation test file (the module's and all `verify_estimation_*`, without r6): **1,132 passed, 4 xfailed** (by design). My r6 files run under `warnings.simplefilter("error")` where relevant. The declared rule raised nothing under `-W error`. Apart from items 2 and 3 (`ComplexWarning`, and the R6-D1 RuntimeWarning in `van_loan_bounded`), no warning escapes | **pass** |
 | 5 | n > 8 restricted supports | My generators, 400 each, classified by `r5_exact`; see §21.4. **0** certified-feasible rejected (546), **0** slips labelled `within_atol`, **0** monotonicity violations (4,800 checks). F2 re-run with the implementer's script: **17/276, 17/122** exactly, and every family identical to `r5_fix_slip_results.json` | **pass**; rates in §21.4 |
-| 6 | D-035 addendum §20.4 | See §21.5 | partly inaccurate |
+| 6 | Policy addendum §20.4 | See §21.5 | partly inaccurate |
 | 7 | Cost | My harness, 10 rounds, load 8.0–8.5. Decision on tactical `Q_d`: **1.08×** (1.05–1.20), +0.011 ms. VRW-only: **1.12×** (1.08–1.22), +0.017 ms. ESKF step, Van Loan: **1.05×** (1.03–1.09), +0.013 ms. All three claims (1.07×, 1.12×, 1.04×) reproduce. **Not in §20:** with `discretization="first_order"` the decision costs **10.2×** (9.7–10.4) and a full ESKF step **6.0×** (5.9–6.2), **+1.13 ms per step** (R6-D4) | **pass** for the claims; R6-D4 |
 | 8 | Regression | The R5 verifier's 9 former strict xfails lost only their markers; `verify_estimation_r5_noise_cov.py` also changed its `ruff: noqa` header (RUF001 dropped, lint only). No other test body or tolerance changed. Gate: §21.8 | **pass** |
 
@@ -2730,7 +2736,7 @@ timings. Every CPU-heavy run went through `cpu-slot.sh`. New tests:
 * Recommendation (not blocking): use every `k`, or a geometric `k` set that grows with `n`.
   Otherwise document the rate as n-dependent (8 % at n = 16–30).
 
-### 21.5 D-035 addendum (§20.4): verdict on the text
+### 21.5 Noise-covariance policy addendum (§20.4): verdict on the text
 
 | Claim in §20.4 | Measured | Accurate? |
 |---|---|---|
@@ -2749,7 +2755,7 @@ timings. Every CPU-heavy run went through `cpu-slot.sh`. New tests:
 
 **False round-4 bullet.** It is gone from the code (`check_noise_covariance` and
 `_test_vectors` docstrings) and from `docs/modules/estimation.md`. §20.4 correctly instructs
-deleting it. It **still stands in the local `DECISIONS.md`** (ported round-4 addendum, the
+deleting it. It **still stood in the earlier round-4 record** (the
 bullet "With scalar `atol = a`, every `M` with `λ_min(S) < −n·a` is rejected."). The
 orchestrator must delete it when porting §20.4; I did not edit the file.
 
@@ -2766,7 +2772,7 @@ The R6-N2 caveat is optional.
 | ID | Severity | Defect | Reproducer (strict xfail) | New / pre-existing | Suggested fix |
 |---|---|---|---|---|---|
 | R6-D4 | **medium** (cost; supported configuration) | With `GnssInsEskf(..., discretization="first_order")` the spectral gate opens on every IMU step. `Q_d` has exactly zero position rows, so `λ̂ ≈ 0`, and the `atol` of `first_order_bounded` is tight. Each step runs a 15×15 rational `LDLᵀ`: the decision is 10.2× and the step **6.0× round 4 (+1.13 ms)**. §20 measured Van Loan only | `verify_estimation_r6_noise_cov.py::test_spectral_gate_stays_closed_on_first_order_eskf_steps` | new (round 5) | Either (a) add a cheap rigorous floating-point PSD screen of `S + rI` (a Cholesky with a proven backward-error margin, e.g. Rump's `isspd`) and reach the rational `LDLᵀ` only when the screen fails; or (b) remove the rows and columns that are exactly zero in `sym(M)`, which are exactly decoupled in `S + rI` with pivot `r ≥ 0`, before computing the gate and the exact test. Measured for (b): on the reduced first-order `Q_d` the gate margin is ≥ 9.75e4 W (tactical) and ≥ 1.35e11 W (VRW-only), 50 states each, so the gate stays closed |
-| R6-D5 | low–medium (cost; D-041 principle) | The exact path has no `n` cap and no budget. A feasible, near-singular `M` with entrywise-independent exponents (2^±500) takes **5 s at n = 30** and **35 s at n = 45** in one public call | `::test_one_declared_check_at_n30_takes_under_a_second` | new (round 5) | Cap the exact spectral test (e.g. n ≤ 20, as D-041 caps exact control margins), or give it a bit-size budget. Above the cap, fall back to "no spectral certificate" (sound: fewer rejections), and document it |
+| R6-D5 | low–medium (cost; bounded-exact principle) | The exact path has no `n` cap and no budget. A feasible, near-singular `M` with entrywise-independent exponents (2^±500) takes **5 s at n = 30** and **35 s at n = 45** in one public call | `::test_one_declared_check_at_n30_takes_under_a_second` | new (round 5) | Cap the exact spectral test (e.g. n ≤ 20, as in exact control margins), or give it a bit-size budget. Above the cap, fall back to "no spectral certificate" (sound: fewer rejections), and document it |
 | R6-D1 | low | `van_loan_bounded` returns `atol = e_round + e_est = inf`. The finiteness check covers the parts, not the sum, and a RuntimeWarning is emitted | `verify_estimation_r6_discretize.py::test_van_loan_bounded_atol_is_finite_at_its_overflow_boundary` | new (round-5 check placement) | Form `atol` inside the `errstate` block and include it in `_finite_or_raise` |
 | R6-D2 | low | `van_loan_bounded(expm_conditioning="exact")`: `expm_cond(md)` runs before the finiteness check of `Φ`. With `FΔt` finite but `expm` overflowing, SciPy's `"array must not contain infs or NaNs"` leaks (1e100 … 1e307), and at 1.7e308 an `OverflowError` | `::test_exact_conditioning_reports_the_overflow_error_not_scipys` (×3), `::test_exact_conditioning_never_raises_overflow_error` | new (round-5 claim) / pre-existing behaviour | Check `Φ`, `E₁₂` finite before `expm_cond`; catch `OverflowError` around it |
 | R6-D3 | low | A NumPy complex `Δt` is accepted (imaginary part discarded, `ComplexWarning`). Under `-W error` the warning escapes instead of `ValueError` | `::test_numpy_complex_dt_raises_value_error` (×8) | new (round-5 type check) | Refuse `complex`/`np.complexfloating` by type, or require `numbers.Real` and exclude `bool` |
@@ -2796,9 +2802,8 @@ feasible matrix, a `within_atol` label on an infeasible matrix, or a non-monoton
 Required before merge:
 - **R6-D4**, a 6× per-step cost on the first-order ESKF. A rigorous float PSD screen before
   the rational `LDLᵀ` (or exact handling of zero rows) should restore ≈ 1.0×;
-- **R6-D5**, an `n` cap or budget on the exact spectral test, per D-041;
-- the **§20.4 text corrections** of §21.5 before it is ported, plus deleting the round-4
-  bullet in the local `DECISIONS.md`.
+- **R6-D5**, an `n` cap or budget on the exact spectral test (bounded exact-arithmetic principle);
+- the **§20.4 text corrections** of §21.5, plus withdrawing the false round-4 bullet.
 
 Small, can go with them: R6-D1 (move the sum into the check), R6-D2, R6-D3, R6-D6 (guard
 `expm`'s range), R6-N1, R6-N2. Optional: every `k` for n > 8 (§21.4).
@@ -2829,11 +2834,10 @@ The verifier's branch `verify/estimation-r6` (`33eebe8`) was merged unchanged in
 
 * Each strict xfail that a fix makes pass lost only its marker. No verifier test body or
   tolerance was changed.
-* The project-state files are local-only and are not edited. The corrected D-035 addendum
-  text is in §22.7, for the orchestrator to port. It replaces §20.4. The orchestrator has
-  already withdrawn the false round-4 bullet locally.
+* The corrected rounds 5–6 noise-covariance policy addendum is in §22.7 (replacing §20.4; the
+  false round-4 bullet is withdrawn).
 * Measurements: `validation/scripts/r6_fix_measure.py` (modes `gate`, `slip`, `cost`,
-  `budget`, `calib`; JSON next to it). Every CPU-heavy run went through `cpu-slot.sh`.
+  `budget`, `calib`; JSON next to it).
 
 ### 22.1 Defect → fix → test
 
@@ -2886,7 +2890,7 @@ congruence. It is then eliminated by Bareiss' fraction-free scheme without pivot
 within it:
 - 8,191 for n = 10;
 - 3,488 for n = 20 (a binary64 matrix spans at most about 2,110 bits, so every n ≤ 20 input
-  is exact, consistent with D-041's limit of 20);
+  is exact, consistent with the exact control-margin limit of 20);
 - 1,100 for n = 30;
 - 480 for n = 40;
 - 146 for n = 60;
@@ -3021,7 +3025,7 @@ three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1�
 * Van Loan is unchanged from round 5 within noise (1.00–1.01×), except VRW-only `Q_d`
   (1.08× round 5). That is the every-`k` vectors; the verifier measured 1.10×.
 
-### 22.7 D-035 addendum (text for the orchestrator to port; replaces §20.4)
+### 22.7 Noise-covariance policy addendum, rounds 5–6 (replaces §20.4)
 
 > **Addendum (2026-12-10, rounds 5–6; resolving report §§19 and 21).**
 > - **Spectral certificate (R5-D1, R6-D4, R6-D5, R6-N2).**
@@ -3037,7 +3041,7 @@ three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1�
 >     the gate only closes as `atol` grows and the verdict stays monotone.
 >   - Rows of `sym(M)` that are exactly zero are removed first. They are decoupled in
 >     `S + rI`, so the decision is unchanged.
->   - Exact work is bounded per call (D-041 principle). The cost bound is decided from `M`
+>   - Exact work is bounded per call (same principle as exact control margins). The cost bound is decided from `M`
 >     alone, with a budget of about 0.7 s that covers every `n ≤ 20` input.
 >     - Above the budget the test is skipped, and the acceptance is flagged
 >       `NoiseCovarianceInfo.spectral_test = "over_budget"`.
@@ -3094,5 +3098,90 @@ three round-4 families, classified by `r5_exact`) and the round-6 verifier's G1�
 - Rust: build, tests, clippy and fmt pass.
 - ruff: all checks pass.
 - pytest: **1,409 passed, 6 xfailed** in 1,119 s. The 6 xfails are the long-standing ones:
-  H2 ×2, D-035 by design ×3 and T5. All 36 round-6 xfails now pass without their markers.
+  H2 ×2, undeclared-round-off by design ×3 and T5. All 36 round-6 xfails now pass without their markers.
 - cargo deny, the Python licence audit, the notices check and pip-audit: all pass.
+
+## 23. Re-check of the §22 fix round on main (independent verifier, 2026-12-12)
+
+Verifier, not the implementer. Branch `verify/recheck-graph-control-estimation` from main
+`d7ba84a`. The §22 round is `88ee44b`; no later commit touches `python/aeroforge/estimation/`.
+Product code unchanged. New tests: `tests/verify_estimation_recheck_r6_fixes.py` (13 tests;
+1 marked `slow`). The PSD reference is an independent exact test written in the test file:
+symmetric elimination over `Fraction` on the largest remaining diagonal pivot, a different
+algorithm from the module's pivot-free Bareiss. Tolerances are in the test docstring and
+were fixed before the first run.
+
+**Verifier tests:** the 36 round-6 strict xfails in `tests/verify_estimation_r6_noise_cov.py`
+and `tests/verify_estimation_r6_discretize.py` lost only their markers. I diffed both files
+against the verifier's `33eebe8`: besides the markers, only a `# ruff: noqa` header line
+changed. They pass on main, together with `tests/test_estimation_noise_cov_declared.py`:
+**325 passed**.
+
+**Fail-before:** on `253ea5a` (`_linalg.py` and `discretize.py` overlaid on a scratch copy of
+the package), 4 of my tests fail:
+- the spectral-status test;
+- the n = 20 budget test, because `spectral_test` does not exist there;
+- 2 `van_loan` refusals: §21's `Φ = −I` case returned, and so did a nilpotent case, see below.
+
+The `1e60` case was not run on the old tree (101 s, §21). The Bareiss-vs-oracle test passes on
+both trees, as it should: the claim is "same decisions, faster".
+
+| ID | Item in §22 | My check on main | Verdict |
+|---|---|---|---|
+| R6-D5 (a) | `_exact_psd` is now fraction-free Bareiss with zero-pivot dropping | **Proof read.** Without pivoting, the Bareiss entries are `p_k·S⁽ᵏ⁾ᵢⱼ` (`S⁽ᵏ⁾` the Schur complement, `p_k > 0` the last pivot, since zero pivots are dropped and negative ones return). So the sign of each pivot is the sign of `S⁽ᵏ⁾_tt`. A zero pivot with a zero row is a zero row/column of the Schur complement. Removing that index gives the Schur complement of the matrix without it, and the leading block, hence the divisor `prev`, is unchanged, so the next divisions stay exact. A zero pivot with a non-zero row means a negative 2×2 minor. The common-denominator/gcd scaling is a positive congruence. Correct. **Test:** 1,500 matrices, n = 1–8: integer Gram matrices of rank 0…n, ±1 diagonal nudges, interleaved zero rows, a zero diagonal with a non-zero off-diagonal entry, and non-dyadic rational congruences `D A D`. 1,092 PSD and 408 not. **0 disagreements** with the oracle | **fixed** |
+| R6-D4 | Exactly zero rows of `sym(M)` removed before the exact test; gate checked on `S` and on the reduced matrix | **Read.** `fl(Mᵢⱼ + Mⱼᵢ) = 0` iff `Mᵢⱼ = −Mⱼᵢ` (IEEE addition is exact at zero). `r` is still the row-sum bound of the full `atol`, so `S_red + rI` not PSD implies `S + rI` not PSD. If `λ_min(S) < 0`, then `λ_min(S) = λ_min(S_red)`. **Test:** 400 matrices, n = 2–12, scales `2^±900`, shifted across the PSD boundary, 283 with zero rows carrying skew entries, 66 with subnormal `atol` (R6-N2 territory). Statuses: 274 `closed`, 126 `exact`, never `over_budget`/`rounded` (n ≤ 20). The certificate fired on **126**, and the oracle finds `S + rI` not PSD on exactly those 126 (agreement both ways). All 64 cases with `λ̂_min(S) + r < −1e-8‖S‖_F` were certified. 300 exactly feasible matrices (witness `P` with zero rows, `|M − P| ≤ atol` checked exactly), n = 3–15: none rejected. ESKF gate: re-running `r6_fix_measure.py gate` on main reproduces the §22.3 table exactly: margins ≥ 7.8e4, gate opened 0/1,000, `within_atol` ×1,000 | **fixed** |
+| R6-D5 (b) | Per-call exact-work budget (`_EXACT_BUDGET`, `_bits_allowed`), `over_budget` / `rounded` flags | **Read.** `grid = hi_bound − allowed ≤ low`, so the rounded `r′ = ⌈r/2^g⌉·2^g ≥ r` stays within the allowed spread. It is a valid stronger certificate and non-decreasing in `r`, so the verdict stays monotone. Hadamard's bound makes `_bareiss_work` an upper bound on entry sizes; only the `b^1.585` cost factor is empirical. **Measured (load 7–16):** n = 20, 2^±1000, 12 draws: 6 exact at **0.31–0.36 s**, the rest rejected cheaply, worst 0.36 s (registered ≤ 2.0 s). n = 30, 2^±500: exact at 0.74 s. n = 40, 2^±200: 3 exact at 0.73–0.78 s. n = 45, 2^±500: 4/4 `over_budget` in 0.012–0.014 s | **fixed** (the claim "worst 0.73 s within budget" is exceeded by ≤ 0.05 s here, on a loaded host; it is a timing statement, not a proof) |
+| R6-N2 | `r̂` from the exactly scaled `atol` | Included in the 400-matrix spectral test (66 subnormal-`atol` cases; no disagreement with the oracle). The verifier's `test_spectral_certificate_fires_when_lambda_hat_is_exact` (×2) passes unchanged | **fixed** |
+| R6-D1 | `atol` saturated at the largest double, labelled | The verifier's test passes unchanged, and so does its companion `…_parts_are_as_described`. No independent case added | **fixed** (verifier's tests) |
+| R6-D2 | `expm_cond` only after the `Φ`/`E₁₂` finiteness check | The verifier's tests (×4) pass unchanged. With the range guard, the 1e100–1.7e308 cases are now refused before `expm` | **fixed** |
+| R6-D3 / R6-N1 | `_check_dt` accepts only real numbers | Beyond the verifier's 24 + 39 values, I ran 19 more inputs through all four functions under `warnings` as errors: `Decimal` NaN, sNaN, Infinity, `-0`, `1e-400` (positive, but 0.0 as a float); `Fraction(1, 10**400)`; `Fraction(10**400)`; `10**400`; a `longdouble` that underflows; `np.float64('nan')`; a complex 0-d array; object 0-d arrays holding a float or a complex; `timedelta64`; a 1-d `[0.01]`; `-0.0`. Each is refused with `ValueError`, or accepted when it is a positive finite real (`float16`, `uint8`, `5e-324`, object-dtype float). No other exception and no warning | **fixed** |
+| R6-D6 | Refuse `‖F·Δt‖₁ > 2⁴³` before `expm` | `van_loan` and `van_loan_bounded` refuse §21's `Φ = −I` case (1e100), §21's 101 s case (1e60), `F = −1` at `2⁴³·(1 + 1e-7)`, and `F·Δt` overflowing to inf. Each refusal is a `ValueError` in < 1 s | **fixed** |
+| n > 8 | Restricted supports for every `k` | Re-ran `r6_fix_measure.py slip` on main (scratch copy of the scripts). F1–F3 are **identical** to §22.5: 1/158, 11/276, 13/337. G1–G4: 6/259, 7/279, 6/239, 9/269 = **28/1,046**, 0 certified-feasible rejected, **0/4,800** monotonicity violations, identical to §22.5. The implementer-families part loads rounds 3–5 with `git show`, which failed from the scratch directory; it was not re-run. This is a reproduction with the implementer's harness, not an independent estimate | **reproduced** |
+
+### 23.1 Observations (non-blocking)
+
+* **The R6-D6 guard is conservative for non-normal `F`.** `F = [[0, 1e50], [0, 0]]`,
+  `Δt = 1`: the exact result is finite (`Φ = I + F`, `Q_d` computed correctly by
+  `253ea5a`), but main refuses it, because `‖FΔt‖₁ = 1e50 > 2⁴³`. The rationale in the
+  docstring (`κ_exp ≥ ‖A‖`) also holds here. The rounding of `fl(FΔt)` moves `Φ₁₂` by
+  `u·1e50` absolutely, which is a 1-ulp relative change. So the refusal costs completeness,
+  not soundness. Worth one sentence in the docs: "refuses some steps whose result is finite".
+* `first_order_bounded(F = −1, Δt ≈ 8.8e12)` returns `Φ = 1 + FΔt ≈ −8.8e12` with a small
+  "rigorous" `atol`. That is as documented: the bound covers rounding only, and `excludes`
+  names the O(Δt²) truncation. Callers must not read `is_rigorous` as accuracy of `Φ`.
+
+* **The verifier's wall-clock test is close to its limit.**
+  `verify_estimation_r6_noise_cov.py::test_one_declared_check_at_n30_takes_under_a_second`
+  failed once, at **1.01 s** against its 1.0 s limit. That was in the full `not slow` run
+  (4 workers, host load 17–20 on 16 cores). Run alone at the same load it passed 3 of 3
+  times. The exact path takes 0.70–0.74 s, so the limit leaves about 30 % headroom, and a
+  loaded host uses it up. This is not a product defect: no product code changed, and the
+  cost is as measured above. The test may flake in a gate run on a busy machine.
+
+### 23.2 Status recommendation
+
+- **Declared-error check (`check_noise_covariance` with `atol`):** **numerically verified**
+  (soundness, completeness under the stated eigensolver assumption, monotonicity). §21.7
+  made this conditional on fixing R6-D4 and R6-D5. Both are fixed and verifier-checked here:
+  - an exact PSD decision equal to an independent oracle on 1,500 + 400 matrices;
+  - no rejection of 300 exactly feasible matrices with zero/skew rows;
+  - the ESKF gate never opens on 1,000 `Q_d`;
+  - the per-call cost measured within about 0.8 s, and `over_budget` flagged.
+
+  VALIDATION.md's row "Estimation: declared-error check — I, R6-D4/D5 fixes not re-verified"
+  can move to **NV**.
+- **`first_order_bounded`, `van_loan_bounded`:** **numerically verified**. R6-D1, R6-D2,
+  R6-D3, R6-N1 and R6-D6 are fixed. `van_loan_bounded` may now claim "finite or `ValueError`"
+  without the `‖MΔt‖ ≲ 1e8` scope, because the guard refuses before `expm`.
+- **Numerics fix batch #70, estimation part:** from **implemented (fixes)** to **numerically
+  verified**.
+- Not **benchmark validated**: there is no comparison with published data.
+- No blocking defect.
+
+*Test lines* (this worktree, uv CPython 3.13.18; one combined run over the three
+re-checks):
+`CPU_SLOT_COUNT=4 bash .local-tools/cpu-slot.sh uv run pytest -q -n 4 <12 files>`
+→ `526 passed, 1 xfailed`. The estimation share is 338 passed:
+- `verify_estimation_recheck_r6_fixes.py`: 13;
+- `verify_estimation_r6_noise_cov.py`, `verify_estimation_r6_discretize.py` and
+  `test_estimation_noise_cov_declared.py`: 325 together.

@@ -1,7 +1,12 @@
 # AI agents (T25, PR #47) — independent verification
 
 Verifier: independent review sub-agent. Branch `verify/ai-agents`, based on `feat/ai-agents` @ 0d1cb7f.
-Decisions in scope: D-048, D-049, D-049 amendment 1.
+
+## Decisions this report relies on
+
+- **Local agent-CLI discovery and port from T3 Code:** AeroForge detects locally installed agent CLIs via login-shell PATH, known install paths, and fingerprint-cached version probes, drives them as subprocesses using the user's own logins with only AeroForge MCP tools and `ai_hypothesis`-labelled output, keeps a custom OpenAI-compatible endpoint, stays local-only with no telemetry or credential reading, and credits the MIT-licensed T3 Code port factually without T3 branding.
+- **Autonomous `agent` tier and always-present assistant:** Adds an `agent` tier above `execute` (`create_project`, `apply_change`, graph editing, `run_analyses`, `generate_report`, file import, `revert_to`) with `agent_applied` revisions (never `human_approved`, no self-approval, per-session undo, round/time/run limits, process-tree cancel, no weapon-specific functionality). The assistant has no `enabled` gate: it is always present, auto-picks the first detected signed-in provider (persisted via picker), shows one calm inline line and re-scan button when unconnected, starts built-in chats in Agent mode with a propose-only toggle, keeps external MCP clients on configured tier (default `propose`), and leaves the rest of the app working without an agent.
+- **Provider restriction and consent policy (Round 2):** ACP drivers (Antigravity, Gemini CLI) never grant `session/request_permission` (always cancel) and decide stops from structure (`kind`, MCP server identity, `rawInput`) on both `tool_call` and `tool_call_update`; every driver uses an allow-list of AeroForge MCP tools only. Providers whose built-in tools can all be disabled via documented flags (Claude Code, OpenCode, Codex, Gemini CLI) have `full` restriction and fail closed when flags/versions are missing; `partial` providers (Antigravity) launch sandboxed in an empty temp folder with telemetry off and require one-time per-binary-fingerprint in-panel consent stating what can run and that it can read AeroForge's token. Tests never execute real agent CLIs.
 
 ## 0. Expectations and pass/fail criteria (committed before any test was run)
 
@@ -69,7 +74,7 @@ assumed.
 - E4.6 There is no telemetry and no outbound network call from AeroForge code *(code read +
   grep)*.
 
-### E5 D-049 amendment 1
+### E5 Always-present assistant (no enable switch)
 - E5.1 There is no `enabled` flag in config, API schema or UI that gates the assistant.
 - E5.2 When nothing is installed or signed in, the UI shows one quiet line. There is no
   modal, toast or banner, and the rest of the app works (Playwright).
@@ -208,13 +213,13 @@ All providers run as the owner's OS user, with the owner's profile and login. An
 
 **Assessment: acceptable after preconditions, not before.**
 
-1. **Fix AI-D1 and AI-D2 first. This blocks the plan.** Today, enabling Antigravity or Gemini lets a prompt-injected model obtain AeroForge's approval for a shell command, read the API token and call the human approve endpoint. That breaks D-049's "no self-approval", and a consent screen cannot make that acceptable. The fix: never approve a permission request at all, as T3 does (AeroForge's own tools come through MCP and need no ACP permission). Stop on any `tool_call`/`tool_call_update` that is not an MCP call to `aeroforge`, judged by structure (`kind`, `rawInput`, MCP server), never by title.
+1. **Fix AI-D1 and AI-D2 first. This blocks the plan.** Today, enabling Antigravity or Gemini lets a prompt-injected model obtain AeroForge's approval for a shell command, read the API token and call the human approve endpoint. That breaks the `agent` tier's "no self-approval" safeguard, and a consent screen cannot make that acceptable. The fix: never approve a permission request at all, as T3 does (AeroForge's own tools come through MCP and need no ACP permission). Stop on any `tool_call`/`tool_call_update` that is not an MCP call to `aeroforge`, judged by structure (`kind`, `rawInput`, MCP server), never by title.
 2. **Fix AI-D5 (allow list for Codex events) and adopt the stricter flags in §5** for Codex and Gemini. Both then become effectively "full", and need consent only for the residual "runs under your login" fact.
 3. **Antigravity stays partial.** The consent text must say plainly, without softening: *"Antigravity can read and search files in its working folder, and run commands your Antigravity settings already allow, as you, before AeroForge can stop it. That includes AeroForge's own access key."* Launching it with `--sandbox` in an empty temp working folder narrows that. Recommend keeping Antigravity opt-in even after consent until the owner accepts that residual risk.
 4. The consent must be per provider and per restriction level. It must be stored outside anything the agent can write (the agent-tier tools cannot write config today; keep it so), and shown again when the CLI's version changes the restriction level, e.g. OpenCode 1.x → 2.x.
 5. Fix AI-D11's message wording with this change (once providers are listed, "No AI agent found" is wrong).
 
-## 7. Licensing and branding (D-048)
+## 7. Licensing and branding (T3 Code port)
 
 - `licenses/texts/t3code-MIT.txt` matches T3 Code's `LICENSE` at `90840d7f` (whitespace-normalised diff empty). `THIRD_PARTY_NOTICES.md` Part D credits the port factually ("ported from T3 Code, MIT, commit 90840d7f"), lists the 17 upstream paths (all exist at that commit), and carries the full licence text. `pyproject.toml` `license-files` includes the notices.
 - There is no T3 name, logo or wording in the product: none in `web/src`, `schemas/openapi.json` or any user-visible string. T3 is named only in source comments (attribution) and in `models.json` `_source`, which is never served.
@@ -259,7 +264,7 @@ The pytest count changed from baseline (`9 skipped`) to `2 skipped`. The 7 extra
 
 ---
 
-# Round 2 re-check (PR #47 head `f55cfab`, after fix round 1, D-055)
+# Round 2 re-check (PR #47 head `f55cfab`, after fix round 1: provider restriction and consent policy)
 
 Verifier: independent review sub-agent. Branch `verify/ai-agents-r2`. Focused re-check under the
 merge-stall policy (round 2).
@@ -284,7 +289,7 @@ Each criterion is PASS only if an executed check (test, probe or grep) or a cite
   `mcp_tool_call` with `server != "aeroforge"`) → turn stopped. A version string with a suffix
   (`codex-cli 0.177.0-alpha.3`, `0.147.0+build`, `0.146.9-beta`) is parsed numerically, so
   `< 0.147.0` is refused and `≥` accepted; an unparsable version is refused (fail closed).
-- **R2-4 D-055 conformance.**
+- **R2-4 Provider restriction and consent conformance.**
   - Gemini CLI and OpenCode 2.x are refused (unsupported or not usable) when any required
     flag/feature is missing from `--help` or the version is too old.
   - Antigravity consent cannot be written through the settings route or any route other than
@@ -316,7 +321,7 @@ non-blocking follow-ups are pinned as strict xfails (R2.7).
 | R2-1 defect fixes | **PASS** | `tests/verify_ai_agents.py` at `f55cfab`: 51 passed, 0 xfail, 0 failed. Diff against `0abb67a`: 15 xfail markers removed, setup lines marked `fix round 1 setup` (fake `agy` help flags, consent instead of `enabled`, fake Codex 0.177.0 + `exec --help`); **no assertion changed** |
 | R2-2 adversarial ACP | **PASS** | `verify_ai_agents_r2.py`: after an accepted AeroForge `tool_call`, a `tool_call_update` changing `kind` to execute/edit/read/fetch/delete/search (6), changing the meta MCP server to github/filesystem/`aeroforge-evil` (3), or changing `rawInput` to a shell command (1) stops the turn (`reason: protocol`); control (accepted call + status update) completes. Permission requests with only `allow_always`, unknown option kinds, an empty list, an option whose id reads "cancelled", a bare/absent `toolCall`, or a shell call are all answered `{"outcome":"cancelled"}`, never `selected` (7) |
 | R2-3 adversarial Codex | **PASS** | An invented item type, `mcp_tool_call` on `github`, on `AeroForge` (case variant), and an item with no type all stop the turn (4, through the real driver). Versions: `0.177.0-alpha.3`, `0.147.0+build.5`, `0.150.0 (abc123)` accepted; `0.146.9-beta`, `0.147.0-alpha.1` (pre-release sorts before), `0.147`, `dev` refused (7); a Codex reporting `0.146.9-beta` is found but not usable |
-| R2-4 D-055 conformance | **PASS** | Gemini: full help → usable, `full`; each of `--policy`, `--admin-policy`, `--allowed-mcp-server-names`, `--extensions`, or both ACP flags missing → refused (5); `0.34.9`, `0.35.0-nightly…`, unparsable → refused (3); `--policy-file` does not satisfy `--policy`. OpenCode: 2.x without `--port` or `--hostname`, major 3, unparsable → not usable (4). Antigravity consent: 4 settings-route shapes (incl. `Consent`, mixed with another provider) → `InvalidRequestError`; over HTTP `PUT /api/assistant/settings` (2 shapes), `PUT /api/settings` with an `assistant` key, the consent route with a wrong install id, and consent for `gemini` → all ≥ 400 and not consented; the consent route with the shown id → 200 (control). Rewriting the binary → new install id, not consented, not usable, message "asked again"; a different `binary_path` → not consented. Upstream spot-checks: see R2.4 |
+| R2-4 restriction & consent conformance | **PASS** | Gemini: full help → usable, `full`; each of `--policy`, `--admin-policy`, `--allowed-mcp-server-names`, `--extensions`, or both ACP flags missing → refused (5); `0.34.9`, `0.35.0-nightly…`, unparsable → refused (3); `--policy-file` does not satisfy `--policy`. OpenCode: 2.x without `--port` or `--hostname`, major 3, unparsable → not usable (4). Antigravity consent: 4 settings-route shapes (incl. `Consent`, mixed with another provider) → `InvalidRequestError`; over HTTP `PUT /api/assistant/settings` (2 shapes), `PUT /api/settings` with an `assistant` key, the consent route with a wrong install id, and consent for `gemini` → all ≥ 400 and not consented; the consent route with the shown id → 200 (control). Rewriting the binary → new install id, not consented, not usable, message "asked again"; a different `binary_path` → not consented. Upstream spot-checks: see R2.4 |
 | R2-5 lock order | **PASS** | R2.5 |
 | R2-6 regressions | **PASS** | R2.6 |
 

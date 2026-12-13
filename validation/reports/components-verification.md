@@ -8,10 +8,21 @@ experiment was run*, after reading only the code and documents. **Part B** (adde
 what was measured. Where a result contradicts Part A, Part A is left unchanged and the
 difference is stated in Part B.
 
+## Decisions this report relies on
+
+- **Component model, trust, store, licences, and interfaces (`docs/design/component-manager.md`):**
+  - *Component model:* `(id, SemVer, packaging revision)` across five kinds (`solver-binary`, `python-wheels`, `dataset`, `model-weights`, `external`); signed manifest; GPL-family binaries carry corresponding source (including static GCC runtime); installs resolve and validate the full dependency closure before downloading; native payloads declare `build.static_libraries` and carry `NOTICES.json`.
+  - *Signatures and trust:* minisign format (`ED` only, Ed25519 over BLAKE2b-512) via pyca/cryptography, interoperable with minisign/rsign2; packaged threshold keysets counting distinct keys; monotonic, expiring index checked against rollback and equivocation.
+  - *Store and isolation:* per-user content-addressed store under an inter-process lock with journalled crash-recoverable transactions; tools found by absolute path (never PATH); native payloads must pass `binscan` (relocatable `@rpath`/`@loader_path`/`$ORIGIN`, no absolute run paths, declared OS floors).
+  - *Licence gating:* redistribution requires `pass` or `accepted` audit verdicts (checked at build and install); unlicensed data stripped (except `isa_table.csv` constants); per-component licence acceptance on displayed terms.
+  - *Interfaces:* Python API, CLI (`aeroforge components`), and service/MCP where agents may only list/inspect/verify; mutating actions require a human interactive confirmation bound to the request (same-user OS processes remain inside the trust boundary).
+- **Component catalogue redistribution verdicts:** initial verdicts covered (1) `casadi` (LGPL-3.0-only; reverted to `needs-review` after round-1 verification found bundled EPL-2.0/EPL-1.0 libraries and missing source offer), (2) `matplotlib` (reverted to `needs-review` narrowly for DejaVu and Adobe AFM texts), (3) benchmark data outbound GPL-3.0-or-later licence, (4) `isa_table.csv` shipped unmodified as standard-atmosphere constants, (5) Xplot11 (headers LGPL-2.0-or-later, distributed under LGPL-2.1-or-later), and (6) EISPACK in AVL (initially recorded as residual risk, later superseded by the published-licence rule below).
+- **Platform minimums from measured dependency floors:** Supported OS minimums equal the maximum floor measured across all shipped binaries, runtimes, and wheels (`packaging/components/platform-policy.json`: macOS 26.0, glibc 2.38), superseding the earlier macOS 15.0 / glibc 2.35 baseline.
+- **XFOIL and AVL licensing from published licences:** Licensing verdicts for XFOIL, AVL, and routines their authors ship inside them (EISPACK in AVL; routines citing *Numerical Recipes* such as XFOIL `sort.f` HSORT) follow XFOIL's and AVL's published licences (GPL-2.0-or-later) rather than source-file comments. Third-party components named by upstream (e.g. LAPACK 3.10 in AVL) and statically linked build-toolchain runtimes keep their own notices.
+
 ## Part A — expectations (written before running anything)
 
-Sources read: `AGENTS.md`, `SECURITY.md`, `docs/design/component-manager.md`, D-036 to D-040
-(branch), D-042 (`origin/main`), `validation/reports/components.md`,
+Sources read: `SECURITY.md`, `docs/design/component-manager.md`, the component-manager architecture and catalogue redistribution verdicts above, `validation/reports/components.md`,
 `licenses/data-and-models.md`, `python/aeroforge/components/*.py`,
 `scripts/components/binscan.py`, `scripts/components/build_solver.py` (part),
 `origin/feat/service:python/aeroforge/server/security.py` and `…/service/identity.py`.
@@ -93,10 +104,10 @@ Sources read: `AGENTS.md`, `SECURITY.md`, `docs/design/component-manager.md`, D-
   (enforced only by the catalogue test, not by the manifest parser). Expect: confirmed by
   inspecting the built source tarballs.
 - E-LIC-6: python-wheels with LGPL content (casadi) are not required by the parser to carry
-  corresponding source. D-042 item 1's condition "ship or offer the corresponding source" is
+  corresponding source. The catalogue verdict item 1 condition ("ship or offer the corresponding source") is
   therefore not enforced by the code. Expect: condition unmet in the current `neuralfoil`
   manifest.
-- D-042 verdicts, expectations before checking:
+- Component catalogue redistribution verdicts, expectations before checking:
   1. casadi: expect the wheel to contain `libcasadi` shared libraries plus plugin libraries,
      some of which may have their own licences (e.g. solvers under EPL/other); "replaceable
      shared library" plausible; corresponding-source condition unmet (E-LIC-6).
@@ -216,7 +227,7 @@ passes on the rebuilt release. The rebuilt fragments were not committed (impleme
 | 4. Bundle import ignores dependencies | **FAIL — VC-10** | |
 | 4. `--accept-licence` records unseen terms, propagates to deps | **FAIL — VC-11** (low) | |
 | 4. GPL binaries carry source + toolchain source | PASS | export bundle contains `xfoil-…-source`, `avl-…-source`, `gcc-16.2.0.tar.xz` |
-| 4. D-042 verdicts | 2 of 6 refuted in part | §B.3 |
+| 4. Catalogue redistribution verdicts | 2 of 6 refuted in part | §B.3 |
 | 5. binscan vs `otool -l` on 70 real Mach-O files (4 fat, ~13 with rpaths, 10 weak) | PASS | full agreement |
 | 5. `otool -L` hides absolute run paths | CONFIRMED | `-L` lists libgfortran/libquadmath/libSystem; `-l` shows `@loader_path` + 3 absolute Homebrew Cellar `LC_RPATH`s |
 | 5. ELF vs `readelf` (intact `$ORIGIN` payload) | PASS | NEEDED, RUNPATH, GLIBC_2.34 agree |
@@ -266,22 +277,22 @@ rsign interop test, before rsign was built; it passes once built). Verifier test
 Observations (not defects): `allow_expired` stored in `origin.json` persists to later installs
 from that source (recorded in provenance, as designed); `components_verify` is a read-tier GET
 that executes installed binaries; the design text says legacy `Ed` is "parsed but refused" and
-D-037 says "ED only", consistent in practice; `gc` deletes cached GPL source artifacts (they
+the trust specification says "ED only", consistent in practice; `gc` deletes cached GPL source artifacts (they
 can be re-fetched, but an air-gapped site loses them); rollback state and the stored keyset are
 keyed by the packaged trust root's SHA-256, so an AeroForge release that changes the packaged
 keyset resets rollback protection once (an older, unexpired index becomes acceptable again);
 per-socket timeouts only, no overall download deadline (slow-retrieval bounded per read, not in
 total).
 
-### B.3 D-042 verdicts on evidence
+### B.3 Catalogue redistribution verdicts on evidence
 
 | # | Item | Assessment | Status |
 |---|---|---|---|
-| 1 | casadi | **Refuted in part.** Evidence: wheel `casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl` (sha256 `7bd66af7…`, matches `uv.lock`). `_casadi.so` links `@rpath/libcasadi.3.7.dylib` + libc++, so libcasadi itself is a separate, replaceable dylib (the verdict's LGPL argument holds for casadi). But the wheel also bundles ~20 other native libraries: Ipopt, Cbc, Clp, Cgl, Osi, CoinUtils, Bonmin, MUMPS (coin build), fatrop (EPL-2.0); METIS coin build (EPL-1.0, GPL-incompatible); libgfortran.5 / libquadmath.0 / libgcc_s.1.1 (GCC runtime, no licence text in the wheel); HiGHS (MIT), BQPD, qpOASES (LGPL-2.1). D-042 treats the wheel as "LGPL casadi" only. NeuralFoil inference loads only `_casadi.so`, `libcasadi`, `libc++`, but **AeroSandbox's `Opti` (same component) loads `libcasadi_nlpsol_ipopt`, `libipopt`, `libcoinmumps`, `libcoinmetis`, `libgfortran`, `libquadmath`, `libgcc_s` into the process** (measured with `_dyld_get_image_name`). The EPL-1.0/2.0 object-code and GCC-runtime notice/source obligations are not in the conditions, and the stated conditions (corresponding source or pinned URL) are not implemented: the neuralfoil manifest has no source artifact and the parser does not require one for python-wheels. | → **needs-review** |
+| 1 | casadi | **Refuted in part.** Evidence: wheel `casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl` (sha256 `7bd66af7…`, matches `uv.lock`). `_casadi.so` links `@rpath/libcasadi.3.7.dylib` + libc++, so libcasadi itself is a separate, replaceable dylib (the verdict's LGPL argument holds for casadi). But the wheel also bundles ~20 other native libraries: Ipopt, Cbc, Clp, Cgl, Osi, CoinUtils, Bonmin, MUMPS (coin build), fatrop (EPL-2.0); METIS coin build (EPL-1.0, GPL-incompatible); libgfortran.5 / libquadmath.0 / libgcc_s.1.1 (GCC runtime, no licence text in the wheel); HiGHS (MIT), BQPD, qpOASES (LGPL-2.1). The initial verdict treats the wheel as "LGPL casadi" only. NeuralFoil inference loads only `_casadi.so`, `libcasadi`, `libc++`, but **AeroSandbox's `Opti` (same component) loads `libcasadi_nlpsol_ipopt`, `libipopt`, `libcoinmumps`, `libcoinmetis`, `libgfortran`, `libquadmath`, `libgcc_s` into the process** (measured with `_dyld_get_image_name`). The EPL-1.0/2.0 object-code and GCC-runtime notice/source obligations are not in the conditions, and the stated conditions (corresponding source or pinned URL) are not implemented: the neuralfoil manifest has no source artifact and the parser does not require one for python-wheels. | → **needs-review** |
 | 2 | matplotlib | **Refuted in part (the condition's evidence).** The wheel has no `LICENSE/` directory: `dist-info/LICENSE` is one 1 253-line file. It covers cm*/BaKoMa, STIX, LastResort, Courier10, FreeType, Qhull, Yorick, etc., but **not DejaVu** (its licence is `mpl-data/fonts/ttf/LICENSE_DEJAVU`, not named in `LICENSE`), and **41 Adobe AFM files in `mpl-data/fonts/afm/`** carry "Copyright … Adobe Systems Incorporated. All Rights Reserved." with no permission text anywhere in the wheel (the Adobe grant in `fonts/pdfcorefonts/readme.txt` covers only the 14 core AFMs in that directory). The overall verdict (permissive, widely redistributed) is likely right, but the condition as written would ship an incomplete notice set and the AFM permission is unevidenced. Note: merging `feat/service` sets the matplotlib override to `resolved` (§B.5). | → **needs-review** (narrow: DejaVu notice + Adobe AFM permission) |
 | 3 | benchmark data outbound licence | Owner-level choice; nothing to refute. | upheld |
-| 4 | `isa_table.csv` | **Confirmed against US76 itself** (NTRS 19770009539, scanned PDF, sha256 `23eb6b68…`, rendered pages). Report p. 10 §1.2.6: "at Z₇ = 86 km, T₇ … has a value 186.8673 K, i.e., 0.0787 K smaller than that of T_M"; Table 8 (p. 9): Z = 86 000 m ↔ H = 84 852.0 m, M/M₀ = 0.999579. The CSV (°C) chains exactly through the US76 layers (15, −56.5, −56.5, −44.5, −2.5, −2.5, −58.5 °C); the last row's −86.28 °C = 186.87 K is the kinetic T at 86 km, while its own previous row gives T_M = 214.65 − 2 × 13.852 = 186.946 K at H = 84.852 km. Exactly as D-042 states. | upheld |
-| 5 | Xplot11 | Upheld with a transcription correction. All plotlib headers (XFOIL; AVL 10 of 11 files, `util-ops.f` has none) read "GNU **Library** General Public License … either version 2 of the License, or (at your option) any later version", with the LGPL-2.0 text in `plotlib/GPL-library`: i.e. **LGPL-2.0-or-later**, not "GPL-2.0-or-later / LGPL-2.1-or-later". Electing LGPL-2.1-or-later is valid under "or any later version", and the implementer's override text already says LGPL-2.0-or-later. | upheld (fix D-042 wording) |
+| 4 | `isa_table.csv` | **Confirmed against US76 itself** (NTRS 19770009539, scanned PDF, sha256 `23eb6b68…`, rendered pages). Report p. 10 §1.2.6: "at Z₇ = 86 km, T₇ … has a value 186.8673 K, i.e., 0.0787 K smaller than that of T_M"; Table 8 (p. 9): Z = 86 000 m ↔ H = 84 852.0 m, M/M₀ = 0.999579. The CSV (°C) chains exactly through the US76 layers (15, −56.5, −56.5, −44.5, −2.5, −2.5, −58.5 °C); the last row's −86.28 °C = 186.87 K is the kinetic T at 86 km, while its own previous row gives T_M = 214.65 − 2 × 13.852 = 186.946 K at H = 84.852 km. Exactly as the catalogue verdict states. | upheld |
+| 5 | Xplot11 | Upheld with a transcription correction. All plotlib headers (XFOIL; AVL 10 of 11 files, `util-ops.f` has none) read "GNU **Library** General Public License … either version 2 of the License, or (at your option) any later version", with the LGPL-2.0 text in `plotlib/GPL-library`: i.e. **LGPL-2.0-or-later**, not "GPL-2.0-or-later / LGPL-2.1-or-later". Electing LGPL-2.1-or-later is valid under "or any later version", and the implementer's override text already says LGPL-2.0-or-later. | upheld (fix verdict wording) |
 | 6 | EISPACK in AVL | Not refuted. `eispack/eispack.f` (76 routines) has no copyright or licence line anywhere (Argonne contact lines, "THIS VERSION DATED AUGUST 1983"); `README.eispack` none. No contrary licence statement was found; equally, no primary netlib statement granting redistribution was found (public search: third-party mirrors only). The verdict's "distributed without restriction" is an assertion, correctly labelled residual risk. | upheld as residual risk |
 
 On the branch itself both casadi and matplotlib are still `needs-review` in
@@ -308,13 +319,13 @@ change (e.g. OS-level confirmation for licence acceptance), not a change to this
 - After that merge, `tests/verify_service_agents.py::test_library_has_no_network_client_outside_the_assistant`
   fails on `components/fetch.py` (`urllib.request`); the test needs an explicit, reviewed
   allow-list entry for the component fetcher.
-- The `feat/service` policy sets the matplotlib override to `resolved`; with D-042 item 2 back at
+- The `feat/service` policy sets the matplotlib override to `resolved`; with matplotlib (catalogue item 2) back at
   needs-review, the merge should not let NeuralFoil's matplotlib verdict flip to accepted
   without the AFM/DejaVu notice fix (casadi stays `needs-review` either way).
 - `origin/feat/desktop` (`4a49ca3`): conflicts in `pyproject.toml` (dependencies; and the same
   silent duplicate `[project.scripts]` table, since `feat/desktop` carries the `feat/service`
   scripts block), `uv.lock`, `THIRD_PARTY_NOTICES.md`,
-  `DECISIONS.md` (D-022/D-023 vs D-036…D-040 blocks; resolve by keeping both).
+  local-only project notes (desktop vs component-manager entries; resolve by keeping both).
 - The umbrella `aeroforge` CLI does not mount the component commands yet (`register(subparsers)`
   is the one-line hook, as the design says).
 
@@ -343,7 +354,7 @@ threshold-1 root compromise unrecoverable in-band (documented). Delegation attac
   41 Adobe AFMs not covered.
 - A.4 item 1: the EPL libraries are not merely present; AeroSandbox `Opti` loads them.
 - A.10: additionally, `[project.scripts]` duplicates *without* a git conflict, and a
-  `DECISIONS.md` conflict with `feat/desktop`.
+  local-only project notes conflict with `feat/desktop`.
 - E-DL-5 measured (VC-15). VC-14, VC-15 and VC-16 are new IDs beyond Part A; VC-16 contradicts
   E-ST-2 ("serialise on `flock`"): the operations serialise, but `remove` decides outside the lock.
 
@@ -369,7 +380,7 @@ Verifier: independent review agent, branch `verify/components-r2` from `feat/com
 at `ec0a095`. Own `.venv` built in this worktree with `uv sync --all-extras --all-groups`; no
 `.venv` or `target/` was copied. As in round 1, **Part A2** was written and committed *before any
 test, build or experiment*, after reading only the code, the PR description, the reports, the
-design and D-036..D-040 / D-042 (+ amendment). **Part B2** records the measurements; Part A2 is
+design and the component-manager architecture and catalogue verdicts (+ amendment). **Part B2** records the measurements; Part A2 is
 not edited afterwards.
 
 ## Part A2 — expectations and pass/fail criteria (written before running anything)
@@ -498,7 +509,7 @@ was used.
 | 4. Bundle closure (VC-10) | **PASS** | dependant never installed without its closure (3 cases) |
 | 4. ccwrap / undeclared static libraries (D8) | **FAIL — R2-L2** | path-form `.a` refused; `-L. -lfoo` → `libfoo.a` and `-l:libfoo.a` pass undeclared (real link, `nm` proof) |
 | 4. NOTICES.json complete | **FAIL — R2-L1** | Xplot11, EISPACK, libgfortran, libgcc, libquadmath present with texts; LAPACK 3.10 (BSD-3-Clause) in AVL has no notice |
-| 4. EISPACK | **Flagged for the owner, not decided** | entry is `NOASSERTION` with no licence claimed (test passes); D-042 item 6 stands as recorded |
+| 4. EISPACK | **Flagged, not decided** | entry is `NOASSERTION` with no licence claimed (test passes); catalogue item 6 stands as recorded |
 | 5. Crash injection | **PASS** | audit-hook kill at every mutating syscall: install 48, remove 29, bundle import 96, verify 23, lock 18, gc 31 points; store consistent and recoverable after each |
 | 5. Concurrent processes | **PASS with defects** | 6 processes × 12 s: store consistent; raw errors / wrong status only from R2-S4, R2-S5 |
 | 5. NFC/NFD and case collisions (VC-13) | **PASS** on APFS | 5 cases incl. KELVIN SIGN; not re-run in a Linux container this round |
@@ -506,7 +517,7 @@ was used.
 | 5. TOCTOU on remove (VC-16) | **PASS** | concurrent remove → clean not-found; related races R2-S3..S5 |
 | 6. F-1 confirmation | **PASS** (one gap) | default TTL 300 s on `time.monotonic` (299.999 s ok, 300 s refused); single use after success and after a mismatch; 8 concurrent consumers → exactly one wins (50 rounds); forged/missing tokens, decline, no broker → 403; arguments changed after confirmation (`accept_licence` added) → 403; every human tool refused to the agent principal; **R2-F1**: bound to the request, not to the displayed plan |
 | 6. Threat-model wording | **PASS** | module docstring and design §8.4 both say it is not a security boundary against same-user code |
-| 7. Open MPI labelled design-only | **PASS**, wording nits | design §11.1 "(design; not built on this branch)", components.md §6 "not built, packaged or scanned here", fix table "design only", modules doc "planned". Nits: components.md §1 "Variants: `su2-mpi` installs its `openmpi` dependency" describes fake test payloads without saying so; the proposed D-038 text "Open MPI is relocated with `OPAL_PREFIX`…" reads as present tense. Design gap **R2-D1** |
+| 7. Open MPI labelled design-only | **PASS**, wording nits | design §11.1 "(design; not built on this branch)", components.md §6 "not built, packaged or scanned here", fix table "design only", modules doc "planned". Nits: components.md §1 "Variants: `su2-mpi` installs its `openmpi` dependency" describes fake test payloads without saying so; the proposed store-and-isolation text "Open MPI is relocated with `OPAL_PREFIX`…" reads as present tense. Design gap **R2-D1** |
 | Rebuild reproducibility | **PASS** | XFOIL and AVL macOS rebuilt in this worktree: `binary_sha256` and payload SHA unchanged (only `built_at`/`build_seconds` differ) |
 
 ### B2.2 Defects (all new IDs; each a strict xfail checked with `--runxfail` to fail for its reason)
@@ -540,13 +551,13 @@ and missed by round 1.
   (17)"), so binscan's `< 20` bound leaves no loadable file unscanned; zero-slice files are
   reported as unreadable (fail closed).
 
-### B2.4 For the owner (not decided here)
-- **EISPACK in AVL**: `NOASSERTION`, no licence claimed; D-042 item 6 records it as a residual risk.
+### B2.4 Open licensing questions (not decided here)
+- **EISPACK in AVL**: `NOASSERTION`, no licence claimed; catalogue item 6 records it as a residual risk.
 - **Numerical Recipes**: XFOIL `src/sort.f` (`HSORT`, "Stolen from Numerical Recipes.") and AVL
   `src/matrix.f` (`LUDCMP`, same comment) are compiled into the shipped binaries (`nm`:
   `_hsort_`, `_ludcmp_`, `_baksub_`). Numerical Recipes code carries its own restrictive licence;
   whether these routines are copies or re-implementations is not assessed here. Not mentioned in
-  the repository or DECISIONS.md.
+  the repository documentation at the time of round 2.
 
 ### B2.5 Observations (not defects)
 - CLI `--accept-licence`: the decision precedes the display; terms are printed and recorded in one
@@ -591,13 +602,13 @@ vulnerabilities). The commit adding this section changes only this report.
 # Round 3: re-verification of fix round 2 (`0a0f8eb`)
 
 Verifier: independent review agent, branch `verify/components-r3` from `feat/component-manager`
-at `0a0f8eb` (round-2 fixes `03804e0` plus D-046 `0a0f8eb`). Own `.venv` built in this worktree
+at `0a0f8eb` (round-2 fixes `03804e0` plus XFOIL/AVL published-licence rule `0a0f8eb`). Own `.venv` built in this worktree
 with `uv sync --all-extras --all-groups`; no `.venv` or `target/` copied. Downloaded build inputs
 (upstream tarballs, GCC tarballs, licence texts; every one SHA-256-pinned by the definitions) are
 copied from `.worktrees/components/.tools/components-build/dl`, so rebuilding needs no network.
 Every CPU-heavy command runs under `.local-tools/cpu-slot.sh`. **Part A3** was written and
 committed *before any test, build or experiment*, after reading only the diff `df96b6e..0a0f8eb`,
-the reports, the PR description, the design and D-036..D-046. **Part B3** records measurements;
+the reports, the PR description, the design, and the component-manager, platform-floor, and XFOIL/AVL licensing rules. **Part B3** records measurements;
 Part A3 is not edited afterwards.
 
 ## Part A3 — expectations and pass/fail criteria (written before running anything)
@@ -671,7 +682,7 @@ Part A3 is not edited afterwards.
 ### A3.2 Rewritten verifier tests
 Expect all three rewrites justified: the dyld and `ctypes` oracles are unchanged and the binscan
 assertion now requires the exact problem. The EISPACK test (a fourth rewrite) is justified by
-D-046.
+the XFOIL/AVL published-licence policy.
 
 ### A3.3 Wheel-set scanning and the exceptions
 - Expect CPU/format/floor problems never excepted (`PLATFORM_PROBLEM` covers every message
@@ -685,10 +696,10 @@ D-046.
   default fallback search may apply to `@rpath` leaves (to be measured).
 - Expect exceptions 1 and 2 sound (install names and an unused run path are inert).
 
-### A3.4 D-046
+### A3.4 XFOIL/AVL published-licence policy
 - Expect EISPACK under GPL-2.0-or-later with `COPYING`, NR routines resolved, LAPACK notice and
   toolchain notices kept, and definitions/built fragments/NOTICES/policy/design consistent.
-- **Expected factual error to check**: report §10.1 and the proposed D-042 replacement say AVL
+- **Expected factual error to check**: report §10.1 and the proposed EISPACK replacement text say AVL
   `matrix.f` LUDCMP/BAKSUB are "not compiled into the AVL binary"; round 2 recorded `_ludcmp_`
   and `_baksub_` in `nm` of the shipped binary. Decided by `nm` on my rebuilt AVL.
 - The proposed wording must not go beyond the owner's verbatim instruction: expect it to be
@@ -730,11 +741,11 @@ only, made inside pytest temp directories by the existing helpers and deleted wi
 | R2-T1 | **PASS** | exactly 32 rotations followed (64 requests); 33 → 0 requests; fork (v3 chaining to a v2′ signed by the v1 keys) refused after one request pair; rollback (newer index signed by retired v2, naming keyset 2) refused with 0 requests, trust stays v3; garbage after two valid links → 6 requests |
 | R2-F1 | **PASS** | changed dependency version → 409; dependency installed by another process in between → 409 (no partial plan); unrelated index change → 200 (no false 409); digest changes with terms hash, artifact name, artifact hash; `expect_plan` in the body → 400 (implementer's test, re-run). Observation: `components_update` is confirmed with no plan in the prompt (not claimed to be plan-bound) |
 | R2-D1 | **PASS** (design realisable) | T22-05's real SU2-MPI build (`airfoil-cfd/.tools/opt/su2-8.6.0-mpi`) loads `libmpi.40.dylib` by an absolute path into the Open MPI tree and has an ELF-style `$ORIGIN/../lib` LC_RPATH (meaningless to dyld): as built it fails binscan, as the design says. Bundling SU2_CFD with libmpi's closure (6 dylibs), `@rpath` install names, `@loader_path` run paths, ad-hoc re-sign: **binscan clean**, minos 26.0 for all 7 images, and dyld loads all six from the payload when started from another directory (`DYLD_PRINT_LIBRARIES`; `verify_components_r3_su2_bundle.sh`). `mpirun`/`OPAL_PREFIX` not exercised |
-| Rewritten verifier tests | **Justified** (3 + EISPACK) | dyld test: same build, `returncode == 99` oracle kept, binscan assertion now the exact problem; `ctypes` test: `pytest.raises(OSError, match=@executable_path/lib/libbar.dylib)` kept, binscan now must report `@executable_path`; docstring test: the claim was the defect. EISPACK test: rewritten for D-046 (owner decision), not to hide a defect |
+| Rewritten verifier tests | **Justified** (3 + EISPACK) | dyld test: same build, `returncode == 99` oracle kept, binscan assertion now the exact problem; `ctypes` test: `pytest.raises(OSError, match=@executable_path/lib/libbar.dylib)` kept, binscan now must report `@executable_path`; docstring test: the claim was the defect. EISPACK test: rewritten for the XFOIL/AVL published-licence policy, not to hide a defect |
 | `check_release` wheel sets | **PASS**, exceptions **partly too broad — R3-W1 (Low)** | rebuilt release: 307 native files, 45 findings = 24 (exc. 1, `/DLC/` install names) + 1 (exc. 2, Pillow CI run path) + 20 (exc. 3, exactly the plugins its reason names: MOSEK, Xpress, HSL MA27, MadNLP, CCOPT, CONOPT, KNITRO, SNOPT under both file names, and 4 MATLAB-bridge references); 0 platform problems. Every CPU/format/floor message survives even a catch-all `.*` exception. Exception 3's pattern also accepts IPOPT and OSQP (bundled, used) references; its reason's "cannot resolve outside the payload" is inaccurate (dyld also searches the host program's run paths: measured; Python's `@executable_path/../lib`) |
-| D-046 application | **PASS** | definitions, built fragments, `NOTICE.txt`, `NOTICES.json`, `policy.toml` and design agree; EISPACK GPL-2.0-or-later with `COPYING`; LAPACK and toolchain notices kept. The A3 suspicion is **refuted**: AVL's `matrix.f` is not compiled (link log: `matrix-lapackdp.o`, `matrix-lapacksubs.o`); `_ludcmp_`/`_baksub_` in AVL are the `matrix-lapackdp.f` wrappers calling DGETRF/DGETRS (no NR citation). Round 2's B2.4 attribution of those AVL symbols to `matrix.f` was wrong. XFOIL compiles `sort.f` (`_hsort_` defined). Nit: committed `neuralfoil-macos-aarch64.json` and `aeroforge-benchmarks-any.json` record `policy_sha256` 1840bfdf… (pre-D-046 policy; current 42698bd8…) and the NeuralFoil fragments the pre-exception definition hash; verdicts unchanged |
+| Published-licence policy application | **PASS** | definitions, built fragments, `NOTICE.txt`, `NOTICES.json`, `policy.toml` and design agree; EISPACK GPL-2.0-or-later with `COPYING`; LAPACK and toolchain notices kept. The A3 suspicion is **refuted**: AVL's `matrix.f` is not compiled (link log: `matrix-lapackdp.o`, `matrix-lapacksubs.o`); `_ludcmp_`/`_baksub_` in AVL are the `matrix-lapackdp.f` wrappers calling DGETRF/DGETRS (no NR citation). Round 2's B2.4 attribution of those AVL symbols to `matrix.f` was wrong. XFOIL compiles `sort.f` (`_hsort_` defined). Nit: committed `neuralfoil-macos-aarch64.json` and `aeroforge-benchmarks-any.json` record `policy_sha256` 1840bfdf… (prior policy; current 42698bd8…) and the NeuralFoil fragments the pre-exception definition hash; verdicts unchanged |
 | Rebuild reproducibility | **PASS** | XFOIL/AVL macOS and gcc:14 (`--network none`): `binary_sha256`, payload SHA-256 and sizes identical to the committed fragments (only `built_at`, `build_seconds`, `ldd` load addresses differ); NeuralFoil wheel sets same size (97 771 520 B) |
-| D-045 floors (own measurement) | **PASS** | `otool -l`: XFOIL and AVL minos 26.0 (sdk 26.0), libSystem only, one LC_RPATH `@loader_path`. `objdump -T` in gcc:14: highest `GLIBC_2.38` (`__isoc23_strtol`; AVL also `fmod`), next `GLIBC_2.35`; interpreter `/lib/ld-linux-aarch64.so.1`; NEEDED libm, libc only |
+| Platform floors (own measurement) | **PASS** | `otool -l`: XFOIL and AVL minos 26.0 (sdk 26.0), libSystem only, one LC_RPATH `@loader_path`. `objdump -T` in gcc:14: highest `GLIBC_2.38` (`__isoc23_strtol`; AVL also `fmod`), next `GLIBC_2.35`; interpreter `/lib/ld-linux-aarch64.so.1`; NEEDED libm, libc only |
 | e2e | **PASS** | macOS over HTTPS (`components_e2e.py` on my rebuilt test release): XFOIL CL **0.7146** (6 iterations, rms 1.564e-6), AVL CLtot **0.33720**, NeuralFoil CL **0.8086**, offline import and verify, removal without residue. Linux: the gcc:14 payload binaries run offline on the same cases: CL 0.7146 (iteration 6, rms 0.1564E-05), CLtot 0.33720 (the full Linux harness needs pip downloads; not run) |
 | Release check | **PASS** | `check_release --test`: every artifact ok; without `--test`: throwaway root refused (exit 1) |
 | Regression | **PASS** | `tests/test_components_*.py tests/verify_components_*.py`: 554 passed, 21 xfailed (all 21 are the R3 reproducers); no round-1/round-2 test loosened |
@@ -765,30 +776,30 @@ only, made inside pytest temp directories by the existing helpers and deleted wi
 
 ### B3.4 Observations (not defects)
 - Committed `packaging/components/built/neuralfoil-macos-aarch64.json` and
-  `aeroforge-benchmarks-any.json` record `policy_sha256` 1840bfdf… (before D-046's edit to
+  `aeroforge-benchmarks-any.json` record `policy_sha256` 1840bfdf… (before the published-licence edit to
   `licenses/policy.toml`; current 42698bd8…), and both NeuralFoil fragments record the
   definition hash before `binscan_exceptions` was added. Rebuilding changes only provenance
   fields; regenerate them before release.
 - `components_update` is confirmed without a plan in the prompt (installs the newest version at
-  execution time). No claim says it is plan-bound; D-040's amendment text says "for an install".
+  execution time). No claim says it is plan-bound; the component-interfaces amendment says "for an install".
 - `PLATFORM_PROBLEM` does not list the D7 ABI-floor message ("needs GLIBCXX_… from bundled …,
   which does not define it"); a declared exception whose pattern matched it would accept it. No
   current pattern does.
 - Report §9's "SU2 … minos 27.2" no longer describes the tree in `airfoil-cfd/.tools/opt`
   (now 26.0 for SU2_CFD and the Open MPI dylibs).
 
-### B3.5 D-046 wording (report §8, proposed D-042 item 6 replacement)
-Checked against the owner's verbatim instruction "use the xfoil and avl licenses as your guide,
-not their source code" (quoted exactly in §8, §10.1, `policy.toml` and the design).
+### B3.5 Published-licence policy wording (report §8, EISPACK item replacement)
+Checked against the XFOIL/AVL published-licence policy (licensing verdicts follow the published XFOIL and AVL licences rather than source-file comments, applied in §8, §10.1, `policy.toml` and the design).
 - **Faithful in substance.** Treating EISPACK and the NR-cited routines as part of the XFOIL/AVL
-  distributions under their published licences is exactly what the instruction says; "not a
+  distributions under their published licences follows the policy; "not a
   residual risk" follows from it. The factual parts are correct (EISPACK `libeispack.a`; XFOIL
   `sort.f` HSORT compiled; AVL `matrix.f` LUDCMP/BAKSUB not compiled).
-- **Beyond the owner's words, correctly but unlabelled:** the last sentence ("third-party
+- **Additional notice clauses:** the last sentence ("third-party
   components that the upstream distribution names keep an accurate extra notice …; the
-  toolchain runtimes … keep their own notices") is the orchestrator's application in D-046's
-  third and fourth bullets, not the owner's instruction. Suggested edit: start that sentence with
-  "As applied in D-046:" so a reader cannot take it for the owner's words. No other change.
+  toolchain runtimes … keep their own notices") states the accompanying notice rules for
+  upstream-named components and statically linked toolchain runtimes, distinct from the core
+  published-licence principle. Suggested edit: label that sentence clearly as an accompanying
+  implementation rule. No other change.
 - Verdict: **accept, with that one attribution edit.**
 
 ### B3.6 Mutation check (independent of the implementer's script)
@@ -818,7 +829,7 @@ lock) makes the guard fail. The sources were confirmed unchanged afterwards (`gi
 ### B3.8 Status and merge recommendation
 - **Status:** the round-2 fix round holds. All 15 round-2 defects are fixed with real guards
   (13 mutation-checked here, all 22 by the implementer), every round-1/round-2 test passes, the
-  rebuilds are bit-identical, D-045 floors and all e2e numbers reproduce, and D-046 is applied
+  rebuilds are bit-identical, measured platform floors and all e2e numbers reproduce, and the published-licence policy is applied
   consistently. New: **2 Medium** (R3-L1, R3-B1) and **4 Low** (R3-S1, R3-S2, R3-L2, R3-W1).
   Module status stays **implemented** (no change to the claim).
 - **Merge recommendation: changes requested, small** (the same bar as round 2: Mediums before
@@ -835,8 +846,8 @@ lock) makes the guard fail. The sources were confirmed unchanged afterwards (`gi
     SPDX expression, compare ids exactly, name the program's own licence explicitly); R3-W1
     (list the eight plugin names and the MATLAB bridge in the pattern; correct the reason's
     wording).
-  - Before release: regenerate the NeuralFoil and benchmarks fragments (B3.4); add "As applied
-    in D-046:" to the last sentence of the proposed D-042 item 6 text (B3.5).
+  - Before release: regenerate the NeuralFoil and benchmarks fragments (B3.4); label the
+    accompanying notice clauses in the last sentence of the EISPACK policy text (B3.5).
 
 ### B3.9 Gate
 

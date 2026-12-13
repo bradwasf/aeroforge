@@ -6,10 +6,12 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
+from _real_python import LAUNCHER_ENV, PYTHON, python_env
 from _worker_ports import describe, worker_ports
 
 from aeroforge.server.parent_watch import stop_server_with_parent, watch_parent
@@ -27,6 +29,25 @@ def test_pipe_eof_fires_once():
     assert fired.wait(5)
     time.sleep(0.2)
     assert len(reasons) == 1 and "pipe" in reasons[0]
+    os.close(r)
+
+
+def test_the_pipe_watch_leaves_the_pipe_usable_by_other_threads():
+    # Windows: a read blocked on the pipe held its file object's lock, so other calls on it
+    # waited too; the service hung in `import numpy` (a DLL's C runtime calls GetFileType on
+    # stdin while loading). os.fstat calls GetFileType on Windows.
+    r, w = os.pipe()
+    fired = watch_parent(lambda _reason: None, pipe_fd=r, poll_s=0.05,
+                         probe=lambda s: (time.sleep(s), True)[1])
+    time.sleep(0.3)
+    done = threading.Event()
+    threading.Thread(target=lambda: (os.fstat(r), done.set()), daemon=True).start()
+    try:
+        assert done.wait(5), "a call on the watched pipe waited for the watch"
+        assert not fired.is_set()
+    finally:
+        os.close(w)
+    assert fired.wait(5)
     os.close(r)
 
 
@@ -60,6 +81,16 @@ def test_shutdown_is_requested_then_forced_after_the_grace():
     os.close(r)
 
 
+def test_the_null_device_is_not_a_terminal():
+    # On Windows isatty() is true for NUL (subprocess.DEVNULL): the server then printed the
+    # launch link into it instead of writing its owner-only file
+    from aeroforge.server.cli import _is_terminal
+
+    with open(os.devnull, "w") as f:
+        assert not _is_terminal(f)
+    assert not _is_terminal(None)
+
+
 def test_the_probe_sees_this_process_parent_alive():
     from aeroforge.server.parent_watch import parent_alive_probe
 
@@ -85,11 +116,16 @@ def _free_port() -> int:
 def _env(tmp_path: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
     env["AEROFORGE_STATE_DIR"] = str(tmp_path / "state")
-    return env
+    # the interpreter itself (tests/_real_python.py): behind a Windows venv launcher, the
+    # server's parent would be the launcher, which outlives a kill of the process that
+    # started it
+    out = python_env(env)
+    assert out is not None
+    return out
 
 
 def _server_args(tmp_path: Path, port: int) -> list[str]:
-    return [sys.executable, "-c", "from aeroforge.server.cli import main; main()",
+    return [PYTHON, "-c", "from aeroforge.server.cli import main; main()",
             "--port", str(port), "--home", str(tmp_path / "home"), "--no-serve-ui",
             "--exit-with-parent-pipe"]
 
@@ -106,7 +142,9 @@ def _wait_files(tmp_path: Path, timeout: float = 60) -> None:
         if any(n.startswith("api-token-") for n in names) and any(n.startswith("launch-url-") for n in names):
             return
         time.sleep(0.1)
-    raise AssertionError(f"server did not write its files: {_state_files(tmp_path)}")
+    log = tmp_path / "server.log"
+    text = log.read_text(errors="replace") if log.exists() else "(no server.log)"
+    raise AssertionError(f"server did not write its files: {_state_files(tmp_path)}\n{text}")
 
 
 def _pid_alive(pid: int) -> bool:
@@ -152,10 +190,11 @@ def test_server_exits_when_its_parent_dies_even_with_the_pipe_open(tmp_path):
     port = _free_port()
     r, w = os.pipe()
     middle = subprocess.Popen(
-        [sys.executable, "-c",
-         "import subprocess, sys, time\n"
+        [PYTHON, "-c",
+         "import os, subprocess, sys, time\n"
          f"log = open({str(tmp_path / 'server.log')!r}, 'wb')\n"
-         "p = subprocess.Popen(sys.argv[1:], stdin=0, stdout=log, stderr=subprocess.STDOUT)\n"
+         f"env = {{**os.environ, **{LAUNCHER_ENV!r}}}\n"
+         "p = subprocess.Popen(sys.argv[1:], stdin=0, stdout=log, stderr=subprocess.STDOUT, env=env)\n"
          "print(p.pid, flush=True)\n"
          "time.sleep(600)\n",
          *_server_args(tmp_path, port)],
@@ -281,11 +320,12 @@ def test_a_parent_killed_during_startup_is_noticed_through_the_stated_pid(tmp_pa
     port = _free_port()
     r, w = os.pipe()
     middle = subprocess.Popen(
-        [sys.executable, "-c",
+        [PYTHON, "-c",
          "import os, subprocess, sys\n"
          f"log = open({str(tmp_path / 'server.log')!r}, 'wb')\n"
+         f"env = {{**os.environ, **{LAUNCHER_ENV!r}}}\n"
          "p = subprocess.Popen([*sys.argv[1:], '--parent-pid', str(os.getpid())], stdin=0, "
-         "stdout=log, stderr=subprocess.STDOUT)\n"
+         "stdout=log, stderr=subprocess.STDOUT, env=env)\n"
          "print(p.pid, flush=True)\n"
          "os._exit(0)\n",  # gone at once: the server is still starting
          *_server_args(tmp_path, port)],

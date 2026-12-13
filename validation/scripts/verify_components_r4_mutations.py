@@ -127,7 +127,7 @@ MUTATIONS: list[tuple[str, str, str, str, list[str]]] = [
         ["tests/test_components_r3_fixes.py::test_update_is_bound_to_the_confirmed_plan"],
     ),
     (
-        "D-050 release-asset URL",
+        "GitHub Releases asset URL",
         "scripts/components/check_release.py",
         "    if a.url != want:  # type: ignore[attr-defined]",
         "    if False:  # type: ignore[attr-defined]",

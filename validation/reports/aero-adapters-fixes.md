@@ -2,7 +2,7 @@
 
 Implementer's report for the defects in `validation/reports/aero-adapters-verification.md`.
 Branch `feat/adapters-aero` (verification commits from `verify/aero` included; `origin/main`
-merged in to bring `scripts/check.sh`, D-015…D-018 and the GPL licence files). Numbers below are
+merged in to bring `scripts/check.sh`, the accuracy/licensing/hardware policies, and the GPL licence files). Numbers below are
 copied from runs on 2026-12-10, macOS 27.2 arm64, CPython 3.13.7, aerosandbox 4.2.10. This is an
 implementer's report: the fixes need independent re-verification before any status upgrade.
 
@@ -20,7 +20,7 @@ implementer's report: the fixes need independent re-verification before any stat
 | D8 | **fixed** (POSIX); Windows path written, untested | group killed on every exit path before reaping; Job Object on Windows |
 
 ## D1 — rudder parity on mirrored surfaces
-Semantics (docs/conventions.md "Mirrored control surfaces", DECISIONS D-020): the port half is
+Semantics (docs/conventions.md "Mirrored control surfaces"): the port half is
 the x–z reflection R of the defined half; reflection maps F → RF and M → −RM, so a mirror-image
 pair adds CL/CD/Cm and cancels CY/Cl/Cn, a negated-mirror-image pair the reverse — for any
 surface orientation. The channel fixes the parity (elevator/flap symmetric, aileron/rudder
@@ -192,7 +192,7 @@ run):
 | Vertical threshold: up fin δ = +1e-6, +1e-11, ±1e-13 → port; −1e-11, −1e-6 → starboard; ventral fin mirrored | re-check item 3 | sign | pass |
 | −y wing (NACA 2412, +3° twist, 3.4° dihedral, taper 0.67) vs its +y mirror, α = 3°: CL, CD, Cm equal; CY, Cl, Cn opposite | reflection R = diag(1, −1, 1) | 1e-9 rel, 1e-12 abs | VLM 0; AeroBuildup ≤ 1.5e-14; LiftingLine ≤ 1.1e-13 (CL = 2.9226 / 3.3816 / 3.2341). Pre-fix mapping: −y CL = −0.737 / −1.145 / −0.891 |
 | Ventral fin (NACA 2412, +2° twist) vs the dorsal fin, α = 0, β = 0 and 4°: CY and Cn equal, Cl opposite; CY < 0, Cl > 0 | z-reflection Z = diag(1, 1, −1); fin camber and twist to port (geometry û₀ = −ŷ) | 1e-9 rel, 1e-12 abs | max \|Δ\| 2.1e-14; ventral CY at β = 4°: −0.324 (VLM), −0.417 (AeroBuildup), −0.394 (LiftingLine). Pre-fix: +0.012, +0.127, +0.009 (wrong sign); at β = 0, +0.169 vs −0.169 (VLM) |
-| D-020 / Stevens & Lewis signs on σ = −1 surfaces, AeroBuildup and LiftingLine, α = 2°, δ = 5°: +δe → ΔCm < 0 (both tail halves, port half entered toward −y); +δa → ΔCl < 0 (single wings toward +y and −y); +δr on a ventral fin → ΔCn < 0, ΔCY > 0, ΔCl < 0 | conventions.md; force opposite to TE motion | sign | AeroBuildup: ΔCm −0.267 (each half −0.133), ΔCl −0.0411 (left −0.0208, right −0.0203), rudder ΔCn −0.0114, ΔCY +0.0282, ΔCl −0.0016. LiftingLine: −0.207, −0.0317, −0.0069 / +0.0169 / −0.0008 |
+| Mirrored-control / Stevens & Lewis signs on σ = −1 surfaces, AeroBuildup and LiftingLine, α = 2°, δ = 5°: +δe → ΔCm < 0 (both tail halves, port half entered toward −y); +δa → ΔCl < 0 (single wings toward +y and −y); +δr on a ventral fin → ΔCn < 0, ΔCY > 0, ΔCl < 0 | conventions.md; force opposite to TE motion | sign | AeroBuildup: ΔCm −0.267 (each half −0.133), ΔCl −0.0411 (left −0.0208, right −0.0203), rudder ΔCn −0.0114, ΔCY +0.0282, ΔCl −0.0016. LiftingLine: −0.207, −0.0317, −0.0069 / +0.0169 / −0.0008 |
 | Control span range on a flipped surface: aileron η 0.5–0.95 on a −y wing | arc length | 1e-12 m, bitwise airfoil mirror | xsecs at y = 0, −2.5, −4.75, −5; surface on panel 1 only; coordinates = reversed ref × (1, −1) bitwise |
 | Translation version in the table hash and notes | — | exact | pass |
 

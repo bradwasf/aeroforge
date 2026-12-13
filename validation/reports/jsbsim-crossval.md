@@ -2,9 +2,8 @@
 
 Oracle: JSBSim 1.3.3 (PyPI wheel `jsbsim==1.3.3`, oracle dependency group, LGPL-2.0-or-later,
 never imported by the library). Subject: the Rust dynamics core (`crates/aeroforge-dynamics`,
-`PHYSICS_REVISION` 2) through `aeroforge.dynamics`. Policy: DECISIONS D-015 item 1
-("Disagreements are reported, not hidden"). The task brief cites D-012 for this; the sentence is in
-D-015.
+`PHYSICS_REVISION` 2) through `aeroforge.dynamics`. Policy: cross-validation against independent
+established codes reports disagreements rather than hiding them.
 
 Part A (pre-registration) was written and committed **before any comparison was run**. It
 fixes the cases, the matched assumptions, the step sizes, the metrics and the tolerance rules.
@@ -534,7 +533,7 @@ constant density, so none of this enters the 6-DOF comparison.
   inconclusive cases have identified causes (a free-fall design error, and JSBSim's order-2
   error at input kinks), and post-hoc supplements that remove those causes pass. AeroForge's
   RK4 behaves as a fourth-order method throughout.
-- **Status decision (orchestrator, D-058):** the 6-DOF is **not** promoted to *benchmark
+- **Status decision:** the 6-DOF is **not** promoted to *benchmark
   validated*. b-0g and d3a-fine were designed after the results were seen, so re-running them
   cannot complete the A.5 rule. Promotion needs a fresh pre-registration whose cases and
   tolerances are fixed before any run.

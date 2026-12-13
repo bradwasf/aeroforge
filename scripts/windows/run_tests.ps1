@@ -34,12 +34,26 @@
 .PARAMETER MinWindowsTests
   The number of tests tests/test_windows_only.py must run (default 16, its count when this
   script was written). Lower it only together with that file.
+.PARAMETER SuiteOnly
+  Run steps 0, 1 and 4 only (no gates): for the sharded step-4 jobs of
+  .github/workflows/windows-tests.yml, whose gates run in a job of their own.
+.PARAMETER SuiteShard
+  "k/n": step 4 runs only every n-th test file (pytest's python_files under tests, sorted by
+  path), starting with the k-th. The n shards together are the whole suite.
+.PARAMETER SuiteWorkers
+  Run step 4 on this many pytest-xdist workers (default 0: one process). With workers, step 4
+  runs as scripts/check.sh does: the tests not marked serial in parallel (--dist loadfile,
+  suite.xml), then the serial ones alone (suite-serial.xml); together the same tests.
+  .github/workflows/windows-tests.yml passes the runner's logical CPU count.
 #>
 [CmdletBinding()]
 param(
   [string]$OutDir = "",
   [switch]$SkipSuite,
-  [int]$MinWindowsTests = 16
+  [int]$MinWindowsTests = 16,
+  [int]$SuiteWorkers = 0,
+  [switch]$SuiteOnly,
+  [string]$SuiteShard = ""
 )
 
 # "Continue", not "Stop": Windows PowerShell 5.1 turns a native command's stderr under 2>&1
@@ -54,6 +68,24 @@ if ([System.Environment]::OSVersion.Platform -ne "Win32NT") {
 if (-not (Test-Path "pyproject.toml") -or -not (Test-Path "Cargo.toml")) {
   Write-Error "run from the AeroForge repository root (pyproject.toml and Cargo.toml)"
   exit 2
+}
+if ($SuiteOnly -and $SkipSuite) {
+  Write-Error "-SuiteOnly and -SkipSuite exclude each other"
+  exit 2
+}
+$shardK = 1
+$shardN = 1
+if ($SuiteShard -ne "") {
+  if ($SuiteShard -notmatch '^([0-9]+)/([0-9]+)$') {
+    Write-Error "-SuiteShard must be k/n, e.g. 2/3"
+    exit 2
+  }
+  $shardK = [int]$Matches[1]
+  $shardN = [int]$Matches[2]
+  if ($shardN -lt 1 -or $shardK -lt 1 -or $shardK -gt $shardN) {
+    Write-Error "-SuiteShard k/n needs 1 <= k <= n"
+    exit 2
+  }
 }
 
 if ($OutDir -eq "") {
@@ -138,33 +170,59 @@ $env:PYTHONUTF8 = "1"
 $failed = @()
 
 # --- 2. GATE: Windows-only tests ---------------------------------------------------------------
-$w = Run-Pytest "windows-only" @("-m", "windows_only", "tests/test_windows_only.py")
-if ($null -eq $w.junit -or $w.code -ne 0 -or $w.junit.failures -ne 0 -or $w.junit.errors -ne 0) {
-  $failed += "windows-only: failures"
-}
-if ($null -ne $w.junit -and $w.junit.skipped -ne 0) {
-  $failed += "windows-only: $($w.junit.skipped) skipped (none may be skipped on Windows)"
-}
-if ($null -ne $w.junit -and $w.junit.tests -lt $MinWindowsTests) {
-  $failed += "windows-only: only $($w.junit.tests) tests ran (expected >= $MinWindowsTests)"
-}
+if (-not $SuiteOnly) {
+  $w = Run-Pytest "windows-only" @("-m", "windows_only", "tests/test_windows_only.py")
+  if ($null -eq $w.junit -or $w.code -ne 0 -or $w.junit.failures -ne 0 -or $w.junit.errors -ne 0) {
+    $failed += "windows-only: failures"
+  }
+  if ($null -ne $w.junit -and $w.junit.skipped -ne 0) {
+    $failed += "windows-only: $($w.junit.skipped) skipped (none may be skipped on Windows)"
+  }
+  if ($null -ne $w.junit -and $w.junit.tests -lt $MinWindowsTests) {
+    $failed += "windows-only: only $($w.junit.tests) tests ran (expected >= $MinWindowsTests)"
+  }
 
 # --- 3. GATE: portable-code tests --------------------------------------------------------------
-$p = Run-Pytest "portable" @(
-  "tests/test_windows_portability.py", "tests/test_portable_limits.py",
-  "tests/test_portable_locks.py", "tests/test_execution_limits.py",
-  "tests/test_parent_watch.py")
-if ($p.code -ne 0) { $failed += "portable: failures" }
+  $p = Run-Pytest "portable" @(
+    "tests/test_windows_portability.py", "tests/test_portable_limits.py",
+    "tests/test_portable_locks.py", "tests/test_execution_limits.py",
+    "tests/test_parent_watch.py")
+  if ($p.code -ne 0) { $failed += "portable: failures" }
+}  # -not $SuiteOnly
 
 # --- 4. REPORT: whole suite --------------------------------------------------------------------
 if (-not $SkipSuite) {
-  $s = Run-Pytest "suite" @("-q", "-m", "not slow and not network", "tests")
-  if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+  $m = "not slow and not network"
+  $targets = @("tests")
+  if ($shardN -gt 1) {
+    $root = (Get-Location).Path
+    $files = @(Get-ChildItem -Path tests -Recurse -File -Include "test_*.py", "verify_*.py" |
+               Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } |
+               ForEach-Object { $_.FullName.Substring($root.Length + 1) } | Sort-Object)
+    $targets = @()
+    for ($i = 0; $i -lt $files.Count; $i++) {
+      if (($i % $shardN) -eq ($shardK - 1)) { $targets += $files[$i] }
+    }
+    Note ("suite shard {0}/{1}: {2} of {3} test files" -f $shardK, $shardN, $targets.Count, $files.Count)
+  }
+  if ($SuiteWorkers -gt 0) {
+    $s = Run-Pytest "suite" (@("-q", "-n", "$SuiteWorkers", "--dist", "loadfile",
+                               "-m", "$m and not serial") + $targets)
+    if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+    $s = Run-Pytest "suite-serial" (@("-q", "-p", "no:xdist", "-m", "$m and serial") + $targets)
+    # exit status 5: no test selected (a shard without serial tests)
+    if ($s.code -ne 0 -and $s.code -ne 5) {
+      $failed += "suite-serial: failures (see suite-serial.log; triage, not a gate)"
+    }
+  } else {
+    $s = Run-Pytest "suite" (@("-q", "-m", $m) + $targets)
+    if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+  }
 }
 
 Note "`n== result"
 if ($failed.Count -eq 0) {
-  Note "ALL GATES PASSED"
+  if ($SuiteOnly) { Note "SUITE REPORT: no failures (gates not run here)" } else { Note "ALL GATES PASSED" }
   exit 0
 }
 foreach ($f in $failed) { Note "FAILED: $f" }
