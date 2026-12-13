@@ -31,7 +31,7 @@ from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
 from aeroforge.server.app import ALLOWED_ORIGINS, REPORT_HEADERS, create_app
-from aeroforge.server.cli import PortInUseError, bind_listener
+from aeroforge.server.cli import EXIT_PORT_IN_USE, PortInUseError, bind_listener
 from aeroforge.server.security import (
     DEFAULT_MAX_BODY_BYTES,
     TOKEN_SUBPROTOCOL_PREFIX,
@@ -803,7 +803,8 @@ def test_live_server_refuses_a_port_with_a_real_listener(tmp_path):
                        capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)
     finally:
         holder.close()
-    assert r.returncode == 1 and "already in use" in r.stderr
+    # its own exit code, so the desktop shell knows to start it again on another free port
+    assert r.returncode == EXIT_PORT_IN_USE and "already in use" in r.stderr
     assert "Traceback" not in r.stderr
     assert not token_file(port, tmp_path / "state").exists()
 

@@ -9,6 +9,13 @@ Examples::
 
 Exit status: 0 success, 2 usage error, 3 import error (message on stderr).
 
+Limits: the same import limits as the service, from Settings (Advanced → Imports) of the
+AeroForge home (``--home``, else the default home): largest mesh in triangles and vertices,
+and the CAD read timeout. ``--max-triangles``, ``--max-vertices`` and ``--cad-timeout`` may
+only lower them; a larger value is refused (exit 2). The largest-upload setting bounds content
+sent to the service; this command reads the file in place, like the service's own imports of a
+path, under the importers' fixed file-size limits.
+
 :func:`add_import_parser` and :func:`run_import` let another ``argparse`` CLI (the service
 CLI, ``aeroforge.cli``) mount the same sub-command.
 """
@@ -18,6 +25,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -64,6 +72,16 @@ def add_import_parser(sub: Any) -> argparse.ArgumentParser:
         action="store_true",
         help="allow referenced files outside the file's directory",
     )
+    lim = p.add_argument_group(
+        "limits", "The import limits in Settings (Advanced → Imports) apply; these may only "
+        "lower them for this import.")
+    lim.add_argument("--max-triangles", type=int, metavar="N",
+                     help="largest mesh in triangles (at most the Settings limit)")
+    lim.add_argument("--max-vertices", type=int, metavar="N",
+                     help="largest mesh in vertices (at most the Settings limit)")
+    lim.add_argument("--cad-timeout", type=float, metavar="SECONDS",
+                     help="longest time reading one STEP or IGES file may take (at most the "
+                          "Settings limit)")
     p.set_defaults(func=run_import)
     return p
 
@@ -78,6 +96,76 @@ def _options(a: argparse.Namespace) -> dict[str, Any]:
     return {k: v for k, v in opts.items() if v not in (None, False)}
 
 
+class _LimitError(Exception):
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+#: Flag, ``ImportSettings`` field, what it limits.
+_TIGHTEN = (("max_triangles", "--max-triangles", "triangles"),
+            ("max_vertices", "--max-vertices", "vertices"),
+            ("cad_timeout_s", "--cad-timeout", "seconds"))
+
+
+def _num(v: float) -> str:
+    """A limit as people read it: whole numbers in full (999999999999, not 1e+12)."""
+    if isinstance(v, int) or (isinstance(v, float) and v.is_integer() and abs(v) < 1e18):
+        return str(int(v))
+    return f"{v:g}"
+
+
+def _same_dir(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return False
+
+
+def import_limits_for(a: argparse.Namespace) -> Any:
+    """The importers' limits for this command: Settings → Imports of the home (as the service
+    reads them), lowered by the limit flags. A flag above the setting is refused; while the
+    import settings cannot be used, an AI agent is refused (their defaults could be looser than
+    what the user saved) and a person gets the defaults with a note on stderr."""
+    from aeroforge.service.identity import in_agent_scope
+    from aeroforge.service.paths import default_home
+    from aeroforge.service.settings import ImportSettings, import_limits, load_import_settings
+
+    home = getattr(a, "home", None)
+    home_path = Path(home) if home is not None else default_home()
+    settings, problem = load_import_settings(home_path)
+    if in_agent_scope() and not _same_dir(home_path, default_home()):
+        # an AI agent names another home: its settings may lower the limits, never raise them
+        # above the defaults (the agent could have written that home itself)
+        defaults = ImportSettings()
+        settings = settings.model_copy(update={
+            f: min(getattr(settings, f), getattr(defaults, f))
+            for f in ImportSettings.model_fields})
+    if problem is not None:
+        if in_agent_scope():
+            raise _LimitError(f"the import settings cannot be used ({problem}); AI agents cannot "
+                              "import until a person repairs them in Settings", 3)
+        print(f"aeroforge import: note: the import settings cannot be used ({problem}); the "
+              "default limits apply until they are repaired in Settings", file=sys.stderr)
+    changes: dict[str, Any] = {}
+    for attr, flag, what in _TIGHTEN:
+        v = getattr(a, flag[2:].replace("-", "_"), None)
+        if v is None:
+            continue
+        current = getattr(settings, attr)
+        if (isinstance(v, float) and not math.isfinite(v)) or v <= 0:
+            raise _LimitError(f"{flag} must be a positive number", 2)
+        if v > current:
+            raise _LimitError(
+                f"{flag} {_num(v)} is above the limit in Settings ({_num(current)} {what}); a "
+                "flag may only lower it. Raise the limit in Settings → Advanced → Imports "
+                "instead", 2)
+        changes[attr] = v
+    if changes:
+        settings = settings.model_copy(update=changes)
+    return import_limits(settings)
+
+
 def _properties(result: Any) -> dict[str, Any]:
     props = result.solver_hints.get("reference_properties", {})
     return {k: dataclasses.asdict(v) for k, v in props.items()}
@@ -88,6 +176,11 @@ def run_import(a: argparse.Namespace) -> int:
     from aeroforge.io import GeometryImportError, import_geometry
 
     opts = _options(a)
+    try:
+        opts["limits"] = import_limits_for(a)
+    except _LimitError as e:
+        print(f"aeroforge import: error: {e}", file=sys.stderr)
+        return e.status
     revision = None
     if a.message is not None:
         from aeroforge.service.importing import MAX_IMPORT_MESSAGE_CHARS
@@ -154,6 +247,8 @@ def run_import(a: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     """``aeroforge`` entry point (this branch provides only the ``import`` sub-command)."""
     parser = argparse.ArgumentParser(prog="aeroforge", description="AeroForge command line")
+    parser.add_argument("--home", type=Path,
+                        help="AeroForge home whose Settings apply (default: the default home)")
     sub = parser.add_subparsers(dest="command", required=True)
     add_import_parser(sub)
     a = parser.parse_args(argv)

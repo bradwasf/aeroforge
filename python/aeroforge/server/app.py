@@ -253,6 +253,7 @@ def create_app(
     ui_origins: Iterable[str] | None = None,
     ui_dir: Path | str | PinnedUiDir | None = None,
     launch_codes: LaunchCodes | None = None,
+    component_confirmations: Any = None,
 ) -> FastAPI:
     """Build the app. ``session`` defaults to the OS user of this process;
     ``assistant`` defaults to an :class:`~aeroforge.ai.Assistant` that detects agent CLIs on
@@ -271,7 +272,14 @@ def create_app(
     server CLI pins the checkout's default ``web/dist`` with the stricter checkout rules). Pass
     ``ui_origins=[]`` with ``ui_dir`` to accept only the app's own origin, as the server CLI
     does when no ``--ui-origin`` is given (RW7). ``launch_codes`` issues the one-time codes that
-    the UI exchanges for the token (``POST /api/auth/exchange``)."""
+    the UI exchanges for the token (``POST /api/auth/exchange``).
+
+    ``component_confirmations`` is the
+    :class:`~aeroforge.components.service_api.ConfirmationBroker` of the component routes
+    (``/api/components``): every request that installs, updates or removes software needs a
+    one-time confirmation that only its prompt issues (the server CLI passes one that asks on
+    its terminal). Without one, those requests are refused; listing, inspecting and verifying
+    still work."""
     import aeroforge
 
     origins = [validate_ui_origin(o) for o in (ALLOWED_ORIGINS if ui_origins is None
@@ -357,6 +365,34 @@ def create_app(
         assert e is not None
         return JSONResponse(status_code=e.status, content={"error": e.to_dict()})
 
+    # The component routes answer with the same {"error": {code, message}} body as the rest
+    # of the API (the router raises HTTPException with a message).
+    from fastapi.exception_handlers import http_exception_handler
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException) -> Response:
+        if not request.url.path.startswith("/api/components"):
+            return await http_exception_handler(request, exc)
+        code = {400: "invalid_request", 403: "permission_denied", 404: "not_found",
+                409: "conflict", 503: "unavailable"}.get(exc.status_code, "error")
+        return JSONResponse(status_code=exc.status_code, content={"error": {
+            "code": code, "message": str(exc.detail), "details": None}})
+
+    from fastapi.exception_handlers import request_validation_exception_handler
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
+        if not request.url.path.startswith("/api/components"):
+            return await request_validation_exception_handler(request, exc)
+        problems = [{"field": ".".join(str(p) for p in e.get("loc", ())),
+                     "message": str(e.get("msg", "invalid"))} for e in exc.errors()]
+        message = "invalid request: " + "; ".join(
+            f"{p['field']}: {p['message']}" for p in problems[:5])
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "invalid_request", "message": message,
+            "details": {"fields": problems}}})
+
     def run(fn: Any, *a: Any, **kw: Any) -> Any:
         return fn(*a, **kw)
 
@@ -377,13 +413,21 @@ def create_app(
     def templates() -> Any:
         return svc.list_templates()
 
+    def _with_port(doc: dict[str, Any]) -> dict[str, Any]:
+        # the port this server answers on (the desktop app may have fallen back to a free
+        # one), shown read-only in Settings → About
+        ctx = doc.get("context")
+        if isinstance(ctx, dict):
+            ctx["api_port"] = port
+        return doc
+
     @app.get("/api/settings", response_model=S.SettingsResponse, tags=["meta"])
     def settings(response: Response) -> Any:
         """Every setting: its description (label, help, unit, bounds, basic/advanced
         placement), its value, overrides and problems; plus the execution settings in force
         and this machine's resources. A saved API key appears only as ``{set, origin}``."""
         response.headers.update(NO_STORE)
-        return svc.get_settings()
+        return _with_port(svc.get_settings())
 
     @app.put("/api/settings", response_model=S.SettingsResponse, responses=ERR, tags=["meta"])
     def update_settings(body: S.SettingsUpdate, response: Response) -> Any:
@@ -394,18 +438,20 @@ def create_app(
         change is valid."""
         response.headers.update(NO_STORE)
         changes = dict(body.changes or {})
-        raw: dict[tuple[str, ...], Any] = {}
         if body.execution is not None:
             for k, v in body.execution.model_dump(exclude_unset=True).items():
-                if k == "memory_budget_bytes":  # outside the registry (the pre-run estimate)
-                    raw[("execution", k)] = v
-                else:
-                    changes.setdefault(f"execution.{k}", v)
-        return svc.apply_settings(changes, by=me, expected=body.expected,
-                                  confirm_loosen=bool(body.confirm_loosen),
-                                  dry_run=bool(body.dry_run),
-                                  reset=body.reset or (), repair=body.repair or (),
-                                  _raw=raw)
+                changes.setdefault(f"execution.{k}", v)
+        return _with_port(svc.apply_settings(changes, by=me, expected=body.expected,
+                                             confirm_loosen=bool(body.confirm_loosen),
+                                             dry_run=bool(body.dry_run),
+                                             reset=body.reset or (), repair=body.repair or ()))
+
+    # --- components (solvers and data installed by the component manager) -----------------
+    # Behind the same guard as every route (token, Host, Origin, content type). Reading is
+    # open to the session; everything that changes installed software is human-only (refused
+    # in an AI-agent process) and needs a one-time confirmation from the broker's prompt, bound
+    # to the exact request; a licence is accepted only for the terms that prompt showed.
+    _components_router(svc, me, component_confirmations, into=app.router)
 
     @app.get("/api/session", tags=["meta"])
     def whoami() -> dict[str, str]:
@@ -966,6 +1012,29 @@ def _airfoil_import_schema(doc: dict[str, Any]) -> None:
         ref_template="#/components/schemas/{model}")
     op["requestBody"] = {"required": True, "content": {"application/json": {
         "schema": {"$ref": "#/components/schemas/ImportAirfoilRequest"}}}}
+
+
+def _components_router(svc: AeroForgeService, me: HumanSession, confirmations: Any, *,
+                       into: Any) -> Any:
+    from fastapi import HTTPException
+
+    from aeroforge.components.manager import ComponentManager
+    from aeroforge.components.service_api import build_router
+
+    def get_manager() -> ComponentManager:
+        root = svc.settings_manager.components_dir()
+        if root is None:
+            raise HTTPException(503, "the component store cannot be located on this computer")
+        return ComponentManager(root)
+
+    def require_human() -> None:
+        svc.require_human(me, "change installed components")
+
+    def require_session() -> HumanSession:
+        return me
+
+    return build_router(get_manager, require_human, require_session,
+                        confirmations=confirmations, into=into, prefix="/api/components")
 
 
 def _add_security_scheme(app: FastAPI) -> None:

@@ -19,7 +19,10 @@
  *  SE8 Theme and display units chosen in Settings are kept by the service (the `ui` section).
  *  SE9 At phone width the sheet fills the screen.
  *  SE10 External AI clients shows the client configuration to copy (aeroforge-mcp with this
- *      home); About shows the component store and the tools folder.
+ *      home); About shows the component store, the tools folder and the solvers.
+ *  SE11 Advanced → Components: update checks, the official source (its address read-only),
+ *      other sources; a plain-http source is refused with its field error and nothing is saved;
+ *      an https one is saved; external tools are listed read-only.
  * The shared e2e home is put back to the defaults afterwards.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -54,7 +57,7 @@ async function openSection(page: Page, id: string, level: 'Basic' | 'Advanced') 
 test.afterAll(async () => {
   const api = await pwRequest.newContext({ baseURL: API_ORIGIN, extraHTTPHeaders: { Authorization: `Bearer ${readToken()}` } });
   await api.put('/api/settings', { data: { changes: { 'assistant.custom.api_key': null } } });
-  await api.put('/api/settings', { data: { reset: SECTIONS, confirm_loosen: true } });
+  await api.put('/api/settings', { data: { reset: [...SECTIONS, 'components'], confirm_loosen: true } });
   await api.dispose();
 });
 
@@ -269,6 +272,30 @@ test('SE10: connecting an MCP client, and where things are kept', async ({ page,
   await sheet.getByTestId('settings-nav-about').click();
   await expect(sheet.getByTestId('setting-readonly-Component store')).toContainText(ctx.components_dir);
   await expect(sheet.getByTestId('setting-readonly-Tools folder')).toContainText(ctx.tools_dir);
+  await expect(sheet.getByTestId('settings-solvers')).toContainText('Solvers');
+});
+
+test('SE11: components', async ({ page, request }) => {
+  await open(page);
+  const sheet = await openSection(page, 'components', 'Advanced');
+  await expect(sheet.getByTestId('setting-components.update_checks')).toBeVisible();
+  await expect(sheet.getByTestId('setting-readonly-Official source address')).toContainText('https://');
+  await expect(sheet.getByTestId('settings-external-tools')).toContainText('None registered.');
+  const list = sheet.getByTestId('setting-input-components.sources');
+  await list.getByRole('button', { name: 'Add source' }).click();
+  const entry = list.getByRole('textbox').first();
+  await entry.fill('http://mirror.example.org/index.json');
+  await entry.blur();
+  await expect(sheet.getByTestId('setting-error-components.sources')).toContainText('https://');
+  await sheet.getByTestId('settings-save-components').click();
+  await expect(sheet.getByTestId('settings-notice')).toContainText('Nothing was saved');
+  expect((await values(request))['components.sources']).toEqual([]);
+  await entry.fill('https://mirror.example.org/index.json');
+  await entry.blur();
+  await expect(sheet.getByTestId('setting-error-components.sources')).toHaveCount(0);
+  await sheet.getByTestId('settings-save-components').click();
+  await expect(sheet.getByTestId('settings-notice')).toContainText('Saved.');
+  expect((await values(request))['components.sources']).toEqual(['https://mirror.example.org/index.json']);
 });
 
 test('SE9: full screen at phone width', async ({ page }) => {

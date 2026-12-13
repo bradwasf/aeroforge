@@ -240,6 +240,22 @@ def _usage(message: str) -> NoReturn:
     raise SystemExit(2)
 
 
+def _other_ports_hint(port: int, state_dir: Path | None) -> str:
+    """Where to look when no service answers on ``port``: the ports of other servers that left
+    a token in the same state folder, and how to name one. The desktop app may run its service
+    on another port than 47610 (it falls back to a free one) and shows it in Settings → About."""
+    from aeroforge.server.security import token_file
+
+    folder = token_file(port, state_dir).parent
+    others = sorted({int(n) for f in folder.glob("api-token-*")
+                     if (n := f.name.removeprefix("api-token-")).isdigit() and int(n) != port})
+    found = (f" A server token exists for port{'s' if len(others) > 1 else ''} "
+             f"{', '.join(map(str, others))}: try aeroforge ui --port {others[0]}."
+             if others else "")
+    return (f"{found} If the service runs on another port (the desktop app shows its port in "
+            "Settings → About), pass --port PORT, and --state-dir DIR for its state folder.")
+
+
 def _open_ui(port: int, state_dir: Path | None) -> int:
     """Open the web IDE signed in, without the token ever appearing in a URL or on a command
     line. Reads the running server's token file, mints a single-use launch code from it
@@ -267,7 +283,8 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
         token = read_token(port, state_dir)
     except FileNotFoundError:
         _say(f"aeroforge: no server token for port {port} ({token_file(port, state_dir)}); "
-              "is aeroforge-server running?", file=sys.stderr)
+             f"is aeroforge-server running?{_other_ports_hint(port, state_dir)}",
+             file=sys.stderr)
         return 2
     except PermissionError as e:
         _say(f"aeroforge: {e}", file=sys.stderr)

@@ -7,8 +7,10 @@ shell does. A test plugin (written into a private ``sys.path`` entry) provides t
 * ``t120.proc``: ``executor = "process"``; starts a grandchild in its own session (as solver
   subprocesses run) and sleeps 600 s;
 * ``t120.solver``: ``executor = "thread"``; runs a 600 s child through the solver runner
-  (``aeroforge.solvers.execution.run_subprocess``, its own session), and marks ``registered``
-  once the reaper has taken in that child's start report (:func:`_reaper_caught_up` below);
+  (``aeroforge.solvers.execution.run_subprocess``, its own session);
+* for either, the server marks ``registered`` once the reaper has taken in the start report
+  of the node process or the solver (:func:`_reaper_caught_up` below, installed by
+  ``register``, which runs in the server after the reaper has started);
 * ``t120.gil``: ``executor = "thread"``; after 3 s, holds the GIL in one C call.
 
 Every process records its PID in ``$T120_PIDDIR``. The test captures the server's whole
@@ -126,10 +128,8 @@ class Solver(AnalysisNode):
     produces = Out
 
     def run(self, ctx: NodeContext) -> Out:
-        from aeroforge.portable.limits import add_process_tracker
         from aeroforge.solvers.execution import run_subprocess
 
-        add_process_tracker(_on_report)  # after the reaper's (installed at server start)
         _mark("solvernode")
         with tempfile.TemporaryDirectory() as d:
             run_subprocess([sys.executable, "-c", SLEEPER, os.environ["T120_PIDDIR"], "solver"],
@@ -149,9 +149,17 @@ class Gil(AnalysisNode):
         return Out(held=0.0)
 
 
+_TRACKING = []
+
+
 def register(plugins) -> None:
     for n in (Proc, Solver, Gil):
         plugins.node_types.register(n)
+    from aeroforge.portable.limits import add_process_tracker
+    from aeroforge.server import parent_watch as pw
+
+    if pw._REAPER_PIPES and not _TRACKING:  # in the server, after the reaper's own tracker
+        _TRACKING.append(add_process_tracker(_on_report))
 '''
 
 
@@ -288,8 +296,11 @@ def test_a_graceful_stop_ends_every_node_process(server, stop):
 # the server SIGKILLed: the reaper kills the node trees the engine reported
 # ======================================================================================
 def test_the_reaper_ends_process_nodes_when_the_server_is_killed(server):
+    """The server is killed once the node process runs AND the reaper has taken in its start
+    report (the ``registered`` mark), as for thread nodes below: a kill while the reaper is
+    still judging the report would leave the node uncovered by design (issues #142, #152)."""
     s = server(["t120.proc"])
-    s.wait_marks("proc", "grandchild")
+    s.wait_marks("proc", "grandchild", "registered")
     tree = s.capture()
     s.p.kill()  # the parent (this test) and its pipe stay
     s.p.wait(10)

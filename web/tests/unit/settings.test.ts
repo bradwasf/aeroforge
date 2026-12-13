@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryCache } from '../../src/api/query';
-import { FieldControl, McpConnect, type ControlProps } from '../../src/components/settings/controls';
+import { ExternalTools, FieldControl, McpConnect, SolverList, type ControlProps } from '../../src/components/settings/controls';
 import {
   bestUnit,
   BYTE_UNITS,
@@ -24,6 +24,12 @@ import {
   IMPERIAL_UNITS,
   isVisible,
   loosens,
+  budgetShare,
+  componentsOf,
+  externalTools,
+  machineHelp,
+  solverLine,
+  serviceAddress,
   matchesSearch,
   normalizeSettings,
   parseNumber,
@@ -93,6 +99,7 @@ const F = {
   temp: fd({ key: 'assistant.custom.temperature', type: 'float', nullable: true, null_label: 'Server default', minimum: 0, maximum: 2 }),
   key: fd({ key: 'assistant.custom.api_key', type: 'secret', nullable: true, null_label: 'No key' }),
   units: fd({ key: 'ui.display_units', type: 'unit_map', default: {}, level: 'basic' }),
+  budget: fd({ key: 'execution.memory_budget_bytes', type: 'bytes', unit: 'B', nullable: true, null_label: 'No limit', minimum: 64 * 1024 ** 2, maximum: 2 ** 62, label: 'Memory budget per run' }),
   wall: fd({ key: 'assistant.limits.max_wall_s', type: 'duration', unit: 's', guard: 'agent_limit', apply: 'next_chat', default: 3600 }),
 };
 const byKey = new Map(Object.values(F).map((f) => [f.key, f] as const));
@@ -487,6 +494,46 @@ function render(field: FieldDesc, value: unknown, extra: Partial<ControlProps> =
   return renderToStaticMarkup(createElement(FieldControl, props));
 }
 
+describe('run memory budget', () => {
+  const GiB = 1024 ** 3;
+  it('is a bytes control with "No limit" (unset by default)', () => {
+    const none = render(F.budget, null);
+    expect(none).toContain('No limit');
+    expect(none).toMatch(/type="checkbox"[^>]*checked=""/);
+    expect(none).toMatch(/<input[^>]*id="c"[^>]*disabled=""/);
+    const set = render(F.budget, 8 * GiB);
+    expect(set).toContain('value="8"');
+    expect(set).toMatch(/<option value="GiB" selected="">/);
+    expect(set).not.toMatch(/type="checkbox"[^>]*checked=""/);
+  });
+  it('is checked against its floor on the client too', () => {
+    expect(checkValue(F.budget, 64 * 1024 ** 2 - 1)).toMatch(/^Must be from 64 MiB to /);
+    expect(checkValue(F.budget, 1.5)).not.toBeNull();
+    expect(checkValue(F.budget, null)).toBeNull();
+    expect(checkValue(F.budget, 8 * GiB)).toBeNull();
+    expect(checkValue(F.budget, 2 ** 62)).toBeNull();
+    expect(checkValue(F.budget, 2 ** 63)).toMatch(/^Must be from 64 MiB to /);
+  });
+  it('shows the per-node cap: budget ÷ analyses at the same time, rounded down', () => {
+    expect(budgetShare(8 * GiB, 4)).toBe(2 * GiB);
+    expect(budgetShare(1000, 3)).toBe(333);
+    expect(budgetShare(null, 4)).toBeNull();
+    expect(budgetShare(8 * GiB, 0)).toBeNull();
+    const d = doc();
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': 8 * GiB, 'execution.max_workers': 4 })).toBe(
+      'With 4 analyses at the same time, each analysis node may use at most 2 GiB. This computer has 16 GiB of memory.',
+    );
+    // an unsaved worker count is what the cap is computed from
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': 8 * GiB, 'execution.max_workers': 1 })).toMatch(/^With 1 analysis at the same time, each analysis node may use at most 8 GiB\./);
+    // without a budget, only the computer's memory
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': null, 'execution.max_workers': 4 })).toBe('This computer has 16 GiB of memory.');
+  });
+  it('a --workers override for this session decides the cap, as it does for runs', () => {
+    const d = { ...doc(), overrides: { 'execution.max_workers': { value: 2, source: '--workers' } } };
+    expect(machineHelp(F.budget, d, { 'execution.memory_budget_bytes': 8 * GiB, 'execution.max_workers': 4 })).toMatch(/^With 2 analyses .* at most 4 GiB\./);
+  });
+});
+
 describe('controls by registry type', () => {
   it('int: a number input with bounds feedback left to the row', () => {
     const html = render(F.workers, 4);
@@ -584,5 +631,68 @@ describe('controls by registry type', () => {
     expect(html).toContain('Length');
     expect(html).toMatch(/<option value="ft" selected="">ft<\/option>/);
     expect(html).toContain('Custom');
+  });
+});
+
+describe('service address in About (read-only)', () => {
+  it('shows the port the service answers on, whichever port it is', () => {
+    expect(serviceAddress({ api_port: 47610, host_app: 'desktop' })?.value).toBe('http://127.0.0.1:47610');
+    const fallback = serviceAddress({ api_port: 51234, host_app: 'desktop' });
+    expect(fallback?.value).toBe('http://127.0.0.1:51234');
+    expect(fallback?.help).toContain('any free port');
+    expect(fallback?.help).not.toMatch(/\.json|edit (a|the) file/i);
+    expect(serviceAddress({ api_port: 8765, host_app: null })?.help).toContain('started on');
+  });
+  it('shows nothing without a valid port', () => {
+    expect(serviceAddress(null)).toBeNull();
+    expect(serviceAddress({})).toBeNull();
+    expect(serviceAddress({ api_port: null })).toBeNull();
+    expect(serviceAddress({ api_port: 0 })).toBeNull();
+    expect(serviceAddress({ api_port: 70000 })).toBeNull();
+    expect(serviceAddress({ api_port: 1.5 })).toBeNull();
+  });
+});
+
+describe('components and solvers (read-only)', () => {
+  const listing = {
+    installed: [
+      { id: 'xfoil', version: '6.99.0', revision: 1, origin: 'remote', kind: 'solver-binary', validation_status: 'validated' },
+      { id: 'avl', version: '3.52.0', revision: 1, origin: 'external', kind: 'solver-binary', path: '/opt/avl/bin/avl', detected_version: '3.52' },
+      { id: 42 },
+      null,
+    ],
+  };
+  it('keeps well-formed entries and finds the user-provided tools', () => {
+    const list = componentsOf(listing);
+    expect(list.map((c) => c.id)).toEqual(['xfoil', 'avl']);
+    expect(externalTools(list).map((c) => c.id)).toEqual(['avl']);
+    expect(componentsOf(null)).toEqual([]);
+    expect(componentsOf({ installed: 'x' })).toEqual([]);
+  });
+  it('lists external tools with their program and version, or says there are none', () => {
+    const html = renderToStaticMarkup(createElement(ExternalTools, { tools: externalTools(componentsOf(listing)) }));
+    expect(html).toContain('avl');
+    expect(html).toContain('/opt/avl/bin/avl');
+    expect(html).toContain('3.52');
+    expect(html).not.toContain('<input');
+    expect(renderToStaticMarkup(createElement(ExternalTools, { tools: [] }))).toContain('None registered.');
+    expect(renderToStaticMarkup(createElement(ExternalTools, { tools: null }))).toContain('Could not be listed.');
+  });
+  it('shows each solver as available or why not, read-only', () => {
+    expect(solverLine({ available: true, version: '6.99' })).toBe('6.99 · available');
+    expect(solverLine({ available: false, reason: 'avl executable not found' })).toBe('not available: avl executable not found');
+    const html = renderToStaticMarkup(
+      createElement(SolverList, {
+        solvers: [
+          { id: 'xfoil', name: 'XFOIL', available: true, version: '6.99', reason: '' },
+          { id: 'avl', name: 'AVL', available: false, version: null, reason: 'not found' },
+        ],
+      }),
+    );
+    expect(html).toContain('XFOIL');
+    expect(html).toContain('6.99 · available');
+    expect(html).toContain('not available: not found');
+    expect(html).toContain('Updates &amp; Data');
+    expect(html).not.toMatch(/<(input|button)[^>]*>(?!.*Copy)/);
   });
 });

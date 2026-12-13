@@ -100,6 +100,8 @@ pub struct Updates {
 pub trait Host: Send + Sync + 'static {
     fn channel(&self) -> Channel;
     fn token(&self) -> Option<String>;
+    /// The loopback port the service runs on (the preferred port or the fallback).
+    fn port(&self) -> u16;
     fn record_successful_check(&self, unix: u64);
     /// Stop the service before the app files are replaced.
     fn stop_service(&self);
@@ -450,7 +452,7 @@ pub async fn request_install<R: Runtime, H: Host>(
         Phase::Ready { version } | Phase::Deferred { version, .. } => version,
         _ => return Err("no downloaded update".into()),
     };
-    let gate = service::gate(service::API_PORT, host.token().as_deref()).await;
+    let gate = service::gate(host.port(), host.token().as_deref()).await;
     crate::automation::log("gate", serde_json::to_value(&gate).unwrap_or_default());
     // the button press is the confirmation for an install that interrupts nothing
     if service::may_install(&gate, true) {
@@ -475,7 +477,7 @@ fn defer<R: Runtime, H: Host>(app: &AppHandle<R>, host: &Arc<H>, version: String
     let handle = tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(poll).await;
-            let g = service::gate(service::API_PORT, host2.token().as_deref()).await;
+            let g = service::gate(host2.port(), host2.token().as_deref()).await;
             crate::automation::log("gate", serde_json::to_value(&g).unwrap_or_default());
             let s = app2.state::<Updates>();
             if !matches!(s.phase(), Phase::Deferred { .. }) {
@@ -523,7 +525,7 @@ pub async fn confirm_install<R: Runtime, H: Host>(
     let Phase::AwaitingConfirmation { version } = st.phase() else {
         return Err("nothing is waiting for confirmation".into());
     };
-    let gate = service::gate(service::API_PORT, host.token().as_deref()).await;
+    let gate = service::gate(host.port(), host.token().as_deref()).await;
     if service::may_install(&gate, true) {
         install(app, host, &version).await.map(String::from)
     } else {
@@ -563,10 +565,10 @@ async fn install<R: Runtime, H: Host>(
     // P-1: the service refuses new runs from here on, and its answer is checked again, so a
     // run started after the first check defers the install instead of being stopped.
     let token = host.token();
-    let drained = service::drain(service::API_PORT, token.as_deref(), true).await;
+    let drained = service::drain(host.port(), token.as_deref(), true).await;
     crate::automation::log("drain", serde_json::to_value(&drained).unwrap_or_default());
     if !service::may_install(&drained, true) {
-        let _ = service::drain(service::API_PORT, token.as_deref(), false).await;
+        let _ = service::drain(host.port(), token.as_deref(), false).await;
         defer(app, host, version.to_string(), &drained);
         return Ok("deferred");
     }

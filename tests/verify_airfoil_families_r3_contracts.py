@@ -341,6 +341,7 @@ JSON_WRITERS = {
     "python/aeroforge/service/config_file.py",  # config.json
     "python/aeroforge/service/settings_manager.py",  # settings audit log (JSON lines)
     "python/aeroforge/service/secret_store.py",  # saved API key file (0600)
+    "python/aeroforge/service/home_lock.py",  # <home>.lock.activity heartbeat (issue #152)
 }
 
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "updates-window",
-  "description": "The local Updates & Data window only. The IDE window (the service-served page on 127.0.0.1:47610) gets no capability at all, so web content cannot call native commands.",
+  "description": "The local Updates & Data window only. The IDE window (the service-served page on 127.0.0.1) gets no capability at all, so web content cannot call native commands.",
   "windows": [
     "updates"
   ],

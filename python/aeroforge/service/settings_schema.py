@@ -17,7 +17,8 @@ Placement: ``level`` is ``basic`` (what most users touch) or ``advanced``; ``sec
 fields on the screen. Authority: every field is human-only (``human_only``); fields that limit
 what AI agents may do have ``guard="agent_limit"``: raising one needs an explicit
 confirmation and is written to an audit log, and command-line flags may only tighten them.
-Settings of the pre-run resource estimate are deliberately not listed.
+AeroForge makes no pre-run resource estimate; the run memory budget
+(``execution.memory_budget_bytes``) is enforced while a run executes, so it is listed.
 """
 
 from __future__ import annotations
@@ -82,6 +83,11 @@ SECTIONS: tuple[Section, ...] = (
     Section("custom_endpoint", "advanced", "Custom endpoint",
             "An OpenAI-compatible server for the assistant (llama.cpp, Ollama, vLLM, …)."),
     Section("imports", "advanced", "Imports", "Size limits of geometry imports."),
+    Section("components", "advanced", "Components",
+            "Where AeroForge looks for optional solvers and data, and whether it checks for "
+            "newer versions. Installing, updating and removing components stays in Updates & "
+            "Data. These settings belong to this computer's component store, so every AeroForge "
+            "home on it shares them."),
 )
 
 
@@ -101,7 +107,8 @@ class SettingField:
     type: FieldType
     storage: tuple[str, ...]
     """``("config", <section>, <key>, …)``: a path in the settings file; ``("secret", name)``:
-    the secret store (never the settings file)."""
+    the secret store (never the settings file); ``("components", <key>)``: the component
+    store's own settings (:mod:`aeroforge.service.component_settings`)."""
     model: type[BaseModel] | None = None
     """The pydantic model whose field ``attr`` supplies the default and the bounds."""
     attr: str | None = None
@@ -238,6 +245,7 @@ def fields() -> tuple[SettingField, ...]:
         Limits,
         ProviderSettings,
     )
+    from aeroforge.service.component_settings import ComponentSettings
     from aeroforge.service.settings import ExecutionSettings, ImportSettings, UiSettings
     from aeroforge.service.tools import AgentPermissions
 
@@ -293,6 +301,14 @@ def fields() -> tuple[SettingField, ...]:
           "How many analysis nodes of one run may run at once.", "int",
           ("config", "execution", "max_workers"), ExecutionSettings, "max_workers"),
         # ---------------------------------------------------------------- advanced
+        F("execution.memory_budget_bytes", "run_limits", "advanced", "Memory budget per run",
+          "Most memory the analysis nodes of one run may use together. When set, every "
+          "analysis node runs in its own process with a hard memory cap of this budget "
+          "divided by the number of analyses that may run at the same time; a node that goes "
+          "over its cap is stopped and fails. The cap is a hard ceiling: overriding a run's "
+          "limits does not lift it.", "bytes", ("config", "execution", "memory_budget_bytes"),
+          ExecutionSettings, "memory_budget_bytes", unit="B", nullable=True,
+          null_label="No limit"),
         F("execution.node_timeout_s", "run_limits", "advanced", "Time limit per analysis node",
           "Longest wall-clock time one analysis node may take. A node's own shorter limit "
           "still applies.", "duration", ("config", "execution", "node_timeout_s"),
@@ -427,6 +443,19 @@ def fields() -> tuple[SettingField, ...]:
         F("imports.cad_timeout_s", "imports", "advanced", "CAD read timeout",
           "Longest time reading one STEP or IGES file may take.", "duration",
           ("config", "imports", "cad_timeout_s"), ImportSettings, "cad_timeout_s", unit="s"),
+        F("components.update_checks", "components", "advanced", "Check for component updates",
+          "Whether AeroForge contacts the sources below to look for newer versions of "
+          "installed components. Off: no source is contacted. Nothing is ever installed "
+          "without your confirmation.", "bool", ("components", "update_checks"),
+          ComponentSettings, "update_checks"),
+        F("components.official_source", "components", "advanced", "Use the official source",
+          "Components published by the AeroForge project. Every index and every download is "
+          "checked against AeroForge's signing keys, whichever source it comes from.", "bool",
+          ("components", "official_source"), ComponentSettings, "official_source"),
+        F("components.sources", "components", "advanced", "Other sources",
+          "The https address of another signed component index, for example a mirror inside "
+          "your organisation. Components from it are checked against the same signing keys.",
+          "string_list", ("components", "sources"), ComponentSettings, "sources"),
     ]
     return tuple(out)
 

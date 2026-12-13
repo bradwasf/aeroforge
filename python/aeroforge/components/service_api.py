@@ -33,19 +33,22 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
+import select
 import sys
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any
 
 from aeroforge.components.errors import ComponentError, UsageError
 from aeroforge.components.manager import plan_digest
 
-__all__ = ["TOOLS", "ConfirmationBroker", "ToolSpec", "agent_tools", "build_router", "call_tool",
-           "request_digest", "tty_prompt"]
+__all__ = ["PROMPT_TIMEOUT_S", "TOOLS", "ConfirmationBroker", "ConfirmationBusy", "ToolSpec",
+           "agent_tools", "build_router", "call_tool", "request_digest", "tty_prompt"]
 
 
 @dataclass(frozen=True)
@@ -60,7 +63,11 @@ class ToolSpec:
 def _list(m: Any, available: bool = False) -> dict[str, Any]:
     out: dict[str, Any] = {"installed": [
         {"id": r["id"], "version": r["version"], "revision": r["revision"], "origin": r["origin"],
-         "kind": r["kind"], "validation_status": r["manifest"]["validation_status"]}
+         "kind": r["kind"], "validation_status": r["manifest"]["validation_status"],
+         # a user-provided tool: the program registered, and the version it reported
+         **({"path": r["external"]["path"],
+             "detected_version": r["external"].get("detected_version")}
+            if r["origin"] == "external" and isinstance(r.get("external"), dict) else {})}
         for r in m.installed()]}
     if available:
         out["available"] = [
@@ -72,8 +79,8 @@ def _list(m: Any, available: bool = False) -> dict[str, Any]:
     return out
 
 
-def _verify(m: Any, id: str | None = None) -> list[dict[str, Any]]:
-    return [r.as_dict() for r in m.verify(id)]
+def _verify(m: Any, id: str | None = None, smoke: bool = False) -> list[dict[str, Any]]:
+    return [r.as_dict() for r in m.verify(id, smoke=bool(smoke))]
 
 
 def _install(m: Any, id: str, version: str | None = None, accept_licence: Any = False,
@@ -123,9 +130,11 @@ TOOLS: dict[str, ToolSpec] = {t.name: t for t in [
              "redistribution verdict, provenance, artifacts and sizes, guided-install steps.",
              {"type": "object", "properties": {"id": _ID}, "required": ["id"],
               "additionalProperties": False}, lambda m, id: m.info(id)),
-    ToolSpec("components_verify", "read", "Re-hash installed components and run their "
-             "detection smoke tests; reports ok / modified / missing / revoked.",
-             {"type": "object", "properties": {"id": _ID}, "additionalProperties": False},
+    ToolSpec("components_verify", "read", "Re-hash installed components; reports ok / "
+             "modified / missing / revoked. With smoke=true it also runs each component's "
+             "detection smoke test (it starts the installed programs, so it is opt-in).",
+             {"type": "object", "properties": {"id": _ID, "smoke": {"type": "boolean"}},
+              "additionalProperties": False},
              _verify),
     ToolSpec("components_install", "human", "Install a component (human only).",
              {"type": "object", "properties": {"id": _ID, "version": _VER,
@@ -179,8 +188,26 @@ class _Grant:
     plan_digest: str | None = None  # the install/update plan the prompt displayed (R2-F1)
 
 
+#: How long a confirmation prompt waits for an answer before it counts as declined (the same
+#: as a grant's lifetime): an unanswered prompt never holds a request thread for longer.
+PROMPT_TIMEOUT_S = 300.0
+
+
+BUSY_MESSAGE = ("another confirmation prompt is open on this computer; answer it first, then "
+                "try again")
+
+
+class ConfirmationBusy(RuntimeError):
+    """Another confirmation prompt is open; this request was refused, not queued."""
+
+
 class ConfirmationBroker:
     """One-time confirmations for human-tier service requests (F-1).
+
+    Only one prompt is open at a time: while the person is answering one, every other
+    :meth:`request` raises :class:`ConfirmationBusy` at once (HTTP 409) instead of opening a
+    second prompt on the same terminal, where a typed answer could reach the wrong request, or
+    waiting in a request thread.
 
     ``prompt(summary) -> bool`` is the host's interactive surface: it must show ``summary``
     (action, arguments, the planned components with sizes, and the full text of every licence
@@ -199,9 +226,20 @@ class ConfirmationBroker:
         self._clock = clock
         self._grants: dict[str, _Grant] = {}
         self._lock = threading.Lock()
+        self._prompting = threading.Lock()  # held while a prompt is open
+
+    def busy(self) -> bool:
+        """True while a prompt is open (a new request would be refused)."""
+        return self._prompting.locked()
 
     def request(self, summary: dict[str, Any], accepted_terms: dict[str, str]) -> str:
-        if not self._prompt(summary):
+        if not self._prompting.acquire(blocking=False):
+            raise ConfirmationBusy(BUSY_MESSAGE)
+        try:
+            answered = self._prompt(summary)
+        finally:
+            self._prompting.release()
+        if not answered:
             raise PermissionError("the request was declined at the confirmation prompt")
         token = secrets.token_urlsafe(32)
         with self._lock:
@@ -250,13 +288,46 @@ def _summary(m: Any, action: str, args: dict[str, Any]) -> tuple[dict[str, Any],
     return s, terms
 
 
-def tty_prompt(summary: dict[str, Any]) -> bool:
+def _read_line(fd: int, timeout_s: float) -> str | None:
+    """One line from the terminal ``fd``, or None when none is complete within ``timeout_s``."""
+    deadline = time.monotonic() + timeout_s
+    buf = b""
+    while b"\n" not in buf:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], left)
+        if not ready:
+            return None
+        chunk = os.read(fd, 4096)
+        if not chunk:  # end of input
+            break
+        buf += chunk
+    return buf.split(b"\n", 1)[0].decode("utf-8", "replace")
+
+
+def _read_line_windows(fin: Any, timeout_s: float) -> str | None:
+    """``CONIN$`` cannot be polled: read in a helper thread and stop waiting at the deadline
+    (a line typed later is discarded)."""
+    out: list[str] = []
+    t = threading.Thread(target=lambda: out.append(fin.readline()), daemon=True)
+    t.start()
+    t.join(timeout_s)
+    return out[0] if out else None
+
+
+def tty_prompt(summary: dict[str, Any], *, timeout_s: float = PROMPT_TIMEOUT_S,
+               device: str | None = None) -> bool:
     """Interactive surface for a service run in a terminal: asks on the controlling TTY.
 
-    Reads from ``/dev/tty`` (``CONIN$`` on Windows), never from stdin, and requires the action
-    word to be typed. Returns False when there is no terminal.
+    Reads from ``/dev/tty`` (``CONIN$`` on Windows; ``device`` for tests), never from stdin,
+    and requires the action word to be typed. Returns False when there is no terminal, and
+    when no answer arrives within ``timeout_s`` (declined: no grant).
     """
-    tin, tout = ("CONIN$", "CONOUT$") if os.name == "nt" else ("/dev/tty", "/dev/tty")
+    if device is not None:
+        tin = tout = device
+    else:
+        tin, tout = ("CONIN$", "CONOUT$") if os.name == "nt" else ("/dev/tty", "/dev/tty")
     try:
         with open(tin, encoding="utf-8") as fin, open(tout, "w", encoding="utf-8") as fout:
             fout.write(f"\nAeroForge components: confirm {summary['action']} "
@@ -267,9 +338,16 @@ def tty_prompt(summary: dict[str, Any]) -> bool:
             for lt in summary.get("licence_terms", []):
                 fout.write(f"\n--- licence terms of {lt['id']} (accepted by confirming) ---\n"
                            f"{lt['terms']}\n--- end of terms ---\n")
-            fout.write(f"Type '{summary['action']}' to confirm, anything else to decline: ")
+            fout.write(f"Type '{summary['action']}' within {timeout_s:.0f} s to confirm, "
+                       "anything else to decline: ")
             fout.flush()
-            return fin.readline().strip() == summary["action"]
+            line = (_read_line_windows(fin, timeout_s) if os.name == "nt"
+                    else _read_line(fin.fileno(), timeout_s))
+            if line is None:
+                fout.write("\nno answer in time; request declined\n")
+                fout.flush()
+                return False
+            return line.strip() == summary["action"]
     except OSError:
         print("no terminal for the confirmation prompt; request declined", file=sys.stderr)
         return False
@@ -299,10 +377,14 @@ def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
         raise PermissionError(f"{name} changes installed software and requires the human user; "
                               "agents may only list, inspect and verify components")
     args = dict(arguments or {})
-    allowed = set(spec.parameters.get("properties", {}))
-    unknown = set(args) - allowed
+    props = spec.parameters.get("properties", {})
+    unknown = set(args) - set(props)
     if unknown:
         raise UsageError(f"{name}: unknown arguments {sorted(unknown)}")
+    for k, v in args.items():  # a component id must be one (it may name store paths later)
+        pattern = props[k].get("pattern")
+        if pattern and not (isinstance(v, str) and re.fullmatch(pattern, v)):
+            raise UsageError(f"{name}: invalid value for {k}")
     missing = set(spec.parameters.get("required", [])) - set(args)
     if missing:
         raise UsageError(f"{name}: missing arguments {sorted(missing)}")
@@ -311,7 +393,8 @@ def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
 
 def build_router(get_manager: Callable[[], Any], require_human: Callable[..., Any],
                  require_session: Callable[..., Any] | None = None, *,
-                 confirmations: ConfirmationBroker | None = None) -> Any:
+                 confirmations: ConfirmationBroker | None = None,
+                 into: Any = None, prefix: str = "/components") -> Any:
     """FastAPI router: ``GET /components…`` (read tier), ``POST /components/…`` (human tier).
 
     ``require_human`` / ``require_session`` are FastAPI dependencies supplied by the service
@@ -320,11 +403,19 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
     the host's interactive surface (``confirmations``); without a broker human actions are
     refused (F-1). Errors map to HTTP 400 (usage), 403 (blocked / not human / not confirmed),
     404 (not found), 409/422 (verification and other failures).
+
+    ``into`` registers the routes directly on an existing router (for example ``app.router``)
+    under ``prefix`` instead of returning a new router to include, so the application's route
+    list stays flat (newer FastAPI keeps an included router as one lazy entry).
     """
     from fastapi import APIRouter, Depends, HTTPException
 
     deps_read = [Depends(require_session)] if require_session else []
-    router = APIRouter(prefix="/components", tags=["components"])
+    tags: list[str | Enum] | None
+    if into is None:
+        router, base, tags = APIRouter(prefix=prefix, tags=["components"]), "", None
+    else:
+        router, base, tags = into, prefix, ["components"]
 
     def _run(name: str, args: dict[str, Any], principal: str,
              bound: dict[str, Any] | None = None) -> Any:
@@ -341,15 +432,21 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
             why = e.strerror or (e.args[0] if e.args else "error")
             raise HTTPException(409, f"{type(e).__name__}: {why}") from e
 
-    @router.get("", dependencies=deps_read)
+    @router.get(base + "", dependencies=deps_read, tags=tags)
     def list_components(available: bool = False) -> Any:
         return _run("components_list", {"available": available}, "ai_agent")
 
-    @router.get("/verify", dependencies=deps_read)
-    def verify_components(id: str | None = None) -> Any:
-        return _run("components_verify", {"id": id} if id else {}, "ai_agent")
+    @router.get(base + "/verify", dependencies=deps_read, tags=tags)
+    def verify_components(id: str | None = None, smoke: bool = False) -> Any:
+        """Re-hash installed components (fast, starts nothing). ``smoke=true`` also runs each
+        component's detection smoke test, which starts the installed programs and can take a
+        while; it is never the default."""
+        args: dict[str, Any] = {"id": id} if id else {}
+        if smoke:
+            args["smoke"] = True
+        return _run("components_verify", args, "ai_agent")
 
-    @router.get("/{cid}", dependencies=deps_read)
+    @router.get(base + "/{cid}", dependencies=deps_read, tags=tags)
     def component_info(cid: str) -> Any:
         return _run("components_info", {"id": cid}, "ai_agent")
 
@@ -359,18 +456,23 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
             raise HTTPException(404, f"unknown action {action!r}")
         return name
 
-    @router.post("/confirm", dependencies=[Depends(require_human)])
+    @router.post(base + "/confirm", dependencies=[Depends(require_human)], tags=tags)
     def confirm(body: dict[str, Any]) -> Any:
         if confirmations is None:
-            raise HTTPException(403, "no interactive confirmation surface is configured; use "
-                                "the desktop app or the command line")
+            raise HTTPException(403, "this server has no confirmation prompt for installing, "
+                                "updating or removing components; use aeroforge components "
+                                "in a terminal")
         action, args = body.get("action"), body.get("arguments") or {}
         if not isinstance(action, str) or not isinstance(args, dict):
             raise HTTPException(400, "expected {action, arguments}")
         _human_tool(action)
+        if confirmations.busy():  # refused before any planning (request() checks again)
+            raise HTTPException(409, BUSY_MESSAGE)
         try:
             summary, terms = _summary(get_manager(), action, args)
             token = confirmations.request(summary, terms)
+        except ConfirmationBusy as e:
+            raise HTTPException(409, str(e)) from e
         except PermissionError as e:
             raise HTTPException(403, str(e)) from e
         except ComponentError as e:
@@ -378,12 +480,13 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
                                 f"{type(e).__name__}: {e}") from e
         return {"confirmation": token, "digest": summary["digest"]}
 
-    @router.post("/{action}", dependencies=[Depends(require_human)])
+    @router.post(base + "/{action}", dependencies=[Depends(require_human)], tags=tags)
     def human_action(action: str, body: dict[str, Any]) -> Any:
         name = _human_tool(action)
         if confirmations is None:
-            raise HTTPException(403, "no interactive confirmation surface is configured; use "
-                                "the desktop app or the command line")
+            raise HTTPException(403, "this server has no confirmation prompt for installing, "
+                                "updating or removing components; use aeroforge components "
+                                "in a terminal")
         args = dict(body)
         token = args.pop("confirmation", None)
         try:

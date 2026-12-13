@@ -140,7 +140,8 @@ def test_restart_after_an_interrupted_migration_starts_from_the_original_data(tm
 def test_enospc_during_backup_migrates_nothing(tmp_path, monkeypatch):
     home = _v1_home(tmp_path)
     before = _tree(home)
-    real = DS.shutil.copy2
+    # the backup copies each file through DS._copy2 (shutil.copy2 in chunks, issue #152)
+    real = DS._copy2
     calls = {"n": 0}
 
     def full(src, dst, *a, **kw):
@@ -149,7 +150,7 @@ def test_enospc_during_backup_migrates_nothing(tmp_path, monkeypatch):
             raise OSError(errno.ENOSPC, "No space left on device (injected)")
         return real(src, dst, *a, **kw)
 
-    monkeypatch.setattr(DS.shutil, "copy2", full)
+    monkeypatch.setattr(DS, "_copy2", full)
     with pytest.raises(OSError):
         DS.migrate(home, tmp_path / "backups", migrations=CHAIN_OK, target=2)
     assert _tree(home) == before and DS.read_data_version(home) == 1
@@ -167,7 +168,7 @@ def test_cli_reports_enospc_as_a_failure(tmp_path, monkeypatch, capsys):
     def full(*_a, **_k):
         raise OSError(errno.ENOSPC, "No space left on device (injected)")
 
-    monkeypatch.setattr(DS.shutil, "copy2", full)
+    monkeypatch.setattr(DS, "_copy2", full)  # the backup's copy (shutil.copy2 in chunks)
     rc = DS.main(["--json", "migrate", "--home", str(home), "--backups", str(tmp_path / "b")])
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert rc == 1 and out["ok"] is False and out["error"] == "failed"

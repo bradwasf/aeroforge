@@ -19,10 +19,12 @@ import {
   normalizeUnits,
   parseNumber,
   same,
+  solverLine,
   toUnit,
   UNIT_QUANTITIES,
   unitsFor,
   type FieldDesc,
+  type InstalledComponent,
   type McpClient,
   type UnitChoice,
 } from '../../lib/settings';
@@ -348,7 +350,7 @@ function ListControl(p: ControlProps) {
             style={{ flex: 1, minWidth: 0, maxWidth: 420 }}
             value={it}
             aria-label={`${f.label} ${i + 1}`}
-            placeholder={isPath ? '/absolute/folder' : 'pattern'}
+            placeholder={isPath ? '/absolute/folder' : f.key === 'components.sources' ? 'https://…/index.json' : 'pattern'}
             disabled={p.disabled}
             spellCheck={false}
             onChange={(e) => set(items.map((x, j) => (j === i ? e.target.value : x)))}
@@ -361,7 +363,7 @@ function ListControl(p: ControlProps) {
       ))}
       <span>
         <button type="button" className="btn" disabled={p.disabled || (f.max_items != null && items.length >= f.max_items)} onClick={() => set([...items, ''])}>
-          Add {isPath ? 'folder' : 'entry'}
+          Add {isPath ? 'folder' : f.key === 'components.sources' ? 'source' : 'entry'}
         </button>
       </span>
     </div>
@@ -611,6 +613,64 @@ export function McpConnect({ client }: { client: McpClient }) {
         <span className="hstack">
           <CopyButton text={text} label="client configuration" />
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** User-provided tools the component manager registered (read-only). */
+export function ExternalTools({ tools }: { tools: readonly InstalledComponent[] | null }) {
+  const id = useId();
+  return (
+    <div className="settings-row" data-testid="settings-external-tools">
+      <div className="settings-label">
+        <span id={`${id}-l`}>External tools</span>
+        <span className="dim settings-help">
+          Programs you built or installed yourself and registered as components, for example a build of AVL or XFOIL. Registering one runs it once to check its version, so it is done with aeroforge components register-external in a terminal, where you confirm it.
+        </span>
+      </div>
+      <div className="settings-control">
+        {tools === null ? (
+          <span className="faint">Could not be listed.</span>
+        ) : tools.length === 0 ? (
+          <span className="faint">None registered.</span>
+        ) : (
+          <ul className="settings-readonly-list" aria-labelledby={`${id}-l`}>
+            {tools.map((t) => (
+              <li key={`${t.id}-${t.version}-${t.revision}`}>
+                <strong>{t.id}</strong> {t.detected_version ?? t.version}: <span className="mono">{t.path}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Solvers this service can use, and why one cannot be (read-only; in About). */
+export function SolverList({ solvers }: { solvers: readonly { id: string; name: string; available: boolean; version?: string | null; reason?: string }[] | null }) {
+  const id = useId();
+  return (
+    <div className="settings-row" data-testid="settings-solvers">
+      <div className="settings-label">
+        <span id={`${id}-l`}>Solvers</span>
+        <span className="dim settings-help">What analyses can use on this computer. Installing, updating and removing solvers is in Updates &amp; Data.</span>
+      </div>
+      <div className="settings-control">
+        {solvers === null ? (
+          <span className="faint">Could not be listed.</span>
+        ) : solvers.length === 0 ? (
+          <span className="faint">No solver is registered.</span>
+        ) : (
+          <ul className="settings-readonly-list" aria-labelledby={`${id}-l`}>
+            {solvers.map((s) => (
+              <li key={s.id} data-available={s.available || undefined}>
+                <strong>{s.name}</strong> <span className={s.available ? 'dim' : 'warn-text'}>{solverLine(s)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

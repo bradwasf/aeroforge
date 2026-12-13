@@ -20,6 +20,9 @@ const browsers = path.join(cache, 'ms-playwright');
 const home = path.join(cache, 'e2e-home');
 const state = path.join(cache, 'e2e-state');
 const apiLog = path.join(cache, 'e2e-api.log');
+// the same store as playwright.config.ts: an AEROFORGE_E2E_COMPONENTS override is honoured, so
+// the folder cleared here is the one the test server uses
+const components = process.env.AEROFORGE_E2E_COMPONENTS ?? path.join(cache, 'e2e-components');
 
 const portFree = (port) =>
   new Promise((resolve) => {
@@ -43,6 +46,7 @@ mkdirSync(home, { recursive: true });
 rmSync(state, { recursive: true, force: true });
 mkdirSync(state, { recursive: true, mode: 0o700 });
 rmSync(apiLog, { force: true });
+rmSync(components, { recursive: true, force: true });
 
 // The `served` project needs the production build (strict CSP, no dev allowances).
 if (!process.env.AEROFORGE_E2E_SKIP_BUILD) {
@@ -70,6 +74,7 @@ execFileSync('uv', ['run', '--no-sync', 'python', 'tests/fake_agents/make_bin.py
 const env = {
   ...process.env,
   AEROFORGE_E2E_AGENTS: agents,
+  AEROFORGE_E2E_COMPONENTS: components,
   PLAYWRIGHT_BROWSERS_PATH: browsers,
   AEROFORGE_E2E_HOME: home,
   AEROFORGE_E2E_STATE: state,

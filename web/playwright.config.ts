@@ -30,6 +30,7 @@ const apiOrigin = `http://127.0.0.1:${apiPort}`;
 const stateDir = process.env.AEROFORGE_E2E_STATE ?? path.join(webDir, '.cache', 'e2e-state');
 const apiLog = process.env.AEROFORGE_E2E_API_LOG ?? path.join(webDir, '.cache', 'e2e-api.log');
 const dist = path.join(webDir, 'dist');
+const components = process.env.AEROFORGE_E2E_COMPONENTS ?? path.join(webDir, '.cache', 'e2e-components');
 const agents = process.env.AEROFORGE_E2E_AGENTS ?? path.join(webDir, '.cache', 'e2e-agents');
 
 export default defineConfig({
@@ -65,6 +66,8 @@ export default defineConfig({
       env: {
         AEROFORGE_HOME: home,
         AEROFORGE_STATE_DIR: stateDir,
+        // an isolated component store (Settings → Components writes its sources)
+        AEROFORGE_COMPONENTS_DIR: components,
         // fake agent CLIs only (scripts/e2e.mjs); the assistant spec scripts them
         AEROFORGE_AGENT_PATH: [path.join(agents, 'bin'), '/usr/bin', '/bin'].join(path.delimiter),
         FAKE_AGENT_SCRIPT: path.join(agents, 'script.json'),

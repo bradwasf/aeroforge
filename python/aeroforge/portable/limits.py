@@ -21,6 +21,10 @@ spending 0.90 s user + 3.1 s system time survived a 2 s limit, a user-time loop 
 ``SIGXCPU`` at 2 s); Linux counts user + system. The psutil sampler counts user + system on
 every platform, so it is the primary CPU-time enforcement and the OS limit a backstop.
 
+:func:`peak_rss_bytes` reads the calling process's own peak resident set, the kernel's
+high-water mark: ``getrusage(RUSAGE_SELF).ru_maxrss`` on POSIX, the peak working set
+(``GetProcessMemoryInfo``) on Windows.
+
 When psutil cannot be imported, resident-set sampling falls back to the direct child only
 (``ps``/``tasklist``, :func:`aeroforge.solvers.execution._rss_bytes`), and that is reported.
 Sampling is periodic: a process can overshoot a resident-set limit between two samples,
@@ -64,6 +68,7 @@ __all__ = [
     "job_limit_fields",
     "kill_tree",
     "open_tree_job",
+    "peak_rss_bytes",
     "plan_limits",
     "process_ended",
     "process_started",
@@ -197,9 +202,63 @@ def apply_rlimits(cpu_seconds: float | None, address_space_bytes: int | None,
             continue
         try:
             resource.setrlimit(kind, (int(val), int(val)))
-        except (ValueError, OSError) as e:
+        except (ValueError, OSError, OverflowError) as e:  # too large for rlim_t: a note
             notes.append(f"{label} not applied: {e}")
     return notes
+
+
+# --------------------------------------------------------------------------------------------
+# peak resident set of the calling process
+# --------------------------------------------------------------------------------------------
+def peak_rss_bytes() -> int:
+    """The calling process's peak resident set size so far [bytes].
+
+    A high-water mark the kernel keeps (exact, not sampled): on POSIX
+    ``getrusage(RUSAGE_SELF).ru_maxrss`` (bytes on macOS, kibibytes on Linux), on Windows the
+    peak working set (``PeakWorkingSetSize`` of ``GetProcessMemoryInfo``). The growth over a
+    piece of work is the difference of two readings; it is zero when the process had already
+    peaked higher before."""
+    if sys.platform == "win32":  # pragma: no cover - Windows only
+        return _windows_peak_working_set()
+    import resource
+
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return int(r) if sys.platform == "darwin" else int(r) * 1024
+
+
+def _memory_counters_struct(size_t: Any = None) -> type:
+    """ctypes layout of ``PROCESS_MEMORY_COUNTERS`` (psapi.h; Microsoft Learn,
+    "PROCESS_MEMORY_COUNTERS structure (psapi.h)"), from ``ctypes`` types only so it can be
+    checked on any host. ``size_t`` as in :func:`_job_structs`."""
+    import ctypes
+
+    SIZE_T = ctypes.c_size_t if size_t is None else size_t
+
+    class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [("cb", ctypes.c_uint32), ("PageFaultCount", ctypes.c_uint32),
+                    *((n, SIZE_T) for n in (
+                        "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+                        "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage",
+                        "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage"))]
+
+    return PROCESS_MEMORY_COUNTERS
+
+
+def _windows_peak_working_set() -> int:  # pragma: no cover - Windows only
+    import ctypes
+    from ctypes import wintypes
+
+    pmc_t = _memory_counters_struct()
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(pmc_t),
+                                            wintypes.DWORD]
+    k32.K32GetProcessMemoryInfo.restype = wintypes.BOOL
+    pmc = pmc_t()
+    pmc.cb = ctypes.sizeof(pmc)
+    if not k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return int(pmc.PeakWorkingSetSize)
 
 
 # --------------------------------------------------------------------------------------------

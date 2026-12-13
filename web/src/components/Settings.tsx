@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
-import { useHealth, useProjects, useSettings } from '../api/hooks';
+import { useHealth, useProjects, useSettings, useSolvers } from '../api/hooks';
 import { queryCache, useQuery } from '../api/query';
 import type { AssistantStatus } from '../api/types';
 import { providerLine } from '../lib/assistant';
@@ -28,15 +28,18 @@ import {
   CONFIG_SECTIONS,
   dropDrafts,
   editDraft,
+  externalTools,
   formatBytes,
   formatValue,
   isVisible,
+  machineHelp,
   matchesSearch,
   previewLoosening,
   problemsFor,
   resolveConflict,
   same,
   saveSettings,
+  serviceAddress,
   storedFieldErrors,
   type Drafts,
   type FieldDesc,
@@ -52,7 +55,7 @@ import { app, closeSettings, useApp, type SettingsView } from '../state/app';
 import { useDraft } from '../state/drafts';
 import { uiSyncStore } from '../state/uiprefs';
 import { ErrorBanner, Loading, Tabs } from './bits';
-import { FieldControl, McpConnect, ReadOnlyRow } from './settings/controls';
+import { ExternalTools, FieldControl, McpConnect, ReadOnlyRow, SolverList } from './settings/controls';
 
 /** The read-only section added to the registry's: where this installation keeps its data. */
 const ABOUT: SectionDesc = { id: 'about', level: 'basic', title: 'About this installation', description: 'Where AeroForge keeps its data on this computer.', fields: [] };
@@ -327,6 +330,7 @@ function SettingsSheet({ view }: { view: SettingsView }) {
         {immediate && sync.error && <div className="banner warn">Display preferences are used here but could not be saved: {sync.error}</div>}
         <SectionFields section={s} fields={fields} ctx={ctx} />
         {s.id === 'mcp' && doc?.context?.mcp_client && <McpConnect client={doc.context.mcp_client} />}
+        {s.id === 'components' && <ComponentsInfo doc={doc} />}
         <p className="sr-only" role="status" aria-live="polite" data-testid={`settings-errors-${s.id}`}>
           {errs.length === 0 ? '' : `${errs.length === 1 ? '1 setting needs' : `${errs.length} settings need`} attention: ${errs.join(', ')}.`}
         </p>
@@ -544,15 +548,6 @@ function LockBadge({ small = false }: { small?: boolean }) {
   );
 }
 
-/** Text added to a field's help from what the service knows about this computer. */
-function machineHelp(f: FieldDesc, doc: SettingsDoc | undefined): string | null {
-  const hw = doc?.hardware;
-  if (!hw) return null;
-  if (f.key === 'execution.max_workers' && hw.cpu_count) return `This computer has ${hw.cpu_count} cores.`;
-  if (f.key === 'execution.node_memory_bytes' && hw.total_memory_bytes) return `This computer has ${formatBytes(hw.total_memory_bytes)} of memory.`;
-  return null;
-}
-
 /** Suggestions for a provider's model and effort, from what the assistant detected. */
 function suggestions(f: FieldDesc, ctx: RowContext): string[] {
   const m = /^assistant\.providers\.([^.]+)\.(model|effort)$/.exec(f.key);
@@ -572,7 +567,7 @@ function Row({ f, ctx }: { f: FieldDesc; ctx: RowContext }) {
   const error = ctx.errors[f.key] ?? (drafted ? checkValue(f, value) : null);
   const override = ctx.doc?.overrides?.[f.key];
   const apply = applyLabel(f);
-  const extra = machineHelp(f, ctx.doc);
+  const extra = machineHelp(f, ctx.doc, ctx.effective);
   const sugg = suggestions(f, ctx);
   const atDefault = f.type === 'secret' || same(value, f.default);
   const describedBy = [`${id}-help`, error ? `${id}-err` : null, conflict ? `${id}-conflict` : null].filter(Boolean).join(' ');
@@ -696,11 +691,28 @@ function ProblemBanner({ problem: p, fieldsByKey, busy, onRepair }: { problem: P
 }
 
 // ---------------------------------------------------------------------------------------------
+// Components: what the component manager keeps that is not a setting (read-only)
+// ---------------------------------------------------------------------------------------------
+function ComponentsInfo({ doc }: { doc: SettingsDoc | undefined }) {
+  const ctx = doc?.context;
+  const installed = useQuery('components', api.listComponents);
+  return (
+    <div className="settings-fields" data-testid="settings-components-info">
+      {ctx?.official_source_url && <ReadOnlyRow label="Official source address" value={ctx.official_source_url} help="Used when Use the official source is on. It cannot be changed." />}
+      {ctx?.components_dir && <ReadOnlyRow label="Component store" value={ctx.components_dir} help="Where installed components and these settings are kept on this computer." />}
+      <ExternalTools tools={installed.data ? externalTools(installed.data) : installed.error ? null : []} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // About this installation (read-only)
 // ---------------------------------------------------------------------------------------------
 function About({ doc, version }: { doc: SettingsDoc | undefined; version: string | null }) {
   const ctx = doc?.context;
   const hw = doc?.hardware;
+  const solvers = useSolvers();
+  const address = serviceAddress(ctx);
   return (
     <section className="settings-section" aria-labelledby="settings-h-about" data-testid="settings-section-about">
       <h3 id="settings-h-about" className="settings-title">
@@ -712,7 +724,9 @@ function About({ doc, version }: { doc: SettingsDoc | undefined; version: string
         {ctx && <ReadOnlyRow label="State folder" value={ctx.state_dir} help="This computer's sign-in token and the saved API key; never part of your project data." />}
         {ctx?.components_dir && <ReadOnlyRow label="Component store" value={ctx.components_dir} help="Solvers and databases installed through Updates & Data." />}
         {ctx?.tools_dir && <ReadOnlyRow label="Tools folder" value={ctx.tools_dir} help="Searched first for solver programs (for example a build of AVL or XFOIL)." />}
+        {address && <ReadOnlyRow label="Service address" value={address.value} help={address.help} />}
         {version && <ReadOnlyRow label="Version" value={version} mono={false} />}
+        <SolverList solvers={solvers.data ?? (solvers.error ? null : [])} />
         {hw && (
           <ReadOnlyRow
             label="This computer"

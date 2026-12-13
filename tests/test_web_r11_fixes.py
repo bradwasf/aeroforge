@@ -211,7 +211,7 @@ def test_c_r7_1_an_oserror_from_a_component_action_is_a_409_without_a_path():
     from aeroforge.components.service_api import build_router
 
     class Manager:
-        def verify(self, _id):
+        def verify(self, _id, smoke=True):
             raise OSError(errno.ENOSPC, "No space left on device", "/abs/store/objects/x")
 
     app = FastAPI()
