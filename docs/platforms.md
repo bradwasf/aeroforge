@@ -1,6 +1,6 @@
-# Platforms: Windows portability (issue #25, D-018)
+# Platforms: Windows portability (issue #25)
 
-D-018 asks for Windows, macOS and Linux. AeroForge is developed and tested on macOS (arm64),
+AeroForge targets Windows, macOS and Linux. AeroForge is developed and tested on macOS (arm64),
 and Linux runs in containers. **There is no Windows machine yet.** This page lists every POSIX-only
 API in the Python runtime (`python/aeroforge`) and in the Python the desktop shell launches.
 For each one it gives the Windows counterpart, and it ends with the Windows test plan for the

@@ -3,7 +3,8 @@
 Status: **implemented** (T23, branch `feat/component-manager`). Tests and end-to-end evidence are
 in `validation/reports/components.md`. Independently verified once (`validation/reports/components-verification.md`,
 VC-01..VC-16); the fixes are in the same validation report, pending re-verification. Module status is set by the
-orchestrator in `VALIDATION.md`. The design and its decisions (D-036 to D-040) are in
+orchestrator in `VALIDATION.md`. The design (component model, minisign threshold trust,
+transactional store, licence gating, and interfaces) is in
 `docs/design/component-manager.md`.
 
 The manager installs, updates, verifies and removes optional solvers, Python packages and
@@ -67,7 +68,7 @@ UIUC airfoil coordinates are never bundled.
 
 Every native payload must be relocatable, built for its declared CPU, loaded by the system
 loader, and declare an OS floor at least as high as the measured one and no higher than the
-platform policy (`packaging/components/platform-policy.json`). Under D-045 that policy is the
+platform policy (`packaging/components/platform-policy.json`). That policy is the
 maximum floor measured on everything shipped (macOS 26.0 from the static GCC runtime, glibc
 2.38 from `gcc:14`'s `libgfortran.a`), and it is the single source of truth for the supported
 OS minimums; a test keeps it equal to the measured catalogue. It carries `NOTICES.json` listing every statically linked or bundled

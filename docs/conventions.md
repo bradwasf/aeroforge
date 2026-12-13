@@ -1,6 +1,6 @@
 # AeroForge conventions (binding)
 
-Every module, binding, data file and UI must follow these. A change requires a DECISIONS.md entry.
+Every module, binding, data file and UI must follow these. Changing a convention requires an explicit architectural decision and updating all affected modules and tests.
 
 ## Units and precision
 - SI only inside the library: m, kg, s, rad, N, Pa, K, W. Angles are radians internally;
@@ -43,7 +43,7 @@ Every module, binding, data file and UI must follow these. A change requires a D
   Data imported from a source using another convention is sign-converted at load time and the
   conversion is recorded in the aircraft file's `source` block.
 
-### Mirrored control surfaces (DECISIONS D-020)
+### Mirrored control surfaces
 Defined with the surface geometry only, never with "horizontal" or "vertical":
 - Each panel's deflection is a rotation about its **hinge axis** `h` (local spanwise direction);
   the trailing edge moves along ± the local **surface normal** `n = ĉ × h` (ĉ: chord direction).

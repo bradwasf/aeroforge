@@ -5,14 +5,14 @@ lifecycle test (L0–L11) on this machine. Windows, Linux and macOS x86_64 build
 and the release workflow have **not been run** (`docs/release/testing.md`). Not independently
 verified.
 
-Design and evidence: `docs/design/desktop-updater.md`; decisions D-022 and D-023 (proposed);
-maintainer procedures: `docs/release/`.
+Design and evidence (Tauri v2 shell, bundled Python service, signed updates, offline release
+signing): `docs/design/desktop-updater.md`; maintainer procedures: `docs/release/`.
 
 ## Layout
 
 ```
 desktop/
-  src-tauri/          Tauri v2 shell; its own Cargo workspace, lock and target (D-022)
+  src-tauri/          Tauri v2 shell; its own Cargo workspace, lock and target
     src/lib.rs        start-up (settings → home migration → components → service → IDE window),
                       menu, commands of the Updates & Data window
     src/service.rs    the Python sidecar: environment hardening, spawn, token, launch codes,
@@ -29,8 +29,8 @@ desktop/
   scripts/            build_runtime, build_solvers, installer_notices, components_bundle,
                       package_updates, make_release, verify_release, promote_beta, testkeys,
                       lifecycle_test, os_floor, runtime_sizes
-                      (signing: scripts/release/sign_release.py, D-023)
-  platform-minimums.json  the stated OS minimums (D-045; macOS, glibc, Windows)
+                      (signing: scripts/release/sign_release.py, offline on maintainer machine)
+  platform-minimums.json  the stated OS minimums (measured maximum across shipped artifacts: macOS, glibc, Windows)
   tests/              lifecycle test plugin (test only)
 ```
 

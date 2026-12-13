@@ -1,6 +1,6 @@
 # benchmarks/
 
-Measured performance and resource use for AeroForge (DECISIONS D-018, ARCHITECTURE §8).
+Measured performance and resource use for AeroForge (see `ARCHITECTURE.md` §8 and `docs/system-requirements.md`).
 Official system requirements (`docs/system-requirements.md`) are generated **only** from these
 results.
 

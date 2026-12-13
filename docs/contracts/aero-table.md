@@ -37,7 +37,7 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
   (telemetry flag) and clamps; it never extrapolates silently.
 - Optional `provenance` keys (producers may add them; consumers that do not use them ignore
   them): `flags` — list of `{code, status, quantities, message, blocks, quantities_by_block}`
-  caveats, one per `code` (`status: "unvalidated"` per DECISIONS D-015, or `"warning"` for a
+  caveats, one per `code` (`status: "unvalidated"` when outside any validated solver domain, or `"warning"` for a
   structured notice that does not invalidate anything; `blocks` names the table parts affected,
   e.g. `"controls.flap"`; `quantities` is the union over those blocks and `quantities_by_block`
   maps each block to its own list, e.g. `{"controls.elevator": ["Cm"], "controls.rudder":
@@ -46,7 +46,7 @@ JSON, SI units, radians, arrays row-major (last axis fastest). Schema id strings
   outside the aircraft model's deflection limits on explicit request.
 - Optional `validity.nondim_rate_validated` (default 0.25, > 0): the upper end of the validated
   range of `|p̂|, |q̂|, |r̂|, |α̇̂|` for the damping terms. Beyond it the sample is flagged
-  `nondim_rate_unvalidated` (D-015 `unvalidated`), but the values are not changed. The default
+  `nondim_rate_unvalidated` (status `unvalidated`), but the values are not changed. The default
   is sourced from the forced-oscillation test envelopes in [BRANDON2004] Table 2 and
   [HOE-FASER-FO] (rationale: docs/modules/dynamics.md §4).
 - Optional `validity.nondim_rate_max` (default 0.5): an unsourced numerical safeguard. Beyond it

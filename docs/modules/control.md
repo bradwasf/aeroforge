@@ -1,7 +1,7 @@
 # Module: `aeroforge.control`
 
 Educational civilian flight-control design on top of **python-control** (BSD-3, 0.10.2 locked)
-and **SciPy** (DECISIONS D-009). AeroForge adds named aircraft models, autopilot workflows, a
+and **SciPy** (runtime dependencies rather than re-implementing LTI tooling). AeroForge adds named aircraft models, autopilot workflows, a
 controller contract executed by the Rust simulator, system identification and uncertainty
 sweeps. Status: **implemented** (validation/reports/control.md). Independently reviewed in
 validation/reports/control-verification.md. The defects found there (D1–D10), in its re-check
@@ -10,7 +10,7 @@ validation/reports/control-verification.md. The defects found there (D1–D10), 
 (implementer resolutions: §13, §15 and §17 of that report). Scope: civilian and academic only — no guidance, targeting or
 interception.
 
-**Install.** python-control is an optional extra (DECISIONS D-021): `pip install 'aeroforge[control]'`
+**Install.** python-control is an optional extra: `pip install 'aeroforge[control]'`
 (or `uv sync --extra control`). It hard-requires matplotlib (≈58 MB with its dependencies) and
 imports `matplotlib.pyplot` on import, so it is kept out of the base install; importing
 `aeroforge.control` without it raises `ImportError` naming the extra. Licences of the whole
@@ -40,8 +40,9 @@ in reported results.
 
 ### Margins (`loop_margins`, `crossovers`, `disk_margin`, `peak_gain`; `frequency.py`, `exact.py`)
 Negative-feedback convention: closed loop `L/(1+L)`. AeroForge **never** uses python-control's
-`stability_margins` for a reported margin (see "python-control 0.10.2 defect" below). Two paths
-(DECISIONS D-041); `Margins.method` / `Crossovers.method` says which one was used.
+`stability_margins` for a reported margin (see "python-control 0.10.2 defect" below). Margins
+use two paths — exact arithmetic for loops of at most 20 states, and a flagged floating-point
+path above 20 states; `Margins.method` / `Crossovers.method` says which one was used.
 
 **Exact path: loops of at most 20 states** (`frequency.EXACT_MAX_STATES`; `exact.py`).
 Every binary64 number is a rational, so the data handed in has an exact rational transfer
@@ -269,7 +270,7 @@ validation report).
 dropped. Failures of the float peak search (no Cayley centre, a singular Cayley map) are
 returned as the flag `peak_failed`, not raised (R3-D5).
 
-- **Flags and status** (D-015). `Crossovers`, `Margins` and `DiskMargin` carry `flags` (each
+- **Flags and status.** `Crossovers`, `Margins` and `DiskMargin` carry `flags` (each
   with `code`, `severity`, `kind`, `interval`, `message`; exact-path degeneracies and
   `unverified` also have `reason`: `order_above_20` or `exact_budget`; `kind` is `all`,
   `peak` or `stability`; `stability_unresolved` means the exact stability test ran out of
@@ -394,7 +395,7 @@ input/output that does not exist.
 **Trim at a limit** (`trim_flags`, verification D6). The linear analysis ignores limits, so it
 describes the executed controller only while every output can move both ways from its trim.
 For each PID output (`output_bias`) and state-space output (`offset`), `analyse` records
-structured flags, following the D-015 "flag, don't hide" policy:
+structured flags so out-of-domain or saturated trims are flagged rather than hidden:
 - `trim_at_limit` (severity `error`): trim ≤ min or ≥ max. This applies to the default throttle
   trim 0 with limits [0, 1]. The result's `status` becomes `"unvalidated"`.
 - `trim_near_limit` (severity `warning`): headroom `min(trim − min, max − trim)` below
@@ -496,7 +497,7 @@ Monte Carlo over user parameter distributions (`Normal`, `Uniform`), `numpy.rand
 parameters drawn in sorted-name order. For each sample: closed-loop stability, spectral radius,
 minimum damping, and per-actuator `|GM|` dB, `|PM|` deg, delay margin and disk α (zero for
 unstable samples). `worst_case()` gives the extreme sample and its parameters; `percentiles()`
-the spread. Every D-015 flag of every sample's `analyse` is kept in `UncertaintyResult.flags`,
+the spread. Every validity and accuracy flag of every sample's `analyse` is kept in `UncertaintyResult.flags`,
 each with its `sample` index. `sample_status`, `status` and `flag_counts()` aggregate them, and
 none is dropped (R4-D2). Runs serially in Python (~0.1–0.2 s per sample for a 5-state plant);
 large sweeps belong in the Rust Monte Carlo once linearisation is available there.

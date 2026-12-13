@@ -43,7 +43,7 @@ upstream, so AVL needs no change.
 Requirements are bash, curl, tar, make, gfortran and a C compiler. `FC`, `CC`, `JOBS` and
 `AEROFORGE_TOOLS_DIR` override the defaults. Nothing is installed outside the repository.
 
-**Windows** (D-018; written but **not yet exercised on Windows**):
+**Windows** (written for cross-platform support, **not yet exercised on Windows**):
 - Run the same scripts from an MSYS2 UCRT64 or MINGW64 shell, after
   `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`. The AVL README
   confirms that AVL builds with the MinGW/MSYS2 GNU tools.
@@ -156,10 +156,10 @@ test that needs it is skipped with that reason.
 - `hinge_coeff_<id>` and `hinge_moment_<id>` [N·m], positive in the AeroForge
   positive-deflection sense.
 - Strip y, z, chord, area, width, cl, c·cn/c̄, cd and cm_c/4.
-- Numerical error indicator (D-015 §3a): `<q>_num_err` and `<q>_num_order` for every scalar output,
+- Numerical error indicator: `<q>_num_err` and `<q>_num_order` for every scalar output,
   and `lattice_converged` per condition. `settings["lattice_study"]` lists the lattices, the
   tolerances and the unconverged quantities.
-- `flags` (`ResultFlag`, D-015):
+- `flags` (`ResultFlag`):
   - `avl.no_experimental_benchmark` (`unvalidated`): always. AVL has only code-to-code
     evidence in AeroForge.
   - `avl.lattice_unconverged` (`unconverged`): names the quantities whose error indicator
@@ -206,7 +206,7 @@ test that needs it is skipped with that reason.
     - Right wing, hinge ≈ +ŷ: ŷ × x̂ = −ẑ, TE down → elevator, flap and aileron gain +1.
     - Fin defined root → tip, hinge ≈ +ẑ: ẑ × x̂ = +ŷ, TE right. A positive rudder is TE
       **left**, so the rudder gain is −1.
-    - Mirrored halves (`SgnDup`, D-020): the **channel** fixes the parity, not the stored
+    - Mirrored halves (`SgnDup`, see `docs/conventions.md` "Mirrored control surfaces"): the **channel** fixes the parity, not the stored
       `mirror` field. Elevator and flap channels are symmetric (+1); aileron and rudder
       channels are antisymmetric (−1), so twin rudders both move TE left. A mixed kind gives
       one AVL control per channel: an elevon becomes `<id>_E` (elevator, +1) and `<id>_A`
@@ -217,7 +217,7 @@ test that needs it is skipped with that reason.
       antisymmetric, with a warning. Explicit contradictions on single-channel kinds
       (antisymmetric elevator/flap, symmetric aileron) raise `SolverInputError`.
     - A channel whose TE moves within 15° of perpendicular to the direction it acts along
-      (|cos| < sin 15°) has no defined sign and raises (D-020).
+      (|cos| < sin 15°) has no defined sign and raises (`docs/conventions.md`).
 - **Checks.** Measured on the wing + tail fixture (16 × 48 lattice, α = 2°, Mach 0),
   consistent with conventions.md:
   - Cm_δe = −2.04, CL_δe = +0.62;
@@ -430,7 +430,7 @@ number of `SURFACE` blocks, a strip header or row before the first `SURFACE` lin
 non-finite value in the totals, derivatives (SB, ST), hinge moments or strips raises
 `SolverError` naming the block and the quantity.
 
-### Lattice convergence study (D-015 §3a; verification defect D3)
+### Lattice convergence study (verification defect D3)
 - Every run is also solved with `nchord`, `nspan` and `nspan_by_surface` divided by 2 and by 4
   (refinement ratio 2). The counts must be divisible by 4; otherwise the study is skipped and
   flagged.
@@ -713,7 +713,7 @@ sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° co
   * A follow-up could pre-register a fixed-transition-specific test (e.g. the trip
     location's effect on the boundary) on airfoils outside the benchmark set.
 
-### Model-form uncertainty (D-015 §2; verification defect D4)
+### Model-form uncertainty (verification defect D4)
 - `Manifest.model_form_uncertainty` holds XFOIL's measured error against Ladson, NASA TM-4074
   Table I (NACA 0012, M 0.15, free transition, six Reynolds numbers 2.0e6–1.89e7;
   [LADSON-TM4074]). Each entry gives a metric, a relative-error band
@@ -738,7 +738,7 @@ sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° co
     compared values. This includes M = 0, the default; the experiment is at M 0.15.
 - **The validated regime is the single Mach number M 0.15** (round-2 D4-regime note). M 0.149
   and M 0 are flagged. TM-4074 Tables II–V have free-transition data at M 0.20–0.36, but
-  they have not been transcribed and checked twice (D-015 §2), so the regime is not
+  they have not been transcribed and verified twice against the primary report, so the regime is not
   extended. XFOIL's own change from M 0.15 to M 0 at Re 6e6 (cl_α −1.3 %, cd_min −0.8 … 0 %,
   cl_max +2.1 … +3.4 %, verifier §14.2 R2-5) is smaller than the band widths. That is a
   sensitivity, not a validation.
@@ -747,7 +747,7 @@ sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° co
   - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3°; only cl_max was compared
     there.
 
-## Resource estimates (D-018)
+## Resource estimates
 - Both manifests carry a `CostModel`, and each adapter has `estimate(case)`.
 - The models are fitted to `benchmarks/avl_xfoil.py` (CPU time and peak RSS of one solver
   process).
@@ -783,7 +783,7 @@ sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° co
   - viscous polar sanity, unconverged → NaN, point order, compressibility trend;
   - coordinates path and NACA generator, timeout/cancel.
 - `tests/test_solvers_avl_parity_lattice.py` (verification defects D1, D3, D8; RC1):
-  - D-020 channel parity: elevon and ruddervator channels, the rudder warning, explicit
+  - Mirrored channel parity (`docs/conventions.md`): elevon and ruddervator channels, the rudder warning, explicit
     contradictions; ventral twin fins and a V-tail ruddervator run in AVL;
   - RC1: σ, reversed sections, a left half-wing as the exact mirror image of the right, and
     dorsal and ventral cambered fins pushing the same way. Both fail with the reversal

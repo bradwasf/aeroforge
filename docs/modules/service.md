@@ -27,7 +27,7 @@ the result records and CSV export keep it whole.
 | `approve_revision(project, rev, by=HumanSession)`, `set_head(by=HumanSession)` | human-only; mints a `HumanApprovalCapability` per approval |
 | `get/set_graph_definition`, `apply_template`, `list_node_types`, `list_templates`, `list_solvers` | analysis graph (`graph.json`); changing it is human-only except through the agent-tier methods |
 | `graph_status`, `impact_preview(edits)` | staleness with reasons; what an edit would invalidate (stores nothing) |
-| `estimate_run(project, revision, targets=)` | pre-run resource estimate and budget check (D-018) |
+| `estimate_run(project, revision, targets=)` | pre-run resource estimate and budget check |
 | `run_analyses(..., by, wait, timeout, override_budget)` | background job; `graph.*` progress events; cancellable |
 | `get_results`, `check_constraints`, `compare_revisions` | fresh results only, with error bars; uncertainty-aware compliance; diffs |
 | `define/list/get/run_experiment`, `export_*`, `experiment_statistics` | sweeps (grid, zip, random; i.i.d., LHS or Sobol replicates); JSON/CSV/Parquet export; Monte Carlo statistics ([mc-optimisation.md](mc-optimisation.md)) |
@@ -35,7 +35,7 @@ the result records and CSV export keep it whole.
 | `generate_report(..., background=)`, `list_reports`, `report_file` | HTML, Markdown and JSON evidence, with optional SVG plots |
 | `get_settings`, `update_settings(changes, by=HumanSession)` | worker count, memory budget, and hardware facts |
 | `get_run`, `list_runs`, `cancel_run`, `wait_run` | jobs of every kind (`run`, `experiment`, `optimisation`, `report`) |
-| `tools.AgentGateway`, `tools.tool_catalog()` | the agent-facing tool layer shared by MCP and the assistant; tiers `read` … `execute` and `agent` (D-049, [mcp.md](../mcp.md#permission-tiers)) |
+| `tools.AgentGateway`, `tools.tool_catalog()` | the agent-facing tool layer shared by MCP and the assistant; tiers `read` … `execute` and autonomous `agent` ([mcp.md](../mcp.md#permission-tiers)) |
 | `agent_apply_change`, `agent_commit_model`, `agent_create_project`, `agent_set_graph_definition`, `agent_apply_template`, `agent_set_head` | agent-tier operations (AI principals only): commits move the head and are marked `agent_applied` (`Project.mark_agent_applied`), never approved |
 | `import_file(project, path, by, kind=)` | import a geometry/airfoil file **inside the project folder** with a registered `Plugins.add_importer` importer |
 | `import_geometry(project, by, files=, path=, allow_paths=False, path_roots=, message=, options=)` | import geometry content (or, for agents, a path inside approved directories) as a **draft** revision with provenance ([geometry-import.md](geometry-import.md#integration-service-http-mcp-issue-57)) |
@@ -59,7 +59,7 @@ Errors are `ServiceError` subclasses carrying `code` and `status`:
 Every number the service returns carries:
 - its SI unit;
 - a provenance class (`analytical`, `solver_output`, `experimental_data`, `validated`, `human_approved`, `ai_hypothesis`);
-- error bars (D-015), which are `numerical_error` (+ method), `model_uncertainty` (+ source), `total_uncertainty` and `uncertainty_status` (`quantified`, `partial` or `unquantified`; `null` means unquantified and is never 0);
+- error bars, which are `numerical_error` (+ method), `model_uncertainty` (+ source), `total_uncertainty` and `uncertainty_status` (`quantified`, `partial` or `unquantified`; `null` means unquantified and is never 0);
 - `validity` (`validated` or `unvalidated`, with its basis).
 
 A validity-domain flag of severity warning or error forces `unvalidated`. Results that are not
@@ -85,9 +85,9 @@ Requirements aggregate the statuses of their constraints.
 - `AgentGateway.call` runs every tool inside `agent_scope()`.
 - `aeroforge-mcp` calls `enter_agent_context()` at start-up.
 
-Tests show that an MCP or assistant path cannot approve, change the settings or override a budget at any tier, and below the `agent` tier cannot move the head or change the graph. This holds even with a malicious tool that tries to mint a session. At the `agent` tier (D-049) the head moves only to `agent_applied` revisions (a separate marker file, so revision hashes are unchanged); `status` is `approved` > `agent_applied` > `draft`, and `model_provenance` maps `agent_applied` to `ai_hypothesis`. Reports list the agent-applied, unreviewed revisions in their history (`agent_applied_unreviewed` in the evidence).
+Tests show that an MCP or assistant path cannot approve, change the settings or override a budget at any tier, and below the `agent` tier cannot move the head or change the graph. This holds even with a malicious tool that tries to mint a session. At the autonomous `agent` tier the head moves only to `agent_applied` revisions (a separate marker file, so revision hashes are unchanged); `status` is `approved` > `agent_applied` > `draft`, and `model_provenance` maps `agent_applied` to `ai_hypothesis`. Reports list the agent-applied, unreviewed revisions in their history (`agent_applied_unreviewed` in the evidence).
 
-## Execution, resources and budgets (D-018)
+## Execution, resources and budgets
 - **Non-blocking:** analysis runs, experiments and (from HTTP) reports run as background jobs on their own threads. Progress goes to the event bus, which feeds `/api/events`. Every job can be cancelled with `cancel_run(id)`:
   - Graph runs: the engine stops scheduling and cooperative nodes stop.
   - Experiments: stop between cases.

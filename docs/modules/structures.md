@@ -19,7 +19,7 @@ analyses/nodes/structures.py
   structures.wing_box   sizing node (needs span_load)
 ```
 
-**Status (D-015 classes).** `section.py` and `beam.py` are *numerically verified*: closed
+**Status.** `section.py` and `beam.py` are *numerically verified*: closed
 forms, a NASA worked example and OpenAeroStruct as an independent oracle
 (validation/reports/structures.md). The wing-box sizing is *implemented*, and its internal
 identities are numerically verified: load balance, sizing optimality, the closed-form cap
@@ -217,7 +217,7 @@ allowables**.
 - **Wing box.** `structures.wing_box` reads the wing box from `/structures/wing_boxes` (wing,
   spar fractions, material, minimum gauges) and the material from `/structures/materials`
   (needs `yield_strength`, `ultimate_strength`, `shear_modulus`).
-- **Domain flags** (D-015; every estimate becomes `outside_domain` when any fires):
+- **Domain flags** (every estimate becomes `outside_domain` when any fires):
 
   | flag | fires when | why |
   |---|---|---|

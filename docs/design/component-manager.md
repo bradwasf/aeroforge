@@ -1,7 +1,7 @@
 # Design: integrated solver and component manager (T23)
 
 Status: **implemented** (2026-12-10): the library, CLI, service layer, schemas, build scripts and
-the initial catalogue are on this branch. Decision records: D-036 to D-040.
+the initial catalogue are on this branch. Design choices are documented in §§3–9 below.
 Branch `feat/component-manager`. This document is the contract that T21 (`feat/desktop`) uses to
 pre-seed components and to wire the manager into the desktop app. Sections marked
 *(evidence)* cite a measurement made on this branch; the commands are in §12.
@@ -36,7 +36,7 @@ and packaging scripts, and offline bundles.
 - **Project lock**: `components.lock.json` inside a project. It pins exact component versions.
 - **Kinds**: `solver-binary`, `python-wheels`, `dataset`, `model-weights`, `external`.
 
-## 3. Component model (D-036)
+## 3. Component model
 
 The normative definition is the JSON Schema `schemas/component-manifest.schema.json`, together
 with `schemas/component-index.schema.json`, `schemas/component-keyset.schema.json`,
@@ -103,7 +103,7 @@ with OpenMP and with MPI (T22-05). The manager never picks the smallest one for 
 - Small runtime libraries used by one component only (`libgomp`, `libstdc++` for `su2-omp`) are
   bundled in that component's payload under `lib/`, with their licence texts (§6, §7).
 
-## 4. Signatures and trust (D-037)
+## 4. Signatures and trust
 
 ### 4.1 Format and library
 - Signatures use the **minisign** format (Ed25519, with the BLAKE2b-512 prehashed variant `ED` and
@@ -113,8 +113,7 @@ with OpenMP and with MPI (T22-05). The manager never picks the smallest one for 
 - Interoperability is tested against `rsign2` (the minisign author's Rust implementation) as an
   oracle: signatures made by `rsign` verify in AeroForge, and AeroForge's test signatures verify in
   `rsign`.
-- This is the format of T21's updater (tauri-plugin-updater, minisign; D-022/D-023 on
-  `feat/desktop`), so the maintainer uses one tool and one set of procedures for both.
+- This is the format of T21's updater (tauri-plugin-updater, minisign; see `docs/design/desktop-updater.md`), so the maintainer uses one tool and one set of procedures for both.
 - The components key is a **separate key** from the updater key, with the same format and the same
   procedures (§4.5). Compromise of one key does not compromise the other channel.
 
@@ -197,7 +196,7 @@ expiry, hashes and lengths, threshold keysets with chained rotation), in minisig
 format stays mappable to TUF: index = targets + snapshot, keyset chain = root chain. Adopting TUF
 later remains possible.
 
-## 5. Store (D-038)
+## 5. Store
 
 ### 5.1 Location
 The store is per user and never global. Root resolution:
@@ -322,7 +321,7 @@ Archives are untrusted until verified, and verified archives are still extracted
     protects its pins unless the user passes `--forget-missing`;
   - `remove` refuses a pinned version unless `--force` is given.
 
-## 6. Isolation (D-038)
+## 6. Isolation
 
 - **Binaries** are relocatable. XFOIL and AVL are linked with
   `-static-libgfortran -static-libgcc -static-libquadmath`, so they depend only on the OS C
@@ -382,10 +381,9 @@ Archives are untrusted until verified, and verified archives are still extracted
   `MACOSX_DEPLOYMENT_TARGET` to the policy's macOS floor (below); a static runtime archive with
   a newer deployment target raises the floor, and `build_solver.py` measures that too (§11
   notes). The PE subsystem version is measured as the Windows floor.
-- **The floor is the measured maximum, and the policy holds it (D5, D-045).** The owner's
-  decision D-045 ("update the minimum os to whatever the dependencies require") makes the
-  supported OS minimums the maximum of the floors measured on everything shipped, and
-  `packaging/components/platform-policy.json` the single source of truth. Measured on the
+- **The floor is the measured maximum, and the policy holds it (D5).** The supported OS
+  minimums are the maximum of the floors measured on everything shipped, with
+  `packaging/components/platform-policy.json` as the single source of truth. Measured on the
   catalogue (`validation/scripts/measure_platform_floors.py`,
   `validation/reports/components-platform-floors.json`; §12 E10): **macOS 26.0**, set by the
   statically linked Homebrew GCC 16.2.0 runtime (every object in `libgfortran.a` and
@@ -400,7 +398,7 @@ Archives are untrusted until verified, and verified archives are still extracted
     measurement, never a side effect of a build.
   - `tests/test_components_build.py::test_policy_equals_the_measured_catalogue_floor` reads every
     committed build fragment and fails both if a build needs more than the policy and if the
-    policy is higher than anything shipped needs (D-045: equal).
+    policy is higher than anything shipped needs (exact equality with the measured maximum).
   - The desktop app's `minimumSystemVersion`, `MIN_MACOS` and Linux baseline must equal the
     policy; the matching test lives on `feat/desktop` (#36) once both branches merge.
   - Not yet components, measured for reference: T22-05's SU2, Open MPI and Construct2D macOS
@@ -505,7 +503,7 @@ Archives are untrusted until verified, and verified archives are still extracted
   Tests assert that install and remove write nothing outside the store and leave `os.environ`
   unchanged.
 
-## 7. Licences (D-039)
+## 7. Licences
 
 - At **build time**, `scripts/components/*` evaluate every artifact's licence with
   `scripts/license_audit.py` against `licenses/policy.toml`:
@@ -598,7 +596,7 @@ Archives are untrusted until verified, and verified archives are still extracted
   LGPL-2.1-or-later for that part, which is on the allow-list; the shipped COPYING.LIB is the
   upstream LGPL-2.0 text.
 
-## 8. Interfaces (D-040)
+## 8. Interfaces
 
 ### 8.1 Python API (`aeroforge.components`)
 `ComponentManager(root=None, trust_root=None, ssl_context=None)` provides:
@@ -654,8 +652,8 @@ detection and the expected version. `register-external ID PATH` then:
     these.
   - **human** tier: `install`, `update`, `remove`, `import_bundle`, `export_bundle`, `lock`,
     `register_external`, `gc`.
-- `agent_tools()` returns only the read tier. This follows D-019's human/agent split
-  (`feat/model-graph`): agents may list and inspect, and installing or removing needs the human.
+- `agent_tools()` returns only the read tier. This follows AeroForge's human/agent split
+  (`docs/modules/graph.md`): agents may list and inspect, and installing or removing needs the human.
 - `build_router(require_human, *, confirmations=broker)` returns a FastAPI router. The read
   routes use the service's normal authentication; the human routes require the `require_human`
   dependency, which PR #31's session model provides when wired, **and a one-time confirmation**:
@@ -689,7 +687,7 @@ detection and the expected version. `register-external ID PATH` then:
 - Before PR #31 merges, the module is tested on its own and in a throwaway local merge with
   `origin/feat/service`. That merge is never pushed.
 
-## 9. Offline operation and updates (D-040)
+## 9. Offline operation and updates
 
 ### 9.1 Bundles
 `aeroforge-components-bundle` is an uncompressed tar, because the artifacts are already
@@ -727,7 +725,7 @@ T21 needs:
 
 ### 9.3 Update checks, network and telemetry
 - `sources.json` lists HTTPS index URLs. The official index is a GitHub Releases asset
-  (D-050, §10.1); `sources add-official` adds it as `aeroforge-official`. It is not configured
+  (§10.1); `sources add-official` adds it as `aeroforge-official`. It is not configured
   by default while the repository is private and the production keyset is not committed;
   without a source `update` reports "no source configured" and exits 0.
 - Update checks are **opt-out**: `updates: on` is the default and `sources updates off`
@@ -753,7 +751,7 @@ on users' machines.
 | `build_dataset.py [--component aeroforge-benchmarks] [--source-ref REF]` | dataset `tar.xz` with `LICENCE-EVIDENCE.json` (per-case source licence) |
 | `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test] [--urls github\|relative] [--keyset-version N]` | release directory: unsigned `index.json`, the artifacts it names and `release-plan.json` (§10.1); artifact URLs are GitHub release-asset URLs (default without `--test`) or names relative to the index (default with `--test`, for a local server); fragments with `release_eligible: false` are left out unless `--test` |
 | `sign_test.py DIR` | signs with a throwaway key held in memory, for local end-to-end tests only; refuses directories outside `.tools/` and the temp dir |
-| `check_release.py --keyset FILE DIR [--test] [--platform-policy FILE]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan` with the platform policy and the `NOTICES.json` check, and installs each wheel set with the client's wheel installer and scans it (CPU and floor problems always fail; relocation findings in the verbatim upstream wheels fail unless the definition declares them in `build.binscan_exceptions` with a reason); without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes), only the committed policy file may be used, the index source must be `aeroforge-official`, and every artifact URL must be the release-asset URL of its component's release with its `.minisig` next to it (D-050) |
+| `check_release.py --keyset FILE DIR [--test] [--platform-policy FILE]` | verifies a signed release directory exactly as the client does, then unpacks each `tar.xz` payload with the client's extractor and runs `binscan` with the platform policy and the `NOTICES.json` check, and installs each wheel set with the client's wheel installer and scans it (CPU and floor problems always fail; relocation findings in the verbatim upstream wheels fail unless the definition declares them in `build.binscan_exceptions` with a reason); without `--test` the trust root must pass the release checks (`--test` accepts the throwaway root that `sign_test.py` writes), only the committed policy file may be used, the index source must be `aeroforge-official`, and every artifact URL must be the release-asset URL of its component's release with its `.minisig` next to it (§10.1) |
 | `binscan.py TREE [--platform JSON]` | relocation, CPU, interpreter, OS-floor, policy and notices check of a payload tree (§6); used by `build_solver.py` and `check_release.py` |
 | `ccwrap TOOL ARGS…` | compiler wrapper for every solver build: logs each call to `$AEROFORGE_ARGLOG` (one write per line, with the working directory and `LIBRARY_PATH`; arguments shell-quoted, `quoting=sh`, and a call with a tab or newline refused, issue #54 F2) for the static-link check, copies each response file the call names (`rsp=`, F3), adds a linker map to every link call and logs its path (§6, D8), and with `AEROFORGE_DROP_M64=1` (Docker builds) drops the x86-only `-m64` that Xplot11's `config.make.gfortranDP` passes |
 | `linkcheck.py` | the static-link check (§6, D8): reads the `ccwrap` log and each link's map, judges every input by content, and fails on an undeclared static flag or archive |
@@ -792,10 +790,9 @@ committed in `packaging/components/built/` so that the measurements are on recor
 the recorded licence verdicts still follow from `licenses/policy.toml`. The binaries themselves
 are not committed; they are published as GitHub Releases assets (§10.1).
 
-### 10.1 Release assembly (D-050)
-The owner's decision D-050: official components are distributed through GitHub Releases on
-`bradwasf/aeroforge`. The repository becomes public later, by the owner's action; nothing here
-creates a release, a tag or a workflow run, and no agent publishes anything. Every asset is
+### 10.1 Release assembly
+Official components are distributed through GitHub Releases on `bradwasf/aeroforge`. Nothing here
+creates a release, a tag or a workflow run automatically. Every asset is
 addressed in the release-asset URL form
 `https://github.com/bradwasf/aeroforge/releases/download/<tag>/<asset>`
 (`aeroforge.components.distribution`). Asset names are single path segments
@@ -870,7 +867,7 @@ Notes:
 - The macOS floor 26.0 comes from Homebrew's GCC runtime archives (the binaries are now built
   with deployment target 26.0, the policy value, so the linker no longer warns about newer
   objects). The glibc floor 2.38 comes from the `gcc:14` image's static `libgfortran.a`, built
-  against glibc 2.41. Both equal the platform policy (D-045, §6): all four payloads are
+  against glibc 2.41. Both equal the platform policy (§6): all four payloads are
   `release_eligible: true` and pass `check_release.py` with the committed policy (§12 E10).
   An older toolchain would lower the floor (§13); that is a later rebuild, never a fidelity
   trade.
@@ -997,7 +994,7 @@ installation directory is relative to the configure prefix. The plan:
   `../eispack/libeispack.a`. Under the earlier 15.0/2.35 policy, `check_release.py` refused
   the four payloads ("declared macOS floor 26.0 is above the policy maximum 15.0", "measured
   glibc floor 2.38 is above the policy maximum 2.35"), which showed that the check works.
-- **E10, measured floors and D-045 policy**: `measure_platform_floors.py` over the release
+- **E10, measured floors and platform policy**: `measure_platform_floors.py` over the release
   artifacts (`validation/reports/components-platform-floors.json`): XFOIL/AVL macOS 26.0 (from
   the static GCC runtime; `otool -l`: 903 `libgfortran.a` and 114 `libquadmath.a` objects, all
   minos 26.0; Homebrew `libgomp`/`libstdc++`/`libgfortran` dylibs also 26.0), XFOIL/AVL Linux
@@ -1014,8 +1011,8 @@ installation directory is relative to the configure prefix. The plan:
 ## 13. Open items
 - **Production keys**: the maintainer generates the components key offline and commits
   `python/aeroforge/components/trust/keyset.json`. A 2-of-n keyset is recommended (§4.3).
-- **Hosting (decided, D-050)**: GitHub Releases on `bradwasf/aeroforge` (§10.1). Open: the
-  owner makes the repository public and creates the first releases; until then the official
+- **Hosting**: GitHub Releases on `bradwasf/aeroforge` (§10.1). Until the repository is public and
+  the first releases exist, the official
   source cannot be reached (the client never carries credentials, same as T21 R14). GitHub's
   per-asset limit (2 GiB) is above every artifact, including the toolchain source tarballs
   (≈ 200 MB per release).
@@ -1026,7 +1023,7 @@ installation directory is relative to the configure prefix. The plan:
   (MSYS2 UCRT64) and macOS x86_64 / Linux x86_64 builds.
 - **Recipe portability** (for `feat/avl-xfoil`): Xplot11's `config.make.gfortranDP` passes
   `-m64`, which aarch64 Linux gcc rejects; `ccwrap` (`AEROFORGE_DROP_M64=1`) works around it here.
-- **Supported OS range (D-045)**: macOS ≥ 26.0 and glibc ≥ 2.38 follow from the current
+- **Supported OS range**: macOS ≥ 26.0 and glibc ≥ 2.38 follow from the current
   toolchains; macOS before 26, and Linux distributions with glibc < 2.38 (Ubuntu 22.04,
   Debian 12, RHEL 9), are unsupported. Widening it means rebuilding on older toolchains (above)
   and lowering the policy with a new measurement.

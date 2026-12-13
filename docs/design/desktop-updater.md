@@ -2,8 +2,8 @@
 
 Status: design fixed before implementation (2026-12-10), then revised during implementation for the
 feat/web launch-code model (§2), the installer scope (§3.12–3.14) and the Windows test plan (§6.5).
-Module status: **experimental** (`docs/modules/desktop.md`). Proposed decision records: D-022
-(desktop and updater architecture) and D-023 (release approval and key management).
+Module status: **experimental** (`docs/modules/desktop.md`). Covers the desktop shell, bundled
+service, signed updater architecture, and release approval / key-management model.
 Evidence sources are listed in §9 and recorded in `SOURCES.md`. Facts marked *(source)* were read
 in the dependency source code at the pinned version, under `~/.cargo/registry/src/*/`.
 
@@ -23,7 +23,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 | R10 | Auto-check can be disabled; manual install; fully offline; silent failures | §3.9 |
 | R11 | No telemetry; document exactly what is sent; guard check | §3.10 |
 | R12 | Full lifecycle tested locally (macOS arm64); Linux partly in Docker; the rest in the workflow | §6 |
-| R13 | Platform code-signing and notarisation documented; workflows work unsigned and hold no secrets (signing on the maintainer's machine, D-023) | §5.4, `docs/release/code-signing.md` |
+| R13 | Platform code-signing and notarisation documented; workflows work unsigned and hold no secrets (signing runs offline on the maintainer's machine) | §5.4, `docs/release/code-signing.md` |
 | R14 | Private repository: the updater endpoint is unreachable without auth | §3.5, §8 |
 | R15 | Conventional install: no Python, compiler or essential solver installed by hand; GPL source; notices + SBOM; per-user, no global changes; uninstall keeps data; offline variant; measured sizes | §3.12–3.14, `docs/release/third-party.md`, `docs/release/sizes.md` |
 
@@ -99,7 +99,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
   produces the update artifacts in the plugin's expected formats: macOS `.app.tar.gz` with the `.app`
   as the first path component (the plugin skips it on extraction, *source*), the NSIS `-setup.exe`
   and the Linux `.deb`/`.rpm` as built (no AppImage, §3.15). The maintainer signs them on their own machine with
-  `scripts/release/sign_release.py` (`tauri signer sign --app-version`; §5.2, D-023).
+  `scripts/release/sign_release.py` (`tauri signer sign --app-version`; §5.2; offline signing on the maintainer's machine).
 - `plugins.updater.pubkey` in `tauri.conf.json` is the empty string, because the plugin requires the
   field. The real key is injected by `build.rs` and set with `Builder::pubkey`; an empty key cannot
   verify anything, so a build that bypassed `build.rs` would refuse every update.
@@ -112,8 +112,8 @@ webview.
 
 | Criterion | PBS + wheels | PyInstaller (onedir) |
 |---|---|---|
-| Plugins discovered through entry points (`aeroforge.service.plugins.discover()`), lazy imports (D-018) | work unchanged: real `site-packages` with `dist-info` | need hooks, `copy_metadata`, hidden imports for every plugin |
-| Optional solver extras installed later (D-018 "heavy solvers are optional installs") | possible: the bundle is a real interpreter | impossible without rebuilding |
+| Plugins discovered through entry points (`aeroforge.service.plugins.discover()`), lazy on-demand imports | work unchanged: real `site-packages` with `dist-info` | need hooks, `copy_metadata`, hidden imports for every plugin |
+| Optional solver extras installed later (heavy solvers stay optional installs) | possible: the bundle is a real interpreter | impossible without rebuilding |
 | Native extension `aeroforge._core` (maturin abi3 wheel) | installed as built | collected by analysis |
 | Reproducibility | `uv python install` pins and verifies the PBS archive's SHA-256 (uv embeds the checksums); wheels from `uv.lock` | analysis-dependent |
 | Licence | PBS project MPL-2.0 (its `LICENSE`); CPython PSF-2.0; PBS builds against **libedit**, not GNU readline, and disables `_gdbm` (PBS docs, running.html). Measured on this host: libedit, OpenSSL 3.5 (Apache-2.0), SQLite (public domain). Tcl/Tk is removed from the bundle | GPL-2.0-or-later with bootloader exception (compatible) |
@@ -155,7 +155,7 @@ the licence audit (`cargo deny`) on the desktop lock too.
   never committed, and are deleted afterwards.
 
 ### 3.5 Channels, manifests and hosting (R3, R4, R14)
-- **Distribution (D-050)**: GitHub Releases on `bradwasf/aeroforge` is the only distribution
+- **Distribution**: GitHub Releases on `bradwasf/aeroforge` is the only distribution
   channel. Installers, update artifacts and the manifests are assets of its releases, and the
   updater reads them in the URL form Tauri's updater uses with GitHub Releases
   (`releases/latest/download/latest.json`). The repository becomes public later, by the owner's
@@ -351,7 +351,7 @@ Each installer contains, and the user installs nothing else by hand:
   `libgfortran.a` and `libquadmath.a`, which are linked statically, are built for macOS 26.0
   (measured member by member; Homebrew GCC 16.2's `libgcc.a` measures 11.0), so that is the
   solvers' real floor whatever their own `minos` says. `--strict` measures each binary together with those archives (`os_floor.py`) and fails if
-  anything needs more than the stated minimums (D-045, §3.15). Windows: XFOIL/AVL are not built
+  anything needs more than the stated minimums (§3.15). Windows: XFOIL/AVL are not built
   yet (no Fortran toolchain in the workflow); the Updates window shows a guided install
   (`docs/install/solvers.md`) until T23 components provide them;
 - **GPL compliance**: XFOIL/AVL (GPL-2.0-or-later) ship with their complete corresponding source in
@@ -407,7 +407,7 @@ Host/Origin/token guard; the existing security tests pass):
   `reportClientState` in `src/api/client.ts`, the `aeroforge:launch` listener in `src/api/auth.ts`,
   and `src/api/schema.gen.ts` regenerated from the new OpenAPI (`npm run check:api`).
 
-### 3.15 Platform minimums (D-045)
+### 3.15 Platform minimums
 The supported OS minimums are the highest floor measured on anything the app ships, never an
 assumption: `desktop/scripts/os_floor.py` reads Mach-O `LC_BUILD_VERSION`/`LC_VERSION_MIN_MACOSX`
 (every slice of a universal file, every member of a static archive), ELF `GLIBC_*`/`GLIBCXX_*`
@@ -431,7 +431,7 @@ baseline container; Windows: the locked wheels and CPython for `x86_64-pc-window
 | Solver component payloads (#38) | **26.0** (same GCC runtime) | **2.38** (`gcc:14` build image) | — |
 | **Minimum (maximum of the above)** | **macOS 26.0** | **glibc 2.38** | **Windows 10** |
 
-Consequences, accepted by the owner (D-045): macOS before 26.0 is unsupported, and on Intel only
+Consequences: macOS before 26.0 is unsupported, and on Intel only
 the four Intel Macs that run macOS 26 qualify (it is the last macOS for Intel); Linux needs glibc
 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39, RHEL 10; not Ubuntu 22.04, Debian 12 or
 RHEL 9). The Linux build host stays Ubuntu 22.04 (glibc 2.35): never newer than the floor, so the
@@ -458,7 +458,7 @@ rebuilding on older toolchains, never reducing solver fidelity.
 | T2 | Tampered/compromised manifest offers an *older* signed build (rollback) | strict-greater comparator; `requireSignedVersion` binds the signature to the announced version | — |
 | T3 | Freeze attack (manifest withheld or kept stale) | the manifest is unsigned and has no expiry in Tauri's format; the "last successful check" time is shown | users may miss updates during an attack; documented |
 | T4 | Attacker replaces a release asset on GitHub (account or token compromise) | the artifact signature fails without the offline key; the key is never on GitHub (no secret, no job) | a stolen key **and** asset write together defeat this → key hygiene (§4.3) |
-| T5 | Malicious dependency or build script exfiltrates the signing key in CI | the key never reaches CI (D-023); the workflow reads no secrets. Locally, `sign_release.py` runs outside the project environment (`uv run --no-project`), with `npm ci --ignore-scripts` and the pinned CLI | the pinned tauri CLI and the maintainer's machine are trusted |
+| T5 | Malicious dependency or build script exfiltrates the signing key in CI | the key never reaches CI (signing runs offline on the maintainer's machine); the workflow reads no secrets. Locally, `sign_release.py` runs outside the project environment (`uv run --no-project`), with `npm ci --ignore-scripts` and the pinned CLI | the pinned tauri CLI and the maintainer's machine are trusted |
 | T6 | Workflow tampering (unpinned or modified actions; a token with `workflow` scope, DV-2) | every action pinned by full commit SHA; `permissions: {}` at the top level, `contents: read` per job, `contents: write` only in `release`; tags and `workflow_dispatch` only; no secrets to steal | a tampered workflow can build tampered *unsigned* artifacts: the maintainer reviews workflow changes before signing and can `--compare` with their own build |
 | T7 | CI publishes a release without approval | CI creates only a **draft**; the stable manifest is reachable only after a human publishes; the beta pointer moves only by maintainer command | — |
 | T8 | Placeholder, test or missing public key shipped | `build.rs` refusal (§3.4); runtime re-check; workflow guard step | — |
@@ -476,7 +476,7 @@ rebuilding on older toolchains, never reducing solver fidelity.
 - **Backups**: `age` (or `gpg --symmetric`) encrypted copies on two offline media; the passphrase is
   stored separately.
 - **Use**: only on the maintainer's machine, by `scripts/release/sign_release.py` (key from a
-  file path, password from a prompt). Never a GitHub secret of any kind (D-023; verification report
+  file path, password from a prompt). Never a GitHub secret of any kind (verification report
   DV-2: on GitHub Free a private repository has no reviewer-protected environments, and a token with
   the `workflow` scope can run any workflow with the repository's secrets).
 - **Rotation**: Tauri embeds one public key. Rotation steps:
@@ -499,7 +499,7 @@ Actions minutes are billed.
   (dispatch runs verify, build and lifecycle only; it **never** signs or creates a release).
 - `permissions: {}` at the workflow level; each job asks for `contents: read`; only `release` asks
   for `contents: write`.
-- `concurrency` per ref. No `pull_request` or `push` to branches (D-017 unchanged for development).
+- `concurrency` per ref. No `pull_request` or `push` to branches (development checks remain local via `scripts/check.sh`).
 
 ### 5.2 Jobs
 1. `verify` (Linux): runs the following checks:
@@ -557,7 +557,7 @@ Actions minutes are billed.
 
 ### 5.4 Code signing (summary; details in `docs/release/code-signing.md`)
 Not set up; nothing was purchased and the workflow holds no secrets. Releases are published unsigned
-until certificates exist (D-050), and the release notes tell users how to open them: on macOS,
+until certificates exist, and the release notes tell users how to open them: on macOS,
 open the app once, then System Settings → Privacy & Security → "Open Anyway" (Control-click/right-
 click → Open no longer bypasses Gatekeeper since macOS 15); on Windows, SmartScreen's "More info" →
 "Run anyway". Unsigned macOS builds are ad-hoc signed, which Apple silicon requires. Certificates

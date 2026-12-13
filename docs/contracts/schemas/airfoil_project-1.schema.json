@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aeroforge.local/schemas/airfoil_project-1.schema.json",
   "title": "aeroforge.airfoil_project/1 (draft)",
-  "description": "Standalone airfoil project document (DECISIONS D-024; design section 8.1 item 3). Studies hold inputs only; results live in the result store. DRAFT: wired into the project/revision store in T22-11.",
+  "description": "Standalone airfoil project document (design section 8.1 item 3). Studies hold inputs only; results live in the result store. DRAFT: wired into the project/revision store in T22-11.",
   "type": "object",
   "additionalProperties": false,
   "required": [

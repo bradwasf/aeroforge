@@ -12,7 +12,7 @@ otherwise. Source keys in square brackets are entries in `SOURCES.md`.
 
 | Module | Contents | Primary sources |
 |---|---|---|
-| `airfoil.types` | `SectionCoordinates`, `NumericalError` (D-015), `cosine_stations`, `combine_normal` | [NACA-R824] eqs. 1–4 |
+| `airfoil.types` | `SectionCoordinates`, `NumericalError`, `cosine_stations`, `combine_normal` | [NACA-R824] eqs. 1–4 |
 | `airfoil.naca6` | NACA 6- and 6A-series thickness forms by conformal mapping, a-series and 6A mean lines, sections, designations | [NACA-R411], [NACA-R452], [NACA-R824], [NASA-TMX3069], [NASA-TMX3284], [NASA-TM4741] |
 | `airfoil._naca6_data` | ψ(φ), ε(φ) at 201 points for 63–67, 63A–65A | [NASA-TMX3069] (PHEP arrays), carried by [PDAS-NACA456] `epspsi.f90` |
 | `airfoil.families.naca_modified` | 4-digit-modified, 16-series, reflexed 5-digit, 4-digit thickness | [NACA-R492], [NACA-R537], [NACA-R460], [NASA-TM4741] |
@@ -118,7 +118,7 @@ when the x of either surface fails to increase strictly at stations aft of `NOSE
 cambered section's upper surface legitimately turns back (the LE lies at x < 0), so no check is
 made there.
 
-`NumericalError(quantity, value, unit, method)` is the D-015 item 3a numerical-error record.
+`NumericalError(quantity, value, unit, method)` records the per-result numerical error estimate.
 
 ## 2. NACA 6 and 6A series (`naca6`)
 
@@ -152,7 +152,8 @@ listing:
 The PHEP63A listing (I = 1–87) agrees within 2×10⁻⁵ (`tests/test_airfoil_naca6_data.py`).
 
 The 64–67 and 64A/65A arrays were extracted from naca456, so for those families the naca456
-comparison checks the algorithm and interpolation, **not** the data (D-031 amendment, VD-10). The
+comparison checks the algorithm and interpolation, **not** the data (because the stored arrays
+share `naca456`'s `epspsi.f90` table; verification VD-10). The
 round-2 verifier found and transcribed the TM X-3069 PHEP64 listing (ε only, I = 1–50) and
 confirmed the stored 64 ε array against it (§8 item 2); the 64 ψ and the other arrays have no
 printed check. The independent evidence for them is the printed
@@ -262,7 +263,7 @@ stating the step's size for its c_li (VD-05).
   larger: 65A with t/c 0.39 and c_li 1.5 overshoots x = 1 by 1.66×10⁻⁴ c on the upper surface at
   120 intervals.
 
-### 2.5 Numerical-error records (D-015)
+### 2.5 Numerical-error records
 
 Each thickness form, and every section built on it, carries three records:
 
@@ -335,7 +336,7 @@ three references treat the end differently:
 
 None of them keeps x monotone, so AeroForge adopts its own convention and labels it as such. Over
 the last L of chord the thickness direction angle is blended from the mean-line normal to the
-chord normal (round 2, VD-11; blend length per D-047, round 3):
+chord normal (round 2, VD-11; blend length `max(L_min, y_t(1))`, round 3):
 
     θ(x) = w(s)·arctan(dy_c/dx),   s = (1 − x)/L,   w(s) = 10s³ − 15s⁴ + 6s⁵ (s < 1), 1 (s ≥ 1)
 
@@ -346,7 +347,8 @@ t/c 0.30, c_li −1.5). The C1 smoothstep 3s² − 2s³ was also measured and re
 corner but leaves a curvature jump of about y_t·6|δ|/L² at 1 − L (≈ 550 c⁻¹ on 16-212).
 
 * The TE points are (1, y_c(1) ± y_t(1)) = (1, ±y_t(1)), as for an uncambered section.
-* **L** (`sixteen_te_blend_length`) is **max(L_min, y_t(1))** (decision D-047, verification
+* **L** (`sixteen_te_blend_length`) is **max(L_min, y_t(1))** (chosen to keep the TE at x = 1
+  while cutting XFOIL panel-sensitivity spread by 2.5–7.3× vs `L_min` alone; verification
   VD-18): the smallest monotone length, but not shorter than the TE half-thickness. It is
   computed directly as the smallest passing length ≥ y_t(1): y_t(1) itself if it passes, otherwise
   doubled from y_t(1) and bisected exactly as for L_min. Both definitions agree because every
@@ -402,8 +404,8 @@ corner but leaves a curvature jump of about y_t·6|δ|/L² at 1 − L (≈ 550 c
   slope at x₀ = 4.0124×10⁻⁴. Limiting the TE slope to that value (the verifier's "treatment C")
   gave the smallest `PANE` spreads in the XFOIL study and no convergence failures, but it moves the
   TE points off x = 1 (16-212: x = 1 ± 1.48×10⁻⁴), which would change the documented TE contract
-  (points at (1, y_c(1) ± y_t(1))). D-047 therefore keeps the blend; treatment C stays an owner
-  option.
+  (points at (1, y_c(1) ± y_t(1))). AeroForge therefore keeps the `max(L_min, y_t(1))` blend;
+  treatment C is documented as an alternative.
 
 Uncambered 16-series sections are unaffected.
 
@@ -523,7 +525,7 @@ provide the eleven-parameter mapping. It will be added when the primary source i
 ## 7. Least-squares fitting: data policy
 
 Fits are tested only against analytic shapes: NACA equations, CST, PARSEC and B-spline exact
-data. No measured or UIUC coordinates are bundled or used (D-025).
+data. No measured or UIUC coordinates are bundled or used (third-party airfoil databases are never bundled).
 
 The CST fit to the analytic 0012-64 thickness decreases monotonically with order. The fit uses
 200 cosine intervals and takes Δζ_TE from the ordinate at x = 1. Maximum residual by order:
@@ -566,7 +568,7 @@ expected to represent it exactly.
    The monotonicity warning reports it; the geometry is not altered (§2.4).
 5. **6A modified mean line** has a +5.908×10⁻⁴·c_li ordinate step at x = 0.874411 (listing
    behaviour). It is not blended; a warning states its size (§2.2).
-6. **16-series cambered TE is an AeroForge convention (VD-01, VD-11, VD-18, D-047).** None of
+6. **16-series cambered TE is an AeroForge convention (VD-01, VD-11, VD-18).** None of
    TM-4741, TM X-3284 or naca456 gives an end rule that keeps x monotone, so the last
    L = max(L_min, y_t(1)) ≤ 0.0122 c is blended to the chord normal with a C2 weight (§3.1). The
    largest displacement from the exact normal combination is √2·y_t(1) at x = 1 (1.70×10⁻³ c at

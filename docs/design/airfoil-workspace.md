@@ -5,9 +5,7 @@ repository tree (`.tools/probe/`, git-ignored, and the session scratch area); th
 measured outputs are summarised in [Appendix A](#appendix-a--feasibility-probes-measured-2026-12-10).
 Branch `feat/airfoil-workspace` from `origin/main` 129e109. Date 2026-12-10.
 
-Decision proposals are **D-024 … D-031** ([§11](#11-decision-proposals-d-024--d-031)); they need
-owner approval before DECISIONS.md records them as decided. D-022 and D-023 stay reserved for the
-desktop/updater work.
+Key design decisions are summarised in [§11](#11-summary-of-design-decisions).
 
 ## 0. Owner requirement and how this design answers it
 
@@ -23,17 +21,17 @@ desktop/updater work.
 
 | Requirement phrase | Where answered | Key decision |
 |---|---|---|
-| first-class workspace | §8.1, D-024 | An *airfoil project* document type that shares the airfoil schema with the aircraft model |
-| databases | §3, D-025 | No bundled third-party coordinates; user-initiated download with provenance |
+| first-class workspace | §8.1 | An *airfoil project* document type that shares the airfoil schema with the aircraft model |
+| databases | §3 | No bundled third-party coordinates; user-initiated download with provenance |
 | XFOIL, optional NeuralFoil | §4.2–4.3 | XFOIL is the reference solver; NeuralFoil screens and never stands alone in a final result |
-| higher-fidelity CFD | §4.4, D-026 | SU2 RANS (SA first, SST + transition next), Construct2D grids; OpenFOAM not integrated now |
-| import, parametric, editing | §2, D-027 | Generator spec + ordered edit operations, evaluated by a graph node |
+| higher-fidelity CFD | §4.4 | SU2 RANS (SA first, SST + transition next), Construct2D grids; OpenFOAM not integrated now |
+| import, parametric, editing | §2 | Generator spec + ordered edit operations, evaluated by a graph node |
 | polars, sweeps, Cp, BL | §5 | Typed analysis nodes on top of the solver adapters |
-| experimental validation | §7, D-028 | Pre-registered tolerances; model-form uncertainty per solver × regime cell |
-| vehicle integration | §8.3, D-029 | Copy-with-provenance into `Aircraft.airfoils`; `aeroforge.section_polar/1` contract |
-| limitations, failures, uncertainty, regimes | §9, D-028 | Point-level convergence states, regime classifier, no filled-in values |
+| experimental validation | §7 | Pre-registered tolerances; model-form uncertainty per solver × regime cell |
+| vehicle integration | §8.3 | Copy-with-provenance into `Aircraft.airfoils`; `aeroforge.section_polar/1` contract |
+| limitations, failures, uncertainty, regimes | §9 | Point-level convergence states, regime classifier, no filled-in values |
 | GUI, CLI, Python, MCP without AI | §8.4 | One service use-case per capability; parity test matrix |
-| optimisation | §6, D-030 | NeuralFoil screen → XFOIL verify → SU2 confirm; robustness and artefact guards |
+| optimisation | §6 | NeuralFoil screen → XFOIL verify → SU2 confirm; robustness and artefact guards |
 
 ## 1. Capability inventory versus established tools
 
@@ -78,7 +76,7 @@ version (6.60, 6.62) is named.
 | Optimisation | Xoptfoil2 (PSO, multi-point, flap, curvature control) [XO]; XFLR5 "optimization module for foils" (release notes, v6.60); MSES LINDOP [MS] | §6 multi-fidelity with verification and artefact guards | match + exceed (verification, uncertainty) |
 | Airfoil database | Airfoil Tools (1638 airfoils, XFOIL polars Re 5×10⁴–10⁶, M 0) [AT]; AeroSandbox ships UIUC-derived files [ASB] | §3 on-demand download with provenance | match (with licence discipline) |
 | Experimental comparison | not provided by XFOIL/XFLR5 | §5.7, §7 benchmark DB overlay | **exceed** |
-| Uncertainty, validity domain, convergence reporting | XFOIL prints convergence messages; no tool reports error bars | D-015 everywhere (§9) | **exceed** |
+| Uncertainty, validity domain, convergence reporting | XFOIL prints convergence messages; no tool reports error bars | Numerical and model-form uncertainty everywhere, with `unvalidated` flags outside validated domains (§9) | **exceed** |
 | Polar export | XFLR5 `.plr` [XL]; XFOIL polar files [XF] | XFOIL-format polar, CSV, `section_polar/1` | match |
 | Scripting/API | XFOIL keystroke scripts; XFLR5 GUI only (landscape.md: "not integrable"); AeroSandbox Python | Python, CLI, HTTP, MCP (§8.4) | exceed |
 | Vehicle integration | XFLR5 wing analysis uses its foil polars [XL]; AeroSandbox uses NeuralFoil per section | §8.3 contracts into AVL/ASB/6-DOF | match + provenance |
@@ -168,7 +166,7 @@ public domain" (the CD-ROM *compilation* is copyrighted). It is used as a **test
 project-local like XFOIL (T22-01), never as the implementation — AeroForge implements the
 equations from the reports so that each formula has a report citation, and the oracle checks it.
 
-### 2.4 Interactive editing semantics (D-027)
+### 2.4 Interactive editing semantics
 An airfoil is `generator + ordered edits`. Edits are pure, typed, invertible-where-possible
 functions on coordinates (or on parameters, for parametric families); the GUI's drag gestures
 produce the same typed edits that the CLI/Python/MCP issue, so every change is a reviewable
@@ -217,7 +215,7 @@ executed.** Where only a secondary source or an archive capture could be reached
 so. The compatibility statements are engineering readings of the licence texts for the project's
 GPL-3.0-or-later distribution, **not legal advice**; items marked *owner* need an owner decision.
 
-### 3.1 Policy (D-025)
+### 3.1 Policy
 1. AeroForge generates the analytic families (§2.3) locally. These are the built-in catalogue.
 2. AeroForge does not bundle or commit third-party airfoil coordinates or test data unless the
    source's own terms, read at the source, permit redistribution. None of the coordinate
@@ -268,7 +266,7 @@ GPL-3.0-or-later distribution, **not legal advice**; items marked *owner* need a
 
 ### 3.4 Licence verdicts: solvers, meshers, optimisers
 Columns: (a) bundle/redistribute with AeroForge, (b) import or link in-process, (c) call as a
-separate program. AeroForge is GPL-3.0-or-later (D-016).
+separate program. AeroForge is GPL-3.0-or-later (no additional permissions; see `docs/licensing-compliance.md`).
 
 | Component | Licence (evidence) | (a) | (b) | (c) | Role in this design |
 |---|---|---|---|---|---|
@@ -280,7 +278,7 @@ separate program. AeroForge is GPL-3.0-or-later (D-016).
 | Construct2D 2.1.4 [CONSTRUCT2D-2.1.4] | GPL-3.0-or-later (`src/main.f90` header; SourceForge lists GPLv3) | yes | yes | yes | structured O/C grids, separate program |
 | Gmsh 4.15 | GPL-2.0-or-later with a linking exception (Netgen, METIS, OpenCASCADE, ParaView) — gmsh.info read via Wayback 2026-12-09 | yes | yes (as GPL-3) | yes | later: unstructured/multi-element |
 | pyHyp | Apache-2.0 | yes | yes | — | not planned (quasi-2-D strip) |
-| OpenFOAM (.org / .com) | GPL-3.0-or-later (Foundation `COPYING`; ESI COPYING via Wayback 2023) | yes | yes | yes | not integrated now (D-018 platform reasons) |
+| OpenFOAM (.org / .com) | GPL-3.0-or-later (Foundation `COPYING`; ESI COPYING via Wayback 2023) | yes | yes | yes | not integrated now (no native macOS/Windows route) |
 | DAFoam | GPL-3.0 (`LICENSE.md`, no "or later"; OpenFOAM-derived files are or-later) | — | combination becomes GPL-3.0-only | yes | not planned |
 | MSES | Proprietary: "licensed for commercial use by the MIT Technology Licensing Office" | **no** | **no** | only the user's own licensed copy | reference only |
 | XFLR5 / flow5 | XFLR5: SourceForge GPLv3, headers GPL-2.0-or-later (via a third-party mirror); flow5 GPL-3.0-or-later | yes | yes | yes | survey only |
@@ -312,12 +310,12 @@ task re-reads each from the artefact it builds.
 | F0 | XFOIL inviscid | linear-vorticity panel + Kármán–Tsien | subprocess (existing build) | GPL-2.0-or-later | ms |
 | F1 | NeuralFoil 0.3.3 (via AeroSandbox wrapper) | neural surrogate of XFOIL | in-process (existing adapter) | MIT | 41-point polar < 1 ms warm (probe A.3) |
 | F2 | **XFOIL 6.99** viscous | panel + two-equation integral BL, envelope e^N, strong VII | subprocess (existing build and adapter) | GPL-2.0-or-later | 0.7 s for a 53-point 0–26° sweep (probe A.2) |
-| F2′ | mfoil (candidate) | XFOIL-like VII re-implementation in Python | in-process, as an **independent cross-check** of XFOIL (D-015 §1) | §3.4 | not measured |
+| F2′ | mfoil (candidate) | XFOIL-like VII re-implementation in Python | in-process, as an **independent cross-check** of XFOIL | §3.4 | not measured |
 | F3 | **SU2 8.6.0** RANS (SA, SST; LM and SA-BCM transition), Euler | finite-volume | subprocess, project-local build | LGPL-2.1-or-later measured 0.7–7 min to cl within 10⁻⁵ and 2–8 min to full convergence on 3.6k–57k-cell grids, serial, on a loaded host (probe A.4); indications, not cost-model data |
 | — | OpenFOAM | finite-volume toolbox | not integrated now (§4.4.5) | GPL-3.0-or-later | — |
 | — | MSES | Euler + integral BL, multi-element, transonic | reference only: "licensed for commercial use by the MIT Technology Licensing Office" (MSES page) | proprietary | — |
 
-**Recommendation (D-026):** integrate in this order — (1) XFOIL adapter v2 and NeuralFoil v2
+**Recommendation:** integrate in this order — (1) XFOIL adapter v2 and NeuralFoil v2
 (both exist; the work is outputs, states and uncertainty); (2) SU2 SA via TMR grids for
 validation and Construct2D grids for user airfoils; (3) SU2 SST and SU2 transition (LM with
 SST, SA-BCM); (4) SU2 Euler for transonic sections. mfoil as cross-check (MIT per the author's page,
@@ -409,7 +407,7 @@ scripts, project-local meson/ninja (from the `uv` dev group, or SU2's own pinned
 review). Linux is expected to work the same way (SU2 publishes `linux64` release assets; a Linux build was
 not run here); **Windows**: SU2 documents
 a MinGW-w64 (+ MS-MPI) build and publishes `win64-*` release assets — not tested here, so
-Windows support is an open item, not a claim (D-018).
+Windows support is an open item, not a claim (Windows, macOS and Linux are all targeted, and untested platforms are never claimed).
 
 **4.4.3 Meshing.**
 | Option | Licence | Fit | Probe |
@@ -453,8 +451,8 @@ a stalled residual with oscillating forces as `failed`, not as converged.
 **4.4.5 OpenFOAM.** GPL-3.0-or-later; ESI v2606 and Foundation v14 (2026). Official routes on
 macOS and Windows are Docker, WSL or Multipass (plus MinGW cross-compilation for ESI) — no native
 build path comparable to SU2's (research pass, openfoam.com/download, openfoam.org/download).
-`kOmegaSSTLM` exists; the `airFoil2D` tutorial is incompressible SA. Given D-018 (Windows, macOS
-and Linux; nothing mandatory beyond CPU and free software) and that SU2 already covers RANS,
+`kOmegaSSTLM` exists; the `airFoil2D` tutorial is incompressible SA. Given AeroForge's cross-platform
+policy (Windows, macOS and Linux; nothing mandatory beyond CPU and free software) and that SU2 already covers RANS,
 transition and Euler for 2-D sections, OpenFOAM is **not integrated now**; it remains possible
 as a remote-worker backend.
 
@@ -463,7 +461,7 @@ verification cases (now at https://tmbwg.github.io/turbmodels/, relocated 2026-0
 SU2 tutorials and V&V pages provide transition cases (T3A/T3B flat plates, NLF(1)-0416, E387 with
 LM) whose experimental sources must be traced to public primary reports before use (§7.3).
 
-### 4.5 Uncertainty per D-015, by solver
+### 4.5 Uncertainty reporting, by solver
 | Solver | Numerical error estimate | Model-form uncertainty | `unvalidated` when |
 |---|---|---|---|
 | NeuralFoil | none (deterministic surrogate); surrogate error vs XFOIL from README MAE (stated, not ours) | measured vs experiment per cell (§7) | outside cells; confidence < threshold; outside shipped input distribution; M > 0.3 |
@@ -618,17 +616,17 @@ designs, `M_local_max` ≤ 1.0 for subcritical designs).
 
 ### 6.3 Optimisers (open-source; licence verdicts in §3.4)
 - **SciPy** `minimize` (SLSQP, trust-constr, COBYQA where available) and
-  `differential_evolution` — already a base dependency; D-016 states optimisation in AeroForge
-  uses SciPy and forbids CasADi `nlpsol`/`Opti`.
+  `differential_evolution` — already a base dependency; optimisation in AeroForge
+  uses SciPy and excludes CasADi `nlpsol`/`Opti` so no GPL-incompatible CasADi plugins load.
 - **pymoo** (NSGA-II/III) for multi-objective Pareto fronts and **pycma** (CMA-ES) for
   noisy/multimodal single-objective problems — optional `optim` extra, pure Python; §3.4 records
   Apache-2.0 (pymoo) and BSD-3-Clause (pycma), both compatible.
 - Gradients: NeuralFoil is differentiable inside AeroSandbox/CasADi, but using that path
-  requires the CasADi NLP machinery that D-016 rules out; AeroForge uses finite differences on
+  requires the CasADi NLP machinery that AeroForge excludes to stay GPL-3.0-or-later clean; AeroForge uses finite differences on
   NeuralFoil (cheap: probe A.3 measured 41 points in < 1 ms warm) and gradient-free methods on
   XFOIL. SU2 adjoints exist (SU2_CFD_AD, discrete adjoint) but are a later option.
 
-### 6.4 Multi-fidelity strategy (D-030)
+### 6.4 Multi-fidelity strategy
 1. **Screen with NeuralFoil** across the design space (population methods; thousands of
    evaluations are cheap). Designs whose points fall outside NeuralFoil's domain or below the
    confidence threshold are penalised, not trusted.
@@ -676,8 +674,8 @@ Optimisers exploit errors. The design rules:
 
 ## 7. Validation plan
 
-All tolerances in this section are **fixed now, before any of the checks run** (AGENTS.md rule 2,
-D-015). If a check fails, the defect is investigated and either fixed or recorded with the
+All tolerances in this section are **fixed now, before any of the checks run** (pre-registered
+acceptance bounds). If a check fails, the defect is investigated and either fixed or recorded with the
 failing value; tolerances are not loosened. Numbers marked *policy* are AeroForge acceptance
 thresholds (judgement, with the rationale given), not measurements.
 
@@ -713,7 +711,7 @@ Candidates enter only through the benchmark protocol (feat/benchmarks): primary 
 licence evidence, page/table locators, first read + 30 % blind second read + third read of
 disagreements.
 
-### 7.3 Model-form uncertainty: generalising the XFOIL-vs-Ladson result (D-028)
+### 7.3 Model-form uncertainty: generalising the XFOIL-vs-Ladson result
 verify/avl-xfoil §5.3 compared XFOIL with TM-4074 against **pre-registered per-quantity
 bounds** (|cl_α error| ≤ 10 %, |cd_min error| ≤ 25 %, |cl_max error| ≤ 15 %) and found three
 exceedances (D4), but the manifest records neither the errors nor a domain. The generalisation:
@@ -740,13 +738,13 @@ exceedances (D4), but the manifest records neither the errors nor a domain. The 
    SU2; its output generates a `validated_cells` table in each adapter manifest, stamped with the
    benchmark DB commit. Nodes look up the cell for each point and fill `Accuracy`.
 5. **NeuralFoil** is scored directly against experiment (it is not inherited from XFOIL), and the
-   NeuralFoil–XFOIL difference is kept as a cross-validation statistic (D-015 §1).
+   NeuralFoil–XFOIL difference is kept as an independent cross-validation statistic.
 6. **Review.** Cells and their bounds are reviewed by someone other than the implementer before
    they set any domain (validation/benchmarks/README rule).
 
 ## 8. Integration
 
-### 8.1 Canonical model: airfoil definitions and airfoil projects (D-024)
+### 8.1 Canonical model: airfoil definitions and airfoil projects
 Today `Aircraft.airfoils` holds `Airfoil{naca: 4|5 digits} | {coordinates}` plus a free-text
 `source` (feat/model-graph `model/aircraft.py`). The workspace needs generators, edits and
 provenance, and a project that holds airfoils **without** an aircraft (`Meta.vehicle_class` is
@@ -799,7 +797,7 @@ Proposal:
 - Provenance: every result records the solver identity, the exact solver input (stdin script /
   config file content hash), the definition hash, and for database airfoils the dataset record.
 
-### 8.3 Vehicle-model integration (D-029)
+### 8.3 Vehicle-model integration
 **Sections → wing loft.** "Use in aircraft" copies an `AirfoilDefinition` into
 `Aircraft.airfoils` as a *draft revision* (ARCHITECTURE §2: AI or tool-proposed changes are
 drafts) with `provenance.parents` pointing at the airfoil project and revision. Copy, not live
@@ -841,7 +839,7 @@ Consumers:
   already returned by the AVL adapter) with the section polar evaluated at each strip's cl and
   Re to add profile drag and flag strips beyond the section's cl_max (local stall warning). Its
   outputs fill `base.CD` and the stall-related `validity` bounds of the aero table. Strip theory is
-  a model-form assumption and is labelled as such; its error enters the D-015 statistics through
+  a model-form assumption and is labelled as such; its error enters the benchmark model-form statistics through
   the existing 3-D benchmark cases (Neely TN 1270 wings [NEELY-TN1270], feat/benchmarks).
 - **Rotors**: the same section polar feeds the planned blade-element rotor force element (ROADMAP
   M3), with the 360° extension flagged `post-stall model` (§9.2).
@@ -877,7 +875,7 @@ cards. All long runs go through the existing run/progress WebSocket.
 
 ## 9. Communicating limitations (UX)
 
-The UX rule is the D-015 rule made visible: **no number without its error bar, provenance and
+The UX rule makes AeroForge's accuracy policy visible: **no number without its error bar, provenance and
 validity; no gap silently filled.** Each element below is produced by the service, so the GUI,
 CLI, Python and MCP show the same words and the same flags.
 
@@ -919,9 +917,9 @@ The classifier's thresholds are versioned settings; they are part of the node's 
 - `uncertainty_status` (`quantified | partial | unquantified`) is shown in words, never hidden
   by a zero band. An unquantified model-form uncertainty is drawn as a dashed band edge labelled
   "model-form not quantified for this regime".
-- Escalation hints follow D-015 §4: when a point is `unvalidated` for the current solver and a
+- Escalation hints follow the fidelity-escalation policy: when a point is `unvalidated` for the current solver and a
   higher-fidelity solver has a validated cell covering it, the UI offers that solver with its
-  pre-run resource estimate (adapter `estimate()`, D-018).
+  pre-run resource estimate (adapter `estimate()`, `ARCHITECTURE.md` §8).
 
 ### 9.4 Solver cards
 Each solver has a card (also returned by MCP `list_solvers` and `aeroforge airfoil solvers`)
@@ -959,7 +957,7 @@ Effort is a rough size class (S ≤ 1 day, M 2–4 days, L ≥ 1 week of one wor
 | T22-01 | **NACA 6/6A-series generator** (conformal mapping, §2.3) as a new standalone module `python/aeroforge/airfoil/naca6.py` | — | **yes** | L | vs naca456 / [NASA-TMX3069]-program outputs and R824 6-series ordinate tables (tolerances §7.1); symmetry, closure, thickness/camber invariants |
 | T22-02 | **Contracts**: `docs/contracts/section-polar.md` (`aeroforge.section_polar/1`), `airfoil_project/1` and `AirfoilDefinition` JSON Schema drafts | — | **yes** | S | schema round-trip tests on fixtures |
 | T22-03 | **CST / PARSEC / B-spline / NACA 4-modified / 16-series** generators and least-squares fitting (`airfoil/families/`) | — | **yes** | M | analytic identities (CST class function limits, PARSEC parameter recovery), fit residual bounds (§7.1) |
-| T22-04 | **Database fetcher** (UIUC on demand, provenance records, cache under `AEROFORGE_HOME`, offline index from the fetched files only) | licence verdict §3; owner acceptance of D-025 | after D-025 | M | network-free tests with a recorded fixture of *our own* synthetic files; hash and provenance checks; refusal paths |
+| T22-04 | **Database fetcher** (UIUC on demand, provenance records, cache under `AEROFORGE_HOME`, offline index from the fetched files only) | licence verdict §3; on-demand-only database policy (§11) | after §3 policy | M | network-free tests with a recorded fixture of *our own* synthetic files; hash and provenance checks; refusal paths |
 | T22-05 | **SU2 + Construct2D project-local builds** (`scripts/build_su2.sh`, `scripts/build_construct2d.sh`; pinned hashes, fresh extract, no shipped binaries executed, Windows route documented) | — | **yes** (scripts only) | M | build on macOS + Linux (container), smoke run, hash pinning test |
 | T22-06 | Geometry core: robust `.dat` import extensions, normaliser fix (true-LE by spline), edit operations, constraints, checks (§2) | #27, #18 | after | M | property tests (round trip, invariants), import corpus of synthetic malformed files |
 | T22-07 | **XFOIL adapter v2**: BL dump/VPLO parsing, CPWR, polar types 2/3, cl-specified points, up/down hysteresis sweeps, MRCHDU/VISCAL state, paneling triple; fixes D2 (normalise coordinates) and D4 (manifest model-form); **spike** on scripted MDES/QDES (probe A.2 crash) | #34 | after | L | log-vs-state equality (as E-X1), DUMP column parser on all row kinds, BL invariants (θ, δ* > 0; H ≥ 1), Cp integration vs reported cl |
@@ -975,7 +973,7 @@ Effort is a rough size class (S ≤ 1 day, M 2–4 days, L ≥ 1 week of one wor
 
 Recommended order:
 1. **Now, in parallel:** T22-01, -02, -03, -05 (pure additions, no shared files).
-2. **After owner acceptance of D-025:** T22-04.
+2. **After confirming the on-demand-only database policy (§3):** T22-04.
 3. **As the M2 PRs merge:** T22-06 and -11 (after #18/#27); T22-07 (after #34); T22-08 (after
    #20); T22-09 (after T22-05 and #20, so it can run alongside -06…-08).
 4. **After #31:** T22-10 (also needs #18 and T22-07/08), then T22-14.
@@ -991,44 +989,43 @@ Recommended order:
 - Each task gets an independent verification branch (`verify/airfoil-*`), as for the existing
   modules.
 - Probes in Appendix A are *not* tests; tasks re-measure on a quiet host before any cost model
-  or requirement is published (D-018).
+  or requirement is published (`docs/system-requirements.md`).
 
 ### 10.4 Risks
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | NACA 6-series conformal-mapping implementation does not reproduce published ordinates | medium | 6-series unavailable or wrong | T22-01 first; acceptance against program output and tables (§7.1); fall back to "not available" rather than an approximation |
-| Third-party database terms forbid redistribution or are unclear | — (§3 verdict) | no built-in catalogue | on-demand download only (D-025); analytic families cover the common sections |
+| Third-party database terms forbid redistribution or are unclear | — (§3 verdict) | no built-in catalogue | on-demand download only (§3); analytic families cover the common sections |
 | XFOIL inverse design not scriptable headless (probe A.2: SIGSEGV on MDES `READ`) | high | inverse design delayed | spike in T22-07; options: small GPL patch (as for the polar append), or a native Qspec→geometry implementation from a public source; feature flagged experimental until verified |
 | XFOIL convergence failures at isolated attached points (cross-validation §2.2) | certain | gaps in polars | retries, paneling triple, hysteresis sweep; gaps are shown, never filled |
 | Coarse/default CFD grids give wrong answers that look converged (probe A.4, §4.4.3: 12–13.6 c far field, cl −6 to −7 %, cd +30–37 % vs XFOIL tripped at 1–5 % chord) | high without guards | misleading CFD | grid triplet mandatory for `validated`; far-field and y⁺ checks in the mesh node; TMR-family validation before exposing SU2 results as validated |
-| SU2 build or run fails on Windows | medium | CFD missing on Windows | SU2 publishes Windows support routes (§4.4); document and test in a Windows VM before claiming support (D-018) |
+| SU2 build or run fails on Windows | medium | CFD missing on Windows | SU2 publishes Windows support routes (§4.4); document and test in a Windows VM before claiming support |
 | NeuralFoil exploited by optimiser outside its accurate range | high | false optima | §6.6 guards; XFOIL verification mandatory |
 | Model-form statistics too sparse for some regimes (few public tables beyond NACA 0012) | high | many results `unvalidated` | honest labelling; campaign adds cases (§7.3); regime cells merge only with a stated rationale |
 | Scope creep vs vertical slice priority (ROADMAP M2) | medium | delays M2 | tasks that start now are isolated additions; integration tasks wait for the M2 PRs |
 
-## 11. Decision proposals (D-024 … D-031)
+## 11. Summary of design decisions
 
-Proposed texts are in DECISIONS.md under "Proposed (T22 airfoil workspace) — awaiting owner approval", marked *proposed*; summary:
-
-| ID | Decision | Evidence |
+| Area | Decision | Evidence |
 |---|---|---|
-| D-024 | Airfoil projects are a second document type (`aeroforge.airfoil_project/1`) in the existing project/revision store; `AirfoilDefinition` (generator + edits + constraints + provenance) is shared with `Aircraft.airfoils` via a schema migration | §8.1; engine already accepts a `model_loader`; `Meta.vehicle_class` is mandatory for aircraft |
-| D-025 | Third-party airfoil databases are never bundled; user-initiated download with a provenance record per file; analytic families generated locally | §3 licence verdicts |
-| D-026 | Fidelity ladder NeuralFoil → XFOIL → SU2; SU2 (project-local build) + Construct2D (project-local build) are the CFD route; OpenFOAM not integrated now; MSES reference only | §4; probes A.4 (52 s build, 6 s build, measured runs) |
-| D-027 | Airfoil geometry = generator + ordered typed edits; evaluated coordinates are derived (graph node), imported coordinates are data; GPL solver code (XFOIL, Construct2D) is read as specification only and re-implemented when needed in AeroForge code | §2.4 |
-| D-028 | Model-form uncertainty per validation cell (solver settings class × quantity × regime × Re/M bands × transition × section class), `U_mf = max|e|` (3 ≤ n < 20) or P95 (n ≥ 20); point-level convergence states; regime classifier; no filled-in values | §7.3, §9 |
-| D-029 | Vehicle integration by copy-with-provenance (draft revision) and the `aeroforge.section_polar/1` contract; AVL CDCL fit and an AVL-strip viscous build-up feed `aeroforge.aero_table/1` | §8.3 |
-| D-030 | Optimisation: CST default; SciPy (base) + optional pymoo/pycma; NeuralFoil screening must be XFOIL-verified before any result is reported; artefact guards mandatory | §6 |
-| D-031 | The public-domain PDAS `naca456` program is used as a project-local **test oracle** for NACA families (never shipped, never the implementation) | §2.3; PDAS statements |
+| Airfoil projects | Airfoil projects are a second document type (`aeroforge.airfoil_project/1`) in the existing project/revision store; `AirfoilDefinition` (generator + edits + constraints + provenance) is shared with `Aircraft.airfoils` via a schema migration | §8.1; engine already accepts a `model_loader`; `Meta.vehicle_class` is mandatory for aircraft |
+| Database policy | Third-party airfoil databases are never bundled; user-initiated download with a provenance record per file; analytic families generated locally | §3 licence verdicts |
+| Fidelity ladder & CFD | Fidelity ladder NeuralFoil → XFOIL → SU2; SU2 (project-local build) + Construct2D (project-local build) are the CFD route; OpenFOAM not integrated now; MSES reference only | §4; probes A.4 (52 s build, 6 s build, measured runs) |
+| Geometry & edits | Airfoil geometry = generator + ordered typed edits; evaluated coordinates are derived (graph node), imported coordinates are data; GPL solver code (XFOIL, Construct2D) is read as specification only and re-implemented when needed in AeroForge code | §2.4 |
+| Uncertainty & states | Model-form uncertainty per validation cell (solver settings class × quantity × regime × Re/M bands × transition × section class), `U_mf = max|e|` (3 ≤ n < 20) or P95 (n ≥ 20); point-level convergence states; regime classifier; no filled-in values | §7.3, §9 |
+| Vehicle integration | Vehicle integration by copy-with-provenance (draft revision) and the `aeroforge.section_polar/1` contract; AVL CDCL fit and an AVL-strip viscous build-up feed `aeroforge.aero_table/1` | §8.3 |
+| Optimisation | Optimisation: CST default; SciPy (base) + optional pymoo/pycma; NeuralFoil screening must be XFOIL-verified before any result is reported; artefact guards mandatory | §6 |
+| NACA test oracle | The public-domain PDAS `naca456` program is used as a project-local **test oracle** for NACA families (never shipped, never the implementation) | §2.3; PDAS statements |
 
-## 12. Open questions for the owner
+## 12. Open design questions
 
-1. **Approve, amend or reject D-024 … D-031.** T22-01, -02, -03 and -05 do not depend on them.
-   T22-04 waits for D-025, and the integration tasks wait for D-024 and D-029.
-2. **UIUC coordinates.** Is on-demand fetch of individual files with attribution acceptable
-   (D-025)? Or should the owner first write to the UIUC Applied Aerodynamics Group asking for
-   explicit redistribution terms? A written grant would allow a bundled catalogue. Without one,
-   the built-in catalogue is analytic families only.
+1. **Design-decision sign-off (§11).** T22-01, -02, -03 and -05 do not depend on the store/database
+   decisions. T22-04 depends on the on-demand database policy (§3), and the integration tasks depend
+   on the airfoil-project and vehicle-integration contracts (§8.1, §8.3).
+2. **UIUC coordinates.** Is on-demand fetch of individual files with attribution sufficient
+   (§3.1)? Or should written redistribution terms be requested from the UIUC Applied Aerodynamics
+   Group? A written grant would allow a bundled catalogue; without one, the built-in catalogue is
+   analytic families only.
 3. **UIUC LSAT data** is GPL-2.0 *without* "or later". May AeroForge distribute or fetch it as
    separate data files next to GPL-3.0-or-later code, keeping `GPL.TXT`, the notice, the manifest
    and the credit? Or should it stay user-fetched only?
@@ -1042,9 +1039,9 @@ Proposed texts are in DECISIONS.md under "Proposed (T22 airfoil workspace) — a
    distribution builds (desktop packaging) strip that directory?
 7. **GPL programs as separate executables.** Building Construct2D (GPL-3.0-or-later) and SU2
    (LGPL-2.1-or-later) project-locally and calling them as subprocesses, as is already done for
-   XFOIL/AVL: confirm this for desktop packaging (D-016), including shipping their sources.
+   XFOIL/AVL: confirm this for desktop packaging under GPL-3.0-or-later, including shipping their sources.
 8. **SU2 platform support.** macOS was measured here; Linux and Windows were not run. Should
-   Windows CFD be a release requirement (D-018), or documented as "where SU2 builds"?
+   Windows CFD be a release requirement across supported platforms, or documented as "where SU2 builds"?
 9. **SA variant.** SU2's default is SA-noft2, while TMR's reference results are for standard SA.
    Validate SA-noft2 as is (with its own cells), or configure the TMR variant for code-to-code
    tolerances?

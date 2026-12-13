@@ -1,7 +1,7 @@
 # Release documentation (desktop app)
 
-For the maintainer. Design and decisions: `docs/design/desktop-updater.md`, DECISIONS D-022
-(desktop and updater architecture) and D-023 (release approval and keys).
+For the maintainer. Design (Tauri v2 shell, bundled Python service, signed updates, offline
+release signing and key management): `docs/design/desktop-updater.md`.
 
 **Releases are built locally with `scripts/release.sh` ([../release.md](../release.md)).** It
 supersedes `.github/workflows/release.yml`, which is kept until the owner decides whether to delete
@@ -39,7 +39,8 @@ only to authenticated requests, and the app never sends credentials (`privacy.md
 updates at their next check. Before that day:
 1. commit the production public key (`key-management.md`) and cut the first release with it —
    only apps built with that key can verify later updates;
-2. reinstate hosted CI (D-017); environment protection becomes available on every plan, but the
-   updater key still stays off GitHub (D-023);
+2. reinstate hosted CI (currently development checks run locally via `scripts/check.sh`);
+   environment protection becomes available on every plan, but the updater private key still stays
+   offline and off GitHub;
 3. the owner decides on code signing (`code-signing.md`); SignPath Foundation for Windows needs a
    public repository and signs in CI, so it needs the owner's explicit authorisation.

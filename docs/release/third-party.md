@@ -25,7 +25,7 @@ distributions, 7 npm packages, CPython, the solvers — and no violation or unac
 | web IDE | React, three.js, uPlot, openapi-fetch | MIT | npm production closure + the bundle's emitted licence file |
 | solvers | XFOIL 6.99, AVL 3.52 (M. Drela, H. Youngren) with the statically linked GCC runtime (libgfortran, libgcc, libquadmath) | GPL-2.0-or-later; plotlib LGPL-2.0-or-later; GCC runtime GPL-3.0 with the GCC Runtime Library Exception, libquadmath LGPL-2.1 | `runtime/tools/SOLVERS.json` |
 
-AeroForge is GPL-3.0-or-later (D-016), so GPL-2.0-*or-later* solvers and LGPL libraries combine
+AeroForge is GPL-3.0-or-later (no additional permissions), so GPL-2.0-*or-later* solvers and LGPL libraries combine
 with it; permissive licences are compatible.
 
 ## Bundling gate (#60)
@@ -39,7 +39,8 @@ may not contain a package whose verdict is:
 - `accepted-with-conditions` (the conditions bind when AeroForge redistributes the package, and no
   tool here can show they are met);
 - `accepted`/`pass` but whose override has `bundling = "needs-review"` (accepted for pip
-  installation only, D-042 amendment: matplotlib). Before #60 the notices step let this through;
+  installation only; matplotlib's bundled DejaVu fonts and Adobe AFM files remain needs-review
+  for redistribution). Before #60 the notices step let this through;
 - any verdict, if the package belongs only to an extra listed in `build_runtime.EXCLUDED_EXTRAS`.
 
 Each failure names the package, its version, the extras that bring it in, and what clears it. A

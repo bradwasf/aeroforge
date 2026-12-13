@@ -1,4 +1,4 @@
-# Provenance of the geometry-import test fixtures (T24, D-043)
+# Provenance of the geometry-import test fixtures (two-tier geometry import)
 
 Every file here was written for AeroForge's tests on 2026-12-10, by hand or by a generator script
 in this directory. None is a real aircraft, and none was downloaded or copied from a third party.

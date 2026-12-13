@@ -1,6 +1,6 @@
 # AI agents: the built-in assistant drives locally installed agent CLIs
 
-Status: implemented on `feat/ai-agents` (D-049, D-049 amendment 1). Code: `python/aeroforge/ai/`.
+Status: implemented on `feat/ai-agents`. Code: `python/aeroforge/ai/`.
 
 AeroForge does not ship a model client of its own any more. It finds the coding-agent CLIs
 already installed on the machine — **Claude Code, Codex, OpenCode, Antigravity** (plus Gemini
@@ -8,7 +8,7 @@ CLI, Cursor's agent CLI for detection, and a custom OpenAI-compatible endpoint) 
 them headlessly with their own logins, giving them **AeroForge's MCP tools and nothing else**.
 The detection and invocation are ported from T3 Code (see [Credits](#credits)).
 
-## Behaviour (D-049 amendment 1)
+## Behaviour
 
 - **Always present.** There is no enable switch and nothing to configure. `assistant.enabled`
   from older configs is dropped by the migration.
@@ -152,7 +152,7 @@ built from the upstream sources above.
   command is used; AeroForge never reads, prints or copies credential files, and never runs a
   login: a signed-out provider shows its own login command for the user to run.
 
-## Agent mode (D-049)
+## Agent mode
 
 Tier `agent`, above `execute` ([mcp.md](../mcp.md#permission-tiers)): create projects (from
 scratch, a model or a template), commit changes (`apply_change`, `set_model`), edit the graph,
@@ -226,8 +226,8 @@ and the panel says why.
   server's call in an inventory or a shape the walk does not know, so the walk only adds
   to the real check, the gateway, which runs every AeroForge tool under the chat's tier.
 - **Partial-restriction providers run as the user.** Antigravity keeps its own tools and could
-  read anything the user can, including the AeroForge API token file — the D-019 residual risk
-  in [mcp.md](../mcp.md). That is why it needs the explicit consent; run agents under a
+  read anything the user can, including the AeroForge API token file — the same-OS-user residual
+  risk documented in [mcp.md](../mcp.md) and [modules/graph.md](../modules/graph.md#deployment-separating-ai-agents-from-approval-power). That is why it needs the explicit consent; run agents under a
   separate OS user for real separation.
 - **OpenCode** still starts MCP servers from the user's own OpenCode config (their tools are
   denied by the wildcard rules, but the processes run).
