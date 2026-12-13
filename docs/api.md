@@ -310,8 +310,17 @@ knowing the fields in advance ([design/settings.md](design/settings.md)):
  "overrides": {"execution.max_workers": {"value": 8, "source": "--workers"}},
  "errors": [{"section": "agent", "message": "…", "fields": [...],
              "effect": "AI agents cannot start until this is repaired."}],
- "context": {"host_app": "desktop", "home": "…", "state_dir": "…"}}
+ "context": {"host_app": "desktop", "home": "…", "state_dir": "…",
+             "components_dir": "…", "tools_dir": "…",
+             "mcp_client": {"command": "uv", "args": ["--directory", "…", "run",
+                            "aeroforge-mcp", "--home", "…"], "available": true}}}
 ```
+
+`context` is read-only: the data and state folders, the component store and the tools folder
+searched first for solver programs (`null` where there is none), and `mcp_client`, the command
+an MCP client uses to start this installation's MCP server for this home (`available` is false
+when the server is not installed). It holds paths and a command line only, never a key or the
+token.
 
 `PUT /api/settings` takes changes by key, or the older `{"execution": {...}}` body:
 
@@ -340,10 +349,10 @@ knowing the fields in advance ([design/settings.md](design/settings.md)):
   bytes are kept beside it as `config.json.invalid-<UTC time>`.
 - `repair` names sections listed in `errors` and keeps their valid keys: only the keys that do
   not validate (unknown keys, values of the wrong type or out of range, single bad list items)
-  are dropped. The answer's `repaired` lists them per section (also with `dry_run`). A dropped
-  key falls back to its default; if that gives AI agents more room than the stored value did,
-  `confirm_loosen` is needed as for any other change. The dropped keys are written to the
-  audit log, and the old bytes are kept as for `reset`. A file that is not JSON at all cannot be
+  are dropped, and a dropped key falls back to its default. The answer's `repaired` lists them
+  per section (also with `dry_run`). Like any write over an invalid section, it lets AI agents
+  run again under that section's limits, so every AI agent limit in it needs `confirm_loosen`.
+  The dropped keys are written to the audit log, and the old bytes are kept as for `reset`. A file that is not JSON at all cannot be
   repaired key by key (`422`); reset it instead.
 - `assistant.custom.api_key` is write-only: a string saves the key for the origin of the
   current `assistant.custom.base_url`, `null` removes it; it is never returned, never in an

@@ -268,16 +268,25 @@ client keeps no list of settings.
 
 - **Layout.** Basic | Advanced tabs, a section list, and a search over every setting's label,
   help, key and options (both tabs). At 760 px and below the sheet fills the screen and the
-  section list scrolls sideways. Focus stays inside the sheet; Escape clears the search, then
-  closes (asking first if there are unsaved changes).
+  section list scrolls sideways. Focus stays inside the sheet and goes back where it was on
+  close (to the Settings button when the palette opened it); no workspace shortcut, Mod
+  combinations included, acts behind it. Escape clears the search, then closes (asking first if
+  there are unsaved changes). Group controls (option buttons, lists, the project choice, the unit
+  table and its presets) are named by their row's label; each field's error is tied to it with
+  `aria-describedby`, and each section has one polite summary of its errors.
 - **Controls by type** (`components/settings/controls.tsx`): numbers with their unit and bounds;
   durations as a number and s / min / h, sizes as a number and MiB / GiB, both stored in SI and
   shown in the largest whole unit; a "No limit" (or other empty meaning) checkbox for settings
   that may be empty; options as buttons (up to three) or a select with each option's
   description; on/off; lists of folders or patterns; a choice of projects ("All projects" or
   some); the custom endpoint's API key, which is never filled in or read back (the page shows
-  only "Key saved for <origin>", Replace and Remove); the display-unit table with SI and
-  Imperial presets; read-only values with Copy (About this installation).
+  only "Key saved for <origin>", Replace and Remove; the input is uncontrolled, so a key being
+  typed is in no attribute of the page); the display-unit table with SI and Imperial presets;
+  read-only values with Copy (About this installation: data and state folders, component store,
+  tools folder, version, this computer).
+- **External AI clients (MCP)** ends with "Connect a client": the `mcpServers` entry that starts
+  this installation's `aeroforge-mcp` for this home (`context.mcp_client`), read-only, with
+  Copy.
 - **Each row** has its help, "Default: …" with Reset, a badge when a change takes effect later
   ("New chats", "When clients reconnect"), the lock badge on AI agent limits, a note when
   `aeroforge-server --workers N` overrides the value for this session, and its field error.
@@ -292,13 +301,17 @@ client keeps no list of settings.
   shows "Changed in another window to …" with Keep mine / Use the new value on that row.
 - **A section that cannot be used** (an unknown key, a bad value) is marked in the section list
   and shows its offending fields and its effect, with Keep the valid fields (`repair`: drops only
-  the bad keys, asking first if that loosens an agent limit) and Reset section. An unreadable file
+  the bad keys; for a section with AI agent limits it asks first, since agents run again) and Reset section. An unreadable file
   offers Start from the defaults.
 - **UI preferences** (`state/uiprefs.ts`): the theme and display units are the `ui` settings,
   shared by every window and origin. `localStorage` stays a cache for the first paint. The first
   time an origin syncs while the service has only the defaults, its own preferences are copied
   up once; after that the service's values win, and a local change (theme button, a unit
-  picker, Settings) is sent to it.
+  picker, Settings) is sent to it. The origin counts as synced only once the copy-up is
+  accepted, so a failed one is tried again; units the menus do not offer (an old cache's single
+  string, an unknown symbol) are left out. The service also checks `ui.display_units`: each entry
+  must map a known unit to a known unit of the same quantity, since display units decide how a
+  bare number typed in Parameters is read.
 
 ## Keyboard map
 
@@ -497,8 +510,11 @@ The other specs:
   the UI shows the corresponding unavailable state.
 - **`e2e/shortcuts.spec.ts`** checks the keyboard map from unmounted panels, that Mod+Enter commits,
   and the 390 px layout.
-- **`e2e/settings.spec.ts`** opens Settings with the gear, Mod+, and the palette; saves a value and
-  reads it back from the API; checks that an out-of-range value saves nothing, that raising an
-  agent limit asks first, that the API key is never in any response, the conflict note between
-  two writers, the repair of a section with an unknown key, that theme and units are kept by the
-  service, and the full-screen sheet at 390 px. It puts the shared e2e home back to the defaults.
+- **`e2e/settings.spec.ts`** opens Settings with the gear, Mod+, and the palette (and checks
+  that shortcuts do not act behind it and where focus goes on close); saves a value and reads it
+  back from the API; checks that an out-of-range value saves nothing, that raising an agent limit
+  asks first, that the API key is in no attribute of the page while typed and never in any
+  response, the conflict note between two writers, the repair of a section with an unknown key
+  (with the confirmation for agent limits), that theme and units are kept by the service, the
+  MCP client configuration and the About paths, and the full-screen sheet at 390 px. It puts the
+  shared e2e home back to the defaults.

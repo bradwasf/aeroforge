@@ -28,10 +28,9 @@ unless every check passes:
 
 **Repairing an invalid section** (``repair``): instead of resetting a whole section, the keys
 that do not validate (unknown keys, values of the wrong type or out of range) are dropped and
-every other key is kept. It goes through the same checks: dropping a key whose stored value
-was stricter than the default it falls back to loosens that field and needs
-``confirm_loosen``; the dropped keys are written to the audit log; the old bytes are kept as an
-``invalid-*`` copy.
+every other key is kept. It goes through the same checks: as with any write over an invalid
+section, every AI agent limit in it applies again, so each one needs ``confirm_loosen``; the
+dropped keys are written to the audit log; the old bytes are kept as an ``invalid-*`` copy.
 """
 
 from __future__ import annotations
@@ -591,10 +590,10 @@ class SettingsManager:
                 if f.config_section not in touched:
                     continue
                 old, new = self.value(f, before), self.value(f, after)
-                was_invalid = before.sections[f.config_section].message is not None
-                # a repaired section keeps what was written: only a value that changes (a
-                # dropped key falling back to its default) can loosen
-                blanket = was_invalid and f.config_section not in repaired
+                # an invalid section kept AI agents from running, so writing over it, by any
+                # route (a change, a reset or a repair), lets every limit in it apply again:
+                # each one needs the confirmation, whatever its value
+                blanket = before.sections[f.config_section].message is not None
                 if _same(old, new) and not blanket:
                     continue
                 if not _same(old, new):
@@ -616,9 +615,15 @@ class SettingsManager:
                     "raising AI agent limits needs your confirmation: "
                     + ", ".join(x["label"] for x in looser),
                     details={"fields": looser})
+            # each dropped key is recorded once: on the entry of its field when it has one
+            by_field = {e["field"]: e for e in audit}
             for section_name, gone in repaired.items():
-                audit += [{"field": k, "repair": section_name, "dropped": True,
-                           "loosened": False} for k in gone]
+                for k in gone:
+                    entry = by_field.get(k)
+                    if entry is None:
+                        entry = {"field": k, "loosened": False}
+                        audit.append(entry)
+                    entry.update({"repair": section_name, "dropped": True})
             if dry_run:
                 return ApplyResult(changed_keys, after, repaired)
             # --- 5. write once ---------------------------------------------------------------

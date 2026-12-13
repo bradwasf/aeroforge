@@ -612,10 +612,22 @@ class SettingsOverride(_M):
     source: str
 
 
+class McpClientConfig(_M):
+    command: str
+    args: list[str]
+    available: bool = Field(description="Whether the MCP server is installed with this copy")
+
+
 class SettingsContext(_M):
     host_app: str | None = Field(default=None, description="'desktop' inside the desktop app")
     home: str
     state_dir: str
+    components_dir: str | None = Field(
+        default=None, description="Component store (solvers and databases)")
+    tools_dir: str | None = Field(
+        default=None, description="Folder searched first for solver programs")
+    mcp_client: McpClientConfig | None = Field(
+        default=None, description="How an MCP client starts this installation's MCP server")
 
 
 class SettingsResponse(_M):

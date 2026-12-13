@@ -15,6 +15,7 @@ import {
   formatValue,
   fromUnit,
   IMPERIAL_UNITS,
+  mcpClientSnippet,
   normalizeUnits,
   parseNumber,
   same,
@@ -22,6 +23,7 @@ import {
   UNIT_QUANTITIES,
   unitsFor,
   type FieldDesc,
+  type McpClient,
   type UnitChoice,
 } from '../../lib/settings';
 
@@ -37,6 +39,9 @@ export interface ControlProps {
   onInvalid: (message: string | null) => void;
   /** id of the main input (the row's label points at it) and of the help/error text. */
   id: string;
+  /** id of the row's label: the accessible name of a control that is a group, which a
+   * `<label htmlFor>` cannot name. */
+  labelId?: string;
   describedBy: string;
   invalid?: boolean;
   disabled?: boolean;
@@ -142,9 +147,12 @@ function NumberControl(p: ControlProps & { disabledByNull?: boolean }) {
           onChange={(e) => {
             const u = units.find((x) => x.id === e.target.value) ?? unit;
             setUnit(u);
-            // the stored value stays; it is shown in the new unit
-            if (typeof p.value === 'number') setText(numText(p.value, u));
-            else commit(text, u);
+            // the value stays and is shown in the new unit; text that was not a number is
+            // replaced by it, so its error goes too
+            if (typeof p.value === 'number') {
+              setText(numText(p.value, u));
+              p.onInvalid(null);
+            } else commit(text, u);
           }}
           data-testid={`setting-unit-${f.key}`}
         >
@@ -250,7 +258,7 @@ function Segmented(p: ControlProps & { choices: Choice[] }) {
   };
   return (
     <span className="stack" style={{ gap: 2 }}>
-      <span className="hstack settings-segmented" role="radiogroup" id={p.id} aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
+      <span className="hstack settings-segmented" role="radiogroup" id={p.id} aria-labelledby={p.labelId} aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
         {choices.map((c, i) => {
           const on = i === idx;
           return (
@@ -331,7 +339,7 @@ function ListControl(p: ControlProps) {
   const set = (next: string[]) => p.onChange(next);
   const isPath = f.type === 'path_list';
   return (
-    <div className="stack settings-list" style={{ gap: 4 }} id={p.id} role="group" aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
+    <div className="stack settings-list" style={{ gap: 4 }} id={p.id} role="group" aria-labelledby={p.labelId} aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
       {items.length === 0 && <span className="faint">{isPath ? 'No folders.' : 'None.'}</span>}
       {items.map((it, i) => (
         <span className="hstack" key={i}>
@@ -368,7 +376,7 @@ function ProjectListControl(p: ControlProps) {
   // projects that are allowed but no longer exist stay listed, so they can be removed
   const ids = [...projects.map((x) => x.id), ...[...chosen].filter((id) => !projects.some((x) => x.id === id))];
   return (
-    <div className="stack" style={{ gap: 4 }} id={p.id} role="group" aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
+    <div className="stack" style={{ gap: 4 }} id={p.id} role="group" aria-labelledby={p.labelId} aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
       <label className="hstack">
         <input type="checkbox" checked={all} disabled={p.disabled} onChange={(e) => p.onChange(e.target.checked ? null : [])} data-testid={`setting-null-${f.key}`} />
         {f.null_label ?? 'All projects'}
@@ -410,13 +418,16 @@ function SecretControl(p: ControlProps) {
   const { field: f } = p;
   const st = (p.stored ?? {}) as SecretState;
   const [replacing, setReplacing] = useState(false);
-  const [text, setText] = useState('');
+  // The input is uncontrolled: what is typed lives only in the DOM property and in the draft,
+  // never in a rendered `value` attribute (which page.content() or getAttribute would show).
+  // Clearing it means a new, empty input: `generation` is its key.
+  const [generation, setGeneration] = useState(0);
   // after a save or a discard the draft is gone: forget what was typed
   const [wasDrafted, setWasDrafted] = useState(p.drafted);
   if (wasDrafted !== p.drafted) {
     setWasDrafted(p.drafted);
     if (!p.drafted) {
-      setText('');
+      setGeneration((g) => g + 1);
       setReplacing(false);
     }
   }
@@ -447,18 +458,17 @@ function SecretControl(p: ControlProps) {
   return (
     <span className="hstack" data-testid={`setting-input-${f.key}`}>
       <input
+        key={generation}
         id={p.id}
         type="password"
         className={`input mono${p.invalid ? ' invalid' : ''}`}
         style={{ width: 280 }}
-        value={text}
         placeholder={st.set ? 'New key' : 'No key saved'}
         autoComplete="new-password"
         spellCheck={false}
         disabled={p.disabled}
         aria-describedby={p.describedBy}
         onChange={(e) => {
-          setText(e.target.value);
           // an empty field is no change (the saved key, if any, stays)
           p.onChange(e.target.value === '' ? undefined : e.target.value);
         }}
@@ -470,7 +480,7 @@ function SecretControl(p: ControlProps) {
           className="btn"
           onClick={() => {
             setReplacing(false);
-            setText('');
+            setGeneration((g) => g + 1);
             p.onChange(undefined);
           }}
         >
@@ -490,8 +500,11 @@ function UnitMapControl(p: ControlProps) {
   const set = (si: string, u: string) => p.onChange(normalizeUnits({ ...map, [si]: u }));
   const preset = same(normalizeUnits(map), {}) ? 'si' : same(normalizeUnits(map), IMPERIAL_UNITS) ? 'imperial' : 'custom';
   return (
-    <div className="stack" style={{ gap: 6, width: '100%' }} id={p.id} role="group" aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
-      <span className="hstack" role="radiogroup" aria-label="Unit preset">
+    <div className="stack" style={{ gap: 6, width: '100%' }} id={p.id} role="group" aria-labelledby={p.labelId} aria-describedby={p.describedBy} data-testid={`setting-input-${f.key}`}>
+      <span className="hstack" role="radiogroup" aria-labelledby={`${p.labelId ?? ''} ${p.id}-preset`.trim()}>
+        <span id={`${p.id}-preset`} className="dim">
+          Preset
+        </span>
         {(
           [
             ['si', 'SI', {}],
@@ -573,6 +586,31 @@ export function ReadOnlyRow({ label, value, help, mono = true, children }: { lab
         </span>
         <CopyButton text={value} label={label} />
         {children}
+      </div>
+    </div>
+  );
+}
+
+/** "Connect a client": the MCP client configuration for this installation, ready to copy. */
+export function McpConnect({ client }: { client: McpClient }) {
+  const id = useId();
+  const text = mcpClientSnippet(client);
+  return (
+    <div className="settings-row" data-testid="settings-mcp-connect">
+      <div className="settings-label">
+        <span id={`${id}-l`}>Connect a client</span>
+        <span id={`${id}-h`} className="dim settings-help">
+          Add this to the MCP client&apos;s own configuration for your user (not to a project file an AI agent could edit). What the client may do is set above.
+        </span>
+      </div>
+      <div className="settings-control stack" style={{ gap: 6, alignItems: 'stretch' }}>
+        {!client.available && <span className="warn-text">This copy of AeroForge does not include the MCP server, so a client cannot start it yet.</span>}
+        <pre className="mono settings-snippet" tabIndex={0} aria-labelledby={`${id}-l`} aria-describedby={`${id}-h`} data-testid="settings-mcp-snippet">
+          {text}
+        </pre>
+        <span className="hstack">
+          <CopyButton text={text} label="client configuration" />
+        </span>
       </div>
     </div>
   );

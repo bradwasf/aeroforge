@@ -27,6 +27,7 @@ from aeroforge.model.aircraft import Aircraft, evaluate_expression, output_names
 from aeroforge.model.canonical import canonical_json, sha256_hex
 from aeroforge.project import Actor, Project, ProjectExistsError
 from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
+from aeroforge.service import install_info
 from aeroforge.service.activity import ActivityRegistry
 from aeroforge.service.edits import Edit, apply_edits, validate_model
 from aeroforge.service.errors import (
@@ -328,7 +329,10 @@ class AeroForgeService:
         out = {"execution": self.settings.model_dump(mode="json"), "hardware": hardware(),
                **m.describe(_parsed),
                "context": {"host_app": self.host_app, "home": str(self.home),
-                           "state_dir": str(self.state_dir)}}
+                           "state_dir": str(self.state_dir),
+                           "components_dir": install_info.components_dir(),
+                           "tools_dir": install_info.tools_dir(),
+                           "mcp_client": install_info.mcp_client(self.home)}}
         return out
 
     def update_settings(self, changes: dict[str, Any], *, by: HumanSession) -> dict[str, Any]:

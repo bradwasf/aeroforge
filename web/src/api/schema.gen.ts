@@ -2097,6 +2097,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** McpClientConfig */
+        McpClientConfig: {
+            /** Args */
+            args: string[];
+            /**
+             * Available
+             * @description Whether the MCP server is installed with this copy
+             */
+            available: boolean;
+            /** Command */
+            command: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ModelChoice */
         ModelChoice: {
             /**
@@ -2890,6 +2904,11 @@ export interface components {
         };
         /** SettingsContext */
         SettingsContext: {
+            /**
+             * Components Dir
+             * @description Component store (solvers and databases)
+             */
+            components_dir?: string | null;
             /** Home */
             home: string;
             /**
@@ -2897,8 +2916,15 @@ export interface components {
              * @description 'desktop' inside the desktop app
              */
             host_app?: string | null;
+            /** @description How an MCP client starts this installation's MCP server */
+            mcp_client?: components["schemas"]["McpClientConfig"] | null;
             /** State Dir */
             state_dir: string;
+            /**
+             * Tools Dir
+             * @description Folder searched first for solver programs
+             */
+            tools_dir?: string | null;
         } & {
             [key: string]: unknown;
         };

@@ -233,10 +233,21 @@ class UiSettings(BaseModel):
     @field_validator("display_units")
     @classmethod
     def _units(cls, v: dict[str, str]) -> dict[str, str]:
+        # display units also decide how a bare number typed in the UI is read, so each must be
+        # a unit the unit table knows, of the same quantity as the SI unit it stands for
+        from aeroforge.model.units import UNITS
+
         for k, u in v.items():
             if not _unit_symbol(k) or not _unit_symbol(u):
                 raise ValueError("display units map unit symbols to unit symbols "
                                  "(at most 40 characters each)")
+            if k not in UNITS:
+                raise ValueError(f"display units: {k!r} is not a known unit")
+            if u not in UNITS:
+                raise ValueError(f"display units: {u!r} is not a known unit")
+            if UNITS[u].dim != UNITS[k].dim:
+                raise ValueError(f"display units: {u!r} does not measure the same quantity "
+                                 f"as {k!r}")
         return v
 
 

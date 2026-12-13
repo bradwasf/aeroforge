@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryCache } from '../../src/api/query';
-import { FieldControl, type ControlProps } from '../../src/components/settings/controls';
+import { FieldControl, McpConnect, type ControlProps } from '../../src/components/settings/controls';
 import {
   bestUnit,
   BYTE_UNITS,
@@ -38,6 +38,8 @@ import {
   applyLabel,
   type Drafts,
   type FieldDesc,
+  mcpClientSnippet,
+  normalizeUnits,
   type SettingsDoc,
   type SettingsUpdate,
 } from '../../src/lib/settings';
@@ -335,6 +337,13 @@ describe('UI preferences sync (decisions)', () => {
     expect(uiChanges(dflt, { theme: 'dark', units: { m: 'm' } })).toEqual({ 'ui.theme': 'dark' });
     expect(uiChanges(dflt, { theme: 'system', units: IMPERIAL_UNITS as Record<string, string> })).toEqual({ 'ui.display_units': IMPERIAL_UNITS });
   });
+  it('keeps only display units the menus offer', () => {
+    expect(normalizeUnits('ft')).toEqual({});
+    expect(normalizeUnits(['ft'])).toEqual({});
+    expect(normalizeUnits(null)).toEqual({});
+    expect(normalizeUnits({ m: 'furlong', kg: 'N', s: 'min', Pa: 'Pa', N: 3 })).toEqual({ s: 'min' });
+    expect(normalizeUnits(IMPERIAL_UNITS)).toEqual(IMPERIAL_UNITS);
+  });
   it('ignores an invalid ui section', () => {
     expect(uiPrefsOf(doc({ 'ui.theme': 'dark' }))).toEqual({ theme: 'dark', units: {} });
     expect(uiPrefsOf(doc({}, [{ section: 'ui', message: 'x', effect: 'y', fields: [] }]))).toBeNull();
@@ -373,6 +382,50 @@ describe('UI preferences sync (startUiSync)', () => {
     stop();
   });
 
+  it('a failed copy-up keeps the local preferences and is tried again', async () => {
+    themeStore.set('dark');
+    app.set((s) => ({ ...s, displayUnits: { m: 'ft' } }));
+    const unavailable = Object.assign(new Error('Service Unavailable'), { status: 503, body: null });
+    const put = vi
+      .fn<(b: SettingsUpdate) => Promise<SettingsDoc>>()
+      .mockRejectedValueOnce(unavailable)
+      .mockImplementation(async (b) => doc({ ...b.changes }));
+    const stop = startUiSync({ getSettings: async () => doc(), putSettings: put });
+    await vi.runAllTimersAsync();
+    expect(put).toHaveBeenCalledTimes(1);
+    // not synced, and nothing local was overwritten by the service's defaults
+    expect(store.get('aeroforge.ui.synced')).toBeUndefined();
+    expect(themeStore.get()).toBe('dark');
+    expect(app.get().displayUnits).toEqual({ m: 'ft' });
+    // the next settings (a refetch, a reconnect) try the copy-up again
+    queryCache.set('settings', doc());
+    await vi.runAllTimersAsync();
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put).toHaveBeenLastCalledWith({ changes: { 'ui.theme': 'dark', 'ui.display_units': { m: 'ft' } } });
+    expect(store.get('aeroforge.ui.synced')).toBe('1');
+    stop();
+  });
+
+  it('copies up only display units the menus offer', async () => {
+    // an old cache held a single unit string; others were hand-edited
+    app.set((s) => ({ ...s, displayUnits: 'ft' as unknown as Record<string, string> }));
+    themeStore.set('dark');
+    const put = vi.fn(async (b: SettingsUpdate) => doc({ ...b.changes }));
+    let stop = startUiSync({ getSettings: async () => doc(), putSettings: put });
+    await vi.runAllTimersAsync();
+    expect(put).toHaveBeenCalledWith({ changes: { 'ui.theme': 'dark' } });
+    stop();
+    store.clear();
+    queryCache.clear();
+    themeStore.set('system');
+    app.set((s) => ({ ...s, displayUnits: { m: 'furlong', kg: 'lb', s: 'm', rad: 'rad' } }));
+    put.mockClear();
+    stop = startUiSync({ getSettings: async () => doc(), putSettings: put });
+    await vi.runAllTimersAsync();
+    expect(put).toHaveBeenCalledWith({ changes: { 'ui.display_units': { kg: 'lb' } } });
+    stop();
+  });
+
   it('afterwards the service wins, and local changes are sent', async () => {
     store.set('aeroforge.ui.synced', '1');
     themeStore.set('dark');
@@ -391,6 +444,24 @@ describe('UI preferences sync (startUiSync)', () => {
     expect(themeStore.get()).toBe('system');
     expect(app.get().displayUnits).toEqual({});
     stop();
+  });
+});
+
+describe('connecting an MCP client', () => {
+  const client = { command: 'uv', args: ['--directory', '/src/AeroForge', 'run', 'aeroforge-mcp', '--home', '/data/My "home"'], available: true };
+  it('is the mcpServers entry with the command and arguments as given', () => {
+    const text = mcpClientSnippet(client);
+    expect(JSON.parse(text)).toEqual({ mcpServers: { aeroforge: { command: 'uv', args: client.args } } });
+    expect(text).toContain('\n  "mcpServers"'); // indented, to paste as is
+  });
+  it('is shown read-only with a Copy button, and says when the server is missing', () => {
+    const html = renderToStaticMarkup(createElement(McpConnect, { client }));
+    expect(html).toContain('Connect a client');
+    expect(html).toContain('aeroforge-mcp');
+    expect(html).toContain('Copy');
+    expect(html).not.toMatch(/<(input|textarea)/);
+    expect(html).not.toContain('does not include the MCP server');
+    expect(renderToStaticMarkup(createElement(McpConnect, { client: { ...client, available: false } }))).toContain('does not include the MCP server');
   });
 });
 
@@ -452,6 +523,16 @@ describe('controls by registry type', () => {
     expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>dark</);
     expect(render(F.provider, null)).toMatch(/aria-checked="true"[^>]*>Automatic</); // the null choice
   });
+  it('group controls are named by the row label (a <label htmlFor> cannot name a group)', () => {
+    const named = (html: string, role: string) => expect(html).toMatch(new RegExp(`role="${role}"[^>]*aria-labelledby="c-label"|aria-labelledby="c-label"[^>]*role="${role}"`));
+    named(render(F.theme, 'dark', { labelId: 'c-label' }), 'radiogroup');
+    named(render(F.roots, ['/a'], { labelId: 'c-label' }), 'group');
+    named(render(F.projects, null, { labelId: 'c-label', projects: [] }), 'group');
+    const units = render(F.units, {}, { labelId: 'c-label' });
+    named(units, 'group');
+    expect(units).toMatch(/role="radiogroup" aria-labelledby="c-label c-preset"/);
+    expect(units).toContain('id="c-preset"');
+  });
   it('enum with more options: a select with the option description', () => {
     const html = render(F.tier, 'execute');
     expect(html).toContain('<select');
@@ -484,7 +565,8 @@ describe('controls by registry type', () => {
   it('secret: never pre-filled and never read back', () => {
     const empty = render(F.key, undefined, { stored: { set: false, origin: null, matches: false } });
     expect(empty).toContain('type="password"');
-    expect(empty).toContain('value=""');
+    // uncontrolled: no value attribute at all, so typed text never reaches the markup
+    expect(empty).not.toContain('value=');
     const saved = render(F.key, undefined, { stored: { set: true, origin: 'https://llm.example:8443', matches: true } });
     expect(saved).toContain('Key saved for https://llm.example:8443');
     expect(saved).toContain('Replace');
@@ -492,6 +574,7 @@ describe('controls by registry type', () => {
     // even while a new key is being typed, the stored state carries no key to show
     const typing = render(F.key, 'sk-secret-123', { drafted: true, stored: { set: false } });
     expect(typing).not.toContain('sk-secret-123');
+    expect(typing).not.toContain('value=');
     const other = render(F.key, undefined, { stored: { set: true, origin: 'https://a.example', matches: false } });
     expect(other).toContain('not sent');
   });

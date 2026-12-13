@@ -111,9 +111,9 @@ separation (SECURITY.md).
 **Fail closed for agents, fail soft for people.** A section that cannot be read never stops the
 app: its defaults are used and `GET /api/settings` reports it in `errors` with its effect.
 Settings shows it with the offending fields and offers two repairs: keep the valid fields
-(`repair`: only the keys that do not validate are dropped; if a dropped key falls back to a
-default that gives agents more room than the stored value, that needs the same confirmation as
-raising it) or reset the section. Either keeps the old bytes as an `invalid-*` copy.
+(`repair`: only the keys that do not validate are dropped) or reset the section. Either one
+lets agents run again under the section's limits, so, as for any write over an invalid
+section, every AI agent limit in it needs the same confirmation as raising it. Either keeps the old bytes as an `invalid-*` copy.
 Whatever acts for an agent refuses while a section it depends on is invalid, because the
 defaults could be looser than what the user wrote:
 

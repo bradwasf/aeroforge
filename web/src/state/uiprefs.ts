@@ -6,7 +6,9 @@
  * `localStorage` stays a cache for the first paint: `themeStore` and `app.displayUnits` load
  * from it at start-up and keep writing it. When the settings arrive, the service's values win;
  * the first time an origin syncs while the service still has the defaults, this origin's own
- * preferences are copied up once instead (`decideUiSync`). A local change (theme button,
+ * preferences are copied up once instead (`decideUiSync`); the origin counts as synced only
+ * once that copy-up was accepted, so a failed one is tried again. Units the menus do not offer
+ * are left out (`normalizeUnits`). A local change (theme button,
  * shortcut, a unit picker anywhere, Settings → Appearance) is sent to the service shortly after;
  * a `settings.updated` event from another window refetches the settings and applies them here.
  */
@@ -66,6 +68,7 @@ export function startUiSync(deps: UiSyncDeps = { getSettings: api.getSettings, p
     if (!Object.keys(changes).length) return;
     try {
       const doc = await deps.putSettings({ changes });
+      markSynced(); // only now: a failed copy-up is tried again with the next settings
       uiSyncStore.set({ error: null });
       queryCache.set('settings', doc);
     } catch (e) {
@@ -88,14 +91,13 @@ export function startUiSync(deps: UiSyncDeps = { getSettings: api.getSettings, p
       server = null; // an invalid `ui` section: keep the cache; Settings offers the repair
       return;
     }
-    const first = firstRun();
-    markSynced();
-    const d = decideUiSync(first, prefs, local());
+    const d = decideUiSync(firstRun(), prefs, local());
     server = prefs;
     if (d.action === 'push') {
-      schedule(); // the one-time copy-up of this origin's preferences
+      schedule(); // the one-time copy-up of this origin's preferences; marked synced once sent
       return;
     }
+    markSynced();
     if (timer) return; // a local change is waiting to be sent: it wins
     apply(d.prefs);
   };

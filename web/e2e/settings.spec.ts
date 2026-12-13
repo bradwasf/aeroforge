@@ -1,19 +1,25 @@
 /**
  * Settings screen against the real API and UI. Expectations (fixed before running):
  *  SE1 Settings opens from the topbar gear, with Mod+, and from the palette (one command per
- *      section: "AI agent limits" opens that section on the Advanced tab).
+ *      section: "AI agent limits" opens that section on the Advanced tab). Group controls are
+ *      named by their row's label; workspace shortcuts do not act behind the sheet; closing it
+ *      after the palette opened it gives focus to the Settings button.
  *  SE2 Changing "Analyses that may run at the same time" and saving: GET /api/settings has it.
- *  SE3 An out-of-range value shows its field error, Save stays disabled, nothing is saved.
+ *  SE3 An out-of-range value shows its field error (summarised once for the section), Save
+ *      stays disabled, nothing is saved.
  *  SE4 Raising an AI agent limit opens the confirmation (old → new · consequence); Cancel saves
  *      nothing, Raise limits saves it.
- *  SE5 After the custom endpoint's key is saved, the page says "Key saved", and no API
- *      response body ever contains the key.
+ *  SE5 While the key is typed it is in no attribute of the page; after it is saved, the page
+ *      says "Key saved", and no API response body ever contains the key.
  *  SE6 A value changed elsewhere while it is being edited here shows Keep mine / Use the new
  *      value; Keep mine then saves.
  *  SE7 A stored section with an unknown key is shown as invalid with the offending field;
- *      "Keep the valid fields" drops only that key.
+ *      "Keep the valid fields" drops only that key; for a section with AI agent limits it asks
+ *      first, and Cancel writes nothing.
  *  SE8 Theme and display units chosen in Settings are kept by the service (the `ui` section).
  *  SE9 At phone width the sheet fills the screen.
+ *  SE10 External AI clients shows the client configuration to copy (aeroforge-mcp with this
+ *      home); About shows the component store and the tools folder.
  * The shared e2e home is put back to the defaults afterwards.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -67,12 +73,29 @@ test('SE1: ways in', async ({ page }) => {
   await page.getByTestId('settings-close').click();
   await expect(sheet).toHaveCount(0);
 
-  await page.getByTestId('open-palette').click();
+  // the palette from the keyboard, with nothing focused: there is nowhere to give focus back to
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('ControlOrMeta+K');
   await page.getByRole('combobox', { name: 'Command' }).fill('settings agent limits');
   await page.getByRole('option', { name: /AI agent limits/ }).first().click();
   await expect(sheet.getByRole('tab', { name: 'Advanced' })).toHaveAttribute('aria-selected', 'true');
   await expect(sheet.getByTestId('settings-section-agent_limits')).toBeVisible();
   await expect(sheet.getByTestId('settings-nav-agent_limits')).toHaveAttribute('aria-current', 'true');
+  // a group control is named by its row's label
+  await expect(sheet.getByRole('group', { name: 'Folders agents may import from' })).toBeVisible();
+
+  // workspace shortcuts do not act behind the sheet (the palette, the theme)
+  await page.getByTestId('settings-search').focus();
+  const theme = await page.locator('html').getAttribute('data-theme');
+  await page.keyboard.press('ControlOrMeta+K');
+  await page.keyboard.press('ControlOrMeta+Shift+L');
+  await expect(page.getByRole('combobox', { name: 'Command' })).toHaveCount(0);
+  expect(await page.locator('html').getAttribute('data-theme')).toBe(theme);
+
+  // so closing gives focus to the Settings button, not to the page body
+  await page.getByTestId('settings-close').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId('open-settings')).toBeFocused();
 });
 
 test('SE2 + SE3: save a value; an invalid one saves nothing', async ({ page, request }) => {
@@ -83,6 +106,8 @@ test('SE2 + SE3: save a value; an invalid one saves nothing', async ({ page, req
 
   await input.fill('0');
   await expect(sheet.getByTestId('setting-error-execution.max_workers')).toContainText('from 1 to 256');
+  await expect(sheet.getByTestId('settings-errors-performance')).toHaveText(/1 setting needs attention: Analyses that may run at the same time/);
+  await expect(input).toHaveAttribute('aria-describedby', /-err/);
   await expect(sheet.getByTestId('settings-save-performance')).toBeDisabled();
   expect((await values(request))['execution.max_workers']).toBe(4);
 
@@ -135,7 +160,12 @@ test('SE5: the API key is saved and never read back', async ({ page, request }) 
   expect(set.ok(), await set.text()).toBe(true);
   await open(page);
   const sheet = await openSection(page, 'custom_endpoint', 'Advanced');
-  await sheet.getByTestId('secret-input').fill(KEY);
+  const input = sheet.getByTestId('secret-input');
+  await input.pressSequentially(KEY);
+  await expect(input).toHaveValue(KEY);
+  // while it is typed, the key is in no attribute and nowhere in the page's markup
+  expect(await input.getAttribute('value')).toBeNull();
+  expect(await page.content()).not.toContain(KEY);
   await sheet.getByTestId('settings-save-custom_endpoint').click();
   await expect(sheet.getByTestId('secret-state')).toContainText('Key saved for http://127.0.0.1:9');
   await expect(sheet.getByTestId('secret-input')).toHaveCount(0);
@@ -150,7 +180,11 @@ test('SE6: a change made elsewhere while editing', async ({ page, request }) => 
   await open(page);
   const sheet = await openSection(page, 'run_limits', 'Advanced');
   const input = sheet.getByTestId('setting-input-execution.node_timeout_s');
+  // text that is not a number, then another unit: the value is shown again, and its error goes
+  await input.fill('soon');
+  await expect(sheet.getByTestId('setting-error-execution.node_timeout_s')).toHaveText('Enter a number.');
   await sheet.getByTestId('setting-unit-execution.node_timeout_s').selectOption('min');
+  await expect(sheet.getByTestId('setting-error-execution.node_timeout_s')).toHaveCount(0);
   await input.fill('30');
   // another window (here: a script) saves the same setting
   const other = await request.put('/api/settings', { data: { changes: { 'execution.node_timeout_s': 7200 } } });
@@ -184,7 +218,27 @@ test('SE7: repair an invalid section by keeping the valid fields', async ({ page
   await expect(sheet.getByTestId('settings-notice')).toContainText('removed imports.bogus');
   const v = await values(request);
   expect(v['imports.max_triangles']).toBe(2000);
-  const r = await request.get('/api/settings');
+  let r = await request.get('/api/settings');
+  expect(((await r.json()) as { errors: unknown[] }).errors).toEqual([]);
+
+  // a section with AI agent limits: keeping its valid fields lets agents run again under
+  // them, so it asks first, and Cancel writes nothing
+  writeFileSync(file, JSON.stringify({ agent: { max_cases_per_run: 10000, tier: 'agent', junk: 1 } }));
+  await page.keyboard.press('Escape');
+  await open(page); // a file edited by hand is read on the next load
+  await openSection(page, 'agent_limits', 'Advanced');
+  const agentBanner = sheet.getByTestId('settings-problem-agent');
+  await expect(agentBanner).toContainText('agent.junk');
+  await agentBanner.getByTestId('settings-repair-agent').click();
+  const dlg = page.getByTestId('settings-confirm');
+  await expect(dlg).toContainText('Experiment cases per run');
+  await dlg.getByTestId('settings-confirm-cancel').click();
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ agent: { max_cases_per_run: 10000, tier: 'agent', junk: 1 } });
+  await agentBanner.getByTestId('settings-repair-agent').click();
+  await page.getByTestId('settings-confirm-ok').click();
+  await expect(agentBanner).toHaveCount(0);
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ agent: { max_cases_per_run: 10000, tier: 'agent' } });
+  r = await request.get('/api/settings');
   expect(((await r.json()) as { errors: unknown[] }).errors).toEqual([]);
 });
 
@@ -199,6 +253,22 @@ test('SE8: appearance applies at once and is kept by the service', async ({ page
   // another origin or window gets them from the service
   await request.put('/api/settings', { data: { changes: { 'ui.theme': 'light' } } });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('SE10: connecting an MCP client, and where things are kept', async ({ page, request }) => {
+  const ctx = ((await (await request.get('/api/settings')).json()) as { context: { home: string; components_dir: string; tools_dir: string } }).context;
+  await open(page);
+  const sheet = await openSection(page, 'mcp', 'Advanced');
+  const snippet = sheet.getByTestId('settings-mcp-snippet');
+  const cfg = JSON.parse((await snippet.textContent()) ?? '') as { mcpServers: { aeroforge: { command: string; args: string[] } } };
+  const args = cfg.mcpServers.aeroforge.args;
+  expect(args).toContain('aeroforge-mcp');
+  expect(args[args.indexOf('--home') + 1]).toBe(ctx.home);
+  await expect(sheet.getByTestId('settings-mcp-connect').getByRole('button', { name: 'Copy client configuration' })).toBeVisible();
+  await sheet.getByRole('tab', { name: 'Basic' }).click();
+  await sheet.getByTestId('settings-nav-about').click();
+  await expect(sheet.getByTestId('setting-readonly-Component store')).toContainText(ctx.components_dir);
+  await expect(sheet.getByTestId('setting-readonly-Tools folder')).toContainText(ctx.tools_dir);
 });
 
 test('SE9: full screen at phone width', async ({ page }) => {

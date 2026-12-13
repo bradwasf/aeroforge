@@ -15,7 +15,9 @@ The MCP server uses the official `mcp` SDK (MIT) and runs over stdio. Install it
 uv run aeroforge-mcp [--home DIR] [--tier read|propose|report|execute|agent] \
                      [--allow-run PATTERN ...] [--import-root DIR ...] [--agent-name NAME]
 ```
-Example client configuration (Claude Desktop, Claude Code, or any stdio MCP client):
+Settings → Advanced → *External AI clients (MCP)* → **Connect a client** shows this entry for
+your installation and home, ready to copy. Its shape (Claude Desktop, Claude Code, or any stdio
+MCP client):
 ```json
 {"mcpServers": {"aeroforge": {
   "command": "uv",

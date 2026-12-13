@@ -8,6 +8,7 @@
  * See docs/design/settings.md.
  */
 import type { components } from '../api/schema.gen';
+import { displayUnitsFor } from './units';
 
 type S = components['schemas'];
 /** The named properties of a generated schema type (without its open `[key: string]` part). */
@@ -456,8 +457,18 @@ export const IMPERIAL_UNITS: Readonly<Record<string, string>> = {
 };
 
 /** Drop entries that equal their SI unit (the stored map lists only the changes). */
-export function normalizeUnits(units: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(units).filter(([si, u]) => si !== u));
+/**
+ * The display-unit map without SI entries and without anything the unit menus do not offer:
+ * a string, an array, a unit of another quantity or an unknown symbol (from an old or
+ * hand-edited local cache) is dropped rather than sent to the service.
+ */
+export function normalizeUnits(units: unknown): Record<string, string> {
+  if (!units || typeof units !== 'object' || Array.isArray(units)) return {};
+  return Object.fromEntries(
+    Object.entries(units as Record<string, unknown>).filter(
+      (e): e is [string, string] => typeof e[1] === 'string' && e[0] !== e[1] && displayUnitsFor(e[0]).includes(e[1]),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -498,4 +509,22 @@ export function uiChanges(server: UiPrefs, local: UiPrefs): Record<string, unkno
   if (server.theme !== local.theme) out['ui.theme'] = local.theme;
   if (!same(normalizeUnits(server.units), normalizeUnits(local.units))) out['ui.display_units'] = normalizeUnits(local.units);
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// connecting an MCP client
+// ---------------------------------------------------------------------------------------------
+export interface McpClient {
+  command: string;
+  args: readonly string[];
+  available: boolean;
+}
+
+/**
+ * The `mcpServers` entry an MCP client needs to start this installation's server (Claude
+ * Desktop, Claude Code and other stdio clients read this shape). Paths and a command only: the
+ * server needs no key or token.
+ */
+export function mcpClientSnippet(cfg: Pick<McpClient, 'command' | 'args'>): string {
+  return JSON.stringify({ mcpServers: { aeroforge: { command: cfg.command, args: [...cfg.args] } } }, null, 2);
 }

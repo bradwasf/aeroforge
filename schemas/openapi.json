@@ -2507,6 +2507,34 @@
         "title": "LinearisedEstimate",
         "type": "object"
       },
+      "McpClientConfig": {
+        "additionalProperties": true,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "available": {
+            "description": "Whether the MCP server is installed with this copy",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "args",
+          "available"
+        ],
+        "title": "McpClientConfig",
+        "type": "object"
+      },
       "ModelChoice": {
         "additionalProperties": true,
         "properties": {
@@ -4864,6 +4892,18 @@
       "SettingsContext": {
         "additionalProperties": true,
         "properties": {
+          "components_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Component store (solvers and databases)",
+            "title": "Components Dir"
+          },
           "home": {
             "title": "Home",
             "type": "string"
@@ -4880,9 +4920,32 @@
             "description": "'desktop' inside the desktop app",
             "title": "Host App"
           },
+          "mcp_client": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpClientConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How an MCP client starts this installation's MCP server"
+          },
           "state_dir": {
             "title": "State Dir",
             "type": "string"
+          },
+          "tools_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Folder searched first for solver programs",
+            "title": "Tools Dir"
           }
         },
         "required": [

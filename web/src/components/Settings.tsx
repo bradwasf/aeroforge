@@ -19,6 +19,7 @@ import { useHealth, useProjects, useSettings } from '../api/hooks';
 import { queryCache, useQuery } from '../api/query';
 import type { AssistantStatus } from '../api/types';
 import { providerLine } from '../lib/assistant';
+import { commandForShortcut } from '../lib/commands';
 import {
   applyLabel,
   buildRequest,
@@ -51,7 +52,7 @@ import { app, closeSettings, useApp, type SettingsView } from '../state/app';
 import { useDraft } from '../state/drafts';
 import { uiSyncStore } from '../state/uiprefs';
 import { ErrorBanner, Loading, Tabs } from './bits';
-import { FieldControl, ReadOnlyRow } from './settings/controls';
+import { FieldControl, McpConnect, ReadOnlyRow } from './settings/controls';
 
 /** The read-only section added to the registry's: where this installation keeps its data. */
 const ABOUT: SectionDesc = { id: 'about', level: 'basic', title: 'About this installation', description: 'Where AeroForge keeps its data on this computer.', fields: [] };
@@ -63,7 +64,11 @@ export function Settings() {
   return view ? <SettingsSheet view={view} /> : null;
 }
 
-/** Keep keyboard focus inside `ref` while mounted; restore it to where it was on unmount. */
+/**
+ * Keep keyboard focus inside `ref` while mounted; on unmount, give it back to where it was or,
+ * when that is gone (opened from the command palette, which has closed), to the topbar's
+ * Settings button.
+ */
 function useFocusTrap(ref: React.RefObject<HTMLElement | null>, initial?: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     const restore = document.activeElement;
@@ -89,7 +94,8 @@ function useFocusTrap(ref: React.RefObject<HTMLElement | null>, initial?: React.
     el?.addEventListener('keydown', onKey);
     return () => {
       el?.removeEventListener('keydown', onKey);
-      if (restore instanceof HTMLElement && restore.isConnected) restore.focus();
+      if (restore instanceof HTMLElement && restore.isConnected && restore !== document.body) restore.focus();
+      else document.querySelector<HTMLElement>('[data-testid="open-settings"]')?.focus();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }
@@ -262,8 +268,10 @@ function SettingsSheet({ view }: { view: SettingsView }) {
       else tryClose();
       return;
     }
-    // the workspace's single-key shortcuts must not act behind the sheet; Mod combos still do
-    if (!e.metaKey && !e.ctrlKey) e.stopPropagation();
+    // no workspace shortcut acts behind the sheet: single keys (which still type), and Mod
+    // combos (Mod+R, Mod+Enter, …) too, whose browser default (a reload) stays off as elsewhere
+    if ((e.metaKey || e.ctrlKey || e.altKey) && commandForShortcut(e.nativeEvent)) e.preventDefault();
+    e.stopPropagation();
   };
 
   // --- rendering --------------------------------------------------------------------------
@@ -303,6 +311,8 @@ function SettingsSheet({ view }: { view: SettingsView }) {
     // text that is not a value yet, or an edit the client can already tell is out of range
     const blocked = keys.some((k) => k in typing || (k in drafts && checkValue(fieldsByKey.get(k)!, drafts[k]!.value) !== null));
     const looser = previewLoosening(fields, drafts);
+    // one polite summary per section; each field's own text is tied to it by aria-describedby
+    const errs = fields.filter((f) => ctx.errors[f.key] ?? (f.key in drafts ? checkValue(f, drafts[f.key]!.value) : null)).map((f) => f.label);
     const H = heading;
     return (
       <section key={s.id} className="settings-section" aria-labelledby={`settings-h-${s.id}`} data-testid={`settings-section-${s.id}`}>
@@ -316,6 +326,10 @@ function SettingsSheet({ view }: { view: SettingsView }) {
         ))}
         {immediate && sync.error && <div className="banner warn">Display preferences are used here but could not be saved: {sync.error}</div>}
         <SectionFields section={s} fields={fields} ctx={ctx} />
+        {s.id === 'mcp' && doc?.context?.mcp_client && <McpConnect client={doc.context.mcp_client} />}
+        <p className="sr-only" role="status" aria-live="polite" data-testid={`settings-errors-${s.id}`}>
+          {errs.length === 0 ? '' : `${errs.length === 1 ? '1 setting needs' : `${errs.length} settings need`} attention: ${errs.join(', ')}.`}
+        </p>
         {notice?.section === s.id && (
           <div className={`banner ${notice.kind === 'ok' ? 'info' : notice.kind}`} role={notice.kind === 'err' ? 'alert' : 'status'} data-testid="settings-notice">
             {notice.text}
@@ -565,7 +579,9 @@ function Row({ f, ctx }: { f: FieldDesc; ctx: RowContext }) {
   return (
     <div className={`settings-row${drafted ? ' changed' : ''}`} data-testid={`setting-${f.key}`} data-changed={drafted || undefined}>
       <div className="settings-label">
-        <label htmlFor={id}>{f.label}</label>
+        <label id={`${id}-label`} htmlFor={id}>
+          {f.label}
+        </label>
         <span id={`${id}-help`} className="dim settings-help">
           {f.help}
           {extra && <> {extra}</>}
@@ -586,6 +602,7 @@ function Row({ f, ctx }: { f: FieldDesc; ctx: RowContext }) {
           stored={stored}
           drafted={drafted}
           id={id}
+          labelId={`${id}-label`}
           describedBy={describedBy}
           invalid={!!error}
           disabled={ctx.disabled}
@@ -633,7 +650,7 @@ function Row({ f, ctx }: { f: FieldDesc; ctx: RowContext }) {
           </span>
         )}
         {error && (
-          <span id={`${id}-err`} className="field-err" role="alert" data-testid={`setting-error-${f.key}`}>
+          <span id={`${id}-err`} className="field-err" data-testid={`setting-error-${f.key}`}>
             {error}
           </span>
         )}
@@ -693,6 +710,8 @@ function About({ doc, version }: { doc: SettingsDoc | undefined; version: string
       <div className="settings-fields">
         {ctx && <ReadOnlyRow label="Data folder" value={ctx.home} help="Your projects and these settings. Chosen when AeroForge starts, so it is not a setting." />}
         {ctx && <ReadOnlyRow label="State folder" value={ctx.state_dir} help="This computer's sign-in token and the saved API key; never part of your project data." />}
+        {ctx?.components_dir && <ReadOnlyRow label="Component store" value={ctx.components_dir} help="Solvers and databases installed through Updates & Data." />}
+        {ctx?.tools_dir && <ReadOnlyRow label="Tools folder" value={ctx.tools_dir} help="Searched first for solver programs (for example a build of AVL or XFOIL)." />}
         {version && <ReadOnlyRow label="Version" value={version} mono={false} />}
         {hw && (
           <ReadOnlyRow
