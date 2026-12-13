@@ -652,11 +652,11 @@ FAMILIES = {"F1": f1_cases, "F2": f2_cases, "F3": f3_cases, "F4": f4_cases, "F5"
 
 # ----------------------------------------------------------------------------- child probe
 PROBE = r"""
-import dataclasses, json, math, os, resource, sys, threading, time
+import dataclasses, json, math, os, sys, threading, time
+from aeroforge.portable.limits import peak_rss_bytes
 LIMIT_MB = float(sys.argv[3])
 def rss_mb():
-    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return r / 2**20 if sys.platform == "darwin" else r / 2**10
+    return peak_rss_bytes() / 2**20
 r0 = rss_mb()
 def watchdog():
     while True:

@@ -49,6 +49,7 @@ changed here.
 | `project/fsutil.py:144` | `O_NOFOLLOW` | `os.path.islink` check before `open` (racy, documented) | guarded |
 | `project/fsutil.py:94` | `rename` over an open file | `ERROR_SHARING_VIOLATION` retries (`retry_sharing`) | portable |
 | `portable/limits.py:185` | `resource.setrlimit(RLIMIT_CPU/RLIMIT_AS)` | Job Object `PerProcessUserTimeLimit` / `ProcessMemoryLimit` | portable (tested on Windows x64); `resource` imported only inside the POSIX function |
+| `portable/limits.py` (`peak_rss_bytes`) | `getrusage(RUSAGE_SELF).ru_maxrss` (own peak resident set) | peak working set, `PeakWorkingSetSize` of `K32GetProcessMemoryInfo` | portable (tested on Windows x64 and arm64, `test_portable_limits.py`); the geometry-import safety tests' child probes measure with it |
 | `solvers/execution.py:476` | `preexec_fn` (rlimits between `fork` and `exec`) | Job Object assigned after `CreateProcess` | portable: the Windows runner (`:454`) never passes `preexec_fn` |
 | `solvers/execution.py:475`, `:383` | `start_new_session=True`, `os.killpg(SIGTERM→SIGKILL)` | `CREATE_NEW_PROCESS_GROUP`, `CTRL_BREAK_EVENT`, `TerminateJobObject` | portable (timeout path tested on Windows x64) |
 | `solvers/execution.py:365` | `os.waitid(WNOWAIT)` (leader not reaped) | not needed: a job handle cannot hit a recycled PID | POSIX-only branch |
