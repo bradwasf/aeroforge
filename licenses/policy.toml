@@ -1165,10 +1165,11 @@ records are AeroForge's and ship under the repository licence (pyproject license
 GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.
 """
 notes = """
-The outbound licence for AeroForge's own data compilations is pending-decision
-(licenses/data-and-models.md, "AeroForge's own non-code material"). This override follows the
-repository licence candidate; re-evaluate the expression once it is decided (an open-data
-licence such as CC-BY-4.0 or CC0-1.0 would replace it).
+The outbound licence of the benchmark compilation was decided on 2026-12-13: GPL-3.0-or-later,
+the repository licence (licenses/data-and-models.md, "AeroForge's own non-code material"). The
+evidence above still calls it the licence candidate because the built fragment
+(packaging/components/built/aeroforge-benchmarks-any.json) records that text in its licence
+reasons; reword it at the next rebuild of the component.
 """
 
 # --------------------------------------------------------------------------------------------

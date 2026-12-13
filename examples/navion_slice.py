@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: CC0-1.0
 """M2 vertical slice: the Ryan/North American Navion end to end through the AeroForge Python API.
 
 The twelve steps, each a call to the service API (the same calls the HTTP API, the MCP tools

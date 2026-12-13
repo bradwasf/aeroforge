@@ -13,13 +13,16 @@ Rules:
   not established or compatibility open — do not use for essential functionality until
   resolved), **not-used** (present in a dependency, AeroForge does not use it; listed so nobody
   starts using it unknowingly), **pending-decision** (AeroForge's own material; licence decision
-  pending).
+  pending), **decided** (AeroForge's own material; licence chosen by the maintainer, date given),
+  **resolved** (a needs-review question settled by the project's written assessment in the row;
+  this is the project's assessment, not legal advice).
 - Facts and physical constants are not copyrightable as such, but tables, compilations and
   documents can be; record the source of every reference table used in tests in `SOURCES.md`
   as well.
 
 Last reviewed: 2026-12-10 against the locked environment (`uv.lock`), AeroSandbox 4.2.10,
-NeuralFoil 0.3.3.
+NeuralFoil 0.3.3. Licences of AeroForge's own non-code material, the Förster 2015 row and the
+reference-aircraft row updated 2026-12-13.
 
 ## Model weights
 
@@ -75,12 +78,12 @@ matches the installed wheel, so a new data file is noticed at the next gate.
 
 | Asset | Source | Licence | Evidence | Status |
 |---|---|---|---|---|
-| Vertical-slice reference aircraft | Not yet selected | — | — | pending — when chosen, record each document/table used (publisher, report number, URL, licence or public-domain basis, e.g. U.S. Government work under 17 U.S.C. §105) here and in `SOURCES.md`; proprietary manufacturer data and data under NDA or non-commercial terms are excluded by AeroForge's open-source licensing policy |
+| Vertical-slice reference aircraft: Ryan/North American Navion (`data/reference/navion/`: `source-data.json`, `navion.aircraft.json`, `drawing-measurements.json`; benchmark case `validation/benchmarks/cases/suit1972.navion.flight-derivatives.json`) | `SOURCES.md` [SUIT-TND6643] NASA TN D-6643 (NTRS 19720011369), [TEPER-CR96008] NASA CR-96008 / STI TR-176-1 (NTRS 19690022405), [SHIVERS-TND5857] NASA TN D-5857 (NTRS 19700022370) | TN D-6643: U.S. Government work (NASA, 17 U.S.C. §105). CR-96008 is a contractor report (Systems Technology Inc.) and TN D-5857 a NASA technical note; no copyright determination for either is recorded in the repository. The values used are numeric facts | TN D-6643: NTRS API record, `copyright.determinationType` GOV_PUBLIC_USE_PERMITTED, `distribution` PUBLIC, read 2026-12-10 (recorded in the benchmark case's `source.licence`). All three: citation, URL and PDF SHA-256 in `source-data.json` `sources`, accessed 2026-12-10. Only tabulated values and positions measured from Teper's Fig. X-1 three-view are used (`measure_fig_x1.py`); no text, figure or PDF is committed | verified (TN D-6643); **needs-review** (document status of CR-96008 and TN D-5857: read their NTRS copyright determinations; the values are used as cited facts) |
 | F-16-class reference airplane data: NASA TP 1538 Table I, Table III, Appendices A–B, Fig. 15 (`validation/benchmarks/cases/nguyen1979.f16.tp1538-table3.json`, `data/reference/f16-tp1538/`) | `SOURCES.md` [NGUYEN-TP1538], NTRS 19800005879 | U.S. Government work (NASA, 17 U.S.C. §105); the tabulated values are facts | NTRS API citation 19800005879, read 2026-12-11: `copyright.determinationType` GOV_PUBLIC_USE_PERMITTED, `distribution` PUBLIC; PDF SHA-256 in the case file. The PDF is not committed | verified. Only flight-dynamics data are used; the report's air-combat tracking task is not used |
 | WGS 84 constants (NIMA TR8350.2) | `SOURCES.md` [NIMA-TR8350.2] | Defining constants are facts; document is a U.S. DoD (NIMA) publication | `SOURCES.md` entry; the licence/public-domain status of the document itself was not checked | needs-review (document status only; constants are used as facts) |
 | SI conversion factors (NIST SP 811) | `SOURCES.md` [NIST-SP811] | NIST publications are U.S. Government works | `SOURCES.md` entry; NIST copyright statement not read in this review | needs-review (document status only; exact factors are definitions) |
 | NASA TMR NACA 0012 grid 113×33 (`validation/reference/tmr/n0012_113-33.p2dfmt.gz`) | TMBWG/turbmodels commit 20a39f5, `NACA0012_grids/` (`SOURCES.md` [TMR-GRID-113]) | CC0-1.0 | repository `LICENSE` (CC0 1.0 Universal), read 2026-12-10; hash and provenance in `validation/reference/tmr/PROVENANCE.json` | verified — committed (61 kB gzip) for the SU2 smoke test |
-| Crazyflie 2.0 reference quadcopter: identified mass, inertia, thrust/ω/torque maps, motor transfer function and rotor drag (`analyses/multirotor/crazyflie2_source_data.json`) | Förster 2015, ETH Zurich bachelor thesis (`SOURCES.md` [FOERSTER2015]) | document: In Copyright – Non-Commercial Use Permitted (rightsstatements.org InC-NC/1.0, ETH Research Collection record) | record read 2026-12-11. Only numeric results (published fits) are used, as cited facts. No text, figures or tables are reproduced beyond the numbers and their locations | needs-review: AeroForge's open-source licensing policy excludes data under non-commercial terms; whether published numeric identification results fall under that exclusion is unresolved |
+| Crazyflie 2.0 reference quadcopter: identified mass, inertia, thrust/ω/torque maps, motor transfer function and rotor drag (`analyses/multirotor/crazyflie2_source_data.json`) | Förster 2015, ETH Zurich bachelor thesis (`SOURCES.md` [FOERSTER2015]) | document: In Copyright – Non-Commercial Use Permitted (rightsstatements.org InC-NC/1.0, ETH Research Collection record) | record read 2026-12-11. Only numeric results (published fits) are used, as cited facts. No text, figures or tables are reproduced beyond the numbers and their locations | **resolved 2026-12-13, kept** (the project's assessment, not legal advice): the InC-NC/1.0 statement covers the thesis as a document. AeroForge uses only its published numeric identification results, cited with their locations, and reproduces no text, figures or tables beyond those numbers. Numeric measurement results are facts, not protected expression, so the policy's exclusion of non-commercial data is not taken to apply to them. Re-assess if more than numbers is ever taken from the thesis |
 | Crazyflie firmware constants, mixer layout, PID gains and the 2015 thrust-stand table | Bitcraze crazyflie-firmware commit 7adfec60 (`SOURCES.md` [BITCRAZE-FW]) | GPL-3.0 | repository licence and file headers read 2026-12-11. Numbers and published equations only, no code copied | verified |
 | Crazyflie 2.0 and 250 mAh battery datasheet values | Bitcraze datasheets (`SOURCES.md` [BITCRAZE-DS-CF20], [BITCRAZE-DS-250MAH]) | manufacturer datasheets, no licence stated | specification values used as cited facts | needs-review (document status only) |
 | Crazyflie propeller geometry and isolated static C_T/C_P | UIUC Propeller Database Vol. 2 (`SOURCES.md` [UIUC-PROPDB-V2]) | no licence stated on the site | data files read 2026-12-11. The values are transcribed into the source-data JSON | needs-review |
@@ -89,8 +92,9 @@ matches the installed wheel, so a new data file is noticed at the next gate.
 
 | Asset | Licence | Status |
 |---|---|---|
-| Documentation (`docs/`, `*.md`) | Not yet chosen. Options: same licence as code (GPL-3.0-or-later) or CC-BY-SA-4.0 (one-way compatible with GPLv3). | pending-decision |
-| Example notebooks and example aircraft definitions | Not yet chosen; examples are usually best under a permissive licence (e.g. CC0-1.0 or MIT) so users can copy them into their own projects. | pending-decision |
+| Documentation (`docs/`, `*.md` written by the project) | GPL-3.0-or-later, the same as the code (`LICENSE`). | decided 2026-12-13 |
+| Benchmark case data (`validation/benchmarks/cases/*.json`, the schema, the transcription records; the `aeroforge-benchmarks` component) | The compilation (selection, arrangement, notes, transcription records) is under GPL-3.0-or-later. The underlying measured data are U.S. Government works, as recorded per case in `source.licence`. | decided 2026-12-13 |
+| Examples (`examples/`; at present `examples/navion_slice.py`; there are no example notebooks or separate example aircraft files yet) | CC0-1.0 (`examples/LICENSE`, legal text `licenses/texts/CC0-1.0-legalcode.txt`), so users can copy them into their own projects. Data the examples read from elsewhere in the repository (e.g. `data/reference/navion/`) keep their own rows above. Test fixtures such as `aeroforge.testing.example_aircraft_dict` are part of the `aeroforge` package and stay GPL-3.0-or-later. | decided 2026-12-13 |
 | Generated artefacts (tables, plots, validation reports) | Inherit the licences of their inputs (data above) and of AeroForge. | track per artefact |
 
 ## Data in redistributed components (T23 component manager)
@@ -105,7 +109,7 @@ carry or deliberately leave out. Component distribution is redistribution.
 | ISA sample values (`isa_data/isa_sample_values.csv`) | `neuralfoil` (AeroSandbox wheel) | **no** (removed) | unknown (engineeringtoolbox.com copy) | `isa_data/CITATION.md` | not-used |
 | ISA layer table (`isa_data/isa_table.csv`, 8 rows) | `neuralfoil` (AeroSandbox wheel) | **yes** | facts: base altitudes, lapse rates and base temperatures that define the standard atmosphere (ISO 2533 / [US76] Table 4); CITATION.md says copied from Wikipedia | `import aerosandbox` reads it at import time (`atmosphere/_isa_atmo_functions.py`, measured: import fails without it); rows 1–7 equal [US76] Table 4 (Hb, LM,b, TM,b); the 84.852 km row gives −86.28 °C (186.87 K) where [US76] gives 186.946 K (checked 2026-12-10 against `crates/aeroforge-atmos/src/isa.rs`) | shipped as facts; **flagged for maintainer review** |
 | Turbine engine data, wind statistics, Thingiverse 3-D assets | `neuralfoil` (AeroSandbox wheel) | **no** (removed) | unknown / per-item | rows above | not-used / must not ship |
-| Benchmark case files (14 cases), schema, transcription records | `aeroforge-benchmarks` 0.1.0 | yes | compilation: GPL-3.0-or-later (repository licence candidate); data: U.S. Government works, NTRS `GOV_PUBLIC_USE_PERMITTED` / distribution PUBLIC per case | `LICENCE-EVIDENCE.json` in the artifact; build refuses a case without the NTRS determination | verified (sources); **pending-decision** (outbound data licence) |
+| Benchmark case files (14 cases), schema, transcription records | `aeroforge-benchmarks` 0.1.0 | yes | compilation: GPL-3.0-or-later; data: U.S. Government works, NTRS `GOV_PUBLIC_USE_PERMITTED` / distribution PUBLIC per case | `LICENCE-EVIDENCE.json` in the artifact; build refuses a case without the NTRS determination | verified (sources); decided 2026-12-13 (outbound: GPL-3.0-or-later for the compilation; row in "AeroForge's own non-code material") |
 | GNU GPL v2 text, Xplot11 LGPL v2 text | `xfoil`, `avl` | yes (COPYING, COPYING.LIB) | licence texts | hashes pinned in the definitions | verified |
 
 ## Adding an entry
