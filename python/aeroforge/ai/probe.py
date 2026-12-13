@@ -148,7 +148,17 @@ def npm_shim_node_script(shim: str) -> str | None:
     m = _NPM_SHIM_NODE_RUN.match(lines[-1])
     if not m:
         return None
-    script = os.path.join(os.path.dirname(shim), *m.group(1).split("\\"))
+    base = os.path.abspath(os.path.dirname(shim))
+    script = os.path.abspath(os.path.join(base, *m.group(1).split("\\")))
+    # confined to the shim's folder: a drive-relative or rooted part ("C:x.js", "\\x.js")
+    # would otherwise resolve somewhere the shim itself never runs
+    try:
+        inside = os.path.commonpath([os.path.normcase(base), os.path.normcase(script)]) == \
+            os.path.normcase(base)
+    except ValueError:  # another drive (Windows)
+        inside = False
+    if not inside:
+        return None
     return script if os.path.isfile(script) else None
 
 
@@ -161,6 +171,19 @@ class BatchArgumentsRefused(OSError):
 #: empty argument is written as ``""``, which it also leaves alone.
 _BATCH_INERT = re.compile(r"[A-Za-z0-9_.:/\\+@~-]*")
 
+#: Characters that make ``cmd.exe`` split or act on the batch file's own path. Python quotes
+#: the path only when it holds a space or tab, so the metacharacters matter only without one
+#: (``C:\\Program Files (x86)\\...`` is quoted and safe); ``%`` (variable expansion) and line
+#: breaks matter even inside quotes.
+_BATCH_PATH_UNSAFE_UNQUOTED = re.compile(r'[&|<>^()!]')
+_BATCH_PATH_UNSAFE = re.compile(r'[%"\r\n]')
+
+
+def _batch_path_safe(path: str) -> bool:
+    if _BATCH_PATH_UNSAFE.search(path):
+        return False
+    return bool(re.search(r"[ \t]", path)) or not _BATCH_PATH_UNSAFE_UNQUOTED.search(path)
+
 
 def _is_batch(path: str) -> bool:
     # CreateProcess also runs "x.cmd." and "x.cmd " as batch files
@@ -171,8 +194,9 @@ def launch_argv(argv: list[str], env: Mapping[str, str], platform: str) -> list[
     """The command line to start ``argv`` with.
 
     Unchanged except on Windows for a batch file: an npm shim that runs a Node script becomes
-    ``[node, script, *args]`` (the ``node.exe`` beside the shim, else the one on ``env``'s
-    PATH, as the shim itself would pick); any other batch file is started as it is if every
+    ``[node, script, *args]`` (the ``node.exe`` beside the shim, else the first one on
+    ``env``'s PATH; unlike the shim's own ``cmd.exe`` lookup, never the working folder);
+    any other batch file is started as it is if every
     argument is inert to ``cmd.exe``, and :class:`BatchArgumentsRefused` is raised otherwise.
     Python quotes arguments for the program's C runtime, not for ``cmd.exe``, which would
     act on ``&``, ``|``, ``%VAR%`` or a line break in an argument (the "BatBadBut" class).
@@ -187,7 +211,8 @@ def launch_argv(argv: list[str], env: Mapping[str, str], platform: str) -> list[
             "node", {**env, "PATHEXT": ";".join(exts)}, platform)
         if node and os.path.splitext(node)[1].lower() in (".exe", ".com"):
             return [node, script, *argv[1:]]
-    if all(_BATCH_INERT.fullmatch(a) for a in argv[1:]):
+    if _batch_path_safe(argv[0]) and all(
+            _BATCH_INERT.fullmatch(a) for a in argv[1:]):
         return list(argv)
     raise BatchArgumentsRefused(
         f"{argv[0]} is a batch file, and Windows would pass its arguments through cmd.exe, "

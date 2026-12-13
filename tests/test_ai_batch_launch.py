@@ -120,6 +120,37 @@ def test_other_batch_files_get_only_inert_arguments(tmp_path, name):
             launch_argv([bat, "--settings", arg], {}, "win32")
 
 
+@pytest.mark.parametrize("path,ok", [
+    ("C:\\tools\\claude.cmd", True),
+    ("C:\\Program Files (x86)\\x\\claude.cmd", True),  # quoted (space): metacharacters inert
+    ("C:\\Users\\A&B\\claude.cmd", False),  # unquoted: cmd.exe splits at &
+    ("C:\\Users\\A^B\\claude.cmd", False),
+    ("C:\\Users\\A&B C\\claude.cmd", True),
+    ("C:\\x%TEMP%y\\claude.cmd", False),  # % expands even inside quotes
+    ("C:\\x y\\a%b%\\claude.cmd", False),
+])
+def test_a_batch_file_path_cmd_exe_would_reread_is_refused(path, ok):
+    """The batch file's own path: Python quotes it only when it holds a space or tab."""
+    if ok:
+        assert launch_argv([path, *INERT], {}, "win32") == [path, *INERT]
+    else:
+        with pytest.raises(BatchArgumentsRefused):
+            launch_argv([path, *INERT], {}, "win32")
+
+
+@pytest.mark.parametrize("rel", ["..\\outside.js", "node_modules\\..\\..\\outside.js"])
+def test_an_npm_shim_script_outside_the_shims_folder_is_not_trusted(tmp_path, rel):
+    """A shim naming a script outside its own folder is an ordinary batch file (refused with
+    unsafe arguments), never a Node script AeroForge would start."""
+    (tmp_path / "outside.js").write_text("// elsewhere\n", encoding="utf-8")
+    d = tmp_path / "npm"
+    d.mkdir()
+    shim = npm_node_shim(d / "claude.cmd", rel)
+    assert npm_shim_node_script(str(shim)) is None
+    with pytest.raises(BatchArgumentsRefused):
+        launch_argv([str(shim), *UNSAFE], {"PATH": ""}, "win32")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows batch files")
 def test_a_refused_turn_says_why(tmp_path):
     """The turn's spawn turns the refusal into a turn error, not an internal failure."""

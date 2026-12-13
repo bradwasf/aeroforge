@@ -159,9 +159,15 @@ built from the upstream sources above.
   or a line break (the project name in Claude's system prompt, a JSON setting) could be cut
   short or run as a command. Every agent process and probe is started through
   `probe.launch_argv`: an npm shim that only runs a Node script is started as
-  `node <script>` (the `node.exe` beside the shim, else the one on PATH, as the shim itself
-  picks), and any other batch file only with arguments `cmd.exe` leaves alone; otherwise the
-  launch is refused with an explanation (the turn ends with an error, a probe fails).
+  `node <script>` (the `node.exe` beside the shim, else the first one on PATH; unlike the
+  shim's own lookup, never the working folder), and any other batch file only with arguments
+  `cmd.exe` leaves alone and a path without `cmd.exe` metacharacters; otherwise the launch is
+  refused with an explanation (the turn ends with an error, a probe fails). Supported on
+  Windows: native `.exe` agent CLIs and npm's current `.cmd` shims. Other batch wrappers (pnpm,
+  yarn, npm 6, scoop or hand-written `.cmd` files) work for probes but are refused for turns,
+  whose arguments always include text `cmd.exe` would re-read. An `.exe` wrapper that itself
+  starts a batch file (some package-manager shims) brings `cmd.exe` back outside AeroForge's
+  control; point AeroForge at the real program instead.
 - **Sign-in** results are cached for 60 s and re-run on Re-scan. Only the CLI's own status
   command is used; AeroForge never reads, prints or copies credential files, and never runs a
   login: a signed-out provider shows its own login command for the user to run.
