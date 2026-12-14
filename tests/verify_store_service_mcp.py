@@ -1,6 +1,6 @@
 """MCP server conformance: the real ``python -m aeroforge.mcp.server`` stdio process, driven by
-a raw newline-delimited JSON-RPC client written here (not the SDK client), every message
-validated against the official MCP JSON Schema for protocol revision 2025-11-25 with the
+a raw newline-delimited JSON-RPC client written here (not the SDK client). The S tests validate
+every message against the official MCP JSON Schema for protocol revision 2025-11-25 with the
 independent ``jsonschema`` implementation (Draft 2020-12).
 
 References: MCP specification 2025-11-25 (basic, lifecycle, server/tools, transports/stdio,
@@ -8,8 +8,8 @@ utilities/ping) at https://modelcontextprotocol.io/specification/2025-11-25 and 
 (https://www.jsonrpc.org/specification).
 
 The schema is not vendored (see ``validation/scripts/fetch_mcp_schema.py``): set
-``AEROFORGE_MCP_SCHEMA`` to its path. Without it, the schema-validation assertions are skipped
-and the protocol assertions (ids, error codes, notifications, framing) still run.
+``AEROFORGE_MCP_SCHEMA`` to its path. Without it the S tests are skipped (with that reason) and
+the P tests (ids, error codes, notifications, framing) still run.
 
 P1  initialize 2025-11-25: same version, ``tools`` capability, InitializeResult
 P2  initialize with an unsupported version: another supported version (or −32602)
@@ -24,6 +24,10 @@ P10 ping with string and integer ids: echoed exactly, empty result
 P11 a notification gets no response
 P12 an invalid Request object: −32600; the server stays up
 P13 stdout: one UTF-8 JSON-RPC message per line, nothing else
+S1  every message of the scripted session against its schema definition (each stdout line a
+    JSONRPCMessage; results InitializeResult, ListToolsResult, CallToolResult; errors
+    JSONRPCErrorResponse)
+S2  the initialize responses of P2/P3 against InitializeResult or JSONRPCErrorResponse
 """
 
 from __future__ import annotations
@@ -59,16 +63,25 @@ def _official_schema() -> dict[str, Any] | None:
 SCHEMA = _official_schema()
 
 
-def conforms(instance: Any, definition: str) -> None:
-    """Validate against ``#/$defs/<definition>`` of the official schema (skip if absent)."""
-    if SCHEMA is None:
-        return
+NEEDS_SCHEMA = pytest.mark.skipif(SCHEMA is None, reason=(
+    f"official MCP schema not available: set {SCHEMA_ENV} to the file that "
+    "validation/scripts/fetch_mcp_schema.py downloads"))
+
+
+def schema_errors(instance: Any, definition: str) -> list[str]:
+    """Violations of ``#/$defs/<definition>`` of the official schema."""
     from jsonschema import Draft202012Validator
 
+    assert SCHEMA is not None
     v = Draft202012Validator({"$ref": f"#/$defs/{definition}", "$defs": SCHEMA["$defs"]})
-    errors = [f"{'/'.join(map(str, e.absolute_path))}: {e.message[:200]}"
-              for e in v.iter_errors(instance)]
-    assert errors == [], f"{definition}: {errors[:5]}"
+    return [f"{definition} {'/'.join(map(str, e.absolute_path))}: {e.message[:200]}"
+            for e in v.iter_errors(instance)]
+
+
+def _response_checks(r: dict[str, Any], result_def: str) -> list[tuple[Any, str]]:
+    if "error" in r:
+        return [(r, "JSONRPCErrorResponse")]
+    return [(r, "JSONRPCResultResponse"), (r["result"], result_def)]
 
 
 class RawMcp:
@@ -216,8 +229,6 @@ def session(home):
 # --- lifecycle ----------------------------------------------------------------------------------
 def test_p1_initialize_same_version_and_tools_capability(session):
     r = session["init"]
-    conforms(r, "JSONRPCResultResponse")
-    conforms(r["result"], "InitializeResult")
     assert r["jsonrpc"] == "2.0" and r["id"] == 1
     assert r["result"]["protocolVersion"] == "2025-11-25"
     assert "tools" in r["result"]["capabilities"]
@@ -235,9 +246,7 @@ def test_p2_p3_version_negotiation(home, requested):
     if "error" in r:  # the lifecycle page's error example
         assert requested not in HANDSHAKE_VERSIONS
         assert r["error"]["code"] == -32602
-        conforms(r, "JSONRPCErrorResponse")
         return
-    conforms(r["result"], "InitializeResult")
     got = r["result"]["protocolVersion"]
     if requested in HANDSHAKE_VERSIONS:
         assert got == requested
@@ -252,7 +261,6 @@ def test_p10_ping_ids_echoed_with_empty_result(session):
         msgs = session[key]
         assert len(msgs) == 1, msgs
         r = msgs[0]
-        conforms(r, "JSONRPCResultResponse")
         assert r["id"] == id_ and type(r["id"]) is type(id_)
         assert r["result"] == {}
 
@@ -267,8 +275,6 @@ def test_p4_tools_list(session):
     from jsonschema import Draft202012Validator
 
     r = session["tools"]
-    conforms(r, "JSONRPCResultResponse")
-    conforms(r["result"], "ListToolsResult")
     tools = r["result"]["tools"]
     names = [t["name"] for t in tools]
     assert tools and len(names) == len(set(names))
@@ -284,8 +290,6 @@ def test_p4_tools_list(session):
 @pytest.mark.parametrize("key", ["list_projects", "get_model"])
 def test_p5_tool_call_result_and_text_mirror(session, key):
     r = session[key]
-    conforms(r, "JSONRPCResultResponse")
-    conforms(r["result"], "CallToolResult")
     res = r["result"]
     assert res.get("isError") in (None, False), res
     sc = res["structuredContent"]
@@ -297,11 +301,9 @@ def test_p5_tool_call_result_and_text_mirror(session, key):
 def test_p6_unknown_tool_is_never_a_success(session):
     r = session["unknown_tool"]
     if "error" in r:
-        conforms(r, "JSONRPCErrorResponse")
         assert r["error"]["code"] == -32602
         print("P6 unknown tool: protocol error -32602")
         return
-    conforms(r["result"], "CallToolResult")
     assert r["result"].get("isError") is True, r
     print("P6 unknown tool: isError result (not a protocol error)")
 
@@ -312,9 +314,7 @@ def test_p7_schema_violating_arguments_are_never_a_success(session):
     accepted = []
     for (tool, case), r in cases.items():
         if "error" in r:
-            conforms(r, "JSONRPCErrorResponse")
             continue
-        conforms(r["result"], "CallToolResult")
         if r["result"].get("isError") is not True:
             accepted.append((tool, case))
     print(f"P7: {len(cases)} schema-violating calls, accepted: {accepted}")
@@ -335,14 +335,12 @@ def test_p8_parse_error(session):
     r = session["parse_error"]
     assert session["alive_after_parse_error"][-1]["result"] == {}
     assert r is not None, "no response to an invalid JSON line"
-    conforms(r, "JSONRPCErrorResponse")
     assert r["error"]["code"] == -32700
     assert r.get("id", None) is None
 
 
 def test_p9_method_not_found(session):
     r = session["no_method"]
-    conforms(r, "JSONRPCErrorResponse")
     assert r["id"] == 14 and r["error"]["code"] == -32601
 
 
@@ -355,6 +353,41 @@ def test_p12_invalid_request(session):
     assert r.get("id") in (5, None)
 
 
+# --- schema ---------------------------------------------------------------------------------------
+@NEEDS_SCHEMA
+def test_s1_session_messages_conform_to_the_official_schema(session):
+    checks: list[tuple[Any, str]] = [(json.loads(raw), "JSONRPCMessage")
+                                     for raw in session["lines"]]
+    checks += _response_checks(session["init"], "InitializeResult")
+    for key in ("ping_str", "ping_int", "after_notification", "alive_after_parse_error",
+                "alive_after_invalid"):
+        checks += [(m, "JSONRPCResultResponse") for m in session[key]]
+    checks += _response_checks(session["tools"], "ListToolsResult")
+    for key in ("list_projects", "get_model", "unknown_tool", "no_method"):
+        checks += _response_checks(session[key], "CallToolResult")
+    for r in session["bad_args"].values():
+        checks += _response_checks(r, "CallToolResult")
+    for key in ("parse_error", "invalid_request"):
+        if session[key] is not None:
+            checks.append((session[key], "JSONRPCErrorResponse"))
+    errors = [e for inst, d in checks for e in schema_errors(inst, d)]
+    print(f"S1: {len(checks)} validations against the official schema, errors: {len(errors)}")
+    assert errors == [], errors[:5]
+
+
+@NEEDS_SCHEMA
+@pytest.mark.parametrize("requested", ["1999-01-01", "2025-06-18", "2025-11-25"])
+def test_s2_initialize_responses_conform_to_the_official_schema(home, requested):
+    c = RawMcp(home)
+    try:
+        r = c.initialize(requested)
+    finally:
+        c.close()
+    errors = [e for inst, d in _response_checks(r, "InitializeResult")
+              for e in schema_errors(inst, d)]
+    assert errors == [], errors[:5]
+
+
 # --- framing --------------------------------------------------------------------------------------
 def test_p13_stdout_carries_only_jsonrpc_messages(session):
     lines = session["lines"]
@@ -365,7 +398,6 @@ def test_p13_stdout_carries_only_jsonrpc_messages(session):
         assert "\n" not in text[:-1].rstrip("\r")
         msg = json.loads(text)
         assert isinstance(msg, dict)
-        conforms(msg, "JSONRPCMessage")
         assert msg["jsonrpc"] == "2.0"
         if "id" in msg and "method" not in msg:
             assert ("result" in msg) != ("error" in msg), msg

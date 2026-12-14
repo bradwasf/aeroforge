@@ -1,9 +1,12 @@
 """Project store: independent clause checks of docs/modules/graph.md "Companion: project store
 trust and integrity" and the result-store key binding (``project/results.py``).
 
-S1  result record moved to another key (R5-4 re-check)
+S1  result record moved to another key
 S2  concurrent writer processes, compare-and-swap on the head
 S3  black-box crash consistency: SIGKILL of a writer process at random times
+S3b steered crash injection: the writer dies before each of its file-system calls in turn, or
+    leaves a torn log line, in each store operation (commit, approve, head move, logged file
+    write, logged directory swap)
 S4  exclusive create race
 S5  case-variant revision file names are damage
 S6  ``log_event`` refuses the store's own event names and non-``str`` names
@@ -22,6 +25,7 @@ import json
 import multiprocessing as mp
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -176,6 +180,52 @@ def _check_invariants(root: Path) -> list[str]:
     return bad
 
 
+_HEXNAME = re.compile(r"^[0-9a-f]{64}\.json$")
+_STAGED = re.compile(r"^\.(.+\.[A-Za-z0-9_]+\.tmp|build-.+|old-.+|aborted-.+)$")
+
+
+def _check_recovered(root: Path, known: set[str]) -> tuple[list[str], list[str]]:
+    """R1, R2, R4 after recovery: the head's revision is readable; every revision a
+    ``head_moved`` or ``revision_approved`` event names is readable; every path is a known
+    one, a hash-named revision or approval, or a staging leftover (returned)."""
+    bad: list[str] = []
+    p = Project.open(root)
+    events = list(p.events())
+    head = json.loads((root / "project.json").read_bytes())["head"]
+    if head is not None:
+        try:
+            p.model()
+        except Exception as e:
+            bad.append(f"R1 head {head[:12]} unreadable: {type(e).__name__}: {e}")
+    named = {e["revision"] for e in events if e["event"] in ("head_moved", "revision_approved")
+             and e.get("revision")}
+    for rid in named:
+        try:
+            p.model(rid)
+        except Exception as e:
+            bad.append(f"R2 {rid[:12]} named by the log, unreadable: {type(e).__name__}")
+    leftovers = []
+    for f in root.rglob("*"):
+        rel = f.relative_to(root).as_posix()
+        if rel in known:
+            continue
+        if f.parent.name in ("revisions", "approvals") and _HEXNAME.match(f.name):
+            continue
+        if _STAGED.match(f.name) or any(_STAGED.match(part) for part in f.relative_to(root).parts):
+            leftovers.append(rel)
+            continue
+        bad.append(f"R4 unexpected path {rel}")
+    for r in p.revisions():
+        if not _HEXNAME.match(f"{r.id}.json"):
+            bad.append(f"R4 revisions() lists {r.id!r}")
+    return bad, leftovers
+
+
+def _recovery_actions(root: Path) -> set[str]:
+    return {a for e in Project.open(root).events() if e["event"] == "log_recovered"
+            for a in e.get("actions", [])}
+
+
 def test_s3_sigkill_at_random_times_never_leaves_inconsistent_state(tmp_path):
     root = tmp_path / "crash"
     Project.create(root, "crash")
@@ -184,6 +234,9 @@ def test_s3_sigkill_at_random_times_never_leaves_inconsistent_state(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"}
     violations: list[str] = []
     kills = 40
+    known = {f.relative_to(root).as_posix() for f in root.rglob("*")} | {
+        "revisions", "approvals", "log.intent"}
+    leftovers: list[str] = []
     for run in range(kills):
         proc = subprocess.Popen([sys.executable, str(helper), "crash_writer", str(root),
                                  str(run * 1000)], stdout=subprocess.PIPE, text=True, env=env,
@@ -203,13 +256,138 @@ def test_s3_sigkill_at_random_times_never_leaves_inconsistent_state(tmp_path):
                 proc.wait(30)
         assert proc.returncode == -signal.SIGKILL, f"run {run}: writer ended {proc.returncode}"
         violations += [f"run {run}: {v}" for v in _check_invariants(root)]
+        bad, _left = _check_recovered(root, known)
+        violations += [f"run {run}: {v}" for v in bad]
         # I5: the store accepts a write after recovery
         Project.open(root).commit(_model(f"after-{run}"), author="h", author_kind="human",
                                   message="after", parent="head")
-    leftovers = [f.name for f in root.rglob("*") if f.is_file() and ".tmp" in f.name]
+    leftovers = _check_recovered(root, known)[1]
     print(f"S3: {kills} kills, {len(list((root / 'revisions').glob('*.json')))} revisions, "
-          f"{len(violations)} violations, temp leftovers: {len(leftovers)}")
+          f"{len(violations)} violations, temp leftovers: {len(leftovers)}, "
+          f"recovery actions: {sorted(_recovery_actions(root))}")
     assert violations == []
+
+
+# --- S3b: steered crash injection ------------------------------------------------------------
+OLD_NOTES = {"a.txt": b"note a: old\n", "b.txt": b"note b: old\n"}
+OLD_REPORT = {"report.md": b"# old\n", "evidence.json": b"{\"v\": 1}\n"}
+S3B_OPS = ("commit", "approve", "set_head", "write_logged", "swap_logged")
+
+
+def _s3b_template(root: Path) -> None:
+    """Two revisions (head on the second, unapproved), two logged notes, one report."""
+    Project.create(root, "inject")
+    p = Project.open(root)
+    for i in (1, 2):
+        p.commit(_model(f"inject-{i}"), author="h", author_kind="human", message=f"r{i}",
+                 parent="head")
+    p.write_logged({root / "notes" / n: b for n, b in OLD_NOTES.items()}, "notes_written")
+    staged = root / "reports" / ".build-old"
+    staged.mkdir(parents=True)
+    for n, b in OLD_REPORT.items():
+        (staged / n).write_bytes(b)
+    p.swap_logged(staged, root / "reports" / "r1", "report_swapped")
+
+
+def _files(d: Path) -> dict[str, bytes]:
+    return {f.relative_to(d).as_posix(): f.read_bytes() for f in d.rglob("*") if f.is_file()}
+
+
+def _check_effects(root: Path, op: str, base_events: int) -> list[str]:
+    """R3: a logged file write or directory swap is wholly old or wholly new, new iff its
+    event is logged and recovery did not record it as not applied."""
+    bad: list[str] = []
+    events = list(Project.open(root).events())[base_events:]
+    not_applied = {x for e in events if e["event"] == "log_recovered"
+                   for x in (e.get("effect") or {}).get("not_applied", [])}
+    if op == "write_logged":
+        logged = any(e["event"] == "notes_written" for e in events)
+        for n in OLD_NOTES:
+            got = (root / "notes" / n).read_bytes()
+            want_new = logged and f"notes/{n}" not in not_applied
+            want = child.NEW_NOTES[n] if want_new else OLD_NOTES[n]
+            if got != want:
+                bad.append(f"R3 notes/{n}: {got!r}, expected {want!r} (logged={logged})")
+    if op == "swap_logged":
+        logged = any(e["event"] == "report_swapped" for e in events)
+        want = child.NEW_REPORT if logged and "reports/r1" not in not_applied else OLD_REPORT
+        got = _files(root / "reports" / "r1")
+        if got != want:
+            bad.append(f"R3 reports/r1 holds {sorted(got)}, expected {sorted(want)} "
+                       f"(logged={logged})")
+    return bad
+
+
+def _inject(tpl: Path, case: Path, op: str, mode: str, n: int) -> tuple[str, int]:
+    shutil.copytree(tpl, case, symlinks=True)
+    helper = Path(child.__file__)
+    env = {k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"}
+    r = subprocess.run([sys.executable, str(helper), "crash_inject", str(case), op, mode,
+                        str(n)], capture_output=True, text=True, env=env, cwd=helper.parent,
+                       timeout=120)
+    return r.stdout.strip(), r.returncode
+
+
+def test_s3b_steered_crash_injection_every_point_recovers(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    tpl = tmp_path / "template"
+    _s3b_template(tpl)
+    base_events = len(list(Project.open(tpl).events()))
+    known = {f.relative_to(tpl).as_posix() for f in tpl.rglob("*")} | {
+        f"reports/r1/{n}" for n in child.NEW_REPORT} | {"reports/r1/plots"}
+    violations: list[str] = []
+    actions: dict[str, int] = {}
+    cases = 0
+    leftovers = 0
+    per_op: dict[str, int] = {}
+    kept: dict[str, int] = {}  # staging leftovers still there after the next write
+    with ThreadPoolExecutor(2) as pool:
+        for op in S3B_OPS:
+            for mode in ("op", "half", "nonl"):
+                n, done = 0, False
+                while not done:
+                    batch = [n + 1, n + 2]
+                    n += 2
+                    outs = list(pool.map(
+                        lambda k, op=op, mode=mode: (k, *_inject(
+                            tpl, tmp_path / f"{op}-{mode}-{k}", op, mode, k)), batch))
+                    for k, out, rc in outs:
+                        case = tmp_path / f"{op}-{mode}-{k}"
+                        if rc == 0 and out.startswith("done"):
+                            done = True
+                            shutil.rmtree(case)
+                            continue
+                        assert rc == 9, f"{op} {mode} {k}: child ended {rc}: {out}"
+                        cases += 1
+                        per_op[f"{op}/{mode}"] = per_op.get(f"{op}/{mode}", 0) + 1
+                        tag = f"{op} {mode} n={k}"
+                        try:
+                            vs = _check_invariants(case)
+                            bad, left = _check_recovered(case, known)
+                            vs += bad + _check_effects(case, op, base_events)
+                            leftovers += len(left)
+                            for a in _recovery_actions(case):
+                                actions[a] = actions.get(a, 0) + 1
+                            # I5: the store accepts a write after recovery
+                            Project.open(case).commit(_model("after"), author="h",
+                                                      author_kind="human", message="after",
+                                                      parent="head")
+                            for x in _check_recovered(case, known)[1]:
+                                kind = re.sub(r"[0-9a-z_]{8}\.tmp$", "*.tmp",
+                                              re.sub(r"-[0-9a-f]{16}", "-*", x))
+                                kept[kind] = kept.get(kind, 0) + 1
+                        except Exception as e:
+                            vs = [f"{type(e).__name__}: {e}"]
+                        violations += [f"{tag}: {v}" for v in vs]
+                        shutil.rmtree(case)
+                    assert n < 400, f"{op} {mode}: no completion after {n} crash points"
+    print(f"S3b: {cases} crash cases {per_op}; violations: {len(violations)}; "
+          f"staging leftovers after recovery: {leftovers}; after the next write: {kept}; "
+          f"recovery actions (cases): {actions}")
+    assert violations == [], violations[:10]
+    assert {"roll_head_forward", "settle_effect", "truncate_torn_tail",
+            "complete_unterminated_line", "complete_head_move"} <= set(actions), actions
 
 
 # --- S4: exclusive create race ----------------------------------------------------------------

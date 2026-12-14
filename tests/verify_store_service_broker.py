@@ -12,6 +12,7 @@ C8 tokens are distinct 256-bit URL-safe strings.
 from __future__ import annotations
 
 import re
+import sys
 import threading
 import time
 
@@ -121,6 +122,43 @@ def test_c7_concurrent_consumers_exactly_one_wins():
     for t in ts:
         t.join(10)
     assert (len(wins), len(losses)) == (1, n - 1)
+
+
+def test_c7b_concurrent_consumers_exactly_one_wins_repeated_with_fine_switching():
+    """C7 repeated 200 times with the interpreter switching threads every microsecond, so a
+    check-then-remove window in ``consume_grant`` would be hit."""
+    b = ConfirmationBroker(lambda s: True)
+    n, reps = 16, 200
+    bad = []
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for rep in range(reps):
+            tok = b.request(_summary("d"), TERMS)
+            barrier = threading.Barrier(n)
+            wins: list[int] = []
+
+            def go(tok: str = tok, barrier: threading.Barrier = barrier,
+                   wins: list[int] = wins) -> None:
+                barrier.wait()
+                try:
+                    b.consume(tok, "d")
+                    wins.append(1)
+                except PermissionError:
+                    pass
+
+            ts = [threading.Thread(target=go) for _ in range(n)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
+            if len(wins) != 1:
+                bad.append((rep, len(wins)))
+    finally:
+        sys.setswitchinterval(old)
+    print(f"C7b: {reps} repetitions x {n} threads, repetitions without exactly one winner: "
+          f"{len(bad)}")
+    assert bad == []
 
 
 def test_c8_tokens_are_distinct_256_bit_urlsafe():

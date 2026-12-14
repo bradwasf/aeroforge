@@ -69,6 +69,88 @@ def crash_writer(root: str, start: int) -> None:
         i += 1
 
 
+# --- S3b: steered crash injection -------------------------------------------------------------
+INJECT_OPS = ("write", "fsync", "replace", "rename", "unlink", "mkdir", "rmdir", "ftruncate")
+NEW_NOTES = {"a.txt": b"note a: new\n", "b.txt": b"note b: new\n"}
+NEW_REPORT = {"report.md": b"# new\n", "evidence.json": b"{\"v\": 2}\n"}
+
+
+def _operation(p: Any, op: str) -> Any:
+    """The one store operation of an S3b case, ready to run (set-up done beforehand)."""
+    from pathlib import Path
+
+    from aeroforge.project import mint_human_approval_capability
+
+    root = Path(p.root)
+    hist = p.history()  # newest first: [r2, r1]
+    if op == "commit":
+        model = _model("inject-new")
+        return lambda: p.commit(model, author="h", author_kind="human", message="new",
+                                parent="head")
+    if op == "approve":
+        cap = mint_human_approval_capability("inject-human", session="inject-session")
+        return lambda: p.approve(hist[0].id, cap)
+    if op == "set_head":
+        return lambda: p.set_head(hist[1].id)
+    if op == "write_logged":
+        files = {root / "notes" / n: b for n, b in NEW_NOTES.items()}
+        return lambda: p.write_logged(files, "notes_written")
+    if op == "swap_logged":
+        staged = root / "reports" / ".build-new"
+        (staged / "plots").mkdir(parents=True)
+        for n, b in NEW_REPORT.items():
+            (staged / n).write_bytes(b)
+        return lambda: p.swap_logged(staged, root / "reports" / "r1", "report_swapped")
+    raise ValueError(op)
+
+
+def crash_inject(root: str, op: str, mode: str, n: int) -> None:
+    """S3b: run ``op`` once on the project at ``root`` and die with ``os._exit(9)``:
+    ``mode == "op"``: just before the ``n``-th call (1-based) of one of :data:`INJECT_OPS`;
+    ``mode in ("half", "nonl")``: at the ``n``-th log-line append, after writing half the
+    line or the whole line without its newline. Prints ``done <count>`` (and exits 0) if
+    the operation finished first, ``<count>`` being the calls (or appends) it made."""
+    import os
+
+    import aeroforge.project.store as store
+    from aeroforge.project import Project
+
+    p = Project.open(root)
+    run = _operation(p, op)
+    calls = 0
+    if mode == "op":
+        for name in INJECT_OPS:
+            real = getattr(os, name)
+
+            def wrapped(*a: Any, _real: Any = real, **k: Any) -> Any:
+                nonlocal calls
+                calls += 1
+                if calls == n:
+                    os._exit(9)
+                return _real(*a, **k)
+
+            setattr(os, name, wrapped)
+    else:
+        real_append = store.append_line
+
+        def torn(path: Any, line: str) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == n:
+                data = line.encode("utf-8")
+                data = data[: len(data) // 2] if mode == "half" else data
+                fd = os.open(path, os.O_WRONLY | os.O_APPEND)
+                os.write(fd, data)
+                os._exit(9)
+            real_append(path, line)
+
+        store.append_line = torn
+    run()
+    print(f"done {calls}", flush=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "crash_writer":
         crash_writer(sys.argv[2], int(sys.argv[3]))
+    elif sys.argv[1] == "crash_inject":
+        crash_inject(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]))
