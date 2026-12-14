@@ -122,7 +122,7 @@ class MassBuildupNode(AnalysisNode):
     """Σ mass, CG moment balance and parallel-axis inertia in the structural frame."""
 
     type_id = "mass.buildup"
-    version = "4"
+    version = "5"
     reads = ("/mass", "/propulsion/energy", "/uncertainty")
     produces = MassOutput
     fidelity = "empirical"
