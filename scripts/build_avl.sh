@@ -36,9 +36,7 @@ FC="${FC:-gfortran}"
 CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
 JOBS="${JOBS:-8}"
 EXE=""
-# MSYS2 names its environments in `uname -s`: MSYS_NT-*, MINGW64_NT-*, UCRT64_NT-*, CLANG64_NT-*,
-# CLANGARM64_NT-*; Cygwin CYGWIN_NT-*.
-case "$(uname -s)" in MINGW*|MSYS*|UCRT*|CLANG*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
 # GNU Fortran >= 10 rejects the sources' legacy argument-type mismatches unless given
 # -fallow-argument-mismatch; LLVM flang (MSYS2 CLANGARM64: there is no gfortran for Windows
 # arm64) has no such option.
@@ -68,7 +66,10 @@ fi
 build="$TOOLS/build/avl"
 rm -rf "$build"
 mkdir -p "$build"
-tar -xzf "$tgz" -C "$build"
+# The tarball holds one symbolic link, src/.#aero.f -> guppy@Harolds-MBP.home.19783: an
+# editor's lock file pointing nowhere. MSYS2 tar cannot create a link to a missing target and
+# fails, so it is left out (it is no source file).
+tar -xzf "$tgz" -C "$build" --exclude="$TOPDIR/src/.#*"
 src="$build/$TOPDIR"
 [[ -d "$src" ]] || { echo "unexpected tarball layout (no $TOPDIR)" >&2; exit 1; }
 

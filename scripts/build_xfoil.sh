@@ -52,9 +52,7 @@ FC="${FC:-gfortran}"
 CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
 JOBS="${JOBS:-8}"
 EXE=""
-# MSYS2 names its environments in `uname -s`: MSYS_NT-*, MINGW64_NT-*, UCRT64_NT-*, CLANG64_NT-*,
-# CLANGARM64_NT-*; Cygwin CYGWIN_NT-*.
-case "$(uname -s)" in MINGW*|MSYS*|UCRT*|CLANG*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
 # GNU Fortran >= 10 rejects the sources' legacy argument-type mismatches unless given
 # -fallow-argument-mismatch; LLVM flang (MSYS2 CLANGARM64: there is no gfortran for Windows
 # arm64) has no such option.
@@ -126,7 +124,9 @@ t0=$(date +%s)
 #    and Apple arm64 it only restates the default 64-bit ABI. The flags are therefore passed
 #    on the make command line (overriding the config, which is not edited) with -m64 kept on
 #    x86_64 only. Optimisation level and -fdefault-real-8 are identical on every platform.
-case "$(uname -m)" in x86_64|amd64|AMD64) MARCH="-m64";; *) MARCH="";; esac
+#    The target is the C compiler's (-dumpmachine), not `uname -m`: in MSYS2 on Windows arm64
+#    `uname -m` reports the x86_64 MSYS runtime, while clang there builds for aarch64.
+case "$("$CC" -dumpmachine 2>/dev/null || uname -m)" in x86_64*|amd64*|AMD64*) MARCH="-m64";; *) MARCH="";; esac
 PLT_FFLAGS="${MARCH:+$MARCH }-O2 -fdefault-real-8"
 PLT_CFLAGS="${MARCH:+$MARCH }-O2 -DUNDERSCORE -I/usr/X11/include"
 ( cd "$src/plotlib"
