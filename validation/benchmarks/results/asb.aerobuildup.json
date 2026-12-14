@@ -2,9 +2,9 @@
  "solver": "asb.aerobuildup",
  "solver_version": "4.2.10",
  "run": {
-  "date_utc": "2026-12-14T13:44:08Z",
-  "git_sha": "e283ba9242ba43263ff6184cc7aea574a2ee09bb",
-  "python": "3.13.18",
+  "date_utc": "2026-12-14T21:47:50Z",
+  "git_sha": "54d151ec1ef6feeba909c399d6b95bae278739b4",
+  "python": "3.13.7",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
    "asb.aerobuildup": "4.2.10",
@@ -21,7 +21,7 @@
    "value_use": "per-value 'use' in the case files: scored -> statistics (may set validated domains); reference_only -> reference_statistics (never validated domains); excluded / not_scored -> listed under 'unscored' with the reason",
    "within_uncertainty": "fraction of points with |error| <= the MEASUREMENT uncertainty (stated, stated repeatability or a labelled estimate); print resolution is never used; indeterminate where the measurement uncertainty is unknown; a non-finite prediction counts as a failure (n_non_finite) and as outside",
    "wing_conditions": "ISA sea level at M = 0.15 with every length scaled by k = Re_test / Re_sea-level(M) so that Re on the M.A.C. equals the test Re; re-run at the case's Mach bounds (TN 1270: 0.06 and 0.25, Re still matched) for the Mach sensitivity; alpha sweep -6..22 deg step 1 (root chord); slopes over (-4.0, 6.0) deg; 9 sections with linear chord, twist and thickness; parabolic tips (outer 5 % of the semispan) replaced by the straight construction tip (geometry.interpolation of each case)",
-   "avl_wings": "canonical Aircraft from the case (score.wing_aircraft): two sections (root, construction tip), linear chord/twist/camber as AVL interpolates; NACA ordinates from AeroSandbox's analytic generator at each section's printed thickness (199 points); AVL default lattice 12 x 24 with its lattice study; Prandtl-Glauert at the run Mach; error indicator of each derived quantity in diagnostics.avl_lattice_indicator (an indicator, not a bound)",
+   "avl_wings": "canonical Aircraft from the case (score.wing_aircraft): two sections (root, construction tip), linear chord/twist/camber (the AVL adapter inserts sections so that AVL's chord-weighted interpolation follows it within 0.01 deg); NACA ordinates from AeroSandbox's analytic generator at each section's printed thickness (199 points); AVL default lattice 12 x 24 with its lattice study; Prandtl-Glauert at the run Mach; error indicator of each derived quantity in diagnostics.avl_lattice_indicator (an indicator, not a bound)",
    "acceptance": "pre-registered tolerances (docs/modules/benchmarks.md, committed before the first AVL score): C_La 10 % of measured, alpha_L0 0.5 deg, C_m(L=0) 0.025, dC_m/dC_L 0.03; pre-registered for AVL, evaluated for asb.vlm for comparison",
    "lift_slope_diagnostic": "polar cl_alpha: measured least squares over tabulated |alpha| <= 6 deg; solver least squares over alpha -4..6 deg step 0.25 at the same Re, Mach and transition"
   },

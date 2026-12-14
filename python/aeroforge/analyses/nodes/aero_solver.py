@@ -205,6 +205,11 @@ class SweepSettings(Frozen):
     options: dict[str, Any] = Field(default_factory=dict)
     """Adapter-specific options passed through (AVL: ``nchord``, ``nspan``, …), as for
     ``aero.derivatives``."""
+    convergence: bool = True
+    """Let the adapter run its discretisation study (AVL: :data:`~aeroforge.solvers.aero.avl.
+    STUDY_LEVELS`, four extra lattices, ≈ 60–70 % more run time; an unconverged quantity
+    appears in ``solver_warnings``). ``False`` skips it (AVL then flags the result
+    ``avl.lattice_not_assessed``); only passed to the adapter when ``False``."""
 
 
 class AeroSweepNode(AnalysisNode):
@@ -212,7 +217,7 @@ class AeroSweepNode(AnalysisNode):
     :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` contract (role ``aero_sweep``)."""
 
     type_id = "aero.sweep"
-    version = "2"
+    version = "3"
     reads = AERO_READS
     produces = AeroSweepOutput
     solver = "aero_coefficients"
@@ -243,6 +248,7 @@ class AeroSweepNode(AnalysisNode):
                     for a in alphas
                 ],
                 **({"options": dict(st.options)} if st.options else {}),
+                **({} if st.convergence else {"convergence": False}),
             },
         )
         v = out.values
@@ -269,8 +275,10 @@ class DerivativeSettings(Frozen):
     mass_case: str = "all_items"
     """Mass case of the ``mass`` input: weight to trim and the moment reference (its CG)."""
     convergence: bool = True
-    """Run the adapter's discretisation study at the trim point (AVL: lattice halved twice)
-    and report whether it converged (``lattice_converged``)."""
+    """Run the adapter's discretisation study at the trim point and report whether it
+    converged (``lattice_converged``). AVL: the lattice halved once and twice in both
+    directions and once in each direction alone (:data:`~aeroforge.solvers.aero.avl.
+    STUDY_LEVELS`), ≈ 60–70 % more run time."""
     options: dict[str, Any] = Field(default_factory=dict)
     """Adapter-specific options passed through (AVL: ``nchord``, ``nspan``, …)."""
 
@@ -381,7 +389,7 @@ class AeroDerivativesNode(AnalysisNode):
     derivatives and a discretisation study)."""
 
     type_id = "aero.derivatives"
-    version = "1"
+    version = "2"
     reads = AERO_READS
     needs = ("mass",)
     produces = DerivativesOutput

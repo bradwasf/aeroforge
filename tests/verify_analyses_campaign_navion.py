@@ -270,13 +270,13 @@ def test_nd4_elevator_pair_matches_the_tail_arm(deriv: dict[str, Any],
 def test_nd5_inserted_sections_keep_the_blended_camber(deck: Path, deriv: dict[str, Any],
                                                        ex: Any, surfaces: dict[str, dict],
                                                        tmp_path: Path) -> None:
-    """The deck as written trims like a deck whose inserted sections carry the blended camber
-    (|Δα_trim| ≤ 0.05°, every compared derivative within 10 % of its band)."""
-    model = json.loads((NAVION / "navion.aircraft.json").read_text())
-    cs = model["geometry"]["wings"]["wing"]["control_surfaces"]["aileron"]
-    etas = (float(cs["eta_start"]), float(cs["eta_end"]))
+    """The deck as written trims like a deck whose interior wing sections carry, at their own
+    η, the NACA 4415 → 6410 camber blended analytically (|Δα_trim| ≤ 0.05°, every compared
+    derivative within 10 % of its band)."""
     var = H.copy_tree(deck, tmp_path / "blend")
     text = (deck / "model.avl").read_text().splitlines()
+    ws = surfaces["wing"]["sections"]
+    y0, y1 = ws[0]["le"][1], ws[-1]["le"][1]
     out, sec_in_wing, surf = [], -1, None
     i = 0
     while i < len(text):
@@ -285,11 +285,10 @@ def test_nd5_inserted_sections_keep_the_blended_camber(deck: Path, deriv: dict[s
             surf = text[i + 1].strip()
         if surf == "wing" and ln.strip().upper().startswith("SECT"):
             sec_in_wing += 1
-        # the inserted sections' airfoil (NACA keyword before #173, AFILE since) is replaced
-        # by this file's own blend
+        # every interior section's airfoil is replaced by this file's own blend at its η
         if (surf == "wing" and ln.strip().upper() in ("NACA", "AFILE")
-                and sec_in_wing in (1, 2)):
-            t = etas[sec_in_wing - 1]
+                and 0 < sec_in_wing < len(ws) - 1):
+            t = (ws[sec_in_wing]["le"][1] - y0) / (y1 - y0)
             name = f"blend{sec_in_wing}.dat"
             H.blended_afile(var / name, "4415", "6410", t)
             out += ["AFILE", name]
@@ -412,7 +411,7 @@ def nd6(deck: Path, deriv: dict[str, Any], tmp_path_factory: pytest.TempPathFact
         n_sec = len(variants[tag][0]) if tag in variants else len(surfaces["wing"]["sections"])
         print(f"N-D6 {tag:10s} wing sections {n_sec:2d}  AVL trim α {st['Alpha']:+.5f}°  "
               f"δe {st['defl:elevator']:+.5f}°")
-    print(f"N-D6 nearest-airfoil part (as written − B) {alpha['as written'] - alpha['B']:+.5f}°; "
+    print(f"N-D6 as written − C24 {alpha['as written'] - alpha['C24']:+.5f}°; "
           f"section-placement part (B64 − C24) {alpha['B64'] - alpha['C24']:+.5f}°; "
           f"lattice (B64 − B) {alpha['B64'] - alpha['B']:+.5f}°; "
           f"C24 − C16 {alpha['C24'] - alpha['C16']:+.5f}°")
@@ -426,14 +425,15 @@ def test_nd6_avl_interpolates_chord_weighted_between_sections(nd6: dict[str, flo
     assert abs(nd6["C24"] - nd6["C16"]) <= 0.01
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "issue #204: AVL interpolates incidence and camber chord-weighted between the sections it is "
-    "given "
-    "(amake.f), the model linearly in η, and aircraft_to_avl writes sections only at the root, "
-    "tip and control breaks: the Navion deck's trim α depends on which sections are written by "
-    "more than 0.05° (root/tip only vs. sections added at the aileron breaks)"))
-def test_nd6_deck_trim_does_not_depend_on_section_placement(nd6: dict[str, float]) -> None:
-    assert abs(nd6["A"] - nd6["B"]) <= 0.05
+def test_nd6_deck_trim_matches_the_linear_eta_refinement(nd6: dict[str, float]) -> None:
+    """#176/#204: the deck as written (sections inserted where AVL's chord-weighted
+    interpolation departs from the model's linear-η twist and camber by more than
+    ``SECTION_INTERP_TOL_DEG`` = 0.01°) trims within 0.01° of the converged linear-η
+    refinement C24 (measured 0.0015°, of which ≈ 0.001° is the lattice: B64 − B). Sections at
+    the root, tip and aileron breaks only (B, the deck before #176) are off by ≈ 0.035°, and
+    root and tip only (A) by ≈ 0.11°."""
+    assert abs(nd6["as written"] - nd6["C24"]) <= 0.01
+    assert abs(nd6["B"] - nd6["C24"]) > 0.02  # the check fails for the deck before #176
 
 
 # ============================================================================== N-R
@@ -523,8 +523,9 @@ def test_nm3_viscous_flap_effectiveness(run: dict[str, Any], deriv: dict[str, An
     hinge_e = next(c["xhinge"] for c in hs[0]["controls"] if c["name"] == "elevator")
     c_t = 0.5 * (hs[0]["chord"] + hs[-1]["chord"])
     ws = surfaces["wing"]["sections"]
-    hinge_a = next(c["xhinge"] for c in ws[1]["controls"] if c["name"] == "aileron")
-    c_a = 0.5 * (ws[1]["chord"] + ws[2]["chord"])
+    ail = [s for s in ws if any(c["name"] == "aileron" for c in s["controls"])]
+    hinge_a = next(c["xhinge"] for c in ail[0]["controls"] if c["name"] == "aileron")
+    c_a = 0.5 * (ail[0]["chord"] + ail[-1]["chord"])  # straight taper: mean aileron chord
     ratios = {}
     for tag, naca, hinge, chord in (("elevator 0012", "0012", hinge_e, c_t),
                                     ("aileron 6410", "6410", hinge_a, c_a),

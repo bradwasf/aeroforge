@@ -247,7 +247,7 @@ def test_unavailable_solvers_are_recorded_as_skips(tmp_path, monkeypatch):
 
     assert not list(tmp_path.glob("neuralfoil.json"))  # nothing scored, nothing substituted
     summary = (tmp_path / "summary.md").read_text()
-    assert "## Skipped" in summary and "`avl`: adapter not on this branch" in summary
+    assert "## Skipped" in summary and "`avl`: adapter not registered" in summary
 
 
 def test_neuralfoil_scores_a_real_polar():

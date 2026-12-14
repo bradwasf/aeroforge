@@ -8,8 +8,9 @@ solution written here (2π section slope, 80 terms, linear chord and twist), ind
 adapters. Quantity: α_L0. Tolerance: 5 % of the oracle value (lifting line vs lifting surface on
 aspect ratio 8; their lift-curve slopes differ by 3.7 % on this planform).
 
-AVL interpolates section incidence through chord projections (amake.f), not linearly, so the AVL
-adapter's two-section translation carries less washout than the model: strict xfail, issue #176.
+AVL interpolates section incidence through chord projections (amake.f), not linearly; the AVL
+adapter inserts sections so that its deck follows the model's linear twist (issue #176; before
+that, two sections gave α_L0 +1.25° against the lifting line's +1.91°).
 """
 
 from __future__ import annotations
@@ -94,9 +95,6 @@ def test_asb_vlm_twisted_tapered_wing_alpha_l0_matches_lifting_line():
 
 
 @pytest.mark.oracle
-@pytest.mark.xfail(strict=True, reason="issue #176: AVL sets strip incidence from interpolated "
-                   "chord projections, so the two-section translation has less washout than the "
-                   "model's linear twist (alpha_L0 +1.25 vs lifting line +1.91 deg)")
 def test_avl_twisted_tapered_wing_alpha_l0_matches_lifting_line():
     from aeroforge.solvers.aero.avl import AvlAdapter
 

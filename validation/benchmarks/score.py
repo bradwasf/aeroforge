@@ -46,10 +46,11 @@ import benchlib as bl
 RESULTS_DIR = bl.BENCH_DIR / "results"
 FT = 0.3048
 
-#: Adapters expected later on other branches; listed so the skip is explicit in the results.
+#: Adapters the scorer runs where registered; listed so that a missing one is an explicit skip
+#: in the results.
 PLANNED_ADAPTERS = {
-    "avl": "adapter not on this branch (arrives on feat/avl-xfoil)",
-    "xfoil": "adapter not on this branch (arrives on feat/avl-xfoil)",
+    "avl": "adapter not registered (aeroforge.solvers.default_registry)",
+    "xfoil": "adapter not registered (aeroforge.solvers.default_registry)",
 }
 
 #: NeuralFoil free-transition amplification factor. The sources do not give a turbulence-based
@@ -327,8 +328,9 @@ def wing_aircraft(case: dict):
     """Canonical ``aeroforge.model.Aircraft`` for a ``geometry.kind == 'wing'`` case (AVL).
 
     Two sections, root and construction tip, with the case's leading edges, chords, twist and
-    reference quantities. AVL interpolates chord, incidence and camber linearly between sections,
-    so this reproduces the cases' linear interpolation exactly. Airfoils are the ordinates of
+    reference quantities, interpolated linearly as the cases are. AVL itself interpolates
+    incidence and camber chord-weighted; its adapter inserts sections so that the deck follows
+    the linear interpolation within ``SECTION_INTERP_TOL_DEG`` (#176). Airfoils are the ordinates of
     AeroSandbox's NACA 4-digit generator at each section's printed thickness (fractional allowed),
     the generator :func:`wing_airplane` uses (docs/modules/benchmarks.md, #62).
     """
@@ -678,7 +680,8 @@ def main(argv: list[str] | None = None) -> int:
             "semispan) replaced by the straight construction tip (geometry.interpolation of each "
             "case)",
             "avl_wings": "canonical Aircraft from the case (score.wing_aircraft): two sections "
-            "(root, construction tip), linear chord/twist/camber as AVL interpolates; NACA "
+            "(root, construction tip), linear chord/twist/camber (the AVL adapter inserts "
+            "sections so that AVL's chord-weighted interpolation follows it within 0.01 deg); NACA "
             "ordinates from AeroSandbox's analytic generator at each section's printed thickness "
             f"({2 * AVL_AIRFOIL_POINTS_PER_SIDE - 1} points); AVL default lattice 12 x 24 with its "
             "lattice study; Prandtl-Glauert at the run Mach; error indicator of each derived "

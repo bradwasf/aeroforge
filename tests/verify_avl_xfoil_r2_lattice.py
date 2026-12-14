@@ -75,14 +75,13 @@ def test_no_false_converged_flag_on_single_wings(single_wing_tables, case):
 
 _D9 = ("defect D9 (known limitation, issue #39 "
        "https://github.com/bradwasf/aeroforge/issues/39): <q>_num_err is an indicator, "
-       "not a bound (num_err_kind). Since 6697780 (never better than first order) the "
-       "tapered wing has 17 of 22 measurable quantities within [0.5, 5]x, worst CY_r 0.18x, "
-       "CDi 0.19x, Cl_r 0.27x: chordwise and spanwise errors cancel in the coupled study "
-       "step (round 1: 11 of 22, worst 0.012x). #39 round 2 (pre-registered 8bd1ddb, "
-       "validation/reports/aero62r2-d9-eval.json): no per-direction, signed or envelope "
-       "estimator meets the selection rule on these wings plus seven held-out TN 1270 wings, "
-       "where E1 underestimates CL_alpha by up to 70x (0.014x; true error 5.7e-4 /rad, "
-       "1.1e-4 relative, on 2.5-12-44.24)")
+       "not a bound (num_err_kind). With lattice_error_2d (the coupled study step and separate "
+       "chordwise and spanwise steps, #39) no measurable quantity of the tapered wing is "
+       "underestimated by more than the rule allows (lowest 0.90x, CY_p; before #39 the coupled "
+       "step gave CY_r 0.18x, CDi 0.19x, Cl_r 0.27x), but 7 of 22 are overestimated beyond 5x "
+       "(CY_r 25x, CD_q 22x, Cn_r 9.8x, Cl_beta 5.6x, CN_alpha 5.4x, CL_alpha 5.1x, Cn_beta "
+       "5.06x): 15 of 22 lie within [0.5, 5]x, below the 80 % the rule asks. The overestimates "
+       "flag converged quantities as unconverged, the safe side")
 
 
 @pytest.mark.parametrize("case", ["rectangular", pytest.param("tapered_swept", marks=[

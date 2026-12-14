@@ -394,3 +394,32 @@ def test_template_tailless_static_stability_runs_without_avl(tmp_path, monkeypat
     res = {r["node"]: r for r in svc.get_results(proj["id"], proj["head"])["results"]}
     st = res["static_stability"]
     assert not [f for f in st["validity"] if f["parameter"] == "wing_tail_downwash"]
+
+
+@pytest.mark.parametrize(("settings", "expected"), [
+    ({}, None), ({"convergence": True}, None), ({"convergence": False}, False)])
+def test_aero_sweep_passes_the_study_opt_out_to_the_adapter(monkeypatch, settings, expected
+                                                            ) -> None:
+    # The AVL lattice study adds ≈ 60–70 % run time; aero.sweep can skip it (convergence:
+    # false), and passes the key only then, so adapters without the setting never see it.
+    from types import SimpleNamespace
+
+    from aeroforge.analyses.nodes import aero_solver as m
+
+    seen = {}
+
+    def run_adapter(ctx, model, adapter_settings):
+        seen.update(adapter_settings)
+        n = len(adapter_settings["conditions"])
+        return SimpleNamespace(values={"CL": [0.1] * n, "CD": [0.01] * n, "Cm": [0.0] * n},
+                               adapter_id="avl", solver_version="3.52", warnings=[], flags=[])
+
+    monkeypatch.setattr(m, "run_adapter", run_adapter)
+    monkeypatch.setattr(m, "aero_view", lambda ctx: object())
+    monkeypatch.setattr(m, "flight_condition", lambda ctx, c: SimpleNamespace(
+        velocity=50.0, altitude=0.0, delta_isa=0.0, mach=0.15, reynolds_per_m=3.4e6))
+    monkeypatch.setattr(m, "_reference", lambda ctx, model: (16.0, 10.0, 1.6, [2.0, 0.0, 0.0]))
+    ctx = SimpleNamespace(settings={"condition": "cruise", **settings})
+    m.AeroSweepNode().run(ctx)
+    assert seen.get("convergence") is expected
+    assert ("convergence" in seen) == (expected is not None)

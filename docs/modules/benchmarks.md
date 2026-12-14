@@ -271,11 +271,15 @@ The 2-D cases do not apply (AVL is a 3-D lattice method), and neither does the N
 **Geometry.** `score.py` `wing_aircraft` builds the canonical `aeroforge.model.Aircraft` from the
 case: two sections (root and construction tip) with the case's leading edges, chords and twist
 (section incidence about the leading edge, as AVL's `Ainc` and AeroSandbox's `WingXSec.twist`
-take it), and the case's reference area, span, M.A.C. and moment reference. AVL interpolates
-chord, twist and camber linearly between sections, so two sections reproduce the cases' linear
-interpolation exactly. Each section's airfoil is the NACA 4-digit ordinate set from
+take it), and the case's reference area, span, M.A.C. and moment reference. Between sections AVL
+interpolates twist and camber chord-weighted, not linearly; the adapter inserts sections so that
+the deck follows the model's linear interpolation within 0.01° (issues #176, #204;
+docs/modules/avl-xfoil.md). TN 1270 does not state the twist law. Linear in span is the cases'
+assumption; for a ruled wing AVL's own interpolation applies. Read that way, the AVL α_L0
+errors are −0.20…−0.63° instead of −0.23…+0.48°, and 2.5-8-44.24 is outside the 0.5° tolerance.
+The slopes do not depend on the reading. Each section's airfoil is the NACA 4-digit ordinate set from
 AeroSandbox's analytic generator at the printed thickness (also fractional, e.g. 4414.7; 199
-points, below AVL's 299-point limit), the same generator `wing_airplane` uses; AVL reduces it to
+points, below AVL's 300-point limit), the same generator `wing_airplane` uses; AVL reduces it to
 its mean line. Thickness does not enter AVL.
 
 **Conditions.** As for the other wing adapters: test Reynolds number (irrelevant to AVL, which is
