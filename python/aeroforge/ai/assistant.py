@@ -72,21 +72,22 @@ PROVENANCE = "ai_hypothesis"
 STATUS_TTL_S = 15.0
 #: If set, agent CLIs are searched only on this PATH (no login-shell probe, no vendor folders).
 AGENT_PATH_ENV = "AEROFORGE_AGENT_PATH"
-#: ``off`` switches agent-CLI discovery off: no agent CLI is looked up or run (no
-#: ``--version`` or sign-in probe, no turn), the login shell is not read, and every CLI
-#: provider reports not found. The custom endpoint, which runs no program, still works. Test
+#: ``off`` (or ``0``, ``false``, ``no``, ``disabled``; any case) switches agent-CLI
+#: discovery off: no agent CLI is looked up or run (no ``--version`` or sign-in probe, no
+#: turn), the login shell is not read, and every CLI provider reports not found. The custom endpoint, which runs no program, still works. Test
 #: harnesses that start the real service (the desktop live suites) set it, so the service
 #: under test never probes the machine's own agent CLIs (issue #179).
 AGENT_DISCOVERY_ENV = "AEROFORGE_AGENT_DISCOVERY"
+AGENT_DISCOVERY_OFF_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
 AGENT_DISCOVERY_OFF_MESSAGE = (
     f"Agent CLI discovery is off ({AGENT_DISCOVERY_ENV}=off): no agent CLI is looked up.")
 
 
 def agent_discovery_off(environ: Mapping[str, str] | None = None) -> bool:
-    """Whether :data:`AGENT_DISCOVERY_ENV` switches agent-CLI discovery off (``off``, any
-    case and surrounding space)."""
+    """Whether :data:`AGENT_DISCOVERY_ENV` switches agent-CLI discovery off: one of
+    :data:`AGENT_DISCOVERY_OFF_VALUES`, in any case and with surrounding space."""
     env = os.environ if environ is None else environ
-    return env.get(AGENT_DISCOVERY_ENV, "").strip().lower() == "off"
+    return env.get(AGENT_DISCOVERY_ENV, "").strip().lower() in AGENT_DISCOVERY_OFF_VALUES
 #: Environment variables never passed to an agent process (AeroForge's own state).
 _PRIVATE_ENV_PREFIXES = ("AEROFORGE_",)
 
@@ -534,8 +535,14 @@ class Assistant:
                 finally:
                     q.put(None)
 
+        def run() -> None:
+            try:
+                work()
+            except Exception:  # an error handler that raised; done was sent in its finally
+                log.warning("assistant turn error handling failed", exc_info=True)
+
         try:
-            threading.Thread(target=work, name=f"aeroforge-agent-{sess.id[:8]}",
+            threading.Thread(target=run, name=f"aeroforge-agent-{sess.id[:8]}",
                              daemon=True).start()
         except Exception as e:  # no thread (RuntimeError: can't start new thread)
             sess.end_turn()
@@ -544,10 +551,14 @@ class Assistant:
             q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
             q.put(None)
         try:
+            ended = False
             while True:
                 ev = q.get()
                 if ev is None:
                     return
+                if ended:  # a late driver/agent event after done is dropped: done is last
+                    continue
+                ended = ev.get("type") == "done"
                 yield ev
         finally:
             # The client went away (or the stream was closed): stop the agent.

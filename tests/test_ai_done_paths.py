@@ -194,22 +194,43 @@ class _Fatal(BaseException):
     """Not an Exception: escapes ``except Exception`` (like SystemExit)."""
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_base_exception_from_the_driver_ends_with_done(svc, fakes, monkeypatch):
     a = _endpoint(svc, fakes)
+    escaped: list[Any] = []  # the BaseException ends the worker thread after its cleanup
+    monkeypatch.setattr(threading, "excepthook", lambda args: escaped.append(args.exc_type))
     _driver_raises(a, monkeypatch, _Fatal("bye"))
     ev = _run(a)
     _one_done(ev)
     assert errors(ev)[-1]["reason"] == "internal"
     _idle(a)
-    # the BaseException ends the turn's thread after its cleanup: let it finish here
     for t in threading.enumerate():
         if t.name.startswith("aeroforge-agent-"):
             t.join(10)
+    assert escaped == [_Fatal]
+
+
+class _BrokenServiceError(ConflictError):
+    """A ServiceError whose code cannot be read: its ``except ServiceError`` handler raises."""
+
+    @property  # type: ignore[override]
+    def code(self) -> str:
+        raise RuntimeError("code unavailable")
+
+
+def test_a_raising_service_error_handler_still_ends_with_one_done(svc, fakes, monkeypatch):
+    # on main the handler's exception escaped the worker: no done, no end marker
+    a = _endpoint(svc, fakes)
+    _driver_raises(a, monkeypatch, _BrokenServiceError("x"))
+    ev = _run(a)
+    _one_done(ev)
+    assert errors(ev)[-1]["reason"] == "internal"
+    _idle(a)
 
 
 def test_an_error_handler_that_raises_still_ends_with_one_done(svc, fakes, monkeypatch):
-    # the stopped-turn path reads the session summary; if that raises, one done is sent
+    # the stopped-turn path reads the session summary; if that raises, one done is sent.
+    # (This one also passed before #192: the generic handler caught it. The ServiceError
+    # handler above is the discriminating case.)
     a = _endpoint(svc, fakes)
     _driver_raises(a, monkeypatch, TurnAborted("protocol", "refused"))
     sess_cls = type(a.sessions)
@@ -245,6 +266,36 @@ def test_failing_cleanup_still_ends_with_done_and_frees_the_session(svc, fakes, 
     monkeypatch.setattr(a.bridge, "register", register)
     _one_done(_run(a))
     _idle(a)  # sess.end_turn ran after the failing step
+
+
+def test_an_event_after_done_is_dropped(svc, fakes, monkeypatch):
+    # a late driver/agent event (here: one emitted during the cleanup, after done) never
+    # follows the done in the stream
+    a = _endpoint(svc, fakes)
+    seen: dict[str, Any] = {}
+
+    def run_turn(turn: Any, st: Any) -> Any:
+        seen["turn"] = turn
+        raise TurnAborted("error", "endpoint error")
+
+    monkeypatch.setattr(a.drivers["custom"], "run_turn", run_turn)
+    real = a.bridge.register
+
+    def register(gateway: Any) -> Any:
+        token, revoke = real(gateway)
+
+        def late_revoke() -> None:
+            seen["turn"].emit({"type": "text", "text": "late"})
+            seen["turn"].emit({"type": "done", "ok": True, "provenance": PROVENANCE})
+            revoke()
+
+        return token, late_revoke
+
+    monkeypatch.setattr(a.bridge, "register", register)
+    ev = _run(a)
+    _one_done(ev)
+    assert not any(e.get("text") == "late" for e in ev), ev
+    _idle(a)
 
 
 # --- stops: refused tool, cancel, timeout, the agent dying --------------------------------
@@ -348,12 +399,16 @@ class _Scripted:
 SESSION = {"type": "session", "session": "s1"}
 
 
+DONE = {"type": "done", "ok": True, "provenance": PROVENANCE}
+
+
 @pytest.mark.parametrize("events,exc,want_error", [
     ([SESSION, {"type": "text", "text": "x"}], RuntimeError("pump broke"), True),
     ([SESSION], None, False),                       # an iterator that just stops
-    ([SESSION, {"type": "done", "ok": True, "provenance": PROVENANCE}], None, False),
-    ([SESSION, {"type": "done", "ok": False, "provenance": PROVENANCE}],
-     RuntimeError("after done"), True),
+    ([SESSION, DONE], None, False),
+    # after the done nothing more is sent: no late event, no error, no second done
+    ([SESSION, DONE], RuntimeError("after done"), False),
+    ([SESSION, DONE, {"type": "text", "text": "late"}, DONE], None, False),
 ])
 def test_the_chat_stream_ends_with_exactly_one_done(svc, events, exc, want_error):
     fake = _Scripted(events, exc)
@@ -363,6 +418,7 @@ def test_the_chat_stream_ends_with_exactly_one_done(svc, events, exc, want_error
     ev = [e for e in _ndjson(r.text) if e["type"] != "heartbeat"]
     dones = [e for e in ev if e["type"] == "done"]
     assert len(dones) == 1 and dones[0]["provenance"] == PROVENANCE, ev
+    assert ev[-1] == dones[0], ev  # done is the last event
     assert any(e["type"] == "error" for e in ev) == want_error, ev
-    if events[-1]["type"] != "done":
-        assert ev[-1]["type"] == "done" and ev[-1]["ok"] is False, ev
+    if DONE not in events:
+        assert ev[-1]["ok"] is False, ev

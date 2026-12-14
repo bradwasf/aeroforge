@@ -61,10 +61,12 @@ def no_exec(monkeypatch):
     return started
 
 
-@pytest.mark.parametrize("value,off", [("off", True), (" OFF ", True), ("Off", True),
-                                       ("", False), ("on", False), ("0", False),
-                                       ("false", False), (None, False)])
-def test_the_switch_reads_off_only(value, off):
+@pytest.mark.parametrize("value,off", [
+    ("off", True), (" OFF ", True), ("Off", True), ("0", True), ("false", True),
+    ("FALSE", True), ("no", True), ("No", True), ("disabled", True), (" Disabled ", True),
+    ("", False), ("on", False), ("1", False), ("true", False), ("yes", False),
+    ("enabled", False), ("of", False), (None, False)])
+def test_the_switch_values(value, off):
     assert agent_discovery_off({} if value is None else {AGENT_DISCOVERY_ENV: value}) is off
 
 

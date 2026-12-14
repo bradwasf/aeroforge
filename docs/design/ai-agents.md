@@ -74,8 +74,10 @@ web panel ──NDJSON── POST /api/assistant/chat ── Assistant (aeroforg
   `done.provenance` is always `ai_hypothesis`. Every turn ends with exactly one `done`, the
   last event, however it ends: a normal answer, an error (also in the setup before the agent
   starts, or a cleanup step that fails), a refused tool, a cancel, a limit or the wall-time
-  limit, the agent process dying, or a turn thread that cannot start. If the event stream
-  itself fails, the HTTP route adds an `error` and the `done` (#192).
+  limit, the agent process dying, or a turn thread that cannot start. Events that arrive after
+  the `done` (a late agent or driver event during cleanup) are dropped, both by the assistant
+  and by the HTTP route. If the event stream itself fails before its `done`, the route adds
+  an `error` and the `done`; after it, nothing more is sent (#192).
 - **Process trees.** Each CLI starts in its own session/process group. Cancel, timeout and
   limits kill the whole tree: descendants (found with `ps`) and the group get SIGTERM, then
   SIGKILL after a grace period; on Windows `taskkill /T /F`. Closing the HTTP stream cancels
@@ -143,8 +145,9 @@ reason, and nothing is run. Sources (read in the upstream code at a pinned tag):
   the user and machine PATH from the registry) and merged with vendor folders
   (`~/.local/bin`, `~/.opencode/bin`, Homebrew, …). Re-scan re-reads it.
   `AEROFORGE_AGENT_PATH`, if set, replaces all of this with one fixed PATH (packaging, tests).
-- **Discovery off.** `AEROFORGE_AGENT_DISCOVERY=off` (any case) switches agent-CLI discovery
-  off: no agent CLI is looked up or run (no `--version` or sign-in probe, not even a
+- **Discovery off.** `AEROFORGE_AGENT_DISCOVERY=off` (also `0`, `false`, `no` or `disabled`;
+  any case, surrounding space ignored; any other value leaves discovery on) switches agent-CLI
+  discovery off: no agent CLI is looked up or run (no `--version` or sign-in probe, not even a
   `binary_path` set in the panel), the login shell is not read, and every CLI provider reports
   not found with a message naming the switch. The custom endpoint, which runs no program,
   still works. The desktop shell passes `AEROFORGE_*` on to the service, and the desktop test
@@ -252,20 +255,35 @@ the panel says why, and Settings can repair or reset it.
   name object, a name → value map, an `mcp` object mapping server names to calls) must be
   `aeroforge`, compared without case. Plural keys (`availableServers`, an `mcpServers` map,
   `server_names`) are inventories of what the agent has configured, not the server of the
-  call: an entry's own name (a map entry's key, a list entry's `name`/`server_name`) is not
-  read, because inventories stopped legitimate turns (#101). Inside an inventory the walk
-  still reads (#114): an object with a tool key (a call attribution such as
-  `{"availableServers": [{"server_name": "github", "tool_name": …}]}`), a singular server key
-  that names another server than its entry (`{"mcpServers": {"x": {"server_name":
-  "github"}}}`), and a plural key holding one string (`{"servers": "github"}`). A plural key
-  under a singular one (`{"server": {"servers": ["github"]}}`) names the call's server.
-  **What the walk does not see:** an inventory entry that names only itself, even if the
-  call went to it (`{"availableServers": [{"server_name": "github"}]}` and nothing else); an
-  `mcp` map inside an inventory; a map entry whose value is a list (read as a nested
-  inventory); a scalar under an `mcp` key (`{"mcp": {"github": "search"}}`, read as an
-  attribute); and any shape it has no rule for. The meta field is written by the agent CLI,
-  not the model, so the walk only adds to the real check, the gateway, which runs every
-  AeroForge tool under the chat's tier.
+  call. Their entries describe configured servers, so nothing an entry says about itself is
+  read: its key or names, an alias (`{"mcpServers": {"gh": {"serverName": "GitHub"}}}`), its
+  URL or id (`serverUrl`, `server_id`), attributes such as `defaultTool` or `excludeTool`
+  (#101: inventories stopped legitimate turns). Inside an inventory the walk still reads a
+  *call attribution* (#114): an object with an exact tool key (`tool`, `tool_name`/`toolName`,
+  `tool_id`/`toolId`), whose server keys are read, or, if they name nothing (absent, null,
+  empty), the name of the entry it is in (`{"availableServers": [{"server_name": "github",
+  "tool_name": …}]}`, `{"mcpServers": {"github": {"server_id": null, "tool_name": …}}}`).
+  Lists nested in an inventory are walked the same way. A plural key holding one string names
+  one server (`{"servers": "github"}`), unless the string is blank or a written-out list
+  (`"aeroforge, github"`). A plural key under a singular one (`{"server": {"servers":
+  ["github"]}}`) names the call's server.
+  **What the walk does not see:**
+  - a server named inside an inventory entry without an exact tool key, at any depth: it
+    cannot be told apart from the entry's own alias, URL or id, so
+    `{"mcpServers": {"x": {"server_name": "github"}}}` and
+    `{"availableServers": [{"name": "gh", "server_name": "github"}]}` pass;
+  - an inventory entry that names only itself, even if the call went to it
+    (`{"availableServers": [{"server_name": "github"}]}` and nothing else);
+  - a tool named in an entry by any other key (`lastTool`, `defaultTool`);
+  - a plural key holding a blank string or a comma/semicolon-separated list;
+  - an `mcp` map inside an inventory;
+  - a list inside an inventory, which is read as a nested inventory: its items are entries,
+    and a map entry whose value is a list is one too;
+  - a scalar under an `mcp` key (`{"mcp": {"github": "search"}}`, read as an attribute);
+  - any shape it has no rule for.
+
+  The meta field is written by the agent CLI, not the model, so the walk only adds to the
+  real check, the gateway, which runs every AeroForge tool under the chat's tier.
 - **Partial-restriction providers run as the user.** Antigravity keeps its own tools and could
   read anything the user can, including the AeroForge API token file — the same-OS-user residual
   risk documented in [mcp.md](../mcp.md) and [modules/graph.md](../modules/graph.md#deployment-separating-ai-agents-from-approval-power). That is why it needs the explicit consent; run agents under a

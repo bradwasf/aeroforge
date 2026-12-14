@@ -218,17 +218,21 @@ async def _chat_lines(assistant: Any, first: dict[str, Any],
     finished = False
 
     def pump() -> None:
-        # The stream ends with exactly one ``done`` (issue #192): if the events end without
-        # one (an exception, or an iterator that just stops), it is added here.
+        # The stream ends with exactly one ``done``, its last event (issue #192): if the events
+        # end without one (an exception, or an iterator that just stops), an error and the
+        # done are added here; anything after a done (a late event, an exception) is dropped.
         seen_done = first.get("type") == "done"
         try:
             for ev in events:
-                seen_done = seen_done or (isinstance(ev, dict) and ev.get("type") == "done")
+                if seen_done:
+                    continue
+                seen_done = isinstance(ev, dict) and ev.get("type") == "done"
                 loop.call_soon_threadsafe(q.put_nowait, ev)
         except Exception as e:  # never leave the stream hanging
-            with contextlib.suppress(RuntimeError):
-                loop.call_soon_threadsafe(q.put_nowait, {
-                    "type": "error", "reason": "internal", "message": type(e).__name__})
+            if not seen_done:  # after its done the turn is over: nothing more is sent
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(q.put_nowait, {
+                        "type": "error", "reason": "internal", "message": type(e).__name__})
         finally:
             with contextlib.suppress(RuntimeError):  # loop closed: nobody is listening
                 if not seen_done:

@@ -305,16 +305,19 @@ def test_issue_101_meta_shapes_still_missed_are_seen(meta):
 
 # --- issue #114: shapes missed after #101 made inventories skip-whole ---------------------
 @pytest.mark.parametrize("meta", [
-    # a singular server key inside an inventory entry, naming a server other than the entry
-    {"mcpServers": {"x": {"server_name": "github"}}},
-    {"mcpServers": {"aeroforge": {"server_name": "github"}}},
-    {"mcpServers": {"x": {"detail": {"serverName": "github"}}}},
     # an inventory entry that names a tool is a call attribution, not an inventory entry
     {"availableServers": [{"server_name": "github", "tool_name": "list_projects"}]},
     {"availableServers": [{"server_name": "github", "tool_name": "search"}]},
     {"availableServers": [{"name": "github", "toolName": "list_projects"}]},
     {"mcpServers": {"github": {"tool": "list_projects"}}},
+    {"mcpServers": {"x": {"server_name": "github", "tool_id": "list_projects"}}},
     {"x": [{"servers": [{"server_id": "github", "tool": "list_projects"}]}]},
+    # ... and a server key that names nothing falls back to the entry's own name
+    {"mcpServers": {"github": {"server_id": None, "tool_name": "list_projects"}}},
+    {"mcpServers": {"github": {"servers": [], "tool_name": "list_projects"}}},
+    {"mcpServers": {"github": {"server": {}, "tool_name": "list_projects"}}},
+    {"mcpServers": {"github": {"server_name": " ", "tool_name": "list_projects"}}},
+    {"availableServers": [{"name": "github", "server": None, "tool": "list_projects"}]},
     # a plural key under a singular server key names the call's server
     {"server": {"servers": ["github"]}},
     {"mcp_server": {"server_names": ["aeroforge", "github"]}},
@@ -322,8 +325,9 @@ def test_issue_101_meta_shapes_still_missed_are_seen(meta):
     [{"servers": "github"}],
     {"availableServers": "github"},
     {"mcp": {"servers": "github"}},
-    # still seen through deep nesting (iterative)
-    _deep(5000, {"mcpServers": {"x": {"server_name": "github"}}}),
+    # still seen through deep nesting (iterative) and inside nested inventory lists
+    _deep(5000, {"mcpServers": {"x": {"server_name": "github", "tool_name": "x"}}}),
+    {"availableServers": [[{"server_name": "github", "tool_name": "list_projects"}]]},
 ])
 def test_issue_114_meta_shapes_inside_inventories_are_seen(meta):
     why = acp_tool_violation({"kind": "other", "_meta": meta})
@@ -331,20 +335,45 @@ def test_issue_114_meta_shapes_inside_inventories_are_seen(meta):
 
 
 @pytest.mark.parametrize("meta", [
-    # #101 non-regression: inventory entries that name only themselves stay inventories
+    # #101 non-regression: inventory entries describe configured servers, whatever they say
+    # about themselves
     {"availableServers": [{"server_name": "github"}]},
     {"availableServers": [{"server_name": "github", "version": "1", "tools": ["search"]}]},
     {"mcpServers": {"github": {"server_name": "GitHub", "command": "gh-mcp"}}},
     {"mcpServers": {"gh": {"name": "github", "serverName": "github"}}},
     {"mcpServers": {"github": {"env": {"SERVER_NAME": "github"}}}},
     {"x": [{"servers": [{"id": "github", "health": {"server_id": "github"}}]}]},
+    # PR #224 review: URLs, ids, aliases and "...Tool" attributes of a configured server
+    {"mcpServers": {"github": {"serverUrl": "https://api.githubcopilot.com/mcp/"}}},
+    {"mcpServers": {"github": {"server_id": "srv_123"}}},
+    {"mcpServers": {"gh": {"serverName": "GitHub"}}},
+    {"availableServers": [{"name": "github", "transport": {"server_url": "https://x"}}]},
+    {"availableServers": [{"name": "gh", "server_name": "github"}]},
+    {"mcpServers": {"github": {"excludeTool": "delete_repo"}}},
+    {"mcpServers": {"github": {"defaultTool": "search"}}},
+    {"availableServers": [{"name": "github", "lastTool": {"name": "search"}}]},
+    {"mcpServers": ""},
+    {"availableServers": "   "},
+    {"availableServers": "aeroforge, github"},
+    {"servers": "github;gitlab"},
     # an inventory entry whose call attribution is AeroForge's own
     {"availableServers": [{"server_name": "aeroforge", "tool_name": "list_projects"}]},
     {"availableServers": ["github", {"name": "aeroforge", "tool": "list_projects"}]},
+    {"mcpServers": {"aeroforge": {"server_id": None, "tool_name": "list_projects"}}},
     # a plural key holding AeroForge's name
     {"servers": "AeroForge"},
 ])
 def test_issue_114_inventories_that_name_only_themselves_are_not_flagged(meta):
+    assert acp_tool_violation({"kind": "other", "_meta": meta}) is None, meta
+
+
+@pytest.mark.parametrize("meta", [
+    # documented blind spots (docs/design/ai-agents.md): a server named inside an inventory
+    # entry without a tool key cannot be told apart from the entry's own alias
+    {"mcpServers": {"x": {"server_name": "github"}}},
+    {"availableServers": [{"name": "gh", "server_name": "github"}]},
+])
+def test_issue_114_server_names_inside_an_entry_without_a_tool_are_not_read(meta):
     assert acp_tool_violation({"kind": "other", "_meta": meta}) is None, meta
 
 
