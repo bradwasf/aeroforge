@@ -772,8 +772,9 @@ def render(app_version: str, target: str, res: Result, *, solvers: bool) -> list
           "   that includes anyone who possesses this installer (GPL-3.0 §6(b)) and the user who",
           "   received it (LGPL-2.1 §6(c)). These are the terms of a written offer under GPL-3.0",
           "   §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). Ask by opening an issue at",
-          f"   {CONTACT}. If the issue tracker is closed or unavailable, ask privately through",
-          "   the repository's Security tab (private vulnerability reporting) at",
+          f"   {CONTACT}.",
+          "   If the issue tracker is closed or unavailable, ask privately through the",
+          "   repository's Security tab (private vulnerability reporting) at",
           f"   {CONTACT_FALLBACK}.", ""]
     relinks = [o for o in res.offers if o.relink]
     if relinks:
