@@ -62,6 +62,7 @@ def _free_port() -> int:
 def _env(state: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("AEROFORGE_", "PYTHON"))}
     env["AEROFORGE_STATE_DIR"] = str(state)
+    env["AEROFORGE_AGENT_DISCOVERY"] = "off"  # never the machine's agent CLIs (issue #179)
     return env
 
 

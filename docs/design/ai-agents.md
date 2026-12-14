@@ -143,6 +143,13 @@ reason, and nothing is run. Sources (read in the upstream code at a pinned tag):
   the user and machine PATH from the registry) and merged with vendor folders
   (`~/.local/bin`, `~/.opencode/bin`, Homebrew, …). Re-scan re-reads it.
   `AEROFORGE_AGENT_PATH`, if set, replaces all of this with one fixed PATH (packaging, tests).
+- **Discovery off.** `AEROFORGE_AGENT_DISCOVERY=off` (any case) switches agent-CLI discovery
+  off: no agent CLI is looked up or run (no `--version` or sign-in probe, not even a
+  `binary_path` set in the panel), the login shell is not read, and every CLI provider reports
+  not found with a message naming the switch. The custom endpoint, which runs no program,
+  still works. The desktop shell passes `AEROFORGE_*` on to the service, and the desktop test
+  harness (`desktop/scripts/lifecycle_test.py`, `app_env`) sets it for every app it starts, so
+  a service under test never probes the machine's own CLIs (#179).
 - **Version cache.** `--version` results are cached by a fingerprint of the resolved binary
   (real path, size, mtime, inode, ctime): native binaries persist across restarts in
   `<home>/cache/ai-probes/`; launchers (shebang scripts, shims, Windows non-`.exe`) are cached
@@ -335,7 +342,8 @@ bundled build that wants a fixed search path can set `AEROFORGE_AGENT_PATH`.
   the whole session and a sentinel `$SHELL` whose login PATH starts with them, so any process
   the suite starts (live servers included) resolves an agent name to a sentinel; a sentinel
   only logs, and the session fails if the log is not empty. Live servers that strip
-  `AEROFORGE_*` get `AEROFORGE_AGENT_PATH` back.
+  `AEROFORGE_*` get `AEROFORGE_AGENT_PATH` back; apps the desktop harness starts get
+  `AEROFORGE_AGENT_DISCOVERY=off` (`tests/test_ai_discovery_off.py`).
 - `web/tests/unit/assistant.test.ts` — NDJSON parser and event reducer;
   `web/e2e/assistant.spec.ts` — Playwright with a fake provider: Agent mode default, live
   activity, agent-applied label, undo, confirmed delete, propose-only refusal, and the

@@ -72,6 +72,21 @@ PROVENANCE = "ai_hypothesis"
 STATUS_TTL_S = 15.0
 #: If set, agent CLIs are searched only on this PATH (no login-shell probe, no vendor folders).
 AGENT_PATH_ENV = "AEROFORGE_AGENT_PATH"
+#: ``off`` switches agent-CLI discovery off: no agent CLI is looked up or run (no
+#: ``--version`` or sign-in probe, no turn), the login shell is not read, and every CLI
+#: provider reports not found. The custom endpoint, which runs no program, still works. Test
+#: harnesses that start the real service (the desktop live suites) set it, so the service
+#: under test never probes the machine's own agent CLIs (issue #179).
+AGENT_DISCOVERY_ENV = "AEROFORGE_AGENT_DISCOVERY"
+AGENT_DISCOVERY_OFF_MESSAGE = (
+    f"Agent CLI discovery is off ({AGENT_DISCOVERY_ENV}=off): no agent CLI is looked up.")
+
+
+def agent_discovery_off(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether :data:`AGENT_DISCOVERY_ENV` switches agent-CLI discovery off (``off``, any
+    case and surrounding space)."""
+    env = os.environ if environ is None else environ
+    return env.get(AGENT_DISCOVERY_ENV, "").strip().lower() == "off"
 #: Environment variables never passed to an agent process (AeroForge's own state).
 _PRIVATE_ENV_PREFIXES = ("AEROFORGE_",)
 
@@ -204,6 +219,8 @@ class Assistant:
     def env(self) -> dict[str, str]:
         if self._env_override is not None:
             return dict(self._env_override)
+        if agent_discovery_off():  # no login-shell probe either
+            return dict(os.environ)
         fixed = os.environ.get(AGENT_PATH_ENV)
         if fixed:  # packaging/test hook: search only this PATH (no login-shell probe)
             return {**os.environ, "PATH": fixed}
@@ -221,7 +238,9 @@ class Assistant:
         """Detect every provider. ``force`` re-reads the login-shell PATH and re-runs sign-in
         checks (``--version`` stays cached by binary fingerprint)."""
         with self._detect_lock:
-            if force and self._env_override is None and not os.environ.get(AGENT_PATH_ENV):
+            off = agent_discovery_off()
+            if (force and not off and self._env_override is None
+                    and not os.environ.get(AGENT_PATH_ENV)):
                 from aeroforge.ai.shellenv import refresh_environment
 
                 refresh_environment()
@@ -232,7 +251,11 @@ class Assistant:
                 ctx = DetectContext(env=env, platform=self.platform, cache=self.cache,
                                     binary_path=ps.binary_path, force=force)
                 try:
-                    st = d.detect(ctx)
+                    if off and d.kind == "cli":  # not even an explicit binary_path is run
+                        st = d.base_status()
+                        st.message = AGENT_DISCOVERY_OFF_MESSAGE
+                    else:
+                        st = d.detect(ctx)
                 except Exception as e:  # one broken CLI must not hide the others
                     log.debug("detecting %s failed", pid, exc_info=True)
                     st = d.base_status()
