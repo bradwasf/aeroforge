@@ -1,0 +1,96 @@
+// OpenVSP oracle for the geometry lofting benchmark (tests/verify_geometry_openvsp_benchmark.py).
+// Builds untwisted wings (half wings without symmetry, and one XZ-symmetric wing) with NACA four-series sections (open TE, the
+// standard a4 = -0.1015 thickness form; SharpTEFlag = 0) and flat end caps, then records:
+//   * CompGeom Theo_Area / Theo_Vol at several chordwise tessellations (Tess_W),
+//   * WingGeom TotalArea / TotalSpan / MAC,
+//   * OpenVSP's own surface points on each cross-section (w = j/240) and LE/TE points.
+// Run from the output directory:
+//   vspscript -script <repo>/validation/scripts/geometry_openvsp_oracle.vspscript
+// Writes openvsp_wings.json. OpenVSP 3.51.2 was used for the committed file.
+string F( double v ) { return formatFloat( v, "", 0, 17 ); }
+string V( const vec3d &in p ) { return "[" + F( p.x() ) + "," + F( p.y() ) + "," + F( p.z() ) + "]"; }
+void S( string g, string p, string grp, double v ) { SetParmVal( g, p, grp, v ); }
+
+// panel: span, root chord, tip chord, LE sweep (deg), dihedral (deg)
+string Case( string name, array<array<double>> &in pan, double tc, double camber, double camberLoc, double sym )
+{
+    ClearVSPModel();
+    string t = AddGeom( "WING", "" );
+    S( t, "Sym_Planar_Flag", "Sym", sym > 0.5 ? 2.0 : 0.0 );  // 2 = SYM_XZ
+    for ( uint i = 1; i < pan.size(); i++ ) { InsertXSec( t, i, XS_FOUR_SERIES ); }
+    Update();
+    string xs = GetXSecSurf( t, 0 );
+    for ( int i = 0; i < GetNumXSec( xs ); i++ ) { ChangeXSecShape( xs, i, XS_FOUR_SERIES ); }
+    Update();
+    S( t, "RotateAirfoilMatchDideralFlag", "WingGeom", 1.0 );
+    S( t, "CorrectAirfoilthicknessFlag", "WingGeom", 1.0 );
+    S( t, "CapUMinOption", "EndCap", 1.0 );
+    S( t, "CapUMaxOption", "EndCap", 1.0 );
+    for ( uint i = 0; i < pan.size(); i++ ) {
+        string grp = "XSec_" + formatInt( i + 1, "" );
+        SetDriverGroup( t, i + 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER );
+        Update();
+        S( t, "Span", grp, pan[i][0] ); S( t, "Root_Chord", grp, pan[i][1] ); S( t, "Tip_Chord", grp, pan[i][2] );
+        S( t, "Sweep", grp, pan[i][3] ); S( t, "Sweep_Location", grp, 0.0 ); S( t, "Dihedral", grp, pan[i][4] );
+        S( t, "Twist", grp, 0.0 ); S( t, "Twist_Location", grp, 0.0 );
+        Update();
+    }
+    for ( int i = 0; i < GetNumXSec( xs ); i++ ) {
+        string c = "XSecCurve_" + formatInt( i, "" );
+        S( t, "ThickChord", c, tc ); S( t, "Camber", c, camber ); S( t, "CamberLoc", c, camberLoc );
+        S( t, "SharpTEFlag", c, 0.0 );
+    }
+    Update();
+    string js = "\"" + name + "\": {";
+    js += "\"TotalArea\": " + F( GetParmVal( t, "TotalArea", "WingGeom" ) );
+    js += ", \"TotalSpan\": " + F( GetParmVal( t, "TotalSpan", "WingGeom" ) );
+    js += ", \"MAC\": " + F( GetParmVal( t, "MAC", "WingGeom" ) );
+    // section rings
+    int n = GetNumXSec( xs );
+    js += ", \"symmetric\": " + ( sym > 0.5 ? "true" : "false" ) + ", \"n_xsec\": " + n + ", \"rings\": [";
+    for ( int k = 0; k < n; k++ ) {
+        array<double> us; array<double> ws;
+        for ( int j = 0; j <= 240; j++ ) { us.insertLast( ( k + 1.0 ) / ( n + 1.0 ) ); ws.insertLast( j / 240.0 ); }
+        array<vec3d> @p = CompVecPnt01( t, 0, us, ws );
+        if ( k > 0 ) js += ",";
+        js += "[";
+        for ( uint q = 0; q < p.size(); q++ ) { if ( q > 0 ) js += ","; js += V( p[q] ); }
+        js += "]";
+    }
+    js += "], \"compgeom\": [";
+    array<int> tw = { 33, 65, 129, 257, 513 };
+    for ( uint q = 0; q < tw.size(); q++ ) {
+        S( t, "Tess_W", "Shape", tw[q] );
+        Update();
+        ComputeCompGeom( SET_ALL, false, 0 );
+        string rid = FindLatestResultsID( "Comp_Geom" );
+        array<double> @ta = GetDoubleResults( rid, "Theo_Area", 0 );
+        array<double> @tv = GetDoubleResults( rid, "Theo_Vol", 0 );
+        array<double> @wa = GetDoubleResults( rid, "Wet_Area", 0 );
+        array<double> @wv = GetDoubleResults( rid, "Wet_Vol", 0 );
+        array<double> @tta = GetDoubleResults( rid, "Total_Theo_Area", 0 );
+        array<double> @ttv = GetDoubleResults( rid, "Total_Theo_Vol", 0 );
+        array<double> @twa = GetDoubleResults( rid, "Total_Wet_Area", 0 );
+        array<double> @twv = GetDoubleResults( rid, "Total_Wet_Vol", 0 );
+        array<int> @nt = GetIntResults( rid, "Total_Num_Tris", 0 );
+        if ( q > 0 ) js += ",";
+        js += "{\"Tess_W\": " + tw[q] + ", \"Theo_Area\": " + F( ta[0] ) + ", \"Theo_Vol\": " + F( tv[0] ) + ", \"Wet_Area\": " + F( wa[0] ) + ", \"Wet_Vol\": " + F( wv[0] ) + ", \"Total_Theo_Area\": " + F( tta[0] ) + ", \"Total_Theo_Vol\": " + F( ttv[0] ) + ", \"Total_Wet_Area\": " + F( twa[0] ) + ", \"Total_Wet_Vol\": " + F( twv[0] ) + ", \"n_comp_results\": " + ta.size() + ", \"tris\": " + nt[0] + "}";
+        // remove the mesh geom that CompGeom adds
+        array<string> @gs = FindGeoms();
+        for ( uint g = 0; g < gs.size(); g++ ) { if ( gs[g] != t ) DeleteGeom( gs[g] ); }
+        Update();
+    }
+    js += "]}";
+    return js;
+}
+
+void main()
+{
+    string js = "{\"openvsp_version\": \"" + GetVSPVersion() + "\"";
+    js += ", " + Case( "rect", { { 3.0, 1.0, 1.0, 0.0, 0.0 } }, 0.12, 0.0, 0.4, 0.0 );
+    js += ", " + Case( "taper_sweep", { { 2.5, 1.6, 0.64, 25.0, 0.0 } }, 0.12, 0.02, 0.4, 0.0 );
+    js += ", " + Case( "dihedral_sym", { { 2.0, 1.2, 1.2, 0.0, 10.0 } }, 0.15, 0.04, 0.4, 1.0 );
+    js += ", " + Case( "kink", { { 1.5, 1.0, 1.0, 0.0, 0.0 }, { 1.5, 1.0, 1.0, 0.0, 30.0 } }, 0.12, 0.04, 0.4, 0.0 );
+    js += "}\n";
+    file fh; fh.open( "openvsp_wings.json", "w" ); fh.writeString( js ); fh.close();
+}
