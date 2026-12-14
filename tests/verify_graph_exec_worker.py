@@ -168,11 +168,7 @@ def _windows_acl(path):
     """``(owner, DACL entries, the user's SIDs)`` of ``path`` (Windows)."""
     from aeroforge.portable import winacl
 
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        owner, aces = winacl.file_security(fd)
-    finally:
-        os.close(fd)
+    owner, aces = winacl.path_security(path)  # a directory too
     return owner, aces, winacl.user_sids()
 
 

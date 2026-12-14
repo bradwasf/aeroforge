@@ -51,6 +51,7 @@ __all__ = [
     "others_with_access",
     "owner_only_sddl",
     "parse_acl",
+    "path_security",
     "sid_string",
     "user_sids",
 ]
@@ -218,6 +219,11 @@ def _api() -> Any:  # pragma: no cover - Windows only
     adv.GetSecurityInfo.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.DWORD,
                                     ctypes.POINTER(vp), ctypes.POINTER(vp), ctypes.POINTER(vp),
                                     ctypes.POINTER(vp), ctypes.POINTER(vp))
+    adv.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    adv.GetNamedSecurityInfoW.argtypes = (wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD,
+                                          ctypes.POINTER(vp), ctypes.POINTER(vp),
+                                          ctypes.POINTER(vp), ctypes.POINTER(vp),
+                                          ctypes.POINTER(vp))
     adv.GetLengthSid.restype = wintypes.DWORD
     adv.GetLengthSid.argtypes = (vp,)
     adv.IsValidSid.restype = wintypes.BOOL
@@ -280,18 +286,11 @@ def user_sids() -> set[str]:  # pragma: no cover - Windows only
     return {user} | ({owner} if owner else set())
 
 
-def file_security(fd: int) -> tuple[str | None, list[Ace] | None]:  # pragma: no cover
-    """``(owner SID, DACL entries)`` of the open file ``fd`` (DACL None: a NULL DACL). The
-    handle needs ``READ_CONTROL``, which ``os.open`` for reading or writing includes."""
-    import msvcrt
-
-    ctypes, _wintypes, adv, k32 = _api()
-    handle = msvcrt.get_osfhandle(fd)
+def _security(ctypes: Any, adv: Any, k32: Any, call: Any
+              ) -> tuple[str | None, list[Ace] | None]:  # pragma: no cover - Windows only
     owner, dacl, sd = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
-    err = adv.GetSecurityInfo(handle, _SE_FILE_OBJECT,
-                              _OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION,
-                              ctypes.byref(owner), None, ctypes.byref(dacl), None,
-                              ctypes.byref(sd))
+    err = call(_OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION, ctypes.byref(owner),
+               None, ctypes.byref(dacl), None, ctypes.byref(sd))
     if err:
         raise ctypes.WinError(err)
     try:
@@ -303,6 +302,27 @@ def file_security(fd: int) -> tuple[str | None, list[Ace] | None]:  # pragma: no
         return sid, parse_acl(ctypes.string_at(dacl.value, size))
     finally:
         k32.LocalFree(sd)
+
+
+def file_security(fd: int) -> tuple[str | None, list[Ace] | None]:  # pragma: no cover
+    """``(owner SID, DACL entries)`` of the open file ``fd`` (DACL None: a NULL DACL), with
+    ``GetSecurityInfo``. The handle needs ``READ_CONTROL``, which ``os.open`` for reading or
+    writing includes."""
+    import msvcrt
+
+    ctypes, _wintypes, adv, k32 = _api()
+    handle = msvcrt.get_osfhandle(fd)
+    return _security(ctypes, adv, k32,
+                     lambda *a: adv.GetSecurityInfo(handle, _SE_FILE_OBJECT, *a))
+
+
+def path_security(path: Path | str) -> tuple[str | None, list[Ace] | None]:  # pragma: no cover
+    """:func:`file_security` by name (``GetNamedSecurityInfoW``), for a directory too, which
+    ``os.open`` cannot open on Windows."""
+    ctypes, _wintypes, adv, k32 = _api()
+    name = os.fspath(path)
+    return _security(ctypes, adv, k32,
+                     lambda *a: adv.GetNamedSecurityInfoW(name, _SE_FILE_OBJECT, *a))
 
 
 def check_private_fd(fd: int, name: str, *, must_own: bool = False) -> None:

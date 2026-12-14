@@ -527,11 +527,7 @@ def _grant(path, sid: str, rights: str = "R") -> None:
 def _security(path):
     from aeroforge.portable import winacl
 
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        return winacl.file_security(fd)
-    finally:
-        os.close(fd)
+    return winacl.path_security(path)  # a directory too
 
 
 def test_token_file_is_created_owner_only_and_read_token_checks_its_dacl(tmp_path):
