@@ -803,14 +803,17 @@ class OptimisationSummary(_M):
     revision: str
     method: str
     has_results: bool
-    status: RunStatus | None = Field(description=(
+    status: RunStatus | Literal["unknown"] | None = Field(description=(
         "Status of the last run (null before the first): 'converged' only when the driver "
         "reported success and AeroForge's KKT check of the final point is satisfied; "
         "'solver_stopped_kkt_not_satisfied' / 'solver_stopped_kkt_not_checked' when the "
         "driver reported success but the KKT check is not satisfied / did not run; "
         "'not_converged' (no success, or success after a failed evaluation or without an "
         "optimum), 'stopped' (evaluation budget, or a failed evaluation under a gradient "
-        "driver) or 'cancelled'"))
+        "driver) or 'cancelled'; 'unknown' when the stored value is none of these (see "
+        "stored_status)"))
+    stored_status: str | None = Field(default=None, description=(
+        "The stored status when it is not a known value (status 'unknown'), else null"))
 
 
 class ProposeOptimumRequest(BaseModel):

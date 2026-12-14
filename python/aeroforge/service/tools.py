@@ -809,7 +809,8 @@ def tool_catalog() -> list[ToolSpec]:
                      a.project, a.experiment, confidence=a.confidence, quantiles=a.quantiles))),
         ToolSpec("list_optimisations", "read",
                  "Optimisation studies of a project, each with the status of its last run "
-                 "(see get_optimisation).",
+                 "(see get_optimisation; 'unknown' with stored_status for a value this "
+                 "version does not define).",
                  ProjectArg, _h(lambda g, a: svc(g).list_optimisations(a.project))),
         ToolSpec("get_optimisation", "read",
                  "An optimisation's definition and results: optimum, constraint values and "

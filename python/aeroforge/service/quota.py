@@ -32,10 +32,13 @@ Defaults, chosen from what the repository's own studies and tests need:
 * 1000 cases: the largest experiment run through the service in the tests or the validation
   is M7's 400 samples (others: 3–64); 1000 leaves 2.5x headroom and is a tenth of the
   server cap.
-* 1000 evaluations: the default ``max_evaluations`` of an optimisation definition, so a
-  definition that does not set it is accepted. Gradient-based validation runs need 25–480
-  evaluations (O4 25, O3 49, O1 SLSQP 193, O1 trust-constr 480). Differential evolution on
-  the 2-variable Rosenbrock needed 3765: a human runs it, or raises the quota.
+* 1000 evaluations: the default ``max_evaluations`` of an SLSQP, COBYLA or differential
+  evolution definition, so such a definition that does not set it is accepted. Gradient-based
+  validation runs need 25–579 evaluations (O4 25, O3 49, O1 SLSQP 193, O1 trust-constr 579).
+  Differential evolution on the 2-variable Rosenbrock needed 3765: a human runs it, or
+  raises the quota. A trust-constr definition defaults to 10 000 (``optimiser.DEFAULT_LIMITS``:
+  it runs until its barrier parameter is below tolerance), so an agent with this quota sets
+  ``max_evaluations`` ≤ 1000 for it, or a human raises the quota.
 * 100 nodes per graph run: the largest built-in graph, the ``fixed_wing`` template
   (``analyses/nodes/templates.py``), has 11 nodes; 100 leaves 9x headroom for hand-built
   graphs. Nodes are a separate quota, not counted against ``max_cases_per_run``: a case is

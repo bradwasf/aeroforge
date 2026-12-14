@@ -76,10 +76,12 @@ retried; only the concurrency cap answers 429, as it clears once a run finishes:
 | `max_concurrent_jobs` | 2 | runs (analysis, experiment, optimisation) one agent may have in progress at once (1–64); counted per agent name (`aeroforge-mcp --agent-name`, default `ai-agent`; the built-in assistant's chats share `assistant`) |
 
 The defaults come from what the repository's own studies need: the largest experiment in the
-tests and validation has 400 cases; gradient-based optimisations there need 25–480
-evaluations, and 1000 is a definition's default `max_evaluations`; differential evolution on
-the two-variable Rosenbrock function needed 3765, so it is a human run or needs a raised
-quota. The largest built-in graph (the `fixed_wing` template) has 11 nodes; 100 leaves room
+tests and validation has 400 cases; gradient-based optimisations there need 25–579
+evaluations, and 1000 is the default `max_evaluations` of an SLSQP, COBYLA or differential
+evolution definition; differential evolution on the two-variable Rosenbrock function needed
+3765, so it is a human run or needs a raised quota. A trust-constr definition defaults to
+10 000 evaluations (it runs until its barrier parameter is below tolerance), so an agent with
+the default quota sets `max_evaluations` to 1000 or less for it. The largest built-in graph (the `fixed_wing` template) has 11 nodes; 100 leaves room
 for hand-built graphs. Nodes are a quota of their own rather than counted against
 `max_cases_per_run`: a case is a whole graph run, so counting nodes as cases would refuse
 every graph larger than the case cap. The quota keys take JSON integers only (`true`, `"5"`

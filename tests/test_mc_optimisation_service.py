@@ -600,3 +600,61 @@ def test_driver_success_with_kkt_not_satisfied_is_reported_by_status(svc, me, pr
     with pytest.raises(InvalidRequestError, match="AI agent"):
         gw.call("propose_optimum", {"project": project, "optimisation": oid})
     assert svc.propose_optimum(project, oid, by=me)["revision"]["status"] == "draft"
+
+
+def test_driver_limits_default_by_method_and_keep_existing_ids(svc, me, project):
+    """maxiter and max_evaluations not given take the method's default when the definition
+    is stored: 100 and 1000 as before for SLSQP, COBYLA and differential evolution (so their
+    stored form and id are unchanged), 1000 and 10 000 for trust-constr. An agent with the
+    default quota (1000 evaluations) is refused a trust-constr run at its default budget,
+    with the way out named; with max_evaluations 1000 it may run it."""
+    from aeroforge.model.canonical import sha256_hex
+    from aeroforge.service.errors import QuotaExceededError
+
+    for method, limits in [("SLSQP", (100, 1000)), ("COBYLA", (100, 1000)),
+                           ("differential_evolution", (100, 1000)),
+                           ("trust-constr", (1000, 10_000))]:
+        o = svc.define_optimisation(project, {**MIN_AREA, "name": method,
+                                              "driver": {"method": method}}, by=me)
+        d = o["definition"]
+        assert (d["driver"]["maxiter"], d["max_evaluations"]) == limits, (method, d)
+        assert o["id"] == "opt-" + sha256_hex(d)[:16]
+        explicit = {**MIN_AREA, "name": method,
+                    "driver": {"method": method, "maxiter": limits[0]},
+                    "max_evaluations": limits[1]}
+        assert svc.define_optimisation(project, explicit, by=me)["id"] == o["id"]
+    tc = next(o["id"] for o in svc.list_optimisations(project) if o["name"] == "trust-constr")
+    wide = AgentGateway(svc, svc.agent("a"),
+                        AgentPermissions(tier="execute", run_allowlist=["planform", "loading",
+                                                                        "mass"]))
+    with pytest.raises(QuotaExceededError) as ei:
+        wide.call("run_optimisation", {"project": project, "optimisation": tc})
+    assert "lower max_evaluations" in ei.value.message
+    ok = svc.define_optimisation(project, {**MIN_AREA, "name": "tc-1000",
+                                           "driver": {"method": "trust-constr"},
+                                           "max_evaluations": 1000}, by=me)
+    job = wide.call("run_optimisation", {"project": project, "optimisation": ok["id"],
+                                         "wait_s": 60})
+    assert job["state"] == "completed", job
+
+
+def test_an_unknown_stored_status_is_listed_as_unknown(svc, me, project):
+    """A results.json whose status this version does not define (another version wrote it,
+    or the file was edited) lists as "unknown" with the stored value: the HTTP list, whose
+    response model is the status enum, answers 200, not 500."""
+    oid, _ = run_opt(svc, me, project, {**MIN_AREA, "name": "foreign"})
+    res = svc._open(project).root / "optimisations" / oid / "results.json"
+    doc = json.loads(res.read_text(encoding="utf-8"))
+    res.write_text(json.dumps({**doc, "status": "converged_by_a_future_rule"}),
+                   encoding="utf-8")
+    listed = {o["id"]: o for o in svc.list_optimisations(project)}[oid]
+    assert listed["status"] == "unknown"
+    assert listed["stored_status"] == "converged_by_a_future_rule"
+    c = api_client(create_app(svc, session=me))
+    r = c.get(f"/api/projects/{project}/optimisations")
+    assert r.status_code == 200, r.text
+    assert [o["status"] for o in r.json() if o["id"] == oid] == ["unknown"]
+    # a known status is listed as stored, with stored_status null
+    res.write_text(json.dumps(doc), encoding="utf-8")
+    listed = {o["id"]: o for o in svc.list_optimisations(project)}[oid]
+    assert listed["status"] == doc["status"] and listed["stored_status"] is None

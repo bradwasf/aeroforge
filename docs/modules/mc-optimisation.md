@@ -109,7 +109,10 @@ A study (`POST …/optimisations`, `define_optimisation`) names:
 * **constraints**: `{output, comparator: "<=" | ">=", bound, ref?}`, with the bound's dimension
   checked against the output's unit;
 * a **driver**: `SLSQP`, `trust-constr`, `COBYLA` or `differential_evolution` (SciPy), with
-  `maxiter`, `tol`, and for DE `popsize`, `seed`; `max_evaluations` (≤ 10 000).
+  `maxiter`, `tol`, and for DE `popsize`, `seed`; `max_evaluations` (≤ 10 000). `maxiter`
+  and `max_evaluations` default by method when the definition is stored: 100 and 1000, and
+  1000 and 10 000 for trust-constr (see **trust-constr termination**). For COBYLA, SciPy's
+  `maxiter` counts function evaluations.
 
 **Evaluation.** Each point applies the design variables to an in-memory copy of the frozen base
 revision, validates it, and runs the graph for the objective and constraint nodes. Results are
@@ -167,11 +170,15 @@ budget ran out during the check) is `solver_stopped_kkt_not_checked`; `status_re
 the residual or the reason. The other values are `not_converged` (the driver stopped without
 success, or reported success after a failed evaluation or without an optimum, which
 `status_reason` then says; read `termination.message` together with `kkt`), `stopped`
-(`max_evaluations` reached, or an evaluation failed under a gradient driver) and `cancelled`.
+(`max_evaluations` reached, or an evaluation failed under a gradient driver) and `cancelled`
+(also when the cancel arrives during the KKT check). Every status but `converged` has a
+`status_reason`; a run ended by `maxiter` (`termination.maxiter_reached`) or by
+`max_evaluations` names that limit and its value.
 A derivative-free driver treats a failed evaluation as +inf and can report success at the edge
 of the region it could evaluate, so its flag is not trusted then. The field is `status` in
 `results.json` and in the optimisation list (`GET …/optimisations`, `list_optimisations`).
-Results written before this rule keep the status they were written with.
+Results written before this rule keep the status they were written with. The list shows a
+stored value that is none of these as `unknown`, with the value in `stored_status`.
 
 **trust-constr termination.** SciPy's trust-constr uses its interior-point method here (the
 variable bounds are inequalities). Its `gtol` stop tests the Lagrangian gradient and the
@@ -187,6 +194,16 @@ below `tol`, or at `maxiter`. SciPy also fails a run whose constraint violation 
 it with `gtol = tol`. `termination.barrier_parameter` and `termination.barrier_tol` report
 μ and the tolerance. To first order each active inequality keeps a slack μ/λ, so the scaled
 objective is above its optimum by about μ per active inequality.
+
+This stop takes more iterations, so trust-constr's defaults are `maxiter` 1000 and
+`max_evaluations` 10 000, ten times the other drivers'. Measured at `tol` unset (central
+differences): Hock–Schittkowski 21, 35, 65, 76 and 100 took 59–105 iterations and 145–945
+evaluations (HS100 up to 1290 with one-ulp perturbations of f and c); a 10-variable
+Rosenbrock 267 iterations and 6531 evaluations; a 12-variable quadratic with one linear
+constraint 49 and 900. A gradient costs 2n evaluations with central differences, so
+problems with many variables reach the evaluation budget before `maxiter`; the status is
+then `stopped` and `status_reason` names `max_evaluations`. The default agent quota allows
+1000 evaluations per run, so an agent sets `max_evaluations` for a trust-constr study.
 
 **Safety.** A run never writes a revision or moves the head. `propose_optimum`
 (`POST …/optimisations/{o}/draft`) offers a feasible optimum of a finished run as a **draft** on
@@ -215,7 +232,8 @@ analyses are deterministic.
   constraint expressions (`constraints` section) cannot be used yet.
 * trust-constr does not stop on `gtol` (see **trust-constr termination**): it needs the trust
   radius below `xtol` as well, which takes more iterations than SciPy's default stop (HS35:
-  107 instead of 65) and ends at `maxiter` (`not_converged`) if the radius never gets there.
+  107 instead of 65) and ends at `maxiter` (`not_converged`, with the limit in
+  `status_reason`) if the radius never gets there.
 * SLSQP with a `tol` below what round-off allows can return mode 8 ("Positive directional
   derivative for linesearch") at an optimum that is already exact. The status is then
   `not_converged`, and the KKT check is the evidence.

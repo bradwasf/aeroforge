@@ -293,6 +293,26 @@ def test_ov3_trust_constr(name: str) -> None:
     assert run_status(res) == ("converged", None)
 
 
+@pytest.mark.parametrize("name", ["HS35", "HS100"])
+def test_ov3_trust_constr_at_default_options(name: str) -> None:
+    """OV3 with every driver option at its default (``DriverOptions(method="trust-constr")``:
+    maxiter 1000, max_evaluations 10 000, tol unset so xtol = barrier_tol = 1e-8): the run
+    is ``converged`` and meets the OV1 f and x tolerances. With the earlier default maxiter
+    100 these runs ended at maxiter (HS35 needs 105 iterations; HS100 74 and 945
+    evaluations, up to 1290 with one-ulp perturbations of f and c)."""
+    from aeroforge.service.optimisations import run_status
+
+    ref = REF[name]
+    p = PROBLEMS[name]
+    res = O.optimise(O.Problem(p["vars"], lambda x: p["f"](x), p["cons"]),
+                     O.DriverOptions(method="trust-constr"))
+    assert run_status(res) == ("converged", None), (res["termination"], res["kkt"])
+    assert res["termination"]["barrier_parameter"] < 1e-8
+    assert abs(_f(res) - ref["f"]) <= ref["ftol"], (_f(res), ref["f"])
+    if ref["x"] is not None:
+        assert np.max(np.abs(_x(res) - np.array(ref["x"]))) <= 1e-5, _x(res)
+
+
 def test_ov3_mutation_scipy_gtol_stop_is_detected(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation check: with SciPy's gtol stop back on (gtol = xtol = 1e-10, as before #188),
     HS65 ends on gtol (status 1) at μ = 6.4e-6 and misses OV3's f tolerance."""
@@ -365,6 +385,26 @@ def test_ov5_hs35_through_the_graph_matches_core_and_closed_form(tmp_path: Any) 
     assert res["kkt"]["status"] == "satisfied" and res["status"] == "converged", res["status"]
     m = next(iter(res["kkt"]["multipliers"].values()))
     assert _rel(m, 2 / 9) <= 1e-4, m
+
+
+def test_ov5_hs35_trust_constr_with_workspace_defaults(tmp_path: Any) -> None:
+    """HS35 through the workspace with trust-constr and no maxiter, tol or max_evaluations:
+    the stored definition takes the method's defaults (1000, 10 000) and the run is
+    ``converged`` within the OV1 tolerances (review of PR #221: at the earlier workspace
+    default maxiter 100 it ended ``not_converged``)."""
+    d = {k: v for k, v in HS35_DEF.items() if k != "max_evaluations"}
+    d = {**d, "name": "hs35-tc", "driver": {"method": "trust-constr"}}
+    svc, me, pid = _service(tmp_path)
+    o = svc.define_optimisation(pid, d, by=me)
+    assert o["definition"]["driver"]["maxiter"] == 1000
+    assert o["definition"]["max_evaluations"] == 10_000
+    out = svc.jobs.wait(svc.run_optimisation(pid, o["id"], by=me)["id"], 600).to_dict()
+    assert out["state"] == "completed", out
+    res = svc.get_optimisation(pid, o["id"])["results"]
+    assert res["status"] == "converged" and res["status_reason"] is None, res["status_reason"]
+    ref = REF["HS35"]
+    assert abs(_f(res) - ref["f"]) <= ref["ftol"], _f(res)
+    assert np.max(np.abs(_x(res) - np.array(ref["x"]))) <= 1e-5, _x(res)
 
 
 SELLAR_DEF = {"name": "sellar-gs", "objective": {"output": "sellar.obj"},

@@ -2371,9 +2371,14 @@ export interface components {
             revision: string;
             /**
              * Status
-             * @description Status of the last run (null before the first): 'converged' only when the driver reported success and AeroForge's KKT check of the final point is satisfied; 'solver_stopped_kkt_not_satisfied' / 'solver_stopped_kkt_not_checked' when the driver reported success but the KKT check is not satisfied / did not run; 'not_converged' (no success, or success after a failed evaluation or without an optimum), 'stopped' (evaluation budget, or a failed evaluation under a gradient driver) or 'cancelled'
+             * @description Status of the last run (null before the first): 'converged' only when the driver reported success and AeroForge's KKT check of the final point is satisfied; 'solver_stopped_kkt_not_satisfied' / 'solver_stopped_kkt_not_checked' when the driver reported success but the KKT check is not satisfied / did not run; 'not_converged' (no success, or success after a failed evaluation or without an optimum), 'stopped' (evaluation budget, or a failed evaluation under a gradient driver) or 'cancelled'; 'unknown' when the stored value is none of these (see stored_status)
              */
-            status: ("converged" | "solver_stopped_kkt_not_satisfied" | "solver_stopped_kkt_not_checked" | "not_converged" | "stopped" | "cancelled") | null;
+            status: ("converged" | "solver_stopped_kkt_not_satisfied" | "solver_stopped_kkt_not_checked" | "not_converged" | "stopped" | "cancelled") | "unknown" | null;
+            /**
+             * Stored Status
+             * @description The stored status when it is not a known value (status 'unknown'), else null
+             */
+            stored_status?: string | null;
         } & {
             [key: string]: unknown;
         };
