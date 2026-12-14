@@ -90,7 +90,9 @@ full statement in the `importer` module docstring). The chord must lie roughly a
    moves a point, and the line through the two rounded ends, by up to u/√2 each).
    - Ends that coincide (to the duplicate tolerance) are refused (`ambiguous_order`).
    - A run no longer than 4t (a few printed units) is below the resolution of the print, and
-     every split lies within it: the single-segment rule above decides, or the file is refused.
+     every split lies within it: each of its segments is a reading of the gap (a row inside
+     the gap repeats either TE row). The single-segment rule above decides if every segment's
+     midpoint is within √2 printed units of the one it picks; otherwise the file is refused.
    - A straight run (every point within t of the line through its ends, not folding back) is a
      cut TE. The TE is the midpoint of the cut: the point half-way between its two end rows,
      where the surfaces meet it. A row within t of that point is a closed TE, otherwise the
@@ -105,7 +107,18 @@ full statement in the `importer` module docstring). The chord must lie roughly a
      ends) falls back to the single-segment rule: the round nose of a backwards file is split
      as before and the backwards-section check below judges the result.
    - Anything else (a near-straight but bent cut, a round TE that the single-segment rule does
-     not decide) is refused (`ambiguous_order`);
+     not decide) is refused (`ambiguous_order`).
+   - A segment read as a surface next to the TE (either side of a one-segment gap, or at a
+     closed TE point) may be within rounding of the 0.5 threshold: rounding each coordinate
+     by up to u/2 turns a segment of length ℓ by up to asin(√2·u/ℓ). When that could take it
+     past 60° from the chord, the rows are also read with that segment across the chord; if
+     the rules above accept that reading and it puts the TE more than √2·u away, the file is
+     refused (`ambiguous_order`, "cannot be told apart at the printed precision"). A TE row
+     repeated a few units from a narrow open TE gives such clusters. A run of several
+     across-chord segments is decided by the run rules above, with their own tolerance t. The
+     check is one-directional: a short gap segment that rounding could turn into a surface (so
+     that the rows would read as a closed TE) is not considered, as before. The TE-start file
+     of the same rows is not affected;
 3. two monotonic runs (Lednicer order without counts), split at the single blank line or at the
    largest backward jump in x; the upper surface is the one with the larger integrated y
    (`order_split_surfaces`, `surfaces_swapped`); refused if the integral is ≤ 1e-9·E²;
