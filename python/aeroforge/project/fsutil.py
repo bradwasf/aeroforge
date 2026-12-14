@@ -41,6 +41,8 @@ Guarantees and limits
   ``FILE_RENAME_FLAG_POSIX_SEMANTICS`` would remove the writer's conflict only on file
   systems that support it and only against openers that share delete; an antivirus scanner
   or indexer that does not still blocks the rename, so the retry would be needed anyway.)
+* ``sweep_stale`` removes matching entries unmodified for a given time below a root, walking
+  directories through descriptors with ``O_NOFOLLOW`` (``Project.sweep_staging``, #206).
 * Failures are typed: a ``.lock`` that cannot be opened or locked is :class:`LockFileError`,
   and an ``OSError`` whose errno means "this project cannot be written here" (no permission,
   read-only, full, no locks) raised inside the project lock becomes
@@ -53,7 +55,9 @@ from __future__ import annotations
 import contextlib
 import errno
 import logging
+import math
 import os
+import shutil
 import stat
 import tempfile
 import threading
@@ -89,6 +93,7 @@ __all__ = [
     "read_shared",
     "replace",
     "retry_sharing",
+    "sweep_stale",
     "truncate_file",
     "unlink_shared",
     "write_once",
@@ -249,6 +254,159 @@ def read_regular_under(root: Path, *parts: str) -> bytes:
     """The bytes of the file :func:`open_regular_under` opens."""
     with os.fdopen(open_regular_under(root, *parts), "rb") as f:
         return f.read()
+
+
+#: Deepest directory level :func:`sweep_stale` walks below its root (a project is shallow).
+SWEEP_MAX_DEPTH = 32
+
+
+def sweep_stale(root: Path, matches: Callable[[tuple[str, ...], bool], bool],
+                min_age_s: float, *, now: float | None = None) -> list[str]:
+    """Remove the entries below ``root`` that ``matches(parts, is_dir)`` (``parts``: the path
+    below ``root`` as names) once nothing in them has been modified for ``min_age_s`` seconds
+    (a file's ``st_mtime``; a directory's newest ``st_mtime`` of itself and everything in
+    it). Returns the removed paths relative to ``root``, POSIX-style. Best effort: an entry
+    that cannot be read or removed is skipped.
+
+    Only a regular file or a real directory matches; a symlink is never followed, never
+    removed and never walked through. Directories are walked through descriptors, each
+    opened relative to its parent with ``O_DIRECTORY | O_NOFOLLOW`` (as
+    :func:`open_regular_under`), and a matching one is removed with
+    ``shutil.rmtree(dir_fd=...)``, which removes the links inside it, not their targets, and
+    refuses a symlink put in its place. So nothing outside ``root`` is touched. A matching
+    directory is not walked into. Where there is no ``openat`` (Windows), the walk uses paths
+    and ``lstat`` instead, and ``shutil.rmtree`` does not follow symlinks or junctions."""
+    t = time.time() if now is None else now
+    removed: list[str] = []
+    if _DIR_FD and os.scandir in os.supports_fd and shutil.rmtree.avoids_symlink_attacks:
+        fd = os.open(root, os.O_RDONLY | _O_DIRECTORY)
+        try:
+            _sweep_fd(fd, (), matches, min_age_s, t, removed)
+        finally:
+            os.close(fd)
+    else:  # pragma: no cover - Windows
+        _sweep_path(Path(root), (), matches, min_age_s, t, removed)
+    return removed
+
+
+def _sweep_fd(dfd: int, parts: tuple[str, ...], matches: Callable[[tuple[str, ...], bool], bool],
+              min_age_s: float, now: float, removed: list[str]) -> None:
+    if len(parts) > SWEEP_MAX_DEPTH:
+        return
+    try:
+        with os.scandir(dfd) as it:
+            entries = list(it)
+    except OSError:
+        return
+    for e in entries:
+        sub = (*parts, e.name)
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            if matches(sub, False) and now - st.st_mtime >= min_age_s:
+                with contextlib.suppress(OSError):
+                    os.unlink(e.name, dir_fd=dfd)
+                    removed.append("/".join(sub))
+            continue
+        if not stat.S_ISDIR(st.st_mode):
+            continue
+        try:
+            cfd = os.open(e.name, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW, dir_fd=dfd)
+        except OSError:
+            continue
+        try:
+            here = os.fstat(cfd)
+            if (here.st_dev, here.st_ino) != (st.st_dev, st.st_ino):
+                continue  # replaced since the scan
+            if not matches(sub, True):
+                _sweep_fd(cfd, sub, matches, min_age_s, now, removed)
+                continue
+            if now - _newest_mtime_fd(cfd, here.st_mtime, 0) >= min_age_s:
+                with contextlib.suppress(OSError):
+                    shutil.rmtree(e.name, dir_fd=dfd)
+                    removed.append("/".join(sub))
+        finally:
+            os.close(cfd)
+
+
+def _newest_mtime_fd(dfd: int, newest: float, depth: int) -> float:
+    """The newest ``st_mtime`` in the directory ``dfd`` and below it (symlinks not followed;
+    anything unreadable counts as modified now, so it is kept)."""
+    if depth > SWEEP_MAX_DEPTH:
+        return math.inf
+    try:
+        with os.scandir(dfd) as it:
+            entries = list(it)
+    except OSError:
+        return math.inf
+    for e in entries:
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            return math.inf
+        newest = max(newest, st.st_mtime)
+        if stat.S_ISDIR(st.st_mode):
+            try:
+                cfd = os.open(e.name, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW, dir_fd=dfd)
+            except OSError:
+                return math.inf
+            try:
+                newest = _newest_mtime_fd(cfd, newest, depth + 1)
+            finally:
+                os.close(cfd)
+    return newest
+
+
+def _sweep_path(d: Path, parts: tuple[str, ...],
+                matches: Callable[[tuple[str, ...], bool], bool], min_age_s: float, now: float,
+                removed: list[str]) -> None:  # pragma: no cover - Windows (no openat)
+    if len(parts) > SWEEP_MAX_DEPTH:
+        return
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return
+    for name in names:
+        sub, path = (*parts, name), d / name
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if _is_link_or_junction(path, st):
+            continue
+        if stat.S_ISREG(st.st_mode):
+            if matches(sub, False) and now - st.st_mtime >= min_age_s:
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
+                    removed.append("/".join(sub))
+        elif stat.S_ISDIR(st.st_mode):
+            if not matches(sub, True):
+                _sweep_path(path, sub, matches, min_age_s, now, removed)
+            elif now - _newest_mtime_path(path, st.st_mtime, 0) >= min_age_s:
+                with contextlib.suppress(OSError):
+                    shutil.rmtree(path)
+                    removed.append("/".join(sub))
+
+
+def _is_link_or_junction(path: Path, st: os.stat_result) -> bool:  # pragma: no cover
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(os.path, "isjunction", lambda _p: False)(path))
+
+
+def _newest_mtime_path(d: Path, newest: float, depth: int) -> float:  # pragma: no cover
+    if depth > SWEEP_MAX_DEPTH:
+        return math.inf
+    try:
+        for name in os.listdir(d):
+            path = d / name
+            st = os.lstat(path)
+            newest = max(newest, st.st_mtime)
+            if stat.S_ISDIR(st.st_mode) and not _is_link_or_junction(path, st):
+                newest = _newest_mtime_path(path, newest, depth + 1)
+    except OSError:
+        return math.inf
+    return newest
 
 
 def fsync_dir(path: Path) -> None:

@@ -965,6 +965,23 @@ status, and the domain-flag override to `unvalidated`. See
   If a crash interrupts the last step, the log reports damage until a human runs
   `reseal-log` again, which completes the pending event instead of resealing anew.
   Approvals whose entries were dropped are rejected until a human re-approves them.
+* **Staging leftovers** (issue #206). A writer killed mid-write can leave staging files that
+  recovery does not need and no write removes: temporary files `.<name>.<8 characters>.tmp`
+  (`atomic_write`, `write_logged`, the result and data stores), a swap's backup
+  `.old-<name>-<16 hex>`, a discarded `.aborted-<16 hex>` and a report build
+  `reports/.build-*`. None is read as data, so they only take disk space.
+  `Project.sweep_staging(min_age_s=3600)` removes them, also as `python -m aeroforge.project
+  sweep-staging [--min-age SECONDS] <project>`. `aeroforge-server` runs it for every project at
+  start-up.
+  - It works under the project lock, after recovery has settled every pending event, so no
+    store writer is mid-write and no armed intent still needs what it removes.
+  - It removes only entries unmodified for `min_age_s` (for a directory, nothing in it
+    modified), so a report build or a result write outside the lock is left alone while it
+    works.
+  - It never follows a symlink: directories are walked through descriptors opened with
+    `O_NOFOLLOW`, only regular files and real directories match, and a removed directory's
+    links are removed, not their targets.
+  - It removes nothing on a damaged log (`LogIntegrityError`), or without a cross-process lock.
 * **Truncation and known limits.** Every revision file must have a `revision_created` event (or be
   adopted by a reseal), so truncating the log, even with a consistent `log.head` rewrite,
   or deleting both files is detected as long as it removes a revision's event. So is

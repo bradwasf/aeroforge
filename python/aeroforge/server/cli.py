@@ -512,6 +512,10 @@ def main(argv: list[str] | None = None) -> None:
         for pid, problem in service.log_problems():  # project text: control chars escaped
             print(f"WARNING: project '{printable(pid)}': event log integrity check failed: "
                   f"{printable(problem)}", file=sys.stderr, flush=True)
+        # staging files of writes a crash cut short, unmodified for an hour (#206)
+        for pid, removed in service.sweep_staging().items():
+            print(f"project '{printable(pid)}': removed {len(removed)} staging leftover(s) "
+                  "of interrupted writes", file=sys.stderr, flush=True)
         # Installing, updating or removing components over the API needs a confirmation
         # typed on this server's terminal; a server without one (the desktop app's) refuses.
         confirmations = None

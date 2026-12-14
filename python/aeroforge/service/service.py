@@ -553,6 +553,25 @@ class AeroForgeService:
                 for s in self.list_projects()
                 if s.get("log_integrity") == "broken" or s.get("error")]
 
+    def sweep_staging(self) -> dict[str, list[str]]:
+        """Run :meth:`Project.sweep_staging` (default age) on every project, best effort:
+        ``{project id: removed paths}`` for the projects where something was removed. A
+        project that cannot be opened, locked or verified is skipped (its leftovers stay).
+        The server calls this at start-up (issue #206)."""
+        out: dict[str, list[str]] = {}
+        if not self.projects_dir.is_dir():
+            return out
+        for d in sorted(self.projects_dir.iterdir()):
+            if not (d / "project.json").is_file():
+                continue
+            try:
+                removed = self._open(d.name, need_head=False).sweep_staging()
+            except Exception:  # a damaged or unwritable project keeps its leftovers
+                continue
+            if removed:
+                out[d.name] = removed
+        return out
+
     def create_project(
         self,
         name: str,
