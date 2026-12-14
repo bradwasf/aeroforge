@@ -150,7 +150,9 @@ class Worker:
         tok = msg.get("token")
         if msg.get("protocol") != PROTOCOL:
             raise WorkerRefusal("protocol_mismatch", f"this worker speaks {PROTOCOL}")
-        if not (isinstance(tok, str) and hmac.compare_digest(tok.encode(), self._token.encode())):
+        # A token is ASCII (hex); anything else, a lone surrogate included, is wrong.
+        if not (isinstance(tok, str) and tok.isascii()
+                and hmac.compare_digest(tok.encode(), self._token.encode())):
             raise WorkerRefusal("unauthorized", "wrong or missing worker token")
         self.authenticated = True
         return {"ok": True, "worker": {"protocol": PROTOCOL, "aeroforge": _aeroforge_version(),
@@ -166,6 +168,9 @@ class Worker:
             spec_digest = content_id(spec)
         except RecursionError:
             raise WorkerRefusal("invalid_spec", "the spec is nested too deeply") from None
+        except (ValueError, UnicodeError):
+            raise WorkerRefusal("invalid_spec", "the spec cannot be written as exact JSON "
+                                "(a lone surrogate in a string)") from None
         if spec_digest != spec_id:
             raise WorkerRefusal("spec_digest_mismatch", "spec_id is not the SHA-256 of the spec")
         if spec.get("schema") != JOB_SCHEMA:
@@ -310,7 +315,8 @@ def serve_stdio(worker: Worker, rfile: IO[bytes] | None = None,
     """Serve ``worker`` on a line-framed byte stream until EOF or ``bye`` (default: this
     process's stdin/stdout; file descriptor 1 is then pointed at standard error so nothing
     but protocol messages reaches the client). Returns the exit status: 0, or 2 after a
-    refused ``hello``."""
+    refused ``hello``, an undecodable line (``bad_message``) or an error while handling a
+    message (``internal_error``)."""
     if rfile is None or wfile is None:
         out_fd = os.dup(1)
         os.dup2(2, 1)  # node and solver output (fd 1) now goes to stderr
@@ -329,8 +335,16 @@ def serve_stdio(worker: Worker, rfile: IO[bytes] | None = None,
             return 2
         if msg.get("op") == "bye":
             return 0
-        resp = worker.handle(msg)
-        wfile.write(encode_line(resp))
+        try:
+            resp = worker.handle(msg)
+            data = encode_line(resp)
+        except Exception as e:  # never a traceback: answer, then end the session
+            wfile.write(encode_line({"ok": False, "error": {
+                "code": "internal_error",
+                "message": ascii(f"{type(e).__name__}: {e}")[:2000]}}))
+            wfile.flush()
+            return 2
+        wfile.write(data)
         wfile.flush()
         if not resp.get("ok") and resp["error"]["code"] in ("unauthorized", "protocol_mismatch"):
             return 2

@@ -1,15 +1,16 @@
-"""Independent checks of the execution layer (docs/modules/execution.md) and of the solver
+"""Checks of the execution layer (docs/modules/execution.md) and of the solver
 subprocess runner (docs/modules/solvers.md, "Execution"): portable locks between real
 processes, process-tree sampling and killing, per-node limits with no process left behind,
 the limit arithmetic, and the runner's timeout / exit / stdin / cancel / rlimit behaviour.
 Process liveness is read from the OS through psutil, never from the code under test.
 
-Check ids E1-E5 and R1-R7. POSIX only: the Windows paths (msvcrt locks, Job Objects) run
-only on Windows, see tests/test_windows_only.py.
+POSIX only: the Windows paths (msvcrt locks, Job Objects) run only on Windows, see
+tests/test_windows_only.py.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import signal
@@ -70,7 +71,7 @@ def _engine(specs, **kw):
     return Engine(AnalysisGraph(specs), MemoryStore(), **kw)
 
 
-# --- E1: portable locks between processes ------------------------------------------------------
+# --- portable locks between processes ------------------------------------------------------
 LOCKER = textwrap.dedent("""
     import os, sys, time
     from aeroforge.portable.locks import lock, unlock
@@ -130,7 +131,7 @@ def test_e1bc_try_lock_sees_a_holder_and_the_lock_frees_when_it_is_killed(tmp_pa
         p.wait()
 
 
-# --- E2: TreeMonitor ----------------------------------------------------------------------------
+# --- TreeMonitor ----------------------------------------------------------------------------
 CHURN = textwrap.dedent("""
     import subprocess, sys, time
     for _ in range(int(sys.argv[1])):
@@ -183,7 +184,7 @@ def test_e2_tree_cpu_never_decreases_rss_counts_a_session_grandchild_and_kill_cl
             os.kill(holder, signal.SIGKILL)
 
 
-# --- E3: per-node limits ----------------------------------------------------------------------
+# --- per-node limits ----------------------------------------------------------------------
 def test_e3_cpu_limit_fails_the_node_typed_and_leaves_no_process(tmp_path):
     events = []
     pid_file = tmp_path / "node.pid"
@@ -228,7 +229,7 @@ def test_e3b_within_limits_same_key_and_outputs_and_the_isolation_is_noted():
     assert any("run in its own process" in w for w in b.records["f"].warnings)
 
 
-# --- E4: limit arithmetic -----------------------------------------------------------------------
+# --- limit arithmetic -----------------------------------------------------------------------
 @pytest.mark.parametrize(("default", "own", "allow", "want", "lowered"), [
     (None, (1.0, 100), False, (1.0, 100), ()),
     ((2.0, 200), (None, None), False, (2.0, 200), ()),
@@ -253,8 +254,8 @@ def test_e4_a_node_limit_only_tightens_the_default(default, own, allow, want, lo
     {"memory_bytes": "100"},
 ])
 def test_e4_invalid_limit_values_are_refused(bad):
-    """``cpu_seconds=True`` was accepted as 1 s on main (e59f339a), while ``memory_bytes``
-    refused bools; execution.md: limits are numbers, never a bool."""
+    """execution.md: limits are numbers, never a bool (``cpu_seconds=True`` would otherwise
+    mean 1 s, while ``memory_bytes`` refuses bools)."""
     with pytest.raises(ValueError):
         NodeLimits(**bad)
 
@@ -294,7 +295,7 @@ def test_e4_timeout_ceiling_and_memory_budget_cap_are_applied_and_noted():
     assert any("memory_bytes capped at 536870912" in w for w in rep.records["f"].warnings)
 
 
-# --- E5: no orphan processes --------------------------------------------------------------------
+# --- no orphan processes --------------------------------------------------------------------
 def test_e5a_cancel_kills_the_node_and_its_session_grandchild(tmp_path):
     pid_file = tmp_path / "gc.pid"
     eng = _engine([NodeSpec("s", V.Spawner, settings={"pid_file": str(pid_file), "hold_s": 60})])
@@ -436,6 +437,26 @@ def test_r7_run_dirs_are_fresh_named_and_stay_under_runs(tmp_path):
     for evil in ("../../etc", "/abs/x", "a/../../b", ".."):
         e = make_run_dir(tmp_path, evil)
         assert (tmp_path / "runs").resolve() in e.resolve().parents, (evil, e)
+
+
+R6B = textwrap.dedent("""
+    import json, resource, sys
+    from aeroforge.portable.limits import apply_rlimits
+    resource.setrlimit(resource.RLIMIT_CPU, (int(sys.argv[1]), int(sys.argv[1])))
+    notes = apply_rlimits(2.0, None)
+    print(json.dumps({"notes": notes, "cpu": list(resource.getrlimit(resource.RLIMIT_CPU))}))
+""")
+
+
+@pytest.mark.parametrize(("inherited_hard", "want"), [(2, [2, 2]), (5, [2, 3])])
+def test_r6b_an_inherited_hard_cpu_limit_caps_the_hard_limit(inherited_hard, want):
+    """A process whose hard RLIMIT_CPU is already low cannot raise it; the limit is still
+    applied (capped at the inherited hard limit), never dropped with a note."""
+    r = subprocess.run([PY, "-c", R6B, str(inherited_hard)], capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr[-2000:]
+    got = json.loads(r.stdout)
+    assert got == {"notes": [], "cpu": want}, got
 
 
 def test_r7_find_executable_search_order(tmp_path, monkeypatch):

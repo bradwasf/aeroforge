@@ -1,9 +1,7 @@
-"""Independent checks of the remote compute worker (docs/execution/worker.md): session
+"""Checks of the remote compute worker (docs/execution/worker.md): session
 authentication, malformed input, result integrity against a standard-library oracle
 (RFC 2104 HMAC with FIPS 180-4 SHA-256 from ``hmac``/``hashlib``, over the bytes actually sent
 on the wire), disconnects, provenance and every documented refusal code.
-
-Check ids W1-W6.
 """
 
 from __future__ import annotations
@@ -124,7 +122,7 @@ def _gone_within(store: Path, seconds: float) -> bool:
     return False
 
 
-# --- W1: session authentication ---------------------------------------------------------------
+# --- session authentication ---------------------------------------------------------------
 @pytest.mark.parametrize("first", [
     {"op": "hello", "protocol": PROTOCOL, "token": "wrong"},
     {"op": "hello", "protocol": PROTOCOL},
@@ -166,7 +164,7 @@ def test_w1_the_right_token_is_accepted_and_a_job_runs(token_file, tmp_path):
     assert hello["ok"] and run["ok"] and run["result"]["status"] == "ok"
 
 
-# --- W1b / W1c: token files -------------------------------------------------------------------
+# --- token files -------------------------------------------------------------------
 def test_w1b_init_token_is_owner_only_and_256_bits(tmp_path):
     p = tmp_path / "fresh" / "tok"
     r = subprocess.run([sys.executable, "-m", "aeroforge.worker", "init-token", "--token-file",
@@ -210,21 +208,22 @@ def test_w1c_init_token_leaves_an_existing_directory_mode_alone(tmp_path):
     assert stat.S_IMODE(d.stat().st_mode) == 0o755
 
 
-# --- W2: malformed input --------------------------------------------------------------------
+# --- malformed input --------------------------------------------------------------------
 GARBAGE = [
     b"\xff\xfe\xfd", b"not json", b"[1,2,3]", b'"hello"', b"42", b"null", b"true",
     b'{"op": NaN}', b'{"op": Infinity}', b'{"op": -Infinity}', b"[" * 100_000,
     b'{"a":' * 100_000, b'{"op":"hello","protocol":"' + b"x" * 1_000_000 + b'"}', b"{}",
     b'{"op":"hello"', b"\x00", b'{"op":"hello","protocol":"aeroforge.worker/1","token":"\xff"}',
     b"[]", b'{"op":1e999}', b"   ", b'{"op":"hello","op":"run"}', b"\xc0\x80",
+    b'{"op":"hello","protocol":"aeroforge.worker/1","token":"\\ud800"}',
 ]
 
 
 @pytest.mark.parametrize("line", GARBAGE, ids=[f"g{i}" for i in range(len(GARBAGE))])
 def test_w2_garbage_before_authentication_is_refused_cleanly(token_file, tmp_path, line):
     """One refusal (``bad_message`` for an undecodable line, ``unauthorized`` or
-    ``protocol_mismatch`` for a JSON object, as in W1), then exit status 2: never a traceback or another status. On main the
-    100 000-deep nestings crashed the worker with ``RecursionError`` (status 1)."""
+    ``protocol_mismatch`` for a JSON object), then exit status 2: never a traceback or
+    another status (a 100 000-deep nesting must not end in ``RecursionError``)."""
     rc, out, err = _serve(token_file, tmp_path / "w", line + b"\n")
     assert b"Traceback" not in err, err[-2000:]
     assert rc == 2, (rc, err[-500:])
@@ -236,6 +235,91 @@ def test_w2_garbage_before_authentication_is_refused_cleanly(token_file, tmp_pat
 def test_w2_eof_before_any_message_exits_0(token_file, tmp_path):
     rc, out, err = _serve(token_file, tmp_path / "w", b"")
     assert (rc, out) == (0, b""), err
+
+
+@pytest.mark.parametrize("tok", ["\ud800", "\udfff", "\u00e9", "\u0000", "a\ud800b"],
+                         ids=["lone-high", "lone-low", "e-acute", "nul", "embedded"])
+def test_w1x_a_non_ascii_or_unencodable_token_is_refused_without_a_crash(token_file, tmp_path,
+                                                                         tok):
+    """The token arrives JSON-escaped (``\\ud800``), so the line is valid UTF-8; a lone
+    surrogate cannot be encoded back. Refused (``bad_message`` or ``unauthorized``), exit
+    status 2, no traceback."""
+    line = _line({"op": "hello", "protocol": PROTOCOL, "token": tok})
+    assert line.isascii()
+    rc, out, err = _serve(token_file, tmp_path / "w", line)
+    assert b"Traceback" not in err, err[-2000:]
+    assert rc == 2, (rc, err[-500:])
+    resp = json.loads(out.splitlines()[0])
+    assert resp["ok"] is False and resp["error"]["code"] in ("bad_message", "unauthorized")
+
+
+INF = "__INF_LITERAL__"
+
+
+def _w2c_cases():
+    _sid, spec = _fold_job()
+    out = []
+
+    def case(label, edit, spec_id=None):
+        s = copy.deepcopy(spec)
+        edit(s)
+        out.append((label, s, spec_id))
+
+    case("surrogate-in-node", lambda s: s.__setitem__("node", "f\ud800"))
+    case("surrogate-in-node_type", lambda s: s["key_doc"].__setitem__("node_type", "\udfff"))
+    case("surrogate-settings-key", lambda s: s["key_doc"]["settings"].__setitem__("\ud800", 1.0))
+    case("surrogate-spec_id", lambda s: None, spec_id="\ud800")
+    case("1e999-in-settings", lambda s: s["key_doc"]["settings"].__setitem__("x", INF))
+    case("-1e999-in-settings", lambda s: s["key_doc"]["settings"].__setitem__("x", "-" + INF))
+    case("1e999-top-level", lambda s: s.__setitem__("extra", INF))
+    case("1e999-upstream-outputs", lambda s: s.__setitem__(
+        "upstream", {"fold": {"node_type": V.FoldNode.type_id, "key": "0" * 64,
+                              "outputs": {"s": INF}}}))
+    return out
+
+
+def _with_literals(line: bytes) -> bytes:
+    """Put the out-of-range literal ``1e999`` on the wire where the marker string was."""
+    return (line.replace(b'"-' + INF.encode() + b'"', b"-1e999")
+            .replace(b'"' + INF.encode() + b'"', b"1e999"))
+
+
+@pytest.mark.parametrize("case", _w2c_cases(), ids=lambda c: c[0])
+def test_w2c_unencodable_values_in_a_spec_are_refused_without_a_crash(token_file, tmp_path,
+                                                                      case):
+    """A lone surrogate (JSON-escaped) or ``1e999`` (``inf`` after ``json.loads``) in a spec
+    cannot be written back as exact JSON. One session per case: the answer is a refusal and
+    the worker exits 0 or 2 (or keeps serving), never with a traceback or status 1."""
+    _label, spec, spec_id = case
+    tok = read_token_file(token_file)
+    line = _with_literals(_line({"op": "run", "spec_id": spec_id or "0" * 64, "spec": spec}))
+    assert b"__INF" not in line and line.isascii()
+    rc, out, err = _serve(token_file, tmp_path / "w", _hello(tok) + line)
+    assert b"Traceback" not in err, err[-2000:]
+    assert rc in (0, 2), (rc, err[-500:])
+    lines = out.splitlines()
+    assert json.loads(lines[0])["ok"] is True
+    resp = json.loads(lines[1])
+    assert resp["ok"] is False
+    assert resp["error"]["code"] in ("bad_message", "invalid_spec", "spec_digest_mismatch")
+
+
+def test_w2d_a_node_failure_that_cannot_be_encoded_does_not_crash_the_worker(token_file,
+                                                                             tmp_path):
+    """The node fails with a message holding a lone surrogate, so its failure result cannot be
+    written as exact JSON. The worker answers (a refusal or a failure result) and exits 0 or
+    2, never with a traceback or status 1."""
+    tok = read_token_file(token_file)
+    sid, spec = _job([NodeSpec("x", V.SurrogateFail)], "x")
+    rc, out, err = _serve(token_file, tmp_path / "w",
+                          _hello(tok) + _line({"op": "run", "spec_id": sid, "spec": spec}))
+    assert b"Traceback" not in err, err[-2000:]
+    assert rc in (0, 2), (rc, err[-500:])
+    lines = out.splitlines()
+    assert len(lines) == 2, out
+    resp = json.loads(lines[1])
+    assert (resp["ok"] is False and isinstance(resp["error"]["code"], str)) or (
+        resp["ok"] is True and resp["result"]["status"] == "failed")
 
 
 def _bad_specs():
@@ -327,7 +411,7 @@ def test_w2b_malformed_specs_after_authentication_get_typed_refusals(token_file,
     assert bad_answers == {}
 
 
-# --- W3: integrity -----------------------------------------------------------------------------
+# --- integrity -----------------------------------------------------------------------------
 def _raw_result_text(line: bytes) -> str:
     """The exact text of the ``result`` member as it was sent (no re-serialisation)."""
     text = line.decode("utf-8").rstrip("\n")
@@ -403,7 +487,7 @@ def test_w3_get_rechecks_the_stored_result_and_refuses_bad_ids(token_file, tmp_p
                    "not_found"], err
 
 
-# --- W4: disconnects, timeouts, cancellation -----------------------------------------------
+# --- disconnects, timeouts, cancellation -----------------------------------------------
 def _remote_graph(settings=SLOW):
     return AnalysisGraph([NodeSpec("f", V.FoldNode, settings=settings, remote=True),
                           NodeSpec("c", V.FoldConsumer, inputs={"fold": "f"})])
@@ -467,7 +551,7 @@ def test_w4_a_cancel_raises_worker_cancelled(token_file, tmp_path):
     assert _gone_within(store, 3.0)
 
 
-# --- W5: equivalence, provenance, resume -------------------------------------------------------
+# --- equivalence, provenance, resume -------------------------------------------------------
 def test_w5_remote_equals_local_and_provenance_is_complete(token_file, tmp_path):
     store = tmp_path / "w"
     g_local = AnalysisGraph([NodeSpec("f", V.FoldNode, settings=FOLD),
@@ -524,7 +608,7 @@ def test_w5_a_resubmitted_key_resumes_from_the_workers_checkpoint(token_file, tm
     assert not ck.exists()
 
 
-# --- W6: every documented refusal code; nothing runs -------------------------------------------
+# --- every documented refusal code; nothing runs -------------------------------------------
 def _in_process_worker(tmp_path, plugins=None):
     tok = "t" * 43
     w = Worker(tok, plugins or V.plugins(), tmp_path / "w")

@@ -1,4 +1,4 @@
-"""Linux re-run of the POSIX process-control checks (graph-exec validation, L1).
+"""Linux re-run of the POSIX process-control checks.
 
 Runs with a bare CPython (standard library only, no psutil), e.g. offline in the ``gcc:14``
 container::
@@ -11,11 +11,11 @@ unchanged into a temporary package. Only the package ``__init__`` files and the 
 classes ``execution.py`` imports from ``solvers/base.py`` are stand-ins (``base.py`` pulls in
 pydantic, which a bare interpreter lacks). Checks, each with the bound fixed beforehand:
 
-* R1: timeout kills a SIGTERM-ignoring leader and the grandchild in its group;
-* R2: a normal exit of the leader kills what it left in its group;
-* R6: ``address_space_bytes`` is enforced (the child gets ``MemoryError``), and
+* timeout kills a SIGTERM-ignoring leader and the grandchild in its group;
+* a normal exit of the leader kills what it left in its group;
+* ``address_space_bytes`` is enforced (the child gets ``MemoryError``), and
   ``cpu_seconds`` ends a user-time loop with ``SIGXCPU``;
-* E1: ``lock`` gives mutual exclusion between 4 processes x 50 sections, and a lock held by
+* ``lock`` gives mutual exclusion between 4 processes x 50 sections, and a lock held by
   a process killed with SIGKILL is free again.
 
 Prints one JSON line per check and exits 1 if any check fails.
@@ -131,7 +131,6 @@ def main() -> int:
         results.append({"check": name, "ok": bool(ok), **detail})
         print(json.dumps(results[-1]), flush=True)
 
-    # R1
     d = work / "r1"
     d.mkdir()
     t0 = time.monotonic()
@@ -139,35 +138,31 @@ def main() -> int:
                        limits=RunLimits(timeout_s=1.5), kill_grace_s=1.0)
     wall = time.monotonic() - t0
     gc = read_pid(d / "gc")
-    check("R1 timeout kills leader and group", r.timed_out and wall < 6.5
+    check("timeout kills leader and group", r.timed_out and wall < 6.5
           and r.returncode == -signal.SIGKILL and gone(gc, 2), wall=round(wall, 2),
           returncode=r.returncode)
-    # R2
     d = work / "r2"
     d.mkdir()
     r = run_subprocess([PY, "-c", GROUP, str(d / "gc"), "exit"], cwd=d,
                        limits=RunLimits(timeout_s=60))
-    check("R2 normal exit kills the leftover group", r.returncode == 3 and gone(
+    check("normal exit kills the leftover group", r.returncode == 3 and gone(
         read_pid(d / "gc"), 2), returncode=r.returncode)
-    # R6 address space
     d = work / "r6a"
     d.mkdir()
     code = ("try:\n    b = bytearray(1024 * 2**20)\n    print('allocated')\n"
             "except MemoryError:\n    print('MemoryError')\n")
     r = run_subprocess([PY, "-c", code], cwd=d,
                        limits=RunLimits(timeout_s=60, address_space_bytes=256 * 2**20))
-    check("R6 RLIMIT_AS enforced (MemoryError)", r.stdout.strip() == "MemoryError"
+    check("RLIMIT_AS enforced (MemoryError)", r.stdout.strip() == "MemoryError"
           and not any(n.startswith("RLIMIT_AS not applied") for n in r.limit_notes),
           stdout=r.stdout.strip(), notes=r.limit_notes)
-    # R6 cpu
     d = work / "r6c"
     d.mkdir()
     burn = ("import time\nt=time.process_time()\nx=0\nwhile time.process_time()-t<30:\n"
             " for _ in range(100000): x+=1")
     r = run_subprocess([PY, "-c", burn], cwd=d, limits=RunLimits(timeout_s=60, cpu_seconds=1))
-    check("R6 RLIMIT_CPU ends a user-time loop (SIGXCPU)",
+    check("RLIMIT_CPU ends a user-time loop (SIGXCPU)",
           r.cpu_exceeded and r.killed_by_signal == signal.SIGXCPU, returncode=r.returncode)
-    # E1a
     lockf, log = work / "l", work / "log"
     procs = [subprocess.Popen([PY, "-c", LOCKER, str(lockf), str(log), "50"], env=env)
              for _ in range(4)]
@@ -176,8 +171,7 @@ def main() -> int:
     ok = rcs == [0] * 4 and len(lines) == 400 and all(
         a.startswith("enter ") and b == "exit " + a.split()[1]
         for a, b in zip(lines[::2], lines[1::2], strict=False))
-    check("E1a lock: mutual exclusion between processes", ok, sections=len(lines) // 2)
-    # E1c
+    check("lock: mutual exclusion between processes", ok, sections=len(lines) // 2)
     lockf = work / "l2"
     p = subprocess.Popen([PY, "-c", HOLDER, str(lockf)], stdout=subprocess.PIPE, text=True,
                          env=env)
@@ -195,7 +189,7 @@ def main() -> int:
             break
         time.sleep(0.01)
     os.close(fd)
-    check("E1bc try_lock sees a holder; lock freed when the holder is killed",
+    check("try_lock sees a holder; lock freed when the holder is killed",
           held and seen_held and freed)
 
     return 0 if all(r["ok"] for r in results) else 1

@@ -1,9 +1,7 @@
-"""Independent checks of checkpointing (docs/modules/execution.md, "Checkpointing"):
+"""Checks of checkpointing (docs/modules/execution.md, "Checkpointing"):
 the exact encoding (property tests with oracles built on ``struct``/``json``/NumPy bytes,
 not on the code under test) and bit-identical resume after ``kill -9`` of the engine
 process or of a node process.
-
-Check ids E6, E7 and E7b.
 """
 
 from __future__ import annotations
@@ -37,7 +35,7 @@ TESTS = Path(__file__).resolve().parent
 ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([str(TESTS), os.environ.get("PYTHONPATH", "")])}
 
 
-# --- E6: the exact encoding ----------------------------------------------------------------
+# --- the exact encoding ----------------------------------------------------------------
 def _bits(x: float) -> str:
     return struct.pack(">d", x).hex()
 
@@ -107,7 +105,7 @@ values = st.recursive(
           suppress_health_check=[HealthCheck.too_slow])
 @given(values)
 def test_e6a_documented_values_round_trip_through_json_exactly(x):
-    """E6(a): unpack(json(pack(x))) is x in exact type, value and bits."""
+    """unpack(json(pack(x))) is x in exact type, value and bits."""
     text = json.dumps(pack(x), allow_nan=False)
     y = unpack(json.loads(text))
     assert same(x, y), (x, y)
@@ -144,7 +142,7 @@ def _mutations(doc, rnd):
           suppress_health_check=[HealthCheck.too_slow])
 @given(values, st.integers(0, 2**32))
 def test_e6b_every_accepted_document_is_what_pack_writes(x, seed):
-    """E6(b): whenever unpack accepts a (mutated) document, pack(unpack(doc)) == doc."""
+    """whenever unpack accepts a (mutated) document, pack(unpack(doc)) == doc."""
     import random
 
     from aeroforge.graph.checkpoint import CheckpointError
@@ -202,18 +200,20 @@ def _matrix():
     lambda: collections.defaultdict(float, a=1.0),
     lambda: np.ma.masked_array([1.0, 2.0], mask=[False, True]), _matrix, lambda: _L([1.0]),
     lambda: 1 + 2j, lambda: {"nested": [_NT(1, 2)]}, lambda: {_S("k"): 1.0},
+    lambda: np.str_("a"), lambda: {np.str_("k"): 1.0},
 ], ids=["IntEnum", "str-subclass", "namedtuple", "OrderedDict", "defaultdict", "MaskedArray",
-        "matrix", "list-subclass", "complex", "nested-namedtuple", "str-subclass-key"])
+        "matrix", "list-subclass", "complex", "nested-namedtuple", "str-subclass-key",
+        "np.str_", "np.str_-key"])
 def test_e6c_values_outside_the_documented_set_are_refused_at_save(make):
-    """E6(c), checkpoint.py: "Anything else raises TypeError at Checkpoint.save". On main
-    (e59f339a) every subclass case was accepted and resumed as its base type: a named tuple
-    came back as a plain tuple (attribute access fails after a resume) and a masked array
-    lost its mask (``sum()`` 1.0 before the interruption, 3.0 after it)."""
+    """checkpoint.py: "Anything else raises TypeError at Checkpoint.save". Accepted, a
+    subclass would be resumed as its base type: a named tuple as a plain tuple (attribute
+    access fails after a resume), a masked array without its mask (``sum()`` 1.0 before the
+    interruption, 3.0 after it)."""
     with pytest.raises(TypeError):
         make_doc("0" * 64, 1, {"state": make()})
 
 
-# --- E7: resume after kill -9, bit for bit ---------------------------------------------------
+# --- resume after kill -9, bit for bit ---------------------------------------------------
 SETTINGS = {"n": 60, "every": 5, "sleep_s": 0.03}
 
 
@@ -286,7 +286,7 @@ def test_e7_resume_after_kill_9_is_bit_identical(tmp_path, executor, k, victim):
     assert not ref.exists(), "the checkpoint must be deleted once the result is stored"
 
 
-# --- E7b: lifecycle --------------------------------------------------------------------------
+# --- lifecycle --------------------------------------------------------------------------
 def _store_engine(store: Path, executor: str = "thread", **kw) -> Engine:
     return Engine(V.fold_graph(executor, SETTINGS), ResultStore(store), model_loader=None,
                   base_seed=11, **kw)

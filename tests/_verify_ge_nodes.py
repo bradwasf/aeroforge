@@ -182,6 +182,16 @@ class Failer(AnalysisNode):
         return VOut(v=2.0)
 
 
+class SurrogateFail(AnalysisNode):
+    """Fails with a message holding a lone surrogate (it cannot be encoded as UTF-8)."""
+    type_id = "verify.ge.surrogate_fail"
+    version = "1"
+    produces = VOut
+
+    def run(self, ctx: NodeContext) -> VOut:
+        raise RuntimeError("bad \ud800 text")
+
+
 class ListOut(BaseModel):
     xs: list[U]
 
@@ -430,7 +440,7 @@ class _Catalog:
 
 
 NODE_TYPES = (FoldNode, FoldConsumer, DagBase, SolverNode, Producer, Reader, Sleeper,
-              Printer)
+              SurrogateFail, Printer)
 
 
 def _plugins(solver_version: str | None):  # type: ignore[no-untyped-def]

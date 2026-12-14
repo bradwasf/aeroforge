@@ -543,8 +543,9 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
     numpy loads it lazily; a package's PEP 562 `__getattr__`) is keyed as unresolved and the
     code behind it is not keyed. The key then changes once the submodule is loaded, a
     process node (or a node with limits) computed under the other key fails its identity
-    check, and an edit of a lazily loaded project submodule is not seen. Import such
-    submodules at module level (`import numpy.random`);
+    check, and an edit of a function's code in a lazily loaded project submodule is not seen
+    (the old result is served). Import such submodules at module level
+    (`import numpy.random`);
   * code reached only dynamically (`globals()[name]`, `eval`, `getattr` on an object the
     walk does not otherwise reach);
   * **run-time patching** of the stdlib, of AeroForge, of an installed distribution or of a

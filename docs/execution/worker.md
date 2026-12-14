@@ -52,6 +52,13 @@ machine over SSH (for example `scp`), keep it at mode 0600, and pass its path.
 | the solver it would use has the identity in the key | `solver_mismatch` |
 | upstream roles and keys are the key's `needs`; upstream outputs validate as the upstream node types' outputs | `invalid_spec` |
 
+Before any of these checks, a line that is not a single JSON object gets `bad_message`, and
+the worker then exits with status 2. So does a line that holds a non-finite number (`NaN`,
+`Infinity`, or a literal that overflows, such as `1e999`). A token that is not ASCII gets
+`unauthorized`. A spec that cannot be written back as exact JSON (a lone surrogate in a
+string) gets `invalid_spec`. Any other error while a message is handled is answered with
+`internal_error`, and the worker exits with status 2. It never ends with a traceback.
+
 The worker never imports code named by the client. Node types come only from its own plugin
 registry (installed plugins, or `--plugins MODULE:ATTR` given by whoever starts the worker).
 Code the key does not describe is never run under that key.

@@ -1,9 +1,7 @@
-"""Independent checks of the analysis graph (docs/modules/graph.md): cache-key soundness
+"""Checks of the analysis graph (docs/modules/graph.md): cache-key soundness
 against a behavioural oracle, exact invalidation against an independent pointer matcher and
 DAG walk, determinism across worker counts, isolation, failure semantics, store integrity
 under byte-level tampering, and key stability across lazily loaded submodules.
-
-Check ids G1-G7.
 """
 
 from __future__ import annotations
@@ -44,7 +42,7 @@ def _engine(specs, store=None, **kw):
     return Engine(AnalysisGraph(specs), store if store is not None else MemoryStore(), **kw)
 
 
-# --- G1: key soundness against a behavioural oracle -------------------------------------------
+# --- key soundness against a behavioural oracle -------------------------------------------
 class _Color(enum.IntEnum):
     ONE = 1
 
@@ -166,7 +164,7 @@ def test_g1b_keys_do_not_depend_on_the_process_or_hash_seed():
     assert len(set(keys[0].values())) == 3
 
 
-# --- G2: exact invalidation (property test, independent oracle) ------------------------------
+# --- exact invalidation (property test, independent oracle) ------------------------------
 def _match(doc, pattern: str) -> dict:
     """My own expansion of a read pattern over an object-only document: ``*`` matches every
     key of an object at that level; a missing segment matches nothing."""
@@ -285,7 +283,7 @@ def test_g2_exactly_the_oracle_stale_set_re_executes(sc):
         assert eng2.result(new, f"n{i}").outputs == rep2.records[f"n{i}"].outputs
 
 
-# --- G3: determinism across worker counts and executors ---------------------------------------
+# --- determinism across worker counts and executors ---------------------------------------
 def _g3_specs():
     S = lambda s: {"sleep_s": s}  # noqa: E731
     return [
@@ -329,7 +327,7 @@ def test_g3b_independent_nodes_run_concurrently():
     assert wall < 1.8, wall
 
 
-# --- G4: isolation ---------------------------------------------------------------------------
+# --- isolation ---------------------------------------------------------------------------
 @pytest.mark.parametrize("mutator", [V.Mutator, V.MutatorProc], ids=["thread", "process"])
 def test_g4_a_mutating_node_cannot_change_what_others_see_or_what_was_recorded(mutator):
     model = {"data": {"xs": [1.0, 2.0, 3.0]}}
@@ -349,7 +347,7 @@ def test_g4_a_mutating_node_cannot_change_what_others_see_or_what_was_recorded(m
     assert set(again.outcomes.values()) == {"cached"}
 
 
-# --- G5: failure semantics and timeout start -------------------------------------------------
+# --- failure semantics and timeout start -------------------------------------------------
 class _Down(V.DagBase):
     needs = ("u",)
 
@@ -396,7 +394,7 @@ def test_g5_a_node_over_its_timeout_fails_and_blocks():
     assert time.monotonic() - t0 < 2.5
 
 
-# --- G6: store tampering ---------------------------------------------------------------------
+# --- store tampering ---------------------------------------------------------------------
 def test_g6_no_single_byte_edit_of_a_stored_record_is_served_as_another_value(tmp_path):
     specs = [NodeSpec("n", V.Seed0)]
     model = {"x": {"k": [1.5, -0.0, "s"]}}
@@ -427,11 +425,11 @@ def test_g6_no_single_byte_edit_of_a_stored_record_is_served_as_another_value(tm
         assert exact_json(rec.outputs) == want, (pos, bytes(b[pos - 20:pos + 20]))
         outcomes["identical"] += 1
     path.write_bytes(raw)
-    print("G6 outcomes:", dict(outcomes))
+    print("store edit outcomes:", dict(outcomes))
     assert outcomes["corrupt"] >= 150, outcomes
 
 
-# --- G7: lazily loaded submodules ------------------------------------------------------------
+# --- lazily loaded submodules ------------------------------------------------------------
 LAZY_NODE = textwrap.dedent('''
     from typing import Annotated
     import numpy as np
@@ -546,15 +544,28 @@ def test_g7b_a_process_node_using_np_random_runs_after_numpy_random_is_loaded(tm
     assert res["outcome"] == "executed", res["error"]
 
 
-@pytest.mark.xfail(strict=True, reason=(
+_G7C_LAZY = pytest.mark.xfail(strict=True, reason=(
     "issue #185, graph key: a lazily loaded project submodule (PEP 562 __getattr__) reached as "
     "pkg.sub.f() is keyed as {'unresolved': true} when the key is computed before the "
-    "submodule loads (every fresh process), so an edit of pkg/sub.py keeps the key and the "
-    "old result is served (stale)"))
-def test_g7c_editing_a_lazily_loaded_project_submodule_re_runs_the_node(tmp_path):
+    "submodule loads (every fresh process), so an edit of f's code in pkg/sub.py keeps the key "
+    "and the old result is served (stale)"))
+
+
+@pytest.mark.parametrize("loading", [
+    "eager", pytest.param("lazy", marks=_G7C_LAZY)])
+def test_g7c_editing_the_code_of_a_project_submodule_function_re_runs_the_node(tmp_path,
+                                                                               loading):
+    """The edit changes ``f``'s code, which the key hashes for a helper reached through an
+    attribute chain (its globals are documented as not covered, so ``GAIN`` is left alone).
+    With ``import lazypkg.sub`` at module level (eager) the chain resolves and the edit
+    re-runs the node; with the package's PEP 562 loader (lazy) it is the #185 case."""
+    node = LAZY_PKG_NODE
+    if loading == "eager":
+        node = node.replace("import lazypkg\n", "import lazypkg\nimport lazypkg.sub\n", 1)
+        assert "import lazypkg.sub" in node
     _write(tmp_path, {"lazypkg/__init__.py": LAZY_PKG_INIT,
                       "lazypkg/sub.py": "GAIN = 2.0\n\ndef f(x):\n    return GAIN * x\n",
-                      "pkgnode.py": LAZY_PKG_NODE})
+                      "pkgnode.py": node})
     run = '''
         import json
         from pathlib import Path
@@ -569,6 +580,7 @@ def test_g7c_editing_a_lazily_loaded_project_submodule_re_runs_the_node(tmp_path
     '''
     a = _py(tmp_path, run)
     assert (a["outcome"], a["v"]) == ("executed", 2.0)
-    (tmp_path / "lazypkg" / "sub.py").write_text("GAIN = 3.0\n\ndef f(x):\n    return GAIN * x\n")
+    (tmp_path / "lazypkg" / "sub.py").write_text(
+        "GAIN = 2.0\n\ndef f(x):\n    return 1.5 * GAIN * x\n")
     b = _py(tmp_path, run)
     assert b["v"] == 3.0, f"stale: {b} served under the key of {a}"
