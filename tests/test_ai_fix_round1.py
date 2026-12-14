@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 import service_toy_plugins as TP
-from ai_fakes import FAKE, Fakes, done, errors, make_assistant, run_chat, wait_gone
+from ai_fakes import FAKE, Fakes, cli_runs, done, errors, make_assistant, run_chat, wait_gone
 
 from aeroforge.ai.bridge import BridgeGateway, ToolBridge
 from aeroforge.ai.config import Limits
@@ -278,7 +278,7 @@ def test_opencode_2x_foreign_tool_or_permission_stops_the_turn(svc, fakes, how):
     if how == "permission":
         rep = next(r["permission_reply"] for r in fakes.log() if "permission_reply" in r)
         assert rep["decision"] == "reject"
-    pids = {r["pid"] for r in fakes.log() if r.get("cli")}
+    pids = cli_runs(fakes)
     assert wait_gone(pids) == [], "still running after the stopped turn ended"
 
 

@@ -20,6 +20,7 @@ from ai_fakes import (
     CLI_NAMES,
     Fakes,
     alive,
+    cli_runs,
     consent,
     done,
     errors,
@@ -388,7 +389,7 @@ def test_builtin_tool_use_stops_the_turn(svc, fakes, provider):
     ev = run_chat(a)
     assert errors(ev)[0]["reason"] == "protocol", ev
     assert time.monotonic() - t0 < 25  # stopped, not waited out
-    pids = {r["pid"] for r in fakes.log() if r.get("cli")}
+    pids = cli_runs(fakes)
     assert wait_gone(pids) == [], "still running after the stopped turn ended"
 
 
@@ -451,7 +452,7 @@ def test_cancel_kills_the_whole_process_tree(svc, fakes, provider):
     # grandchild; #251, #257). wait_gone allows 10 s, so this catches only a process that
     # never dies: that kill_tree has waited for every process before the stream ends is
     # checked, with no allowance, in test_ai_kill_tree.py
-    pids = {r["pid"] for r in fakes.log() if r.get("cli")}
+    pids = cli_runs(fakes)
     assert wait_gone([sleeper, *pids]) == [], "still running after the cancelled turn ended"
 
 
@@ -596,3 +597,20 @@ def test_mode_can_switch_per_chat(svc, fakes):
     assert svc.head_of("demo") == head
     ev2 = run_chat(a, session_id=ev[0]["session"], mode="agent")
     assert ev2[0]["mode"] == "agent" and svc.head_of("demo") != head
+
+
+def test_a_reused_pid_is_not_taken_for_a_surviving_cli_run(svc, fakes):
+    """#220: Windows reuses PIDs within seconds, so a short probe's PID could belong to another
+    test's process when a survivor check looks (seen: a --version probe's PID held by another
+    xdist worker's process). Each fake CLI run logs its start time, and a process with that PID
+    but another start time is not counted."""
+    from aeroforge.portable.procs import process_start_time
+
+    me, started = os.getpid(), process_start_time()
+    assert started is not None
+    assert alive(me, started) and wait_gone([(me, started)], timeout=0) != []
+    assert not alive(me, started - 60.0) and wait_gone([(me, started - 60.0)], timeout=0) == []
+    a = agent(svc, fakes, "claude", [{"text": "hi"}])
+    assert done(run_chat(a))["ok"]
+    runs = cli_runs(fakes)
+    assert runs and all(isinstance(s, float) for _, s in runs), runs
