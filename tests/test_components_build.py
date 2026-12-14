@@ -136,6 +136,37 @@ def test_sign_test_refuses_directories_outside_tools_and_temp(tmp_path: Path) ->
         sign_test.main([str(ROOT / "packaging" / "components")])
 
 
+def test_sign_test_refuses_the_repos_own_directories_when_the_checkout_is_in_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A fresh clone under the temp directory: everything in it is "under temp", but only its
+    # .tools/ may be test-signed.
+    clone = tmp_path / "aeroforge"
+    monkeypatch.setattr(sign_test, "ROOT", clone)
+    assert sign_test.allowed(clone / ".tools" / "components-build" / "x")
+    assert not sign_test.allowed(clone / "packaging" / "components")
+    assert not sign_test.allowed(clone)
+    assert sign_test.allowed(tmp_path / "elsewhere")
+    with pytest.raises(SystemExit, match="refusing"):
+        sign_test.main([str(clone / "packaging" / "components")])
+
+
+def test_sign_test_refuses_a_differently_cased_path_to_a_checkout_in_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = tmp_path / "aeroforge"
+    (clone / "packaging" / "components").mkdir(parents=True)
+    (clone / ".tools").mkdir()
+    if not (tmp_path / "AEROFORGE").exists():
+        pytest.skip("case-sensitive filesystem: a differently cased path is another directory")
+    monkeypatch.setattr(sign_test, "ROOT", clone)
+    for spelt in ("AeroForge", "AEROFORGE"):
+        assert not sign_test.allowed(tmp_path / spelt / "packaging" / "components")
+        assert not sign_test.allowed(tmp_path / spelt)
+    assert sign_test.allowed(tmp_path / "AeroForge" / ".tools" / "x")
+    assert sign_test.allowed(clone / ".tools" / "x")
+
+
 # ---------------------------------------------------------------------------------------------
 # The committed catalogue
 # ---------------------------------------------------------------------------------------------

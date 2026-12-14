@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -26,11 +27,37 @@ from aeroforge.components.publish import write_signed
 from aeroforge.components.signing import generate_keypair
 
 
+def _same_tree(d: Path, root: Path) -> bool:
+    """True if ``d`` or one of its existing parents is the same file as ``root`` (case, firmlinks)."""
+    if not root.exists():
+        return False
+    for p in (d, *d.parents):
+        if p.exists():
+            try:
+                if os.path.samefile(p, root):
+                    return True
+            except OSError:
+                pass
+    return False
+
+
 def allowed(d: Path) -> bool:
-    """Only ``<repo>/.tools/…`` and the system temporary directory (existing or not yet)."""
+    """Only ``<repo>/.tools/…`` and the system temporary directory (existing or not yet).
+
+    Inside the repository only ``.tools/`` counts, even when the checkout itself lives under the
+    temporary directory (a clone in /tmp must not test-sign its own ``packaging/components``).
+    "Inside the repository" is judged generously (case-insensitive prefix, or the same directory
+    by file identity), and "inside .tools" strictly, so a differently-spelt path can only be
+    refused, never let through.
+    """
     d = d.resolve()
-    roots = {(ROOT / ".tools").resolve(), Path(tempfile.gettempdir()).resolve(),
-             Path("/tmp").resolve(), Path("/private/tmp")}
+    repo, tools = ROOT.resolve(), (ROOT / ".tools").resolve()
+    folded = Path(str(d).casefold())
+    if folded.is_relative_to(Path(str(repo).casefold())) or _same_tree(d, repo):
+        if tools.is_relative_to(repo) and tools != repo / ".tools":
+            return False  # .tools is a link to another folder of the repo
+        return d.is_relative_to(tools) or _same_tree(d, tools)
+    roots = {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve(), Path("/private/tmp")}
     return any(d.is_relative_to(r) for r in roots)
 
 
