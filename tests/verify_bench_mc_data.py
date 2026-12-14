@@ -14,7 +14,6 @@ import json
 import random
 
 import _bench_mc_read as R
-import pytest
 
 ROOT = R.ROOT
 

@@ -40,8 +40,10 @@ label, #200). Behaviour described below was read from the 6.99 sources
   leading edge at the origin, unit chord, Selig order. The transformation is recorded in the
   result settings and a warning is issued when it changed anything.
 * **Model-form uncertainty**: :data:`MODEL_FORM` holds the measured XFOIL
-  vs experiment errors (Ladson, NASA TM-4074, NACA 0012); results outside that compared regime
-  carry an ``unvalidated`` flag.
+  vs experiment errors: Ladson, NASA TM-4074 (XFOIL's NACA 0012, M 0.15, Re 2e6–1.89e7) and
+  McGhee, NASA TM-4062 (Eppler 387 from its design ordinates, four low-Re blocks, #202). The
+  airfoil selects the benchmark (:func:`airfoil_identity`); results outside the compared
+  regimes carry an ``unvalidated`` flag.
 """
 
 from __future__ import annotations
@@ -412,7 +414,7 @@ def _re(lo: float, hi: float) -> DomainBound:
 #: −17.99 %; cl_max +7.75/+12.72/+5.53/(8.86e6 not resolved in the experiment)/+15.40/+17.09 %.
 #: cl_α: least-squares slope over the tabulated |α| ≤ 4.3°; cd_min: minimum over |α| ≤ 4.3°
 #: (XFOIL in 0.25° steps); cl_max: tabulated maximum, XFOIL in 0.25° steps (peaks 1.2–2.2° late).
-MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
+LADSON_MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
     ModelFormUncertainty("cl_alpha", 0.035, 0.101, (_re(2.0e6, 18.9e6), _M015, _LIN), _COND,
                          _LADSON, 6, "XFOIL over-predicts the lift-curve slope; " + _NOTE_EXP),
     ModelFormUncertainty("cl_alpha", 0.066, 0.101, (_re(2.0e6, 5.97e6), _M015, _LIN), _COND,
@@ -433,59 +435,199 @@ MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
                          _LADSON, 2, "upper Reynolds band: the error grows with Re"),
 )
 
-#: Solver settings and airfoil of the compared runs (XFOIL's NACA generator, adapter defaults, free transition, Ncrit 9). A run that differs
-#: in any of them is outside the benchmarked regime.
+#: Solver settings and airfoil of the Ladson runs (XFOIL's NACA generator, adapter defaults, free
+#: transition, Ncrit 9). A NACA 0012 run that differs in any of them is outside that regime.
 BENCHMARK_SETTINGS = {"airfoil": ("naca", "0012"), "viscous": True, "npan": 160,
                       "bunching": 1.0, "te_le_ratio": 0.15, "n_crit": 9.0, "xtr_upper": 1.0,
                       "xtr_lower": 1.0}
 
-#: Outputs never compared with experiment.
+#: Outputs never compared with experiment in the Ladson comparison.
 NOT_BENCHMARKED = ("cm", "cdp", "top_xtr", "bot_xtr")
+
+
+# ---- Eppler 387, NASA TM-4062 (#202) -------------------------------------------------------------
+#: Airfoil identity of coordinate input equal to the TM-4062 design ordinates (:func:`airfoil_identity`).
+AIRFOIL_E387_TM4062 = "eppler387_tm4062"
+#: Largest coordinate difference [chord] after :func:`normalise_coordinates` at which coordinate
+#: input counts as the TM-4062 design ordinates: half the printed resolution (5 decimals).
+E387_FINGERPRINT_TOL = 5e-6
+
+
+def e387_tm4062_coordinates() -> np.ndarray:
+    """Eppler 387 design ordinates of NASA TM-4062 Table I, Selig order (TE → upper → LE → lower
+    → TE), as printed: the coordinate input the E387 model-form entries were measured with."""
+    from aeroforge.solvers.aero._xfoil_benchmarks import E387_TM4062_LOWER, E387_TM4062_UPPER
+
+    up = np.array([[float(x), float(z)] for x, z in E387_TM4062_UPPER])
+    lo = np.array([[float(x), float(z)] for x, z in E387_TM4062_LOWER])
+    return np.vstack([up[::-1], lo[1:]])
+
+
+_E387_NORMALISED: np.ndarray | None = None
+
+
+def airfoil_identity(airfoil: tuple[str, Any]) -> str | None:
+    """Which benchmarked airfoil an ``XfoilCase.airfoil`` is, if any.
+
+    ``("naca", d)`` → ``"naca<d>"``. Coordinate input → :data:`AIRFOIL_E387_TM4062` if, after
+    :func:`normalise_coordinates` (the adapter's own normalisation, applied to both), it has the
+    same points as the TM-4062 design ordinates within :data:`E387_FINGERPRINT_TOL`; otherwise
+    ``None``. Only that point set was compared with the experiment: the same shape given by
+    other points is panelled from a different spline and counts as another airfoil.
+    """
+    global _E387_NORMALISED
+    kind, val = airfoil
+    if kind == "naca":
+        return f"naca{val}"
+    xy = np.asarray(val, dtype=float)
+    if _E387_NORMALISED is None:
+        _E387_NORMALISED = normalise_coordinates(e387_tm4062_coordinates())[0]
+    ref = _E387_NORMALISED
+    if xy.shape == ref.shape:
+        try:
+            norm, _ = normalise_coordinates(xy)
+        except SolverInputError:
+            return None
+        if float(np.max(np.abs(norm - ref))) <= E387_FINGERPRINT_TOL:
+            return AIRFOIL_E387_TM4062
+    return None
+
+
+_MCGHEE = ("McGhee, Walker, Millard, NASA TM-4062 (1988) Table B1 (15 psi, increasing α) "
+           "[MCGHEE-TM4062], transcribed in validation/reference/eppler387_tm4062.json; "
+           "comparison and pre-registered tolerances: tests/verify_avl_xfoil_e387.py")
+_E387_COND = ("Eppler 387, coordinate input equal to the TM-4062 Table I design ordinates "
+              "(airfoil_identity 'eppler387_tm4062')",
+              "viscous, npan 160, bunching 1, TE/LE 0.15", "free transition, n_crit 9")
+#: Measured XFOIL / experiment − 1 per Reynolds block of TM-4062 (2026-12-14, adapter defaults,
+#: tests/verify_avl_xfoil_e387.py metrics; the tunnel ran each block at its own Mach number):
+#: (Re, M, α range of the compared points [deg], cl_α, cl at α = 0, mean cm, cd min, cd max,
+#: cl_max). cl_α: least squares over −2° ≤ α ≤ 4°; cl(0): measured points with |α| ≤ 0.02°;
+#: cm: mean over −2…4°; cd: every measured point in −2…4°; cl_max: XFOIL 0…16° in 0.25° steps.
+#: Pre-registered tolerances met at R = 200 000 only (cl_α 10 %, cl(0) 0.05, cm 0.010 absolute,
+#: cd 20 %/30 %, cl_max 10 %): R = 100 000 exceeds them for cl_α and cl_max, 300 000 and
+#: 460 000 for one cd point each.
+_E387_MEASURED = (
+    (100_000, 0.03, (-1.99, 4.00), 0.11385, 0.07183, -0.04217, -0.14716, -0.04747, 0.10406),
+    (200_000, 0.06, (-1.99, 3.99), 0.04927, 0.12778, 0.03307, -0.14211, -0.05254, 0.08773),
+    (300_000, 0.09, (-1.00, 4.00), 0.05457, 0.11782, 0.02064, -0.20990, -0.06667, 0.07850),
+    (460_000, 0.13, (-1.99, 3.00), 0.05197, 0.10393, 0.01884, -0.20714, -0.04744, 0.06285),
+)
+
+
+def _outward(lo: float, hi: float) -> tuple[float, float]:
+    """Round a measured band outward to 0.1 % (as the Ladson bands)."""
+    return math.floor(lo * 1000.0 + 1e-9) / 1000.0, math.ceil(hi * 1000.0 - 1e-9) / 1000.0
+
+
+def _e387_entries() -> tuple[ModelFormUncertainty, ...]:
+    out = []
+    for re_, mach, (a_lo, a_hi), cla, cl0, cm, cd_lo, cd_hi, clmax in _E387_MEASURED:
+        regime = (DomainBound("reynolds", re_, re_, "1", "TM-4062 Reynolds-number block"),
+                  DomainBound("mach", mach, mach, "1", "TM-4062 Mach number of that block"))
+        lin = (*regime, DomainBound("alpha", a_lo * DEG, a_hi * DEG, "rad",
+                                    "measured α of the block in −2…4°"))
+        stall = (*regime, DomainBound("alpha", 0.0, 16.0 * DEG, "rad", "sweep 0…16°"))
+        zero = (*regime, DomainBound("alpha", 0.0, 0.0, "rad", "α = 0"))
+        for metric, (lo, hi), reg in (("cl_alpha", (cla, cla), lin),
+                                      ("cl_at_zero_alpha", (cl0, cl0), zero),
+                                      ("cm_mean", (cm, cm), lin), ("cd", (cd_lo, cd_hi), lin),
+                                      ("cl_max", (clmax, clmax), stall)):
+            out.append(ModelFormUncertainty(
+                metric, *_outward(lo, hi), reg, _E387_COND, _MCGHEE, 1,
+                f"R = {re_:,}, M = {mach:g}: one block, so the band is that block's error "
+                "rounded outward to 0.1 % (cd: the range over its points), not an envelope"))
+    return tuple(out)
+
+
+#: Model-form uncertainty of XFOIL 6.99 for the Eppler 387 at low Reynolds number (#202), per
+#: TM-4062 block; applies only to E387 runs at that block's (Re, M) and α range.
+E387_MODEL_FORM: tuple[ModelFormUncertainty, ...] = _e387_entries()
+E387_SETTINGS = {k: v for k, v in BENCHMARK_SETTINGS.items() if k != "airfoil"}
+#: Outputs never compared with experiment in the E387 comparison.
+E387_NOT_BENCHMARKED = ("cdp", "top_xtr", "bot_xtr")
+
+#: Every model-form entry (the manifest's). Each applies only to its own benchmark's airfoil and
+#: settings (:func:`model_form_flags`).
+MODEL_FORM: tuple[ModelFormUncertainty, ...] = LADSON_MODEL_FORM + E387_MODEL_FORM
+
+
+@dataclass(frozen=True)
+class _Benchmark:
+    airfoil: str  # airfoil_identity
+    label: str
+    settings: Mapping[str, Any]
+    entries: tuple[ModelFormUncertainty, ...]
+    not_benchmarked: tuple[str, ...]
+    linear_metrics: tuple[str, ...]
+    linear_quantities: tuple[str, ...]
+
+
+_BENCHMARKS = (
+    _Benchmark("naca0012", "NACA 0012 (XFOIL's NACA generator), Ladson TM-4074",
+               {k: v for k, v in BENCHMARK_SETTINGS.items() if k != "airfoil"},
+               LADSON_MODEL_FORM, NOT_BENCHMARKED, ("cl_alpha", "cd_min"), ("cl", "cd")),
+    _Benchmark(AIRFOIL_E387_TM4062, "Eppler 387 (TM-4062 design ordinates), McGhee TM-4062",
+               E387_SETTINGS, E387_MODEL_FORM, E387_NOT_BENCHMARKED,
+               ("cl_alpha", "cm_mean", "cd"), ("cl", "cd", "cm")),
+)
 
 
 def model_form_flags(case: XfoilCase) -> tuple[list[ResultFlag], list[ModelFormUncertainty]]:
     """Model-form flags for one polar: which outputs lie outside the benchmarked regime.
 
     Returns the flags and the :data:`MODEL_FORM` entries whose regime contains the run (the
-    metric-level uncertainties that apply). Everything outside the compared regime — another
-    airfoil or coordinate input, other solver settings, Reynolds or Mach outside the compared
-    values — is ``unvalidated``; inside it, cm, cdp and transition (never compared) are
-    ``unvalidated``, and cl/cd at |α| beyond the compared linear range are covered only by the
-    cl_max metric and flagged.
+    metric-level uncertainties that apply). The airfoil selects the benchmark
+    (:func:`airfoil_identity`: XFOIL's NACA 0012 for Ladson TM-4074, the TM-4062 design
+    ordinates for the Eppler 387); only that benchmark's entries can apply. Everything outside
+    a compared regime — another airfoil, other solver settings, Reynolds or Mach outside the
+    compared values — is ``unvalidated``; inside it, the outputs that benchmark never compared
+    are ``unvalidated``, and the linear-range outputs at α beyond its compared range are covered
+    only by the cl_max metric and flagged.
     """
     outs = ("cl", "cd", "cdp", "cm", "top_xtr", "bot_xtr")
     why = []
-    have = {"airfoil": case.airfoil if case.airfoil[0] == "naca" else ("coordinates", None),
-            "viscous": case.viscous, "npan": case.npan, "bunching": case.bunching,
+    ident = airfoil_identity(case.airfoil)
+    bench = next((b for b in _BENCHMARKS if b.airfoil == ident), None)
+    have = {"viscous": case.viscous, "npan": case.npan, "bunching": case.bunching,
             "te_le_ratio": case.te_le_ratio, "n_crit": case.n_crit,
             "xtr_upper": case.xtr_upper, "xtr_lower": case.xtr_lower}
-    for k, want in BENCHMARK_SETTINGS.items():
-        if have[k] != want:
-            why.append(f"{k} = {have[k]!r} (compared: {want!r})")
-    point = {"reynolds": case.reynolds, "mach": case.mach}
-    applicable = [m for m in MODEL_FORM if m.applies(point)]
-    if not applicable:
-        why.append(f"Re = {case.reynolds:.4g}, M = {case.mach:.4g} outside the compared regime")
-    if why or not MODEL_FORM:
+    applicable: list[ModelFormUncertainty] = []
+    if bench is None:
+        shown = case.airfoil if case.airfoil[0] == "naca" else ("coordinates", None)
+        why.append(f"airfoil = {shown!r} (compared: "
+                   + "; ".join(b.label for b in _BENCHMARKS) + ")")
+    else:
+        for k, want in bench.settings.items():
+            if have[k] != want:
+                why.append(f"{k} = {have[k]!r} (compared: {want!r})")
+        point = {"reynolds": case.reynolds, "mach": case.mach}
+        applicable = [m for m in bench.entries if m.applies(point)]
+        if not applicable:
+            why.append(f"Re = {case.reynolds:.4g}, M = {case.mach:.4g} outside the compared "
+                       f"regime of {bench.label}")
+    if why or not applicable or bench is None:
         reason = "; ".join(why) or "no benchmark has been compared"
         return [ResultFlag(
             code="xfoil.outside_benchmark_regime", quantities=outs,
             message=f"XFOIL result outside the regime compared with experiment ({reason}); "
                     "model-form uncertainty unknown (compared regime: "
                     "Manifest.model_form_uncertainty)")], []
-    flags = [ResultFlag(code="xfoil.quantity_not_benchmarked", quantities=NOT_BENCHMARKED,
-                        message="cm, cdp and transition locations have not been compared with "
-                                "experiment; model-form uncertainty unknown")]
-    lin = [m for m in applicable if m.metric in ("cl_alpha", "cd_min")]
+    nb = bench.not_benchmarked
+    flags = [ResultFlag(code="xfoil.quantity_not_benchmarked", quantities=nb,
+                        message=f"{', '.join(nb)} have not been compared with experiment "
+                                f"({bench.label}); model-form uncertainty unknown")]
+    lin = [m for m in applicable if m.metric in bench.linear_metrics]
     lo = min(b.lo for m in lin for b in m.regime if b.variable == "alpha")
     hi = max(b.hi for m in lin for b in m.regime if b.variable == "alpha")
     a = np.radians(case.alpha_deg)
     out_a = case.alpha_deg[(a < lo - 1e-12) | (a > hi + 1e-12)]
     if out_a.size:
+        q = bench.linear_quantities
         flags.append(ResultFlag(
-            code="xfoil.alpha_outside_benchmarked_range", quantities=("cl", "cd"),
-            message=f"cl, cd at α = {', '.join(f'{v:g}' for v in out_a)}° lie outside the "
-                    f"compared linear range [{math.degrees(lo):g}°, {math.degrees(hi):g}°]; "
+            code="xfoil.alpha_outside_benchmarked_range", quantities=q,
+            message=f"{', '.join(q)} at α = {', '.join(f'{v:g}' for v in out_a)}° lie outside "
+                    f"the compared linear range [{math.degrees(lo):g}°, {math.degrees(hi):g}°]; "
                     "only the cl_max metric was compared there"))
     return flags, applicable
 
@@ -700,7 +842,8 @@ class XfoilAdapter:
                 if order:
                     cmd.append("init")
                 order.append(b)
-                path = ([warm[b]] if warm[b] is not None else []) + pending[b]
+                w = warm[b]
+                path = ([w] if w is not None else []) + pending[b]
                 seq += path
                 cmd += [f"alfa {v:.3f}" for v in path]
             cmd += ["pacc", "", "quit", ""]

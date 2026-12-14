@@ -31,7 +31,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from aeroforge.solvers.aero.xfoil import FLAG_POINT_STOPPED, XfoilAdapter, polar
+from aeroforge.solvers.aero.xfoil import (
+    FLAG_POINT_STOPPED,
+    XfoilAdapter,
+    model_form_flags,
+    polar,
+)
 from aeroforge.solvers.base import SolverError, SolverTimeoutError
 from aeroforge.solvers.execution import RunLimits
 from aeroforge.solvers.registry import execute
@@ -216,6 +221,26 @@ def test_x5_maximum_lift(re):
         detail = (f"cl_max XFOIL {m['cl_max_xfoil']:.3f} at {m['alpha_cl_max_xfoil']:g}° vs exp "
                   f"{m['cl_max_exp']:.3f} at {m['alpha_cl_max_exp']:g}° ({m['cl_max_rel']:+.1%})")
     _check("X5", re, not m["timeout"] and abs(m["cl_max_rel"]) <= TOL["cl_max"], detail)
+
+
+@pytest.mark.parametrize("re", REYNOLDS)
+def test_x6_errors_lie_in_the_model_form_bands(re):
+    """#202: the E387 entries of xfoil.MODEL_FORM hold these errors. Every re-measured
+    XFOIL / experiment − 1 lies in the band of its metric that applies at the block's (Re, M),
+    and the band applies to the adapter's own E387 case there."""
+    m, st = metrics(re), stall(re)
+    errs = {"cl_alpha": [m["cl_alpha_rel"]], "cl_at_zero_alpha": [m["cl0_xfoil"] / m["cl0_exp"] - 1],
+            "cm_mean": [m["cm_xfoil"] / m["cm_exp"] - 1], "cd": m["cd_rel"],
+            "cl_max": [st["cl_max_rel"]]}
+    case = XfoilAdapter().translate({"coordinates": coordinates()},
+                                    {"alpha": list(np.radians(m["cd_alpha"])), "reynolds": re,
+                                     "mach": m["mach"]})
+    flags, applicable = model_form_flags(case)
+    assert [f.code for f in flags] == ["xfoil.quantity_not_benchmarked"]
+    assert sorted(b.metric for b in applicable) == sorted(errs)
+    for b in applicable:
+        for e in errs[b.metric]:
+            assert b.rel_error_lo <= e <= b.rel_error_hi, (re, b.metric, e, b)
 
 
 def test_write_results(tmp_path):

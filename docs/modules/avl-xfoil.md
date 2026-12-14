@@ -615,19 +615,37 @@ carries:
   (XFOIL / experiment − 1), the regime (Re, M, α), the solver conditions and the number of
   cases. The bands are envelopes of the compared blocks, not statistical intervals, and say
   nothing about other airfoils.
+- It also holds the Eppler 387 against McGhee, Walker, Millard, NASA TM-4062 Table B1 (#202):
+  one entry per metric (cl_α, cl at α = 0, mean cm, cd, cl_max) and Reynolds block
+  (R = 100 000, 200 000, 300 000, 460 000, each at the block's Mach number 0.03, 0.06, 0.09,
+  0.13). One block per entry, so each band is that block's error rounded outward to 0.1 %
+  (for cd, the range over the block's points), not an envelope. Measured by
+  `tests/verify_avl_xfoil_e387.py`, which also checks that the re-measured errors lie in the
+  bands. The pre-registered tolerances of that comparison hold at R = 200 000 only.
+- The airfoil selects the benchmark (`airfoil_identity`): a NACA designation is
+  `naca<digits>`; coordinate input is the Eppler 387 only if, after the adapter's
+  normalisation, it has the same points as the TM-4062 design ordinates within 5e-6 chord
+  (half their printed resolution). The same shape given by other points is panelled from a
+  different spline and counts as another airfoil. A benchmark's entries never apply to
+  another airfoil.
 - Each polar's `settings["model_form_uncertainty"]` lists the entries whose regime contains
   the run. `flags`:
-  - `xfoil.outside_benchmark_regime` (`unvalidated`, all outputs): another airfoil or
-    coordinate input, other paneling, Ncrit, forced transition, inviscid, or Re/M outside the
-    compared values. This includes M = 0, the default; the experiment is at M 0.15.
-  - `xfoil.quantity_not_benchmarked` (`unvalidated`): cm, cdp and transition locations.
-  - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3°.
+  - `xfoil.outside_benchmark_regime` (`unvalidated`, all outputs): an airfoil that is neither
+    benchmark's, other paneling, Ncrit, forced transition, inviscid, or Re/M outside the
+    compared values of that airfoil's benchmark. For the NACA 0012 this includes M = 0, the
+    default; that experiment is at M 0.15. For the Eppler 387, any (Re, M) other than one of
+    the four blocks.
+  - `xfoil.quantity_not_benchmarked` (`unvalidated`): cm, cdp and transition locations
+    (NACA 0012); cdp and transition locations (Eppler 387, whose cm was compared).
+  - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3° (NACA 0012); cl, cd, cm
+    outside the block's compared α range within −2…4° (Eppler 387).
 
 ## Limitations
 - AVL is inviscid and linear: no stall, induced drag only (no profile drag polars declared).
   Bodies are not modelled.
 - XFOIL is 2-D and steady. The manifest's model-form bands cover only NACA 0012 at M 0.15
-  (above); other inputs are flagged `xfoil.outside_benchmark_regime`. Isolated convergence failures
+  and the Eppler 387 at the four TM-4062 blocks (above); other inputs are flagged
+  `xfoil.outside_benchmark_regime`. Isolated convergence failures
   occur even in the attached range; they are reported, never filled in.
 - The AVL lattice study needs lattice counts divisible by 4 and ≈ 60–70 % more run time
   (above).
