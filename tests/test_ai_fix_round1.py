@@ -14,12 +14,11 @@ import threading
 import tomllib
 from pathlib import Path
 
-import httpx
 import pytest
 import service_toy_plugins as TP
 from ai_fakes import FAKE, Fakes, done, errors, make_assistant, run_chat, wait_gone
 
-from aeroforge.ai.bridge import ToolBridge
+from aeroforge.ai.bridge import BridgeGateway, ToolBridge
 from aeroforge.ai.config import Limits
 from aeroforge.ai.providers.acp import (
     acp_tool_violation,
@@ -320,6 +319,16 @@ def _mcp_client(bridge_file: Path):
 
 
 def test_parallel_mcp_graph_edits_are_all_kept(svc, tmp_path):
+    """Six graph edits racing through the bridge: four through MCP server processes, two
+    straight to the bridge. Every edit must succeed and be in the graph.
+
+    Each caller's outcome is recorded ("ok", "error" with the exception, or "running" when
+    its thread had not returned by the join), so a slow machine is told apart from a lost
+    or failed edit (#220). The direct calls use the bridge's own client, BridgeGateway, whose
+    read timeout is the one an MCP server process waits with: the edits are serialised, so
+    a call can wait behind the others, and on a slow Windows runner that took longer than the
+    5 s default read timeout of a bare httpx client, which ended the two direct calls with
+    ReadTimeout while the edits themselves went on."""
     s = AgentSession(svc, provider="custom", mode="agent", limits=Limits())
     s.begin_turn(lambda e: None, lambda: None)
     bridge = ToolBridge()
@@ -332,40 +341,42 @@ def test_parallel_mcp_graph_edits_are_all_kept(svc, tmp_path):
     # one MCP server process per caller (an MCP stdio session is not shared between threads)
     clients = [_mcp_client(bf) for _ in range(4)]
     go = threading.Barrier(len(names))
-    results: dict[str, bool] = {}
+    outcome: dict[str, tuple[str, object]] = {}
+    args = {"project": "demo", "type": "test.planform", "settings": {"wing": "main_wing"}}
+
+    def record(name: str, call) -> None:
+        try:
+            go.wait(10)
+            outcome[name] = ("ok", call())
+        except BaseException as e:  # reported in the assertion
+            outcome[name] = ("error", repr(e))
 
     def add(i: int, name: str) -> None:
-        go.wait(10)
-        ok, _ = clients[i].call("add_analysis_node", {
-            "project": "demo", "name": name, "type": "test.planform",
-            "settings": {"wing": "main_wing"}})
-        results[name] = ok
+        record(name, lambda: clients[i].call("add_analysis_node", {**args, "name": name})[0])
 
     def direct(name: str) -> None:  # plus direct bridge calls racing them
-        go.wait(10)
-        with httpx.Client(trust_env=False) as c:
-            r = c.post(f"{bridge.url}/v1/tools/call", headers={
-                "Authorization": f"Bearer {token}"}, json={
-                "name": "add_analysis_node", "arguments": {
-                    "project": "demo", "name": name, "type": "test.planform",
-                    "settings": {"wing": "main_wing"}}})
-            results[name] = r.json()["ok"]
+        gw = BridgeGateway(bridge.url, token)
+        record(name, lambda: gw.call("add_analysis_node", {**args, "name": name}) is not None)
 
-    threads = [threading.Thread(target=add, args=(i, n)) for i, n in enumerate(names[:4])]
-    threads += [threading.Thread(target=direct, args=(n,)) for n in names[4:]]
+    threads = [threading.Thread(target=add, args=(i, n), daemon=True)
+               for i, n in enumerate(names[:4])]
+    threads += [threading.Thread(target=direct, args=(n,), daemon=True) for n in names[4:]]
     try:
         for t in threads:
             t.start()
         for t in threads:
             t.join(60)
+        for n, t in zip(names, threads, strict=True):
+            if t.is_alive():
+                outcome.setdefault(n, ("running", "not returned within the join"))
     finally:
         for c in clients:
             c.close()
         revoke()
         bridge.close()
         s.end_turn()
-    assert results == dict.fromkeys(names, True)
     after = {n["name"] for n in svc.get_graph_definition("demo")["definition"]["nodes"]}
+    assert outcome == {n: ("ok", True) for n in names}, (outcome, sorted(after - before))
     assert after == before | set(names)
 
 

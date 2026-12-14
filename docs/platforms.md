@@ -18,6 +18,7 @@ there is a Windows implementation; **POSIX-only** means the feature has no Windo
 | `components/store.py:93` | directory `fsync` | not possible on Windows; skipped | guarded |
 | `project/fsutil.py:144` | `O_NOFOLLOW` | `os.path.islink` check before `open` (racy, documented) | guarded |
 | `project/fsutil.py:94` | `rename` over an open file | `ERROR_SHARING_VIOLATION` retries (`retry_sharing`) | portable |
+| `service/paths.py` (`project_dir`) | `Path.resolve` of a project folder compared with that of `projects` | `ntpath.realpath` keeps the `\\?\` prefix when its two lookups of a path fail differently (a `projects` folder created meanwhile by another request), so the prefix is dropped before comparing (#220) | portable |
 | `portable/limits.py:185` | `resource.setrlimit(RLIMIT_CPU/RLIMIT_AS)` | Job Object `PerProcessUserTimeLimit` / `ProcessMemoryLimit` | portable; `resource` imported only inside the POSIX function |
 | `portable/limits.py` (`peak_rss_bytes`) | `getrusage(RUSAGE_SELF).ru_maxrss` (own peak resident set) | peak working set, `PeakWorkingSetSize` of `K32GetProcessMemoryInfo` | portable; the geometry-import safety tests' child probes measure with it |
 | `solvers/execution.py:476` | `preexec_fn` (rlimits between `fork` and `exec`) | Job Object assigned after `CreateProcess` | portable: the Windows runner (`:454`) never passes `preexec_fn` |

@@ -126,6 +126,43 @@ def test_rw46_a_duplicate_name_answers_409_conflict_sequentially_and_racing(tmp_
         assert [(x["id"], x["log_integrity"]) for x in rows] == [("race", "ok")], rows
 
 
+def test_rw46_a_project_dir_ignores_the_windows_verbatim_prefix_of_a_racing_resolve(
+    tmp_path, monkeypatch
+):
+    """#220: on Windows, ``Path.resolve`` of a project folder whose ``projects`` folder another
+    request creates at the same moment can come back with the ``\\\\?\\`` prefix that a resolve
+    of the ``projects`` folder itself does not have (``ntpath.realpath`` keeps the prefix when
+    its two lookups fail differently). ``project_dir`` must still see the folder inside
+    ``projects``: before the fix the comparison failed and the duplicate create answered
+    ``422 invalid_request``. Simulated here on any OS: the resolve of the project folder returns
+    the prefixed form, as the Windows race does (tests/test_windows_only.py reproduces the race
+    itself on Windows)."""
+    from aeroforge.service import paths
+
+    projects = tmp_path / "projects"
+    real_resolve = Path.resolve
+
+    def resolve(self, strict=False):
+        r = real_resolve(self, strict=strict)
+        return Path("\\\\?\\" + str(r)) if self.name == "race" else r
+
+    monkeypatch.setattr(paths, "_WINDOWS", True)
+    monkeypatch.setattr(Path, "resolve", resolve)
+    got = paths.project_dir(projects, "race")
+    monkeypatch.undo()
+    assert got == (tmp_path / "projects").resolve() / "race"
+
+
+def test_plain_windows_path_drops_only_a_leading_verbatim_prefix():
+    from aeroforge.service.paths import plain_windows_path
+
+    assert plain_windows_path("\\\\?\\C:\\h\\projects\\race") == "C:\\h\\projects\\race"
+    assert plain_windows_path("\\\\?\\UNC\\srv\\share\\p") == "\\\\srv\\share\\p"
+    assert plain_windows_path("C:\\h\\p") == "C:\\h\\p"
+    assert plain_windows_path("/h/p") == "/h/p"
+    assert plain_windows_path("C:\\x\\\\?\\y") == "C:\\x\\\\?\\y"
+
+
 # =========================================================================================
 # RW47 / RW48: typed, path-free project errors
 # =========================================================================================

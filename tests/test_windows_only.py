@@ -517,6 +517,113 @@ def test_ui_dir_pinning_runs(tmp_path):
     pinned.check(pinned.path / "index.html")
 
 
+# --- agent CLI process trees (#220) ------------------------------------------------------------
+def _agent(tmp_path, body: str):
+    """An AgentProcess running ``body`` (after ``import os, subprocess, sys, time``) with the
+    real interpreter; returns it once the body wrote ``ready``."""
+    from aeroforge.ai.procs import AgentProcess
+
+    ready = tmp_path / "ready"
+    code = "import os, subprocess, sys, time\n" + textwrap.dedent(body) + (
+        f"\nopen({str(ready)!r}, 'w').write('1')\ntime.sleep(120)\n")
+    ap = AgentProcess([PY, "-c", code], env=ENV, cwd=str(tmp_path))
+    deadline = time.monotonic() + 60
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert ready.exists() and ap.proc.poll() is None
+    return ap
+
+
+def _pid_alive(pid: int) -> bool:
+    from aeroforge.portable.procs import process_alive
+
+    return process_alive(pid)
+
+
+def test_agent_kill_tree_returns_after_every_descendant_has_ended(tmp_path):
+    """TerminateProcess (taskkill /F) returns before a process has ended; kill_tree must not
+    (before #220 a turn could end with the agent's descendants still running)."""
+    pids = tmp_path / "pids"
+    ap = _agent(tmp_path, f"""
+        level2 = "import subprocess, sys, time\\n" + (
+            "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\\n"
+            "open(sys.argv[1], 'a').write(str(g.pid) + ' ')\\ntime.sleep(120)\\n")
+        c = subprocess.Popen([sys.executable, "-c", level2, {str(pids)!r}])
+        open({str(pids)!r}, "a").write(str(c.pid) + " ")
+        while len(open({str(pids)!r}).read().split()) < 2:
+            time.sleep(0.05)
+    """)
+    tree = [int(x) for x in pids.read_text().split()]
+    assert len(tree) == 2 and all(_pid_alive(p) for p in tree)
+    ap.kill_tree()
+    assert ap.proc.poll() is not None
+    assert [p for p in tree if _pid_alive(p)] == []  # at once: no settling time
+
+
+def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
+    """taskkill /T finds descendants through their parent, so a process whose parent exited
+    is out of its reach; the agent's Job Object still holds it (#220)."""
+    pidfile = tmp_path / "orphan.pid"
+    ap = _agent(tmp_path, f"""
+        time.sleep(0.5)  # well after the agent's assignment to its job
+        mid = ("import subprocess, sys\\n"
+               "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'],"
+               " creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)\\n"
+               "open(sys.argv[1], 'w').write(str(g.pid))\\n")
+        subprocess.run([sys.executable, "-c", mid, {str(pidfile)!r}], check=True)
+    """)
+    assert ap._job is not None, ap.job_note
+    orphan = int(pidfile.read_text())
+    assert _pid_alive(orphan)
+    ap.kill_tree()
+    try:
+        assert not _pid_alive(orphan)
+    finally:
+        if _pid_alive(orphan):
+            subprocess.run(["taskkill", "/F", "/PID", str(orphan)], capture_output=True)
+
+
+# --- project ids: a projects folder created while a path resolves (#220) ----------------------
+def _racing_finalpath(projects, monkeypatch):
+    """``ntpath._getfinalpathname`` as when another request creates ``projects`` while this one
+    resolves ``projects\\race``: the first lookup of that path fails (``ERROR_PATH_NOT_FOUND``),
+    and the folder exists from then on."""
+    import ntpath
+
+    real = ntpath._getfinalpathname
+
+    def finalpath(path):
+        try:
+            return real(path)
+        except OSError as e:
+            if str(path).endswith("race") and not os.path.isdir(projects):
+                assert e.winerror == 3, e  # ERROR_PATH_NOT_FOUND
+                os.mkdir(projects)
+            raise
+
+    monkeypatch.setattr(ntpath, "_getfinalpathname", finalpath)
+
+
+def test_project_dir_while_another_request_creates_the_projects_folder(tmp_path, monkeypatch):
+    """The race of tests/test_web_r11_fixes.py::test_rw46_a_duplicate_name_answers_409_...,
+    made deterministic: ``Path.resolve`` itself returns the ``\\\\?\\``-prefixed path here
+    (``ntpath.realpath``'s two lookups fail with different errors), and ``project_dir`` must
+    still find the folder inside ``projects`` (before the fix: ``invalid project id``, a 422)."""
+    from pathlib import Path
+
+    from aeroforge.service.paths import project_dir
+
+    (tmp_path / "home").mkdir()
+    projects = tmp_path / "home" / "projects"
+    _racing_finalpath(projects, monkeypatch)
+    raw = str(Path(projects / "race").resolve())
+    os.rmdir(projects)
+    assert raw.startswith("\\\\?\\"), raw  # the mechanism: the prefix is kept
+    got = project_dir(projects, "race")
+    monkeypatch.undo()
+    assert got == projects.resolve() / "race" and not str(got).startswith("\\\\?\\")
+
+
 # --- component store: files in use (#160, #161) -------------------------------------------------
 def test_replace_waits_for_a_reader_to_close_the_file(tmp_path):
     """``os.replace`` onto a file another handle has open fails on Windows (no
