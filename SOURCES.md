@@ -926,6 +926,25 @@ committed; their SHA-256 is recorded in each case file under `validation/benchma
   (wing geometry) and the experimental columns of Table II (smooth leading edge) for 7 wings; Fig. 1
   (planform, twist reference, tips); methods text pp.4-5. — Verified: page images; 30 % blind second
   read. Twist distribution and spanwise thickness variation are not stated in the report.
+- [MCGHEE-TM4062] R. J. McGhee, B. S. Walker, B. F. Millard, *Experimental Results for the Eppler
+  387 Airfoil at Low Reynolds Numbers in the Langley Low-Turbulence Pressure Tunnel*, NASA TM-4062,
+  1988. https://ntrs.nasa.gov/citations/19890001471 (PDF sha256 0116b874…a9f5, 234 pages).
+  Licence: US Government work; NTRS API copyright.determinationType GOV_PUBLIC_USE_PERMITTED,
+  distribution PUBLIC, containsThirdPartyMaterial false (checked 2026-12-14). — Used for: Table I
+  design coordinates (printed p. 8) and Table B1 section data at R = 100 000, 200 000, 300 000 and
+  460 000 (15 psi runs, printed pp. 91–94); Appendix A Table A1 uncertainties; test methods
+  pp. 3–4. Transcribed in `validation/reference/eppler387_tm4062.json`; used by
+  `tests/verify_avl_xfoil_e387.py`. — Verified: page images read by hand, compared value by value
+  with the PDF's text layer; every disagreement re-read at 3×.
+- [KOLBE-BOLTZ-RMA51G31] C. D. Kolbe, F. W. Boltz, *The Forces and Pressure Distribution at
+  Subsonic Speeds on a Plane Wing Having 45° of Sweepback, an Aspect Ratio of 3, and a Taper Ratio
+  of 0.5*, NACA RM A51G31, 1951. https://ntrs.nasa.gov/citations/19930086688 (PDF sha256
+  d1f1ca46…842f, 161 pages). Licence: US Government work; NTRS API GOV_PUBLIC_USE_PERMITTED,
+  distribution PUBLIC, containsThirdPartyMaterial false (checked 2026-12-14). — Used for: Fig. 1
+  planform, text pp. 3–7 (notation, corrections), Fig. 5(a) C_L vs α and Fig. 5(b) C_L vs C_m at
+  R = 4 000 000, M = 0.25, **digitised** (no tabulated force data in the report; method and error
+  estimate in `validation/reference/kolbe_boltz_rma51g31.json`); used by
+  `tests/verify_avl_xfoil_wings.py`.
 
 ## Analyses sources (T08, accessed 2026-12-10)
 - [HEPPERLE-2012] M. Hepperle, *Electric Flight – Potential and Limitations*, NATO

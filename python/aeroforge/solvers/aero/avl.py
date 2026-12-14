@@ -112,8 +112,9 @@ SUPPORTED_VERSIONS: tuple[str, ...] = ("3.52",)
 #: plus the executable SHA-256 in the settings blob). It is deliberately separate from the
 #: AeroSandbox translation version (``translate.TRANSLATION_VERSION``, added by PR #20), so
 #: that a change to one translation never invalidates, or silently reuses, tables of the other.
-#: History: ``"1"`` = PR #34.
-TRANSLATION_VERSION = "1"
+#: History: ``"1"`` = PR #34; ``"2"`` = a section inserted at a control-surface break between two
+#: different airfoils carries their blended mean line instead of the nearer airfoil (#173).
+TRANSLATION_VERSION = "2"
 
 #: AeroForge coefficient names derived from AVL (all dimensionless).
 COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -281,6 +282,11 @@ class AvlGeometry:
         p = workdir / name
         p.write_text(self.to_avl_text())
         return p
+
+
+#: Cosine intervals per surface of the blended AFILE written for a section inserted between two
+#: different airfoils (2·100 + 1 points, below AVL's 300-point AFILE limit).
+_BLEND_INTERVALS = 100
 
 
 def _safe_name(s: str) -> str:
@@ -1259,6 +1265,13 @@ def aircraft_to_avl(
         No wings, no reference, NACA 5-digit without a coordinate generator, or a control
         surface whose sign cannot be inferred.
     """
+    from aeroforge.geometry.airfoil import (
+        AirfoilError,
+        cosine_stations,
+        naca4_camber,
+        naca_thickness,
+        sample_coordinates,
+    )
     from aeroforge.model import derived
 
     opts = {**DEFAULT_OPTIONS, **dict(options or {})}
@@ -1309,6 +1322,38 @@ def aircraft_to_avl(
                 afiles[fname] = np.asarray(af.coordinates, dtype=float)
         return ("afile", fname)
 
+    def blended_airfoil(key_a: str, key_b: str, t: float) -> tuple[str, str]:
+        # The camber AVL uses at each neighbour, on common cosine stations: the analytic mean
+        # line for the NACA keyword, the upper/lower average at equal x for an AFILE (airutil.f
+        # GETCAM). It is blended linearly at the section's span fraction t (the loft's rule) and
+        # written with the blended half-thickness added vertically, so the AFILE's GETCAM camber
+        # is that blend.
+        x = cosine_stations(_BLEND_INTERVALS)
+        cam, half = [], []
+        for key in (key_a, key_b):
+            kind, name = airfoil_of(key)
+            if kind == "naca":
+                m, p, th = int(name[0]) / 100, int(name[1]) / 10, int(name[2:]) / 100
+                if m > 0.0 and p == 0.0:
+                    raise AirfoilError(f"NACA {name}: camber without a camber position")
+                cam.append(naca4_camber(x, m, p)[0])
+                half.append(naca_thickness(x, th))
+            else:
+                # AVL's normalisation (airutil.f NORMIT): LE to x = 0, TE midpoint to x = 1,
+                # no rotation
+                xy = afiles[name]
+                i = int(np.argmin(xy[:, 0]))
+                sec = sample_coordinates((xy - xy[i]) / (0.5 * (xy[0, 0] + xy[-1, 0]) - xy[i, 0]),
+                                         x, name=key, normalize=False)
+                cam.append(0.5 * (sec.upper[:, 1] + sec.lower[:, 1]))
+                half.append(0.5 * (sec.upper[:, 1] - sec.lower[:, 1]))
+        yc = (1 - t) * cam[0] + t * cam[1]
+        yt = (1 - t) * half[0] + t * half[1]
+        up, lo = np.column_stack([x, yc + yt]), np.column_stack([x, yc - yt])
+        fname = f"af_{_safe_name(key_a)}__{_safe_name(key_b)}__{round(t * 1e6):07d}.dat"
+        afiles[fname] = np.vstack([up[::-1], lo[1:]])
+        return ("afile", fname)
+
     surfaces: list[AvlSurface] = []
     control_names: list[str] = []
     control_roles: dict[str, str] = {}
@@ -1340,11 +1385,14 @@ def aircraft_to_avl(
             if t in (0.0, 1.0) or a.airfoil == bb.airfoil:
                 af = airfoil_of(a.airfoil if t < 1.0 else bb.airfoil)
             else:
-                near = a.airfoil if t <= 0.5 else bb.airfoil
-                af = airfoil_of(near)
-                warnings.append(f"{wid}: section inserted at eta={e:.4f} between different "
-                                f"airfoils uses {near!r} (AVL interpolates camber linearly "
-                                "between defining sections; blending not implemented)")
+                try:
+                    af = blended_airfoil(a.airfoil, bb.airfoil, t)
+                except AirfoilError as exc:
+                    near = a.airfoil if t <= 0.5 else bb.airfoil
+                    af = airfoil_of(near)
+                    warnings.append(f"{wid}: section inserted at eta={e:.4f} between "
+                                    f"{a.airfoil!r} and {bb.airfoil!r} uses {near!r}: the "
+                                    f"blended mean line could not be formed ({exc})")
             out_secs.append(AvlSection(le=tuple(float(v) for v in le), chord=float(chord),  # type: ignore[arg-type]
                                        ainc_deg=math.degrees(twist), airfoil=af))
         # Section order: AVL's strip
@@ -1897,7 +1945,7 @@ class AvlAdapter:
         valid_domain=_DOMAIN,
         fidelity=Fidelity.POTENTIAL_FLOW,
         cost_class=CostClass.SECONDS,
-        validation_status=ValidationStatus.IMPLEMENTED,
+        validation_status=ValidationStatus.NUMERICALLY_VERIFIED,
         known_limitations=(
             "inviscid, linear: no stall, CD is induced drag only (no CDCL/CDp declared)",
             "control deflections and section incidence act by tilting panel normals "
@@ -2169,8 +2217,8 @@ class AvlAdapter:
         warnings.append("AVL CD is inviscid near-field induced drag only")
         flags = [ResultFlag(
             code="avl.no_experimental_benchmark",
-            message="AVL has not been compared with experiment in AeroForge, so its model-form "
-                    "uncertainty is unknown")]
+            message="the AVL manifest states no model-form uncertainty or compared regime, so "
+                    "this result's model-form uncertainty is unknown")]
         flags += list(g.flags)
         xnp = [k for k in ("x_np_struct", "x_np_avl_struct")
                if k in vals and not np.all(np.isfinite(vals[k]))]

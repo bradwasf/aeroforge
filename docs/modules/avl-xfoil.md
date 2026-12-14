@@ -87,7 +87,15 @@ test that needs it is skipped with that reason.
   (docs/modules/geometry.md). Surfaces with σ = −1 (single surfaces defined toward −y,
   ventral fins) are written tip → root, so AVL's normal is û₀.
 - Extra sections are inserted at control-surface η boundaries (y–z arc length), linearly
-  lofted.
+  lofted. An inserted section between two different airfoils is written as an `AFILE` whose
+  mean line (AVL takes it as the average of the upper and lower surfaces at equal x,
+  `airutil.f` GETCAM) is the linear blend, at the section's span fraction, of the mean lines
+  AVL uses at the two neighbours (the analytic mean line for the `NACA` keyword, the same
+  average for an `AFILE`), with the blended half-thickness added vertically; 100 cosine
+  intervals per surface. If it cannot be formed, the nearer airfoil is used (warning).
+  Between defining sections AVL interpolates the camber slope weighted by chord (`amake.f`),
+  while the surface loft blends chord-normalised ordinates; the two coincide on untapered
+  panels or where the airfoil does not change.
 - 4-digit NACA sections use AVL's `NACA` keyword. 5-digit NACA sections and coordinate
   airfoils are written as `AFILE` files; 5-digit ordinates come from XFOIL's generator.
 - Bodies and rotors are not modelled (warning).

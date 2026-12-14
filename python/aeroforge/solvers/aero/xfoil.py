@@ -476,7 +476,7 @@ class XfoilAdapter:
         valid_domain=_DOMAIN,
         fidelity=Fidelity.POTENTIAL_FLOW_VISCOUS,
         cost_class=CostClass.SECONDS,
-        validation_status=ValidationStatus.IMPLEMENTED,
+        validation_status=ValidationStatus.NUMERICALLY_VERIFIED,
         known_limitations=(
             "2-D, steady; integral boundary layer with e^N transition; trailing-edge-separated "
             "flow near and beyond cl_max is approximate",
