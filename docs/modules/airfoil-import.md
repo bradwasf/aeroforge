@@ -85,15 +85,27 @@ full statement in the `importer` module docstring). The chord must lie roughly a
    else is refused (`ambiguous_order`) rather than guessed. All three tests are ratios, so the
    split does not depend on rotation, scale or offset. When the across-chord segment at the far
    point is followed by more across-chord segments (a cut TE sampled with points, or a TE row
-   repeated one printed unit away), the whole run is taken: it must be a straight cut (every
-   point within 1e-3 of its end-to-end length, or the duplicate tolerance if larger, of the line
-   through its ends, and not folding back), and the TE is its midpoint, as in a TE-start file
-   of the same section. A point of the cut at the midpoint (same tolerance) is a closed TE,
-   otherwise the segment holding the midpoint is the gap (`le_start_base_split`, info). A run
-   that is not straight (a round end) falls back to the single-segment rule above: the
-   round nose of a backwards file is split as before and the backwards-section check below
-   judges the result; when that rule does not decide either, the file is refused
-   (`ambiguous_order`);
+   repeated near itself), the whole run is read, in this order. Its tolerance t is the larger of
+   1e-3 × its end-to-end length and 2√2 × the duplicate tolerance (√2 printed units: rounding
+   moves a point, and the line through the two rounded ends, by up to u/√2 each).
+   - Ends that coincide (to the duplicate tolerance) are refused (`ambiguous_order`).
+   - A run no longer than 4t (a few printed units) is below the resolution of the print, and
+     every split lies within it: the single-segment rule above decides, or the file is refused.
+   - A straight run (every point within t of the line through its ends, not folding back) is a
+     cut TE. The TE is the midpoint of the cut: the point half-way between its two end rows,
+     where the surfaces meet it. A row within t of that point is a closed TE, otherwise the
+     segment holding it is the gap (`le_start_base_split`, info). A TE-start file of the same
+     rows has the same TE when it starts at the base midpoint (at a mid row, or at the two rows
+     either side of it); one that starts elsewhere on the base has another, and an LE-start file
+     does not record where that was.
+   - A run in which every segment but the longest is at most half as long as the longest is a
+     TE row repeated near itself, off the gap line (a cambered TE tilts that line): the longest
+     segment is the gap (`le_start_near_duplicate_row`, info).
+   - A clearly curved run (a point farther than 5 % of its length from the line through its
+     ends) falls back to the single-segment rule: the round nose of a backwards file is split
+     as before and the backwards-section check below judges the result.
+   - Anything else (a near-straight but bent cut, a round TE that the single-segment rule does
+     not decide) is refused (`ambiguous_order`);
 3. two monotonic runs (Lednicer order without counts), split at the single blank line or at the
    largest backward jump in x; the upper surface is the one with the larger integrated y
    (`order_split_surfaces`, `surfaces_swapped`); refused if the integral is ≤ 1e-9·E²;
@@ -283,7 +295,7 @@ Each `Diagnostic` has `code`, `severity` (`error`/`warning`/`info`), `message`, 
   `dos_eof`, `junk_after_eof`, `no_name_line`, `near_duplicate_points_merged`,
   `trailing_lines_ignored`, `lednicer_block_mismatch`, `le_not_shared`, `doubled_le_merged`,
   `duplicate_points_removed`, `order_reversed`, `order_le_start_loop`, `le_start_base_split`,
-  `order_split_surfaces`,
+  `le_start_near_duplicate_row`, `order_split_surfaces`,
   `surfaces_swapped`, `table_upper_lower_columns`, `table_upper_lower_xy_columns`,
   `mses_elements_ignored`,
   `generated_from_definition`, `translated`, `derotated`, `chord_scaled`,
