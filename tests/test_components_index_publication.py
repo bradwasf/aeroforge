@@ -249,7 +249,7 @@ def test_a_rerun_after_a_failed_index_upload_uploads_only_what_is_missing(tmp_pa
     already up with the same SHA-256 and uploads index.json; a third run uploads nothing."""
     plan = _plan()
     d = _dir(tmp_path, plan)
-    gh = FakeGitHub(fail=lambda c: c[1:3] == ["release", "upload"] and c[4].endswith("/index.json")
+    gh = FakeGitHub(fail=lambda c: c[1:3] == ["release", "upload"] and Path(c[4]).name == "index.json"
                     and c[3] == distribution.INDEX_TAG)
     assert upload_release.run(plan, d, runner=gh) == 1
     gh.fail, gh.calls = (lambda c: False), []
