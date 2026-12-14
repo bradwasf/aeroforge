@@ -16,7 +16,7 @@ nothing is tuned. Metrics and tolerances were fixed before the first run:
 - X5 cl_max (tabulated maximum; XFOIL maximum over 0…16° in 0.25° steps): within 10 %.
 
 A point that XFOIL does not converge inside a window fails that metric (it is not dropped); a
-cl_max sweep that does not return within STALL_TIMEOUT_S fails X5. Results outside a tolerance
+cl_max sweep that exceeds its CPU budget (STALL_CPU_S) or wall limit (STALL_WALL_S) fails X5. Results outside a tolerance
 are strict xfails with the measured value in the reason.
 """
 
@@ -32,7 +32,7 @@ import numpy as np
 import pytest
 
 from aeroforge.solvers.aero.xfoil import XfoilAdapter, polar
-from aeroforge.solvers.base import SolverTimeoutError
+from aeroforge.solvers.base import SolverError, SolverTimeoutError
 from aeroforge.solvers.execution import RunLimits
 from aeroforge.solvers.registry import execute
 
@@ -47,8 +47,11 @@ TOL = {"cl_alpha": 0.10, "cl0": 0.05, "cm": 0.010, "cl_max": 0.10}
 TOL_CD = {100000: 0.30, 200000: 0.20, 300000: 0.20, 460000: 0.20}
 REYNOLDS = (100000, 200000, 300000, 460000)
 SWEEP = np.arange(0.0, 16.0 + 1e-9, 0.25)
-#: The 0…16° sweep takes a few seconds; a run past this budget has hung (issue #200).
-STALL_TIMEOUT_S = 60.0
+#: The 0…16° sweep takes about 3 s of CPU; an XFOIL process past this CPU budget has hung
+#: (issue #200). CPU time, not wall time, so machine load cannot fail the check; the wall limit
+#: only backs it up.
+STALL_CPU_S = 30
+STALL_WALL_S = 900.0
 
 # Pre-registered metrics that exceed their tolerance: (metric, Re) -> measured value. Filled from
 # the first run of this file and never used to change a tolerance.
@@ -130,8 +133,12 @@ def stall(re: int) -> dict:
     try:
         hi = execute(XfoilAdapter(), {"coordinates": coordinates()},
                      {"alpha": list(np.radians(SWEEP)), "reynolds": re, "mach": b["mach"]},
-                     limits=RunLimits(timeout_s=STALL_TIMEOUT_S))
+                     limits=RunLimits(timeout_s=STALL_WALL_S, cpu_seconds=STALL_CPU_S))
     except SolverTimeoutError:
+        return out | {"timeout": True, "cl_max_rel": math.nan}
+    except SolverError as exc:
+        if "cpu_seconds" not in str(exc):
+            raise
         return out | {"timeout": True, "cl_max_rel": math.nan}
     ch = np.asarray(hi["cl"], float)
     j = int(np.nanargmax(ch))
@@ -197,7 +204,7 @@ def test_x4_drag(re):
 def test_x5_maximum_lift(re):
     m = stall(re)
     if m["timeout"]:
-        detail = (f"the 0…16° sweep did not return within {STALL_TIMEOUT_S:g} s "
+        detail = (f"the 0…16° sweep did not return within {STALL_CPU_S} s of CPU "
                   f"(exp cl_max {m['cl_max_exp']:.3f} at {m['alpha_cl_max_exp']:g}°)")
     else:
         detail = (f"cl_max XFOIL {m['cl_max_xfoil']:.3f} at {m['alpha_cl_max_xfoil']:g}° vs exp "
