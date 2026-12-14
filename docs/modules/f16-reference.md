@@ -38,6 +38,8 @@ printed pair (`as_printed`) and records a transcription confidence for each valu
     `trim_1g_at_alpha`;
   - analysis: `lateral_modes`, `longitudinal_modes`, `stabilator_doublet` (open-loop RK4),
     `static_margin` and `pitch_trim_alphas`;
+  - `static_margin_flap_fixed(doc, lef_deg)`: an extra output, not the validation plan's
+    comparison (see §6);
   - `evaluate_buildup`: a pure-Python evaluator of the build-up document.
 - `data/reference/f16-tp1538/run_validation.py` prints the trims, modes and static margin of the
   model (`--json` for machine-readable output).
@@ -110,7 +112,102 @@ from Appendix A.
 - An open-loop stabilator doublet diverges. This is expected of the bare airframe; TP 1538 flies
   it with a stability augmentation system. No control law is supplied.
 
-## 5. Limitations
+## 5. Results against TP 1538 that do not pass
+The pre-registered comparisons are in `data/reference/f16-tp1538/validation-plan.json`.
+`run_validation.py` prints them, and `tests/test_f16_tp1538.py` asserts them. Two do not pass
+and are strict xfails. The diagnostics marked POST HOC were computed after the registered
+result. They explain it and change no verdict.
+
+### 5.1 Roll and spiral at α 25° and 30° (issue #95)
+At α 25° and 30° the model's roll and spiral roots form one complex pair, while Fig. 15 shows
+two real roots. The four roll and spiral comparisons there therefore have no model root to
+compare. The Dutch roll passes at both angles, and all 16 comparisons at α 5–20° pass.
+
+What the post-hoc work found:
+- **None of the open 3-DOF details tried separates the model's pair.** Each of these leaves
+  the pair complex, though other unstated details are not excluded:
+  - the β-slope convention TP 1538 states for Fig. 12 (secant over β = ±4°, also tried at ±5°);
+  - dropping Ixz;
+  - the simplified kinematics φ̇ = p;
+  - ±4° with φ̇ = p together.
+
+  Three further candidates were already ruled out (#137): a stability-axis formulation
+  (identical roots), a 1g speed from L = W without thrust, and the flap fixed at 0° or 25°.
+  TP 1538 rules out engine momentum and the flap's own dynamics.
+- **The well-conditioned part is consistent.** The pair's sum and product are the coefficients
+  of its quadratic factor of the characteristic polynomial. They are smooth in the matrix
+  while the pair stays apart from the Dutch roll. In 1/t½ units, both fall within bands
+  propagated from the per-root rule at every α, including 25° and 30°
+  (`compare_roll_spiral_invariants`). The bands are the exact ranges of the sum and product
+  over the per-root tolerance box. The product band is asymmetric.
+  - Any real pair that passes the registered rule passes this check.
+  - The check is **necessary, not sufficient**. It does not check whether the roots are real,
+    which root is which (swapped roots pass), or the trade-off between them. For example, at
+    α 25° roll 0.3468 with spiral 0.2081 passes it but fails the per-root rule.
+
+  The model's sum is 7 % (α 25°) and 12 % (α 30°) smaller than Fig. 15's, against bands of
+  ±24 % and ±22 %. Its product is 25 % and 16 % larger, against bands of −43…+54 % and
+  −39…+48 %.
+- **Fig. 15's own roots are on the double-root boundary**:
+  - (λ1 − λ2)²/(λ1 + λ2)² is 0.002 at α 25° and 0.009 at α 30°;
+  - at α 25° the two plotted values are equal within the panels' reading uncertainty; at α 30°
+    they differ by 2.4 times it.
+
+  As eigenvalues of a nearby matrix that has them, they are ill-conditioned: condition
+  number 186 at α 25° and 68 at α 30°. At α 20° it is 12, and the model's own are 11–13. That
+  matrix comes from a perturbation restricted to the pair's invariant subspace, so its
+  distance is an upper bound; an unrestricted search can find closer matrices. It is close in
+  norm: 0.2 % (α 25°) and 0.6 % (α 30°) of ‖A‖₂. After diagonal balancing, it is under 3 % of ‖A‖₂. In
+  both scalings it is less than half the change the ±4° β-slope convention makes.
+- **No small physical change gives Fig. 15's roots.** Matching both of Fig. 15's real roots
+  by changing the seven aerodynamic entries of the lateral matrix (Yβ, L′β, N′β, L′p, N′p,
+  L′r, N′r) needs rms relative changes of 22 % (α 25°) and 40 % (α 30°). The largest change is
+  in N′p, the yaw due to roll rate (−50 % and −99 %). The same fit needs 3 % at α 20°. So the
+  closeness in norm is in directions the open details do not move.
+- **Where roll meets spiral in the figure.** Up to α 20° the SAS-off roll value is more than
+  three times the spiral value. The SAS-on points do the same thing at α 30°, where the SAS-on
+  roll value falls from 2.19 to 0.42 1/s:
+  - roll 0.415 and spiral 0.395 1/s, equal within the reading uncertainty;
+  - read by step 7 of `fig15_digitise.py`, `sas_on_check` in the digitisation file;
+  - no SAS is modelled, so these are not compared with the model.
+
+**A possible explanation, not established.** A coalesced (complex) roll-spiral pair whose
+real part is drawn in both panels would put roll and spiral at the same value. Read that way:
+- the model's pair agrees with Fig. 15, with its 1/t½ of 0.226 (α 25°) and 0.246 1/s (α 30°)
+  inside the registered tolerances of both the roll and the spiral values;
+- TP 1538 gives no period for a roll-spiral oscillation.
+
+The evidence for this reading is limited:
+- the SAS-off α 30° values differ by 0.052 1/s, 2.4 times the reading uncertainty;
+- the α 25° and 30° points are adjacent on smooth curves, so they are not independent;
+- the SAS-on point is one more instance, not proof;
+- TP 1538 does not say how it reported such a pair.
+
+The cause of the disagreement therefore remains open.
+
+**Decision.** The four comparisons stay strict xfails under the rule as registered. Replacing
+the per-root rule after seeing the result would be the same post-hoc re-registration the static
+margin decision declined. The sum-and-product check is reported next to them, under its own
+name.
+
+The standard definitions used are the eigenvalue condition number ‖x‖‖y‖/|yᴴx| (Wilkinson, *The
+Algebraic Eigenvalue Problem*, 1965) and the ε-pseudospectrum, whose boundary first reaches a
+point z at ε = σmin(A − zI) (Trefethen and Embree, *Spectra and Pseudospectra*, 2005). They are
+computed by `run_validation.py::roll_spiral_conditioning`.
+
+## 6. Static margin, flap scheduled and flap fixed
+- **Pre-registered comparison:** the plan's static margin lets the leading-edge flap follow its
+  schedule between α 0° and 10°. It gives −0.36 % against TP 1538's "approximately −4 percent"
+  ± 1.5 points, a strict xfail. That definition and its comparison are unchanged.
+- **Extra output:** `static_margin_flap_fixed(doc, lef_deg)` is the same secant with the flap
+  held at one angle. It is labelled as an extra output and compared with nothing, and the flap
+  angle is a required argument because TP 1538 does not say which flap position its −4 % uses.
+  - Flap at 0°: −3.93 %. Flap at 25°: −2.37 %.
+  - Informal context, not a comparison: the independent verification (#137) found that
+    TP 1538's Figs. 9 and 10 are drawn at 25°;
+    they imply about −2.7 ± 0.5 %.
+
+## 7. Limitations
 - The Fig. 15 values are digitised from a hand-faired plot. The reading uncertainty of each
   panel is in the digitisation file. The scanned pages are slightly rotated and sheared; since
   2026-12-12 each panel is resampled into the frame of its fitted axis lines before it is read
@@ -118,5 +215,5 @@ from Appendix A.
   `value_uncorrected`. The axis lines bow by up to about 2 px about their fitted lines, which
   the straight-line correction does not remove.
 - TP 1538 does not state the details of its 3-DOF lateral equations (axes, constant-α
-  assumption, flap treatment).
+  assumption, flap treatment), or how it plotted a coalesced roll-spiral pair (§5.1).
 - There is no uncertainty statement for the Table III data. The benchmark case records this.
