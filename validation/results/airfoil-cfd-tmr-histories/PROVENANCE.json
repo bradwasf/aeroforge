@@ -1,0 +1,72 @@
+{
+ "content": "SU2 convergence histories of validation/results/airfoil-cfd-tmr.json: merged Inner_Iter (continued runs renumbered consecutively), part (run part index), CL, CD as printed by SU2 8.6.0 in history.csv",
+ "produced_by": "validation/scripts/airfoil_cfd_tmr_validation.py --histories",
+ "files": [
+  {
+   "path": "225x65_a0.csv.gz",
+   "case": "225x65:0",
+   "sha256": "3e86a0a226558df12778edf7602ea8d9df22190e32c2f83b79971d8282a7f1ab",
+   "sha256_uncompressed": "007183400bc0c6ba2db52098816211e87d738dbb550abe37c69e014e3b7ed3ce"
+  },
+  {
+   "path": "225x65_a10.csv.gz",
+   "case": "225x65:10",
+   "sha256": "ccfceb43405ae72d394ebee0fdbefc2ce5203ecdaffeedc7ada275d1b88588b5",
+   "sha256_uncompressed": "e55628e2cf0fa8a75df325f63c7f5e2f9d6dc7c1a7a0655fae90e47773c07d95"
+  },
+  {
+   "path": "225x65_a15.csv.gz",
+   "case": "225x65:15",
+   "sha256": "9ae6c3471a0985cd2d6b4ef100da535c7b2585e07b9fa5917e5392b185130f2c",
+   "sha256_uncompressed": "a6878d5e34f033ca2c625b0686a76cab30666250e9a7b575890c4309b092fc3b"
+  },
+  {
+   "path": "449x129_a0.csv.gz",
+   "case": "449x129:0",
+   "sha256": "51c1dabedd46974a94bf929804f81a4a769160bfbcedb4cc1b66a16505eeb53a",
+   "sha256_uncompressed": "d83e32c13d873f4963f7873614a883ac0617026d4c838ab6daa629e2d2e50aaf"
+  },
+  {
+   "path": "449x129_a10.csv.gz",
+   "case": "449x129:10",
+   "sha256": "e94e0847de8a789279d828766b6d621575b998cc7ddcf4a88454b388a6b0d260",
+   "sha256_uncompressed": "b769674ef62660386560149b5182616a3174db9986f3a17fd7266fa13be4bed0"
+  },
+  {
+   "path": "449x129_a15.csv.gz",
+   "case": "449x129:15",
+   "sha256": "b33654e344e578ca4b63d8608726a8c63c6d2cb7192e6635a55843438c3f33ce",
+   "sha256_uncompressed": "1ff57fc52d2541656ba0593f00caff6514264202625b15454a9b048b8853a928"
+  },
+  {
+   "path": "897x257_a0.csv.gz",
+   "case": "897x257:0",
+   "sha256": "1a194e942ab7f4e8ef96f1bc2df7744aed583e4d2d49f9e14c0a7749f458c345",
+   "sha256_uncompressed": "ac5f9bfae80dbb017cf2f68f850e6669e27525f2a9face081b834e24706f4f4e"
+  },
+  {
+   "path": "897x257_a10.csv.gz",
+   "case": "897x257:10",
+   "sha256": "b1c70d7c6dedc08dd2ed9b3c827d05cf4c4ffa54b6e0ac8ba6ad9c1e29b353fa",
+   "sha256_uncompressed": "8e212aade55b6ae418239069f2934a1db3c3a58fc6ab96da46d29d22b6672938"
+  },
+  {
+   "path": "897x257_a15.csv.gz",
+   "case": "897x257:15",
+   "sha256": "8d425e78c4091588b6ee34b08b69c6ec574ddcc14e0f1a969b43d07589bfd1ad",
+   "sha256_uncompressed": "fef296370eb9fdcbb8871e7f05d871d00e7a067af1caa0c14dccbc34338ea46a"
+  },
+  {
+   "path": "c2d449x129_a10.csv.gz",
+   "case": "c2d449x129:10",
+   "sha256": "bce3437deb391cfb5e942dd1dc7f612e7a7033da1946cb0311da1934365a307c",
+   "sha256_uncompressed": "a84606160be360d76aa0bc4cf8738126e13e65cf9e3dfb66621f8a3be98784ea"
+  },
+  {
+   "path": "c2dsp449x129_a10.csv.gz",
+   "case": "c2dsp449x129:10",
+   "sha256": "addb87b5b9ea87fc7212af3b8dd6d893558af48d319f05b4dd98e1c7f98eb70a",
+   "sha256_uncompressed": "b77bffcc7c867146b5d92bc963a650e23ac4e9345dcc5e93d74e684343f57ade"
+  }
+ ]
+}
