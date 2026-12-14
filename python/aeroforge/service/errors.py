@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 __all__ = [
+    "ComponentRequiredServiceError",
     "ConcurrencyQuotaError",
     "ConflictError",
     "ImportFailedError",
@@ -73,6 +74,15 @@ class UnsafeImportError(ImportFailedError):
     the import directory, a URL)."""
 
     code = "unsafe_input"
+
+
+class ComponentRequiredServiceError(ImportFailedError):
+    """The import needs an on-demand component that is not installed (STEP/IGES: ``cad``).
+    ``details`` is :meth:`aeroforge.optional.ComponentRequiredError.offer`: what is missing and
+    the consented installation command, for a user interface to show (issue #94 item 3). Nothing
+    is downloaded or installed on the caller's behalf."""
+
+    code = "component_required"
 
 
 class ImportLimitError(ImportFailedError):

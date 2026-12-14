@@ -14,7 +14,8 @@ Each wheel's ``RECORD`` is validated against its contents before installation.
 
 A wheel set may also carry ``NOTICES/``: licence and notice texts for the code its wheels bundle
 (``build.notices`` of the component definition). They are copied to ``<tree>/NOTICES`` unchanged
-and count towards the signed installed size; the signed tree digest covers them.
+and count towards the signed installed size. A wheel-set artifact carries no ``tree_sha256``:
+the NOTICES are covered, like the wheels, by the artifact's SHA-256 in the signed index.
 """
 
 from __future__ import annotations

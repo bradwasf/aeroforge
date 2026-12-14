@@ -27,7 +27,7 @@ release.
 | | |
 |---|---|
 | Needs | Apple Developer Program membership (paid, yearly), a "Developer ID Application" certificate in the maintainer's login keychain, an App Store Connect API key for notarisation |
-| On the maintainer's Mac | `codesign --deep --force --options runtime --timestamp --sign "Developer ID Application: …"` on the `.app` (inside the `.app.tar.gz` update artifact and the `.dmg`), `xcrun notarytool submit … --wait` and `xcrun stapler staple`; or rebuild locally with Tauri's own signing (`APPLE_SIGNING_IDENTITY`, `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH` in the local shell only) and use `--compare` to see what differs from the CI build |
+| On the maintainer's Mac | the bundled interpreter first, with its entitlements ([below](#macos)), then `codesign --force --options runtime --timestamp --sign "Developer ID Application: …"` on the `.app` (inside the `.app.tar.gz` update artifact and the `.dmg`), `xcrun notarytool submit … --wait` and `xcrun stapler staple`; or rebuild locally with Tauri's own signing (`APPLE_SIGNING_IDENTITY`, `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH` in the local shell only) and use `--compare` to see what differs from the CI build |
 
 **Unsigned (now)**: Apple silicon refuses to run unsigned code, so the build is *ad-hoc* signed
 (`APPLE_SIGNING_IDENTITY=-`). Gatekeeper blocks a downloaded ad-hoc app ("cannot be opened because
@@ -36,6 +36,23 @@ the Control-click → Open bypass no longer exists (removed in macOS 15): users 
 once, then choose System Settings → Privacy & Security → "Open Anyway" and confirm. Updates
 installed by the app are not quarantined.
 No free alternative to the Developer Program exists for distribution outside the App Store.
+
+**Hardened runtime and loaded libraries.** Notarisation requires the hardened runtime
+(`--options runtime`), and the hardened runtime turns on *library validation*: a process then loads
+only libraries signed by Apple or with its own Team ID. The bundled Python
+(`Contents/Resources/runtime/bin/python3*`) loads libraries that are neither: the extension modules
+of installed components (`cad`: OCP and VTK, verified and installed by the component manager, not
+part of the signed app), and a library a user rebuilds and puts in place of an LGPL one (casadi),
+which the LGPL requires to stay possible. Sign the interpreter inside-out, before the app, with
+[`desktop/macos/runtime.entitlements`](../../desktop/macos/runtime.entitlements), which sets only
+`com.apple.security.cs.disable-library-validation`
+([Apple: Disable Library Validation Entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)):
+`codesign --force --options runtime --timestamp --entitlements desktop/macos/runtime.entitlements
+--sign "Developer ID Application: …" <runtime>/bin/python3.13`, then the app; `--deep` on
+the app would re-sign the interpreter without them. The shell itself keeps library validation. No `DYLD_*` entitlement is
+needed: the shell removes `DYLD_*` and `LD_*` from the environment it starts Python with.
+Check on the signed draft that `aeroforge components install cad` followed by a STEP export works
+before the first signed release.
 
 ## Windows
 

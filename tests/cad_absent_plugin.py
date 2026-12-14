@@ -11,8 +11,12 @@ pytest process. At import time it
 * refuses every network connection that is not to a loopback address (local test servers
   still work), so a test that tried to download something would fail.
 
-The session's report header states that the plugin is active, so the parent test can check
-that the run really was a cad-absent one.
+It then checks itself (:func:`self_check`, issue #94 item 5): a connection to a non-loopback
+address must be refused by this plugin (through ``socket.socket.connect``, ``connect_ex`` and
+``socket.create_connection``) and ``OCP`` must not import; otherwise the session does not start.
+A refusal that had been replaced by a no-op would otherwise pass silently. The session's report
+header and terminal summary state that the plugin is active and that the self-check passed, so
+the parent test can check that the run really was a cad-absent one.
 """
 
 from __future__ import annotations
@@ -69,6 +73,58 @@ def _connect_ex(self, addr):
 socket.socket.connect = _connect  # type: ignore[method-assign]
 socket.socket.connect_ex = _connect_ex  # type: ignore[method-assign]
 
+#: TEST-NET-1 (RFC 5737, documentation only, never routed): the probe target of the self-check
+PROBE = ("192.0.2.1", 9)
+REFUSED = "network access refused in the cad-absent session"
+
+
+def self_check() -> None:
+    """Raise ``RuntimeError`` unless the plugin's refusals are in force (no network I/O happens
+    when they are; a short timeout bounds the probe when they are not)."""
+    probes = {
+        "socket.connect": lambda s: s.connect(PROBE),
+        "socket.connect_ex": lambda s: s.connect_ex(PROBE),
+        "socket.create_connection": lambda s: socket.create_connection(PROBE, timeout=0.5),
+    }
+    for what, probe in probes.items():
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.5)
+        try:
+            probe(s)
+        except OSError as e:
+            if REFUSED not in str(e):
+                raise RuntimeError(
+                    f"cad_absent_plugin self-check: {what} to {PROBE} was not refused "
+                    f"by the plugin ({e!r})"
+                ) from None
+        else:
+            raise RuntimeError(f"cad_absent_plugin self-check: {what} to {PROBE} was not refused")
+        finally:
+            s.close()
+    try:
+        __import__("OCP")
+    except ModuleNotFoundError as e:
+        if "cad component absent" not in str(e):
+            raise RuntimeError(
+                f"cad_absent_plugin self-check: OCP not blocked by the plugin ({e!r})"
+            ) from None
+    else:
+        raise RuntimeError("cad_absent_plugin self-check: OCP imports")
+
+
+self_check()
+
+
+BANNER = (
+    "cad-absent session: OCP/vtk/cadquery_ocp blocked, empty component store, no network "
+    "(self-check passed)"
+)
+
 
 def pytest_report_header(config):
-    return "cad-absent session: OCP/vtk/cadquery_ocp blocked, empty component store, no network"
+    return BANNER
+
+
+def pytest_terminal_summary(terminalreporter):
+    # Also in the summary, which ``-q`` still prints (the header it does not).
+    terminalreporter.write_line(BANNER)

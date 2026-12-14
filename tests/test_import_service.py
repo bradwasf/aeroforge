@@ -1661,3 +1661,41 @@ def test_b4_small_path_refuses_a_body_longer_than_its_content_length():
     status, _, body = anyio.run(lambda: _asgi_call(_guard(app), "/big", b'{"x": 12345}',
                                                    content_length=5, chunk=4))
     assert status == 400 and b"longer than Content-Length" in body and reached == []
+
+
+# =========================================================================================
+# issue #94 item 3: a missing on-demand component is typed and carries the install offer
+# =========================================================================================
+def _without_cad(monkeypatch):
+    import aeroforge.geometry.cad as cad
+
+    monkeypatch.setattr(cad, "cad_available", lambda: False)
+
+
+def test_step_import_without_the_cad_component_offers_it(svc, alice, empty, monkeypatch, private_tmp):
+    from aeroforge.optional import ComponentRequiredError
+    from aeroforge.service.errors import ComponentRequiredServiceError
+
+    _without_cad(monkeypatch)
+    step = (D / "reference" / "box_mm.step").read_bytes()
+    with pytest.raises(ComponentRequiredServiceError) as ei:
+        svc.import_geometry(empty, by=alice, options={"units": "mm"},
+                            files=[{"name": "box.step", "content_base64": b64(step)}])
+    e = ei.value
+    assert e.code == "component_required" and e.status == 422 and isinstance(e, ImportFailedError)
+    want = ComponentRequiredError("cad", "STEP import").offer()
+    assert e.details == want and e.details["install_command"] == "aeroforge components install cad"
+    assert e.details["requires_user_action"] is True
+    assert svc.list_revisions(empty) == [] and leftovers(private_tmp) == []
+
+
+def test_http_step_import_without_the_cad_component_offers_it(client, empty, monkeypatch):
+    _without_cad(monkeypatch)
+    step = (D / "reference" / "box_mm.step").read_bytes()
+    r = client.post(f"/api/projects/{empty}/imports",
+                    json={"files": [{"name": "box.step", "content_base64": b64(step)}], "units": "mm"})
+    assert r.status_code == 422, r.text
+    err = r.json()["error"]
+    assert err["code"] == "component_required"
+    assert err["details"]["component"] == "cad" and err["details"]["feature"] == "STEP import"
+    assert err["details"]["install_command"] == "aeroforge components install cad"

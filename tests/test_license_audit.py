@@ -886,9 +886,41 @@ def test_a_second_installed_copy_makes_the_package_need_review(
     assert any("2 installed copies" in r for r in got["reasons"]), got
 
 
-def test_openaerostruct_override_is_not_cleared_for_bundling(policy: la.Policy) -> None:
-    """Issue #86: openaerostruct's licence review covers pip installation for the oracle tests
-    only (oas-oracle group, never distributed), so its override says bundling is not cleared."""
-    oas = [o for o in policy.overrides if o.ecosystem == "python" and o.name == "openaerostruct"]
-    assert len(oas) == 1 and oas[0].bundling == la.NEEDS_REVIEW
+def test_no_policy_entry_is_left_needs_review(policy: la.Policy) -> None:
+    """Issues #86 and #117: the openaerostruct bundling review and the jsbsim data-file review
+    are resolved from the upstream files, with the evidence in each entry's notes."""
     assert not policy.errors
+    for o in policy.overrides:
+        assert o.status != la.NEEDS_REVIEW and o.bundling != la.NEEDS_REVIEW, o.name
+    by = {o.name: o for o in policy.overrides if o.ecosystem == "python"}
+    assert "Bundling review RESOLVED" in by["openaerostruct"].notes
+    assert "Data-file review RESOLVED" in by["jsbsim"].notes
+
+
+def test_jsbsim_expression_covers_its_gpl_data_files() -> None:
+    """The jsbsim entry's expression includes the licences its 15 GPL-labelled XML data files
+    name, and those are exactly the files the wheel has (read from the installed package)."""
+    import importlib.metadata as im
+    import re
+
+    try:
+        dist = im.distribution("jsbsim")
+    except im.PackageNotFoundError:
+        pytest.skip("jsbsim (oracle dependency group) is not installed")
+    assert dist.version == "1.3.3"
+    root = Path(str(dist.locate_file("jsbsim")))
+    found: dict[str, str] = {}
+    for f in sorted(root.rglob("*.xml")):
+        m = re.search(r"licenseName\s*(?:=\s*\"|>)([^\"<]*)", f.read_text(errors="replace"))
+        if m:
+            found[f.relative_to(root).as_posix()] = m.group(1)
+    versioned = {k for k, v in found.items() if v == "GPL v2+"}
+    unversioned = {k for k, v in found.items() if v in ("GPL", "GPL (General Public License)")}
+    assert len(found) == 15 and versioned | unversioned == set(found), found
+    assert versioned == {"aircraft/Submarine_Scout/Submarine_Scout.xml", "aircraft/ZLT-NT/ZLT-NT.xml"}
+    entry = tomllib.loads((ROOT / "licenses" / "policy.toml").read_text(encoding="utf-8"))
+    jsb = next(o for o in entry["override"] if o["name"] == "jsbsim")
+    assert "GPL-2.0-or-later" in jsb["expression"].split(" AND ")
+    assert "(GPL-1.0-only OR GPL-2.0-or-later)" in jsb["expression"]
+    for rel in unversioned:
+        assert rel.removeprefix("aircraft/") in " ".join(jsb["notes"].split()), rel

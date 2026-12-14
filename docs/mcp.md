@@ -170,7 +170,9 @@ Paths outside the approved directories are refused the same way whether or not t
 (`allow_outside_paths`, `mass_file`, `airfoil_files`, `limits`) are not offered: the size
 limits are the user's (Settings → Advanced → *Imports*) for every caller. Limits and
 error codes are those of the HTTP API ([api.md](api.md#imports-56-57)): `limit_exceeded`,
-`import_failed`, `unsafe_input`, `invalid_request`. `import_geometry` creates a draft authored
+`import_failed`, `unsafe_input`, `component_required` (the `cad` component is not installed;
+`details` holds the install offer for the human user: agents cannot install components),
+`invalid_request`. `import_geometry` creates a draft authored
 by `ai_agent` at every tier (also `agent`); it never approves and never moves the head.
 
 Every tool has a typed JSON input schema (pydantic, extra keys rejected). Results are returned both

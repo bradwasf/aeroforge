@@ -38,6 +38,7 @@ from aeroforge.service import install_info
 from aeroforge.service.activity import ActivityRegistry
 from aeroforge.service.edits import Edit, apply_edits, validate_model
 from aeroforge.service.errors import (
+    ComponentRequiredServiceError,
     ConflictError,
     ImportFailedError,
     ImportLimitError,
@@ -1212,6 +1213,7 @@ class AeroForgeService:
             UnsafeInputError,
             read_policy,
         )
+        from aeroforge.optional import ComponentRequiredError
 
         actor = self._actor(by)
         self._require_section_for_agent(actor, "imports", "import geometry")
@@ -1265,6 +1267,8 @@ class AeroForgeService:
                 raise ImportLimitError(public(e)) from None
             except UnsafeInputError as e:
                 raise UnsafeImportError(public(e)) from None
+            except ComponentRequiredError as e:  # before GeometryImportError, which it also is
+                raise ComponentRequiredServiceError(public(e), details=e.offer()) from None
             except GeometryImportError as e:
                 raise ImportFailedError(public(e)) from None
             except P.PermissionDeniedError as e:
