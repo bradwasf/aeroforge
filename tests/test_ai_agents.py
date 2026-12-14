@@ -438,9 +438,12 @@ def test_cancel_kills_the_whole_process_tree(svc, fakes, provider):
     t.join(30)
     assert not t.is_alive()
     assert errors(out)[-1]["reason"] == "cancelled"
-    time.sleep(0.3)
+    # No waiting here: the stream ends only after the turn's cleanup has killed the tree, and
+    # kill_tree returns once every process of it has exited (on Windows the CLI is the
+    # launcher's grandchild; #251). Anything still running is a product failure.
     pids = {r["pid"] for r in fakes.log() if r.get("cli")}
-    assert not alive(sleeper) and not [p for p in pids if alive(p)]
+    running = [p for p in [sleeper, *sorted(pids)] if alive(p)]
+    assert running == [], f"still running after the cancelled turn ended: {running}"
 
 
 def test_wall_time_limit_times_out_and_kills(svc, fakes):

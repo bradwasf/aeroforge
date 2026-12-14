@@ -5,6 +5,13 @@ process group (Windows). :meth:`AgentProcess.kill_tree` stops the agent *and eve
 started* — the MCP server, tool subprocesses — by PID: first the descendants found in the
 process table, then the group, SIGTERM followed by SIGKILL after a grace period. Only
 processes descended from one we started are ever signalled.
+
+On Windows ``taskkill /T /F`` ends the tree. ``TerminateProcess`` only starts a process's
+termination, so :meth:`AgentProcess.kill_tree` also waits (bounded by the grace period) until
+every descendant it saw before the kill has exited, as the POSIX path does. Waiting only for
+the agent itself is not enough there: a fake or real CLI started through a launcher
+(``claude.exe`` → ``python.exe`` → the interpreter) is the launcher's grandchild, and a
+descendant still running when the turn ends keeps its working folder from being removed.
 """
 
 from __future__ import annotations
@@ -86,6 +93,7 @@ class AgentProcess:
         self._stderr = bytearray()
         self._killed = False
         self._lock = threading.Lock()
+        self._kill_lock = threading.Lock()
         self._stderr_settled = False
         self._out: queue.Queue[bytes | None] = queue.Queue()
         self._stderr_thread = threading.Thread(target=self._drain_stderr, daemon=True)
@@ -169,16 +177,20 @@ class AgentProcess:
         return self._killed
 
     def kill_tree(self, grace: float = 2.0) -> None:
-        """Stop the agent and all of its descendants (idempotent)."""
+        """Stop the agent and all of its descendants (idempotent). Returns once they have
+        exited, or after the grace periods. Concurrent calls (the turn's watchdog and its
+        cleanup) run one after the other, so none returns while another is still waiting
+        for the tree it saw."""
+        with self._kill_lock:
+            self._kill_tree(grace)
+
+    def _kill_tree(self, grace: float) -> None:
         self._killed = True
         if self.proc.stdin is not None:  # close() still closes when the final flush fails
             with contextlib.suppress(OSError, ValueError):
                 self.proc.stdin.close()
         if os.name == "nt":
-            with contextlib.suppress(OSError):
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.pid)],
-                               capture_output=True, check=False, timeout=10)
-            self.wait(grace)
+            self._kill_tree_windows(grace)
             return
         if self.proc.poll() is not None and not descendants(self.pid):
             # the leader is gone; members of its group may survive
@@ -198,6 +210,48 @@ class AgentProcess:
                     return
                 time.sleep(0.05)
         self.wait(1.0)
+
+    def _kill_tree_windows(self, grace: float) -> None:
+        # the tree as it is now, before the kill: once the agent is gone its children are no
+        # longer found from its PID
+        tree = _windows_descendants(self.pid) if self.proc.poll() is None else []
+        _taskkill(self.pid)
+        self.wait(grace)
+        _end_and_wait(tree, grace)
+
+
+def _taskkill(pid: int) -> None:
+    """``taskkill /T /F``: terminate ``pid`` and the descendants Windows still links to it."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)],
+                       capture_output=True, check=False, timeout=10)
+
+
+def _windows_descendants(pid: int) -> list[Any]:
+    """psutil handles of ``pid``'s descendants (empty without psutil or when ``pid`` is
+    gone). psutil checks each process's creation time again before it signals or waits, so a
+    PID reused later is never touched."""
+    try:
+        import psutil
+    except ImportError:  # pragma: no cover - psutil is a dependency
+        return []
+    try:
+        return list(psutil.Process(pid).children(recursive=True))
+    except (psutil.Error, OSError):
+        return []
+
+
+def _end_and_wait(procs: list[Any], grace: float) -> None:
+    """End every process of ``procs`` still running (``taskkill /T`` misses a process whose
+    parent had already exited) and wait, bounded by ``grace``, until all have exited."""
+    if not procs:
+        return
+    import psutil
+
+    for p in procs:
+        with contextlib.suppress(psutil.Error, OSError):
+            p.kill()
+    psutil.wait_procs(procs, timeout=grace)
 
 
 def _alive(pid: int) -> bool:
