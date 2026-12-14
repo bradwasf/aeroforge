@@ -183,9 +183,9 @@ _INPUT_FORMS: list[JsonSchemaValue] = [
     {"type": "number"},
     {"type": "string", "description": "number followed by a unit, e.g. '36 ft'"},
     {
-        "type": "object",
-        "properties": {"value": {"type": "number"}, "unit": {"type": "string"}},
-        "required": ["value", "unit"],
+        "type": "object",  # a unit omitted or null means the SI unit
+        "properties": {"value": {"type": "number"}, "unit": {"type": ["string", "null"]}},
+        "required": ["value"],
         "additionalProperties": False,
     },
 ]
@@ -293,6 +293,20 @@ class Quantity(BaseModel):
             return {"value": value, "unit": U.si_unit_symbol(dim)}
 
         return core_schema.no_info_before_validator_function(validate, handler(source))
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, cs: core_schema.CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        # The validation-mode schema describes what the validator above accepts: a bare
+        # number, a "<number> <unit>" string, or a {value, unit} object (the stored form).
+        # pydantic calls this hook for the model and again for the validator wrapping it, so
+        # only the bare object form (a reference to the definition) is replaced: as input,
+        # the unit of the object form may be omitted, like a quantity field's.
+        js = handler(cs)
+        if handler.mode == "validation" and "anyOf" not in js:
+            return {"anyOf": list(_INPUT_FORMS)}
+        return js
 
     @property
     def dim(self) -> Dimension:
