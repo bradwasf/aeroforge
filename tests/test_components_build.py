@@ -136,6 +136,21 @@ def test_sign_test_refuses_directories_outside_tools_and_temp(tmp_path: Path) ->
         sign_test.main([str(ROOT / "packaging" / "components")])
 
 
+def test_sign_test_refuses_the_repos_own_directories_when_the_checkout_is_in_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A fresh clone under the temp directory: everything in it is "under temp", but only its
+    # .tools/ may be test-signed.
+    clone = tmp_path / "aeroforge"
+    monkeypatch.setattr(sign_test, "ROOT", clone)
+    assert sign_test.allowed(clone / ".tools" / "components-build" / "x")
+    assert not sign_test.allowed(clone / "packaging" / "components")
+    assert not sign_test.allowed(clone)
+    assert sign_test.allowed(tmp_path / "elsewhere")
+    with pytest.raises(SystemExit, match="refusing"):
+        sign_test.main([str(clone / "packaging" / "components")])
+
+
 # ---------------------------------------------------------------------------------------------
 # The committed catalogue
 # ---------------------------------------------------------------------------------------------

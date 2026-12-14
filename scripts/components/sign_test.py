@@ -27,10 +27,16 @@ from aeroforge.components.signing import generate_keypair
 
 
 def allowed(d: Path) -> bool:
-    """Only ``<repo>/.tools/…`` and the system temporary directory (existing or not yet)."""
+    """Only ``<repo>/.tools/…`` and the system temporary directory (existing or not yet).
+
+    Inside the repository only ``.tools/`` counts, even when the checkout itself lives under the
+    temporary directory (a clone in /tmp must not test-sign its own ``packaging/components``).
+    """
     d = d.resolve()
-    roots = {(ROOT / ".tools").resolve(), Path(tempfile.gettempdir()).resolve(),
-             Path("/tmp").resolve(), Path("/private/tmp")}
+    repo, tools = ROOT.resolve(), (ROOT / ".tools").resolve()
+    if d.is_relative_to(repo):
+        return d.is_relative_to(tools)
+    roots = {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve(), Path("/private/tmp")}
     return any(d.is_relative_to(r) for r in roots)
 
 
