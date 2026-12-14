@@ -294,7 +294,7 @@
      "quantity": "CD_min",
      "unit": "1",
      "value": 0.009,
-     "as_printed": ".0090",
+     "as_printed": "0.0090",
      "resolution": {
       "value": 5e-05,
       "decimals": 4,

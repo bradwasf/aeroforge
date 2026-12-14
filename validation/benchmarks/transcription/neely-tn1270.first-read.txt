@@ -73,7 +73,10 @@ washout_deg 3.0
 @table II  pdf_page 16  printed_page 14  title "Calculated and experimental characteristics of wings with smooth leading edge"
 @dataset w2.5-8-44.16.smooth
 reynolds_e6 4.32
-cd_min .0090
+# cd_min corrected 2026-12-14 (issue #187): first read as ".0090"; the page prints "0.0090" with
+# a leading zero, like the other first-row entries (500 dpi render of PDF p.16, the file whose
+# SHA-256 the case records). Value and printed precision are unchanged.
+cd_min 0.0090
 ld_max 27.8
 alpha_l0 -2.9
 cl_alpha 0.0820
