@@ -478,7 +478,7 @@ def test_cad_extra_review_is_pinned_with_conditions(policy: la.Policy) -> None:
     for name, version in (("cadquery-ocp", "8.0.1.1.0"), ("vtk", "9.6.2")):
         o = ovs[name]
         assert o.status == la.ACCEPTED_WITH_CONDITIONS and o.pinned and o.versions == [version]
-        assert o.conditions and "geometry-verification.md" in o.evidence
+        assert o.conditions and "packaging/components/cad/notices/inventory.json" in " ".join(o.evidence.split())
     bundled = " ".join(ovs["cadquery-ocp"].bundled.split())
     for elected_from in ("OCCT-exception-1.0", "FreeImage", "CDDL-1.0", "FTL OR GPL-2.0-or-later"):
         assert elected_from in bundled

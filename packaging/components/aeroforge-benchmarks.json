@@ -6,7 +6,7 @@
  "name": "AeroForge experimental benchmark database",
  "summary": "Transcribed NACA/NASA wind-tunnel and flight-test results (14 cases) with provenance, schema and transcription checks",
  "validation_status": "implemented",
- "validation_evidence": "validation/reports/components.md",
+ "validation_evidence": "tests/verify_bench_mc_data.py; tests/verify_bench_mc_scores.py; tests/test_verify_benchmarks_data.py; tests/verify_benchmarks_recheck_data.py",
  "licence": {
   "override": {"ecosystem": "component", "name": "aeroforge-benchmarks", "version": "0.1.0"},
   "redistribution": "redistributable",

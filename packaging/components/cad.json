@@ -6,8 +6,8 @@
  "name": "CAD exchange (Open CASCADE via cadquery-ocp, with VTK)",
  "summary": "STEP export and STEP/IGES reference-geometry import: cadquery-ocp 8.0.1.1.0 (Open CASCADE Technology 8.0.1 bindings) and the VTK 9.6.2 wheel it links. Optional; downloaded only when the user asks",
  "homepage": "https://github.com/CadQuery/ocp-build-system",
- "validation_status": "implemented",
- "validation_evidence": "validation/reports/geometry-verification.md",
+ "validation_status": "numerically verified",
+ "validation_evidence": "tests/test_geometry_cad.py; tests/verify_geometry_cad.py; tests/verify_geometry_r6_cad.py; tests/test_geometry_import_cad_gprop.py; tests/verify_geometry_import_r2_cad.py; tests/verify_geometry_import_r3_cad.py; tests/test_geometry_import_reference.py",
  "licence": {
   "redistribution": "redistributable",
   "requires_acceptance": false,
