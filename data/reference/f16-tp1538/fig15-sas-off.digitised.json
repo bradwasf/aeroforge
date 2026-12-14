@@ -9,7 +9,7 @@
  "procedure": "data/reference/f16-tp1538/fig15_digitise.py (module docstring)",
  "render_dpi": 300,
  "deskewed": true,
- "history": "2026-12-12: the page rotation is corrected (procedure step 2). 'value' is the corrected reading; 'value_uncorrected' is the superseded first-version reading of the raw render, kept for audit.",
+ "history": "2026-12-12: the page rotation is corrected (procedure step 2). 'value' is the corrected reading; 'value_uncorrected' is the superseded first-version reading of the raw render, kept for audit. 2026-12-14: 'sas_on_check' added to the roll and spiral panels (procedure step 7); no other value changed.",
  "panels": {
   "dutch_roll.inv_t_half": {
    "pdf_page": 114,
@@ -671,7 +671,35 @@
      "square_side_px": 40,
      "score": 0.731
     }
-   ]
+   ],
+   "sas_on_check": {
+    "note": "SAS-on points (hollow circles), procedure step 7; used by no comparison",
+    "reading_uncertainty": 0.02027,
+    "points": [
+     {
+      "alpha_deg": 25.0,
+      "value": 2.1909,
+      "alpha_read_deg": 24.997,
+      "pixel_deskewed": [
+       1569,
+       1042
+      ],
+      "circle_radius_px": 22,
+      "score": 0.932
+     },
+     {
+      "alpha_deg": 30.0,
+      "value": 0.4151,
+      "alpha_read_deg": 30.146,
+      "pixel_deskewed": [
+       1735,
+       1315
+      ],
+      "circle_radius_px": 21,
+      "score": 0.864
+     }
+    ]
+   }
   },
   "spiral.inv_t_half": {
    "pdf_page": 115,
@@ -885,7 +913,35 @@
      "square_side_px": 40,
      "score": 0.944
     }
-   ]
+   ],
+   "sas_on_check": {
+    "note": "SAS-on points (hollow circles), procedure step 7; used by no comparison",
+    "reading_uncertainty": 0.0016,
+    "points": [
+     {
+      "alpha_deg": 25.0,
+      "value": 0.1266,
+      "alpha_read_deg": 25.048,
+      "pixel_deskewed": [
+       1584,
+       2253
+      ],
+      "circle_radius_px": 23,
+      "score": 0.957
+     },
+     {
+      "alpha_deg": 30.0,
+      "value": 0.3953,
+      "alpha_read_deg": 29.963,
+      "pixel_deskewed": [
+       1747,
+       1843
+      ],
+      "circle_radius_px": 22,
+      "score": 0.932
+     }
+    ]
+   }
   }
  }
 }

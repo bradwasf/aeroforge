@@ -516,6 +516,29 @@ def static_margin(doc: Mapping[str, Any], alpha_lo_deg: float = 0.0,
     return -(pts[1][0] - pts[0][0]) / (pts[1][1] - pts[0][1])
 
 
+def static_margin_flap_fixed(doc: Mapping[str, Any], lef_deg: float, alpha_lo_deg: float = 0.0,
+                             alpha_hi_deg: float = 10.0) -> float:  # fmt: skip
+    """Flap-fixed static margin: an extra output, **not** the pre-registered comparison.
+
+    The same secant as :func:`static_margin` (``SM = −ΔCm,t/ΔCL`` over α = 0…10°, δh = 0,
+    β = 0, no rates, speed brake 0, moment reference point 0.35c̄), with the leading-edge flap
+    held at ``lef_deg`` (degrees, within the Table III range 0–25°) at both angles instead of
+    following its schedule. TP 1538 does not say which flap position its "approximately
+    −4 percent" (PDF p.17) uses, so the flap angle is a required argument with no default.
+    The validation plan's comparison stays :func:`static_margin`.
+    """
+    if not 0.0 <= lef_deg <= LEF_MAX_DEG:
+        raise ValueError(f"lef_deg must be within the Table III range 0-{LEF_MAX_DEG:g} deg, got {lef_deg}")
+    lef = math.radians(lef_deg)
+    pts = []
+    for a_deg in (alpha_lo_deg, alpha_hi_deg):
+        a = math.radians(a_deg)
+        c = evaluate_buildup(doc, alpha=a, controls={
+            "stabilator": 0.0, "aileron": 0.0, "rudder": 0.0, "lef": lef, "speedbrake": 0.0})
+        pts.append((c["Cm"], lift_coefficient(c, a)))
+    return -(pts[1][0] - pts[0][0]) / (pts[1][1] - pts[0][1])
+
+
 def pitch_trim_alphas(doc: Mapping[str, Any], delta_h: float, alpha_range_deg: tuple[float, float] = (40.0, 90.0),
                       lef: float | None = None, step_deg: float = 0.01) -> list[dict[str, float]]:  # fmt: skip
     """Zeros of Cm,t(α) at fixed stabilator ``delta_h`` (rad), as in the validation plan.

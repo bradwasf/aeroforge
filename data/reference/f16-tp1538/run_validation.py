@@ -102,23 +102,23 @@ def roll_spiral_pair(rows: list[dict]) -> list[dict]:
     return out
 
 
-def roll_spiral_sensitivity(model: dict, alphas: tuple[float, ...] = (25.0, 30.0)) -> list[dict]:
-    """POST HOC (issue #95): do two 3-DOF details TP 1538 leaves open separate the roll and
-    spiral roots at α 25° and 30°?
+def _lateral_variants(model: dict, a_deg: float) -> tuple[Any, dict[str, np.ndarray]]:
+    """The pre-registered lateral 4×4 ``[β, p, r, φ]`` at the Fig. 15 trim for α = ``a_deg`` and
+    variants of it for details TP 1538 leaves open (POST HOC, issue #95).
 
     TP 1538 says only that Fig. 15 comes from "three degree-of-freedom linearized
     lateral-directional equations and the aerodynamic data of appendix B" (PDF p.19, printed
     p.13), at 1g level flight, h = 9144 m (Fig. 15 caption). For Fig. 12 it states that Cnβ and
     Clβ "were computed by sloping Cn and Cl between β = ±4°" (PDF p.18, printed p.12). The
     pre-registered linearisation takes central differences of a few 1e-6 rad at β = 0, a table
-    breakpoint (β = 0, ±2°, ±4° …), which equals the ±2° secant there. Variants of the
-    pre-registered lateral 4×4 ``[β, p, r, φ]``:
+    breakpoint (β = 0, ±2°, ±4° …), which equals the ±2° secant there. Variants:
 
     * ``beta_pm<d>``: the β slopes of CY, Cl and Cn (whole build-up at the trim controls)
       replaced by the secant over ±d° (d = 2 must reproduce the base);
-    * ``ixz_dropped``: the roll and yaw equations without the product of inertia.
-
-    Each entry gives the roll/spiral pair (the two roots with |Im| < 1 rad/s) of each variant.
+    * ``ixz_dropped``: the roll and yaw equations without the product of inertia;
+    * ``phidot_p``: the bank-angle kinematics simplified to φ̇ = p (the exact linearisation at
+      a level trim is φ̇ = p + r tan θ0, with θ0 = α0);
+    * ``beta_pm4_phidot_p``: both ``beta_pm4`` and ``phidot_p``.
     """
     from aeroforge import dynamics
 
@@ -127,40 +127,236 @@ def roll_spiral_sensitivity(model: dict, alphas: tuple[float, ...] = (25.0, 30.0
     s_ref, span, mass, i = rf["S"], rf["b"], ms["mass"], ms["inertia"]
     jm = np.array([[i["ixx"], -i["ixz"]], [-i["ixz"], i["izz"]]])
     j0 = np.diag([i["ixx"], i["izz"]])
+    st = f16.trim_1g_at_alpha(model, math.radians(a_deg), H)
+    tr = st.trim
+    lat = dynamics.linearize(model, st.spec, {"velocity": "wind"},
+                             lat_inputs=["aileron", "rudder"]).lateral  # fmt: skip
+    assert lat is not None and lat.state_names[:4] == ["beta", "p", "r", "phi"]
+    a0 = np.asarray(lat.A, dtype=float)
 
-    def pair(a: np.ndarray) -> list[list[float]]:
-        ev = sorted((e for e in np.linalg.eigvals(a) if abs(e.imag) < 1.0), key=lambda e: (e.real, e.imag))
-        return [[float(e.real), float(e.imag)] for e in ev]
+    def coef(beta: float) -> np.ndarray:
+        c = f16.evaluate_buildup(doc, alpha=tr.alpha, beta=beta, controls=tr.controls, mach=st.mach)
+        return np.array([c["CY"], c["Cl"], c["Cn"]])
+
+    h = 1e-7
+    slope0 = (coef(h) - coef(-h)) / (2 * h)
+    qs = st.qbar * s_ref
+    out = {"base": a0}
+    for d in (2.0, 4.0, 5.0):
+        db = math.radians(d)
+        dd = (coef(db) - coef(-db)) / (2 * db) - slope0
+        a = a0.copy()
+        a[0, 0] += qs * dd[0] / (mass * tr.airspeed)
+        a[1:3, 0] += np.linalg.solve(jm, qs * span * dd[1:])
+        out[f"beta_pm{d:g}"] = a
+    a = a0.copy()
+    a[1:3, :] = np.linalg.solve(j0, jm @ a0[1:3, :])
+    out["ixz_dropped"] = a
+    a = a0.copy()
+    a[3, 2] = 0.0
+    out["phidot_p"] = a
+    a = out["beta_pm4"].copy()
+    a[3, 2] = 0.0
+    out["beta_pm4_phidot_p"] = a
+    return st, out
+
+
+def _pair(a: np.ndarray) -> list[list[float]]:
+    """The roll/spiral pair: the two eigenvalues with |Im| < 1 rad/s (the Dutch roll's is > 1.5)."""
+    ev = sorted((e for e in np.linalg.eigvals(a) if abs(e.imag) < 1.0), key=lambda e: (e.real, e.imag))
+    return [[float(e.real), float(e.imag)] for e in ev]
+
+
+def roll_spiral_sensitivity(model: dict, alphas: tuple[float, ...] = (25.0, 30.0)) -> list[dict]:
+    """POST HOC (issue #95): do the 3-DOF details TP 1538 leaves open separate the roll and
+    spiral roots at α 25° and 30°? Each entry gives the roll/spiral pair of the pre-registered
+    matrix (``base``) and of each variant of :func:`_lateral_variants`.
+    """
+    out = []
+    for a_deg in alphas:
+        st, var = _lateral_variants(model, a_deg)
+        row: dict[str, Any] = {"alpha_deg": a_deg, "airspeed": st.trim.airspeed, "lef_deg": st.lef_deg}
+        row.update({k: _pair(a) for k, a in var.items()})
+        out.append(row)
+    return out
+
+
+def fig15_roots(alpha_deg: float) -> tuple[float, float]:
+    """Fig. 15's SAS-off roll and spiral roots (1/s) at ``alpha_deg``: λ = −ln 2 · (1/t½)."""
+    dig = digitised()["panels"]
+    i = ALPHAS.index(alpha_deg)
+    return (-math.log(2.0) * dig["roll.inv_t_half"]["points"][i]["value"],
+            -math.log(2.0) * dig["spiral.inv_t_half"]["points"][i]["value"])  # fmt: skip
+
+
+def compare_roll_spiral_invariants(rows: list[dict]) -> list[dict]:
+    """POST HOC (issue #95), changes no verdict: the roll/spiral pair compared through its sum
+    and product, in 1/t½ units, with tolerances propagated from the pre-registered per-root
+    rule.
+
+    With Fig. 15's values u_r, u_s and the plan's per-root tolerances t_r, t_s (each including
+    the panel's reading uncertainty), the model's pair λ1, λ2 gives S = −(λ1 + λ2)/ln 2 and
+    P = λ1·λ2/ln²2. The tolerances are t_S = t_r + t_s and t_P = u_s·t_r + u_r·t_s + t_r·t_s:
+    any real pair that passes the pre-registered rule passes these two checks too, so they are
+    a necessary condition of that rule, never a looser substitute at the points it passes.
+    They are weaker: they do not test whether the roots are real.
+
+    Why these quantities: S and P are the coefficients of the pair's quadratic factor of the
+    characteristic polynomial. They are smooth functions of the matrix as long as the pair stays
+    apart from the Dutch roll, whereas the individual roots of a near-double pair are not
+    (see :func:`roll_spiral_conditioning`).
+    """
+    p = plan()["comparisons"]["fig15_lateral_modes_sas_off"]["tolerances"]
+    dig = digitised()["panels"]
+    ln2 = math.log(2.0)
+    out = []
+    for i, r in enumerate(rows):
+        tol = {}
+        val = {}
+        for q in ("roll.inv_t_half", "spiral.inv_t_half"):
+            v = dig[q]["points"][i]["value"]
+            val[q] = v
+            tol[q] = max(p[q]["rel"] * abs(v), p[q]["abs_floor"]) + dig[q]["reading_uncertainty"]
+        ur, us = val["roll.inv_t_half"], val["spiral.inv_t_half"]
+        tr_, ts = tol["roll.inv_t_half"], tol["spiral.inv_t_half"]
+        eig = [complex(*e) for e in r["modes"]["eigenvalues"]]
+        lat = [e for e in eig if abs(e.imag) < 1.0]
+        assert len(lat) == 2, lat
+        s_m = -sum(lat).real / ln2
+        p_m = (lat[0] * lat[1]).real / ln2**2
+        t_s, t_p = tr_ + ts, us * tr_ + ur * ts + tr_ * ts
+        out.append({"alpha_deg": r["alpha_deg"], "complex_pair": abs(lat[0].imag) > 0.0,
+                    "sum_model": s_m, "sum_fig15": ur + us, "sum_tolerance": t_s,
+                    "sum_pass": abs(s_m - (ur + us)) <= t_s,
+                    "product_model": p_m, "product_fig15": ur * us, "product_tolerance": t_p,
+                    "product_pass": abs(p_m - ur * us) <= t_p})  # fmt: skip
+    return out
+
+
+def _eig_condition(a: np.ndarray) -> list[tuple[complex, float]]:
+    """Each eigenvalue with its condition number κ = ‖x‖‖y‖/|yᴴx| (x right, y left eigenvector)."""
+    import scipy.linalg as sl
+
+    w, vl, vr = sl.eig(a, left=True, right=True)
+    return [(complex(w[k]), float(np.linalg.norm(vl[:, k]) * np.linalg.norm(vr[:, k])
+                                  / abs(np.vdot(vl[:, k], vr[:, k]))))
+            for k in range(len(w))]  # fmt: skip
+
+
+def _nearest_with_roots(a: np.ndarray, z1: float, z2: float) -> np.ndarray:
+    """A perturbation E, confined to the roll/spiral invariant subspace, for which A + E has the
+    eigenvalues z1 and z2 (and keeps the Dutch roll). With the real Schur form
+    A = Q T Qᵀ ordered so that the pair's 2×2 block M0 comes first and Q1 its two columns,
+    E = Q1 (M − M0) Q1ᵀ gives (A + E) Q1 = Q1 M, so ‖E‖₂ = ‖M − M0‖₂. M is the 2×2 matrix
+    nearest to M0 (Frobenius) with trace z1 + z2 and determinant z1·z2. ‖E‖₂ is therefore an
+    upper bound on the 2-norm distance from A to the matrices having both eigenvalues.
+    """
+    import scipy.linalg as sl
+    from scipy.optimize import minimize
+
+    t, q, sdim = sl.schur(a, output="real", sort=lambda re, im: abs(im) < 1.0)
+    assert sdim == 2, sdim
+    m0, q1 = t[:2, :2], q[:, :2]
+
+    def cons(d: np.ndarray) -> list[float]:
+        m = m0 + d.reshape(2, 2)
+        return [np.trace(m) - (z1 + z2), np.linalg.det(m) - z1 * z2]
+
+    r = minimize(lambda d: float(d @ d), np.zeros(4), constraints=[{"type": "eq", "fun": cons}],
+                 method="SLSQP", options={"maxiter": 500, "ftol": 1e-16})  # fmt: skip
+    e = q1 @ r.x.reshape(2, 2) @ q1.T
+    ev = np.linalg.eigvals(a + e)
+    assert min(abs(ev - z1)) < 1e-7 and min(abs(ev - z2)) < 1e-7, (ev, z1, z2)
+    return e
+
+
+def _structured_fit(a: np.ndarray, z1: float, z2: float, seeds: int = 24) -> np.ndarray:
+    """The smallest relative changes (2-norm of the vector of relative changes) of the seven
+    aerodynamic entries of the lateral matrix, Yβ/V, L'β, N'β, L'p, N'p, L'r and N'r (primed:
+    with the product of inertia), that give A the eigenvalues z1 and z2. Kinematic and gravity
+    entries are held. Multi-start SLSQP from a fixed seed; returns the relative changes."""
+    from scipy.optimize import minimize
+
+    ent = [(0, 0), (1, 0), (2, 0), (1, 1), (2, 1), (1, 2), (2, 2)]
+
+    def mat(d: np.ndarray) -> np.ndarray:
+        b = a.copy()
+        for (i, j), x in zip(ent, d, strict=True):
+            b[i, j] *= 1.0 + x
+        return b
+
+    cons = [{"type": "eq", "fun": lambda d, z=z: float(np.linalg.det(mat(d) - z * np.eye(4)))}
+            for z in (z1, z2)]  # fmt: skip
+    rng = np.random.default_rng(1538)
+    best = None
+    for _ in range(seeds):
+        r = minimize(lambda d: float(d @ d), rng.normal(scale=0.1, size=7), constraints=cons,
+                     method="SLSQP", options={"maxiter": 1000, "ftol": 1e-15})  # fmt: skip
+        if not r.success:
+            continue
+        ev = np.linalg.eigvals(mat(r.x))
+        if min(abs(ev - z1)) < 1e-6 and min(abs(ev - z2)) < 1e-6 and (best is None or r.fun < best.fun):
+            best = r
+    assert best is not None
+    return np.asarray(best.x)
+
+
+STRUCTURED_ENTRIES = ("Ybeta/V", "L'beta", "N'beta", "L'p", "N'p", "L'r", "N'r")
+
+
+def roll_spiral_conditioning(model: dict, alphas: tuple[float, ...] = (20.0, 25.0, 30.0)) -> list[dict]:
+    """POST HOC (issue #95), changes no verdict: how well-posed is the comparison of the
+    individual roll and spiral roots with Fig. 15 at each α?
+
+    For the pre-registered lateral matrix A and Fig. 15's roots z1 (roll) and z2 (spiral):
+
+    * ``kappa_model``: condition numbers of the model's two roll/spiral eigenvalues;
+    * ``dist_lower``: max_i σmin(A − z_i I), the smallest 2-norm perturbation that gives A even
+      one of the two roots (the ε-pseudospectrum of A first contains z_i at ε = σmin(A − z_i I));
+    * ``dist_upper``: ‖E‖₂ of :func:`_nearest_with_roots`, a perturbation that gives A both;
+    * ``kappa_at_fig15``: condition numbers of z1 and z2 as eigenvalues of A + E;
+    * ``open_detail_norms``: ‖ΔA‖₂ of each :func:`_lateral_variants` variant, the size of the
+      changes that details TP 1538 leaves open make to A;
+    * the same distances after diagonal balancing of A (``balanced``: A → D⁻¹AD, applied to
+      every perturbation too), because a 2-norm in mixed units (rad, rad/s) depends on the
+      scaling of the states;
+    * ``structured``: the relative changes of :func:`_structured_fit`, and their rms and max.
+    """
+    import scipy.linalg as sl
 
     out = []
     for a_deg in alphas:
-        st = f16.trim_1g_at_alpha(model, math.radians(a_deg), H)
-        tr = st.trim
-        lat = dynamics.linearize(model, st.spec, {"velocity": "wind"},
-                                 lat_inputs=["aileron", "rudder"]).lateral  # fmt: skip
-        assert lat is not None and lat.state_names[:4] == ["beta", "p", "r", "phi"]
-        a0 = np.asarray(lat.A)
-
-        def coef(beta: float, tr: Any = tr, st: Any = st) -> np.ndarray:
-            c = f16.evaluate_buildup(doc, alpha=tr.alpha, beta=beta, controls=tr.controls, mach=st.mach)
-            return np.array([c["CY"], c["Cl"], c["Cn"]])
-
-        h = 1e-7
-        slope0 = (coef(h) - coef(-h)) / (2 * h)
-        qs = st.qbar * s_ref
-        row: dict[str, Any] = {"alpha_deg": a_deg, "airspeed": tr.airspeed, "lef_deg": st.lef_deg,
-                               "base": pair(a0)}  # fmt: skip
-        for d in (2.0, 4.0, 5.0):
-            db = math.radians(d)
-            dd = (coef(db) - coef(-db)) / (2 * db) - slope0
-            a = a0.copy()
-            a[0, 0] += qs * dd[0] / (mass * tr.airspeed)
-            a[1:3, 0] += np.linalg.solve(jm, qs * span * dd[1:])
-            row[f"beta_pm{d:g}"] = pair(a)
-        a = a0.copy()
-        a[1:3, :] = np.linalg.solve(j0, jm @ a0[1:3, :])
-        row["ixz_dropped"] = pair(a)
-        out.append(row)
+        z1, z2 = fig15_roots(a_deg)
+        _, var = _lateral_variants(model, a_deg)
+        a = var["base"]
+        eye = np.eye(4)
+        pair = [(w, k) for w, k in _eig_condition(a) if abs(w.imag) < 1.0]
+        e = _nearest_with_roots(a, z1, z2)
+        at = [(w, k) for w, k in _eig_condition(a + e) if abs(w.imag) < 1.0]
+        smin = lambda m: float(np.linalg.svd(m, compute_uv=False)[-1])  # noqa: E731
+        _, (sc, _) = sl.matrix_balance(a, permute=False, separate=True)
+        dinv, d = np.diag(1.0 / sc), np.diag(sc)
+        ab = dinv @ a @ d
+        details = {k: v for k, v in var.items() if k not in ("base", "beta_pm2")}
+        fit = _structured_fit(a, z1, z2)
+        out.append({
+            "alpha_deg": a_deg, "fig15_roots": [z1, z2], "norm_a": float(np.linalg.norm(a, 2)),
+            "kappa_model": [k for _, k in pair],
+            "model_pair": [[w.real, w.imag] for w, _ in pair],
+            "dist_lower": max(smin(a - z1 * eye), smin(a - z2 * eye)),
+            "dist_upper": float(np.linalg.norm(e, 2)),
+            "kappa_at_fig15": [k for _, k in at],
+            "open_detail_norms": {k: float(np.linalg.norm(v - a, 2)) for k, v in details.items()},
+            "balanced": {
+                "norm_a": float(np.linalg.norm(ab, 2)),
+                "dist_lower": max(smin(ab - z1 * eye), smin(ab - z2 * eye)),
+                "dist_upper": float(np.linalg.norm(dinv @ e @ d, 2)),
+                "open_detail_norms": {k: float(np.linalg.norm(dinv @ (v - a) @ d, 2))
+                                      for k, v in details.items()},
+            },
+            "structured": {"relative_change": dict(zip(STRUCTURED_ENTRIES, fit.tolist(), strict=True)),
+                           "rms": float(np.sqrt(np.mean(fit**2))), "max": float(np.max(np.abs(fit)))},
+        })  # fmt: skip
     return out
 
 
@@ -226,18 +422,16 @@ def main(argv: list[str] | None = None) -> int:
               f"{'t_double' if md['re'] > 0 else 't_half'} {md['t_half_or_double']:.3f} s")  # fmt: skip
     print("  alpha(t):", {k: round(v, 3) for k, v in result["doublet"]["alpha_deg_at"].items()})
 
+    smf = {f"{lef:g}": f16.static_margin_flap_fixed(doc, lef) for lef in (0.0, 25.0)}
+    result["static_margin_flap_fixed"] = {
+        "values": smf, "alpha_deg": [0.0, 10.0],
+        "note": "extra output, not the pre-registered comparison: the plan's secant with the "
+                "flap held at the given angle (deg). TP 1538 does not state the flap position "
+                "of its -4 percent."}  # fmt: skip
+    print("static margin, flap fixed (extra output, not compared): "
+          + ", ".join(f"{k} deg {100 * v:+.2f} %" for k, v in smf.items()))  # fmt: skip
+
     print("POST HOC diagnostics (not part of the plan):")
-    for lef in (0.0, 25.0):
-        pts = []
-        for a_deg in (0.0, 10.0):
-            al = math.radians(a_deg)
-            c = f16.evaluate_buildup(doc, alpha=al, controls={
-                "stabilator": 0.0, "aileron": 0.0, "rudder": 0.0, "lef": math.radians(lef),
-                "speedbrake": 0.0})
-            pts.append((c["Cm"], f16.lift_coefficient(c, al)))
-        smf = -(pts[1][0] - pts[0][0]) / (pts[1][1] - pts[0][1])
-        result.setdefault("post_hoc", {})[f"static_margin_flap_fixed_{lef:g}"] = smf
-        print(f"  static margin with the flap held at {lef:g} deg (alpha 0-10): {100 * smf:+.2f} %")
     pairs = roll_spiral_pair(rows)
     result.setdefault("post_hoc", {})["roll_spiral_pair"] = pairs
     for q in pairs:
@@ -254,8 +448,32 @@ def main(argv: list[str] | None = None) -> int:
     result["post_hoc"]["roll_spiral_sensitivity"] = sens
     for q in sens:
         print(f"  alpha {q['alpha_deg']:4.0f} roll/spiral pair (re, im): base {q['base']}")
-        for k in ("beta_pm2", "beta_pm4", "beta_pm5", "ixz_dropped"):
+        for k in ("beta_pm2", "beta_pm4", "beta_pm5", "ixz_dropped", "phidot_p", "beta_pm4_phidot_p"):
             print(f"      {k:12s} {[[round(x, 5) for x in e] for e in q[k]]}")
+    inv = compare_roll_spiral_invariants(rows)
+    result["post_hoc"]["roll_spiral_invariants"] = inv
+    print("  roll/spiral pair through its sum S and product P (1/t_half units; tolerances propagated"
+          " from the per-root rule):")  # fmt: skip
+    for q in inv:
+        print(f"    alpha {q['alpha_deg']:4.0f} {'complex' if q['complex_pair'] else 'real   '}"
+              f" S model {q['sum_model']:.4f} Fig.15 {q['sum_fig15']:.4f} tol {q['sum_tolerance']:.4f}"
+              f" {'PASS' if q['sum_pass'] else 'FAIL'};  P model {q['product_model']:.5f}"
+              f" Fig.15 {q['product_fig15']:.5f} tol {q['product_tolerance']:.5f}"
+              f" {'PASS' if q['product_pass'] else 'FAIL'}")  # fmt: skip
+    cond = roll_spiral_conditioning(model)
+    result["post_hoc"]["roll_spiral_conditioning"] = cond
+    print("  conditioning of the roll/spiral roots (2-norm, states rad and rad/s; [balanced]):")
+    for q in cond:
+        b = q["balanced"]
+        print(f"    alpha {q['alpha_deg']:4.0f}: kappa model {[round(k, 1) for k in q['kappa_model']]},"
+              f" at Fig.15's roots {[round(k, 1) for k in q['kappa_at_fig15']]}; distance to Fig.15's"
+              f" roots {q['dist_lower']:.4f}..{q['dist_upper']:.4f} of ||A|| {q['norm_a']:.3f}"
+              f" [{b['dist_lower']:.4f}..{b['dist_upper']:.4f} of {b['norm_a']:.3f}]")  # fmt: skip
+        print("      open details ||dA||: " + ", ".join(
+            f"{k} {v:.3f} [{b['open_detail_norms'][k]:.3f}]" for k, v in q["open_detail_norms"].items()))  # fmt: skip
+        st_ = q["structured"]
+        print(f"      structured fit to Fig.15's roots: rms {100 * st_['rms']:.1f} %, max {100 * st_['max']:.1f} %: "
+              + ", ".join(f"{k} {100 * v:+.1f} %" for k, v in st_["relative_change"].items()))  # fmt: skip
     if a.json:
         a.json.write_text(json.dumps(result, indent=1, default=float) + "\n", encoding="utf-8")
     return 0

@@ -47,6 +47,14 @@ Procedure. Everything below is automatic except the inputs listed in PANELS:
    4 px outline minus the ink fraction inside it (1 for a perfect hollow square, lower for a
    circle). The marker value is the square's centre mapped through the calibration.
 
+7. SAS-on check (added 2026-12-14, issue #95; used by no comparison). In the roll and spiral
+   panels only, the SAS-on points (hollow circles) at alpha = 25 and 30 deg are located in the
+   same deskewed frame and calibration: each alpha column (±30 px) is searched within the
+   panel's y search range for the best hollow circle of radius 17-23 px. The score is the mean
+   ink on a 3 px ring minus the mean ink inside radius R - 5 px (FFT correlation). They are
+   recorded as ``sas_on_check`` to show where roll and spiral meet in the published figure,
+   not to compare a model with: no SAS is modelled.
+
 The x calibration only centres the marker search. Each value comes from the y calibration
 and the marker's centre row; ``alpha_read_deg`` records where the marker sits on the x line.
 
@@ -180,6 +188,47 @@ def square_scores(ink: np.ndarray, side: int, t: int = 4) -> np.ndarray:
     inner, nb = box(r - t)
     core, nc = box(r - t - 2)
     return (outer - inner) / (na - nb) - core / nc
+
+
+def circle_scores(ink: np.ndarray, radius: int) -> np.ndarray:
+    """Score of a hollow circle of ``radius`` px centred at every pixel: mean ink on the ring
+    |r - radius| <= 1.5 px minus mean ink inside r <= radius - 5 px (FFT correlation)."""
+    n = radius + 6
+    yy, xx = np.mgrid[-n : n + 1, -n : n + 1]
+    rr = np.hypot(yy, xx)
+    kern = ((np.abs(rr - radius) <= 1.5) / np.count_nonzero(np.abs(rr - radius) <= 1.5)
+            - (rr <= radius - 5) / np.count_nonzero(rr <= radius - 5))  # fmt: skip
+    h, w = ink.shape
+    shape = (h + 2 * n, w + 2 * n)
+    full = np.fft.irfft2(np.fft.rfft2(ink.astype(float), shape) * np.fft.rfft2(kern, shape), shape)
+    return full[n : n + h, n : n + w]  # the kernel is symmetric, so convolution = correlation
+
+
+SAS_ON_ALPHAS = (25.0, 30.0)
+
+
+def read_sas_on(ink: np.ndarray, rd: dict, p: dict) -> list[dict]:
+    """Step 7: the SAS-on circles at ``SAS_ON_ALPHAS`` in a deskewed panel already read by
+    :func:`read_panel` (``rd``). Coordinates are panel-relative."""
+    ay, by, ax, bx = rd["ay"], rd["by"], rd["ax"], rd["bx"]
+    lo, hi = p["y_search"]
+    r_lo, r_hi = sorted(((hi - by) / ay, (lo - by) / ay))
+    best = {a: (-9.0, 0, 0, 0) for a in SAS_ON_ALPHAS}
+    for radius in range(17, 24):
+        sc = circle_scores(ink, radius)
+        for a in SAS_ON_ALPHAS:
+            tx = (a - bx) / ax
+            c0, c1 = int(tx) - 30, int(tx) + 31
+            rr0, rr1 = max(int(r_lo), 0), min(int(r_hi) + 1, ink.shape[0])
+            win = sc[rr0:rr1, c0:c1]
+            k = int(np.argmax(win))
+            i, j = divmod(k, win.shape[1])
+            if win[i, j] > best[a][0]:
+                best[a] = (float(win[i, j]), radius, rr0 + i, c0 + j)
+    return [{"alpha_deg": a, "value": round(float(np.polyval([ay, by], i)), 4),
+             "alpha_read_deg": round(float(np.polyval([ax, bx], j)), 3),
+             "pixel_deskewed": [j, i], "circle_radius_px": radius, "score": round(score, 3)}
+            for a, (score, radius, i, j) in best.items()]  # fmt: skip
 
 
 def runs_in(col: np.ndarray, offset: int) -> list[tuple[int, int]]:
@@ -422,6 +471,13 @@ def digitise(pdf: Path, overlays: Path | None) -> dict:
                             "reading_uncertainty": round(ru["res_y"] + abs(ru["ay"]), 5)},
             "points": pts,
         }  # fmt: skip
+        if key in ("roll.inv_t_half", "spiral.inv_t_half"):
+            sas_on = read_sas_on(ink, rd, p)
+            for q in sas_on:
+                q["pixel_deskewed"] = [x0 + q["pixel_deskewed"][0], y0 + q["pixel_deskewed"][1]]
+            out[key]["sas_on_check"] = {
+                "note": "SAS-on points (hollow circles), procedure step 7; used by no comparison",
+                "reading_uncertainty": out[key]["reading_uncertainty"], "points": sas_on}  # fmt: skip
         if overlays is not None:
             _overlay(ink, pts, (x0, y0), overlays / f"{key}.png")
     return out
@@ -471,7 +527,8 @@ def main(argv: list[str] | None = None) -> int:
         "history": (
             "2026-12-12: the page rotation is corrected (procedure step 2). 'value' is the "
             "corrected reading; 'value_uncorrected' is the superseded first-version reading "
-            "of the raw render, kept for audit."
+            "of the raw render, kept for audit. 2026-12-14: 'sas_on_check' added to the roll "
+            "and spiral panels (procedure step 7); no other value changed."
         ),
         "panels": panels,
     }
