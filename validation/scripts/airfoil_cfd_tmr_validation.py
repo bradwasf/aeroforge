@@ -12,13 +12,23 @@ nothing else differs.
 
 Stopping rule (every 100 iterations): the last-500-iteration range of cl is at most
 1e-6 * max(|cl|, 0.1) and that of cd at most 1e-5 * cd, AND an Aitken extrapolation of three
-consecutive block means of that window lies within the same bounds of the current value. The run
-is stopped 200 iterations after the rule first holds (the surface file is written every 100
-iterations) or at the iteration cap; a capped run is recorded as such. Each record also carries
-an a-posteriori iteration-error estimate: Aitken extrapolation of three consecutive 1000-iteration
-block means at the end of the history (null when the tail does not contract).
+consecutive block means of that window lies within the same bounds of the current value. While
+SU2 runs, the rule is evaluated on the history as polled every 5 s; the run is stopped once 200
+iterations have passed since it first held, or at the iteration cap (recorded as such). Polling
+makes the exact stop iteration machine- and load-dependent, so it is not reproducible.
+
+Each record re-evaluates the rule from the history, independently of the live polling:
+``first_met`` is the first check (every 100 rows of the merged history, at iteration >=
+``min_iter``) at which the rule holds; ``min_iter`` is 0, or for a continued run the first
+iteration of its last part plus 3000. ``final_window`` is the rule on the full history and
+``quoted_window`` the rule on the history up to the quoted row; the latter need not hold even
+when the run was stopped by the rule. Each record also carries an a-posteriori iteration-error
+estimate: Aitken extrapolation of three consecutive 1000-iteration block means at the end of the
+history (null when the tail does not contract).
 ``--continue N`` resumes finished runs from their restart file for up to N more iterations
-(at least 3000), concatenating the histories; ``--summarize-only`` re-processes run directories.
+(at least 3000), concatenating the histories; ``--summarize-only`` re-processes run directories;
+``--histories DIR`` writes each case's merged Inner_Iter/CL/CD history (gzip, as SU2 printed it)
+with a PROVENANCE.json of sha256 hashes.
 
 Usage (heavy: run one case at a time, inside the shared CPU-slot wrapper)::
 
@@ -35,6 +45,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as _dt
+import gzip
 import hashlib
 import json
 import math
@@ -413,24 +424,55 @@ def c_grid_to_su2(x: np.ndarray, y: np.ndarray) -> tuple[Su2Mesh, dict]:
 # ------------------------------------------------------------------------- one case
 
 
-def case_history(case: Path) -> dict[str, np.ndarray]:
-    """History of a run directory: earlier parts (``history_part<k>.csv``, from runs continued
-    with ``--continue``) followed by ``history.csv``, iterations renumbered consecutively."""
+def _history_parts(case: Path) -> list[Path]:
+    """Earlier parts (``history_part<k>.csv``, from runs continued with ``--continue``) then
+    ``history.csv``."""
     parts = sorted(case.glob("history_part*.csv"), key=lambda p: int(p.stem[12:]))
-    parts.append(case / "history.csv")
+    return [p for p in [*parts, case / "history.csv"] if p.is_file()]
+
+
+def case_history(case: Path) -> dict[str, np.ndarray]:
+    """Merged history of a run directory, iterations renumbered consecutively; ``part`` holds
+    the index of the run part each row came from."""
     out: dict[str, list[np.ndarray]] = {}
     offset = 0
-    for p in parts:
-        if not p.is_file():
-            continue
+    for k_part, p in enumerate(_history_parts(case)):
         h = _read_hist(p)
         if not h:
             continue
         h["Inner_Iter"] = h["Inner_Iter"] + offset
+        h["part"] = np.full(len(h["Inner_Iter"]), float(k_part))
         offset = int(h["Inner_Iter"][-1]) + 1
         for k, v in h.items():
             out.setdefault(k, []).append(v)
     return {k: np.concatenate(v) for k, v in out.items()}
+
+
+def min_iteration(h: dict[str, np.ndarray]) -> int:
+    """0 for a single-part run; else the first iteration of the last part + MIN_CONTINUE."""
+    part = h["part"]
+    if part[-1] == 0:
+        return 0
+    return int(h["Inner_Iter"][int(np.argmax(part == part[-1]))]) + MIN_CONTINUE
+
+
+def export_history(case: Path, dest: Path) -> None:
+    """Merged Inner_Iter, part, CL, CD as SU2 printed them (text kept), gzip, no timestamp."""
+    lines = ["Inner_Iter,part,CL,CD"]
+    offset = 0
+    for k_part, p in enumerate(_history_parts(case)):
+        with p.open() as f:
+            rows = list(csv.reader(f))
+        head = [c.strip().strip('"') for c in rows[0]]
+        ci, cl, cd = head.index("Inner_Iter"), head.index("CL"), head.index("CD")
+        body = [r for r in rows[1:] if len(r) == len(head)]
+        if not body:
+            continue
+        for r in body:
+            lines.append(f"{int(r[ci]) + offset},{k_part},{r[cl].strip()},{r[cd].strip()}")
+        offset += int(body[-1][ci]) + 1
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(gzip.compress(("\n".join(lines) + "\n").encode(), 9, mtime=0))
 
 
 def continue_case(level: str, aoa: float, work: Path, ranks: int, more: int) -> dict:
@@ -546,10 +588,13 @@ def _launch(case: Path, ranks: int, cap: int, min_iter: int = 0) -> bool:
     return stopped
 
 
-def first_met_post_hoc(h: dict[str, np.ndarray]) -> dict | None:
-    """First iteration (checked every CHECK_EVERY rows) at which the stopping rule holds."""
+def first_met_post_hoc(h: dict[str, np.ndarray], min_iter: int) -> dict | None:
+    """First check (every CHECK_EVERY rows of the merged history, iteration >= ``min_iter``)
+    at which the stopping rule holds."""
     n = len(h["CL"])
-    for end in range(WINDOW, n + 1, CHECK_EVERY):
+    for end in range(CHECK_EVERY, n + 1, CHECK_EVERY):
+        if end < WINDOW or int(h["Inner_Iter"][end - 1]) < min_iter:
+            continue
         r = rule({k: v[:end] for k, v in h.items()})
         if r and r["met"]:
             return r
@@ -559,13 +604,14 @@ def first_met_post_hoc(h: dict[str, np.ndarray]) -> dict | None:
 def summarize_case(case: Path, level: str, aoa: float) -> dict:
     """Result record of a finished run directory (no SU2 needed; also re-processes old runs).
 
-    The convergence verdict is evaluated post hoc on the full history, every CHECK_EVERY rows,
-    so a live run and a re-processed one give the same record.
+    The rule checks are re-evaluated from the history (see the module docstring); only the
+    stop reason comes from the live run.
     """
     meta = json.loads((case / "meta.json").read_text())
     grid_info = json.loads((case / "grid_info.json").read_text())
     h = case_history(case)
-    first_met = first_met_post_hoc(h)
+    min_iter = min_iteration(h)
+    first_met = first_met_post_hoc(h, min_iter)
     final = rule(h)
     last_it = int(h["Inner_Iter"][-1])
     if first_met is not None and meta.get("stopped_by_rule"):
@@ -578,14 +624,17 @@ def summarize_case(case: Path, level: str, aoa: float) -> dict:
     # the forces quoted are those of the history row of the last written surface file
     k = int(np.searchsorted(h["Inner_Iter"], surf_iteration(h, case)))
     k = min(k, len(h["CL"]) - 1)
+    quoted = rule({key: v[: k + 1] for key, v in h.items()})
     return {
         "grid": level,
         "alpha_deg": aoa,
         "ranks": meta["ranks"],
         "stop_reason": stop_reason,
         "converged": first_met is not None,
+        "min_iter": min_iter,
         "first_met": first_met,
         "final_window": final,
+        "quoted_window": quoted,
         "iterations": last_it + 1,
         "quoted_iteration": int(h["Inner_Iter"][k]),
         "cl": float(h["CL"][k]),
@@ -638,6 +687,32 @@ def _finite(x):
     return x
 
 
+def _record_history(directory: Path, name: str, key: str) -> None:
+    prov_path = directory / "PROVENANCE.json"
+    prov = (
+        json.loads(prov_path.read_text())
+        if prov_path.is_file()
+        else {
+            "content": "SU2 convergence histories of validation/results/airfoil-cfd-tmr.json: "
+            "merged Inner_Iter (continued runs renumbered consecutively), part (run part "
+            "index), CL, CD as printed by SU2 8.6.0 in history.csv",
+            "produced_by": "validation/scripts/airfoil_cfd_tmr_validation.py --histories",
+            "files": [],
+        }
+    )
+    raw = gzip.decompress((directory / name).read_bytes())
+    entry = {
+        "path": name,
+        "case": key,
+        "sha256": sha256(directory / name),
+        "sha256_uncompressed": hashlib.sha256(raw).hexdigest(),
+    }
+    prov["files"] = sorted(
+        [f for f in prov["files"] if f["path"] != name] + [entry], key=lambda f: f["path"]
+    )
+    prov_path.write_text(json.dumps(prov, indent=1) + "\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--grids", type=Path, required=True)
@@ -646,6 +721,11 @@ def main() -> None:
     ap.add_argument("--case", action="append", required=True, help="LEVEL:ALPHA")
     ap.add_argument("--ranks", type=int, default=int(os.environ.get("CPU_SLOTS_HELD", "4")))
     ap.add_argument("--fetch", action="store_true")
+    ap.add_argument(
+        "--histories",
+        type=Path,
+        help="also write each case's merged CL/CD history (gzip) and PROVENANCE.json here",
+    )
     ap.add_argument(
         "--continue",
         dest="more",
@@ -680,6 +760,10 @@ def main() -> None:
         )
         doc["cases"][f"{level}:{float(alpha):g}"] = _finite(r)
         a.out.write_text(json.dumps(doc, indent=1, allow_nan=False) + "\n")
+        if a.histories:
+            name = f"{level}_a{float(alpha):g}.csv.gz"
+            export_history(a.work / f"{level}_a{float(alpha):g}", a.histories / name)
+            _record_history(a.histories, name, f"{level}:{float(alpha):g}")
         print(
             f"{level} a{alpha}: cl {r['cl']:.9f} cd {r['cd']:.10f} it {r['iterations']} "
             f"{r['stop_reason']} {r['wall_s']} s",

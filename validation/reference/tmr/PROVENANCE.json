@@ -2,6 +2,7 @@
   "files": [
     {
       "path": "n0012_113-33.p2dfmt.gz",
+      "sha256": "b8cbdc896e005631dc7e331f960d25e29e57fea782d8fb0370d65b046d8dd49a",
       "content": "NASA Turbulence Modeling Resource 2-D NACA 0012 validation grid, family level 113x33 (coarsest), formatted 2-D Plot3D, single block, C-grid with the wake cut along j = 1; stored gzip-compressed (gzip -9 -n)",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012_grids/n0012_113-33.p2dfmt",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -16,6 +17,7 @@
     },
     {
       "path": "CLCD_Ladson_expdata.dat",
+      "sha256": "78cd2f6aa4968e80f44cbf6c96f699bd9c6e45681d958ec528a10cf72ed23357",
       "content": "TMR's transcription of Ladson, NASA TM-4074 (1988), Tables IX-XI (Re 6 million, M 0.15, transition tripped with 80/120/180 grit): alpha, cl, cd. Used as an independent second transcription of the repository's Table IX benchmark case. At alpha 8.30 (80 grit) this file has cl .8873; the primary PDF (NTRS 19880019495, Table IX, printed p. 19) prints .8872.",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012_validation/CLCD_Ladson_expdata.dat",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -28,6 +30,7 @@
     },
     {
       "path": "CP_Gregory_expdata.dat",
+      "sha256": "38d8474bc67661c3cef5e4cd9eeddb95d4a436d06abc1f58a8518066f510647c",
       "content": "Gregory & O'Reilly, Low-Speed Aerodynamic Characteristics of NACA 0012 Aerofoil Sections, including the Effects of Upper-Surface Roughness Simulating Hoar Frost, ARC R&M 3726 (Jan 1970; UK Government report): upper-surface Cp at alpha 0, 10, 15 deg, Re 2.88 million, transition tripped. Digitised by TMR; the file states 'Data was digitized from a photocopy - hence is only approximate'.",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012_validation/CP_Gregory_expdata.dat",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -40,6 +43,7 @@
     },
     {
       "path": "n0012clcd_cfl3d_sa.dat",
+      "sha256": "b07afec6ce3ae4bf2f2d1a1d53785fde0a5ca68481a0d4186aa92754d811944e",
       "content": "CFL3D SA results on the TMR 897x257 grid (point-vortex far-field correction on), alpha 0, 10, 15 deg: cl, cd.",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012_validation/n0012clcd_cfl3d_sa.dat",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -52,6 +56,7 @@
     },
     {
       "path": "n0012cp_cfl3d_sa.dat.gz",
+      "sha256": "fafc01e481152010d3dfd04f509534278f418ed02a4f39fc385d36ebaae8c930",
       "content": "CFL3D SA surface Cp on the TMR 897x257 grid, alpha 0, 10, 15 deg; stored gzip-compressed (gzip -9 -n).",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012_validation/n0012cp_cfl3d_sa.dat",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -64,6 +69,7 @@
     },
     {
       "path": "cfl3d_results_sa_nopv_withN.dat",
+      "sha256": "9cef249a0365454d7292cbed4c909d13242c5dc094582727db23acdd2e6f03e7",
       "content": "TMR NACA 0012 numerical-analysis case: CFL3D SA (no point vortex) cl/cd vs grid size, families I-III, alpha 10 deg.",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012numerics_val/cfl3d_results_sa_nopv_withN.dat",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -76,6 +82,7 @@
     },
     {
       "path": "fun3d_results_sa_nopv_withN.dat",
+      "sha256": "77946088e15198667c81715ec76590503ed89bc34b6bfa52bb34e63b9cb224d8",
       "content": "Same, FUN3D.",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012numerics_val/fun3d_results_sa_nopv_withN.dat",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -88,6 +95,7 @@
     },
     {
       "path": "tau_results_sa_nopv_withN.dat",
+      "sha256": "3275620ca8684395230696947d78b417a9358d5495a769aeb0dcd10a3e5ca855",
       "content": "Same, DLR TAU.",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/NACA0012numerics_val/tau_results_sa_nopv_withN.dat",
       "repository": "https://github.com/TMBWG/turbmodels",
@@ -100,6 +108,7 @@
     },
     {
       "path": "naca0012_val_sa_summary.json",
+      "sha256": "7f7032d76fe6e36738cdbe170e986d81fb211268b3e5941d5d5eacbfcd6f4383",
       "content": "Hand transcription of the 'Summary of CFD SA Results' table (seven codes, alpha 0/10/15 deg, cl and cd) from TMR's naca0012_val_sa.html; source URL and hash inside the file.",
       "source_url": "https://raw.githubusercontent.com/TMBWG/turbmodels/20a39f549dbff988a6accc421ac84dafc4487695/naca0012_val_sa.html",
       "repository": "https://github.com/TMBWG/turbmodels",
