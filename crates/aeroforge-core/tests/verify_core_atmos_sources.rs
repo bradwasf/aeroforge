@@ -149,7 +149,8 @@ fn wgs84_constants_match_proj_and_boule() {
 
 /// C3: unit factors vs NIST SP 811 Appendix B.8. Exact factors (complete printed
 /// decimal, or exact value given in footnotes 22/23): relative ≤ 2ε. Rounded 7-digit factors:
-/// within half a unit of the 7th significant digit (+ 4ε·value).
+/// within half a unit of the 7th significant digit (+ 4ε·value). The knot is also asserted
+/// bitwise equal to 1852/3600 (footnote 20: 1 kn = 1852 m/h exactly).
 #[test]
 fn unit_factors_match_nist_sp811_appendix_b8() {
     // (name, crate value, SP 811 value, exact?)
@@ -172,6 +173,9 @@ fn unit_factors_match_nist_sp811_appendix_b8() {
         ("degree Rankine (interval)", RANKINE, 5.555_556e-1, false),
         ("gallon (U.S.)", US_GALLON, 3.785_412e-3, false),
     ];
+    let knot_exact = 1852.0 / 3600.0;
+    eprintln!("[verify] C3 knot: crate {KNOT:.17e}, 1852/3600 = {knot_exact:.17e}");
+    assert_eq!(KNOT, knot_exact, "C3: knot = 1852 m / 3600 s exactly");
     let mut ok = true;
     for (name, v, sp, exact) in cases {
         if exact {
@@ -202,6 +206,7 @@ fn unit_factors_match_nist_sp811_appendix_b8() {
 #[test]
 fn geodetic_ecef_conversions_match_proj() {
     let pts = data()["frames"]["geodetic"].as_array().unwrap();
+    assert_eq!(pts.len(), 720, "C0: geodetic grid points");
     let (mut wf, mut wlat, mut wlon, mut wh) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
     let (mut wlat10, mut wh10) = (0.0_f64, 0.0_f64);
     let (mut w_self, mut w_cons) = (0.0_f64, 0.0_f64);
@@ -261,6 +266,11 @@ fn geodetic_ecef_conversions_match_proj() {
 #[test]
 fn ned_conversions_match_pymap3d() {
     let (mut wp, mut wv) = (0.0_f64, 0.0_f64);
+    assert_eq!(
+        data()["frames"]["ned"].as_array().unwrap().len(),
+        60,
+        "C0: NED cases"
+    );
     for c in data()["frames"]["ned"].as_array().unwrap() {
         let o = fv(&c["origin"]);
         let origin = Geodetic {

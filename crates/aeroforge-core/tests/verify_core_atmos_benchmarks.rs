@@ -42,6 +42,15 @@ fn fv(v: &Value) -> Vec<f64> {
     v.as_array().expect("array").iter().map(f).collect()
 }
 
+/// C0: number of cases in a reference array or object (each test asserts its expected count).
+fn count(v: &Value) -> usize {
+    match v {
+        Value::Array(a) => a.len(),
+        Value::Object(o) => o.len(),
+        _ => panic!("not a case container: {v}"),
+    }
+}
+
 fn rows(v: &Value) -> Vec<Vec<f64>> {
     v.as_array().expect("array").iter().map(fv).collect()
 }
@@ -67,6 +76,21 @@ fn ang_diff(a: f64, b: f64) -> f64 {
 #[test]
 fn rotation_matches_scipy_rotation() {
     let r = &data()["rotation"];
+    for (k, n) in [
+        ("euler", 209),
+        ("euler_quat", 209),
+        ("euler_dcm", 209),
+        ("euler_back", 209),
+        ("quats", 200),
+        ("quat_dcm", 200),
+        ("mul_a", 100),
+        ("mul_b", 100),
+        ("mul_ab", 100),
+        ("rotvec", 100),
+        ("rotvec_quat", 100),
+    ] {
+        assert_eq!(count(&r[k]), n, "C0: rotation {k}");
+    }
     let eul = rows(&r["euler"]);
     let (mut dq, mut dm, mut de) = (0.0_f64, 0.0_f64, 0.0_f64);
     for (i, e) in eul.iter().enumerate() {
@@ -261,6 +285,7 @@ fn forced_step(
 #[test]
 fn dopri5_single_step_and_dense_output_match_scipy() {
     let mut worst = 0.0_f64;
+    assert_eq!(count(&data()["integrate"]["steps"]), 4, "C0: forced steps");
     for s in data()["integrate"]["steps"].as_array().unwrap() {
         let sys: Box<dyn OdeSystem> = match s["problem"].as_str().unwrap() {
             "lorenz" => Box::new(Lorenz),
@@ -316,6 +341,7 @@ fn dopri5_arenstorf_orbit_matches_scipy_rk45_accuracy() {
         f(&a["dop853_closure"])
     );
     let mut ok = true;
+    assert_eq!(count(&a["rk45"]), 3, "C0: Arenstorf tolerances");
     for r in a["rk45"].as_array().unwrap() {
         let tol = f(&r["tol"]);
         let (y, steps) = dopri5_run(&sys, &y0, t_end, tol);
@@ -344,6 +370,7 @@ fn dopri5_van_der_pol_matches_scipy_rk45_accuracy() {
     let v = &data()["integrate"]["vdp5"];
     let yref = fv(&v["dop853_ref"]);
     let mut ok = true;
+    assert_eq!(count(&v["rk45"]), 3, "C0: Van der Pol tolerances");
     for r in v["rk45"].as_array().unwrap() {
         let tol = f(&r["tol"]);
         let (y, steps) = dopri5_run(&Vdp5, &[2.0, 0.0], f(&v["t_end"]), tol);
@@ -385,35 +412,48 @@ fn mp_reference() -> &'static Value {
     })
 }
 
-/// Max relative weight error vs the committed 40-digit mpmath reference (positive half,
-/// descending, stored as decimal strings) for weights `w` listed in increasing node order.
-fn gl_weight_error_vs_mpmath(n: usize, w: &[f64]) -> Option<f64> {
+/// Per-node check against the 40-digit reference (positive half, descending, decimal strings):
+/// returns (crate max relative error, max over nodes of |w_c − w_ref| / (|w_ref − w_40| + 2ε·w_40)).
+fn gl_weights_vs_mpmath(n: usize, wc: &[f64], wref: &[f64]) -> Option<(f64, f64)> {
     let r = mp_reference()["gauss_legendre"].get(n.to_string())?;
-    let rw: Vec<f64> = r["w"]
+    let w40: Vec<f64> = r["w"]
         .as_array()
         .unwrap()
         .iter()
         .map(|v| v.as_str().unwrap().parse::<f64>().unwrap())
         .collect();
-    let mut e = 0.0_f64;
-    for (k, &wr) in rw.iter().enumerate() {
+    assert_eq!(w40.len(), n.div_ceil(2), "C0: 40-digit weights for n = {n}");
+    let (mut ec, mut ratio) = (0.0_f64, 0.0_f64);
+    for (k, &wm) in w40.iter().enumerate() {
         for i in [n - 1 - k, k] {
-            e = e.max((w[i] - wr).abs() / wr);
+            ec = ec.max((wc[i] - wm).abs() / wm);
+            let allowed = (wref[i] - wm).abs() + 2.0 * EPS * wm;
+            ratio = ratio.max((wc[i] - wref[i]).abs() / allowed);
         }
     }
-    Some(e)
+    Some((ec, ratio))
 }
 
-/// C7a/C7b: Gauss–Legendre vs `numpy.polynomial.legendre.leggauss` and, for n ∈ {150, 500,
-/// 1000}, `scipy.special.roots_legendre`. Nodes: |Δx| ≤ 1e-14. Weights, for every n with an
-/// entry in the 40-digit mpmath reference (`core_reference.json`): the crate's maximum relative
-/// weight error ≤ max(that of NumPy/SciPy, 2ε); n = 32 (no 40-digit entry): relative Δw ≤ 1e-13
-/// vs NumPy. The strict direct comparison (Δw ≤ 1e-13 NumPy, 1e-12 SciPy) is printed for all n.
+/// C7a/C7b: Gauss–Legendre vs `numpy.polynomial.legendre.leggauss` (n ∈ {1, 2, 3, 5, 8, 16, 20,
+/// 32, 64, 100}) and `scipy.special.roots_legendre` (n ∈ {150, 500, 1000}); both sets are
+/// asserted. Nodes: |Δx| ≤ 1e-14 for every n. Weights, for every n with an entry in the 40-digit
+/// mpmath reference (`core_reference.json`; all but 32 and 150): the crate's maximum relative
+/// error vs the 40-digit value ≤ 2ε, and per node |w_crate − w_ref| ≤ |w_ref − w_40| + 2ε·w_40
+/// (w_ref = NumPy/SciPy). n = 32: relative Δw ≤ 1e-13 vs NumPy. n = 150: weights printed only.
+/// The direct comparison (Δw ≤ 1e-13 NumPy, 1e-12 SciPy) is printed for every n.
 #[test]
 fn gauss_legendre_matches_numpy_and_scipy() {
     let q = &data()["quadrature"];
     let mut ok = true;
-    for (key, tx, tw) in [("leggauss", 1e-14, 1e-13), ("roots_legendre", 1e-14, 1e-12)] {
+    for (key, tx, tw, expected) in [
+        (
+            "leggauss",
+            1e-14,
+            1e-13,
+            &[1, 2, 3, 5, 8, 16, 20, 32, 64, 100][..],
+        ),
+        ("roots_legendre", 1e-14, 1e-12, &[150, 500, 1000][..]),
+    ] {
         let mut entries: Vec<(usize, &Value)> = q[key]
             .as_object()
             .unwrap()
@@ -421,34 +461,38 @@ fn gauss_legendre_matches_numpy_and_scipy() {
             .map(|(k, v)| (k.parse().unwrap(), v))
             .collect();
         entries.sort_by_key(|e| e.0);
+        let ns: Vec<usize> = entries.iter().map(|e| e.0).collect();
+        assert_eq!(ns, expected, "C0: {key} n set");
         for (n, v) in entries {
             let (rx, rw) = (fv(&v["x"]), fv(&v["w"]));
+            assert_eq!((rx.len(), rw.len()), (n, n), "C0: {key} n = {n} sizes");
             let (dx, dw) = gl_compare(n, &rx, &rw);
-            let strict = dx <= tx && dw <= tw;
+            let direct = dw <= tw;
             let rule = GaussLegendre::new(n).unwrap();
-            let pass = match (
-                gl_weight_error_vs_mpmath(n, rule.weights()),
-                gl_weight_error_vs_mpmath(n, &rw),
-            ) {
-                (Some(ec), Some(er)) => {
+            let pass = match gl_weights_vs_mpmath(n, rule.weights(), &rw) {
+                Some((ec, ratio)) => {
                     eprintln!(
-                        "[verify] C7 GL n={n} vs {key}: max|Δx| = {dx:e}, max rel Δw = {dw:e} (strict {}); \
-                         vs 40-digit: crate {ec:e}, {key} {er:e}",
-                        if strict { "within" } else { "outside" }
+                        "[verify] C7 GL n={n} vs {key}: max|Δx| = {dx:e}, max rel Δw = {dw:e} \
+                         (direct tol {tw:e}: {}); crate vs 40-digit {ec:e} (tol 2ε); \
+                         |Δw|/(ref error + 2ε) = {ratio:.3}",
+                        if direct { "within" } else { "outside" }
                     );
-                    dx <= tx && ec <= er.max(2.0 * EPS)
+                    ec <= 2.0 * EPS && ratio <= 1.0
                 }
-                _ => {
+                None => {
                     eprintln!(
-                        "[verify] C7 GL n={n} vs {key}: max|Δx| = {dx:e}, max rel Δw = {dw:e} (strict {}; no \
-                         40-digit reference for this n)",
-                        if strict { "within" } else { "outside" }
+                        "[verify] C7 GL n={n} vs {key}: max|Δx| = {dx:e}, max rel Δw = {dw:e} \
+                         (direct tol {tw:e}: {}; no 40-digit reference for this n)",
+                        if direct { "within" } else { "outside" }
                     );
-                    // n = 32 is asserted strictly; n = 150 is printed only.
-                    n != 32 || strict
+                    match n {
+                        32 => direct,
+                        150 => true,
+                        _ => panic!("C0: n = {n} has no 40-digit reference"),
+                    }
                 }
             };
-            ok &= pass;
+            ok &= dx <= tx && pass;
         }
     }
     assert!(ok, "C7a/b failed (see [verify] lines)");
@@ -473,6 +517,7 @@ fn quad_fn(name: &str) -> fn(f64) -> f64 {
 #[test]
 fn adaptive_quadrature_agrees_with_scipy_quad() {
     let cases = data()["quadrature"]["adaptive"].as_object().unwrap();
+    assert_eq!(cases.len(), 8, "C0: adaptive quadrature integrals");
     let mut ok = true;
     for (name, v) in cases {
         let (a, b, is, es) = (f(&v["a"]), f(&v["b"]), f(&v["value"]), f(&v["abserr"]));
@@ -521,6 +566,7 @@ fn brent_fn(name: &str) -> fn(f64) -> f64 {
 #[test]
 fn brent_matches_scipy_brentq() {
     let mut ok = true;
+    assert_eq!(count(&data()["roots"]["brent"]), 8, "C0: Brent cases");
     for (name, v) in data()["roots"]["brent"].as_object().unwrap() {
         let r = brent(brent_fn(name), f(&v["a"]), f(&v["b"]), 1e-12, 200).unwrap();
         let xs = f(&v["root"]);
@@ -592,6 +638,11 @@ fn least_squares_matches_minpack_and_published_optima() {
     let mut ok_b = true;
     let mut ok_c = true;
     let mut ok_b2 = true;
+    assert_eq!(
+        count(&data()["roots"]["least_squares"]),
+        3,
+        "C0: least-squares problems"
+    );
     for (name, v) in data()["roots"]["least_squares"].as_object().unwrap() {
         let x0 = fv(&v["x0"]);
         let m = v["m"].as_u64().unwrap() as usize;
@@ -683,6 +734,7 @@ fn sys_residual(name: &str, x: &[f64], r: &mut [f64]) {
 #[test]
 fn newton_system_matches_minpack_hybrd_and_closed_form_roots() {
     let mut ok = true;
+    assert_eq!(count(&data()["roots"]["systems"]), 3, "C0: Newton systems");
     for (name, v) in data()["roots"]["systems"].as_object().unwrap() {
         let x0 = fv(&v["x0"]);
         let opts = NewtonOptions {
@@ -726,6 +778,11 @@ fn newton_system_matches_minpack_hybrd_and_closed_form_roots() {
 /// extrapolation vs `interp1d(fill_value="extrapolate")` (1e-13·max|y|·(1 + dist/Δx_end)).
 #[test]
 fn interp1_matches_scipy_and_numpy() {
+    assert_eq!(
+        count(&data()["interp"]["sets"]),
+        5,
+        "C0: interpolation sets"
+    );
     let mut ok = true;
     for (k, s) in data()["interp"]["sets"]
         .as_array()
@@ -794,6 +851,7 @@ fn interp1_matches_scipy_and_numpy() {
 #[test]
 fn grid_interp_matches_scipy_regular_grid_interpolator() {
     let mut ok = true;
+    assert_eq!(count(&data()["interp"]["grids"]), 4, "C0: grids");
     for g in data()["interp"]["grids"].as_array().unwrap() {
         let axes: Vec<Vec<f64>> = rows(&g["axes"]);
         let vals = fv(&g["values"]);
@@ -840,6 +898,16 @@ fn c10_bound(fp: f64, fm: f64, h: f64, d: f64) -> f64 {
 #[test]
 fn numdiff_matches_scipy_approx_derivative() {
     let nd = &data()["numdiff"];
+    let d = &nd["derivative"];
+    let rows_per_fn: Vec<usize> = ["sin", "exp", "cube", "log1p_sq", "runge"]
+        .iter()
+        .map(|k| count(&d[*k]))
+        .collect();
+    assert_eq!(count(d), 5, "C0: derivative functions");
+    assert_eq!(rows_per_fn, [6, 5, 6, 6, 6], "C0: derivative points");
+    for k in ["points", "jacobian", "gradient"] {
+        assert_eq!(count(&nd[k]), 5, "C0: numdiff {k}");
+    }
     let mut worst = 0.0_f64;
     for (name, rowsv) in nd["derivative"].as_object().unwrap() {
         let func = scalar_fn(name);

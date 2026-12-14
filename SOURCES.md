@@ -1528,7 +1528,9 @@ None of these is a project dependency or imported by the library; the scripts ru
 - [HAIRER-DOPRI5] E. Hairer, `dopri5.f` (Fortran, unige.ch/~hairer/prog/nonstiff/dopri5.f; Internet
   Archive copy, sha256 e4fbbe080508134f743d9934e76e45f49f03a320b7b024273757a7c278804c95).
   — Used for: subroutine CDOPRI coefficients and the CONT/CONTD5 dense-output form, typed into
-  `tests/verify_core_atmos_coefficients.py`. Read only; not compiled or run.
+  `tests/verify_core_atmos_coefficients.py`. Only these numerical coefficients and the form of
+  the dense-output polynomial were taken (as exact rationals); no code was copied. Read only; not
+  compiled or run.
 - [QUADPACK-QK15] (above) — also typed into `tests/verify_core_atmos_coefficients.py`
   (netlib copy, sha256 e7d54ae07615a4f0e229c0d90ea22eefe5b66b7c12870509dd0c70c8ab82f5d2).
 - [SCIPY-LSQ-BENCH] SciPy developers, `benchmarks/benchmarks/lsq_problems.py` at v1.18.1 (BSD-3-Clause):
@@ -1538,7 +1540,8 @@ None of these is a project dependency or imported by the library; the scripts ru
 - [JSBSIM-FGWINDS] JSBSim `src/models/atmosphere/FGWinds.cpp` at tag v1.3.3 (LGPL-2.0-or-later,
   sha256 10ee07653be88b43ef5df5697fe41438ed4414dd68f2b72d603d15b56d4b287b), read for the turbulence
   types `ttMilspec`/`ttTustin` (MIL-F-8785C low-altitude σ and L, Tustin filters after Yeager 1998,
-  MIL-HDBK-1797 p form). — Used for: `validation/scripts/core_atmos_jsbsim_turbulence.py`.
+  MIL-HDBK-1797 p form). — Used for: `validation/scripts/core_atmos_jsbsim_turbulence.py`, whose
+  `low_altitude_formulas` transcribes lines 283–286 (h ≤ 1000 ft σ and L) for the parameter grid.
 - [NIST-SP811] (above) — Appendix B.8 factors and footnotes 20, 22, 23 read from the 2008 PDF
   (nvlpubs.nist.gov, sha256 788dd8f0bcb0ec06e40c300690266742532a7e760a93be57764b77ed0ef3482f);
   typed into `crates/aeroforge-core/tests/verify_core_atmos_sources.rs`.
