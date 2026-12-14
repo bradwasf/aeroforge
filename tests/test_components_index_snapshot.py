@@ -95,16 +95,23 @@ def test_a_reader_never_sees_a_torn_snapshot(tmp_path: Path, monkeypatch: pytest
             except Exception as e:  # every failure is counted and reported
                 seen[f"{type(e).__name__}: {e}"] += 1
 
+    def total() -> int:
+        return sum(seen.values())
+
     t = threading.Thread(target=reader)
     t.start()
     try:
         for v in range(2, 26):
+            # at least one complete read between accepts, however loaded the machine is
+            n, deadline = total(), time.monotonic() + 30
+            while total() == n and t.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.001)
             _accept(m, *pairs[v])
     finally:
         stop.set()
         t.join(timeout=60)
     assert set(seen) == {"verified"}, seen
-    assert seen["verified"] > 10
+    assert seen["verified"] >= 24  # one read before each of the 24 accepts at least
     assert versions == sorted(versions)  # never an older snapshot after a newer one
 
 
