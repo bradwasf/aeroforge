@@ -18,6 +18,7 @@ from aeroforge.service.importing import (
     GeometryImportOptions,
     UploadedFile,
 )
+from aeroforge.service.optimiser import RunStatus
 
 Provenance = Literal[
     "ai_hypothesis", "analytical", "solver_output", "experimental_data", "validated", "human_approved"
@@ -802,7 +803,14 @@ class OptimisationSummary(_M):
     revision: str
     method: str
     has_results: bool
-    status: str | None
+    status: RunStatus | None = Field(description=(
+        "Status of the last run (null before the first): 'converged' only when the driver "
+        "reported success and AeroForge's KKT check of the final point is satisfied; "
+        "'solver_stopped_kkt_not_satisfied' / 'solver_stopped_kkt_not_checked' when the "
+        "driver reported success but the KKT check is not satisfied / did not run; "
+        "'not_converged' (no success, or success after a failed evaluation or without an "
+        "optimum), 'stopped' (evaluation budget, or a failed evaluation under a gradient "
+        "driver) or 'cancelled'"))
 
 
 class ProposeOptimumRequest(BaseModel):

@@ -103,22 +103,22 @@
   },
   "trust-constr": {
    "x": [
-    0.9999998792474023,
-    0.9999997584948177
+    0.9999998826606888,
+    0.9999997653213915
    ],
-   "dx": 2.415051822968195e-07,
-   "f": 1.458118985099048e-14,
+   "dx": 2.3467860854609057e-07,
+   "f": 1.3768513942665037e-14,
    "kkt": "satisfied",
-   "kkt_rel": 2.730414616515601e-08,
+   "kkt_rel": 2.487054591939088e-13,
    "evaluations": {
-    "driver": 96,
-    "gradient": 384,
+    "driver": 116,
+    "gradient": 463,
     "kkt": 0,
     "failed": 0,
-    "total": 480,
+    "total": 579,
     "max": 10000
    },
-   "message": "`gtol` termination condition is satisfied."
+   "message": "`xtol` termination condition is satisfied."
   },
   "differential_evolution": {
    "x": [
@@ -163,16 +163,19 @@
   },
   "trust-constr": {
    "x": [
-    0.9999665827933235,
-    0.9999984526022789
+    0.9999999999998486,
+    1.0000000000000515
    ],
-   "dx": 3.3417206676489286e-05,
-   "multipliers": {},
-   "dlambda": Infinity,
+   "dx": 1.5143442055887135e-13,
+   "multipliers": {
+    "c1": 0.6666666666664969,
+    "c2": 0.666666666666497
+   },
+   "dlambda": 1.6975310046518644e-13,
    "violation": 0.0,
-   "f": 1.0000668355324571,
-   "kkt": "not_satisfied",
-   "evaluations": 55,
+   "f": 1.0000000000003029,
+   "kkt": "satisfied",
+   "evaluations": 125,
    "driver_multipliers": null
   },
   "COBYLA": {

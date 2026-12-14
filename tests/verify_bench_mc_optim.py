@@ -248,36 +248,68 @@ def test_ov2_cobyla(name: str) -> None:
     assert dx <= 1e-4, (_x(res), res["kkt"])
 
 
-HS65_TRUST_CONSTR_XFAIL = pytest.mark.xfail(strict=True, reason=(
-    "HS65: SciPy trust-constr (gtol = xtol = 1e-10) stops on gtol with barrier parameter "
-    "6.4e-6, leaving the point interior (constraint margin 7.8e-5, x within 4.4e-6 of x*) and "
-    "f = 0.9535353 (|f - f*| = 6.4e-6 > 1e-6); same interior-point stop as the trust-constr "
-    "case in tests/test_optimiser_core.py (https://github.com/bradwasf/aeroforge/issues/188)"))
+TRUST_CONSTR = {"method": "trust-constr", "tol": 1e-10, "maxiter": 3000,
+                "max_evaluations": 50000}
 
 
-@pytest.mark.parametrize("name", ["HS35", pytest.param("HS65", marks=HS65_TRUST_CONSTR_XFAIL)])
+@pytest.mark.parametrize("name", ["HS21", "HS35", "HS65", "HS76", "HS100"])
 def test_ov3_trust_constr(name: str) -> None:
-    """OV3: trust-constr (tol 1e-10, maxiter 3000): |Δf| ≤ 1e-6·max(1, |f*|), ‖Δx‖∞ ≤ 1e-4.
-    The KKT verdict is not asserted (interior-point barrier; see the strict xfail in
-    tests/test_optimiser_core.py).
+    """OV3: trust-constr (tol 1e-10, maxiter 3000) meets the OV1 tolerances — |Δf| within the
+    REF basis (1e-8·max(1, |f*|); HS100 1e-6·f*), ‖Δx‖∞ ≤ 1e-5, multipliers within 1e-4
+    relative, KKT satisfied — and ends on SciPy's xtol stop (status 2) with the barrier
+    parameter μ below barrier_tol = 1e-10, so the run status is ``converged``.
 
-    trust-constr stops on gtol at a barrier parameter μ and returns a point interior by about
-    μ: with one active constraint, f − f* ≈ λ*·s = μ to first order (issue #188). On HS35,
-    rounding decides at which barrier stage the gtol test first holds: μ = 2.56e-7
-    (|Δf| = 2.56e-7) or μ = 1.28e-6 (|Δf| = 1.28e-6, the Windows x64 run; on macOS 6 of 9
-    runs whose f and constraint values carry a one-ulp perturbation). So |Δf| ≤ 2μ is
-    asserted always, and a run that misses 1e-6 because μ itself is above it is the expected
-    failure of issue #188."""
+    Issue #188: SciPy's gtol stop does not test μ, and with it trust-constr stopped on HS65 at
+    μ = 6.4e-6 (|Δf| = 6.4e-6) and on HS35 at μ = 2.56e-7 or 1.28e-6 depending on rounding
+    (the Windows x64 run). To first order each active inequality keeps the slack μ/λ, so
+    |Δf| ≈ μ per active inequality in the scaled objective. The driver now disables the gtol
+    stop (``optimiser._trust_constr_success``). Measured on macOS arm64 with SciPy 1.18.1:
+    |Δf| ≤ 1.1e-10 (HS65, mostly the truncation of its SIF SOLTN), ‖Δx‖∞ ≤ 4.1e-10,
+    multipliers within 2.5e-9: every tolerance has a margin of at least 90 for rounding to
+    move the end point (#214). With one-ulp perturbations of f and c (12 runs per problem,
+    macOS) every run still ended on xtol with the KKT check satisfied, |Δf| at most 1.1e-2
+    of its tolerance (HS65) and at most 118 iterations."""
     ref = REF[name]
-    res = _run(name, method="trust-constr", tol=1e-10, maxiter=3000, max_evaluations=50000)
-    assert np.max(np.abs(_x(res) - np.array(ref["x"]))) <= 1e-4, _x(res)
-    df = abs(_f(res) - ref["f"])
-    mu = res["termination"]["barrier_parameter"]
-    assert df <= max(1e-6 * max(1.0, abs(ref["f"])), 2.0 * mu), (_f(res), mu)
-    if df > 1e-6 * max(1.0, abs(ref["f"])):  # then μ > 0.5e-6, by the assertion above
-        pytest.xfail(f"https://github.com/bradwasf/aeroforge/issues/188: stopped on gtol at "
-                     f"barrier parameter {mu:.2e}, |f - f*| = {df:.2e}")
-    assert df <= 1e-6 * max(1.0, abs(ref["f"])), _f(res)
+    res = _run(name, **TRUST_CONSTR)
+    term = res["termination"]
+    assert term["status"] == 2 and term["success"], term
+    assert term["barrier_parameter"] < term["barrier_tol"] == 1e-10, term
+    assert res["optimum"]["feasible"], res["optimum"]
+    assert abs(_f(res) - ref["f"]) <= ref["ftol"], (_f(res), ref["f"])
+    if ref["x"] is not None:
+        assert np.max(np.abs(_x(res) - np.array(ref["x"]))) <= 1e-5, (_x(res), ref["x"])
+    kkt = res["kkt"]
+    assert kkt["status"] == "satisfied", kkt
+    if ref["mult"] is not None:
+        assert set(kkt["multipliers"]) == set(ref["mult"]), kkt["multipliers"]
+        for k, v in ref["mult"].items():
+            assert _rel(kkt["multipliers"][k], v) <= 1e-4, (k, kkt["multipliers"][k], v)
+        assert set(kkt["bound_multipliers"]) == set(ref["bound"]), kkt["bound_multipliers"]
+        for k, (side, v) in ref["bound"].items():
+            b = kkt["bound_multipliers"][k]
+            assert b["bound"] == side and _rel(b["multiplier"], v) <= 1e-4, (k, b, v)
+    from aeroforge.service.optimisations import run_status
+
+    assert run_status(res) == ("converged", None)
+
+
+def test_ov3_mutation_scipy_gtol_stop_is_detected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation check: with SciPy's gtol stop back on (gtol = xtol = 1e-10, as before #188),
+    HS65 ends on gtol (status 1) at μ = 6.4e-6 and misses OV3's f tolerance."""
+    import scipy.optimize as so
+
+    real = so.minimize
+
+    def gtol_on(*a: Any, **kw: Any) -> Any:
+        if kw.get("method") == "trust-constr":
+            kw["options"] = {**kw["options"], "gtol": kw["options"]["xtol"]}
+        return real(*a, **kw)
+
+    monkeypatch.setattr(so, "minimize", gtol_on)
+    res = _run("HS65", **TRUST_CONSTR)
+    assert res["termination"]["status"] == 1, res["termination"]
+    assert res["termination"]["barrier_parameter"] > 1e-6
+    assert abs(_f(res) - REF["HS65"]["f"]) > REF["HS65"]["ftol"]
 
 
 @pytest.mark.parametrize(("name", "fstar"), [("HS21", -99.96), ("HS44", -15.0)])

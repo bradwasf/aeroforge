@@ -807,11 +807,18 @@ def tool_catalog() -> list[ToolSpec]:
                  StatisticsArgs,
                  _h(lambda g, a: svc(g).experiment_statistics(
                      a.project, a.experiment, confidence=a.confidence, quantiles=a.quantiles))),
-        ToolSpec("list_optimisations", "read", "Optimisation studies of a project.",
+        ToolSpec("list_optimisations", "read",
+                 "Optimisation studies of a project, each with the status of its last run "
+                 "(see get_optimisation).",
                  ProjectArg, _h(lambda g, a: svc(g).list_optimisations(a.project))),
         ToolSpec("get_optimisation", "read",
                  "An optimisation's definition and results: optimum, constraint values and "
-                 "margins, KKT check, termination status, evaluation count and history.",
+                 "margins, KKT check, termination status, evaluation count and history. The "
+                 "run status is 'converged' only when the driver reported success and the KKT "
+                 "check is satisfied; 'solver_stopped_kkt_not_satisfied' or "
+                 "'solver_stopped_kkt_not_checked' mean the driver stopped with success but "
+                 "optimality is not verified (status_reason says why); otherwise "
+                 "'not_converged', 'stopped' or 'cancelled'.",
                  OptimisationArg,
                  _h(lambda g, a: svc(g).get_optimisation(a.project, a.optimisation))),
         ToolSpec("define_experiment", "propose",

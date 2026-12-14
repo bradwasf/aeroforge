@@ -44,16 +44,18 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import numpy as np
 
 __all__ = [
     "DEFAULT_STEPS",
+    "RUN_STATUSES",
     "ConstraintSpec",
     "DriverOptions",
     "EvaluationError",
     "Problem",
+    "RunStatus",
     "Variable",
     "optimise",
 ]
@@ -62,7 +64,14 @@ EPS = float(np.finfo(np.float64).eps)
 DEFAULT_STEPS = {"central": EPS ** (1.0 / 3.0), "forward": math.sqrt(EPS)}
 
 Method = Literal["SLSQP", "trust-constr", "COBYLA", "differential_evolution"]
+RunStatus = Literal["converged", "solver_stopped_kkt_not_satisfied",
+                    "solver_stopped_kkt_not_checked", "not_converged", "stopped", "cancelled"]
+"""Status of an optimisation run in the workspace (``aeroforge.service.optimisations.run_status``):
+``converged`` only when the driver reported success and the KKT check is satisfied."""
+RUN_STATUSES: tuple[str, ...] = get_args(RunStatus)
 GRADIENT_METHODS = frozenset({"SLSQP", "trust-constr"})
+TRUST_CONSTR_DEFAULT_TOL = 1e-8
+"""``xtol`` and ``barrier_tol`` of trust-constr when no ``tol`` is given (SciPy's defaults)."""
 
 
 class EvaluationError(RuntimeError):
@@ -388,6 +397,7 @@ def optimise(problem: Problem, opts: DriverOptions) -> dict[str, Any]:
 
     stop_reason = None
     res: Any = None
+    tc_tol = TRUST_CONSTR_DEFAULT_TOL if opts.tol is None else opts.tol
     try:
         if opts.method == "SLSQP":
             kw: dict[str, Any] = {"maxiter": opts.maxiter}
@@ -398,10 +408,9 @@ def optimise(problem: Problem, opts: DriverOptions) -> dict[str, Any]:
                                             "jac": lambda z: grads(z)[1]}] if nc else (),
                               options=kw, callback=cb)
         elif opts.method == "trust-constr":
-            kw = {"maxiter": opts.maxiter}
-            if opts.tol is not None:
-                kw["gtol"] = opts.tol
-                kw["xtol"] = opts.tol
+            # gtol = 0 turns SciPy's gtol stop off (see _trust_constr_success): the run ends on
+            # xtol with the barrier parameter below barrier_tol, or at maxiter
+            kw = {"maxiter": opts.maxiter, "gtol": 0.0, "xtol": tc_tol, "barrier_tol": tc_tol}
             nlc = [so.NonlinearConstraint(cons, 0.0, np.inf, jac=lambda z: grads(z)[1])] if nc else []
             res = so.minimize(fun, z0, jac=lambda z: grads(z)[0], hess=so.BFGS(),
                               method="trust-constr", bounds=so.Bounds(0.0, 1.0),
@@ -448,20 +457,29 @@ def optimise(problem: Problem, opts: DriverOptions) -> dict[str, Any]:
             kkt = _kkt(st, z_final)
         elif stop_reason is not None:
             kkt = {"status": "not_checked", "reason": f"run stopped: {stop_reason}"}
-    term = {
+    driver_success = bool(getattr(res, "success", False))
+    if res is not None and opts.method == "trust-constr":
+        driver_success = _trust_constr_success(res, tc_tol)
+    term: dict[str, Any] = {
         "driver": opts.method,
         "stopped": stop_reason,
-        "success": bool(getattr(res, "success", False)) and stop_reason is None,
+        "success": driver_success and stop_reason is None,
         "status": None if res is None else int(getattr(res, "status", -1)),
         "message": (f"stopped: {stop_reason}" if res is None
                     else str(getattr(res, "message", ""))),
         "iterations": None if res is None else int(getattr(res, "nit", 0) or 0),
     }
     if res is not None and opts.method == "trust-constr" and nc:
-        # SciPy's interior-point method can stop on gtol with this barrier parameter still
-        # well above barrier_tol: the point is then interior by about that much, and the
-        # KKT check may not see the constraints as active
+        # the interior-point barrier parameter μ at the end (below barrier_tol on an xtol
+        # stop): each active inequality j keeps the slack sⱼ = μ/λⱼ, so to first order the
+        # scaled objective is above its optimum by μ per active inequality
         term["barrier_parameter"] = float(getattr(res, "barrier_parameter", float("nan")))
+        term["barrier_tol"] = tc_tol
+    if (res is not None and opts.method == "trust-constr" and term["status"] == 4
+            and driver_success):
+        term["message"] += (f" (gtol is 0 here: the violation "
+                            f"{float(res.constr_violation):.3g} is within tol {tc_tol:g}, so the "
+                            "run counts as successful)")
     if res is not None and getattr(res, "multipliers", None) is not None and opts.method == "SLSQP":
         # SciPy's SLSQP multipliers, for the scaled problem in normalised variables
         term["driver_multipliers"] = np.asarray(res.multipliers, dtype=np.float64).tolist()
@@ -492,6 +510,35 @@ def optimise(problem: Problem, opts: DriverOptions) -> dict[str, Any]:
         "history": st.history,
     }
     return out
+
+
+def _trust_constr_success(res: Any, tol: float) -> bool:
+    """SciPy's success flag for a trust-constr run made with ``gtol = 0``.
+
+    SciPy's ``trust-constr`` uses its interior-point method whenever there are inequality
+    constraints, and here there always are (the variable bounds). Its stop test (SciPy 1.18,
+    ``scipy/optimize/_trustregion_constr/minimize_trustregion_constr.py``, ``stop_criteria``
+    for ``tr_interior_point``) ends the run with status 1 when the infinity norm of the
+    Lagrangian gradient and the constraint violation are below ``gtol``, **without** testing
+    the barrier parameter; ``barrier_tol`` gates only the ``xtol`` stop (status 2:
+    ``tr_radius < xtol`` and ``barrier_parameter < barrier_tol``). The documented meaning of
+    ``barrier_tol`` ("When inequality constraints are present, the algorithm will terminate
+    only when the barrier parameter is less than barrier_tol", ``scipy.optimize.minimize``
+    with ``method='trust-constr'``) therefore holds only for status 2. With the gtol stop the
+    run could end at barrier parameter 6.4e-6 on Hock–Schittkowski 65, a point interior by
+    about that much (issue #188). ``gtol = 0`` can never be met (a norm is never negative), so
+    the run ends on ``xtol`` with the barrier parameter below ``barrier_tol``, or at
+    ``maxiter``.
+
+    SciPy also ties its feasibility test to ``gtol``: a status 1 or 2 run whose constraint
+    violation exceeds ``gtol`` becomes status 4 with ``success = False``. With ``gtol = 0``
+    that would fail any violation however small, so the test is applied here with the
+    tolerance the caller gave (``tol``, else SciPy's default 1e-8), as SciPy applies it with
+    ``gtol = tol``."""
+    status = int(getattr(res, "status", -1))
+    if status == 4:
+        return float(getattr(res, "constr_violation", math.inf)) <= tol
+    return bool(getattr(res, "success", False))
 
 
 def _point(st: _State, z: np.ndarray, r: tuple[float, np.ndarray]) -> dict[str, Any]:

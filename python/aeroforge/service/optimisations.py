@@ -39,6 +39,7 @@ Definition (stored at ``<project>/optimisations/<id>/definition.json``)::
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -393,24 +394,46 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
     return job.to_dict()
 
 
-def run_status(out: dict[str, Any]) -> tuple[str, str | None]:
-    """The run's status from the driver result, and why it differs from the driver's flag.
+def run_status(out: dict[str, Any]) -> tuple[O.RunStatus, str | None]:
+    """The run's status from the driver result and AeroForge's own KKT check, and why it
+    differs from the driver's flag.
+
+    ``converged`` needs both: the driver reported success and the KKT check of the final point
+    is ``satisfied``. A driver's success flag says only that its own stop test held, which can
+    happen away from a KKT point (COBYLA at its final trust-region radius on Hock–Schittkowski
+    76, issue #216), so a success with the KKT check ``not_satisfied`` or not run is reported
+    as ``solver_stopped_kkt_not_satisfied`` or ``solver_stopped_kkt_not_checked``.
 
     A derivative-free driver treats a failed evaluation as +inf and may then report success
     at a point that is only the edge of the region it could evaluate, or with no optimum at
     all (PR #93 review): after any failed evaluation its success flag is not trusted."""
     term = out["termination"]
-    status = ("cancelled" if term["stopped"] == "cancelled" else
-              "stopped" if term["stopped"] else
-              "converged" if term["success"] else "not_converged")
+    if term["stopped"] == "cancelled":
+        return "cancelled", None
+    if term["stopped"]:
+        return "stopped", None
+    if not term["success"]:
+        return "not_converged", None
     n_failed = int(out["evaluations"].get("failed", 0))
-    if status == "converged" and out.get("optimum") is None:
+    if out.get("optimum") is None:
         return "not_converged", "the driver reported success without an optimum"
-    if status == "converged" and n_failed:
+    if n_failed:
         return "not_converged", (
             f"{n_failed} evaluation(s) failed, so the driver's success flag is not trusted; "
             "see the KKT check and the history")
-    return status, None
+    kkt = out.get("kkt") or {}
+    if kkt.get("status") == "satisfied":
+        return "converged", None
+    if kkt.get("status") == "not_satisfied":
+        why = ("the final point is infeasible" if not kkt.get("feasible") else
+               f"relative stationarity residual {kkt.get('relative_residual', math.nan):.3g} > "
+               f"tolerance {kkt.get('tolerance', math.nan):g}")
+        return "solver_stopped_kkt_not_satisfied", (
+            f"the driver reported success, but the KKT check is not satisfied ({why}): the "
+            "point is where the driver's stop test held, not a verified optimum")
+    return "solver_stopped_kkt_not_checked", (
+        f"the driver reported success, but the KKT check did not run "
+        f"({kkt.get('reason', 'no reason given')}): optimality is not verified")
 
 
 def propose(svc: AeroForgeService, project_id: str, opt_id: str, *, by: Any,

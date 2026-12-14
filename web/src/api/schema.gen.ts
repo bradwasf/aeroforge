@@ -2369,8 +2369,11 @@ export interface components {
             name: string;
             /** Revision */
             revision: string;
-            /** Status */
-            status: string | null;
+            /**
+             * Status
+             * @description Status of the last run (null before the first): 'converged' only when the driver reported success and AeroForge's KKT check of the final point is satisfied; 'solver_stopped_kkt_not_satisfied' / 'solver_stopped_kkt_not_checked' when the driver reported success but the KKT check is not satisfied / did not run; 'not_converged' (no success, or success after a failed evaluation or without an optimum), 'stopped' (evaluation budget, or a failed evaluation under a gradient driver) or 'cancelled'
+             */
+            status: ("converged" | "solver_stopped_kkt_not_satisfied" | "solver_stopped_kkt_not_checked" | "not_converged" | "stopped" | "cancelled") | null;
         } & {
             [key: string]: unknown;
         };

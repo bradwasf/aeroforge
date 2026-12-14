@@ -158,12 +158,35 @@ in minimisation form (negated). The scale leaves out |F|, so a constant offset i
 objective cannot loosen the check. The check confirms a first-order KKT point only to FD accuracy.
 It proves no global optimum.
 
-**Status.** `converged` (the driver reported success and no evaluation failed),
-`not_converged` (it stopped without success, or reported success after a failed evaluation or
-without an optimum, which `status_reason` then says; read `termination.message` together with
-`kkt`), `stopped` (`max_evaluations` reached, or an evaluation failed under a gradient driver),
-or `cancelled`. A derivative-free driver treats a failed evaluation as +inf and can report
-success at the edge of the region it could evaluate, so its flag is not trusted then.
+**Status.** `converged` only when the driver reported success, no evaluation failed and the KKT
+check of the final point is `satisfied`. A driver's success says only that its own stop test
+held, which can happen away from a KKT point (COBYLA on Hock–Schittkowski 76 can stop at its
+final trust-region radius 3.1e-4 from x*). So a success whose KKT check is `not_satisfied` is
+`solver_stopped_kkt_not_satisfied`, and one whose check did not run (`kkt_check` off, or the
+budget ran out during the check) is `solver_stopped_kkt_not_checked`; `status_reason` gives
+the residual or the reason. The other values are `not_converged` (the driver stopped without
+success, or reported success after a failed evaluation or without an optimum, which
+`status_reason` then says; read `termination.message` together with `kkt`), `stopped`
+(`max_evaluations` reached, or an evaluation failed under a gradient driver) and `cancelled`.
+A derivative-free driver treats a failed evaluation as +inf and can report success at the edge
+of the region it could evaluate, so its flag is not trusted then. The field is `status` in
+`results.json` and in the optimisation list (`GET …/optimisations`, `list_optimisations`).
+Results written before this rule keep the status they were written with.
+
+**trust-constr termination.** SciPy's trust-constr uses its interior-point method here (the
+variable bounds are inequalities). Its `gtol` stop tests the Lagrangian gradient and the
+constraint violation but not the barrier parameter μ, so it can end at a point interior by
+about μ: on HS65 with `tol = 1e-10` it stopped at μ = 6.4e-6 with |f − f*| = 6.4e-6. Only its
+`xtol` stop also needs μ below `barrier_tol` (SciPy 1.18,
+`_trustregion_constr/minimize_trustregion_constr.py`; `barrier_tol` is documented as "the
+algorithm will terminate only when the barrier parameter is less than barrier_tol"). The
+driver therefore passes `gtol = 0`, which no run can meet, and `xtol = barrier_tol = tol`
+(1e-8 when `tol` is unset, SciPy's defaults): the run ends with μ < `tol` and a trust radius
+below `tol`, or at `maxiter`. SciPy also fails a run whose constraint violation exceeds
+`gtol` (status 4); with `gtol = 0` that test is applied with `tol` instead, as SciPy applies
+it with `gtol = tol`. `termination.barrier_parameter` and `termination.barrier_tol` report
+μ and the tolerance. To first order each active inequality keeps a slack μ/λ, so the scaled
+objective is above its optimum by about μ per active inequality.
 
 **Safety.** A run never writes a revision or moves the head. `propose_optimum`
 (`POST …/optimisations/{o}/draft`) offers a feasible optimum of a finished run as a **draft** on
@@ -190,10 +213,9 @@ analyses are deterministic.
   driver duplicates the drivers here.
 * Objectives and constraints are single top-level scalar outputs. Nested outputs and model
   constraint expressions (`constraints` section) cannot be used yet.
-* trust-constr may stop on `gtol` with its barrier parameter well above `barrier_tol`, at a
-  point interior by about that amount. The KKT check may then find no active constraint and
-  report `not_satisfied`. Prefer SLSQP or COBYLA when multipliers
-  matter.
+* trust-constr does not stop on `gtol` (see **trust-constr termination**): it needs the trust
+  radius below `xtol` as well, which takes more iterations than SciPy's default stop (HS35:
+  107 instead of 65) and ends at `maxiter` (`not_converged`) if the radius never gets there.
 * SLSQP with a `tol` below what round-off allows can return mode 8 ("Positive directional
   derivative for linesearch") at an optimum that is already exact. The status is then
   `not_converged`, and the KKT check is the evidence.

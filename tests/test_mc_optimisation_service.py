@@ -578,3 +578,25 @@ def test_an_agent_may_propose_only_an_optimum_with_kkt_satisfied(svc, me, projec
         svc.propose_optimum(project, oid, by=agent)
     out = svc.propose_optimum(project, oid, by=me)
     assert out["revision"]["status"] == "draft" and out["revision"]["author_kind"] == "human"
+
+
+def test_driver_success_with_kkt_not_satisfied_is_reported_by_status(svc, me, project):
+    """Issue #216: COBYLA with tol 1e-2 on Rosenbrock reports success when its trust-region
+    radius reaches 1e-2, far from (1, 1); the KKT check is not satisfied, so the status in the
+    results, the HTTP list and the MCP list is ``solver_stopped_kkt_not_satisfied``, not
+    ``converged``. An agent cannot propose it; a human can, since the run finished."""
+    loose = {**ROSEN_DEF, "name": "loose", "driver": {"method": "COBYLA", "tol": 1e-2,
+                                                      "maxiter": 2000}}
+    oid, res = run_opt(svc, me, project, loose)
+    assert res["termination"]["success"] and res["kkt"]["status"] == "not_satisfied", res["kkt"]
+    assert res["status"] == "solver_stopped_kkt_not_satisfied", res["status"]
+    assert "KKT check is not satisfied" in res["status_reason"]
+    c = api_client(create_app(svc, session=me))
+    listed = c.get(f"/api/projects/{project}/optimisations").json()
+    assert [o["status"] for o in listed if o["id"] == oid] == ["solver_stopped_kkt_not_satisfied"]
+    gw = AgentGateway(svc, svc.agent("a"), AgentPermissions(tier="propose"))
+    listed = gw.call("list_optimisations", {"project": project})
+    assert [o["status"] for o in listed if o["id"] == oid] == ["solver_stopped_kkt_not_satisfied"]
+    with pytest.raises(InvalidRequestError, match="AI agent"):
+        gw.call("propose_optimum", {"project": project, "optimisation": oid})
+    assert svc.propose_optimum(project, oid, by=me)["revision"]["status"] == "draft"
