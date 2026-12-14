@@ -1,6 +1,6 @@
 """Independent re-check of RW7 (d) (round 4): what a server exit does to an in-flight job.
 
-Expectation E4 is in ``validation/reports/web-verification.md`` §10.1, written and committed
+Expectation E4 was written and committed
 before these tests ran. Jobs run on daemon threads (``service/runs.py``); when the server's main
 thread returns after uvicorn's (now bounded) shutdown, the interpreter exits and abandons them.
 
@@ -147,7 +147,7 @@ def test_e4_kill_mid_result_write_never_truncates_a_file(tmp_path):
     assert r.returncode == 9, r.stderr[-800:]
     out = _reopen(home)
     assert "log_error" not in out, out  # the log was not being written
-    # O13 retarget (implementer, web-verification.md §13): the report is built in a hidden directory and
+    # O13 retarget (implementer): the report is built in a hidden directory and
     # swapped in whole, so a first generation killed mid-write is not listed at all (was:
     # listed, with evidence.json and report.md present and report.html an error). Nothing is
     # truncated either way.
@@ -165,7 +165,7 @@ def test_e4_fact_kill_after_evidence_lists_an_incomplete_report(tmp_path):
     r = _child(home, "kill_after_evidence")
     assert r.returncode == 9, r.stderr[-800:]
     out = _reopen(home)
-    # O13 retarget (implementer, web-verification.md §13): the incomplete build is hidden, never listed (was:
+    # O13 retarget (implementer): the incomplete build is hidden, never listed (was:
     # listed with evidence.json only).
     assert out["reports"] == [], out
     print(out)
@@ -194,7 +194,7 @@ def test_e4_fact_the_broken_chain_is_permanent_and_invisible_to_the_service(tmp_
     # the abandoned job is not left "running": after a restart it is unknown (jobs live in
     # memory, docs/modules/service.md), and nothing in the store marks it
     assert out["run_after_restart"] == "NotFoundError" and out["runs_listed"] == [], out
-    # RW10 retarget (implementer, web-verification.md §11): Project.open now advances the
+    # RW10 retarget (implementer): Project.open now advances the
     # stale head over the complete last record, so the log verifies before and after a later
     # event (was: "log.head does not match", then "broken hash chain"), and the service now
     # checks the chain (log_integrity in project summaries; was: only store.py used it).
@@ -224,7 +224,7 @@ def test_e4_docs_say_whether_in_flight_jobs_survive_shutdown():
     sec = " ".join((ROOT / "SECURITY.md").read_text().split())
     api = (ROOT / "docs" / "api.md").read_text()
     svc = (ROOT / "docs" / "modules" / "service.md").read_text()
-    # RW11 retarget (implementer, web-verification.md §11): SECURITY.md now says jobs die with
+    # RW11 retarget (implementer): SECURITY.md now says jobs die with
     # the process (was: the "are not affected" sentence this recorded).
     assert "they run on threads inside that process and die with it" in sec
     assert "so the limit does not cut them short" in api

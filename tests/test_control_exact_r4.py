@@ -1,4 +1,4 @@
-"""Implementer tests for the round-4 fixes R4-D1 ... R4-D5 (report §17).
+"""Implementer tests for the round-4 fixes R4-D1 ... R4-D5.
 
 Written by the implementer (not independent evidence). The references are analytic or exact
 rational evaluations in this file, which use only the binary64 transfer-function coefficients

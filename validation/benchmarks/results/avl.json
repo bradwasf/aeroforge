@@ -2,8 +2,8 @@
  "solver": "avl",
  "solver_version": "3.52",
  "run": {
-  "date_utc": "2026-12-14T11:47:41Z",
-  "git_sha": "068b0c62ebc73f8e99f9d2c44875fb9576dbaf8c",
+  "date_utc": "2026-12-14T13:44:08Z",
+  "git_sha": "e283ba9242ba43263ff6184cc7aea574a2ee09bb",
   "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
@@ -48,11 +48,11 @@
    },
    {
     "case": "nguyen1979.f16.tp1538-table3",
-    "reason": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are checked in validation/reports/f16-reference.md."
+    "reason": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are compared in tests/test_f16_tp1538.py."
    },
    {
     "case": "suit1972.navion.flight-derivatives",
-    "reason": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed and independently verified 184/184 in validation/reports/navion-data-verification.md)."
+    "reason": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed there with page references)."
    }
   ]
  },

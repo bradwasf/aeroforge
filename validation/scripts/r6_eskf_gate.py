@@ -1,12 +1,12 @@
-"""Round-6 re-check (report §21, items 1f and 6): the spectral gate on ESKF ``Q_d``.
+"""Round-6 re-check (items 1f and 6): the spectral gate on ESKF ``Q_d``.
 
 For each ``Q_d`` with its declared ``atol``, the gate margin is ``(λ̂ + r̂)/W``, where
 ``W = 64·n·u·‖Ŝ‖_F``. The gate opens iff the margin is ≤ 1. Cases (inputs from
 :func:`r4_cost.qd_cases`, 200 random states each):
-* tactical IMU, Δt = 0.01, Van Loan (the §20.2 claim: ≥ 1.1e5);
+* tactical IMU, Δt = 0.01, Van Loan (the claim: ≥ 1.1e5);
 * VRW-only (zero bias-noise densities), Δt = 1, Van Loan (claim: ≥ 9e5);
 * both noise models with ``first_order_bounded`` (the ESKF's ``discretization="first_order"``),
-  whose ``atol`` is much tighter. These were not in §20.
+  whose ``atol`` is much tighter. These were not measured before.
 
 Run: ``uv run python validation/scripts/r6_eskf_gate.py`` → ``r6_eskf_gate_results.json``.
 """

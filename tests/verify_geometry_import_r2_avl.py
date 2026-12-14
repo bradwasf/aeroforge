@@ -1,7 +1,6 @@
 """Round-2 verification of the AVL export and import fixes (verify/geometry-import-r2, PR #42).
 
-Expectations E1, E2, E4 and E6 were committed before running
-(validation/reports/geometry-import-verification.md §R2.1, d59c5e5). The oracle is AVL 3.52
+Expectations E1, E2, E4 and E6 were committed before running (d59c5e5). The oracle is AVL 3.52
 (built with the project recipe into ``.tools/bin/avl``) run on the verifier's original file:
 an export must reproduce AVL's printed output for the original. Fixtures:
 ``tests/data/geometry_import_verify/r2/avl/`` (written by the verifier from the AVL doc).
@@ -209,7 +208,7 @@ def _camber() -> dict:
 @needs_avl
 def test_h2_camber_note_measured():
     """Coordinates (the exporter's 201 points) vs AVL's NACA 4412 keyword, AVL 3.52, alpha 3°, on
-    three wings (avl_camber_note.WINGS). The measured values (report §R2): ΔCL +0.0053 to
+    three wings (avl_camber_note.WINGS). The measured values: ΔCL +0.0053 to
     +0.0064 (+0.98 % to +1.09 %), ΔCm −0.0002 to +0.0007."""
     m = _camber()
     for v in m.values():

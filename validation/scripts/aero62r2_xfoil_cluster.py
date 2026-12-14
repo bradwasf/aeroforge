@@ -1,7 +1,6 @@
 # Study script for #62 round 2 (branch fix/avl-xfoil-accuracy). Run from the repository root:
 #   uv run --extra aero python validation/scripts/aero62r2_xfoil_cluster.py OUT.json
-# Analysis and retry rule: validation/reports/aero62-r2-preregistration.md §2 (committed before
-# this script).
+# The analysis and retry rule were committed before this script.
 """Where the XFOIL Ladson failures sit: Re, alpha, transition, class, and XFOIL's own c_l maximum.
 
 Re-runs every Ladson polar exactly as score.score_polar does (adapter defaults, retries on), and

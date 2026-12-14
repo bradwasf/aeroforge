@@ -1,4 +1,4 @@
-"""Print the measured quantities quoted in validation/reports/control.md.
+"""Print the measured quantities of the control checks.
 
 Run: ``uv run python validation/scripts/control_metrics.py``. Each block recomputes what the
 corresponding test asserts and prints the measured error or value (no thresholds applied).

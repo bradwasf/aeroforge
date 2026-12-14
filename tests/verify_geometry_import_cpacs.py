@@ -1,7 +1,6 @@
 """Independent verification of the CPACS importer (verify/geometry-import, PR #42).
 
-Expectations C1–C3 were committed before running (validation/reports/
-geometry-import-verification.md §1). The fixture `verify.xml` is the verifier's own
+Expectations C1–C3 were committed before running. The fixture `verify.xml` is the verifier's own
 (written by `make_fixture.py`). It covers:
 - a wing with x-z symmetry, a parentUID, absLocal translation and a wing rotation;
 - section and element transforms that differ (rotation, scaling, translation), and a

@@ -1,7 +1,6 @@
 """Round-5 re-check of geometry R4-G1…G4 (fifth independent verifier).
 
-Expectations and tolerances: validation/reports/geometry-verification.md §15.1 (committed
-before any check was run). Oracles and seeded generators: ``verify_geometry_r5_oracle.py``.
+Expectations and tolerances were committed before any check was run. Oracles and seeded generators: ``verify_geometry_r5_oracle.py``.
 Defects found are strict xfails named R5-G<n>, each with a minimal reproducer.
 """
 
@@ -26,7 +25,7 @@ from aeroforge.geometry.properties import (
 )
 from aeroforge.geometry.step_face import StepFaceError, step_face
 
-DEEP = 1e-7  # m: §15.1 S1, 100 × the check's ε (1e-9 m)
+DEEP = 1e-7  # m: S1, 100 × the check's ε (1e-9 m)
 U_TURN = V._secs_panels([(0, 3.0), (100, 0.4), (230, 1.0)], foil="0012")
 
 
@@ -101,7 +100,7 @@ def _soup_cases(seed: int):
 
 @pytest.mark.parametrize("seed", [520001, 520002, 520003])
 def test_s1_check_agrees_with_the_exact_oracle_on_adversarial_pairs(seed):
-    """§15.1 S1: every exact crossing deeper than 1e-7 m is counted, no non-crossing pair is
+    """S1: every exact crossing deeper than 1e-7 m is counted, no non-crossing pair is
     counted; pairs crossing by ≤ 1e-7 m (grazing) are not judged."""
     bad = []
     for kind, T1, T2 in _soup_cases(seed):
@@ -145,7 +144,7 @@ def test_s2_grid_pairs_equal_brute_force_on_adversarial_boxes(seed):
 @pytest.mark.parametrize("theta", [0.0, 11.56, 11.57, 12.0, 20.0])
 def test_s3_tilted_u_turn_flagged_iff_the_exact_oracle_finds_a_crossing(theta):
     """My tilted U-turn family (panel 3 tilted up by θ toward panel 1): the mesh first
-    intersects itself between θ = 11.56° and 11.57° (bisection, §15.3)."""
+    intersects itself between θ = 11.56° and 11.57° (bisection)."""
     secs, sym = O.uturn_tilt_wing(theta)
     ac = V._model(secs, sym)
     m, props, (e,) = _gated(ac)
@@ -160,7 +159,7 @@ def test_s3_tilted_u_turn_flagged_iff_the_exact_oracle_finds_a_crossing(theta):
         assert e.method == "richardson"
 
 
-# R5-G1 fixed (implementer, §16): a starboard vertex below y = −ε (ε = 64 u·scale, the
+# R5-G1 fixed (implementer): a starboard vertex below y = −ε (ε = 64 u·scale, the
 # derived round-off bound) marks the halves as overlapping: self_intersecting, open shell.
 def test_r5_g1_halves_overlapping_across_the_mirror_plane_get_no_estimate():
     secs = V._secs_panels([(30, 3.0)], foil="0012", root=(0.0, 0.02, 0.0))
@@ -173,7 +172,7 @@ def test_r5_g1_halves_overlapping_across_the_mirror_plane_get_no_estimate():
 
 
 def test_s5_invalid_wings_are_excluded_and_reported_by_both_nodes():
-    """§15.1 S5 / G3 through the graph: a self-intersecting wing, a mitre-invalid wing and a
+    """S5 / G3 through the graph: a self-intersecting wing, a mitre-invalid wing and a
     valid wing in one model."""
     from geometry_cases import doc
 
@@ -215,7 +214,7 @@ def test_s5_invalid_wings_are_excluded_and_reported_by_both_nodes():
 
 
 def test_g4_three_argument_call_labels_lifting_surfaces_only():
-    """§15.1 G4: same numbers as the gated call; lifting surfaces two_level_unchecked."""
+    """G4: same numbers as the gated call; lifting surfaces two_level_unchecked."""
     from aeroforge.testing import example_aircraft
 
     ac = example_aircraft()
@@ -254,7 +253,7 @@ def _step_check(ac, s):
 
 @pytest.mark.parametrize("name", [n for n in V.CASES if not n.startswith("A5")])
 def test_f1_f2_step_faces_are_the_exact_boolean_and_the_shell_is_watertight(name):
-    """§15.1 F1 (≤ 1e-8 m² per joint against my slab boolean) and F2 (every edge used twice,
+    """F1 (≤ 1e-8 m² per joint against my slab boolean) and F2 (every edge used twice,
     in opposite directions) at 40/4."""
     secs, sym = V.CASES[name]
     m, worst, _ = _step_check(V._model(secs, sym), MeshSettings())
@@ -277,7 +276,7 @@ def test_f1_step_faces_of_my_high_camber_family(seed):
 
 
 def test_f6_fallback_is_unquantified_everywhere(monkeypatch):
-    """§15.1 F6(a): step_face forced to fail on A4."""
+    """F6(a): step_face forced to fail on A4."""
     from aeroforge.geometry import GeometryMeshNode, GeometryPropertiesNode
     from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
 
@@ -315,7 +314,7 @@ def _square(cx, cy, h, n=8):
     ["nested_no_contact", "disjoint", "point_on_edge", "collinear_overlap", "same", "crossing"],
 )
 def test_f6_direct_step_face_is_exact_or_refused(case):
-    """§15.1 F6(b): crafted ring pairs; a returned face must match my exact boolean within
+    """F6(b): crafted ring pairs; a returned face must match my exact boolean within
     1e-12 m² (convex octagons, no merging), otherwise StepFaceError."""
     A = _square(0, 0, 1.0)
     B = {
@@ -340,7 +339,7 @@ def test_f6_direct_step_face_is_exact_or_refused(case):
 
 
 # ============================================================================ S4 levels
-THETA_S4 = 11.566234001102018  # between the 160/16 and the 80/8 thresholds (bisection, §15.3)
+THETA_S4 = 11.566234001102018  # between the 160/16 and the 80/8 thresholds (bisection)
 
 
 def _run_nodes(ac, settings: dict):
@@ -370,7 +369,7 @@ def test_s4_refined_level_self_intersection_makes_the_estimate_unquantified():
     assert props.outputs["numerical_error_method"].startswith("unquantified: w: refined mesh")
 
 
-# R5-G2 fixed (implementer, §16): geometry.properties warns when the refined or coarse mesh
+# R5-G2 fixed (implementer): geometry.properties warns when the refined or coarse mesh
 # is an invalid shell and the base mesh is not (estimate unquantified, base values kept).
 def test_r5_g2_self_intersection_on_another_level_is_warned():
     secs, sym = O.uturn_tilt_wing(THETA_S4)
@@ -407,7 +406,7 @@ def _cad_plane_area(shape, o, n) -> float:
     return total
 
 
-# R5-G3 fixed (implementer, §16): the B-rep step face is D₁ △ D₂ (panels lofted as open
+# R5-G3 fixed (implementer): the B-rep step face is D₁ △ D₂ (panels lofted as open
 # shells, joint faces cut in their plane, sewn into one solid).
 def test_r5_g3_cad_step_face_is_the_mesh_step_face_within_the_reported_error():
     pytest.importorskip("OCP")
@@ -426,7 +425,7 @@ def test_r5_g3_cad_step_face_is_the_mesh_step_face_within_the_reported_error():
     assert abs(cad_step - mesh_step) <= e.wetted_area, (cad_step, mesh_step, e.wetted_area)
 
 
-# R5-G4 fixed (implementer, §16): build_solids / write_step raise InvalidShellError unless
+# R5-G4 fixed (implementer): build_solids / write_step raise InvalidShellError unless
 # allow_invalid=True (then InvalidShellExportWarning).
 def test_r5_g4_cad_export_of_an_invalid_wing_is_refused_or_warned():
     pytest.importorskip("OCP")

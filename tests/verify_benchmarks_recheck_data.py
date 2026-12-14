@@ -1,7 +1,7 @@
 """Re-check of the PR #32 fix round (582a6fc, 31dcf65): data, sources, value use, leakage.
 
-Independent re-checker, not the implementer. Criteria R1-R8 and their tolerances were committed in
-validation/reports/benchmarks-verification.md ("Re-check of fixes", R0) before any check ran.
+Independent re-checker, not the implementer. Criteria R1-R8 and their tolerances were committed before any
+check ran.
 Source facts used below were read by the re-checker from fresh NTRS downloads (SHA-256 equal to
 the case files), with the page and the reading stated next to each constant. Defects found by the
 re-check are ``xfail(strict=True)`` with their ID (R-D1 ...).
@@ -227,7 +227,7 @@ def test_r3_tm4074_repeatability_matches_page_2():
 
 
 def _policy(ds: dict, v: dict) -> str:
-    """The policy of benchmarks.md §3, written independently. R586 p.4: 'effective Reynolds
+    """The Report 586 usage policy, written independently. R586 p.4: 'effective Reynolds
     Numbers above 1,700,000' and 'below 800,000' are effective-Re thresholds."""
     re_ = ds["conditions"]["reynolds"]
     if re_ < 0.8e6 or v["as_printed"].startswith("[fn3]"):
@@ -346,7 +346,7 @@ def test_rd4_cm_ac_estimate_equals_its_stated_basis():
 def test_r5a_points_and_reference_points_are_disjoint_by_use():
     for s in ("neuralfoil", "asb.liftingline", "asb.aerobuildup", "asb.vlm"):
         d = _doc(s)
-        # polar points (TM-4074) carry no 'use' key: they are scored by policy (benchmarks.md §3)
+        # polar points (TM-4074) carry no 'use' key: they are scored by policy
         assert all(p.get("use", "scored") == "scored" for p in d["points"]), s
         assert all(p["use"] == "reference_only" for p in d["reference_points"]), s
         assert all(u["use"] in ("excluded", "not_scored", "not_applicable")
@@ -439,6 +439,17 @@ def _entries(case: dict) -> dict:
     return out
 
 
+_DELETED_REPORT_CITATION = re.compile(r"; see validation/reports/[\w-]+[.]md \(gaps\)")
+
+
+def _without_deleted_report_citations(geometry: dict) -> dict:
+    """The pre-fix geometry with citations of since-deleted report files removed from its notes."""
+    g = copy.deepcopy(geometry)
+    if "notes" in g:
+        g["notes"] = [_DELETED_REPORT_CITATION.sub("", note) for note in g["notes"]]
+    return g
+
+
 def test_r8d_e_values_and_sources_unchanged_by_the_migration():
     n = 0
     rechecked = {name.removesuffix(".json") for name in _pre_fix_names("validation/benchmarks/cases")}
@@ -452,6 +463,6 @@ def test_r8d_e_values_and_sources_unchanged_by_the_migration():
         assert c["schema"] == "aeroforge.benchmark-case/2"
         assert _entries(c) == _entries(old), cid
         assert c["source"] == old["source"], cid
-        assert c["geometry"] == old["geometry"], cid
+        assert c["geometry"] == _without_deleted_report_citations(old["geometry"]), cid
         n += len(_entries(c))
     assert n == 468  # scalar values + polar rows

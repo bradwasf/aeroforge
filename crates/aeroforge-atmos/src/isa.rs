@@ -40,7 +40,7 @@ pub const GAMMA: f64 = 1.40;
 /// Sutherland coefficient β, kg/(s·m·K^½) ([US76] Table 2B and §1.3.11: 1.458×10⁻⁶).
 pub const SUTHERLAND_BETA: f64 = 1.458e-6;
 /// Sutherland constant S, K ([US76] §1.3.11, text below eq. 51: 110.4 K. Table 2B prints the
-/// value rounded as "110 K"; Table III values are reproduced with 110.4 K, see validation report).
+/// value rounded as "110 K"; Table III values are reproduced with 110.4 K).
 pub const SUTHERLAND_S: f64 = 110.4;
 /// Lower limit of the validity domain, geometric altitude, m.
 pub const H_GEOMETRIC_MIN: f64 = -5_000.0;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end check of the real component catalogue (T23; validation/reports/components.md).
+"""End-to-end check of the real component catalogue (T23).
 
 Input: a release directory made by ``scripts/components/make_index.py`` and signed by
 ``scripts/components/sign_test.py`` (throwaway key). The directory is served over HTTPS on

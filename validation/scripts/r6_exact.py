@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-6 re-check (report §21): the verifier's own exact PSD oracle.
+"""Round-6 re-check: the verifier's own exact PSD oracle.
 
 Every binary64 number is a dyadic rational, so ``sym(M) + c·I`` (``c`` a dyadic shift) is turned
 into an **integer** matrix by one power-of-two scaling. Its PSD test is fraction-free (Bareiss)

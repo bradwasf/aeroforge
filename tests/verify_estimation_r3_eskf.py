@@ -1,6 +1,6 @@
-"""Round-3 re-check of ba3866f: the ESKF's Q_d through the declared path (report §15, item 2).
+"""Round-3 re-check of ba3866f: the ESKF's Q_d through the declared path (item 2).
 
-Expectations and tolerances were committed before these tests were run (report §15.1, 2c–2e).
+Expectations and tolerances were committed before these tests were run (2c–2e).
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ def test_natural_qd_overflow_surfaces_without_state_change(arw, disc):
     """2c: a density whose square overflows (σ = 1e160) must raise and change nothing.
 
     Pre-registered: "must also surface as an exception". Adapted by the implementer in round 3
-    (report §16, nit N2): ``InsNoise`` now rejects such a density with a ``ValueError`` at
+    (nit N2): ``InsNoise`` now rejects such a density with a ``ValueError`` at
     construction, for a Python float and a NumPy float alike, so no filter state can exist to
     change. The first version recorded ``OverflowError`` (Python float, raised in
     ``error_dynamics``) and ``CovarianceError`` (NumPy float, inf in Qc) at ``propagate``."""
@@ -213,8 +213,8 @@ def test_declared_path_accepts_qd_with_an_independent_seed():
     assert by_dt[1.0] > 0
     assert declared_rej == 0
     assert worst <= 1e-9
-    # Pre-registered "of order −1e-38" was NOT met with this seed: −1.6e-36 measured (report
-    # §15.3). Its magnitude is round-off and depends on the LAPACK build, so it is not pinned
+    # Pre-registered "of order −1e-38" was NOT met with this seed: −1.6e-36 measured. Its
+    # magnitude is round-off and depends on the LAPACK build, so it is not pinned
     # (#131): the negative variances must lie within the declared atol of 0 (min_margin), and
     # some occur (the case is exercised; every build measured has them).
     assert min_var < 0.0 and min_margin >= 0.0

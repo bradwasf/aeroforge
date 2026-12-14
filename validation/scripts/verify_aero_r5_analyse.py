@@ -1,5 +1,5 @@
 """Round-5 re-check (verifier): analyse validation/reports/aero-r5-recheck.json against the
-criteria fixed in the report ("Round-5 re-check", E1–E4). Prints the tables used in the report.
+criteria E1–E4, fixed before the run. Prints the result tables.
 
 uv run python validation/scripts/verify_aero_r5_analyse.py
 """

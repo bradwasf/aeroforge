@@ -1,8 +1,7 @@
 """Independent verification of PR #35: geometric properties, degenerate inputs and fuzzing.
 
-The IDs (A5.x) refer to the pre-registered table in
-validation/reports/airfoil-families-verification.md. Defects found are strict xfails named
-VD-nn; the report's defects table describes each one.
+The IDs (A5.x) are the pre-registered checks. Defects found are strict xfails named VD-nn,
+each with its reason.
 """
 
 from __future__ import annotations
@@ -340,9 +339,8 @@ def _reflexed(rng):
 
 
 # Fuzz results measured on the first run (counts). They are recorded, not tolerated: a change
-# in either direction fails. Analysis in the report §B.5. Updated by the implementer's fix round
-# (report, "Implementer resolution of verification"): naca6 and naca16 re-measured after the
-# VD-02 and VD-01 fixes; the other three are unchanged.
+# in either direction fails. naca6 and naca16 were re-measured after the VD-02 and VD-01 fixes;
+# the other three are unchanged.
 FUZZ_RECORDED: dict[str, dict[str, int]] = {
     # was 1708 ok / 292 non-finite (VD-02, opposite-sign lines); 0 after the fix
     "naca6": {

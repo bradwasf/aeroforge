@@ -1,7 +1,7 @@
-"""Measure the numbers quoted in validation/reports/cross-validation-aero.md.
+"""Measure the AVL <-> AeroSandbox and XFOIL <-> NeuralFoil cross-validation numbers.
 
 Run:  uv run --extra aero python validation/scripts/cross_validation_aero.py
-Writes validation/results/cross-validation-aero.json and prints the report tables (Markdown).
+Writes validation/results/cross-validation-aero.json and prints the tables (Markdown).
 Uses the same harness as tests/test_cross_*.py (tests/cross_aero.py). Needs the project-local
 AVL and XFOIL binaries (scripts/build_avl.sh, scripts/build_xfoil.sh).
 """

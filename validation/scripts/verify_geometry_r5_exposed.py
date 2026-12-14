@@ -1,5 +1,5 @@
 """Round-5 verifier: exact exposed step areas of the r3 oracle curves, rho on A3/A4/A9, and the
-g5_g6 area orders against the exact reference (§15.1 rows F5, T3, T4).
+g5_g6 area orders against the exact reference (rows F5, T3, T4).
 
 Usage: uv run python validation/scripts/verify_geometry_r5_exposed.py OUT.json
 The curves C₁, C₂ are the r3 oracle's exact crossing loops (as in

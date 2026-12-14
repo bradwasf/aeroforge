@@ -1,4 +1,4 @@
-"""Independent verification of the no-telemetry guard and dependency trees (report §1.2, E2.3/E2.4).
+"""Independent checks of the no-telemetry guard and dependency trees (E2.3/E2.4).
 
 ``scripts/check_no_telemetry.py`` is a tripwire; the privacy document (docs/release/privacy.md)
 leans on it. These tests probe how easily it is bypassed, and audit the dependency trees

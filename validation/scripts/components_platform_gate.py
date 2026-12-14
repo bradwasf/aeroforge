@@ -1,4 +1,4 @@
-"""Platform gate check: run in a container with an older glibc (see validation/reports/components.md).
+"""Platform gate check: run in a container with an older glibc.
 
 Usage (from the repository root, after building and test-signing a release in
 .tools/components-build/rel-test):

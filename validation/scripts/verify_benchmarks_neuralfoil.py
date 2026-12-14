@@ -6,7 +6,6 @@ TM-4074 measured (|alpha| <= 6 deg), NeuralFoil at the same conditions, and Neur
 Report 586 a0 at R_e >= 3e6.
 
 Usage: uv run --extra aero python validation/scripts/verify_benchmarks_neuralfoil.py
-Output is quoted in validation/reports/benchmarks-verification.md §3 and §4.
 """
 
 from __future__ import annotations

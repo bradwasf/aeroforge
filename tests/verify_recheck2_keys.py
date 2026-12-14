@@ -21,7 +21,7 @@ M1  A model instance or mapping can only reach nodes as canonical SI values, wha
     route built it (``model_copy(update=...)``, attribute assignment without
     ``validate_assignment``, a non-``Aircraft`` model, dicts, JSON loaders).
 
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report).
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID).
 """
 
 from __future__ import annotations

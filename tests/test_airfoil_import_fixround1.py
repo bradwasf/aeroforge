@@ -1,7 +1,7 @@
 """Fix round 1 of PR #41 (verifier defects VA-1…VA-18): the implementer's own tests of the new
 rules. Tolerances are stated next to each check and were fixed before this file was first run;
 the two set from an exploratory measurement made the same day (kink-ratio band, end-wedge
-margins) say so and are recorded in validation/reports/airfoil-import.md."""
+margins) say so."""
 
 from __future__ import annotations
 

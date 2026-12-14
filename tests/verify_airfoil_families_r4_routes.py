@@ -1,4 +1,4 @@
-"""Round-4 re-check (report Part E.A.3, V2): the route table of the extended VD-16 probe.
+"""Round-4 re-check (V2): the route table of the extended VD-16 probe.
 
 One entry per public callable with a numeric parameter in ``aeroforge.airfoil`` and per numeric
 slot: ``"<callable>.<slot>": (kind, call)``, where ``kind`` is ``scalar``, ``array`` or ``count``

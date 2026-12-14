@@ -8,7 +8,7 @@ Tolerances (fixed before the checks were run):
   (recovered from its output), because naca456 defines both differently from TM-4741 (recorded
   in :func:`test_naca456_four_modified_definitions_differ_as_recorded`);
 * R537 Table I k2/k1 (printed x 1e4): half a unit of the printed last digit;
-* CST weights recovered from exact CST data: 1e-10 (§7.1); the same recovery bound is used for
+* CST weights recovered from exact CST data: 1e-10; the same recovery bound is used for
   PARSEC coefficients/parameters and B-spline control points (exactly representable data);
 * analytic identities (partition of unity, class-function limits): 1e-12 unless stated.
 """

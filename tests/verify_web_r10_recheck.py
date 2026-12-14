@@ -1,9 +1,9 @@
-"""Independent re-check of web round 10 (RW38-RW45, ``web-verification.md`` §21) on main.
+"""Independent re-check of web items RW38-RW45 on main.
 
-Expectations and results are in ``validation/reports/web-verification.md`` §22. Main merged
+Main merged
 round 10 onto the #18/#51 write-ahead store (event announced and appended first, the change
 inside the announcement window, ``log.intent`` for staged files and swaps), so these probes
-test each RW claim against main's code, not against the feat/web design §21 describes.
+test each RW claim against main's code, not against the earlier feat/web design.
 Confirmed defects are strict xfails naming their ID (RW46+). In-process only:
 ``create_app(port=47890)`` with a matching ``base_url``; no socket is bound.
 """
@@ -150,7 +150,7 @@ WRITES = ["commit", "change", "set_head", "approve", "graph", "experiment_define
 def test_rw38_emfile_on_every_directory_fsync_never_fails_or_hides_a_write(
     tmp_path, monkeypatch, write
 ):
-    """§20's second trigger (EMFILE under load) on main: every directory open of
+    """The second trigger (EMFILE under load) on main: every directory open of
     ``fsync_dir`` fails. The write must succeed, be logged, and leave a verifying log."""
     svc, me, first, _ = _svc(tmp_path, second=True, report=True)
     root = _root(svc)
@@ -209,7 +209,7 @@ def test_rw38_an_error_after_any_rename_is_decided_on_disk(tmp_path, monkeypatch
 @posix_only
 @pytest.mark.parametrize("route", ["PUT head", "approve", "POST revisions", "PUT graph"])
 def test_rw38_a_write_only_project_dir_is_logged_or_not_made_on_every_route(tmp_path, route):
-    """§20's deterministic trigger (project directory 0o300) on four routes."""
+    """The deterministic trigger (project directory 0o300) on four routes."""
     svc, _me, first, _ = _svc(tmp_path, second=True)
     root, c = _root(svc), _client(svc)
     head = svc.list_projects()[0]["head"]
@@ -262,7 +262,7 @@ def test_rw38_a_write_only_project_dir_is_logged_or_not_made_on_every_route(tmp_
 
 @posix_only
 def test_rw38_retargeted_commit_into_a_write_only_revisions_dir(tmp_path):
-    """The retarget §21 asks for: a typed refusal with nothing written, or a logged success
+    """The retarget RW38 asks for: a typed refusal with nothing written, or a logged success
     (as the sibling ``put_head`` test accepts). On main it is the refusal."""
     svc, me, _first, _ = _svc(tmp_path)
     root = _root(svc)
@@ -337,7 +337,7 @@ def test_rw38_no_op_head_move_in_a_read_only_project_writes_nothing(tmp_path):
 def test_rw38_head_move_whose_project_json_write_never_lands_is_logged_and_completed(
     tmp_path, monkeypatch
 ):
-    """Write-ahead consequence on main (observation O1 of §22): the event is appended, then
+    """Write-ahead consequence on main (observation O1): the event is appended, then
     ``project.json`` cannot be written (ENOSPC before the rename). The caller is refused
     (409), yet the event is logged and the next recovery completes the move, so the head
     moves after a refusal. The log stays consistent; the refusal must not claim that nothing

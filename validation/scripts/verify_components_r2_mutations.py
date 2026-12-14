@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation check of the round-1 fixes (components round 2; validation/reports/components-verification.md).
+"""Mutation check of the round-1 component fixes.
 
 For each fix, the fixed code is reverted *in the working tree* by one exact text substitution,
 the guard tests named for that fix are run, and the file is restored with ``git checkout``. A

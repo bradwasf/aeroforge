@@ -13,7 +13,7 @@ S2  A ``log.creating`` record crafted by text edits never changes an event, the 
 S3  ``project.json`` set to the ``previous`` of the last ``head_moved`` with ``log.head``
     re-announcing that line is restored to the logged head with a ``log_recovered`` record.
 
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report).
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID).
 """
 
 from __future__ import annotations
@@ -312,7 +312,7 @@ def test_s1_oracle_is_not_vacuous_with_this_injector(tmp_path):
 
 
 def test_s1_state_counts(tmp_path):
-    """Number of crash states checked above (recorded in the report)."""
+    """Number of crash states checked above."""
     counts = {
         op: len(C.points(_trace(op, tmp_path)))
         for op in ["create", "set_head", "approve", "reseal_edited"]
@@ -327,7 +327,7 @@ def test_s1_state_counts(tmp_path):
                 H4.copy_tree(first, probe)
                 n += len(C.points(C.run_recovery(probe, None, None)))
         nested[op] = n
-    # measured on the first run of this suite (see the report); a change means the store's
-    # write protocol changed and the report's state count must be updated
+    # measured on the first run of this suite; a change means the store's write protocol
+    # changed and these state counts must be updated
     assert counts == {"create": 13, "set_head": 11, "approve": 11, "reseal_edited": 8}
     assert nested == {"create": 58, "set_head": 60}

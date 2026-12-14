@@ -1,7 +1,7 @@
 """Round-6 re-check (verifier): fresh realistic geometries for R5-6 (junction stations), R5-1 (VLM
 core radius), R5-2 / R5-3 / R5-7 (V-surface Cl / Cn, tip-to-tip and two-half V-tails, H / U
-tails) and R5-4 (domain edges). Expectations: validation/reports/aero-adapters-verification.md,
-"Round-6 re-check", committed before this script was run.
+tails) and R5-4 (domain edges). Expectations were committed before
+this script was run.
 
 Every geometry here is the verifier's own (not the implementer's study rows). Every run is α 4°,
 β 4°. Each run records CL, CD, CY, Cl, Cm, Cn and its flags (code, status, quantities, message).

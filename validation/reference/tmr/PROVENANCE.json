@@ -12,7 +12,7 @@
       "licence_evidence": "LICENSE at the repository root (CC0 1.0 Universal), read 2026-12-10; GitHub reports spdx_id CC0-1.0",
       "boundary_map": "n0012_113-33.nmf in the same directory: viscous wall i = 25..89 (1-based) on j = 1; one-to-one wake cut i = 1..25 <-> 113..89; far field elsewhere",
       "retrieved": "2026-12-10",
-      "used_by": "tests/test_cfd_builds.py (SU2 smoke run); validation/reports/airfoil-cfd-builds.md"
+      "used_by": "tests/test_cfd_builds.py (SU2 smoke run)"
     }
   ]
 }

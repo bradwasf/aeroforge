@@ -1,5 +1,5 @@
 # TEST-ONLY evidence script (round-9 re-check, R8-3). Run in Docker gcc:14 (linux/arm64, --network none)
-# with this file, graph/_native.py and graph/node.py mounted read-only at /ctx; see the report.
+# with this file, graph/_native.py and graph/node.py mounted read-only at /ctx.
 """Linux probe (gcc:14): real _native.py, and node.py's link-resolution functions with stubs."""
 
 import ast

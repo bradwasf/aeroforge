@@ -55,7 +55,7 @@ fn straight_level_trim_and_60s_steady() {
     assert!((r.theta - r.alpha).abs() < 1e-12); // γ = 0
     // Unaccelerated flight: specific force = −g, so body-axis load factors are
     // (n_x, n_z) = (sin θ, cos θ) and |n| = 1 (analytic; trim tolerance + rounding → 1e-9).
-    // (An earlier version of this test wrongly expected n_z = 1; corrected, see validation report.)
+    // (An earlier version of this test wrongly expected n_z = 1; corrected.)
     assert!((r.load_factors[0] - r.theta.sin()).abs() < 1e-9);
     assert!((r.load_factors[2] - r.theta.cos()).abs() < 1e-9);
     // 60 s simulation from trim (RK4, dt = 0.01, 17 states incl. actuators).
@@ -91,7 +91,7 @@ fn climb_and_descent_trim() {
         // so the 60 s check uses a uniform atmosphere with the US 1976 values at 1000 m (the
         // trim is recomputed in that environment). Then ḣ = V sin γ exactly; drift bound as in
         // the level case: 1e-4 m over 60 s. (An earlier version used US 1976 with a 1 % bound
-        // that had no derivation; replaced — see validation report.)
+        // that had no derivation; replaced.)
         let a = aeroforge_dynamics::environment::us1976_sample(1000.0, 0.0);
         let env = aeroforge_dynamics::StandardEnvironment {
             atmosphere: aeroforge_dynamics::environment::AtmosphereModel::Constant {

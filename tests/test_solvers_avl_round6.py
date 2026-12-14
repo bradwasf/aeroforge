@@ -1,9 +1,8 @@
 """AVL regressions for round-6 defects N1h, FP-J (decision), L1 and the overlap-check cost.
 
-Implementer's tests (validation/reports/avl-xfoil-verification.md §23). The verifier's checks
-are in tests/verify_avl_xfoil_r6.py. Geometry expectations are exact (a flag, an error naming
-the surface, or the absence of one); the AVL numbers quoted in comments are the §23 ground
-truth (verifier §22.1 rule: α 5°, 6x12 / 12x24 / 24x48) and are not re-run here.
+The verifier's checks are in tests/verify_avl_xfoil_r6.py. Geometry expectations are exact (a flag, an error naming
+the surface, or the absence of one); the AVL numbers quoted in comments are the ground
+truth (verifier's rule: α 5°, 6x12 / 12x24 / 24x48) and are not re-run here.
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ def _near(g):
 
 
 def _hairpin(c_r, lam, yfr, f, sw=0.0):
-    """Calibration hairpin (§23.1, family CH): a 4 m half wing (sections at y 0, 1.5, 4; sweep
+    """Calibration hairpin (family CH): a 4 m half wing (sections at y 0, 1.5, 4; sweep
     ``sw``, dihedral 0.15 m) and a section appended at y = ``yfr`` × 4, ``f`` × the local chord
     above the trace, chord 0.9 × local: it folds back over the outer panel."""
     b = 4.0
@@ -67,7 +66,7 @@ def test_hairpin_within_the_near_band_keeps_the_largest_separation_text():
 
 
 def test_converged_calibration_hairpin_is_a_documented_false_positive():
-    # §23.3: AVL converges (CL steps ≤ 2 %, CD > 0), d 0.388 c, W 0.404 c² ≥ 0.23 c²: one of
+    # AVL converges (CL steps ≤ 2 %, CD > 0), d 0.388 c, W 0.404 c² ≥ 0.23 c²: one of
     # the 11 calibration false positives the near-area rule accepts to catch every broken one
     g = avl.aircraft_to_avl(H.model({"a": (_hairpin(1.6, 1.0, 0.6, 0.4), True)}))
     assert len(_near(g)) == 1
@@ -75,7 +74,7 @@ def test_converged_calibration_hairpin_is_a_documented_false_positive():
 
 @pytest.mark.parametrize("k", [109, 357])
 def test_open_wedge_folds_missed_by_the_pre_registered_exemption_are_flagged(k):
-    # §23.3: the pre-registered rule exempted sheets meeting at ≥ 3.75° with W < 0.23 c²; these
+    # the pre-registered rule exempted sheets meeting at ≥ 3.75° with W < 0.23 c²; these
     # two folds of the verifier's set (AVL: CL step 44 %, CD step 97 %; CD ≤ 0) were missed by
     # it and are caught by the largest-separation rule, which round 6 keeps
     g = avl.aircraft_to_avl(H.model({"a": (V._folds(400)[k], True)}))
@@ -93,7 +92,7 @@ def _joined(H_, st, two):
 
 @pytest.mark.parametrize("two", [False, True])
 def test_joined_wing_within_the_near_band_stays_flagged_conservatively(two):
-    # FP-J kept (§23.3): AVL converges on this joined wing (H 0.1 / stagger 2: CL 0.517 / 0.501
+    # FP-J kept: AVL converges on this joined wing (H 0.1 / stagger 2: CL 0.517 / 0.501
     # / 0.495 one surface), but no rule separating converged joined wings from broken folds
     # survived the verifier's sets, so it stays flagged and un-cored
     g = avl.aircraft_to_avl(H.model(_joined(0.1, 2.0, two)))
@@ -102,7 +101,7 @@ def test_joined_wing_within_the_near_band_stays_flagged_conservatively(two):
 
 def test_near_area_is_not_applied_between_two_surfaces_of_one_component():
     # two-surface joined wing, d 0.196 c, near area 0.303 c² between the surfaces; AVL converges.
-    # The area term applies to a surface over itself only (§23.3)
+    # The area term applies to a surface over itself only
     g = avl.aircraft_to_avl(H.model(_joined(1.0, 1.0, True)))
     comps = {s.name: s.component for s in g.surfaces}
     assert len(set(comps.values())) == 1

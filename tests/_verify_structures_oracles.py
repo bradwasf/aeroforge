@@ -1,5 +1,4 @@
-"""Independent exact-arithmetic oracles for the structures verification
-(validation/reports/structures-verification.md, Part 1 §1.1).
+"""Independent exact-arithmetic oracles for the structures checks.
 
 Nothing here imports or copies ``aeroforge.analyses.structures``. All arithmetic is exact
 (``fractions.Fraction``): floats from the module are converted exactly with ``Fraction(x)``.

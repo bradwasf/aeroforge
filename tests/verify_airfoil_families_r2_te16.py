@@ -191,7 +191,7 @@ def test_R1_4_displacement_measured(case) -> None:
         assert float(_shift(t, cl, cosine_stations(n))[:-1].max()) == pytest.approx(v, rel=1e-4)
 
 
-# The documented figures (module doc §3.1 and §8, report §13 after VD-12): the largest shift is
+# The documented figures (module doc §3.1 and §8, after VD-12): the largest shift is
 # at x = 1 itself, sqrt(2) y_t(1); the sup over x < 1 is stated separately. Round 1 documented
 # 2.4e-4 c (16-212) and 3.3e-3 c, values at particular cosine station sets with x = 1 excluded;
 # this test held those figures and failed (VD-12 strict xfail). Only the figures were updated.
@@ -367,7 +367,7 @@ def test_R1_8_te_angle_measured() -> None:
     "within -4.2 % at 100-1000 intervals, but 16-512 is -12.9 % at 200 and -21.7 % at 1000. "
     "The fine-spacing shrinkage is the a = 1 mean line's own: its slope diverges at x = 1, and "
     "no constant thickness direction over the last panel gives more than 27.4 deg (-12 %) for "
-    "16-512 at 1000 intervals (report §13-§14). Round 2 (L = L_min): 16-212 +59.8 % at 100, "
+    "16-512 at 1000 intervals. Round 2 (L = L_min): 16-212 +59.8 % at 100, "
     "16-512 -21.6 % at 1000; round 1: 16-212 +11.8 %, 16-512 +51 % at 1000",
 )
 def test_R1_8_te_angle_within_ten_percent_of_uncambered() -> None:

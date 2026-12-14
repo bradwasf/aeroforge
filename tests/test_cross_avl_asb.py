@@ -4,8 +4,8 @@ Configurations (tests/aero_canonical.py): rectangular wing with aileron, tapered
 wing with washout and flap, wing + horizontal tail + fin with aileron/elevator/rudder.
 Quantities: CL_α, neutral point, Cl_p, Cm_q, Cn_r, Cl_β, Cn_β, CY_β and the primary control
 derivatives. Protocol, tolerances and their justification: tests/cross_aero.py
-(``STAB_TOL``, ``CTRL_TOL``, ``compare``); results and discussion:
-validation/reports/cross-validation-aero.md. Neither code is tuned: both run their
+(``STAB_TOL``, ``CTRL_TOL``, ``compare``); the measured numbers are printed by
+validation/scripts/cross_validation_aero.py. Neither code is tuned: both run their
 documented defaults; only the lattice density varies (levels 1, 2, 4).
 """
 
@@ -97,8 +97,8 @@ def _rows():
     return out
 
 
-#: Comparisons that fail the pre-registered rule (verification defect D5). They stay failures;
-#: the analysis is in validation/reports/cross-validation-aero.md §1.2a.
+#: Comparisons that fail the pre-registered rule. They stay failures; each reason gives the
+#: root cause.
 KNOWN_FAILURES = {
     ("tapered_swept", "Cl_p"): "|E| 0.0161 > tol 0.0143 (3.4 % vs 3 %) at level 4. Root cause "
     "(#62): AeroSandbox's lattice is not converged at the protocol's finest level (L1/L2/L4/L8 "

@@ -1,6 +1,6 @@
 """Independent re-check of O15 (round 6): project text reaching a terminal or a log at 741ed2a.
 
-Expectation G6 is in ``validation/reports/web-verification.md`` §14.1, written and committed
+Expectation G6 was written and committed
 before these tests ran. The live sweep starts a real ``aeroforge-server`` on a port from
 47880-47899 (checked free by binding first; 47610/47611 are never used), puts control
 characters into every project text field it can, requests every GET route of the OpenAPI

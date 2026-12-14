@@ -1,6 +1,6 @@
 """Independent re-check of RW11 (docs) and O4 (round 5) at 876f21e.
 
-Expectations F8 and F9 are in ``validation/reports/web-verification.md`` §12.1, written and
+Expectations F8 and F9 were written and
 committed before these tests ran.
 """
 
@@ -186,7 +186,7 @@ def test_f9_fact_two_concurrent_regenerations_can_leave_a_complete_mixed_set(tmp
     a.join(60)
     (r,) = svc.list_reports("demo")
     assert r["complete"] is True
-    # O13 retarget (implementer, web-verification.md §13): each regeneration is built aside and swapped in
+    # O13 retarget (implementer): each regeneration is built aside and swapped in
     # whole under the project lock, so the last swap wins entirely (was: evidence from B,
     # documents from A).
     assert _gen_by(d) == {"evidence.json": "alice", "report.md": "alice", "report.html": "alice"}
@@ -207,7 +207,7 @@ def test_f9_fact_missing_probes_names_from_evidence(tmp_path):
                    {"file": "/etc/hosts"}]
     (d / "evidence.json").write_text(json.dumps(ev))
     (r,) = svc.list_reports("demo")
-    # O14 retarget (implementer, web-verification.md §13): only plots/<name>.svg names are probed (was:
+    # O14 retarget (implementer): only plots/<name>.svg names are probed (was:
     # ["/nonexistent/zzz"], an existence oracle), and a malformed entry no longer breaks the
     # listing (was: TypeError).
     assert r["missing"] == [] and r["complete"] is True

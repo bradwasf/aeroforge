@@ -1,4 +1,4 @@
-"""Round-7 AVL re-check R7-5 (report §24.1): the round-6 vectorised prefilter against the
+"""Round-7 AVL re-check R7-5: the round-6 vectorised prefilter against the
 pre-round-6 per-pair loop of ``2d09d08``.
 
 Not a test file. Run from the repository root (needs git)::

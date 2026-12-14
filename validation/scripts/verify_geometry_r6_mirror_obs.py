@@ -1,4 +1,4 @@
-"""§17 M1/M2/M4/M5: the mirror-plane criterion against the exact half-space oracle (observation).
+"""M1/M2/M4/M5: the mirror-plane criterion against the exact half-space oracle (observation).
 
 For each symmetric wing: the starboard half's mesh triangles (flood fill,
 ``verify_geometry_r6_oracle.starboard_triangles``), its exact V⁻ / V⁺, its own exact

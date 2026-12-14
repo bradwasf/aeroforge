@@ -1,10 +1,9 @@
-"""Live attacks on the real desktop test build (report §1.1, §1.2, §1.6; E1.x, E2.x, E6.x).
+"""Live attacks on the real desktop test build (E1.x, E2.x, E6.x).
 
 Needs a lifecycle work directory made with
 ``python3 desktop/scripts/lifecycle_test.py --work W --keep`` (THROWAWAY keys only) and
 ``AEROFORGE_VERIFY_DESKTOP_WORK=W``. Without it every test here is skipped (macOS only; the
-work directory is two release builds and is too slow for the gate). The verifier's run is
-recorded in validation/reports/desktop-verification.md.
+work directory is two release builds and is too slow for the gate).
 
 The harness is independent of lifecycle_test.py's scenarios: its own throwaway CA and server
 certificate, its own HTTPS and plain-HTTP recorders (every request line and header), redirect

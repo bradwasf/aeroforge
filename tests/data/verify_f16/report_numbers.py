@@ -1,4 +1,4 @@
-"""Print the numbers in Part 2 of validation/reports/f16-verification.md (V3-V8 tables).
+"""Print the trim, linearisation and lateral-mode comparison numbers (checks V3-V8).
 
 Run from the repository root:
 
@@ -7,9 +7,9 @@ Run from the repository root:
 Reads only committed data (the verifier's digitisation, the repository's digitisation and
 case files) and calls the verifier's code (tests/_verify_f16_*.py) and the repository's API.
 
-The report records the repository's Fig. 15 reading as it was when verified. Since the FV-3 fix
-(2026-12-12) that reading is kept as ``value_uncorrected`` in the repository's file, and this
-script uses it, so the report's numbers still reproduce. The FV-3 section also prints the
+The numbers use the repository's Fig. 15 reading as it was before the FV-3 fix (2026-12-12);
+that reading is kept as ``value_uncorrected`` in the repository's file, and this script uses
+it. The FV-3 section also prints the
 corrected reading's differences.
 """
 

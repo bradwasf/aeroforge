@@ -1,4 +1,4 @@
-"""Implementer's regression tests for the round-5 findings (verification report §15, §16).
+"""Implementer's regression tests for the round-5 findings.
 
 R5-G1: halves of a symmetric wing overlapping across the mirror plane; the vertex-only
 criterion and its round-off tolerance. Cost: the content-keyed verdict cache. Soundness of a
@@ -27,9 +27,9 @@ from aeroforge.geometry.properties import (
 )
 from aeroforge.testing import example_aircraft
 
-DEEP = 1e-7  # m: the verifier's depth threshold for a judged crossing (§15.1 S1)
+DEEP = 1e-7  # m: the verifier's depth threshold for a judged crossing (S1)
 U_TURN = V._secs_panels([(0, 3.0), (100, 0.4), (230, 1.0)], foil="0012")
-# exact exposed step areas of the r3 oracle curves (§14.3; the verifier's §15.3 F5 agrees to
+# exact exposed step areas of the r3 oracle curves (the verifier's F5 agrees to
 # 4e-10 m²)
 EXPOSED = {"A4 kink 150": 0.280830549, "A3 kink 120": 0.101101200, "A9 kink down -60": 0.041737064}
 
@@ -126,7 +126,7 @@ def test_example_aircraft_has_no_mirror_overlap():
 
 @pytest.mark.slow
 def test_verifier_symmetric_family_flagged_iff_the_exact_oracle_finds_a_crossing():
-    """§15.3 S3, the verifier's symmetric family (seeds 710000–710199, 40/4): 76 wings are
+    """S3, the verifier's symmetric family (seeds 710000–710199, 40/4): 76 wings are
     judged (valid model, valid joints) and 12 of them overlap across y = 0. Each is flagged
     iff the verifier's exact oracle finds a crossing deeper than 1e-7 m."""
     judged = intersecting = 0
@@ -190,7 +190,7 @@ def test_cached_verdict_cannot_go_stale():
 def test_single_panel_crossings_are_found(fa, fb, twist, pairs):
     """A single panel (no joints, no non-adjacent panels) whose twist per spanwise slab is
     large intersects itself: the exact oracle confirms every pair. A prefilter that skips the
-    triangle test when no non-adjacent panels overlap would miss these (§16)."""
+    triangle test when no non-adjacent panels overlap would miss these."""
     ac = V._model([dict(le=[0, 0, 0], chord=1.0, twist=0.0, foil=fa),
                    dict(le=[0, 1.5, 0], chord=1.0, twist=math.radians(twist), foil=fb)], False)  # fmt: skip
     m = build_mesh(ac, MeshSettings(airfoil_intervals=40, spanwise_subdivisions=1))
@@ -201,7 +201,7 @@ def test_single_panel_crossings_are_found(fa, fb, twist, pairs):
 
 # ============================================================================ R5-G2
 def test_finer_level_invalidity_is_warned_and_the_estimate_unquantified():
-    """The verifier's tilted U-turn between the 160/16 and 80/8 thresholds (§15.3 S4): the
+    """The verifier's tilted U-turn between the 160/16 and 80/8 thresholds (S4): the
     base mesh is embedded and reported (both nodes agree), the estimate is unquantified with
     the reason, and geometry.properties warns."""
     from aeroforge.geometry import GeometryMeshNode, GeometryPropertiesNode

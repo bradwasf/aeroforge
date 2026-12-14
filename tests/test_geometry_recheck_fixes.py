@@ -1,5 +1,4 @@
-"""Implementer regression tests for the geometry re-check (validation/reports/
-geometry-verification.md §9; resolution in §10): RC4 per-segment degeneracy, RC8 topology
+"""Regression tests for geometry defects RC4 per-segment degeneracy, RC8 topology
 counting, RC2 unquantified estimate on fold-risk joints.
 
 Tolerances were fixed before the first run: volume within 1 % of the analytic value (the

@@ -2,7 +2,7 @@
 
 Generates hostile glTF 2.0 / GLB files in eight families and imports each one in its own child
 process (``python -I``), with a wall limit and an RSS watchdog in the child. Families
-(pre-registered in validation/reports/geometry-import-verification.md §R2.1, E3):
+(pre-registered as expectation E3):
 
 * F1 node graphs: DAG, self/2-/long cycles, a scene that lists a node twice, chain depths
   63/64/65/5000, 100 000 and 100 001 nodes, non-integer and negative indices.

@@ -47,8 +47,8 @@ the rounding of the value to binary64.
 It is **not** a bound. Without the bracket, actual/estimate reached 26.7 on
 companion forms and 1.1e14 on an all-pass. #121 found misses on 133 of 2300 extreme
 realisations, and the first version of the bracket still missed on 8 of about 7100 points in
-the PR #123 review corpus. Measured with the bracket: 0 misses in the four seeded corpora of
-the validation report (18 881 evaluated points). Remaining limit: the computed adjoint and the
+the PR #123 review corpus. Measured with the bracket: 0 misses in four seeded corpora
+(18 881 evaluated points). Remaining limit: the computed adjoint and the
 correction solve are accurate in equilibrated units, not componentwise. A point where both
 are wrong componentwise (``M`` ill conditioned in those units, or worse) can still be missed,
 and the value ``G`` itself can be wrong there until componentwise refinement exists (#121

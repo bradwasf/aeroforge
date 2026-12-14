@@ -12,7 +12,7 @@
 # tabulated T there must be multiplied by M/M0 (Table 8). The 86 km row (p. 68) belongs to the upper-atmosphere
 # tabulation and already includes it (T7 = 186.8673 K, p. 10).
 # Source discrepancy: Table 8 prints H = 80468.2 at Z = 81500 m (re-read at 400 dpi); eq. 18 gives 80468.317.
-# It is transcribed as printed; the test asserts the deviation explicitly (see validation/reports/atmosphere.md §1.4).
+# It is transcribed as printed; the test asserts the deviation explicitly.
 table,z_m,h_m,t_k,p_mb,rho_kg_m3,cs_m_s,mu_pa_s,nu_m2_s,g_m_s2,m_ratio,page,pdf_page
 I,-5000,-5004,320.676,1.7776e3,1.9311e0,,,,,,51,66
 I,-1500,-1500,297.902,1.2069e3,1.4114e0,,,,,,51,66

@@ -169,7 +169,7 @@ def test_b9_extract_tar_reads_archives_written_by_libarchive(tmp_path, fmt, comp
     got = {p.relative_to(dest).as_posix(): p.read_bytes() for p in dest.rglob("*") if p.is_file()}
     assert got == files
     assert archive.tree_digest(archive.tree_listing(dest)) == _expected_digest(files)
-    if os.name != "nt":  # §5.4: modes reduced to 0755 / 0644
+    if os.name != "nt":  # modes reduced to 0755 / 0644
         assert (dest / "bin" / "solver").stat().st_mode & 0o7777 == 0o755
         assert (dest / "share" / "data.txt").stat().st_mode & 0o7777 == 0o644
     # E2: the signed installed size is a hard cap

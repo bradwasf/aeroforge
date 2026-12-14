@@ -1,7 +1,7 @@
 """Round-3 verification of the geometry oracles' items after fix round 2 (verify/geometry-import-r3).
 
-Expectations R3-C1, R3-C3, R3-C2 and R3-D1 were committed before any run
-(validation/reports/geometry-import-verification.md §R3.1, cf99ca5). Every fixture is the
+Expectations R3-C1, R3-C3, R3-C2 and R3-D1 were committed before any run (cf99ca5).
+Every fixture is the
 verifier's own (`data/geometry_import_verify/r3/`, written by the scripts in `r3/tools/`):
 
 * **CPACS (C1, C3)** against TiGL 3.5.0 (reports "3.5.0-rc1"; Apache-2.0; osx-64 micromamba

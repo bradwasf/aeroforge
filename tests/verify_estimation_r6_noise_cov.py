@@ -1,6 +1,6 @@
-"""Round-6 re-check of 253ea5a: the spectral certificate (R5-D1), report §21, item 1.
+"""Round-6 re-check of 253ea5a: the spectral certificate (R5-D1), item 1.
 
-Expectations were committed before these tests were run (report §21.1). Oracle: my own exact
+Expectations were committed before these tests were run. Oracle: my own exact
 PSD test (``validation/scripts/r6_exact.py``: integer Bareiss with largest-diagonal pivoting).
 It is a different algorithm from the library's unpivoted rational ``LDLᵀ``, and is
 cross-checked here against principal minors. Every defect has a strict xfail naming its ID.
@@ -221,7 +221,7 @@ def _adversarial(rng, n, kind):
 def test_eigensolver_error_stays_inside_the_gate(kind):
     """1d (the documented assumption): ``λ_min(S) ≥ λ̂ − W`` exactly, so no matrix with
     ``λ_min < −r`` can pass a closed gate through eigensolver error. n = 3–30. The measured
-    error bins are in ``validation/scripts/r6_gate_error_results.json`` (report §21)."""
+    error bins are in ``validation/scripts/r6_gate_error_results.json``."""
     rng = _rng(f"r6-gate-{kind}")
     for n in (3, 8, 15, 30):
         for _ in range(4):
@@ -396,7 +396,7 @@ def test_spectral_gate_stays_closed_on_first_order_eskf_steps():
 
 
 def test_spectral_gate_stays_closed_on_van_loan_eskf_steps():
-    """Companion (passes; the §20.2 claim as measured): with Van Loan the gate stays closed."""
+    """Companion (passes; the claim as measured): with Van Loan the gate stays closed."""
     from aeroforge.estimation import GnssInsEskf, InsNoise, NavState
     from aeroforge.estimation.quaternion import quat_from_euler
 

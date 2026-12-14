@@ -245,7 +245,7 @@
   "label_as_printed": "NACA 64,2-015 BASIC THICKNESS FORM",
   "printed_page": 77,
   "pdf_page": 81,
-  "note": "R824 p. 77 (among the 63-series forms) prints a second table labelled 64,2-015 whose ordinates differ from the 64_2-015 table on p. 79 (LE radius 1.65 vs 1.59). Not used by the PR; recorded here for the label analysis in the verification report.",
+  "note": "R824 p. 77 (among the 63-series forms) prints a second table labelled 64,2-015 whose ordinates differ from the 64_2-015 table on p. 79 (LE radius 1.65 vs 1.59). Not used by the PR; recorded here for the label analysis.",
   "y_percent": [
    0,
    1.216,

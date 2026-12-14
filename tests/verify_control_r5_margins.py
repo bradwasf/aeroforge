@@ -1,4 +1,4 @@
-"""Round-5 re-check of the exact margin path (report §18). Written by the round-5 verifier.
+"""Round-5 re-check of the exact margin path. Written by the round-5 verifier.
 
 Every reference value comes from the independent oracle ``control_r5_oracle`` (standard
 library only; Faddeev-LeVerrier transfer function, Sturm sequences, discrete boundary in
@@ -6,7 +6,7 @@ library only; Faddeev-LeVerrier transfer function, Sturm sequences, discrete bou
 or from an analytic derivation shown in the test. ``aeroforge.control.exact`` is never used as
 a reference.
 
-Tolerances (fixed in §18.1 before any check was run):
+Tolerances (fixed before any check was run):
 * crossings: counts equal; every module bracket contains the oracle's enclosure of the root;
   every GM / PM enclosure contains the oracle's enclosure (exact rational comparisons; the
   module's own 1e-12 deg PM widening is the only slack);
@@ -87,7 +87,7 @@ def test_oracle_transcendentals():
 
 
 # ------------------------------------------------------------------------------------------
-# gate-sized fuzz subset (the full fuzz is reported in §18)
+# gate-sized fuzz subset (the full fuzz ran outside the gate)
 # ------------------------------------------------------------------------------------------
 SUBSET = [("tustin_pid", s) for s in (6100011, 6100050, 6100066, 6100099, 6100112, 6100120,
                                       6100248, 6100001, 6100002, 6100005)] + \

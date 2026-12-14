@@ -1,7 +1,6 @@
 """Round-5 re-check of the licence walk after R4-L1 (fifth independent verifier).
 
-Expectations: validation/reports/geometry-verification.md §15.1, rows L1–L4 (committed before
-any check was run). Every attack runs on a synthetic distribution in ``tmp_path`` (never the
+Expectations: rows L1–L4 (committed before any check was run). Every attack runs on a synthetic distribution in ``tmp_path`` (never the
 real environment). Defects found are strict xfails named R5-L<n>.
 """
 
@@ -93,7 +92,7 @@ def test_l1_chained_symlinked_directories_and_a_cycle_end_and_are_reported(site)
 
 def test_l1_top_level_directory_replaced_by_a_symlink_to_a_copy_with_an_extra_file(site, tmp_path):
     """The package directory itself is a symlink to a copy holding one unlisted library. The
-    extra file must be reported (it is); the link itself is not named (nit, §15.3)."""
+    extra file must be reported (it is); the link itself is not named (nit)."""
     s, di, _ = site
     copy = tmp_path / "copy"
     os.rename(s / "some_pkg", copy)
@@ -101,7 +100,7 @@ def test_l1_top_level_directory_replaced_by_a_symlink_to_a_copy_with_an_extra_fi
     (copy / "lib" / "libevil.dylib").write_bytes(b"evil")
     p = _problems(di)
     assert any("libevil.dylib: not in RECORD" in x for x in p), p
-    # Implementer, round 5 (§16): the nit is fixed as the maintainer asked, so the pinned
+    # Implementer, round 5: the nit is fixed as the maintainer asked, so the pinned
     # observation is inverted: the top-level link itself must now be named
     assert any("some_pkg: symlinked directory" in x for x in p), p
 
@@ -192,7 +191,7 @@ def test_l3_fifo_and_broken_symlink_are_reported(site):
     assert (not fifo or any("pipe: not in RECORD" in x for x in p)) and any("dangling" in x for x in p), p
 
 
-# R5-L1 fixed (implementer, §16): os.walk(onerror=...) reports a directory it cannot list.
+# R5-L1 fixed (implementer): os.walk(onerror=...) reports a directory it cannot list.
 def test_r5_l1_unlistable_directory_inside_the_package_is_reported(site):
     s, di, _ = site
     hidden = s / "some_pkg/lib/hidden"

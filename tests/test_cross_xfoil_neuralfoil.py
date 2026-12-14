@@ -3,8 +3,8 @@
 NACA 0012, 2412, 4412, 23012 at Re 1e6, 3e6, 6e6 (Mach 0, N_crit 9, free transition); both
 codes get the same XFOIL-generated ordinates. Quantities: cl_α, α_L0, mean cm_c/4 over
 −2°…4°, cd at cl = 0.2/0.4/0.6. Tolerances: 3 × NeuralFoil's published test-set MAE vs XFoil,
-propagated (tests/cross_aero.py ``NF_TOL``). cl_max is tabulated in
-validation/reports/cross-validation-aero.md but not asserted: the MAE was not published for
+propagated (tests/cross_aero.py ``NF_TOL``). cl_max is printed by
+validation/scripts/cross_validation_aero.py but not asserted: the MAE was not published for
 stall and XFOIL's own cl_max is the least reliable part of its polar.
 """
 

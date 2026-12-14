@@ -15,7 +15,7 @@ References (exact limits Q* of the loft as h → 0):
 
 Tolerance on |estimate / true error − 1|: 0.05. Justification: the next term of the error
 expansion makes the two-level estimate wrong by O(h) relative; the tolerance was set after an
-exploratory run (disclosed in validation/reports/geometry.md) that measured ratios
+exploratory run that measured ratios
 0.978–1.014 for these analytic cases at n ≥ 10 / K ≥ 16 and ≤ 1.023 for the example aircraft.
 """
 

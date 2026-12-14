@@ -2,7 +2,7 @@
 
 Verifier tests. Every key is a throwaway generated at run time (in memory or in a pytest
 temporary directory), never printed and never written to the repository. Strict xfails name
-the defect IDs of ``validation/reports/components-verification.md``.
+their defect IDs.
 """
 
 from __future__ import annotations

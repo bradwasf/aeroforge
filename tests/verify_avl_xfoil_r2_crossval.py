@@ -1,7 +1,6 @@
 """Round-2 re-check of the AVL ↔ AeroSandbox cross-validation (D5) and of RC1 across adapters.
 
-Expectations R2-2 (AeroSandbox part) and R2-6 in validation/reports/avl-xfoil-verification.md
-§14.1, written before these checks ran. Both codes run here at their documented defaults
+Expectations R2-2 (AeroSandbox part) and R2-6 were written before these checks ran. Both codes run here at their documented defaults
 except for the lattice density; AVL with a near-zero vortex core where stated (its
 lattice-independent limit, D3).
 """
@@ -105,7 +104,7 @@ def test_wing_camber_accounts_for_at_least_half_of_the_cl_alpha_gap():
 
 @pytest.mark.slow
 def test_uncambered_wing_tail_agrees_in_the_extrapolated_limit():
-    # Supporting evidence (reported in §14.3, not a pre-registered criterion): with an
+    # Supporting evidence (measured, not a pre-registered criterion): with an
     # uncambered wing the AeroSandbox sequence L2/L4/L8 is monotone, and its Richardson limit
     # is within the 2 % cross-validation tolerance of AVL's core-free value.
     ac = doc(wing_af="n0012")

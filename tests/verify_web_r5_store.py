@@ -1,6 +1,6 @@
 """Independent re-check of RW10 (round 5): the event-log crash repair at 876f21e.
 
-Expectations F4-F7 are in ``validation/reports/web-verification.md`` §12.1, written and
+Expectations F4-F7 were written and
 committed before these tests ran. The rule under test (store.py module docstring): the only
 automatic repairs are "head exactly one complete canonical record behind -> advance" and "torn
 tail while the head matches -> quarantine"; anything else is reported and never altered.
@@ -192,7 +192,7 @@ def test_f4_fact_rw12_the_service_lists_such_a_project_as_an_error(tmp_path):
     with open(log, "a") as f:
         f.write('{"event":"x","prev":"%s","ts":"t","v":NaN}\n' % head)
     (s,) = svc.list_projects()
-    # RW12 retarget (implementer, web-verification.md §13): the line is "not a record", so the project opens
+    # RW12 retarget (implementer): the line is "not a record", so the project opens
     # and is reported broken (was: listed with ``error``, every route failing).
     assert "error" not in s and s["log_integrity"] == "broken", s
     # Main merge (#18 semantics): main's wording (was "not a JSON record")
@@ -329,7 +329,7 @@ def test_f4_fact_rw13_the_padded_log_stays_reported(tmp_path):
         f.write((canonical_json({"event": "x", "prev": zero, "ts": "t"}) + "\n").encode())
     (p.root / "log.head").unlink()
     q = Project.open(p.root)
-    # RW13 retarget (implementer, web-verification.md §13): not altered any more (was: log.head written)
+    # RW13 retarget (implementer): not altered any more (was: log.head written)
     assert not (p.root / "log.head").exists()
     assert "broken hash chain" in (q.log_integrity() or "")
 
@@ -438,7 +438,7 @@ def test_f6_fact_a_directory_at_the_quarantine_name_blocks_writes(tmp_path, capl
         f.write(torn)
     with caplog.at_level("WARNING", logger="aeroforge.project"):
         q = Project.open(p.root)
-    # O12 retarget (implementer, web-verification.md §13): the torn bytes go to the next free name (-1) and
+    # O12 retarget (implementer): the torn bytes go to the next free name (-1) and
     # writes continue (was: "log recovery skipped", every later append raising).
     # Main merge (#18 semantics): no quarantine file and no warning; the repair is the
     # log_recovered record of the torn bytes, and the planted directory is left alone
@@ -485,7 +485,7 @@ def test_f4_fact_a_fifo_log_blocks_open(tmp_path):
     r = subprocess.Popen([sys.executable, "-c", code, str(p.root)], stdout=subprocess.PIPE,
                          text=True)
     try:
-        # O11 retarget (implementer, web-verification.md §13): O_NONBLOCK + regular-file check, so open returns
+        # O11 retarget (implementer): O_NONBLOCK + regular-file check, so open returns
         # and reports the log (was: blocked, TimeoutExpired).
         out, _ = r.communicate(timeout=60)
         assert r.returncode == 0 and "not a regular file" in out, out
@@ -541,7 +541,7 @@ def test_f5_concurrent_writer_and_reader_processes(tmp_path):
     assert sum(1 for e in evs if e["event"] == "w") == 240
     assert not list(p.root.glob("log.torn-*"))
     Project.open(p.root).verify_log()
-    print("readers:", outs)  # §12.2 records the transient 'broken' counts
+    print("readers:", outs)  # the transient 'broken' counts
 
 
 @posix_only
@@ -565,7 +565,7 @@ def test_f5_fact_log_integrity_is_transiently_broken_during_an_append(tmp_path, 
     try:
         assert reached.wait(30)
         reader = Project(p.root)  # no open-time repair, as the cached service object
-        # O10 retarget (implementer, web-verification.md §13): a failure seen without the lock is re-checked
+        # O10 retarget (implementer): a failure seen without the lock is re-checked
         # under it, so the reader waits for the writer and then says "ok" (was: "broken").
         got: list = []
         r = threading.Thread(target=lambda: got.append(reader.log_integrity()))

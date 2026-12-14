@@ -1,4 +1,4 @@
-"""Verifier re-check of the estimation round-6 fix round (report §22: R6-D4, R6-D5, R6-N2,
+"""Verifier re-check of the estimation round-6 fixes (R6-D4, R6-D5, R6-N2,
 R6-D1, R6-D2, R6-D3/R6-N1, R6-D6) on main. Written by a verifier, not the implementer.
 
 The reference for every PSD decision is an independent exact test written here
@@ -214,8 +214,8 @@ def _timed(fn, *a, **k):
 @pytest.mark.parametrize(
     "f,dt",
     [
-        (np.array([[0.5, 1.0], [-1.0, 0.5]]), 1e100),  # §21's finite wrong Φ = −I
-        (0.001 * np.eye(2), 1e60),  # §21's 101 s call
+        (np.array([[0.5, 1.0], [-1.0, 0.5]]), 1e100),  # the finite wrong Φ = −I
+        (0.001 * np.eye(2), 1e60),  # the 101 s call
         (np.array([[-1.0]]), 2.0**43 * 1.0000001),  # just above the guard
         (np.array([[1e300, 0.0], [0.0, -1.0]]), 1e10),  # F·Δt overflows to inf
     ],

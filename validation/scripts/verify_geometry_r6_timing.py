@@ -1,4 +1,4 @@
-"""§17 K1: cost of the whole-wing check, re-measured (observation; ratios only).
+"""K1: cost of the whole-wing check, re-measured (observation; ratios only).
 
 One process, 4 interleaved rounds (variant order reversed every other round); each figure
 is the minimum of 9 ``build_mesh`` calls or 5 graph evaluations (``geometry.mesh`` +

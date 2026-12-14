@@ -5,9 +5,9 @@ Independent of ``ukf_alpha_study3.py`` and of the package UKF: own scaled-UT fil
 the formulas in ``docs/modules/estimation.md`` §1.4 (moments about the central point, my own
 derivation; vectorised over the sigma points), own truth and measurement generator, own seeds
 ``np.random.default_rng([3_2026, benchmark, run, stream])``. Benchmark specifications are those of
-report §14.4 (RB-S40: 10 stacked range–bearing targets, σ_pos/σ_vel = 50/5, 500 runs, 30 epochs;
+ukf_alpha_study3.py (RB-S40: 10 stacked range–bearing targets, σ_pos/σ_vel = 50/5, 500 runs, 30 epochs;
 UNGM: Arulampalam et al. 2002 §VI with prior N(0, 10), 2000 runs, 100 steps). Tolerances were
-fixed in report §15.1 (1d) before this script was first run.
+fixed (1d) before this script was first run.
 
 Usage::
 
@@ -23,7 +23,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 SEED = 3_2026
-# Diagnostic added after the first run (report §15.3): ``--study-seeds`` runs this independent
+# Diagnostic added after the first run: ``--study-seeds`` runs this independent
 # filter on the exact random streams of ukf_alpha_study3.py (seed 2027, benchmark indices 5 and 7)
 # to separate filter differences from Monte-Carlo sampling differences.
 STREAMS = {"RB-S40": (SEED, 0), "UNGM": (SEED, 1)}

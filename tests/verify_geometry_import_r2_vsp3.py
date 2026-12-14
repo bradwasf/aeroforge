@@ -1,7 +1,6 @@
 """Round-2 verification of the OpenVSP symmetric-root TE bound (GI-V4; verify/geometry-import-r2).
 
-Expectation E5 was committed before running (validation/reports/
-geometry-import-verification.md §R2.1): the round-1 tail (span 2.5, chords 1.4/0.9, sweep 15°,
+Expectation E5 was committed before running: the round-1 tail (span 2.5, chords 1.4/0.9, sweep 15°,
 twist −2° about c/4, dihedral 6°, RotateAirfoilMatchDideralFlag = 0, NACA 0010) at every
 combination of yaw ∈ {−8°, 4°, 12°}, pitch ∈ {−5°, 3°} and roll ∈ {−10°, 5°, 20°}, built and
 sampled by OpenVSP 3.51.2 (`data/geometry_import_verify/r2/vsp3/build_dump_tails.vspscript`).

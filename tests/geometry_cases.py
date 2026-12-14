@@ -92,7 +92,7 @@ def exposed_area_reference(secs, symmetric: bool, oracle: dict, grid: int = 6000
     """The r3 oracle's areas (``A_spec``, ``A_mesh``) with each joint's ruled step face
     replaced by its exposed area |D₁ △ D₂| (``verify_geometry_r4_oracle.exposed_step_area``,
     ``grid²`` raster): the surface the loft documents since the step-face fix (verification
-    R4-G2, §14). Volumes are unaffected.
+    R4-G2). Volumes are unaffected.
 
     Raster accuracy (A9, against an exact polygon boolean): 4.8e-6 m² at 3000², 2.3e-7 m² at
     6000², and 6000² agrees with 12000² to 2.2e-8 m². At 3000² the reference error is 3 % of

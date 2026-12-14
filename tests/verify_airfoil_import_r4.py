@@ -1,6 +1,6 @@
 """Round-4 independent verification of PR #41 fix round 3 (c172c9a): focused re-check.
 
-Pre-registered criteria: ``validation/reports/airfoil-import-verification.md``, "Round 4".
+Criteria were fixed before the first run.
 Sections, files and the reference rows come from this verifier's own generators
 (``validation/scripts/airfoil_import_r4_study.py``); the reference distance is an own
 brute-force point-to-polygon distance. Follow-ups (not merge-blocking under the round-4 brief)

@@ -232,7 +232,7 @@ def modal_loop(rng):
 
 # Loop 98 of seed 7 hit defect R1 (phase crossover dropped because Im L evaluated to exactly
 # 0.0 at two adjacent grid points); it is pinned in test_r1_phase_crossover_on_exact_zero.
-# R1 is fixed (implementer resolution, validation/reports/control-verification.md), so no loop
+# R1 is fixed, so no loop
 # is exempt any more.
 KNOWN_R1: set[int] = set()
 

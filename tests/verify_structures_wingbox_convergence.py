@@ -1,5 +1,5 @@
-"""Wing-box spanwise convergence and the node's discretisation-error estimate (checks W7, W8 of
-validation/reports/structures-verification.md Part 1 §1.5, pre-registered before any run).
+"""Wing-box spanwise convergence and the node's discretisation-error estimate (checks W7, W8,
+pre-registered before any run).
 
 Truth = first-order Richardson value 2 v(fine) − v(coarse) of the node's nested pair (coarse:
 m uniform elements plus every load breakpoint; fine: every element bisected) at
@@ -118,8 +118,7 @@ def test_W7i_documented_ratio_reproduced():
     """Documented: true ÷ estimate 0.967–1.042 (mass, limit-positive deflection) on the
     documented node cases; case (B) is one of them. (As pre-registered this check also ran on
     case (A) and failed there: mass 0.773, the estimate being larger than the true error. The
-    documented range does not cover case (A) and an over-estimate is not a defect; recorded in
-    the report, Part 2.)"""
+    documented range does not cover case (A) and an over-estimate is not a defect.)"""
     r, _ = ratios("B")
     pos = next(k for k in r if k.startswith("defl") and ("+" in k or "positive" in k))
     for k in ("mass", pos):

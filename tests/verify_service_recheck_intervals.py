@@ -1,7 +1,6 @@
 """Independent re-check (PR #31, second round): D6 interval verdicts, D8 units, D11 limits.
 
-Expectations and tolerances are written in ``validation/reports/service-verification.md`` §9.1
-(R12–R15) before these tests were run.
+Expectations and tolerances (R12–R15) were written before these tests were run.
 
 Oracle (R12). The implementation evaluates with exact ``Fraction`` endpoints plus outward
 float rounding for ``sqrt`` and non-integer powers. This oracle is independent of it: each

@@ -1,7 +1,7 @@
 """Round-6 re-check of 253ea5a: ``_check_dt`` (R5-D2) and the overflow refusal of the four
-discretisations (R5-D3), report §21, items 2–4.
+discretisations (R5-D3), items 2–4.
 
-Expectations were committed before these tests were run (report §21.1). Every defect has a
+Expectations were committed before these tests were run. Every defect has a
 strict xfail naming its ID (``R6-Dk``; nits ``R6-Nk``).
 """
 
@@ -175,7 +175,7 @@ def test_at_the_overflow_boundary_output_is_finite_or_value_error(fn, kw):
     ``Φ``, ``Q_d``, ``atol``, ``atol_rigorous`` and ``atol_estimated``, and every refusal is
     ``ValueError``. All warnings are errors.
 
-    *Scope (harness correction, recorded in §21).*
+    *Scope (harness correction).*
     - For the Van Loan pair, ``Qc`` scales stay in 1e±3 and ``Δt ≤ 1e6`` (so
       ``‖MΔt‖ ≲ 1e8``). Beyond that, SciPy's ``expm`` can run for minutes or return finite
       garbage (R6-D6, reproduced on its own below). The ``Φ`` overflow boundary

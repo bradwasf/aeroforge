@@ -1,6 +1,6 @@
 # Study script for #62 round 2 (branch fix/avl-xfoil-accuracy). Run from the repository root:
 #   uv run --extra aero python validation/scripts/aero62r2_d12_variants.py OUT.json
-# Criteria: validation/reports/aero62-r2-preregistration.md §1 (committed before this script).
+# Criteria were committed before this script.
 """D12: chordwise convergence of asb.vlm variants V1-V4 on W0/W1/W2 (spanwise 4 and 16).
 
 V1 AeroSandbox (cosine, panel-diagonal normal); V2 uniform spacing; V3 cosine with the normal

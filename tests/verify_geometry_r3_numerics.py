@@ -1,7 +1,6 @@
 """Round-3 re-check of the mitre-trimmed wing loft and the RC2–RC4 fixes (third verifier).
 
-Expectations and tolerances: validation/reports/geometry-verification.md §11.1 (rows G1–G9,
-B1, B2), written and committed before any check was run. Summary:
+Expectations and tolerances (rows G1–G9, B1, B2) were written and committed before any check was run. Summary:
 
 * G1 every kinked shell is watertight, consistently oriented, V > 0 (exact topology).
 * G2 no station point of a panel lies beyond its joint planes: (r − r_LE,k)·n̂_out ≤ 1e-9 m.
@@ -28,7 +27,7 @@ and ``mesh`` (the part of a generator extended beyond a panel end is a single st
 which is what the loft builds: the end ring is replaced by the crossing and the extension is
 never subdivided). The oracle reproduces the implementer's closed-form prismatic limit
 (tests/test_geometry_kinks.py, itself derived independently of the loft) to 1.5e-13 m² and
-4e-15 m³, and self-converges to ≤ 2e-8 relative (measured; §11.2).
+4e-15 m³, and self-converges to ≤ 2e-8 relative (measured).
 """
 
 # The oracle block is a numerical prototype ported verbatim from the verifier's probe scripts;
@@ -382,7 +381,7 @@ def _secs_panels(panels, foil="2412", chord=1.0, twist=0.0, root=(0.0, 0.0, 0.0)
 
 
 def _winglet(k_deg, tk_deg):
-    """The second verifier's case (§9.3 RC2/RC3)."""
+    """The second verifier's case (RC2/RC3)."""
     k = R(k_deg)
     return [
         dict(le=[0, 0, 0], chord=1.5, twist=R(2), foil="2412"),
@@ -403,7 +402,7 @@ def _general(kink_deg, sign=1.0, dihedral=0.0):
 
 
 CASES = {
-    # §9 kinked configurations
+    # kinked configurations
     "P1 80deg winglet (RC2/RC3)": (_winglet(80, 0), True),
     "P2 36deg kink, twist -28.6 (RC2)": (_winglet(36, -28.6), True),
     "P3 fold 60 +y": (_secs_panels([(0, 3.0), (60, 0.8)], twist=R(5)), False),
@@ -518,7 +517,7 @@ def test_g1_g4_kinked_shell_watertight_no_overlap_no_fold(name, level):
 # Cases compared with the oracle. A4 and A12 are left out of the ORDER check only: their area
 # error is the small difference of chordwise and spanwise errors of opposite sign, so the
 # observed order is erratic (measured over levels 0–3: A4 1.98/2.09/2.34, A12 2.16/2.50/3.89),
-# while their volume orders and rho are in range. This is reported in §11.2 as a G5 expectation
+# while their volume orders and rho are in range. This is recorded as a G5 expectation
 # not met, not as a defect.
 ORACLE_CASES = [
     "P1 80deg winglet (RC2/RC3)",
@@ -542,7 +541,7 @@ def test_g5_g6_converges_to_independent_oracle_and_richardson_ratio(name):
     secs, sym = CASES[name]
     ac = _model(secs, sym)
     o = _oracle(secs, sym)
-    # Implementer, R4-G2 fix (§14.1): the loft's step face is now the exposed area, so the
+    # Implementer, R4-G2 fix: the loft's step face is now the exposed area, so the
     # oracle's area references have the ruled step face replaced by it (the verifier's own
     # exposed-area oracle); everything else unchanged
     o.update(exposed_area_reference(secs, sym, o))
@@ -581,7 +580,7 @@ def test_oracle_reproduces_the_closed_form_prismatic_mitre_limit():
 
 # ===================================================================== R3-G2
 @pytest.mark.slow
-# R3-G2 fixed (implementer, §12): each generator's stations are spread over its own trimmed
+# R3-G2 fixed (implementer): each generator's stations are spread over its own trimmed
 # range, so the extension beyond a panel end is subdivided with the panel.
 def test_r3_g2_estimate_valid_at_fine_settings_against_the_documented_surface():
     secs, sym = CASES["A12 short twisted 0024 panel after 90 kink"]
@@ -607,7 +606,7 @@ def test_g7_unquantified_exactly_above_half_a_panel(trim):
         assert comp.tags.get("mitre_fold_risk") == [1]
         assert e.wetted_area is None and e.volume is None and e.method.startswith("unquantified")
     else:
-        # Implementer, R4-G4 fix (§14): ``_estimate`` makes the three-argument call, whose
+        # Implementer, R4-G4 fix: ``_estimate`` makes the three-argument call, whose
         # lifting-surface estimate is now labelled "two_level_unchecked" (was "richardson");
         # the check stays exact.
         assert "mitre_fold_risk" not in comp.tags and e.method == "two_level_unchecked"
@@ -633,7 +632,7 @@ _DIVERGED = [
 ]  # fmt: skip
 
 
-# R3-G1 fixed (implementer, §12): crossings are bracketed and their residual checked, each
+# R3-G1 fixed (implementer): crossings are bracketed and their residual checked, each
 # trimmed generator is certified free of a second crossing, and an invalid joint is flagged
 # (`mitre_invalid`, open shell, no volume, error unquantified).
 @pytest.mark.parametrize(
@@ -754,7 +753,7 @@ def test_b2_partly_flat_body_area_estimate_is_valid():
     """Flat sheet (both sides, exact 2 m²) + line → ellipse loft (quadrature) + ellipse cap.
 
     Tolerance: the G6 band [0.95, 1.05] (measured 0.958; the area estimate stays a number on
-    a partly flat body, which §11.1 B2 expected to be unquantified, so it is checked here).
+    a partly flat body, which B2 expected to be unquantified, so it is checked here).
     """
 
     def lateral(phi):

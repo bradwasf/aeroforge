@@ -284,7 +284,7 @@ def test_d5_specific_messages():
 
 
 def test_report586_usage_policy_is_encoded_in_the_data():
-    """D4: the verifier's recommendation (benchmarks-verification.md §4) as per-value 'use'."""
+    """D4: the Report 586 usage policy encoded as a per-value 'use'."""
     facility = {"cl_alpha", "cd_min", "cl_max", "cl_opt", "x_ac_ahead"}
     n = {"scored": 0, "reference_only": 0, "excluded": 0, "not_scored": 0}
     for c in bl.load_cases():

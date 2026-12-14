@@ -1,7 +1,6 @@
 """Round-5 verifier's independent oracles and seeded generators (no tests here).
 
-Expectations and tolerances: validation/reports/geometry-verification.md §15.1, committed
-before any check was run. The tests are in ``verify_geometry_r5_*.py``. Nothing here calls
+Expectations and tolerances were committed before any check was run. The tests are in ``verify_geometry_r5_*.py``. Nothing here calls
 ``aeroforge.geometry.mesh.self_intersections`` or ``aeroforge.geometry.step_face``.
 
 * :func:`crossing_pairs` — exact triangle–triangle crossing test. Two triangles that share no
@@ -422,7 +421,7 @@ def oracle_exposed_area(secs, sym: bool, k: int = 1, n: int = 8000) -> float:
     (``verify_geometry_r3_numerics``: ``_Panel``, ``_crossing``), each sampled at ``n``
     points in the chordwise parameter and closed by the TE segment, by :func:`sym_diff_area`.
     The inscribed polygons converge as O(n⁻²): on A3/A4/A9 the value at n = 8 000 is within
-    1e-8 m² of the n → ∞ extrapolation (§15.3)."""
+    1e-8 m² of the n → ∞ extrapolation."""
     import verify_geometry_r3_numerics as V
 
     panels, joints, _ = V._wing_spec(secs, sym)

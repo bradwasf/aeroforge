@@ -1,7 +1,7 @@
 """Independent verification of the XFOIL 6.99 adapter (PR #34, T13).
 
 Written by the verifier, not the implementer. Expectations and tolerances were fixed in
-writing before each check ran (validation/reports/avl-xfoil-verification.md §1). References:
+writing before each check ran. References:
 XFOIL's own log read by this file's parser (convergence), analytic trends (compressibility,
 transition), and experiment: Ladson, NASA TM-4074 (1988), Table I, as transcribed in the
 benchmark database (validation/benchmarks/cases/ladson1988.naca0012.m015.free.json on
@@ -195,7 +195,7 @@ def ladson_case() -> dict | None:
     return json.loads(txt)
 
 
-#: Pre-registered (report §1, E-EXP) model-form tolerances: XFOIL vs experiment.
+#: Pre-registered (E-EXP) model-form tolerances: XFOIL vs experiment.
 EXP_TOL = {"cl_alpha": 0.10, "cd_min": 0.25, "cl_max": 0.15}
 LIN = 4.3  # |α| range of the slope fit and cd_min [deg] (tabulated points −4.25 … 4.25)
 

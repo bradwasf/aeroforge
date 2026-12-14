@@ -17,7 +17,7 @@
 //!   α0 = 0.6° from the stability axis and treated the stability-axis derivatives as body-axis
 //!   ones; the spiral root then differed by −17.6 % (tolerance 15 %) because the 0.6° axis
 //!   rotation shifts Cl_r/Cn_p by 3–5 % and the spiral root is a near-cancellation. Fixed by this
-//!   axis choice; tolerances unchanged (see validation report).
+//!   axis choice; tolerances unchanged.
 //! * Missing derivatives (CL_q, CY_p, CY_r) are zero, as in Teper's tables.
 //! * Thrust constant with speed (consistent with Teper's Xu = −2CD q̄S/(mU)), along body x at CG.
 //! * Uniform atmosphere with Teper's ρ; constant g0; mass m = Teper's 85.4 slug.
@@ -134,7 +134,7 @@ fn navion_teper_modes() {
     let ro = find(&lat, "roll_subsidence");
     let spi = find(&lat, "spiral");
     // (quantity, model, Teper, tolerance) — tolerances fixed before the first run, see module
-    // docs and the validation report: 3 % for frequencies/roll root, 10 % (phugoid ζ) and 5 %
+    // docs: 3 % for frequencies/roll root, 10 % (phugoid ζ) and 5 %
     // (Dutch-roll ζ) for damping ratios, 15 % for the spiral root (near-cancellation of
     // Clβ·Cnr − Cnβ·Clr makes it ≈ 7 % sensitive to 3-digit rounding).
     let rows = [

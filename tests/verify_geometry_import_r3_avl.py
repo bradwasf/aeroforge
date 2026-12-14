@@ -1,8 +1,7 @@
 """Round-3 verification of the AVL COMPONENT, hinge and role fixes (verify/geometry-import-r3,
 PR #42 fix round 2 at 290c43c).
 
-Expectations R3-A1 to R3-A6 were committed before running
-(validation/reports/geometry-import-verification.md §R3.1, cf99ca5). The oracle is AVL 3.52,
+Expectations R3-A1 to R3-A6 were committed before running (cf99ca5). The oracle is AVL 3.52,
 built with the project recipe into ``.tools/bin/avl``. It runs the verifier's original files
 in ``tests/data/geometry_import_verify/r3/avl/``.
 
@@ -178,7 +177,7 @@ def _camber() -> dict:
 @pytest.mark.oracle
 @needs_avl
 def test_r3_a6_camber_measured_on_r3_wings():
-    """The measured values (report §R3), recorded with their printed precision."""
+    """The measured values, recorded with their printed precision."""
     m = _camber()
     want = json.loads((R3 / "camber_r3.json").read_text())
     for k, v in want.items():

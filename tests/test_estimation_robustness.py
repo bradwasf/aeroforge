@@ -1,5 +1,4 @@
-"""Regression tests for the robustness defects D1–D9 of
-``validation/reports/estimation-verification.md`` (fixed on ``feat/estimation``).
+"""Regression tests for the estimation robustness defects D1–D9.
 
 The verifier's own tests (``tests/verify_estimation_*.py``) cover the headline behaviour of each
 defect; the tests here pin down the details of the chosen fixes (error types and messages,

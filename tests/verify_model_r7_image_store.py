@@ -1,6 +1,6 @@
 """Round-7 re-check, part 2: the loaded-image check (R6-5), corrupt records (R6-6), owners
-(R6-2) and key schema ``/7`` (inputs, stability). Reviewer's suite. Expectations:
-``validation/reports/model-graph-verification.md``, "Round-7 re-check (fix round 6)"."""
+(R6-2) and key schema ``/7`` (inputs, stability). Reviewer's suite; expectations were fixed
+before the first run."""
 
 from __future__ import annotations
 

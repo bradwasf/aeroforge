@@ -1,8 +1,7 @@
 """Round-3 re-check of the licence tooling after 3ea0146 (third independent verifier).
 
-Expectations: validation/reports/geometry-verification.md §11.1, rows L1-L4 (written before any
-check was run). Offline and fast: no downloads; the wheel contents (L2) were examined outside
-the test suite and are reported in the results, not here.
+Expectations: rows L1-L4 (written before any check was run). Offline and fast: no downloads;
+the wheel contents (L2) were examined outside the test suite, not here.
 
 Defects found are strict xfails named R3-L<n>.
 """
@@ -119,7 +118,7 @@ def test_l1_unpinned_locked_wheels_are_exactly_the_unreviewed_platforms():
 # (license_audit.py:351-360) and compared with uv.lock only in tests/test_license_audit.py.
 # Demonstration: replace the reviewed cadquery-ocp wheel's sha256 by a hash that is in no lock
 # file; the installed reviewed tag is still accepted with conditions and nothing fails.
-# R3-L1 fixed (implementer, §12): `wheels` hashes are checked against uv.lock at load, and
+# R3-L1 fixed (implementer): `wheels` hashes are checked against uv.lock at load, and
 # the installed files against the `record` digest of the reviewed wheel.
 def test_l1_audit_enforces_the_recorded_wheel_sha256(policy):
     raw = dict(policy.raw)
@@ -297,7 +296,7 @@ def test_l3_several_tags_accepted_by_intersection(policy):
 # "resolved" by default), is kept by _check_pins (license_audit.py:268-296) and makes that
 # version pass on every platform (here a Linux wheel), with no policy error. The policy.toml
 # header (licenses/policy.toml:245-246) says "other overrides for the package are policy errors".
-# R3-L2 fixed (implementer, §12): a pinned package has exactly one override; any second
+# R3-L2 fixed (implementer): a pinned package has exactly one override; any second
 # override is a policy error and the package is needs-review.
 @pytest.mark.parametrize(
     "extra", [{}, {"status": "resolved"}, {"accepted": True}], ids=["default", "resolved", "acc"]
@@ -314,7 +313,7 @@ def test_l3_second_pinned_version_without_wheels_does_not_pass(policy, extra):
 # (license_audit.py:264, 283, 290-294). On the real policy, a second pinned entry
 # `versions = "8.0.1.1.0"` placed before the reviewed one makes the unreviewed manylinux wheel
 # pass, with `failures()` empty.
-# R3-L3 fixed (implementer, §12): `versions` must be a list of exact strings (policy error
+# R3-L3 fixed (implementer): `versions` must be a list of exact strings (policy error
 # otherwise; no substring matching).
 @pytest.mark.parametrize("case", ["synthetic-substring", "synthetic-first", "real-cadquery-ocp"])
 def test_l3_versions_as_string_cannot_bypass_the_pin(policy, case):

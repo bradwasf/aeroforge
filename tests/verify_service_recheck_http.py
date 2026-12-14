@@ -1,6 +1,6 @@
 """Independent re-check (PR #31, second round): HTTP/WebSocket guard (D1, D2, D3, D4).
 
-Expectations R1–R9 and R16 are in ``validation/reports/service-verification.md`` §9.1, written
+Expectations R1–R9 and R16 were written
 before these tests ran. Confirmed defects are ``xfail(strict=True)`` with their RS id.
 
 Three levels:
@@ -205,7 +205,7 @@ def test_r2_ui_origins_and_no_origin_work_with_the_token(app, tok, origin):
     assert asgi(app, "GET", "/api/projects", H(tok=tok, origin=origin))["status"] == 200
 
 
-# RS4 retargeted in the combined web + service re-check (web-verification.md §6.4). Its premise
+# RS4 retargeted in the combined web + service re-check. Its premise
 # (docs/api.md recommending Swagger UI on /docs with Authorize, from where a same-origin POST got
 # 403) no longer exists: RS1 removed the page (docs_url=None) and the advice. What is still worth
 # pinning: no Swagger page is served, the docs no longer advise it, the API's own origin stays
@@ -450,7 +450,7 @@ def test_r7_docs_page_loads_no_third_party_script(good):
 
 
 def test_r7_fact_docs_page_script_sources(good):
-    """Record what /docs actually references (fact for the report)."""
+    """Record what /docs actually references."""
     html = good.get("/docs").text
     srcs = re.findall(r"(?:src|href)=[\"'](https?://[^\"']+)", html)
     print("\n/docs external references:", srcs)
@@ -500,7 +500,7 @@ class Live:
         env = {k: v for k, v in os.environ.items() if not k.startswith("AEROFORGE_")}
         env["AEROFORGE_STATE_DIR"] = str(self.state)
         self.proc = start_server(
-            # RW3 retarget (implementer, web-verification.md §7): a server without --ui-dir
+            # RW3 retarget (implementer): a server without --ui-dir
             # now serves a built web/dist by default; these tests were written for (and keep
             # testing) the separate-UI mode, so they pin it with --no-serve-ui.
             "--port", self.port, "--home", tmp / "home", "--no-serve-ui",
@@ -772,14 +772,14 @@ def test_live_r6_token_not_printed_on_stdout(live):
 
 
 
-# RS2 retargeted in the combined web + service re-check (web-verification.md §6.4). The original
+# RS2 retargeted in the combined web + service re-check. The original
 # test looked for ``#token=`` in the log. The URL now carries a launch code, so the old assertion
 # failed for a reason unrelated to RS2 (no match at all), which would have kept the strict xfail
 # "passing" forever. The "one-time" claim is now tested on what the server really prints.
 def test_live_r6_launch_link_is_one_time(live):
     log = live.log.read_text()
     assert "#token=" not in log
-    # RW2 retarget (implementer, web-verification.md §7): stdout is a file, so the server
+    # RW2 retarget (implementer): stdout is a file, so the server
     # prints no code, only the path of the owner-only file that holds the link.
     assert "#launch=" not in log
     lfile = live.state / "server" / f"launch-url-{live.port}"

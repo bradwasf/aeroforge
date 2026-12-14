@@ -1,5 +1,5 @@
-"""Round-6 verifier (§17): R5-G2 warning (W1), R5-G4 refusal (W2), R5-L1 licence walk (L1,
-L2). Criteria fixed in §17.1 before running."""
+"""Round-6 verifier: R5-G2 warning (W1), R5-G4 refusal (W2), R5-L1 licence walk (L1,
+L2). Criteria fixed before running."""
 
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
 """Round-6 re-check (verifier) of fix round 6 (R5-1 … R5-7): independent checks and strict xfails.
 
-Expectations: validation/reports/aero-adapters-verification.md, "Round-6 re-check" (committed
-before any run). Data: validation/reports/aero-r6-recheck.json, produced by
+Expectations were committed before any run. Data: validation/reports/aero-r6-recheck.json, produced by
 validation/scripts/verify_aero_r6_recheck_study.py (the verifier's own geometries) and analysed
 by validation/scripts/verify_aero_r6_recheck_analyse.py.
 """

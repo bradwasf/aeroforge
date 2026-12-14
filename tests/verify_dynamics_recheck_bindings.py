@@ -1,7 +1,6 @@
 """Re-check (second independent verifier) of the dynamics fixes through the Python bindings.
 
-EXPECTATIONS (written before the first run; report validation/reports/dynamics-verification.md
-§10):
+EXPECTATIONS (written before the first run):
 
 * RC-PY1 (D4): a guess for a non-free control does not change the value it is held at (exact)
   and the warning is present in the JSON returned by the core (``TrimResult.raw["warnings"]``).

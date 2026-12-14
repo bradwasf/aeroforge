@@ -1,5 +1,5 @@
 """Independent verification of patch 0002 (linear MPI partition without ParMETIS) and of SU2's
-parallel variants against serial (validation/reports/airfoil-cfd-verification.md, A2/A3).
+parallel variants against serial (checks A2/A3).
 
 What patch 0002 must do (read in SU2 8.6.0: CLinearPartitioner::Initialize,
 CPhysicalGeometry::LoadLinearlyPartitionedPoints, CDriver::InitializeGeometryFVM): rank r owns
@@ -8,7 +8,7 @@ floor(N/n) + (r < N mod n). The partition-map test reads the owner of every poin
 volume output (`VOLUME_OUTPUT= (COORDINATES, MPI)`, field RANK) and compares it with that rule, for
 1-4 ranks on an even (3 704) and an odd (3 591) point count.
 
-The agreement tests compare MPI with serial (tolerances fixed in the report before running):
+The agreement tests compare MPI with serial (tolerances fixed before running):
 |dcl| <= 1e-5, |dcd| <= 1e-6, log10 rms[rho] <= -9.5. A halo-exchange error would give O(1e-2)
 differences or divergence; block-ILU per rank only changes the linear-solver path. The MPI
 comparison runs 10 000 iterations: the first run at 5 000 failed for 4 ranks (dcl 1.07e-5) because

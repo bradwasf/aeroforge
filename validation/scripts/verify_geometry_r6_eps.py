@@ -1,4 +1,4 @@
-"""§17 M3: actual round-off of the computed vertex y against ε = 64 u · scale (observation).
+"""M3: actual round-off of the computed vertex y against ε = 64 u · scale (observation).
 
 Every call of ``_PanelGeometry.ring`` / ``points`` / ``grid`` made while lofting is recorded
 (the float parameter ``u`` and the float result), then the same formula is evaluated with

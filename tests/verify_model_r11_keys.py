@@ -1,6 +1,5 @@
 """Round-11 re-check of fix round 10 (R10-1 to R10-4, key schema ``/11``). Reviewer's suite
-(independent of the implementer). Expectations:
-``validation/reports/model-graph-verification.md``, "Round-11 re-check (fix round 10)". Every
+(independent of the implementer). Expectations were fixed before the first run. Every
 defect is a strict xfail with a minimal reproducer.
 
 Pattern of the edit tests (as in rounds 7 to 10): a project helper written with value 1.0, a

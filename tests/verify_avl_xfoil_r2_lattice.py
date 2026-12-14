@@ -1,7 +1,6 @@
 """Round-2 independent re-check of the AVL lattice-refinement study (D3, PR #34).
 
-Expectations R2-4 in validation/reports/avl-xfoil-verification.md §14.1, written before
-these ran. Reference values are finer AVL lattices run here (not the implementer's numbers),
+Expectations R2-4 were written before these ran. Reference values are finer AVL lattices run here (not the implementer's numbers),
 except the core-free x_np values 0.8496/0.8499/0.8499 m, which are the implementer's claim
 under test.
 """

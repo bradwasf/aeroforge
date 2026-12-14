@@ -1,7 +1,7 @@
-"""Verifier, round 3 (validation/reports/desktop-verification.md §4.1): fix round 3 (4ad6e88) and
+"""Verifier, round 3: fix round 3 (4ad6e88) and
 measured-floor platform minimums, beyond the implementer's tests and the round-1/round-2 verifier tests.
 
-Expectations were committed before any of these ran (§4.1). Defects are strict xfails (DV-n);
+Expectations were committed before any of these ran. Defects are strict xfails (DV-n);
 observations are plain tests that pin today's behaviour and say so in their names. Every
 process here is started by this module and signalled only by its own PID; ports come from the
 round-2 verifier range (``verify_desktop_orphans.PORTS``), never 47610.
@@ -33,7 +33,7 @@ import verify_desktop_orphans as O  # noqa: E402
 from aeroforge.server.cli import SHUTDOWN_GRACE_S  # noqa: E402
 
 posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and watchdog")
-#: §4.1: a bounded shutdown takes at most SHUTDOWN_GRACE_S + 1 s (scheduling slack)
+#: A bounded shutdown takes at most SHUTDOWN_GRACE_S + 1 s (scheduling slack)
 BOUNDED = SHUTDOWN_GRACE_S + 1.0
 URL = "https://evil.example.com/collect"
 
@@ -81,7 +81,7 @@ def test_dv19_control_a_real_test_module_is_still_cut_and_later_code_scanned(tmp
     assert any("evil.example.com" in p for p in probs) and not any("t.example" in p for p in probs)
 
 
-# Minimal reproducers kept from the rustc-oracle fuzz (report §4.2): each is valid Rust
+# Minimal reproducers kept from the rustc-oracle fuzz: each is valid Rust
 # (rustc 1.100.1, edition 2024) and the URL after the test module must be found.
 FUZZ_FORMS = [
     'br"\\"',
@@ -132,7 +132,7 @@ def test_r3_17_no_unicode_digit_other_than_ascii_is_accepted_anywhere_in_a_tag()
 
 
 def test_observation_tag_re_accepts_ascii_forms_that_are_not_semver():
-    """Observation (§4.1 R3-17): leading zeros and empty or zero-padded pre-release identifiers
+    """Observation (R3-17): leading zeros and empty or zero-padded pre-release identifiers
     pass TAG_RE; SemVer §2/§9 forbid them. A release with such a version can never be offered
     (the client's semver parser refuses it), so it fails closed."""
     for t in ("v01.2.3", "v1.2.3-.", "v1.2.3-a..b", "v1.2.3-01"):
@@ -414,7 +414,7 @@ def test_r3_15b_open_connections_never_delay_the_cleanup_past_the_bound(tmp_path
     assert gone is not None and took <= BOUNDED, (took, (tmp_path / "s.log").read_text()[-1500:])
     assert O._files(state) == []
     # uvicorn re-raises a captured SIGTERM after its shutdown (cli._server_class docstring), so
-    # the SIGTERM path ends with -SIGTERM; §4.1 said "exit 0" for every trigger (report §4.2 T-r3-1)
+    # the SIGTERM path ends with -SIGTERM; the expectation said "exit 0" for every trigger (T-r3-1)
     assert p.returncode == (-signal.SIGTERM if how == "sigterm" else 0), p.returncode
 
 
@@ -605,7 +605,7 @@ def test_r3_15c_observation_the_orphan_with_a_job_has_already_cleaned_up_and_clo
 
 
 DV21 = (
-    "defect DV-21 (Low, residual of DV-16; found by the rustc-oracle fuzz, report §4.2): the "
+    "defect DV-21 (Low, residual of DV-16; found by the rustc-oracle fuzz): the "
     "lexer reads an `r` that follows a lifetime quote (`'r`) or a raw identifier `r#r` as a raw "
     "string prefix, so a string literal right after it is mis-lexed and the module's closing "
     "brace is never found: everything after the test module is cut out. Both inputs are valid "
@@ -629,7 +629,7 @@ DV22 = (
     "defect DV-22 (Low): the platform-minimum equality test checks the release notes and the design doc by "
     "substring presence only (`f'macOS {M}' in notes`), and process.md, testing.md and "
     "code-signing.md not at all, although the PR says every statement is kept equal by the "
-    "test. Measured (report §4.2 M-4): 7 of 16 single-statement drifts pass the test"
+    "test. Measured (M-4): 7 of 16 single-statement drifts pass the test"
 )
 
 
@@ -726,14 +726,14 @@ DV23 = (
     "defect DV-23 (Nit): service::tests::every_child_process_starts_without_a_console_window "
     "flags a line only if it contains `Command::new(`; a spawn through an aliased import "
     "(`use std::process::Command as Proc; Proc::new(..)`) compiles and passes the guard, "
-    "measured by mutation (report §4.2). No such spawn exists in the tree today (§4.2 R3-18)"
+    "measured by mutation. No such spawn exists in the tree today (R3-18)"
 )
 
 
-#: Round 4 (report §5): fix round 4 replaced DV-18's one-line rule by `spawn_offenders`. The
+#: Round 4: fix round 4 replaced DV-18's one-line rule by `spawn_offenders`. The
 #: round-3 helper below re-applied the OLD rule (so its DV-23 xfail could never pass). It now
 #: transliterates the NEW Rust rule, pinned to the Rust source text (re-check on any change).
-#: The real Rust test was also run on mutated sources (report §5.2, DV-23 mutation table).
+#: The real Rust test was also run on mutated sources (DV-23 mutations).
 #: Fix round 5 (implementer, DV-32/DV-33): the Rust rule now masks comments and literal contents
 #: (`mask_rust`), cuts out test modules wherever they are (`strip_test_modules`) and walks
 #: sub-directories; transliterated below line for line, pins updated (test bodies unchanged).
@@ -966,7 +966,7 @@ def test_r3_18_control_a_direct_spawn_is_flagged():
 
 
 # DV-23 fixed in f3a3245 (`spawn_offenders`); marker removed in round 4 after retargeting the
-# helper to the new rule (report §5.2)
+# helper to the new rule
 def test_dv23_an_aliased_spawn_is_flagged_by_the_dv18_guard():
     code = 'pub fn f() {\n    use std::process::Command as Proc;\n    let _ = Proc::new("cmd");\n}'
     assert _dv18_guard_offenders(code)

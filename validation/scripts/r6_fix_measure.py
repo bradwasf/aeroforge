@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002, RUF003
-"""Round-6 fixes (report §22): gate margins, slip rates, cost and the exact-work budget.
+"""Round-6 fixes: gate margins, slip rates, cost and the exact-work budget.
 
 * ``gate``: the spectral gate on the ESKF's ``Q_d`` with the round-6 code (zero rows removed,
   ``r̂`` from the scaled ``atol``), on the round-6 verifier's inputs

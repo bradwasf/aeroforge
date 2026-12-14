@@ -8,7 +8,7 @@ header, uint32 count, 50-byte facets; OBJ ``v``/``g``/``f``; GLB container and a
     STRUCT_TO_THREE = [[0, -1, 0], [0, 0, 1], [-1, 0, 0]]   (three.x = −y, three.y = z, three.z = −x)
 
 A third-party round trip with ``trimesh`` and the Khronos glTF-Validator was run outside the
-repository (scratch environment); results are in validation/reports/geometry-verification.md.
+repository (scratch environment).
 Tolerances: T11 (1e-6 m float32), T12 (exact matrix).
 """
 

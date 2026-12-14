@@ -1,6 +1,6 @@
-"""Focused re-check of RW1-RW6 (web-verification.md §8): live servers.
+"""Focused re-check of RW1-RW6: live servers.
 
-Expectations F4-F8 and F10-F12 are in ``validation/reports/web-verification.md`` §8.1, written
+Expectations F4-F8 and F10-F12 were written
 and committed before these tests ran. A confirmed defect is a strict xfail named with its
 ``RW`` id.
 
@@ -538,7 +538,7 @@ def _ui_headers_ok(h: dict[str, str]) -> list[str]:
 @posix_only
 def test_f11_every_static_status_carries_the_ui_headers(served, tmp_path):
     # a directory without search permission: StaticFiles' stat fails with EACCES -> 503
-    # (was 401; O17 fix maps PermissionError to 503 - retarget (implementer, web-verification.md §13))
+    # (was 401; O17 fix maps PermissionError to 503 - retarget (implementer))
     os.chmod(tmp_path / "dist" / "lockdir", 0o000)
     try:
         cases = [

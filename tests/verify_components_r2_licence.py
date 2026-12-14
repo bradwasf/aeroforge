@@ -1,8 +1,7 @@
 """Round-2 independent verification (T23, PR #38 at ec0a095): dependency closure, licence
 acceptance, the D8 static-link declaration check and payload notices.
 
-Throwaway keys and CA only. Strict xfails name the round-2 defect IDs (R2-…) of
-``validation/reports/components-verification.md``.
+Throwaway keys and CA only. Strict xfails name their defect IDs (R2-…).
 """
 
 from __future__ import annotations

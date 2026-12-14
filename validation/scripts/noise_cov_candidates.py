@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Evidence for the candidate list of the declared-error rule (report §14.1; noise-covariance acceptance strict by default, round-off declared via ``atol``).
+"""Evidence for the candidate list of the declared-error rule (noise-covariance acceptance strict by default, round-off declared via ``atol``).
 
 For several families of matrices that are PSD up to a declared error ``atol``, count how often
 each PSD candidate of :func:`aeroforge.estimation._linalg._declared_candidate` (taken alone) is
@@ -21,20 +21,20 @@ Families
   ``van_loan_bounded``.
 
 * ``eig-1e-13-10k`` (round 3): the verifier's 10,000-matrix re-run of ``eig-1e-13``
-  (seed 2026_33, report §15.3, 3b).
+  (seed 2026_33, 3b).
 * ``eig-beyond-λ`` (round 3): ``V diag(1, 0.3, λ) Vᵀ``, λ ∈ {−1.2, −1.6, −1.9}·1e-13, with the
   ``atol`` of the −1e-13 family (seed 3, as the verifier's 3c test). Each matrix is checked
   exactly to be farther than ``atol`` from every PSD matrix (``certified_infeasible``); the
   rule must reject those at 1×.
 
-Slack (round 2, report §14.8): for every case the *required slack* is the smallest ratio
+Slack (round 2): for every case the *required slack* is the smallest ratio
 ``max |cand − M|/atol`` over the strict-accepted candidates (the matrix itself counts with
 ratio 0), and the declared rule is re-run with ``k·atol`` for ``k`` in ``SLACKS``. The
 recommendation rule ("the smallest power of two ≥ the largest required slack") was written into
 this script before it was first run in that session, but it was committed together with its
-results in ba3866f, so the git history does not show it was fixed first (R3-D5, report §15).
+results in ba3866f, so the git history does not show it was fixed first (R3-D5).
 The recommendation is withdrawn in round 3: the declared rule is now monotone in ``atol`` and
-complete, so no slack is needed (report §16). The ``required_slack_*`` fields are kept as the
+complete, so no slack is needed. The ``required_slack_*`` fields are kept as the
 record; ``declared_accepted*`` now use the round-3 rule, and ``declared_accepted_round2_rule``
 the round-2 rule (candidate search only, ``_linalg._declared``) for comparison.
 

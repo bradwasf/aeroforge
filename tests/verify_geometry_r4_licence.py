@@ -1,8 +1,7 @@
 """Round-4 re-check of the licence tooling after 3ace7c4 (fourth independent verifier).
 
-Expectations: validation/reports/geometry-verification.md §13.1, rows L1–L4 (committed before
-any check was run). Offline and fast: the 14 reviewed wheels were downloaded and digested
-outside the suite (§13.3); here the documented `record` definition is re-implemented
+Expectations: rows L1–L4 (committed before any check was run). Offline and fast: the 14
+reviewed wheels were downloaded and digested outside the suite; here the documented `record` definition is re-implemented
 independently and the installed-file check is attacked on a synthetic distribution in
 ``tmp_path`` (never the real environment).
 
@@ -60,7 +59,7 @@ def _pins() -> dict[str, dict]:
 def test_l1_installed_record_digest_is_the_reviewed_macos_wheel(name):
     """Tolerance: exact. Independent digest == audit digest == the policy's entry for the
     installed wheel's tag (the macOS arm64 entry on the reviewing host: the reviewed wheel's
-    digest, recomputed from the downloaded wheel in §13.3). The entry is looked up by the
+    digest, recomputed from the downloaded wheel). The entry is looked up by the
     installed WHEEL tags; an installed wheel with no reviewed entry (e.g. win_amd64, inventoried
     in the policy evidence but needs-review) must be reported needs-review by the audit, and the
     test then xfails with that reason: it never passes."""
@@ -192,7 +191,7 @@ def test_l3_listed_file_replaced_by_symlink_to_modified_copy_is_reported(site):
     assert rc is not None and any("differs" in p for p in rc.problems)
 
 
-# R4-L1 fixed (implementer, §14): the walk follows symlinked directories (os.walk with
+# R4-L1 fixed (implementer): the walk follows symlinked directories (os.walk with
 # followlinks, a real-path loop guard) and reports each one, and every file under it that
 # the RECORD does not list.
 def test_r4_l1_symlinked_directory_inside_the_package_is_reported(site):
@@ -202,7 +201,7 @@ def test_r4_l1_symlinked_directory_inside_the_package_is_reported(site):
     assert rc is not None and rc.problems, "unlisted libevil.dylib behind a symlinked dir"
 
 
-# R4-L1 fixed (implementer, §14): a file under __pycache__ must be the bytecode of a
+# R4-L1 fixed (implementer): a file under __pycache__ must be the bytecode of a
 # listed, verified source (name, magic number, and the code object compared with a fresh
 # compile of that source); anything else is reported.
 def test_r4_l1_non_bytecode_file_in_pycache_is_reported(site):

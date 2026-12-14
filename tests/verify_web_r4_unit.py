@@ -1,6 +1,6 @@
 """Independent re-check of RW7-RW8 (round 4), in-process part.
 
-Expectations E1-E9 are in ``validation/reports/web-verification.md`` §10.1, written and committed
+Expectations E1-E9 were written and committed
 before these tests ran. A confirmed defect is a strict xfail named with its ``RW`` id. No test
 here binds a port; ``PORT`` only names files.
 """
@@ -139,12 +139,12 @@ def test_e5_directory_acls_alone_only_deny_service(tmp_path):
     assert pinned is not None, why
     _acl(dist, "everyone allow add_file,delete_child")
     c = _client(tmp_path, pinned)
-    # RW9 retarget (implementer, web-verification.md §11): add_file/delete_child for a
+    # RW9 retarget (implementer): add_file/delete_child for a
     # principal other than the user is now refused per request (was: still served, 200).
     assert c.get("/").status_code == 403
     subprocess.run(["chmod", "-N", str(dist)], check=True)  # drop the ACL: served again
     assert c.get("/").status_code == 200
-    # c6160f8 retarget (verifier, §10): the test seam is now _meta(path, st) -> (uid, gid, mode)
+    # c6160f8 retarget (verifier): the test seam is now _meta(path, st) -> (uid, gid, mode)
     real_meta = uitree._meta
     planted = dist / "assets" / "app.js"
     try:
@@ -375,7 +375,7 @@ def test_e5_fact_check_then_open_by_path_is_not_atomic(tmp_path, monkeypatch):
 # E5 (viii) — the owner seam cannot be reached from configuration
 # =========================================================================================
 def test_e5_owner_seam_is_unreachable_from_config_env_or_cli():
-    """c6160f8 retarget (verifier, §10): the seam is ``_meta`` and the explicit rule takes a
+    """c6160f8 retarget (verifier): the seam is ``_meta`` and the explicit rule takes a
     ``code_dir`` (tests and ``dry_run_ui_dir`` only); neither is reachable from production."""
     pkg = ROOT / "python" / "aeroforge"
     users = [f.relative_to(ROOT).as_posix() for f in pkg.rglob("*.py")
@@ -397,7 +397,7 @@ def test_e5_owner_seam_is_unreachable_from_config_env_or_cli():
 
 @posix_only
 def test_e5_default_tree_never_gets_root_owner_ok(tmp_path):
-    """c6160f8 retarget (verifier, §10): the default tree's writer set is the user alone."""
+    """c6160f8 retarget (verifier): the default tree's writer set is the user alone."""
     root = _checkout(tmp_path)
     _, pinned, why = _pin_default(root)
     assert pinned is not None, why
@@ -689,7 +689,7 @@ def test_e3_library_default_still_includes_the_dev_origins(tmp_path):
 
 
 # =========================================================================================
-# E7 — the §9.2 retargets: C16 is not vacuous
+# E7 — the retargets: C16 is not vacuous
 # =========================================================================================
 def test_e7_c16_scan_is_not_vacuous():
     pkg = ROOT / "python" / "aeroforge"

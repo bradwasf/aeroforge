@@ -1,4 +1,4 @@
-"""Round-5 verifier: S2 grid-entry counts, S4 level dependence, N3 regression (§15.1).
+"""Round-5 verifier: S2 grid-entry counts, S4 level dependence, N3 regression.
 
 Usage: uv run python validation/scripts/verify_geometry_r5_misc.py OUT.json
 Observation script, not a test.

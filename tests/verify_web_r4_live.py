@@ -1,12 +1,12 @@
 """Independent re-check of RW7-RW8 (round 4), live servers.
 
-Expectations E1-E9 are in ``validation/reports/web-verification.md`` §10.1, written and committed
+Expectations E1-E9 were written and committed
 before these tests ran. Every server is a real ``aeroforge-server`` started here on a free port in
 47800-47819 (checked by binding it first), bound to 127.0.0.1 only and stopped in a ``finally``.
 47610 and 47611 are never bound: "47611" below is only an ``Origin`` header value. No token is
 printed: assertions compare values and failure messages show status lines only.
 
-Served-mode coverage restored here (§9.2 moved the ``server`` fixture of
+Served-mode coverage restored here (an earlier change moved the ``server`` fixture of
 ``verify_web_recheck_live.py`` to ``--no-serve-ui``): C10 (printed code, single use), C4 (the
 exchange race) and C13 (the WebSocket subprotocol), against the default served UI with no
 ``--ui-origin``, which e2e never runs (its ``served`` project passes ``--ui-origin``).
@@ -148,7 +148,7 @@ def served(tmp_path):
 
 
 # =========================================================================================
-# C10 / C4 / C13 in served mode (coverage lost by the §9.2 fixture retarget)
+# C10 / C4 / C13 in served mode (coverage lost by the fixture retarget)
 # =========================================================================================
 @needs_dist
 @posix_only
@@ -280,7 +280,7 @@ def test_r4_rw7_chain_lost_origin_file_aeroforge_ui_exits_2(served, tmp_path):
 # E4 / E6 — bounded shutdown, and the desktop sidecar's launch shape
 # =========================================================================================
 def _hold_exchange(port: int, origin: str) -> socket.socket:
-    """An unauthenticated, unfinished UI-Origin POST /api/auth/exchange (§8 F8 hold)."""
+    """An unauthenticated, unfinished UI-Origin POST /api/auth/exchange (F8 hold)."""
     s = socket.create_connection(("127.0.0.1", port), timeout=5)
     s.sendall((f"POST /api/auth/exchange HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {origin}"
                "\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"co")
@@ -360,7 +360,7 @@ def test_r4_desktop_launch_shape_starts_serves_and_cleans_up(tmp_path):
 @needs_dist
 @posix_only
 def test_r4_fact_held_exchange_exit_time_vs_desktop_sigkill(served):
-    """Observation O3 (desktop, #36): with the §8 hold open, the server exits ≈ its 10 s grace
+    """Observation O3 (desktop, #36): with the hold open, the server exits ≈ its 10 s grace
     after SIGTERM, plus cleanup. feat/desktop's service::stop sends SIGTERM and SIGKILLs after
     the same 10 s, so with a held request the SIGKILL can land before the cleanup runs (state
     files left; the next start removes the token file first). Bounds stated before the run:

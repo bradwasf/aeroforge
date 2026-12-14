@@ -1,7 +1,7 @@
 """Round-3 re-check of fix round efe45cf (re-check defects R1–R6), independent reviewer.
 
-Expectations and tolerances were written in validation/reports/aero-adapters-verification.md
-("Round-3 re-check") before these tests were run; each test docstring restates its own.
+Expectations and tolerances were written before these tests were run; each test docstring
+states its own.
 Exact comparisons of two AeroSandbox runs that see identical or mirror-image inputs use
 1e-9 relative + 1e-12 absolute (round-off of a dense solve; NeuralFoil is evaluated on an
 airfoil and its flipped twin). Defects found here are strict xfails named N1, N2, …

@@ -1,4 +1,4 @@
-"""Compare binscan's ELF parser with GNU readelf on real binaries (validation/reports/components.md).
+"""Compare binscan's ELF parser with GNU readelf on real binaries.
 
 Run inside a Linux container that has binutils, with no network, e.g.:
 

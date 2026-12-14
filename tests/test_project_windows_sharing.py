@@ -7,7 +7,7 @@ shown on Windows by ``test_replace_waits_for_a_reader_to_close_the_file``
 (``tests/test_windows_only.py``) and ``tests/test_result_store_sharing.py``, in the gates of
 ``scripts/windows/run_tests.ps1``.
 
-The conflict (reasoned in validation/reports/web-store-merge-verification.md F1): readers hold
+The conflict: readers hold
 ``log.head``/``log.jsonl``/``project.json`` open without ``FILE_SHARE_DELETE`` (Python's
 default), so a writer's ``os.replace`` of that file fails with ERROR_SHARING_VIOLATION (32) or
 ERROR_ACCESS_DENIED (5) for as long as the read lasts; a reader opening a file a replace has

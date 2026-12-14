@@ -1,7 +1,7 @@
 """Re-check 2 of ``as_noise_covariance`` after the R1 fix in b2b8e59.
 
-Expectations and tolerances were written in validation/reports/estimation-verification.md §13.1
-(committed in 84ed871) before any of these checks was run; the item labels A1…A7 refer to it.
+Expectations and tolerances (items A1…A7) were committed in 84ed871 before any of these checks
+was run.
 
 Oracle: exact rational arithmetic. Every float is an exact rational, so "S + t·diag(S) is PSD"
 (⇔ λ_min of the correlation form ≥ −t, by congruence with D = diag(√Sᵢᵢ)) is decided exactly by
@@ -102,7 +102,7 @@ def _cases(rng, n_cases):
 
 # --- A1-A3: invariance, rejection of indefinite matrices, acceptance of near-singular PSD -------
 
-# Fixed (validation/reports/estimation-verification.md §14); kept as the record.
+# Fixed; kept as the record.
 T2 = (
     "defect T2 (medium; residual R1): steps 2 and 4 of as_noise_covariance (_linalg.py:82-102) "
     "are not scale-free: a negative or zero variance is tolerated relative to its own row, and "
@@ -193,7 +193,7 @@ def test_a4_extreme_but_valid_accepted_finite_and_idempotent(m):
     np.testing.assert_array_equal(as_noise_covariance(out, m.shape[0], "M"), out)
 
 
-# Fixed (validation/reports/estimation-verification.md §14); kept as the record.
+# Fixed; kept as the record.
 T4 = (
     "defect T4 (low): as_noise_covariance has no overflow guard (_linalg.py:110-120). For "
     "|entries| ≳ 9e307, symmetrize overflows and an accepted matrix is returned with inf "
@@ -224,7 +224,7 @@ def test_a4_huge_valid_matrix_returns_finite_or_is_rejected():
 
 # --- A5: the rule cannot be fooled --------------------------------------------------------------
 
-# Fixed (validation/reports/estimation-verification.md §14); kept as the record.
+# Fixed; kept as the record.
 T1 = (
     "defect T1 (high; regression of b2b8e59): the zero-variance check of as_noise_covariance "
     "(_linalg.py:93-96) inspects only the ROW a[idx, :] of a zero-variance component, and the "
@@ -326,7 +326,7 @@ def test_a6_accepted_r_never_gives_negative_posterior_variance(r):
 def test_a6_same_matrices_rejected_in_other_units():
     """Documented T2's non-invariance (accepted as given, rejected after rescaling component 2).
 
-    Implementer (§14): with T2 fixed the verdict is the same in both units, so the first
+    Implementer: with T2 fixed the verdict is the same in both units, so the first
     assertion, which encoded the defect (``assert accepted(r)``), is inverted. The second
     assertion is unchanged.
     """
@@ -360,7 +360,7 @@ T3 = (
     "rule rejected 0/1000"
 )
 
-# Implementer (§14): an undeclared round-off on a cancellation-dominated
+# Implementer: an undeclared round-off on a cancellation-dominated
 # matrix is rejected on purpose; the T3 text above is kept as the record of the finding. The
 # same matrices are accepted through the declared-error path in
 # tests/test_estimation_noise_cov_declared.py::test_t3_cancelling_products_accepted_with_declared_atol.

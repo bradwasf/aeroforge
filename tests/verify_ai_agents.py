@@ -1,7 +1,7 @@
 """Independent verification of local agent CLI integration, autonomous agent tier, and always-present assistant.
 
-Written by the verifier, not the implementer. Criteria were committed before testing
-(validation/reports/ai-agents-verification.md §0). Every defect is a strict xfail with a
+Written by the verifier, not the implementer. Criteria were committed before testing.
+Every defect is a strict xfail with a
 minimal reproducer; the passing tests are independent re-checks of the claims in
 docs/design/ai-agents.md.
 

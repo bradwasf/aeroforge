@@ -121,7 +121,7 @@ def _r1() -> dict:
 #: Points outside the pre-registered bands on the first run (measured ratio model/data). The
 #: element overpredicts thrust most at low collective and high solidity, where the blade works
 #: at small angle of attack: TN 626 Table VI gives secant lift slopes of 4.7 /rad at 1.6°, 5.1
-#: at 3.2° and 5.3 at 4.9° for NACA 0015 at Re 2.42e5, below the report's mean 5.75 that the
+#: at 3.2° and 5.3 at 4.9° for NACA 0015 at Re 2.42e5, below TN 626's mean 5.75 that the
 #: linear-lift element uses; the element also has no tip loss (bradwasf/aeroforge#177).
 CT_OUT = {
     ("table_III", 4): 1.130,

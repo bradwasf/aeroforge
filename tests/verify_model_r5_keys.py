@@ -5,7 +5,7 @@ a node whose behaviour changes between two key computations (in process, or an e
 two processes sharing a persistent ``ResultStore``) is ``executed``, never ``cached``, unless
 ``docs/modules/graph.md`` lists the route under "Still not covered — bump ``version``".
 All checks are exact (outcome strings, key equality, output values).
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report).
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID).
 """
 
 from __future__ import annotations
@@ -697,9 +697,8 @@ def test_t_set_frozenset_mappingproxy_and_nan_sign_are_tagged_exactly():
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="superseded by round-6 R6-3 (fix round 6): NaN payloads now get distinct keys, so "
-    "the last assertion (payloads share a key) fails by design; body left unchanged, see the "
-    "report, 'Implementer resolution of round 6'",
+    reason="superseded: NaN payloads now get distinct keys, so the last assertion (payloads "
+    "share a key) fails by design; body left unchanged",
 )
 def test_t_behaviour_of_the_shared_pairs():
     """What the shared tags lose: a frozenset is hashable (usable as a dict key) and a set is

@@ -1,9 +1,9 @@
 """Round-4 re-check of R3-G1 (joint validity) and R3-G2 (Richardson gate) at 666356c.
 
-Expectations and tolerances: validation/reports/geometry-verification.md §13.1, committed
-before any check was run (rows V1–V3, R1–R4, O1). Independent oracle and step-face integrals:
+Expectations and tolerances (rows V1–V3, R1–R4, O1) were committed before any check was
+run. Independent oracle and step-face integrals:
 ``verify_geometry_r4_oracle.py`` (validity) and the r3 oracle ``verify_geometry_r3_numerics``.
-Strict xfails name round-4 defect IDs (§13.4).
+Strict xfails name round-4 defect IDs.
 """
 
 
@@ -68,7 +68,7 @@ def test_v1_curvature_bound_dominates_the_exact_second_derivative(name, monkeypa
     """V1: |g''| ≤ M on every certified generator range (2 049 points each).
 
     Tolerance: ratio ≤ 1 (M carries a 1 + 1e-9 factor; measured max 1/(1 + 1e-9) over
-    25 353 generator × plane pairs, §13.3). Also covered by the §13 random sample (267 calls).
+    25 353 generator × plane pairs). Also covered by a random sample (267 calls).
     """
     calls = []
     real = loft._certify
@@ -149,7 +149,7 @@ def _u_turn():
     return V._secs_panels([(0, 3.0), (100, 0.4), (230, 1.0)], foil="0012")
 
 
-# R4-G1 fixed (implementer, §14): after lofting, every wing is checked for transversal
+# R4-G1 fixed (implementer): after lofting, every wing is checked for transversal
 # intersections between non-adjacent triangles (mesh.self_intersections, uniform-grid broad
 # phase); a hit makes it an invalid (open) shell, tagged self_intersecting, with no volume and
 # no numerical error, like an invalid joint.
@@ -164,13 +164,13 @@ def test_r4_g1_interpenetrating_panels_get_no_estimate():
 # ============================================================ R4-G2: folded step faces
 @pytest.mark.slow
 def test_o1_a4_oracle_step_face_is_right_and_the_mesh_limit_is_the_triangulated_one():
-    """O1 (§12.4 dispute). The r3 oracle integrates the ruled strip ∫∫|α + βs| correctly; the
+    """O1 (dispute). The r3 oracle integrates the ruled strip ∫∫|α + βs| correctly; the
     implementer's dense polygon converges to the triangulated limit ∫(|α| + |α + β|)/2. They
     differ only where the strip folds (α(α + β) < 0), which A4 does over 0.035 rad of t.
 
     Tolerances: the closed-form inner integral and kink-split Gauss–Legendre self-converge to
     1e-12 (measured: identical to 12 digits at orders 16–128). Oracle vs closed form: 1e-6 m²,
-    the §13.1 O1 decision (agree with the oracle, not with the triangulated value 8.3e-6 m² away;
+    the O1 decision (agree with the oracle, not with the triangulated value 8.3e-6 m² away;
     the oracle's own quadrature error is 7.3e-8 m²). Triangulated vs the implementer's dense
     polygon 0.3437269 m²: the same 1e-6 m² decision (measured 1.05e-7: 7-digit rounding plus the
     polygon's own resolution; the ruled value is 8.2e-6 m² from it).
@@ -186,7 +186,7 @@ def test_o1_a4_oracle_step_face_is_right_and_the_mesh_limit_is_the_triangulated_
     assert sf["triangulated"] - sf["ruled"] > 5e-6
 
 
-# Round-5 verifier (§15.3, K1; disclosed): R4-G2 is about the reported wetted area, which is
+# Round-5 verifier (K1; disclosed): R4-G2 is about the reported wetted area, which is
 # the mesh's triangles, so this test now measures the mesh's step triangles (those in the
 # joint plane), not the ruled strip rebuilt from the section rings, against the exact exposed
 # area of the oracle curves (round-5 slab boolean, n = 8 000), and the check is two-sided.
@@ -205,7 +205,7 @@ def test_r4_g2_step_face_area_is_the_exposed_area_within_the_reported_error():
     step = O5.tri_area(m.vertices, tri[O5.plane_triangles(m.vertices, tri, o, n)])
     exposed = O5.oracle_exposed_area(secs, sym, k=1, n=8000)
     # tolerance: the reported area error at these settings (the n = 8 000 polygon is within
-    # 1e-8 m² of the exact exposed area, §15.3)
+    # 1e-8 m² of the exact exposed area)
     assert e.wetted_area is not None
     assert abs(step - exposed) <= e.wetted_area, (step, exposed, e.wetted_area)
 
@@ -232,7 +232,7 @@ def test_v3_invalid_joint_fallback_has_no_volume_and_no_estimate_anywhere():
     assert out["total_wetted_area_numerical_error"] is None
 
 
-# R4-G3 fixed (implementer, §14): the properties row's watertight is false for an open
+# R4-G3 fixed (implementer): the properties row's watertight is false for an open
 # (invalid) shell, as in the mesh row; an invalid wing is left out of total_wetted_area and
 # named in total_wetted_area_excluded; the result-level method is the weakest row's.
 def test_r4_g3_invalid_wing_is_reported_consistently_by_both_nodes():
@@ -256,7 +256,7 @@ def test_r4_g3_invalid_wing_is_reported_consistently_by_both_nodes():
 def test_r1_band_3_5_bounds_rho_for_higher_order_contamination(q, lo, hi):
     """R1 (theory, pure algebra): Q(h) = Q* + C h² + D h^q. The estimate (Q(h) − Q(h/2))·4/3
     over the true error Q(h) − Q* is a function of the observed ratio R alone; on R ∈ [3, 5]
-    it stays in [lo, hi] (derived in §13.1: q = 3 → [0.966, 1.037], q = 4 → [0.984, 1.017])."""
+    it stays in [lo, hi] (derived beforehand: q = 3 → [0.966, 1.037], q = 4 → [0.984, 1.017])."""
     rhos = []
     for x in np.linspace(-0.9, 2.0, 200001):  # x = D h^(q−2) / C
         Q = [(2.0**2 + x * 2.0**q), (1.0 + x), (0.25 + x * 0.5**q)]  # h = 2, 1, 1/2 (C = 1)
@@ -267,9 +267,9 @@ def test_r1_band_3_5_bounds_rho_for_higher_order_contamination(q, lo, hi):
 
 
 def test_r1_band_3_5_does_not_bound_rho_with_a_first_order_term():
-    """R1: with Q = Q* + B h + C h², R ∈ [3, 5] allows ρ from 0.80 to 1.33 (§13.1), so the
+    """R1: with Q = Q* + B h + C h², R ∈ [3, 5] allows ρ from 0.80 to 1.33, so the
     band is valid only when no O(h) term is present (true for the loft: piecewise-smooth
-    surface, nested stations; §13.3)."""
+    surface, nested stations)."""
     rhos = []
     for y in np.linspace(-0.99, 5.0, 200001):  # y = B / (C h)
         Q = [2 * y + 4, y + 1, y / 2 + 0.25]
@@ -279,9 +279,9 @@ def test_r1_band_3_5_does_not_bound_rho_with_a_first_order_term():
     assert min(rhos) < 0.81 and max(rhos) > 1.32
 
 
-# Wings of the §13 gate sample outside the implementer's sweep, without a folded step face
+# Wings of the gate sample outside the implementer's sweep, without a folded step face
 # (fold-free at 160/16), at settings where the gate accepts: ρ against the r3 oracle
-# (documented surface) must lie in [0.95, 1.05] (brief's band, fixed in §13.1).
+# (documented surface) must lie in [0.95, 1.05] (band fixed beforehand).
 def _realistic(seed: int):
     import sys
     from pathlib import Path
@@ -318,7 +318,7 @@ def test_r2_accepted_estimates_are_in_band_on_new_wings(seed):
     o = V._oracle(secs, False, nt=96, nu=48)
     # area reference: the limit the mesh converges to (O1) — the documented ruled step faces
     # replaced by their triangulated reading; the two differ only where a step strip folds
-    # Implementer, R4-G2 fix (§14.1): the mesh's step face is now the exposed area D₁ △ D₂
+    # Implementer, R4-G2 fix: the mesh's step face is now the exposed area D₁ △ D₂
     # (this report's R4-G2), so the limit it converges to has the ruled step faces replaced by
     # the exposed area (O.exposed_step_area, 6000² raster: error ≈ 2e-7 m² per joint, see
     # geometry_cases.exposed_area_reference); band and settings unchanged.
@@ -341,7 +341,7 @@ def test_r2_accepted_estimates_are_in_band_on_new_wings(seed):
     assert accepted >= 3
 
 
-# R4-G4 fixed (implementer, §14): without the coarse mesh the estimate is labelled
+# R4-G4 fixed (implementer): without the coarse mesh the estimate is labelled
 # "two_level_unchecked" (properties.TWO_LEVEL_UNCHECKED), never "richardson".
 def test_r4_g4_ungated_estimate_is_labelled_as_such():
     secs, sym = V.CASES["P2 36deg kink, twist -28.6 (RC2)"]

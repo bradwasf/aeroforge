@@ -1,5 +1,5 @@
 {
- "note": "Stations where a published table is missed by more than its section 7.1 tolerance (docs/design/airfoil-workspace.md), with the measured |deviation| (chord units, or slope). Recorded, not tolerated: test_published_table requires exactly these stations and values. Analysis: validation/reports/airfoil-families.md.",
+ "note": "Stations where a published table is missed by more than its section 7.1 tolerance (docs/design/airfoil-workspace.md), with the measured |deviation| (chord units, or slope). Recorded, not tolerated: test_published_table requires exactly these stations and values.",
  "generated_by": "uv run python tests/test_airfoil_naca6.py --record",
  "checks": {
   "R824 NACA 63_3-018": [

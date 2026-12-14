@@ -1,5 +1,4 @@
-"""Implementer regression tests for web round 11 (``validation/reports/web-verification.md``
-§22: RW46-RW50) and the component follow-up C-R7-1. The verifier's reproducers are in
+"""Implementer regression tests for web items RW46-RW50 and the component follow-up C-R7-1. The verifier's reproducers are in
 ``tests/verify_web_r10_recheck.py`` and ``tests/verify_components_r6_recheck.py``; these pin
 the fixes beyond them. In-process only: no server is bound, no network."""
 

@@ -11,14 +11,12 @@ configuration without a kink.
 
 It needs the geometry module (``aeroforge.geometry``, branch ``feat/geometry``, PR #27), which
 is not on ``feat/adapters-aero``; the module is skipped (visibly, ``-ra``) until both are
-merged. Run on a local merge of both branches on 2026-12-10: all tests passed (recorded in
-validation/reports/aero-adapters-fixes.md, "RC1"). Against feat/geometry 3ea0146 (mitre-trimmed
+merged. Run on a local merge of both branches on 2026-12-10: all tests passed. Against feat/geometry 3ea0146 (mitre-trimmed
 kinks) 6/38 failed at kink TEs; after the round-3 fix (N5: mitre sections at kinks; N3/N5:
 vortex-solver stations from the geometry loft) all pass, with the hinge test extended to kinks
-(analytic residual) and the solver-station tests added (report, "Implementer resolution of the
-round-3 re-check").
+(analytic residual) and the solver-station tests added.
 
-E6 expectation (verifier, §9.1): TE points within 1e-12 m.
+E6 expectation (verifier): TE points within 1e-12 m.
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 """Round-5 re-check of 00c3f86: Δt validation of the four discretisations (R4-D3), extreme
 but valid Δt, the ESKF at huge Δt, and the RuntimeWarning nit of the declared verdict
-(report §19, items 3 and 1e).
+(items 3 and 1e).
 
-Expectations were committed before these tests were run (report §19.1). Exact oracle for
+Expectations were committed before these tests were run. Exact oracle for
 ``first_order_bounded``: ``Fraction`` of every float (no ``G``, symmetric ``Qc``: ``W* = Qc``).
 """
 

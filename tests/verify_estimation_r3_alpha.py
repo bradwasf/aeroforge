@@ -1,6 +1,6 @@
-"""Round-3 re-check of ba3866f: α is required (report §15, item 1).
+"""Round-3 re-check of ba3866f: α is required (item 1).
 
-Expectations were committed before these tests were run (report §15.1, 1a–1e).
+Expectations were committed before these tests were run (1a–1e).
 """
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ def test_independent_reproduction_of_two_rows():
     """1d: my own UKF and seeds (validation/scripts/r3_alpha_reproduction.py) against §1.4.
 
     Pre-registered z ≤ 3 with se_pub := se_mine FAILED for RB-S40 time-averaged RMSE at
-    α ≤ 0.5 (z 3.06–3.54; report §15.3). The diagnostic run of the same filter on the study's own
+    α ≤ 0.5 (z 3.06–3.54). The diagnostic run of the same filter on the study's own
     random streams (r3_alpha_reproduction_study_seeds.json) reproduces those values to ≤ 1e-6
     relative and shows the published sample's standard error is 3× mine (heavier tail), so the
     gap is Monte-Carlo sampling. This test asserts the pre-registered criterion where it held,

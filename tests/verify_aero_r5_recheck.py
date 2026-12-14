@@ -1,7 +1,6 @@
 """Round-5 re-check (verifier) of F-R5-1 … F-R5-3: independent checks and strict xfails.
 
-Expectations: validation/reports/aero-adapters-verification.md, "Round-5 re-check" (committed
-before any run). Data: validation/reports/aero-r5-recheck.json, produced by
+Expectations were committed before any run. Data: validation/reports/aero-r5-recheck.json, produced by
 validation/scripts/verify_aero_r5_recheck_study.py (the verifier's own geometries). Each defect is a
 strict xfail with a minimal reproducer that runs at default settings plus one VLM 80 × 20
 reference.

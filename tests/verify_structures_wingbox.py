@@ -3,8 +3,7 @@
 validation. The convergence and error-estimate checks (W7, W8) are in
 tests/verify_structures_wingbox_convergence.py.
 
-Pre-registered in validation/reports/structures-verification.md Part 1 §1.5 before any of these
-tests was run. Oracles (tests/_verify_structures_oracles.py): O-load (exact rational
+Pre-registered before any of these tests was run. Oracles (tests/_verify_structures_oracles.py): O-load (exact rational
 reconstruction of the loads from the span-load data), O-green / O-flow / O-warp on each sized
 section, O-poly for deflection and twist. Tolerances: 1e-11 loads, 1e-12 section stiffness and
 mass, 1e-10 deflection/twist from per-element data, 1e-9 sizing optimality.

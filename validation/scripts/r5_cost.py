@@ -1,4 +1,4 @@
-"""Round-5 re-check (report §19, item 7): cost of the round-4 declared verdict vs round 3.
+"""Round-5 re-check (item 7): cost of the round-4 declared verdict vs round 3.
 
 Independent harness (not ``r4_fix_cost.py``). Round 3 is ``_linalg.py`` at ``4087c60`` loaded
 from git into its own module; round 4 is the working tree. Inputs: 200 ESKF ``Q_d`` (tactical

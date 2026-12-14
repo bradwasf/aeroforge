@@ -25,7 +25,7 @@ Body (FRD) Cl ∝ r_z F_y − r_y F_z = −f (r · s), so sign(ΔCl) = sign(sin 
 r_c the panel's area centroid relative to the reference in the y–z plane. For a vertical fin
 this is "side force above the reference → ΔCl > 0"; for strongly in-canted fins rooted far
 outboard it reverses (reviewer error corrected: the first version of this file used only the
-above/below rule, which ignores the y·F_z term of canted panels; see the report).
+above/below rule, which ignores the y·F_z term of canted panels).
 
 Geometry: synthetic round-number test configurations, not real aircraft. Main wing rectangular
 AR 10 (c = 1 m) without controls; tail surfaces 4 m aft of the reference (x_ref = 0.25 m).

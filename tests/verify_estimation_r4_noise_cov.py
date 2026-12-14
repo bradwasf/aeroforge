@@ -1,7 +1,7 @@
 """Round-4 re-check of 4087c60: the redesigned declared verdict (R3-D4), the R3-D5
-disposition, N1 and N3 (report §17, items 4–6).
+disposition, N1 and N3 (items 4–6).
 
-Expectations were committed before these tests were run (report §17.1).
+Expectations were committed before these tests were run.
 
 Exactness: every family below is built from small integers and power-of-two scalings, so the
 feasibility witness ``P`` (an integer Gram matrix, exactly PSD) and ``|M − P| ≤ atol`` hold
@@ -152,7 +152,7 @@ def test_no_false_rejection_in_normal_range(monkeypatch, family, lo, hi, count):
         # The exact path is exercised. Non-vacuity guess before the first run: ≥ count/4;
         # measured 712 of 4,000 (the screen decides most near-certificates), so ≥ count/10.
         assert cnt.n >= count // 10
-    # (measured counts are reported in §17.3)
+    # (counts were measured separately)
 
 
 def test_boundary_tight_vector_itself_is_not_a_certificate():
@@ -292,7 +292,7 @@ def test_r4_d4_the_s_eigenvector_certifies_every_slip():
     (scaled to max |vᵢ| = 1) is negative, so adding S's eigenvectors (which depend on M only,
     keeping the verdict monotone) rejects them.
 
-    Adapted by the implementer in round 4 (report §18.3): before the fix this asserted the
+    Adapted by the implementer in round 4: before the fix this asserted the
     certificate on the accepted far matrices and ``slips >= 1`` (8 slips). With S's
     eigenvectors added, no far matrix slips, so it now asserts the certificate on every far
     matrix and that none is accepted."""
@@ -336,7 +336,7 @@ def test_not_excluded_always_flagged_and_within_atol_ratio_le_1():
     assert min(seen.values()) >= 100
 
 
-# --- 5: R3-D5 disposition (retargeted; report §17.1 item 5) -------------------------------------
+# --- 5: R3-D5 disposition (retargeted; item 5) --------------------------------------------------
 
 
 def _git(*args):

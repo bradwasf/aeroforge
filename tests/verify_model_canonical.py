@@ -74,7 +74,7 @@ def test_float_repr_is_shortest_round_trip():
 
 def test_unicode_is_not_normalised_documented():
     """Observation: NFC 'é' and NFD 'e\\u0301' hash differently (bytes differ). Free-text
-    fields only; ids are ASCII by schema. Recorded in the report, not a defect."""
+    fields only; ids are ASCII by schema. Not a defect."""
     assert sha256_hex({"n": "\u00e9"}) != sha256_hex({"n": "e\u0301"})
     assert canonical_json({"n": "\u00e9"}) == '{"n":"\u00e9"}'
 

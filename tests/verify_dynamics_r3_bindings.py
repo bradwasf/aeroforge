@@ -1,7 +1,6 @@
 """Round-3 re-check (third independent verifier) of the Python surface of fix 129986c.
 
-Report: validation/reports/dynamics-verification.md §12. EXPECTATIONS (copied from §12.1,
-written before the first run):
+EXPECTATIONS (written before the first run):
 
 * R3-P1 (R6): ``TrimResult.warnings`` / ``seed_attempts`` / ``initial_alpha_used`` are typed
   fields (annotations ``list[str]``, ``int``, ``float``; runtime types match) equal to ``raw``;

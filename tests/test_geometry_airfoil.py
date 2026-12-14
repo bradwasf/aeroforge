@@ -80,7 +80,7 @@ def test_thickness_defining_conditions_within_stated_precision():
     # [NACA-R460] p. 4 lists the conditions the equation satisfies "approximately" for a 20 %
     # section: y(0.3)=0.1 with dy/dx=0, y(1)=0.002, dy/dx(1)=−0.234, y(0.1)=0.078. The
     # conditions are printed to 3 decimals, so we require agreement to half a unit of that
-    # last digit (5e-4). The measured residuals are reported in validation/reports/geometry.md.
+    # last digit (5e-4).
     tol = 5e-4
     t = 0.20
     assert abs(naca_thickness(0.3, t) - 0.1) <= tol
@@ -93,7 +93,7 @@ def test_thickness_defining_conditions_within_stated_precision():
 def test_max_thickness_at_specified_fraction():
     # 4-digit: the maximum thickness (last two digits) is placed at x = 0.3 by condition (1).
     # Because the published coefficients are rounded, the extremum of the polynomial is at
-    # x* ≈ 0.2998 and 2·y_t(x*) = 1.0003 t (measured, see the validation report). Tolerances
+    # x* ≈ 0.2998 and 2·y_t(x*) = 1.0003 t (measured). Tolerances
     # are the 3-decimal precision of the defining conditions: |x* − 0.3| ≤ 5e-3 (location is
     # determined by dy/dx = 0, whose residual is ≤ 5e-4 and |d²y/dx²| ≈ 0.6 at 0.3 gives
     # δx ≲ 1e-3) and |t_max/t − 1| ≤ 5e-4/0.1 = 5e-3 relative.
@@ -195,7 +195,7 @@ def test_naca5_max_camber_position(line):
     # dy/dx = 0 on the nose branch at x = m(1 − √(m/3)); it should be the tabulated p.
     # Table I gives m to 4 decimals (±5e-5) and dp/dm ≈ 1 − 1.5√(m/3) ∈ (0.4, 0.9), so the
     # rounding alone moves p by < 5e-5; m was "determined" to give p, with unstated accuracy.
-    # We require 5e-4 (one unit in the 4th decimal ×5). Measured values are in the report.
+    # We require 5e-4 (one unit in the 4th decimal ×5).
     p, m, _k1 = NACA5_SIMPLE_MEAN_LINES[line]
     xp = m * (1 - math.sqrt(m / 3))
     assert abs(xp - p) <= 5e-4

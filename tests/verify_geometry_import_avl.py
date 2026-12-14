@@ -1,7 +1,6 @@
 """Independent verification of the AVL importer/exporter (verify/geometry-import, PR #42).
 
-Expectations and tolerances were committed before running
-(validation/reports/geometry-import-verification.md §1, IDs A1–A7). All fixtures are the
+Expectations and tolerances (IDs A1–A7) were committed before running. All fixtures are the
 verifier's own (tests/data/geometry_import_verify/avl/). The expected values come from the
 AVL 3.52 documentation (avl_doc-AVL350-04242025.txt) and source (amake.f, amass.f, ainput.f)
 in the tarball fetched by the project's recipe, not from the implementer's code.

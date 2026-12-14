@@ -1,7 +1,6 @@
 """Round-4 re-check: D8c output parsing (fuzz), K1 solver identity, O2 neutral point.
 
-Expectations R4-4, R4-5 and R4-7 in validation/reports/avl-xfoil-verification.md §18.1, written
-before these checks ran.
+Expectations R4-4, R4-5 and R4-7 were written before these checks ran.
 
 * D8c: a real AVL record (conventional aircraft with elevator, aileron and rudder; two
   conditions; derivatives, strips and hinge moments) is mutated one token at a time with every
@@ -90,7 +89,7 @@ def _same(o, ref):
 
 
 def _verdict(raw, case, ref, nonfinite_token):
-    """'' when acceptable (§18.1 R4-4), else the reason."""
+    """'' when acceptable (R4-4), else the reason."""
     try:
         o = ADAPTER.normalize(raw, case)
     except SolverError:
@@ -158,7 +157,7 @@ def test_d8c_no_line_dropped_silently(record, blk):
             bad.append((i, lines[i][:60], why))
     # one accepted exception: deleting the ST "Neutral point Xnp" line leaves x_np_avl_struct
     # NaN, named by avl.neutral_point_undefined (whose message then misdescribes the cause,
-    # nit D8c-m in §18.4); _verdict accepts it because the quantity is flagged
+    # nit D8c-m); _verdict accepts it because the quantity is flagged
     assert not bad, bad[:5]
 
 

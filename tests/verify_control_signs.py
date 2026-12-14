@@ -209,8 +209,7 @@ def test_wrong_sign_actuator_is_rejected(fn, mdl, col, state):
         fn(bad, ts=TS)
 
 
-# Was defect D6 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D6 (strict xfail); fixed on feat/control, marker removed.
 def test_default_trim_on_throttle_limit_is_flagged():
     m = long_model()
     d = autopilot.altitude_hold(m, ts=TS)

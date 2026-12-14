@@ -1,7 +1,6 @@
-"""Pre-registered Monte Carlo validation cases M1–M5
-(validation/reports/mc-optimisation-preregistration.md). Each function returns the measured
-values; the tests in test_mc_statistics.py assert the pre-registered tolerances, and
-validation/reports/mc-optimisation.md quotes the same numbers.
+"""Pre-registered Monte Carlo validation cases M1–M5.
+Each function returns the measured values; the tests in test_mc_statistics.py assert the
+pre-registered tolerances.
 
 The samples come from the production sampling code (``experiments.cases``) on a synthetic
 model document with numeric leaves ``/a`` and ``/b``, so the draws are exactly what an

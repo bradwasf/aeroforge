@@ -525,7 +525,7 @@ def test_o2_rebuild_is_identical_or_fails_at_the_boundary(name, tmp_path):
 
 
 def test_o2_outcomes_table(tmp_path):
-    """The exact outcome per variant (recorded in the report)."""
+    """The exact outcome per variant."""
     got = {}
     for i, (name, (model, make)) in enumerate(VARIANTS.items()):
         got[name] = _verdict(_served(model, make, tmp_path / str(i)))

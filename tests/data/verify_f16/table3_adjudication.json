@@ -1,6 +1,6 @@
 {
  "schema": "aeroforge.verify-f16-table3-adjudication/1",
- "rule": "Report Part 1, V1: a cell where the blind reading and the repository differ is re-read six times from independent crops (300 and 600 dpi, rotated and deskewed) before it is called an error.",
+ "rule": "Check V1: a cell where the blind reading and the repository differ is re-read six times from independent crops (300 and 600 dpi, rotated and deskewed) before it is called an error.",
  "date": "2026-12-12",
  "cells": [
   {

@@ -1,6 +1,5 @@
 """Round-10 re-check of fix round 9 (R9-1 to R9-5, O-R9-a, key schema ``/10``). Reviewer's
-suite (independent of the implementer). Expectations:
-``validation/reports/model-graph-verification.md``, "Round-10 re-check (fix round 9)". Every
+suite (independent of the implementer). Expectations were fixed before the first run. Every
 defect is a strict xfail with a minimal reproducer.
 
 Pattern of the edit/rebuild tests (as in rounds 7 to 9): a project extension built (or a

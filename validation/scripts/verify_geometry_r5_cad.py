@@ -1,4 +1,4 @@
-"""Round-5 verifier: CAD export step faces vs the mesh (§15.1 row K2).
+"""Round-5 verifier: CAD export step faces vs the mesh (row K2).
 
 Run in a fresh isolated interpreter (OCP can SIGSEGV; its unit statics are process-global):
     uv run python -I validation/scripts/verify_geometry_r5_cad.py OUT.json

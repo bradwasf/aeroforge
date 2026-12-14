@@ -1,7 +1,6 @@
 """Fix round 3 of PR #41 (verify/airfoil-import-r3 defects VC-1…VC-4).
 
-Tolerances are fixed here before the first run; any change after it is recorded in
-``validation/reports/airfoil-import.md`` ("Fix round 3").
+Tolerances are fixed here before the first run.
 """
 
 from __future__ import annotations

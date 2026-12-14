@@ -46,8 +46,7 @@ def _dt(L):
 
 
 def _assert_same_crossings(L):
-    """Round-4 adjudication (validation/reports/control-verification.md §16.2, verifier-owned
-    edit). The grid-free float oracle is not exact: on the heading-hold rudder loop it misses a
+    """Round-4 adjudication (verifier-owned edit). The grid-free float oracle is not exact: on the heading-hold rudder loop it misses a
     real phase crossing at 1.9e-8 rad/s (|L| ~ 3e-17), proven by exact resolvent solves at
     rational unit-circle points and a Sturm count (tests/verify_control_r4_margins.py, E2).
     Counts and frequencies are therefore compared with the exact round-4 oracle
@@ -290,8 +289,7 @@ def test_hidden_unstable_mode_is_reported_unstable():
 # --------------------------------------------------------------------------------------
 # defects
 # --------------------------------------------------------------------------------------
-# Was defect D1 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D1 (strict xfail); fixed on feat/control, marker removed.
 def test_high_gain_crossover_outside_default_range():
     # L = K/(s(s+1)), K = 2e4: w_gc^2 = (-1 + sqrt(1 + 4K^2))/2 -> w_gc = 141.42 rad/s,
     # PM = 90 - atan(w_gc) = 0.405 deg (nearly unstable). Default range is [0.01, 100].
@@ -301,15 +299,13 @@ def test_high_gain_crossover_outside_default_range():
     assert m.phase_margin_deg == pytest.approx(90 - math.degrees(math.atan(w)), abs=1e-7)
 
 
-# Was defect D3 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D3 (strict xfail); fixed on feat/control, marker removed.
 def test_low_gain_integrator_crossover():
     m = loop_margins(ct.ss(1e-4 / s))
     assert m.phase_margin_deg == pytest.approx(90.0, abs=1e-7)
 
 
-# Was defect D2 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D2 (strict xfail); fixed on feat/control, marker removed.
 def test_disk_margin_consistent_with_ms_for_high_gain_loop():
     # For skew 0, alpha = 1/sup|S - 1/2| and |S - 1/2| >= |S| - 1/2, so
     # alpha <= 1/(Ms - 1/2) (triangle inequality; independent of any range choice).
@@ -317,8 +313,7 @@ def test_disk_margin_consistent_with_ms_for_high_gain_loop():
     assert m.disk.alpha <= 1.0 / (m.ms - 0.5) * (1 + 1e-9)
 
 
-# Was defect D8 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D8 (strict xfail); fixed on feat/control, marker removed.
 def test_resonance_narrower_than_grid():
     # L = a wr^2/(s^2 + 2 zeta wr s + wr^2), a = 1e-4, zeta = 1e-5: |L| > 1 only for
     # |1 - x^2| < sqrt(a^2 - 4 zeta^2), i.e. a band of relative width ~1e-4 around wr,
@@ -327,8 +322,7 @@ def test_resonance_narrower_than_grid():
     _assert_same_crossings(L)
 
 
-# Was defect D9 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D9 (strict xfail); fixed on feat/control, marker removed.
 def test_imaginary_axis_pole_not_a_phase_crossover():
     L = ct.ss((s + 2) / ((s**2 + 1) * (s + 3)))
     with warnings.catch_warnings():
@@ -395,8 +389,7 @@ def test_stability_verdict_matches_nyquist_count(name):
     assert module_stable == (Z == 0), (Z, mg)
 
 
-# Was defect D5 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D5 (strict xfail); fixed on feat/control, marker removed.
 def test_deadbeat_pole_has_finite_damping():
     from aeroforge.control.analysis import analyse
     spec = {"schema": "aeroforge.controller/1", "name": "x", "base_ts": TS, "blocks": [
@@ -409,8 +402,7 @@ def test_deadbeat_pole_has_finite_damping():
     assert math.isfinite(an.summary()["min_damping"])
 
 
-# Was defect D4 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D4 (strict xfail); fixed on feat/control, marker removed.
 def test_analyse_rejects_unknown_measured_channel():
     from aeroforge.control.analysis import analyse
     spec = {"schema": "aeroforge.controller/1", "name": "x", "base_ts": TS, "blocks": [

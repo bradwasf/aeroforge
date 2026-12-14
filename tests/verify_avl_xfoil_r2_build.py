@@ -1,7 +1,6 @@
 """Round-2 re-check: licence evidence (D6), line endings (D7) and the Windows notes.
 
-Expectations R2-7 and R2-8 in validation/reports/avl-xfoil-verification.md §14.1, written
-before these checks ran. The D6 scan works on the project-local build trees produced by
+Expectations R2-7 and R2-8 were written before these checks ran. The D6 scan works on the project-local build trees produced by
 scripts/build_{avl,xfoil}.sh: the compiled sources are the ones with an object file, plus every
 file they INCLUDE (recursively); a file is "headed" if it carries a GNU (Library/Lesser)
 General Public License statement (comment line breaks joined).
@@ -56,7 +55,7 @@ def _policy_evidence(name: str) -> str:
 @pytest.mark.parametrize("prog", ["avl", "xfoil"])
 def test_every_compiled_unheaded_file_is_named_in_the_policy_evidence(prog):
     # R2-7 D6: every compiled source/include without a GPL/LGPL statement is named in the
-    # record (the record may name more; those are reported in §14.3, not asserted).
+    # record (the record may name more; those are not asserted).
     root = TREES[prog]
     if not any(root.rglob("*.o")):
         pytest.skip(f"no {prog} build tree: run scripts/build_{prog}.sh")
@@ -65,7 +64,7 @@ def test_every_compiled_unheaded_file_is_named_in_the_policy_evidence(prog):
     if prog == "xfoil":
         # The XFOIL record covers the bundled plotlib's include files generically ("its include
         # files ... carry no header") instead of by name; accept that wording, but only for
-        # include files that live in plotlib/ (§14.3, D6).
+        # include files that live in plotlib/ (D6).
         plot_incs = {f.name for f in (root / "plotlib").rglob("*.INC")}
         assert "its include files" in ev
         missing = [n for n in missing if n not in plot_incs]

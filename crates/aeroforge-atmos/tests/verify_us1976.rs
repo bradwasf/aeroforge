@@ -1,7 +1,7 @@
 //! Independent verification of `aeroforge_atmos::isa` (U.S. Standard Atmosphere 1976, −5…86 km).
 //!
 //! Written by the reviewer, not the implementer. Nothing here is taken from the crate's docs,
-//! comments, `validation/reference/us1976_table.csv` or validation report; every constant and
+//! comments or `validation/reference/us1976_table.csv`; every constant and
 //! table value below was read by the reviewer from the scanned NTRS PDF of NASA-TM-X-74335
 //! (https://ntrs.nasa.gov/api/citations/19770009539/downloads/19770009539.pdf, "pdf index" =
 //! 0-based page index in that file):

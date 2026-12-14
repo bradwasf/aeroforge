@@ -1,7 +1,6 @@
 """Round-2 verification of STEP/IGES tessellation (E14, GI-V13; verify/geometry-import-r2, PR #42).
 
-Expectation E14 was committed before running (validation/reports/
-geometry-import-verification.md §R2.1). Twelve shapes, each written as STEP and IGES by the
+Expectation E14 was committed before running. Twelve shapes, each written as STEP and IGES by the
 verifier in a fresh ``python -I`` process (OCCT unit statics are process-global):
 box, cylinder, sphere, torus, cone, truncated cone, ellipsoid (non-uniform scale through
 ``BRepBuilderAPI_GTransform``), wedge, box minus a through-cylinder (cut), two fused

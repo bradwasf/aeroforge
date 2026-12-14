@@ -1,7 +1,6 @@
 """Re-check 2 of the UKF weights and sigma points after the R2 fix (``c = α²(n+κ)``) in b2b8e59.
 
-Expectations B1–B3 and their tolerances were written in
-validation/reports/estimation-verification.md §13.1 (commit 84ed871) before any run.
+Expectations B1–B3 and their tolerances were committed in 84ed871 before any run.
 
 Oracle for the weights: exact rational arithmetic on the same float inputs (α, n, κ, β), so the
 reference has no rounding at all; the float result may differ only by the rounding of its own
@@ -40,7 +39,7 @@ def test_b1_weights_match_exact_rationals(n, alpha, beta, kappa):
     w0m = lam / c
     w0c = w0m + 1 - a * a + b
     wi = 1 / (2 * c)
-    # B1 tolerances (§13.1): Wᵢ relative ≤ 4ε; W₀ absolute ≤ 4ε(1 + |W₀|)
+    # B1 tolerances: Wᵢ relative ≤ 4ε; W₀ absolute ≤ 4ε(1 + |W₀|)
     assert np.all(np.abs(wm[1:] - float(wi)) <= 4 * EPS * float(wi))
     assert np.array_equal(wm[1:], wc[1:])
     assert abs(Fraction(float(wm[0])) - w0m) <= 4 * EPS * (1 + abs(w0m))
@@ -81,13 +80,13 @@ def test_b2_reconstruction_of_mean_and_covariance_including_affine_maps(
     ys = chi @ a.T + off
     ym, yc, _ = unscented_transform(ys, wm, wc)
     an = float(np.max(np.sum(np.abs(a), axis=1)))
-    # MEAN bounds. The pre-registered bounds (§13.1 B2: tol_mean for x̄; an·tol_mean + 4ε|b| for
+    # MEAN bounds. The pre-registered bounds (B2: tol_mean for x̄; an·tol_mean + 4ε|b| for
     # A x̄ + b) FAILED in 6 (x̄) and 40 (A x̄ + b) of the 150 cases, at α ≤ 1e-3 or |b| ≫ spread.
     # They omitted the round-off of the UT mean that the module doc states as O(ε‖x‖/α²)
     # (docs/modules/estimation.md §1.4): each 𝒴ᵢ − 𝒴₀ carries ε·max|𝒴| and is weighted by
     # 1/(2(n+λ)), and the 2n terms of size σ/(2√(n+λ)) are summed with error ~ nε each. Measured
     # max |error| / (n·ε·(max|𝒴|/(n+λ) + σ/√(n+λ))) = 0.28 (x̄) and 1.15 (A x̄ + b) over all 150
-    # cases (report §13.3). A mis-specified expectation, not a defect: the bound below is that
+    # cases. A mis-specified expectation, not a defect: the bound below is that
     # documented term with constant 10, fixed after the run and labelled as such.
     c = alpha**2 * (n + kappa)
     sy = float(np.sqrt(np.max(np.diag(a @ p @ a.T))))
@@ -138,7 +137,7 @@ def test_b3_third_moment_small_for_offset_mean(n, alpha):
     wm, _ = pts.weights()
     d = pts.sigma_points(x, p) - x
     m3 = np.einsum("s,si,sj,sk->ijk", wm, d, d, d)
-    # §13.1 B3: 50·n·ε·(‖x̄‖+σ)·σ² per entry
+    # B3: 50·n·ε·(‖x̄‖+σ)·σ² per entry
     assert np.max(np.abs(m3)) <= 50 * n * EPS * (np.max(np.abs(x)) + smax) * smax**2
 
 

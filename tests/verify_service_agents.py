@@ -4,8 +4,7 @@ human-session mechanism.
 Goal: approval (and every other human-only action) must be unreachable from MCP or the
 assistant by any route: the tool list, hidden tool names, argument injection, path tricks,
 forged or replayed sessions, and budget overrides. Each test asserts the secure behaviour;
-confirmed defects are ``xfail(strict=True)`` with the defect id of
-``validation/reports/service-verification.md``.
+confirmed defects are ``xfail(strict=True)`` with their defect id.
 """
 
 from __future__ import annotations

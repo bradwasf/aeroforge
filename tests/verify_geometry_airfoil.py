@@ -11,7 +11,7 @@ Verifier: independent of the implementer (T16). Reference values come only from:
   Supplementary data III (report p. 98-99 = PDF p. 103-104): NACA 2412 and NACA 23012 ordinates.
 * Analytic derivations written out in the tests (derivative root by Brent's method).
 
-Tolerances were fixed before running (see validation/reports/geometry-verification.md, T1-T7).
+Tolerances (T1-T7) were fixed before running.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def test_t1_r460_fig1_basic_ordinates():
 def test_t1b_library_equals_independent_transcription_and_table_except_x005():
     x = np.linspace(0.0, 1.0, 1001)
     # Horner (library) vs power sum (verifier): round-off of ~4 ops on terms <= 0.3 → 2.2e-16
-    # (corrected from 1e-16 after a 1.11e-16 measurement; disclosed in the report)
+    # (corrected from 1e-16 after a 1.11e-16 measurement)
     assert np.max(np.abs(af.naca_thickness(x, 0.20) - yt20(x))) <= 2.2e-16
     # all Fig. 1 entries other than x = 0.05 are correctly rounded (T1 applies unchanged)
     tab = {0.0125: 3.157, 0.025: 4.358, 0.075: 7.000, 0.10: 7.805, 0.30: 10.003, 0.95: 1.344}
@@ -139,7 +139,7 @@ def test_t2_r460_fig2_naca6321_worked_example():
     yc, _ = af.naca4_camber(xs[1:], 0.06, 0.3)
     yt = af.naca_thickness(xs[1:], 0.21)
     for i, (x, ryt, ryc, xu, yu, xl, yl) in enumerate(rows, start=1):
-        # T2: 2e-5 (four half-units of the 5th decimal; the report rounds yt, yc, sin, cos)
+        # T2: 2e-5 (four half-units of the 5th decimal; the source rounds yt, yc, sin, cos)
         tol = 2e-5
         assert abs(yt[i - 1] - ryt) <= tol, (x, yt[i - 1], ryt)
         assert abs(yc[i - 1] - ryc) <= tol

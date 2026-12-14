@@ -75,7 +75,7 @@ def _les(root, panels):
     return les
 
 
-#: The geometry re-check's E1 list (validation/reports on verify/geometry-fixes §9.2 item 1):
+#: The geometry re-check's E1 list (verify/geometry-fixes, item 1):
 #: name → (root LE, panels, mirrored)
 CASES: dict[str, tuple[list[float], list[tuple[float, float]], bool]] = {}
 for _side, _sgn in (("+y", 1), ("-y", -1)):

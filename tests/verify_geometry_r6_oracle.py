@@ -1,4 +1,4 @@
-"""Round-6 verifier's exact oracles and seeded families (PR #27, §17).
+"""Round-6 verifier's exact oracles and seeded families (PR #27).
 
 Shares no code with ``aeroforge.geometry.mesh`` / ``step_face`` or with the round-5 oracle
 (``verify_geometry_r5_oracle``). Every binary64 value is converted exactly
@@ -361,7 +361,7 @@ NACA = ["0006", "0012", "0018", "2412", "4415", "6409", "9405"]
 
 
 def mirror_family(seed: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Seeded symmetric wing (§17.2): 1–3 panels; root LE on y = 0 or at y ∈ [1e-3, 0.4] m;
+    """Seeded symmetric wing: 1–3 panels; root LE on y = 0 or at y ∈ [1e-3, 0.4] m;
     first leg 0–80° dihedral; later legs turned by 60–200° so some come back across y = 0;
     chord 0.3–1.5 m with sweep; twist ±25°; NACA or the flat-bottom section. Seeds are
     ``zlib.crc32``-independent integers fed to ``numpy.random.default_rng``."""

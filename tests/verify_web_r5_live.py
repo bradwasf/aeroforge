@@ -1,6 +1,6 @@
 """Independent re-check of RW10 surfacing (round 5), live: a real ``aeroforge-server``.
 
-Expectation F7 is in ``validation/reports/web-verification.md`` §12.1, written and committed
+Expectation F7 was written and committed
 before these tests ran. Ports come from 47880-47899, checked free by binding first; 47610 and
 47611 are never used. The token is read from the server's owner-only file and never printed.
 The browser part (the Explorer's ``log`` tag) is opt-in (``AEROFORGE_VERIFY_BROWSER=1``): it
@@ -136,7 +136,7 @@ def test_f7_start_up_warning_and_api_surfacing(tmp_path):
         assert any("'tampered'" in w and "broken hash chain" in w for w in warnings), err
         assert not any("'demo'" in w or "'crash'" in w for w in warnings), warnings
         # O15 fixed: the crafted project's error text reaches the terminal escaped, with no
-        # raw control characters - retarget (implementer, web-verification.md §13)
+        # raw control characters - retarget (implementer)
         crafted = [w for w in warnings if "'crafted'" in w]
         assert crafted and "\\x1b]0;owned\\x07" in crafted[0], warnings
         assert not any(c in err for c in "\x1b\x07"), warnings
@@ -179,7 +179,7 @@ try {
 
 
 @pytest.mark.skipif(os.environ.get("AEROFORGE_VERIFY_BROWSER") != "1",
-                    reason="opt-in browser check (AEROFORGE_VERIFY_BROWSER=1); §12.2")
+                    reason="opt-in browser check (AEROFORGE_VERIFY_BROWSER=1)")
 def test_f7_the_explorer_shows_the_log_tag(tmp_path):
     node = shutil.which("node")
     pw = ROOT / "web" / "node_modules" / "playwright" / "index.mjs"

@@ -39,7 +39,7 @@ every-fourth-point level gives the observed order ``p = log₂(e₂/e₁)`` (``e
 successive even-chain differences), reported for information only (``order``; None when the
 differences change sign). The first version used the three-level index with Fs = 1.25 and the
 observed order; it underestimated the error of 32 of 138 NACA test cases and was replaced
-(validation report, T22-06 follow-up). The estimate is for the difference between ``P(h)`` and
+(T22-06 follow-up). The estimate is for the difference between ``P(h)`` and
 the property of the smooth curve the data sample, assuming the data are exact samples of it; it
 does not include errors in the data themselves (rounding in the file). Properties that are exact
 functions of the kept points (``te_gap``) have error 0.

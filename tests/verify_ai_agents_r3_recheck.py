@@ -1,6 +1,6 @@
 """Verifier round 3: independent re-check of the R2.8 fixes (issue #53) on main d7ba84a.
 
-See ``validation/reports/ai-agents-verification.md`` § "R3". Every agent CLI here is a fake on a
+Every agent CLI here is a fake on a
 private PATH (the shared ``tests/fake_agents`` driver, a patched copy of it in ``tmp_path``, or
 a scripted ACP fake written below). Nothing reaches a real agent CLI, a model or the network.
 No product code is changed; confirmed defects are strict xfails naming their AI-R3 id.

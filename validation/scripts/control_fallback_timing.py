@@ -1,4 +1,4 @@
-"""Wall/CPU time of the exact-path budget fallback (R5-D5; report §19).
+"""Wall/CPU time of the exact-path budget fallback (R5-D5).
 
 Usage (from the repository root; CPU-heavy)::
 

@@ -1,7 +1,7 @@
 """Independent re-check of round 7 (RW17-RW21, M1) at 3a35833.
 
-Expectations H1-H9 are in ``validation/reports/web-verification.md`` §16.1, written and committed
-before these tests ran. Open defects and Info gaps are strict xfails naming their ID (§16.3).
+Expectations H1-H9 were written and committed
+before these tests ran. Open defects and Info gaps are strict xfails naming their ID.
 """
 
 from __future__ import annotations
@@ -773,7 +773,7 @@ def test_h6_live_server_logs_are_escaped_and_the_filter_survives_startup(tmp_pat
     ``project.json`` (422), a planted ``.lock`` (a write answers 409 since round 8; until
     then a 500), the in-server probe's traceback, raw control bytes in request targets. A real
     request-triggered 500 logged by uvicorn is covered by ``verify_web_r8.py``
-    ``test_e1_live_request_500_traceback_is_escaped`` (§18). With the
+    ``test_e1_live_request_500_traceback_is_escaped``. With the
     filter nothing raw reaches stdout or stderr, and access log lines keep their layout and
     status codes. ``control-no-filter`` runs the same server with the filter disabled and must
     see raw bytes (so the check is sensitive)."""
@@ -838,10 +838,10 @@ def test_h6_live_server_logs_are_escaped_and_the_filter_survives_startup(tmp_pat
         out_f.close()
         err_f.close()
     blob = (tmp_path / "stdout").read_bytes() + (tmp_path / "stderr").read_bytes()
-    # RW22 retarget (implementer, web-verification.md §17): the planted-.lock write is now a
+    # RW22 retarget (implementer): the planted-.lock write is now a
     # typed 409 project_unwritable (it was 500); the traceback below comes from the probe
     assert codes == {"crafted": 422, "locked-write": 409}, codes
-    assert b"Traceback (most recent call last)" in blob  # the probe's err.exception (§18)
+    assert b"Traceback (most recent call last)" in blob  # the probe's err.exception
     assert not (tmp_path / "victim").exists()
     hits = [blob[max(0, m.start() - 80):m.end() + 20] for m in _RAW.finditer(blob)]
     assert blob.count(b"PROBE") >= 4, blob[-3000:]  # arg, traceback message + text, access

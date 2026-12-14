@@ -1,4 +1,4 @@
-"""Independent exact oracle of the round-5 re-check (report §18). Not a test module.
+"""Independent exact oracle of the round-5 re-check. Not a test module.
 
 Written by the round-5 verifier. It imports nothing from :mod:`aeroforge.control` and shares no
 method with ``exact.py`` (Berkowitz, bilinear map, Descartes/VCA, Routh, Taylor form):

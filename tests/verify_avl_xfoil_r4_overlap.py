@@ -1,9 +1,8 @@
 """Round-4 re-check: N1c overlap detection, the output bound and the near-coincident gap.
 
-Expectations R4-1, R4-2 and R4-3 in validation/reports/avl-xfoil-verification.md §18.1, written
-before these checks ran. Criteria (§18.1): a result is *regular* if CL, CY and Cm are finite and
+Expectations R4-1, R4-2 and R4-3 were written before these checks ran. Criteria: a result is *regular* if CL, CY and Cm are finite and
 within |ΔCL| ≤ 0.05, |ΔCY| ≤ 0.05, |ΔCm| ≤ 0.01 of the physically equivalent single (merged)
-surface. Strict xfails name the new defect IDs of §18.4:
+surface. Strict xfails name the new defect IDs:
 
 * N1d: inside AVL's un-cored band (both surfaces in one COMPONENT, d ≤ 1e-3 c) two overlapping
   sheets give a regular result only when their lattices coincide in projection. Otherwise AVL
@@ -119,7 +118,7 @@ def _regular(o, ref):
 
 
 def _raised_or_regular(r, ref):
-    """N1d/N1e criterion: an error, or a regular result. A flag alone does not pass (§18.1)."""
+    """N1d/N1e criterion: an error, or a regular result. A flag alone does not pass."""
     if isinstance(r, SolverError):
         return True, type(r).__name__
     assert not isinstance(r, Exception), repr(r)
@@ -208,7 +207,7 @@ def test_close_legitimate_configurations_are_flagged_not_rejected(case):
 @pytest.mark.parametrize("case", [*sorted(_LEGIT_FLAGGED), "joined_wing", "box_wing",
                                   "winglet_20deg"])
 def test_close_legitimate_configurations_return_a_result(case, convergence):
-    # R4-1 end to end: no false rejection by the output bound (§18.2: CL 0.24 … 0.63)
+    # R4-1 end to end: no false rejection by the output bound (CL 0.24 … 0.63)
     wings = {**_LEGIT, **_LEGIT_FLAGGED}[case]
     o = _run(_ac(wings), alpha=5.0, beta=0.0, convergence=convergence)
     m = _coeffs(o)
@@ -285,7 +284,7 @@ def test_n1f_crossing_through_a_sample_row_is_not_rejected(angle):
 @needs_avl
 @pytest.mark.parametrize("nspan2", [23, 25])
 def test_misaligned_fins_1e12_apart_are_rejected(nspan2):
-    # AVL prints no NaN when the lattices differ; the bound catches CL ~ 1e9 (§18.2)
+    # AVL prints no NaN when the lattices differ; the bound catches CL ~ 1e9
     with pytest.raises(SolverInputError, match="non-physical coefficients"):
         _run(_fin_pair(1e-12), options={"nspan_by_surface": {"fin2": nspan2}})
 
@@ -359,7 +358,7 @@ def single_fin_uniform():
 
 @needs_avl
 def test_aligned_half_span_pair_is_regular(single_fin_uniform):
-    # separating variable (§18.2): the half fin with 12 uniform strips reproduces the lower
+    # separating variable: the half fin with 12 uniform strips reproduces the lower
     # 12 of the full fin's 24 uniform strips, and the pair solves as one sheet
     o = _run(_fin_pair(1e-4, partial=True),
              options={"sspace": 0.0, "nspan_by_surface": {"fin2": 12}})
@@ -369,7 +368,7 @@ def test_aligned_half_span_pair_is_regular(single_fin_uniform):
 
 @needs_avl
 def test_n1d_half_span_copy_1e4_study_off(single_fin):
-    # the round-3 remaining gap (§17.1): must raise or be regular, a flag is not enough
+    # the round-3 remaining gap: must raise or be regular, a flag is not enough
     ok, m = _raised_or_regular(_attempt(_fin_pair(1e-4, partial=True)), single_fin)
     assert ok, (m, single_fin)
 

@@ -1,4 +1,4 @@
-"""Exact rational oracle for the AVL writer's overlap detection (round-5 re-check, §20.1 R5-3).
+"""Exact rational oracle for the AVL writer's overlap detection (round-5 re-check, R5-3).
 
 Written independently of ``aeroforge.solvers.aero.avl``: it shares only the *definition* stated
 in the docstrings of ``_pair_separation`` and ``surface_overlaps``, not the code.

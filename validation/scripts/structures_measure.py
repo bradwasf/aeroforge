@@ -1,4 +1,4 @@
-"""Print the measured quantities behind each check in validation/reports/structures.md.
+"""Print the measured quantities behind each structures check.
 
 Run: ``uv run --all-groups python validation/scripts/structures_measure.py`` (the OpenAeroStruct
 part needs the ``oas-oracle`` dependency group). It reuses the fixtures of the test modules, so

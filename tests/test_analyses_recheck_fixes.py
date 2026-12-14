@@ -1,5 +1,4 @@
-"""Regression tests for the re-check defects R1–R6 (validation/reports/analyses-verification.md,
-"Re-check of fixes"), written by the implementer when fixing them.
+"""Regression tests for defects R1–R6 in the analyses module.
 
 Tolerances are fixed before the first run and justified inline. Domain-flag tests are exact
 (a flag is present or absent) apart from a 1e-12 relative margin when deciding, from the

@@ -1,7 +1,6 @@
 """Independent re-check (PR #31, second round): agent tools (R10, R11) and D5/D7/D9 variants.
 
-Expectations are in ``validation/reports/service-verification.md`` §9.1, written before these
-tests ran. The toy node types (``tests/service_toy_plugins.py``) are test fixtures; their
+Expectations were written before these tests ran. The toy node types (``tests/service_toy_plugins.py``) are test fixtures; their
 outputs are computed by the model library (``planform_area``, ``span``), and R11 recomputes
 them independently here from the canonical model.
 """

@@ -1,4 +1,4 @@
-"""Round-5 verifier: cost of the whole-wing self-intersection check (§15.1 row S6).
+"""Round-5 verifier: cost of the whole-wing self-intersection check (row S6).
 
 Usage: uv run python validation/scripts/verify_geometry_r5_timing.py OUT.json
 Interleaved: 4 rounds × cases × {with, without the check}, each the minimum of 9

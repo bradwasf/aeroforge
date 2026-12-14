@@ -1,11 +1,10 @@
 """Round-3 re-check: the N1a in-plane rule and the N1b near-plane flag of the AVL writer.
 
-Expectations R3-1 and R3-4 in validation/reports/avl-xfoil-verification.md §16.1, written before
-these checks ran.
+Expectations R3-1 and R3-4 were written before these checks ran.
 
 The AeroSandbox rule (``translate.mirroring``, feat/adapters-aero ``ee98a56``) is not on this
 branch (merge hazard M1: it arrives with #20). Its decisions on the cases below were measured
-by executing that function from the ``ee98a56`` tree (§16.2 R3-1), and are pinned in
+by executing that function from the ``ee98a56`` tree (R3-1), and are pinned in
 ``ASB_EE98A56``. Once #20 is merged, ``test_rule_matches_the_live_aerosandbox_rule`` compares
 the two functions directly.
 """
@@ -64,7 +63,7 @@ RULE_CASES = {
     "three_sections_in_plane": [_s(0.0, CMAX), _s(0.0, 1.0, 0.1, 0.3), _s(0.0, 0.9, 0.2, 0.6)],
 }
 # (mirrored | "SolverInputError", in-plane flag raised) of translate.mirroring at ee98a56,
-# measured by executing it (§16.2 R3-1). The negative-y entries follow from its source
+# measured by executing it (R3-1). The negative-y entries follow from its source
 # (np.any(y < -tol) → SolverInputError; |y| ≤ tol → in the plane).
 ASB_EE98A56 = {
     "all_y0": (False, True), "exactly_1e-6_c": (False, True),

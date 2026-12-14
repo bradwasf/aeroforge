@@ -1,4 +1,4 @@
-"""JSBSim cross-validation of the 6-DOF (T18), validation/reports/jsbsim-crossval.md.
+"""JSBSim cross-validation of the 6-DOF (T18), validation/scripts/jsbsim_crossval.py.
 
 Every tolerance here is the pre-registered rule of Part A (A.4): tol = 3·(measured Richardson
 errors of both tools + measured flat-planet residual) + round-off floor, with a sharpness cap.

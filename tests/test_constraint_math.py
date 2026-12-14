@@ -1,5 +1,5 @@
 """Regression tests for constraint verdicts (D6), unit checks (D8), expression limits (D11),
-and the smaller fixes D5, D7, D9 from the service verification report.
+and the smaller fixes D5, D7, D9.
 
 Reference values are analytic (stated per test) or come from an exact oracle: expressions
 built only from ``+ − × ÷``, integer powers, ``abs``, ``min`` and ``max`` are evaluated

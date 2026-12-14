@@ -1,6 +1,6 @@
-"""Round-6 verifier (§17): the verdict cache (C1–C5) and the prefilter counterexample (P1).
+"""Round-6 verifier: the verdict cache (C1–C5) and the prefilter counterexample (P1).
 
-Criteria fixed in §17.1 before running. The exact crossing oracle is
+Criteria fixed before running. The exact crossing oracle is
 ``verify_geometry_r6_oracle.crossing_pairs`` (no code shared with ``mesh.py``).
 """
 
@@ -160,7 +160,7 @@ def test_c5_checks_per_graph_evaluation(monkeypatch, numerical_error, expected):
 
 # ============================================================================ P1
 def test_p1_single_slab_crossings_confirmed_by_the_exact_oracle():
-    """9405 → 6440, −137.5° over one slab (§16.2): every one of the check's 545 pairs is an
+    """9405 → 6440, −137.5° over one slab: every one of the check's 545 pairs is an
     exact crossing deeper than 1e-7 m, and all lie in one panel (no non-adjacent panels)."""
     secs = [dict(le=[0, 0, 0], chord=1.0, twist=0.0, foil="n9405"),
             dict(le=[0, 1.5, 0], chord=1.0, twist=math.radians(-137.5), foil="n6440")]  # fmt: skip

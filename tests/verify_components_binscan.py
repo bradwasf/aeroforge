@@ -3,8 +3,8 @@
 Robustness (fuzzing, truncation, hangs), agreement with ``otool -l`` on real binaries, and the
 load paths the scanner misses. Real-binary experiments that need Docker or a compiler (ELF
 with stripped section headers, absolute PT_INTERP, ``/usr/lib/../..`` paths loaded by dyld) are
-recorded in ``validation/reports/components-verification.md``; here they are reproduced with
-synthetic files so the tests run on any host. Strict xfails name the defect IDs of that report.
+reproduced here with synthetic files so the tests run on any host. Strict xfails name their
+defect IDs.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ LINUX = {"os": "linux", "arch": "aarch64", "libc": "glibc", "libc_min": "2.38"}
 
 
 def fat64(*slices: bytes) -> bytes:
-    """A FAT_MAGIC_64 universal file (dyld loads such dylibs; measured, see the report)."""
+    """A FAT_MAGIC_64 universal file (dyld loads such dylibs; measured)."""
     hdr = struct.pack(">II", 0xCAFEBABF, len(slices))
     off = 4096
     entries, body = b"", b""
@@ -51,7 +51,7 @@ def elf_program_headers_only(runpath: str, needed: tuple[str, ...] = ("libc.so.6
 
     This is what the loader uses; ``e_shnum = 0`` is legal (sstrip, or zeroed e_shoff). A
     compiled binary with its section headers removed this way still ran and loaded a library
-    through its absolute RUNPATH (gcc:14 container; report §B.5).
+    through its absolute RUNPATH (gcc:14 container).
     """
     strs = b"\0"
 

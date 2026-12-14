@@ -1,7 +1,7 @@
 """Round-2 independent re-check of the XFOIL adapter fix round (PR #34): D2, D4, D8.
 
-Written by the round-2 verifier. Expectations and tolerances: validation/reports/
-avl-xfoil-verification.md §14.1 (R2-3, R2-5, R2-7), written before these checks ran.
+Written by the round-2 verifier. Expectations and tolerances (R2-3, R2-5, R2-7) were
+written before these checks ran.
 
 Oracles:
 * D2: XFOIL itself with its ``NORM`` toggle (xfoil.f: LNORM → ``CALL NORM`` on LOAD;
@@ -228,7 +228,7 @@ def own_polar(re: float, alphas: np.ndarray, mach: float = 0.15) -> dict[float, 
 #: cd_min sweep grids: this verifier's (−4.25 … 4.25, includes α = 0) and the implementer's
 #: (np.arange(−4.3, 4.3, 0.25) in verify_avl_xfoil_xfoil.ladson_metrics: −4.3, −4.05, …, 4.2,
 #: no α = 0). Found after the first run: the 8.86e6 cd_min differs by one polar count
-#: (1e-5 = 0.16 pp) between them; §14.3.
+#: (1e-5 = 0.16 pp) between them.
 CDMIN_GRID = {"own": np.arange(-4.25, 4.2501, 0.25), "implementer": np.arange(-4.3, 4.3 + 1e-9,
                                                                                0.25)}
 
@@ -301,7 +301,7 @@ def test_own_ladson_errors_lie_in_every_manifest_band(own_ladson):
 def test_flags_at_mach_zero_and_near_the_compared_mach():
     # R2-5 regime: M = 0 (the default) is flagged unvalidated; the comparison was at M 0.15
     # only (TM-4074 free-transition tables I-V are M 0.15-0.36; M 0.05 exists only with
-    # grit-fixed transition, Table VI). Observed behaviour, recorded for the report.
+    # grit-fixed transition, Table VI). Observed behaviour.
     def flags(mach):
         o = execute(ADAPTER, {"naca": "0012"}, {"alpha": [0.0], "reynolds": 6e6,
                                                 "mach": mach, "retry": False})

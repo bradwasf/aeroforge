@@ -1,8 +1,7 @@
 """Independent verification of the T22-02 contract drafts (report A.6).
 
 Schema <-> generator agreement, round-trip, unknown fields, non-finite numbers, units and write
-paths. Mismatches are recorded as strict xfails naming the defect ID in
-validation/reports/airfoil-families-verification.md.
+paths. Mismatches are recorded as strict xfails naming the defect ID.
 """
 
 from __future__ import annotations

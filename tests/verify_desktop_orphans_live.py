@@ -1,4 +1,4 @@
-"""Verifier (round 2, report §3.1 B): the real desktop test build never leaves its service behind.
+"""Verifier (round 2): the real desktop test build never leaves its service behind.
 
 Needs a kept lifecycle work directory (``python3 desktop/scripts/lifecycle_test.py --stages
 build,prepare --work W --keep``; THROWAWAY keys only) and ``AEROFORGE_VERIFY_DESKTOP_WORK=W``;
@@ -175,7 +175,7 @@ def test_o7_back_to_back_app_cycles_leave_nothing(L, prepared, tmp_path):
 DV31 = (
     "defect DV-31 (Medium, round 4: the DV-20 home lock): a second instance is no longer "
     "refused as 'already in use'; started together, its shell adopts the first instance's "
-    "service (report §5.2; tests/verify_desktop_r4_live.py)"
+    "service (tests/verify_desktop_r4_live.py)"
 )
 
 
@@ -249,7 +249,7 @@ def test_o8b_two_instances_started_together_leave_one_service_owned_by_a_ready_s
 
 
 # DV-15 fixed in 4ad6e88 (timeout_graceful_shutdown); marker removed in round 3 after an
-# XPASS(strict) on the real app (report §4.2 T-r3-2)
+# XPASS(strict) on the real app (T-r3-2)
 def test_dv15_sigterm_with_an_open_request_still_cleans_up_before_the_kill(L, prepared, tmp_path):
     import socket
 

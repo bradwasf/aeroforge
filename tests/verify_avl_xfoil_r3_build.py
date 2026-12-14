@@ -1,9 +1,8 @@
 """Round-3 re-check: Windows notes W1/W2, the aarch64 XFOIL build (W4) and cache-key
 soundness of AVL/XFOIL results (new K1).
 
-Expectations R3-6 and R3-8 in validation/reports/avl-xfoil-verification.md §16.1, written before
-these checks ran. The W4 byte-identity check on macOS arm64 and the -O0 rebuild were run by hand
-in scratch tools directories (commands and results in §16.2); they need a second build, so they
+Expectations R3-6 and R3-8 were written before these checks ran. The W4 byte-identity check on
+macOS arm64 and the -O0 rebuild were run by hand in scratch tools directories; they need a second build, so they
 are not repeated here.
 """
 

@@ -1,7 +1,7 @@
 """Independent re-check of round 9 (RW27-RW37) at a5f15e8.
 
-Expectations F1-F9 are in ``validation/reports/web-verification.md`` §20.1, written and
-committed before these tests ran. Open defects are strict xfails naming their ID (§20.4).
+Expectations F1-F9 were written and
+committed before these tests ran. Open defects are strict xfails naming their ID.
 In-process probes use ``create_app(port=47890)`` with a matching ``base_url``; no socket is
 bound, and 47610/47611 are never touched.
 """

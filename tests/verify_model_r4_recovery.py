@@ -5,7 +5,7 @@ recovery adopts only announced, chained, same-project lines consistent with the 
 other projects, but never computes a hash. Every hash used below is *read* from a file
 (``prev`` fields, ``log.head``), never computed by the attack.
 
-Expectations, fixed in writing before the first run (also in the report, "Round-4 re-check"):
+Expectations, fixed in writing before the first run:
 
 A   Every attack either makes reads raise (``LogIntegrityError``/``ApprovalIntegrityError``)
     and writes fail closed, and never reports an approval no human gave in *this* project, or
@@ -13,7 +13,7 @@ A   Every attack either makes reads raise (``LogIntegrityError``/``ApprovalInteg
 L   The "Known limits (m3)" list is complete (every undetected attack is on it) and honest
     (every listed limit is really undetected, and the documented detections really happen).
 
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report); each has a
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID); each has a
 passing ``…_pinned`` test asserting the current behaviour exactly.
 """
 

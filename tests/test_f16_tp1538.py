@@ -4,7 +4,7 @@
 * the independent NumPy evaluator, checked against the Rust element through exact trim balances;
 * the pre-registered comparisons of data/reference/f16-tp1538/validation-plan.json, with the
   plan's own tolerances. Comparisons that fail are strict xfails whose reason gives the
-  root cause found (validation/reports/f16-reference.md §4).
+  root cause found.
 
 The element-level check against Appendix B at every Table III grid point is the Rust test
 crates/aeroforge-dynamics/tests/f16_tp1538.rs.
@@ -243,7 +243,7 @@ _COALESCE = (
     "model roll and spiral roots form a complex pair (roll_spiral_coupled): Fig. 15's own roots "
     "are barely real there (discriminant/trace^2 = +0.002 at alpha 25, +0.009 at 30, "
     "tilt-corrected reading); the model's trace is 7-12 % smaller in magnitude and its product "
-    "16-25 % larger; cause not determined (report §4.2)"
+    "16-25 % larger; cause not determined"
 )
 
 
@@ -285,7 +285,7 @@ def test_fig15_text_all_sas_off_modes_stable_to_alpha_30(fig15: dict) -> None:
     "pre-registered definition lets the flap follow its schedule between alpha 0 and 10 deg; "
     "the flap's nose-down increment as it deploys masks the airframe instability (model -0.36 %). "
     "With the flap held fixed the same secant gives -3.9 % (0 deg) and -2.4 % (25 deg) "
-    "(post hoc, report §4.3)"))  # fmt: skip
+    "(post hoc)"))  # fmt: skip
 def test_static_margin(doc: dict, plan: dict) -> None:
     p = plan["static_margin"]
     assert abs(f16.static_margin(doc) - p["value"]) <= p["tolerance"]

@@ -84,8 +84,7 @@ VLM_FINE = {"spanwise_resolution": 40, "chordwise_resolution": 12}
 
 def test_rectangular_vlm_vs_lifting_line():
     """Tolerances fixed beforehand: VLM CL_α below LLT (see module doc), relative gap shrinking
-    monotonically with AR (4, 8, 16) and < 3 % at AR 16. Values are reported in the
-    verification report."""
+    monotonically with AR (4, 8, 16) and < 3 % at AR 16."""
     gaps = []
     for AR in (4.0, 8.0, 16.0):
         o = run("asb.vlm", _rect(AR), [fc(alpha_deg=2)], derivatives=True,

@@ -1,12 +1,11 @@
 """Round-6 re-check of fix round 5 (``2d09d08``): N1g, the C-wing scale, Q9-c, MSG, #18 prep.
 
-Expectations and tolerances: validation/reports/avl-xfoil-verification.md §22.1, written before
-these checks ran. Results: §22.2. Defects found in this round are strict xfails with a minimal
-reproducer (§22.4).
+Expectations and tolerances were written before these checks ran. Defects found are strict
+xfails with a minimal reproducer.
 
 The overlap decisions are compared with the round-5 exact oracle (``r5_overlap_oracle``, rational
 arithmetic, all panel pairs, no prefilter), through ``r6_harness``. The AVL ground truth
-("AVL-broken") is §22.1's: B1 an error, B2 CL ≤ 0, B3 CD ≤ 0 at any of 6 × 12, 12 × 24, 24 × 48;
+("AVL-broken") is: B1 an error, B2 CL ≤ 0, B3 CD ≤ 0 at any of 6 × 12, 12 × 24, 24 × 48;
 B4 |ΔCL| > 2 % (last step) or 5 % (first step) of the finest CL; B5 |ΔCD| > 10 % (last step).
 """
 
@@ -47,7 +46,7 @@ def _translate(secs_by_wing):
 
 
 # ============================================================================ R6-1 fuzz (subset)
-# The generator of §22.1 R6-1 (seed 20261211). The full run (300 orderings, 400 folds, both
+# The R6-1 generator (seed 20261211). The full run (300 orderings, 400 folds, both
 # mirrored and not) had 0 mismatches; this subset is re-run in every gate.
 def _base(rng):
     k = int(rng.integers(3, 8))
@@ -125,7 +124,7 @@ def test_fold_decision_equals_the_exact_oracle(k):
         dec, dd = _translate({"a": (secs, mirrored)})
         assert dec == want, (secs, mirrored, d)
         if dec == "near":
-            assert abs(dd - d) <= 1e-9 * c  # §20.1: separation equal to 1e-9 c
+            assert abs(dd - d) <= 1e-9 * c  # separation equal to 1e-9 c
 
 
 # ============================================================================ R6-1 (d) degenerate
@@ -307,7 +306,7 @@ def _cond(**kw):
             **kw}
 
 
-# fuzz case 20 (§22.2 R6-1): a section appended out of order, 0.21 of its chord above the trace,
+# fuzz case 20 (R6-1): a section appended out of order, 0.21 of its chord above the trace,
 # folding back past the previous section (a hairpin); separation 0.1012 × the largest chord
 _HAIRPIN = [((0.0, 0.0, 0.0), 1.048238), ((0.231119, 1.321275, -0.070188), 0.812523),
             ((0.670967, 3.835835, -0.203765), 0.363928), ((0.307941, 1.733928, 0.014264), 0.50112)]
@@ -332,7 +331,7 @@ def test_n1h_reproducer_is_outside_the_rule_and_c_folds_beyond_it_converge():
     # the reproducer is just beyond the rule (0.1 C), measured with the exact oracle
     pairs = H.self_pairs(_HAIRPIN)
     assert min(p.sep for p in pairs) / max(c for _, c in _HAIRPIN) == pytest.approx(0.1012, abs=1e-4)
-    # control: a C-fold (vertical connector) at the same height ratio converges (§22.2)
+    # control: a C-fold (vertical connector) at the same height ratio converges
     secs = [((0, 0, 0), 1.0), ((0.1, 4, 0), 0.8), ((0.15, 4, 0.12), 0.7), ((0.2, 2.5, 0.12), 0.6)]
     assert _translate({"a": (secs, True)})[0] == "none"
     tr = H.avl_truth(H.model({"a": (secs, True)}))
@@ -349,7 +348,7 @@ _JOINED = {
 
 @needs_avl
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "FP-J (medium by §22.1's rule; one surface new with N1g, two surfaces pre-existing): a joined "
+    "FP-J (medium by the rule; one surface new with N1g, two surfaces pre-existing): a joined "
     "wing whose rear wing (swept forward, 0.3-0.6 c above the front root) meets the front tip "
     "is flagged near-coincident and un-cored (d 0.043 / 0.085 m on chord 1) and rejected at run "
     "time, although AVL converges (CL 0.517 / 0.500 / 0.494; 0.464 / 0.487 / 0.486)"))
@@ -400,7 +399,7 @@ def test_l1_same_wing_runs_with_the_study_off_and_avl_lattice_predicts_the_refus
 @needs_avl
 @pytest.mark.parametrize("dz", [0.15, 0.3])
 def test_half_model_equals_yduplicate_on_a_fold(dz):
-    # §22.1 R6-1 (c): AVL's own symmetry (iYsym = 1) equals YDUPLICATE to ≤ 1e-12 relative
+    # R6-1 (c): AVL's own symmetry (iYsym = 1) equals YDUPLICATE to ≤ 1e-12 relative
     secs = [((0, 0, 0), 1.0), ((0.1, 2.0, 0.0), 0.8), ((0.05, 1.0, dz), 0.7)]
     ac = H.model({"a": (secs, True)})
     s = _cond(convergence=False, options={"allow_uncored_overlap": True})

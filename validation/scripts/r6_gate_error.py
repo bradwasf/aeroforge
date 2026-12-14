@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-6 re-check (report §21, item 1d): how far LAPACK's computed ``λ̂ = λ_min(sym M)`` lies
+"""Round-6 re-check (item 1d): how far LAPACK's computed ``λ̂ = λ_min(sym M)`` lies
 from the exact value, in units of the spectral gate ``W = 64·n·u·‖Ŝ‖_F``. Also, whether any
 matrix with ``λ_min(S) < −r`` exactly passes the public verdict.
 

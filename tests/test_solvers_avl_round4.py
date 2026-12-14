@@ -1,7 +1,6 @@
 """AVL/XFOIL regressions for round-4 defects N1d, N1e, N1f, K1b and nits D8c-s, D8c-m, O4, K1-n.
 
-Implementer's tests (validation/reports/avl-xfoil-verification.md §19). The verifier's own
-checks are in tests/verify_avl_xfoil_r4_*.py. Expectations are exact (an error naming both
+The verifier's own checks are in tests/verify_avl_xfoil_r4_*.py. Expectations are exact (an error naming both
 surfaces, a structured flag, a digest equal to hashlib's, a closed-form bound) or tolerances
 stated before running (lattice reproduction: 1e-12 m on models of metre size).
 """
@@ -213,7 +212,7 @@ def test_derivative_bound_formula():
 
 @needs_avl
 def test_non_physical_derivatives_raise_with_the_geometric_cause():
-    # verifier §18.2: half-span copy 1e-4 m away, CY_r -174 came back flagged only
+    # verifier: half-span copy 1e-4 m away, CY_r -174 came back flagged only
     with pytest.raises(SolverInputError, match="non-physical derivatives") as e:
         execute(ADAPTER, _fins(1e-4, (0.0, 0.75)), _settings(derivatives=True))
     assert "fin, fin2" in str(e.value)

@@ -1,7 +1,7 @@
 """Independent re-check of round 8 (RW22-RW26 and the RW22 retarget) at 1d68808.
 
-Expectations E1-E10 are in ``validation/reports/web-verification.md`` §18.1, written and
-committed before these tests ran. Open defects are strict xfails naming their ID (§18.4).
+Expectations E1-E10 were written and
+committed before these tests ran. Open defects are strict xfails naming their ID.
 Live servers use ports 47880-47889 (checked free first); 47610/47611 are never bound.
 """
 
@@ -107,7 +107,7 @@ _BODIES = {
     "POST /api/projects/{project}/graph/template": lambda rid: {"template": "auto"},
     "POST /api/projects/{project}/revisions/{revision}/approve": lambda rid: {"note": "n"},
 }
-# The four uses that do not need the head (§17). PUT .../head is the repair and is tested
+# The four uses that do not need the head. PUT .../head is the repair and is tested
 # on its own: a sweep that sent it would repair the project half-way through the sweep.
 ALLOWED = {"GET /api/projects/{project}/revisions", "GET /api/projects/{project}/reports",
            "GET /api/projects/{project}/reports/{report}/{name}"}
@@ -880,8 +880,8 @@ def test_e8_rw36_a_torn_readdir_during_the_swap_still_lists_the_report(tmp_path,
     def torn(self):
         if self == reports and calls["n"] == 0:
             calls["n"] += 1
-            # what a readdir overlapping the swap's rename can return (measured on APFS in
-            # §18.2): neither the report nor its .old-* name; the directory really changes
+            # what a readdir overlapping the swap's rename can return (measured on APFS):
+            # neither the report nor its .old-* name; the directory really changes
             old = reports / f".old-{rep}-0000"
             os.replace(reports / rep, old)
             names = [p for p in real(self) if p.name != old.name]

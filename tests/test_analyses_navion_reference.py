@@ -1,7 +1,7 @@
 """Navion reference comparison script: runs on the transcribed data, identities hold.
 
-The errors themselves are reported (validation/reports/analyses.md), not asserted: the
-radius-of-gyration method publishes no accuracy band, so no pass/fail tolerance exists.
+The errors themselves are printed by validation/scripts/analyses_navion_reference.py, not
+asserted: the radius-of-gyration method publishes no accuracy band, so no pass/fail tolerance exists.
 """
 
 from __future__ import annotations

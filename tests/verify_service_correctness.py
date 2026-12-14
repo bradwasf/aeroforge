@@ -290,7 +290,7 @@ def test_no_benchmarks_dir_is_reported_honestly(svc, me, tmp_path, monkeypatch):
                    "validation/benchmarks/results; replaced by "
                    "test_reports_link_each_scored_solver_to_exactly_its_benchmark_file")
 def test_repo_has_no_benchmark_results_yet_so_reports_link_none():
-    """Fact check for the report: the evidence section can only be empty on this branch."""
+    """Fact check: the evidence section can only be empty on this branch."""
     assert not (ROOT / "validation" / "benchmarks" / "results").exists()
 
 

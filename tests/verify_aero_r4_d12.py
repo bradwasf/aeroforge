@@ -1,8 +1,8 @@
 """Round-4 re-check, D12 (independent reviewer): camber estimate against an exact re-solve,
 non-physical guard, condition flag, and the lattices of twisted kinks (Q6).
 
-Expectations were committed before running (validation/reports/aero-adapters-verification.md,
-"Round-4 re-check", E-D12.*). Defects are strict xfails named Q1, Q2, … (report table).
+Expectations (E-D12.*) were committed before running. Defects are strict xfails named Q1, Q2,
+….
 
 The exact re-solve below is the reviewer's own code, not the adapter's ``lattice_diagnostics``:
 it takes AeroSandbox's solved lattice (vertices, kernel, core, trailing direction), rotates each

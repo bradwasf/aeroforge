@@ -1,8 +1,7 @@
 """Round-2 independent re-check of the AVL adapter fix round (PR #34): D1, RC1, D3, D8.
 
-Written by the round-2 verifier, not the implementer. Expectations and tolerances were written
-in validation/reports/avl-xfoil-verification.md §14.1 (R2-1, R2-2, R2-4, R2-7) before any of
-these checks ran. References are physical identities (mirror symmetry of the lattice, mirrored
+Written by the round-2 verifier, not the implementer. Expectations and tolerances (R2-1, R2-2, R2-4, R2-7) were written
+before any of these checks ran. References are physical identities (mirror symmetry of the lattice, mirrored
 channel parity, Stevens & Lewis control signs) checked in AVL itself; no number is taken from
 the implementer's tests. Confirmed defects are ``xfail(strict=True)`` naming their ID.
 """

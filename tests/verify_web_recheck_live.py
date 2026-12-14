@@ -1,7 +1,6 @@
 """Independent combined re-check (web + service): live servers.
 
-Expectations C4, C10, C11, C13, C17 and C18 are in ``validation/reports/web-verification.md``
-§6.1, written and committed before these tests ran. A confirmed defect is a strict xfail named
+Expectations C4, C10, C11, C13, C17 and C18 were written and committed before these tests ran. A confirmed defect is a strict xfail named
 with its ``RW`` id.
 
 Every server is a real ``aeroforge-server`` (and, for C18, a real Vite dev server) started here
@@ -123,7 +122,7 @@ class Server:
     def launch_link(self) -> str:
         """The start-up launch link the server published.
 
-        RW2 retarget (implementer, web-verification.md §7): when stdout is not a terminal the
+        RW2 retarget (implementer): when stdout is not a terminal the
         server no longer prints the link; it prints the path of an owner-only file holding it.
         A link printed in the log is still taken from the log; otherwise that path is followed.
         """
@@ -162,9 +161,9 @@ class Server:
 
 @pytest.fixture
 def server(tmp_path):
-    # RW7 retarget (implementer, web-verification.md §9): these tests exercise the dev-mode
+    # RW7 retarget (implementer): these tests exercise the dev-mode
     # flow with the 47611 UI origin. With web/dist built, a plain server now serves its own UI
-    # and accepts only its own origin, so dev mode is pinned explicitly (as `Live` in §7.2).
+    # and accepts only its own origin, so dev mode is pinned explicitly.
     s = Server(tmp_path, "plain", "--no-serve-ui")
     try:
         yield s
@@ -192,7 +191,7 @@ def test_c10_fact_redirected_log_mode_and_forged_origin_redemption(server):
     (typically 022 → 0644, readable by other users). Any process that reads it within 300 s can
     redeem the printed code with a forged Origin; nothing ties the code to a browser.
 
-    RW2 retarget (implementer, §7): the log mode fact still holds, but the log no longer holds a
+    RW2 retarget (implementer): the log mode fact still holds, but the log no longer holds a
     code. The code is in a 0600 file (checked by ``printed_code``); a process that can read that
     file (the same OS user, out of scope) can still redeem it with a forged Origin."""
     mode = stat.S_IMODE(server.log.stat().st_mode)
@@ -214,15 +213,15 @@ def _residual_text() -> str:
 
 
 def test_c10_printed_code_in_a_log_file_is_not_a_cross_user_credential(server):
-    # RW2 retarget (implementer, §7): the code is looked up in the log itself. The original
+    # RW2 retarget (implementer): the code is looked up in the log itself. The original
     # called printed_code(), which asserted that the log holds a code; after the fix it holds
     # none, so a code that is not there cannot be redeemed from it.
     #
-    # Tightened by the verifier (web-verification.md §8.4): the `documented` branch below used
+    # Tightened by the verifier: the `documented` branch below used
     # to make this pass if the risk was documented instead of fixed. The docs now say the server
     # "never writes a live launch code to a log or pipe", which contains every keyword the branch
     # looked for, so the old `assert not redeemable or documented` held even with a live code
-    # in the log (shown in §8.4 with a server forced to print). The docs promise the fix, so the
+    # in the log (shown with a server forced to print). The docs promise the fix, so the
     # test now pins the fix itself.
     code = server.log_code()
     redeemable = code is not None and server.exchange(code, "http://127.0.0.1:47611")[0] == 200
@@ -241,7 +240,7 @@ def test_c11_fact_a_squatter_on_the_ui_port_gets_the_token(tmp_path):
     s = Server(tmp_path, "squat", "--ui-origin", f"http://127.0.0.1:{q}")
     try:
         out = s.log.read_text()
-        # RW2 retarget (implementer, §7): the link is read where the server published it
+        # RW2 retarget (implementer): the link is read where the server published it
         assert s.launch_link().startswith(f"http://127.0.0.1:{q}/#launch=")  # no warning that the port is taken
         assert "in use" not in out.lower() and "warning" not in out.lower()
         # The browser delivers the fragment to whatever page answers on that origin, whose
@@ -480,7 +479,7 @@ def test_c17_static_is_host_checked_and_only_get_is_public(served):
 
 
 def test_c17_launch_origin_is_the_served_origin(served):
-    # RW2 retarget (implementer, §7): the link is read where the server published it
+    # RW2 retarget (implementer): the link is read where the server published it
     assert served.launch_link().startswith(f"http://127.0.0.1:{served.port}/#launch=")
     f = served.state / "server" / f"ui-origin-{served.port}"
     assert f.read_text().strip() == f"http://127.0.0.1:{served.port}"

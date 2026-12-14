@@ -193,7 +193,7 @@ def _empirical_tol(evaluate_at, direct_at, x, axes):
 
     (A first version estimated f'' from the table's own second differences; that is invalid
     for functions odd in β or δ on symmetric 3-point grids, where the second difference is
-    identically zero. It was replaced before any comparison was accepted; see the report.)"""
+    identically zero. It was replaced before any comparison was accepted.)"""
     errs = {c: 0.0 for c in COEFFS}
     for d, ax in axes.items():
         y = dict(x)

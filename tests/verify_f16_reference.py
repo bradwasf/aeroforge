@@ -1,7 +1,6 @@
 """Independent verification of the F-16-class reference airplane (NASA TP 1538).
 
-Report: validation/reports/f16-verification.md (Part 1 pre-registration, Part 2 results). The
-checks are numbered as in the report (V1-V8). Confirmed defects are strict xfails named FV-n;
+The checks (V1-V8) were pre-registered before any run. Confirmed defects are strict xfails named FV-n;
 every other check passes. The tests read only committed data: the verifier's readings and
 digitisations under tests/data/verify_f16/ (made from the TP 1538 PDF by the scripts there) and
 the repository's own files. They never read the PDF.
@@ -535,7 +534,7 @@ def test_v8_coalescence_survives_sensitivities(trims: dict, alpha: int) -> None:
 # trace/product diagnosis (sec. 4.2) rests on those values." 2026-12-12: tilt part fixed;
 # zero-offset residual left for verifier review. The repository's digitisation now deskews each
 # panel (fig15_digitise.py, step 2) and keeps the superseded raw reading as
-# ``value_uncorrected``; the report's sec. 4.2 was revised. The raw agreement check below stays a
+# ``value_uncorrected``. The raw agreement check below stays a
 # strict xfail for the zero-offset residual; the other tests check the corrected reading.
 REPO_FIG15 = ROOT / "data/reference/f16-tp1538/fig15-sas-off.digitised.json"
 
@@ -613,9 +612,9 @@ def test_v8_repository_fig15_offsets_follow_the_scan_rotation(dig: dict) -> None
 
 
 def test_v8_report_sum_product_claim_with_both_readings(trims: dict, dig: dict) -> None:
-    """Report sec. 4.2 as revised for FV-3 (2026-12-12). With the repository's corrected reading,
+    """The roll+spiral comparison as revised for FV-3 (2026-12-12). With the repository's corrected reading,
     at alpha = 25 and 30 deg the model's roll+spiral sum is 6.8 % and 11.6 % smaller in magnitude
-    and its product 25 % and 16 % larger (the report's figures, checked to +-0.5 points). The
+    and its product 25 % and 16 % larger (checked to +-0.5 points). The
     verifier's reading gives the same qualitative picture (sum smaller, product larger, both by
     more than 4 %). The withdrawn claim "the product agrees to 0.4 % at alpha = 25 deg and 8 % at
     30 deg" held only for the tilted reading (``value_uncorrected``), which is checked too."""

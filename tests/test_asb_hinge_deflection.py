@@ -384,8 +384,7 @@ def test_swept_hinge_control_derivative_agrees_with_avl(monkeypatch, method):
     differences that do not cancel are second order:
     (a) AVL rotates normals that already carry camber slope and incidence, and at α = 2° the
     freestream projects onto the rotated normal's z part, terms ~ sin α · h_x · sin Γ ≈ 8e-4
-    (measured 0.1 %: AVL's ratio 0.94421 against √(1 − h_x²) = 0.94519,
-    validation/reports/cross-validation-aero.md §1.2a);
+    (measured 0.1 %: AVL's ratio 0.94421 against √(1 − h_x²) = 0.94519);
     (b) AeroSandbox's hinge lies on the twisted chords, AVL's along x: cos Λ_h 0.945201 vs
     0.94519 (1e-5, geometric);
     (c) ±1° central differences: O(δ²) terms ≈ 1e-4;

@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-4 re-check (report §17, items 4c, 4e, 4f): how often does a matrix outside ``atol``
+"""Round-4 re-check (items 4c, 4e, 4f): how often does a matrix outside ``atol``
 slip through the declared verdict as ``not_excluded``?
 
 Every matrix is classified **independently of the library** and **exactly**:

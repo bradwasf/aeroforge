@@ -167,8 +167,7 @@ def test_lqi_rejects_feedthrough_and_bad_weights():
         lqi(m, np.eye(5), np.eye(2), ["nonexistent"])
 
 
-# Was defect D10 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control (Newton refinement in lti.lqr), marker removed.
+# Was defect D10 (strict xfail); fixed on feat/control (Newton refinement in lti.lqr), marker removed.
 def test_ill_conditioned_care_backward_error():
     m = _siso_long_with_h()
     Q = np.diag(np.linspace(1.0, 3.0, 5))

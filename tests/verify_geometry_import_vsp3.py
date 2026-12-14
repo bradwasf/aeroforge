@@ -1,7 +1,6 @@
 """Independent verification of the OpenVSP importer/exporter (verify/geometry-import, PR #42).
 
-Expectations V1–V6 were committed before running (validation/reports/
-geometry-import-verification.md §1). The fixture is the verifier's own and was built by
+Expectations V1–V6 were committed before running. The fixture is the verifier's own and was built by
 OpenVSP 3.51.2 (`tests/data/geometry_import_verify/vsp3/build.vspscript`). It covers:
 - three wing panels with wing-level relative dihedral and twist (absolute 4/12/20° and
   −1.5/−3/−4°), with different Twist_Location and Sweep_Location per panel;

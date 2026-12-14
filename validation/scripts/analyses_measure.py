@@ -1,4 +1,4 @@
-"""Print the measured errors of the analyses verification checks (for the validation report).
+"""Print the measured errors of the analyses checks.
 
 Each case mirrors a test in tests/test_analyses_*.py (same inputs); the test holds the
 tolerance, this script prints the actual error. Run:

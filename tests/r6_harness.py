@@ -1,4 +1,4 @@
-"""Helpers for the round-6 AVL re-check (validation/reports/avl-xfoil-verification.md §22).
+"""Helpers for the round-6 AVL re-check (tests/verify_avl_xfoil_r6.py).
 
 Not a test file (its name matches no pytest pattern). Written independently of the fix round:
 the overlap decisions here come from the round-5 exact oracle (``r5_overlap_oracle``), which
@@ -8,8 +8,8 @@ shares only the stated definition with ``aeroforge.solvers.aero.avl``.
 * ``self_pairs`` / ``cross_pairs``: every strictly overlapping near-parallel panel pair (oracle,
   no prefilter) with its separation and the chords that bound it.
 * ``flag_*``: the rule d < 0.1 × scale with the **largest** chord (as implemented) or the
-  **local** chord (largest of the four section chords bounding the pair), §22.1 R6-2.
-* ``avl_truth``: the §22.1 ground truth (AVL-broken / AVL-converged) at 6 × 12, 12 × 24 and
+  **local** chord (largest of the four section chords bounding the pair), R6-2.
+* ``avl_truth``: the ground truth (AVL-broken / AVL-converged) at 6 × 12, 12 × 24 and
   24 × 48.
 """
 
@@ -134,12 +134,12 @@ class Truth:
     cl: list = field(default_factory=list)
     cd: list = field(default_factory=list)
     #: AVL refused a lattice for too few spanwise vortices for the section count (independent
-    #: of any overlap): the case is not assessable (§22.3)
+    #: of any overlap): the case is not assessable
     na: bool = False
 
 
 def avl_truth(ac) -> Truth:
-    """§22.1 ground truth: B1–B5 at 6 × 12, 12 × 24, 24 × 48 (study off, opt-in set)."""
+    """Ground truth: B1–B5 at 6 × 12, 12 × 24, 24 × 48 (study off, opt-in set)."""
     cl, cd, why = [], [], []
     for nc, ns in LATTICES:
         try:
@@ -189,7 +189,7 @@ def adapter_flag(ac, run=False):
 
 @contextlib.contextmanager
 def half_model():
-    """AVL's own symmetry (iYsym = 1) instead of YDUPLICATE (memory note; §20.2 R5-4)."""
+    """AVL's own symmetry (iYsym = 1) instead of YDUPLICATE (memory note; R5-4)."""
     orig_t = avl.aircraft_to_avl
     orig_text = avl.AvlGeometry.to_avl_text
 

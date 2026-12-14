@@ -1,7 +1,7 @@
 """Round-4 re-check of 4087c60: the rigorous parts of ``van_loan_bounded`` and
-``first_order_bounded`` (R3-D1, R3-D2; report §17, items 1–2).
+``first_order_bounded`` (R3-D1, R3-D2; items 1–2).
 
-Expectations were committed before these tests were run (report §17.1).
+Expectations were committed before these tests were run.
 
 Oracle: exact integer arithmetic. Every binary64 number is an integer multiple of
 ``η = 2⁻¹⁰⁷⁴``, so ``x = X·η`` with ``X`` a Python int; a product is ``XY·η²`` and a sum of
@@ -109,7 +109,7 @@ def first_order_violations(qc, dt, g=None):
     return bad
 
 
-# --- generators (report §17.1, item 1b) --------------------------------------------------------
+# --- generators (item 1b) ----------------------------------------------------------------------
 
 
 def _ill_conditioned(rng, n):

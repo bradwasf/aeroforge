@@ -1,5 +1,5 @@
 """Round-4 live reproducers on the real app (opt-in, like the round-1..3 live modules): set
-``AEROFORGE_VERIFY_DESKTOP_WORK=W`` (a kept lifecycle work dir) on macOS. Report §5.
+``AEROFORGE_VERIFY_DESKTOP_WORK=W`` (a kept lifecycle work dir) on macOS.
 
 DV-31: with the home lock (DV-20), a second app instance no longer fails fast at the port: its
 `migrate` waits for the first instance's lock and then reports a data problem (o8a), or (two

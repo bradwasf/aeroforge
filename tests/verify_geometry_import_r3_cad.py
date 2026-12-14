@@ -1,8 +1,7 @@
 """Round-3 verification of the adaptive B-rep integration (R3-E1a–d; verify/geometry-import-r3,
 PR #42 fix round 2, GI-R2-E1).
 
-Expectations and criteria were committed before running (validation/reports/
-geometry-import-verification.md §R3.1). Every solid is written by the verifier in a fresh
+Expectations and criteria were committed before running. Every solid is written by the verifier in a fresh
 ``python -I`` process (``r3/tools/cad_shapes.py``; OCCT unit statics are process-global), in
 metres, placed off-axis, as STEP and IGES.
 

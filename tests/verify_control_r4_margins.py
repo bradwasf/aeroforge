@@ -11,8 +11,7 @@ points (no transfer function involved). The oracle was checked first on analytic
 exactly, on 3000 random polynomials against numpy roots (stability) and on 400 polynomials
 with known multiple roots (multiplicity parity).
 
-Tolerances (expectations E1-E10, validation/reports/control-verification.md §16.1, fixed before
-running):
+Tolerances (expectations E1-E10, fixed before running):
 
 * Crossing sets: equal counts; every module bracket contains the oracle's crossing
   (the oracle refines until the margin itself agrees to 2^-100 at both ends of its bracket).
@@ -20,7 +19,7 @@ running):
   enclosure with 1e-13 deg slack (the oracle's own ``atan2`` rounding).
 * Peaks: ``value <= sup <= upper`` decided exactly (Sturm on ``g^2 V - U``).
 
-Strict xfails name round-4 defects R4-D1 ... R4-D5 (report §16).
+Strict xfails name round-4 defects R4-D1 ... R4-D5.
 """
 
 from __future__ import annotations
@@ -95,7 +94,7 @@ def _compare(sys_, o: O.Oracle) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------
-# E1 / E2: the two disputed verifier tests (adjudication, report §16.2)
+# E1 / E2: the two disputed verifier tests (adjudication)
 # ------------------------------------------------------------------------------------------
 def test_e1_phase_crossing_next_to_axis_zero_is_real_and_enclosed():
     # The realisation used by verify_control_r3_margins (ct.ss of the transfer function).
@@ -283,7 +282,7 @@ def _modal(rng, n, dt, gain=1.0):
 
 @pytest.mark.parametrize("family", list(_FAMILIES))
 def test_e3d_crossings_match_oracle(family):
-    # Seeded subset of the 1010-loop campaign of §16.3 (same checks, smaller orders).
+    # Seeded subset of the 1010-loop campaign (same checks, smaller orders).
     rng = np.random.default_rng(4000410 + list(_FAMILIES).index(family))
     for i in range(8):
         L = _FAMILIES[family](rng, i)

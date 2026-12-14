@@ -1,6 +1,6 @@
 """Round-4 independent verification of PR #36 (feat/desktop 0d99bfa): DV-20 job cancellation and
-one service per home, the DV-23 spawn guard, GitHub Releases endpoints. Report: validation/reports/
-desktop-verification.md §5 (expectations §5.1, committed before any of these ran).
+one service per home, the DV-23 spawn guard, GitHub Releases endpoints. Expectations were
+committed before any of these ran.
 
 Live, POSIX: a "middle" process stands in for the desktop shell (it holds the server's stdin
 pipe, starts it with ``--exit-with-parent-pipe --parent-pid <its pid>`` and is SIGKILLed). My
@@ -38,7 +38,7 @@ from aeroforge.server.parent_watch import PARENT_GONE_GRACE_S
 REPO = Path(__file__).resolve().parents[1]
 posix = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals and flock")
 
-#: §5.1 tolerances, from the code: parent gone -> process gone = watchdog poll 1 s + the
+#: Tolerances, from the code: parent gone -> process gone = watchdog poll 1 s + the
 #: shutdown bound + 2 s for the exit itself
 BOUND = 1.0 + SHUTDOWN_GRACE_S + 2.0
 FAST = 3.0  # cooperative / process nodes: well inside the bound
@@ -788,7 +788,7 @@ def test_r4_20i_no_child_inherits_the_lock(tmp_path):
 
 
 # ======================================================================================
-# Defects found in round 4 (strict xfails; report §5.2)
+# Defects found in round 4 (strict xfails)
 # ======================================================================================
 DV26 = (
     "defect DV-26 (Low, regression): the home lock (DV-20) crashes the server with a Python "
@@ -821,7 +821,7 @@ def _start_rc(tmp: Path, home: Path, *pre: str) -> tuple[int | None, str]:
 
 
 def _clean_start_or_refusal(rc: int | None, text: str) -> bool:
-    """§5.1 R4-20f: serves (rc None: still running with its token written), or refuses with a
+    """R4-20f: serves (rc None: still running with its token written), or refuses with a
     message and a documented status (3 downgrade, 4 home in use), never a traceback."""
     return rc is None or (rc in (3, 4) and "Traceback" not in text)
 
@@ -952,7 +952,7 @@ def test_update_endpoints_are_github_releases_of_the_repository():
 
 
 # ======================================================================================
-# DV-23 (round 3) re-checked: the new spawn guard (report §5.2). The Rust test itself was run on
+# DV-23 (round 3) re-checked: the new spawn guard. The Rust test itself was run on
 # mutated sources (A0-A8); these tests use the pinned transliteration in verify_desktop_r3.
 # ======================================================================================
 def _src_files() -> dict[str, str]:
@@ -1031,7 +1031,7 @@ def test_dv33_a_spawn_the_textual_guard_cannot_see_is_flagged(where):
 
 
 # ======================================================================================
-# DV-22 re-checked: drifts outside the implementer's self-mutation set (report §5.2)
+# DV-22 re-checked: drifts outside the implementer's self-mutation set
 # ======================================================================================
 def _pm():
     sys.path.insert(0, str(REPO / "tests"))

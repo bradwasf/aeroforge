@@ -1,6 +1,6 @@
 """Independent re-check of the merge of main into feat/web (66559df), round 6.
 
-Expectation G12 is in ``validation/reports/web-verification.md`` §14.1, written and committed
+Expectation G12 was written and committed
 before these tests ran. The four dynamics test files must differ from main's (93f4696) only in
 formatting (identical ASTs), and SOURCES.md must keep both sides' entries well-formed.
 """

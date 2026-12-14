@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-off of the unscented transform's covariance, before and after the stable form (§14.4).
+"""Round-off of the unscented transform's covariance, before and after the stable form.
 
 For a fixed set of float sigma points 𝒴ᵢ (already evaluated through the nonlinearity), the UT
 covariance ``P = Σᵢ Wᶜᵢ (𝒴ᵢ − ȳ)(𝒴ᵢ − ȳ)ᵀ`` with ``ȳ = Σ Wᵐᵢ 𝒴ᵢ`` is evaluated
@@ -8,12 +8,12 @@ covariance ``P = Σᵢ Wᶜᵢ (𝒴ᵢ − ȳ)(𝒴ᵢ − ȳ)ᵀ`` with ``ȳ =
   exact rational weights of the same float α, β, κ: the reference (``*_rel_err``); and, as a
   second reference, from the float weights as given (``*_rel_err_float_weights``: round-off
   of the combination alone, without the representation error of W₀ ≈ −1/α²);
-* by the **legacy** formula (pre-§14 code, copied verbatim below: deviations about the computed
+* by the **legacy** formula (earlier code, copied verbatim below: deviations about the computed
   mean, weighted by Wᶜ including the large central weight W₀ᶜ ≈ −1/α²);
 * by the **package** (:func:`aeroforge.estimation.ukf.unscented_transform`).
 
 The figure reported is ``max|P̂ − P| / max|P|``: the round-off of the UT combination only (the
-rounding of h(χ) is common to all three and excluded). A second figure, the §11.4 protocol,
+rounding of h(χ) is common to all three and excluded). A second figure, the protocol,
 measures the total floor ``max|P̂ − J P_x Jᵀ| / max|J P_x Jᵀ|`` for range–bearing as σ → 0.
 
 Before the stable form was implemented the package and legacy columns were checked to be
@@ -36,7 +36,7 @@ from aeroforge.estimation.ukf import unscented_transform
 
 
 def legacy_ut(points, wm, wc):
-    """Pre-§14 ukf.unscented_transform (default mean, no residual), verbatim."""
+    """Earlier ukf.unscented_transform (default mean, no residual), verbatim."""
     mean = points[0] + wm[1:] @ (points[1:] - points[0])
     dev = points - mean
     cov = (dev.T * wc) @ dev
@@ -92,7 +92,7 @@ def rb(x):
 
 
 def cases():
-    """(name, n, x̄, P, h). Range–bearing as in §11.4 (target at (200, 0) m, NCV state)."""
+    """(name, n, x̄, P, h). Range–bearing (target at (200, 0) m, NCV state)."""
     x_rb = np.array([200.0, 0.0, 0.0, 10.0])
     for sig in (10.0, 1e-2, 1e-6):
         yield (

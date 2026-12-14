@@ -1,4 +1,4 @@
-"""Independent verification of the versioned AeroForge home (validation/reports/desktop-verification.md §1.4).
+"""Adversarial checks of the versioned AeroForge home.
 
 Adversarial cases beyond tests/test_datastore.py: an interrupted migration (SIGKILL inside a
 step), an injected ENOSPC during the backup, an unreadable file, symlinks inside the home, a
