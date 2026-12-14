@@ -363,7 +363,7 @@ point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM)
 
 | type_id | v | reads | needs | produces |
 |---|---|---|---|---|
-| `mass.buildup` | 4 | /mass, /propulsion/energy, /uncertainty | — | per-case mass, CG, inertia (Estimates, MC) |
+| `mass.buildup` | 5 | /mass, /propulsion/energy, /uncertainty | — | per-case mass, CG, inertia (Estimates, MC) |
 | `propulsion.table` | 1 | /propulsion/engines, /geometry/rotors, /propulsion/energy | — | propulsion table (contract format) |
 | `performance.drag_polar` | 3 | — | `aero_sweep` | C_D0, K, C_L,minD with standard errors |
 | `sizing.constraints` | 3 | /requirements, /mass/max_takeoff_mass, reference geometry, engines, rotors | — | constraint curves, design point, feasibility per requirement id |

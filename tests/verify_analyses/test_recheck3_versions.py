@@ -7,6 +7,7 @@ output differs in at least one scenario (exact comparison).
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shutil
@@ -104,6 +105,29 @@ def _old_versions() -> dict[str, str]:
     return vers
 
 
+def _old_constant(path: Path, name: str) -> str:
+    """The string assigned to module-level ``name`` in the source file ``path``."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == name for t in node.targets
+        ):
+            value = ast.literal_eval(node.value)
+            assert isinstance(value, str)
+            return value
+    raise AssertionError(f"{name} not found in {path}")
+
+
+def _replace_text(obj: Any, old: str, new: str) -> Any:
+    """``obj`` with ``old`` replaced by ``new`` inside every string it holds."""
+    if isinstance(obj, str):
+        return obj.replace(old, new)
+    if isinstance(obj, list):
+        return [_replace_text(v, old, new) for v in obj]
+    if isinstance(obj, dict):
+        return {k: _replace_text(v, old, new) for k, v in obj.items()}
+    return obj
+
+
 @pytest.mark.slow
 def test_versions_bumped_exactly_where_outputs_changed(tmp_path: Path) -> None:
     from aeroforge.analyses.nodes import NODE_TYPES
@@ -127,6 +151,10 @@ def test_versions_bumped_exactly_where_outputs_changed(tmp_path: Path) -> None:
     for so in (ROOT / "python/aeroforge").glob("_core*.so"):
         shutil.copy(so, old / "python/aeroforge" / so.name)
 
+    from aeroforge.analyses.mass_properties import RADII_OF_GYRATION_EVIDENCE as new_evidence
+
+    old_evidence = _old_constant(old / "python/aeroforge/analyses/mass_properties.py",
+                                 "RADII_OF_GYRATION_EVIDENCE")
     changed_in: dict[str, set[str]] = {k: set() for k in NODE_OF}
     for name, spec in _scenarios().items():
         res = {}
@@ -139,6 +167,9 @@ def test_versions_bumped_exactly_where_outputs_changed(tmp_path: Path) -> None:
                 cwd=tmp_path,
             )
             res[tag] = json.loads(p.stdout)
+        # later wording changes of the radius-of-gyration evidence text (quoted in the mass
+        # node's inertia uncertainty basis) are not part of what this re-check compares
+        res["new"] = _replace_text(res["new"], new_evidence, old_evidence)
         for k in NODE_OF:
             assert res["new"][k]["error"] is None and res["old"][k]["error"] is None, (name, k)
             if res["new"][k]["outputs"] != res["old"][k]["outputs"]:
