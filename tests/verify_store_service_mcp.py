@@ -327,7 +327,7 @@ UPSTREAM_SILENT = pytest.mark.xfail(strict=True, reason=(
     "not parse as a JSON-RPC message into an exception, and the dispatcher "
     "(mcp/shared/jsonrpc_dispatcher.py, 'transport yielded exception') logs it at debug level "
     "and drops it: no -32700 / -32600 response (JSON-RPC 2.0 sections 5 and 5.1). The server "
-    "stays up; AeroForge does not override the transport"))
+    "stays up; AeroForge does not override the transport. Issue #183"))
 
 
 @UPSTREAM_SILENT

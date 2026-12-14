@@ -948,8 +948,11 @@ def generate(
 
 def _report_dir(svc: AeroForgeService, project_id: str, report_id: str) -> Path:
     validate_id(report_id, kind="report id")
-    d = svc._open(project_id, need_head=False).root / "reports" / report_id
-    if not (d / "evidence.json").is_file():
+    reports = svc._open(project_id, need_head=False).root / "reports"
+    d = reports / report_id
+    # a report directory that is a symlink (or reached through one) leading out of the
+    # project's reports/ is not served: every resolved path stays inside <home>/projects
+    if d.resolve().parent != reports.resolve() or not (d / "evidence.json").is_file():
         raise NotFoundError(f"report {report_id!r} not found")
     return d
 

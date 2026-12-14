@@ -157,6 +157,16 @@ def test_h2_every_401_carries_a_bearer_challenge(env):
 def test_h3_every_405_carries_allow_with_routed_methods(env):
     app, pid, rid, tok = env["app"], env["pid"], env["rid"], env["tok"]
     routes = _routes(app)
+    api_routes = [r for r in app.routes if isinstance(r, APIRoute)]
+
+    def supported(url: str) -> set[str]:
+        """Methods some route serves for this concrete URL (several templates can match)."""
+        out: set[str] = set()
+        for r in api_routes:
+            if r.path_regex.match(url):
+                out |= r.methods
+        return out
+
     checked, incomplete, missing = 0, [], []
     for path, methods in routes.items():
         if not path.startswith("/api"):
@@ -164,7 +174,10 @@ def test_h3_every_405_carries_allow_with_routed_methods(env):
         for m in METHODS:
             if m in methods:
                 continue
-            resp = asgi(app, m, _fill(path, pid, rid),
+            url = _fill(path, pid, rid)
+            if m in supported(url):
+                continue
+            resp = asgi(app, m, url,
                         [("host", f"127.0.0.1:{P}"), ("authorization", f"Bearer {tok}")])
             _check_framing(resp, f"{m} {path}")
             if resp["status"] != 405:
@@ -176,9 +189,10 @@ def test_h3_every_405_carries_allow_with_routed_methods(env):
                 continue
             listed = {x.strip().upper() for x in allow[0].split(",") if x.strip()}
             assert listed, f"{m} {path}: empty Allow"
-            assert listed <= methods | {"HEAD", "OPTIONS"}, f"{m} {path}: Allow {listed} vs {methods}"
-            if not methods - {"HEAD"} <= listed:
-                incomplete.append((path, sorted(listed), sorted(methods)))
+            served = supported(url)
+            assert listed <= served | {"HEAD", "OPTIONS"}, f"{m} {url}: Allow {listed} vs {served}"
+            if not served - {"HEAD"} <= listed:
+                incomplete.append((url, sorted(listed), sorted(served)))
     print(f"H3: {checked} 405 responses; Allow lists a subset of the routed methods for "
           f"{len(incomplete)}: {incomplete[:5]}; without Allow: {missing}")
     assert checked > 10
@@ -189,7 +203,8 @@ def test_h3_every_405_carries_allow_with_routed_methods(env):
     "H7: router-level 404 (no such route) and 405 (method not routed) answer FastAPI's "
     "default body {'detail': ...}, not the {'error': {code, message, details}} envelope that "
     "docs/api.md 'Conventions' states for errors (only 422 validation is documented as "
-    "FastAPI's own); app.py _http_error converts HTTPException only under /api/components"))
+    "FastAPI's own); app.py _http_error converts HTTPException only under /api/components. "
+    "Issue #182"))
 @pytest.mark.parametrize("method, path", [("POST", "/api/health"), ("DELETE", "/api/projects"),
                                           ("GET", "/api/no-such-route")])
 def test_h7_router_errors_use_the_documented_envelope(env, method, path):
