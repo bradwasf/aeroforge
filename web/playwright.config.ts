@@ -49,12 +49,25 @@ export default defineConfig({
     viewport: { width: 1600, height: 1000 },
   },
   projects: [
-    { name: 'dev', use: { ...devices['Desktop Chrome'], baseURL: uiOrigin, viewport: { width: 1600, height: 1000 } } },
+    {
+      name: 'dev',
+      testIgnore: /verify_web_desktop_engines\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'], baseURL: uiOrigin, viewport: { width: 1600, height: 1000 } },
+    },
     {
       name: 'served',
-      testMatch: /(security|layout)\.spec\.ts$/,
+      testMatch: /(security|layout|verify_web_desktop_engines)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'], baseURL: apiOrigin, viewport: { width: 1600, height: 1000 } },
     },
+    // WebKit, the engine of the desktop app's WKWebView: opt in with AEROFORGE_E2E_WEBKIT=1
+    // (needs `npx playwright install webkit` into web/.cache/ms-playwright)
+    ...(process.env.AEROFORGE_E2E_WEBKIT === '1'
+      ? [{
+          name: 'served-webkit',
+          testMatch: /verify_web_desktop_engines\.spec\.ts$/,
+          use: { ...devices['Desktop Safari'], baseURL: apiOrigin, viewport: { width: 1600, height: 1000 } },
+        }]
+      : []),
   ],
   webServer: [
     {

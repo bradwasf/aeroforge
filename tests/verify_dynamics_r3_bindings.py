@@ -67,8 +67,9 @@ def test_r3_p1_fallback_seed_is_reported() -> None:
 
 
 def test_r3_p2_physics_revision_exposed() -> None:
-    assert dyn.PHYSICS_REVISION == 2
-    assert _core.dynamics_physics_revision() == 2
+    # 3 since the rotor zero-thrust profile-power fix (was 2 when this test was written).
+    assert dyn.PHYSICS_REVISION == 3
+    assert _core.dynamics_physics_revision() == 3
     assert "PHYSICS_REVISION" in dyn.__all__
 
 

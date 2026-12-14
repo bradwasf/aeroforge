@@ -66,6 +66,8 @@ log = logging.getLogger("aeroforge.ai")
 NOT_CONNECTED = ("No AI agent found. Install Codex, Claude Code, Antigravity or OpenCode, or "
                  "set a custom endpoint.")
 NOT_READY = "No AI agent is ready. "
+#: The provenance of everything a chat produces; every ``done`` event carries it.
+PROVENANCE = "ai_hypothesis"
 #: How long a detection result is reused before a panel open re-probes (cached probes).
 STATUS_TTL_S = 15.0
 #: If set, agent CLIs are searched only on this PATH (no login-shell probe, no vendor folders).
@@ -371,7 +373,7 @@ class Assistant:
             yield {"type": "error", "reason": "no_provider",
                    "message": not_ready_message(statuses) if pid is None
                    else _unusable(st, pid)}
-            yield {"type": "done", "ok": False}
+            yield {"type": "done", "ok": False, "provenance": PROVENANCE}
             return
         if sess is None:
             try:
@@ -380,7 +382,7 @@ class Assistant:
                     limits=self.config.limits, agent_name=self.agent_name)
             except InvalidAgentConfigError as e:  # fail closed: no session on a bad policy
                 yield {"type": "error", "reason": e.code, "message": str(e)}
-                yield {"type": "done", "ok": False}
+                yield {"type": "done", "ok": False, "provenance": PROVENANCE}
                 return
             sess = self.sessions.add(new_sess)
         sess.provider = pid
@@ -454,7 +456,8 @@ class Assistant:
                            "timeout": "the chat reached its wall-time limit",
                            "cancelled": "stopped"}.get(reason, e.message)
                     q.put({"type": "error", "reason": reason, "message": msg})
-                    q.put({"type": "done", "ok": False, "session": sess.summary_light()})
+                    q.put({"type": "done", "ok": False, "provenance": PROVENANCE,
+                           "session": sess.summary_light()})
                     return
                 if why.get("reason"):
                     q.put({"type": "error", "reason": why["reason"],
@@ -462,16 +465,16 @@ class Assistant:
                 sess.messages += [{"role": "user", "content": message},
                                   {"role": "assistant", "content": result.text}]
                 q.put({"type": "done", "ok": not why.get("reason"), "text": result.text,
-                       "model": result.model, "provenance": "ai_hypothesis",
+                       "model": result.model, "provenance": PROVENANCE,
                        "session": sess.summary_light()})
             except ServiceError as e:
                 q.put({"type": "error", "reason": e.code, "message": e.message})
-                q.put({"type": "done", "ok": False})
+                q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
             except Exception as e:  # never leave the stream hanging
                 log.debug("assistant turn failed", exc_info=True)
                 q.put({"type": "error", "reason": "internal",
                        "message": f"{type(e).__name__}: {e}"})
-                q.put({"type": "done", "ok": False})
+                q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
             finally:
                 done_flag.set()
                 revoke()

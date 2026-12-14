@@ -327,7 +327,8 @@ momentum theory and Johnson's model. For the low-confidence flag the element als
 `θe − λ_c/2 > 0`: R(0+) < 0 needs only this, not θe > 0. In descent a blade with θe ≤ 0 still
 produces positive thrust, and the element returns it, so the thrust is continuous in collective
 across θe = 0. Where `θe − λ_c/2 ≤ 0`, the BET gives no positive thrust even without induced flow.
-The thrust is then set to zero and the sample flagged. This is continuous because C_T → 0 at the
+The thrust is then set to zero and the sample flagged; power and torque keep the profile term
+`P_0 = ρA(ΩR)³σ c_d0/8` of the power law (`P_0/Ω`). This is continuous because C_T → 0 at the
 boundary. The negative-thrust state (reversed flow through the disk) is not modelled.
 
 **Outputs.** `RotorState` reports `regime`, `descent_ratio` x, `edgewise_ratio` y, `v_hover`,
@@ -401,7 +402,8 @@ boundary. The negative-thrust state (reversed flow through the disk) is not mode
   tip-path plane changes the inflow relative to the disk and tilts the thrust), H-force,
   non-uniform (skewed) inflow, rolling and pitching hub moments, and reverse flow. The default
   0.1 is an engineering limit, not a sourced value. A rigid propeller has no flapping hinge.
-- *No positive-thrust solution* (`θe − λ_c/2 ≤ 0`; thrust 0).
+- *No positive-thrust solution* (`θe − λ_c/2 ≤ 0`; thrust 0, power and torque the profile
+  values `P_0` and `P_0/Ω`).
 - *A root on a jump of the law* (`root_on_law_jump`).
 
 **Not flagged, documented:** the blade-element theory is small-angle (|λ| ≪ 1). Very fast
