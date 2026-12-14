@@ -1276,6 +1276,12 @@ because the OCR text is poor.
   pp. 4, 8) read; 10 basic thickness forms (printed pp. 77–88) and the a = 0, 0.4, 0.5, 1.0 mean-line
   tables (printed pp. 93–97) transcribed as test fixtures. The a = 1.0 table prints 5.515 % c at
   x = 50 % (formula 5.5159 %; the table is printed in steps of 0.005 % c).
+  Also transcribed (2026-12-14, same PDF): Supplementary data I, NACA 0006–0024 and
+  16-006–16-021 basic thickness forms (printed pp. 70–74), and Supplementary data II, mean lines
+  62–67 and 210–250 (printed pp. 90–93), in `tests/fixtures/airfoil/r824_four_digit_sixteen_thickness.json`
+  and `r824_four_five_digit_mean_lines.json`. The NACA 0008 and 0010 tables and the 210 line at
+  x = 1.25 % differ from their defining equations by more than their printed precision; the
+  equations are the reference.
 - [NACA-R537] (NTRS 19930091610, PDF SHA-256
   7c2cf31a0923bcca36527eecdcb5a29928a1a3eb93399c0418b04b287396c1df): reflexed mean-line equations
   and Table I (printed p. 522) read and transcribed.
@@ -1487,3 +1493,19 @@ SHA-256 hashes are recorded in the JSON.
   run 49051220216) where the page gives `ERROR_NOT_ENOUGH_QUOTA` (1816); both are accepted
   (`docs/platforms.md`). Nested
   jobs were not checked on their own.
+
+## Dynamics validation sources (accessed 2026-12-14)
+
+- [KNIGHT-HEFNER-TN626] M. Knight and R. A. Hefner, *Static Thrust Analysis of the Lifting
+  Airscrew*, NACA TN 626, December 1937. https://ntrs.nasa.gov/citations/19930081433 (PDF sha256
+  420f19cd…f7d6). NACA report, a US Government work, public domain in the United States.
+  Used for:
+  - the static thrust and torque of 2-, 3-, 4- and 5-bladed untwisted NACA 0015 rotors (Tables I–IV);
+  - the NACA 0015 section data at Re ≈ 2.4e5 (Table VI);
+  - the coefficient definitions (PDF p. 20; twice the modern C_T and C_Q).
+  These values were transcribed by hand from page images into
+  `data/reference/rotor-naca-tn626/source-data.json` and are compared in
+  `tests/verify_dynamics_rotor.py` (`validation/scripts/rotor_naca_tn626.py`).
+  — Verified: transcription cross-checked against the printed T_σ and Q_σ columns.
+- [JSBSIM-1.3.3] (above) is also the oracle for the round-2 cross-check,
+  `validation/scripts/jsbsim_crossval_r2.py` and `tests/verify_dynamics_jsbsim_r2.py`.

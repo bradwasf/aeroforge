@@ -98,8 +98,8 @@ def test_r4_tolerance_never_merges_distinct_printed_rows():
         assert np.array_equal(c[[0, -1]], printed[[0, -1]])
 
 
-@xfail("VD-F1 (follow-up, not merge-blocking: rare file kind): in an LE-start file with an open "
-       "TE, a TE row listed twice with a one-unit difference (1e-6 c at 6 decimals) is a "
+@xfail("VD-F1 (issue #175; follow-up, not merge-blocking: rare file kind): in an LE-start "
+       "file with an open TE, a TE row listed twice with a one-unit difference (1e-6 c at 6 decimals) is a "
        "distinct row, so the duplicate tolerance rightly keeps it; _split_le_start_loop then "
        "scores the 1e-6 segment (steepness 0) as the TE gap. Result: ok=True, no warning, the TE "
        "gap 1e-6 c instead of 2.52e-3 c and the real gap made a surface segment (the VC-1 "
@@ -132,8 +132,8 @@ def _ref(loop, le):
     return ((loop - loop[le]) @ rm.T) / c, o
 
 
-_VDF2 = xfail("VD-F2 (follow-up, not merge-blocking: rare file kind; also on the pre-fix-round-3 "
-              "code 31077f5, so not a regression): an LE-start file of a flatback whose cut TE "
+_VDF2 = xfail("VD-F2 (issue #175; follow-up, not merge-blocking: rare file kind; also on the "
+              "pre-fix-round-3 code 31077f5, so not a regression): an LE-start file of a flatback whose cut TE "
               "is sampled with points (closed through the base; round nose, t = 25 %, base "
               "0.05 c, 3 points per half + mid point), read forwards, 0° or 31°: "
               "_split_le_start_loop takes a base panel next to the far corner as the TE gap, "

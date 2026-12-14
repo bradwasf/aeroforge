@@ -344,7 +344,7 @@ def test_assistant_without_agents_makes_no_network_call(svc, monkeypatch, tmp_pa
     assert r.status_code == 200
     ev = ndjson(r)
     assert ev[0]["type"] == "error" and ev[0]["reason"] == "no_provider"
-    assert ev[-1] == {"type": "done", "ok": False}
+    assert ev[-1] == {"type": "done", "ok": False, "provenance": "ai_hypothesis"}
 
 
 def test_assistant_cannot_approve_by_any_tool_call(svc, tmp_path):

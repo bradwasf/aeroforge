@@ -67,12 +67,12 @@ def _bayes_first_update_anees(scen: str, alpha: float, n_draws: int, seed: int):
 
 
 T5 = (
-    "defect T5 (medium; evidence/docs): the α = 1 default (ukf.py module docstring, "
-    "docs/modules/estimation.md §1.4) is justified by first-update ANEES 5.90 vs 101 on the strong "
-    "range–bearing case, but that holds only in the study's design (fixed truth, random x̂₀). In "
-    "the Bayesian design (x̂₀ fixed, truth ~ prior; exact-moment LMMSE has E[NEES] = n exactly) "
-    "α = 1 is slightly LESS consistent: ANEES/n 13.26 vs 12.63, paired diff +0.631 [0.506, 0.756] "
-    "(N = 20 000, report §13.4); both are ≈ 13x overconfident"
+    "finding, not a code defect: hypothesis 'α = 1 is more consistent than α = 1e-3 on the strong "
+    "range–bearing case' refuted in the Bayesian design (x̂₀ fixed, truth ~ prior; exact-moment "
+    "LMMSE has E[NEES] = n exactly): α = 1 is slightly LESS consistent, ANEES/n 13.26 vs 12.63, "
+    "paired diff +0.631 [0.506, 0.756] (N = 20 000); both are ≈ 13x overconfident. The former "
+    "α = 1 default that rested on this claim was removed: α is now required "
+    "(docs/modules/estimation.md §1.4)"
 )
 
 
