@@ -287,13 +287,27 @@ def test_carex_darex_closed_form_solutions(name):
 @_REFINE_XFAIL
 def test_lqr_refinement_does_not_increase_forward_error():
     """CAREX 2.4, eps = 1e-7: the refined P must not be farther from the closed form than the
-    unrefined python-control Schur solution it starts from (factor 2 allowance)."""
+    unrefined python-control Schur solution it starts from (factor 2 allowance).
+
+    Checked for A as given and for seven copies whose entries are moved by at most one ulp
+    (seeded): whether the initial residual leaves a rounding-level "decrease" for a Newton
+    step to accept depends on rounding (on macOS the error grows for A as given and for 4 of
+    the 7 copies; in the Windows arm64 run it did not grow for A as given). One ulp of A
+    moves X by about K·u ≈ 4e-13 relative (K_U ≈ 3.8e3), far below the 5.4e-11 error of the
+    Schur solution, so the closed form stays the reference."""
     c = RIC["carex_2_4_eps1e-07"]
     X = np.array([[float(x) for x in r] for r in c["X"]])
     A, B, Q, R = (np.array(c[k]) for k in ("A", "B", "Q", "R"))
-    p0 = ct.care(A, B, Q, R)[0]
-    res = lti.lqr(_model(c), Q, R)
-    assert _rel(res.P, X) <= 2.0 * _rel(p0, X)
+    eps = np.finfo(float).eps
+    worse = []
+    for seed in range(8):
+        rng = np.random.default_rng(seed)
+        Ap = A if seed == 0 else A * (1.0 + eps * rng.choice([-1.0, 0.0, 1.0], size=A.shape))
+        p0 = ct.care(Ap, B, Q, R)[0]
+        res = lti.lqr(_model({**c, "A": Ap.tolist()}), Q, R)
+        if _rel(res.P, X) > 2.0 * _rel(p0, X):
+            worse.append((seed, _rel(p0, X), _rel(res.P, X), res.refinement_steps))
+    assert worse == []
 
 
 @pytest.mark.parametrize("name", sorted(RIC_RW))

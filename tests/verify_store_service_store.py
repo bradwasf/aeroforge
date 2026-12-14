@@ -3,7 +3,8 @@ trust and integrity" and the result-store key binding (``project/results.py``).
 
 S1  result record moved to another key
 S2  concurrent writer processes, compare-and-swap on the head
-S3  black-box crash consistency: SIGKILL of a writer process at random times
+S3  black-box crash consistency: SIGKILL (Windows: TerminateProcess) of a writer process at
+    random times
 S3b steered crash injection: the writer dies before each of its file-system calls in turn, or
     leaves a torn log line, in each store operation (commit, approve, head move, logged file
     write, logged directory swap)
@@ -27,7 +28,6 @@ import os
 import random
 import re
 import shutil
-import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +35,7 @@ from typing import Any
 
 import _verify_store_service_child as child
 import pytest
+from _real_python import HARD_KILL_RETURNCODE, PYTHON, hard_kill, python_env
 
 from aeroforge.project import (
     CorruptResultError,
@@ -231,14 +232,15 @@ def test_s3_sigkill_at_random_times_never_leaves_inconsistent_state(tmp_path):
     Project.create(root, "crash")
     rng = random.Random(20261214)
     helper = Path(child.__file__)
-    env = {k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"}
+    # the interpreter itself, so the kill hits the writer (tests/_real_python.py)
+    env = python_env({k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"})
     violations: list[str] = []
     kills = 40
     known = {f.relative_to(root).as_posix() for f in root.rglob("*")} | {
         "revisions", "approvals", "log.intent"}
     leftovers: list[str] = []
     for run in range(kills):
-        proc = subprocess.Popen([sys.executable, str(helper), "crash_writer", str(root),
+        proc = subprocess.Popen([PYTHON, str(helper), "crash_writer", str(root),
                                  str(run * 1000)], stdout=subprocess.PIPE, text=True, env=env,
                                 cwd=helper.parent)
         try:
@@ -248,13 +250,13 @@ def test_s3_sigkill_at_random_times_never_leaves_inconsistent_state(tmp_path):
             try:
                 proc.wait(timeout=delay)
             except subprocess.TimeoutExpired:
-                os.kill(proc.pid, signal.SIGKILL)
+                hard_kill(proc.pid)
             proc.wait(30)
         finally:
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(30)
-        assert proc.returncode == -signal.SIGKILL, f"run {run}: writer ended {proc.returncode}"
+        assert proc.returncode == HARD_KILL_RETURNCODE, f"run {run}: writer ended {proc.returncode}"
         violations += [f"run {run}: {v}" for v in _check_invariants(root)]
         bad, _left = _check_recovered(root, known)
         violations += [f"run {run}: {v}" for v in bad]

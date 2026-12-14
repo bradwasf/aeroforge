@@ -12,7 +12,6 @@ import hashlib
 import hmac
 import json
 import os
-import signal
 import socket
 import stat
 import subprocess
@@ -170,7 +169,8 @@ def test_w1b_init_token_is_owner_only_and_256_bits(tmp_path):
     r = subprocess.run([sys.executable, "-m", "aeroforge.worker", "init-token", "--token-file",
                         str(p)], capture_output=True, text=True, env=ENV, timeout=60)
     assert r.returncode == 0, r.stderr
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows: no mode bits; the file relies on its directory's ACL
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600  # (docs/execution/worker.md)
     tok = p.read_text().strip()
     assert tok not in r.stdout + r.stderr  # never printed
     raw = base64.urlsafe_b64decode(tok + "=" * (-len(tok) % 4))
@@ -179,9 +179,16 @@ def test_w1b_init_token_is_owner_only_and_256_bits(tmp_path):
 
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o660, 0o644])
 def test_w1b_the_client_refuses_a_token_file_others_can_read(tmp_path, mode):
+    """POSIX: refused. Windows has no group/other mode bits (``chmod`` sets only the
+    read-only flag), so the documented check is POSIX-only and the file is read
+    (docs/execution/worker.md, docs/platforms.md)."""
     p = tmp_path / "tok"
-    p.write_text(new_token() + "\n")
+    tok = new_token()
+    p.write_text(tok + "\n")
     p.chmod(mode)
+    if os.name == "nt":
+        assert read_token_file(p) == tok
+        return
     with pytest.raises(PermissionError):
         read_token_file(p)
 
@@ -505,8 +512,8 @@ def test_w4_worker_killed_mid_job_fails_the_node_and_blocks_descendants(token_fi
     while not (store / "checkpoints").exists() or not any((store / "checkpoints").iterdir()):
         assert time.monotonic() < end
         time.sleep(0.02)
-    for p in _workers_on(store):
-        p.send_signal(signal.SIGKILL)
+    for p in _workers_on(store):  # behind a Windows venv launcher: the launcher and the worker
+        p.kill()  # SIGKILL; Windows: TerminateProcess
     th.join(60)
     rep = out["rep"]
     assert rep.outcomes == {"f": "failed", "c": "blocked"}
