@@ -184,17 +184,45 @@ def _stamp(st: os.stat_result) -> FileStamp:
     return (st.st_dev, st.st_ino, st.st_mtime_ns)
 
 
-def write_token_file(path: Path, token: str) -> FileStamp:
+def write_token_file(path: Path, token: str, *, private_dir: bool = True) -> FileStamp:
     """Create ``path`` holding ``token``, owner-only (0600) from the moment it exists, and
     return its :data:`FileStamp` (for :func:`remove_token_file`).
 
     Any previous file is removed first; the new one is created with ``O_EXCL`` (and
     ``O_NOFOLLOW`` where available), so a planted file or symlink is never written through.
-    The parent directory is created owner-only (0700) on POSIX.
+
+    The parent directory, if this call creates it, is made owner-only (0700) on POSIX;
+    directories above it that it creates get the process's umask, as ``mkdir -p`` gives
+    them. ``private_dir`` (the default) says the parent is AeroForge's own directory
+    (``server`` or ``worker`` in the state directory): an existing one is made 0700 too.
+    With ``private_dir=False`` (a path the user chose: ``aeroforge-worker init-token
+    --token-file``) an existing directory keeps its mode (issue #186), and is refused with
+    :class:`PermissionError` when another user could replace the token file in it: one
+    that other users can write to without the sticky bit, or one owned by a user other
+    than the caller and root (its owner can always rename or delete entries, sticky bit
+    or not).
     """
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(mode=0o700)
+        created = True
+    except FileExistsError:
+        created = False
     if os.name != "nt":
-        os.chmod(path.parent, 0o700)  # mkdir's mode is masked by umask; we own this dir
+        if created or private_dir:
+            os.chmod(path.parent, 0o700)  # mkdir's mode is masked by umask
+        else:
+            st = os.stat(path.parent)
+            mode = st.st_mode
+            if mode & (stat.S_IWGRP | stat.S_IWOTH) and not mode & stat.S_ISVTX:
+                raise PermissionError(
+                    f"{path.parent} is writable by other users (mode {stat.S_IMODE(mode):04o}, "
+                    "no sticky bit): they could replace the token file; choose a directory "
+                    "only you can write to")
+            if st.st_uid not in (os.geteuid(), 0):
+                raise PermissionError(
+                    f"{path.parent} belongs to another user (uid {st.st_uid}), who could "
+                    "replace the token file; choose a directory you or root own")
     path.unlink(missing_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)

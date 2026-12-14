@@ -109,6 +109,7 @@ import errno
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -137,6 +138,7 @@ from aeroforge.project.fsutil import (
     read_regular,
     read_shared,
     replace,
+    sweep_stale,
     write_once,
 )
 from aeroforge.project.results import ResultStore
@@ -145,6 +147,8 @@ from aeroforge.textsafe import printable
 __all__ = [
     "RECOVERY_HINT",
     "RESERVED_EVENTS",
+    "STAGING_MIN_AGE_FLOOR_S",
+    "STAGING_MIN_AGE_S",
     "Actor",
     "AgentApplied",
     "Approval",
@@ -294,6 +298,14 @@ _ZERO = "0" * 64
 CREATION_RECORD = "log.creating"
 #: Write-ahead intent of the last logged write with an effect (#51).
 INTENT_RECORD = "log.intent"
+#: Least time [s] since its last modification before :meth:`Project.sweep_staging` removes a
+#: staging leftover. A store write holds its staging for at most the time it takes to write
+#: and fsync the content; one hour leaves a report build, which stages outside the project
+#: lock, ample time.
+STAGING_MIN_AGE_S = 3600.0
+#: Least ``min_age_s`` :meth:`Project.sweep_staging` accepts: writers that stage outside the
+#: project lock (a report build, the result store) are not excluded by it, only by the age.
+STAGING_MIN_AGE_FLOOR_S = 60.0
 
 
 @dataclass
@@ -1766,6 +1778,53 @@ class Project:
             st = self._recover_log()
         return [e for e in st.entries[n:] if e.get("event") == "log_recovered"]
 
+    def sweep_staging(self, *, min_age_s: float = STAGING_MIN_AGE_S,
+                      wait: bool = True) -> list[str]:
+        """Remove staging leftovers of writes that a crash cut short (issue #206); returns the
+        removed paths relative to the project, POSIX-style.
+
+        A leftover is an entry, in a directory the store writes, named as only a staging step
+        of the store names it there (see :func:`_is_staging`): the temporary file
+        ``.<name>.<8 characters>.tmp`` of ``atomic_write`` or :meth:`write_logged` for a
+        ``<name>`` the store writes in that directory (``project.json``, ``log.head``, a
+        revision ``<64 hex>.json``, a result record, an experiment's ``definition.json``, a
+        file of ``imports/``, ...), and in ``reports/`` a swap's backup
+        ``.old-<name>-<16 hex>``, a discarded staged directory ``.aborted-<16 hex>`` or a
+        report build ``.build-*``. Nothing else is looked at: no other directory is walked
+        (never ``.git``, ``.venv`` or ``node_modules``), and a file of the same shape whose
+        ``<name>`` the store does not write there (a user's ``.notes.20241212.tmp``) is kept.
+        None of these is ever read as data. It is removed only
+
+        * under the project lock, after crash recovery has settled every pending event: no
+          writer of the store is mid-write, and no armed intent still needs a staged file or
+          a backup (recovery has rolled it forward or back);
+        * when nothing in it has been modified for ``min_age_s`` seconds (default
+          :data:`STAGING_MIN_AGE_S`, at least :data:`STAGING_MIN_AGE_FLOOR_S`): writers that
+          stage outside the lock (a report build, the result store) are left alone while they
+          work;
+        * without following a symlink, and never outside the project (see
+          :func:`aeroforge.project.fsutil.sweep_stale`).
+
+        Nothing is removed without a cross-process lock (another process may be mid-write).
+        ``wait=False``: :class:`~aeroforge.project.fsutil.ProjectBusyError` at once if another
+        thread or process holds the project lock (the server's start-up sweep: a stopped or
+        stuck holder never delays the start). :class:`LogIntegrityError` if the log is
+        damaged: the leftovers are kept for the inspection that comes before
+        :meth:`reseal_log`. Also ``python -m aeroforge.project sweep-staging``; the server
+        runs it for every project at start-up."""
+        if not (isinstance(min_age_s, int | float) and not isinstance(min_age_s, bool)
+                and math.isfinite(min_age_s) and min_age_s >= STAGING_MIN_AGE_FLOOR_S):
+            raise ValueError(f"min_age_s must be finite and >= {STAGING_MIN_AGE_FLOOR_S:g} s, "
+                             f"got {min_age_s!r}")
+        if not self._lock.cross_process:
+            return []
+        with self._lock(wait=wait):
+            st = self._recover_log()
+            if self._plan_recovery(st):  # pragma: no cover - recovery settles everything
+                return []
+            return sweep_stale(self.root, _is_staging, float(min_age_s),
+                               descend=_is_store_dir)
+
     def _pending_reseal(self) -> dict[str, Any] | None:
         """A ``log_resealed`` line that :meth:`reseal_log` wrote but whose ``log.head``
         update a crash prevented (the only state in which the line is not adopted yet)."""
@@ -1922,6 +1981,61 @@ def _rename_into(src: Path, dst: Path) -> None:
 def _why(e: BaseException) -> str:
     """A reason for a log message without a path (``strerror`` or the exception type)."""
     return printable((e.strerror if isinstance(e, OSError) else None) or type(e).__name__)
+
+
+#: A temporary file of ``tempfile.mkstemp(prefix=".<name>.", suffix=".tmp")``: CPython names
+#: it with 8 characters of ``[a-z0-9_]`` (``tempfile._RandomNameSequence``).
+_STAGING_FILE = re.compile(r"\.(?P<target>.+)\.[a-z0-9_]{8}\.tmp")
+#: A swap's backup or a discarded staged directory (``secrets.token_hex(8)`` suffix).
+_STAGING_DIR = re.compile(r"\.(?:old-.+|aborted)-[0-9a-f]{16}")
+#: A report built in ``reports/`` before its swap (the service names it
+#: ``.build-<report>-<16 hex>``; any ``.build-`` name there is a build).
+_BUILD_DIR = re.compile(r"\.build-.+")
+#: The files the store and the service write at the project's top level (the log's archive
+#: of a reseal is ``log.jsonl.broken-<time>``).
+_ROOT_TARGETS = frozenset({"project.json", "graph.json", "log.jsonl", "log.head",
+                           CREATION_RECORD, INTENT_RECORD})
+_LOG_ARCHIVE = re.compile(r"log\.jsonl\.broken-.+")
+_REVISION_FILE = re.compile(r"[0-9a-f]{64}\.json")
+#: Directories of revisions, approvals and agent records: ``<dir>/<revision id>.json``.
+_BY_REVISION = frozenset({"revisions", "approvals", "agent_applied"})
+#: ``experiments/<id>/`` and ``optimisations/<id>/`` hold these two files.
+_STUDY_FILES = frozenset({"definition.json", "results.json"})
+
+
+def _is_store_dir(parts: tuple[str, ...]) -> bool:
+    """``parts`` names a directory the store writes in, or one on the way to one."""
+    top, depth = parts[0], len(parts)
+    if top in _BY_REVISION or top == "reports":
+        return depth == 1
+    if top in ("results", "experiments", "optimisations"):
+        return depth <= 2  # results/<shard>/, results/failures/, results/refs/; <dir>/<id>/
+    return top == "imports"  # imports/<sha256>/<the imported files' own layout>
+
+
+def _is_store_target(where: tuple[str, ...], name: str) -> bool:
+    """The store writes a file ``name`` in the directory ``where`` (names below the root)."""
+    if not where:
+        return name in _ROOT_TARGETS or bool(_LOG_ARCHIVE.fullmatch(name))
+    top, depth = where[0], len(where)
+    if top in _BY_REVISION:
+        return depth == 1 and bool(_REVISION_FILE.fullmatch(name))
+    if top == "results":
+        return depth <= 2 and name.endswith(".json")
+    if top in ("experiments", "optimisations"):
+        return depth == 2 and name in _STUDY_FILES
+    return top == "imports" and depth >= 2
+
+
+def _is_staging(parts: tuple[str, ...], is_dir: bool) -> bool:
+    """``parts`` names a staging leftover (see :meth:`Project.sweep_staging`): a temporary
+    file of a target the store writes in that directory, or in ``reports/`` a swap's
+    backup, a discarded staged directory or a build."""
+    if not is_dir:
+        m = _STAGING_FILE.fullmatch(parts[-1])
+        return m is not None and _is_store_target(parts[:-1], m["target"])
+    return len(parts) == 2 and parts[0] == "reports" and bool(
+        _STAGING_DIR.fullmatch(parts[1]) or _BUILD_DIR.fullmatch(parts[1]))
 
 
 def _is_staged_name(tmp: Path, target: Path) -> bool:

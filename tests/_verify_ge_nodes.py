@@ -286,6 +286,72 @@ class Spawner(AnalysisNode):
         return SpawnOut(n=2.0)
 
 
+class Leaver(AnalysisNode):
+    """Leaves a grandchild in its own process group that the engine can no longer find as one
+    of its descendants (issue #186). ``how``: ``"orphan"`` starts it through an intermediate
+    process that exits at once (the grandchild is re-parented), then returns; ``"exit"``
+    starts it directly, then ends the node process with ``os._exit(0)`` (no result)."""
+
+    type_id = "verify.ge.leaver"
+    version = "1"
+    executor = "process"
+    produces = SpawnOut
+
+    def run(self, ctx: NodeContext) -> SpawnOut:
+        s = ctx.settings
+        with open(s["pid_file"] + ".node", "w") as f:
+            f.write(str(os.getpid()))
+        if s["how"] == "orphan":
+            starter = ("import subprocess, sys\n"
+                       "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], '1', "
+                       "'60'])\n")
+            subprocess.run([sys.executable, "-c", starter, _HOLDER, s["pid_file"]], check=True)
+            deadline = time.monotonic() + 30
+            while not (os.path.exists(s["pid_file"]) and open(s["pid_file"]).read().strip()):
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.01)
+            return SpawnOut(n=1.0)
+        start_holder(s["pid_file"], 1, 60, False)
+        os._exit(0)
+
+
+_TTY_PROBE = ("import os, sys, termios\n"
+              "fd = int(sys.argv[1])\n"
+              "try:\n"
+              "    termios.tcsetattr(fd, termios.TCSANOW, termios.tcgetattr(fd))\n"
+              "except termios.error:\n"
+              "    sys.exit(3)\n")
+
+
+class TtyUser(AnalysisNode):
+    """Issue #186 review: what a node's code can do with the terminal and its session, run in
+    a node process. ``n`` packs, per standard descriptor 0, 1, 2, whether a child process
+    could set that descriptor's terminal attributes (1 set, 0 not a terminal there), then
+    (``* 10``) whether ``os.setsid()`` in a child process worked (1) and (``* 10``) whether
+    the node process itself could (1) or could not (0) call it. A node in a background
+    process group of the terminal's session stops at the first ``tcsetattr``."""
+
+    type_id = "verify.ge.ttyuser"
+    version = "1"
+    executor = "process"
+    produces = SpawnOut
+
+    def run(self, ctx: NodeContext) -> SpawnOut:
+        n = 0
+        for fd in (0, 1, 2):
+            r = subprocess.run([sys.executable, "-c", _TTY_PROBE, str(fd)], timeout=60)
+            n = n * 10 + (1 if r.returncode == 0 else 0)
+        r = subprocess.run([sys.executable, "-c", "import os; os.setsid()"], timeout=60)
+        n = n * 10 + (1 if r.returncode == 0 else 0)
+        try:
+            os.setsid()
+            own = 1
+        except OSError:
+            own = 0
+        return SpawnOut(n=float(n * 10 + own))
+
+
 class Burner(AnalysisNode):
     """Burns user CPU time for ``seconds`` (thread executor: limits move it to a process)."""
 

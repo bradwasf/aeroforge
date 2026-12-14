@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -797,6 +798,7 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
             if not conn.closed:
                 conn.send(m)
 
+    _own_process_group()
     try:
         # a spawned child re-imports the node class from disk: refuse to run code that
         # differs from what the cache key describes (source edited after the parent imported)
@@ -827,13 +829,119 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
             threading.Thread(target=_report_reaped_cpu, args=(send, stop, poll_s),
                              daemon=True, name="aeroforge-cpu-report").start()
         send(("start", time.process_time(), _reaped_cpu()))
-        send(("ok", *_execute_payload(p, None, deadline, lambda doc: send(("ckpt", doc)))))
+        out = _execute_payload(p, None, deadline, lambda doc: send(("ckpt", doc)))
+        _kill_own_descendants()
+        send(("ok", *out))
     except BaseException as e:
+        _kill_own_descendants()
         send(("err", type(e).__name__, str(e), traceback.format_exc()))
     finally:
         stop.set()
         with lock:
             conn.close()
+
+
+def _own_process_group() -> None:  # pragma: no cover - runs in the node process
+    """POSIX (issue #186): make this node process the leader of a session, and so of a
+    process group, of its own.
+
+    Every process it starts joins that group unless it leaves it (a new session or group,
+    as the solver runner's subprocesses do), so the engine can kill what the node leaves
+    behind even after the node process has exited (:func:`_kill_node_group`). A new
+    session, not only a new group: a background group of the terminal's session is stopped
+    (``SIGTTOU``, ``SIGTTIN``) when one of its processes sets the terminal's attributes or
+    reads from it, and the engine would wait on it forever; in a session of its own the node
+    has no controlling terminal. Standard input becomes the null device (the terminal is
+    not the node's to read). The node process itself cannot call ``os.setsid()`` (it leads
+    a group already: ``EPERM``); processes it starts can.
+
+    Out of the engine's group, the node no longer gets the signals sent to it (a terminal's
+    Ctrl-C, a ``killpg`` of the engine's group): a watcher thread kills this process's
+    descendants and its group, this process included, once the engine's process has exited
+    (the multiprocessing parent sentinel, confirmed by the parent PID changing), and the
+    engine cancels its running nodes when :meth:`Engine.run` ends with an exception."""
+    if os.name != "posix":
+        return
+    try:
+        os.setsid()
+    except OSError:
+        return
+    with contextlib.suppress(OSError):
+        nul = os.open(os.devnull, os.O_RDONLY)
+        if nul != 0:
+            os.dup2(nul, 0)
+            os.close(nul)
+    parent = multiprocessing.parent_process()
+    if parent is None or parent.pid is None:
+        return
+    ppid, sentinel = parent.pid, parent.sentinel
+
+    def watch() -> None:
+        from multiprocessing.connection import wait as wait_fds
+
+        with contextlib.suppress(OSError, ValueError):
+            wait_fds([sentinel])
+        while os.getppid() == ppid:  # never on a spurious wake-up: the PPID changes on exit
+            time.sleep(0.1)
+        _kill_own_descendants()  # sessions of their own included (solver subprocesses)
+        os.killpg(0, signal.SIGKILL)
+
+    threading.Thread(target=watch, daemon=True, name="aeroforge-engine-watch").start()
+
+
+def _kill_own_descendants() -> None:  # pragma: no cover - runs in the node process
+    """POSIX (issue #186): kill every process this node process started that is still running,
+    before it reports its result, so nothing it started outlives it whatever the engine
+    sees next. Its current descendants, sessions of their own included (psutil); one
+    whose parent exited first was re-parented and is no longer a descendant: if it is still
+    in this process group, :func:`_kill_node_group` in the engine ends it."""
+    if os.name != "posix":
+        return
+    try:
+        import psutil
+
+        kids = psutil.Process().children(recursive=True)
+    except Exception:
+        return
+    for k in kids:
+        with contextlib.suppress(Exception):  # psutil re-checks each process's identity
+            k.kill()
+
+
+def _kill_node_group(pid: int) -> None:
+    """POSIX (issue #186): SIGKILL what is left of process group ``pid``, the group the node
+    process ``pid`` leads (:func:`_own_process_group`), whether or not that process is
+    still running: a process the node started and left behind, re-parented when its parent
+    exited, is no longer found among the node's descendants.
+
+    Never an unrelated group: while the node process is our unreaped child (running or a
+    zombie; ``waitid`` with ``WNOWAIT`` does not reap it) its PID, and so its group ID,
+    cannot be reused. Once it has been reaped (by the engine, or by multiprocessing's
+    clean-up of finished children when another node process starts), POSIX ``fork()``
+    still never gives a new process an ID that matches an active process group ID: while
+    any member of the group is alive, no other process can have PID ``pid``. So a process
+    that has PID ``pid`` now means the group is gone, and nothing is sent; otherwise the
+    group is ours or empty. As with psutil's identity check before a kill, a PID that is
+    reused between this check and the ``killpg`` (the whole PID space cycled in that time)
+    is not excluded."""
+    if os.name != "posix":
+        return
+    try:
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:  # reaped already: is PID ``pid`` someone else's now?
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            pass  # free: the group, if any member is left, is the node's
+        except OSError:
+            return  # EPERM: another user's process has that PID
+        else:
+            return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        # ESRCH: no member left. EPERM: on macOS, a group whose only member is a zombie
+        pass
 
 
 def _arm_job_cpu_backstop(job: Any, cpu_seconds: float, notes: list[str]) -> None:
@@ -1091,14 +1199,18 @@ def _run_in_process(r: _Running) -> _Outcome:
                 monitor.kill()
             else:
                 kill_tree(proc.pid)
+            _kill_node_group(proc.pid)
             proc.join(2.0)
             if proc.is_alive():  # pragma: no cover
                 proc.kill()
-        elif monitor is not None:
+        else:
             # is_alive() has reaped the node process: its PID may already be reused, so only
             # the process the monitor holds (identity-checked) and the descendants it has
-            # seen are killed, never the tree of whatever has that PID now
-            monitor.kill(include_root=False)
+            # seen are killed, never the tree of whatever has that PID now; and what is
+            # left of the node's process group, limits or not (issue #186)
+            if monitor is not None:
+                monitor.kill(include_root=False)
+            _kill_node_group(proc.pid)
         proc.join()
         process_ended(proc.pid)
         recv.close()
@@ -1609,6 +1721,13 @@ class Engine:
                         r.cancel.set()  # cooperative for threads; kills process nodes
                         err = TimeoutError(f"node exceeded its timeout of {r.timeout} s")
                         self._fail(name, r, inputs[name], report, new_heads, now, err, "")
+        except BaseException:
+            # the run ends here (an error, or KeyboardInterrupt in the caller's thread):
+            # nothing collects these nodes any more, so stop them. Node processes lead groups
+            # of their own (issue #186) and no longer get a terminal's Ctrl-C themselves
+            for r in running.values():
+                r.cancel.set()
+            raise
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
