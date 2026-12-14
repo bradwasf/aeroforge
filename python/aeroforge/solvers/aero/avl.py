@@ -162,8 +162,12 @@ STUDY_LEVELS: tuple[tuple[int, int], ...] = ((4, 4), (2, 2), (2, 1), (1, 2))
 #: Lattice-refinement study run with every AVL case (numerical error estimate), unless
 #: ``settings["convergence"] = False``. The case is also solved on the lattice halved once and
 #: twice in both directions (``nchord``, ``nspan`` and every ``nspan_by_surface`` / 2 and / 4,
-#: refinement ratio r = 2), and every scalar output gets a discretisation-error indicator of
-#: the reported (finest) value (an indicator, not a bound: see :func:`lattice_error`).
+#: refinement ratio r = 2) and halved once in each direction alone (:data:`STUDY_LEVELS`), and
+#: every scalar output gets a discretisation-error indicator of the reported (finest) value
+#: (an indicator, not a bound: see :func:`lattice_error_2d`). Cost, measured with 7 conditions
+#: and derivatives: Navion 16 × 32, 19.3 s without the study, 31.2 s with it; a single wing
+#: 12 × 24, 0.63 s and 1.06 s. The two one-direction lattices (N/2 vortices each) are most
+#: of it.
 #: Tolerances, fixed before the first run: a quantity is *converged* when its indicator is at
 #: most ``rel_tol`` × |value| (floor ``abs_floor``) or, for neutral points, ``xnp_tol_cbar`` ×
 #: c̄. They are half of the tightest
@@ -304,8 +308,8 @@ class AvlGeometry:
         return p
 
 
-#: Points AVL reads from one airfoil file (ainput.f ``IBX``); airutil.f READBL keeps
-#: overwriting the last point beyond it without a message.
+#: Points AVL reads from one airfoil file (ainput.f ``IBX``); beyond it airutil.f READBL
+#: stops the program ("READBL: Too many airfoil points. Increase IBX").
 AVL_AFILE_MAX_POINTS = 300
 
 #: Camber stations of AVL's GETCAM (airutil.f, ``NIN = 50`` in ainput.f).
@@ -1466,10 +1470,12 @@ def aircraft_to_avl(
     afile_names: dict[tuple[Any, ...], str] = {}
 
     def afile_name(ident: tuple[Any, ...], stem: str) -> str:
+        # unique up to case: macOS and Windows file systems are case-insensitive, so "Root"
+        # and "root" would be one file there (#208)
         if ident not in afile_names:
-            used = set(afile_names.values())
+            used = {n.casefold() for n in afile_names.values()}
             name, k = f"{stem}.dat", 1
-            while name in used:
+            while name.casefold() in used:
                 k += 1
                 name = f"{stem}_{k}.dat"
             afile_names[ident] = name
@@ -1608,11 +1614,15 @@ def aircraft_to_avl(
         sigma = section_orientation(les)
         base_eta = cuts_sorted[::-1] if sigma < 0 else cuts_sorted
         base = [section_at(e) for e in base_eta]
-        # Sections inserted for AVL's interpolation (SECTION_INTERP_TOL_DEG), at AVL's own
-        # spanwise vortex nodes as SPACER places them before it moves nodes onto sections
-        # (amake.f MAKESURF): each inserted section is then the exact nearest node of its own,
-        # between the nodes of its interval's ends, so AVL can always place it and the
-        # lattice keeps its strips. Positions u are arc fractions in AVL's section order.
+        # Sections inserted for AVL's interpolation (SECTION_INTERP_TOL_DEG), on the spanwise
+        # vortex nodes of the deck without them. AVL (amake.f MAKESURF) puts each section on
+        # its nearest SPACER node and then stretches the nodes linearly between consecutive
+        # sections, so the base deck's node j lies at
+        # u_k + (n_j − n_loc[k]) (u_k+1 − u_k) / (n_loc[k+1] − n_loc[k]). A section inserted
+        # there whose nearest SPACER node is n_j leaves every strip of the base deck where it
+        # was (the lattice is unchanged); otherwise (only near a strongly stretched end) it
+        # goes on n_j itself, which AVL can always place. Positions u are arc fractions in
+        # AVL's section order.
         nvs = int(by_surface.get(wid, opts["nspan"]))
         nodes = _avl_spacer(2 * nvs + 1, float(f"{float(opts['sspace']):.6g}"))[0::2]
         u = [e if sigma >= 0 else 1.0 - e for e in base_eta]
@@ -1623,8 +1633,12 @@ def aircraft_to_avl(
             avl_secs.append(s0)
             sec_eta.append(base_eta[k])
             if k + 1 < len(base) and deviation(s0, base[k + 1]) > tol_rad:
+                n0, n1 = float(nodes[loc[k]]), float(nodes[loc[k + 1]])
                 for jn in range(loc[k] + 1, loc[k + 1]):
-                    e = float(nodes[jn]) if sigma >= 0 else 1.0 - float(nodes[jn])
+                    v = u[k] + (float(nodes[jn]) - n0) * (u[k + 1] - u[k]) / (n1 - n0)
+                    if int(np.argmin(np.abs(nodes - v))) != jn:
+                        v = float(nodes[jn])
+                    e = v if sigma >= 0 else 1.0 - v
                     avl_secs.append(replace(section_at(e), inserted=True))
                     sec_eta.append(e)
         worst = max(deviation(a_, b_) for a_, b_ in itertools.pairwise(avl_secs))
@@ -2068,71 +2082,145 @@ _DOMAIN = (
 # ---- model-form uncertainty (#184) ------------------------------------------------------------
 _TN1270 = ("Neely, Bollech, Westrick, Graham, NACA TN 1270 (1947) Table II, smooth leading edge; "
            "benchmark cases neely1947.wing-* (validation/benchmarks/cases); comparison: "
-           "tests/verify_avl_xfoil_wings.py (A1)")
+           "tests/verify_avl_xfoil_wings.py (A1) and validation/benchmarks/score.py")
 _A51G31 = ("Kolbe, Boltz, NACA RM A51G31 (1951) Fig. 5, digitised "
            "(validation/reference/kolbe_boltz_rma51g31.json); comparison: "
            "tests/verify_avl_xfoil_wings.py (A2)")
 _ISOLATED = ("one mirrored, planar, straight-tapered wing (two sections; no other surface, no "
-             "body)", "β = 0, p = q = r = 0, no control deflection")
-_COND_TN1270 = (*_ISOLATED, "NACA 44-series sections, 12-24 % thick, linear washout 2.4-4.5°")
-_COND_A51G31 = (*_ISOLATED, "NACA 64A010 normal to the 45° line, no twist")
+             "body)", "β = 0, p = q = r = 0, no control deflection",
+             "cosine spacing both ways (Cspace = Sspace = 1)")
+_COND_TN1270 = (*_ISOLATED, "NACA 44-series sections (as AVL reads them: 4 % camber at 0.4 c), "
+                "12-24 % thick, linear washout 2.4-4.5°",
+                "twist assumed linear in span between root and tip (TN 1270 does not state the "
+                "twist law)")
+_COND_A51G31 = (*_ISOLATED, "symmetric sections about 10 % thick (NACA 64A010 normal to the 45° "
+                "line; compared as NACA 0010, which AVL reads with the same zero camber), no "
+                "twist")
 _MACH_NOTE = ("compared at M {m}; below it Prandtl-Glauert changes AVL's slopes by ≤ "
               "{pg:.1%}, as it does the measured ones")
+_LAT_NOTE = ("lattices compared (per semispan, nchord × nspan): {lats}; the envelopes cover "
+             "all of them")
+
+
+def _section_bounds(prefix: str, camber: tuple[float, float], thick: tuple[float, float],
+                    camber_x: tuple[float, float] | None, why: str) -> tuple[DomainBound, ...]:
+    out = [DomainBound(f"camber_{prefix}", *camber, "1", f"largest mean-line ordinate / chord as "
+                       f"AVL reads it (GETCAM, avl_camber); {why}"),
+           DomainBound(f"thickness_{prefix}", *thick, "1", f"thickness / chord; {why}")]
+    if camber_x is not None:
+        out.append(DomainBound(f"camber_x_{prefix}", *camber_x, "1",
+                               f"chordwise position of the largest camber; {why}"))
+    return tuple(out)
+
+
 _REG_TN1270 = (
     DomainBound("aspect_ratio", 8.0, 12.1, "1", "TN 1270 wings: AR 8.03-12.06"),
     DomainBound("taper", 0.285, 0.401, "1", "TN 1270 taper ratios 2.5:1 and 3.5:1"),
     DomainBound("sweep_c4", -0.1 * DEG, 0.1 * DEG, "rad",
                 "TN 1270 quarter-chord line straight and unswept (±0.1° for rounding)"),
+    DomainBound("washout", -4.55 * DEG, -2.35 * DEG, "rad",
+                "tip incidence − root incidence: TN 1270 washout 2.4-4.5°"),
+    *_section_bounds("root", (0.038, 0.042), (0.145, 0.245), (0.35, 0.45),
+                     "TN 1270 roots NACA 4414.7-4424"),
+    *_section_bounds("tip", (0.038, 0.042), (0.115, 0.125), (0.35, 0.45),
+                     "TN 1270 tips NACA 4412"),
+    DomainBound("reynolds", 2.8e6, 4.4e6, "1",
+                "on the reference chord; TN 1270 Table II: 2.87-4.32 million"),
     DomainBound("mach", 0.0, 0.15, "1", _MACH_NOTE.format(m=0.15, pg=1 / math.sqrt(1 - 0.15**2) - 1)),
-    DomainBound("alpha", -4 * DEG, 6 * DEG, "rad", "compared α window (linear range)"))
+    DomainBound("alpha", -4 * DEG, 6 * DEG, "rad", "compared α window (linear range)"),
+    DomainBound("nchord", 12, 24, "1", _LAT_NOTE.format(lats="12 × 24, 16 × 32, 16 × 48, 24 × 72")),
+    DomainBound("nspan", 24, 72, "1", _LAT_NOTE.format(lats="12 × 24, 16 × 32, 16 × 48, 24 × 72")))
 _REG_A51G31 = (
     DomainBound("aspect_ratio", 2.95, 3.05, "1", "RM A51G31: AR 3"),
     DomainBound("taper", 0.49, 0.51, "1", "RM A51G31: taper 0.5"),
     DomainBound("sweep_c4", 45.5 * DEG, 45.7 * DEG, "rad",
                 "RM A51G31: 45° at 29.6 % chord (Fig. 1), quarter-chord sweep 45.59°"),
+    DomainBound("washout", -0.05 * DEG, 0.05 * DEG, "rad", "RM A51G31: no twist"),
+    *_section_bounds("root", (-0.001, 0.001), (0.095, 0.105), None, "RM A51G31: symmetric, 10 %"),
+    *_section_bounds("tip", (-0.001, 0.001), (0.095, 0.105), None, "RM A51G31: symmetric, 10 %"),
+    DomainBound("reynolds", 3.9e6, 4.1e6, "1", "on the reference chord; RM A51G31: 4.0 million"),
     DomainBound("mach", 0.0, 0.25, "1", _MACH_NOTE.format(m=0.25, pg=1 / math.sqrt(1 - 0.25**2) - 1)),
     DomainBound("alpha", -2 * DEG, 6 * DEG, "rad",
                 "AVL α points; measured slope fitted over C_L −0.1…0.3 (no leading-edge "
-                "separation)"))
-_LAT = "AVL lattice 16 × 48 (A1) and 20 × 40 (A2), converged to < 1 % of each tolerance"
+                "separation)"),
+    DomainBound("nchord", 12, 30, "1", _LAT_NOTE.format(lats="12 × 24, 20 × 40, 30 × 60")),
+    DomainBound("nspan", 24, 60, "1", _LAT_NOTE.format(lats="12 × 24, 20 × 40, 30 × 60")))
 
 #: Model-form uncertainty of AVL 3.52 against wind-tunnel data for isolated wings (measured
-#: 2026-12-14, translation 3, envelopes rounded outward to 0.1 % or 0.001). Per wing, TN 1270
+#: 2026-12-14, translation 3, envelopes over the lattices of the regime and the benchmark
+#: scorer's 12 × 24 values, rounded outward to 0.1 % or 0.001). Per wing at 16 × 48, TN 1270
 #: 2.5-10-44.20 / 2.5-12-44.24 / 2.5-8-44.16 / 2.5-8-44.24 / 3.5-10-44.18.4 / 3.5-12-44.22.1 /
 #: 3.5-8-44.14.7: C_Lα +2.14/+4.73/+1.53/+4.64/+3.17/+4.88/+2.51 %; dC_m/dC_L +0.0054/−0.0168/
 #: −0.0047/−0.0137/−0.0144/−0.0106/−0.0034; α_L0 +0.317/+0.064/+0.467/−0.231/+0.402/+0.365/
-#: +0.326°; C_m(L=0) −0.0088/−0.0066/−0.0046/−0.0190/−0.0058/−0.0154/−0.0065. RM A51G31: C_Lα
-#: −2.09 %, dC_m/dC_L +0.0065. dC_m/dC_L is about the benchmark's reference point in units of
-#: its reference chord (TN 1270: MAC), so the neutral point's error is −Δ(dC_m/dC_L) c̄.
+#: +0.326°; C_m(L=0) −0.0088/−0.0066/−0.0046/−0.0190/−0.0058/−0.0154/−0.0065. At 12 × 24 the
+#: extremes are C_Lα +4.91 % (3.5-12-44.22.1, scorer) and α_L0 +0.483° (2.5-8-44.16, scorer).
+#: RM A51G31: C_Lα −2.18…−2.04 %, dC_m/dC_L +0.0062…+0.0071 over its lattices. dC_m/dC_L is
+#: about the benchmark's reference point in units of its reference chord (TN 1270: MAC), so the
+#: neutral point's error is −Δ(dC_m/dC_L) c̄.
+#:
+#: α_L0 and C_m(L=0) rest on an assumption: TN 1270 does not state the twist law, and the cases
+#: take the twist linear in span (the model's convention, which the deck now follows, #176). A
+#: ruled wing (straight generators from root to tip) has AVL's own chord-weighted
+#: interpolation; under that reading the α_L0 errors at 16 × 48 are −0.226/−0.417/−0.215/
+#: −0.625/−0.203/−0.254/−0.269° (AVL below the measurement on all seven, 2.5-8-44.24 outside
+#: the 0.5° tolerance) instead of the values above. The slopes C_Lα and dC_m/dC_L do not
+#: depend on the reading.
 MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
-    ModelFormUncertainty("CL_alpha", 0.015, 0.049, _REG_TN1270, (*_COND_TN1270, _LAT), _TN1270,
+    ModelFormUncertainty("CL_alpha", 0.015, 0.050, _REG_TN1270, _COND_TN1270, _TN1270,
                          7, "AVL over-predicts the lift-curve slope (inviscid, no thickness)"),
-    ModelFormUncertainty("dCm_dCL", -0.017, 0.006, _REG_TN1270, (*_COND_TN1270, _LAT), _TN1270,
+    ModelFormUncertainty("dCm_dCL", -0.017, 0.006, _REG_TN1270, _COND_TN1270, _TN1270,
                          7, "aerodynamic centre within 1.7 % c̄ (AVL aft of the measured "
                          "one on 6 of 7 wings)", error_kind="absolute"),
-    ModelFormUncertainty("alpha_L0_deg", -0.231, 0.468, _REG_TN1270, (*_COND_TN1270, _LAT),
-                         _TN1270, 7, "zero-lift angle, degrees; depends on the sections' camber "
-                         "and the washout", error_kind="absolute"),
-    ModelFormUncertainty("Cm_L0", -0.020, -0.004, _REG_TN1270, (*_COND_TN1270, _LAT), _TN1270,
-                         7, "zero-lift moment about the quarter-chord line; AVL more nose-down "
-                         "on all seven", error_kind="absolute"),
-    ModelFormUncertainty("CL_alpha", -0.021, -0.020, _REG_A51G31, (*_COND_A51G31, _LAT),
+    ModelFormUncertainty("alpha_L0_deg", -0.233, 0.483, _REG_TN1270, _COND_TN1270,
+                         _TN1270, 7, "zero-lift angle, degrees, with the twist linear in span; "
+                         "a ruled wing gives −0.625…−0.203° (above)", error_kind="absolute"),
+    ModelFormUncertainty("Cm_L0", -0.020, -0.004, _REG_TN1270, _COND_TN1270, _TN1270,
+                         7, "zero-lift moment about the quarter-chord line, twist linear in "
+                         "span; AVL more nose-down on all seven", error_kind="absolute"),
+    ModelFormUncertainty("CL_alpha", -0.022, -0.020, _REG_A51G31, _COND_A51G31,
                          _A51G31, 1, "one wing; digitised curves"),
-    ModelFormUncertainty("dCm_dCL", 0.006, 0.007, _REG_A51G31, (*_COND_A51G31, _LAT), _A51G31,
+    ModelFormUncertainty("dCm_dCL", 0.006, 0.008, _REG_A51G31, _COND_A51G31, _A51G31,
                          1, "one wing; digitised curves", error_kind="absolute"),
 )
 
 #: Outputs with a stated model-form error inside a compared regime, and the metric stating it.
-#: C_L and C_m themselves are not cleared: their zero-lift values were compared on NACA
-#: 44-series sections only, and the sections of a run are not checked against that family.
+#: C_L and C_m themselves are not cleared: their zero-lift values depend on the twist law
+#: assumed for TN 1270 (above).
 BENCHMARKED = {"CL_alpha": "CL_alpha", "x_np_struct": "dCm_dCL", "x_np_avl_struct": "dCm_dCL"}
 
 _ECHO = ("velocity", "altitude", "alpha", "beta", "p", "q", "r", "mach", "q_dyn")
 
 
+def _section_shape(geom: AvlGeometry, sec: AvlSection) -> tuple[float, float, float]:
+    """(largest camber, its chordwise position, thickness) of ``sec`` / chord, as AVL reads
+    the section: NACA 4-digit digits, or :func:`avl_camber` of the ``AFILE``."""
+    kind, name = sec.airfoil
+    if kind == "naca":
+        m, p, t = int(name[0]) / 100, int(name[1]) / 10, int(name[2:]) / 100
+        return m, p, t
+    x, c, th = avl_camber(np.asarray(geom.airfoil_files[name], dtype=float))
+    i = int(np.argmax(np.abs(c)))
+    return float(c[i]), float(x[i]), float(np.max(th))
+
+
+def _reynolds(case: AvlCase) -> np.ndarray | None:
+    """Reynolds number on the reference chord per condition (ISA), or None without the ISA."""
+    try:
+        from aeroforge.solvers.aero._asb import atmosphere
+    except ImportError:  # pragma: no cover - the aero extra provides it
+        return None
+    out = []
+    for fc in case.conditions:
+        at = atmosphere(fc.altitude, fc.delta_isa)
+        out.append(float(at.density()) * fc.velocity * case.geometry.reference.cbar
+                   / float(at.dynamic_viscosity()))
+    return np.array(out)
+
+
 def benchmark_point(case: AvlCase) -> tuple[dict[str, np.ndarray] | None, str]:
-    """Planform and flight values of ``case`` named in the regimes of :data:`MODEL_FORM`, or
-    None and the reason the case is not an isolated straight-tapered wing (:data:`_ISOLATED`)."""
+    """Values of ``case`` named in the regimes of :data:`MODEL_FORM` (planform, twist,
+    sections as AVL reads them, Reynolds and Mach numbers, α, lattice), or None and the reason
+    the case is not an isolated straight-tapered wing (:data:`_ISOLATED`)."""
     g = case.geometry
     if g.ignored_bodies:
         return None, f"bodies {g.ignored_bodies} are not modelled"
@@ -2151,14 +2239,42 @@ def benchmark_point(case: AvlCase) -> tuple[dict[str, np.ndarray] | None, str]:
         return None, "β, p, q or r is not zero"
     if any(abs(v) > 0.0 for v in case.controls.values()):
         return None, "a control surface is deflected"
+    if float(f"{srf.cspace:.6g}") != 1.0 or float(f"{srf.sspace:.6g}") != 1.0:
+        return None, f"lattice spacing Cspace {srf.cspace:g}, Sspace {srf.sspace:g} (compared: 1, 1)"
+    re_ = _reynolds(case)
+    if re_ is None:  # pragma: no cover
+        return None, "Reynolds number unknown (no ISA)"
     x_c4 = (t.le[0] + t.chord / 4) - (r.le[0] + r.chord / 4)
     one = np.ones(len(case.conditions))
     # b = 2 semi, S = semi (c_r + c_t): AR = b² / S
-    return {"aspect_ratio": one * 4 * semi / (r.chord + t.chord),
-            "taper": one * t.chord / r.chord,
-            "sweep_c4": one * math.atan2(x_c4, semi),
-            "mach": np.asarray(case.mach, dtype=float) * one,
-            "alpha": np.array([fc.alpha for fc in case.conditions])}, ""
+    out = {"aspect_ratio": one * 4 * semi / (r.chord + t.chord),
+           "taper": one * t.chord / r.chord,
+           "sweep_c4": one * math.atan2(x_c4, semi),
+           "washout": one * math.radians(t.ainc_deg - r.ainc_deg),
+           "reynolds": re_,
+           "mach": np.asarray(case.mach, dtype=float) * one,
+           "alpha": np.array([fc.alpha for fc in case.conditions]),
+           "nchord": one * srf.nchord, "nspan": one * srf.nspan}
+    for tag, sec in (("root", r), ("tip", t)):
+        cmax, xc, th = _section_shape(g, sec)
+        out |= {f"camber_{tag}": one * cmax, f"camber_x_{tag}": one * xc,
+                f"thickness_{tag}": one * th}
+    return out, ""
+
+
+def _outside(m: ModelFormUncertainty, point: Mapping[str, np.ndarray]) -> str:
+    """The regime bounds of ``m`` that ``point`` violates, e.g. ``"RM A51G31: washout …"``."""
+    bad = []
+    for b in m.regime:
+        v = point.get(b.variable)
+        if v is None:
+            continue
+        lo, hi = float(np.min(v)), float(np.max(v))
+        if not (b.contains(lo) and b.contains(hi)):
+            sc = 180 / math.pi if b.unit == "rad" else 1.0
+            bad.append(f"{b.variable} {lo * sc:.4g}…{hi * sc:.4g} not in "
+                       f"[{b.lo * sc:.4g}, {b.hi * sc:.4g}]")
+    return f"{m.benchmark.split(',')[0]}…: " + ", ".join(bad)
 
 
 def model_form_flags(case: AvlCase, vals: Mapping[str, Any]
@@ -2177,12 +2293,7 @@ def model_form_flags(case: AvlCase, vals: Mapping[str, Any]
                       if all(m.applies({k: float(v[i]) for k, v in point.items()})
                              for i in range(n))]
         if not applicable:
-            why = ("AR {:.3g}, taper {:.3g}, quarter-chord sweep {:.3g}°, M {:.3g}, α {:.3g}…"
-                   "{:.3g}°".format(point["aspect_ratio"][0], point["taper"][0],
-                                    math.degrees(point["sweep_c4"][0]),
-                                    float(np.max(point["mach"])),
-                                    math.degrees(float(np.min(point["alpha"]))),
-                                    math.degrees(float(np.max(point["alpha"])))))
+            why = "; ".join(_outside(m, point) for m in MODEL_FORM if m.metric == "CL_alpha")
     metrics = {m.metric for m in applicable}
     cleared = {k for k, m in BENCHMARKED.items() if m in metrics and k in vals}
     if not cleared:
@@ -2875,9 +2986,9 @@ def lattice_error_2d(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, fc: np.ndar
     Measured at the default 12 × 24 lattice against AVL on 24 × 96 (2× chordwise, 4×
     spanwise; validation/scripts/avl_lattice_estimator.py, record
     validation/reports/avl-lattice-estimator.json), on the tapered-swept verifier wing and the
-    seven TN 1270 wings: the smallest ratio indicator / error is 0.66 (Cn_beta), against 0.08
-    for the coupled indicator alone, and 1 quantity instead of 25 is below 1×; no quantity is
-    reported converged with an error above its tolerance; 83 instead of 77 are reported
+    seven TN 1270 wings: the smallest ratio indicator / error is 0.66 (Cn_beta), against 0.04
+    for the coupled indicator alone, and 2 quantities instead of 22 are below 1×; no quantity
+    is reported converged with an error above its tolerance; 85 instead of 78 are reported
     unconverged within it. Tolerance held by tests/verify_avl_xfoil_lattice_2d.py: ratio ≥ 0.5
     on tapered wings. It is still an indicator, not a bound: on the rectangular wing Cl_r is at
     0.47× (AVL's order there is below 1).
@@ -2930,8 +3041,9 @@ def check_airfoil_files(geom: AvlGeometry, workdir: Path) -> None:
     ``AVL_AFILE_MAX_POINTS`` coordinate lines.
 
     Raises :class:`AvlAirfoilFileError` naming the surface and section. AVL itself would
-    substitute a zero-camber airfoil for a missing file, and replace the last point again and
-    again beyond its limit (airutil.f READBL), both without stopping."""
+    substitute a zero-camber airfoil for a missing file without stopping (ainput.f), and stop
+    on a file beyond its point limit (airutil.f READBL); both are refused here, with the
+    file named, before AVL runs."""
     for srf in geom.surfaces:
         for i, sec in enumerate(srf.sections):
             kind, name = sec.airfoil
@@ -2944,7 +3056,7 @@ def check_airfoil_files(geom: AvlGeometry, workdir: Path) -> None:
                 n = sum(1 for r in rows if len(r) >= 2 and _is_num(r[0]) and _is_num(r[1]))
                 if n < 3:
                     why = f"{n} coordinate lines"
-                elif n > AVL_AFILE_MAX_POINTS:  # READBL would overwrite its last point
+                elif n > AVL_AFILE_MAX_POINTS:  # READBL would stop AVL
                     why = f"{n} coordinate lines, AVL reads at most {AVL_AFILE_MAX_POINTS}"
             except OSError as e:
                 why = f"{type(e).__name__}: {e}"

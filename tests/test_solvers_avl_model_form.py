@@ -22,15 +22,20 @@ R = math.radians
 HAVE_AVL = AvlAdapter().detect().available
 needs_avl = pytest.mark.skipif(not HAVE_AVL, reason="AVL binary not built: scripts/build_avl.sh")
 FLAG = "avl.no_experimental_benchmark"
-# NACA TN 1270 wing 2.5-8-44.16: AR 8.04, taper 0.4, quarter-chord line unswept
+# NACA TN 1270 wing 2.5-8-44.16: AR 8.04, taper 0.4, quarter-chord line unswept, 4.5° washout
 SEMI, CR, CT = 2.286, 0.812626, 0.32505
+#: TN 1270 Reynolds number on the reference chord (0.6 m) at sea level, with M set to 0.1 (the
+#: tunnel ran pressurised), as tests/verify_avl_xfoil_wings.py runs it
+V_RE = 3.5e6 * 1.7894e-5 / (1.225 * 0.6)
 
 
-def _aircraft(sweep_c4_deg=0.0, ct=CT, tail=False, body=False, controls=False):
+def _aircraft(sweep_c4_deg=0.0, ct=CT, tail=False, body=False, controls=False, twist_tip=-4.5,
+              airfoils=None):
     x_tip = (CR - ct) / 4 + SEMI * math.tan(R(sweep_c4_deg))
     wing = {"role": "main_wing", "symmetric": True, "sections": [
         {"leading_edge": [0.0, 0.0, 0.0], "chord": CR, "twist": 0.0, "airfoil": "a"},
-        {"leading_edge": [x_tip, SEMI, 0.0], "chord": ct, "twist": R(-4.5), "airfoil": "b"}]}
+        {"leading_edge": [x_tip, SEMI, 0.0], "chord": ct, "twist": R(twist_tip),
+         "airfoil": "b"}]}
     if controls:
         wing["control_surfaces"] = {"ail": {
             "kind": "aileron", "chord_fraction": 0.25, "eta_start": 0.6, "eta_end": 1.0,
@@ -51,15 +56,18 @@ def _aircraft(sweep_c4_deg=0.0, ct=CT, tail=False, body=False, controls=False):
         "schema_version": 1,
         "meta": {"name": "mf", "data_status": "public_reference", "vehicle_class": "fixed_wing"},
         "geometry": geom,
-        "airfoils": {"a": {"naca": "4416"}, "b": {"naca": "4412"}, "c": {"naca": "0012"}}})
+        "airfoils": airfoils or {"a": {"naca": "4416"}, "b": {"naca": "4412"},
+                                 "c": {"naca": "0012"}}})
 
 
-def _run(ac, alpha=(0.0, 4.0), beta=0.0, controls=None):
-    settings = {"conditions": [FlightCondition(velocity=30.0, alpha=R(a), beta=R(beta))
+def _run(ac, alpha=(0.0, 4.0), beta=0.0, controls=None, velocity=V_RE, mach=0.1, options=None):
+    settings = {"conditions": [FlightCondition(velocity=velocity, alpha=R(a), beta=R(beta))
                                for a in alpha], "convergence": False, "strips": False,
-                "derivatives": True}
+                "derivatives": True, "mach": mach}
     if controls:
         settings["controls"] = controls
+    if options:
+        settings["options"] = options
     return execute(AvlAdapter(), ac, settings)
 
 
@@ -73,8 +81,9 @@ def test_manifest_entries_are_well_formed():
     assert AvlAdapter.manifest.model_form_uncertainty == MODEL_FORM
     for m in MODEL_FORM:
         assert m.rel_error_lo <= m.rel_error_hi and m.n_cases >= 1
-        assert {b.variable for b in m.regime} == {"aspect_ratio", "taper", "sweep_c4", "mach",
-                                                  "alpha"}
+        assert {"aspect_ratio", "taper", "sweep_c4", "washout", "camber_root", "camber_tip",
+                "thickness_root", "thickness_tip", "reynolds", "mach", "alpha", "nchord",
+                "nspan"} <= {b.variable for b in m.regime}
         assert m.to_json_dict()["error_kind"] == m.error_kind
     assert set(BENCHMARKED.values()) <= {m.metric for m in MODEL_FORM}
     with pytest.raises(ValueError, match="error_kind"):
@@ -102,6 +111,17 @@ def test_isolated_tn1270_wing_clears_the_compared_quantities_only():
     ("beta", {}, {"beta": 2.0}),
     ("alpha", {}, {"alpha": (0.0, 8.0)}),
     ("deflection", {"controls": True}, {"controls": {"ail": R(2.0)}}),
+    # the review's cases: AR 8 taper 0.4 planforms with sections or twist never compared
+    ("0004 section, 15° washout", {"twist_tip": -15.0, "airfoils": {
+        "a": {"naca": "0004"}, "b": {"naca": "0004"}}}, {}),
+    ("9912 section, 8° wash-in", {"twist_tip": 8.0, "airfoils": {
+        "a": {"naca": "9912"}, "b": {"naca": "9912"}}}, {}),
+    ("44-series, no washout", {"twist_tip": 0.0}, {}),
+    ("63-series camber position", {"airfoils": {"a": {"naca": "4616"}, "b": {"naca": "4612"}}},
+     {}),
+    ("Reynolds number", {}, {"velocity": 30.0}),
+    ("coarse lattice", {}, {"options": {"nchord": 8, "nspan": 16}}),
+    ("uniform spacing", {}, {"options": {"sspace": 0.0}}),
 ])
 def test_outside_the_compared_regimes_every_output_is_flagged(why, kw, run):
     o = _run(_aircraft(**kw), **run)
@@ -126,10 +146,29 @@ def test_swept_wing_of_rm_a51g31_is_inside_its_own_regime():
             "reference": {"area": semi * (cr + ct), "span": 2 * semi, "chord": 0.39,
                           "moment_reference": [0.2, 0.0, 0.0]}},
         "airfoils": {"a": {"naca": "0010"}}})
-    o = _run(ac, alpha=(0.0, 4.0))
-    case = AvlAdapter().translate(ac, {"conditions": [FlightCondition(velocity=30.0)]})
+    v = 4.0e6 * 1.7894e-5 / (1.225 * 0.39)  # RM A51G31: R = 4 million on the M.A.C.
+    o = _run(ac, alpha=(0.0, 4.0), velocity=v, mach=0.25)
+    case = AvlAdapter().translate(ac, {"conditions": [FlightCondition(velocity=v)],
+                                       "mach": 0.25})
     point, _ = benchmark_point(case)
     assert point["aspect_ratio"][0] == pytest.approx(3.0)
+    assert point["reynolds"][0] == pytest.approx(4.0e6, rel=2e-3)
     assert math.degrees(point["sweep_c4"][0]) == pytest.approx(45.59)
     assert not _flagged(o) & set(BENCHMARKED)
     assert {m["benchmark"][:12] for m in o.settings["model_form_uncertainty"]} == {"Kolbe, Boltz"}
+
+
+@needs_avl
+def test_coordinate_sections_are_read_as_avl_reads_them():
+    # the TN 1270 sections given as coordinates (AFILE) are inside the regime like the NACA
+    # keyword: camber, its position and thickness come from AVL's GETCAM reading
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from verify_avl_xfoil_wings import naca4_coordinates
+
+    afs = {"a": {"coordinates": naca4_coordinates("4416")},
+           "b": {"coordinates": naca4_coordinates("4412")}}
+    o = _run(_aircraft(airfoils=afs))
+    assert not _flagged(o) & set(BENCHMARKED)

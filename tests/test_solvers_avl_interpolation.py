@@ -174,10 +174,11 @@ def test_sections_are_inserted_only_where_the_interpolations_differ():
     assert any(f.code == avl.FLAG_SECTION_INTERP for f in coarse.flags)
 
 
-def test_inserted_sections_keep_the_lattice_and_the_controls():
-    # inserted at AVL's own (unadjusted) spanwise nodes: the lattice keeps its strip count,
-    # every section lies on a strip edge (AVL can place it), and the aileron is declared on
-    # every section within it
+@pytest.mark.parametrize("nspan", [12, 24, 32, 48])
+def test_inserted_sections_keep_the_lattice_and_the_controls(nspan):
+    # inserted on the nodes AVL gives the deck without them (after it stretches them onto the
+    # aileron break): AVL's lattice of the written deck is that of the deck without the
+    # inserted sections, strip by strip, and the aileron is declared on every section within it
     ail = {
         "ail": {
             "kind": "aileron",
@@ -189,18 +190,18 @@ def test_inserted_sections_keep_the_lattice_and_the_controls():
         }
     }
     ac = _wing_aircraft(controls=ail)
-    g = aircraft_to_avl(ac, options={"nspan": 24})
+    g = aircraft_to_avl(ac, options={"nspan": nspan})
     (srf,) = g.surfaces
     eta = np.array([s.le[1] / SEMI for s in srf.sections])
-    assert np.all(np.diff(eta) > 0) and sum(s.inserted for s in srf.sections) > 10
+    assert np.all(np.diff(eta) > 0) and sum(s.inserted for s in srf.sections) >= nspan // 2
     declared = [i for i, s in enumerate(srf.sections) if s.controls]
     assert declared == [i for i, e in enumerate(eta) if e >= 0.6 - 1e-12]
     lat = avl_lattice(srf)
     base = avl_lattice(avl.replace(srf, sections=[s for s in srf.sections if not s.inserted]))
-    assert len(lat.strip_width) == len(base.strip_width) == 48
-    edges = np.concatenate([lat.rv1[:, 1], lat.rv2[:, 1]])  # bound-vortex ends: strip edges
-    for s in srf.sections:
-        assert np.min(np.abs(edges - s.le[1])) < 1e-9 * SEMI
+    assert len(lat.strip_width) == len(base.strip_width) == 2 * nspan
+    for a, b in ((lat.rv1, base.rv1), (lat.rv2, base.rv2), (lat.rc, base.rc)):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-9 * SEMI)
+    np.testing.assert_allclose(lat.strip_width, base.strip_width, rtol=1e-9)
 
 
 def test_blended_sections_carry_the_camber_avl_reads_at_both_ends():
@@ -236,19 +237,39 @@ def test_avl_camber_reproduces_getcam_on_an_analytic_section():
     np.testing.assert_allclose(tc, 2 * yt, atol=5e-5)
 
 
-def test_afile_names_are_unique_when_keys_clean_up_alike():
-    # #208: _safe_name truncates to 16 characters; two such keys used to share one AFILE
-    k0, k1 = "very_long_airfoil_name_A", "very_long_airfoil_name_B"
-    xy0 = naca4_xy(0.0, 0.4, 0.12, 60).tolist()
-    xy1 = naca4_xy(0.04, 0.4, 0.12, 60).tolist()
+def _two_key_wing(k0, k1, xy0, xy1):
     d = _wing_aircraft(twist_tip=0.0, c_tip=C_ROOT).model_dump(mode="json")
     d["airfoils"] = {k0: {"coordinates": xy0}, k1: {"coordinates": xy1}}
     for s, k in zip(d["geometry"]["wings"]["wing"]["sections"], (k0, k1), strict=True):
         s["airfoil"] = k
-    g = aircraft_to_avl(load_aircraft(d))
+    return load_aircraft(d)
+
+
+@pytest.mark.parametrize(("k0", "k1"), [
+    ("very_long_airfoil_name_A", "very_long_airfoil_name_B"),  # _safe_name keeps 16 characters
+    ("Root", "root"),  # one file on a case-insensitive file system (macOS, Windows)
+    ("WING_ROOT_AIRFOIL_A", "wing_root_airfoil_a"),
+])
+def test_afile_names_are_unique_when_keys_clean_up_alike(k0, k1):
+    # #208: two airfoil keys used to share one AFILE
+    xy0 = naca4_xy(0.0, 0.4, 0.12, 60).tolist()
+    xy1 = naca4_xy(0.04, 0.4, 0.12, 60).tolist()
+    g = aircraft_to_avl(_two_key_wing(k0, k1, xy0, xy1))
     names = [s.airfoil[1] for s in g.surfaces[0].sections]
-    assert names[0] != names[-1]
+    assert names[0].casefold() != names[-1].casefold()
+    assert len({n.casefold() for n in g.airfoil_files}) == len(g.airfoil_files)
+    np.testing.assert_allclose(g.airfoil_files[names[0]], xy0)
     np.testing.assert_allclose(g.airfoil_files[names[-1]], xy1)
+
+
+@needs_avl
+def test_keys_differing_in_case_keep_their_own_camber_in_avl():
+    # 4412 root and 0012 tip under the keys "Root" and "root" fly as under unrelated keys
+    xy0 = naca4_xy(0.04, 0.4, 0.12, 60).tolist()
+    xy1 = naca4_xy(0.0, 0.4, 0.12, 60).tolist()
+    cl = [float(np.asarray(_run(_two_key_wing(a, b, xy0, xy1))["CL"])[0])
+          for a, b in (("Root", "root"), ("p", "q"))]
+    assert cl[0] == pytest.approx(cl[1], rel=1e-6)  # one shared file changes C_L by ≈ 0.2
 
 
 # ---- #208: missing or unreadable AFILE -------------------------------------------------------

@@ -77,11 +77,11 @@ _D9 = ("defect D9 (known limitation, issue #39 "
        "https://github.com/bradwasf/aeroforge/issues/39): <q>_num_err is an indicator, "
        "not a bound (num_err_kind). With lattice_error_2d (the coupled study step and separate "
        "chordwise and spanwise steps, #39) no measurable quantity of the tapered wing is "
-       "underestimated (lowest 1.21x, CY_p; before #39 the coupled step gave CY_r 0.18x, CDi 0.19x, "
-       "Cl_r 0.27x), but 6 of 24 are overestimated beyond 5x (CD_q 22x, CY_r 20x, CL_q 14x, "
-       "Cn_r 9.3x, CN_alpha 5.2x, CL_alpha 5.002x): 18 of 24 lie within [0.5, 5]x, below the "
-       "80 % the rule asks. The overestimates flag converged quantities as unconverged, the "
-       "safe side")
+       "underestimated by more than the rule allows (lowest 0.90x, CY_p; before #39 the coupled "
+       "step gave CY_r 0.18x, CDi 0.19x, Cl_r 0.27x), but 7 of 22 are overestimated beyond 5x "
+       "(CY_r 25x, CD_q 22x, Cn_r 9.8x, Cl_beta 5.6x, CN_alpha 5.4x, CL_alpha 5.1x, Cn_beta "
+       "5.06x): 15 of 22 lie within [0.5, 5]x, below the 80 % the rule asks. The overestimates "
+       "flag converged quantities as unconverged, the safe side")
 
 
 @pytest.mark.parametrize("case", ["rectangular", pytest.param("tapered_swept", marks=[

@@ -58,7 +58,9 @@ WINDOW_A2 = (-0.1, 0.3)
 # after the first run; tolerances are never changed). Empty since the AVL translation inserts
 # sections so that AVL's spanwise interpolation follows the model's linear twist (#176): the
 # one entry, 2.5-8-44.24 alpha_L0 (AVL −3.825° vs measured −3.2°, error −0.625°), now measures
-# −3.431° (error −0.231°).
+# −3.431° (error −0.231°). That rests on the cases' assumption that the twist is linear in span
+# (TN 1270 does not state the twist law); for a ruled wing AVL's own interpolation applies and
+# the error stays −0.625° (aeroforge.solvers.aero.avl.MODEL_FORM notes both readings).
 OUTSIDE: dict[tuple[str, str], str] = {}
 
 
@@ -230,36 +232,43 @@ _METRIC = {"CL_alpha": "CL_alpha", "dCm_dCL_L0": "dCm_dCL", "alpha_L0": "alpha_L
 
 @pytest.mark.parametrize("case_id", [*TN1270, "rm-a51g31"])
 def test_manifest_model_form_covers_the_measured_errors(case_id):
-    """Each wing lies inside a regime of ``MODEL_FORM`` whose envelopes contain its measured
-    errors, and the AVL result there carries no model-form flag on C_Lα and the neutral
+    """Each wing, at its test Reynolds number, lies inside a regime of ``MODEL_FORM`` whose
+    envelopes contain its measured errors on the comparison lattice and on AVL's default
+    12 × 24, and the AVL result there carries no model-form flag on C_Lα and the neutral
     point."""
+    from aeroforge.solvers.aero._asb import atmosphere
+
     if case_id == "rm-a51g31":
         ac, _ = swept()
-        r, mach, alpha = a2(), 0.25, (-2.0, 0.0, 2.0, 4.0, 6.0)
+        r, mach, alpha, re_ = a2(), 0.25, (-2.0, 0.0, 2.0, 4.0, 6.0), 4.0e6
     else:
-        ac, _ = tn1270(case_id)
-        r, mach, alpha = a1(case_id), MACH_A1, ALPHA
-    conds = [FlightCondition(velocity=50.0, alpha=math.radians(a)) for a in alpha]
+        ac, meas = tn1270(case_id)
+        r, mach, alpha, re_ = a1(case_id), MACH_A1, ALPHA, meas["reynolds_millions"] * 1e6
+    at = atmosphere(0.0)
+    v = re_ * float(at.dynamic_viscosity()) / (float(at.density()) * ac.geometry.reference.chord)
+    conds = [FlightCondition(velocity=v, alpha=math.radians(a)) for a in alpha]
     point, why = benchmark_point(ADAPTER.translate(ac, {"conditions": conds, "mach": mach}))
     assert point is not None, why
     inside = [m for m in MODEL_FORM
-              if all(m.applies({k: float(v[i]) for k, v in point.items()})
+              if all(m.applies({k: float(vv[i]) for k, vv in point.items()})
                      for i in range(len(alpha)))]
-    assert len({m.benchmark for m in inside}) == 1
+    assert len({m.benchmark for m in inside}) == 1, point
+    default = run(ac, mach, (12, 24), alpha)
     checked = 0
     for q, metric in _METRIC.items():
         if q not in r["measured"]:
             continue
         (m,) = [m for m in inside if m.metric == metric]
-        e = _err(q, r["predicted"][q], r["measured"][q])
-        assert m.rel_error_lo <= e <= m.rel_error_hi, (case_id, q, e, m)
         assert m.error_kind == ("relative" if q == "CL_alpha" else "absolute")
+        for pred in (r["predicted"][q], default[q]):
+            e = _err(q, pred, r["measured"][q])
+            assert m.rel_error_lo <= e <= m.rel_error_hi, (case_id, q, e, m.metric)
         checked += 1
     assert checked == (2 if case_id == "rm-a51g31" else 4)
     o = execute(ADAPTER, ac, {"conditions": conds, "mach": mach, "derivatives": True,
                               "strips": False, "convergence": False})
     (flag,) = [f for f in o.flags if f.code == "avl.no_experimental_benchmark"]
-    assert not set(BENCHMARKED) & set(flag.quantities)
+    assert not set(BENCHMARKED) & set(flag.quantities), flag.message
     assert "CL" in flag.quantities
 
 

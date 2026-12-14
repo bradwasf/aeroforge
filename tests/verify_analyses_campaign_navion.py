@@ -429,7 +429,7 @@ def test_nd6_deck_trim_matches_the_linear_eta_refinement(nd6: dict[str, float]) 
     """#176/#204: the deck as written (sections inserted where AVL's chord-weighted
     interpolation departs from the model's linear-η twist and camber by more than
     ``SECTION_INTERP_TOL_DEG`` = 0.01°) trims within 0.01° of the converged linear-η
-    refinement C24 (measured 0.0004°, of which ≈ 0.001° can be lattice: B64 − B). Sections at
+    refinement C24 (measured 0.0015°, of which ≈ 0.001° is the lattice: B64 − B). Sections at
     the root, tip and aileron breaks only (B, the deck before #176) are off by ≈ 0.035°, and
     root and tip only (A) by ≈ 0.11°."""
     assert abs(nd6["as written"] - nd6["C24"]) <= 0.01

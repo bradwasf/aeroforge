@@ -6,7 +6,7 @@ can no longer cancel. Reference: AVL on a lattice refined 2× chordwise and 4× 
 (24 × 96) of the default 12 × 24. Stated tolerance, on tapered wings: every finite indicator is
 at least 0.5 × the error against the reference (where that error exceeds 1e-4 |f|, the level of
 the reference's own error), and no quantity whose error exceeds its convergence tolerance is
-reported converged. The coupled indicator alone fails the first (0.08× on these wings).
+reported converged. The coupled indicator alone fails the first (0.04× on these wings).
 """
 
 from __future__ import annotations

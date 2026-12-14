@@ -114,13 +114,15 @@ def _run(ac, nc, ns):
 
 # implementer's table: (chord step, span step, coupled 6x12 → 12x24, true error).
 # Re-measured with AVL translation 3 (#176/#204): this wing is tapered and twisted, so every
-# lattice's deck now carries sections at its own spanwise nodes, and the spanwise and coupled
-# steps changed (e.g. CY_r's coupled step from +1.442e-6 to −2.419e-5). The 1 % tolerance is
-# unchanged; the opposite signs of the chordwise and spanwise steps (#39) still hold.
-CLAIMED = {"CL": (-8.658e-4, 1.341e-3, 2.574e-4, -5.346e-4),
-           "CDi_trefftz": (-1.694e-5, 2.235e-5, 9.841e-7, -1.101e-5),
-           "CY_r": (-6.537e-5, 4.426e-5, -2.419e-5, -5.438e-6),
-           "Cl_r": (-1.585e-4, 1.321e-4, -4.831e-5, -1.074e-4)}
+# lattice's deck now carries inserted sections (on the nodes of the deck without them, so the
+# lattice is unchanged) whose twist and camber follow the model's linear interpolation; the
+# spanwise and coupled steps changed (e.g. CY_r's coupled step from +1.442e-6 to −8.093e-6).
+# The 1 % tolerance is unchanged; the opposite signs of the chordwise and spanwise steps (#39)
+# still hold.
+CLAIMED = {"CL": (-8.662e-4, 1.265e-3, 1.773e-4, -5.441e-4),
+           "CDi_trefftz": (-1.695e-5, 2.093e-5, -4.566e-7, -1.105e-5),
+           "CY_r": (-6.541e-5, 5.957e-5, -8.093e-6, -4.977e-6),
+           "Cl_r": (-1.585e-4, 1.654e-4, -1.495e-5, -1.060e-4)}
 
 
 @pytest.fixture(scope="module")
@@ -152,7 +154,7 @@ def test_cy_r_coupled_step_matches_the_claim(tapered_levels):
     # The claim is the value re-measured with AVL translation 3 (before: 1.442e-6, round 4
     # R4-6). Same 1 % tolerance.
     claim = CLAIMED["CY_r"][2]
-    assert claim == -2.419e-5
+    assert claim == -8.093e-6
     g = _measured(tapered_levels, "CY_r")[2]
     assert abs(g - claim) <= 0.01 * abs(claim), g
 
